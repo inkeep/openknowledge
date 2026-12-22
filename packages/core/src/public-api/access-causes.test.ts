@@ -48,7 +48,7 @@ const BRAIN_SERVER_PATH = new RegExp(
 const CHECKED_BY_HANDLER: Readonly<Record<string, readonly string[]>> = {
   brains_assetLinks_remove: ['STORAGE_LIMIT_REACHED'],
   brains_assetLinks_rewrite: ['STORAGE_LIMIT_REACHED'],
-  brains_create: ['WORKSPACE_READ_ONLY'],
+  workspaces_brains_create: ['WORKSPACE_READ_ONLY'],
   brains_documents_delete: ['WORKSPACE_MEMBERSHIP_REQUIRED'],
   brains_folders_delete: ['WORKSPACE_MEMBERSHIP_REQUIRED'],
   brains_assets_delete: ['WORKSPACE_MEMBERSHIP_REQUIRED'],

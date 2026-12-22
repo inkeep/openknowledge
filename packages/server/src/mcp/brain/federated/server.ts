@@ -1,3 +1,4 @@
+import { BRAIN_PUBLIC_API_ROUTES } from '@inkeep/openknowledge-core/public-api';
 import { McpServer, type ServerContext } from '@modelcontextprotocol/server';
 import { currentMcpServerName } from '../../../constants.ts';
 import { brainsTool, localBrainsTool } from '../definitions/brains.ts';
@@ -8,7 +9,8 @@ import {
   isFileApiTool,
   joinedSelectionToolRefusal,
 } from '../generated/definitions.ts';
-import { chosenExtra, cloudMcpTool, requiredGeneratedTool } from '../generated/tools/assemble.ts';
+import { chosenExtra, cloudMcpTool, generatedTool } from '../generated/tools/assemble.ts';
+import { chosenApiOperation } from '../generated/tools/operations.ts';
 import { admitRawArguments } from '../shared/admission.ts';
 import { withPageGuidance } from '../shared/page-guidance.ts';
 import { CLOUD_MCP_INSTRUCTIONS, cloudMcpServerInfo } from '../shared/protocol.ts';
@@ -110,8 +112,17 @@ export function buildFederatedMcpServer(
           if (device && name === 'settings' && device.handles(args)) return device.answer(args);
           if (name === 'read_asset' && isFileApiTool(name, args))
             return runFileMedia(args, owned, callSignal);
-          if (owned.callApi && isAccountApiTool(name, args))
-            return runGeneratedTool(requiredGeneratedTool(name), args, {
+          const tool = owned.callApi && generatedTool(name);
+          const operation = tool && chosenApiOperation(tool, args);
+          if (
+            tool &&
+            (isAccountApiTool(name, args) ||
+              (operation &&
+                !BRAIN_PUBLIC_API_ROUTES.some(
+                  (route) => route.operationId === operation.route.operationId,
+                )))
+          )
+            return runGeneratedTool(tool, args, {
               projects: owned,
               signal: callSignal,
             });

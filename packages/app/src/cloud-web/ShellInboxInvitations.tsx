@@ -33,7 +33,8 @@ import { WorkspaceAvatar } from './ShellAvatar';
 import { shellAccountApi, shellQueries } from './shell-data';
 
 function InvitationSentence({ invitation }: { readonly invitation: InvitationForYou }) {
-  const inviter = invitation.invitedBy.name;
+  const { t } = useLingui();
+  const inviter = invitation.invitedBy.name || t`Someone`;
   const workspace = invitation.workspaceName;
   return invitation.role === 'admin' ? (
     <Trans>

@@ -227,7 +227,7 @@ function requestsFor(...operations: readonly string[]) {
   return (fake?.requests ?? []).filter(({ operation }) => operations.includes(operation));
 }
 
-test('reads one small page of members and invitations to prove someone else belongs', async () => {
+test('reads one small page of members and workspace invitations to prove someone else belongs', async () => {
   const others = Array.from({ length: 60 }, (_, index) => ({
     ...ME,
     userId: `usr_person_${index}`,
@@ -240,9 +240,9 @@ test('reads one small page of members and invitations to prove someone else belo
 
   await expect.poll(rows).toContain('Completed: Invite someone');
   expect(requestsFor('workspaces.members.list').map(({ params }) => params.limit)).toEqual(['2']);
-  expect(requestsFor('workspaces.invitations.list').map(({ params }) => params.limit)).toEqual([
-    '1',
-  ]);
+  expect(
+    requestsFor('workspaces.invitations.list').map(({ params }) => [params.kind, params.limit]),
+  ).toEqual([['workspace', '1']]);
 });
 
 test('reads nothing for the checklist in a workspace where you cannot create brains', async () => {

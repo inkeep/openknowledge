@@ -5,9 +5,6 @@ import {
   BrainFieldsSchema,
   classifyPublicApiError,
   createPublicApiClient,
-  paginate,
-  WorkspaceFieldsSchema,
-  WorkspacePageSchema,
   withOwnId,
 } from '@inkeep/openknowledge-core/public-api';
 import { isSafePathSegment } from '@inkeep/openknowledge-core/resource-ids';
@@ -23,13 +20,13 @@ import { brainErrorExitCode } from '../brain/output.ts';
 import { appSignInAdvice, cliLoginAdvice } from '../brain/sign-in-advice.ts';
 
 const scopedName = z.tuple([AliasSchema, AliasSchema]);
-const brainIdentity = BrainFieldsSchema.pick({ id: true, workspaceId: true, origin: true }).extend({
+const brainIdentity = BrainFieldsSchema.pick({
+  id: true,
+  workspaceAlias: true,
+  origin: true,
+}).extend({
   status: z.string(),
 });
-const workspacePage = WorkspacePageSchema.extend({
-  items: z.array(WorkspaceFieldsSchema.pick({ id: true, alias: true })),
-});
-
 type NameLookup =
   | { kind: 'found'; projectUrl: string }
   | { kind: 'missing' }
@@ -108,19 +105,9 @@ export async function lookupFolderSyncName(
       );
     const address = brain.origin === null ? null : parseCloudBrainUrl(brain.origin);
     if (!address || address.projectId !== brain.id) return unreadable(selector);
-    if (target.kind === 'id') return { kind: 'found', projectUrl: address.projectUrl };
-    const workspaces = paginate(async (cursor) => {
-      const page = await api.workspaces.list(cursor);
-      return workspacePage.parse({
-        ...page,
-        items: page.items.map((item) => (item.kind === 'unknown' ? item.raw : item)),
-      });
-    }, {});
-    for await (const workspace of workspaces) {
-      if (workspace.id === brain.workspaceId && workspace.alias === target.scope)
-        return { kind: 'found', projectUrl: address.projectUrl };
-    }
-    return { kind: 'missing' };
+    if (target.kind === 'scoped' ? brain.workspaceAlias !== target.scope : brain.id !== target.id)
+      return { kind: 'missing' };
+    return { kind: 'found', projectUrl: address.projectUrl };
   } catch (error) {
     if (error instanceof FederatedBrainError) {
       const { code, message, retryable } = error.detail;

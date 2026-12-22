@@ -5,6 +5,9 @@ import { shellBrains } from './shell-lists';
 const listed = {
   brainId: '0195ca00-0000-7000-8000-000000000001',
   workspaceId: 'wsp_acme',
+  workspaceAlias: 'acme',
+  workspaceName: 'Acme',
+  workspaceStanding: 'member' as const,
   name: 'Specs',
   alias: 'specs',
   description: '',

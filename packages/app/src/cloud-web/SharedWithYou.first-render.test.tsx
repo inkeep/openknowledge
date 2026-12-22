@@ -42,7 +42,10 @@ test('a card first rendered after the shared clock sat idle shows the age at ren
     etag: '"grant_1"',
     sharedAt: new Date(renderedAt - ONE_MINUTE).toISOString(),
     createdAt: new Date(renderedAt - ONE_MINUTE).toISOString(),
-    workspace: { workspaceId: 'ws_review', alias: 'review-crew', name: 'Review Crew' },
+    workspaceId: 'ws_review',
+    workspaceAlias: 'review-crew',
+    workspaceName: 'Review Crew',
+    workspaceStanding: 'guest' as const,
     url: 'https://example.com/review-crew/handbook/~/guides/release-notes',
   };
 

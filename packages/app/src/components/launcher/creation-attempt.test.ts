@@ -53,11 +53,15 @@ function heldServer() {
   const status = Promise.withResolvers<{ kind: 'cloud'; status: string }>();
   const signals: AbortSignal[] = [];
   const api = {
-    brains: {
-      create: (_input: unknown, { signal }: { signal: AbortSignal }) => {
-        signals.push(signal);
-        return untilAborted(create.promise, signal);
+    workspaces: {
+      brains: {
+        create: (_input: unknown, { signal }: { signal: AbortSignal }) => {
+          signals.push(signal);
+          return untilAborted(create.promise, signal);
+        },
       },
+    },
+    brains: {
       get: (_input: unknown, { signal }: { signal: AbortSignal }) =>
         untilAborted(status.promise, signal),
     },

@@ -33,17 +33,20 @@ function scopeOf(operationId: string) {
 
 const SCOPED_OPERATIONS = {
   workspace: [
-    'brains_create',
-    'brains_list',
     'workspaces_billing_openCheckout',
     'workspaces_billing_openPortal',
     'workspaces_brainAliases_preview',
+    'workspaces_brains_create',
+    'workspaces_brains_list',
     'workspaces_companyDomains_approve',
     'workspaces_companyDomains_get',
     'workspaces_companyDomains_list',
     'workspaces_companyDomains_remove',
     'workspaces_delete',
     'workspaces_get',
+    'workspaces_guests_get',
+    'workspaces_guests_list',
+    'workspaces_guests_remove',
     'workspaces_invitations_create',
     'workspaces_invitations_list',
     'workspaces_leave',
@@ -65,7 +68,7 @@ const SCOPED_OPERATIONS = {
 } as const;
 
 const MEMBERSHIP_ONLY = [
-  'brains_list',
+  'workspaces_brains_list',
   'workspaces_get',
   'workspaces_leave',
   'workspaces_members_get',

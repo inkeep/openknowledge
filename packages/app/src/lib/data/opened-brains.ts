@@ -12,7 +12,7 @@ import { settingsKeys } from './settings-keys';
 import { thisComputerBrainsReadOptions } from './this-computer-brains';
 
 type OpenedBrain = PublicApiOutputs['me']['brains']['markOpened'];
-type ListedBrains = PublicApiOutputs['brains']['list'];
+type ListedBrains = PublicApiOutputs['workspaces']['brains']['list'];
 
 function recordOpened<TAnswer>(
   send: () => Promise<TAnswer>,

@@ -210,6 +210,7 @@ export type PublicApiPermissionRequirement =
         PublicApiPermissionRequirement,
         { kind: 'action' | 'action-by-input' }
       >;
+      readonly brain: typeof brainInvitationMutation;
       readonly document: FileInvitationMutation;
     }
   | BrainActionRequirement
@@ -263,6 +264,7 @@ export type PublicApiPermissionRequirement =
   | {
       readonly kind: 'invitation-acceptance';
       readonly recipient: 'verified-email-match';
+      readonly brain: typeof brainInvitationMutation;
       readonly workspace: {
         readonly inviterWhenPending: WorkspaceRelationRef<'can_manage_members'>;
         readonly memberInvitationInviterWhenPending: WorkspaceRelationRef<'can_invite_members'>;
@@ -572,6 +574,10 @@ type WorkspaceInvitationPermission = {
   readonly text: string;
 };
 
+const brainInvitationMutation = {
+  workspace: { object: 'workspace', relation: 'can_invite_brain_guests' },
+  brain: { object: 'brain', relation: 'can_share' },
+} as const;
 export function invitationKinds(
   workspace: WorkspaceInvitationPermission,
   document: { readonly requires: FileInvitationMutation; readonly text: string },
@@ -582,8 +588,9 @@ export function invitationKinds(
       kind: 'invitation-kinds',
       workspace: workspace.requires,
       document: document.requires,
+      brain: brainInvitationMutation,
     },
-    text: `**Workspace invitations**\n\n${workspace.text}\n\n**Document invitations**\n\n${document.text}\n\n**Both types**\n\n${text}`,
+    text: `**Workspace invitations**\n\n${workspace.text}\n\n**Document invitations**\n\n${document.text}\n\n**Brain invitations**\n\nRequires can_invite_brain_guests on the workspace and can_share on the brain.\n\n**All types**\n\n${text}`,
   } as const satisfies PublicApiPermission;
 }
 

@@ -300,6 +300,8 @@ type ReceivedInvitation = PublicApiOutputs['me']['invitations']['list']['items']
 type InvitationForYou = Extract<ReceivedInvitation, { kind: 'workspace' }>;
 type FileInvitationForYou = Extract<ReceivedInvitation, { kind: 'document' }>;
 
+const UNNAMED_INVITER = { id: 'user-unnamed', name: '', image: null, email: null };
+
 function invitationForYou(
   workspaceId: string,
   fields: Partial<InvitationForYou> = {},
@@ -1701,6 +1703,7 @@ describe('SetupWorkspaceApp', () => {
             email: 'grace@example.test',
           },
         }),
+        invitationForYou('w-gamma', { workspaceName: 'Gamma', invitedBy: UNNAMED_INVITER }),
         invitationForYou('w-own', { workspaceName: 'Own', member: true }),
       ]),
       accept: servedAcceptance('w-beta'),
@@ -1714,6 +1717,7 @@ describe('SetupWorkspaceApp', () => {
     ).toEqual([
       'BBetaInvited by Ada Park · as an adminDeclineJoin',
       'AAcmeInvited by Grace HopperDeclineJoin',
+      'GGammaInvited by SomeoneDeclineJoin',
       'DDocs Teamdocs-team · Anyone at inkeep.testJoin',
     ]);
     expect(
@@ -1735,7 +1739,9 @@ describe('SetupWorkspaceApp', () => {
   test('lists files shared with you above the workspaces you can join, and Open accepts one and opens the file', async () => {
     const calls = signedIn({
       invitationsList: servedInvitations([invitationForYou('w-beta', { workspaceName: 'Beta' })]),
-      fileInvitationsList: servedFileInvitations([fileInvitationForYou()]),
+      fileInvitationsList: servedFileInvitations([
+        fileInvitationForYou({ invitedBy: UNNAMED_INVITER }),
+      ]),
       accept: servedFileAcceptance('/northwind/plans/~/Q4%20roadmap'),
     });
     renderSetup();
@@ -1747,7 +1753,7 @@ describe('SetupWorkspaceApp', () => {
       within(shared)
         .getAllByTestId('file-invitation-for-you')
         .map((row) => row.textContent),
-    ).toEqual(['Q4 roadmapShared by Ada Park · NorthwindGuestOpen']);
+    ).toEqual(['Q4 roadmapShared by Someone · NorthwindGuestOpen']);
     expect(
       shared.compareDocumentPosition(await screen.findByTestId('join-workspaces')) &
         Node.DOCUMENT_POSITION_FOLLOWING,

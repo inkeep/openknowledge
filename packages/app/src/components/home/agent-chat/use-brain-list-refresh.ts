@@ -4,7 +4,7 @@ import { type AgentThreadClient, useAgentThreadClient } from '@/lib/acp/thread-c
 import { readAgain } from '@/lib/data/read-again';
 import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
 
-const WORKSPACE_BRAIN_LIST = JSON.stringify(['brains', 'list']);
+const WORKSPACE_BRAIN_LIST = JSON.stringify(['workspaces', 'brains', 'list']);
 
 function isWorkspaceBrainList({ queryKey }: Query): boolean {
   return queryKey.some((part) => JSON.stringify(part) === WORKSPACE_BRAIN_LIST);

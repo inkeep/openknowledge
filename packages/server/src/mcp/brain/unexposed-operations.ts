@@ -59,6 +59,10 @@ export const UNEXPOSED_OPERATIONS: Readonly<Record<string, UnexposedOperation>> 
   workspaces_brainAliases_preview: appOnly(
     'the apps and folder sync suggest an available alias before creating a brain',
   ),
+  workspaces_brains_list: {
+    exposure: 'own-tool-shape',
+    reason: 'The brains list operation dispatches here when workspaceId is present.',
+  },
   workspaces_brains_get: {
     exposure: 'own-tool-shape',
     reason:
@@ -91,6 +95,9 @@ export const UNEXPOSED_OPERATIONS: Readonly<Record<string, UnexposedOperation>> 
   workspaces_trial_update: BILLING,
   workspaces_companyDomains_approve: ADMIN,
   workspaces_companyDomains_remove: ADMIN,
+  workspaces_guests_list: ADMIN,
+  workspaces_guests_get: ADMIN,
+  workspaces_guests_remove: ADMIN,
   workspaces_members_update: ADMIN,
   workspaces_members_remove: ADMIN,
   invitations_get: appOnly('read by the invitation page before anyone signs in'),

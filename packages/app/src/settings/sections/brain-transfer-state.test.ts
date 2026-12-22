@@ -78,6 +78,7 @@ describe('a preview this version cannot fully read', () => {
   const read = {
     brainId: 'b1',
     workspaceId: 'ws_target',
+    guestImpacts: [],
     preview: 'p1',
   };
 

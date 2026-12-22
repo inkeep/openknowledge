@@ -47,6 +47,12 @@ export const manageMembers = workspace.action({
     'invite Admins, resend or revoke invitations, and change roles or remove Members and Admins. Only Owners can grant, change or remove an Owner role',
 });
 
+export const manageWorkspaceGuests = workspace.action({
+  permission: AUTHZ.workspace.manageWorkspaceGuests,
+  blockedWhen: [],
+  limitedBy: [],
+  description: 'list and remove Guests in this workspace',
+});
 export const manageCompanyDomains = workspace.action({
   permission: AUTHZ.workspace.manageCompanyDomains,
   blockedWhen: [WORKSPACE_RULE.isWorkspacePersonal],
@@ -63,6 +69,7 @@ export const viewAdmin = workspace.action({
 });
 
 export const UNREPORTED_WORKSPACE_PERMISSIONS = {
+  inviteBrainGuests: 'Inviting a Guest also requires sharing permission on the selected brain.',
   discover: 'Seeing the workspace at all; a reply about it already says so.',
   manageBrains: 'Managing brains you hold no grant on, which brain replies report per brain.',
   removeOwners: 'A second permission some member changes need, which member rows will report.',
@@ -76,5 +83,6 @@ export const WORKSPACE_ACTION_REGISTRY = defineWorkspaceActions(UNREPORTED_WORKS
   deleteWorkspace,
   manageMembers,
   manageCompanyDomains,
+  manageWorkspaceGuests,
   viewAdmin,
 ]);

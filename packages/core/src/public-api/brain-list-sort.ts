@@ -1,5 +1,19 @@
 import { sortableList } from './list-sort.ts';
 
+export const DISCOVERY_SORT = sortableList({
+  fields: {
+    createdAt: { means: 'creation time.', backedBy: ['createdAt'] },
+    lastOpenedAt: {
+      means: 'your last open, never-opened last either way.',
+      backedBy: ['lastOpenedAt'],
+    },
+  },
+  defaultField: 'createdAt',
+  defaultOrder: 'desc',
+  tieBreak: 'id',
+  ties: 'Ties by ID.',
+});
+
 export const BRAIN_LIST_SORT = sortableList({
   fields: {
     createdAt: { means: 'creation time.', backedBy: ['createdAt'] },

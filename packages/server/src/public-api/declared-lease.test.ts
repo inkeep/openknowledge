@@ -58,7 +58,6 @@ function leaseOf(procedure: (typeof procedures)[number]['procedure']) {
 }
 
 const BRAIN_WRITES_WITHOUT_A_LEASE: Record<string, string> = {
-  'brains.create': 'served by the control plane, which checks the workspace action',
   'brains.documents.access.remove': 'removing your own direct role needs only can_view',
   'brains.members.remove': 'served by the control plane through the member row guard',
   'brains.members.update': 'served by the control plane through the member row guard',

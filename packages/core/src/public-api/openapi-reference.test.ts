@@ -529,7 +529,7 @@ describe('the API reference view of the published /v1 document', () => {
     expect(imports).toHaveLength(5);
     for (const model of ['FileTransferImportRegister', 'FileTransferImportReceipt'])
       expect(at(contract, 'components', 'schemas', model)).toBeDefined();
-    const create = contractOperations.get('brains_create') as Json;
+    const create = contractOperations.get('workspaces_brains_create') as Json;
     const body = ['requestBody', 'content', 'application/json', 'schema', 'properties'];
     expect(at(create, ...body, 'contentSource')).toMatchObject({ const: 'local_import' });
     expect(at(create, 'x-openknowledge', 'mcp', 'omit')).toEqual(['contentSource']);
@@ -547,10 +547,13 @@ describe('the API reference view of the published /v1 document', () => {
           /^(FileTransferImport|Import(Problem|Receipt|Manifest))/.test(name),
         ),
       ).toEqual([]);
-      const created = operations.get('brains_create') as Json;
+      const created = operations.get('workspaces_brains_create') as Json;
       expect(at(created, ...body, 'name')).toBeDefined();
       expect(at(created, ...body)).not.toHaveProperty('contentSource');
-      expect(at(created, 'x-openknowledge', 'mcp')).toEqual({ summary: expect.any(String) });
+      expect(at(created, 'x-openknowledge', 'mcp')).toEqual({
+        op: 'create',
+        summary: expect.any(String),
+      });
       expect(
         JSON.stringify(document).match(
           /contentSource|local_import|openknowledge-skill-file|Importing a brain|Import receipt|#tag\/import/g,

@@ -23,10 +23,10 @@ import {
 } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
 import { isCloudFolderUnsafeLocation } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
+  BrainFieldsSchema,
   cloudBrainApiAddress,
   createPublicApiClient,
   onlyCloudBrain,
-  workspaceIdentity,
 } from '@inkeep/openknowledge-core/public-api';
 import {
   atomicWriteFileSync,
@@ -709,6 +709,8 @@ export function folderBrainDiscovery(discovered: DiscoverBrainResult): FolderBra
   return discovered.ancestorPromoted ? 'inside-project' : 'project-root';
 }
 
+const folderWorkspace = BrainFieldsSchema.pick({ workspaceId: true, workspaceName: true });
+
 export function startHostSync(options: HostSyncOptions): HostSync {
   const { paths, log } = options;
   const forked = new Map<number, string>();
@@ -842,16 +844,16 @@ export function startHostSync(options: HostSyncOptions): HostSync {
           headers,
         });
         const signal = AbortSignal.timeout(10_000);
-        const [brain, workspaces] = await Promise.all([
-          api.brains.get({ brainId: address.projectId }, { signal }),
-          api.workspaces.list({ limit: 100 }, { signal }),
-        ]);
-        const { workspaceId } = onlyCloudBrain(brain);
-        const workspace = workspaces.items
-          .map(workspaceIdentity)
-          .find((item) => item?.id === workspaceId);
-        if (workspace === undefined) throw new FolderWorkspaceUnavailableError();
-        return { origin: address.origin, workspaceId: workspace.id, name: workspace.name };
+        const brain = onlyCloudBrain(
+          await api.brains.get({ brainId: address.projectId }, { signal }),
+        );
+        const workspace = folderWorkspace.safeParse(brain);
+        if (!workspace.success) throw new FolderWorkspaceUnavailableError();
+        return {
+          origin: address.origin,
+          workspaceId: workspace.data.workspaceId,
+          name: workspace.data.workspaceName,
+        };
       },
     },
     folderCreation: {

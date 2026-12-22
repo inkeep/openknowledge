@@ -944,6 +944,7 @@ interface NamedBranch extends ErrorBranch {
       readonly code?: { readonly enum?: readonly string[] };
       readonly data?: {
         readonly properties?: {
+          readonly etag?: unknown;
           readonly resource?: {
             readonly enum?: readonly string[];
             readonly [OPEN_ENUM_KEY]?: readonly string[];
@@ -971,12 +972,15 @@ function responseNames(status: string, response: Record<string, unknown>) {
   const content = (response.content ?? {}) as Record<string, { schema?: Record<string, unknown> }>;
   const names = new Set<string>();
   const resources = new Set<string>();
+  let currentEtag = false;
   for (const media of Object.values(content)) {
     const schema = media.schema ?? {};
     const branches = (schema.oneOf ?? schema.anyOf ?? [schema]) as readonly NamedBranch[];
     for (const name of branches.flatMap(branchModelNames)) names.add(name);
     for (const branch of branches) {
-      const resource = branch.allOf?.[1]?.properties?.data?.properties?.resource;
+      const fields = branch.allOf?.[1]?.properties?.data?.properties;
+      if (fields?.etag !== undefined) currentEtag = true;
+      const resource = fields?.resource;
       for (const value of resource?.enum ?? resource?.[OPEN_ENUM_KEY] ?? []) resources.add(value);
     }
   }
@@ -992,6 +996,7 @@ function responseNames(status: string, response: Record<string, unknown>) {
     .filter((name) => !base.startsWith(name))
     .map((name) => `${base}With${name}`);
   if (resources.size) variants.unshift(`${[...resources].map(pascalName).join('Or')}${base}`);
+  if (currentEtag) variants.push(`${base}WithCurrentEtag`);
   return { base, variants };
 }
 

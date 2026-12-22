@@ -4,13 +4,12 @@ import { DocumentGrantEtagSchema } from './document-access.ts';
 import { FileEntryLocatorSchema, StableDocumentIdSchema } from './file-entry.ts';
 import { IncludeTotalCountSchema, ListTotalCountSchema } from './list-count.ts';
 import {
+  brainWorkspaceFields,
   CursorSchema,
   NextCursorSchema,
   PAGE_PAGINATION,
   pageLimitSchema,
-  UserSchema,
-  WorkspaceFieldsSchema,
-  WorkspaceIdSchema,
+  VisibleUserSchema,
 } from './schemas.ts';
 import { timestampSchema } from './timestamps.ts';
 
@@ -30,7 +29,7 @@ const SharedDocumentSchema = z
       description:
         'Current filename without folders. Markdown documents omit the extension. Text documents include it.',
     }),
-    sharedBy: UserSchema.nullable().meta({
+    sharedBy: VisibleUserSchema.nullable().meta({
       description:
         'Who shared the document, or `null` if the original record lacks this information.',
     }),
@@ -38,16 +37,7 @@ const SharedDocumentSchema = z
     createdAt: timestampSchema(
       'When this share was created, equal to `sharedAt`; sharing the document again while this share is active keeps it.',
     ),
-    workspace: z
-      .object({
-        workspaceId: WorkspaceIdSchema,
-        alias: WorkspaceFieldsSchema.shape.alias,
-        name: WorkspaceFieldsSchema.shape.name,
-      })
-      .meta({
-        description:
-          'Workspace containing the document. A direct share does not grant membership. `workspaces_list` excludes workspaces where you’re only a Guest.',
-      }),
+    ...brainWorkspaceFields,
     url: z.url().meta({
       description:
         'Browser link to the shared document. Use it as returned; opening it requires active access.',

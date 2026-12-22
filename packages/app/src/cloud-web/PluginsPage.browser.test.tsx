@@ -561,6 +561,9 @@ function serveCloudDecks(endpoint: LocalEndpointStandIn) {
   const brain = {
     id: brainId,
     workspaceId: 'wsp_acme',
+    workspaceAlias: 'acme',
+    workspaceName: 'Acme',
+    workspaceStanding: 'member' as const,
     name: 'Decks',
     alias: 'decks',
     description: '',
@@ -602,7 +605,7 @@ function serveCloudDecks(endpoint: LocalEndpointStandIn) {
   }));
   endpoint.answerCloud('workspaces.brains.get', () => Response.json(brain));
   endpoint.answerCloud('brains.get', () => Response.json(brain));
-  endpoint.answerCloud('brains.list', () => ({ items: [], nextCursor: null }));
+  endpoint.answerCloud('workspaces.brains.list', () => ({ items: [], nextCursor: null }));
   endpoint.answerCloud('me.brains.markOpened', () => ({
     brainId,
     lastOpenedAt: '2026-11-17T12:00:00Z',

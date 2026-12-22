@@ -31,6 +31,9 @@ const member: BrainAccessClassification = {
   brain: {
     id: brainId,
     workspaceId: '33333333-2222-4333-8444-555555555555',
+    workspaceAlias: 'acme',
+    workspaceName: 'Acme',
+    workspaceStanding: 'member' as const,
     name: 'Roadmap',
     alias: 'roadmap',
     description: '',
@@ -55,6 +58,9 @@ const settingUp: BrainAccessClassification = {
   brain: {
     id: brainId,
     workspaceId: '33333333-2222-4333-8444-555555555555',
+    workspaceAlias: 'acme',
+    workspaceName: 'Acme',
+    workspaceStanding: 'member' as const,
     name: 'Roadmap',
     alias: 'roadmap',
     description: '',

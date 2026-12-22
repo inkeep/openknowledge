@@ -76,6 +76,8 @@ test('lists local folder brains by short and qualified name', async () => {
   const { client, alpha, beta } = await bridge();
   const listed = await client.callTool({ name: 'brains', arguments: {} });
   expect(listed.structuredContent).toEqual({
+    complete: true,
+    nextCursor: null,
     brains: [
       {
         id: alpha.projectId,
@@ -116,6 +118,8 @@ test.each(['brains', 'projects'])(
     cleanups.push(() => client.close());
 
     expect((await client.callTool({ name: 'brains', arguments: {} })).structuredContent).toEqual({
+      complete: true,
+      nextCursor: null,
       brains: [
         {
           id: alpha.projectId,

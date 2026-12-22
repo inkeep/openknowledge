@@ -1,5 +1,7 @@
 import { colorFromSeed, HUMAN_COLORS } from '@inkeep/openknowledge-core';
+import { UNKNOWN_MENTIONED_USER } from '@inkeep/openknowledge-core/comments-api';
 import { describe, expect, test } from 'vitest';
+import { presenceDisplayName } from './identity/principal-resolver.ts';
 import { stampHumanAwarenessStates } from './presence-awareness.ts';
 
 describe('stampHumanAwarenessStates', () => {
@@ -227,5 +229,25 @@ describe('stampHumanAwarenessStates', () => {
       lastActiveAt: 7,
       user: { principalId: 'principal-1' },
     });
+  });
+
+  test('masks email-shaped and missing names in presence so guests never see teammate addresses', () => {
+    expect(presenceDisplayName({ displayName: 'Ada Lovelace' })).toBe('Ada Lovelace');
+    expect(presenceDisplayName({ displayName: 'ada@acme.test' })).toBe(UNKNOWN_MENTIONED_USER);
+    expect(presenceDisplayName({ displayName: 'Ada <ada@acme.test>' })).toBe(
+      UNKNOWN_MENTIONED_USER,
+    );
+    expect(presenceDisplayName({ displayName: '   ' })).toBe(UNKNOWN_MENTIONED_USER);
+    expect(presenceDisplayName({})).toBe(UNKNOWN_MENTIONED_USER);
+
+    const states = new Map<number, Record<string, unknown>>([
+      [101, { user: { type: 'human', name: 'Forged' } }],
+    ]);
+    stampHumanAwarenessStates(states, {
+      principalId: 'principal-1',
+      displayName: presenceDisplayName({ displayName: 'ada@acme.test' }),
+      tabSessionId: 'tab-1',
+    });
+    expect(states.get(101)?.user).toMatchObject({ name: UNKNOWN_MENTIONED_USER });
   });
 });

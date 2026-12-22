@@ -158,7 +158,7 @@ describe('public API client', () => {
     await client.me.get();
     await rejection(client.brains.get({ brainId: 'handbook' }));
     await rejection(client.brains.members.list({ brainId: 'handbook' }));
-    await rejection(client.brains.list({ workspaceId: 'acme' }));
+    await rejection(client.workspaces.brains.list({ workspaceId: 'acme' }));
     expect(seen).toEqual([
       'https://app.example.test/v1/me',
       'https://app.example.test/v1/workspaces/acme%20corp/brains/handbook',
@@ -237,7 +237,7 @@ describe('public API client validation', () => {
         validation,
       });
 
-      const error = await rejection(api.brains.list({ workspaceId: '' }));
+      const error = await rejection(api.workspaces.brains.list({ workspaceId: '' }));
 
       expect(error).toMatchObject({ code: 'BAD_REQUEST', message: 'Input validation failed' });
       expect(fetchSpy).not.toHaveBeenCalled();
@@ -773,6 +773,9 @@ const brain = {
   id: BRAIN_ONE,
   kind: 'cloud',
   workspaceId: 'workspace',
+  workspaceAlias: 'workspace',
+  workspaceName: 'Workspace',
+  workspaceStanding: 'member',
   name: 'One',
   alias: 'one',
   description: '',
@@ -811,7 +814,7 @@ describe('discovery response validation', () => {
       origin: 'https://example.test',
       fetch: async () => Response.json(body),
     });
-    await expect(api.brains.list({ workspaceId: 'workspace' })).rejects.toMatchObject({
+    await expect(api.workspaces.brains.list({ workspaceId: 'workspace' })).rejects.toMatchObject({
       code: 'INTERNAL_SERVER_ERROR',
       message: 'Output validation failed',
     });
@@ -825,7 +828,7 @@ describe('discovery response validation', () => {
       origin: 'https://example.test',
       fetch: async () => Response.json({ items: [future], nextCursor: null }),
     });
-    expect(await api.brains.list({ workspaceId: 'workspace' })).toEqual({
+    expect(await api.workspaces.brains.list({ workspaceId: 'workspace' })).toEqual({
       items: [future],
       nextCursor: null,
     });
@@ -843,7 +846,7 @@ describe('discovery response validation', () => {
           future: true,
         }),
     });
-    expect(await api.brains.list({ workspaceId: 'workspace' })).toEqual({
+    expect(await api.workspaces.brains.list({ workspaceId: 'workspace' })).toEqual({
       items: [brain],
       nextCursor: null,
     });
@@ -861,7 +864,7 @@ describe('discovery response validation', () => {
 
   it('fills a list row that sends no id or storage with brainId and cloud', async () => {
     expect(
-      await answering({ items: [previousRow], nextCursor: null }).brains.list({
+      await answering({ items: [previousRow], nextCursor: null }).workspaces.brains.list({
         workspaceId: 'workspace',
       }),
     ).toEqual({ items: [brain], nextCursor: null });
@@ -901,7 +904,7 @@ describe('discovery response validation', () => {
           { status: 403 },
         ),
     });
-    await expect(api.brains.list({ workspaceId: 'workspace' })).rejects.toMatchObject({
+    await expect(api.workspaces.brains.list({ workspaceId: 'workspace' })).rejects.toMatchObject({
       code: 'FORBIDDEN',
       message: 'No access',
       data: { requestId: 'request-one' },
@@ -918,7 +921,7 @@ describe('discovery response validation', () => {
         throw error;
       },
     });
-    await expect(api.brains.list({ workspaceId: 'workspace' })).rejects.toBe(error);
+    await expect(api.workspaces.brains.list({ workspaceId: 'workspace' })).rejects.toBe(error);
   });
 });
 
@@ -1223,7 +1226,7 @@ describe('public API pagination', () => {
       },
     });
     const items = [];
-    for await (const item of paginate(api.brains.list, { workspaceId: 'workspace' }))
+    for await (const item of paginate(api.workspaces.brains.list, { workspaceId: 'workspace' }))
       items.push(item.id);
     expect(items).toEqual([BRAIN_ONE, BRAIN_TWO]);
     expect(seen).toEqual(['first', 'a/b +?']);
@@ -1241,7 +1244,9 @@ describe('public API pagination', () => {
       fetch: async () => Response.json({ items: [], nextCursor: cursors[calls++] }),
     });
     const consume = async () => {
-      for await (const _item of paginate(api.brains.list, { workspaceId: 'workspace' })) {
+      for await (const _item of paginate(api.workspaces.brains.list, {
+        workspaceId: 'workspace',
+      })) {
       }
     };
     await expect(consume()).rejects.toThrow('The API repeated a page cursor.');

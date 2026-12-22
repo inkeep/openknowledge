@@ -4,6 +4,7 @@ import {
 } from '@inkeep/openknowledge-core/client-version';
 import { cloudMcpUrl } from '@inkeep/openknowledge-core/cloud-constants';
 import { currentDesktopProduct } from '@inkeep/openknowledge-core/constants/product';
+import { isPublicApiAnswerObject } from '@inkeep/openknowledge-core/public-api';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { currentErrorName, withUnlistedCodeNote } from '../shared/previous-names.ts';
 import { FederatedBrainError } from './errors.ts';
@@ -95,6 +96,9 @@ export function parseCloudBrains(
     if (!('id' in entry) || typeof entry.id !== 'string') return [cloudBrain(qualified)];
     const project = {
       ...cloudBrain(qualified),
+      ...('workspaceStanding' in entry && typeof entry.workspaceStanding === 'string'
+        ? { workspaceStanding: entry.workspaceStanding }
+        : {}),
       projectId: entry.id,
       ...('displayName' in entry && typeof entry.displayName === 'string'
         ? { displayName: entry.displayName }
@@ -112,11 +116,39 @@ export function parseCloudBrains(
   return { projects, byProjectId: byBrainId };
 }
 
+export async function readCloudBrainPages(
+  read: (cursor: string | undefined, signal: AbortSignal) => Promise<CallToolResult>,
+  pageSignal: () => AbortSignal,
+): Promise<CallToolResult> {
+  const seen = new Set<string>();
+  const rows: unknown[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const reply = await read(cursor, pageSignal());
+    const content = reply.structuredContent;
+    if (!isPublicApiAnswerObject(content) || !Array.isArray(content.brains)) return reply;
+    rows.push(...content.brains);
+    const next = content.nextCursor;
+    if (typeof next !== 'string' && content.complete !== false)
+      return cursor === undefined
+        ? reply
+        : { ...reply, structuredContent: { ...content, brains: rows } };
+    if (typeof next !== 'string' || !next || seen.has(next) || content.complete === true)
+      throw new FederatedBrainError({
+        code: 'api-unreadable',
+        message: 'The Cloud brain list returned an invalid continuation.',
+        retryable: false,
+      });
+    seen.add(next);
+    cursor = next;
+  }
+}
+
 export function requestCloudBrainList(
   send: (request: Request) => Promise<Response>,
   credential: { readonly resource: string; readonly token: string },
   connectionType: ConnectionType,
-  signal: AbortSignal,
+  pageSignal: () => AbortSignal,
   {
     boundedErrors = false,
     refusedMessage = `Cloud refused this computer’s sign-in (HTTP 401). Open ${currentDesktopProduct().productName} and sign in, then retry.`,
@@ -130,20 +162,26 @@ export function requestCloudBrainList(
   } = {},
 ) {
   const unavailable = () => toolError('cloud-unavailable', `${LIST_UNREADABLE} ${LIST_NEXT}`, true);
-  return forwardToolCall(
-    send,
-    cloudMcpUrl(credential.resource),
-    { authorization: `Bearer ${credential.token}`, [CONNECTION_TYPE_HEADER]: connectionType },
-    {
-      tool: 'brains',
-      readOnly: true,
-      arguments: {},
-      client: undefined,
-      signal,
-      ...(identity === undefined ? {} : { identity }),
-    },
-    unavailable,
-    boundedErrors ? () => toolError('cloud-sign-in-refused', refusedMessage, true) : unavailable,
-    { boundedErrors, updateAdvice },
+  return readCloudBrainPages(
+    (cursor, signal) =>
+      forwardToolCall(
+        send,
+        cloudMcpUrl(credential.resource),
+        { authorization: `Bearer ${credential.token}`, [CONNECTION_TYPE_HEADER]: connectionType },
+        {
+          tool: 'brains',
+          readOnly: true,
+          arguments: cursor === undefined ? {} : { op: { kind: 'list', cursor } },
+          client: undefined,
+          signal,
+          ...(identity === undefined ? {} : { identity }),
+        },
+        unavailable,
+        boundedErrors
+          ? () => toolError('cloud-sign-in-refused', refusedMessage, true)
+          : unavailable,
+        { boundedErrors, updateAdvice },
+      ),
+    pageSignal,
   );
 }

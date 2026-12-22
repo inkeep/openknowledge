@@ -39,7 +39,6 @@ function cloud(home: string, accountOrigin: string) {
   let online = true;
   let currentAlias = 'notes';
   let brainAnswer: (() => Promise<Response>) | undefined;
-  let pagedWorkspaces = false;
   const workspace = {
     id: 'workspace-lab',
     name: 'Lab',
@@ -76,16 +75,13 @@ function cloud(home: string, accountOrigin: string) {
     issuer: accountOrigin,
     keyringService: 'synthetic',
   };
-  const otherWorkspace = {
-    ...workspace,
-    workspaceId: 'workspace-other',
-    name: 'Other',
-    alias: 'other',
-  };
   const detail = () =>
     ({
       id: holder,
       workspaceId: workspace.id,
+      workspaceName: workspace.name,
+      workspaceAlias: workspace.alias,
+      workspaceStanding: 'guest',
       alias: currentAlias,
       description: '',
       name: 'Notes',
@@ -112,15 +108,6 @@ function cloud(home: string, accountOrigin: string) {
   vi.stubGlobal('fetch', async (input: Parameters<typeof fetch>[0]) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (!online) throw new TypeError('Cloud unavailable');
-    if (url.origin === accountOrigin && url.pathname === '/v1/workspaces') {
-      const cursor = url.searchParams.get('cursor');
-      if (!pagedWorkspaces && cursor === null)
-        return Response.json({ items: [workspace], nextCursor: null });
-      if (pagedWorkspaces && cursor === null)
-        return Response.json({ items: [otherWorkspace], nextCursor: 'page-2' });
-      if (pagedWorkspaces && cursor === 'page-2')
-        return Response.json({ items: [{ ...workspace, kind: 'organization' }], nextCursor: null });
-    }
     const brainPath = /^\/v1\/(?:workspaces\/(lab|workspace-lab)\/)?brains\/([^/]+)$/.exec(
       url.pathname,
     );
@@ -144,9 +131,6 @@ function cloud(home: string, accountOrigin: string) {
   return {
     lookup,
     detail,
-    pageWorkspaces() {
-      pagedWorkspaces = true;
-    },
     async rename() {
       currentAlias = 'renamed-notes';
       expect(await lookup()).toMatchObject({ id: secondId, alias: currentAlias });
@@ -445,9 +429,8 @@ test('off refuses a name whose Cloud service address names another bound brain',
   await expectBothStillOn(f);
 });
 
-test('a scoped name selects its folder even for an unfamiliar workspace on a later page', async () => {
+test('a guest selects a folder by qualified name without reading the workspace directory', async () => {
   const f = fixture();
-  f.remote.pageWorkspaces();
   expect(await f.cli(['status'], qualified)).toMatchObject({
     code: 0,
     body: { brainUrl: secondUrl, folder: f.second, sync: 'on' },

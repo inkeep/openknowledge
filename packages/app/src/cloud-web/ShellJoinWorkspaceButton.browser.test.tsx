@@ -36,7 +36,10 @@ const SHARED_FROM_REVIEW_CREW = {
   etag: '"grant_1"',
   sharedAt: '2026-11-03T14:29:52.642Z',
   createdAt: '2026-11-03T14:29:52.642Z',
-  workspace: REVIEW_CREW,
+  workspaceId: REVIEW_CREW.workspaceId,
+  workspaceAlias: REVIEW_CREW.alias,
+  workspaceName: REVIEW_CREW.name,
+  workspaceStanding: 'guest' as const,
   url: 'https://example.com/review-crew/handbook/~/guides/pricing-faq.md',
 };
 
@@ -53,7 +56,10 @@ const SHARED_FROM_OTHER = {
   ...SHARED_FROM_REVIEW_CREW,
   id: '00000000-0000-4000-8000-000000000022',
   brainId: '2b1e2c34-5d6f-4a8b-9c0d-1e2f3a4b5c71',
-  workspace: OTHER,
+  workspaceId: OTHER.workspaceId,
+  workspaceAlias: OTHER.alias,
+  workspaceName: OTHER.name,
+  workspaceStanding: 'guest' as const,
   url: 'https://example.com/other/handbook/~/guides/pricing-faq.md',
 };
 

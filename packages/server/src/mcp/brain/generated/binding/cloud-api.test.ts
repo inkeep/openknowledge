@@ -159,12 +159,14 @@ describe('federated API tools', () => {
       'create_local',
       'delete',
       'get',
+      'get_my_access',
       'leave',
       'list',
       'preview_transfer',
       'sync_folder',
       'transfer',
       'update',
+      'update_my_access',
     ]);
     expect(kinds('members')).toEqual([
       'add',
@@ -179,6 +181,7 @@ describe('federated API tools', () => {
     expect(kinds('invitations')).toEqual([
       'accept_my',
       'create',
+      'create_brain',
       'decline_my',
       'delete',
       'get',
@@ -187,6 +190,7 @@ describe('federated API tools', () => {
       'list_my',
       'resend',
       'update',
+      'update_brain',
     ]);
     expect(kinds('shared_with_me')).toEqual([
       'find_replace_content',
@@ -373,6 +377,9 @@ describe('federated API tools', () => {
       id: wine.id,
       kind: 'cloud',
       workspaceId: 'acme',
+      workspaceAlias: 'acme',
+      workspaceName: 'Acme',
+      workspaceStanding: 'member',
       name: 'Wine',
       alias: 'wine',
       description: '',
@@ -414,7 +421,7 @@ describe('federated API tools', () => {
     expect(listed.structuredContent).toEqual(page);
     expect(hosted.calls.map(({ path, input }) => ({ path, input }))).toEqual([
       {
-        path: ['brains', 'list'],
+        path: ['workspaces', 'brains', 'list'],
         input: { workspaceId: 'acme', includeUsage: true },
       },
     ]);
@@ -428,6 +435,8 @@ describe('federated API tools', () => {
       },
     });
     expect(everyBrain.structuredContent).toMatchObject({
+      complete: true,
+      nextCursor: null,
       brains: [{ name: 'wine', qualifiedName: 'acme/wine' }],
     });
   });
@@ -446,11 +455,13 @@ describe('federated API tools', () => {
       arguments: { op: { kind: 'list' } },
     });
 
-    expect(Object.keys(branch(listed, 'list')?.properties ?? {})).toEqual(['kind']);
+    expect(Object.keys(branch(listed, 'list')?.properties ?? {})).toEqual(['kind', 'cursor']);
     expect(branch(listed, 'list')?.description).not.toContain('workspaceId');
     expect(refused.isError).toBe(true);
     expect(JSON.stringify(refused.content)).toContain('workspaceId');
     expect(everyBrain.structuredContent).toMatchObject({
+      complete: true,
+      nextCursor: null,
       brains: [{ name: 'wine', qualifiedName: 'acme/wine' }],
     });
   });
@@ -515,6 +526,7 @@ describe('federated API tools', () => {
   test('let an agent undo a member change, sending params, query and body where the API reads them', async () => {
     const userId = 'user_2';
     const member = {
+      kind: 'member',
       user: { id: userId, name: 'Member', email: 'member@example.test', image: null },
       role: 'editor',
       etag: '"role-4"',
@@ -1148,6 +1160,8 @@ describe('federated API tools', () => {
     });
 
     const expected = {
+      complete: true,
+      nextCursor: null,
       brains: [{ id: wine.id, name: 'wine', displayName: 'wine', qualifiedName: 'acme/wine' }],
     };
     expect(listed.structuredContent).toEqual(expected);
@@ -1165,6 +1179,8 @@ describe('federated API tools', () => {
     });
 
     expect(named.structuredContent).toEqual({
+      complete: true,
+      nextCursor: null,
       brains: [
         {
           id: wine.id,

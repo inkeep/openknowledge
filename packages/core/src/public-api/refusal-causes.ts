@@ -263,11 +263,12 @@ export const REFUSAL_CAUSES = {
       id: 'RecipientIsGuest',
       description: 'The recipient is already a Guest of this brain.',
       meaning:
-        'This email belongs to a Guest who accepted a document invitation in this brain. Pass `userId` to `brains_documents_access_add` to share the document directly. No invitation was sent.',
+        'This email belongs to a Guest who accepted an invitation in this brain. Pass `userId` to `brains_documents_access_add` to share a document directly, or to `brains_members_update` to change their role in the brain. No invitation was sent.',
     },
     {
       userId: z.string().min(1).meta({
-        description: 'Guest’s user ID for `brains_documents_access_add`.',
+        description:
+          'Guest’s user ID for `brains_documents_access_add` or `brains_members_update`.',
       }),
     },
   ),

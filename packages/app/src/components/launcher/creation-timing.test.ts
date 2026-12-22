@@ -72,7 +72,8 @@ function heldServer() {
   const create = Promise.withResolvers<{ id: string; alias: string }>();
   const status = Promise.withResolvers<{ kind: 'cloud'; status: string }>();
   const api = {
-    brains: { create: () => create.promise, get: () => status.promise },
+    workspaces: { brains: { create: () => create.promise } },
+    brains: { get: () => status.promise },
   } as unknown as PublicApiClient;
   return { api, create, status };
 }

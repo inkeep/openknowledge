@@ -233,10 +233,11 @@ export const CONTROL_PLANE_CAUSES = {
     status: 409,
     retryable: false,
     summary:
-      'The recipient is already a workspace Guest. Pass `userId` to `brains_documents_access_add` to share the document directly. No invitation was sent.',
+      'The recipient is already a Guest. Pass `userId` to `brains_documents_access_add` to share a document directly, or to `brains_members_update` to change their role in a brain. No invitation was sent.',
     data: {
       userId: z.string().min(1).meta({
-        description: 'The Guest’s user ID for `brains_documents_access_add`.',
+        description:
+          'The Guest’s user ID for `brains_documents_access_add` or `brains_members_update`.',
       }),
     },
     legacyReason: 'recipient_is_guest',

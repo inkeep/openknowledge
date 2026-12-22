@@ -11,7 +11,7 @@ import type { KnownWorkspace } from '@/lib/data/settings-reads';
 import { readLandedSince, type ServerReadOrder } from './query-client';
 
 type WorkspaceCapabilities = KnownWorkspace['capabilities'];
-type ListedBrain = PublicApiOutputs['brains']['list']['items'][number];
+type ListedBrain = PublicApiOutputs['workspaces']['brains']['list']['items'][number];
 
 export interface SoleOwnedBrain {
   readonly brainId: string;

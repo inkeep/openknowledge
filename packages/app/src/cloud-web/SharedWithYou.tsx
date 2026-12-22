@@ -46,7 +46,7 @@ function SharedFileCard({ file }: { file: SharedFile }) {
   const target = sharedFileTarget(file.url);
   if (target === null) return null;
   const when = timeAgo(file.sharedAt, i18n.locale, now) ?? '';
-  const sharer = file.sharedBy === null ? null : renderEntityName(file.sharedBy.name);
+  const sharer = file.sharedBy?.name ? renderEntityName(file.sharedBy.name) : null;
   return (
     <BrainCard
       name={file.title}

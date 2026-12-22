@@ -409,6 +409,9 @@ function teamPlansRecord() {
     kind: 'cloud' as const,
     id: BRAIN_ID,
     workspaceId: 'wsp_acme',
+    workspaceAlias: 'acme',
+    workspaceName: 'Acme',
+    workspaceStanding: 'member' as const,
     name: 'Team plans',
     alias: 'team-plans',
     description: '',
@@ -629,6 +632,9 @@ async function openDuringInitialSelection(
         kind: 'cloud' as const,
         id: BRAIN_ID,
         workspaceId: 'wsp_acme',
+        workspaceAlias: 'acme',
+        workspaceName: 'Acme',
+        workspaceStanding: 'member' as const,
         name: 'Team plans',
         alias: 'team-plans',
         description: '',
@@ -660,7 +666,7 @@ async function openDuringInitialSelection(
         brainId: BRAIN_ID,
         lastOpenedAt: '2026-11-17T12:00:00Z',
       }));
-      endpoint.answerCloud('brains.list', () => ({ items: [], nextCursor: null }));
+      endpoint.answerCloud('workspaces.brains.list', () => ({ items: [], nextCursor: null }));
       const documentPaths = [
         selection === 'readme' ? 'README.md' : 'before-kill.md',
         'plans/q4 review.md',
@@ -772,6 +778,9 @@ test('Back during the save for a Cloud link keeps the page the reader returned t
     return {
       id: otherBrainId,
       workspaceId: 'wsp_acme',
+      workspaceAlias: 'acme',
+      workspaceName: 'Acme',
+      workspaceStanding: 'member' as const,
       name: 'Other brain',
       alias: 'other-brain',
       description: '',

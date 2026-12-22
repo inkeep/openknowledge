@@ -689,6 +689,41 @@ describe('the public OpenAPI document after a later release', () => {
     expect(accepts(receipt)).toBe(false);
   });
 
+  it('keeps a future brain member identifiable only through the shared user object', async () => {
+    const document = await freshPublicApiDocument();
+    const schemas = document.components?.schemas ?? {};
+    const entry = sampleOf(schemas.UnknownBrainMember, schemas);
+    if (!isRecord(entry)) throw new Error('Expected a member record');
+    const accepts = compiler(document)({ $ref: '#/components/schemas/BrainMember' });
+    const user = { id: 'usr_0123456789ab', name: 'Jordan', image: null };
+    expect(accepts({ ...entry, kind: 'partner', user })).toBe(true);
+    for (const field of ['id', 'name', 'image'])
+      expect(accepts({ ...entry, kind: 'partner', user: { ...user, [field]: undefined } })).toBe(
+        false,
+      );
+    for (const name of [
+      'GuestBrainMember',
+      'WorkspaceBrainMember',
+      'UnknownBrainMember',
+      'WorkspaceGuest',
+    ]) {
+      const schema = schemas[name];
+      expect(schema).not.toHaveProperty('properties.id');
+      expect(schema).not.toHaveProperty('properties.effectiveRole');
+    }
+  });
+  it('requires the shared user fields for a later kind of document access', async () => {
+    const accepts = compiler(await freshPublicApiDocument())({
+      $ref: '#/components/schemas/DocumentAccessEntry',
+    });
+    const entry = { kind: 'partner', accessFrom: 'document', direct: null, role: 'viewer' };
+    const user = { id: 'usr_0123456789ab', name: 'Jordan', image: null };
+    expect(accepts({ ...entry, user })).toBe(true);
+    expect(accepts(entry)).toBe(false);
+    for (const field of ['id', 'name', 'image'])
+      expect(accepts({ ...entry, user: { ...user, [field]: undefined } }), field).toBe(false);
+  });
+
   it('requires the ID, path and creation time of a file of a later kind', async () => {
     const document = await freshPublicApiDocument();
     const file = compiler(document)({ $ref: '#/components/schemas/FileEntry' });

@@ -43,11 +43,12 @@ export function settingsKeys(accountId: string) {
     workspace: (workspaceId: string) => readKey(accountId, ['workspaces', 'get'], { workspaceId }),
     workspaceUsage: (workspaceId: string) =>
       readKey(accountId, ['workspaces', 'get'], { workspaceId, includeUsage: true }),
-    brains: (workspaceId: string) => readKey(accountId, ['brains', 'list'], { workspaceId }),
+    brains: (workspaceId: string) =>
+      readKey(accountId, ['workspaces', 'brains', 'list'], { workspaceId }),
     workspaceBrainUsage: (workspaceId: string) =>
-      readKey(accountId, ['brains', 'list'], { workspaceId, includeUsage: true }),
+      readKey(accountId, ['workspaces', 'brains', 'list'], { workspaceId, includeUsage: true }),
     lastOpenedReadyBrain: (workspaceId: string) =>
-      readKey(accountId, ['brains', 'list'], {
+      readKey(accountId, ['workspaces', 'brains', 'list'], {
         workspaceId,
         sortBy: 'lastOpenedAt',
         sortOrder: 'desc',
@@ -55,7 +56,7 @@ export function settingsKeys(accountId: string) {
         until: 'ready-or-never-opened',
       }),
     largestBrains: (workspaceId: string, sortBy: BrainBytesSort = 'size') =>
-      readKey(accountId, ['brains', 'list'], {
+      readKey(accountId, ['workspaces', 'brains', 'list'], {
         workspaceId,
         includeUsage: true,
         sortBy,
@@ -63,7 +64,8 @@ export function settingsKeys(accountId: string) {
       }),
     workspaceMemberLists: () => readKey(accountId, ['workspaces', 'members', 'list']),
     brainMemberLists: () => readKey(accountId, ['members', 'list']),
-    workspaceBrainUsageLists: () => readKey(accountId, ['brains', 'list'], { includeUsage: true }),
+    workspaceBrainUsageLists: () =>
+      readKey(accountId, ['workspaces', 'brains', 'list'], { includeUsage: true }),
     workspaceActiveMembers: (workspaceId: string) =>
       readKey(accountId, ['workspaces', 'members', 'list'], { workspaceId, status: 'active' }),
     workspaceRoster: (workspaceId: string) =>
@@ -81,7 +83,7 @@ export function settingsKeys(accountId: string) {
       readKey(accountId, ['brains', 'invitations', 'list'], { brainId }),
     workspaceCompanyDomains: (workspaceId: string) =>
       readKey(accountId, ['workspaces', 'companyDomains', 'list'], { workspaceId }),
-    brainLists: () => readKey(accountId, ['brains', 'list']),
+    brainLists: () => readKey(accountId, ['workspaces', 'brains', 'list']),
     brainDetails: () => readKey(accountId, ['brains', 'get']),
     brainMembers: (brainId: string) => readKey(accountId, ['members', 'list'], { brainId }),
     brainSitePages: (brainId: string) =>

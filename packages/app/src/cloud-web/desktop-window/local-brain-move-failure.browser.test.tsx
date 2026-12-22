@@ -308,7 +308,10 @@ async function startNoteMove(source: Awaited<ReturnType<typeof sourceWindow>>) {
     brainId: BRAIN_ID,
     lastOpenedAt: '2026-12-04T12:00:00Z',
   }));
-  shell.endpoint.answerCloud('brains.list', () => ({ items: [record], nextCursor: null }));
+  shell.endpoint.answerCloud('workspaces.brains.list', () => ({
+    items: [record],
+    nextCursor: null,
+  }));
   await page.getByRole('link', { name: /^note Edited/ }).click();
   await expect.element(page.getByText('Source note', { exact: true })).toBeVisible();
   await source.startMove();

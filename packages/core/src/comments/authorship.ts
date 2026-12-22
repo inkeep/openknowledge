@@ -1,7 +1,5 @@
-import type { User } from '../public-api/schemas.ts';
-
 interface CreditedComment {
-  readonly createdBy: User | null;
+  readonly createdBy: { readonly id: string } | null;
 }
 
 export function isCommentAuthor(comment: CreditedComment, principalId: string): boolean {

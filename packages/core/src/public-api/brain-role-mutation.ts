@@ -8,6 +8,7 @@ export type BrainRoleMutation =
   | { kind: 'add'; members: readonly BrainRoleAssignment[] }
   | { kind: 'update'; userId: string; role: BrainRole }
   | { kind: 'remove'; userId: string }
+  | { kind: 'self_demote'; userId: string; role: 'viewer' }
   | { kind: 'leave'; userId: string };
 
 export function brainRoleMutationPermission(
@@ -16,6 +17,7 @@ export function brainRoleMutationPermission(
 ): BrainActionPermission {
   const heldBy = (userId: string) => current.find((entry) => entry.userId === userId)?.role;
   switch (mutation.kind) {
+    case 'self_demote':
     case 'leave':
       return 'can_view';
     case 'add':
@@ -38,6 +40,7 @@ export function brainRoleMutationActions(
 ): BrainAction[] {
   const managesOwners = brainRoleMutationPermission(current, mutation) === 'can_manage_owners';
   switch (mutation.kind) {
+    case 'self_demote':
     case 'leave':
       return [];
     case 'add':

@@ -122,6 +122,9 @@ async function mount(fromMember = false) {
     brain: {
       id: access.brainId,
       workspaceId: access.workspaceId,
+      workspaceAlias: 'team',
+      workspaceName: 'Team',
+      workspaceStanding: 'member' as const,
       name: 'Project',
       alias: 'project',
       description: '',

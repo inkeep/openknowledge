@@ -577,7 +577,7 @@ function OpenToEveryoneDialog({
             )}
           </span>
           <span className="block">
-            <Trans>Guests still see only the files shared with them.</Trans>
+            <Trans>Guests still see only what's shared with them.</Trans>
           </span>
         </>
       }
@@ -975,7 +975,10 @@ function PeopleWithAccess({
               person={{
                 userId: confirming.member.user.id,
                 memberEtag: confirming.member.etag,
-                name: confirming.member.user.name || confirming.member.user.email,
+                name:
+                  confirming.member.user.name ||
+                  confirming.member.user.email ||
+                  confirming.member.user.id,
               }}
               finalFocus={() => returnFocus(confirming.returnTo)}
               closed={closed}
@@ -991,7 +994,9 @@ function PeopleWithAccess({
             />
           )}
         </Confirmation>
-        {shown.some((member) => isRaisedRole(member.role, people.workspaceEdits)) ? (
+        {shown.some(
+          (member) => member.kind === 'member' && isRaisedRole(member.role, people.workspaceEdits),
+        ) ? (
           <ViewerHasNoEffectNote workspaceName={people.workspaceName} marked />
         ) : null}
       </section>
@@ -1009,6 +1014,10 @@ interface RowConfirmation {
   readonly confirm: RowConfirm;
   readonly member: BrainMember;
   readonly returnTo: RefObject<HTMLButtonElement | null>;
+}
+
+function losesAccessWithRole(people: PeopleContext, member: BrainMember): boolean {
+  return people.audience === 'restricted' || member.kind !== 'member';
 }
 
 function MemberControls({
@@ -1031,9 +1040,10 @@ function MemberControls({
   const trigger = useRef<HTMLButtonElement>(null);
   const actionsTrigger = useRef<HTMLButtonElement>(null);
   const [explainingLeave, setExplainingLeave] = useState(false);
-  const name = member.user.name || member.user.email;
-  const roleName = roleLabel(shownRole(member.role, people.workspaceEdits));
-  const raised = isRaisedRole(member.role, people.workspaceEdits);
+  const name = member.user.name || member.user.email || member.user.id;
+  const inherited = member.kind === 'member' && people.workspaceEdits;
+  const roleName = roleLabel(shownRole(member.role, inherited));
+  const raised = isRaisedRole(member.role, inherited);
   const { workspaceName } = people;
   const capabilities = readMemberCapabilities(member.capabilities);
   const canChangeRole = can(capabilities, 'changeRole');
@@ -1115,15 +1125,13 @@ function MemberControls({
                         key={role}
                         value={role}
                         closeOnClick
-                        disabled={
-                          people.readProblem || pending || isRaisedRole(role, people.workspaceEdits)
-                        }
+                        disabled={people.readProblem || pending || isRaisedRole(role, inherited)}
                       >
                         {roleLabel(role)}
                       </DropdownMenuRadioItem>
                     ))}
                   </DropdownMenuRadioGroup>
-                  {people.workspaceEdits ? (
+                  {inherited ? (
                     <ViewerHasNoEffectNote
                       workspaceName={workspaceName}
                       marked={false}
@@ -1177,7 +1185,7 @@ function MemberControls({
                       confirm({ kind: 'remove' }, actionsTrigger);
                     }}
                   >
-                    {people.audience === 'restricted' ? (
+                    {losesAccessWithRole(people, member) ? (
                       <Trans>Remove from brain</Trans>
                     ) : (
                       <Trans>Remove role</Trans>
@@ -1292,7 +1300,7 @@ function OwnRoleDialog({
   const roleLabel = useBrainRoleLabel();
   const failureMessage = useActionFailure();
   const lostBrain = useLostBrain(people);
-  const name = member.user.name || member.user.email;
+  const name = member.user.name || member.user.email || member.user.id;
   const { brainName } = people;
   const role = roleLabel(to);
   const change = useMutation({
@@ -1418,14 +1426,14 @@ function RemoveDialog({
   const { t } = useLingui();
   const failureMessage = useActionFailure();
   const lostBrain = useLostBrain(people);
-  const name = member.user.name || member.user.email;
+  const name = member.user.name || member.user.email || member.user.id;
   const { brainName, workspaceName } = people;
-  const restricted = people.audience === 'restricted';
+  const losesAccess = losesAccessWithRole(people, member);
   const removedMember = useRef(false);
   const removed = () => {
     removedMember.current = true;
     toast.show({
-      title: restricted
+      title: losesAccess
         ? renderLocalizedMessage(msg({ message: '{name} removed' }), {
             name: renderEntityName(name),
           })
@@ -1451,7 +1459,7 @@ function RemoveDialog({
   return (
     <ConfirmationDialogContent
       title={
-        restricted
+        losesAccess
           ? renderLocalizedMessage(msg({ message: 'Remove {name} from {brainName}?' }), {
               name: renderEntityName(name),
               brainName: renderEntityName(brainName),
@@ -1461,14 +1469,14 @@ function RemoveDialog({
             })
       }
       description={
-        restricted
+        losesAccess
           ? t`They lose access to it.`
           : renderLocalizedMessage(
               msg({ message: 'They keep Editor access as a member of {workspaceName}.' }),
               { workspaceName: renderEntityName(workspaceName) },
             )
       }
-      action={restricted ? t`Remove` : t`Remove role`}
+      action={losesAccess ? t`Remove` : t`Remove role`}
       pendingAction={t`Removing`}
       destructive
       available={people.accessReady && !isOutdatedBrainAction(removal.error)}

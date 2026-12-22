@@ -14,7 +14,7 @@ export function invitationAnswerMessage(
   cause: InvitationAnswerFailure,
 ): ProseMessage | null {
   const name = invitation.workspaceName;
-  const inviter = invitation.invitedBy.name;
+  const inviter = invitation.invitedBy.name || t`Someone`;
   switch (cause) {
     case 'unusable':
       return action === 'join'
@@ -103,7 +103,7 @@ export function fileInvitationOpenMessage(
   cause: FileInvitationOpenFailure,
 ): ProseMessage | null {
   const file = invitation.documentTitle;
-  const inviter = invitation.invitedBy.name;
+  const inviter = invitation.invitedBy.name || t`Someone`;
   switch (cause) {
     case 'signed-out':
       return null;

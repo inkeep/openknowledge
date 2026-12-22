@@ -179,29 +179,26 @@ function workspaceItem(
   };
 }
 
-test("a workspace's alias is read from the page that lists it, without waiting on the pages after it", async () => {
-  let pages = 0;
+test('the Guest workspace alias comes from the brain even without directory access', async () => {
+  const reads: string[] = [];
   const cloud = folderSyncCloud({
     origin: 'https://cloud.example',
     token: 'synthetic-token',
     signInCode: 'cloud-cli-sign-in-required',
-    fetch: async () => {
-      pages += 1;
-      if (pages > 1) throw new TypeError('the next page is unreachable');
+    fetch: async (input) => {
+      reads.push(new URL(input instanceof Request ? input.url : String(input)).pathname);
       return Response.json({
-        items: [
-          workspaceItem('ws-other', []),
-          { ...workspaceItem('ws-target', [], 'target-slug'), kind: 'organization' },
-        ],
-        nextCursor: 'next',
+        ...brainRead('ready'),
+        workspaceStanding: 'guest',
+        workspaceAlias: 'target-slug',
       });
     },
   });
-  expect(await cloud.workspaceAlias('ws-target')).toEqual({
+  expect(await cloud.brain('brn_notes')).toMatchObject({
     kind: 'answered',
-    value: 'target-slug',
+    value: { workspaceAlias: 'target-slug' },
   });
-  expect(pages).toBe(1);
+  expect(reads).toEqual(['/v1/brains/brn_notes']);
 });
 
 test('a workspace can hold a new brain only when Cloud lets this account create brains in it, and one that is only full says so', async () => {
@@ -237,6 +234,9 @@ function brainRead(status: string) {
     id: 'brn_notes',
     brainId: 'brn_notes',
     workspaceId: 'ws1',
+    workspaceAlias: 'acme',
+    workspaceName: 'Acme',
+    workspaceStanding: 'member',
     name: 'Notes',
     alias: status === 'failed' ? 'brn_notes' : 'notes',
     description: '',
@@ -289,6 +289,9 @@ test.for([
         Response.json({
           brainId: 'b1',
           workspaceId: 'ws1',
+          workspaceAlias: 'acme',
+          workspaceName: 'Acme',
+          workspaceStanding: 'member',
           name: 'Notes',
           alias: 'notes',
           description: '',

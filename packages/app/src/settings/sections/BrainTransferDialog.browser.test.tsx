@@ -735,6 +735,7 @@ describe('Transfer to another workspace: refusals and destinations', () => {
       brainId: DOCS.brainId,
       workspaceId: GLOBEX,
       audience: 'restricted',
+      guestImpacts: [],
       preview: 'preview-with-unknown-kind',
       affected: ['keeps_role', 'loses_guest_access'],
     });

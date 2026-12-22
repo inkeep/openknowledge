@@ -79,6 +79,20 @@ describe('shareAudienceOf', () => {
 });
 
 describe('shareRows', () => {
+  test('a Guest Viewer keeps Viewer in a brain the workspace can edit, where a member is raised', () => {
+    const viewer = { accessFrom: 'brain', role: 'viewer', direct: null } as const;
+    const rows = shareRows(
+      access('team', [person('gus', { ...viewer, kind: 'guest' }), person('meg', viewer)]),
+      [],
+      null,
+      true,
+    );
+    expect(rows).toMatchObject([
+      { userId: 'gus', role: 'viewer', raised: false },
+      { userId: 'meg', role: 'viewer', raised: true },
+    ]);
+  });
+
   test('orders owners, then brain people, then added people, then pending invites, and hides the workspace audience', () => {
     const rows = shareRows(
       access('team', [

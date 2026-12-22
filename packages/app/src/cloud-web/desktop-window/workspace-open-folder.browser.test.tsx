@@ -131,7 +131,9 @@ async function folderWindow({
       endpoint.answerCloud('workspaces.list', () =>
         Response.json({ items: workspaces, nextCursor: null }),
       );
-      endpoint.answerCloud('brains.list', () => Response.json({ items: [], nextCursor: null }));
+      endpoint.answerCloud('workspaces.brains.list', () =>
+        Response.json({ items: [], nextCursor: null }),
+      );
       const tripJournal = () =>
         Response.json(
           cloudBrainAnswer({

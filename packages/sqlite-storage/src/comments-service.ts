@@ -37,6 +37,8 @@ import {
   assertBrainMutationAuthority,
   type BrainActionAuthority,
   isBrainStorageFullError,
+  visibleContributor,
+  visibleCredit,
 } from '@inkeep/openknowledge-server/storage-runtime';
 import { hashCommentBody, PRESERVE_ORIGINAL_BODY_HASH } from './comment-body.ts';
 import {
@@ -183,9 +185,11 @@ function creditOf(
   members: CommentMembers,
   mentionScope: CommentMentionScope,
 ): WriterCredit {
-  return presentCredit(stored, {
-    personOf: (userId) => recordedUser(tx, userId, members, mentionScope),
-  });
+  return visibleCredit(
+    presentCredit(stored, {
+      personOf: (userId) => recordedUser(tx, userId, members, mentionScope),
+    }),
+  );
 }
 
 function decodeListedThread(row: unknown) {
@@ -328,7 +332,7 @@ function decodeMessage(
   return {
     ...message,
     resolvedDocuments: [...documents].map(([target, value]) => ({ target, ...value })),
-    resolvedMentions: [...people.values()],
+    resolvedMentions: [...people.values()].map(visibleContributor),
   };
 }
 
@@ -700,8 +704,7 @@ function createScopedCommentsService(
         : mentionable;
       return {
         mentionable,
-        isMember: (principalId) =>
-          mentionable.has(principalId) && (listed?.has(principalId) ?? false),
+        isMember: (principalId) => listed?.has(principalId) ?? false,
       };
     };
 

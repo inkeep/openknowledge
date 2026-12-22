@@ -179,6 +179,10 @@
     "rules": ["get-has-id"],
     "reason": "Answers `WorkspaceCompanyDomain`, the record `workspaces_companyDomains_list` lists, which is named by its `domain`, with no `id`. Listed when this operation was added."
   },
+  "public workspaces_guests_get": {
+    "rules": ["get-has-id"],
+    "reason": "A WorkspaceGuest identifies the person by user.id. A grant set has no separate id."
+  },
   "public workspaces_members_get": {
     "rules": ["get-has-id"],
     "reason": "A `WorkspaceMember` identifies the person by `user.id`. The membership has no separate `id`."

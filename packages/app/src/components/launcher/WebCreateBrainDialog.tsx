@@ -71,7 +71,10 @@ import {
   unfinishedCreationAlias,
 } from './web-launcher-data';
 
-const CREATE_DESCRIPTION_RULE = operationTextRule(publicApiContract.brains.create, 'description');
+const CREATE_DESCRIPTION_RULE = operationTextRule(
+  publicApiContract.workspaces.brains.create,
+  'description',
+);
 
 export interface AcceptedWebCreation extends AcceptedCreation {
   readonly workspace: CatalogWorkspace;

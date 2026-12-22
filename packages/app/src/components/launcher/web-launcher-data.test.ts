@@ -50,6 +50,9 @@ const brainBody = (status: string) => ({
   kind: 'cloud',
   id: 'p',
   workspaceId: 'o1',
+  workspaceAlias: workspace.alias,
+  workspaceName: workspace.name,
+  workspaceStanding: 'member',
   name: 'Brain',
   alias: status === 'failed' ? 'p' : 'brain',
   description: '',
@@ -146,7 +149,10 @@ describe('createCloudBrain', () => {
       alias: 'team-wiki',
       status: 'pending',
     }));
-    const result = await creating(api({ brains: { create, get } }), 'Team Wiki');
+    const result = await creating(
+      api({ workspaces: { brains: { create } }, brains: { get } }),
+      'Team Wiki',
+    );
     expect(result).toEqual({ ok: true, alias: 'team-wiki' });
     expect(create).toHaveBeenCalledWith(
       {
@@ -252,14 +258,18 @@ describe('createCloudBrain', () => {
     let waited = 0;
     const result = await creating(
       api({
+        workspaces: {
+          brains: {
+            create: async () => ({
+              kind: 'cloud',
+              id: 'p',
+              brainId: 'p',
+              alias: 'long-setup',
+              status: 'pending',
+            }),
+          },
+        },
         brains: {
-          create: async () => ({
-            kind: 'cloud',
-            id: 'p',
-            brainId: 'p',
-            alias: 'long-setup',
-            status: 'pending',
-          }),
           get: async () => {
             reads += 1;
             return { kind: 'cloud', status: reads > threeHoursOfReads ? 'failed' : 'pending' };

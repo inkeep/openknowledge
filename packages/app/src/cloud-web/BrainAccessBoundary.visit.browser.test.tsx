@@ -40,6 +40,9 @@ function member(brain: typeof ROADMAP): BrainAccessClassification {
     brain: {
       id: brain.brainId,
       workspaceId: brain.workspaceId,
+      workspaceAlias: WORKSPACE.alias,
+      workspaceName: WORKSPACE.name,
+      workspaceStanding: 'member' as const,
       name: brain.name,
       alias: brain.alias,
       description: '',

@@ -468,6 +468,41 @@ export const UserSchema = z
 
 export type User = z.infer<typeof UserSchema>;
 
+export const VisibleUserSchema = UserSchema.extend({
+  email: z.string().nullable().meta({ description: 'Account email, or null when it is private.' }),
+}).meta({ id: 'VisibleUser', description: 'A person whose email may be hidden from you.' });
+export type VisibleUser = z.infer<typeof VisibleUserSchema>;
+
+export function isEmailShapedName(name: string): boolean {
+  return /\S+@\S+/.test(name);
+}
+
+export function visibleUser(
+  person: VisibleUser,
+  viewerStanding: 'member' | 'guest' | 'none',
+  relationship: 'self' | 'member' | 'accepted' | 'other',
+): VisibleUser {
+  const visible =
+    relationship === 'self' ||
+    (viewerStanding === 'member' && (relationship === 'member' || relationship === 'accepted'));
+  return {
+    id: person.id,
+    image: person.image,
+    name: !visible && isEmailShapedName(person.name) ? '' : person.name,
+    email: visible ? person.email : null,
+  };
+}
+
+export const brainWorkspaceFields = {
+  workspaceId: WorkspaceIdSchema,
+  workspaceAlias: WorkspaceFieldsSchema.shape.alias,
+  workspaceName: WorkspaceFieldsSchema.shape.name,
+  workspaceStanding: responseEnum(['member', 'guest'], {
+    description:
+      'Your relationship to the workspace. Guests can open only what was shared with them.',
+  }),
+};
+
 export const ActorSchema = z
   .object({
     name: z.string().meta({
@@ -484,7 +519,7 @@ export type Actor = z.infer<typeof ActorSchema>;
 
 export const WriterCreditSchema = z
   .object({
-    createdBy: UserSchema.nullable().meta({
+    createdBy: VisibleUserSchema.nullable().meta({
       description:
         'Person credited with the change, or `null` for an automatic change or a missing author.',
     }),
@@ -500,7 +535,7 @@ export const WriterCreditSchema = z
 
 export type WriterCredit = z.infer<typeof WriterCreditSchema>;
 
-export const BrainOwnersSchema = z.array(UserSchema).meta({
+export const BrainOwnersSchema = z.array(VisibleUserSchema).meta({
   description:
     'Current Owners. Can be empty if the last Owner left the workspace. For a newly created brain with status `pending`, check `brains_get` after setup.',
 });
@@ -668,6 +703,62 @@ export const WorkspaceMemberRemovedSchema = WorkspaceMemberSchema.extend({
     'The removed member, as `workspaces_members_get` returns them, and any brains where you became an Owner.',
 });
 
+const workspaceGuestGrantFields = {
+  brainId: BrainIdSchema.meta({ description: 'Brain containing the grant.' }),
+};
+const workspaceGuestRole = { description: 'The direct role assigned to the Guest.' };
+const WorkspaceGuestGrantSchema = responseUnion(
+  z.discriminatedUnion('kind', [
+    z
+      .object({
+        kind: z.literal('brain').meta({ description: 'Access to a whole brain.' }),
+        ...workspaceGuestGrantFields,
+        role: responseEnum(['viewer', 'editor'], workspaceGuestRole),
+      })
+      .meta({ id: 'WorkspaceGuestBrainGrant', description: 'A direct brain role.' }),
+    z
+      .object({
+        kind: z.literal('document').meta({ description: 'Access to one document.' }),
+        ...workspaceGuestGrantFields,
+        role: responseEnum(['viewer'], workspaceGuestRole),
+        documentId: ResourceIdSchemas.document.meta({ description: 'The shared document.' }),
+      })
+      .meta({
+        id: 'WorkspaceGuestDocumentGrant',
+        description: 'A document shared directly with this Guest.',
+      }),
+  ]),
+  { id: 'WorkspaceGuestGrant', description: 'A grant on a brain or document you can open.' },
+);
+export const WorkspaceGuestSchema = z
+  .object({
+    user: VisibleUserSchema,
+    brainCount: z.int().nonnegative().meta({
+      description: 'Total number of direct brain roles, including brains you cannot open.',
+    }),
+    documentCount: z.int().nonnegative().meta({
+      description: 'Total number of direct document shares, including documents you cannot open.',
+    }),
+    etag: accessEtagSchema(
+      'Identifies the complete grant set, including hidden grants. Send this as ifMatch to remove all access.',
+    ),
+    grants: z.array(WorkspaceGuestGrantSchema).optional().meta({
+      description:
+        'Direct grants for resources you can open. Returned only with includeGrants=true.',
+    }),
+  })
+  .meta({
+    id: 'WorkspaceGuest',
+    description: 'A Guest with access to one or more brains or documents in this workspace.',
+  });
+export const WorkspaceGuestPageSchema = z.object({
+  items: z.array(WorkspaceGuestSchema).meta({ description: 'Guests on this page.' }),
+  nextCursor: NextCursorSchema,
+  totalCount: ListTotalCountSchema,
+});
+export const WorkspaceGuestIfMatchSchema = accessEtagSchema(
+  'The Guest’s grant set etag, including the double quotes. A change returns 412.',
+);
 export const WorkspaceMemberPageSchema = z.object({
   items: z.array(WorkspaceMemberSchema).meta({ description: 'The people on this page.' }),
   nextCursor: NextCursorSchema,
@@ -716,7 +807,7 @@ const WORKSPACE_INVITATION_STATUSES = [
 
 const invitationStatusMeta = {
   description:
-    'Invitation state: `pending` (acceptable), `accepted`, `declined` (workspace invitations only), `canceled` (cause not given), or `expired` (unanswered past `expiresAt`). Joining another way can mark it `accepted` without its role or brains, or leave it `pending`.',
+    'Invitation state: `pending` (acceptable), `accepted`, `declined` (workspace and brain invitations only), `canceled` (cause not given), or `expired` (unanswered past `expiresAt`). Joining another way can mark it `accepted` without its role or brains, or leave it `pending`.',
 };
 
 const WorkspaceInvitationStatusSchema = passthroughResponseEnum(
@@ -812,7 +903,7 @@ export const InvitationCreationRefusalSchema = refusalDataSchema({
     already_invited: 'managers get its `invitationId` to resend.',
     recipient_is_member: 'change their access instead.',
     recipient_is_guest:
-      'share with `brains_documents_access_add` and their `userId`; failed invitations count toward `guest_lookups`.',
+      'share a document with `brains_documents_access_add` or change their role with `brains_members_update`, using their `userId`; failed invitations count toward `guest_lookups`.',
   },
 });
 
@@ -937,6 +1028,18 @@ export const InvitationEmailDeliverySchema = responseEnum(INVITATION_EMAIL_DELIV
 
 const workspaceInvitationKindDescription = 'Always `workspace`: a workspace membership invitation.';
 
+const brainInvitationKind = z
+  .literal('brain')
+  .meta({ description: 'An invitation to one brain without workspace membership.' });
+const guestBrainRole = responseEnum(['viewer', 'editor'], {
+  description: 'The direct brain role offered on acceptance.',
+});
+export const GuestBrainRoleInput = z
+  .enum(['viewer', 'editor'])
+  .meta({ description: 'Guest access to read or edit this brain.' });
+const invitationTermsEtag = accessEtagSchema(
+  'Identifies the current offer. Send as ifMatch after reviewing the role and brain.',
+);
 const documentInvitationKindDescription = 'Always `document`: a document-only access invitation.';
 
 const FileInvitationManagementSchema = z
@@ -957,7 +1060,7 @@ const FileInvitationManagementSchema = z
     description: 'A document invitation managed through the unified invitation API.',
   });
 
-const InvitedBySchema = UserSchema.meta({
+const InvitedBySchema = VisibleUserSchema.meta({
   description: 'The person who most recently sent, resent or changed the invitation.',
 });
 
@@ -992,12 +1095,28 @@ const SentDocumentInvitationSchema = FileInvitationManagementSchema.extend({
   description: 'A document invitation, as the workspace that sent it sees it.',
 });
 
+export const SentBrainInvitationSchema = SentWorkspaceInvitationSchema.omit({ brains: true })
+  .extend({
+    kind: brainInvitationKind,
+    brainId: BrainIdSchema,
+    role: guestBrainRole,
+    etag: invitationTermsEtag,
+  })
+  .meta({
+    id: 'SentBrainInvitation',
+    description: 'An invitation to one brain, as the sender sees it.',
+  });
+
 export const SentInvitationSchema = responseUnion(
-  z.discriminatedUnion('kind', [SentWorkspaceInvitationSchema, SentDocumentInvitationSchema]),
+  z.discriminatedUnion('kind', [
+    SentWorkspaceInvitationSchema,
+    SentBrainInvitationSchema,
+    SentDocumentInvitationSchema,
+  ]),
   {
     id: 'SentInvitation',
     description:
-      'An invitation the workspace sent, to the workspace or to one document. `kind` says which. Keep invitations of unfamiliar kinds without offering actions for them.',
+      'An invitation the workspace sent, to the workspace, a brain or a document. `kind` says which. Keep invitations of unfamiliar kinds without offering actions for them.',
   },
 );
 
@@ -1020,9 +1139,17 @@ const DocumentInvitationCreationSchema = SentDocumentInvitationSchema.extend({
   emailDelivery: InvitationEmailDeliverySchema,
 }).meta({ id: 'DocumentInvitationCreation', description: 'A new or resent document invitation.' });
 
+export const BrainInvitationCreationSchema = SentBrainInvitationSchema.extend({
+  invitationUrl: DocumentInvitationCreationSchema.shape.invitationUrl,
+  emailDelivery: InvitationEmailDeliverySchema,
+}).meta({
+  id: 'BrainInvitationCreation',
+  description: 'A new or resent Guest invitation to a brain.',
+});
 const IssuedInvitationSchema = z.discriminatedUnion('kind', [
   WorkspaceInvitationCreationSchema,
   DocumentInvitationCreationSchema,
+  BrainInvitationCreationSchema,
 ]);
 
 export const InvitationCreationSchema = responseUnion(IssuedInvitationSchema, {
@@ -1037,8 +1164,8 @@ export const InvitationResendSchema = responseUnion(IssuedInvitationSchema, {
     'The resent invitation and its email outcome. Save the invitation link if present. Later reads omit it.',
 });
 
-export const InvitationKindSchema = z.enum(['workspace', 'document', 'all']).meta({
-  description: 'Workspace membership, document-only access, or both kinds.',
+export const InvitationKindSchema = z.enum(['workspace', 'brain', 'document', 'all']).meta({
+  description: 'Filter by workspace, brain or document. Defaults to all kinds.',
 });
 export const InvitationListFilterShape = {
   kind: InvitationKindSchema.optional(),
@@ -1059,6 +1186,18 @@ export const WorkspaceInvitationCreationInputSchema = z.strictObject({
 });
 
 export const UnifiedInvitationCreationInputSchema = z.discriminatedUnion('kind', [
+  z
+    .strictObject({
+      workspaceId: WorkspaceRefSchema,
+      kind: brainInvitationKind,
+      brainId: BrainIdOnlySchema,
+      email: InvitationCreationInputShape.email,
+      role: GuestBrainRoleInput,
+    })
+    .meta({
+      id: 'BrainInvitationCreationRequest',
+      description: 'Invite a Guest to one brain by email.',
+    }),
   WorkspaceInvitationCreationInputSchema.meta({
     id: 'WorkspaceInvitationCreationRequest',
     description: 'An invitation to join the workspace, with the role and brains it offers.',
@@ -1086,7 +1225,7 @@ export const InvitationRecipientInputSchema = z.strictObject({
   invitationId: InvitationIdSchema,
   token: z.string().min(32).max(200).optional().meta({
     description:
-      'Private token from the recipient’s email link. Required to view a document invitation.',
+      'Private token from the recipient’s email link. Required to preview a brain or document invitation.',
   }),
 });
 
@@ -1169,6 +1308,30 @@ export const FileInvitationPreviewSchema = z
       'Preview of the document invitation and whether you’re the intended recipient. Excludes the workspace and brain names.',
   });
 
+export const BrainInvitationPreviewSchema = FileInvitationPreviewSchema.omit({
+  documentTitle: true,
+})
+  .extend({
+    kind: brainInvitationKind,
+    role: guestBrainRole,
+    status: WorkspaceInvitationStatusSchema,
+    etag: invitationTermsEtag,
+    brainId: BrainIdSchema,
+    brainName: z
+      .string()
+      .nullable()
+      .meta({ description: `Brain name while the offer is pending, or null. ${EMAIL_NAME_RULE}` }),
+    workspaceName: z
+      .string()
+      .nullable()
+      .meta({
+        description: `Workspace name while the offer is pending, or null. ${EMAIL_NAME_RULE}`,
+      }),
+  })
+  .meta({
+    id: 'BrainInvitationPreview',
+    description: 'The offer named by a private invitation link.',
+  });
 const InvitationWorkspaceAliasSchema = z.string().meta({
   description:
     'Current alias of the inviting workspace, the first segment of its address (`/<workspaceAlias>/...`).',
@@ -1258,18 +1421,40 @@ const DocumentInvitationForYouSchema = z
     description: 'A document invitation addressed to your verified email, as you see it.',
   });
 
+export const BrainInvitationForYouSchema = WorkspaceInvitationForYouSchema.omit({
+  member: true,
+  brains: true,
+})
+  .extend({
+    kind: brainInvitationKind,
+    role: guestBrainRole,
+    brainId: BrainIdSchema,
+    brainName: BrainInvitationPreviewSchema.shape.brainName,
+    brainAlias: DocumentInvitationForYouSchema.shape.brainAlias,
+    etag: invitationTermsEtag,
+  })
+  .meta({
+    id: 'BrainInvitationForYou',
+    description:
+      'One brain offered to your verified account. Acceptance gives your connected agents the same brain access.',
+  });
 export const InvitationForYouSchema = responseUnion(
-  z.discriminatedUnion('kind', [WorkspaceInvitationForYouSchema, DocumentInvitationForYouSchema]),
+  z.discriminatedUnion('kind', [
+    WorkspaceInvitationForYouSchema,
+    BrainInvitationForYouSchema,
+    DocumentInvitationForYouSchema,
+  ]),
   {
     id: 'InvitationForYou',
     description:
-      'An invitation addressed to your verified email, to a workspace or to one document. `kind` says which. Keep invitations of unfamiliar kinds without offering actions for them.',
+      'An invitation addressed to your verified email, to a workspace, a brain or a document. `kind` says which. Keep invitations of unfamiliar kinds without offering actions for them.',
   },
 );
 
 export const AcceptedInvitationForYouSchema = responseUnion(
   z.discriminatedUnion('kind', [
     WorkspaceInvitationForYouSchema,
+    BrainInvitationForYouSchema,
     DocumentInvitationForYouSchema.extend({ url: DocumentInvitationUrlSchema }).meta({
       id: 'AcceptedDocumentInvitationForYou',
       description: 'The accepted document invitation, with the link to open the document.',
@@ -1278,7 +1463,7 @@ export const AcceptedInvitationForYouSchema = responseUnion(
   {
     id: 'AcceptedInvitationForYou',
     description:
-      'The accepted invitation as you see it. A workspace invitation names the workspace you joined in `workspaceId`; a document invitation carries the link to open the document in `url`. Access can take a moment to apply.',
+      'The accepted offer includes workspaceId for membership, brainId for a brain or url for a document. Access can take a moment to apply.',
   },
 );
 
@@ -1353,6 +1538,23 @@ export const BrainTransferEffectSchema = responseEnum(BRAIN_TRANSFER_EFFECTS, {
     'How access changes: `keeps_role` (a destination member), `keeps_documents` (direct shares kept), `loses_access` (direct role lost; Guests are not members), `loses_workspace_access` (inherited access lost) or `loses_documents` (neither a destination member nor a Guest who accepted an invitation to this brain).',
 });
 
+export const BrainTransferGuestImpactSchema = z
+  .object({
+    user: VisibleUserSchema,
+    role: responseEnum(['viewer', 'editor'], { description: 'Current direct Guest role.' }),
+    brainAccessAfter: responseEnum(['none', 'viewer', 'editor'], {
+      description:
+        'Access after transfer, including inherited access. Only destination members retain a direct role.',
+    }),
+    keepsDirectDocuments: z
+      .boolean()
+      .meta({ description: 'Whether the person keeps any direct document shares.' }),
+  })
+  .meta({
+    id: 'BrainTransferGuestImpact',
+    description: 'How moving the brain changes one Guest’s access.',
+  });
+
 export const BrainTransferPreviewSchema = z
   .object({
     brainId: BrainIdSchema,
@@ -1364,15 +1566,18 @@ export const BrainTransferPreviewSchema = z
       description:
         'Pass this value as `preview` to `brains_transfer`. If anyone’s access would differ from the preview, the API returns `PREVIEW_CHANGED`.',
     }),
+    guestImpacts: z
+      .array(BrainTransferGuestImpactSchema)
+      .meta({ description: 'One entry per current Guest with a direct brain role.' }),
     affected: z.array(BrainTransferEffectSchema).max(BRAIN_TRANSFER_EFFECTS.length).meta({
       description:
-        'Each applicable change appears once, in enum order. Check `audience` for inherited access. Transfer closes workspace-wide document shares, cancels pending document invitations and removes this brain from pending workspace invitations, even when `affected` is empty.',
+        'Each applicable change appears once, in enum order. Check `audience` for inherited access. Transfer closes workspace-wide document shares, cancels pending Guest invitations and removes this brain from pending workspace invitations, even when `affected` is empty.',
     }),
   })
   .meta({
     id: 'BrainTransferPreview',
     description:
-      'You remain Owner. Only destination members keep brain roles. They and Guests with accepted document invitations here keep direct shares. Workspace-wide document shares close; pending document invitations cancel; pending workspace invitations lose this brain, even with empty `affected`.',
+      'You remain Owner. Only destination members keep brain roles. They and Guests with accepted document invitations here keep direct shares. Workspace-wide document shares close; pending Guest invitations cancel; pending workspace invitations lose this brain, even with empty `affected`.',
   });
 
 export const BrainLifecycleSchema = PublicBrainMembershipChangeSchema.meta({
@@ -1503,7 +1708,7 @@ export const BrainFieldsSchema = z.object({
     description: BrainAudienceSchema.description,
   }),
   id: BrainIdSchema,
-  workspaceId: WorkspaceIdSchema,
+  ...brainWorkspaceFields,
   name: z.string().meta({ description: 'Brain display name.' }),
   alias: z.string().meta({
     description: 'Brain alias used in URLs.',
@@ -1651,14 +1856,16 @@ export const BrainSchema = readingBrainFrom(
   }),
 );
 
-export const BrainPageSchema = z.object({
-  items: z.array(readingOwnIdFrom('brainId', CloudBrainSchema)).meta({
-    description:
-      'Lists accessible brains in the order `sortBy` and `sortOrder` choose, including your pending creations and reopening Personal workspace entries. Includes Owners and optional usage. Keep paging until `nextCursor` is `null`, even if a page contains fewer than `limit` items.',
-  }),
-  nextCursor: NextCursorSchema,
-  totalCount: ListTotalCountSchema,
-});
+export const BrainPageSchema = z
+  .object({
+    items: z.array(readingOwnIdFrom('brainId', CloudBrainSchema)).meta({
+      description:
+        'Accessible brains in the requested order. Includes Owners and optional usage. Keep paging until `nextCursor` is `null`, even if a page contains fewer than `limit` items.',
+    }),
+    nextCursor: NextCursorSchema,
+    totalCount: ListTotalCountSchema,
+  })
+  .meta({ id: 'BrainPage', description: 'A page of brains you can access.' });
 
 const NotificationIdSchema = z
   .string()
@@ -1782,7 +1989,7 @@ export const NotificationSchema = z
     workspaceId: WorkspaceIdSchema,
     brainId: NotificationBrainIdSchema,
     title: NotificationTitleSchema,
-    createdBy: UserSchema.nullable().meta({
+    createdBy: VisibleUserSchema.nullable().meta({
       description:
         'Person who triggered the notification directly or through an agent. Returns `null` if unknown.',
     }),
@@ -1911,43 +2118,79 @@ export const BrainMemberIfMatchSchema = accessEtagSchema(
   'The `etag` of the direct member row, including the double quotes. A changed or re-granted role returns `412` with the current `etag`. Review the new role before trying again.',
 );
 
-export const BrainMemberSchema = z
-  .object({
-    user: UserSchema,
-    role: responseEnum(BRAIN_ROLES, {
-      description:
-        'Direct role or inherited Editor access, all requiring active workspace membership. Viewers read content, with thread anchors but no comments; Editors also comment, edit and share; Owners also manage Owners and delete the brain.',
-    }),
-    etag: StrongEtagSchema.nullable().meta({
-      description:
-        'Identifies this assignment of the direct role. Send it as `ifMatch` to change or remove the role. A workspace row always returns `null`, even if the person also has a direct role.',
-    }),
-    accessFrom: responseEnum(BRAIN_MEMBER_ACCESS_SOURCES, {
-      description: `Where the person’s access comes from. ${brainMemberAccessSourceMeanings} When both apply, only the direct role appears by default. Use \`accessFrom=workspace\` to see workspace access.`,
-    }),
-    createdAt: z.iso.datetime().nullable().meta({
-      description:
-        'When the member first received their current direct access. Role changes preserve the timestamp. Removing and granting access again resets it. Returns `null` for inherited access or an unknown date.',
-    }),
-    updatedAt: z.iso.datetime().nullable().meta({
-      description:
-        'When the direct role was last assigned or changed. Initially matches `createdAt`. Returns `null` for inherited access or an unknown date.',
-    }),
-    capabilities: BrainMemberCapabilitiesSchema.meta({
-      description:
-        'What you can do to this direct role, even in a read-only workspace; inherited rows give `no_named_role` for both actions. `brains_leave` removes your own role without sharing permission.',
-    }),
-  })
-  .refine(
-    (member) =>
-      (member.accessFrom !== 'brain' || member.etag !== null) &&
-      (member.accessFrom !== 'workspace' || member.etag === null),
-    { path: ['etag'], message: 'Only a direct role has an etag.' },
-  )
-  .meta({
-    id: 'BrainMember',
-    description: 'Member, access source, role and available actions.',
-  });
+const brainMemberFields = {
+  role: responseEnum(BRAIN_ROLES, {
+    description:
+      'Direct role or inherited Editor access. Guests never inherit access. Viewers read content, with thread anchors but no comments; Editors also comment, edit and share; Owners also manage Owners and delete the brain.',
+  }),
+  etag: StrongEtagSchema.nullable().meta({
+    description:
+      'Identifies this assignment of the direct role. Send it as `ifMatch` to change or remove the role. A workspace row always returns `null`, even if the person also has a direct role.',
+  }),
+  accessFrom: responseEnum(BRAIN_MEMBER_ACCESS_SOURCES, {
+    description: `Where the person’s access comes from. ${brainMemberAccessSourceMeanings} When both apply, only the direct role appears by default. Use \`accessFrom=workspace\` to see workspace access.`,
+  }),
+  createdAt: z.iso.datetime().nullable().meta({
+    description:
+      'When the member first received their current direct access. Role changes preserve the timestamp. Removing and granting access again resets it. Returns `null` for inherited access or an unknown date.',
+  }),
+  updatedAt: z.iso.datetime().nullable().meta({
+    description:
+      'When the direct role was last assigned or changed. Initially matches `createdAt`. Returns `null` for inherited access or an unknown date.',
+  }),
+  capabilities: BrainMemberCapabilitiesSchema.meta({
+    description:
+      'What you can do to this direct role, even in a read-only workspace; inherited rows give `no_named_role` for both actions. `brains_leave` removes your own role without sharing permission.',
+  }),
+};
+const validRoleEtag = (entry: { accessFrom: string; etag: string | null }) =>
+  (entry.accessFrom !== 'brain' || entry.etag !== null) &&
+  (entry.accessFrom !== 'workspace' || entry.etag === null);
+const invalidRoleEtag = { path: ['etag'], message: 'Only a direct role has an etag.' };
+export const BrainMemberSchema = responseUnion(
+  z.discriminatedUnion('kind', [
+    z
+      .object({
+        kind: z.literal('member').meta({ description: 'A workspace member.' }),
+        user: UserSchema,
+        ...brainMemberFields,
+      })
+      .refine(validRoleEtag, invalidRoleEtag)
+      .meta({
+        id: 'WorkspaceBrainMember',
+        description: 'A member with direct or inherited brain access.',
+      }),
+    z
+      .object({
+        kind: z.literal('guest').meta({ description: 'A Guest with a direct role.' }),
+        user: VisibleUserSchema,
+        ...brainMemberFields,
+      })
+      .refine(validRoleEtag, invalidRoleEtag)
+      .meta({ id: 'GuestBrainMember', description: 'A Guest with direct brain access.' }),
+  ]),
+  { id: 'BrainMember', description: 'A person’s role in the brain and your available actions.' },
+);
+
+export const BrainMentionCandidatePageSchema = z.object({
+  items: z
+    .array(
+      z
+        .object({
+          user: VisibleUserSchema,
+          mentionToken: z
+            .string()
+            .meta({ description: 'Insert this token into a comment to mention the person.' }),
+        })
+        .meta({
+          id: 'BrainMentionCandidate',
+          description: 'A person who can comment in the brain.',
+        }),
+    )
+    .meta({ description: 'People you can mention.' }),
+  nextCursor: NextCursorSchema,
+  totalCount: ListTotalCountSchema,
+});
 
 export const BrainMembersAddedSchema = z
   .object({

@@ -69,6 +69,9 @@ export function brainAnswerFor(brainId: string, access: Pick<Principal, 'capabil
   return {
     id: brainId,
     kind: 'cloud' as const,
+    workspaceAlias: 'workspace',
+    workspaceName: 'Workspace',
+    workspaceStanding: 'member' as const,
     workspaceId: 'workspace',
     audience: 'team' as const,
     name: 'Brain',

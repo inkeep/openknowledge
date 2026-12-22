@@ -31,6 +31,10 @@ import {
 } from './input.ts';
 import { TOOL_TABLE, type ToolRow, toolRow } from './registry.ts';
 
+type OperationVariant = NonNullable<
+  NonNullable<PublicApiProcedure['meta']['mcp']>['variants']
+>[number];
+
 const FIXED_OUTPUTS: Readonly<Record<string, z.ZodType>> = {
   'workspaces.invitations.create': WorkspaceInvitationCreationSchema,
   'workspaces.invitations.update': SentWorkspaceInvitationSchema,
@@ -107,9 +111,10 @@ export function apiOperation(
   entry: PublicApiProcedure,
   op: string,
   row?: ToolRow,
+  variant?: OperationVariant,
 ): FederatedApiOperation {
   const mcp = entry.meta.mcp;
-  const fixed = fixedInput(entry);
+  const fixed = variant?.fixed ?? fixedInput(entry);
   const declared = operationShape(entry.input, fixed);
   const parts = entry.route.inputStructure === 'detailed' ? detailedParts(declared) : undefined;
   const path = entry.path.join('.');
@@ -126,10 +131,12 @@ export function apiOperation(
   const retired = withoutRetiredFields(mcp?.retired);
   const fit = retired ? (answer: Record<string, unknown>) => budgetFit(retired(answer)) : budgetFit;
   const takesBrain = 'brainId' in shape && !omit.includes('brainId');
-  const output = operationOutputJsonSchema(budgeted?.output ?? hostedOutput(entry));
+  const output = operationOutputJsonSchema(
+    variant?.output ?? budgeted?.output ?? hostedOutput(entry),
+  );
   const answersAppliedAt = output.properties !== undefined && 'appliedAt' in output.properties;
   const fields = { kind: z.literal(op), ...opFields(shape, omit, keyHelp) };
-  const description = mcp?.summary ?? entry.meta.description;
+  const description = variant?.summary ?? mcp?.summary ?? entry.meta.description;
   return {
     op,
     operation: entry,
@@ -165,7 +172,11 @@ function groupApiOperations(
       entry.meta.mcp?.op ?? deriveOpName(entry.route.operationId, row),
       row,
     );
-    byTool.set(row.name, [...(byTool.get(row.name) ?? []), op]);
+    const variants = (entry.meta.mcp?.variants ?? []).map((variant) =>
+      apiOperation(entry, variant.op, row, variant),
+    );
+    const entries = [...(byTool.get(row.name) ?? []), op, ...variants];
+    byTool.set(row.name, entries);
   };
   const rows: readonly ToolRow[] = TOOL_TABLE;
   for (const entry of procedures) {

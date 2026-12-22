@@ -81,6 +81,7 @@ import { formatDecimalByteSize, formatFileSize } from '@inkeep/openknowledge-cor
 import {
   FederatedBrainError,
   isProtectedUploadSource,
+  readCloudBrainPages,
   relayedApiRetryable,
   wasNotSent,
 } from '@inkeep/openknowledge-server/brain-forwarding';
@@ -344,30 +345,33 @@ async function resolveBrainId(
     }
   }
   const { forwardToolCall, toolError } = await loadFederatedTools();
-  const listSignal = lookupSignal();
-  const listed = await forwardToolCall(
-    deps.fetch,
-    cloudMcpUrl(resource),
-    {
-      authorization: `Bearer ${token.token}`,
-      [CONNECTION_TYPE_HEADER]: agentConnectionType(deps.env ?? process.env, 'cli'),
-    },
-    {
-      tool: 'brains',
-      readOnly: true,
-      arguments: {},
-      client: undefined,
-      signal: listSignal,
-    },
-    () => toolError('cloud-unavailable', UNREACHABLE),
-    () =>
-      toolError(
-        'cloud-sign-in-refused',
-        `${CLOUD} refused this computer's sign-in. ${signInHint()}`,
-      ),
-  ).catch(() => undefined);
+  let listSignal = deps.signal;
+  const listed = await readCloudBrainPages((cursor, signal) => {
+    listSignal = signal;
+    return forwardToolCall(
+      deps.fetch,
+      cloudMcpUrl(resource),
+      {
+        authorization: `Bearer ${token.token}`,
+        [CONNECTION_TYPE_HEADER]: agentConnectionType(deps.env ?? process.env, 'cli'),
+      },
+      {
+        tool: 'brains',
+        readOnly: true,
+        arguments: cursor === undefined ? {} : { op: { kind: 'list', cursor } },
+        client: undefined,
+        signal,
+      },
+      () => toolError('cloud-unavailable', UNREACHABLE),
+      () =>
+        toolError(
+          'cloud-sign-in-refused',
+          `${CLOUD} refused this computer's sign-in. ${signInHint()}`,
+        ),
+    );
+  }, lookupSignal).catch(() => undefined);
   if (deps.signal?.aborted) return { ok: false, exit: EXIT.cancelled };
-  if (listSignal.aborted) return failed(operationFailure(listSignal.reason, { effect: 'read' }));
+  if (listSignal?.aborted) return failed(operationFailure(listSignal.reason, { effect: 'read' }));
   if (listed === undefined) return unreachable();
   const parsed = federatedBrainsOutputSchema.safeParse(listed.structuredContent);
   const brains = parsed.success ? parsed.data.brains : undefined;

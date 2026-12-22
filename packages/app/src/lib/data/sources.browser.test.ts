@@ -195,7 +195,7 @@ describe('a v1 source', () => {
 
   test('a projects procedure without a project in its route reads through the account API', async () => {
     const brains = v1(
-      (api) => api.brains.list,
+      (api) => api.workspaces.brains.list,
       (_connection, workspaceId: string) => ({ workspaceId }),
     );
     setBrowserBrainId(null);

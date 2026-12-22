@@ -41,6 +41,7 @@ export function accountCloudMcpOperation(
   name: string,
   args: Record<string, unknown>,
 ): string | undefined {
+  if (name === 'brains' && listsWorkspaceBrains(args)) return 'workspaces_brains_list';
   return generatedToolCall(name, args)?.extra?.standsFor;
 }
 

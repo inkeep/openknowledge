@@ -13,6 +13,7 @@ import type { BrainDb, BrainTransaction, Synchronous } from '../db/contract.ts';
 import { applyLocalBrainMigrations } from '../db/migrate.ts';
 import { type NodeBrainDb, openNodeSqliteDb } from '../db/open.ts';
 import { assetEtagOf } from './asset-records.ts';
+import { withDocumentDeletionPolicy } from './deletion-policy.ts';
 import { NamespaceReplica } from './namespace-replica.ts';
 import { createSqliteDocRegistry, type SqliteDocRegistry } from './registry.ts';
 
@@ -168,6 +169,45 @@ test('both names of a rename are unready while it is in flight and serve once th
   expect(registry.published(storedDocumentPath('notes.md'))).toBe(true);
   expect(registry.published(storedDocumentPath('journal.md'))).toBe(true);
 });
+
+test.each(['delete', 'exec'])(
+  '%s lets another write finish ahead of a pending publication lookup',
+  async (operation) => {
+    const registry = await openRegistry();
+    const path = storedDocumentPath('source.md');
+    const other = storedDocumentPath('other.md');
+    await registry.create(path, attribution);
+    const sourceId = registry.idForPath(path);
+    const started = Promise.withResolvers<void>();
+    const lookup = Promise.withResolvers<void>();
+    const checked: string[] = [];
+    const deletion = withDocumentDeletionPolicy(
+      async () => {
+        started.resolve();
+        await lookup.promise;
+        return (id) => {
+          checked.push(id);
+          if (registry.idForPath(other)) throw new Error('Publication changed');
+        };
+      },
+      async () => {
+        if (operation === 'delete') return registry.delete({ scope: 'doc', path, attribution });
+        return registry.runExecCommit(
+          (plan) => writePlan(plan, seam.db),
+          execRequest({ deletedDocs: [path] }),
+        );
+      },
+    );
+    await started.promise;
+    const creation = registry.create(other, attribution);
+    lookup.resolve();
+    const [created, removed] = await Promise.allSettled([creation, deletion]);
+    expect(created).toMatchObject({ status: 'fulfilled', value: { ok: true } });
+    expect(checked).toContain(sourceId);
+    expect(removed).toMatchObject({ status: 'rejected', reason: new Error('Publication changed') });
+    expect(registry.idForPath(path)).toBe(sourceId);
+  },
+);
 
 test('a delete is unready while it is in flight and serves once the replica applies it', async () => {
   const registry = await openRegistry();

@@ -23,7 +23,7 @@ import {
   LimitSchema,
   NextCursorSchema,
   PAGE_PAGINATION,
-  UserSchema,
+  VisibleUserSchema,
 } from './schemas.ts';
 import { hostnameSchema } from './string-formats.ts';
 import { timestampSchema } from './timestamps.ts';
@@ -73,7 +73,7 @@ const SitePageSchema = z
     publishedAt: z.iso.datetime().nullable().meta({
       description: 'When the page was last published, or `null` if never published.',
     }),
-    publishedBy: UserSchema.nullable().meta({
+    publishedBy: VisibleUserSchema.nullable().meta({
       description: 'Who published the live version, or `null` if no version is live.',
     }),
     unpublishedAt: z.iso.datetime().nullable().meta({

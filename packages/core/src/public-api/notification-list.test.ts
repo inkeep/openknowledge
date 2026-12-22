@@ -31,6 +31,7 @@ const ITEM_FIELDS = [
 ];
 
 const INBOX_EVENT_NAMES = [
+  'brain_role_changed',
   'comment_mention',
   'comment_reply',
   'document_shared',

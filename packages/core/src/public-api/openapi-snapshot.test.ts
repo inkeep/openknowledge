@@ -1587,22 +1587,38 @@ describe('public API OpenAPI snapshot', () => {
     }
   });
 
-  it('lists and creates brains at the workspace path, with no GET /v1/brains', async () => {
+  it('lists brains across workspaces and lists and creates at the workspace path', async () => {
     const paths = (await freshPublicApiDocument()).paths ?? {};
     const brains = paths['/v1/workspaces/{workspaceId}/brains'];
-    expect(brains?.get?.operationId).toBe('brains_list');
+    expect(brains?.get?.operationId).toBe('workspaces_brains_list');
     expect(brains?.get?.parameters).toContainEqual(
       expect.objectContaining({ in: 'path', name: 'workspaceId', required: true }),
     );
     expect(brains?.get?.parameters).not.toContainEqual(
       expect.objectContaining({ in: 'query', name: 'workspaceId' }),
     );
-    expect(brains?.post?.operationId).toBe('brains_create');
-    expect(paths).not.toHaveProperty('/v1/brains');
+    expect(brains?.post?.operationId).toBe('workspaces_brains_create');
+    const discovery = paths['/v1/brains']?.get;
+    expect(discovery?.operationId).toBe('brains_list');
+    expect(
+      discovery?.parameters
+        ?.filter((parameter) => parameter.in === 'query')
+        .map((parameter) => parameter.name)
+        .sort(),
+    ).toEqual([
+      'cursor',
+      'includeTotalCount',
+      'includeUsage',
+      'limit',
+      'sortBy',
+      'sortOrder',
+      'workspaceStanding',
+    ]);
   });
 
   it('publishes a Cloud brain as one CloudBrain record, and the reads and renames both hosts answer as the Brain union', async () => {
-    const paths = (await freshPublicApiDocument()).paths ?? {};
+    const document = await freshPublicApiDocument();
+    const paths = document.paths ?? {};
     const reply = (operationId: string) => {
       for (const item of Object.values(paths))
         for (const operation of Object.values(item ?? {}))
@@ -1619,9 +1635,14 @@ describe('public API OpenAPI snapshot', () => {
     };
     const cloud = { $ref: '#/components/schemas/CloudBrain' };
     const either = { $ref: '#/components/schemas/Brain' };
-    expect(reply('brains_list')?.properties?.items?.items).toEqual(cloud);
+    const page = { $ref: '#/components/schemas/BrainPage' };
+    expect(reply('brains_list')).toEqual(page);
+    expect(reply('workspaces_brains_list')).toEqual(page);
+    expect(document.components?.schemas?.BrainPage).toMatchObject({
+      properties: { items: { items: cloud } },
+    });
     expect(reply('workspaces_brains_get')).toEqual(cloud);
-    expect(reply('brains_create')).toEqual(cloud);
+    expect(reply('workspaces_brains_create')).toEqual(cloud);
     expect(reply('brains_transfer')).toEqual(cloud);
     expect(reply('brains_get')).toEqual(either);
     expect(reply('brains_update')).toEqual(either);

@@ -107,7 +107,6 @@ type CreateFolderRequest = Extract<FolderSyncRequest, { kind: 'create_from_folde
 interface SyncedBrain extends FolderSyncBrain {
   readonly projectUrl: string;
   readonly uploadTo: string;
-  readonly selector: string;
 }
 
 type CloudRefusal = Extract<CloudCall<never>, { kind: 'refused' }>;
@@ -312,7 +311,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     `It works while sync runs, which this call keeps on for about two minutes; after that, call \`sync_folder\` (\`${syncCommand(folder)}\`) first.`;
 
   const blockedStep = (code: FolderSyncBlockedCode, brain: SyncedBrain, folder: string) => {
-    const brainFlag = `--brain ${commandWord(brain.selector)}`;
+    const brainFlag = `--brain ${commandWord(brain.qualifiedName)}`;
     switch (code) {
       case 'review-pending':
         return `Sync paused before a large change. Review it with \`${cliCommand} folder-sync review ${brainFlag}\`. ${whileRunning(folder)}`;
@@ -346,7 +345,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     folder: string,
     created: boolean,
   ): Promise<FolderSyncReport> => {
-    const { projectUrl: _brainUrl, uploadTo: _uploadTo, selector: _selector, ...shown } = brain;
+    const { projectUrl: _brainUrl, uploadTo: _uploadTo, ...shown } = brain;
     const pass = {
       created,
       brain: shown,
@@ -527,7 +526,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
           folder,
           !failure.needsApproval && uploadConsent('retry'),
         );
-        const { projectUrl: _brainUrl, uploadTo: _uploadTo, selector: _selector, ...shown } = brain;
+        const { projectUrl: _brainUrl, uploadTo: _uploadTo, ...shown } = brain;
         const consent =
           failure.code === 'upload-consent-required'
             ? consentText(await folderSize(folder), brain.uploadTo)
@@ -558,9 +557,9 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
 
   const syncedBrain = (
     brain: CloudBrain,
-    knownWorkspaceAlias: string | null,
+    workspaceAlias: string,
   ): SyncedBrain | FolderSyncRefusal => {
-    const workspaceAlias = knownWorkspaceAlias ?? brain.workspaceId;
+    const qualifiedName = `${workspaceAlias}/${brain.alias}`;
     if (brain.projectUrl === null)
       return refused(
         'cloud-unavailable',
@@ -572,12 +571,10 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
       id: brain.id,
       name: brain.name,
       alias: brain.alias,
-      qualifiedName: `${workspaceAlias}/${brain.alias}`,
+      qualifiedName,
       url: brain.url ?? brain.projectUrl,
       projectUrl: brain.projectUrl,
-      uploadTo: existingBrain(`${workspaceAlias}/${brain.alias}`, brain.audience),
-      selector:
-        knownWorkspaceAlias === null ? brain.projectUrl : `${workspaceAlias}/${brain.alias}`,
+      uploadTo: existingBrain(qualifiedName, brain.audience),
     };
   };
 
@@ -1452,8 +1449,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
   ): Promise<SyncedBrain | FolderSyncRefusal> => {
     const found = await cloud.brain(brainId);
     if (found.kind === 'refused') return cloudRefused(found);
-    const named = await cloud.workspaceAlias(found.value.workspaceId);
-    return syncedBrain(found.value, named.kind === 'answered' ? named.value : null);
+    return syncedBrain(found.value, found.value.workspaceAlias);
   };
 
   const bindFolder = async (

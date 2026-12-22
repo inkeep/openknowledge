@@ -247,6 +247,7 @@ export function JoinWorkspaces({
 }
 
 function RowDetail({ row }: { row: JoinRow }) {
+  const { t } = useLingui();
   if (row.kind === 'company') {
     const { alias, domain } = row.workspace;
     return (
@@ -255,7 +256,7 @@ function RowDetail({ row }: { row: JoinRow }) {
       </Trans>
     );
   }
-  const inviter = renderEntityName(row.invitation.invitedBy.name);
+  const inviter = renderEntityName(row.invitation.invitedBy.name || t`Someone`);
   return row.invitation.role === 'admin' ? (
     <Trans>Invited by {inviter} · as an admin</Trans>
   ) : (

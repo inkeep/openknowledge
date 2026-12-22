@@ -6,6 +6,7 @@ import {
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { queryClient } from '@/lib/data/query-client';
@@ -14,6 +15,7 @@ import { routeTree } from '@/routeTree.gen';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { translateTextLikeChrome } from '@/test-utils/browser-translation.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import { InvitationApp } from './InvitationApp';
 
 const { signOutBrowser, endAccountSession, submitSubscribe } = vi.hoisted(() => ({
@@ -103,6 +105,7 @@ interface FakeApi {
   accept: () => Promise<unknown>;
   decline: () => Promise<unknown>;
   workspaces: () => Promise<unknown>;
+  brainGet: (input: unknown) => Promise<unknown>;
   updateMe: (input: unknown) => Promise<unknown>;
   settings: () => Promise<unknown>;
   updateSettings: (input: unknown) => Promise<unknown>;
@@ -130,6 +133,7 @@ function client(): PublicApiClient {
       settings: { get: record('settings'), update: record('updateSettings') },
     },
     workspaces: { list: record('workspaces') },
+    brains: { get: record('brainGet') },
   } as unknown as PublicApiClient;
 }
 
@@ -181,6 +185,13 @@ beforeEach(() => {
     accept: async () => detail({ status: 'accepted', member: true, acceptedByYou: true }),
     decline: async () => detail({ status: 'declined' }),
     workspaces: async () => ({ items: [{ id: 'w1' }], nextCursor: null }),
+    brainGet: async () => ({
+      kind: 'cloud',
+      id: '11111111-2222-4333-8444-555555555555',
+      workspaceAlias: 'acme',
+      alias: 'launch',
+      name: 'Spring launch',
+    }),
     updateMe: async () => ({}),
     settings: async () => ({ settings: {} }),
     updateSettings: async () => ({ settings: {} }),
@@ -194,6 +205,437 @@ afterEach(() => {
   assign.mockReset();
   signOutBrowser.mockReset();
   endAccountSession.mockReset();
+});
+
+describe('brain invitations', () => {
+  withAppStylesheet();
+  const offer = {
+    kind: 'brain',
+    workspaceId: 'ws_acme',
+    workspaceAlias: 'acme',
+    workspaceName: 'Acme',
+    brainId: '11111111-2222-4333-8444-555555555555',
+    brainAlias: 'launch',
+    brainName: 'Spring launch',
+    role: 'editor',
+    etag: '"offer-1"',
+    viewer: 'recipient',
+    email: 'ada@example.test',
+  };
+  test.each([
+    [
+      409,
+      'ACCOUNT_LIMIT',
+      { limit: 'guest_editor_brains', maximum: 25 },
+      /Switch to Viewer in another brain/,
+    ],
+    [409, 'GUEST_WORKSPACE_LIMIT', undefined, /Leave another guest workspace/],
+    [409, 'MEMBER_LIMIT', undefined, /no room for more guests/],
+    [403, 'COMPANY_DOMAIN_GUEST_BLOCKED', undefined, /Ask for a workspace invitation/],
+  ] as const)(
+    'keeps the invitation open after %s %s and lets the recipient decline',
+    async (status, code, data, copy) => {
+      api.preview = async () => preview(offer);
+      api.get = async () => detail(offer);
+      api.accept = () => acceptRefusal(status, code, data ?? {});
+      api.decline = async () => detail({ ...offer, status: 'declined' });
+      renderInvitation();
+      await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+      await screen.findByText(copy);
+      expect(assign).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
+      expect(calls.filter((name) => name === 'accept' || name === 'decline')).toEqual([
+        'accept',
+        'decline',
+      ]);
+    },
+  );
+  test('acceptance reviews a changed offer before sending the new etag and opens the live brain alias', async () => {
+    api.preview = async () => preview(offer);
+    api.get = async () => detail(offer);
+    const accept = vi.fn(async (_input: unknown) =>
+      detail({
+        ...offer,
+        brainAlias: null,
+        brainName: null,
+        status: 'accepted',
+        acceptedByYou: true,
+      }),
+    );
+    api.accept = accept;
+    accept.mockImplementationOnce(async () => {
+      api.get = async () => detail({ ...offer, role: 'viewer', etag: '"offer-2"' });
+      return acceptRefusal(412, 'PRECONDITION_FAILED', { etag: '"offer-2"' });
+    });
+    renderInvitation();
+    await screen.findByText('Your tools and agents can edit this brain.');
+    expect((await axe.run(screen.getByTestId('brain-invitation'))).violations).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    await screen.findByText('Your tools and agents can view this brain.');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId('brain-invitation-changed')),
+    );
+    expect(accept.mock.calls).toEqual([[{ invitationId: ID, ifMatch: '"offer-1"' }]]);
+    expect(assign).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/acme/launch/'));
+    expect(accept.mock.calls[1]).toEqual([{ invitationId: ID, ifMatch: '"offer-2"' }]);
+  });
+  test('the signed-out link passes its private token and names the brain, workspace and role before sign-in', async () => {
+    const token = 'q'.repeat(43);
+    const inspect = vi.fn(async () => preview({ ...offer, viewer: 'signed_out' }));
+    api.preview = inspect;
+    api.me = () => refusal('UNAUTHORIZED');
+    api.get = () => refusal('UNAUTHORIZED');
+    renderWithI18n(
+      <InvitationApp
+        invitationId={ID}
+        token={token}
+        connect={async () => client()}
+        navigation={{ assign }}
+      />,
+    );
+    await screen.findByRole('heading', { name: 'Spring launch' });
+    expect(inspect).toHaveBeenCalledWith({ invitationId: ID, token });
+    expect(screen.getByRole('main').textContent).toMatch(/guest Editor in Acme/);
+    const signIn = await screen.findByRole<HTMLAnchorElement>('link', { name: /Sign in/ });
+    expect(new URL(signIn.href).searchParams.get('next')).toBe(`/invitations/${ID}?token=${token}`);
+    expect(endAccountSession).toHaveBeenCalledTimes(1);
+    expect(calls).not.toContain('accept');
+  });
+
+  test('an unusable pending brain offer reloads with refusal advice and moves focus', async () => {
+    api.preview = async () => preview(offer);
+    api.get = async () => detail(offer);
+    api.accept = () => acceptRefusal(409, 'INVITATION_UNUSABLE', {});
+    renderInvitation();
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+    await screen.findByTestId('brain-invitation-refused');
+    expect(screen.getByTestId('brain-invitation-refused').textContent).toMatch(
+      /Ask.*for a new invitation/,
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId('brain-invitation-refused')),
+    );
+  });
+
+  test('an unusable pending brain offer still shows refusal advice when the inviter name is hidden', async () => {
+    const hiddenInviter = {
+      ...offer,
+      invitedBy: { id: 'u-inv', name: '', image: null, email: null },
+    };
+    api.preview = async () => preview({ ...offer, inviterName: null });
+    api.get = async () => detail(hiddenInviter);
+    api.accept = () => acceptRefusal(409, 'INVITATION_UNUSABLE', {});
+    renderInvitation();
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+    await screen.findByTestId('brain-invitation-refused');
+    expect(screen.getByTestId('brain-invitation-refused').textContent).toMatch(
+      /Ask the person who sent this invitation for a new one/,
+    );
+  });
+
+  test('a lost Accept answer keeps buttons disabled during read-back and opens the live brain alias when applied', async () => {
+    const readBack = Promise.withResolvers<unknown>();
+    api.preview = async () => preview(offer);
+    api.get = async () => detail(offer);
+    api.brainGet = async () => ({
+      kind: 'cloud',
+      id: offer.brainId,
+      workspaceAlias: 'acme',
+      alias: 'spring-renamed',
+      name: 'Spring renamed',
+    });
+    api.accept = async () => {
+      api.get = () => readBack.promise;
+      throw new TypeError('Failed to fetch');
+    };
+    renderInvitation();
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+    await waitFor(() =>
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: /Accept/ }).disabled).toBe(true),
+    );
+    expect(screen.queryByTestId('brain-invitation-unconfirmed')).toBeNull();
+    readBack.resolve(
+      detail({
+        ...offer,
+        brainAlias: null,
+        brainName: null,
+        status: 'accepted',
+        acceptedByYou: true,
+      }),
+    );
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/acme/spring-renamed/'));
+  });
+
+  test('a lost Accept answer that cannot be confirmed shows the unconfirmed message', async () => {
+    api.preview = async () => preview(offer);
+    api.get = async () => detail(offer);
+    api.accept = async () => {
+      api.get = async () => {
+        throw new TypeError('Failed to fetch');
+      };
+      throw new TypeError('Failed to fetch');
+    };
+    renderInvitation();
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+    await screen.findByTestId('brain-invitation-unconfirmed');
+    expect(screen.getByTestId('brain-invitation-unconfirmed').textContent).toMatch(
+      /We could not confirm your answer/,
+    );
+  });
+
+  test('a lost Accept answer whose read-back gets UNAUTHORIZED ends the session and shows signed-out preview', async () => {
+    api.preview = async () => preview(offer);
+    api.get = async () => detail(offer);
+    api.accept = async () => {
+      api.preview = async () => preview({ ...offer, viewer: 'signed_out' });
+      api.me = () => refusal('UNAUTHORIZED');
+      api.get = () => refusal('UNAUTHORIZED');
+      throw new TypeError('Failed to fetch');
+    };
+    renderInvitation();
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+    await screen.findByTestId('brain-invitation-preview');
+    expect(endAccountSession).toHaveBeenCalled();
+  });
+
+  test('accept resolves the renamed brain via brains.get because accepted receipts return brainAlias null', async () => {
+    api.preview = async () => preview(offer);
+    api.get = async () => detail(offer);
+    api.accept = async () =>
+      detail({
+        ...offer,
+        brainAlias: null,
+        brainName: null,
+        status: 'accepted',
+        acceptedByYou: true,
+      });
+    api.brainGet = async () => ({
+      kind: 'cloud',
+      id: offer.brainId,
+      workspaceAlias: 'acme-renamed',
+      alias: 'launch-v2',
+      name: 'Spring launch',
+    });
+    renderInvitation();
+    expect(await screen.findByText('ada@example.test')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/acme-renamed/launch-v2/'));
+  });
+
+  test('accept falls back to Home when brains.get fails after acceptance rather than opening a stale alias', async () => {
+    api.preview = async () => preview(offer);
+    api.get = async () => detail(offer);
+    api.accept = async () =>
+      detail({
+        ...offer,
+        brainAlias: null,
+        brainName: null,
+        status: 'accepted',
+        acceptedByYou: true,
+      });
+    api.brainGet = () => refusal('NOT_FOUND');
+    renderInvitation();
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
+  });
+
+  test('a pending brain offer trusts the server status even if the device clock is past expiresAt', async () => {
+    api.preview = async () => preview({ ...offer, expiresAt: '2000-01-01T00:00:00.000Z' });
+    api.get = async () => detail({ ...offer, expiresAt: '2000-01-01T00:00:00.000Z' });
+    renderInvitation();
+    expect(await screen.findByRole('button', { name: 'Accept' })).toBeTruthy();
+  });
+
+  test('a resent offer with the same role reloads with updated-invitation copy instead of new-role copy', async () => {
+    api.preview = async () => preview(offer);
+    api.get = async () => detail(offer);
+    api.accept = vi.fn(async () => {
+      api.get = async () => detail({ ...offer, etag: '"offer-2"' });
+      return acceptRefusal(412, 'PRECONDITION_FAILED', { etag: '"offer-2"' });
+    });
+    renderInvitation();
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+    await screen.findByText('The invitation changed. Review it and try again.');
+    expect(screen.queryByText('The invitation changed. Review the new role.')).toBeNull();
+  });
+
+  test('other-account brain preview shows signed-in email, preserves token on switch, and alerts on sign-out failure', async () => {
+    const token = 'r'.repeat(43);
+    api.preview = async () => preview({ ...offer, viewer: 'other_account' });
+    api.me = async () => ({
+      id: 'u-other',
+      name: 'Other',
+      email: 'other@example.test',
+      deactivatedAt: null,
+    });
+    api.get = () => refusal('NOT_FOUND');
+    signOutBrowser.mockResolvedValueOnce(null).mockResolvedValueOnce('/');
+    renderWithI18n(
+      <InvitationApp
+        invitationId={ID}
+        token={token}
+        connect={async () => client()}
+        navigation={{ assign }}
+      />,
+    );
+    await screen.findByTestId('brain-invitation-preview');
+    expect(screen.getByText('other@example.test')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Switch account' }));
+    await screen.findByText("Couldn't sign out. Try again.");
+    expect(assign).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Switch account' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+    const dest = new URL(assign.mock.calls[0]?.[0] ?? '', location.href);
+    expect(dest.searchParams.get('next')).toBe(`/invitations/${ID}?token=${token}`);
+  });
+
+  test('an ended signed-out brain link shows the real ending instead of not found', async () => {
+    api.preview = async () => preview({ ...offer, status: 'expired', viewer: 'signed_out' });
+    api.me = () => refusal('UNAUTHORIZED');
+    api.get = () => refusal('UNAUTHORIZED');
+    renderInvitation();
+    await screen.findByTestId('invitation-ended-expired');
+    expect(screen.getByRole('heading', { name: 'This invite has expired' })).toBeTruthy();
+    expect(endAccountSession).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    {
+      where: 'signed out',
+      viewer: 'signed_out',
+      me: () => refusal('UNAUTHORIZED'),
+      get: () => refusal('UNAUTHORIZED'),
+      action: { role: 'link', name: 'Sign in to continue' },
+    },
+    {
+      where: 'on another account',
+      viewer: 'other_account',
+      me: async () => ({
+        id: 'u2',
+        name: 'Other',
+        email: 'other@example.test',
+        deactivatedAt: null,
+      }),
+      get: () => refusal('NOT_FOUND'),
+      action: { role: 'button', name: 'Switch account' },
+    },
+  ])(
+    'an accepted brain link opened $where leads to the account that accepted it',
+    async ({ viewer, me, get, action }) => {
+      api.preview = async () =>
+        preview({ ...offer, status: 'accepted', brainName: null, workspaceName: null, viewer });
+      api.me = me;
+      api.get = get;
+      renderInvitation();
+      const card = await screen.findByTestId('brain-invitation-preview');
+      expect(card.textContent).toContain(
+        'This invitation to ada@example.test was already accepted. Sign in with that email address to open a brain.',
+      );
+      expect(card.textContent).not.toContain('to accept.');
+      expect(card.textContent).not.toContain('Your tools and agents can');
+      expect(screen.getByRole(action.role, { name: action.name })).toBeTruthy();
+    },
+  );
+
+  test('reopening a brain link you already accepted opens the brain instead of telling you to ask for a new invite', async () => {
+    api.preview = async () => preview({ ...offer, status: 'accepted', brainName: null });
+    api.get = async () =>
+      detail({
+        ...offer,
+        brainAlias: null,
+        brainName: null,
+        status: 'accepted',
+        acceptedByYou: true,
+      });
+    api.brainGet = async () => ({
+      kind: 'cloud',
+      id: offer.brainId,
+      workspaceAlias: 'acme',
+      alias: 'launch-now',
+      name: 'Spring launch',
+    });
+    renderInvitation();
+    await screen.findByTestId('invitation-already-joined');
+    expect(screen.getByRole('heading', { name: "You're already in Spring launch" })).toBeTruthy();
+    const openLink = screen.getByRole<HTMLAnchorElement>('link', { name: 'Open Spring launch' });
+    expect(new URL(openLink.href).pathname).toBe('/acme/launch-now/');
+  });
+
+  test('reopening an accepted brain link after losing access shows the removed-access ending', async () => {
+    api.preview = async () => preview({ ...offer, status: 'accepted', brainName: null });
+    api.get = async () =>
+      detail({
+        ...offer,
+        brainAlias: null,
+        brainName: null,
+        status: 'accepted',
+        acceptedByYou: true,
+      });
+    api.brainGet = () => refusal('NOT_FOUND');
+    renderInvitation();
+    expect(await screen.findByTestId('invitation-ended-removed')).toBeTruthy();
+  });
+
+  test('NOT_FOUND on Accept refreshes to the current account state', async () => {
+    api.preview = async () => preview(offer);
+    api.get = async () => detail(offer);
+    api.accept = async () => {
+      api.preview = async () => preview({ ...offer, viewer: 'other_account' });
+      api.get = () => refusal('NOT_FOUND');
+      return refusal('NOT_FOUND');
+    };
+    renderInvitation();
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+    await screen.findByTestId('brain-invitation-preview');
+    expect(screen.getByRole('button', { name: 'Switch account' })).toBeTruthy();
+  });
+
+  test('UNAUTHORIZED on Accept ends the account session and refreshes to signed-out preview', async () => {
+    api.preview = async () => preview(offer);
+    api.get = async () => detail(offer);
+    api.accept = async () => {
+      api.preview = async () => preview({ ...offer, viewer: 'signed_out' });
+      api.me = () => refusal('UNAUTHORIZED');
+      api.get = () => refusal('UNAUTHORIZED');
+      return refusal('UNAUTHORIZED');
+    };
+    renderInvitation();
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+    await screen.findByTestId('brain-invitation-preview');
+    expect(endAccountSession).toHaveBeenCalled();
+  });
+
+  test('restoring from bfcache via pageshow after Accept shows already-joined instead of dead buttons', async () => {
+    api.preview = async () => preview(offer);
+    api.get = async () => detail(offer);
+    api.accept = async () => {
+      api.get = async () =>
+        detail({
+          ...offer,
+          brainAlias: null,
+          brainName: null,
+          status: 'accepted',
+          acceptedByYou: true,
+        });
+      return detail({
+        ...offer,
+        brainAlias: null,
+        brainName: null,
+        status: 'accepted',
+        acceptedByYou: true,
+      });
+    };
+    renderInvitation();
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/acme/launch/'));
+    await act(async () => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    await screen.findByTestId('invitation-already-joined');
+  });
 });
 
 describe('a pending invitation for someone with no workspace', () => {

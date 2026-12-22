@@ -127,8 +127,10 @@ const writesNotIdempotent: Readonly<Record<string, string>> = {
   brains_documents_access_add: 'Repeating an add after a removal can restore access.',
   brains_documents_access_remove: accessChangeRetry,
   brains_documents_access_update: accessChangeRetry,
+  workspaces_guests_remove: accessChangeRetry,
   brains_members_add: 'Repeating an add after a removal can restore access.',
   brains_members_update: accessChangeRetry,
+  brains_myAccess_update: accessChangeRetry,
   brains_members_remove: accessChangeRetry,
   brains_leave: 'Repeating a leave after someone grants access again removes the new role.',
   brains_audience_switch: accessChangeRetry,
@@ -282,7 +284,6 @@ describe('public API contract', () => {
       'brains_comments_messages_get',
       'brains_comments_messages_update',
       'brains_comments_update',
-      'brains_create',
       'brains_delete',
       'brains_documentShares_list',
       'brains_documents_access_add',
@@ -344,6 +345,9 @@ describe('public API contract', () => {
       'brains_members_list',
       'brains_members_remove',
       'brains_members_update',
+      'brains_mentionCandidates_list',
+      'brains_myAccess_get',
+      'brains_myAccess_update',
       'brains_previewTransfer',
       'brains_search',
       'brains_server_get',
@@ -423,7 +427,9 @@ describe('public API contract', () => {
       'workspaces_billing_openCheckout',
       'workspaces_billing_openPortal',
       'workspaces_brainAliases_preview',
+      'workspaces_brains_create',
       'workspaces_brains_get',
+      'workspaces_brains_list',
       'workspaces_companyDomains_approve',
       'workspaces_companyDomains_get',
       'workspaces_companyDomains_list',
@@ -431,6 +437,9 @@ describe('public API contract', () => {
       'workspaces_create',
       'workspaces_delete',
       'workspaces_get',
+      'workspaces_guests_get',
+      'workspaces_guests_list',
+      'workspaces_guests_remove',
       'workspaces_invitations_create',
       'workspaces_invitations_delete',
       'workspaces_invitations_get',
@@ -559,14 +568,15 @@ describe('public API contract', () => {
     }
   });
 
-  it('leaves a brain with only the brain ID', () => {
+  it('leaves a brain with just the ID or with the reviewed grant etag', () => {
     const entry = procedures.find(({ route }) => route.operationId === 'brains_leave');
     const input = { brainId: 'brain-one' };
     expect(entry?.route.method).toBe('POST');
     expect(entry?.input?.safeParse(input).success).toBe(true);
-    for (const extra of [{ ifMatch: '"3"' }, { revision: '3' }, { userId: 'user-two' }])
+    expect(entry?.input?.safeParse({ ...input, ifMatch: '"3"' }).success).toBe(true);
+    for (const extra of [{ revision: '3' }, { userId: 'user-two' }])
       expect(entry?.input?.safeParse({ ...input, ...extra }).success).toBe(false);
-    expect(entry?.procedure['~orpc'].errorMap).not.toHaveProperty('PRECONDITION_FAILED');
+    expect(entry?.procedure['~orpc'].errorMap).toHaveProperty('PRECONDITION_FAILED');
   });
 
   it('deletes a brain by its path without a revision or body', () => {
@@ -667,7 +677,7 @@ describe('public API contract', () => {
           }))
         : [];
     });
-    expect(limited.map(({ route }) => route.operationId)).toContain('brains_create');
+    expect(limited.map(({ route }) => route.operationId)).toContain('workspaces_brains_create');
     const undeclared = limited.flatMap(({ route, procedure, limit }) => {
       const schema = (
         procedure['~orpc'].errorMap as Record<string, { data?: z.ZodType } | undefined>

@@ -12,7 +12,7 @@ import { REFERENCE_WITHHELD } from '../../public-api/reference-withheld.ts';
 import { idFormsDescription } from '../../public-api/resource-id-descriptions.ts';
 import { closedResponseEnum, responseEnum } from '../../public-api/response-enum.ts';
 import { closedResponseUnion, responseUnion } from '../../public-api/response-union.ts';
-import { UserSchema } from '../../public-api/schemas.ts';
+import { VisibleUserSchema } from '../../public-api/schemas.ts';
 import { warningsField } from '../../public-api/warnings.ts';
 import { RequestIdSchema, ResourceIdSchemas } from '../../resource-ids.ts';
 import { DescribedProblemDetailsSchema, type ProblemType } from './_envelope.ts';
@@ -258,7 +258,7 @@ export const UploadSchema = z
     requestId: UploadRequestIdSchema.nullable().meta({
       description: 'Associated upload request ID, or `null` if none was supplied.',
     }),
-    createdBy: UserSchema.meta({
+    createdBy: VisibleUserSchema.meta({
       description:
         'Account that started the upload (`image` is always `null`; missing names or emails are empty strings).',
     }),

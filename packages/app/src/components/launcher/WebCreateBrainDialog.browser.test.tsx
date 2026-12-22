@@ -52,7 +52,12 @@ async function createBrainError(status: number, code: string, data?: unknown): P
     validation: 'except-outputs',
     fetch: async () => publicApiError(status, code, code, data),
   })
-    .brains.create({ workspaceId: 'o1', name: 'Roadmap', alias: 'roadmap', idempotencyKey: 'k' })
+    .workspaces.brains.create({
+      workspaceId: 'o1',
+      name: 'Roadmap',
+      alias: 'roadmap',
+      idempotencyKey: 'k',
+    })
     .then(
       () => {
         throw new Error('expected the call to fail');
@@ -87,10 +92,12 @@ async function submitRefused(
   { canManageBilling }: { canManageBilling: boolean },
 ) {
   const api = {
-    workspaces: { brainAliases: previewAlias },
-    brains: {
-      create: async () => {
-        throw refusal;
+    workspaces: {
+      brainAliases: previewAlias,
+      brains: {
+        create: async () => {
+          throw refusal;
+        },
       },
     },
   } as unknown as PublicApiClient;
@@ -116,8 +123,7 @@ describe('creating a brain at the plan limit', () => {
   async function openAtBrainLimit({ canManageBilling }: { canManageBilling: boolean }) {
     const create = vi.fn();
     const api = {
-      workspaces: { brainAliases: previewAlias },
-      brains: { create },
+      workspaces: { brainAliases: previewAlias, brains: { create } },
     } as unknown as PublicApiClient;
     renderWithI18n(
       <WebCreateBrainDialog
@@ -249,11 +255,13 @@ describe('while a brain is being created', () => {
         onOpenChange={() => {}}
         api={
           {
-            workspaces: { brainAliases: previewAlias },
-            brains: {
-              create: async ({ alias }: { alias: string }) => ({ id: 'p', brainId: 'p', alias }),
-              get: async () => ({ kind: 'cloud', status: settled }),
+            workspaces: {
+              brainAliases: previewAlias,
+              brains: {
+                create: async ({ alias }: { alias: string }) => ({ id: 'p', brainId: 'p', alias }),
+              },
             },
+            brains: { get: async () => ({ kind: 'cloud', status: settled }) },
           } as unknown as PublicApiClient
         }
         workspaces={[workspace('o1', 'Acme', true, null)]}
@@ -295,15 +303,17 @@ describe('while a brain is being created', () => {
         onOpenChange={() => {}}
         api={
           {
-            workspaces: { brainAliases: previewAlias },
-            brains: {
-              create: (_input: unknown, { signal }: { signal: AbortSignal }) =>
-                new Promise((resolve, reject) => {
-                  signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-                  void answerCreate.promise.then(resolve);
-                }),
-              get: async () => ({ kind: 'cloud', status: 'pending' }),
+            workspaces: {
+              brainAliases: previewAlias,
+              brains: {
+                create: (_input: unknown, { signal }: { signal: AbortSignal }) =>
+                  new Promise((resolve, reject) => {
+                    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+                    void answerCreate.promise.then(resolve);
+                  }),
+              },
             },
+            brains: { get: async () => ({ kind: 'cloud', status: 'pending' }) },
           } as unknown as PublicApiClient
         }
         workspaces={[workspace('o1', 'Acme', true, null)]}
@@ -396,15 +406,17 @@ describe('a busy answer while a brain is being created', () => {
         onOpenChange={() => {}}
         api={
           {
-            workspaces: { brainAliases: previewAlias },
-            brains: {
-              create: async ({ alias }: { alias: string }) => ({
-                id: 'prj_roadmap',
-                brainId: 'prj_roadmap',
-                alias,
-              }),
-              get: statusClient.brains.get,
+            workspaces: {
+              brainAliases: previewAlias,
+              brains: {
+                create: async ({ alias }: { alias: string }) => ({
+                  id: 'prj_roadmap',
+                  brainId: 'prj_roadmap',
+                  alias,
+                }),
+              },
             },
+            brains: { get: statusClient.brains.get },
           } as unknown as PublicApiClient
         }
         workspaces={[workspace('o1', 'Acme', true, null)]}
@@ -452,11 +464,13 @@ describe('pressing Create again while a brain is being created', () => {
         onOpenChange={() => {}}
         api={
           {
-            workspaces: { brainAliases: previewAlias },
-            brains: {
-              create: (input: unknown) => {
-                creates.push(input);
-                return new Promise(() => {});
+            workspaces: {
+              brainAliases: previewAlias,
+              brains: {
+                create: (input: unknown) => {
+                  creates.push(input);
+                  return new Promise(() => {});
+                },
               },
             },
           } as unknown as PublicApiClient
@@ -494,8 +508,8 @@ describe('brain access at creation', () => {
         onOpenChange={() => {}}
         api={
           {
-            workspaces: { brainAliases: previewAlias },
-            brains: { create, get: async () => ({ kind: 'cloud', status: 'ready' }) },
+            workspaces: { brainAliases: previewAlias, brains: { create } },
+            brains: { get: async () => ({ kind: 'cloud', status: 'ready' }) },
           } as unknown as PublicApiClient
         }
         workspaces={workspaces}
@@ -1276,17 +1290,19 @@ describe('a creation handed off at the 201', () => {
         onOpenChange={() => {}}
         api={
           {
-            workspaces: { brainAliases: previewAlias },
-            brains: {
-              create: async () => ({
-                kind: 'cloud',
-                id: 'brain-roadmap',
-                brainId: 'brain-roadmap',
-                alias: 'roadmap',
-                status: 'pending',
-              }),
-              get: statusReads,
+            workspaces: {
+              brainAliases: previewAlias,
+              brains: {
+                create: async () => ({
+                  kind: 'cloud',
+                  id: 'brain-roadmap',
+                  brainId: 'brain-roadmap',
+                  alias: 'roadmap',
+                  status: 'pending',
+                }),
+              },
             },
+            brains: { get: statusReads },
           } as unknown as PublicApiClient
         }
         workspaces={[workspace('o1', 'Acme', true, null)]}
@@ -1328,17 +1344,19 @@ describe('a creation handed off at the 201', () => {
         onOpenChange={() => {}}
         api={
           {
-            workspaces: { brainAliases: previewAlias },
-            brains: {
-              create: async () => ({
-                kind: 'cloud',
-                id: 'brain-roadmap',
-                brainId: 'brain-roadmap',
-                alias: 'roadmap',
-                status: 'pending',
-              }),
-              get: statusReads,
+            workspaces: {
+              brainAliases: previewAlias,
+              brains: {
+                create: async () => ({
+                  kind: 'cloud',
+                  id: 'brain-roadmap',
+                  brainId: 'brain-roadmap',
+                  alias: 'roadmap',
+                  status: 'pending',
+                }),
+              },
             },
+            brains: { get: statusReads },
           } as unknown as PublicApiClient
         }
         workspaces={[workspace('o1', 'Acme', true, null)]}
@@ -1374,8 +1392,8 @@ describe("a new brain's description", () => {
       status: 'ready',
     }));
     const api = {
-      workspaces: { brainAliases: previewAlias },
-      brains: { create, get: async () => ({ kind: 'cloud', status: 'ready' }) },
+      workspaces: { brainAliases: previewAlias, brains: { create } },
+      brains: { get: async () => ({ kind: 'cloud', status: 'ready' }) },
     } as unknown as PublicApiClient;
     renderWithI18n(
       <WebCreateBrainDialog

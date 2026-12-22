@@ -4,7 +4,7 @@ icon: LuUsers
 description: Invite people to a workspace, and choose who can open and edit each brain.
 ---
 
-Each cloud brain belongs to a workspace. A **Personal** workspace is just for you. A **Team** workspace lets you invite teammates.
+Each cloud brain belongs to a workspace. A **Personal** workspace has no members but you. A **Team** workspace lets you invite teammates. You can invite Guests to a brain in either.
 
 ## Create a Team workspace
 
@@ -13,7 +13,7 @@ Each cloud brain belongs to a workspace. A **Personal** workspace is just for yo
 3. If you see **Let anyone at example.com join** for your domain, turn it off to require invitations. Leaving it on [lets coworkers join](#let-your-company-join-without-an-invitation).
 4. Click **Create workspace**.
 
-To invite people to a brain you created in a Personal workspace, create a Team workspace and move it there.
+To add teammates to a brain you created in a Personal workspace, create a Team workspace and move it there. To share the brain without adding members, [invite a Guest](#who-can-open-a-brain).
 
 ## Workspace roles
 
@@ -80,6 +80,8 @@ This is what each brain role can do:
 
 To add people to a brain, use **Invite people** in **People and access**. You can invite someone who isn't in the workspace yet, if you're allowed to invite workspace members. They join the workspace as a Member and get the brain role you choose. For access to just one page, [share the page](/docs/teams/share-a-page) with them as a **Guest**.
 
+To give someone outside the workspace a whole brain without a seat, invite them as a Guest Viewer or Editor from [a connected AI tool](/docs/reference/mcp#invite-someone) or [the CLI](/docs/reference/cli#accounts-members-and-invitations). Guests see only what was shared with them. A Guest Editor can edit and comment, but can't share, change settings, permanently delete files or delete a published page. In a Team workspace, invite people at your company's email domain as members instead.
+
 Only brain Owners can grant or change the Owner role. Canceling a pending workspace invitation cancels access to every brain in that invitation.
 
 AI tools you connect get the same role you have in each brain. See [What the connector can do](/docs/ai-tools/mcp-tools).
@@ -91,6 +93,7 @@ Brain Owners can move a brain to another workspace they belong to under **Brain 
 Before you confirm, choose who can open the brain and check who keeps access:
 
 - Members of the new workspace keep their direct roles and file shares, and Guests of the new workspace keep shares they accepted from this brain.
+- Guest Viewers and Editors who aren't members of the new workspace lose their role in the brain.
 - Shares with the old workspace and pending invitations end.
 
 Anyone who isn't in the new workspace loses access, including other Owners. If you choose **Only people added**, so does anyone who wasn't added to the brain directly. Transferring the brain back doesn't restore access that people lost.

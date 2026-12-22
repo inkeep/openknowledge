@@ -21,7 +21,7 @@ export const TOOL_CATALOG = {
     referenceDescription: 'Submit a bug report to the OpenKnowledge team.',
   },
   workspaces: {
-    prefixes: ['workspaces', 'workspaces_brains', 'me_joinableWorkspaces', 'plans', 'trialOffers'],
+    prefixes: ['workspaces', 'me_joinableWorkspaces', 'plans', 'trialOffers'],
     title: 'Workspaces',
     referenceTitle: 'Manage workspaces',
     referenceGroup: 'workspaces',
@@ -49,7 +49,7 @@ export const TOOL_CATALOG = {
     referenceDescription: 'Manage payment methods, subscriptions and free trials.',
   },
   brains: {
-    prefixes: ['brains'],
+    prefixes: ['brains', 'workspaces_brains'],
     title: 'Brains',
     referenceTitle: 'Manage brains',
     referenceGroup: 'brains',
@@ -92,7 +92,7 @@ export const TOOL_CATALOG = {
       'Share a document with individuals or the workspace. View, change or remove access.',
   },
   comments: {
-    prefixes: ['brains_comments'],
+    prefixes: ['brains_comments', 'brains_mentionCandidates'],
     title: 'Comments',
     referenceGroup: 'brains',
     referenceDescription:

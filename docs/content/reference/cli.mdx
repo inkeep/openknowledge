@@ -142,7 +142,7 @@ openknowledge --brain notes open specs/
 
 For generated commands, `--help` shows syntax, `--schema` the operation's inputs and `--output-schema` the JSON result. The [MCP reference](./mcp.mdx) covers what each operation does.
 
-Inputs keep their camelCase names, including nested ones such as `--op.documentId`. Pass numbers, arrays and objects as JSON, and booleans as a bare flag or its `--no-` form. `--args '<json>'` passes the whole input at once. For paginated results, pass `nextCursor` as `--op.cursor` until it's `null`. If you see `listing-changed`, start again without the cursor.
+Inputs keep their camelCase names, including nested ones such as `--op.documentId`. Pass numbers, arrays and objects as JSON, and booleans as a bare flag or its `--no-` form. `--args '<json>'` passes the whole input at once. For paginated results, pass `nextCursor` as `--op.cursor` until it's `null`. If you see `listing-changed`, start again without the cursor. If `brains` ends with `complete: false`, it couldn't read every brain. `notices` says why.
 
 ## Read and edit files
 
@@ -158,7 +158,7 @@ openknowledge links list_backlinks --brain acme/wiki --op.path notes/plan.md
 | `search` | Pass the text with `--query`. |
 | `links` | `list_backlinks`, `list_forward`, `list_dead`, `list_orphans` or `list_hubs`. See [link reads](./mcp.mdx#link-reads). |
 | `properties` | Pass `--documentId`. To add a tag, use `--listChanges '{"tags":{"add":["q3"]}}'`. |
-| `comments` | `list` and `create` take `--op.documentId` or `--op.path`. Thread operations take `--op.threadId`. Guests can't comment. |
+| `comments` | `list` and `create` take `--op.documentId` or `--op.path`. Thread operations take `--op.threadId`. Commenting needs Editor access to the brain. |
 | `settings` | Read [brain settings](./configuration.mdx#brain-settings) with `get`, or change one with `settings update --op.set.validation.links off`. |
 
 Put every `exec` option before the shell command, and quote the command as one argument so the brain expands globs, `~` and variables. Use `--` before an argument that starts with a hyphen. If you name a binary file directly, `exec` downloads it to a temporary folder and prints the path.
@@ -191,7 +191,7 @@ Wait for local writes to finish first: a change detected during upload exits `75
 
 ### Download an asset
 
-`read_asset` with `--path` or `--assetId` returns a download link that lasts up to 15 minutes. `--out <file>` downloads it and adds `localPath` to the result. **This overwrites the destination.** Guests can read only files embedded in a page shared with them: pass `--brain` and `--documentId` from `shared_with_me list_my_shared`, and `--reference` with the embedded path, such as `../img/chart.png`.
+`read_asset` with `--path` or `--assetId` returns a download link that lasts up to 15 minutes. `--out <file>` downloads it and adds `localPath` to the result. **This overwrites the destination.** If only a page is shared with you, you can read just the files embedded in it: pass `--brain` and `--documentId` from `shared_with_me list_my_shared`, and `--reference` with the embedded path, such as `../img/chart.png`.
 
 ## Manage a brain
 
@@ -199,7 +199,7 @@ Wait for local writes to finish first: a change detected during upload exits `75
 | --- | --- |
 | `brains get` | Add `--op.includeUsage` to see storage use and limits. |
 | `brains create_local` | See [Set up a local brain](#set-up-a-brain). |
-| `brains leave` | The brain ID. If you lose the reply, check every page of `members list --brain <brainId> --op.accessFrom brain` before trying again: a second call can remove a new role. |
+| `brains leave` | The brain ID. This cancels any pending invitation you have that includes the brain, even if it also offers the workspace or other brains. Members keep workspace access. Guests lose it when nothing else there is shared with them. If you lose the reply, check `brains get_my_access --brain <brainId>`. A `404` doesn't prove you left. A second call can remove a new role. To prevent that, read the `etag` from `get_my_access` before you first leave, and pass it as `--op.ifMatch` on every call. |
 | `brains delete` | The brain ID as `--brain` and, for a cloud brain, the workspace ID you reviewed as `--op.expectedWorkspaceId`, so a brain that moved isn't deleted. Local deletion is permanent. Cloud deletion stops folder sync here first and keeps the folder unless you pass `--op.moveFolderToTrash`. |
 
 To move a brain to another workspace, run `brains --op.kind preview_transfer` with `--op.targetWorkspaceId` and `--op.audience` (`team` or `restricted`), check [who keeps access](../teams/workspaces-and-members.mdx#transfer-a-brain), then run `brains --op.kind transfer` with the same values and the preview token as `--op.preview`.
@@ -212,7 +212,8 @@ To move a brain to another workspace, run `brains --op.kind preview_transfer` wi
 | --- | --- |
 | Your profile and preferences | `account get_my`, `update_my`, `get_my_settings` and `update_my_settings` |
 | Join or edit a workspace | `workspaces join` or `workspaces update`. Only Owners and Admins can rename a workspace. |
-| Answer an invitation | `invitations list_my`, `get_my`, `accept_my` and, for workspace invitations, `decline_my` |
+| Answer an invitation | `invitations list_my`, `get_my`, `accept_my` and, for workspace and brain invitations, `decline_my`. To accept a brain invitation, pass the `etag` from `get_my` as `--op.ifMatch`. |
+| Invite a Guest to one brain | `invitations create_brain` with `--brain`, `--op.workspaceId`, `--op.email` and `--op.role viewer` or `editor`. Change a pending offer with `update_brain`. A Team workspace refuses people at its company's email domain, so invite them to the workspace. |
 | Manage invitations | `invitations get`, `update`, `resend` or `delete` with `--op.workspaceId` and `--op.invitationId` |
 
 `members list_workspace --op.workspaceId <id>` lists a workspace's members. For a brain, use `members list` or `members get`. To change or remove someone, pass their `user.id` as `--op.userId` and the membership's `etag`, double quotes included, as `--op.ifMatch`.
@@ -228,7 +229,7 @@ To move a brain to another workspace, run `brains --op.kind preview_transfer` wi
 
 ### Files shared with you
 
-Run `shared_with_me list_my_shared` without `--brain`. Use `brainId` as `--brain` and `id` as `--op.documentId` for `get`, `get_content` and `list_headings`, or pass `--op.path` to `lookup` and `lookup_content`. With edit permission, `write_content` and `find_replace_content` take the current `etag` as `--op.ifMatch`, and `undo` reverts the session's edits. Guests can read but not edit or comment.
+Run `shared_with_me list_my_shared` without `--brain`. Use `brainId` as `--brain` and `id` as `--op.documentId` for `get`, `get_content` and `list_headings`, or pass `--op.path` to `lookup` and `lookup_content`. With edit permission, `write_content` and `find_replace_content` take the current `etag` as `--op.ifMatch`, and `undo` reverts the session's edits. Someone with only a shared page can read it but not edit or comment. A Guest Editor of a brain can do both.
 
 ### Publish a page
 

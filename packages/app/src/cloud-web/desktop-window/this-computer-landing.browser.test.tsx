@@ -148,7 +148,9 @@ test("leaving a workspace for This Mac, on a computer with no local brain, moves
     answers: { open: () => new Promise(() => {}) },
     prepare: (endpoint) => {
       signedInThisComputer(endpoint, [ACME], []);
-      endpoint.answerCloud('brains.list', () => Response.json({ items: [], nextCursor: null }));
+      endpoint.answerCloud('workspaces.brains.list', () =>
+        Response.json({ items: [], nextCursor: null }),
+      );
       endpoint.answerCloud('plans.list', () => endpoint.stateAnswer('cloud_unreachable'));
       endpoint.answerCloud('trialOffers.list', () => endpoint.stateAnswer('cloud_unreachable'));
     },
@@ -169,7 +171,9 @@ test('leaving a workspace for This Mac, on a computer with a ready local brain i
     answers: { open: () => new Promise(() => {}) },
     prepare: (endpoint) => {
       signedInThisComputer(endpoint, [ACME], [OPENED_LAST]);
-      endpoint.answerCloud('brains.list', () => Response.json({ items: [], nextCursor: null }));
+      endpoint.answerCloud('workspaces.brains.list', () =>
+        Response.json({ items: [], nextCursor: null }),
+      );
       endpoint.answerCloud('plans.list', () => endpoint.stateAnswer('cloud_unreachable'));
       endpoint.answerCloud('trialOffers.list', () => endpoint.stateAnswer('cloud_unreachable'));
     },

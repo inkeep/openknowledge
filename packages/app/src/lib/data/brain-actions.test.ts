@@ -509,6 +509,7 @@ test('removing the displayed role preserves a later grant already in the member 
     fetch: async (...args: Parameters<typeof fetch>) => {
       requests.push(new Request(...args));
       return Response.json({
+        kind: 'member',
         user: {
           id: 'user_member',
           name: 'Member',
@@ -559,6 +560,7 @@ test('a role visible after a lost leave response may be a new grant, so the outc
       Response.json({
         items: [
           {
+            kind: 'member',
             user: { id: member.userId, name: 'Test', email: 'member@example.com', image: null },
             role: member.role,
             accessFrom: 'brain',
@@ -700,7 +702,13 @@ function brainAnswer(fields: { readonly workspaceId?: string; readonly audience?
   return async () =>
     Response.json({
       id: SCOPE.brainId,
+      kind: 'cloud',
       workspaceId: SCOPE.workspaceId,
+      workspaceName: 'Runner',
+      workspaceAlias: 'runner',
+      workspaceStanding: 'member',
+      lastOpenedAt: null,
+      owners: [],
       name: 'Runner docs',
       alias: 'docs',
       description: '',

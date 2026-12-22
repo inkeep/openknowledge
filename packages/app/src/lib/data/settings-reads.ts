@@ -206,7 +206,7 @@ export function workspaceUsageReadOptions(
   });
 }
 
-type ListedBrain = PublicApiOutputs['brains']['list']['items'][number];
+type ListedBrain = PublicApiOutputs['workspaces']['brains']['list']['items'][number];
 
 function endsRecentRead(brain: ListedBrain): boolean {
   return (brain.lastOpenedAt ?? null) === null || brain.status === 'ready';
@@ -222,7 +222,7 @@ export function lastOpenedReadyBrainReadOptions(
       const items: ListedBrain[] = [];
       let cursor: string | undefined;
       for (;;) {
-        const page = await clients.accountApi.brains.list(
+        const page = await clients.accountApi.workspaces.brains.list(
           {
             workspaceId: scope.workspaceId,
             sortBy: 'lastOpenedAt',
@@ -259,7 +259,7 @@ export function largestBrainsReadOptions(
       const items: ListedBrain[] = [];
       let cursor = pageParam;
       for (;;) {
-        const page = await clients.accountApi.brains.list(
+        const page = await clients.accountApi.workspaces.brains.list(
           {
             workspaceId: scope.workspaceId,
             includeUsage: true,
@@ -527,7 +527,7 @@ export function workspaceBrainsReadOptions(
     queryKey,
     queryFn: async ({ signal, client }) => {
       const listed = await readAllPages(
-        paginate((input) => clients.accountApi.brains.list(input, { signal }), {
+        paginate((input) => clients.accountApi.workspaces.brains.list(input, { signal }), {
           workspaceId: scope.workspaceId,
         }),
       );
@@ -576,17 +576,18 @@ export async function readPagesRestartingWhenChanged<TItem>(pages: () => AsyncIt
   }
 }
 
-function readMemberPages(
+async function readMemberPages(
   clients: AccountClients,
   input: { readonly brainId: string; readonly accessFrom?: 'brain' | 'workspace' },
   signal: AbortSignal | undefined,
 ) {
-  return readPagesRestartingWhenChanged(() =>
+  const page = await readPagesRestartingWhenChanged(() =>
     paginate((page) => clients.accountApi.brains.members.list(page, { signal }), {
       ...input,
       limit: PAGE_LIMIT_MAX,
     }),
   );
+  return { ...page, items: knownRows(page.items) };
 }
 
 export async function readBrainMembers(

@@ -90,7 +90,11 @@ function admittedToWiki(
   return (endpoint) => {
     signedIn(endpoint);
     endpoint.answerCloud('workspaces.brains.get', answer);
-    for (const operation of ['me.brains.markOpened', 'brains.server.get', 'brains.list'] as const)
+    for (const operation of [
+      'me.brains.markOpened',
+      'brains.server.get',
+      'workspaces.brains.list',
+    ] as const)
       endpoint.answerCloud(operation, () => endpoint.stateAnswer('cloud_unreachable'));
     endpoint.answerLocal('cloudRelease.get', () => endpoint.stateAnswer('cloud_unreachable'));
   };
@@ -160,6 +164,9 @@ const WIKI_BRAIN = {
   kind: 'cloud',
   id: '44444444-2222-4333-8444-555555555555',
   workspaceId: '33333333-2222-4333-8444-555555555555',
+  workspaceAlias: 'acme',
+  workspaceName: 'Acme',
+  workspaceStanding: 'member' as const,
   name: 'Wiki',
   alias: 'wiki',
   description: '',
@@ -1360,7 +1367,11 @@ function admitsReaderAfter(
     await held;
     return Response.json(TEAM_PLANS_BRAIN);
   });
-  for (const operation of ['me.brains.markOpened', 'brains.server.get', 'brains.list'] as const)
+  for (const operation of [
+    'me.brains.markOpened',
+    'brains.server.get',
+    'workspaces.brains.list',
+  ] as const)
     window.endpoint.answerCloud(operation, () => window.endpoint.stateAnswer('cloud_unreachable'));
   window.endpoint.answerLocal('cloudRelease.get', () =>
     window.endpoint.stateAnswer('cloud_unreachable'),

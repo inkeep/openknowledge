@@ -17,7 +17,6 @@ import {
   createPublicApiClient,
   isPublicApiAnswerObject,
   readingOwnIdFrom,
-  WorkspaceFieldsSchema,
 } from '@inkeep/openknowledge-core/public-api';
 import { CloudBrainSchema } from '@inkeep/openknowledge-core/public-api/schemas';
 import { isSafePathSegment } from '@inkeep/openknowledge-core/resource-ids';
@@ -38,6 +37,7 @@ import {
 import {
   apiCallFailed,
   type CallToolResult,
+  readCloudBrainPages,
   type ToolError,
   toolResult,
 } from '@inkeep/openknowledge-server/brain-forwarding';
@@ -91,6 +91,7 @@ import {
 } from '../../../commands/pointer.ts';
 import type { DiscoveryCatalog } from '../../../integrations/discovery-skill-index.ts';
 import { parseSpawnTimeoutEnv } from '../../shared/server-url.ts';
+import { hasCloudSignInPointer } from '../earlier-version-guidance.ts';
 import { ChatRefusal, type CloudReachState, type RemoteBrains } from '../federated-brains.ts';
 
 const CLOUD_ID_PREFIX = 'cloud:';
@@ -112,7 +113,8 @@ const exactBrainRead = readingOwnIdFrom(
     id: true,
     alias: true,
     name: true,
-    workspaceId: true,
+    workspaceAlias: true,
+    workspaceStanding: true,
     kind: true,
   }),
 );
@@ -760,6 +762,7 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
     signedOutHint: localSignIn ?? notSignedInAdvice(),
     complete: () => current().outcome.settled?.reach === 'online',
     settled: () => current().outcome.settled,
+    hasSavedSignIn: () => hasCloudSignInPointer(home),
     outcomeId: () => outcomeId,
     committed: () => current().names,
     unreachable: () => current().outcome.settled?.reach === 'offline',
@@ -825,14 +828,11 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
         const brain = exactBrainRead.parse(answer);
         if (brain.id !== brainId || brain.kind !== 'cloud')
           throw new Error('The Cloud API did not return the selected brain.');
-        const workspace = WorkspaceFieldsSchema.pick({ alias: true }).parse(
-          await api.workspaces.get({ workspaceId: brain.workspaceId }),
-        );
-        if (!observeCredential(read, signedIn)) return superseded;
         const project = {
-          id: `${CLOUD_ID_PREFIX}${workspace.alias}/${brain.alias}`,
+          id: `${CLOUD_ID_PREFIX}${brain.workspaceAlias}/${brain.alias}`,
           projectId: brainId,
-          scope: workspace.alias,
+          scope: brain.workspaceAlias,
+          workspaceStanding: brain.workspaceStanding,
           name: brain.alias,
           displayName: brain.name,
         };
@@ -943,21 +943,25 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       let unreachable = false;
       const listUnreadable = () =>
         toolError('cloud-unavailable', 'The cloud brain list could not be read.', true);
-      const listed = await forwardToolCall(
-        authenticatedFetch(signedIn),
-        cloudMcpUrl(signedIn.pointer.resource),
-        { authorization: `Bearer ${signedIn.token}` },
-        {
-          tool: 'brains',
-          readOnly: true,
-          arguments: {},
-          client: undefined,
-          identity: resolveAgentIdentity(options.env ?? process.env, 'mcp'),
-          signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
-        },
-        listUnreadable,
-        listUnreadable,
-        { updateAdvice: brainCliUpdateAdvice() },
+      const listed = await readCloudBrainPages(
+        (cursor, signal) =>
+          forwardToolCall(
+            authenticatedFetch(signedIn),
+            cloudMcpUrl(signedIn.pointer.resource),
+            { authorization: `Bearer ${signedIn.token}` },
+            {
+              tool: 'brains',
+              readOnly: true,
+              arguments: cursor === undefined ? {} : { op: { kind: 'list', cursor } },
+              client: undefined,
+              identity: resolveAgentIdentity(options.env ?? process.env, 'mcp'),
+              signal,
+            },
+            listUnreadable,
+            listUnreadable,
+            { updateAdvice: brainCliUpdateAdvice() },
+          ),
+        () => AbortSignal.timeout(LIST_TIMEOUT_MS),
       ).catch((error: unknown) => {
         unreachable = isCloudUnreachable(error);
         return undefined;
@@ -1002,6 +1006,9 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
         const brain = {
           id: `${CLOUD_ID_PREFIX}${qualified}`,
           projectId: id,
+          ...(entry.workspaceStanding === undefined
+            ? {}
+            : { workspaceStanding: entry.workspaceStanding }),
           scope: qualified.slice(0, slash),
           name: qualified.slice(slash + 1),
           ...(displayName === undefined ? {} : { displayName }),

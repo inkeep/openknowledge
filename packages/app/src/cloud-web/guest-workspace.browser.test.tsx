@@ -27,7 +27,10 @@ function sharedFile(title: string, workspace = REVIEW_CREW) {
     etag: '"grant_1"',
     sharedAt: '2026-11-03T14:29:52.642Z',
     createdAt: '2026-11-03T14:29:52.642Z',
-    workspace,
+    workspaceId: workspace.workspaceId,
+    workspaceAlias: workspace.alias,
+    workspaceName: workspace.name,
+    workspaceStanding: 'guest' as const,
     url: `https://example.com/${workspace.alias}/handbook/~/guides/${title}`,
   };
 }
@@ -67,7 +70,7 @@ function optionForWorkspace(options: readonly HTMLElement[], alias: string) {
 
 function expectGuestDestination(label: HTMLElement, alias: string) {
   const otherAlias =
-    alias === CEDAR_EAST.workspace.alias ? CEDAR_WEST.workspace.alias : CEDAR_EAST.workspace.alias;
+    alias === CEDAR_EAST.workspaceAlias ? CEDAR_WEST.workspaceAlias : CEDAR_EAST.workspaceAlias;
   expect.soft(label.innerText, `Visible label for /${alias}`).toContain(alias);
   expect.soft(label, `Accessible name for /${alias}`).toHaveAccessibleName(new RegExp(alias));
   expect.soft(label.innerText, `Visible label for /${alias}`).not.toContain(otherAlias);
@@ -230,16 +233,14 @@ describe('same-named workspaces in the switcher', () => {
 
     const options = await guests.findAllByRole('menuitem', { name: /Cedar/ });
     expect(options).toHaveLength(2);
-    for (const {
-      workspace: { alias },
-    } of SAME_NAMED_GUEST_FILES) {
+    for (const { workspaceAlias: alias } of SAME_NAMED_GUEST_FILES) {
       expectGuestDestination(optionForWorkspace(options, alias), alias);
     }
   });
 
   test.each(SAME_NAMED_GUEST_FILES)(
     'the switcher button identifies the selected guest workspace for $title',
-    async ({ workspace: { alias }, title, path }) => {
+    async ({ workspaceAlias: alias, title, path }) => {
       const home = `/${alias}`;
       const shell = renderCloudWebAt(home, memberOfAcmeSharedWith(SAME_NAMED_GUEST_FILES));
       await shell.shownAt(home);
@@ -252,7 +253,7 @@ describe('same-named workspaces in the switcher', () => {
   );
 
   test('the selected workspace visibly identifies the guest role', async () => {
-    const home = `/${CEDAR_EAST.workspace.alias}`;
+    const home = `/${CEDAR_EAST.workspaceAlias}`;
     const shell = renderCloudWebAt(home, memberOfAcmeSharedWith(SAME_NAMED_GUEST_FILES));
     await shell.shownAt(home);
     const cards = within(await screen.findByRole('region', { name: 'Shared with you' }));
@@ -291,7 +292,7 @@ describe('same-named workspaces in the switcher', () => {
     );
     const guest = await guests.findByRole('menuitem', { name: /Cedar.*Guest/i });
     expect(guest.innerText).toMatch(/Guest/i);
-    expect.soft(guest.innerText).not.toContain(CEDAR_EAST.workspace.alias);
+    expect.soft(guest.innerText).not.toContain(CEDAR_EAST.workspaceAlias);
     expect.soft(guest).not.toHaveAccessibleName(/cedar-2/);
   });
 });

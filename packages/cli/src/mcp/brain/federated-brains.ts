@@ -13,6 +13,7 @@ import {
 import type { LocalBrainEntry } from '@inkeep/openknowledge-local-brain';
 import {
   LOCAL_BRAIN_SCOPE,
+  localCatalogPage,
   namesLocalBrain,
   type ToolError,
 } from '@inkeep/openknowledge-server/brain-forwarding';
@@ -44,6 +45,7 @@ export interface RemoteBrains {
   readonly signedOutHint: string;
   complete(): boolean;
   settled(): CloudReachState | undefined;
+  hasSavedSignIn?(): boolean;
   outcomeId(): number;
   committed(): readonly FederatedBrain[];
   bound(brainId: string, folder?: string): FederatedBrain | undefined;
@@ -333,6 +335,9 @@ export function createFederatedLocalBrains(
     options.cloud === undefined ||
     options.cloud.complete() ||
     options.cloud.settled()?.reach === 'signed-out';
+  const cloudBrainsRead = () =>
+    cloudNamesKnown() &&
+    (options.cloud?.settled()?.reach !== 'signed-out' || options.cloud.hasSavedSignIn?.() !== true);
   const appAway = () => {
     const settled = options.cloud?.settled();
     return settled?.reach === 'unavailable' && settled.appAway === true;
@@ -597,13 +602,13 @@ export function createFederatedLocalBrains(
         ? resolveBrain(selector, locals)
         : { ok: false, error: error.refusal };
     }
-    if (exact === 'signed-out')
+    if (exact === 'signed-out' && cloudBrainsRead())
       return locals.length === 0
         ? ((await formerLocal()) ?? unknownName(selector, allLocal))
         : resolveBrain(selector, locals);
     if (exact === 'app-away' || exact === 'offline')
       return unavailableSelector(selector, locals, exact === 'app-away');
-    if (exact !== undefined && exact !== 'not-found') return exact;
+    if (exact !== undefined && exact !== 'not-found' && exact !== 'signed-out') return exact;
     const listForSelector = async (fresh = false) => {
       const brains = await lookUpCloud(fresh);
       return exact === 'not-found'
@@ -627,15 +632,21 @@ export function createFederatedLocalBrains(
             : [];
         const taken = relisted.filter((brain) => brain.name === selector);
         if (taken.length > 0) return resolveBrain(selector, taken);
-        return cloudNamesKnown()
-          ? former
-          : unchecked({
-              ok: false,
-              error: {
-                code: 'ambiguous-brain',
-                message: `\`${selector}\` was a local brain's alias, but cloud brains could not be checked for the same name. Pass \`${LOCAL_BRAIN_SCOPE}/${former.project.name}\` to use the local one.`,
-              },
-            });
+        if (cloudBrainsRead()) return former;
+        const known = options.cloud
+          .committed()
+          .filter(
+            (brain) =>
+              brain.name === selector && (exact !== 'not-found' || brain.projectId !== selector),
+          );
+        if (known.length > 0) return resolveBrain(selector, known);
+        return unchecked({
+          ok: false,
+          error: {
+            code: 'ambiguous-brain',
+            message: `\`${selector}\` was a local brain's alias, but cloud brains could not be checked for the same name. Pass \`${LOCAL_BRAIN_SCOPE}/${former.project.name}\` to use the local one.`,
+          },
+        });
       }
       if (options.cloud.unreachable?.() === true) return cloudUnreachable(selector);
       if (options.cloud.settled()?.reach === 'unavailable') return brainListFailed(selector);
@@ -648,7 +659,7 @@ export function createFederatedLocalBrains(
         ? resolveBrain(selector, found)
         : unknownName(selector, [...allLocal, ...relisted]);
     }
-    if (!cloudNamesKnown()) {
+    if (!cloudBrainsRead()) {
       const known = options.cloud
         .committed()
         .filter(
@@ -741,6 +752,31 @@ export function createFederatedLocalBrains(
       if (key === delivered) return [];
       delivered = key;
       return now;
+    },
+    async page(fresh, cursor) {
+      const { cloud } = options;
+      const locals = await localList();
+      const localUnread = discoveryUnavailable !== undefined || !local.complete();
+      if (!cloud) return { ...localCatalogPage(locals, cursor), unread: localUnread };
+      const unread = () =>
+        localUnread || !cloudBrainsRead() || callRefusals.getStore()?.refused !== undefined;
+      if (cursor === 'cloud' || cursor?.startsWith('cloud:')) {
+        await remoteCatalogRefresh;
+        const page = localCatalogPage(await lookUpCloud(), cursor, 'cloud');
+        return { ...page, unread: unread() };
+      }
+      if (cursor?.startsWith('local:')) return localCatalogPage(locals, cursor, 'local');
+      if (
+        cursor === undefined &&
+        options.deferRemoteCatalog &&
+        cloud.settled() === undefined &&
+        !localUnread
+      ) {
+        refreshRemoteCatalog(fresh ? 'ask-again' : 'if-needed', true);
+        return localCatalogPage(locals, undefined, 'local');
+      }
+      const remote = await listCloud(cloud, { signIn: fresh ? 'ask-again' : 'if-needed' });
+      return { ...localCatalogPage([...locals, ...remote], cursor), unread: unread() };
     },
     async list(listOptions) {
       const locals = await localList();

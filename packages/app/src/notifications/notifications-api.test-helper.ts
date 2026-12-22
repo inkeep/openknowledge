@@ -362,6 +362,9 @@ function wireBrain({ brainId, origin, ...brain }: CatalogBrainFake) {
   return {
     ...brain,
     brainId,
+    workspaceAlias: brain.workspaceId,
+    workspaceName: brain.workspaceId,
+    workspaceStanding: 'member',
     origin: origin ?? null,
     url: null,
     collabUrl: null,
@@ -382,7 +385,7 @@ function wireBrain({ brainId, origin, ...brain }: CatalogBrainFake) {
 function catalogAnswer(account: AccountCatalogFake, url: URL): Promise<unknown> | undefined {
   const workspaceId = url.pathname.match(/^\/v1\/workspaces\/([^/]+)\/brains$/)?.[1];
   if (workspaceId !== undefined) {
-    return asPublished(publicApiContract.brains.list, {
+    return asPublished(publicApiContract.workspaces.brains.list, {
       items: account.brains
         .filter((brain) => brain.workspaceId === workspaceId)
         .map((brain) => ({
@@ -573,7 +576,7 @@ export function installNotificationsApi(
       (init?.method ?? 'GET') === 'GET'
     ) {
       return json(
-        await asPublished(publicApiContract.brains.list, {
+        await asPublished(publicApiContract.workspaces.brains.list, {
           items: knownBrains
             .filter((brain) => brain.workspaceId === listedWorkspaceId)
             .map((brain) => ({

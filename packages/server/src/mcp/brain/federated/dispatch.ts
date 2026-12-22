@@ -16,10 +16,13 @@ import { projectCallFailed, brainsUnavailable as relayedBrainsUnavailable } from
 import { resolveFederated } from './resolve.ts';
 import type {
   FederatedBrain,
+  FederatedBrainPage,
   FederatedBrains,
   FederatedRelay,
   ForwardedToolCall,
 } from './types.ts';
+
+const CATALOG_PAGE_SIZE = 500;
 
 function brainsUnavailable(error: unknown) {
   if (error instanceof FederatedBrainError) return toolResult({ error: error.detail });
@@ -45,7 +48,12 @@ export async function listBrainsCall(
   const relayedList = await relayed?.();
   if (relayedList) return relayedList;
   if (relay?.withFallback) return relay.withFallback((owned) => listBrainsCall(owned, args));
-  if (typeof args.brain !== 'string') return listFederatedBrains(projects);
+  const op = args.op;
+  const cursor =
+    typeof op === 'object' && op !== null && 'cursor' in op && typeof op.cursor === 'string'
+      ? op.cursor
+      : undefined;
+  if (typeof args.brain !== 'string') return listFederatedBrains(projects, cursor);
   let resolved: Awaited<ReturnType<typeof resolveFederated>>;
   try {
     resolved = await resolveFederated(projects, args.brain, { fresh: false });
@@ -54,16 +62,72 @@ export async function listBrainsCall(
   }
   if (!resolved.ok) return toolResult({ error: resolved.error });
   const pinned = resolved.project;
-  return listFederatedBrains({ ...projects, current: async () => pinned });
+  return listFederatedBrains({ ...projects, current: async () => pinned }, cursor);
 }
 
-export async function listFederatedBrains(projects: FederatedBrains) {
+type CatalogPart = 'local' | 'cloud' | 'all';
+type CatalogPosition = readonly [qualifiedName: string, id: string];
+
+const catalogPosition = (brain: FederatedBrain): CatalogPosition => [
+  qualifiedName(brain),
+  brain.projectId ?? brain.id,
+];
+
+const compareCatalogPositions = (a: CatalogPosition, b: CatalogPosition) =>
+  a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]);
+
+function positionOfCursor(part: CatalogPart, cursor: string): CatalogPosition {
+  const [cursorPart, name, ...id] = cursor.split(':');
+  if (cursorPart !== part || !name || id.length === 0)
+    throw new FederatedBrainError({
+      code: 'invalid-request',
+      message: 'The cursor is invalid. List again without a cursor.',
+      retryable: false,
+    });
+  return [name, id.join(':')];
+}
+
+export function localCatalogPage(
+  brains: readonly FederatedBrain[],
+  cursor?: string,
+  part: CatalogPart = 'all',
+) {
+  const sorted = brains.toSorted((a, b) =>
+    compareCatalogPositions(catalogPosition(a), catalogPosition(b)),
+  );
+  const after =
+    cursor === undefined || cursor === 'cloud' ? undefined : positionOfCursor(part, cursor);
+  const rest =
+    after === undefined
+      ? sorted
+      : sorted.filter((brain) => compareCatalogPositions(catalogPosition(brain), after) > 0);
+  const projects = rest.slice(0, CATALOG_PAGE_SIZE);
+  const nextCursor =
+    projects.length < rest.length
+      ? [part, ...catalogPosition(projects[projects.length - 1])].join(':')
+      : part === 'local'
+        ? 'cloud'
+        : null;
+  return { projects, nextCursor };
+}
+
+export async function listFederatedBrains(projects: FederatedBrains, cursor?: string) {
   try {
     const pinned = await projects.current?.().catch(() => undefined);
-    const listed = (await projects.list({ fresh: true }))
+    const page: FederatedBrainPage = projects.page
+      ? await projects.page(true, cursor)
+      : {
+          ...localCatalogPage(await projects.list({ fresh: true }), cursor),
+          unread: projects.complete?.() === false,
+        };
+    const { projects: entries, nextCursor } = page;
+    const brains = entries
       .map((project) => ({
         id: project.projectId ?? project.id,
         name: project.name,
+        ...(project.workspaceStanding === undefined
+          ? {}
+          : { workspaceStanding: project.workspaceStanding }),
         displayName: project.displayName ?? project.name,
         ...(project.description ? { description: project.description } : {}),
         qualifiedName: qualifiedName(project),
@@ -73,9 +137,12 @@ export async function listFederatedBrains(projects: FederatedBrains) {
       }))
       .sort((a, b) => a.qualifiedName.localeCompare(b.qualifiedName));
     const notices = projects.notices?.() ?? [];
-    return toolResult(
-      notices.length > 0 ? { brains: listed, notices: [...notices] } : { brains: listed },
-    );
+    return toolResult({
+      brains,
+      complete: nextCursor === null && page.unread !== true,
+      nextCursor,
+      ...(notices.length > 0 ? { notices: [...notices] } : {}),
+    });
   } catch (error) {
     return brainsUnavailable(error);
   }
@@ -88,7 +155,7 @@ const runBrainsList: HandWrittenRunner = (args, { projects, signal, relay, clien
     async () =>
       relay?.call({
         tool: 'brains',
-        arguments: typeof args.brain === 'string' ? { brain: args.brain } : {},
+        arguments: args,
         client,
         readOnly: true,
         signal,

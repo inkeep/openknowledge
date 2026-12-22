@@ -57,6 +57,9 @@ function memberAs(role: 'editor' | 'viewer', workspaceReadOnly = false): MemberA
     brain: {
       id: brainId,
       workspaceId: '33333333-2222-4333-8444-555555555555',
+      workspaceAlias: 'team',
+      workspaceName: 'Team',
+      workspaceStanding: 'member' as const,
       name: 'Project',
       alias: 'project',
       description: '',

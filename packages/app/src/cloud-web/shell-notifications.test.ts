@@ -54,7 +54,10 @@ const sharedFile: SharedFile = {
   etag: '"grant_1"',
   sharedAt: '2026-11-03T14:29:52.642Z',
   createdAt: '2026-11-03T14:29:52.642Z',
-  workspace: { workspaceId: workspace.workspaceId, alias: workspace.alias, name: workspace.name },
+  workspaceId: workspace.workspaceId,
+  workspaceAlias: workspace.alias,
+  workspaceName: workspace.name,
+  workspaceStanding: 'member',
   url: 'https://example.com/acme/private-plans/~/plans/q4-roadmap',
 };
 

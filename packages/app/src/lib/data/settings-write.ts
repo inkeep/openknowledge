@@ -427,7 +427,7 @@ export const brainDetailsWrite: UnrevisionedSettingsWrite<
       .then((brain) => onlyCloudBrain(brain)),
   store: (answer, current) => ({ ...current, ...answer, capabilities: current.capabilities }),
   storeElsewhere: (client, scope, saved) =>
-    patchCachedReads<Outputs['brains']['list']>(
+    patchCachedReads<Outputs['workspaces']['brains']['list']>(
       client,
       settingsKeys(scope.accountId).brainLists(),
       (listed) => ({

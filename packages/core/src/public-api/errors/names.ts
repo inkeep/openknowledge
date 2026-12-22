@@ -21,7 +21,8 @@ export const ERROR_NAMES = {
   'already-bound': 'The folder, or a folder around it, already syncs with a Cloud brain.',
   'already-invited': 'The person already has a pending invitation.',
   'already-subscribed': 'The workspace already has a subscription that has not ended.',
-  'ambiguous-brain': 'The brain name matches more than one reachable brain.',
+  'ambiguous-brain':
+    'The brain name matches more than one reachable brain, or not every brain could be checked for it.',
   'answer-shape-mismatch':
     'The call ran, but its answer does not match the shape this connection advertised.',
   'api-blocked':
@@ -345,7 +346,8 @@ export const ERROR_NAMES = {
   'rate-limited': 'Too many requests; wait and try again.',
   'read-failed': 'A file could not be read.',
   'recipient-editor-limit': 'This person cannot be added as an Editor.',
-  'recipient-is-guest': 'The person is a guest; share the document with them instead.',
+  'recipient-is-guest':
+    'The person is already a guest; share the document with them or change their role in the brain instead.',
   'recipient-is-member': 'The person is already a member.',
   'registry-unreachable': 'The skill registry could not be reached.',
   'rename-incomplete': 'The rename did not finish.',

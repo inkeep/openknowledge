@@ -17,7 +17,11 @@ function onlyOwnersHold(permission: BrainActionPermission): boolean {
   return roles.length === 1 && roles[0] === 'owner';
 }
 
-export type ReadOnlyRemedy = 'ask-owner' | 'subscribe-to-edit' | 'subscribe-to-create-brains';
+export type ReadOnlyRemedy =
+  | 'guest'
+  | 'ask-owner'
+  | 'subscribe-to-edit'
+  | 'subscribe-to-create-brains';
 
 export type ReasonCopyTable = {
   readonly [Reason in CapabilityReason | ReasonOf<'commentRefusal'> | ReasonOf<'storageRefusal'>]: (
@@ -60,6 +64,8 @@ export const REASON_COPY = {
     msg`This plan can't be bought on this deployment.`,
   workspace_read_only: (remedy: ReadOnlyRemedy = 'ask-owner'): MessageDescriptor => {
     switch (remedy) {
+      case 'guest':
+        return msg`This workspace is read-only. Contact the workspace owner.`;
       case 'ask-owner':
         return msg`This workspace is read-only until a workspace owner subscribes.`;
       case 'subscribe-to-edit':

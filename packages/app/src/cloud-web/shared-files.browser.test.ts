@@ -5,7 +5,11 @@ import type { ShellWorkspace } from './shell-lists';
 const REVIEW_CREW = { workspaceId: 'ws_review', alias: 'review-crew', name: 'Review Crew' };
 const ACME = { workspaceId: 'ws_acme', alias: 'acme', name: 'Acme Docs' };
 
-function shared(title: string, workspace: SharedFile['workspace'], brain = 'handbook'): SharedFile {
+function shared(
+  title: string,
+  workspace: Pick<SharedFile, 'workspaceId'> & { alias: string; name: string },
+  brain = 'handbook',
+): SharedFile {
   return {
     id: `doc-${title}`,
     brainId: '2b1e2c34-5d6f-4a8b-9c0d-1e2f3a4b5c70',
@@ -19,7 +23,10 @@ function shared(title: string, workspace: SharedFile['workspace'], brain = 'hand
     etag: '"grant_1"',
     sharedAt: '2026-11-03T14:29:52.642Z',
     createdAt: '2026-11-03T14:29:52.642Z',
-    workspace,
+    workspaceId: workspace.workspaceId,
+    workspaceAlias: workspace.alias,
+    workspaceName: workspace.name,
+    workspaceStanding: 'guest' as const,
     url: `https://example.com/${workspace.alias}/${brain}/~/guides/${title}`,
   };
 }

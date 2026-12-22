@@ -25,11 +25,17 @@ import {
   retryAfterMs,
 } from '@inkeep/openknowledge-core/public-api';
 import { z } from 'zod';
-import { BrainApiUnavailableError, connectBrainApi } from '@/lib/brain-api-support';
-import type {
-  BrainApiReadBinding,
-  BrainBrainPin,
-  BrainRequestScope,
+import {
+  BrainApiUnavailableError,
+  connectBrainApi,
+  requirePublicApiClient,
+} from '@/lib/brain-api-support';
+import { nextPageQuery, readEveryPage } from '@/lib/list-pages';
+import {
+  type BrainApiReadBinding,
+  type BrainBrainPin,
+  type BrainRequestScope,
+  connectPublicApi,
 } from '@/lib/public-api-client';
 import {
   answerIssueFields,
@@ -92,6 +98,7 @@ const COMMENTS_REASONS: ReadonlyMap<
 type Validation = PublicApiClientOptions['validation'];
 
 const CALLS = {
+  mentionCandidates: publicApiCall((api) => api.brains.mentionCandidates.list),
   list: publicApiCall((api) => api.brains.comments.list),
   create: publicApiCall((api) => api.brains.comments.create),
   get: publicApiCall((api) => api.brains.comments.get),
@@ -158,27 +165,49 @@ function retryAfter(response: Response): number | null {
   return wait === undefined ? null : Math.max(0, wait);
 }
 
-async function publicCall<Procedure, Value>(
+async function commentsResult<Value>(
+  call: PublicApiCall,
+  run: (observe: (response: Response) => void) => Promise<Value>,
+): Promise<CommentsResult<Value>> {
+  let paced: number | null = null;
+  try {
+    const value = await run((response) => {
+      paced = retryAfter(response);
+    });
+    return { ok: true, value };
+  } catch (error) {
+    if (error instanceof BrainApiUnavailableError) return failure('unavailable', null, 'client');
+    return publicFailure(call, error, paced);
+  }
+}
+
+function publicCall<Procedure, Value>(
   call: PublicApiCall<Procedure>,
   validation: Validation,
   run: (procedure: Procedure, brainId: string) => Promise<Value>,
   pin: BrainBrainPin = {},
 ): Promise<CommentsResult<Value>> {
-  let paced: number | null = null;
-  try {
-    const { brainId, api } = await connectBrainApi(validation, {
-      ...pin,
-      observe: (response) => {
-        paced = retryAfter(response);
+  return commentsResult(call, async (observe) => {
+    const { brainId, api } = await connectBrainApi(validation, { ...pin, observe }).catch(
+      (error: unknown) => {
+        throw publicApiCallNotSent(error);
       },
-    }).catch((error: unknown) => {
-      throw publicApiCallNotSent(error);
-    });
-    return { ok: true, value: await run(call.select(api), brainId) };
-  } catch (error) {
-    if (error instanceof BrainApiUnavailableError) return failure('unavailable', null, 'client');
-    return publicFailure(call, error, paced);
-  }
+    );
+    return run(call.select(api), brainId);
+  });
+}
+
+export function listBrainMentionCandidates(brainId: string, signal?: AbortSignal) {
+  return commentsResult(CALLS.mentionCandidates, async (observe) => {
+    const api = await requirePublicApiClient(() =>
+      connectPublicApi({ validation: 'full', observe }),
+    );
+    const list = CALLS.mentionCandidates.select(api);
+    const { items } = await readEveryPage((cursor) =>
+      list({ brainId, ...nextPageQuery(cursor) }, { signal }),
+    );
+    return items;
+  });
 }
 
 const AppliedThreadSchema = readingOwnIdFrom('threadId', z.object({ id: z.string().min(1) }));

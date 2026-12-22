@@ -254,9 +254,12 @@ export function workspaceBrainsOptions(accountId: string, workspaceId: string) {
     queryFn: async ({ signal }): Promise<readonly WorkspaceBrain[]> => {
       const client = await connectForLookup();
       const found: WorkspaceBrain[] = [];
-      for await (const brain of paginate((input) => client.brains.list(input, { signal }), {
-        workspaceId,
-      }))
+      for await (const brain of paginate(
+        (input) => client.workspaces.brains.list(input, { signal }),
+        {
+          workspaceId,
+        },
+      ))
         found.push({ brainId: brain.id, name: brain.name });
       return found;
     },

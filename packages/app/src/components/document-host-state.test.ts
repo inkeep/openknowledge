@@ -37,6 +37,11 @@ describe('which app a document hosts', () => {
       { kind: 'launcher', page: { kind: 'invitation', invitationId: 'abc def' } },
     ],
     [
+      '/invitations/inv_1',
+      `?token=${TOKEN}`,
+      { kind: 'launcher', page: { kind: 'invitation', invitationId: 'inv_1', token: TOKEN } },
+    ],
+    [
       '/invitations/inv_1%E0',
       '',
       { kind: 'launcher', page: { kind: 'invitation', invitationId: 'inv_1%E0' } },

@@ -610,7 +610,7 @@ async function settleUnanswered<TInput, TResult>(
   return landed === true ? undefined : landed.result;
 }
 
-type ListedBrains = PublicApiOutputs['brains']['list'];
+type ListedBrains = PublicApiOutputs['workspaces']['brains']['list'];
 
 function unlistRemovedBrain(client: QueryClient, scope: BrainScope): Promise<void> {
   return patchCachedReads<ListedBrains>(

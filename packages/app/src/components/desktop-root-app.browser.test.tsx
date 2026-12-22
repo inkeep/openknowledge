@@ -47,3 +47,53 @@ test('a deleted account opening a workspace invitation on the Cloud web launcher
     }),
   ).toBeTruthy();
 });
+
+test('the launcher forwards the emailed token on a brain invitation link to the preview read', async () => {
+  const token = 't'.repeat(43);
+  const seenPreviewUrls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.pathname.endsWith('/v1/invitations/inv_brain_1')) {
+        seenPreviewUrls.push(`${url.pathname}${url.search}`);
+        return Response.json({
+          kind: 'brain',
+          id: 'inv_brain_1',
+          email: 'guest@example.test',
+          workspaceName: 'Acme',
+          brainName: 'Launch Notes',
+          inviterName: 'Ada',
+          role: 'editor',
+          status: 'pending',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+          viewer: 'signed_out',
+        });
+      }
+      if (
+        url.pathname.endsWith('/v1/me') ||
+        url.pathname.endsWith('/v1/me/invitations/inv_brain_1')
+      )
+        return publicApiError(401, 'UNAUTHORIZED', 'Unauthorized');
+      return Response.json({ items: [], nextCursor: null });
+    }),
+  );
+
+  renderWithI18n(
+    <QueryClientProvider client={queryClient}>
+      <DocumentHostRoot
+        launcherShell
+        pathname="/invitations/inv_brain_1"
+        search={`?token=${token}`}
+      />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'Launch Notes',
+    }),
+  ).toBeTruthy();
+  expect(seenPreviewUrls).toEqual([`/v1/invitations/inv_brain_1?token=${token}`]);
+});

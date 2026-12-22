@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import { ListTotalCountSchema } from '../../public-api/list-count.ts';
 import { responseEnum } from '../../public-api/response-enum.ts';
-import { ActorSchema, UserSchema } from '../../public-api/schemas.ts';
+import { ActorSchema, VisibleUserSchema } from '../../public-api/schemas.ts';
 import { timestampSchema } from '../../public-api/timestamps.ts';
 import { warningsField } from '../../public-api/warnings.ts';
 import { AssetIdSchema, parentBrainId } from './file-item-fields.ts';
@@ -48,7 +48,7 @@ export const AssetVersionSchema = z
       description:
         'How this version was created. `editor_save` means a member saved it in OpenKnowledge. `existing` marks the asset version present when tracking began. Treat unknown values as asset changes.',
     }),
-    createdBy: UserSchema.nullable().meta({
+    createdBy: VisibleUserSchema.nullable().meta({
       description:
         'Person credited with this version, or `null` if none was recorded. The `image` field is always `null`. Missing names and emails appear as empty strings.',
     }),

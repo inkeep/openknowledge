@@ -60,7 +60,10 @@ const FILE: SharedFile = {
   etag: '"grant_1"',
   sharedAt: '2026-11-03T14:29:52.642Z',
   createdAt: '2026-11-03T14:29:52.642Z',
-  workspace: { workspaceId: WORKSPACE.id, alias: WORKSPACE.alias, name: WORKSPACE.name },
+  workspaceId: WORKSPACE.id,
+  workspaceAlias: WORKSPACE.alias,
+  workspaceName: WORKSPACE.name,
+  workspaceStanding: 'member',
   url: 'https://example.com/acme/handbook/~/plans/Launch%20plan.md',
 };
 const OTHER_FILE: SharedFile = {
@@ -125,7 +128,7 @@ function answerFileShare(
   endpoint.answerCloud('workspaces.list', () => ({ items: [WORKSPACE], nextCursor: null }));
   endpoint.answerCloud('workspaces.get', () => WORKSPACE);
   for (const operation of [
-    'brains.list',
+    'workspaces.brains.list',
     'me.invitations.list',
     'me.joinableWorkspaces.list',
   ] as const)

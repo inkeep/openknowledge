@@ -133,11 +133,11 @@ type WorkspaceBillingChange = {
 type Brain = z.infer<typeof BrainFieldsSchema>;
 type Me = z.infer<typeof MeSchema>;
 type SitePage = PublicApiOutputs['brains']['site']['pages']['get'];
-type ListedBrain = PublicApiOutputs['brains']['list']['items'][number];
+type ListedBrain = PublicApiOutputs['workspaces']['brains']['list']['items'][number];
 type BrainOwner = NonNullable<ListedBrain['owners']>[number];
 type BrainListQuery = WorkspaceScopedListInput & {
   readonly includeUsage?: boolean;
-  readonly sortBy: PublicApiInputs['brains']['list']['sortBy'] & string;
+  readonly sortBy: PublicApiInputs['workspaces']['brains']['list']['sortBy'] & string;
   readonly sortOrder: 'asc' | 'desc';
 };
 type BrainListPosition = readonly [number | null, string];
@@ -797,7 +797,7 @@ const ROUTES = {
     path: /^(?<at>.*)\/v1\/workspaces\/(?<workspaceId>[^/]+)$/,
   },
   'brains.list': {
-    procedure: publicApiContract.brains.list,
+    procedure: publicApiContract.workspaces.brains.list,
     method: 'GET',
     path: /^(?<at>.*)\/v1\/workspaces\/(?<workspaceId>[^/]+)\/brains$/,
   },
@@ -1604,6 +1604,9 @@ function brainState(seed: SettingsApiBrainSeed): SettingsApiBrainState {
     brain: {
       id: seed.brainId,
       workspaceId: seed.workspaceId,
+      workspaceAlias: seed.workspaceId,
+      workspaceName: seed.workspaceId,
+      workspaceStanding: 'member',
       name: seed.name,
       alias: seed.alias,
       description: seed.description ?? '',
@@ -2013,6 +2016,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
       workspaceId: target.id,
       audience,
       preview: previewToken([target.id, audience, effects, [...state.roleRevisions]]),
+      guestImpacts: [],
       affected: TRANSFER_EFFECT_ORDER.filter((effect) => present.has(effect)),
     };
   };
@@ -2404,6 +2408,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
       const { role, userId: id, ...profile } = member;
       return [
         {
+          kind: 'member' as const,
           user: { id, ...profile },
           role,
           accessFrom: 'brain' as const,
@@ -2565,7 +2570,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
       ),
       ...fake.sharedFilePages
         .flat()
-        .map(({ workspace }) => ({ id: workspace.workspaceId, alias: workspace.alias })),
+        .map(({ workspaceId, workspaceAlias }) => ({ id: workspaceId, alias: workspaceAlias })),
     ];
     return visible.find((entry) => entry.alias === reference)?.id;
   };
@@ -3259,7 +3264,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
           { ...(body as object), workspaceId: params.workspaceId },
           `${operation} input`,
         )) as PublicApiInputs['workspaces']['invitations']['create'];
-        if (input.kind === 'document')
+        if (input.kind !== 'workspace')
           throw new Error('the settings fake serves workspace invitations');
         const [leading, ...rest] = whyNot(
           readWorkspaceCapabilities(workspace.capabilities),

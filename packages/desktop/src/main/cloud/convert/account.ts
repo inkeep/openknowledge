@@ -334,7 +334,7 @@ export async function createImportBrain(
   });
   let brain: CloudBrain;
   try {
-    brain = await client.brains.create({
+    brain = await client.workspaces.brains.create({
       workspaceId: input.workspaceId,
       name: input.name,
       ...(input.description === '' ? {} : { description: input.description }),

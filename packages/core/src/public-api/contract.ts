@@ -62,7 +62,7 @@ import {
   SettingsThemeSchema,
   settingsThemeInputs,
 } from '../theme/settings-themes.ts';
-import { AccessCurrentEtagSchema } from './access-etag.ts';
+import { AccessCurrentEtagSchema, accessEtagSchema } from './access-etag.ts';
 import { endMySession, getMySession, listMySessions } from './account-session-procedures.ts';
 import { AGENT_IDENTITY_HEADERS } from './agent-headers.ts';
 import { editBrain } from './brain/actions.ts';
@@ -73,7 +73,7 @@ import {
   VersionNotFoundSchema,
 } from './brain-content-schemas.ts';
 import { listBrainDocumentShares } from './brain-document-share-procedures.ts';
-import { BRAIN_LIST_SORT } from './brain-list-sort.ts';
+import { BRAIN_LIST_SORT, DISCOVERY_SORT } from './brain-list-sort.ts';
 import { createMyBugReport } from './bug-report-procedures.ts';
 import { withCapacityNotice } from './capacity-notice.ts';
 import {
@@ -236,6 +236,7 @@ import {
   AliasSchema,
   BRAIN_ID_DESCRIPTION,
   BrainIdSchema,
+  BrainInvitationPreviewSchema,
   BrainMemberAccessSourceSchema,
   BrainMemberAdditionInputShape,
   BrainMemberIfMatchSchema,
@@ -243,6 +244,7 @@ import {
   BrainMemberRoleSchema,
   BrainMemberSchema,
   BrainMembersAddedSchema,
+  BrainMentionCandidatePageSchema,
   BrainNotFoundSchema,
   BrainPageSchema,
   BrainSchema,
@@ -253,6 +255,7 @@ import {
   DescriptionSchema,
   detailedInputHeaders,
   FileInvitationPreviewSchema,
+  GuestBrainRoleInput,
   InvitationBrainChangesSchema,
   InvitationCreationInputShape,
   InvitationForYouPageSchema,
@@ -281,10 +284,14 @@ import {
   OpenedBrainSchema,
   PublicBrainMembershipChangeSchema,
   PAGE_PAGINATION as page,
+  SentBrainInvitationSchema,
   SentInvitationSchema,
   UserIdSchema,
   WorkspaceCompanyDomainPageSchema,
   WorkspaceCreatedSchema,
+  WorkspaceGuestIfMatchSchema,
+  WorkspaceGuestPageSchema,
+  WorkspaceGuestSchema,
   WorkspaceIdSchema,
   WorkspaceJoinedSchema,
   WorkspaceMemberPageSchema,
@@ -302,7 +309,7 @@ import {
   unpublishSitePage,
 } from './site-procedures.ts';
 import { DocumentVersionSchema, VersionPageSchema } from './version-schemas.ts';
-import { manageMembers } from './workspace/actions.ts';
+import { manageMembers, manageWorkspaceGuests } from './workspace/actions.ts';
 import {
   approveWorkspaceCompanyDomain,
   createBrain,
@@ -778,7 +785,7 @@ const listMyInvitations = procedure(
     operationId: 'me_invitations_list',
     summary: 'List your pending invitations',
     description:
-      'Lists pending invitations to your verified email address. Use `me_invitations_accept` for either kind. Only workspace invitations support `me_invitations_decline`.',
+      'Lists pending invitations to your verified email address. Accept workspace, brain or document invitations. Workspace and brain invitations support `me_invitations_decline`.',
   },
   {
     credentials: 'api-client',
@@ -803,7 +810,7 @@ const listMyInvitations = procedure(
     z.strictObject({
       kind: InvitationKindSchema.optional().meta({
         description:
-          'Defaults to `workspace`. Use `document` for document invitations or `all` for both.',
+          'Defaults to all kinds. Use workspace, brain or document to limit the results.',
       }),
       cursor: CursorSchema,
       limit: LimitSchema,
@@ -1048,8 +1055,48 @@ const listWorkspaceCompanyDomains = procedure(
 export const listBrains = procedure(
   {
     method: 'GET',
-    path: '/v1/workspaces/{workspaceId}/brains',
+    path: '/v1/brains',
     operationId: 'brains_list',
+    summary: 'List accessible brains across workspaces',
+    description:
+      'Lists ready Cloud brains you can open as a workspace member or guest. Follow the cursor even on a short page. If the list is too large to count, repeat without asking for a total.',
+  },
+  {
+    credentials: 'api-client',
+    permission: {
+      requires: { kind: 'authenticated-account' },
+      text: 'Only brains you can view appear. A document share alone does not include the brain.',
+    },
+    stability: 'beta',
+    effect: 'read',
+    pagination: page,
+    defaultOrder: DISCOVERY_SORT.defaultOrder,
+    sortBy: DISCOVERY_SORT.sortBy,
+  },
+)
+  .input(
+    z.strictObject({
+      cursor: CursorSchema,
+      limit: LimitSchema,
+      includeTotalCount: IncludeTotalCountSchema,
+      workspaceStanding: z.enum(['member', 'guest']).optional().meta({
+        description:
+          'Limit results to workspaces where you are a member or a guest. Omit for both.',
+      }),
+      includeUsage: booleanQuery
+        .optional()
+        .meta({ description: 'Include storage usage for each brain.' }),
+      ...DISCOVERY_SORT.shape,
+    }),
+  )
+  .errors(LIST_SORT_ERRORS)
+  .output(BrainPageSchema);
+
+const listWorkspaceBrains = procedure(
+  {
+    method: 'GET',
+    path: '/v1/workspaces/{workspaceId}/brains',
+    operationId: 'workspaces_brains_list',
     summary: 'List brains in a workspace',
     description:
       'Lists accessible brains in a workspace with their `capabilities`, ordered by `sortBy` and `sortOrder`. Brains with status `pending` or `reopening` have no available actions yet. Changing sort values between pages can repeat or skip items.',
@@ -1099,7 +1146,7 @@ const BrainReadIncludeUsageSchema = booleanQuery.optional().meta({
 const PROJECT_READ_DESCRIPTION =
   'Returns a brain’s details, status, and available actions (`capabilities`).';
 
-const BRAIN_READ_DESCRIPTION = `${PROJECT_READ_DESCRIPTION} After \`brains_create\`, poll until \`status\` is \`ready\` or \`failed\`. Local brains return \`kind: "local"\` with their \`folder\` path.\n\n${PUBLIC_API_HOST_COVERAGE['local-server-and-cloud']}`;
+const BRAIN_READ_DESCRIPTION = `${PROJECT_READ_DESCRIPTION} After \`workspaces_brains_create\`, poll until \`status\` is \`ready\` or \`failed\`. Local brains return \`kind: "local"\` with their \`folder\` path.\n\n${PUBLIC_API_HOST_COVERAGE['local-server-and-cloud']}`;
 
 export const getBrain = procedure(
   {
@@ -2245,6 +2292,89 @@ const listWorkspaceMembers = procedure(
   .input(workspaceMemberListInput)
   .output(WorkspaceMemberPageSchema);
 
+const guestManagement = workspaceAction(
+  manageWorkspaceGuests,
+  'Workspace Owners and Admins can manage all Guests, including those with access only to Restricted brains.',
+);
+const guestReadOptions = {
+  includeGrants: booleanQuery.optional().meta({
+    description:
+      'Include grants on brains and documents you have access to. A deleted document’s grant stays listed until it is removed. Counts always include every grant.',
+  }),
+};
+const guestRef = { workspaceId: WorkspaceRefSchema, userId: UserIdSchema };
+const listWorkspaceGuests = procedure(
+  {
+    method: 'GET',
+    path: '/v1/workspaces/{workspaceId}/guests',
+    operationId: 'workspaces_guests_list',
+    summary: 'List workspace Guests',
+    description:
+      'Lists Guests with direct access to brains or documents in the workspace. Pending invitations do not count.',
+  },
+  {
+    credentials: 'api-client',
+    permission: guestManagement,
+    stability: 'beta',
+    effect: 'read',
+    pagination: page,
+    defaultOrder: { kind: 'fields', keys: [{ field: 'user.id', direction: 'asc' }] },
+  },
+)
+  .errors({ ...causes('CONCURRENT_OPERATION', 'LISTING_CHANGED') })
+  .input(workspaceScopedListInput.extend(guestReadOptions))
+  .output(WorkspaceGuestPageSchema);
+const getWorkspaceGuest = procedure(
+  {
+    method: 'GET',
+    path: '/v1/workspaces/{workspaceId}/guests/{userId}',
+    operationId: 'workspaces_guests_get',
+    summary: 'Get a workspace Guest',
+    description: 'Returns one Guest and the current etag for all of their grants.',
+  },
+  { credentials: 'api-client', permission: guestManagement, stability: 'beta', effect: 'read' },
+)
+  .errors({ ...causes('CONCURRENT_OPERATION') })
+  .input(z.strictObject({ ...guestRef, ...guestReadOptions }))
+  .output(WorkspaceGuestSchema);
+const removeWorkspaceGuest = procedure(
+  {
+    method: 'DELETE',
+    inputStructure: 'detailed',
+    path: '/v1/workspaces/{workspaceId}/guests/{userId}',
+    operationId: 'workspaces_guests_remove',
+    summary: 'Remove a workspace Guest',
+    description:
+      'Revokes all of the Guest’s brain and document grants, even those hidden from you. Cancels their pending Guest invitations in this workspace. If access changed, read the Guest again before retrying.',
+  },
+  {
+    credentials: 'api-client',
+    permission: guestManagement,
+    stability: 'beta',
+    effect: 'delete',
+    idempotent: false,
+    ifMatch: 'handler',
+    headers: [VERSION_IF_MATCH_HEADER],
+  },
+)
+  .errors({
+    PRECONDITION_FAILED: { data: AccessCurrentEtagSchema },
+    ...causes('CONCURRENT_OPERATION', 'BRAIN_ACCESS_BLOCKED'),
+  })
+  .input(
+    z.strictObject({
+      params: z.strictObject(guestRef),
+      query: z.strictObject({ ifMatch: WorkspaceGuestIfMatchSchema }),
+      body: z.undefined().optional(),
+      headers: detailedInputHeaders,
+    }),
+  )
+  .output(
+    WorkspaceGuestSchema.omit({ grants: true }).meta({
+      id: 'RemovedWorkspaceGuest',
+      description: 'The Guest and grant counts before removal.',
+    }),
+  );
 const getWorkspaceMember = procedure(
   {
     method: 'GET',
@@ -2284,13 +2414,16 @@ const invitationListInput = workspaceScopedListInput
   .extend({
     ...InvitationListFilterShape,
     kind: InvitationListFilterShape.kind.meta({
-      description:
-        'Defaults to `workspace`. Use `document` for document invitations or `all` for both.',
+      description: 'Defaults to all kinds. Use workspace, brain or document to limit the results.',
     }),
     sender: invitationSenderFilter,
   })
   .refine(
-    (input) => input.documentId === undefined || input.kind === 'document' || input.kind === 'all',
+    (input) =>
+      input.documentId === undefined ||
+      input.kind === undefined ||
+      input.kind === 'document' ||
+      input.kind === 'all',
     {
       error: 'A documentId filter requires kind=document or kind=all',
       path: ['documentId'],
@@ -2304,7 +2437,7 @@ const listInvitations = procedure(
     operationId: 'workspaces_invitations_list',
     summary: 'List invitations in a workspace',
     description:
-      'Lists invitations sent by the workspace (`workspace` kind by default). Filter by `kind`, `sender`, `status`, `brainId`, or `documentId` (requires `kind=document` or `kind=all`). With `brainId` and `kind=all`, results include that brain’s document invitations and workspace invitations selecting it. Unanswered invitations past `expiresAt` report `expired`.',
+      'Lists invitations sent by the workspace (all kinds by default). Filter by `kind`, `sender`, `status`, `brainId`, or `documentId` (requires `kind=document` or `kind=all`). With `brainId` and `kind=all`, results include that brain’s Guest invitations and workspace invitations selecting it. Unanswered invitations past `expiresAt` report `expired`.',
   },
   {
     credentials: 'api-client',
@@ -2342,7 +2475,7 @@ const listInvitations = procedure(
     mcp: {
       fixed: { kind: 'all' },
       summary:
-        'List workspace and document invitations. Filter by status, use sender me for invitations you sent, or select a brain to see invitations affecting it. Use documentId for one document.',
+        'List workspace, brain and document invitations. Filter by status, use sender me for invitations you sent, or select a brain to see invitations affecting it. Use documentId for one document.',
     },
   },
 )
@@ -2365,6 +2498,10 @@ const invitationUpdateTerms = {
     brainChanges: InvitationBrainChangesSchema.optional().meta({
       id: 'InvitationUpdateBrainChanges',
     }),
+  },
+  brain: {
+    kind: z.literal('brain').meta({ description: 'Update a pending brain invitation.' }),
+    role: GuestBrainRoleInput,
   },
   document: {
     kind: z.literal('document').meta({
@@ -2412,6 +2549,7 @@ function invitationUpdatePermission(unknownInvitation: string) {
 
 const invitationUpdateErrors = {
   FORBIDDEN: {},
+  ...causes('COMPANY_DOMAIN_GUEST_BLOCKED'),
   ...invitationAccessCauses,
   SERVICE_UNAVAILABLE: {},
   ...causes(
@@ -2511,6 +2649,15 @@ const updateSentInvitation = procedure(
       summary:
         'Change the membership and brain access a pending workspace invitation offers on acceptance. Sends no email and does not renew expiry; resend separately. Acceptance can charge a seat on a per-seat subscription, except during trial or when already paid this period. You become the inviter; recipient and target stay the same.',
       fixed: { kind: 'workspace' },
+      variants: [
+        {
+          op: 'update_brain',
+          fixed: { kind: 'brain' },
+          output: SentBrainInvitationSchema,
+          summary:
+            'Change the role offered by a pending brain invitation. This requires the recipient to review the new terms.',
+        },
+      ],
     },
   },
 )
@@ -2524,6 +2671,10 @@ const updateSentInvitation = procedure(
           id: 'SentWorkspaceInvitationUpdate',
           description: 'Replacement terms for a pending workspace invitation.',
         }),
+      sentInvitationInput.extend(invitationUpdateTerms.brain).meta({
+        id: 'SentBrainInvitationUpdate',
+        description: 'Replace the role offered for a brain.',
+      }),
       sentInvitationInput.extend(invitationUpdateTerms.document).meta({
         id: 'SentDocumentInvitationUpdate',
         description: 'Replacement terms for a pending document invitation.',
@@ -2538,7 +2689,7 @@ const resendSentInvitation = procedure(
     path: '/v1/workspaces/{workspaceId}/invitations/{invitationId}/resend',
     operationId: 'workspaces_invitations_resend',
     summary: 'Resend a pending invitation the workspace sent',
-    description: `Resends a pending or expired invitation email, resets expiry to ${INVITATION_LIFETIME_DAYS} days, and sets you as the sender. Workspace links stay the same; document links rotate. Renewing an expired workspace invitation notifies Owners.`,
+    description: `Resends a pending or expired invitation email, resets expiry to ${INVITATION_LIFETIME_DAYS} days, and sets you as the sender. Workspace links stay the same; brain and document links rotate. Renewing an expired workspace invitation notifies Owners.`,
   },
   {
     credentials: 'api-client',
@@ -2564,6 +2715,10 @@ const invitationAcceptancePermission: PublicApiPermission = {
   requires: {
     kind: 'invitation-acceptance',
     recipient: 'verified-email-match',
+    brain: {
+      workspace: { object: 'workspace', relation: 'can_invite_brain_guests' },
+      brain: { object: 'brain', relation: 'can_share' },
+    },
     workspace: {
       inviterWhenPending: { object: 'workspace', relation: 'can_manage_members' },
       memberInvitationInviterWhenPending: {
@@ -2607,13 +2762,13 @@ const getInvitation = procedure(
     operationId: 'invitations_get',
     summary: 'Get an invitation before signing in',
     description:
-      'Previews an invitation before sign-in using its ID (plus `token` for document invitations).',
+      'Previews an invitation before sign-in using its ID (plus `token` for brain or document invitations).',
   },
   {
     credentials: 'none',
     permission: {
       exempt:
-        'Use the ID from the email link. For document invitations, also include the token. Keep these values private. An unknown ID or invalid token returns `404`.',
+        'Use the ID from the email link. For brain or document invitations, also include the token. Keep these values private. An unknown ID or invalid token returns `404`.',
     },
     stability: 'beta',
     effect: 'read',
@@ -2623,11 +2778,15 @@ const getInvitation = procedure(
   .input(InvitationRecipientInputSchema)
   .output(
     responseUnion(
-      z.discriminatedUnion('kind', [FileInvitationPreviewSchema, InvitationPreviewSchema]),
+      z.discriminatedUnion('kind', [
+        FileInvitationPreviewSchema,
+        BrainInvitationPreviewSchema,
+        InvitationPreviewSchema,
+      ]),
       {
         id: 'InvitationPreview',
         description:
-          'A preview of an invitation to a workspace or to one document. `kind` says which. Keep invitations of unfamiliar kinds without offering actions for them.',
+          'A preview of an invitation to a workspace, a brain or a document. `kind` says which. Keep invitations of unfamiliar kinds without offering actions for them.',
       },
     ),
   );
@@ -2644,7 +2803,7 @@ const getInvitationForYou = procedure(
     operationId: 'me_invitations_get',
     summary: 'Get an invitation sent to you',
     description:
-      'Returns one workspace or document invitation addressed to your verified email without accepting it. No email token is needed.',
+      'Returns one workspace, brain or document invitation addressed to your verified email without accepting it. No email token is needed.',
   },
   {
     credentials: 'api-client',
@@ -2667,22 +2826,34 @@ const acceptInvitationForYou = procedure(
     operationId: 'me_invitations_accept',
     summary: 'Accept an invitation sent to you',
     description:
-      'Accepts an invitation for your verified email and returns it (`workspaceId` for workspaces; `url` for documents). Workspace invitations grant membership and brain roles, notify Owners, and can use a paid seat. Document invitations grant document-only access with no seat. Access can lag; retrying does not restore revoked access. Send no body.',
+      'Accepts an invitation for your verified email and returns it (`workspaceId` for workspaces; `url` for documents). Workspace invitations grant membership and brain roles, notify Owners, and can use a paid seat. Document invitations grant document-only access with no seat. For brain invitations, review the role and send ifMatch. Your connected agents gain this access too. Retrying does not restore revoked access.',
   },
   {
     credentials: 'api-client',
     permission: invitationAcceptancePermission,
+    ifMatch: 'handler',
+    headers: [VERSION_IF_MATCH_HEADER],
     stability: 'beta',
     effect: 'action',
     mcp: {
       summary:
-        'Accept the offered access and return the accepted invitation. Workspace invitations grant membership and selected brain roles, notify workspace Owners and can charge a seat on a per-seat subscription, except during trial or when already paid this period. Document invitations grant only document access without a workspace seat charge. Access can lag. Retrying does not restore revoked access.',
+        'Accept only when asked. Workspace membership can use a paid seat and notifies Owners. Guest access to one document or brain uses no seat. For brain offers, review get_my and send its etag as ifMatch. Connected agents gain the same access.',
     },
     idempotent: true,
   },
 )
-  .errors(INVITATION_ACCEPTANCE_ERRORS)
-  .input(invitationForYouInput)
+  .errors({
+    ...INVITATION_ACCEPTANCE_ERRORS,
+    ...causes('ACCOUNT_LIMIT', 'COMPANY_DOMAIN_GUEST_BLOCKED'),
+    PRECONDITION_FAILED: { data: AccessCurrentEtagSchema },
+  })
+  .input(
+    invitationForYouInput.extend({
+      ifMatch: accessEtagSchema(
+        'For a brain invitation, send the etag from me_invitations_get after reviewing the offer. A missing or changed etag returns 412.',
+      ).optional(),
+    }),
+  )
   .output(AcceptedInvitationForYouSchema);
 
 const declineInvitationForYou = procedure(
@@ -2690,9 +2861,9 @@ const declineInvitationForYou = procedure(
     method: 'POST',
     path: '/v1/me/invitations/{invitationId}/decline',
     operationId: 'me_invitations_decline',
-    summary: 'Decline a workspace invitation sent to you',
+    summary: 'Decline a workspace or brain invitation',
     description:
-      'Declines a pending workspace invitation for your verified email and disables its link. Document invitations cannot be declined. Send no body.',
+      'Declines a pending workspace or brain invitation for your verified email and disables its link. Document invitations cannot be declined. Send no body.',
   },
   {
     credentials: 'api-client',
@@ -2882,6 +3053,98 @@ const removeBrainMember = procedure(
   )
   .output(BrainMemberSchema);
 
+const viewMyBrainRole = {
+  requires: brainMembership,
+  text: 'Requires a direct brain role and permission to view the brain.',
+};
+const listMentionCandidates = procedure(
+  {
+    method: 'GET',
+    path: '/v1/brains/{brainId}/mention-candidates',
+    operationId: 'brains_mentionCandidates_list',
+    summary: 'List people to mention',
+    description:
+      'Lists people who can comment in this brain. Workspace members see everyone. Guests see only people with a direct role. Use their `mentionToken` in a comment.',
+  },
+  {
+    credentials: 'api-client',
+    permission: { requires: brainMembership, text: 'Requires access to view the brain.' },
+    effect: 'read',
+    stability: 'beta',
+    pagination: page,
+    defaultOrder: { kind: 'fields', keys: [{ field: 'user.id', direction: 'asc' }] },
+    mcp: { op: 'list_mention_candidates' },
+  },
+)
+  .errors({ NOT_FOUND: {}, ...causes('LISTING_CHANGED', 'CONCURRENT_OPERATION') })
+  .input(
+    z.strictObject({
+      brainId: BrainPathIdSchema,
+      cursor: CursorSchema,
+      limit: LimitSchema,
+      includeTotalCount: IncludeTotalCountSchema,
+    }),
+  )
+  .output(BrainMentionCandidatePageSchema);
+
+const getMyBrainAccess = procedure(
+  {
+    method: 'GET',
+    path: '/v1/brains/{brainId}/my-access',
+    operationId: 'brains_myAccess_get',
+    summary: 'Get your direct brain role',
+    description:
+      'Returns your current direct role and its etag. Inherited access alone returns 404.',
+  },
+  {
+    credentials: 'api-client',
+    permission: viewMyBrainRole,
+    stability: 'beta',
+    effect: 'read',
+    mcp: { op: 'get_my_access' },
+  },
+)
+  .errors({ NOT_FOUND: {}, ...causes('CONCURRENT_OPERATION') })
+  .input(z.strictObject({ brainId: BrainPathIdSchema }))
+  .output(BrainMemberSchema);
+
+const updateMyBrainAccess = procedure(
+  {
+    method: 'PATCH',
+    path: '/v1/brains/{brainId}/my-access',
+    operationId: 'brains_myAccess_update',
+    summary: 'Reduce your brain access',
+    description:
+      'As a Guest Editor, change your own direct role to Viewer. Use the etag from brains_myAccess_get as ifMatch.',
+  },
+  {
+    credentials: 'api-client',
+    permission: viewMyBrainRole,
+    stability: 'beta',
+    effect: 'update',
+    idempotent: false,
+    ifMatch: 'handler',
+    headers: [VERSION_IF_MATCH_HEADER],
+    mcp: { op: 'update_my_access' },
+  },
+)
+  .errors({
+    NOT_FOUND: {},
+    FORBIDDEN: {},
+    PRECONDITION_FAILED: { data: AccessCurrentEtagSchema },
+    ...causes('BRAIN_ACCESS_BLOCKED', 'CONCURRENT_OPERATION'),
+  })
+  .input(
+    z.strictObject({
+      brainId: BrainPathIdSchema,
+      role: z
+        .literal('viewer')
+        .meta({ description: 'Reduce your own Guest Editor role to Viewer.' }),
+      ifMatch: BrainMemberIfMatchSchema,
+    }),
+  )
+  .output(BrainMemberSchema);
+
 const leaveBrain = procedure(
   {
     method: 'POST',
@@ -2889,24 +3152,29 @@ const leaveBrain = procedure(
     operationId: 'brains_leave',
     summary: 'Leave a brain',
     description:
-      'Removes your own direct brain role without needing sharing permission (inherited workspace access may remain). Send no body.',
+      'Removes your own direct brain role without needing sharing permission (inherited workspace access may remain). Guests lose this brain role. Send ifMatch to leave only if your role has not changed.',
   },
   {
     credentials: 'api-client',
     permission: {
-      requires: brainRelationAction('can_view'),
+      requires: brainMembership,
       text: `Requires \`can_view\` on the brain and \`participant\` on the workspace. The last Owner must assign another Owner before leaving (\`LAST_OWNER\`). Leaving cancels your pending invitations that include this brain.`,
     },
     stability: 'beta',
     effect: 'action',
+    ifMatch: 'handler',
+    headers: [VERSION_IF_MATCH_HEADER],
     idempotent: false,
   },
 )
   .errors({
     NOT_FOUND: {},
+    PRECONDITION_FAILED: { data: AccessCurrentEtagSchema },
     ...causes('LAST_OWNER', 'BRAIN_ACCESS_BLOCKED', 'MEMBER_LIMIT', 'CONCURRENT_OPERATION'),
   })
-  .input(z.strictObject({ brainId: BrainPathIdSchema }))
+  .input(
+    z.strictObject({ brainId: BrainPathIdSchema, ifMatch: BrainMemberIfMatchSchema.optional() }),
+  )
   .output(PublicBrainMembershipChangeSchema);
 
 export type DocumentAccessContract = {
@@ -2981,6 +3249,7 @@ const workspacesContract = {
     remove: removeWorkspaceMember,
     update: updateWorkspaceMemberRole,
   },
+  guests: { list: listWorkspaceGuests, get: getWorkspaceGuest, remove: removeWorkspaceGuest },
   leave: leaveWorkspace,
   invitations: {
     create: createInvitation,
@@ -2990,7 +3259,7 @@ const workspacesContract = {
     delete: deleteSentInvitation,
     resend: resendSentInvitation,
   },
-  brains: { get: getWorkspaceBrain },
+  brains: { get: getWorkspaceBrain, list: listWorkspaceBrains, create: createBrain },
   brainAliases: { preview: previewBrainAlias },
 };
 
@@ -3161,10 +3430,11 @@ type BrainsContract = {
     update: typeof updateBrainMemberRole;
     remove: typeof removeBrainMember;
   };
+  mentionCandidates: { list: typeof listMentionCandidates };
+  myAccess: { get: typeof getMyBrainAccess; update: typeof updateMyBrainAccess };
   leave: typeof leaveBrain;
   list: typeof listBrains;
   get: typeof getBrain;
-  create: typeof createBrain;
   audience: { get: typeof getBrainAudience; switch: typeof updateBrainAudience };
   update: typeof updateBrain;
   delete: typeof deleteBrainProcedure;
@@ -3248,10 +3518,11 @@ const brainsContract: BrainsContract = {
     update: updateBrainMemberRole,
     remove: removeBrainMember,
   },
+  mentionCandidates: { list: listMentionCandidates },
+  myAccess: { get: getMyBrainAccess, update: updateMyBrainAccess },
   leave: leaveBrain,
   list: listBrains,
   get: getBrain,
-  create: createBrain,
   audience: { get: getBrainAudience, switch: updateBrainAudience },
   update: updateBrain,
   delete: deleteBrainProcedure,

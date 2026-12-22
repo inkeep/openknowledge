@@ -16,6 +16,7 @@ export interface ListedPerson {
 export function brainMemberPage(people: readonly ListedPerson[]): BrainMemberPage {
   return {
     items: people.map(({ userId, displayName, email, role = 'editor' }) => ({
+      kind: 'member',
       user: {
         id: userId,
         name: displayName,
@@ -48,6 +49,7 @@ export function directBrainMembers(
   roster: readonly DirectBrainMemberSeed[],
 ) {
   return roster.map((member) => ({
+    kind: 'member' as const,
     user: { id: member.userId, name: member.name, email: member.email, image: null },
     role: member.role,
     accessFrom: 'brain' as const,

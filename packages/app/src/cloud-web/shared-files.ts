@@ -33,7 +33,7 @@ export function filesInWorkspace(
   files: readonly SharedFile[],
   workspaceId: string,
 ): readonly SharedFile[] {
-  return files.filter((file) => file.workspace.workspaceId === workspaceId);
+  return files.filter((file) => file.workspaceId === workspaceId);
 }
 
 export function guestWorkspaces(
@@ -43,7 +43,7 @@ export function guestWorkspaces(
   const member = new Set(memberships.map((workspace) => workspace.workspaceId));
   const grouped = new Map<string, GuestWorkspace>();
   for (const file of files) {
-    const { workspaceId, alias, name } = file.workspace;
+    const { workspaceId, workspaceAlias: alias, workspaceName: name } = file;
     if (member.has(workspaceId)) continue;
     const known = grouped.get(workspaceId);
     grouped.set(workspaceId, {

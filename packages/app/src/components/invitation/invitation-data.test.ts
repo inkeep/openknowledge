@@ -49,6 +49,7 @@ type PreviewAnswer = PublicApiOutputs['invitations']['get'];
 type DetailAnswer = PublicApiOutputs['me']['invitations']['get'];
 type AccountAnswer = PublicApiOutputs['me']['get'];
 type WorkspacePreview = Extract<PreviewAnswer, { kind: 'workspace' }>;
+type BrainPreview = Extract<PreviewAnswer, { kind: 'brain' }>;
 type WorkspaceDetail = Extract<DetailAnswer, { kind: 'workspace' }>;
 type Read<T> = T | Code;
 
@@ -90,6 +91,23 @@ function detail(overrides: Partial<WorkspaceDetail> = {}): WorkspaceDetail {
     member: false,
     acceptedByYou: false,
     ...overrides,
+  };
+}
+
+function acceptedBrainPreview(viewer: BrainPreview['viewer']): BrainPreview {
+  return {
+    kind: 'brain',
+    id: ID,
+    brainId: 'b1',
+    etag: '"offer-1"',
+    email: 'ana@example.test',
+    role: 'editor',
+    status: 'accepted',
+    expiresAt: FUTURE,
+    brainName: null,
+    workspaceName: null,
+    inviterName: 'Grace',
+    viewer,
   };
 }
 
@@ -291,6 +309,20 @@ describe('loadInvitation', () => {
       ME,
       'NOT_FOUND',
       { kind: 'wrong-account' },
+    ],
+    [
+      'an accepted brain invitation a signed-out visitor opens',
+      acceptedBrainPreview('signed_out'),
+      'UNAUTHORIZED',
+      'UNAUTHORIZED',
+      { kind: 'brain-preview' },
+    ],
+    [
+      'an accepted brain invitation another account opens',
+      acceptedBrainPreview('other_account'),
+      ME,
+      'NOT_FOUND',
+      { kind: 'brain-preview' },
     ],
     [
       'a pending invitation another account opens',

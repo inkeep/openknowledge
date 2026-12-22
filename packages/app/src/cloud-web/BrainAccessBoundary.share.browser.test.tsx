@@ -39,6 +39,9 @@ function memberAs(role: Exclude<FakeRole, 'guest'>): Member {
     brain: {
       id: BRAIN_ID,
       workspaceId: 'ws_inkeep',
+      workspaceAlias: 'inkeep',
+      workspaceName: 'Inkeep',
+      workspaceStanding: 'member' as const,
       name: 'product-specs',
       alias: 'product-specs',
       description: '',

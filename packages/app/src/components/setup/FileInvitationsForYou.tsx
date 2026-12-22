@@ -97,7 +97,7 @@ export function FileInvitationsForYou({
       <ul className="flex flex-col gap-2">
         {invitations.map((invitation) => {
           const file = invitation.documentTitle;
-          const inviter = renderEntityName(invitation.invitedBy.name);
+          const inviter = renderEntityName(invitation.invitedBy.name || t`Someone`);
           const workspace = renderEntityName(invitation.workspaceName);
           const openingThis = opening === invitation.id;
           return (

@@ -914,6 +914,9 @@ msgstr "{invitedEmail}-কে {workspace}-এ যোগ দেওয়ার �
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "{inviter}, {invitedEmail}-কে {workspace}-এ যোগ দেওয়ার আমন্ত্রণ জানিয়েছেন। গ্রহণ করতে সেই অ্যাকাউন্টে বদলান।"
 
+msgid "{inviter} invited you as a guest {role} in {workspace}."
+msgstr "{inviter} আপনাকে {workspace}-এ {role} ভূমিকায় অতিথি হিসেবে আমন্ত্রণ জানিয়েছেন।"
+
 msgid "{inviter} invited you to join {workspace}."
 msgstr "{inviter} আপনাকে {workspace}-এ যোগ দেওয়ার আমন্ত্রণ জানিয়েছেন।"
 
@@ -2238,6 +2241,9 @@ msgstr "স্কিল ফোল্ডার সম্পর্কে"
 msgid "Above"
 msgstr "উপরে"
 
+msgid "Accept"
+msgstr "গ্রহণ করুন"
+
 msgid "Accept both"
 msgstr "দুটোই গ্রহণ করুন"
 
@@ -3023,6 +3029,9 @@ msgstr "একটি নতুন লিঙ্ক চেয়ে নিন এ�
 
 msgid "Ask for a skill by name"
 msgstr "নাম ধরে একটি স্কিল চান"
+
+msgid "Ask for a workspace invitation instead."
+msgstr "ওয়ার্কস্পেসে যোগ দেওয়ার আমন্ত্রণ চান।"
 
 msgid "Ask in"
 msgstr "যেখানে জিজ্ঞাসা করবেন"
@@ -4619,6 +4628,9 @@ msgstr "প্রপার্টি {propertyName} {pageName}-এ যোগ ক�
 
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "{from} থেকে স্কিল যোগ করা যায়নি: {detail}"
+
+msgid "Couldn't answer the invitation. Try again."
+msgstr "আমন্ত্রণের উত্তর দেওয়া যায়নি। আবার চেষ্টা করুন।"
 
 msgid "Couldn't approve {domain}. Try again."
 msgstr "{domain} অনুমোদন করা যায়নি। আবার চেষ্টা করুন।"
@@ -7561,8 +7573,8 @@ msgstr "একটি শিরোনাম সারিসহ সারি ও �
 msgid "Guest"
 msgstr "অতিথি"
 
-msgid "Guests still see only the files shared with them."
-msgstr "অতিথিরা এখনও শুধু তাদের সাথে শেয়ার করা ফাইলগুলোই দেখতে পান।"
+msgid "Guests still see only what's shared with them."
+msgstr "অতিথিরা এখনও শুধু তাদের সাথে শেয়ার করা জিনিসই দেখতে পান।"
 
 msgid "guides/install or https://example.com"
 msgstr "guides/install বা https://example.com"
@@ -8688,6 +8700,9 @@ msgstr "{workspaceName} ছেড়ে যাবেন?"
 
 msgid "Leave a workspace where you're a Guest, then try again."
 msgstr "আপনি অতিথি হিসেবে আছেন এমন একটি ওয়ার্কস্পেস ছেড়ে আবার চেষ্টা করুন।"
+
+msgid "Leave another guest workspace to accept."
+msgstr "গ্রহণ করতে অন্য কোনো ওয়ার্কস্পেস ছাড়ুন যেখানে আপনি অতিথি।"
 
 msgid "Leave anyway"
 msgstr "তবুও চলে যান"
@@ -14584,6 +14599,9 @@ msgstr "বার্ষিক বিলিংয়ে বদলান"
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "এই পৃষ্ঠাটি PDF হিসেবে রপ্তানি করতে দৃশ্য সম্পাদকে যান।"
 
+msgid "Switch to Viewer in another brain or upgrade to accept."
+msgstr "গ্রহণ করতে অন্য কোনো ব্রেইনে দর্শক হন বা প্ল্যান আপগ্রেড করুন।"
+
 msgid "Switch workspace"
 msgstr "ওয়ার্কস্পেস বদলান"
 
@@ -15399,6 +15417,12 @@ msgstr "ফোল্ডারের Git রিপোজিটরি বা ব�
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "ইন্টারফেসটি এখনও সেই ভাষাতেই আছে যেটি আপনি পড়ছিলেন। আপনার সংযোগ দেখে নিন, তারপর আবার চেষ্টা করতে রিলোড করুন।"
 
+msgid "The invitation changed. Review it and try again."
+msgstr "আমন্ত্রণ বদলেছে। এটি যাচাই করে আবার চেষ্টা করুন।"
+
+msgid "The invitation changed. Review the new role."
+msgstr "আমন্ত্রণ বদলেছে। নতুন ভূমিকা যাচাই করুন।"
+
 msgid "The invitation link stops working."
 msgstr "আমন্ত্রণের লিঙ্কটি আর কাজ করবে না।"
 
@@ -15722,6 +15746,9 @@ msgstr "এই জানালার জন্য কোনো ব্রেই�
 
 msgid "There's no other workspace to transfer it to."
 msgstr "এটি ট্রান্সফার করার জন্য অন্য কোনো ওয়ার্কস্পেস নেই।"
+
+msgid "There's no room for more guests. Contact the workspace owner."
+msgstr "আর অতিথি যোগ করা যাবে না। ওয়ার্কস্পেসের মালিকের সঙ্গে যোগাযোগ করুন।"
 
 msgid "There's no writing left on this device to download."
 msgstr "ডাউনলোড করার জন্য এই ডিভাইসে কোনো লেখা বাকি নেই।"
@@ -16989,6 +17016,9 @@ msgstr "সাবস্ক্রিপশন না থাকা পর্যন
 
 msgid "This workspace is read-only until it has a subscription. Add a card in Billing to edit."
 msgstr "সাবস্ক্রিপশন না থাকা পর্যন্ত এই ওয়ার্কস্পেস শুধু পড়ার জন্য। সম্পাদনা করতে বিলিং-এ কার্ড যোগ করুন।"
+
+msgid "This workspace is read-only. Contact the workspace owner."
+msgstr "এই ওয়ার্কস্পেসটি শুধু পড়া যায়। ওয়ার্কস্পেসের মালিকের সঙ্গে যোগাযোগ করুন।"
 
 msgid "This workspace is unavailable. Reload the page."
 msgstr "এই ওয়ার্কস্পেসটি উপলব্ধ নেই। পৃষ্ঠাটি আবার লোড করুন।"
@@ -19164,6 +19194,12 @@ msgstr "আপনার সাবস্ক্রিপশন আজ শেষ �
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "আপনার লেখা এই ডিভাইসে একটি পুনরুদ্ধার কপিতে রাখা আছে।"
+
+msgid "Your tools and agents can edit this brain."
+msgstr "আপনার টুল ও এজেন্টরাও এই ব্রেইনটি সম্পাদনা করতে পারবে।"
+
+msgid "Your tools and agents can view this brain."
+msgstr "আপনার টুল ও এজেন্টরাও এই ব্রেইনটি দেখতে পারবে।"
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "এই ডিভাইসে আপনার অসমাপ্ত মন্তব্য সংরক্ষণ করা যায়নি। এটি এখানে রাখতে থাকুন, আবার চেষ্টা করুন, অথবা এটি ছাড়াই চলে যান।"

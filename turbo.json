@@ -513,6 +513,7 @@
     },
     "@inkeep/openknowledge#test": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
+      "env": ["OK_FGA_TEST_URL", "OK_FGA_TEST_REQUIRED"],
       "dependsOn": ["^build", "build"],
       "cache": true,
       "inputs": [
@@ -530,6 +531,7 @@
     },
     "@inkeep/openknowledge#test:shard1": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
+      "env": ["OK_FGA_TEST_URL", "OK_FGA_TEST_REQUIRED"],
       "dependsOn": ["^build", "build"],
       "cache": true,
       "inputs": [
@@ -550,6 +552,7 @@
     },
     "@inkeep/openknowledge#test:shard2": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
+      "env": ["OK_FGA_TEST_URL", "OK_FGA_TEST_REQUIRED"],
       "dependsOn": ["^build", "build"],
       "cache": true,
       "inputs": [
@@ -1089,6 +1092,13 @@
       "cache": false,
       "inputs": [],
       "command": ["pnpm"],
+      "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"]
+    },
+    "@inkeep/openknowledge#vitest:selected:unit": {
+      "cache": false,
+      "inputs": [],
+      "command": ["pnpm"],
+      "env": ["OK_FGA_TEST_URL", "OK_FGA_TEST_REQUIRED"],
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"]
     },
     "vitest:selected:browser": {

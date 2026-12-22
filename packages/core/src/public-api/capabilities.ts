@@ -1019,10 +1019,11 @@ export function brainMemberWithoutNamedRoleCapabilities(): BrainMemberCapability
 }
 
 export function brainMemberCapabilities(
-  facts: BrainMemberCapabilityFacts,
+  facts: BrainMemberCapabilityFacts & { readonly memberStanding?: BrainStanding },
 ): BrainMemberCapabilityAnswer {
   const roleChanges = BrainRoleSchema.options
     .filter((role) => role !== facts.member.role)
+    .filter((role) => role !== 'owner' || facts.memberStanding !== 'guest')
     .map((role) => ({
       role,
       unchanged: false,

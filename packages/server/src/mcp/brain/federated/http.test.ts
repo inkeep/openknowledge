@@ -379,6 +379,8 @@ describe('federated MCP', () => {
     const client = await connect(projects);
     const result = await client.callTool({ name: 'brains', arguments: {} });
     expect(result.structuredContent).toEqual({
+      complete: true,
+      nextCursor: null,
       brains: [
         { id: 'id-beer', name: 'beer', displayName: 'beer', qualifiedName: 'acme/beer' },
         { id: 'id-wine-acme', name: 'wine', displayName: 'wine', qualifiedName: 'acme/wine' },
@@ -427,6 +429,8 @@ describe('federated MCP', () => {
     answer = undefined;
     const local = await client.callTool({ name: 'brains', arguments: {} });
     expect(local.structuredContent).toEqual({
+      complete: true,
+      nextCursor: null,
       brains: [{ id: 'id-beer', name: 'beer', displayName: 'beer', qualifiedName: 'acme/beer' }],
     });
     expect(relayed).toEqual(['brains', 'brains']);
@@ -459,6 +463,8 @@ describe('federated MCP', () => {
     });
     const result = await pinned.callTool({ name: 'brains', arguments: {} });
     expect(result.structuredContent).toEqual({
+      complete: true,
+      nextCursor: null,
       brains: [
         { id: 'id-beer', name: 'beer', displayName: 'beer', qualifiedName: 'acme/beer' },
         {

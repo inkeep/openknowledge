@@ -16,7 +16,7 @@ export function InvitationDetails({
   expiresAt: string;
 }) {
   const { t, i18n } = useLingui();
-  const inviter = renderEntityName(inviterName);
+  const inviter = renderEntityName(inviterName || t`Someone`);
   const expiry = absoluteTime(expiresAt, i18n.locale, 'longDate') ?? '';
   return (
     <div className="mb-2 text-muted-foreground text-sm wrap-break-word **:data-[slot=entity-name]:text-foreground">

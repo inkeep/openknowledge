@@ -102,7 +102,8 @@ export function shareRows(
       role,
       raised: isRaisedRole(
         role,
-        person.accessFrom === 'workspace' ? person.role === 'editor' : workspaceEdits,
+        person.kind === 'member' &&
+          (person.accessFrom === 'workspace' ? person.role === 'editor' : workspaceEdits),
       ),
     });
   const pushAdded = (

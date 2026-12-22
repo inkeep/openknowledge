@@ -914,6 +914,9 @@ msgstr "Adres {invitedEmail} otrzymał zaproszenie do {workspace}. Przełącz si
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "{inviter} zaprasza {invitedEmail} do {workspace}. Przełącz się na to konto, aby zaakceptować zaproszenie."
 
+msgid "{inviter} invited you as a guest {role} in {workspace}."
+msgstr "{inviter} zaprasza Cię do {workspace} jako gościa z rolą „{role}”."
+
 msgid "{inviter} invited you to join {workspace}."
 msgstr "{inviter} zaprasza Cię do {workspace}."
 
@@ -2238,6 +2241,9 @@ msgstr "Informacje o folderach umiejętności"
 msgid "Above"
 msgstr "Powyżej"
 
+msgid "Accept"
+msgstr "Przyjmij"
+
 msgid "Accept both"
 msgstr "Akceptuj obie"
 
@@ -3023,6 +3029,9 @@ msgstr "Poproś o nowy link i otwórz go ponownie."
 
 msgid "Ask for a skill by name"
 msgstr "Poproś o umiejętność po nazwie"
+
+msgid "Ask for a workspace invitation instead."
+msgstr "Poproś o zaproszenie do obszaru roboczego."
 
 msgid "Ask in"
 msgstr "Zapytaj w"
@@ -4619,6 +4628,9 @@ msgstr "Nie udało się dodać właściwości {propertyName} do {pageName}. Moż
 
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "Nie udało się dodać umiejętności z {from}: {detail}"
+
+msgid "Couldn't answer the invitation. Try again."
+msgstr "Nie udało się odpowiedzieć na zaproszenie. Spróbuj ponownie."
 
 msgid "Couldn't approve {domain}. Try again."
 msgstr "Nie udało się zatwierdzić {domain}. Spróbuj ponownie."
@@ -7561,8 +7573,8 @@ msgstr "Siatka wierszy i kolumn z wierszem nagłówka."
 msgid "Guest"
 msgstr "Gość"
 
-msgid "Guests still see only the files shared with them."
-msgstr "Goście nadal widzą tylko udostępnione im pliki."
+msgid "Guests still see only what's shared with them."
+msgstr "Goście nadal widzą tylko to, co im udostępniono."
 
 msgid "guides/install or https://example.com"
 msgstr "guides/install lub https://example.com"
@@ -8688,6 +8700,9 @@ msgstr "Opuścić {workspaceName}?"
 
 msgid "Leave a workspace where you're a Guest, then try again."
 msgstr "Opuść obszar roboczy, w którym jesteś gościem, i spróbuj ponownie."
+
+msgid "Leave another guest workspace to accept."
+msgstr "Aby przyjąć zaproszenie, opuść inny obszar roboczy, w którym jesteś gościem."
 
 msgid "Leave anyway"
 msgstr "Wyjdź mimo to"
@@ -14584,6 +14599,9 @@ msgstr "Przejdź na rozliczenie roczne"
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "Przełącz na edytor wizualny, aby wyeksportować tę stronę jako PDF."
 
+msgid "Switch to Viewer in another brain or upgrade to accept."
+msgstr "Aby przyjąć zaproszenie, przejdź na rolę Czytelnik w innym mózgu lub wybierz wyższy plan."
+
 msgid "Switch workspace"
 msgstr "Przełącz obszar roboczy"
 
@@ -15399,6 +15417,12 @@ msgstr "Repozytoria Git lub gałęzie w folderze się zmieniły."
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "Interfejs nadal jest w języku, w którym czytałeś. Sprawdź połączenie, a następnie przeładuj, aby spróbować ponownie."
 
+msgid "The invitation changed. Review it and try again."
+msgstr "Zaproszenie się zmieniło. Sprawdź je i spróbuj ponownie."
+
+msgid "The invitation changed. Review the new role."
+msgstr "Zaproszenie się zmieniło. Sprawdź nową rolę."
+
 msgid "The invitation link stops working."
 msgstr "Link z zaproszenia przestanie działać."
 
@@ -15722,6 +15746,9 @@ msgstr "To okno nie ma folderu mózgu, więc terminal nie może się tutaj uruch
 
 msgid "There's no other workspace to transfer it to."
 msgstr "Nie ma innego obszaru roboczego, do którego można go przenieść."
+
+msgid "There's no room for more guests. Contact the workspace owner."
+msgstr "Brak miejsc dla kolejnych gości. Skontaktuj się z właścicielem obszaru roboczego."
 
 msgid "There's no writing left on this device to download."
 msgstr "Na tym urządzeniu nie ma już tekstów do pobrania."
@@ -16989,6 +17016,9 @@ msgstr "Ten obszar roboczy jest tylko do odczytu, dopóki nie ma subskrypcji. Do
 
 msgid "This workspace is read-only until it has a subscription. Add a card in Billing to edit."
 msgstr "Ten obszar roboczy jest tylko do odczytu, dopóki nie ma subskrypcji. Dodaj kartę w Rozliczeniach, aby edytować."
+
+msgid "This workspace is read-only. Contact the workspace owner."
+msgstr "Ten obszar roboczy jest tylko do odczytu. Skontaktuj się z jego właścicielem."
 
 msgid "This workspace is unavailable. Reload the page."
 msgstr "Ten obszar roboczy jest niedostępny. Odśwież stronę."
@@ -19164,6 +19194,12 @@ msgstr "Twoja subskrypcja kończy się dziś i nie zostanie odnowiona. Ewentualn
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "Twój tekst jest przechowywany w kopii odzyskiwania na tym urządzeniu."
+
+msgid "Your tools and agents can edit this brain."
+msgstr "Twoje narzędzia i agenci też mogą edytować ten mózg."
+
+msgid "Your tools and agents can view this brain."
+msgstr "Twoje narzędzia i agenci też mogą wyświetlać ten mózg."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "Nie udało się zapisać Twojego niedokończonego komentarza na tym urządzeniu. Zostań, aby go tu zachować, spróbuj ponownie lub wyjdź bez niego."

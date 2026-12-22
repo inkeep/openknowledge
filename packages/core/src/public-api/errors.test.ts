@@ -109,7 +109,7 @@ const listingChanged = {
   type: 'urn:openknowledge:error:listing-changed',
 };
 const createBrain = (api: PublicApiClient) =>
-  api.brains.create({
+  api.workspaces.brains.create({
     workspaceId: 'workspace',
     name: 'One',
     alias: 'one',

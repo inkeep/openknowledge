@@ -43,12 +43,15 @@ import {
 } from '@/lib/use-apply-config-language';
 import { cn } from '@/lib/utils';
 import { workspaceArrivalPath } from '@/lib/workspace-arrival';
+import { BrainInvitation, BrainInvitationPreview } from './BrainInvitation';
 import {
   INITIAL_INVITATION_CARD,
   type ShownInvitationActionFailure,
   transitionInvitationCard,
 } from './invitation-card-state';
 import {
+  type BrainOffer,
+  type EndedInvitationPreview,
   type InvitationAccount,
   type InvitationActionResult,
   type InvitationAnswers,
@@ -74,10 +77,12 @@ const connectBrowserApi = () => connectPublicApi({ validation: 'except-outputs' 
 
 export function InvitationApp({
   invitationId,
+  token,
   connect = connectBrowserApi,
   navigation = browserNavigation,
 }: {
   invitationId: string;
+  token?: string;
   connect?: () => Promise<PublicApiClient | undefined>;
   navigation?: InvitationNavigation;
 }) {
@@ -87,6 +92,7 @@ export function InvitationApp({
   const screen = (
     <InvitationScreen
       key={attempt}
+      token={token}
       invitationId={invitationId}
       connect={connect}
       navigation={navigation}
@@ -104,22 +110,26 @@ export function InvitationApp({
   return deleted ? <DeletedAccountGate>{screen}</DeletedAccountGate> : screen;
 }
 
+type BrainView = Extract<InvitationView, { kind: 'brain' }>;
 type PendingView = Extract<InvitationView, { kind: 'pending' }>;
 type DeletedAccountView = Extract<InvitationView, { kind: 'deactivated' }>;
 type InvitationScreenState =
+  | { readonly kind: 'brain'; readonly api: PublicApiClient; readonly view: BrainView }
   | { readonly kind: 'loading' }
   | { readonly kind: 'pending'; readonly api: PublicApiClient; readonly view: PendingView }
   | {
       readonly kind: 'other';
-      readonly view: Exclude<InvitationView, PendingView | DeletedAccountView>;
+      readonly view: Exclude<InvitationView, PendingView | DeletedAccountView | BrainView>;
     };
 
 export interface InvitationReload {
+  readonly previousRole?: BrainOffer['role'];
   readonly advice: InvitationRefusalAdvice | null;
 }
 
 function InvitationScreen({
   invitationId,
+  token,
   connect,
   navigation,
   reload,
@@ -127,6 +137,7 @@ function InvitationScreen({
   onDeleted,
 }: {
   invitationId: string;
+  token?: string;
   connect: () => Promise<PublicApiClient | undefined>;
   navigation: InvitationNavigation;
   reload: InvitationReload | null;
@@ -151,22 +162,39 @@ function InvitationScreen({
         setScreen({ kind: 'other', view: { kind: 'unavailable' } });
         return;
       }
-      const view = await loadInvitation(api, invitationId, { signal: controller.signal }).catch(
-        (error: unknown): InvitationView => {
-          if (!controller.signal.aborted) console.warn('[invitation] load failed', error);
-          return { kind: 'unavailable' };
-        },
-      );
+      const view = await loadInvitation(api, invitationId, {
+        signal: controller.signal,
+        token,
+      }).catch((error: unknown): InvitationView => {
+        if (!controller.signal.aborted) console.warn('[invitation] load failed', error);
+        return { kind: 'unavailable' };
+      });
       if (controller.signal.aborted) return;
       if (view.kind === 'deactivated') {
         showDeletedAccount(view.account);
         return;
       }
+      if (view.kind === 'brain') {
+        setScreen({ kind: 'brain', api, view });
+        return;
+      }
       setScreen(view.kind === 'pending' ? { kind: 'pending', api, view } : { kind: 'other', view });
     })();
     return () => controller.abort();
-  }, [connect, invitationId]);
+  }, [connect, invitationId, token]);
 
+  if (screen.kind === 'brain')
+    return (
+      <BrainInvitation
+        offer={screen.view.offer}
+        account={screen.view.account}
+        api={screen.api}
+        navigation={navigation}
+        reload={reload}
+        onReload={onReload}
+        focus={reload !== null}
+      />
+    );
   if (screen.kind === 'pending')
     return (
       <PendingInvitation
@@ -181,6 +209,7 @@ function InvitationScreen({
   if (screen.kind === 'loading') return <InvitationLoading />;
   return (
     <InvitationMessage
+      token={token}
       view={screen.view}
       invitationId={invitationId}
       navigation={navigation}
@@ -190,8 +219,10 @@ function InvitationScreen({
   );
 }
 
-function useWorkspaceName(preview: InvitationPreview) {
+function useWorkspaceName(preview: EndedInvitationPreview) {
   const { t } = useLingui();
+  if (preview.kind === 'brain')
+    return preview.brainName === null ? t`a brain` : renderEntityName(preview.brainName);
   return preview.workspaceName === null
     ? t`an OpenKnowledge workspace`
     : renderEntityName(preview.workspaceName);
@@ -217,13 +248,15 @@ function assertNeverInvitationView(view: never): never {
 }
 
 function InvitationMessage({
+  token,
   view,
   invitationId,
   navigation,
   reload,
   onReload,
 }: {
-  view: Exclude<InvitationView, PendingView | DeletedAccountView>;
+  token?: string;
+  view: Exclude<InvitationView, PendingView | DeletedAccountView | BrainView>;
   invitationId: string;
   navigation: InvitationNavigation;
   reload: InvitationReload | null;
@@ -231,6 +264,38 @@ function InvitationMessage({
 }) {
   const { t } = useLingui();
   switch (view.kind) {
+    case 'brain-preview':
+      return (
+        <BrainInvitationPreview
+          preview={view.preview}
+          account={view.account}
+          token={token}
+          navigation={navigation}
+          focus={reload !== null}
+        />
+      );
+    case 'brain-already-joined': {
+      const workspace = view.brainName === null ? t`a brain` : renderEntityName(view.brainName);
+      const workspaceLabel =
+        view.brainName === null ? t`a brain` : escapeNameForDisplay(view.brainName);
+      return (
+        <MessageScreen
+          testId="invitation-already-joined"
+          focus={reload !== null}
+          title={<Trans>You're already in {workspace}</Trans>}
+          description={<p>{t`This invite was used.`}</p>}
+          actions={
+            view.href === null ? (
+              <GoHome />
+            ) : (
+              <a className={buttonVariants({ className: 'min-w-0' })} href={view.href}>
+                <span className="min-w-0 truncate">{t`Open ${{ workspace: workspaceLabel }}`}</span>
+              </a>
+            )
+          }
+        />
+      );
+    }
     case 'already-joined': {
       const workspace = renderEntityName(view.workspaceName);
       const workspaceLabel = escapeNameForDisplay(view.workspaceName);
@@ -331,7 +396,7 @@ function EndedInvitation({
 }: {
   ending: InvitationEnding;
   viewer: InvitationViewer;
-  preview: InvitationPreview;
+  preview: EndedInvitationPreview;
   focus: boolean;
 }) {
   const { t } = useLingui();
@@ -607,6 +672,7 @@ export function PendingInvitation({
   onReload: (reload: InvitationReload | null) => void;
   embedded?: boolean;
 }) {
+  const { t } = useLingui();
   const [card, dispatch] = useReducer(transitionInvitationCard, INITIAL_INVITATION_CARD);
   const declineButton = useRef<HTMLButtonElement>(null);
   const failureAlert = useRef<HTMLDivElement>(null);
@@ -624,10 +690,11 @@ export function PendingInvitation({
   const [newsletter, setNewsletter] = useState(false);
   const saveName = useSavePersonName(api, person === null ? null : person.name);
   const offersNewsletter = !useSubscribedToMarketing(api, asksAboutPerson) && asksAboutPerson;
-  const inviter = renderEntityName(detail.invitedBy.name);
+  const inviterName = detail.invitedBy.name || t`Someone`;
+  const inviter = renderEntityName(inviterName);
   const workspace = renderEntityName(detail.workspaceName);
   const failureText = useActionFailureText(failure, detail.workspaceName);
-  const refusalText = useRefusalText(reload?.advice ?? null, detail.invitedBy.name);
+  const refusalText = useRefusalText(reload?.advice ?? null, inviterName);
   useFailureToast(embedded ? null : (failureText ?? refusalText));
   const answered = useRef(false);
   const readAgainAfterReturn = useEffectEvent(() => onReload({ advice: null }));

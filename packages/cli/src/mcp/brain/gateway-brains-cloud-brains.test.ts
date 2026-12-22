@@ -13,6 +13,7 @@ import {
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { writeSyncedFolderRegistry } from '../../brain/synced-folder-registry.test-helper.ts';
+import { cliCloudPointerPath, cliCloudStateDirectory } from '../../commands/pointer.ts';
 import { PRE_RENAME_NPM_PACKAGE } from '../../npm-package.ts';
 import { cloudTestToken } from './cloud-token.test-helper.ts';
 import type { AskStartingPlace } from './federated-brains.ts';
@@ -325,20 +326,24 @@ const migrationGuide = 'https://openknowledge.com/docs/migrate/v0-to-v1';
 const listBrains = { name: 'brains', arguments: { op: { kind: 'list' } } };
 
 async function upgradingGateway(
-  signedIn: boolean,
+  signedIn: boolean | 'cli',
   catalog: readonly FederatedBrain[] | 'offline' | 'unavailable' | 'needs-renewal' = [],
+  discover: () => LocalBrainEntry[] = () => [],
+  aliasOwner?: (name: string) => string | undefined,
 ) {
   const home = mkdtempSync(join(tmpdir(), 'ok-upgrade-'));
   cleanups.push(() => rmSync(home, { recursive: true, force: true }));
   mkdirSync(join(home, '.ok'));
   writeFileSync(join(home, '.ok/config.yml'), '');
-  if (signedIn) {
-    writeFederatedMcpPointer(home, {
-      resource: 'https://cloud.example.com/mcp',
-      issuer: 'https://cloud.example.com/auth',
-      keyringService: 'openknowledge-cloud-host',
-    });
-  }
+  const pointer = {
+    resource: 'https://cloud.example.com/mcp',
+    issuer: 'https://cloud.example.com/auth',
+    keyringService: 'openknowledge-cloud-host',
+  };
+  if (signedIn === 'cli') {
+    mkdirSync(cliCloudStateDirectory(home), { recursive: true });
+    writeFileSync(cliCloudPointerPath(home), JSON.stringify(pointer));
+  } else if (signedIn) writeFederatedMcpPointer(home, pointer);
   const door = await cloudFrontDoor(typeof catalog === 'string' ? [] : catalog);
   const cloud = createCloudBrains({
     home,
@@ -350,13 +355,13 @@ async function upgradingGateway(
       if (catalog === 'needs-renewal') return undefined;
       return cloudTestToken('user');
     },
+    ...(signedIn === 'cli' ? { cliSignIn: async () => undefined } : {}),
     openSignIn: async () => false,
   });
   const release = Promise.withResolvers<void>();
-  const discover = () => [];
   const pending: Promise<FederatedBrain[]>[] = [];
   const gateway = createGatewayBrains({
-    local: createLocalBrains({ discover, keepalive: false }),
+    local: createLocalBrains({ discover, keepalive: false, aliasOwner }),
     discover,
     stateRoot: join(home, '.openknowledge'),
     deferRemoteCatalog: true,
@@ -375,7 +380,7 @@ async function upgradingGateway(
   };
   cleanups.push(() => gateway.close(), settle);
   const view = gateway.brainsFor({ connectionId: 'agent' });
-  return { agent: await agentConnectedTo(view), view, cloud, settle };
+  return { agent: await agentConnectedTo(view), view, gateway, cloud, settle };
 }
 
 test('the first signed-out gateway list offers v0 guidance while Cloud is loading', async () => {
@@ -400,6 +405,10 @@ test.each([0, 1])(
     const { agent, cloud, settle } = await upgradingGateway(true, catalog);
     const first = await agent.callTool(listBrains);
     expect(cloud.settled()).toBeUndefined();
+    expect(first.structuredContent).toMatchObject({
+      complete: false,
+      nextCursor: expect.any(String),
+    });
     expect(first.structuredContent?.notices).toContainEqual(
       expect.stringContaining('still loading'),
     );
@@ -408,7 +417,11 @@ test.each([0, 1])(
     );
     await settle();
     expect(cloud.settled()?.reach).toBe('online');
-    const next = await agent.callTool(listBrains);
+    const next = await agent.callTool({
+      name: 'brains',
+      arguments: { op: { kind: 'list', cursor: first.structuredContent?.nextCursor } },
+    });
+    expect(next.structuredContent).toMatchObject({ complete: true, nextCursor: null });
     expect(next.structuredContent?.brains).toHaveLength(count);
     if (count === 0)
       expect(next.structuredContent?.notices).toContainEqual(
@@ -425,25 +438,174 @@ test.each(['offline', 'unavailable'] as const)(
   'an %s catalog cannot establish v0 migration eligibility',
   async (reach) => {
     const { agent, cloud, settle, view } = await upgradingGateway(true, reach);
-    await agent.callTool(listBrains);
+    const first = await agent.callTool(listBrains);
     await settle();
     expect(cloud.settled()?.reach).toBe(reach);
     expect(view.notices?.()).not.toContainEqual(expect.stringContaining(migrationGuide));
+    const rest = await agent.callTool({
+      name: 'brains',
+      arguments: { op: { kind: 'list', cursor: first.structuredContent?.nextCursor } },
+    });
+    expect(rest.structuredContent).toMatchObject({
+      complete: false,
+      nextCursor: null,
+      notices: [expect.any(String)],
+    });
   },
 );
 
-test('a Cloud sign-in that needs renewing is not an empty Cloud library', async () => {
-  const { agent, cloud, settle } = await upgradingGateway(true, 'needs-renewal');
-  await agent.callTool(listBrains);
+test.each([
+  ['app', true, 'needs renewing'],
+  ['CLI', 'cli', 'is not signed in'],
+] as const)(
+  'a saved %s sign-in that no longer works is not an empty Cloud library',
+  async (_source, signedIn, notice) => {
+    const { agent, cloud, settle } = await upgradingGateway(signedIn, 'needs-renewal');
+    await agent.callTool(listBrains);
+    await settle();
+    expect(cloud.settled()?.reach).toBe('signed-out');
+    const reply = await agent.callTool(listBrains);
+    expect(reply.structuredContent).toMatchObject({ complete: false, nextCursor: null });
+    expect(reply.structuredContent?.notices).toContainEqual(expect.stringContaining(notice));
+    expect(reply.structuredContent?.notices).not.toContainEqual(
+      expect.stringContaining(migrationGuide),
+    );
+  },
+);
+
+const localNotes: LocalBrainEntry = {
+  kind: 'imported',
+  scope: 'this-device',
+  alias: 'notes',
+  projectId: 'id-notes',
+  directory: '/state/brains/id-notes',
+  databasePath: '/state/brains/id-notes/project.sqlite',
+  contentRoot: '/work/notes',
+};
+
+test('a list that starts before a local brain has answered does not end complete without it', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  cleanups.push(() => void vi.useRealTimers());
+  let notes: LocalBrainEntry = {
+    kind: 'unavailable',
+    reason: 'not-answered',
+    directory: '/state/brains/id-notes',
+    alias: 'notes',
+    projectId: 'id-notes',
+    message: 'The folder /work/notes has not answered yet.',
+  };
+  const { agent, settle } = await upgradingGateway(
+    true,
+    [{ id: 'cloud-wine', scope: 'acme', name: 'wine' }],
+    () => [notes],
+  );
   await settle();
-  expect(cloud.settled()?.reach).toBe('signed-out');
-  const reply = await agent.callTool(listBrains);
-  expect(reply.structuredContent?.notices).toContainEqual(
-    expect.stringContaining('needs renewing'),
+  const names: string[] = [];
+  let page: Record<string, unknown> | undefined;
+  do {
+    const cursor = page?.nextCursor;
+    const reply = await agent.callTool({
+      name: 'brains',
+      arguments: { op: { kind: 'list', ...(typeof cursor === 'string' ? { cursor } : {}) } },
+    });
+    page = reply.structuredContent as Record<string, unknown>;
+    names.push(...(page.brains as { readonly name: string }[]).map(({ name }) => name));
+    notes = localNotes;
+    vi.setSystemTime(Date.now() + 60_000);
+  } while (page.nextCursor !== null);
+  expect({ names, complete: page.complete, notices: page.notices }).toEqual({
+    names: ['wine'],
+    complete: false,
+    notices: [expect.stringContaining('/work/notes has not answered yet')],
+  });
+});
+
+test('while a saved sign-in no longer works, a short name picks a local brain only when it is pinned', async () => {
+  const { agent, gateway, settle } = await upgradingGateway(true, 'needs-renewal', () => [
+    localNotes,
+  ]);
+  await settle();
+  const run = (brain: string) =>
+    agent.callTool({ name: 'exec', arguments: { command: 'pwd', brain } });
+  expect(await run('notes')).toMatchObject({
+    structuredContent: {
+      error: {
+        code: 'ambiguous-brain',
+        message: expect.stringContaining('`this-device/notes`'),
+      },
+    },
+  });
+  expect(JSON.stringify((await run('this-device/notes')).content)).toContain('brain-root-unknown');
+  expect(await gateway.brainsFor({ pinned: 'notes' }).resolve?.('notes')).toMatchObject({
+    ok: true,
+    project: { id: 'id-notes' },
+  });
+});
+
+test('while a saved sign-in no longer works, a former short name is refused, even for the pinned brain', async () => {
+  const renamedNotes: LocalBrainEntry = {
+    ...localNotes,
+    alias: 'handbook',
+    name: 'Handbook',
+  };
+  const { gateway, settle } = await upgradingGateway(
+    true,
+    'needs-renewal',
+    () => [renamedNotes],
+    (name) => (name === 'notes' ? renamedNotes.projectId : undefined),
   );
-  expect(reply.structuredContent?.notices).not.toContainEqual(
-    expect.stringContaining(migrationGuide),
-  );
+  await settle();
+  for (const scope of [{}, { pinned: 'notes' }, { pinned: 'handbook' }])
+    expect(await gateway.brainsFor(scope).resolve?.('notes'), JSON.stringify(scope)).toMatchObject({
+      ok: false,
+      error: { code: 'ambiguous-brain' },
+    });
+  expect(
+    await gateway.brainsFor({ pinned: 'handbook' }).resolve?.('this-device/handbook'),
+  ).toMatchObject({ ok: true, project: { id: 'id-notes' } });
+});
+
+test('when the cloud list fails, a former short name goes to a cloud brain known to hold it, or is refused, even for the pinned brain', async () => {
+  const renamedNotes: LocalBrainEntry = {
+    ...localNotes,
+    alias: 'handbook',
+    name: 'Handbook',
+  };
+  const cloudNotes: FederatedBrain = { id: 'cloud-notes', scope: 'acme', name: 'notes' };
+  let committed: FederatedBrain[] = [];
+  const gateway = createGatewayBrains({
+    local: createLocalBrains({
+      discover: () => [renamedNotes],
+      keepalive: false,
+      aliasOwner: (name) => (name === 'notes' ? renamedNotes.projectId : undefined),
+    }),
+    discover: () => [renamedNotes],
+    cloud: {
+      list: async () => [],
+      committed: () => committed,
+      complete: () => false,
+      settled: () => ({ reach: 'unavailable', notice: 'down' }),
+      bound: () => undefined,
+      notices: () => ['down'],
+      findById: async () => undefined,
+      call: async () => ({ content: [] }),
+    },
+  });
+  cleanups.push(() => gateway.close());
+  const inHandbook = gateway.brainsFor({ pinned: 'this-device/handbook' });
+  expect(await inHandbook.resolve?.(undefined)).toMatchObject({
+    ok: true,
+    project: { id: 'id-notes' },
+  });
+  expect(await inHandbook.resolve?.('notes')).toMatchObject({
+    ok: false,
+    error: { code: 'ambiguous-brain' },
+  });
+  committed = [cloudNotes];
+  expect(await inHandbook.resolve?.('notes')).toMatchObject({
+    ok: true,
+    project: { id: 'cloud-notes', scope: 'acme', name: 'notes' },
+  });
 });
 
 test('a first unresolved gateway exec includes the v0 migration routes', async () => {

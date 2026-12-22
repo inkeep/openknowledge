@@ -31,8 +31,8 @@ export const PUBLIC_API_OVERVIEW = [
   'Use an [access token](#tag/authentication) to make your first requests to this server.',
   [
     '1. Check your account with `GET /v1/me`.',
-    '2. List your workspaces with `GET /v1/workspaces`.',
-    '3. List the brains in a workspace with `GET /v1/workspaces/{workspaceId}/brains`.',
+    '2. List every brain you can open, as a member or a Guest, with `GET /v1/brains`.',
+    '3. List your workspaces with `GET /v1/workspaces`, and the brains in one with `GET /v1/workspaces/{workspaceId}/brains`.',
   ].join('\n'),
   '[Accounts and brains](#tag/accounts-and-brains) · [Pagination](#tag/pagination) · [Errors and limits](#tag/errors-and-limits) · [Retries and removals](#tag/retries-and-removals) · [Stability](#tag/stability) · [MCP tools](/v1/mcp-tools)',
 ].join('\n\n');

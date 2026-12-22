@@ -784,8 +784,8 @@ describe('usage reads in the settings API fake', () => {
     });
     const api = accountApi();
 
-    const first = await api.brains.list({ workspaceId: 'ws_acme', limit: 2 });
-    const second = await api.brains.list({
+    const first = await api.workspaces.brains.list({ workspaceId: 'ws_acme', limit: 2 });
+    const second = await api.workspaces.brains.list({
       workspaceId: 'ws_acme',
       limit: 2,
       cursor: first.nextCursor ?? undefined,
@@ -835,8 +835,11 @@ describe('usage reads in the settings API fake', () => {
     });
     const api = accountApi();
 
-    const plain = await api.brains.list({ workspaceId: 'ws_acme' });
-    const counted = await api.brains.list({ workspaceId: 'ws_acme', includeUsage: true });
+    const plain = await api.workspaces.brains.list({ workspaceId: 'ws_acme' });
+    const counted = await api.workspaces.brains.list({
+      workspaceId: 'ws_acme',
+      includeUsage: true,
+    });
 
     const expectedOwners = [
       { id: 'user_ada', name: 'Ada', image: null, email: 'ada@acme.test' },
@@ -892,7 +895,7 @@ describe('usage reads in the settings API fake', () => {
 
     const listed = await Promise.all(
       ['ws_acme', 'ws_beta', 'ws_gamma'].map(async (workspaceId) =>
-        (await api.brains.list({ workspaceId, includeUsage: true })).items.map(
+        (await api.workspaces.brains.list({ workspaceId, includeUsage: true })).items.map(
           ({ id: brainId }) => brainId,
         ),
       ),

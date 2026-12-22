@@ -914,6 +914,9 @@ msgstr "{invitedEmail} 已获邀加入 {workspace}。请切换到该账号以接
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "{inviter} 邀请 {invitedEmail} 加入 {workspace}。请切换到该账号以接受邀请。"
 
+msgid "{inviter} invited you as a guest {role} in {workspace}."
+msgstr "{inviter}邀请你以访客身份加入{workspace}，角色为{role}。"
+
 msgid "{inviter} invited you to join {workspace}."
 msgstr "{inviter} 邀请你加入 {workspace}。"
 
@@ -2238,6 +2241,9 @@ msgstr "关于技能文件夹"
 msgid "Above"
 msgstr "上方"
 
+msgid "Accept"
+msgstr "接受"
+
 msgid "Accept both"
 msgstr "两者都采用"
 
@@ -3023,6 +3029,9 @@ msgstr "请重新获取链接后再打开。"
 
 msgid "Ask for a skill by name"
 msgstr "按名称请求技能"
+
+msgid "Ask for a workspace invitation instead."
+msgstr "请申请工作区邀请。"
 
 msgid "Ask in"
 msgstr "在以下位置提问"
@@ -4619,6 +4628,9 @@ msgstr "无法将属性{propertyName}添加到{pageName}。你可以查看此页
 
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "无法从 {from} 添加技能：{detail}"
+
+msgid "Couldn't answer the invitation. Try again."
+msgstr "无法回复邀请。请重试。"
 
 msgid "Couldn't approve {domain}. Try again."
 msgstr "无法批准 {domain}。请重试。"
@@ -7561,8 +7573,8 @@ msgstr "由行和列组成的表格，带一行表头。"
 msgid "Guest"
 msgstr "访客"
 
-msgid "Guests still see only the files shared with them."
-msgstr "访客仍然只能看到与其共享的文件。"
+msgid "Guests still see only what's shared with them."
+msgstr "访客仍然只能看到与其共享的内容。"
 
 msgid "guides/install or https://example.com"
 msgstr "guides/install 或 https://example.com"
@@ -8688,6 +8700,9 @@ msgstr "退出 {workspaceName}？"
 
 msgid "Leave a workspace where you're a Guest, then try again."
 msgstr "请先退出一个你以访客身份加入的工作区，然后重试。"
+
+msgid "Leave another guest workspace to accept."
+msgstr "请先退出另一个你以访客身份加入的工作区，再接受邀请。"
 
 msgid "Leave anyway"
 msgstr "仍然离开"
@@ -14584,6 +14599,9 @@ msgstr "改为按年计费"
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "切换到可视化编辑器以将此页面导出为 PDF。"
 
+msgid "Switch to Viewer in another brain or upgrade to accept."
+msgstr "请先在另一个大脑中切换为查看者或升级套餐，再接受邀请。"
+
 msgid "Switch workspace"
 msgstr "切换工作区"
 
@@ -15399,6 +15417,12 @@ msgstr "文件夹中的 Git 仓库或分支已更改。"
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "界面仍是你当时阅读的语言。请检查网络连接，然后重新加载再试一次。"
 
+msgid "The invitation changed. Review it and try again."
+msgstr "邀请已更改。请查看后重试。"
+
+msgid "The invitation changed. Review the new role."
+msgstr "邀请已更改。请查看新角色。"
+
 msgid "The invitation link stops working."
 msgstr "邀请链接将失效。"
 
@@ -15722,6 +15746,9 @@ msgstr "这个窗口没有对应的大脑文件夹，因此无法在这里启动
 
 msgid "There's no other workspace to transfer it to."
 msgstr "没有其他可转移到的工作区。"
+
+msgid "There's no room for more guests. Contact the workspace owner."
+msgstr "无法再添加访客。请联系工作区所有者。"
 
 msgid "There's no writing left on this device to download."
 msgstr "此设备上已没有可下载的内容。"
@@ -16989,6 +17016,9 @@ msgstr "此工作区在有订阅之前为只读。请在账单中添加银行卡
 
 msgid "This workspace is read-only until it has a subscription. Add a card in Billing to edit."
 msgstr "此工作区在有订阅之前为只读。请在账单中添加银行卡以进行编辑。"
+
+msgid "This workspace is read-only. Contact the workspace owner."
+msgstr "此工作区为只读。请联系工作区所有者。"
 
 msgid "This workspace is unavailable. Reload the page."
 msgstr "此工作区不可用。请重新加载页面。"
@@ -19164,6 +19194,12 @@ msgstr "你的订阅今天结束，不会续订。任何退款均按照 <0>Self-
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "你的文本保存在此设备上的恢复副本中。"
+
+msgid "Your tools and agents can edit this brain."
+msgstr "你的工具和智能体也能编辑此大脑。"
+
+msgid "Your tools and agents can view this brain."
+msgstr "你的工具和智能体也能查看此大脑。"
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "无法在此设备上保存你未完成的评论。留下以保留它，重试，或不保存并离开。"

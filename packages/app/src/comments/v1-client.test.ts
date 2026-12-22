@@ -19,6 +19,7 @@ import {
   deleteCommentMessage,
   deleteCommentThread,
   editCommentMessage,
+  listBrainMentionCandidates,
   listCommentThreads,
   readCommentThread,
   readCommentThreadMessages,
@@ -168,6 +169,29 @@ function desktopCloudBrainWindow(brainId: string, fetch?: LocalEndpointFetch) {
   });
   return endpoint;
 }
+
+test('the account API lists mention candidates across pages with nullable emails', async () => {
+  browserTab(`/projects/${brainId}/notes`);
+  const first = {
+    user: { id: 'usr_3km2xp9qa4ls', name: 'Lin', image: null, email: 'lin@example.test' },
+    mentionToken: '<@usr_3km2xp9qa4ls>',
+  };
+  const second = {
+    user: { id: 'usr_7km2xp9qa4ls', name: 'Ada', image: null, email: null },
+    mentionToken: '<@usr_7km2xp9qa4ls>',
+  };
+  const calls = stubFetch(
+    answer({ items: [first], nextCursor: 'page-2' }),
+    answer({ items: [second], nextCursor: null }),
+  );
+
+  expect(await listBrainMentionCandidates(brainId)).toEqual({ ok: true, value: [first, second] });
+  expect(calls.map(({ url }) => new URL(url).pathname)).toEqual([
+    `/v1/brains/${brainId}/mention-candidates`,
+    `/v1/brains/${brainId}/mention-candidates`,
+  ]);
+  expect(new URL(calls[1].url).searchParams.get('cursor')).toBe('page-2');
+});
 
 describe('reading threads', () => {
   test('a document listing asks the comments resource for that document and follows every page', async () => {
@@ -808,6 +832,13 @@ describe('each call takes its HTTP method and its effect from one descriptor', (
     payload: { body: 'edited' },
   };
   test.each<[string, () => Promise<CommentsResult<unknown>>, string, string, 'read' | 'write']>([
+    [
+      'mention candidates',
+      () => listBrainMentionCandidates(brainId),
+      'GET',
+      `${origin}/v1/brains/${brainId}/mention-candidates?limit=100`,
+      'read',
+    ],
     [
       'list',
       () => listCommentThreads({ documentId: 'doc_01m7p56r9wf3jtg6dpvx1et023' }),

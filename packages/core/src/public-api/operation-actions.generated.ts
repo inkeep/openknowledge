@@ -27,7 +27,19 @@ export const OPERATION_ACTION_TABLE = {
     resource: 'workspace',
     action: 'manageCompanyDomains',
   },
-  'brains.create': {
+  'workspaces.guests.list': {
+    resource: 'workspace',
+    action: 'manageWorkspaceGuests',
+  },
+  'workspaces.guests.get': {
+    resource: 'workspace',
+    action: 'manageWorkspaceGuests',
+  },
+  'workspaces.guests.remove': {
+    resource: 'workspace',
+    action: 'manageWorkspaceGuests',
+  },
+  'workspaces.brains.create': {
     resource: 'workspace',
     action: 'createBrains',
   },

@@ -916,6 +916,9 @@ msgstr "Пользователя {invitedEmail} пригласили в {workspa
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "{inviter} приглашает пользователя {invitedEmail} в {workspace}. Переключитесь на этот аккаунт, чтобы принять приглашение."
 
+msgid "{inviter} invited you as a guest {role} in {workspace}."
+msgstr "{inviter} приглашает вас в {workspace} как гостя с ролью «{role}»."
+
 msgid "{inviter} invited you to join {workspace}."
 msgstr "{inviter} приглашает вас в {workspace}."
 
@@ -2240,6 +2243,9 @@ msgstr "О папках навыков"
 msgid "Above"
 msgstr "Выше"
 
+msgid "Accept"
+msgstr "Принять"
+
 msgid "Accept both"
 msgstr "Принять обе"
 
@@ -3025,6 +3031,9 @@ msgstr "Запросите новую ссылку и откройте её сн
 
 msgid "Ask for a skill by name"
 msgstr "Попросите навык по имени"
+
+msgid "Ask for a workspace invitation instead."
+msgstr "Попросите приглашение в рабочее пространство."
 
 msgid "Ask in"
 msgstr "Спросить в"
@@ -4621,6 +4630,9 @@ msgstr "Не удалось добавить свойство {propertyName} в 
 
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "Не удалось добавить навыки из {from}: {detail}"
+
+msgid "Couldn't answer the invitation. Try again."
+msgstr "Не удалось ответить на приглашение. Повторите попытку."
 
 msgid "Couldn't approve {domain}. Try again."
 msgstr "Не удалось одобрить домен {domain}. Повторите попытку."
@@ -7563,8 +7575,8 @@ msgstr "Таблица из строк и столбцов со строкой �
 msgid "Guest"
 msgstr "Гость"
 
-msgid "Guests still see only the files shared with them."
-msgstr "Гости по-прежнему видят только файлы, которыми с ними поделились."
+msgid "Guests still see only what's shared with them."
+msgstr "Гости по-прежнему видят только то, чем с ними поделились."
 
 msgid "guides/install or https://example.com"
 msgstr "guides/install или https://example.com"
@@ -8690,6 +8702,9 @@ msgstr "Покинуть {workspaceName}?"
 
 msgid "Leave a workspace where you're a Guest, then try again."
 msgstr "Выйдите из рабочего пространства, где вы гость, и повторите попытку."
+
+msgid "Leave another guest workspace to accept."
+msgstr "Чтобы принять приглашение, выйдите из другого рабочего пространства, где вы гость."
 
 msgid "Leave anyway"
 msgstr "Всё равно уйти"
@@ -14586,6 +14601,9 @@ msgstr "Перейти на ежегодную оплату"
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "Переключитесь на визуальный редактор, чтобы экспортировать эту страницу в PDF."
 
+msgid "Switch to Viewer in another brain or upgrade to accept."
+msgstr "Чтобы принять приглашение, станьте читателем в другом мозге или перейдите на более высокий тариф."
+
 msgid "Switch workspace"
 msgstr "Сменить рабочее пространство"
 
@@ -15401,6 +15419,12 @@ msgstr "Репозитории Git или ветки в папке измени�
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "Интерфейс остался на прежнем языке. Проверьте соединение и перезагрузите страницу, чтобы повторить попытку."
 
+msgid "The invitation changed. Review it and try again."
+msgstr "Приглашение изменилось. Проверьте его и попробуйте ещё раз."
+
+msgid "The invitation changed. Review the new role."
+msgstr "Приглашение изменилось. Проверьте новую роль."
+
 msgid "The invitation link stops working."
 msgstr "Ссылка в приглашении перестанет работать."
 
@@ -15724,6 +15748,9 @@ msgstr "У этого окна нет папки мозга, поэтому за
 
 msgid "There's no other workspace to transfer it to."
 msgstr "Нет другого рабочего пространства, в которое его можно перенести."
+
+msgid "There's no room for more guests. Contact the workspace owner."
+msgstr "Для гостей больше нет мест. Свяжитесь с владельцем рабочего пространства."
 
 msgid "There's no writing left on this device to download."
 msgstr "На этом устройстве не осталось текста для скачивания."
@@ -16991,6 +17018,9 @@ msgstr "Это рабочее пространство доступно толь
 
 msgid "This workspace is read-only until it has a subscription. Add a card in Billing to edit."
 msgstr "Это рабочее пространство доступно только для чтения, пока не оформлена подписка. Добавьте карту в разделе «Оплата», чтобы редактировать."
+
+msgid "This workspace is read-only. Contact the workspace owner."
+msgstr "Это рабочее пространство доступно только для чтения. Свяжитесь с его владельцем."
 
 msgid "This workspace is unavailable. Reload the page."
 msgstr "Это рабочее пространство недоступно. Обновите страницу."
@@ -19166,6 +19196,12 @@ msgstr "Ваша подписка заканчивается сегодня и �
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "Ваш текст хранится в копии для восстановления на этом устройстве."
+
+msgid "Your tools and agents can edit this brain."
+msgstr "Ваши инструменты и агенты тоже смогут редактировать этот мозг."
+
+msgid "Your tools and agents can view this brain."
+msgstr "Ваши инструменты и агенты тоже смогут просматривать этот мозг."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "Не удалось сохранить ваш незавершённый комментарий на этом устройстве. Останьтесь, чтобы сохранить его здесь, повторите попытку или уйдите без него."

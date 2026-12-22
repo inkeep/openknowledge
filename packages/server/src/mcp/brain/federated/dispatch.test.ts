@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { parseCloudBrains, requestCloudBrainList } from './cloud.ts';
+import { brainsListOnThisComputer } from '../generated/extras/brains-list.ts';
+import { parseCloudBrains, readCloudBrainPages, requestCloudBrainList } from './cloud.ts';
 import { dispatchFederatedTool, listFederatedBrains } from './dispatch.ts';
 import { FederatedBrainError } from './errors.ts';
 
@@ -449,7 +451,7 @@ test('a Cloud brain list this computer could not read says so once, then what to
       async () => new Response(null, { status: 404 }),
       { resource: 'https://cloud.invalid/mcp', token: 'token' },
       'local_mcp',
-      AbortSignal.timeout(5_000),
+      () => AbortSignal.timeout(5_000),
     ),
   );
   expect(detail.code).toBe('cloud-unavailable');
@@ -594,7 +596,7 @@ test('Cloud refusing this computer’s sign-in tells the agent to open the runni
       async () => new Response(null, { status: 401 }),
       { resource: 'https://cloud.invalid/mcp', token: 'token' },
       'local_mcp',
-      AbortSignal.timeout(5_000),
+      () => AbortSignal.timeout(5_000),
       { boundedErrors: true },
     ),
   );
@@ -602,5 +604,126 @@ test('Cloud refusing this computer’s sign-in tells the agent to open the runni
     code: 'cloud-sign-in-refused',
     message:
       'The Cloud brain list could not be read. Cloud refused this computer’s sign-in (HTTP 401). Open OpenKnowledge Beta and sign in, then retry.',
+  });
+});
+
+test('continues a local and Cloud list without repeating the first page and keeps the guest relationship', async () => {
+  const brains = Array.from({ length: 501 }, (_, index) => ({
+    id: `id-${index}`,
+    scope: index === 0 ? 'this-device' : 'team',
+    name: `brain-${String(index).padStart(3, '0')}`,
+    ...(index === 0 ? {} : { workspaceStanding: 'guest' }),
+  }));
+  const projects = { list: async () => brains, call: vi.fn() };
+  const first = await listFederatedBrains(projects);
+  expect(first.structuredContent).toMatchObject({
+    complete: false,
+    nextCursor: expect.any(String),
+  });
+  const cursor = first.structuredContent?.nextCursor;
+  if (typeof cursor !== 'string') throw new Error('Missing continuation');
+  const next = await listFederatedBrains(projects, cursor);
+  expect(next.structuredContent).toMatchObject({ complete: true, nextCursor: null });
+  const rows = [first, next].flatMap((reply) =>
+    Array.isArray(reply.structuredContent?.brains) ? reply.structuredContent.brains : [],
+  );
+  expect(rows).toHaveLength(501);
+  expect(new Set(rows.map((row) => row.id)).size).toBe(501);
+  expect(rows.find((row) => row.id === 'id-500')).toMatchObject({ workspaceStanding: 'guest' });
+});
+
+test.each(['renamed to sort last', 'removed'] as const)(
+  'the next page still lists every other brain after the last one shown is %s',
+  async (change) => {
+    let brains = Array.from({ length: 502 }, (_, index) => ({
+      id: `id-${index}`,
+      scope: 'team',
+      name: `brain-${String(index).padStart(3, '0')}`,
+    }));
+    const projects = { list: async () => brains, call: vi.fn() };
+    const first = await listFederatedBrains(projects);
+    const cursor = first.structuredContent?.nextCursor;
+    if (typeof cursor !== 'string') throw new Error('Missing continuation');
+    brains =
+      change === 'removed'
+        ? brains.filter(({ id }) => id !== 'id-499')
+        : brains.map((brain) => (brain.id === 'id-499' ? { ...brain, name: 'zebra' } : brain));
+    const next = await listFederatedBrains(projects, cursor);
+    expect(next.structuredContent).toMatchObject({
+      brains: expect.arrayContaining([
+        expect.objectContaining({ id: 'id-500' }),
+        expect.objectContaining({ id: 'id-501' }),
+      ]),
+      complete: true,
+    });
+  },
+);
+
+test('the list accepts the cursor it gives after the longest names a brain can have', async () => {
+  const scope = 'w'.repeat(63);
+  const brains = Array.from({ length: 501 }, (_, index) => {
+    const name = `${'b'.repeat(60)}${String(index).padStart(3, '0')}`;
+    return { id: `cloud:${scope}/${name}`, projectId: randomUUID(), scope, name };
+  });
+  const projects = { list: async () => brains, call: vi.fn() };
+  const cursor = (await listFederatedBrains(projects)).structuredContent?.nextCursor;
+  if (typeof cursor !== 'string') throw new Error('Missing continuation');
+  expect(brainsListOnThisComputer.branch.safeParse({ kind: 'list', cursor }).error).toBeUndefined();
+  const next = await listFederatedBrains(projects, cursor);
+  expect(next.structuredContent).toMatchObject({
+    brains: [{ id: brains[500]?.projectId }],
+    complete: true,
+  });
+});
+
+test.each(['id-499', 'all:not-a-cursor', 'local:this-device/notes:id-499'])(
+  'the malformed cursor %s is refused with how to restart',
+  async (cursor) => {
+    const refused = await listFederatedBrains({ list: async () => [], call: vi.fn() }, cursor);
+    expect(refused.structuredContent?.error).toEqual({
+      code: 'invalid-request',
+      message: 'The cursor is invalid. List again without a cursor.',
+      retryable: false,
+    });
+  },
+);
+
+test('a list that could not read every brain is not complete', async () => {
+  const listed = await listFederatedBrains({
+    list: async () => [],
+    page: async () => ({ projects: [], nextCursor: null, unread: true }),
+    call: vi.fn(),
+    notices: () => ['Cloud brains are not listed.'],
+  });
+  expect(listed.structuredContent).toEqual({
+    brains: [],
+    complete: false,
+    nextCursor: null,
+    notices: ['Cloud brains are not listed.'],
+  });
+});
+
+test('reading every Cloud page follows each continuation under its own deadline', async () => {
+  const deadlines = [new AbortController(), new AbortController()];
+  const pages = new Map<string | undefined, Record<string, unknown>>([
+    [undefined, { brains: [{ id: 'one' }], complete: false, nextCursor: 'second' }],
+    ['second', { brains: [{ id: 'two' }], complete: true, nextCursor: null }],
+  ]);
+  let read = 0;
+  const reply = await readCloudBrainPages(
+    async (cursor, signal) => {
+      signal.throwIfAborted();
+      if (cursor === undefined) deadlines[0]?.abort();
+      return { content: [], structuredContent: pages.get(cursor) };
+    },
+    () => {
+      const deadline = deadlines[read++];
+      if (deadline === undefined) throw new Error('Read more pages than there are');
+      return deadline.signal;
+    },
+  );
+  expect(reply.structuredContent).toMatchObject({
+    brains: [{ id: 'one' }, { id: 'two' }],
+    complete: true,
   });
 });

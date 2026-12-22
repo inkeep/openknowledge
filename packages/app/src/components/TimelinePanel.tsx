@@ -165,7 +165,7 @@ function docLeaf(path: string): string {
 
 function shownCredit(credit: WriterCredit): WriterCredit {
   const { createdBy } = credit;
-  if (createdBy === null || createdBy.name !== '' || createdBy.email === '') return credit;
+  if (createdBy === null || createdBy.name !== '' || !createdBy.email) return credit;
   return { ...credit, createdBy: { ...createdBy, name: createdBy.email } };
 }
 

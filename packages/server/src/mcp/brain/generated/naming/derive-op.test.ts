@@ -55,7 +55,6 @@ const TABLE: ReadonlyArray<readonly [keyof typeof TOOLS, string, string]> = [
   ['versions', 'brains_assets_versions_restore', 'restore_asset'],
   ['brains', 'brains_list', 'list'],
   ['brains', 'brains_get', 'get'],
-  ['brains', 'brains_create', 'create'],
   ['brains', 'brains_update', 'update'],
   ['brains', 'workspaces_list', 'list_workspaces'],
   ['settings', 'brains_settings_get', 'get'],

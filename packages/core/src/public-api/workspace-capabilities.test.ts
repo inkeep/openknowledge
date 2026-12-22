@@ -34,6 +34,7 @@ const WORKSPACE_CAPABILITY_KEYS = [
   'canDelete',
   'canManageMembers',
   'canManageCompanyDomains',
+  'canManageWorkspaceGuests',
   'canViewAdmin',
 ] as const;
 
@@ -42,6 +43,7 @@ type WorkspaceCapabilityKey = (typeof WORKSPACE_CAPABILITY_KEYS)[number];
 const EVERY_WORKSPACE_PERMISSION: readonly WorkspacePermission[] = [
   'can_invite_members',
   'can_manage_members',
+  'can_manage_workspace_guests',
   'can_manage_billing',
   'can_update',
   'can_delete',
@@ -54,6 +56,7 @@ const OWNER_GRANTS = new Set(EVERY_WORKSPACE_PERMISSION);
 const ADMIN_GRANTS = new Set<WorkspacePermission>([
   'can_invite_members',
   'can_manage_members',
+  'can_manage_workspace_guests',
   'can_update',
   'can_create_brains',
   'can_manage_company_domains',
@@ -82,6 +85,7 @@ const WORKSPACE_ALL_ON = {
   canDelete: true,
   canManageMembers: true,
   canManageCompanyDomains: true,
+  canManageWorkspaceGuests: true,
   canViewAdmin: true,
 };
 
@@ -114,6 +118,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: false,
       canManageMembers: false,
       canManageCompanyDomains: false,
+      canManageWorkspaceGuests: false,
       canViewAdmin: false,
     },
     capabilityReasons: {
@@ -123,6 +128,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: [WORKSPACE_ROLE],
       canManageMembers: [WORKSPACE_ROLE],
       canManageCompanyDomains: [WORKSPACE_ROLE],
+      canManageWorkspaceGuests: [WORKSPACE_ROLE],
       canViewAdmin: [WORKSPACE_ROLE],
     },
   },
@@ -141,6 +147,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: false,
       canManageMembers: false,
       canManageCompanyDomains: false,
+      canManageWorkspaceGuests: false,
       canViewAdmin: false,
     },
     capabilityReasons: {
@@ -149,6 +156,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: [WORKSPACE_ROLE],
       canManageMembers: [WORKSPACE_ROLE],
       canManageCompanyDomains: [WORKSPACE_ROLE],
+      canManageWorkspaceGuests: [WORKSPACE_ROLE],
       canViewAdmin: [WORKSPACE_ROLE],
     },
   },
@@ -177,6 +185,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: false,
       canManageMembers: false,
       canManageCompanyDomains: false,
+      canManageWorkspaceGuests: false,
       canViewAdmin: false,
     },
     capabilityReasons: {
@@ -187,6 +196,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: [WORKSPACE_ROLE],
       canManageMembers: [WORKSPACE_ROLE],
       canManageCompanyDomains: [WORKSPACE_ROLE],
+      canManageWorkspaceGuests: [WORKSPACE_ROLE],
       canViewAdmin: [WORKSPACE_ROLE],
     },
   },
@@ -205,6 +215,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: false,
       canManageMembers: false,
       canManageCompanyDomains: false,
+      canManageWorkspaceGuests: false,
       canViewAdmin: false,
     },
     capabilityReasons: {
@@ -215,6 +226,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: [WORKSPACE_ROLE],
       canManageMembers: [WORKSPACE_ROLE],
       canManageCompanyDomains: [WORKSPACE_ROLE],
+      canManageWorkspaceGuests: [WORKSPACE_ROLE],
       canViewAdmin: [WORKSPACE_ROLE],
     },
   },
@@ -277,6 +289,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: false,
       canManageMembers: false,
       canManageCompanyDomains: false,
+      canManageWorkspaceGuests: false,
       canViewAdmin: false,
     },
     capabilityReasons: {
@@ -287,6 +300,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: [WORKSPACE_ROLE],
       canManageMembers: [WORKSPACE_ROLE],
       canManageCompanyDomains: [WORKSPACE_ROLE],
+      canManageWorkspaceGuests: [WORKSPACE_ROLE],
       canViewAdmin: [WORKSPACE_ROLE],
     },
   },
@@ -344,9 +358,11 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: false,
       canManageMembers: false,
       canManageCompanyDomains: false,
+      canManageWorkspaceGuests: false,
       canViewAdmin: true,
     },
     capabilityReasons: {
+      canManageWorkspaceGuests: [PENDING],
       canInviteMembers: [PENDING],
       canCreateBrains: [PENDING],
       canUpdate: [PENDING],
@@ -366,6 +382,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: false,
       canManageMembers: false,
       canManageCompanyDomains: false,
+      canManageWorkspaceGuests: false,
       canViewAdmin: false,
     },
     capabilityReasons: {
@@ -376,6 +393,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: [PENDING],
       canManageMembers: [PENDING],
       canManageCompanyDomains: [PENDING],
+      canManageWorkspaceGuests: [PENDING],
       canViewAdmin: [PENDING],
     },
   },
@@ -394,6 +412,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: false,
       canManageMembers: false,
       canManageCompanyDomains: false,
+      canManageWorkspaceGuests: false,
       canViewAdmin: false,
     },
     capabilityReasons: {
@@ -404,6 +423,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: [PENDING],
       canManageMembers: [PENDING],
       canManageCompanyDomains: [PENDING],
+      canManageWorkspaceGuests: [PENDING],
       canViewAdmin: [PENDING],
     },
   },
@@ -424,9 +444,11 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: false,
       canManageMembers: false,
       canManageCompanyDomains: false,
+      canManageWorkspaceGuests: false,
       canViewAdmin: true,
     },
     capabilityReasons: {
+      canManageWorkspaceGuests: [PENDING],
       canInviteMembers: [PENDING],
       canCreateBrains: [PENDING, READ_ONLY],
       canUpdate: [PENDING],
@@ -451,6 +473,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: false,
       canManageMembers: false,
       canManageCompanyDomains: false,
+      canManageWorkspaceGuests: false,
       canViewAdmin: false,
     },
     capabilityReasons: {
@@ -461,6 +484,7 @@ const WORKSPACE_TRUTH_TABLE: readonly {
       canDelete: [PENDING],
       canManageMembers: [PENDING],
       canManageCompanyDomains: [PENDING],
+      canManageWorkspaceGuests: [PENDING],
       canViewAdmin: [PENDING],
     },
   },
@@ -506,6 +530,7 @@ const ACTION_OF = {
   canUpdate: 'update',
   canDelete: 'delete',
   canManageMembers: 'manageMembers',
+  canManageWorkspaceGuests: 'manageWorkspaceGuests',
   canManageCompanyDomains: 'manageCompanyDomains',
   canViewAdmin: 'viewAdmin',
 } as const satisfies Record<WorkspaceCapabilityKey, WorkspaceCapabilityAction>;

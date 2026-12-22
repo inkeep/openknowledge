@@ -92,13 +92,18 @@ function visitsSent(endpoint: LocalEndpointStandIn) {
     }));
 }
 
-type ListedBrain = Awaited<ReturnType<PublicApiClient['brains']['list']>>['items'][number];
+type ListedBrain = Awaited<
+  ReturnType<PublicApiClient['workspaces']['brains']['list']>
+>['items'][number];
 
 function listedAtlas(lastOpenedAt: string | null): ListedBrain {
   return {
     id: ATLAS.brainId,
     kind: 'cloud',
     workspaceId: ATLAS.workspaceId,
+    workspaceAlias: 'north',
+    workspaceName: 'North',
+    workspaceStanding: 'member' as const,
     name: 'Atlas',
     alias: 'atlas',
     description: '',
@@ -210,7 +215,7 @@ test("a visit recorded while its workspace's list of brains is still being read 
   const firstAnswer = Promise.withResolvers<void>();
   let listings = 0;
   let recordedAt: string | null = null;
-  endpoint.answerCloud('brains.list', async () => {
+  endpoint.answerCloud('workspaces.brains.list', async () => {
     listings += 1;
     const page = { items: [listedAtlas(recordedAt)], nextCursor: null };
     if (listings === 1) await firstAnswer.promise;

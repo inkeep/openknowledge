@@ -914,6 +914,9 @@ msgstr "{invitedEmail} was invited to join {workspace}. Switch to that account t
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 
+msgid "{inviter} invited you as a guest {role} in {workspace}."
+msgstr "{inviter} invited you as a guest {role} in {workspace}."
+
 msgid "{inviter} invited you to join {workspace}."
 msgstr "{inviter} invited you to join {workspace}."
 
@@ -2238,6 +2241,9 @@ msgstr "About skill folders"
 msgid "Above"
 msgstr "Above"
 
+msgid "Accept"
+msgstr "Accept"
+
 msgid "Accept both"
 msgstr "Accept both"
 
@@ -3023,6 +3029,9 @@ msgstr "Ask for a new link and open it again."
 
 msgid "Ask for a skill by name"
 msgstr "Ask for a skill by name"
+
+msgid "Ask for a workspace invitation instead."
+msgstr "Ask for a workspace invitation instead."
 
 msgid "Ask in"
 msgstr "Ask in"
@@ -4619,6 +4628,9 @@ msgstr "Couldn't add property {propertyName} to {pageName}. You can view this pa
 
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "Couldn't add skills from {from}: {detail}"
+
+msgid "Couldn't answer the invitation. Try again."
+msgstr "Couldn't answer the invitation. Try again."
 
 msgid "Couldn't approve {domain}. Try again."
 msgstr "Couldn't approve {domain}. Try again."
@@ -7561,8 +7573,8 @@ msgstr "Grid of rows and columns with a header row."
 msgid "Guest"
 msgstr "Guest"
 
-msgid "Guests still see only the files shared with them."
-msgstr "Guests still see only the files shared with them."
+msgid "Guests still see only what's shared with them."
+msgstr "Guests still see only what's shared with them."
 
 msgid "guides/install or https://example.com"
 msgstr "guides/install or https://example.com"
@@ -8688,6 +8700,9 @@ msgstr "Leave {workspaceName}?"
 
 msgid "Leave a workspace where you're a Guest, then try again."
 msgstr "Leave a workspace where you're a Guest, then try again."
+
+msgid "Leave another guest workspace to accept."
+msgstr "Leave another guest workspace to accept."
 
 msgid "Leave anyway"
 msgstr "Leave anyway"
@@ -14584,6 +14599,9 @@ msgstr "Switch to annual"
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "Switch to the visual editor to export this page as a PDF."
 
+msgid "Switch to Viewer in another brain or upgrade to accept."
+msgstr "Switch to Viewer in another brain or upgrade to accept."
+
 msgid "Switch workspace"
 msgstr "Switch workspace"
 
@@ -15399,6 +15417,12 @@ msgstr "The Git repositories or branches in the folder changed."
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "The interface is still in the language you were reading. Check your connection, then reload to try again."
 
+msgid "The invitation changed. Review it and try again."
+msgstr "The invitation changed. Review it and try again."
+
+msgid "The invitation changed. Review the new role."
+msgstr "The invitation changed. Review the new role."
+
 msgid "The invitation link stops working."
 msgstr "The invitation link stops working."
 
@@ -15722,6 +15746,9 @@ msgstr "There's no brain folder for this window, so a terminal can't start here.
 
 msgid "There's no other workspace to transfer it to."
 msgstr "There's no other workspace to transfer it to."
+
+msgid "There's no room for more guests. Contact the workspace owner."
+msgstr "There's no room for more guests. Contact the workspace owner."
 
 msgid "There's no writing left on this device to download."
 msgstr "There's no writing left on this device to download."
@@ -16989,6 +17016,9 @@ msgstr "This workspace is read-only until it has a subscription. Add a card in B
 
 msgid "This workspace is read-only until it has a subscription. Add a card in Billing to edit."
 msgstr "This workspace is read-only until it has a subscription. Add a card in Billing to edit."
+
+msgid "This workspace is read-only. Contact the workspace owner."
+msgstr "This workspace is read-only. Contact the workspace owner."
 
 msgid "This workspace is unavailable. Reload the page."
 msgstr "This workspace is unavailable. Reload the page."
@@ -19164,6 +19194,12 @@ msgstr "Your subscription ends today and won't renew. Any refund follows §7 of 
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "Your text is kept in a recovery copy on this device."
+
+msgid "Your tools and agents can edit this brain."
+msgstr "Your tools and agents can edit this brain."
+
+msgid "Your tools and agents can view this brain."
+msgstr "Your tools and agents can view this brain."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."

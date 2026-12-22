@@ -13,6 +13,7 @@ import {
   recordHistoryRead,
   type VersionContentRequest,
   type VersionContentResult,
+  visibleCredit,
 } from '@inkeep/openknowledge-server/storage-runtime';
 import { and, desc, eq, inArray, lte } from 'drizzle-orm';
 import * as Y from 'yjs';
@@ -947,6 +948,6 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
     return (written) =>
       written === null
         ? UNKNOWN_CREDIT
-        : presentCredit({ kind: 'attributed', write: written }, lookups);
+        : visibleCredit(presentCredit({ kind: 'attributed', write: written }, lookups));
   }
 }

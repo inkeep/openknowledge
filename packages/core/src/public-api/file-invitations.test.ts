@@ -248,6 +248,10 @@ it('distinguishes an unsupported document decline from an ended invitation', () 
 });
 
 it('declares kind-aware invitation authority rather than workspace discovery alone', () => {
+  const brainInvitation = {
+    workspace: { object: 'workspace', relation: 'can_invite_brain_guests' },
+    brain: { object: 'brain', relation: 'can_share' },
+  };
   const documentInvitation = {
     workspace: { object: 'workspace', relation: 'can_discover' },
     document: { object: 'document', relation: 'can_share' },
@@ -294,11 +298,13 @@ it('declares kind-aware invitation authority rather than workspace discovery alo
     expect(getPublicApiMeta(operation)?.permission.requires).toEqual({
       kind: 'invitation-kinds',
       workspace,
+      brain: brainInvitation,
       document: documentInvitation,
     });
   expect(getPublicApiMeta(publicApiContract.me.invitations.accept)?.permission.requires).toEqual({
     kind: 'invitation-acceptance',
     recipient: 'verified-email-match',
+    brain: brainInvitation,
     workspace: {
       inviterWhenPending: { object: 'workspace', relation: 'can_manage_members' },
       memberInvitationInviterWhenPending: { object: 'workspace', relation: 'can_invite_members' },
@@ -338,20 +344,15 @@ it('declares the workspace invitation list permission by sender, admitting a bra
 
 it('rejects document filters whose effective invitation kind cannot contain files', async () => {
   const workspace = publicApiContract.workspaces.invitations.list['~orpc'].inputSchemas[0];
-  for (const kind of [undefined, 'workspace']) {
-    expect(
-      (
-        await workspace['~standard'].validate({
-          workspaceId: 'workspace',
-          documentId,
-          ...(kind === undefined ? {} : { kind }),
-        })
-      ).issues,
-    ).toBeDefined();
-  }
-  for (const kind of ['document', 'all']) {
+  for (const kind of ['workspace', 'brain']) {
     expect(
       (await workspace['~standard'].validate({ workspaceId: 'workspace', documentId, kind }))
+        .issues,
+    ).toBeDefined();
+  }
+  for (const filter of [{}, { kind: 'document' }, { kind: 'all' }]) {
+    expect(
+      (await workspace['~standard'].validate({ workspaceId: 'workspace', documentId, ...filter }))
         .issues,
     ).toBeUndefined();
   }

@@ -16,7 +16,7 @@ Call `brains` with no arguments. Copy the ID or qualified name from the result i
 
 - `acme/handbook` selects a cloud brain in the `acme` workspace.
 - `this-device/handbook` selects a local brain on this computer.
-- A short name works if it's unique. An exact cloud ID takes priority over a short name.
+- A short name works when it's unique and cloud brains can be checked (or when it's the pinned local brain's current name, while offline or after a sign-in expires). While offline or signed out with an expired sign-in, use `this-device/<name>` for a local brain, or reconnect and sign in again for a cloud brain. An exact cloud ID takes priority over a short name.
 - Over `openknowledge mcp`, a call without `brain` uses the default brain: the one `--brain` or `--brain-id` names, or else the brain of the folder the command starts in. With no default, it returns `brain-required`.
 - A short or qualified name can move to another brain. When a task reads a brain and then changes it, such as a `search` followed by an `exec` edit, send the brain's ID on every call.
 
@@ -35,7 +35,7 @@ Use the listing even if the tool description names a brain. The description can 
 | [Create, sync or delete a brain](#manage-a-brain) | `brains` |
 | [Manage a workspace, share a page or publish it](#cloud-api-tools-beta) | Hosted tools |
 
-For tools with several operations, put the operation name in `op.kind`. For paginated results, pass `nextCursor` back as `cursor` with the same filters and sort order until it returns `null`. Many lists default to 50 items and accept a `limit` up to 100.
+For tools with several operations, put the operation name in `op.kind`. For paginated results, pass `nextCursor` back as `cursor` with the same filters and sort order until it returns `null`. If `brains` ends with `complete: false`, it couldn't read every brain. `notices` says why. Many lists default to 50 items and accept a `limit` up to 100.
 
 ## Where `openknowledge mcp` runs a tool call [#where-openknowledge-mcp-runs-a-tool-call]
 
@@ -145,7 +145,7 @@ Choose a `document` target for the whole page or `property` for one property. Fo
 
 A `lost` passage no longer has a unique match. Check `reason` for `ambiguous`. If a text thread has `passage: null`, try reading it later.
 
-Each message can contain up to 10,000 characters. Mention a person in a shared thread with their user ID, such as `<@usr_7km2xp9qa4ls>`. Use `members` to find IDs. Private comments can't mention teammates. Comments sent through MCP never launch agents.
+Each message can contain up to 10,000 characters. To mention a person in a shared thread, include their `mentionToken` from `list_mention_candidates`, such as `<@usr_7km2xp9qa4ls>`. The list has everyone who can comment in the brain. Guests see only people with their own role in it. Private comments can't mention teammates. Comments sent through MCP never launch agents.
 
 ## Files in cloud brains
 
@@ -461,7 +461,7 @@ To get a link to a file embedded in a shared page, use hosted MCP.
 1. Set `brain` to the exact `brainId` and `documentId` to the shared page's `id`.
 2. Pass either `path` or the exact embedded `reference`, such as `../img/chart.png`.
 
-Guest Viewers can't read previous versions or files the page only links to.
+If only a page is shared with you, you can't read previous versions or files the page only links to.
 
 For `asset-not-ready`, wait if the upload is active. Restart an incomplete upload. For `asset-link-unavailable`, wait before requesting a new link.
 
@@ -549,7 +549,7 @@ Call `preview_transfer` with `targetWorkspaceId` and `audience`. Check who will 
 
 The content and public site move with the brain. Workspace-wide file access clears.
 
-To leave a brain, use `leave` with the brain ID. The last Owner can't leave. If you lose the reply, check your direct role using `members` and `accessFrom: "brain"`. Don't repeat the call automatically. You could remove a new role.
+To leave a brain, use `leave` with the brain ID. The last Owner can't leave. Leaving cancels any pending invitation you have that includes that brain, even if it also offers the workspace or other brains. A Guest also leaves the workspace when nothing else there is shared with them. If you lose the reply, check your own access with `get_my_access`. Don't repeat the call automatically. You could remove a new role. To prevent that, read the `etag` from `get_my_access` before you first leave, and pass it as `ifMatch` on every call.
 
 ### Manage workspaces and accounts
 
@@ -565,7 +565,8 @@ Choose the smallest scope the user requested.
 | --- | --- | --- |
 | One page | `share` | Use `lookup_document` with the full path. Pass the returned `id` as `documentId`. A direct share grants Viewer access. |
 | One brain | `members` | Use `add` with `members: [{ userId, role }]` for active workspace members. Choose `viewer`, `editor` or `owner`. |
-| Team workspace | `invitations` | Use `create` with `workspaceId`. Acceptance can add a paid seat. Personal workspaces don't accept invitations. |
+| One brain, for someone outside the workspace | `invitations` | Use `create_brain` with `brain`, `workspaceId`, `email` and a `viewer` or `editor` `role`. They join as a Guest, without a workspace seat. |
+| Team workspace | `invitations` | Use `create` with `workspaceId`. Acceptance can add a paid seat. Personal workspaces don't take members. |
 
 Find a recipient with `members` and `list_workspace`. Search by name or email with `query` and use `items[].user.id`. To check how someone can access a brain, use `list`. A named role has `accessFrom: "brain"`. Inherited access has `accessFrom: "workspace"`.
 
@@ -579,12 +580,13 @@ If you get `precondition-failed` or `brain-action-stale`, review the latest acce
 
 ### Invite someone
 
-The `invitations` tool can send workspace invitations. For `invitation-required` on a page share, [invite the person from the app](/docs/teams/share-a-page). You can share directly with workspace members, existing direct recipients and Guests who accepted an invitation in this brain at their current verified address.
+The `invitations` tool can send workspace invitations and invite Guests to one brain. For `invitation-required` on a page share, [invite the person from the app](/docs/teams/share-a-page). You can share directly with workspace members, existing direct recipients and Guests who accepted an invitation in this brain at their current verified address.
 
-- Use `list` with `sender: "me"` to check invitations you sent. For `already-invited`, check the pending invitation before resending. For `recipient-is-member`, grant access through `members` or `share`.
+- Use `list` with `sender: "me"` to check invitations you sent. For `already-invited`, check the pending invitation before resending. For `recipient-is-member`, grant access through `members` or `share`. For `recipient-is-guest`, change the person's role with `members`. For `company-domain-guest-blocked`, the person has your company's email domain, so invite them to the workspace with `create`.
 - Use `update` to change a pending workspace invitation. Removing or downgrading a selected named role cancels the entire pending invitation.
-- Use `resend` to email the same link and restart its 30-day expiry. If `emailDelivery` is `failed` or `off`, share `invitationUrl` directly with the recipient. Use `delete` to cancel a pending invitation.
-- Use `list_my` to find invitations sent to you. Answer only at the user's request. Use `accept_my` for a workspace or document and `decline_my` for a workspace.
+- Use `update_brain` to change the role a pending brain invitation offers. The recipient has to review the new terms.
+- Use `resend` to email the invitation again and restart its 30-day expiry. A workspace link stays the same. A brain or page invitation gets a new link, and the earlier one stops working. If `emailDelivery` is `failed` or `off`, share `invitationUrl` directly with the recipient. Use `delete` to cancel a pending invitation.
+- Use `list_my` to find invitations sent to you. Answer only at the user's request. Use `accept_my` for any invitation and `decline_my` for a workspace or brain. To accept a brain invitation, read it with `get_my` and pass its `etag` as `ifMatch`. If the terms changed, review them again first.
 
 Workspace invitations have a 24-hour limit of 100 per workspace, 10 per recipient in that workspace and 100 per sender across workspaces. Resends have separate hourly limits of 10 per recipient per workspace and 100 per sender. For `invitation-limit`, wait until `error.data.retryAt`.
 

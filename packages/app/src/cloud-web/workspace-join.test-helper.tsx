@@ -62,7 +62,10 @@ export const NORTHWIND_SHARED_FILE = {
   etag: '"grant_1"',
   sharedAt: '2026-11-30T12:00:00.000Z',
   createdAt: '2026-11-30T12:00:00.000Z',
-  workspace: { workspaceId: 'ws_northwind', alias: 'northwind', name: 'Northwind' },
+  workspaceId: 'ws_northwind',
+  workspaceAlias: 'northwind',
+  workspaceName: 'Northwind',
+  workspaceStanding: 'guest' as const,
   url: 'https://example.com/northwind/handbook#/Roadmap',
 };
 

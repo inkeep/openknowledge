@@ -31,6 +31,36 @@ test('only registry get opts into preview streaming and the flag stays out of Op
   expect(operation?.['x-openknowledge']).not.toHaveProperty('streamPreviewJson');
 });
 
+test('the answer schema of a tool variant stays out of the OpenAPI document', async () => {
+  const variant = { op: 'create_private', fixed: { kind: 'private' }, summary: 'Create a thing' };
+  const createThing = procedure(
+    {
+      method: 'POST',
+      path: '/v1/things',
+      operationId: 'brains_things_create',
+      summary: 'Create a thing',
+      description: 'Creates a thing.',
+    },
+    {
+      credentials: 'api-client',
+      permission: {
+        requires: { kind: 'authenticated-account' },
+        text: 'An authenticated account.',
+      },
+      stability: 'beta',
+      effect: 'create',
+      mcp: { op: 'create', variants: [{ ...variant, output: z.object({ id: z.string() }) }] },
+    },
+  ).output(z.object({ id: z.string() }));
+  const document = await new OpenAPIGenerator({
+    converters: [new ZodToJsonSchemaConverter()],
+  }).generate({ createThing }, { version: '3.2.0' });
+  expect(document.paths?.['/v1/things']?.post).toHaveProperty('x-openknowledge.mcp', {
+    op: 'create',
+    variants: [variant],
+  });
+});
+
 test('a deprecated route, its sunset date, its replacement and deprecated fields reach the OpenAPI document both checks read', async () => {
   const listThings = procedure(
     {

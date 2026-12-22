@@ -65,6 +65,9 @@ const WORKSPACE = {
 const BRAIN = {
   brainId: '11111111-2222-4333-8444-555555555555',
   workspaceId: WORKSPACE.id,
+  workspaceAlias: WORKSPACE.alias,
+  workspaceName: WORKSPACE.name,
+  workspaceStanding: 'member' as const,
   name: 'Roadmap',
   alias: 'roadmap',
   description: '',

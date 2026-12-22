@@ -997,7 +997,7 @@ test("a main window started at a workspace its account belongs to lands in that 
         nextCursor: null,
       }));
       endpoint.answerCloud('workspaces.get', () => MEMBER_WORKSPACE);
-      endpoint.answerCloud('brains.list', () => ({ items: [], nextCursor: null }));
+      endpoint.answerCloud('workspaces.brains.list', () => ({ items: [], nextCursor: null }));
     },
   });
 

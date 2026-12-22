@@ -351,7 +351,7 @@ function signedInWithTeamPlans(endpoint: LocalEndpointStandIn): void {
     deactivatedAt: null,
   }));
   endpoint.answerCloud('workspaces.list', () => ({ items: [], nextCursor: null }));
-  endpoint.answerCloud('brains.list', () => ({ items: [], nextCursor: null }));
+  endpoint.answerCloud('workspaces.brains.list', () => ({ items: [], nextCursor: null }));
   for (const operation of [
     'me.sharedDocuments.list',
     'me.invitations.list',
@@ -367,6 +367,9 @@ function signedInWithTeamPlans(endpoint: LocalEndpointStandIn): void {
     Response.json({
       id: PLANS_ID,
       workspaceId: 'wsp_acme',
+      workspaceAlias: 'acme',
+      workspaceName: 'Acme',
+      workspaceStanding: 'member' as const,
       name: 'Team plans',
       alias: 'team-plans',
       description: '',
@@ -457,6 +460,9 @@ function signedInOnTeamPlansWithAtlas(endpoint: LocalEndpointStandIn): void {
       ? Response.json({
           id: ATLAS.brainId,
           workspaceId: 'wsp_acme',
+          workspaceAlias: 'acme',
+          workspaceName: 'Acme',
+          workspaceStanding: 'member' as const,
           name: 'Atlas',
           alias: 'atlas',
           description: '',
@@ -478,6 +484,9 @@ function signedInOnTeamPlansWithAtlas(endpoint: LocalEndpointStandIn): void {
       : Response.json({
           id: PLANS_ID,
           workspaceId: 'wsp_acme',
+          workspaceAlias: 'acme',
+          workspaceName: 'Acme',
+          workspaceStanding: 'member' as const,
           name: 'Team plans',
           alias: 'team-plans',
           description: '',

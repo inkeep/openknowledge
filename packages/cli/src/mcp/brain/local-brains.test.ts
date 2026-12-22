@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -14,7 +14,10 @@ import { listFederatedBrains } from '@inkeep/openknowledge-server/brain-forwardi
 import { BRAIN_MCP_CONTRACT } from '@inkeep/openknowledge-server/brain-mcp';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { writeSyncedFolderRegistry } from '../../brain/synced-folder-registry.test-helper.ts';
-import { createFederatedLocalBrains } from './federated-brains.ts';
+import {
+  createFederatedLocalBrains,
+  type FederatedLocalBrainsOptions,
+} from './federated-brains.ts';
 import { createLocalBrains, probeBrainHost } from './local-brains.ts';
 import { findStartupFolder } from './starting-place.ts';
 
@@ -1192,6 +1195,72 @@ test("a Cloud brain's notices leave out local folder notices, which other select
     await brains.close();
   }
 });
+
+const movingBrain = (conversionState: 'converting' | 'converted') => ({
+  kind: 'unavailable' as const,
+  reason: 'converted' as const,
+  directory: '/tmp/hi',
+  projectUrl: 'https://cloud.invalid/projects/hi',
+  conversionState,
+  message: `The folder at /tmp/hi is ${conversionState}.`,
+});
+
+test.each<[string, boolean, NonNullable<FederatedLocalBrainsOptions['discover']>]>([
+  [
+    'one of them cannot be opened',
+    false,
+    () => [
+      {
+        kind: 'unavailable',
+        directory: '/tmp/hi',
+        reason: 'folder-changed',
+        message: 'The folder at /tmp/hi is no longer the imported brain.',
+      },
+    ],
+  ],
+  ['one of them is still moving to Cloud', false, () => [movingBrain('converting')]],
+  ['one of them has finished moving to Cloud', true, () => [movingBrain('converted')]],
+  [
+    'they cannot be listed',
+    false,
+    () => {
+      throw new Error('The brain records are unreadable.');
+    },
+  ],
+])(
+  'while %s, the list of brains on this computer is complete: %s',
+  async (_, complete, discover) => {
+    const brains = createFederatedLocalBrains({ discover });
+    try {
+      expect((await listFederatedBrains(brains)).structuredContent).toEqual({
+        brains: [],
+        complete,
+        nextCursor: null,
+        notices: [expect.any(String)],
+      });
+    } finally {
+      await brains.close();
+    }
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a brains folder that cannot be read is not an empty list',
+  async () => {
+    const stateRoot = await mkdtemp(resolve(tmpdir(), 'ok-unreadable-brains-'));
+    onTestFinished(() => rm(stateRoot, { recursive: true, force: true }));
+    const folder = resolve(stateRoot, 'brains');
+    symlinkSync(folder, folder);
+    const brains = createFederatedLocalBrains({ stateRoot });
+    onTestFinished(() => brains.close());
+    expect((await listFederatedBrains(brains)).structuredContent).toEqual({
+      brains: [],
+      complete: false,
+      nextCursor: null,
+      notices: [expect.stringContaining('ELOOP')],
+    });
+  },
+);
 
 test('a local brain is listed with its stored display name, and one without a stored name with its alias', async () => {
   const imported = (alias: string, name?: string) => ({

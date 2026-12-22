@@ -194,6 +194,7 @@ export const PUBLIC_API_OPERATION_EXAMPLES: readonly PublicApiOperationExample[]
             update: { allowed: true, reasons: [] },
             delete: { allowed: true, reasons: [] },
             manageMembers: { allowed: true, reasons: [] },
+            manageWorkspaceGuests: { allowed: true, reasons: [] },
             manageCompanyDomains: { allowed: true, reasons: [] },
             viewAdmin: { allowed: true, reasons: [] },
             leave: { allowed: false, reasons: ['last_owner'] },
@@ -203,7 +204,7 @@ export const PUBLIC_API_OPERATION_EXAMPLES: readonly PublicApiOperationExample[]
       nextCursor: null,
     },
   }),
-  example(api.brains.list, {
+  example(api.workspaces.brains.list, {
     summary: 'The brains you can open in a workspace',
     input: { workspaceId: WORKSPACE_ALIAS, limit: 50 },
     output: {
@@ -213,6 +214,9 @@ export const PUBLIC_API_OPERATION_EXAMPLES: readonly PublicApiOperationExample[]
           kind: 'cloud',
           audience: 'team',
           workspaceId: WORKSPACE_ID,
+          workspaceAlias: WORKSPACE_ALIAS,
+          workspaceName: 'Acme',
+          workspaceStanding: 'member',
           name: 'Handbook',
           alias: BRAIN_ALIAS,
           description: 'How Acme works: policies, onboarding and team rituals',
@@ -235,7 +239,7 @@ export const PUBLIC_API_OPERATION_EXAMPLES: readonly PublicApiOperationExample[]
       nextCursor: null,
     },
   }),
-  example(api.brains.create, {
+  example(api.workspaces.brains.create, {
     summary: 'Create a brain, then poll it until it is ready',
     input: {
       workspaceId: WORKSPACE_ALIAS,
@@ -249,6 +253,9 @@ export const PUBLIC_API_OPERATION_EXAMPLES: readonly PublicApiOperationExample[]
       kind: 'cloud',
       audience: 'team',
       workspaceId: WORKSPACE_ID,
+      workspaceAlias: WORKSPACE_ALIAS,
+      workspaceName: 'Acme',
+      workspaceStanding: 'member',
       name: 'Engineering Notes',
       alias: 'engineering-notes',
       description: 'Design notes, runbooks and incident reviews for the engineering team',

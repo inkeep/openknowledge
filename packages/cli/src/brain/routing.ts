@@ -228,6 +228,7 @@ export function createBrainRouting(options: BrainRoutingOptions): FederatedBrain
       });
   const stateRoot = dirname(brainsRoot());
   let opened: Promise<LocalBrains> | undefined;
+  let localBrains: LocalBrains | undefined;
   const openedFolders = () =>
     (opened ??= Promise.all([
       import('../mcp/brain/local-brains.ts'),
@@ -237,7 +238,7 @@ export function createBrainRouting(options: BrainRoutingOptions): FederatedBrain
         { createLocalBrains },
         { aliasClaimOwner, discoverLocalBrains, localBrainsRoot: brainsRoot },
       ]) =>
-        createLocalBrains({
+        (localBrains = createLocalBrains({
           stateRoot,
           keepalive: false,
           log: () => undefined,
@@ -249,10 +250,9 @@ export function createBrainRouting(options: BrainRoutingOptions): FederatedBrain
           ...(options.spawnFolderHost ? { spawnFolderHost: options.spawnFolderHost } : {}),
           ...(options.launchEnv ? { launchEnv: options.launchEnv } : {}),
           ...(options.hostTimeoutMs !== undefined ? { hostTimeoutMs: options.hostTimeoutMs } : {}),
-          discover: () =>
-            discoverLocalBrains({ stateRoot }).filter((entry) => entry.kind === 'imported'),
+          discover: () => discoverLocalBrains({ stateRoot }),
           aliasOwner: (alias) => aliasClaimOwner(brainsRoot(stateRoot), alias),
-        }),
+        })),
     ));
   const fromId = async (id: string) => {
     const folder = await (await openedFolders()).pinnedFor(undefined, id);
@@ -301,6 +301,9 @@ export function createBrainRouting(options: BrainRoutingOptions): FederatedBrain
       ]);
       return [...folders, ...remote];
     },
+    complete: () => localBrains?.complete() !== false,
+    notices: (selector) =>
+      selector?.includes('/') && !namesLocalBrain(selector) ? [] : (localBrains?.notices() ?? []),
     async defaultProject() {
       const pins = pinnedEnv(env);
       if (pins.project) return resolveFederated(brains, pins.project);
@@ -694,7 +697,12 @@ export function createBrainDispatcher(
         const resolved = await resolveFederated(brains, options.brain);
         if (!resolved.ok)
           return toolError(resolved.error.code, resolved.error.message, resolved.error.retryable);
-        return listFederatedBrains({ ...brains, current: async () => resolved.project });
+        const op = call.arguments.op;
+        const cursor =
+          typeof op === 'object' && op !== null && 'cursor' in op && typeof op.cursor === 'string'
+            ? op.cursor
+            : undefined;
+        return listFederatedBrains({ ...brains, current: async () => resolved.project }, cursor);
       } catch (error) {
         if (error instanceof FederatedBrainError) return toolResult({ error: error.detail });
         return toolError(

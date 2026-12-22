@@ -8,7 +8,7 @@ import { SETUP_PATH } from '@/components/setup/setup-workspace';
 export type LauncherPage =
   | { readonly kind: 'setup' }
   | { readonly kind: 'file-invitation'; readonly link: FileInvitationLink }
-  | { readonly kind: 'invitation'; readonly invitationId: string }
+  | { readonly kind: 'invitation'; readonly invitationId: string; readonly token?: string }
   | { readonly kind: 'welcome' };
 
 export type DocumentHost =
@@ -26,7 +26,9 @@ function launcherPageOf(pathname: string, search: string): LauncherPage {
   const link = fileInvitationLinkOf(pathname, search);
   if (link !== null) return { kind: 'file-invitation', link };
   const invitationId = invitationIdOf(pathname);
-  return invitationId === null ? { kind: 'welcome' } : { kind: 'invitation', invitationId };
+  if (invitationId === null) return { kind: 'welcome' };
+  const token = new URLSearchParams(search).get('token');
+  return { kind: 'invitation', invitationId, ...(token === null ? {} : { token }) };
 }
 
 export function deriveDocumentHost({

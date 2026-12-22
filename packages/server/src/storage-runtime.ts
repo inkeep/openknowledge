@@ -33,6 +33,11 @@ export {
   SYSTEM_ACTOR,
 } from './identity/resolve-actor.ts';
 export {
+  visibleContributor,
+  visibleCredit,
+  withContributorReader,
+} from './identity/visible-contributor.ts';
+export {
   LinkIndexBuildingError,
   LinkIndexUnavailableError,
   LinkListChangedError,

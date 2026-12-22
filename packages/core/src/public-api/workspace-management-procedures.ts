@@ -35,6 +35,7 @@ import {
   AliasSchema,
   BillingSessionSchema,
   BrainAliasPreviewSchema,
+  BrainInvitationCreationSchema,
   BrainLifecycleSchema,
   BrainTransferPreviewSchema,
   CloudBrainAnswerSchema,
@@ -77,7 +78,7 @@ const InputValidationIssuesOrSubscriptionCanceledSchema = z
       '`issues` lists validation errors. No changes were made in that case. `subscriptionCanceled` means the workspace name changed after subscription cancellation.',
   });
 
-const INVITATION_SEND_LIMITS = `Workspace and document invitations have separate limits. For each type, a workspace can send ${INVITATIONS_PER_WORKSPACE_PER_DAY} invitations per 24 hours, including up to ${INVITATIONS_PER_EMAIL_PER_DAY} per email address. You can send ${INVITATIONS_PER_INVITER_PER_DAY} across all workspaces in that time. Canceled invitations still count. Exceeding a limit returns \`INVITATION_LIMIT\` with the limit name and \`retryAt\`.`;
+const INVITATION_SEND_LIMITS = `Workspace, brain and document invitations have separate limits. For each type, a workspace can send ${INVITATIONS_PER_WORKSPACE_PER_DAY} invitations per 24 hours, including up to ${INVITATIONS_PER_EMAIL_PER_DAY} per email address. You can send ${INVITATIONS_PER_INVITER_PER_DAY} across all workspaces in that time. Canceled invitations still count. Exceeding a limit returns \`INVITATION_LIMIT\` with the limit name and \`retryAt\`.`;
 
 const COMPANY_DOMAIN_ACTION =
   'Only Owners and Admins can manage domains, and only in a Team workspace.';
@@ -173,7 +174,7 @@ export const createBrain = procedure(
   {
     method: 'POST',
     path: '/v1/workspaces/{workspaceId}/brains',
-    operationId: 'brains_create',
+    operationId: 'workspaces_brains_create',
     summary: 'Create a brain in a workspace',
     description:
       'Creates a brain. While `pending`, `owners` is empty. Poll `brains_get` every 1–2 seconds until `ready` or `failed`. Unfinished setup fails after 10 minutes and frees the alias. Retry a lost response with the same `idempotencyKey` and body.',
@@ -195,6 +196,7 @@ export const createBrain = procedure(
     mcp: {
       summary:
         'Create a brain after checking the workspace’s createBrains capability. Call get with the new ID as brain until status is ready or failed. For plan-limit, wait until the workspace is below the limit or an Owner upgrades. For workspace-read-only, wait until an Owner subscribes. For billing-unavailable, retry later.',
+      op: 'create',
       omit: ['contentSource'],
     },
   },
@@ -240,7 +242,7 @@ export const previewBrainAlias = procedure(
     operationId: 'workspaces_brainAliases_preview',
     summary: 'Preview a new brain’s alias',
     description:
-      'Suggests an available alias for `brains_create` from `name`, adding a suffix if taken. Does not reserve the alias.',
+      'Suggests an available alias for `workspaces_brains_create` from `name`, adding a suffix if taken. Does not reserve the alias.',
   },
   {
     credentials: 'api-client',
@@ -314,7 +316,7 @@ export const removeWorkspaceMember = procedure(
     credentials: 'api-client',
     permission: workspaceMemberAction(
       'remove',
-      'Ask a workspace Owner for help with `SOLE_BRAIN_OWNER`. For `CONCURRENT_OPERATION`, wait for brain creation or another pending change to finish. For `BRAIN_ACCESS_BLOCKED`, resolve the earlier access error first. A `503` leaves access unchanged and is safe to retry. After a `500`, read the member with `workspaces_members_get`: the removal may have taken effect, and brains you took over list you in `owners` in `brains_list`.',
+      'Ask a workspace Owner for help with `SOLE_BRAIN_OWNER`. For `CONCURRENT_OPERATION`, wait for brain creation or another pending change to finish. For `BRAIN_ACCESS_BLOCKED`, resolve the earlier access error first. A `503` leaves access unchanged and is safe to retry. After a `500`, read the member with `workspaces_members_get`: the removal may have taken effect, and brains you took over list you in `owners` in `workspaces_brains_list`.',
       {
         replayAdmittedBecause:
           'a repeat request succeeds without changing access. It returns the removed member again with an empty `takenOverBrains` list.',
@@ -352,7 +354,7 @@ export const leaveWorkspace = procedure(
     operationId: 'workspaces_leave',
     summary: 'Leave a workspace',
     description:
-      'Leaves a Team workspace while preserving your account and contributions. Members lose access to all brains and their pending invitations are canceled; Guests lose shared document access and keep invitations. Personal workspaces cannot be left.',
+      'Leaves a workspace while preserving your account and contributions. Members can leave Team workspaces. Guests can leave any workspace and lose all brain roles and document shares. Leaving as a Guest keeps pending invitations open.',
   },
   {
     credentials: 'api-client',
@@ -462,8 +464,8 @@ export const createInvitation = procedure(
     method: 'POST',
     path: '/v1/workspaces/{workspaceId}/invitations',
     operationId: 'workspaces_invitations_create',
-    summary: 'Invite someone to a workspace or document',
-    description: `Creates a ${INVITATION_LIFETIME_DAYS}-day workspace or document invitation and emails the recipient; share \`invitationUrl\` only with them. Workspace invitations notify Owners and can add a paid seat on acceptance. Document invitations grant document-only access with no seat charge.`,
+    summary: 'Invite someone to a workspace, brain or document',
+    description: `Creates a ${INVITATION_LIFETIME_DAYS}-day workspace, brain or document invitation and emails the recipient; share \`invitationUrl\` only with them. Workspace invitations notify Owners and can add a paid seat on acceptance. Guest invitations grant access to one brain or document without a seat charge.`,
     successStatus: 201,
   },
   {
@@ -497,6 +499,15 @@ export const createInvitation = procedure(
     mcp: {
       fixed: { kind: 'workspace' },
       summary: `Invite a person by email to a workspace; other workspace Owners are notified. Acceptance can charge a seat on a per-seat subscription, except during trial or when already paid for this period; ${INVITATION_CREATION_ADVICE}`,
+      variants: [
+        {
+          op: 'create_brain',
+          fixed: { kind: 'brain' },
+          output: BrainInvitationCreationSchema,
+          summary:
+            'Invite a Guest by email to one brain as Viewer or Editor, without workspace membership. Share the link only with the recipient.',
+        },
+      ],
     },
   },
 )
@@ -509,6 +520,7 @@ export const createInvitation = procedure(
       'COMPANY_DOMAIN_REQUIRED',
       'RECIPIENT_IS_MEMBER',
       'RECIPIENT_IS_GUEST',
+      'COMPANY_DOMAIN_GUEST_BLOCKED',
       'ALREADY_INVITED',
       'INVITATION_LIMIT',
       'MEMBER_LIMIT',
@@ -535,6 +547,7 @@ export function invitationResendPermission(unknownInvitation: string) {
 }
 
 export const INVITATION_RESEND_ERRORS = {
+  ...causes('COMPANY_DOMAIN_GUEST_BLOCKED'),
   FORBIDDEN: {},
   ...invitationAccessCauses,
   ...causes(
@@ -603,7 +616,7 @@ export const previewBrainTransfer = procedure(
     operationId: 'brains_previewTransfer',
     summary: 'Preview brain transfer access changes',
     description:
-      'Previews access changes without moving the brain and returns a `preview` token for `brains_transfer`. Only destination workspace members keep brain roles; workspace-wide document shares close, pending document invitations cancel, and pending workspace invitations lose this brain.',
+      'Previews access changes without moving the brain and returns a `preview` token for `brains_transfer`. Review guestImpacts for each Guest. Only destination workspace members keep brain roles; workspace-wide document shares close, pending Guest invitations cancel, and pending workspace invitations lose this brain.',
   },
   {
     credentials: 'api-client',
@@ -614,7 +627,7 @@ export const previewBrainTransfer = procedure(
     stability: 'beta',
     effect: 'read',
     mcp: {
-      summary: `Preview without moving the brain. Match preview to transfer destination and audience. Moving can end access. Even with empty affected, transfer closes workspace-wide document shares, cancels pending document invitations and removes this brain from pending workspace invitations. The preview checks changed access, not human approval.`,
+      summary: `Preview without moving the brain. Match preview to transfer destination and audience. Moving can end access. Even with empty affected, transfer closes workspace-wide document shares, cancels pending Guest invitations and removes this brain from pending workspace invitations. The preview checks changed access, not human approval.`,
     },
   },
 )
@@ -643,7 +656,7 @@ export const transferBrain = procedure(
     operationId: 'brains_transfer',
     summary: 'Transfer a brain to another workspace',
     description:
-      'Moves the brain, files and site to another workspace, keeping its ID; old aliases stop working. Requires the matching `preview` from `brains_previewTransfer`. Only destination members keep roles. Workspace-wide shares close, pending document invitations cancel and pending workspace invitations drop this brain. Moving back does not restore access.',
+      'Moves the brain, files and site to another workspace, keeping its ID; old aliases stop working. Requires the matching `preview` from `brains_previewTransfer`. Only destination members keep roles. Workspace-wide shares close, pending Guest invitations cancel and pending workspace invitations drop this brain. Moving back does not restore access.',
   },
   {
     credentials: 'api-client',
@@ -655,7 +668,7 @@ export const transferBrain = procedure(
     effect: 'action',
     mcp: {
       summary:
-        'Move; ID stays, old aliases break. Match preview_transfer destination and audience. You stay Owner; only destination members keep roles; they and Guests with accepted document invites keep direct shares. Workspace-wide shares close, pending document invitations cancel, pending workspace invitations lose this brain, even with empty affected. No invitations sent. No undo: moving back restores none.',
+        'Move; ID stays, old aliases break. Match preview_transfer destination and audience. You stay Owner; only destination members keep roles; they and Guests with accepted document invites keep direct shares. Workspace-wide shares close, pending Guest invitations cancel, pending workspace invitations lose this brain, even with empty affected. No invitations sent. No undo: moving back restores none.',
       retired: RETIRED_OPERATION_ID,
     },
   },

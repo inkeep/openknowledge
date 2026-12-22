@@ -7,7 +7,7 @@ import { closedResponseUnion, responseUnion } from '../public-api/response-union
 import {
   ActorSchema,
   NextCursorSchema,
-  UserSchema,
+  VisibleUserSchema,
   type WriterCredit,
 } from '../public-api/schemas.ts';
 import { nullableEmailSchema } from '../public-api/string-formats.ts';
@@ -288,9 +288,9 @@ export const CommentMessageSchema = z
     }),
     ...commentParents,
     threadId: identifier.meta({ description: 'ID of the comment thread containing this message.' }),
-    createdBy: UserSchema.nullable().meta({
+    createdBy: VisibleUserSchema.nullable().meta({
       description:
-        'The message owner, also when an agent wrote for them; `null` when no person is recorded. `image` is always `null`, missing names and emails are empty, and only readers with brain access see members’ emails.',
+        'The message owner, also when an agent wrote for them; `null` when no person is recorded. `image` is always `null`. Missing names and emails are empty. Emails show only for people with brain access. Guests can’t see anyone else’s.',
     }),
     actor: ActorSchema.nullable().meta({
       description:
@@ -321,7 +321,7 @@ export const CommentMessageSchema = z
         description:
           'One entry per distinct document mention; empty for Guests without brain access or unparsable mentions. To show a mention as text, use its alias, then `path`, then `target`.',
       }),
-    resolvedMentions: z.array(UserSchema).meta({
+    resolvedMentions: z.array(VisibleUserSchema).meta({
       description:
         'One entry per person mentioned; empty for Guests without brain access. Show `Unknown user` for an empty `name`. `image` is always `null`; email is empty for agents, people without access, and on Cloud until the member list loads.',
     }),
@@ -360,9 +360,9 @@ export const CommentThreadRecordSchema = z.strictObject({
   }),
   target: CommentTargetSchema,
   visibility: CommentVisibilitySchema,
-  createdBy: UserSchema.nullable().meta({
+  createdBy: VisibleUserSchema.nullable().meta({
     description:
-      'The person credited with starting the thread, directly or through an agent; `null` when unknown. An imported private thread can have another owner. `image` is always `null`, and only readers with brain access see emails.',
+      'The person credited with starting the thread, directly or through an agent; `null` when unknown. An imported private thread can have another owner. `image` is always `null`. Emails show only for people with brain access. Guests can’t see anyone else’s.',
   }),
   actor: ActorSchema.nullable().meta({
     description:

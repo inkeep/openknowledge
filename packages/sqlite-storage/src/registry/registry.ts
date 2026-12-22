@@ -2025,7 +2025,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     return this.withMutationSpan(
       'delete',
       request.scope,
-      () => this.runExclusive(() => withDeletionCheck(() => this.deleteExclusive(request))),
+      () => withDeletionCheck(() => this.runExclusive(() => this.deleteExclusive(request))),
       (result) =>
         result.ok ? { outcome: 'ok', affected: result.deleted.length } : { outcome: result.reason },
     );
@@ -4741,7 +4741,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     commit: (plan: ExecCatalogPlan) => Promise<T>,
     request: ExecCatalogRequest,
   ): Promise<T> {
-    return this.runExclusive(async () => {
+    const execute = async () => {
       await this.rebuildStaleReplica();
       if (request.expectedFolders !== undefined) {
         const snapshot = this.catalogSnapshot();
@@ -4772,10 +4772,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       });
       let closed = false;
       try {
-        const result =
-          request.deletedDocs.length || request.deletedFolders.length
-            ? await withDeletionCheck(() => commit(plan))
-            : await commit(plan);
+        const result = await commit(plan);
         const repairFailure = await this.closePublication(publication, canonicalWriteStarted);
         closed = true;
         if (repairFailure !== undefined)
@@ -4795,7 +4792,11 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
           'The catalog commit outcome is unknown and the namespace replica could not be rebuilt, so the affected names stay unavailable until it is.',
         );
       }
-    });
+    };
+    const run = () => this.runExclusive(execute);
+    return request.deletedDocs.length || request.deletedFolders.length
+      ? withDeletionCheck(run)
+      : run();
   }
 
   private async closePublication(

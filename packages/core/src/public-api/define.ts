@@ -1,5 +1,6 @@
 import { type AnySchema, defineMeta, type ErrorMap, oc, ProcedureContract } from '@orpc/contract';
 import { type OpenAPIV3_2, openapi } from '@orpc/openapi';
+import type * as z from 'zod';
 import {
   LOCAL_ENDPOINT_STATE_ERROR_CODES,
   LOCAL_ENDPOINT_STATE_HEADER,
@@ -194,6 +195,13 @@ const SUCCESS_STATUSES = [200, 201] as const;
 
 type SuccessStatus = (typeof SUCCESS_STATUSES)[number];
 
+interface McpOperationVariant {
+  readonly op: string;
+  readonly fixed: Readonly<Record<string, unknown>>;
+  readonly summary: string;
+  readonly output: z.ZodType;
+}
+
 export interface PublicApiMeta {
   readonly permission: PublicApiPermission;
   readonly description: string;
@@ -214,6 +222,7 @@ export interface PublicApiMeta {
     readonly fixed?: Readonly<Record<string, unknown>>;
     readonly summary?: string;
     readonly op?: string;
+    readonly variants?: readonly McpOperationVariant[];
     readonly retired?: readonly string[];
   };
   readonly successStatuses?: readonly SuccessStatus[];
@@ -447,6 +456,7 @@ export function procedure<
     ...openapiRoute
   } = route;
   const deprecation = checkedDeprecation(route.operationId, route);
+  const mcpVariants = meta.mcp?.variants?.map(({ output: _output, ...variant }) => variant);
   if (route.summary.length > OPERATION_SUMMARY_MAX_LENGTH)
     throw new Error(
       `${route.operationId} has a summary of ${route.summary.length} characters; a summary names the action in at most ${OPERATION_SUMMARY_MAX_LENGTH}, and conditions, errors and advice belong in its description`,
@@ -587,6 +597,7 @@ export function procedure<
             effect,
             ...(effect === 'delete' ? { destructive: true } : {}),
             ...ok,
+            ...(mcpVariants === undefined ? {} : { mcp: { ...meta.mcp, variants: mcpVariants } }),
           },
         };
       },

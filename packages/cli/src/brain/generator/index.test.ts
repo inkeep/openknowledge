@@ -989,13 +989,14 @@ test.each([
   },
 );
 
-test('invitations exposes only workspace and recipient commands', () => {
+test('invitations exposes workspace, brain and recipient commands', () => {
   const invitations = harness().command.commands.find(
     (command) => command.name() === 'invitations',
   );
   expect(invitations?.commands.map((command) => command.name()).sort()).toEqual([
     'accept_my',
     'create',
+    'create_brain',
     'decline_my',
     'delete',
     'get',
@@ -1004,6 +1005,7 @@ test('invitations exposes only workspace and recipient commands', () => {
     'list_my',
     'resend',
     'update',
+    'update_brain',
   ]);
 });
 

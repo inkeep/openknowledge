@@ -29,17 +29,34 @@ export async function resolveFederated(
   const fallback =
     options?.exactIdMissing || exact === 'list' || direct === 'list' ? 'after-lookup' : undefined;
   const missingId = options?.exactIdMissing || brains.findById !== undefined ? selector : undefined;
-  const list = async (fresh: boolean) => {
-    const reachable = await brains.list({ fresh, fallback });
-    return missingId === undefined
-      ? reachable
-      : reachable.filter((brain) => brain.id !== missingId && brain.projectId !== missingId);
+  const listed = async (fresh: boolean) => {
+    const page = await brains.page?.(fresh);
+    const reachable = page?.projects ?? (await brains.list({ fresh, fallback }));
+    const candidates =
+      missingId === undefined
+        ? reachable
+        : reachable.filter((brain) => brain.id !== missingId && brain.projectId !== missingId);
+    if (
+      page?.nextCursor &&
+      selector !== undefined &&
+      !selector.includes('/') &&
+      !candidates.some((brain) => brain.id === selector || brain.projectId === selector)
+    )
+      return {
+        ok: false as const,
+        error: {
+          code: 'ambiguous-brain' as const,
+          message: 'The brain list is incomplete. Pass a brain ID or workspace/brain.',
+          retryable: false,
+        },
+      };
+    return resolveBrain(selector, candidates, current);
   };
   if (!requireFresh) {
-    const cached = resolveBrain(selector, await list(false), current);
+    const cached = await listed(false);
     if (cached.ok || selector === undefined || cached.error.code !== 'unknown-brain') return cached;
   }
-  const fresh = resolveBrain(selector, await list(true), current);
+  const fresh = await listed(true);
   if (fresh.ok || selector === undefined || fresh.error.code !== 'unknown-brain') return fresh;
   const former = await brains.formerAlias?.(selector);
   if (former) return { ok: true as const, project: former };

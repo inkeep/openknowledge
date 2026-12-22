@@ -718,7 +718,7 @@ function WorkspaceOptions({
           })}
           {pendingFiles.map((invitation) => {
             const file = invitation.documentTitle;
-            const inviter = invitation.invitedBy.name;
+            const inviter = invitation.invitedBy.name || t`Someone`;
             const workspace = invitation.workspaceName;
             const openingThis = openingFile === invitation.id;
             return (

@@ -153,6 +153,7 @@ export type OnlyBrainCreationAddsReasonsToARoleRefusal = Expect<
     | 'update'
     | 'delete'
     | 'manageMembers'
+    | 'manageWorkspaceGuests'
     | 'manageCompanyDomains'
     | 'viewAdmin'
   >

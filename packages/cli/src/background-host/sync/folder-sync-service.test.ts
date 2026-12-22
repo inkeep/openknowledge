@@ -130,6 +130,7 @@ const BRAIN: CloudBrain = {
   name: 'Notes',
   alias: 'notes',
   workspaceId: 'ws1',
+  workspaceAlias: 'acme',
   audience: 'team',
   url: `${ORIGIN}/acme/notes/`,
   projectUrl: BRAIN_URL,
@@ -228,8 +229,6 @@ function rig(now = Date.now) {
       await r.duringWorkspaceRead?.();
       return r.workspaceAnswers.shift() ?? answered(r.workspaces);
     },
-    workspaceAlias: async (workspaceId) =>
-      answered(r.workspaces.find((workspace) => workspace.id === workspaceId)?.alias ?? null),
     previewAlias: async () => {
       r.duringPreview?.();
       if (r.previewGate !== null) await r.previewGate;
@@ -952,14 +951,14 @@ function reportOf(reply: FolderSyncReply): Report {
 const bind = (uploadConsent: boolean) =>
   ({ kind: 'bind_folder', folder, brainId: BRAIN_ID, uploadConsent, waitMs: 5_000 }) as const;
 
-test('a blocked bind whose workspace alias cannot be read names the brain by its URL in the command it prints', async () => {
-  const { r, service, cloud } = rig();
-  cloud.workspaceAlias = async () => refusedCall('cloud-unavailable', true);
+test('a blocked Guest bind uses the qualified name without a workspace membership', async () => {
+  const { r, service } = rig();
+  r.workspaces = [];
   r.afterPass = state({ phase: 'paused', pauseReason: 'folder-missing' });
   const blocked = reportOf(await service(bind(true), signal));
   expect(blocked).toMatchObject({ result: 'blocked', blocked: { code: 'folder-missing' } });
   if (blocked.result !== 'blocked') throw new Error('unreachable');
-  expect(blocked.blocked.message).toContain(`folder-sync reconnect --brain ${BRAIN_URL}\`.`);
+  expect(blocked.blocked.message).toContain(`folder-sync reconnect --brain acme/notes\`.`);
 });
 
 test('a folder that gains files between the check and the bind sends the agent back to ask, and its retry carries no consent', async () => {

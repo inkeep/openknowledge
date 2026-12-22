@@ -50,6 +50,9 @@ function brain(id: string, alias: string, name: string) {
   return {
     id: brainId,
     workspaceId: WORKSPACE.id,
+    workspaceAlias: WORKSPACE.alias,
+    workspaceName: WORKSPACE.name,
+    workspaceStanding: 'member' as const,
     alias,
     description: '',
     name,
@@ -182,7 +185,10 @@ test.each(['immediate', 'held'])(
         }));
         endpoint.answerCloud('workspaces.list', () => ({ items: [WORKSPACE], nextCursor: null }));
         endpoint.answerCloud('workspaces.get', () => WORKSPACE);
-        endpoint.answerCloud('brains.list', () => ({ items: [PLANS, ATLAS], nextCursor: null }));
+        endpoint.answerCloud('workspaces.brains.list', () => ({
+          items: [PLANS, ATLAS],
+          nextCursor: null,
+        }));
         const listedBrain = (request: Request) =>
           request.url.includes(ATLAS.id) || request.url.includes('/atlas') ? ATLAS : PLANS;
         endpoint.answerCloud('brains.get', (request) => Response.json(listedBrain(request)));

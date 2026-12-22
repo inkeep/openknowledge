@@ -17,6 +17,9 @@ const identity = {
 };
 
 const cloudRead = {
+  workspaceAlias: 'wine',
+  workspaceName: 'Wine',
+  workspaceStanding: 'member',
   ...identity,
   audience: 'team',
   status: 'ready',
@@ -141,6 +144,7 @@ describe('brain member etags', () => {
     ['future-source', null, true],
   ] as const)('checks etag %s / %s', (accessFrom, etag, valid) => {
     const result = BrainMemberSchema.safeParse({
+      kind: 'member',
       user: { id: 'user-1', name: 'Kai', email: 'kai@example.com', image: null },
       role: 'editor',
       accessFrom,

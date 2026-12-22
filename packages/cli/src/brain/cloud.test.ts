@@ -571,7 +571,11 @@ test('healthy empty listing differs from malformed listing and preserves transpo
   const f = await fixture();
   await f.serveToken();
   const dispatch = createBrainDispatcher(f.options);
-  expect(content(await dispatch({ ...call(), tool: 'brains' }))).toEqual({ brains: [] });
+  expect(content(await dispatch({ ...call(), tool: 'brains' }))).toEqual({
+    brains: [],
+    complete: true,
+    nextCursor: null,
+  });
   f.invalidList();
   expect(content(await dispatch({ ...call(), tool: 'brains' })).error?.code).toBe('api-unreadable');
   f.response(503);

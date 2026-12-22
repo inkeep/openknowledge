@@ -271,7 +271,7 @@ export async function createCloudBrain(
   let { alias } = creation;
   let brainId: string;
   try {
-    const created = await api.brains.create(request, { signal: options.signal });
+    const created = await api.workspaces.brains.create(request, { signal: options.signal });
     if (created.status === 'failed') {
       stopFollowing(created.id);
       noteCreation({ kind: 'failed', brainId: created.id });

@@ -156,7 +156,7 @@ export function publicApiSpecification(document: unknown): JsonRecord {
     if (path.startsWith('/v1/brains/{brainId}/folder-sync/') || WHOLE_BRAIN_IMPORT_PATHS.has(path))
       delete spec.paths[path];
   withoutContentSource(
-    operationsOf(spec).find(({ operationId }) => operationId === 'brains_create'),
+    operationsOf(spec).find(({ operationId }) => operationId === 'workspaces_brains_create'),
   );
   spec.tags = spec.tags.filter(({ name }) => name !== 'folder_sync');
   spec['x-tagGroups'] = spec['x-tagGroups'].map((group) => ({

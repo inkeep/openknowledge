@@ -40,6 +40,7 @@ export interface CloudBrain {
   readonly name: string;
   readonly alias: string;
   readonly workspaceId: string;
+  readonly workspaceAlias: string;
   readonly audience: BrainAudience | null;
   readonly url: string | null;
   readonly projectUrl: string | null;
@@ -64,7 +65,6 @@ export interface FolderSyncCloud {
   readonly origin: string;
   readonly accountId: string | undefined;
   workspaces(): Promise<CloudCall<readonly CloudWorkspace[]>>;
-  workspaceAlias(workspaceId: string): Promise<CloudCall<string | null>>;
   previewAlias(workspaceId: string, name: string): Promise<CloudCall<string>>;
   createBrain(input: {
     readonly workspaceId: string;
@@ -197,20 +197,12 @@ export function folderSyncCloud(options: {
         }
         return workspaces;
       }),
-    workspaceAlias: (workspaceId) =>
-      call(async () => {
-        for await (const item of paginate(api.workspaces.list, { limit: 100 })) {
-          const workspace = workspaceIdentity(item);
-          if (workspace?.id === workspaceId) return workspace.alias;
-        }
-        return null;
-      }),
     previewAlias: (workspaceId, name) =>
       call(async () => (await api.workspaces.brainAliases.preview({ workspaceId, name })).alias),
     createBrain: (input) =>
       call(
         async () => {
-          const created = await api.brains.create(input);
+          const created = await api.workspaces.brains.create(input);
           return created.status === 'failed'
             ? { brainId: created.id, failed: true }
             : { brainId: created.id };
@@ -235,6 +227,7 @@ export function folderSyncCloud(options: {
           name: brain.name,
           alias: brain.alias,
           workspaceId: brain.workspaceId,
+          workspaceAlias: brain.workspaceAlias,
           audience:
             brain.audience === undefined ? null : (knownBrainAudience(brain.audience) ?? null),
           url: brain.url ?? null,

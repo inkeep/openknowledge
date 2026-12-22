@@ -335,11 +335,38 @@ function leafObjects(node: unknown, schemas: Readonly<Record<string, unknown>>):
   return isRecord(schema) ? [schema] : [];
 }
 
-function commonField(fields: unknown[]): unknown {
+function commonField(key: string, fields: unknown[], schemas: JsonRecord): unknown {
   if (fields.length < 2) return undefined;
   const [first] = fields;
   if (fields.every((field) => isDeepStrictEqual(field, first))) return first;
   if (!fields.every(isRecord)) return undefined;
+  if (fields.every((field) => componentNameOf(field) !== undefined)) {
+    const objects = fields.map((field) => resolvedNode(field, schemas));
+    if (!objects.every(isRecord) || !objects.every((object) => object.type === 'object'))
+      return undefined;
+    const properties = objects.map((object) => object.properties);
+    if (!properties.every(isRecord)) return undefined;
+    const shared = Object.entries(properties[0] ?? {}).filter(([key, value]) =>
+      properties.every((shape) => isDeepStrictEqual(shape[key], value)),
+    );
+    if (shared.length === 0) return undefined;
+    const required = shared
+      .map(([key]) => key)
+      .filter((key) =>
+        objects.every((object) => Array.isArray(object.required) && object.required.includes(key)),
+      );
+    const name = `Common${key.slice(0, 1).toUpperCase()}${key.slice(1)}`;
+    const schema = {
+      type: 'object',
+      properties: Object.fromEntries(shared),
+      required,
+      description: `Fields shared by every form of \`${key}\`.`,
+    };
+    if (Object.hasOwn(schemas, name) && !isDeepStrictEqual(schemas[name], schema))
+      throw new Error(`Conflicting schemas for ${name}`);
+    schemas[name] = schema;
+    return { $ref: `${COMPONENT_SCHEMA_REF}${name}` };
+  }
   const values = new Set<string>();
   const shapes: JsonRecord[] = [];
   for (const field of fields) {
@@ -352,11 +379,7 @@ function commonField(fields: unknown[]): unknown {
   return { ...shapes[0], [OPEN_ENUM_KEY]: [...values], examples: [...values] };
 }
 
-function unknownKindSchema(
-  name: string,
-  union: JsonRecord,
-  schemas: Readonly<Record<string, unknown>>,
-): JsonRecord {
+function unknownKindSchema(name: string, union: JsonRecord, schemas: JsonRecord): JsonRecord {
   const leaves = leafObjects(union, schemas);
   const kinds = [...new Set(literalsOf(union, 'kind', schemas, `The open union ${name}`))];
   if (name === 'UploadExisting') kinds.push('upload');
@@ -366,7 +389,11 @@ function unknownKindSchema(
   const common: [string, unknown][] = [];
   for (const key of Object.keys(first === undefined ? {} : propertiesOf(first))) {
     if (key === 'kind') continue;
-    const field = commonField(leaves.map((leaf) => propertiesOf(leaf)[key]));
+    const field = commonField(
+      key,
+      leaves.map((leaf) => propertiesOf(leaf)[key]),
+      schemas,
+    );
     if (field !== undefined) common.push([key, field]);
   }
   if (name === 'Brain' && !common.some(([key]) => key === 'id')) {

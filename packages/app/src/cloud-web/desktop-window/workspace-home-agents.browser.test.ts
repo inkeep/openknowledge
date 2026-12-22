@@ -133,7 +133,10 @@ async function openAcmeHome({
       answerDesktopAccount(endpoint, () => true);
       endpoint.answerCloud('workspaces.list', () => ({ items: [WORKSPACE], nextCursor: null }));
       endpoint.answerCloud('workspaces.get', () => WORKSPACE);
-      endpoint.answerCloud('brains.list', () => ({ items: [HANDBOOK], nextCursor: null }));
+      endpoint.answerCloud('workspaces.brains.list', () => ({
+        items: [HANDBOOK],
+        nextCursor: null,
+      }));
       endpoint.answerCloud('brains.documents.content.lookup', () =>
         Response.json(documentContent('README.md', '# Handbook')),
       );

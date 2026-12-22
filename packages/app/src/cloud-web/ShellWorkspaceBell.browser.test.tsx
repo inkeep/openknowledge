@@ -364,7 +364,10 @@ const LAUNCH_PLAN_SHARED = {
   etag: '"grant_1"',
   sharedAt: '2026-11-03T14:29:52.642Z',
   createdAt: '2026-11-03T14:29:52.642Z',
-  workspace: ACME,
+  workspaceId: ACME.workspaceId,
+  workspaceAlias: ACME.alias,
+  workspaceName: ACME.name,
+  workspaceStanding: 'member' as const,
   url: 'https://example.com/acme/private-plans/~/launch-plan',
 };
 
@@ -453,14 +456,17 @@ describe('invitations for you in the web shell inbox', () => {
     const router = renderBellAt('/acme', [], {
       invitationsForYou: [
         invitationForYou('ws_northwind', 'Northwind', { role: 'admin' }),
-        invitationForYou(ACME.workspaceId, ACME.name, { member: true }),
+        invitationForYou(ACME.workspaceId, ACME.name, {
+          member: true,
+          invitedBy: { id: 'user-unnamed', name: '', image: null, email: null },
+        }),
       ],
     });
     await userEvent.click(await screen.findByTestId('notification-bell'));
     await waitFor(() =>
       expect(invitationRows()).toEqual([
         'Ada Park invited you to the Northwind workspace as an admin',
-        'Ada Park invited you to the Acme workspace',
+        'Someone invited you to the Acme workspace',
       ]),
     );
     const popover = screen.getByTestId('inbox-popover');

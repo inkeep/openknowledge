@@ -24,6 +24,7 @@ export interface FederatedBrain extends BrainName {
   readonly id: string;
   readonly projectId?: string;
   readonly displayName?: string;
+  readonly workspaceStanding?: string;
   readonly description?: string;
   readonly folder?: string;
   readonly url?: string;
@@ -109,11 +110,19 @@ export interface SyncedFolder {
 
 type BrainLookupResult = BrainResolution<FederatedBrain> | 'list' | undefined;
 
+export interface FederatedBrainPage {
+  readonly projects: readonly FederatedBrain[];
+  readonly nextCursor: string | null;
+  readonly unread?: boolean;
+}
+
 export interface FederatedBrains {
   list(options: {
     readonly fresh: boolean;
     readonly fallback?: 'after-lookup';
   }): Promise<readonly FederatedBrain[]>;
+  page?(fresh: boolean, cursor?: string): Promise<FederatedBrainPage>;
+  complete?(): boolean;
   call(project: FederatedBrain, call: ForwardedToolCall): Promise<CallToolResult>;
   selectorError?(selector: string): ToolError | undefined;
   findById?(id: string): Promise<BrainLookupResult>;

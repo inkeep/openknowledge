@@ -14,6 +14,9 @@ export function cloudBrainAnswer(brain: {
   return {
     id: brain.brainId,
     kind: 'cloud',
+    workspaceAlias: brain.workspaceId,
+    workspaceName: brain.workspaceId,
+    workspaceStanding: 'member',
     audience: 'team',
     name: brain.alias,
     description: '',

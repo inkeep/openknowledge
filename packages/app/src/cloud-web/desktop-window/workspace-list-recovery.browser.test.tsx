@@ -123,7 +123,7 @@ function openSignedInDesktop(startAddress: string, workspaceList: () => Response
           }),
         ),
       }));
-      endpoint.answerCloud('brains.list', () => ({ items: [], nextCursor: null }));
+      endpoint.answerCloud('workspaces.brains.list', () => ({ items: [], nextCursor: null }));
       endpoint.answerCloud('me.invitations.list', () => ({ items: [], nextCursor: null }));
       endpoint.answerCloud('me.joinableWorkspaces.list', () => ({ items: [], nextCursor: null }));
     },

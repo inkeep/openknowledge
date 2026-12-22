@@ -2,6 +2,7 @@ import type { PublicApiClient, PublicApiOutputs } from '@inkeep/openknowledge-co
 import { isUnauthorized } from '@/components/launcher/web-launcher-data';
 import { SETUP_PATH, type SetupNotice } from '@/components/setup/setup-workspace';
 import { siteAddress } from '@/lib/app-route';
+import { catalogBrainPath } from '@/lib/cloud-brain-catalog';
 import { endAccountSession } from '@/lib/data/resource';
 import {
   type ClassifiedAnswerFailure,
@@ -24,7 +25,21 @@ export type InvitationEnding = 'expired' | 'canceled' | 'declined' | 'used' | 'r
 
 export type InvitationViewer = 'invitee' | 'other-account' | 'signed-out';
 
+export type BrainPreview = Extract<PublicInvitationPreview, { kind: 'brain' }>;
+export type BrainOffer = Extract<InvitationForYou, { kind: 'brain' }>;
+export type EndedInvitationPreview = InvitationPreview | BrainPreview;
 export type InvitationView =
+  | {
+      readonly kind: 'brain-preview';
+      readonly preview: BrainPreview;
+      readonly account: InvitationAccount | null;
+    }
+  | { readonly kind: 'brain'; readonly offer: BrainOffer; readonly account: InvitationAccount }
+  | {
+      readonly kind: 'brain-already-joined';
+      readonly brainName: string | null;
+      readonly href: string | null;
+    }
   | { readonly kind: 'deactivated'; readonly account: SignedInAccount }
   | { readonly kind: 'unsupported' }
   | { readonly kind: 'not-found' }
@@ -32,7 +47,7 @@ export type InvitationView =
   | {
       readonly kind: 'ended';
       readonly ending: InvitationEnding;
-      readonly preview: InvitationPreview;
+      readonly preview: EndedInvitationPreview;
       readonly viewer: InvitationViewer;
     }
   | { readonly kind: 'signed-out'; readonly preview: InvitationPreview }
@@ -85,6 +100,20 @@ function endingOf(
   return 'unknown';
 }
 
+function brainStatusEnding(
+  status: string,
+): Exclude<InvitationEnding, 'used' | 'removed'> | 'accepted' | null {
+  if (status === 'pending') return null;
+  if (
+    status === 'accepted' ||
+    status === 'expired' ||
+    status === 'declined' ||
+    status === 'canceled'
+  )
+    return status;
+  return 'unknown';
+}
+
 export interface InvitationReads {
   readonly preview: PromiseSettledResult<PublicInvitationPreview>;
   readonly account: PromiseSettledResult<SignedInAccount>;
@@ -104,18 +133,77 @@ export function classifyInvitationView(reads: InvitationReads, now: number): Inv
   const { preview: previewRead, account: accountRead, detail: detailRead, workspaces } = reads;
   if (accountRead.status === 'fulfilled' && accountRead.value.deactivatedAt !== null)
     return { kind: 'deactivated', account: accountRead.value };
-  if (previewRead.status === 'rejected')
-    return errorCode(previewRead.reason) === 'NOT_FOUND'
-      ? { kind: 'not-found' }
-      : { kind: 'unavailable' };
-  const preview = previewRead.value;
-  if (preview.kind === 'unknown') return { kind: 'unsupported' };
-  if (preview.kind !== 'workspace') return { kind: 'not-found' };
   const signedOut = signedOutBy(accountRead);
   const account: InvitationAccount | null =
     accountRead.status === 'fulfilled'
       ? { email: accountRead.value.email, image: accountRead.value.image ?? null }
       : null;
+  if (account !== null && detailRead.status === 'fulfilled' && detailRead.value.kind === 'brain') {
+    const offer = detailRead.value;
+    const offerEnding = brainStatusEnding(offer.status);
+    if (offerEnding !== null) {
+      if (offerEnding === 'accepted' && offer.acceptedByYou)
+        return { kind: 'brain-already-joined', brainName: offer.brainName, href: null };
+      const preview: BrainPreview =
+        previewRead.status === 'fulfilled' && previewRead.value.kind === 'brain'
+          ? previewRead.value
+          : {
+              kind: 'brain',
+              id: offer.id,
+              brainId: offer.brainId,
+              etag: offer.etag,
+              email: offer.email,
+              workspaceName: offer.workspaceName,
+              brainName: offer.brainName,
+              inviterName: offer.invitedBy.name || null,
+              role: offer.role,
+              status: offer.status,
+              expiresAt: offer.expiresAt,
+              viewer: 'recipient',
+            };
+      return {
+        kind: 'ended',
+        ending: offerEnding === 'accepted' ? 'used' : offerEnding,
+        preview,
+        viewer: 'invitee',
+      };
+    }
+    if (offer.role !== 'editor' && offer.role !== 'viewer') return { kind: 'unsupported' };
+    return { kind: 'brain', offer, account };
+  }
+  if (previewRead.status === 'rejected')
+    return errorCode(previewRead.reason) === 'NOT_FOUND'
+      ? { kind: 'not-found' }
+      : { kind: 'unavailable' };
+  const preview = previewRead.value;
+  if (preview.kind === 'brain') {
+    const previewEnding = brainStatusEnding(preview.status);
+    if (previewEnding !== null && previewEnding !== 'accepted') {
+      const viewer: InvitationViewer = signedOut
+        ? 'signed-out'
+        : detailRead.status === 'fulfilled'
+          ? 'invitee'
+          : 'other-account';
+      return { kind: 'ended', ending: previewEnding, preview, viewer };
+    }
+    if (signedOut) return { kind: 'brain-preview', preview, account: null };
+    if (accountRead.status === 'rejected' || account === null) return { kind: 'unavailable' };
+    if (detailRead.status === 'rejected') {
+      if (isUnauthorized(detailRead.reason))
+        return {
+          kind: 'brain-preview',
+          preview: { ...preview, viewer: 'signed_out' },
+          account: null,
+        };
+      if (errorCode(detailRead.reason) === 'NOT_FOUND' || preview.viewer === 'other_account')
+        return { kind: 'brain-preview', preview: { ...preview, viewer: 'other_account' }, account };
+      return { kind: 'unavailable' };
+    }
+    if (preview.viewer === 'other_account') return { kind: 'brain-preview', preview, account };
+    return { kind: 'unavailable' };
+  }
+  if (preview.kind === 'unknown') return { kind: 'unsupported' };
+  if (preview.kind !== 'workspace') return { kind: 'not-found' };
   const previewEnding = endingOf(preview.status, preview.expiresAt, now);
   if (previewEnding !== null && previewEnding !== 'accepted') {
     const viewer: InvitationViewer = signedOut
@@ -180,8 +268,9 @@ function reportInvitationReads(reads: InvitationReads, view: InvitationView): vo
       console.warn('[invitation] preview failed', preview.reason);
     return;
   }
-  if (preview.value.kind !== 'workspace') return;
-  if (signedOutBy(account)) endAccountSession();
+  if (preview.value.kind !== 'workspace' && preview.value.kind !== 'brain') return;
+  if (signedOutBy(account) || (detail.status === 'rejected' && isUnauthorized(detail.reason)))
+    endAccountSession();
   else if (account.status === 'rejected')
     console.warn('[invitation] account failed', account.reason);
   const detailWasNeeded =
@@ -196,19 +285,60 @@ function reportInvitationReads(reads: InvitationReads, view: InvitationView): vo
 export async function loadInvitation(
   api: PublicApiClient,
   invitationId: string,
-  options: { signal: AbortSignal; now?: () => number },
+  options: { signal: AbortSignal; now?: () => number; token?: string },
 ): Promise<InvitationView> {
   const { signal } = options;
   const now = options.now ?? Date.now;
   const [preview, account, detail, workspaces] = await Promise.allSettled([
-    api.invitations.get({ invitationId }, { signal }),
+    api.invitations.get(
+      { invitationId, ...(options.token === undefined ? {} : { token: options.token }) },
+      { signal },
+    ),
     api.me.get(undefined, { signal }),
     api.me.invitations.get({ invitationId }, { signal }),
     api.workspaces.list({ limit: 1 }, { signal }),
   ]);
   signal.throwIfAborted();
   const reads = { preview, account, detail, workspaces };
-  const view = classifyInvitationView(reads, now());
+  let view = classifyInvitationView(reads, now());
+  if (
+    view.kind === 'brain-already-joined' &&
+    detail.status === 'fulfilled' &&
+    detail.value.kind === 'brain'
+  ) {
+    const offer = detail.value;
+    try {
+      const brain = await api.brains.get({ brainId: offer.brainId }, { signal });
+      if (brain.kind === 'cloud')
+        view = {
+          kind: 'brain-already-joined',
+          brainName: brain.name,
+          href: catalogBrainPath(brain.workspaceAlias, brain.alias),
+        };
+    } catch (error) {
+      if (signal.aborted) throw error;
+      if (errorCode(error) === 'NOT_FOUND') {
+        const endedPreview: BrainPreview =
+          preview.status === 'fulfilled' && preview.value.kind === 'brain'
+            ? preview.value
+            : {
+                kind: 'brain',
+                id: offer.id,
+                brainId: offer.brainId,
+                etag: offer.etag,
+                email: offer.email,
+                workspaceName: offer.workspaceName,
+                brainName: offer.brainName,
+                inviterName: offer.invitedBy.name || null,
+                role: offer.role,
+                status: offer.status,
+                expiresAt: offer.expiresAt,
+                viewer: 'recipient',
+              };
+        view = { kind: 'ended', ending: 'removed', preview: endedPreview, viewer: 'invitee' };
+      }
+    }
+  }
   reportInvitationReads(reads, view);
   return view;
 }
@@ -273,6 +403,7 @@ export async function acceptInvitation(
     switch (accepted.kind) {
       case 'document':
         return { ok: true, href: siteAddress(accepted.url) };
+      case 'brain':
       case 'workspace':
         return { ok: true, href: workspaceArrivalPath(accepted.workspaceId, 'invited') };
       case 'unknown':

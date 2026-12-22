@@ -434,7 +434,7 @@ export const lookupAsset = procedure(
     operationId: 'brains_assets_lookup',
     summary: 'Get an asset by path',
     description:
-      'Returns an asset (including unfinished uploads) by brain `path` or by an embedded `reference` inside `documentId`. Guest Viewers must pass `documentId` and can access only assets embedded in that document.',
+      'Returns an asset (including unfinished uploads) by brain `path` or by an embedded `reference` inside `documentId`. If only a document is shared with you, pass `documentId`. You can access only assets embedded in it.',
   },
   {
     credentials: 'api-client',
@@ -462,7 +462,7 @@ export const lookupAsset = procedure(
         path: fileRef.path,
         documentId: DocumentIdSchema.optional().meta({
           description:
-            'Embedding document’s `id` from `me_sharedDocuments_list` or the MCP `shared_with_me` action `list_my_shared`. Required for Guest Viewers and `reference` lookups.',
+            'Embedding document’s `id` from `me_sharedDocuments_list` or the MCP `shared_with_me` action `list_my_shared`. Required for `reference` lookups, and when only a document is shared with you.',
         }),
         reference: z.string().min(1).max(4096).optional().meta({
           description:
@@ -488,7 +488,7 @@ export const readAssetById = procedure(
     operationId: 'brains_assets_get',
     summary: 'Get an asset by ID',
     description:
-      'Returns an asset by ID, including unfinished uploads (`status` `uploading` or `incomplete`). Local servers return `link` as `null` even when `includeDownloadLink` is `true`. Guest Viewers should use `brains_assets_lookup` with `documentId`.',
+      'Returns an asset by ID, including unfinished uploads (`status` `uploading` or `incomplete`). Local servers return `link` as `null` even when `includeDownloadLink` is `true`. If only a document is shared with you, use `brains_assets_lookup` with `documentId`.',
   },
   {
     credentials: 'api-client',

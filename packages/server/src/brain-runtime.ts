@@ -134,7 +134,7 @@ import { answerUndispatchedPublicApi, brainPublicApiBoundary } from './http/brai
 import {
   type ConnectionPrincipal,
   type PrincipalResolver,
-  principalDisplayName,
+  presenceDisplayName,
   type RequestPrincipalBindings,
   type ResolvedPrincipalResolution,
   serverStampsPresence,
@@ -1615,7 +1615,7 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
               ? {
                   [PRESENCE_STAMP]: {
                     principalId: resolution.principal.id,
-                    displayName: principalDisplayName(resolution.principal),
+                    displayName: presenceDisplayName(resolution.principal),
                     ...(resolution.principal.displayImage === undefined
                       ? {}
                       : { image: resolution.principal.displayImage }),

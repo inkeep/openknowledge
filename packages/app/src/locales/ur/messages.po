@@ -914,6 +914,9 @@ msgstr "{invitedEmail} کو {workspace} میں شامل ہونے کی دعوت �
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "{inviter} نے {invitedEmail} کو {workspace} میں شامل ہونے کی دعوت دی ہے۔ اسے قبول کرنے کے لیے اس اکاؤنٹ پر سوئچ کریں۔"
 
+msgid "{inviter} invited you as a guest {role} in {workspace}."
+msgstr "{inviter} نے آپ کو {workspace} میں {role} کے کردار کے ساتھ بطور مہمان مدعو کیا ہے۔"
+
 msgid "{inviter} invited you to join {workspace}."
 msgstr "{inviter} نے آپ کو {workspace} میں شامل ہونے کی دعوت دی ہے۔"
 
@@ -2238,6 +2241,9 @@ msgstr "مہارت کے فولڈرز کے بارے میں"
 msgid "Above"
 msgstr "اوپر"
 
+msgid "Accept"
+msgstr "قبول کریں"
+
 msgid "Accept both"
 msgstr "دونوں قبول کریں"
 
@@ -3023,6 +3029,9 @@ msgstr "نیا لنک مانگیں اور اسے دوبارہ کھولیں۔"
 
 msgid "Ask for a skill by name"
 msgstr "نام سے مہارت طلب کریں"
+
+msgid "Ask for a workspace invitation instead."
+msgstr "ورک اسپیس میں شمولیت کی دعوت طلب کریں۔"
 
 msgid "Ask in"
 msgstr "اس میں پوچھیں"
@@ -4619,6 +4628,9 @@ msgstr "خصوصیت {propertyName} کو {pageName} میں شامل نہیں ک�
 
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "{from} سے مہارتیں شامل نہیں ہو سکیں: {detail}"
+
+msgid "Couldn't answer the invitation. Try again."
+msgstr "دعوت کا جواب نہیں دیا جا سکا۔ دوبارہ کوشش کریں۔"
 
 msgid "Couldn't approve {domain}. Try again."
 msgstr "{domain} کو منظور نہیں کیا جا سکا۔ دوبارہ کوشش کریں۔"
@@ -7561,8 +7573,8 @@ msgstr "سرخی کی قطار کے ساتھ قطاروں اور کالموں ک
 msgid "Guest"
 msgstr "مہمان"
 
-msgid "Guests still see only the files shared with them."
-msgstr "مہمان اب بھی صرف وہی فائلیں دیکھ سکتے ہیں جو ان کے ساتھ شیئر کی گئی ہیں۔"
+msgid "Guests still see only what's shared with them."
+msgstr "مہمان اب بھی صرف وہی دیکھ سکتے ہیں جو ان کے ساتھ شیئر کیا گیا ہے۔"
 
 msgid "guides/install or https://example.com"
 msgstr "guides/install یا https://example.com"
@@ -8688,6 +8700,9 @@ msgstr "{workspaceName} چھوڑیں؟"
 
 msgid "Leave a workspace where you're a Guest, then try again."
 msgstr "ایسی کسی ورک اسپیس کو چھوڑیں جہاں آپ مہمان ہیں، پھر دوبارہ کوشش کریں۔"
+
+msgid "Leave another guest workspace to accept."
+msgstr "قبول کرنے کے لیے کوئی دوسری ورک اسپیس چھوڑیں جہاں آپ مہمان ہیں۔"
 
 msgid "Leave anyway"
 msgstr "پھر بھی جائیں"
@@ -14584,6 +14599,9 @@ msgstr "سالانہ بلنگ پر جائیں"
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "اس صفحے کو PDF کے طور پر برآمد کرنے کے لیے بصری ایڈیٹر پر جائیں۔"
 
+msgid "Switch to Viewer in another brain or upgrade to accept."
+msgstr "قبول کرنے کے لیے کسی اور دماغ میں ناظر بنیں یا اپنا پلان اپ گریڈ کریں۔"
+
 msgid "Switch workspace"
 msgstr "ورک اسپیس بدلیں"
 
@@ -15399,6 +15417,12 @@ msgstr "فولڈر کی Git ریپازٹریز یا برانچیں بدل گئی
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "انٹرفیس اب بھی اسی زبان میں ہے جو آپ پڑھ رہے تھے۔ اپنا کنکشن دیکھیں، پھر دوبارہ کوشش کے لیے ری لوڈ کریں۔"
 
+msgid "The invitation changed. Review it and try again."
+msgstr "دعوت بدل گئی ہے۔ اس کا جائزہ لیں اور دوبارہ کوشش کریں۔"
+
+msgid "The invitation changed. Review the new role."
+msgstr "دعوت بدل گئی ہے۔ نئے کردار کا جائزہ لیں۔"
+
 msgid "The invitation link stops working."
 msgstr "دعوت نامے کا لنک کام کرنا بند کر دے گا۔"
 
@@ -15722,6 +15746,9 @@ msgstr "اس ونڈو کے لیے کوئی دماغ فولڈر نہیں، اس �
 
 msgid "There's no other workspace to transfer it to."
 msgstr "اسے منتقل کرنے کے لیے کوئی اور ورک اسپیس نہیں ہے۔"
+
+msgid "There's no room for more guests. Contact the workspace owner."
+msgstr "مزید مہمانوں کی جگہ نہیں۔ ورک اسپیس کے مالک سے رابطہ کریں۔"
 
 msgid "There's no writing left on this device to download."
 msgstr "اس ڈیوائس پر ڈاؤن لوڈ کرنے کے لیے کوئی تحریر باقی نہیں۔"
@@ -16989,6 +17016,9 @@ msgstr "سبسکرپشن ہونے تک یہ ورک اسپیس صرف پڑھنے 
 
 msgid "This workspace is read-only until it has a subscription. Add a card in Billing to edit."
 msgstr "سبسکرپشن ہونے تک یہ ورک اسپیس صرف پڑھنے کے لیے ہے۔ ترمیم کرنے کے لیے بلنگ میں کارڈ شامل کریں۔"
+
+msgid "This workspace is read-only. Contact the workspace owner."
+msgstr "یہ ورک اسپیس صرف پڑھنے کے لیے ہے۔ ورک اسپیس کے مالک سے رابطہ کریں۔"
 
 msgid "This workspace is unavailable. Reload the page."
 msgstr "یہ ورک اسپیس دستیاب نہیں ہے۔ صفحہ دوبارہ لوڈ کریں۔"
@@ -19164,6 +19194,12 @@ msgstr "آپ کی سبسکرپشن آج ختم ہو جائے گی اور تجد�
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "آپ کا متن اس آلے پر بحالی کی کاپی میں رکھا گیا ہے۔"
+
+msgid "Your tools and agents can edit this brain."
+msgstr "آپ کے ٹولز اور ایجنٹ بھی اس دماغ میں ترمیم کر سکتے ہیں۔"
+
+msgid "Your tools and agents can view this brain."
+msgstr "آپ کے ٹولز اور ایجنٹ بھی یہ دماغ دیکھ سکتے ہیں۔"
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "اس ڈیوائس پر آپ کا نامکمل تبصرہ محفوظ نہیں کیا جا سکا۔ اسے یہاں رکھنے کے لیے رکیں، دوبارہ کوشش کریں، یا اس کے بغیر جائیں۔"

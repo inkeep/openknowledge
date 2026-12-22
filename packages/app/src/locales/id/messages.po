@@ -914,6 +914,9 @@ msgstr "{invitedEmail} diundang untuk bergabung dengan {workspace}. Beralihlah k
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "{inviter} mengundang {invitedEmail} untuk bergabung dengan {workspace}. Beralihlah ke akun tersebut untuk menerimanya."
 
+msgid "{inviter} invited you as a guest {role} in {workspace}."
+msgstr "{inviter} mengundang Anda sebagai tamu dengan peran {role} di {workspace}."
+
 msgid "{inviter} invited you to join {workspace}."
 msgstr "{inviter} mengundang Anda untuk bergabung dengan {workspace}."
 
@@ -2238,6 +2241,9 @@ msgstr "Tentang folder keterampilan"
 msgid "Above"
 msgstr "Di atas"
 
+msgid "Accept"
+msgstr "Terima"
+
 msgid "Accept both"
 msgstr "Terima keduanya"
 
@@ -3023,6 +3029,9 @@ msgstr "Minta tautan baru lalu buka lagi."
 
 msgid "Ask for a skill by name"
 msgstr "Minta keterampilan berdasarkan namanya"
+
+msgid "Ask for a workspace invitation instead."
+msgstr "Minta undangan ke ruang kerja."
 
 msgid "Ask in"
 msgstr "Tanyakan di"
@@ -4619,6 +4628,9 @@ msgstr "Tidak bisa menambahkan properti {propertyName} ke {pageName}. Anda dapat
 
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "Tidak bisa menambahkan keterampilan dari {from}: {detail}"
+
+msgid "Couldn't answer the invitation. Try again."
+msgstr "Tidak dapat menanggapi undangan. Coba lagi."
 
 msgid "Couldn't approve {domain}. Try again."
 msgstr "Tidak dapat menyetujui {domain}. Coba lagi."
@@ -7561,8 +7573,8 @@ msgstr "Kisi baris dan kolom dengan satu baris kepala."
 msgid "Guest"
 msgstr "Tamu"
 
-msgid "Guests still see only the files shared with them."
-msgstr "Tamu tetap hanya melihat file yang dibagikan kepada mereka."
+msgid "Guests still see only what's shared with them."
+msgstr "Tamu tetap hanya melihat yang dibagikan kepada mereka."
 
 msgid "guides/install or https://example.com"
 msgstr "guides/install atau https://contoh.com"
@@ -8688,6 +8700,9 @@ msgstr "Keluar dari {workspaceName}?"
 
 msgid "Leave a workspace where you're a Guest, then try again."
 msgstr "Keluar dari ruang kerja tempat Anda menjadi Tamu, lalu coba lagi."
+
+msgid "Leave another guest workspace to accept."
+msgstr "Untuk menerima, keluar dari ruang kerja lain tempat Anda menjadi tamu."
 
 msgid "Leave anyway"
 msgstr "Tetap keluar"
@@ -14584,6 +14599,9 @@ msgstr "Beralih ke tahunan"
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "Beralih ke penyunting visual untuk mengekspor halaman ini sebagai PDF."
 
+msgid "Switch to Viewer in another brain or upgrade to accept."
+msgstr "Untuk menerima, beralih ke Pembaca di otak lain atau tingkatkan paket."
+
 msgid "Switch workspace"
 msgstr "Ganti ruang kerja"
 
@@ -15399,6 +15417,12 @@ msgstr "Repositori Git atau cabang di folder berubah."
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "Antarmuka masih dalam bahasa yang tadi Anda baca. Periksa koneksi Anda, lalu muat ulang untuk mencoba lagi."
 
+msgid "The invitation changed. Review it and try again."
+msgstr "Undangan berubah. Tinjau lagi dan coba lagi."
+
+msgid "The invitation changed. Review the new role."
+msgstr "Undangan berubah. Tinjau peran baru."
+
 msgid "The invitation link stops working."
 msgstr "Tautan undangan tidak akan berfungsi lagi."
 
@@ -15722,6 +15746,9 @@ msgstr "Tidak ada folder otak untuk jendela ini, jadi terminal tidak bisa dimula
 
 msgid "There's no other workspace to transfer it to."
 msgstr "Tidak ada ruang kerja lain untuk mentransfernya."
+
+msgid "There's no room for more guests. Contact the workspace owner."
+msgstr "Tidak ada tempat untuk tamu baru. Hubungi pemilik ruang kerja."
 
 msgid "There's no writing left on this device to download."
 msgstr "Tidak ada tulisan tersisa di perangkat ini untuk diunduh."
@@ -16989,6 +17016,9 @@ msgstr "Ruang kerja ini hanya dapat dibaca sampai memiliki langganan. Tambahkan 
 
 msgid "This workspace is read-only until it has a subscription. Add a card in Billing to edit."
 msgstr "Ruang kerja ini hanya dapat dibaca sampai memiliki langganan. Tambahkan kartu di Penagihan untuk mengedit."
+
+msgid "This workspace is read-only. Contact the workspace owner."
+msgstr "Ruang kerja ini hanya bisa dibaca. Hubungi pemilik ruang kerja."
 
 msgid "This workspace is unavailable. Reload the page."
 msgstr "Ruang kerja ini tidak tersedia. Muat ulang halaman."
@@ -19164,6 +19194,12 @@ msgstr "Langganan Anda berakhir hari ini dan tidak akan diperpanjang. Setiap pen
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "Teks Anda disimpan dalam salinan pemulihan di perangkat ini."
+
+msgid "Your tools and agents can edit this brain."
+msgstr "Alat dan agen Anda dapat menyunting otak ini."
+
+msgid "Your tools and agents can view this brain."
+msgstr "Alat dan agen Anda dapat melihat otak ini."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "Komentar Anda yang belum selesai tidak dapat disimpan di perangkat ini. Tetap di sini untuk menyimpannya, coba lagi, atau keluar tanpa komentar ini."

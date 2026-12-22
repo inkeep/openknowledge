@@ -914,6 +914,9 @@ msgstr "تمت دعوة {invitedEmail} للانضمام إلى {workspace}. بد
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "دعا {inviter} الحساب {invitedEmail} للانضمام إلى {workspace}. بدّل إلى ذلك الحساب لقبول الدعوة."
 
+msgid "{inviter} invited you as a guest {role} in {workspace}."
+msgstr "دعاك {inviter} إلى {workspace} بصفة ضيف بدور {role}."
+
 msgid "{inviter} invited you to join {workspace}."
 msgstr "دعاك {inviter} للانضمام إلى {workspace}."
 
@@ -2238,6 +2241,9 @@ msgstr "حول مجلدات المهارات"
 msgid "Above"
 msgstr "أعلى"
 
+msgid "Accept"
+msgstr "قبول"
+
 msgid "Accept both"
 msgstr "قبول كليهما"
 
@@ -3023,6 +3029,9 @@ msgstr "اطلب رابطًا جديدًا وافتحه مرة أخرى."
 
 msgid "Ask for a skill by name"
 msgstr "اطلب مهارة باسمها"
+
+msgid "Ask for a workspace invitation instead."
+msgstr "اطلب دعوة إلى مساحة العمل بدلًا من ذلك."
 
 msgid "Ask in"
 msgstr "اسأل في"
@@ -4619,6 +4628,9 @@ msgstr "تعذّرت إضافة الخاصية {propertyName} إلى {pageName}.
 
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "تعذّرت إضافة المهارات من {from}: {detail}"
+
+msgid "Couldn't answer the invitation. Try again."
+msgstr "تعذّر الرد على الدعوة. حاول مجددًا."
 
 msgid "Couldn't approve {domain}. Try again."
 msgstr "تعذّرت الموافقة على {domain}. حاول مرة أخرى."
@@ -7561,8 +7573,8 @@ msgstr "شبكة من الصفوف والأعمدة مع صف رأس."
 msgid "Guest"
 msgstr "ضيف"
 
-msgid "Guests still see only the files shared with them."
-msgstr "لا يزال الضيوف يرون فقط الملفات المشتركة معهم."
+msgid "Guests still see only what's shared with them."
+msgstr "لا يزال الضيوف يرون فقط ما تمت مشاركته معهم."
 
 msgid "guides/install or https://example.com"
 msgstr "guides/install أو https://example.com"
@@ -8688,6 +8700,9 @@ msgstr "مغادرة {workspaceName}؟"
 
 msgid "Leave a workspace where you're a Guest, then try again."
 msgstr "غادر مساحة عمل تشارك فيها كضيف، ثم حاول مرة أخرى."
+
+msgid "Leave another guest workspace to accept."
+msgstr "للقبول، غادر مساحة عمل أخرى تشارك فيها بصفة ضيف."
 
 msgid "Leave anyway"
 msgstr "المغادرة على أي حال"
@@ -14584,6 +14599,9 @@ msgstr "التحويل إلى الفوترة السنوية"
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "انتقل إلى المحرر المرئي لتصدير هذه الصفحة بصيغة PDF."
 
+msgid "Switch to Viewer in another brain or upgrade to accept."
+msgstr "للقبول، بدّل دورك إلى قارئ في دماغ آخر أو رقِّ خطتك."
+
 msgid "Switch workspace"
 msgstr "تبديل مساحة العمل"
 
@@ -15399,6 +15417,12 @@ msgstr "تغيّرت مستودعات Git أو فروعها في المجلد."
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "لا تزال الواجهة باللغة التي كنت تقرأ بها. تحقّق من اتصالك، ثم أعد التحميل للمحاولة مرة أخرى."
 
+msgid "The invitation changed. Review it and try again."
+msgstr "تغيّرت الدعوة. راجعها وحاول مرة أخرى."
+
+msgid "The invitation changed. Review the new role."
+msgstr "تغيّرت الدعوة. راجع الدور الجديد."
+
 msgid "The invitation link stops working."
 msgstr "سيتوقف رابط الدعوة عن العمل."
 
@@ -15722,6 +15746,9 @@ msgstr "لا يوجد مجلد دماغ لهذه النافذة، لذا لا ي
 
 msgid "There's no other workspace to transfer it to."
 msgstr "لا توجد مساحة عمل أخرى لنقله إليها."
+
+msgid "There's no room for more guests. Contact the workspace owner."
+msgstr "لا يمكن إضافة المزيد من الضيوف. تواصل مع مالك مساحة العمل."
 
 msgid "There's no writing left on this device to download."
 msgstr "لم تتبقَّ كتابة على هذا الجهاز لتنزيلها."
@@ -16989,6 +17016,9 @@ msgstr "مساحة العمل هذه للقراءة فقط إلى أن يكون 
 
 msgid "This workspace is read-only until it has a subscription. Add a card in Billing to edit."
 msgstr "مساحة العمل هذه للقراءة فقط إلى أن يكون لها اشتراك. أضف بطاقة من الفوترة للتعديل."
+
+msgid "This workspace is read-only. Contact the workspace owner."
+msgstr "مساحة العمل هذه للقراءة فقط. تواصل مع مالكها."
 
 msgid "This workspace is unavailable. Reload the page."
 msgstr "مساحة العمل هذه غير متاحة. أعد تحميل الصفحة."
@@ -19164,6 +19194,12 @@ msgstr "ينتهي اشتراكك اليوم ولن يتجدد. يخضع أي ا
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "نصّك محفوظ في نسخة استرداد على هذا الجهاز."
+
+msgid "Your tools and agents can edit this brain."
+msgstr "يمكن لأدواتك ووكلائك أيضًا تحرير هذا الدماغ."
+
+msgid "Your tools and agents can view this brain."
+msgstr "يمكن لأدواتك ووكلائك أيضًا عرض هذا الدماغ."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "تعذّر حفظ تعليقك غير المكتمل على هذا الجهاز. ابقَ للاحتفاظ به هنا، أو أعد المحاولة، أو غادر من دونه."

@@ -23,3 +23,18 @@ test.each([
     expect(brains.current).not.toHaveBeenCalled();
   },
 );
+
+test('a short name needs the full catalog but an ID or qualified name does not', async () => {
+  const project = { id: 'specific', scope: 'acme', name: 'notes' };
+  const brains = {
+    page: async () => ({ projects: [project], nextCursor: 'more' }),
+    list: async () => [],
+    call: vi.fn(),
+  };
+  expect(await resolveFederated(brains, 'notes')).toMatchObject({
+    ok: false,
+    error: { code: 'ambiguous-brain' },
+  });
+  for (const selector of ['acme/notes', 'specific'])
+    expect(await resolveFederated(brains, selector)).toMatchObject({ ok: true, project });
+});

@@ -47,7 +47,10 @@ async function expectCenteredCards(section: string, card: string) {
 
 function sharedGuides(owner: typeof workspace, count: number) {
   return Array.from({ length: count }, (_, index) => ({
-    workspace: owner,
+    workspaceId: owner.workspaceId,
+    workspaceAlias: owner.alias,
+    workspaceName: owner.name,
+    workspaceStanding: 'member' as const,
     id: `00000000-0000-4000-8000-00000000001${index}`,
     brainId: '2b1e2c34-5d6f-4a8b-9c0d-1e2f3a4b5c70',
     title: `Guide ${index + 1}`,

@@ -134,14 +134,14 @@ async function frontDoor(
           name: brain.name,
           alias: brain.name,
           workspaceId: brain.scope,
+          workspaceAlias: brain.scope,
+          workspaceName: 'Acme',
+          workspaceStanding: 'guest',
           kind: 'cloud',
           status: brain.status ?? 'ready',
         });
       return brainNotFound();
     }
-    const workspaceId = /^\/v1\/workspaces\/([^/]+)$/.exec(pathname)?.[1];
-    if (request.method === 'GET' && workspaceId !== undefined)
-      return Response.json({ alias: decodeURIComponent(workspaceId) });
     if (pathname !== '/mcp' && !pathname.startsWith('/mcp/brains/')) {
       apiConnectionTypes.push(request.headers.get(CONNECTION_TYPE_HEADER));
       apiCalls.push({ method: request.method, path: pathname, body: await request.json() });
@@ -308,6 +308,8 @@ test('one bridge lists local SQLite and cloud brains together', async () => {
   const { client, door } = await bridge('front-door-token');
   const listed = await client.callTool({ name: 'brains', arguments: {} });
   expect(listed.structuredContent).toEqual({
+    complete: true,
+    nextCursor: null,
     brains: [
       { id: 'cloud-wine', name: 'wine', displayName: 'wine', qualifiedName: 'acme/wine' },
       {
@@ -1067,6 +1069,8 @@ test('without a front-door login, only local brains are listed', async () => {
   const { client, door } = await bridge(undefined);
   const listed = await client.callTool({ name: 'brains', arguments: {} });
   expect(listed.structuredContent).toEqual({
+    complete: false,
+    nextCursor: null,
     brains: [
       {
         id: expect.any(String),
@@ -3860,6 +3864,52 @@ test('a chat that started with no Cloud account is told to start a new chat, not
     },
   });
   expect(refused).not.toMatchObject({ error: { message: expect.stringMatching(/retry/i) } });
+});
+
+test('a chat on another account still lists local brains and says how to switch back', async () => {
+  const cloud = createCloudBrains({
+    home: await pointedHome('ok-cloud-chat-listing-'),
+    readToken: async () => {
+      refuseOtherChatAccount('account-b');
+      return cloudTestToken('user');
+    },
+  });
+  const brains = createFederatedLocalBrains({
+    discover: () => [
+      {
+        kind: 'imported',
+        scope: 'this-device',
+        alias: 'notes',
+        projectId: 'notes-id',
+        directory: '/tmp/notes',
+        databasePath: '/tmp/notes/project.sqlite',
+        contentRoot: '/tmp/notes',
+        projectRoot: '/tmp/notes',
+        lockDir: '/tmp/notes/.openknowledge/local',
+      },
+    ],
+    cloud,
+  });
+  cleanups.push(() => brains.close());
+  const listed = await asChat(
+    'account-a',
+    () =>
+      asBrainCall(async () => ({
+        page: await brains.page?.(true),
+        notices: brains.notices?.(),
+      })),
+    'jane@example.com',
+  );
+  expect(listed).toEqual({
+    page: {
+      projects: [expect.objectContaining({ name: 'notes' })],
+      nextCursor: null,
+      unread: true,
+    },
+    notices: expect.arrayContaining([
+      expect.stringContaining('belongs to the Cloud account jane@example.com'),
+    ]),
+  });
 });
 
 test("the background process serves a chat's Cloud calls only while the app is on the chat's account", async () => {

@@ -9,7 +9,7 @@ import { SettingsTable, SettingsTableActionsHead, SettingsTableHead } from './se
 interface SettingsMember {
   readonly id: string;
   readonly name: string;
-  readonly email: string;
+  readonly email: string | null;
   readonly image: string | null;
 }
 
@@ -18,7 +18,7 @@ const MembersTableViewerContext = createContext<string | null>(null);
 export function selfFirstThenName(accountId: string) {
   return (a: SettingsMember, b: SettingsMember) =>
     Number(b.id === accountId) - Number(a.id === accountId) ||
-    (a.name || a.email).localeCompare(b.name || b.email);
+    (a.name || a.email || a.id).localeCompare(b.name || b.email || b.id);
 }
 
 export function SettingsMembersTable({
@@ -73,12 +73,17 @@ export function SettingsMembersTablePerson({
   const accountId = use(MembersTableViewerContext);
   if (accountId === null)
     throw new Error('A members table person renders inside a SettingsMembersTable.');
-  const name = member.name || member.email;
+  const name = member.name || member.email || member.id;
   return (
     <TableCell>
       <SettingsPersonCell
         avatar={
-          <PersonAvatar seed={member.email} name={name} image={member.image} className="size-7" />
+          <PersonAvatar
+            seed={member.email ?? member.id}
+            name={name}
+            image={member.image}
+            className="size-7"
+          />
         }
         name={name}
         muted={deactivated}
@@ -93,7 +98,7 @@ export function SettingsMembersTablePerson({
             </Badge>
           ) : null
         }
-        detail={member.email}
+        detail={member.email ?? ''}
       />
     </TableCell>
   );

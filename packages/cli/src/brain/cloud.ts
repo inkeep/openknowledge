@@ -583,7 +583,7 @@ export function createAppCloudBrains(options: {
               send,
               signedIn,
               agentConnectionType(agentEnv, 'cli'),
-              AbortSignal.timeout(10_000),
+              () => AbortSignal.timeout(10_000),
               {
                 boundedErrors: true,
                 ...(signedIn.source === 'cli'

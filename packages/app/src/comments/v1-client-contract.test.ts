@@ -7,6 +7,7 @@ import {
   deleteCommentMessage,
   deleteCommentThread,
   editCommentMessage,
+  listBrainMentionCandidates,
   listCommentThreads,
   readCommentThread,
   replyToCommentThread,
@@ -29,6 +30,11 @@ interface IssuedRequest {
 }
 
 const WRAPPERS: readonly (readonly [string, string, () => Promise<unknown>])[] = [
+  [
+    'listBrainMentionCandidates',
+    'brains_mentionCandidates_list',
+    () => listBrainMentionCandidates('12345678-1234-4234-8234-123456789012'),
+  ],
   [
     'listCommentThreads',
     'brains_comments_list',

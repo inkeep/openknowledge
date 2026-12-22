@@ -1,6 +1,6 @@
 import { spawn as nativeSpawn, type SpawnOptions } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import {
@@ -10,6 +10,7 @@ import {
   isStartRecordLine,
   sliceLastSpawnAttempt,
 } from '@inkeep/openknowledge-core';
+import { localBrainsFolder } from '@inkeep/openknowledge-core/brain-discovery';
 import {
   agentConnectionType,
   CONNECTION_TYPE_HEADER,
@@ -21,6 +22,7 @@ import {
   BRAIN_MISMATCH_STATUS,
   type ErrorName,
 } from '@inkeep/openknowledge-core/public-api';
+import { boundedErrnoCode } from '@inkeep/openknowledge-core/util/cause-code';
 import type { ImportedLocalBrain, LocalBrainEntry } from '@inkeep/openknowledge-local-brain';
 import {
   isProcessAlive,
@@ -180,6 +182,7 @@ type StartupContext =
 export interface LocalBrains {
   list(purpose?: 'delete'): Promise<FederatedBrain[]>;
   notices(): string[];
+  complete(): boolean;
   owns(brain: FederatedBrain): boolean;
   hasLiveHost(brainId: string): boolean;
   pinned(): Promise<FederatedBrain | undefined>;
@@ -200,6 +203,20 @@ function canonical(path: string): string {
     return resolve(path);
   }
 }
+
+function assertBrainsFolderReadable(stateRoot: string): void {
+  try {
+    readdirSync(localBrainsFolder(stateRoot));
+  } catch (error) {
+    const code = boundedErrnoCode(error);
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
+  }
+}
+
+const movedToCloud = (entry: LocalBrainEntry) =>
+  entry.kind === 'unavailable' &&
+  entry.reason === 'converted' &&
+  entry.conversionState === 'converted';
 
 function within(path: string, root: string): boolean {
   return path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
@@ -429,6 +446,8 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
     discoveredAt = Date.now();
     try {
       entries = await discover();
+      if (entries.length === 0 && options.stateRoot !== undefined)
+        assertBrainsFolderReadable(options.stateRoot);
       discoveryError = undefined;
     } catch (error) {
       entries = [];
@@ -733,6 +752,9 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
             : [],
       ),
     ],
+    complete: () =>
+      discoveryError === undefined &&
+      entries.every((entry) => entry.kind !== 'unavailable' || movedToCloud(entry)),
     owns: (brain) => brain.scope === LOCAL_BRAIN_SCOPE && byId(brain.id) !== undefined,
     hasLiveHost: (brainId) => {
       const found = byId(brainId);

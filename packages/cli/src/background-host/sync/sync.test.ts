@@ -1827,7 +1827,7 @@ test('registry preserves machine-local folder maps through binding and undrained
   });
 });
 
-test('the host resolves brain workspace using exactly two public API reads and its existing token', async () => {
+test('the host learns the Guest workspace from the brain with one authenticated read', async () => {
   const requests: { path: string; authorization: string | null }[] = [];
   vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
@@ -1836,14 +1836,13 @@ test('the host resolves brain workspace using exactly two public API reads and i
       path: url.pathname,
       authorization: new Headers(init?.headers).get('authorization'),
     });
-    return Response.json(
-      url.pathname.endsWith('/workspaces')
-        ? {
-            items: [{ kind: 'organization', id: 'workspace-1', alias: 'team', name: 'Team' }],
-            nextCursor: null,
-          }
-        : { kind: 'cloud', workspaceId: 'workspace-1' },
-    );
+    return Response.json({
+      kind: 'cloud',
+      workspaceId: 'workspace-1',
+      workspaceAlias: 'team',
+      workspaceName: 'Team',
+      workspaceStanding: 'guest',
+    });
   });
   onTestFinished(() => vi.unstubAllGlobals());
   const { sync: started } = start(undefined, {
@@ -1864,21 +1863,16 @@ test('the host resolves brain workspace using exactly two public API reads and i
   });
   expect(requests.map((request) => request.path)).toEqual([
     '/v1/brains/11111111-1111-4111-8111-111111111111',
-    '/v1/workspaces',
   ]);
   expect(requests.every((request) => request.authorization === 'Bearer synthetic-test-token')).toBe(
     true,
   );
 });
 
-test('a workspace missing from the public API page is a bounded unavailable lookup', async () => {
+test('a missing workspace name on the brain is a bounded unavailable lookup', async () => {
   const logged: string[] = [];
-  vi.stubGlobal('fetch', async (input: string | URL | Request) =>
-    Response.json(
-      new URL(String(input)).pathname.endsWith('/workspaces')
-        ? { items: [], nextCursor: null }
-        : { kind: 'cloud', workspaceId: 'missing-workspace' },
-    ),
+  vi.stubGlobal('fetch', async () =>
+    Response.json({ kind: 'cloud', workspaceId: 'missing-workspace' }),
   );
   onTestFinished(() => vi.unstubAllGlobals());
   const { sync: started } = start(

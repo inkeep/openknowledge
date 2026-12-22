@@ -6,6 +6,10 @@ const listedBrainSchema = z.object({
   name: z
     .string()
     .describe('The brain’s alias: its short name, accepted as `brain` on the other tools.'),
+  workspaceStanding: z
+    .string()
+    .optional()
+    .describe('Your workspace relationship on a Cloud brain, member or guest.'),
   displayName: z
     .string()
     .optional()
@@ -45,10 +49,23 @@ const listedBrainSchema = z.object({
 
 export const federatedBrainsOutputSchema = z.object({
   brains: z.array(listedBrainSchema).optional(),
+  complete: z
+    .boolean()
+    .optional()
+    .describe(
+      'Whether this page ends the list and every brain could be read. While it is `false`, follow `nextCursor`, or read `notices` when there is none, and use an ID or qualified name.',
+    ),
+  nextCursor: z
+    .string()
+    .nullable()
+    .optional()
+    .describe('Pass as cursor to list the next page. Null at the end.'),
   notices: z
     .array(z.string())
     .optional()
-    .describe('Why some brains could not be listed; tell the user.'),
+    .describe(
+      'Notes about the listing, including why some brains could not be listed; tell the user.',
+    ),
   error: toolErrorSchema.optional(),
 });
 

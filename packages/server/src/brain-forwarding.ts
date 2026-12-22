@@ -4,11 +4,13 @@ export { validateAgentId } from './agent-id-validation.ts';
 export {
   cloudBrain,
   parseCloudBrains,
+  readCloudBrainPages,
   requestCloudBrainList,
 } from './mcp/brain/federated/cloud.ts';
 export {
   dispatchFederatedTool,
   listFederatedBrains,
+  localCatalogPage,
 } from './mcp/brain/federated/dispatch.ts';
 export { FederatedBrainError } from './mcp/brain/federated/errors.ts';
 export {

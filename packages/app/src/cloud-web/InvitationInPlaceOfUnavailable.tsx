@@ -303,7 +303,7 @@ function FileInvitationScreen({
     setRound((value) => value + 1);
     setAcceptance(next);
   };
-  const inviter = invitation.invitedBy.name;
+  const inviter = invitation.invitedBy.name || t`Someone`;
   const documentTitle = invitation.documentTitle;
 
   const open = (address: string, order: NavigationOrder) => {
@@ -489,7 +489,7 @@ function WorkspaceInvitationScreen({
             status: 'pending',
             expiresAt: invitation.expiresAt,
             workspaceName: invitation.workspaceName,
-            inviterName: invitation.invitedBy.name,
+            inviterName: invitation.invitedBy.name || null,
           },
           account: { email: account.data.email, image: account.data.image },
           detail: invitation,

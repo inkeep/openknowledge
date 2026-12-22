@@ -38,7 +38,7 @@ function pendingInvitationOptions(
   workspaceId: string,
   filter: InvitationFilter,
 ) {
-  const input = { workspaceId, ...filter, status: 'pending', limit: 1 } as const;
+  const input = { workspaceId, kind: 'workspace', ...filter, status: 'pending', limit: 1 } as const;
   return firstPageOptions(
     readKey(accountId, ['workspaces', 'invitations', 'list'], input),
     (signal) => host.accountApi.workspaces.invitations.list(input, { signal }),

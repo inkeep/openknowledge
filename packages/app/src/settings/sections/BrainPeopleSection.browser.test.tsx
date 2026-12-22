@@ -383,7 +383,7 @@ describe('Brain People and access', () => {
       expect
         .soft(dialog)
         .toHaveAccessibleDescription(
-          `${confirmation} Guests still see only the files shared with them.`,
+          `${confirmation} Guests still see only what's shared with them.`,
         );
       expect(sent(h.fake, 'brains.audience.switch')).toHaveLength(0);
       const confirm = within(dialog).getByRole('button', { name: 'Open to everyone' });
@@ -481,6 +481,45 @@ describe('Brain People and access', () => {
     expect(menu.textContent).toContain(
       'Everyone in Acme can edit this brain, so Viewer has no effect right now.',
     );
+  });
+
+  async function mountGuestAlexInTeamBrain() {
+    const h = mountPeople(docs({ audience: 'team', people: [{ ...ALEX, role: 'viewer' }] }));
+    await roleButton('Alex');
+    const members = directBrainMembers('owner', [
+      { ...SETTINGS_API_ACCOUNT, userId: SETTINGS_API_ACCOUNT.id, role: 'owner' },
+      { ...ALEX, role: 'viewer' },
+    ]);
+    h.fake.replaceEveryAnswer('brains.members.list', {
+      items: members.map((member) =>
+        member.user.id === ALEX.userId ? { ...member, kind: 'guest' } : member,
+      ),
+      nextCursor: null,
+    });
+    await act(() => h.queries.invalidateQueries());
+    await screen.findByRole('button', { name: 'Viewer, role for Alex' });
+    return h;
+  }
+
+  test('removing a Guest from a brain open to everyone says they lose access to it', async () => {
+    const h = await mountGuestAlexInTeamBrain();
+    const menu = await openActionsMenu(h, 'Alex');
+    await h.user.click(within(menu).getByRole('menuitem', { name: 'Remove from brain' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('They lose access to it.');
+    expect(dialog).toHaveAccessibleName('Remove Alex from Docs?');
+  });
+
+  test('a Guest Viewer in a brain open to everyone shows Viewer, which their role menu still offers', async () => {
+    const h = await mountGuestAlexInTeamBrain();
+
+    const trigger = await screen.findByRole('button', { name: 'Viewer, role for Alex' });
+    expect(trigger.textContent).toContain('Viewer');
+    const menu = await openRoleMenu(h, 'Alex');
+    const viewer = within(menu).getByRole('menuitemradio', { name: 'Viewer' });
+    expect(viewer.getAttribute('aria-checked')).toBe('true');
+    expect(viewer.getAttribute('aria-disabled')).not.toBe('true');
+    expect(document.body.textContent).not.toContain('has no effect right now');
   });
 
   test('in a read-only workspace a named Viewer in a brain open to everyone shows Viewer with no mark and no note', async () => {

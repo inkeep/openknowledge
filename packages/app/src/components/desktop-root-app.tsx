@@ -56,7 +56,7 @@ function launcherApp(page: LauncherPage): ReactElement {
     case 'invitation':
       return (
         <Suspense fallback={null}>
-          <InvitationApp invitationId={page.invitationId} />
+          <InvitationApp invitationId={page.invitationId} token={page.token} />
         </Suspense>
       );
     case 'welcome':

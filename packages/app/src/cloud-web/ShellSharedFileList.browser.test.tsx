@@ -21,7 +21,10 @@ const LAUNCH_PLAN: SharedFile = {
   etag: '"grant_1"',
   sharedAt: '2026-11-03T14:29:52.642Z',
   createdAt: '2026-11-03T14:29:52.642Z',
-  workspace: { workspaceId: 'ws_review', alias: 'review-crew', name: 'Review Crew' },
+  workspaceId: 'ws_review',
+  workspaceAlias: 'review-crew',
+  workspaceName: 'Review Crew',
+  workspaceStanding: 'guest' as const,
   url: 'https://example.com/review-crew/handbook#/plans/launch',
 };
 

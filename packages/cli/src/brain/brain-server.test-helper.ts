@@ -47,6 +47,9 @@ export function readyCloudBrain(id: string, name: string) {
   return {
     id,
     kind: 'cloud',
+    workspaceAlias: 'acme',
+    workspaceName: 'Acme',
+    workspaceStanding: 'member',
     workspaceId: 'workspace',
     name,
     alias: name,
