@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import '@/lib/acp/chat-math-impl';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { i18n } from '@/lib/i18n';
 import { ThreadView } from './ThreadView';

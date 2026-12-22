@@ -6,8 +6,10 @@ import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test, vi } from 'vitest';
 import { createTempDirFactory } from '../../../../test-support/temp-dir.test-helper.ts';
+
+vi.setConfig({ testTimeout: WRAPPER_SPAWN_TIMEOUT_MS + 5_000 });
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const BIN_DIR = resolve(__dirname, '..', '..', 'resources', 'cli', 'bin');
