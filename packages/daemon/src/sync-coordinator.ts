@@ -67,6 +67,7 @@ import {
 import { isTransientName, statMtimeMs } from '@inkeep/openknowledge-core/server';
 import type { UploadLimits } from '@inkeep/openknowledge-core/uploads';
 import { formatFileSize } from '@inkeep/openknowledge-core/utils/file-size';
+import { compareSpellings } from '@inkeep/openknowledge-core/utils/target-identity';
 import type { Utf8VerdictCache } from '@inkeep/openknowledge-server';
 import {
   IgnorePolicyUnavailableError,
@@ -1363,15 +1364,16 @@ export function inventoryStartIndex(relPaths: readonly string[], cursor: string 
   if (cursor === null) return 0;
   return Math.max(
     0,
-    relPaths.findIndex((candidate) => candidate > cursor),
+    relPaths.findIndex((candidate) => compareSpellings(candidate, cursor) > 0),
   );
 }
 
 export function healVisitOrder<T extends { readonly cloudPath: string }>(
-  sorted: readonly T[],
+  entries: readonly T[],
   cursor: string | null,
   signalled: ReadonlySet<string>,
 ): { readonly order: readonly T[]; readonly signalledCount: number } {
+  const sorted = entries.toSorted((a, b) => compareSpellings(a.cloudPath, b.cloudPath));
   const start = inventoryStartIndex(
     sorted.map((entry) => entry.cloudPath),
     cursor,
@@ -11118,12 +11120,7 @@ export class SyncCoordinator {
       this.#reconcileOwed = true;
       return;
     }
-    const entries = bound.toSorted((a, b) => a.cloudPath.localeCompare(b.cloudPath));
-    const { order, signalledCount } = healVisitOrder(
-      entries,
-      this.#healCursor,
-      this.#signalledDocs,
-    );
+    const { order, signalledCount } = healVisitOrder(bound, this.#healCursor, this.#signalledDocs);
     this.#signalledDocs.clear();
     const candidates: (BoundCloudDocument & { relPath: AdmittedDocumentPath })[] = [];
     let step = 0;

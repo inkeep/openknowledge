@@ -22,7 +22,9 @@ import * as recoveryProvider from './document-recovery-provider.ts';
 import { FolderSyncNotReadyError } from './failure-classes.ts';
 import { fileIdOf } from './file-id.ts';
 import { FolderLock, FolderLockedError } from './folder-lock.ts';
+import { createFolderScope } from './folder-scope.ts';
 import { negotiatedFolderSync } from './folder-sync/negotiated.test-helper.ts';
+import { walkFolder } from './folder-walk.ts';
 import { FolderWorkQueue } from './folder-work-queue.ts';
 import { createLaneRouter, nameRouter } from './lane.ts';
 import { createDaemonLogger } from './logger.ts';
@@ -476,6 +478,17 @@ describe('healVisitOrder', () => {
     expect(signalledCount).toBe(0);
   });
 
+  test('a bounded pass over mixed-case paths reaches the last document before wrapping', () => {
+    const paths = [
+      'a.md',
+      ...Array.from({ length: 256 }, (_, i) => `B${String(i).padStart(3, '0')}.md`),
+    ].map((cloudPath) => ({ cloudPath }));
+    const { order: first } = healVisitOrder(paths, null, new Set());
+    const { order: next } = healVisitOrder(paths, first[255].cloudPath, new Set());
+
+    expect(next.slice(0, 2)).toEqual([first[256], first[0]]);
+  });
+
   test('documents the cloud named are visited first, once, wherever the cursor is', () => {
     const { order, signalledCount } = healVisitOrder(entries, 'b', new Set(['a', 'e']));
     expect(names(order)).toEqual(['a', 'e', 'c', 'd', 'b']);
@@ -510,6 +523,17 @@ describe('inventoryStartIndex', () => {
 
   test('an empty folder has no start index to compute', () => {
     expect(inventoryStartIndex([], 'a.md')).toBe(0);
+  });
+
+  test('resuming after each path of a walked mixed-case folder reaches the next one', async () => {
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'ok-inventory-order-')));
+    onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+    for (const name of ['a.md', 'B000.md', 'B001.md'])
+      writeFileSync(join(folder, name), '# Page\n');
+    const { document } = await walkFolder(folder, nameRouter, createFolderScope(folder));
+
+    expect(document).toHaveLength(3);
+    expect(document.map((relPath) => inventoryStartIndex(document, relPath))).toEqual([1, 2, 0]);
   });
 });
 
