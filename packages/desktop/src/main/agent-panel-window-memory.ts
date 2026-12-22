@@ -3,7 +3,7 @@ import type {
   OkAgentsPlacement,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { PersistedTerminalDockState } from './state-store';
-import { resolveRestoredAgentPanelVisible } from './terminal-dock-persistence';
+import { resolveRestoredAgentPanelVisible } from './terminal-dock-persistence.ts';
 
 export interface AgentPanelWindowRecord {
   readonly level?: boolean;

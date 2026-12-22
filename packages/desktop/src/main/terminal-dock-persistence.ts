@@ -11,7 +11,7 @@ import {
   parseTerminalLayout,
   setTerminalDockState,
   setTerminalLayout,
-} from './state-store';
+} from './state-store.ts';
 import type { AgentsDockOrder } from './terminal-dock-memory';
 import type { TerminalShutdownSession } from './terminal-manager';
 
