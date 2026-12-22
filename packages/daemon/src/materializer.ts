@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type BigIntStats, constants } from 'node:fs';
 import {
+  link,
   lstat,
   mkdir,
   rename as nodeRename,
@@ -16,6 +17,7 @@ import { ensureDirectoryInRoot } from './binding-safety/root-directory.ts';
 import {
   crossWith,
   type EffectGate,
+  isSafetyRefusal,
   type SafetyGrant,
   type SafetyPermit,
 } from './binding-safety/safety-model.ts';
@@ -101,6 +103,21 @@ export const daemonFsAdapter: PublicationFsAdapter = {
     publishFile(from, to, false);
   },
 };
+
+async function syncDownloadParents(path: string): Promise<void> {
+  let directory = dirname(path);
+  for (;;) {
+    const handle = await open(directory, constants.O_RDONLY | constants.O_DIRECTORY);
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    const parent = dirname(directory);
+    if (parent === directory) return;
+    directory = parent;
+  }
+}
 
 async function underFile(folder: string): Promise<boolean> {
   try {
@@ -346,12 +363,27 @@ export class Materializer {
     this.#checkAdmission(record);
     await this.#prepareDirectory(permit, dirname(paths.target));
     this.#checkAdmission(record);
-    await crossWith(permit, () => this.#fs.writeFile(paths.draft, incomingBytes, { mode: 0o644 }));
-    try {
-      await this.#publish(paths.draft, paths.stage, record, permit);
-    } catch (error) {
-      await crossWith(permit, () => this.#unlinkIfPresent(paths.draft, record));
-      throw error;
+    const download =
+      input.cleanIncoming === true &&
+      record.accountedBytes === null &&
+      record.sourceRemoval === null &&
+      record.executable !== true &&
+      this.#fs === daemonFsAdapter &&
+      process.platform !== 'win32';
+    if (download) {
+      await crossWith(permit, () =>
+        this.#fs.writeFile(paths.stage, incomingBytes, { mode: 0o644 }),
+      );
+    } else {
+      await crossWith(permit, () =>
+        this.#fs.writeFile(paths.draft, incomingBytes, { mode: 0o644 }),
+      );
+      try {
+        await this.#publish(paths.draft, paths.stage, record, permit);
+      } catch (error) {
+        await crossWith(permit, () => this.#unlinkIfPresent(paths.draft, record));
+        throw error;
+      }
     }
     const staged = await this.#read(record, paths.stage);
     if (staged === null || !equalPublicationBytes(staged.bytes, incomingBytes))
@@ -359,6 +391,7 @@ export class Materializer {
     record = { ...record, stagedIdentity: staged.fileIdentity };
     await this.#custody.writePublication(input.key, record);
     registerCaptureRelease(this.#onStaged?.(input.relPath, staged, paths.capture));
+    if (download) return this.#publishDownload(input, record, paths, staged, permit);
     const replaceable = await this.#replaceable(record);
     const exchanged =
       replaceable === null ? null : await this.#exchangeIntoPlace(record, replaceable, permit);
@@ -468,15 +501,82 @@ export class Materializer {
     if (current === null || !this.#isPublished(current, record))
       return this.#hold(input.key, record, 'destination-recreated', current?.bytes ?? null, permit);
     await this.#removeOwned(input.key, record, current, permit);
+    return this.#commitPublished(input, record, paths.target, current, permit);
+  }
+
+  async #publishDownload(
+    input: MaterializeInput,
+    record: PublicationRecord,
+    paths: ArtifactPaths & { target: string },
+    staged: PublishedFile,
+    permit: SafetyPermit | undefined,
+  ): Promise<MaterializeResult> {
+    await this.#verifyStaged(record, paths.stage);
+    const publish = async () => {
+      this.#checkAdmission(record);
+      try {
+        await crossWith(permit, () => link(paths.stage, paths.target));
+      } catch (error) {
+        if (!isErrno(error, 'EPERM') && !isErrno(error, 'ENOTSUP') && !isErrno(error, 'ENOSYS'))
+          throw error;
+        await this.#publish(paths.stage, paths.target, record, permit);
+      }
+    };
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await publish();
+        break;
+      } catch (error) {
+        if (error instanceof PublicationAdmissionRefused || isSafetyRefusal(error)) throw error;
+        const occupant = await this.#readSettled(record, paths.target);
+        if (occupant !== null) {
+          if (occupant.fileIdentity === staged.fileIdentity) break;
+          return this.#hold(
+            input.key,
+            record,
+            'destination-recreated',
+            occupant.bytes,
+            permit,
+            'leave',
+          );
+        }
+        if (attempt !== 0 || !isErrno(error, 'EEXIST')) throw error;
+        await this.#verifyStaged(record, paths.stage);
+      }
+    }
+    await this.#normalizeOwnedLinks(input.key, record, permit, 'checked', 'download');
+    record = { ...record, phase: 'published', publicationSucceeded: true };
+    await this.#custody.writePublication(input.key, record);
+    const current = await this.#readSettled(record, paths.target);
+    if (current === null || current.fileIdentity !== staged.fileIdentity)
+      return this.#hold(
+        input.key,
+        record,
+        'destination-recreated',
+        current?.bytes ?? null,
+        permit,
+        'leave',
+      );
+    const baseline = equalPublicationBytes(current.bytes, record.incomingBytes) ? current : staged;
+    return this.#commitPublished(input, record, paths.target, baseline, permit);
+  }
+
+  async #commitPublished(
+    input: MaterializeInput,
+    record: PublicationRecord,
+    target: string,
+    current: PublishedFile,
+    permit: SafetyPermit | undefined,
+  ): Promise<MaterializeResult> {
     this.#checkAdmission(record);
     if (
       !(await crossWith(permit, () =>
-        this.#custody.commitBase(input.key, input.seq, incomingBytes, current),
+        this.#custody.commitBase(input.key, input.seq, record.incomingBytes, current),
       ))
     )
       throw new Error('Materialization custody refused the completed revision');
     await this.#clear(input.key, record.id);
-    this.#onReplaced?.(paths.target);
+    this.#onReplaced?.(target);
     return { kind: 'settled', file: current, ...this.#createdMode(record) };
   }
 
@@ -999,6 +1099,17 @@ export class Materializer {
     )
       return this.#hold(key, record, 'unaccounted-file', record.displacedBytes, permit);
     let current = await this.#readAndCapture(key, record, paths.target, 'publication-recovery');
+    if (
+      record.phase === 'prepared' &&
+      record.accountedBytes === null &&
+      record.sourceRemoval === null &&
+      current !== null &&
+      current.fileIdentity === record.stagedIdentity
+    ) {
+      await this.#sync(paths.target);
+      record = { ...record, phase: 'published', publicationSucceeded: true };
+      await this.#custody.writePublication(key, record);
+    }
     if (current !== null && this.#isPublished(current, record))
       return this.#recovered(record, { state: 'published', file: current });
     if (record.publicationSucceeded)
@@ -1216,6 +1327,7 @@ export class Materializer {
     record: PublicationRecord,
     permit: SafetyPermit | undefined,
     admission: 'checked' | 'unchecked' = 'checked',
+    durability: 'file-and-parents' | 'download' = 'file-and-parents',
   ): Promise<void> {
     const paths = this.#paths(record);
     for (const source of ['stage', 'capture'] as const) {
@@ -1245,8 +1357,9 @@ export class Materializer {
       await crossWith(permit, () =>
         (this.#fs.unlink ?? nodeUnlink)(paths[source], this.#owned(record, source, identity)),
       );
-      await this.#sync(paths.target);
+      if (durability === 'file-and-parents') await this.#sync(paths.target);
     }
+    if (durability === 'download') await syncDownloadParents(paths.target);
   }
 
   async #removeOwned(

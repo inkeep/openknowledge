@@ -709,6 +709,9 @@ msgstr "Домен {domain} одобрен"
 msgid "{domain} removed"
 msgstr "Домен {domain} удалён"
 
+msgid "{done} of {total, plural, one {# file} other {# files}} available"
+msgstr "Доступно {done} из {total, plural, one {# файла} few {# файлов} many {# файлов} other {# файла}}"
+
 msgid "{done} of {total}"
 msgstr "{done} из {total}"
 
@@ -6043,9 +6046,6 @@ msgstr "Скачивание"
 msgid "Downloading {0} {1}…"
 msgstr "Скачивание {0} {1}…"
 
-msgid "Downloading {done} of {total}"
-msgstr "Скачивание: {done} из {total}"
-
 msgid "Downloading Slidev (about <0>{downloadMB} MB</0>)"
 msgstr "Скачивание Slidev (около <0>{downloadMB} МБ</0>)"
 
@@ -6949,6 +6949,9 @@ msgstr "Найти предыдущее совпадение"
 
 msgid "Finding a folder"
 msgstr "Поиск папки"
+
+msgid "Finding files"
+msgstr "Поиск файлов"
 
 msgid "Finding Markdown files"
 msgstr "Поиск файлов Markdown"

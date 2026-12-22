@@ -242,6 +242,14 @@ function noticingOutcomes(api: FolderSyncApi, outcome: (answered: boolean) => vo
     capabilities: () => noticed(api.capabilities()),
     registerBinding: (...args) => noticed(api.registerBinding(...args)),
     replaceBinding: (...args) => noticed(api.replaceBinding(...args)),
+    async *documentPages(...args) {
+      const pages = api.documentPages(...args)[Symbol.asyncIterator]();
+      for (;;) {
+        const page = await noticed(pages.next());
+        if (page.done) return;
+        yield page.value;
+      }
+    },
     snapshot: (...args) => noticed(api.snapshot(...args)),
     registerBatch: (...args) => noticed(api.registerBatch(...args)),
     stageBatch: (...args) => noticed(api.stageBatch(...args)),
@@ -364,6 +372,10 @@ export class FolderSyncSession {
       },
     });
     this.#identity.set(this.#readStoredIdentity());
+  }
+
+  documentPages(identity: FolderSyncBindingIdentity, paths: readonly string[]) {
+    return this.#api.documentPages(identity, paths, this.#stopping.signal);
   }
 
   get api(): FolderSyncApi {

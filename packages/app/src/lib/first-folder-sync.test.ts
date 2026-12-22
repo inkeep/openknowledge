@@ -109,10 +109,10 @@ describe('the first sync of a folder in the header', () => {
     [
       'downloading',
       firstSync({ phase: 'downloading', progress: { done: 3, total: 10 } }),
-      'Downloading 3 of 10',
+      '3 of 10 files available',
     ],
     ['uploading', firstSync({ phase: 'syncing', pending: 7 }), 'Syncing 7'],
-    ['starting without counts', firstSync({ phase: 'starting' }), 'Starting'],
+    ['starting without counts', firstSync({ phase: 'starting' }), 'Finding files'],
   ])('shows its progress while %s', (_case, state, label) => {
     expect(play([[0, state]]).header).toEqual([`progress: ${label}`]);
   });
@@ -200,7 +200,7 @@ describe('the first sync of a folder in the header', () => {
       [0, firstSync({ phase: 'starting' })],
       [1, firstSync({ phase: 'paused', pauseReason: 'signed-out' })],
     ]);
-    expect(header).toEqual(['progress: Starting', 'warning']);
+    expect(header).toEqual(['progress: Finding files', 'warning']);
   });
 });
 
@@ -258,7 +258,7 @@ describe('which binding a first sync belongs to', () => {
       [[40_000, boundAs('binding-2', { lastSyncedAt: null, phase: 'starting' })]],
       settled,
     );
-    expect(header).toEqual(['progress: Starting']);
+    expect(header).toEqual(['progress: Finding files']);
   });
 
   test('Locate on an established binding stays quiet while its id is unknown and after it arrives', () => {

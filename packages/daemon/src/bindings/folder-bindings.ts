@@ -1220,7 +1220,10 @@ export function derivePhase(runtime: {
   const firstContact = runtime.registering === true && runtime.hostStarting === true;
   if (runtime.held === true && !firstContact) return { phase: 'paused', pauseReason: null };
   if (runtime.progress !== null && runtime.progress.done < runtime.progress.total) {
-    return { phase: 'downloading', pauseReason: null };
+    return {
+      phase: runtime.hostReady && !runtime.reachable ? 'offline' : 'downloading',
+      pauseReason: null,
+    };
   }
   if (!runtime.hostReady || !runtime.scanSettled) return { phase: 'starting', pauseReason: null };
   if (runtime.reachable && runtime.pending > runtime.heldPending) {
@@ -1741,6 +1744,7 @@ export function createFolderBindingManager(
         ? safetyDuringUpdateCheck(runtime.safety)
         : null;
     const safety = recheck?.safety ?? runtime.safety;
+    const hostReady = folderHostAnswers(runtime.hostState);
     const { phase, pauseReason } = derivePhase({
       lastError: runtime.lastError,
       pauseReason: legacyPauseReason(safety) ?? runtime.pauseReason,
@@ -1748,9 +1752,9 @@ export function createFolderBindingManager(
       recheckingUpdate: recheck?.waiting === true,
       registering: safetyOnlyAwaitsRegistration(safety),
       hostStarting: runtime.hostState.kind === 'starting',
-      hostReady: folderHostAnswers(runtime.hostState),
+      hostReady,
       scanSettled: runtime.scanSettled,
-      progress: runtime.progress,
+      progress: view === 'sync-pass' && !hostReady ? null : runtime.progress,
       pending,
       heldPending,
       reachable: runtime.reachable,

@@ -11,6 +11,7 @@ import {
 import {
   type RecoveryEpisode,
   type RecoveryEvidence,
+  type RecoveryOperation,
   unknownRecoveryEvidence,
 } from '@inkeep/openknowledge-sqlite-storage/local-projection/recovery-state';
 import { type HeldStuckFacts, pathFold } from './asset-model.ts';
@@ -352,6 +353,28 @@ export class StuckRegistry {
     const admittedDownload =
       episode?.origin === 'original' && !this.#hasExcludedDownloadRetirementObligation(input.docId);
     return this.#mark(input, admittedDownload ? origin : undefined);
+  }
+
+  resumeInterruptedDownload(receipt: RecoveryOperation): void {
+    const entry = this.get(receipt.docId);
+    if (
+      receipt.origin !== 'cloud-appearance' ||
+      receipt.completedAtMs !== null ||
+      entry === null ||
+      entry.incidentId !== receipt.incidentId ||
+      entry.recovery.lifecycle !== 'running' ||
+      entry.attempts < 1
+    )
+      throw new Error('The interrupted download does not own a running attempt');
+    this.#persist(
+      {
+        ...entry,
+        attempts: entry.attempts - 1,
+        nextRetryAtMs: this.#now(),
+        recovery: { ...entry.recovery, lifecycle: 'scheduled' },
+      },
+      receipt.operationId,
+    );
   }
 
   restoreScheduledAfterProbe(operationId: string, scheduled: RecoveryEpisode): void {

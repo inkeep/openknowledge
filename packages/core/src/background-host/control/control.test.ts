@@ -620,6 +620,61 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
     expect(outcomes).toEqual(['lost']);
   });
 
+  test('a client without large folder states keeps its connection after a large reply and event', async () => {
+    const host = await start({
+      'folder-states': () => ['x'.repeat(CONTROL_MAX_FRAME_BYTES)],
+      status: () => ({ projects: 0 }),
+    });
+    const peer = await raw();
+    peer.send({ id: 1, kind: 'hello', params: { protocol: 4, client: 'cli' } });
+    expect(await peer.next()).toMatchObject({ ok: true });
+    peer.send({ id: 2, kind: 'folder-states', params: {} });
+    expect(await peer.next()).toMatchObject({ ok: false, error: { message: 'Reply too large.' } });
+    peer.send({ id: 3, kind: 'subscribe', params: { topics: ['folders'] } });
+    expect(await peer.next()).toMatchObject({ id: 3, ok: true });
+    expect(
+      host.publish('folders', {
+        kind: 'state',
+        projectUrl: 'https://cloud.test/brain',
+        state: { detail: 'x'.repeat(CONTROL_MAX_FRAME_BYTES) },
+      }),
+    ).toBe(0);
+    expect(await peer.next()).toMatchObject({
+      id: null,
+      ok: false,
+      error: { message: 'Reply too large.' },
+    });
+    peer.send({ id: 4, kind: 'status', params: {} });
+    expect(await peer.next()).toMatchObject({ id: 4, ok: true });
+  });
+
+  test('a folder with hundreds of issues reaches both status and Settings', async () => {
+    const state = {
+      phase: 'downloading',
+      progress: { done: 3, total: 800 },
+      stuck: Array.from({ length: 696 }, (_, i) => ({
+        relPath: `note-${i}.md`,
+        detail: 'x'.repeat(520),
+      })),
+    };
+    const folders = [{ projectUrl: 'https://cloud.test/brain', folder: '/notes', state }];
+    const host = await start({ 'folder-states': () => folders });
+    const client = await connectControlSocket(paths.controlSocketPath, {
+      client: 'app',
+      version: '1',
+    });
+    try {
+      const heard = Promise.withResolvers<unknown>();
+      await client.subscribe(['folders'], (_topic, event) => heard.resolve(event));
+      expect(await client.request('folder-states')).toEqual(folders);
+      const event = { kind: 'state', projectUrl: 'https://cloud.test/brain', state };
+      expect(host.publish('folders', event)).toBe(1);
+      expect(await heard.promise).toEqual(event);
+    } finally {
+      client.close();
+    }
+  });
+
   test('a reply over the frame limit reaches the client as a refusal and is logged with the request it answered', async () => {
     const logged: string[] = [];
     server = await serveControlSocket(paths, {
@@ -721,7 +776,12 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
 describe.runIf(process.platform !== 'win32')('brain names on the control socket', () => {
   const BRAIN_ID = '0f8b5a52-9c1e-4d2a-8f00-5b2a3c4d5e6f';
   const URL_OF_BRAIN = 'https://cloud.example/brains/b1';
-  const currentHello = { protocol: CONTROL_PROTOCOL_VERSION, client: 'app', version: '1' };
+  const currentHello = {
+    protocol: CONTROL_PROTOCOL_VERSION,
+    client: 'app',
+    version: '1',
+    largeFolderStates: true,
+  };
 
   async function greeted(params: Record<string, unknown>) {
     const wire = await raw();
@@ -815,7 +875,12 @@ describe.runIf(process.platform !== 'win32')('brain names on the control socket'
     expect(frames).toEqual([
       {
         kind: 'hello',
-        params: { protocol: CONTROL_PROTOCOL_VERSION, client: 'app', version: '1' },
+        params: {
+          protocol: CONTROL_PROTOCOL_VERSION,
+          client: 'app',
+          version: '1',
+          largeFolderStates: true,
+        },
       },
       {
         kind: 'start-brain-server',

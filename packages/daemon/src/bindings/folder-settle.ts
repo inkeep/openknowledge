@@ -57,7 +57,7 @@ export async function settleFolderPass(
   }
   let quietChecked = false;
   for (;;) {
-    const before = settlingGeneration(manager.syncPassState(brainUrl));
+    const before = manager.syncPassState(brainUrl);
     const scanned = await manager.rescan(brainUrl);
     let state = manager.syncPassState(brainUrl);
     let outcome: FolderSyncOutcome =
@@ -71,14 +71,10 @@ export async function settleFolderPass(
       outcome = state === null ? { kind: 'progressing' } : classifyFolderState(state);
     }
     if (outcome.kind === 'blocked') return { outcome, state };
-    if (!scanned) {
-      if (over()) return { outcome: { kind: 'progressing' }, state };
-      await nextState();
-      continue;
-    }
-    if (waited || settlingGeneration(state) !== before) {
+    if (!scanned || waited || settlingGeneration(state) !== settlingGeneration(before)) {
       quietChecked = false;
       if (over()) return { outcome: { kind: 'progressing' }, state };
+      if (!scanned && !waited && before?.phase === state?.phase) await nextState();
       continue;
     }
     if (quietChecked) return { outcome, state };

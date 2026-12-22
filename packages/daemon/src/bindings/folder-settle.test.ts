@@ -155,6 +155,45 @@ test('a pass with too little time left for the quiet window answers that it is s
   expect(fake.scans).toBe(1);
 });
 
+test.each(['during', 'after'])(
+  'a download finishing %s an unavailable rescan needs no further notification',
+  async (when) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], fakeNodeBuiltins: true });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    let state = folderState({ phase: 'downloading', progress: { done: 1, total: 2 } });
+    const ready = folderState({});
+    const rescan = vi.fn(async () => {
+      if (state === ready) return true;
+      if (when === 'during') state = ready;
+      return false;
+    });
+    const manager: SettlingManager = {
+      syncPassState: () => state,
+      rescan,
+      onState: (listener) => {
+        if (state === ready) return () => undefined;
+        const timer = setTimeout(() => {
+          state = ready;
+          listener({ projectUrl: BRAIN_URL, state });
+        }, 100);
+        return () => clearTimeout(timer);
+      },
+    };
+    const deadline = Date.now() + 50_000;
+    const answer = settleFolderPass(manager, BRAIN_URL, {
+      deadline,
+      signal: new AbortController().signal,
+      quietMs: 1000,
+    });
+    await vi.runAllTimersAsync();
+    expect(await answer).toEqual({ outcome: { kind: 'settled' }, state: ready });
+    expect(rescan).toHaveBeenCalledTimes(3);
+    expect(Date.now()).toBeLessThan(deadline);
+  },
+);
+
 test('an up-to-date folder whose rescan did not run is not counted as synced', async () => {
   const fake = manager(folderState({}), false);
   expect((await pass(fake)).outcome).toEqual({ kind: 'progressing' });

@@ -46,6 +46,7 @@ export { CONTROL_ERROR_CODES, ControlError, type ControlErrorCode } from './cont
 export const CONTROL_PROTOCOL_VERSION = 4;
 const CONTROL_MIN_PROTOCOL_VERSION = 4;
 export const CONTROL_MAX_FRAME_BYTES = 256 * 1024;
+const MAX_FOLDER_STATE_BYTES = 4 * 1024 * 1024;
 
 const CLIENT_KINDS = ['app', 'cli', 'tray', 'pipe'] as const;
 export type ControlClientKind = (typeof CLIENT_KINDS)[number];
@@ -162,7 +163,12 @@ function shown(value: unknown): string {
   return text.length > SHOWN_VALUE_MAX ? `${text.slice(0, SHOWN_VALUE_MAX)}…` : text;
 }
 
-function readLines(socket: Socket, onLine: (line: string) => void, onOverflow: () => void): void {
+function readLines(
+  socket: Socket,
+  onLine: (line: string) => void,
+  onOverflow: () => void,
+  maxBytes = CONTROL_MAX_FRAME_BYTES,
+): void {
   let pending = Buffer.alloc(0);
   socket.on('data', (chunk: Buffer) => {
     pending = Buffer.concat([pending, chunk]);
@@ -173,7 +179,7 @@ function readLines(socket: Socket, onLine: (line: string) => void, onOverflow: (
       if (line.trim().length > 0) onLine(line);
       newline = pending.indexOf(10);
     }
-    if (pending.length > CONTROL_MAX_FRAME_BYTES) onOverflow();
+    if (pending.length > maxBytes) onOverflow();
   });
 }
 
@@ -195,11 +201,12 @@ function writeLine(
   frame: ControlFrame,
   written?: (outcome: WriteOutcome) => void,
   flushed?: (error?: Error | null) => void,
+  maxBytes = CONTROL_MAX_FRAME_BYTES,
 ): void {
   if (socket.destroyed) return;
   const line = frameLine(frame);
   const bytes = Buffer.byteLength(line);
-  const refused = bytes > CONTROL_MAX_FRAME_BYTES;
+  const refused = bytes > maxBytes;
   if (refused)
     socket.write(
       `${JSON.stringify(errorReply('id' in frame ? frame.id : null, 'failed', 'Reply too large.'))}\n`,
@@ -258,6 +265,7 @@ export async function serveControlSocket(
     };
     readonly topics: Set<ControlTopic>;
     greeted: boolean;
+    folderStateBytes: number;
     readonly asks: Map<string, (value: unknown) => void>;
   }
 
@@ -268,6 +276,7 @@ export async function serveControlSocket(
     const state: ConnectionState = {
       topics,
       greeted: false,
+      folderStateBytes: CONTROL_MAX_FRAME_BYTES,
       asks,
       connection: {
         id: nextConnectionId++,
@@ -353,6 +362,8 @@ export async function serveControlSocket(
         );
       state.connection.client = params.client;
       if (typeof params.version === 'string') state.connection.version = params.version;
+      state.folderStateBytes =
+        params.largeFolderStates === true ? MAX_FOLDER_STATE_BYTES : CONTROL_MAX_FRAME_BYTES;
       state.greeted = true;
       return writeLine(socket, {
         id,
@@ -404,6 +415,7 @@ export async function serveControlSocket(
           progress: brainProgress(operation, progress, true),
         }),
       );
+      const maxBytes = kind === 'folder-states' ? state.folderStateBytes : CONTROL_MAX_FRAME_BYTES;
       writeLine(
         socket,
         { id, ok: true, result: brainReply(operation, result ?? null, true) },
@@ -415,11 +427,12 @@ export async function serveControlSocket(
           }
           if (!oversized.has(kind))
             options.log?.(
-              `control reply to ${kind} is ${bytes} bytes, over the ${CONTROL_MAX_FRAME_BYTES}-byte limit; the client was sent "Reply too large." instead, and later replies to ${kind} that are too large are not logged until one fits`,
+              `control reply to ${kind} is ${bytes} bytes, over the ${maxBytes}-byte limit; the client was sent "Reply too large." instead, and later replies to ${kind} that are too large are not logged until one fits`,
             );
           oversized.add(kind);
         },
         answered,
+        maxBytes,
       );
     } catch (error) {
       if (error instanceof EarlierBrainNameError)
@@ -476,9 +489,17 @@ export async function serveControlSocket(
       let written = 0;
       for (const [socket, state] of live)
         if (state.greeted && state.topics.has(topic))
-          writeLine(socket, { topic, event: brainEvent(topic, event, true) }, ({ refused }) => {
-            if (!refused) written += 1;
-          });
+          writeLine(
+            socket,
+            { topic, event: brainEvent(topic, event, true) },
+            ({ refused }) => {
+              if (!refused) written += 1;
+            },
+            undefined,
+            topic === 'folders' && event.kind === 'state'
+              ? state.folderStateBytes
+              : CONTROL_MAX_FRAME_BYTES,
+          );
       return written;
     },
     connections: () => [...live.values()].map((state) => state.connection),
@@ -652,6 +673,7 @@ async function connectAtProtocol(
       }
     },
     () => socket.destroy(),
+    MAX_FOLDER_STATE_BYTES,
   );
 
   const request = (
@@ -711,6 +733,7 @@ async function connectAtProtocol(
   const greeting = await Promise.race([
     request('hello', {
       protocol,
+      largeFolderStates: true,
       client: options.client,
       version: options.version,
     }),

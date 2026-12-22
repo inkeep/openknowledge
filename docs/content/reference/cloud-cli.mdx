@@ -274,7 +274,7 @@ When the app and icon are off, `status` and `off` still work. Other `folder-sync
 | `sync` | `off` means no link. Check `next` for the command to connect one. |
 | `running` | For `sync: "on"`, `false` means sync isn't running. `syncState`, `safety` and `review` are then `null`. |
 | `problem` | Damaged or outdated sync records. Follow `steps`. Check `originalFolder` and `backup` before replacing anything. |
-| `syncState` | `null` means unavailable. For `readable: false`, update OpenKnowledge. Otherwise inspect `phase`, `pending`, `stuck` and `unreadableStuck`. |
+| `syncState` | `null` means unavailable. For `readable: false`, update OpenKnowledge. Otherwise inspect `phase`, `pending`, `stuck` and `unreadableStuck`. During `starting`, optional `progress` counts documents checked for recovery. During `downloading`, optional `progress.done` and `progress.total` count available and eligible files, including attachments. The count can stay one short while the daemon checks Cloud again. It removes `progress` once it confirms delivery. Check `phase` and the issue lists instead of waiting for the counts to match. |
 | `pending` | Changes waiting in either direction. The initial count can be an estimate. Zero doesn't rule out stopped files. |
 | `stuck` | Affected paths with `reason`, `detail` and `retry`. Retry states are `retrying`, `needs-you`, `stays-local` and `stopped`. |
 | `unreadableStuck` | Entries the CLI couldn't read and left out of `stuck`. |

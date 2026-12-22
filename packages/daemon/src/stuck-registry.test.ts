@@ -264,6 +264,44 @@ describe('StuckRegistry', () => {
     expect(episode?.evidence.initiatedBy).toBeUndefined();
   });
 
+  test('reopening a download interrupted during a retry preserves the original failure and its budget', () => {
+    const registry = build();
+    const start = (operationId: string) =>
+      custody.startOriginalOperation({
+        ...key('note'),
+        accountId: 'account',
+        bindingId: 'binding',
+        operationId,
+        incidentId: 'incident',
+        origin: 'cloud-appearance',
+        evidence: unknownRecoveryEvidence(),
+        startedAtMs: now,
+        deadlineAtMs: now + 10_000,
+        maxAttempts: 3,
+      });
+    start('download');
+    registry.mark({
+      docId: 'note',
+      relPath: 'note.md',
+      reason: 'unreachable',
+      owner: 'system',
+      originalOperationId: 'download',
+    });
+    now += 100;
+    const { receipt } = start('retry');
+    const restarted = build();
+    restarted.hydrate();
+    restarted.resumeInterruptedDownload(receipt);
+    expect(restarted.dueForRetry(1)).toMatchObject([
+      { docId: 'note', reason: 'unreachable', attempts: 1 },
+    ]);
+    expect(custody.unsettledRecoveryOperations(WORKSPACE)).toEqual([]);
+    expect(custody.readRecoveryEpisode(key('note'))).toMatchObject({
+      attempts: 1,
+      lifecycle: 'scheduled',
+    });
+  });
+
   test('a cloud operation retried inside an incident a local edit started keeps the local edit as its cause', () => {
     const registry = build();
     const operation = (operationId: string, origin: string) =>

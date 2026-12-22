@@ -28,6 +28,7 @@ import {
   type FolderWatcherHandle,
   type RawEventKind,
   startFolderWatcherWithBackend,
+  VERIFIED_DOWNLOAD,
   type WatcherIntake,
 } from './folder-watcher.ts';
 import { nameRouter } from './lane.ts';
@@ -1181,6 +1182,33 @@ describe('startFolderWatcher', () => {
     const token = intake.signalled[0]?.token;
     await waitFor(() => intake.settled.length === 1);
     expect(intake.settled).toEqual([{ token, verdict: 'relevant' }]);
+  });
+
+  test('verified downloads leave room for edits in the watcher queue', async () => {
+    const intake = recordingIntake();
+    const signal = intake.signal.bind(intake);
+    let echo = true;
+    intake.signal = (kind, path) => (echo ? VERIFIED_DOWNLOAD : signal(kind, path));
+    const files: string[] = [];
+    const { watcher } = await scriptedIntake({
+      intake,
+      maxPendingPaths: 1,
+      onBatch: (batch) => {
+        for (const event of batch) {
+          if (event.kind === 'change' || event.kind === 'add') files.push(event.content);
+        }
+      },
+    });
+    for (const path of ['first.md', 'second.md']) {
+      writeFileSync(join(folder, path), 'cloud');
+      watcher.emit('add', join(folder, path));
+    }
+    echo = false;
+    writeFileSync(join(folder, 'first.md'), 'local');
+    watcher.emit('change', join(folder, 'first.md'));
+    await waitFor(() => files.length > 0);
+    expect(files).toEqual(['local']);
+    expect(intake.overflows).toBe(0);
   });
 
   test('every raw event signals the intake synchronously, before any read or batch', async () => {

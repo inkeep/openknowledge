@@ -100,3 +100,9 @@ test('a credentials file kept on this computer neither raises nor hides what els
     }).phase,
   ).toBe('needs-attention');
 });
+
+test('an offline folder resumes showing its available files on reconnect', () => {
+  const download = { ...settled, progress: { done: 2, total: 3 }, stuck: [] };
+  expect(derivePhase({ ...download, reachable: false }).phase).toBe('offline');
+  expect(derivePhase(download).phase).toBe('downloading');
+});

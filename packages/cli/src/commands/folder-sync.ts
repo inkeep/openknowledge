@@ -7,6 +7,7 @@ import {
 import {
   CLOUD_FOLDER_COMMAND_FAILURE_REASONS,
   CLOUD_FOLDER_UPLOAD_RECHECK_RESULTS,
+  type CloudFolderProgress,
   type CloudFolderRecoveryLifecycle,
   type CloudFolderStuckOwner,
   type CloudFolderStuckReason,
@@ -111,6 +112,7 @@ export type FolderSyncState =
   | {
       readonly readable: true;
       readonly phase: string;
+      readonly progress?: CloudFolderProgress;
       readonly pending: number;
       readonly stuck: readonly FolderSyncStuckFile[];
       readonly unreadableStuck: number;
@@ -596,6 +598,7 @@ function syncStateJson(state: FolderSyncState | undefined) {
   return {
     readable: true,
     phase: state.phase,
+    ...(state.progress && { progress: state.progress }),
     pending: state.pending,
     stuck: state.stuck.map((file) => {
       const retry = stuckRetry(file);
@@ -611,6 +614,20 @@ function syncStateJson(state: FolderSyncState | undefined) {
   };
 }
 
+export function folderSyncProgress({
+  phase,
+  progress,
+}: {
+  phase: string;
+  progress?: CloudFolderProgress | null;
+}): string | null {
+  if (phase === 'starting')
+    return progress == null ? 'finding files' : `checking ${progress.done} of ${progress.total}`;
+  if (phase === 'downloading' && progress != null)
+    return `${progress.done} of ${progress.total} ${progress.total === 1 ? 'file' : 'files'} available`;
+  return null;
+}
+
 function syncStateText(state: FolderSyncState | undefined, brainUrl: string): string[] {
   if (state === undefined) return [];
   if (!state.readable)
@@ -618,9 +635,12 @@ function syncStateText(state: FolderSyncState | undefined, brainUrl: string): st
       `Sync: unknown; the background process reported a sync state this CLI cannot read. Update ${brainCliProduct().productName}.`,
     ];
   const lines = [
-    state.pending === 0
-      ? `Sync: ${state.phase}`
-      : `Sync: ${state.phase}, ${state.pending} ${state.pending === 1 ? 'file waits' : 'files wait'} to sync`,
+    `Sync: ${
+      folderSyncProgress(state) ??
+      (state.pending === 0
+        ? state.phase
+        : `${state.phase}, ${state.pending} ${state.pending === 1 ? 'file waits' : 'files wait'} to sync`)
+    }`,
   ];
   const stuck = state.stuck.length + state.unreadableStuck;
   if (stuck === 0) return lines;

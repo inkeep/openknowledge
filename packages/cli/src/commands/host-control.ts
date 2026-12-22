@@ -302,6 +302,7 @@ const stuckFileSchema = z.object({
 const folderStateSchema = z.object({
   automaticRecovery: z.unknown().optional(),
   phase: z.string(),
+  progress: z.object({ done: z.number(), total: z.number() }).nullish(),
   pauseReason: z.string().nullable().optional(),
   syncStateBackup: z.string().optional(),
   pending: z.number(),
@@ -329,6 +330,8 @@ function readFolderState(state: unknown): FolderSyncState | undefined {
   return {
     readable: true,
     phase: parsed.data.phase,
+    ...((parsed.data.phase === 'starting' || parsed.data.phase === 'downloading') &&
+      parsed.data.progress && { progress: parsed.data.progress }),
     pending: parsed.data.pending,
     stuck,
     unreadableStuck: parsed.data.stuck.length - stuck.length,

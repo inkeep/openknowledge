@@ -308,6 +308,11 @@ export interface FolderSyncApi {
     from: FolderSyncBindingIdentity,
     clientBindingId: string,
   ): Promise<FolderSyncReplacement>;
+  documentPages(
+    identity: FolderSyncBindingIdentity,
+    paths: readonly string[],
+    signal: AbortSignal,
+  ): AsyncIterable<readonly FolderSyncSnapshotEntry[]>;
   snapshot(
     identity: FolderSyncBindingIdentity,
     subjects: readonly FolderSyncSnapshotSubject[],
@@ -435,36 +440,36 @@ export function createFolderSyncApi(serverUrl: string, transport?: DaemonTranspo
     headers: () => traceHeaders({}),
   });
 
-  const readSnapshot = async (
+  async function* pages(
     identity: FolderSyncBindingIdentity,
     subjects: readonly FolderSyncSnapshotSubject[],
     renames: readonly FolderSyncSnapshotRename[],
-  ): Promise<FolderSyncSnapshot> => {
-    const entries: FolderSyncSnapshotEntry[] = [];
-    const dependencies: FolderSyncRenameDependency[] = [];
+    signal?: AbortSignal,
+  ): AsyncGenerator<FolderSyncSnapshot> {
     let cursor: string | undefined;
     let snapshotId: string | null = null;
     for (;;) {
       const page = await call('snapshot', () =>
-        procedures.bindings.snapshot.get({
-          brainId,
-          bindingId: identity.bindingId,
-          incarnationId: identity.incarnationId,
-          subjects: [...subjects],
-          renames: [...renames],
-          ...(cursor === undefined ? {} : { cursor }),
-        }),
+        procedures.bindings.snapshot.get(
+          {
+            brainId,
+            bindingId: identity.bindingId,
+            incarnationId: identity.incarnationId,
+            subjects: [...subjects],
+            renames: [...renames],
+            ...(cursor === undefined ? {} : { cursor }),
+          },
+          signal === undefined ? {} : { signal },
+        ),
       );
       if (snapshotId !== null && page.id !== snapshotId)
         throw new FolderSyncCallError('snapshot', { kind: 'malformed' });
       snapshotId = page.id;
-      entries.push(...knownRows(page.entries));
-      dependencies.push(...knownRows(page.dependencies));
+      yield { entries: knownRows(page.entries), dependencies: knownRows(page.dependencies) };
       if (page.page.kind === 'complete') break;
       cursor = page.page.cursor;
     }
-    return { entries, dependencies };
-  };
+  }
 
   return {
     projectId: brainId,
@@ -492,20 +497,33 @@ export function createFolderSyncApi(serverUrl: string, transport?: DaemonTranspo
           clientBindingId,
         }),
       ),
+    async *documentPages(identity, paths, signal) {
+      let base = 0;
+      for (const chunk of chunks(paths, FOLDER_SYNC_LIMITS.snapshotSubjects)) {
+        const subjects = chunk.map((path) => ({
+          kind: 'path' as const,
+          path: path.normalize('NFC'),
+        }));
+        for await (const page of pages(identity, subjects, [], signal)) {
+          yield page.entries.map((entry) => ({ ...entry, index: base + entry.index }));
+        }
+        base += chunk.length;
+      }
+    },
     async snapshot(identity, subjects, renames = []) {
       const entries: FolderSyncSnapshotEntry[] = [];
       const dependencies: FolderSyncRenameDependency[] = [];
       let base = 0;
       for (const chunk of chunks(subjects, FOLDER_SYNC_LIMITS.snapshotSubjects)) {
-        const read = await readSnapshot(identity, chunk, []);
-        for (const entry of read.entries) entries.push({ ...entry, index: entry.index + base });
+        for await (const read of pages(identity, chunk, []))
+          for (const entry of read.entries) entries.push({ ...entry, index: entry.index + base });
         base += chunk.length;
       }
       base = 0;
       for (const chunk of chunks(renames, FOLDER_SYNC_LIMITS.snapshotRenames)) {
-        const read = await readSnapshot(identity, [], chunk);
-        for (const dependency of read.dependencies)
-          dependencies.push({ ...dependency, index: dependency.index + base });
+        for await (const read of pages(identity, [], chunk))
+          for (const dependency of read.dependencies)
+            dependencies.push({ ...dependency, index: dependency.index + base });
         base += chunk.length;
       }
       return { entries, dependencies };

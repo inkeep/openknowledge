@@ -23,6 +23,9 @@ export function negotiatedFolderSync(): FolderSyncProtocolConfig {
     }),
     discardUpload: unanswered,
     replaceBinding: unanswered,
+    documentPages() {
+      throw new Error('this Cloud answers only folder sync negotiation');
+    },
     snapshot: unanswered,
     registerBatch: unanswered,
     stageBatch: unanswered,

@@ -707,6 +707,9 @@ msgstr "تمت الموافقة على {domain}"
 msgid "{domain} removed"
 msgstr "تمت إزالة {domain}"
 
+msgid "{done} of {total, plural, one {# file} other {# files}} available"
+msgstr "يتوفر {done} من أصل {total, plural, zero {# ملف} one {ملف واحد} two {ملفين} few {# ملفات} many {# ملفًا} other {# ملف}}"
+
 msgid "{done} of {total}"
 msgstr "{done} من {total}"
 
@@ -6041,9 +6044,6 @@ msgstr "جارٍ التنزيل"
 msgid "Downloading {0} {1}…"
 msgstr "يجري تنزيل {0} {1}…"
 
-msgid "Downloading {done} of {total}"
-msgstr "جارٍ تنزيل {done} من {total}"
-
 msgid "Downloading Slidev (about <0>{downloadMB} MB</0>)"
 msgstr "جارٍ تنزيل Slidev (نحو <0>{downloadMB} MB</0>)"
 
@@ -6947,6 +6947,9 @@ msgstr "البحث عن التطابق السابق"
 
 msgid "Finding a folder"
 msgstr "جارٍ البحث عن مجلد"
+
+msgid "Finding files"
+msgstr "جارٍ البحث عن الملفات"
 
 msgid "Finding Markdown files"
 msgstr "جارٍ البحث عن ملفات Markdown"

@@ -357,6 +357,7 @@ export interface AssetLaneConfig {
   readonly notice: (reason: AssetNoticeReason, relPath: RelPath, detail: string | null) => void;
   readonly surface: AssetSurface;
   readonly schedule: (fn: () => Promise<void>) => Promise<void>;
+  readonly downloaded?: (assetId: AssetId) => void;
   readonly emit: (event: AssetLaneEvent) => void;
   readonly health: AssetLaneHealth;
   readonly logger?: DaemonLogger;
@@ -1096,6 +1097,7 @@ function settledView(settlements: readonly AssetSettlement[]): SettledView {
 
 function sameObservation(a: AssetObservation, b: AssetObservation | undefined): boolean {
   if (b === undefined || a.relPath !== b.relPath) return false;
+  if (a.state.kind === 'absent' && b.state.kind === 'absent') return true;
   if (a.state.kind !== 'present' || b.state.kind !== 'present') return false;
   const [x, y] = [a.state.digest, b.state.digest];
   return (
@@ -1156,6 +1158,7 @@ export class AssetLane {
   readonly #notice: AssetLaneConfig['notice'];
   readonly #surface: AssetSurface;
   readonly #schedule: AssetLaneConfig['schedule'];
+  readonly #downloaded: AssetLaneConfig['downloaded'];
   readonly #emit: AssetLaneConfig['emit'];
   readonly #health: AssetLaneHealth;
   readonly #log: DaemonLogger;
@@ -1281,6 +1284,7 @@ export class AssetLane {
     this.#notice = config.notice;
     this.#surface = config.surface;
     this.#schedule = config.schedule;
+    this.#downloaded = config.downloaded;
     this.#emit = config.emit;
     this.#health = config.health;
     this.#log = config.logger ?? createDaemonLogger('asset-lane');
@@ -2035,7 +2039,7 @@ export class AssetLane {
       const settled = settledView(settlements);
       const docClaimed = this.#docClaimed();
       this.#yieldToDocuments(scope, docClaimed, settled);
-      const unverified = this.#reusableWaits(manifest.records, settled, holds);
+      const unverified = this.#reusableWaits(manifest.records, settled, holds, scope);
       for (const fold of unverified.keys()) scope.delete(fold);
       const touched = new Set(this.#touched);
       this.#dirty.clear();
@@ -2084,7 +2088,8 @@ export class AssetLane {
       }
       this.#rememberWaits(disk, settled);
       const { launched, capped } = await this.#execute(plan, disk);
-      for (const fold of [...scope.keys(), ...disk.keys()]) {
+      for (const fold of new Set([...scope.keys(), ...disk.keys()])) {
+        if (unverified.has(fold)) continue;
         if (disk.get(fold)?.state.kind === 'present') this.#seenAbsent.delete(fold);
         else this.#seenAbsent.set(fold, this.#custodyVersion(fold));
       }
@@ -2875,19 +2880,36 @@ export class AssetLane {
     records: readonly AssetRecord[],
     settled: SettledView,
     holds: readonly AssetHold[],
+    scope: ReadonlyMap<PathFold, RelPath>,
   ): Map<PathFold, AssetObservation> {
     const reusable = new Map<PathFold, AssetObservation>();
-    if (this.#fullScope) return reusable;
+    if (this.#fullScope) {
+      if (
+        this.#mode === 'two-way' &&
+        scope.size > this.#budget.downloads.count &&
+        this.#dirty.size === 0 &&
+        this.#watching.size === 0 &&
+        this.#uploadRows.size === 0 &&
+        settled.ids.size === 0 &&
+        holds.length === 0
+      ) {
+        for (const [fold, relPath] of scope) {
+          reusable.set(fold, { fold, relPath, state: { kind: 'absent', absentForMs: 0 } });
+        }
+      }
+      return reusable;
+    }
     const recordFolds = new Set(records.map((record) => pathFold(record.path)));
     const heldFolds = new Set(holds.map((hold) => pathFold(hold.relPath)));
     for (const [fold, observation] of this.#waits) {
       if (
-        this.#watching.get(fold) !== observation.relPath ||
+        (observation.state.kind === 'absent'
+          ? scope.get(fold) !== observation.relPath || !recordFolds.has(fold)
+          : this.#watching.get(fold) !== observation.relPath || recordFolds.has(fold)) ||
         this.#dirty.has(fold) ||
         this.#touched.has(fold) ||
         settled.byFold.has(fold) ||
         this.#uploadRows.has(fold) ||
-        recordFolds.has(fold) ||
         heldFolds.has(fold) ||
         this.#formTwins.has(fold) ||
         this.#nudged.has(fold) ||
@@ -2905,6 +2927,10 @@ export class AssetLane {
 
   #rememberWaits(disk: ReadonlyMap<PathFold, AssetObservation>, settled: SettledView): void {
     this.#waits.clear();
+    for (const [fold, observation] of disk) {
+      if (observation.state.kind === 'absent' && !settled.byFold.has(fold))
+        this.#waits.set(fold, observation);
+    }
     for (const [fold, relPath] of this.#watching) {
       const observation = disk.get(fold);
       if (
@@ -3943,6 +3969,7 @@ export class AssetLane {
         crossWith(this.#require('baseline-advance', { relPath: action.row.relPath }), () =>
           this.#custody.settle(this.#ws, action.row),
         );
+        this.#downloaded?.(action.row.assetId);
         if (prior !== null && prior.relPathFold !== action.row.relPathFold) {
           const followed = this.#links.retarget(
             this.#custody.linksOf(this.#ws, prior.relPathFold),
@@ -4839,6 +4866,7 @@ export class AssetLane {
     }
     this.#custody.confirm(this.#ws, record.assetId, hints);
     this.#retireRefusals({ kind: 'asset', assetId: record.assetId });
+    this.#downloaded?.(record.assetId);
     countAssetEvent('materialized');
     this.#reportRestoredDeletion(record.assetId, record.path);
   }
@@ -4897,6 +4925,7 @@ export class AssetLane {
     });
     this.#digests.delete(pathFold(at));
     this.#retireRefusals({ kind: 'asset', assetId: record.assetId });
+    this.#downloaded?.(record.assetId);
     countAssetEvent('materialized');
   }
 
@@ -5031,6 +5060,7 @@ export class AssetLane {
     });
     this.#reportSettled({ relPath: at }, at);
     this.#retireRefusals({ kind: 'asset', assetId: record.assetId });
+    this.#downloaded?.(record.assetId);
     countAssetEvent('materialized');
   }
 

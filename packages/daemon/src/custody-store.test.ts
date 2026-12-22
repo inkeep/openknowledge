@@ -7,6 +7,7 @@ import type { AssetId, PathFold, RelPath, Sha256Hex } from './asset-model.ts';
 import type { DocKey, OrderedCommitStep, PendingOp, Settlement } from './custody-store.ts';
 import {
   CustodyStore,
+  EMPTY_REPLICA_UPDATE,
   MAX_CONFLICTS_PER_DOC,
   MAX_NOTICES_PER_WORKSPACE,
   MAX_TOMBSTONES_PER_WORKSPACE,
@@ -256,6 +257,9 @@ describe('CustodyStore', () => {
       } finally {
         raw.close();
       }
+      const recovery = store.publicationsForRecovery(KEY.workspaceId);
+      expect(recovery.next()).toEqual({ done: false, value: { key: KEY, record: valid } });
+      expect(() => recovery.next()).toThrow(corruptKey.docId);
       let decodedFailure: unknown;
       try {
         store.readPublication(corruptKey);
@@ -291,9 +295,44 @@ describe('CustodyStore', () => {
     store.writePublication(otherKey, { ...record, relPath: 'other.md' });
     expect(store.listPublications(KEY.workspaceId)).toEqual([{ key: KEY, record }]);
     expect(store.listPublications('missing-workspace')).toEqual([]);
+    expect([...store.publicationsForRecovery(KEY.workspaceId)]).toEqual([{ key: KEY, record }]);
     expect(store.readPublication(KEY)).toEqual(record);
     expect(store.readPublication(otherKey)).toEqual({ ...record, relPath: 'other.md' });
   });
+
+  test('a failed download can release only its own empty reservation', () => {
+    const store = track();
+    const mapping = { relPath: 'renamed.md', contentHash: null };
+    const pending = settlement({ seq: 1, mapping, replicaUpdate: EMPTY_REPLICA_UPDATE });
+    store.commitReplicaPhase(pending);
+    const sibling = { ...KEY, docId: 'sibling' };
+    const otherMapping = { relPath: 'different.md', contentHash: null };
+    store.commitReplicaPhase({ ...pending, key: sibling, mapping: otherMapping });
+    expect(store.releaseDownloadReservation(KEY, 'different.md')).toBe(false);
+    expect(store.readMapping(KEY)).toMatchObject(mapping);
+    expect(store.releaseDownloadReservation(KEY, mapping.relPath)).toBe(true);
+    expect(store.readMapping(KEY)).toBeNull();
+    expect(store.readReplica(KEY)?.updateBytes).toEqual(EMPTY_REPLICA_UPDATE);
+    expect(store.readMapping(sibling)).toMatchObject(otherMapping);
+  });
+
+  test.each(['publication', 'local changes', 'base'])(
+    'download retry preserves a mapping with %s',
+    (retained) => {
+      const store = track();
+      const mapping = { relPath: 'renamed.md', contentHash: null };
+      const pending = settlement({
+        seq: 1,
+        mapping,
+        replicaUpdate: retained === 'local changes' ? bytes(3) : EMPTY_REPLICA_UPDATE,
+      });
+      if (retained === 'base') store.commit(pending);
+      else store.commitReplicaPhase(pending);
+      if (retained === 'publication') store.writePublication(KEY, publication());
+      expect(store.releaseDownloadReservation(KEY, mapping.relPath)).toBe(false);
+      expect(store.readMapping(KEY)).toMatchObject(mapping);
+    },
+  );
 
   test('the custody database runs in WAL mode', () => {
     track();

@@ -322,7 +322,7 @@ export function folderProgressLabel(state: CloudFolderState, work: FolderLinkWor
   switch (work) {
     case 'starting': {
       const progress = state.progress;
-      if (progress === null) return null;
+      if (progress === null) return state.lastSyncedAt === null ? t`Finding files` : null;
       const done = progress.done;
       const total = progress.total;
       return t`Checking ${done} of ${total}`;
@@ -332,7 +332,7 @@ export function folderProgressLabel(state: CloudFolderState, work: FolderLinkWor
       if (progress === null) return null;
       const done = progress.done;
       const total = progress.total;
-      return t`Downloading ${done} of ${total}`;
+      return t`${done} of ${plural(total, { one: '# file', other: '# files' })} available`;
     }
     case 'syncing': {
       const pending = state.pending;

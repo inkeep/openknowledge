@@ -770,6 +770,7 @@ export class CustodyStore {
       this.#putRecoveryEpisode({
         ...episode,
         lifecycle: 'completed',
+        attempts: receipt.origin === 'cloud-appearance' ? episode.attempts - 1 : episode.attempts,
         nextDueAtMs: null,
         outcome: 'prerequisite',
       });
@@ -1156,6 +1157,22 @@ export class CustodyStore {
     return row === undefined ? null : decodePublication(reqBytes(row.payload));
   }
 
+  *publicationsForRecovery(
+    workspaceId: string,
+  ): Generator<{ key: DocKey; record: PublicationRecord }, void> {
+    for (const key of this.#pendingKeys(workspaceId, PUBLICATION_OP_ID)) {
+      let record: PublicationRecord | null;
+      try {
+        record = this.readPublication(key);
+      } catch (error) {
+        throw new Error(`Cannot decode publication custody for document '${key.docId}'`, {
+          cause: error,
+        });
+      }
+      if (record !== null) yield { key, record };
+    }
+  }
+
   listPublications(workspaceId: string): { key: DocKey; record: PublicationRecord }[] {
     return this.#prep(
       'SELECT doc_id, payload FROM pending_op WHERE workspace_id = ? AND op_id = ? ORDER BY doc_id',
@@ -1259,9 +1276,13 @@ export class CustodyStore {
   }
 
   #openOriginalOperations(key: DocKey): RecoveryOperation[] {
-    return this.unsettledRecoveryOperations(key.workspaceId).filter(
-      (operation) => operation.docId === key.docId && operation.completedAtMs === null,
-    );
+    return this.#prep(`SELECT ${OPERATION_COLUMNS} FROM recovery_operation
+      WHERE completed_at IS NULL AND incident_id = (
+        SELECT incident_id FROM recovery_episode
+        WHERE workspace_id = ? AND doc_id = ? AND lifecycle != 'completed'
+      ) ORDER BY rowid`)
+      .all(key.workspaceId, key.docId)
+      .map((row) => RecoveryOperationSchema.parse(row));
   }
 
   clearPublication(key: DocKey, publicationId: string): boolean {
@@ -1344,10 +1365,14 @@ export class CustodyStore {
   }
 
   listPublicationAbsenceKeys(workspaceId: string): DocKey[] {
+    return this.#pendingKeys(workspaceId, PUBLICATION_ABSENCE_OP_ID);
+  }
+
+  #pendingKeys(workspaceId: string, opId: string): DocKey[] {
     return this.#prep(
       'SELECT doc_id FROM pending_op WHERE workspace_id = ? AND op_id = ? ORDER BY doc_id',
     )
-      .all(workspaceId, PUBLICATION_ABSENCE_OP_ID)
+      .all(workspaceId, opId)
       .map((row) => ({
         workspaceId,
         docId: reqString(row.doc_id),
@@ -1948,6 +1973,24 @@ export class CustodyStore {
       this.readConflicts(key, true).length > 0 ||
       this.readQuarantine(key) !== null
     );
+  }
+
+  releaseDownloadReservation(key: DocKey, relPath: string): boolean {
+    return this.#transaction(() => {
+      if (this.hasBase(key) || this.hasExcludedDownloadRetirementObligation(key)) return false;
+      const replica = this.readReplica(key);
+      if (replica !== null && !equalPublicationBytes(replica.updateBytes, EMPTY_REPLICA_UPDATE))
+        return false;
+      const mapping = this.readMapping(key);
+      if (mapping === null) return true;
+      if (mapping.relPath !== relPath || mapping.contentHash != null || mapping.inode != null)
+        return false;
+      this.#prep('DELETE FROM doc_mapping WHERE workspace_id = ? AND doc_id = ?').run(
+        key.workspaceId,
+        key.docId,
+      );
+      return true;
+    });
   }
 
   hasExcludedDownloadRetirementObligation(key: DocKey): boolean {

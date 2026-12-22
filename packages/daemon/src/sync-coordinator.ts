@@ -38,6 +38,7 @@ import type {
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
   cloudFolderRecoveryCause,
+  cloudFolderStuckStanding,
   cloudFolderStuckStopped,
   isFolderSyncUnregisteredHold,
   REJECTED_ATTACHMENT_CHANGE_DETAIL,
@@ -121,6 +122,7 @@ import {
 } from './asset-lane.ts';
 import {
   type AssetHold,
+  type AssetId,
   type AssetRecord,
   type AssetSettlement,
   cloudEquivalent,
@@ -135,6 +137,7 @@ import {
   isOnInboundFloorPath,
   type ListedUpload,
   type LocalCopy,
+  movedInCloud,
   PATH_EXCLUDED,
   type PathFold,
   parseRelPath,
@@ -154,6 +157,7 @@ import {
   noteOwnAssetWrites,
   type OwnAssetEffects,
 } from './asset-own-effects.ts';
+import { cloudBytesSame } from './asset-plan.ts';
 import {
   type BindingCommandResult,
   BindingSafetyGate,
@@ -387,6 +391,7 @@ import {
   type ObservedDocument,
   type RawEventKind,
   REVIEWED_UNLINK,
+  VERIFIED_DOWNLOAD,
   type WatcherSignal,
 } from './folder-watcher.ts';
 import {
@@ -746,6 +751,11 @@ type MissingCloudDocumentRecovery =
   | { readonly kind: 'renamed' }
   | { readonly kind: 'replaced' }
   | { readonly kind: 'missing' };
+
+type DownloadRetry = {
+  readonly docId: string;
+  outcome: 'waiting' | 'admitted' | 'attempted' | Error;
+};
 
 type AppliedListing = {
   readonly listing: ServerListing;
@@ -1739,6 +1749,7 @@ export class SyncCoordinator {
   >();
   #cloudDiscovery: Promise<CloudNamespaceDiscovery> | null = null;
   #unclosedReceipts = new Map<string, { operationId: string; scheduled: RecoveryEpisode | null }>();
+  #manualDownload: DownloadRetry | null = null;
   #recoveryStartWindow = { openedAtMs: 0, count: 0 };
   readonly #capacityEpoch = randomUUID();
   #capacityReleaseCount = 0;
@@ -1768,6 +1779,16 @@ export class SyncCoordinator {
   #rememberedListing: RememberedListing | null = null;
   #initialScanDone: Promise<void> = Promise.resolve();
   #initialMaterialization = true;
+  #delivery: {
+    pending: Set<string>;
+    needsConfirmation: boolean;
+    firstPage: boolean;
+    total: number;
+    assets: Map<AssetId, AssetRecord>;
+  } | null = null;
+  #assetJobs: (() => Promise<void>)[] | null = null;
+  #wakeAssetWait: (() => void) | null = null;
+
   #bindingClock = 0;
   #lastReadOrder = 0;
   #serverDocPaths: ReadonlySet<string> = new Set();
@@ -2109,7 +2130,25 @@ export class SyncCoordinator {
           detail,
         }),
       surface: { project: (holds, limits) => this.#projectAssetHolds(holds, limits) },
-      schedule: (fn) => this.#enqueue(fn),
+      schedule: (fn) => {
+        if (this.#assetJobs === null) return this.#enqueue(fn);
+        const result = Promise.withResolvers<void>();
+        this.#assetJobs.push(async () => {
+          try {
+            await fn();
+            result.resolve();
+          } catch (error) {
+            result.reject(error);
+          }
+        });
+        this.#wakeAssetWait?.();
+        return result.promise;
+      },
+      downloaded: (id) => {
+        const asset = this.#delivery?.assets.get(id);
+        if (asset !== undefined && this.#assetCurrent(asset))
+          this.#finishDeliveryItem(asset.path, 'available');
+      },
       emit: (event) => {
         if (event.kind === 'upload-status') {
           this.#emit({
@@ -2546,7 +2585,15 @@ export class SyncCoordinator {
     }
     if (event.kind === 'doc-unstuck') this.#followStuckChange();
     this.#deliver(event);
-    if (event.kind === 'doc-stuck') this.#followStuckChange();
+    if (event.kind === 'doc-stuck') {
+      this.#followStuckChange();
+      if (this.#delivery !== null && cloudFolderStuckStanding(event) !== 'retrying') {
+        const path = this.#delivery.pending.has(event.documentPath)
+          ? event.documentPath
+          : event.relPath;
+        this.#finishDeliveryItem(path, 'issue');
+      }
+    }
   }
 
   #deliver(event: DaemonEvent): void {
@@ -3045,7 +3092,7 @@ export class SyncCoordinator {
         return 'compare';
       assertCloudDocumentSize(local.text);
       assertPageGrowth('', local.text);
-      if (!this.#recoveryStartAllowed(this.#clock.now())) return 'wait';
+      if (!this.#recoveryStartAllowed(this.#clock.now(), docId)) return 'wait';
       if (
         uncertain &&
         !this.#custody.confirmInterruptedCreation(
@@ -3721,7 +3768,22 @@ export class SyncCoordinator {
       onAssetTouch: (relPaths, unlinked, signals) =>
         this.#onAssetPaths('watcher', relPaths, unlinked, signals),
       intake: {
-        signal: (kind, relPath) => this.#watchSignal(kind, relPath),
+        signal: (kind, relPath) => {
+          if (
+            this.#delivery !== null &&
+            this.#serverDocPaths.size > 1 &&
+            (kind === 'add' || kind === 'change') &&
+            this.#serverDocPaths.has(relPath) &&
+            posix.basename(relPath) !== '.gitignore'
+          ) {
+            const effect = this.#ownEffects.get(pathFold(relPath));
+            if (effect?.kind === 'landed' && effect.untilMs > Date.now()) {
+              const file = observeFileSync(join(this.#boundFolder, relPath));
+              if (file !== null && sameFileObservation(effect.file, file)) return VERIFIED_DOWNLOAD;
+            }
+          }
+          return this.#watchSignal(kind, relPath);
+        },
         settle: (signals, verdict) => this.#settling.resolve(signals, verdict),
         overflow: () => this.#recoverLostWatcherEvents(),
       },
@@ -4639,7 +4701,7 @@ export class SyncCoordinator {
     this.#maintenanceTimer = setTimeout(() => {
       this.#maintenanceTimer = null;
       void context
-        .with(ROOT_CONTEXT, () => this.#enqueue(() => this.#maintenance()))
+        .with(ROOT_CONTEXT, () => this.#enqueue(() => this.#maintenance('timer')))
         .catch((err) => {
           this.#log.error({ err: asError(err) }, 'the sync maintenance tick failed');
         })
@@ -4649,10 +4711,11 @@ export class SyncCoordinator {
 
   #scheduleReplaceRecheck(absPath: string): void {
     if (this.#stopRequested()) return;
+    const downloading = this.#delivery !== null && this.#serverDocPaths.size > 1;
     const timer = this.#replaceTimers.set(() => {
       this.#replaceRechecks.delete(timer);
       void context
-        .with(ROOT_CONTEXT, () => this.#enqueue(() => this.#recheckReplaced(absPath)))
+        .with(ROOT_CONTEXT, () => this.#enqueue(() => this.#recheckReplaced(absPath, downloading)))
         .catch((err) => {
           this.#log.error({ err: asError(err) }, 'rechecking a replaced file failed');
         });
@@ -4660,9 +4723,16 @@ export class SyncCoordinator {
     this.#replaceRechecks.add(timer);
   }
 
-  async #recheckReplaced(absPath: string): Promise<void> {
+  async #recheckReplaced(absPath: string, downloading: boolean): Promise<void> {
     const relPath = toPosix(relative(this.#boundFolder, absPath));
     if (this.#reviewedDocumentUnchanged(relPath, 'replacement-recheck')) return;
+    if (downloading) {
+      const effect = this.#ownEffects.get(pathFold(relPath));
+      if (effect?.kind === 'landed' && effect.capture === undefined) {
+        const observed = observeFileSync(absPath);
+        if (observed !== null && sameFileObservation(effect.file, observed)) return;
+      }
+    }
     const admission = await this.#admitDocument(relPath);
     if (admission.kind !== 'admitted') return;
     const token = this.#intakeSignal('change', relPath);
@@ -4701,7 +4771,7 @@ export class SyncCoordinator {
     )
       return;
     await this.#settleFencedReplicas();
-    for (const { key, record } of this.#custody.listPublications(this.#workspaceId)) {
+    for (const { key, record } of this.#custody.publicationsForRecovery(this.#workspaceId)) {
       this.#markedThisTurn.clear();
       try {
         await this.#settlePendingPublication(key);
@@ -4767,6 +4837,18 @@ export class SyncCoordinator {
         }
       }
       const incident = this.#stuck.get(receipt.docId);
+      if (
+        !uncertain &&
+        (incident === null || retriesUntilResolved(incident)) &&
+        receipt.origin === 'cloud-appearance' &&
+        receipt.completedAtMs === null &&
+        !this.#custody.hasPublicationAbsence(receipt)
+      ) {
+        if (incident === null)
+          this.#custody.closeOriginalOperation(receipt.operationId, Date.now());
+        else this.#stuck.resumeInterruptedDownload(receipt);
+        continue;
+      }
       if (!uncertain && incident !== null && retriesUntilResolved(incident)) {
         this.#markStuck({
           ...remarkOf(incident, receipt.origin),
@@ -5419,6 +5501,7 @@ export class SyncCoordinator {
     if (!this.#excludedDownloadAllowed(key, relPath)) return;
     if (result.kind === 'occupied') {
       this.#stuck.clearExcludedDownload(key.docId, destination.incidentId);
+      if (this.#delivery?.pending.has(documentPath)) this.#requestReconcile();
       return;
     }
     const mapping = this.#custody.findMappingByPath(this.#workspaceId, relPath);
@@ -5443,6 +5526,7 @@ export class SyncCoordinator {
       }
     });
     this.#stuck.clearExcludedDownload(key.docId, destination.incidentId);
+    if (result.file !== null) this.#finishDeliveryItem(documentPath, 'available');
     this.#emit({
       kind: 'materialized',
       documentPath,
@@ -5642,7 +5726,12 @@ export class SyncCoordinator {
       capturePath === undefined ? null : observeFileSync(join(this.#boundFolder, relPath));
     const effect: OwnEffect = {
       kind: 'landed',
-      file: observed,
+      file: {
+        fileIdentity: observed.fileIdentity,
+        size: observed.size,
+        mtimeNs: observed.mtimeNs,
+        ctimeNs: observed.ctimeNs,
+      },
       ...(capturePath !== undefined &&
         displaced !== null && { capture: { path: capturePath, file: displaced } }),
       untilMs: Date.now() + OWN_EFFECT_WINDOW_MS,
@@ -8165,7 +8254,11 @@ export class SyncCoordinator {
     );
   }
 
-  async #doReconcile(confirmingNamespace = false): Promise<void> {
+  async #doReconcile({
+    confirmingNamespace = false,
+  }: {
+    confirmingNamespace?: boolean;
+  } = {}): Promise<void> {
     if (this.#inputsClosed()) return;
     if (this.#holdClosed()) {
       await this.#clearStuckOfPagesGoneEverywhere();
@@ -8205,22 +8298,33 @@ export class SyncCoordinator {
     }
     const skippedFolds = new Set(listing.skippedPaths.map(pathFold));
     const indexTotal = [...serverNames].filter((name) => this.#docFilter(name)).length;
-    const wasInitial = this.#initialMaterialization;
+    const confirmed = this.#delivery?.pending.size === 0 && canRetireMissingDownloads;
+    const transferring = this.#delivery !== null && this.#delivery.pending.size > 0;
     try {
       const excludedRevisitPass = new Set<string>();
       this.#excludedRevisitPass = excludedRevisitPass;
-      await this.#reconcileAgainst(
-        serverNames,
-        skippedFolds,
-        indexTotal,
-        claimed,
-        canRetireMissingDownloads ? excludedDownloads : [],
-        { confirmingNamespace, completeListing: canRetireMissingDownloads },
-      );
+      if (transferring && listing.assets.length > 0) this.#assetJobs = [];
+      try {
+        await this.#reconcileAgainst(
+          serverNames,
+          skippedFolds,
+          claimed,
+          canRetireMissingDownloads ? excludedDownloads : [],
+          { confirmingNamespace, completeListing: canRetireMissingDownloads },
+        );
+      } finally {
+        const jobs = this.#assetJobs;
+        this.#assetJobs = null;
+        if (jobs !== null) for (const job of jobs) await job();
+      }
       if (this.#namespaceRefreshNeeded()) return;
       await this.#reconcileModes(serverNames);
       this.#endExcludedRevisitPass(excludedRevisitPass);
-      if (wasInitial) this.#emit({ kind: 'scan', done: indexTotal, total: indexTotal });
+      if (this.#delivery !== null && confirmed) {
+        const { total } = this.#delivery;
+        this.#delivery = null;
+        this.#emit({ kind: 'scan', done: total, total });
+      }
       this.#initialMaterialization = false;
       if (!this.#holdClosed())
         await this.#tickAssets(
@@ -8835,6 +8939,7 @@ export class SyncCoordinator {
     }
     const { listing, documentRowsComplete } = parsed;
     this.#lastListing = listing;
+    this.#discoverDelivery(listing, documentRowsComplete);
     this.#assets.setListing(
       listing.assets,
       readEpoch,
@@ -8976,20 +9081,297 @@ export class SyncCoordinator {
     return true;
   }
 
+  #discoverDelivery(listing: ServerListing, completeListing: boolean): void {
+    if (
+      (!this.#initialMaterialization && this.#delivery === null) ||
+      this.#config.mode === 'upload-only'
+    )
+      return;
+    const pending = new Set<string>();
+    let total = 0;
+    const discovery = this.#scope.createDiscoverySnapshot();
+    const names = new Set(listing.documents.map(({ relPath }) => relPath));
+    const moving = new Set<string>();
+    for (const mapping of this.#custody.allMappings(this.#workspaceId)) {
+      if (names.has(mapping.relPath)) continue;
+      const identity = this.#savedCloudIdentity({
+        workspaceId: this.#workspaceId,
+        docId: mapping.docId,
+      });
+      if (identity !== null) moving.add(identity);
+    }
+    for (const { relPath, docId } of listing.documents) {
+      if (docId !== null && moving.has(docId)) continue;
+      if (!this.#docFilter(relPath)) continue;
+      if (
+        discovery.refusal(relPath, 'page') !== undefined &&
+        !absenceConfirmed(() => lstatSync(join(this.#boundFolder, relPath)))
+      )
+        continue;
+      total++;
+      if (!this.#documentCurrent(relPath, listing.revisions.get(relPath))) pending.add(relPath);
+    }
+    const assets = new Map<AssetId, AssetRecord>();
+    for (const asset of listing.assets) {
+      if (isOnInboundFloor(asset) || refusesHostName(asset.path, this.#hostNames)) continue;
+      if (
+        discovery.refusal(asset.path, 'file') !== undefined &&
+        !absenceConfirmed(() => lstatSync(join(this.#boundFolder, asset.path)))
+      )
+        continue;
+      total++;
+      if (this.#assetCurrent(asset)) continue;
+      assets.set(asset.assetId, asset);
+      pending.add(asset.path);
+    }
+    const needsConfirmation = total > 1 || !completeListing;
+    for (const issue of this.stuckDocs()) {
+      if (cloudFolderStuckStanding(issue) === 'retrying') continue;
+      if (pending.delete(issue.documentPath) || pending.delete(issue.relPath)) total--;
+    }
+    const previous = this.#delivery;
+    this.#delivery = {
+      pending,
+      total,
+      assets,
+      needsConfirmation,
+      firstPage: previous?.firstPage ?? true,
+    };
+    if (pending.size > 0 && (previous?.total !== total || previous.pending.size !== pending.size))
+      this.#emit({ kind: 'scan', done: total - pending.size, total });
+  }
+
+  #assetCurrent(asset: AssetRecord): boolean {
+    const saved = this.#custody.assets.byAssetId(this.#workspaceId, asset.assetId);
+    return (
+      saved !== null &&
+      cloudBytesSame(saved, asset) &&
+      !movedInCloud(saved, asset) &&
+      this.#assetUnchanged(saved.relPath)
+    );
+  }
+
+  #documentCurrent(path: string, revision: string | undefined): boolean {
+    const mapping = this.#custody.findMappingByPath(this.#workspaceId, path);
+    return (
+      mapping !== null &&
+      mapping.remoteRevision === revision &&
+      hintsMatch(mapping, this.#hints(mapping.relPath))
+    );
+  }
+
+  async #downloadMatchesDisk(docId: string, relPath: string): Promise<boolean> {
+    const base = this.#custody.readBase({ workspaceId: this.#workspaceId, docId });
+    if (base === null) return false;
+    const file = await this.#readPage(relPath);
+    return file !== null && equalPublicationBytes(file.bytes, base.baseBytes);
+  }
+
+  #documentAvailable(path: string): void {
+    if (
+      this.#delivery?.pending.has(path) &&
+      this.#documentCurrent(path, this.#serverDocRevision.get(path))
+    )
+      this.#finishDeliveryItem(path, 'available');
+  }
+
+  #finishDeliveryItem(path: string, result: 'available' | 'issue'): void {
+    const delivery = this.#delivery;
+    if (!delivery?.pending.delete(path)) return;
+    if (result === 'issue') delivery.total--;
+    const { pending, total } = delivery;
+    if (pending.size === 0 && delivery.needsConfirmation) {
+      void this.#enqueue(async () => {
+        if (this.#delivery === delivery) await this.#doReconcile();
+      }).catch((error: unknown) => {
+        if (isSafetyRefusal(error)) return;
+        const err = asError(error);
+        this.#log.error({ err }, 'confirming folder delivery failed');
+        this.#emitError(err.message, null);
+      });
+      return;
+    }
+    if (pending.size === 0) this.#delivery = null;
+    this.#emit({ kind: 'scan', done: total - pending.size, total });
+  }
+
+  async #awaitDocumentPage<T>(response: Promise<T>): Promise<T> {
+    const jobs = this.#assetJobs;
+    if (jobs === null) return response;
+    let ready = false;
+    const page = response.finally(() => {
+      ready = true;
+      this.#wakeAssetWait?.();
+    });
+    while (!ready) {
+      const job = jobs.shift();
+      if (job !== undefined) await job();
+      else {
+        const signal = Promise.withResolvers<void>();
+        this.#wakeAssetWait = signal.resolve;
+        await signal.promise;
+        this.#wakeAssetWait = null;
+      }
+    }
+    return page;
+  }
+
+  async #downloadPages(
+    targets: readonly OpTarget[],
+    land: (target: OpTarget, result: ServerDocument | Error | null) => Promise<void>,
+  ): Promise<void> {
+    const { session } = this.#folderSync;
+    const identity = session.identity;
+    const stopped = () =>
+      this.#inputsClosed() || this.#holdClosed() || session.identity !== identity;
+    const pending = new Set(targets);
+    if (identity !== null && this.#delivery !== null && targets.length > 1) {
+      const pages = session
+        .documentPages(
+          identity,
+          targets.map((t) => t.documentPath),
+        )
+        [Symbol.asyncIterator]();
+      const read = () => pages.next().catch(asError);
+      let next = read();
+      const delivery = this.#delivery;
+      try {
+        while (!stopped()) {
+          const page = delivery.firstPage ? await next : await this.#awaitDocumentPage(next);
+          delivery.firstPage = false;
+          if (page instanceof Error) {
+            if (!stopped())
+              this.#log.warn(
+                { remaining: pending.size, err: page },
+                'Cloud snapshot failed, falling back to individual reads',
+              );
+            break;
+          }
+          if (page.done || stopped()) break;
+          next = read();
+          const unavailable = page.value.filter((entry) => entry.kind === 'unavailable');
+          if (unavailable.length > 0)
+            this.#log.warn(
+              {
+                count: unavailable.length,
+                reasons: [...new Set(unavailable.map((entry) => entry.reason))],
+              },
+              'Cloud snapshot entries unavailable, falling back to individual reads',
+            );
+          await mapWithConcurrency(page.value, RECONCILE_FETCH_CONCURRENCY, async (entry) => {
+            if (stopped()) return;
+            const target = targets[entry.index];
+            if (target === undefined || !pending.has(target) || entry.kind !== 'document') return;
+            if (entry.path !== target.documentPath.normalize('NFC')) return;
+            pending.delete(target);
+            const { source } = entry.content;
+            const valid = holdsDocumentContent(encoder.encode(source), entry.content);
+            await land(
+              target,
+              valid
+                ? { content: source, docId: entry.item.itemId }
+                : new Error('Cloud page failed download verification'),
+            );
+          });
+          if (this.#assetJobs !== null) for (const job of this.#assetJobs.splice(0)) await job();
+        }
+      } finally {
+        await next;
+        await pages.return?.();
+      }
+    }
+    const remaining = [...pending];
+    for (let i = 0; i < remaining.length; i += RECONCILE_FETCH_CONCURRENCY) {
+      if (stopped()) return;
+      const group = remaining.slice(i, i + RECONCILE_FETCH_CONCURRENCY);
+      const reads = await Promise.all(
+        group.map((target) => this.#readServerDocument(target).catch(asError)),
+      );
+      for (const [index, target] of group.entries()) {
+        if (stopped()) return;
+        await land(target, reads[index]);
+      }
+    }
+  }
+
+  #unlandedDownload(entry: StuckEntry): boolean {
+    const { docId, recovery } = entry;
+    return (
+      recovery.origin !== 'legacy-unknown' &&
+      recovery.bindingId === this.#config.stateDir &&
+      recovery.outcome !== 'identity-uncertain' &&
+      entry.origin !== 'excluded-download' &&
+      recovery.evidence.local.kind !== 'present' &&
+      recovery.evidence.cloudIdentity !== null &&
+      !this.#bindings.has(docId) &&
+      this.#custody.firstRecoveryOperation(entry.incidentId)?.origin === 'cloud-appearance' &&
+      recovery.accountId === this.#accountId()
+    );
+  }
+
+  async #revisitUnlandedDownload(entry: StuckEntry, name: string | undefined): Promise<void> {
+    const { docId, relPath, recovery } = entry;
+    if (this.#originalOperations.has(docId) || !this.#unlandedDownload(entry)) return;
+    const { evidence } = recovery;
+    const identity = name === undefined ? undefined : this.#serverDocIdentity.get(name);
+    const gone =
+      name === undefined || (identity !== undefined && identity !== evidence.cloudIdentity);
+    if (
+      !gone &&
+      (recovery.lifecycle !== 'scheduled' ||
+        entry.nextRetryAtMs === null ||
+        entry.nextRetryAtMs > this.#clock.now())
+    )
+      return;
+    const key = { workspaceId: this.#workspaceId, docId };
+    if (
+      this.#custody.hasBase(key) ||
+      this.#settling.covers(relPath) ||
+      this.#custody.readPublication(key)?.publicationSucceeded
+    )
+      return;
+    const location = await locateDocTarget(this.#boundFolder, relPath, this.#docReadFs);
+    if (location.kind !== 'absent') {
+      if (this.#manualDownload?.docId === docId) {
+        if (location.kind === 'undetermined')
+          this.#manualDownload.outcome = asError(location.cause);
+        if (location.kind === 'refused')
+          this.#manualDownload.outcome = new ReadEscapeError(relPath, location.refusal);
+      }
+      return;
+    }
+    if (!(await this.#settlePendingPublication(key))) return;
+    if (
+      this.#inputsClosed() ||
+      this.#effectsClosed() ||
+      this.#stuck.get(docId)?.incidentId !== entry.incidentId ||
+      !this.#incomingMayLand(key, relPath) ||
+      !absenceConfirmed(() => lstatSync(join(this.#boundFolder, relPath))) ||
+      !this.#custody.releaseDownloadReservation(key, relPath)
+    )
+      return;
+    if (gone) {
+      this.#stuck.clear(docId, 'server');
+      if (this.#manualDownload?.docId === docId) this.#manualDownload = null;
+    }
+  }
+
   async #reconcileAgainst(
     serverNames: ReadonlySet<string>,
     skippedFolds: ReadonlySet<PathFold>,
-    indexTotal: number,
     claimed: ReadonlySet<PathFold>,
     excludedDownloads: readonly ExcludedDownloadIncident[],
     {
       confirmingNamespace,
       completeListing,
-    }: { confirmingNamespace: boolean; completeListing: boolean },
+    }: {
+      confirmingNamespace: boolean;
+      completeListing: boolean;
+    },
   ): Promise<void> {
+    const downloadRetry = this.#manualDownload;
     this.#deferredMovesOut.clear();
     const routing = this.#admissionRoutingFor(claimed);
-    const initial = this.#initialMaterialization;
     const serverByFold = new Map<PathFold, string>();
     for (const name of serverNames) {
       const fold = pathFold(name);
@@ -9015,6 +9397,19 @@ export class SyncCoordinator {
         if (policy) this.#rememberUnavailablePolicy(incident.relPath);
         this.#folderDiagnostics(policy ? 'policy' : 'entry', error);
         if (stopsPass) return;
+      }
+    }
+    if (completeListing) {
+      for (const entry of this.#stuck.all()) {
+        if (this.#inputsClosed() || this.#effectsClosed()) break;
+        const fold = pathFold(entry.relPath);
+        if (skippedFolds.has(fold)) continue;
+        try {
+          await this.#revisitUnlandedDownload(entry, serverByFold.get(fold));
+        } catch (error) {
+          if (downloadRetry?.docId === entry.docId) downloadRetry.outcome = asError(error);
+          await this.#recordOriginalFailure(entry, error, 'reconcile-doc');
+        }
       }
     }
     const bound: BoundCloudDocument[] = [];
@@ -9072,31 +9467,34 @@ export class SyncCoordinator {
       bound.push(entry);
       if (needsExcludedDownload) excludedCandidates.push(entry);
     }
-    const excludedSnapshots = await mapWithConcurrency(
-      excludedCandidates,
-      RECONCILE_FETCH_CONCURRENCY,
-      async (entry) => {
+    for (let start = 0; start < excludedCandidates.length; start += RECONCILE_FETCH_CONCURRENCY) {
+      const candidates = excludedCandidates.slice(start, start + RECONCILE_FETCH_CONCURRENCY);
+      const excludedSnapshots = await mapWithConcurrency(
+        candidates,
+        RECONCILE_FETCH_CONCURRENCY,
+        async (entry) => {
+          try {
+            return await this.#readServerText(boundTarget(entry));
+          } catch (error) {
+            return asError(error);
+          }
+        },
+      );
+      for (const [index, entry] of candidates.entries()) {
+        if (this.#inputsClosed()) return;
+        const cloud = excludedSnapshots[index];
         try {
-          return await this.#readServerText(boundTarget(entry));
+          if (cloud instanceof Error) throw cloud;
+          if (cloud !== null)
+            await this.#downloadExcluded(
+              { workspaceId: this.#workspaceId, docId: entry.docId },
+              entry.cloudPath,
+              entry.relPath,
+              cloud,
+            );
         } catch (error) {
-          return asError(error);
+          this.#failOp(boundTarget(entry), error, 'reconcile-doc', { origin: 'excluded-download' });
         }
-      },
-    );
-    for (const [index, entry] of excludedCandidates.entries()) {
-      if (this.#inputsClosed()) return;
-      const cloud = excludedSnapshots[index];
-      try {
-        if (cloud instanceof Error) throw cloud;
-        if (cloud !== null)
-          await this.#downloadExcluded(
-            { workspaceId: this.#workspaceId, docId: entry.docId },
-            entry.cloudPath,
-            entry.relPath,
-            cloud,
-          );
-      } catch (error) {
-        this.#failOp(boundTarget(entry), error, 'reconcile-doc', { origin: 'excluded-download' });
       }
     }
     await this.#healStrandedDocs(bound, serverNames, routing);
@@ -9138,6 +9536,7 @@ export class SyncCoordinator {
       }
     }
 
+    for (const { cloudPath } of bound) this.#documentAvailable(cloudPath);
     const vanished = bound.filter(
       (entry) => !serverNames.has(entry.cloudPath) && !skippedFolds.has(pathFold(entry.cloudPath)),
     );
@@ -9166,6 +9565,7 @@ export class SyncCoordinator {
         const excludedAppeared = new Set<string>();
         const appearedTargets = new Map<string, OpTarget>();
         const claimedKeys = new Set<string>();
+        const discovery = this.#scope.createDiscoverySnapshot();
         for (const name of appearedNames) {
           try {
             const appeared = this.#localTargetFor(name, claimedKeys);
@@ -9174,6 +9574,7 @@ export class SyncCoordinator {
             const relPath = name;
             if (
               vanished.length === 0 &&
+              discovery.refusal(relPath, 'page') !== undefined &&
               this.#unreadDocumentAdmission(relPath, routing.unread) === 'excluded'
             ) {
               excludedAppeared.add(name);
@@ -9206,8 +9607,6 @@ export class SyncCoordinator {
         this.#incoming = incoming;
         this.#incomingCountedByPass = true;
         this.#reportIncoming();
-        const fetchNames = fetches.map((fetch) => fetch.name);
-        const revisions = fetchNames.map((name) => this.#serverDocRevision.get(name));
         const identities = new Map<string, BoundCloudDocument[]>();
         for (const entry of vanished) {
           const identity = this.#savedCloudIdentity({
@@ -9221,7 +9620,7 @@ export class SyncCoordinator {
         }
         const aliases = new Map<string, BoundCloudDocument>();
         const admittedMoves = new Map<string, IncomingCloudMove>();
-        const fetched = await mapWithConcurrency(
+        const discovered = await mapWithConcurrency(
           fetches,
           RECONCILE_FETCH_CONCURRENCY,
           async ({ name, appeared }) => {
@@ -9250,20 +9649,19 @@ export class SyncCoordinator {
                 )
                   return null;
               }
-              const moveName = from !== undefined ? name : undefined;
-              const receipt = await this.#admitOriginal(
-                from === undefined ? appeared : boundTarget(from),
-                'cloud-appearance',
-                { cloudIdentity: identity, moveName },
-              );
+              if (from === undefined) return { identity };
+              const receipt = await this.#admitOriginal(boundTarget(from), 'cloud-rename', {
+                cloudIdentity: identity,
+                moveName: name,
+              });
               const move =
-                moveName !== undefined && receipt !== null
-                  ? {
-                      documentPath: moveName,
+                receipt === null
+                  ? undefined
+                  : {
+                      documentPath: name,
                       cloudIdentity: identity,
                       operationId: receipt.operationId,
-                    }
-                  : undefined;
+                    };
               if (move !== undefined) admittedMoves.set(name, move);
               const read = await this.#readServerDocument(
                 {
@@ -9282,44 +9680,29 @@ export class SyncCoordinator {
                   );
                 throw new Error('Cloud identity changed during document discovery');
               }
-              return read.content;
+              return null;
             } catch (err) {
               return asError(err);
             }
           },
         );
-        const appearedDocs = new Map<string, { content: string; revision: string | undefined }>();
+        const creates = new Map<string, string>();
         let movedDuringDiscovery = false;
-        for (const [index, name] of fetchNames.entries()) {
-          const content = fetched[index];
-          if (content instanceof Error) {
-            unread.set(name, content);
-            if (content instanceof DocNotFoundError) movedDuringDiscovery = true;
-          } else if (content !== null) {
-            appearedDocs.set(name, {
-              content,
-              revision: revisions[index],
-            });
-          }
+        for (const [index, { name }] of fetches.entries()) {
+          const result = discovered[index];
+          if (result instanceof Error) {
+            unread.set(name, result);
+            if (result instanceof DocNotFoundError) movedDuringDiscovery = true;
+          } else if (result !== null) creates.set(name, result.identity);
         }
-
         const associated = new Set([...aliases.values()].map((entry) => entry.docId));
         const delta = {
-          creates: [...appearedDocs.keys()]
-            .filter((name) => !aliases.has(name))
-            .map((cloudPath) => ({ cloudPath })),
           renames: [...aliases]
-            .filter(([name]) => appearedDocs.has(name))
+            .filter(([name]) => !unread.has(name))
             .map(([toCloudPath, from]) => ({ from, toCloudPath })),
           deletes: unread.size > 0 ? [] : vanished.filter((entry) => !associated.has(entry.docId)),
         };
-        span.setAttributes({
-          'reconcile.creates': delta.creates.length,
-          'reconcile.renames': delta.renames.length,
-          'reconcile.deletes': delta.deletes.length,
-        });
-
-        const createNames = [...delta.creates.map((create) => create.cloudPath), ...unread.keys()];
+        const createNames = [...creates.keys(), ...unread.keys()];
         const incomingRef = (documentPath: string): IncomingRef => {
           const alias = aliases.get(documentPath);
           return alias === undefined ? { documentPath } : { docId: alias.docId };
@@ -9360,12 +9743,10 @@ export class SyncCoordinator {
           incoming.drop({ docId });
           this.#reportIncoming();
         };
-        const reportScan = initial && createNames.length > 0;
-        let done = Math.max(0, indexTotal - createNames.length);
-        if (reportScan) this.#emit({ kind: 'scan', done, total: indexTotal });
         const goneFromListing = new Set(vanished.map((entry) => entry.docId));
         const createFromCloud = async (
           documentPath: string,
+          read?: ServerDocument | Error | null,
         ): Promise<FileMappedElsewhere | undefined> => {
           const relPath = documentPath;
           const alias = aliases.get(documentPath);
@@ -9375,14 +9756,26 @@ export class SyncCoordinator {
           else if (appeared !== undefined)
             target = { docId: appeared.docId, documentPath, relPath };
           else throw unread.get(documentPath);
-          this.#markedThisTurn.clear();
+          this.#markedThisTurn.delete(target.docId);
           try {
             this.#injectFailure('reconcile-doc', target);
             const failure = unread.get(documentPath);
             if (failure !== undefined) throw failure;
-            const doc = appearedDocs.get(documentPath);
+            if (read instanceof Error) {
+              unread.set(documentPath, read);
+              throw read;
+            }
+            if (read == null) {
+              movedDuringDiscovery = true;
+              unread.set(documentPath, new DocNotFoundError(documentPath, this.#serverUrl));
+              return;
+            }
+            if (read.docId !== creates.get(documentPath)) {
+              const error = new Error('Cloud identity changed during document discovery');
+              unread.set(documentPath, error);
+              throw error;
+            }
             if (
-              doc !== undefined &&
               !this.#bindings.has(target.docId) &&
               !this.#conflictOpen(target.docId, target.documentPath)
             ) {
@@ -9390,13 +9783,21 @@ export class SyncCoordinator {
                 { workspaceId: this.#workspaceId, docId: target.docId },
                 documentPath,
                 relPath,
-                { kind: 'cloud', text: doc.content, remoteRevision: doc.revision },
+                {
+                  kind: 'cloud',
+                  text: read.content,
+                  remoteRevision: this.#serverDocRevision.get(documentPath),
+                },
               );
               if (landing !== undefined) {
                 if (goneFromListing.has(landing.holder.docId)) return landing;
                 throw new CloudNameClashError(relPath, landing.holder.relPath);
               }
-              if ((await this.#admitDocument(relPath)).kind === 'admitted')
+              if (
+                this.#stuck.get(target.docId) !== null &&
+                (await this.#admitDocument(relPath)).kind === 'admitted' &&
+                (await this.#downloadMatchesDisk(target.docId, relPath))
+              )
                 this.#clearIfSettled(target.docId, 'server');
             }
           } catch (err) {
@@ -9412,15 +9813,72 @@ export class SyncCoordinator {
           return undefined;
         };
         const heldCreates: string[] = [];
-        for (const documentPath of createNames) {
-          if ((await createFromCloud(documentPath)) !== undefined) {
-            heldCreates.push(documentPath);
-            continue;
+        const land = async (target: OpTarget, read: ServerDocument | Error | null) => {
+          const name = target.documentPath;
+          if ((await createFromCloud(name, read)) !== undefined) {
+            heldCreates.push(name);
+            return;
           }
-          settleCreate(documentPath);
-          done++;
-          if (reportScan) this.#emit({ kind: 'scan', done, total: indexTotal });
+          if (unread.has(name)) heldBy.push(incomingRef(name));
+          settleCreate(name);
+          if (this.#delivery !== null) await this.#finishOriginals(true, target.docId);
+          this.#documentAvailable(name);
+        };
+        for (const name of unread.keys()) {
+          await createFromCloud(name);
+          settleCreate(name);
         }
+        const landDownload = (target: OpTarget, read: ServerDocument | Error | null) => {
+          if (downloadRetry?.docId === target.docId) downloadRetry.outcome = 'attempted';
+          return land(target, read);
+        };
+        const jobs = [...creates];
+        if (downloadRetry !== null) {
+          const selected = jobs.findIndex(
+            ([name]) => appearedTargets.get(name)?.docId === downloadRetry.docId,
+          );
+          if (selected > 0) jobs.unshift(...jobs.splice(selected, 1));
+        }
+        for (let index = 0; index < jobs.length; index += INITIAL_SCAN_CHUNK) {
+          if (this.#inputsClosed() || this.#holdClosed()) return;
+          const admitted = await mapWithConcurrency(
+            jobs.slice(index, index + INITIAL_SCAN_CHUNK),
+            RECONCILE_FETCH_CONCURRENCY,
+            async ([name, identity]) => {
+              const target = appearedTargets.get(name);
+              if (target === undefined) throw new Error('Missing download target');
+              try {
+                await this.#admitOriginal(target, 'cloud-appearance', { cloudIdentity: identity });
+                return target;
+              } catch (error) {
+                return { target, error: asError(error) };
+              }
+            },
+          );
+          const targets: OpTarget[] = [];
+          for (const result of admitted) {
+            if ('error' in result) {
+              if (
+                downloadRetry?.docId === result.target.docId &&
+                !(downloadRetry.outcome instanceof Error)
+              )
+                downloadRetry.outcome = result.error;
+              await land(result.target, result.error);
+            } else targets.push(result);
+          }
+          const bulk: OpTarget[] = [];
+          const excluded: OpTarget[] = [];
+          for (const target of targets) {
+            if (excludedAppeared.has(target.documentPath)) excluded.push(target);
+            else bulk.push(target);
+          }
+          await this.#downloadPages(bulk, landDownload);
+          for (const target of excluded) {
+            if (this.#inputsClosed() || this.#holdClosed()) return;
+            await landDownload(target, await this.#readServerDocument(target).catch(asError));
+          }
+        }
+        if (this.#inputsClosed() || this.#holdClosed()) return;
         for (const rename of delta.renames) {
           this.#markedThisTurn.clear();
           try {
@@ -9429,6 +9887,7 @@ export class SyncCoordinator {
               continue;
             }
             if (await this.#applyServerRename(rename.from, rename.toCloudPath)) {
+              this.#documentAvailable(rename.toCloudPath);
               this.#clearIfSettled(rename.from.docId, 'server');
               if (
                 this.#custody.readMapping({
@@ -9453,7 +9912,13 @@ export class SyncCoordinator {
           }
           settleDoc(rename.from.docId);
         }
-        for (const del of delta.deletes) {
+        const deletes = unread.size === 0 ? delta.deletes : [];
+        span.setAttributes({
+          'reconcile.creates': [...creates.keys()].filter((name) => !unread.has(name)).length,
+          'reconcile.renames': delta.renames.length,
+          'reconcile.deletes': deletes.length,
+        });
+        for (const del of deletes) {
           if (this.#conflictOpen(del.docId, del.cloudPath)) {
             dropDoc(del.docId);
             continue;
@@ -9474,15 +9939,19 @@ export class SyncCoordinator {
           settleDoc(del.docId);
         }
         for (const documentPath of heldCreates) {
-          const stillHeld = await createFromCloud(documentPath);
+          const target = appearedTargets.get(documentPath);
+          if (target === undefined) throw new Error('Missing deferred download target');
+          const stillHeld = await createFromCloud(
+            documentPath,
+            await this.#readServerDocument(target).catch(asError),
+          );
           if (stillHeld !== undefined)
             this.#log.debug(
               { documentPath, relPath: documentPath, holder: stillHeld.holder.relPath },
               'cloud page waits until the page holding its file is deleted or renamed',
             );
           else settleCreate(documentPath);
-          done++;
-          if (reportScan) this.#emit({ kind: 'scan', done, total: indexTotal });
+          this.#documentAvailable(documentPath);
         }
         for (const [name, from] of aliases) {
           if (!this.#deferredIncoming.has(from.docId)) continue;
@@ -9513,7 +9982,10 @@ export class SyncCoordinator {
         this.#custody.readMapping({ workspaceId: this.#workspaceId, docId })?.relPath ?? null,
       heldAt: (relPath) => this.#custody.findMappingByPath(this.#workspaceId, relPath) !== null,
       stuck: (docId) => this.#stuck.get(docId) !== null,
-      stuckName: (documentPath) => this.#stuck.byPath(documentPath) !== null,
+      stuckName: (documentPath) => {
+        const entry = this.#stuck.byPath(documentPath);
+        return entry !== null && (entry.attempts > 0 || entry.recovery.lifecycle !== 'scheduled');
+      },
     };
   }
 
@@ -10264,10 +10736,9 @@ export class SyncCoordinator {
         this.#custody.commitMapping(key, seq, {
           relPath,
           contentHash: contentHash(server),
-          fileIdentity: result.file.fileIdentity,
           ...(remoteRevision !== undefined && { remoteRevision }),
           ...(result.executable !== undefined && { executable: result.executable }),
-          ...this.#hints(diskRelPath),
+          ...this.#observedHints(diskRelPath, result.file),
         });
         this.#acknowledgeObservations(diskRelPath, result.file, result.file.bytes);
         this.#noteOwnLanding(diskRelPath, result.file);
@@ -13004,11 +13475,8 @@ export class SyncCoordinator {
   #localTargetFor(documentPath: string, claimedKeys: ReadonlySet<string> = new Set()): OpTarget {
     const entry = this.#stuck.byPath(documentPath);
     if (entry !== null) return { docId: entry.docId, documentPath, relPath: entry.relPath };
-    for (const mapping of this.#custody.allMappings(this.#workspaceId)) {
-      if (pathFold(mapping.relPath) === pathFold(documentPath)) {
-        return { docId: mapping.docId, documentPath, relPath: mapping.relPath };
-      }
-    }
+    const mapping = this.#custody.findMappingByPath(this.#workspaceId, documentPath);
+    if (mapping !== null) return { docId: mapping.docId, documentPath, relPath: mapping.relPath };
     return {
       docId: this.#documentKeyFor(documentPath, claimedKeys),
       documentPath,
@@ -13100,8 +13568,9 @@ export class SyncCoordinator {
     this.#emit({ kind: 'reachability', reachable: false, detail: failureDetail(err) });
   }
 
-  async #maintenance(): Promise<void> {
+  async #maintenance(source: 'timer' | 'reconcile' = 'reconcile'): Promise<void> {
     if (this.#inputsClosed()) return;
+    let downloadDue = false;
     try {
       this.#accountForPauses();
       await this.#finishOriginals();
@@ -13116,10 +13585,10 @@ export class SyncCoordinator {
       if (!this.#reachable || this.#settlingOnly()) return;
       await this.#servicePublicationAbsences((key) => !this.#stuck.hasEntryNotDue(key.docId));
       await this.#finishOriginals();
-      await this.#runDueRetries();
+      downloadDue = await this.#runDueRetries();
       await this.#finishOriginals();
       if (await this.#probeRestoredAccess()) {
-        await this.#runDueRetries();
+        downloadDue = (await this.#runDueRetries()) || downloadDue;
         await this.#finishOriginals();
       }
       const now = Date.now();
@@ -13131,6 +13600,8 @@ export class SyncCoordinator {
       const error = asError(err);
       this.#log.error({ err: error }, 'the sync maintenance pass failed');
       if (!this.#absorbFolderWide(error, null, null)) this.#emitError(error.message, null);
+    } finally {
+      if (source === 'timer' && downloadDue) this.#requestReconcile();
     }
   }
 
@@ -13154,10 +13625,12 @@ export class SyncCoordinator {
     if (suspendedMs >= SUSPENSION_THRESHOLD_MS) this.#stuck.shiftDeadlines(suspendedMs);
   }
 
-  #recoveryStartAllowed(now: number): boolean {
+  #recoveryStartAllowed(now: number, docId: string): boolean {
     if (now - this.#recoveryStartWindow.openedAtMs >= DEFAULT_MAINTENANCE_INTERVAL_MS)
       this.#recoveryStartWindow = { openedAtMs: now, count: 0 };
-    return this.#recoveryStartWindow.count < this.#retryMaxPerTick;
+    const reserve =
+      this.#manualDownload?.outcome === 'waiting' && this.#manualDownload.docId !== docId;
+    return this.#recoveryStartWindow.count < this.#retryMaxPerTick - (reserve ? 1 : 0);
   }
 
   #slowRetryLaneOpen(now: number): boolean {
@@ -13299,12 +13772,13 @@ export class SyncCoordinator {
     }
   }
 
-  async #runDueRetries(): Promise<void> {
+  async #runDueRetries(): Promise<boolean> {
+    let downloadDue = false;
     let selected = 0;
     const startedAt = this.#clock.awake();
     for (const entry of this.#stuck.dueForRetry(this.#stuck.all().length)) {
-      if (this.#inputsClosed() || this.#effectsClosed() || !this.#reachable) return;
-      if (this.#clock.awake() - startedAt >= RETRY_PASS_BUDGET_MS) return;
+      if (this.#inputsClosed() || this.#effectsClosed() || !this.#reachable) break;
+      if (this.#clock.awake() - startedAt >= RETRY_PASS_BUDGET_MS) break;
       if (this.#stuck.retryingSlowly(entry.docId) && !this.#slowRetryLaneOpen(this.#clock.now()))
         continue;
       try {
@@ -13313,7 +13787,7 @@ export class SyncCoordinator {
         if (selected++ >= this.#retryMaxPerTick) break;
         this.#recoveryBinds = true;
         try {
-          await this.#retryEntry(admitted.entry);
+          if ((await this.#retryEntry(admitted.entry)) === 'download') downloadDue = true;
         } finally {
           this.#recoveryBinds = false;
         }
@@ -13321,13 +13795,14 @@ export class SyncCoordinator {
         await this.#recordOriginalFailure(entry, err, 'retry');
       }
     }
+    return downloadDue;
   }
 
-  async #retryEntry(entry: AdmittedStuckEntry): Promise<void> {
+  async #retryEntry(entry: AdmittedStuckEntry): Promise<'download' | undefined> {
     return withSpan(
       'daemon.retry',
       { attributes: { 'doc.name': entry.documentPath, 'retry.attempts': entry.attempts } },
-      async () => {
+      async (): Promise<'download' | undefined> => {
         const local = await this.#readPage(entry.relPath);
         const key = { workspaceId: this.#workspaceId, docId: entry.docId };
         const mapping = this.#custody.readMapping(key);
@@ -13343,14 +13818,24 @@ export class SyncCoordinator {
           return;
         }
         if (local === null) {
-          const { relPath } = entry;
+          const { documentPath, relPath } = entry;
+          const cloudIdentity = entry.recovery.evidence.cloudIdentity;
           const mapping = this.#custody.findMappingByPath(this.#workspaceId, relPath);
           if (mapping === null) {
+            if (
+              (entry.recovery.evidence.initiatedBy ?? entry.recovery.trigger) ===
+                'cloud-appearance' ||
+              (cloudIdentity !== null && this.#serverDocPaths.has(documentPath))
+            )
+              return 'download';
             this.#stuck.clear(entry.docId, 'retry');
             return;
           }
-          if (!this.#custody.hasBase({ workspaceId: this.#workspaceId, docId: mapping.docId }))
+          if (mapping.docId !== entry.docId) return;
+          if (!this.#custody.hasBase(key)) {
+            if (mapping.contentHash == null && this.#unlandedDownload(entry)) return 'download';
             return;
+          }
           this.#carry([relPath]);
           return;
         }
@@ -13411,6 +13896,32 @@ export class SyncCoordinator {
     );
   }
 
+  async #retryDownload(docId: string): Promise<CloudFolderCommandResult | 'settling'> {
+    const downloadRetry: DownloadRetry = { docId, outcome: 'waiting' };
+    this.#manualDownload = downloadRetry;
+    try {
+      await this.#doReconcile();
+      if (downloadRetry.outcome instanceof Error) throw downloadRetry.outcome;
+      if (downloadRetry.outcome === 'attempted' || this.#stuck.get(docId) === null)
+        return { ok: true };
+      if (this.#stopRequested()) return stoppingResult();
+      if (this.#effectsClosed()) return this.#settlingOnly() ? 'settling' : this.#heldResult();
+      if (!this.#reachable) return offlineResult();
+      return {
+        ok: false,
+        reason: 'error',
+        message: this.#listingPassFailure ?? 'Folder sync could not start the download. Try again.',
+      };
+    } catch (error) {
+      if (error instanceof OriginalAdmissionGated || isSafetyRefusal(error))
+        return this.#settlingOnly() ? 'settling' : this.#heldResult();
+      return commandFailure(error, 'command');
+    } finally {
+      this.#manualDownload = null;
+      this.#stuck.settleManualRetry(docId);
+    }
+  }
+
   async #runRetryCommand(docId: string): Promise<CloudFolderCommandResult | 'settling'> {
     this.#markedThisTurn.clear();
     const binding = this.#bindings.get(docId);
@@ -13429,12 +13940,21 @@ export class SyncCoordinator {
       if (admission.kind === 'inactive') return { ok: true };
       const { entry } = admission;
       this.#closeUnclosedReceipt(entry);
-      this.#stuck.resetForManualRetry(docId);
+      const retry = this.#stuck.resetForManualRetry(docId);
       this.#refusedContentHashes.delete(entry.relPath);
       this.#injectFailure('command', entry);
       const key: DocKey = { workspaceId: this.#workspaceId, docId };
       if (this.#custody.hasPublicationAbsence(key)) await this.#servicePublicationAbsence(key);
-      if (!this.#custody.hasPublicationAbsence(key)) await this.#retryEntry(entry);
+      if (
+        !this.#custody.hasPublicationAbsence(key) &&
+        (await this.#retryEntry(entry)) === 'download'
+      ) {
+        if (retry?.owner === 'system' && retry.recovery.lifecycle === 'scheduled') {
+          this.#requestReconcile();
+          return { ok: true };
+        }
+        return this.#retryDownload(docId);
+      }
       this.#stuck.settleManualRetry(docId);
       return { ok: true };
     } catch (err) {
@@ -13992,14 +14512,14 @@ export class SyncCoordinator {
       const targets = await this.#folderRepairTargets();
       let done = 0;
       const total = targets.length;
-      this.#emit({ kind: 'scan', done, total });
+      this.#emit({ kind: 'recovering', done, total });
       const outcomes = await mapWithConcurrency(
         targets,
         FOLDER_REPAIR_CONCURRENCY,
         async (target) => {
           const outcome = await this.#repairDocSafely(target);
           done++;
-          this.#emit({ kind: 'scan', done, total });
+          this.#emit({ kind: 'recovering', done, total });
           return outcome;
         },
       );
@@ -14806,7 +15326,18 @@ export class SyncCoordinator {
       attempts: this.#stuck.attemptLimit(target.docId),
       ms: this.#stuck.escalation.ms,
     };
-    const gated = () => (origin === 'observation' ? this.#holdClosed() : this.#effectsClosed());
+    const gated = () => {
+      if (origin === 'observation') return this.#holdClosed();
+      if (
+        origin === 'cloud-appearance' &&
+        discovery?.moveName === undefined &&
+        this.#delivery !== null &&
+        this.#settlingOnly() &&
+        this.#incomingMayLand(key, target.relPath)
+      )
+        return this.#holdClosed();
+      return this.#effectsClosed();
+    };
     if (this.#stopRequested() || (active !== null && !this.#reachable) || this.#diskFull.held)
       throw new OriginalAdmissionRefused('Document operation prerequisites are unavailable', {
         deferred: true,
@@ -14856,7 +15387,7 @@ export class SyncCoordinator {
         throw new OriginalAdmissionRefused('The rearmed episode did not reopen');
       now = Math.max(now, active.nextDueAtMs ?? now);
     }
-    if (active !== null && !this.#recoveryStartAllowed(now))
+    if (active !== null && !this.#recoveryStartAllowed(now, target.docId))
       throw new OriginalAdmissionRefused('This tick has admitted its recovery starts', {
         deferred: true,
       });
@@ -14866,13 +15397,29 @@ export class SyncCoordinator {
         deferred: true,
       });
     const startWindow = active === null ? null : this.#recoveryStartWindow;
-    if (startWindow !== null) startWindow.count++;
+    if (startWindow !== null) {
+      startWindow.count++;
+      if (
+        this.#manualDownload?.docId === target.docId &&
+        this.#manualDownload.outcome === 'waiting'
+      )
+        this.#manualDownload.outcome = 'admitted';
+    }
     const slowLaneBefore = this.#slowRetryStartedAtMs;
     if (slow) this.#slowRetryStartedAtMs = now;
     let receipt: RecoveryOperation | undefined;
     let scheduledBeforeProbe: RecoveryEpisode | null = null;
     try {
-      const local = await this.#observeLocal(target.relPath, evidenceRead);
+      const local: RecoveryEvidence['local'] =
+        origin === 'cloud-appearance' &&
+        discovery?.moveName === undefined &&
+        this.#delivery !== null &&
+        this.#serverDocPaths.size > 1 &&
+        active === null &&
+        (await locateDocTarget(this.#boundFolder, target.relPath, this.#docReadFs)).kind ===
+          'absent'
+          ? { kind: 'absent' }
+          : await this.#observeLocal(target.relPath, evidenceRead);
       if (this.#stopRequested() || (active !== null && !this.#reachable) || this.#diskFull.held)
         throw new OriginalAdmissionRefused(
           'Document operation prerequisites changed before admission',
@@ -15123,7 +15670,7 @@ export class SyncCoordinator {
     this.#cloudDiscovery = null;
     try {
       const result = await fn();
-      if (this.#namespaceRefreshNeeded()) await this.#doReconcile(true);
+      if (this.#namespaceRefreshNeeded()) await this.#doReconcile({ confirmingNamespace: true });
       await this.#finishOriginals(true);
       return result;
     } catch (error) {
@@ -15169,8 +15716,9 @@ export class SyncCoordinator {
     });
   }
 
-  async #finishOriginals(final = false): Promise<void> {
+  async #finishOriginals(final = false, only?: string): Promise<void> {
     for (const [docId, { receipt, ready, phase, unconverged }] of this.#originalOperations) {
+      if (only !== undefined && only !== docId) continue;
       if (this.#custody.readRecoveryOperation(receipt.operationId)?.completedAtMs != null) {
         this.#originalOperations.delete(docId);
         continue;
@@ -15180,14 +15728,34 @@ export class SyncCoordinator {
       if (current === null) throw new Error('Admitted operation lost its receipt');
       if (current.completedAtMs === null && !this.#ownsPendingPublication(receipt)) {
         let incident = this.#stuck.get(docId);
-        if (incident !== null && final && phase.kind === 'ordinary' && unconverged !== true) {
+        const download = receipt.origin === 'cloud-appearance';
+        const awaitingFile =
+          download &&
+          (!this.#custody.hasBase(receipt) || this.#custody.readMapping(receipt) === null);
+        if (
+          incident !== null &&
+          !download &&
+          final &&
+          phase.kind === 'ordinary' &&
+          unconverged !== true
+        ) {
           this.#clearIfSettled(docId, settledHow(receipt.origin));
           incident = this.#stuck.get(docId);
         }
         if (incident !== null) {
           if (!final) continue;
+          if (awaitingFile && this.#stopRequested() && retriesUntilResolved(incident)) {
+            this.#stuck.resumeInterruptedDownload(receipt);
+            this.#originalOperations.delete(docId);
+            continue;
+          }
           await this.#config.operationCheckpoint?.('after-effect-failure', receipt);
           this.#markStuck(remarkOf(incident, receipt.origin));
+          this.#originalOperations.delete(docId);
+          continue;
+        }
+        if (awaitingFile) {
+          this.#custody.closeOriginalOperation(receipt.operationId, Date.now());
           this.#originalOperations.delete(docId);
           continue;
         }
@@ -15351,7 +15919,7 @@ export class SyncCoordinator {
   async #recordHeldSaveConflictsDuringReview(): Promise<void> {
     if (!this.#reviewIsTheOnlyPause()) return;
     const generation = this.#gate.generation;
-    for (const { key, record } of this.#custody.listPublications(this.#workspaceId)) {
+    for (const { key, record } of this.#custody.publicationsForRecovery(this.#workspaceId)) {
       if (!this.#reviewStillTheOnlyPause(generation)) return;
       try {
         await this.#recordHeldSaveConflict(key, record, generation);

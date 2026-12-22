@@ -7,10 +7,12 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
+import { link, open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ATOMIC_TEMP_PATH_RE, type AtomicWriteFsAdapter } from '@inkeep/openknowledge-core/server';
@@ -34,6 +36,11 @@ import { nameRouter } from './lane.ts';
 import { daemonFsAdapter, Materializer, type PublicationFsAdapter } from './materializer.ts';
 
 const scripted = vi.hoisted(() => ({ active: false, watcher: null as FSWatcher | null }));
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...fs, link: vi.fn(fs.link), open: vi.fn(fs.open) };
+});
 
 vi.mock('chokidar', async (importOriginal) => {
   const actual = await importOriginal<typeof import('chokidar')>();
@@ -161,6 +168,185 @@ describe('Materializer', () => {
     expect(readFileSync(join(folder, 'note.md'), 'utf-8')).toBe('# Title\n\nBody\n');
     expect(readdirSync(folder)).toEqual(['note.md']);
   });
+
+  test.skipIf(process.platform === 'win32').each(['collision', 'flush', 'fallback'])(
+    'a download retries a vanished occupant and records success only after directory sync (%s)',
+    async (failure) => {
+      const relPath = 'fresh.md';
+      const absPath = join(folder, relPath);
+      const materializer = new Materializer({ boundFolder: folder, custody });
+      const input = {
+        key: KEY,
+        relPath,
+        absPath,
+        content: 'body',
+        replicaUpdate: bytes(1),
+        seq: 1,
+        accountedBytes: null,
+        cleanIncoming: true,
+      };
+      vi.mocked(link).mockClear();
+      if (failure === 'collision') {
+        vi.mocked(link).mockRejectedValueOnce(
+          Object.assign(new Error('already gone'), { code: 'EEXIST' }),
+        );
+        expect(await materializer.materialize(input)).toMatchObject({ kind: 'settled' });
+        expect(link).toHaveBeenCalledTimes(2);
+        expect(readFileSync(absPath, 'utf8')).toBe('body');
+        return;
+      }
+      using _publish = vi.spyOn(daemonFsAdapter, 'publish');
+      if (failure === 'fallback') {
+        vi.mocked(link).mockRejectedValueOnce(
+          Object.assign(new Error('unsupported'), { code: 'ENOTSUP' }),
+        );
+        _publish.mockImplementationOnce(async (from, to) => {
+          renameSync(from, to);
+          throw new Error('parent sync failed');
+        });
+      }
+      const native = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+      vi.mocked(open).mockImplementation(async (path, flags, mode) => {
+        const handle = await native.open(path, flags, mode);
+        if (path === folder && existsSync(absPath))
+          vi.spyOn(handle, 'sync').mockRejectedValueOnce(new Error('cannot sync folder'));
+        return handle;
+      });
+      try {
+        await expect(materializer.materialize(input)).rejects.toThrow('cannot sync folder');
+      } finally {
+        vi.mocked(open).mockReset();
+      }
+      expect(custody.readPublication(KEY)?.publicationSucceeded).toBe(false);
+      if (failure === 'fallback') {
+        expect(_publish).toHaveBeenCalledOnce();
+        expect(await materializer.recover(KEY)).toMatchObject({
+          kind: 'recovered',
+          state: 'published',
+        });
+        expect(custody.readPublication(KEY)?.publicationSucceeded).toBe(true);
+        return;
+      }
+      rmSync(absPath);
+      expect(await materializer.recover(KEY)).toMatchObject({
+        kind: 'recovered',
+        state: 'untouched',
+      });
+    },
+  );
+
+  test('a new download journals its staged file and leaves a late occupant intact', async () => {
+    const relPath = 'nested/note.md';
+    const absPath = join(folder, relPath);
+    const materializer = new Materializer({
+      boundFolder: folder,
+      custody,
+      onStaged: (_, file) => {
+        expect(custody.readPublication(KEY)?.stagedIdentity).toBe(file.fileIdentity);
+        expect(existsSync(absPath)).toBe(false);
+        writeFileSync(absPath, 'mine');
+        return undefined;
+      },
+    });
+    const result = await materializer.materialize({
+      key: KEY,
+      relPath,
+      absPath,
+      content: 'theirs',
+      replicaUpdate: bytes(1),
+      seq: 1,
+      accountedBytes: null,
+      cleanIncoming: true,
+    });
+    expect(result.kind).toBe('held');
+    expect(readFileSync(absPath, 'utf8')).toBe('mine');
+    expect(custody.readBase(KEY)).toBeNull();
+  });
+
+  test.skipIf(process.platform === 'win32')(
+    'an edit to a visible download stays ahead of the Cloud baseline',
+    async () => {
+      const relPath = 'note.md';
+      const absPath = join(folder, relPath);
+      const materializer = new Materializer({ boundFolder: folder, custody });
+      const read = custody.readPublication.bind(custody);
+      let edited = false;
+      const spy = vi.spyOn(custody, 'readPublication').mockImplementation((key) => {
+        if (!edited && existsSync(absPath)) {
+          edited = true;
+          writeFileSync(absPath, 'my edit');
+        }
+        return read(key);
+      });
+      try {
+        const result = await materializer.materialize({
+          key: KEY,
+          relPath,
+          absPath,
+          content: 'from cloud',
+          replicaUpdate: bytes(1),
+          seq: 1,
+          accountedBytes: null,
+          cleanIncoming: true,
+        });
+        expect(result.kind).toBe('settled');
+        expect(result).toMatchObject({
+          kind: 'settled',
+          file: { bytes: new TextEncoder().encode('from cloud') },
+        });
+        expect(readFileSync(absPath, 'utf8')).toBe('my edit');
+        expect(new TextDecoder().decode(custody.readBase(KEY)?.baseBytes)).toBe('from cloud');
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
+
+  test.skipIf(process.platform === 'win32').each(['delete', 'edit-crash'])(
+    'a visible download retains publication history on %s',
+    async (action) => {
+      const relPath = 'visible.md';
+      const absPath = join(folder, relPath);
+      const materializer = new Materializer({ boundFolder: folder, custody });
+      const write = custody.writePublication.bind(custody);
+      const input = {
+        key: KEY,
+        relPath,
+        absPath,
+        content: 'from cloud',
+        replicaUpdate: bytes(1),
+        seq: 1,
+        accountedBytes: null,
+        cleanIncoming: true,
+      };
+      const spy = vi.spyOn(custody, 'writePublication').mockImplementation((key, record) => {
+        if (record.phase === 'published') {
+          if (action === 'edit-crash') {
+            writeFileSync(absPath, 'edit');
+            throw new Error('interrupted');
+          }
+          rmSync(absPath);
+        }
+        write(key, record);
+      });
+      try {
+        if (action === 'edit-crash')
+          await expect(materializer.materialize(input)).rejects.toThrow('interrupted');
+        else
+          expect(await materializer.materialize(input)).toMatchObject({
+            kind: 'held',
+            local: null,
+          });
+      } finally {
+        spy.mockRestore();
+      }
+      const result = await new Materializer({ boundFolder: folder, custody }).recover(KEY);
+      expect(result).toMatchObject({ kind: 'held', reason: 'destination-recreated' });
+      expect(custody.readPublication(KEY)?.publicationSucceeded).toBe(true);
+      if (action === 'edit-crash') expect(readFileSync(absPath, 'utf8')).toBe('edit');
+      else expect(existsSync(absPath)).toBe(false);
+    },
+  );
 
   test('reports each replaced path so the watcher rechecks it after the rename', async () => {
     const replaced: string[] = [];

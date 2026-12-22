@@ -13,7 +13,7 @@ import {
   FolderSyncReleaseReplySchema,
 } from '../background-host/sync/folder-sync-running.ts';
 import { EXIT } from '../brain/generator/exit-codes.ts';
-import type { FolderSyncUnavailable } from './folder-sync.ts';
+import { type FolderSyncUnavailable, folderSyncProgress } from './folder-sync.ts';
 import { FOLDER_CALL_TIMEOUT_MS, folderListingSchema } from './host-control.ts';
 
 export const RECONNECT_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000] as const;
@@ -61,7 +61,10 @@ function lineFor(
     case 'settled':
       return 'up to date';
     case 'progressing':
-      return state.pending > 0 ? `syncing ${state.pending} changes` : `${state.phase}`;
+      return (
+        folderSyncProgress(state) ??
+        (state.pending > 0 ? `syncing ${state.pending} changes` : state.phase)
+      );
     case 'blocked':
       return outcome.code === 'offline'
         ? 'offline: sync resumes when Cloud can be reached'

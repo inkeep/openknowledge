@@ -707,6 +707,9 @@ msgstr "已核准 {domain}"
 msgid "{domain} removed"
 msgstr "已移除 {domain}"
 
+msgid "{done} of {total, plural, one {# file} other {# files}} available"
+msgstr "共 {total, plural, other {# 個檔案}}，{done} 個可用"
+
 msgid "{done} of {total}"
 msgstr "{done} / {total}"
 
@@ -6041,9 +6044,6 @@ msgstr "正在下載"
 msgid "Downloading {0} {1}…"
 msgstr "正在下載 {0} {1}…"
 
-msgid "Downloading {done} of {total}"
-msgstr "正在下載 {done}/{total}"
-
 msgid "Downloading Slidev (about <0>{downloadMB} MB</0>)"
 msgstr "正在下載 Slidev（約 <0>{downloadMB} MB</0>）"
 
@@ -6947,6 +6947,9 @@ msgstr "尋找上一個相符項"
 
 msgid "Finding a folder"
 msgstr "正在尋找資料夾"
+
+msgid "Finding files"
+msgstr "正在尋找檔案"
 
 msgid "Finding Markdown files"
 msgstr "正在尋找 Markdown 檔案"

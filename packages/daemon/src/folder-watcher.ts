@@ -28,6 +28,7 @@ const DEFAULT_HOLDBACK_MS = 50;
 const DEFAULT_REFRESH_INTERVAL_MS = 30_000;
 
 export const REVIEWED_UNLINK = Symbol('reviewed-unlink');
+export const VERIFIED_DOWNLOAD = Symbol('verified-download');
 
 export interface FileChangeObservation {
   readonly local: FoundDoc;
@@ -74,7 +75,7 @@ export type WatcherSignal = RelevanceToken | typeof REVIEWED_UNLINK | null;
 export type AssetTouchSignals = ReadonlyMap<RelPath, readonly RelevanceToken[]>;
 
 export interface WatcherIntake {
-  signal(kind: RawEventKind, relPath: string): WatcherSignal;
+  signal(kind: RawEventKind, relPath: string): WatcherSignal | typeof VERIFIED_DOWNLOAD;
   settle(signals: readonly RelevanceToken[], verdict: 'relevant' | 'irrelevant'): void;
   overflow(): void;
 }
@@ -284,6 +285,7 @@ export async function startFolderWatcherWithBackend(
   function queue(kind: RawEventKind, absPath: string): void {
     if (closed) return;
     const signal = intake?.signal(kind, toPosix(relative(canonicalFolder, absPath))) ?? null;
+    if (signal === VERIFIED_DOWNLOAD) return;
     const reviewedUnlink = signal === REVIEWED_UNLINK;
     const token = reviewedUnlink ? null : signal;
     const existing = pending.get(absPath);

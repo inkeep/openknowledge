@@ -1449,6 +1449,30 @@ describe('folder-sync recheck', () => {
   });
 });
 
+test('status reports files available separately from changes waiting to sync', async () => {
+  const host = fakeHost({
+    folders: [
+      {
+        projectUrl: URL_A,
+        folder: FOLDER_A,
+        syncState: {
+          readable: true,
+          phase: 'downloading',
+          progress: { done: 15, total: 16 },
+          pending: 1,
+          stuck: [],
+          unreadableStuck: 0,
+        },
+      },
+    ],
+    answers: { safetyStatus: () => ({ ok: true, status: safety([]) }) },
+  });
+  expect((await run(['status'], host)).out).toContain('15 of 16 files available');
+  expect(json((await run(['status', '--format', 'json'], host)).out)).toMatchObject({
+    syncState: { progress: { done: 15, total: 16 } },
+  });
+});
+
 test('status lists the files that are not syncing even when nothing pauses the folder', async () => {
   const long = `Timed out after 10000ms waiting for 'memes/archive/meme-019' to settle.\n${'x'.repeat(400)}`;
   const host = fakeHost({

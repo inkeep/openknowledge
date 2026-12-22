@@ -1519,6 +1519,36 @@ describe('AssetLane', () => {
     expect(rig.custody.holds(WS)).toEqual([]);
   });
 
+  test('a file arriving in a queued download slot is verified before fetching', async () => {
+    useFakeClock();
+    const checked = new Set<string>();
+    const rig = createRig({
+      assetAdmission: (path) => {
+        checked.add(path);
+        return PATH_ADMITTED;
+      },
+      budget: {
+        downloads: { count: 1, bytes: 1024 },
+        uploads: { count: 1, bytes: 1024 },
+        digests: { count: 1, bytes: 1024 },
+      },
+    });
+    const names = ['first.png', 'second.png'];
+    const content = bytes(37, 70);
+    for (const name of names) rig.cloud.seed(name, content);
+    await rig.start();
+    await rig.drainTransfers();
+    expect(rig.files()).toHaveLength(1);
+    const queued = names.find((name) => !rig.files().includes(name));
+    if (queued === undefined) throw new Error('expected one queued download');
+    expect(checked.has(queued)).toBe(false);
+    rig.write(queued, content);
+    await rig.settle({ until: () => rig.custody.settlements(WS).length === 2 });
+    expect(rig.cloud.fetches).toHaveLength(1);
+    expect(rig.files()).toEqual(names);
+    expect(rig.read(queued)).toEqual(content);
+  });
+
   test('an overloaded brain refusing one download pauses every download until its Retry-After, then they all land without another tick', async () => {
     useFakeClock();
     const rig = createRig({ widths: { fetch: 1, upload: 2, path: 4 } });

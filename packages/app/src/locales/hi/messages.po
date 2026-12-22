@@ -707,6 +707,9 @@ msgstr "{domain} स्वीकृत किया गया"
 msgid "{domain} removed"
 msgstr "{domain} हटाया गया"
 
+msgid "{done} of {total, plural, one {# file} other {# files}} available"
+msgstr "{total, plural, one {# फ़ाइल} other {# फ़ाइलों}} में से {done} उपलब्ध"
+
 msgid "{done} of {total}"
 msgstr "{total} में से {done}"
 
@@ -6041,9 +6044,6 @@ msgstr "डाउनलोड हो रहा है"
 msgid "Downloading {0} {1}…"
 msgstr "{0} {1} डाउनलोड हो रहा है…"
 
-msgid "Downloading {done} of {total}"
-msgstr "{total} में से {done} डाउनलोड हो रहे हैं"
-
 msgid "Downloading Slidev (about <0>{downloadMB} MB</0>)"
 msgstr "Slidev डाउनलोड हो रहा है (लगभग <0>{downloadMB} MB</0>)"
 
@@ -6947,6 +6947,9 @@ msgstr "पिछला मेल खोजें"
 
 msgid "Finding a folder"
 msgstr "फ़ोल्डर खोजा जा रहा है"
+
+msgid "Finding files"
+msgstr "फ़ाइलें खोजी जा रही हैं"
 
 msgid "Finding Markdown files"
 msgstr "Markdown फ़ाइलें खोजी जा रही हैं"

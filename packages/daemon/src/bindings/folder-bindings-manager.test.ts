@@ -2773,8 +2773,11 @@ describe('state folding', () => {
     await h.manager.bind(URL_A, 'w');
     const host = h.hosts[0];
     if (host === undefined) throw new Error('no host');
-    host.send({ type: 'ready' });
     host.send({ type: 'event', event: { kind: 'scan', done: 0, total: 3 } });
+    expect(h.manager.getState(URL_A)?.phase).toBe('downloading');
+    expect(h.manager.syncPassState(URL_A)?.phase).toBe('starting');
+    host.send({ type: 'ready' });
+    expect(h.manager.syncPassState(URL_A)?.phase).toBe('downloading');
 
     for (const relPath of ['a.md', 'b.md', 'c.md']) {
       host.send({

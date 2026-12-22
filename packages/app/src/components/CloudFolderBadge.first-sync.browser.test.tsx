@@ -153,7 +153,7 @@ describe('the Folder sync settings row during the first sync of a folder', () =>
     for (let flush = 0; flush < 20 && row() === null; flush += 1) {
       await act(async () => {});
     }
-    expect(row()).toBe('Downloading 3 of 10');
+    expect(row()).toBe('3 of 10 files available');
 
     push(bridge, folderState({ lastSyncedAt: Date.now() }));
     expect(row()).toBe('In sync');

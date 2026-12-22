@@ -707,6 +707,9 @@ msgstr "{domain} 승인됨"
 msgid "{domain} removed"
 msgstr "{domain} 제거됨"
 
+msgid "{done} of {total, plural, one {# file} other {# files}} available"
+msgstr "{total, plural, other {파일 #개}} 중 {done}개 사용 가능"
+
 msgid "{done} of {total}"
 msgstr "{total}개 중 {done}개"
 
@@ -6041,9 +6044,6 @@ msgstr "다운로드 중"
 msgid "Downloading {0} {1}…"
 msgstr "{0} {1} 다운로드 중…"
 
-msgid "Downloading {done} of {total}"
-msgstr "{total}개 중 {done}개 다운로드 중"
-
 msgid "Downloading Slidev (about <0>{downloadMB} MB</0>)"
 msgstr "Slidev 다운로드 중(약 <0>{downloadMB}MB</0>)"
 
@@ -6947,6 +6947,9 @@ msgstr "이전 일치 항목 찾기"
 
 msgid "Finding a folder"
 msgstr "폴더 찾는 중"
+
+msgid "Finding files"
+msgstr "파일 찾는 중"
 
 msgid "Finding Markdown files"
 msgstr "Markdown 파일을 찾는 중"

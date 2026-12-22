@@ -707,6 +707,9 @@ msgstr "{domain} disetujui"
 msgid "{domain} removed"
 msgstr "{domain} dihapus"
 
+msgid "{done} of {total, plural, one {# file} other {# files}} available"
+msgstr "{done} dari {total, plural, other {# file}} tersedia"
+
 msgid "{done} of {total}"
 msgstr "{done} dari {total}"
 
@@ -6041,9 +6044,6 @@ msgstr "Mengunduh"
 msgid "Downloading {0} {1}…"
 msgstr "Mengunduh {0} {1}…"
 
-msgid "Downloading {done} of {total}"
-msgstr "Mengunduh {done} dari {total}"
-
 msgid "Downloading Slidev (about <0>{downloadMB} MB</0>)"
 msgstr "Mengunduh Slidev (sekitar <0>{downloadMB} MB</0>)"
 
@@ -6947,6 +6947,9 @@ msgstr "Cari kecocokan sebelumnya"
 
 msgid "Finding a folder"
 msgstr "Mencari folder"
+
+msgid "Finding files"
+msgstr "Mencari file"
 
 msgid "Finding Markdown files"
 msgstr "Mencari file Markdown"

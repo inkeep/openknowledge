@@ -707,6 +707,9 @@ msgstr "{domain} অনুমোদিত হয়েছে"
 msgid "{domain} removed"
 msgstr "{domain} সরানো হয়েছে"
 
+msgid "{done} of {total, plural, one {# file} other {# files}} available"
+msgstr "{total, plural, one {#টি ফাইলের} other {#টি ফাইলের}} মধ্যে {done}টি উপলভ্য"
+
 msgid "{done} of {total}"
 msgstr "{total}টির মধ্যে {done}টি"
 
@@ -6041,9 +6044,6 @@ msgstr "ডাউনলোড হচ্ছে"
 msgid "Downloading {0} {1}…"
 msgstr "{0} {1} ডাউনলোড হচ্ছে…"
 
-msgid "Downloading {done} of {total}"
-msgstr "{total}-এর মধ্যে {done}টি ডাউনলোড হচ্ছে"
-
 msgid "Downloading Slidev (about <0>{downloadMB} MB</0>)"
 msgstr "Slidev ডাউনলোড হচ্ছে (প্রায় <0>{downloadMB} MB</0>)"
 
@@ -6947,6 +6947,9 @@ msgstr "আগের মিল খুঁজুন"
 
 msgid "Finding a folder"
 msgstr "ফোল্ডার খোঁজা হচ্ছে"
+
+msgid "Finding files"
+msgstr "ফাইল খোঁজা হচ্ছে"
 
 msgid "Finding Markdown files"
 msgstr "Markdown ফাইল খোঁজা হচ্ছে"

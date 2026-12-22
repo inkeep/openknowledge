@@ -510,7 +510,7 @@ describe('CloudFolderBadge popover', () => {
     [folderState({ phase: 'starting', progress: { done: 3, total: 12 } }), 'Checking 3 of 12'],
     [
       folderState({ phase: 'downloading', progress: { done: 3, total: 12 } }),
-      'Downloading 3 of 12',
+      '3 of 12 files available',
     ],
     [folderState({ phase: 'up-to-date', lastSyncedAt: null }), 'In sync'],
     [folderState({ phase: 'syncing', pending: 2 }), 'Syncing 2'],

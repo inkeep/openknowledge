@@ -707,6 +707,9 @@ msgstr "{domain} approuvé"
 msgid "{domain} removed"
 msgstr "{domain} retiré"
 
+msgid "{done} of {total, plural, one {# file} other {# files}} available"
+msgstr "{done} sur {total, plural, one {# fichier disponible} many {# fichiers disponibles} other {# fichiers disponibles}}"
+
 msgid "{done} of {total}"
 msgstr "{done} sur {total}"
 
@@ -6041,9 +6044,6 @@ msgstr "Téléchargement en cours"
 msgid "Downloading {0} {1}…"
 msgstr "Téléchargement de {0} {1}…"
 
-msgid "Downloading {done} of {total}"
-msgstr "Téléchargement de {done} sur {total}"
-
 msgid "Downloading Slidev (about <0>{downloadMB} MB</0>)"
 msgstr "Téléchargement de Slidev (environ <0>{downloadMB} Mo</0>)"
 
@@ -6947,6 +6947,9 @@ msgstr "Occurrence précédente"
 
 msgid "Finding a folder"
 msgstr "Recherche d’un dossier"
+
+msgid "Finding files"
+msgstr "Recherche de fichiers"
 
 msgid "Finding Markdown files"
 msgstr "Recherche des fichiers Markdown"
