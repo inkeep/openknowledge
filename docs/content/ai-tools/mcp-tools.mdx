@@ -13,40 +13,26 @@ A connected AI tool acts with the current permissions of the person who signed i
 
 ## Tools
 
-The table covers common tools in the [hosted MCP tool list](https://app.openknowledge.com/v1/mcp-tools). **Reads only** means the tool carries the MCP `readOnlyHint` annotation.
+The table covers common tools in the [hosted MCP tool list](https://app.openknowledge.com/v1/mcp-tools).
 
-| Tool | What it does | Reads only |
-| --- | --- | --- |
-| `brains` | Lists accessible brains and their links when available. Can also create or rename a brain. | No |
-| `exec` | Runs a shell command (`cat`, `ls`, `grep`, `sed`, `mv` and similar) against a brain's files to read and edit them. | No |
-| `search` | Searches documents, folders and assets in a brain. | Yes |
-| `links` | Lists backlinks, outgoing links, broken links and Markdown documents with no links. | Yes |
-| `properties` | Changes frontmatter properties such as tags in a Markdown document without rewriting the body. | No |
-| `versions` | Lists and restores earlier versions of a document or asset. | No |
-| `comments` | Lists, starts, replies to, resolves and deletes comment threads. | No |
-| `upload` | [Adds a file](#uploads). Eligible Markdown and text files up to 512 KiB become editable pages. | No |
-| `read_asset` | Gets an asset's details and a short-lived download link. | Yes |
-| `skills` | Lists the skills saved in a brain and changes their properties. | No |
-| `members` | Lists who can access a brain, and adds, changes or removes their role. | No |
-| `invitations` | Invites people to a workspace by email and manages pending invitations. | No |
-| `share` | Grants or removes [Viewer access to a page](#page-sharing). | No |
-| `shared_with_me` | Lists and reads pages shared with you. Editing requires edit access. | No |
-
-Tools that can overwrite or delete data carry `destructiveHint`. Your client can ask for confirmation. The `invitations` tool also carries `openWorldHint` because it sends email.
+| Tool | What it does |
+| --- | --- |
+| `brains` | Lists accessible brains and their links when available. Can also create or rename a brain. |
+| `exec` | Runs a shell command (`cat`, `ls`, `grep`, `sed`, `mv` and similar) against a brain's files to read and edit them. |
+| `search` | Searches documents, folders and assets in a brain. |
+| `links` | Lists backlinks, outgoing links, broken links and Markdown documents with no links. |
+| `properties` | Changes frontmatter properties such as tags in a Markdown document without rewriting the body. |
+| `versions` | Lists and restores earlier versions of a document or asset. |
+| `comments` | Lists, starts, replies to, resolves and deletes comment threads. |
+| `upload` | [Adds a file](/docs/reference/mcp#upload-and-read-files-in-cloud-brains). Eligible Markdown and text files up to 512 KiB become editable pages. |
+| `read_asset` | Gets an asset's details and a short-lived download link. |
+| `skills` | Lists the skills saved in a brain and changes their properties. |
+| `members` | Lists who can access a brain, and adds, changes or removes their role. |
+| `invitations` | Invites people to a workspace by email and manages pending invitations. |
+| `share` | Grants or removes [Viewer access to a page](/docs/reference/mcp#give-someone-access). |
+| `shared_with_me` | Lists and reads pages shared with you. Editing requires edit access. |
 
 For writing advice, see the [Guide for AI agents](/docs/ai-tools/agent-guide).
-
-### Page sharing
-
-Use `share` for workspace members, existing recipients and Guests who accepted an invitation to this brain at their verified email address.
-
-For anyone else, [invite them from the app](/docs/teams/share-a-page). The `invitations` tool sends workspace invitations only.
-
-### Uploads
-
-Large files, invalid UTF-8, images and PDFs stay as assets. See [how to upload files](/docs/reference/mcp#upload-and-read-files-in-cloud-brains).
-
-On claude.ai, the code sandbox needs permission to reach `app.openknowledge.com`. If your organization blocks it, use the upload page the tool returns or send a small file inline.
 
 ## What is sent to OpenKnowledge
 

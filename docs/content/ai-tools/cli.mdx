@@ -64,89 +64,12 @@ openknowledge upload ./diagram.png --brain example-workspace/example-brain
 openknowledge open notes/plan.md --brain example-workspace/example-brain
 ```
 
-For `exec` quoting, `--workdir` and other options, see [Read and edit files](/docs/reference/cloud-cli#read-and-edit-files).
+Run `openknowledge --help` for every command, or add `--help` after one for its options. The [CLI reference](/docs/reference/cloud-cli) covers flags, output and errors.
 
-## Command list
-
-Run `openknowledge` followed by a command. Add `--help` to see its options. The [CLI reference](/docs/reference/cloud-cli) covers flags, output and errors.
-
-### Sign in and choose a brain
-
-| Command | What it does |
-| --- | --- |
-| `login` | Sign in through your browser. |
-| `logout` | End the CLI's own sign-in. |
-| `status` | Check your sign-in and app compatibility. |
-| `brains` | List accessible brains and their names. You can also create, rename or transfer a brain. |
-| `open [path]` | Open a brain, page or folder in the desktop app. |
-
-### Work with pages and files
-
-| Command | What it does |
-| --- | --- |
-| `exec` | Run a shell command on a brain's files. |
-| `search` | Search pages, folders and assets in a brain. |
-| `properties` | Edit a page's frontmatter, including tags. |
-| `links` | Find backlinks, outgoing links and broken links. |
-| `comments` | Read, start, reply to or resolve a thread. |
-| `versions` | List or restore earlier versions of a page or file. |
-| `trash` | List, restore or permanently delete items in the trash. |
-| `upload <file>` | [Upload a local file](/docs/reference/cloud-cli#upload-a-file) to a cloud brain and print its path. |
-| `read_asset` | Get a file's details or download it. |
-| `folder-sync` | Check [folder sync](/docs/reference/cloud-cli#folder-sync), review changes or resolve conflicts. |
-| `migrate notion [folder]` | Preview [Notion cleanup](/docs/migrate/notion). Add `--apply` to write changes. |
-
-### Manage accounts and sharing
-
-| Command | What it does |
-| --- | --- |
-| `account` | View or change your profile, preferences and themes. |
-| `workspaces` | List or manage workspaces. |
-| `members` | Check who has access and change member roles. |
-| `invitations` | Send or respond to workspace invitations. |
-| `share` | Grant or remove access to a page. |
-| `shared_with_me` | Find and read pages other people shared with you. |
-| `publish` | Publish a page to the web, check its status or take it down. |
-
-### Connect agents and manage skills
-
-| Command | What it does |
-| --- | --- |
-| `mcp` | Start the MCP server for an AI tool. |
-| `rotate-token` | Replace the token agents use to connect by URL. |
-| `skill_registry` | Find public skills on skills.sh and GitHub. |
-| `skills` | List, import, update or revert skills. |
-
-### Run and configure OpenKnowledge
-
-| Command | What it does |
-| --- | --- |
-| `start` | Start the local server and open the editor in a browser. |
-| `ps` | List running servers and background processes. |
-| `stop` | Stop a local server. Use `stop all` to stop all managed servers. |
-| `preview` | Check which Markdown files OpenKnowledge will track. |
-| `settings` | Read or change brain and device settings. |
-| `start-at-login` | Choose what opens when you sign in to your computer. |
-| `update` | <PublicOnly otherwise="Internal builds do not update. Build a new copy from source with the same origins.">Check for updates and install them with the app open. The relaunch waits until your agents finish. For OpenKnowledge-OSS, rebuild from source.</PublicOnly> |
-| `uninstall` | Remove local app data and integrations. [Check what it removes](/docs/reference/cli#remove-openknowledge) and preview with `uninstall --dry-run`. |
-
-### Get help
-
-| Command | What it does |
-| --- | --- |
-| `help [command]` | Show the available commands or help for one command. |
-| `diagnose` | Run `diagnose health` to check the environment or `diagnose bundle` to collect logs. |
-| `bug-report` | Create a diagnostic ZIP on this computer. |
-| `bug_report` | Send a report to OpenKnowledge and get a ticket ID. |
-
-### Before you uninstall
+## Before you uninstall
 
 <PublicOnly internal="uninstall">
 
 Back up unsynced edits and [check what uninstall removes](/docs/reference/cli#remove-openknowledge).
 
 </PublicOnly>
-
-## Earlier names
-
-See [Earlier names in the migration guide](/docs/migrate/v0-to-v1#earlier-names).
