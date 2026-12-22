@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { AssetId, PathFold, RelPath, Sha256Hex } from './asset-model.ts';
 import type { DocKey, OrderedCommitStep, PendingOp, Settlement } from './custody-store.ts';
 import {
@@ -286,6 +286,98 @@ describe('CustodyStore', () => {
       expect(() => store.readPublication(corruptKey)).toThrow();
     },
   );
+
+  test('downloads completing together settle independently', async () => {
+    const store = track();
+    const landed = { ...KEY, docId: 'landed' };
+    const record = { ...publication(), sourceRemoval: null };
+    const file = { fileIdentity: '5:8', size: 1, mtimeNs: '30', ctimeNs: '40' };
+    const seen: (string | null)[] = [];
+    await Promise.all(
+      [KEY, landed].map((key) =>
+        store.beginDownload(settlement({ key, seq: record.seq }), record, () =>
+          store.commitMapping(key, record.seq, { relPath: `${key.docId}.md`, contentHash: null }),
+        ),
+      ),
+    );
+
+    const results = await Promise.allSettled([
+      store.completeDownload(KEY, record, file, () => {
+        throw new Error('refused');
+      }),
+      store
+        .completeDownload(landed, record, file, () =>
+          store.commitMapping(landed, record.seq, { relPath: 'landed.md', contentHash: 'settled' }),
+        )
+        .then(() => {
+          seen.push(track().readMapping(landed)?.contentHash ?? null);
+        }),
+    ]);
+
+    expect(results.map(({ status }) => status)).toEqual(['rejected', 'fulfilled']);
+    expect(seen).toEqual(['settled']);
+    const reopened = track();
+    expect(reopened.readBase(KEY)).toBeNull();
+    expect(reopened.readPublication(KEY)).toEqual(record);
+    expect(store.readPublication(KEY)).toEqual(record);
+    expect(reopened.readBase(landed)?.baseBytes).toEqual(record.incomingBytes);
+    expect(reopened.readPublication(landed)).toBeNull();
+  });
+
+  test('downloads whose shared commit fails all report the failure and record nothing', async () => {
+    const store = track();
+    const other = { ...KEY, docId: 'other' };
+    const record = { ...publication(), sourceRemoval: null };
+    const file = { fileIdentity: '5:8', size: 1, mtimeNs: '30', ctimeNs: '40' };
+    await Promise.all(
+      [KEY, other].map((key) => store.beginDownload(settlement({ key, seq: record.seq }), record)),
+    );
+    const exec = DatabaseSync.prototype.exec;
+    const commit = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (
+      this: DatabaseSync,
+      sql,
+    ) {
+      if (sql === 'COMMIT') throw new Error('disk full');
+      exec.call(this, sql);
+    });
+    try {
+      const results = await Promise.allSettled(
+        [KEY, other].map((key) => store.completeDownload(key, record, file)),
+      );
+      expect(results).toEqual([
+        { status: 'rejected', reason: new Error('disk full') },
+        { status: 'rejected', reason: new Error('disk full') },
+      ]);
+    } finally {
+      commit.mockRestore();
+    }
+    for (const key of [KEY, other]) {
+      expect(track().readBase(key)).toBeNull();
+      expect(store.readPublication(key)).toEqual(record);
+    }
+  });
+
+  test('reads a publication as last committed after another connection or a rollback changes it', () => {
+    const store = track();
+    const other = track();
+    const record = { ...publication(), sourceRemoval: null };
+    const staged = { ...record, stagedIdentity: '5:8' };
+    store.writePublication(KEY, record);
+    other.writePublication(KEY, staged);
+    expect(store.readPublication(KEY)).toEqual(staged);
+
+    expect(() =>
+      store.atomically(() => {
+        store.writePublication(KEY, { ...staged, publicationSucceeded: true });
+        throw new Error('interrupted');
+      }),
+    ).toThrow('interrupted');
+    expect(store.readPublication(KEY)).toEqual(staged);
+
+    store.writePublication(KEY, staged);
+    expect(other.clearPublication(KEY, record.id)).toBe(true);
+    expect(store.readPublication(KEY)).toBeNull();
+  });
 
   test('lists the selected workspace publications without changing their records', () => {
     const store = track();

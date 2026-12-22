@@ -1,5 +1,6 @@
 import { rmSync } from 'node:fs';
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite';
+import { setImmediate } from 'node:timers';
 import { withSpanSync } from '@inkeep/openknowledge-server/telemetry';
 import type { Synchronous } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { LEGACY_RECOVERY_EPISODES } from '@inkeep/openknowledge-sqlite-storage/local-projection/recovery-migration';
@@ -12,7 +13,7 @@ import {
 } from '@inkeep/openknowledge-sqlite-storage/local-projection/recovery-state';
 import * as Y from 'yjs';
 import { AssetCustody } from './asset-custody.ts';
-import { type AssetId, pathFold, sha256Bytes } from './asset-model.ts';
+import { type AssetId, type PathFold, pathFold, sha256Bytes } from './asset-model.ts';
 import { BranchLockStore } from './binding-safety/branch-lock-store.ts';
 import { HeldConflictStore } from './binding-safety/held-conflict-store.ts';
 import { BindingReviewStore } from './binding-safety/review-store.ts';
@@ -320,6 +321,17 @@ function withInitiatingCause(
   };
 }
 
+const MAX_OPEN_PUBLICATIONS = 32;
+
+interface PendingChange {
+  readonly apply: () => () => void;
+  readonly reject: (error: unknown) => void;
+}
+
+function publicationKey(key: DocKey): string {
+  return `${key.workspaceId}\u0000${key.docId}`;
+}
+
 export class CustodyStore {
   readonly #db: CustodyDatabase;
   readonly #borrowed: boolean;
@@ -328,6 +340,11 @@ export class CustodyStore {
   #transactionDepth = 0;
   #admissionsSincePrune = PRUNE_EVERY_ADMISSIONS - 1;
   readonly #owned: DatabaseSync | undefined;
+  readonly #pendingChanges: PendingChange[] = [];
+  readonly #openPublications = new Map<
+    string,
+    { readonly record: PublicationRecord; readonly dataVersion: number }
+  >();
 
   private constructor(
     db: CustodyDatabase,
@@ -1150,7 +1167,23 @@ export class CustodyStore {
       : { seq: reqNumber(row.seq), ...decodeFileObservation(reqBytes(row.payload)) };
   }
 
+  #dataVersion(): number {
+    return reqNumber(this.#prep('PRAGMA data_version').get()?.data_version ?? null);
+  }
+
+  #rememberPublication(key: DocKey, record: PublicationRecord): void {
+    const id = publicationKey(key);
+    this.#openPublications.delete(id);
+    if (this.#borrowed || record.phase === 'held') return;
+    this.#openPublications.set(id, { record, dataVersion: this.#dataVersion() });
+    if (this.#openPublications.size <= MAX_OPEN_PUBLICATIONS) return;
+    const oldest = this.#openPublications.keys().next();
+    if (!oldest.done) this.#openPublications.delete(oldest.value);
+  }
+
   readPublication(key: DocKey): PublicationRecord | null {
+    const open = this.#openPublications.get(publicationKey(key));
+    if (open !== undefined && open.dataVersion === this.#dataVersion()) return open.record;
     const row = this.#prep(
       'SELECT payload FROM pending_op WHERE workspace_id = ? AND doc_id = ? AND op_id = ?',
     ).get(key.workspaceId, key.docId, PUBLICATION_OP_ID);
@@ -1246,6 +1279,7 @@ export class CustodyStore {
          ON CONFLICT(workspace_id, doc_id, op_id)
          DO UPDATE SET seq = excluded.seq, payload = excluded.payload`,
       ).run(key.workspaceId, key.docId, PUBLICATION_OP_ID, record.seq, encodePublication(record));
+      this.#rememberPublication(key, record);
       if (!this.#borrowed && current === null) {
         for (const operation of this.#openOriginalOperations(key)) {
           this.captureFile(
@@ -1299,8 +1333,40 @@ export class CustodyStore {
         this.#prep(
           'DELETE FROM pending_op WHERE workspace_id = ? AND doc_id = ? AND op_id = ?',
         ).run(key.workspaceId, key.docId, PUBLICATION_OP_ID).changes > 0;
+      this.#openPublications.delete(publicationKey(key));
     });
     return removed;
+  }
+
+  beginDownload(
+    settlement: Settlement,
+    record: PublicationRecord,
+    reserve?: () => void,
+  ): Promise<void> {
+    return this.#commitTogether(() => {
+      reserve?.();
+      this.commitReplicaPhase(settlement);
+      this.writePublication(settlement.key, record);
+    });
+  }
+
+  stageDownload(key: DocKey, record: PublicationRecord): Promise<void> {
+    return this.#commitTogether(() => this.writePublication(key, record));
+  }
+
+  completeDownload(
+    key: DocKey,
+    record: PublicationRecord,
+    file: FileObservation,
+    settle?: () => void,
+  ): Promise<void> {
+    return this.#commitTogether(() => {
+      if (!this.commitBase(key, record.seq, record.incomingBytes, file))
+        throw new Error('Materialization custody refused the completed revision');
+      if (!this.clearPublication(key, record.id))
+        throw new Error('Publication ownership changed before completion');
+      settle?.();
+    });
   }
 
   accountPublicationAbsence(key: DocKey, publicationId: string): boolean {
@@ -1761,6 +1827,14 @@ export class CustodyStore {
       .map(toMappingWithId);
   }
 
+  mappedPathFolds(workspaceId: string): Set<PathFold> {
+    return new Set(
+      this.#prep('SELECT rel_path_fold FROM doc_mapping WHERE workspace_id = ?')
+        .all(workspaceId)
+        .map((row) => reqString(row.rel_path_fold) as PathFold),
+    );
+  }
+
   findMappingByPath(workspaceId: string, relPath: string): DocMappingWithId | null {
     const row = this.#prep(
       `SELECT ${MAPPING_COLUMNS} FROM doc_mapping
@@ -2037,6 +2111,37 @@ export class CustodyStore {
     return this.#transaction(body);
   }
 
+  #commitTogether<T>(change: () => Synchronous<T>): Promise<T> {
+    const { promise, resolve, reject } = Promise.withResolvers<T>();
+    this.#pendingChanges.push({
+      apply: () => {
+        this.#db.exec('SAVEPOINT pending_change');
+        try {
+          const value = change();
+          this.#db.exec('RELEASE pending_change');
+          return () => resolve(value);
+        } catch (error) {
+          this.#openPublications.clear();
+          if (this.#owned?.isTransaction === false) throw error;
+          this.#db.exec('ROLLBACK TO pending_change; RELEASE pending_change');
+          return () => reject(error);
+        }
+      },
+      reject,
+    });
+    if (this.#pendingChanges.length === 1) setImmediate(() => this.#commitPendingChanges());
+    return promise;
+  }
+
+  #commitPendingChanges(): void {
+    const changes = this.#pendingChanges.splice(0);
+    try {
+      for (const settle of this.#transaction(() => changes.map(({ apply }) => apply()))) settle();
+    } catch (error) {
+      for (const { reject } of changes) reject(error);
+    }
+  }
+
   #transaction<T>(body: () => T): T {
     const owned = this.#owned;
     if (this.#borrowed || owned === undefined || this.#transactionDepth > 0) return body();
@@ -2047,6 +2152,7 @@ export class CustodyStore {
       this.#db.exec('COMMIT');
       return result;
     } catch (error) {
+      this.#openPublications.clear();
       if (owned.isTransaction) this.#db.exec('ROLLBACK');
       throw error;
     } finally {

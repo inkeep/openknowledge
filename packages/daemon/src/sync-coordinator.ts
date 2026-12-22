@@ -1181,6 +1181,7 @@ function unsendableModeChangeReason(error: unknown): string | null {
 }
 
 const INITIAL_SCAN_CHUNK = 100;
+const PAGE_LAND_CONCURRENCY = 32;
 const INITIAL_CREATE_GROUP = 48;
 const CREATE_REQUEST_SOURCE_JSON_BYTES = 1_000_000;
 
@@ -1383,6 +1384,7 @@ export function healVisitOrder<T extends { readonly cloudPath: string }>(
 }
 
 const CLOSED_FOLDER_SCOPE: RefreshableFolderScope = {
+  readPolicyOnce: (decide) => decide(),
   dirAdmission: () => PATH_EXCLUDED,
   refusal: () => 'ignored',
   createDiscoveryRouteScope: () => CLOSED_FOLDER_SCOPE,
@@ -2120,10 +2122,7 @@ export class SyncCoordinator {
       fs: noteOwnAssetWrites(defaultAssetLaneFs, this.#ownAssetEffects),
       ownDirectory: (absDir) => this.#ownAssetEffects.directory(absDir),
       ownReservation: (absPath) => this.#ownAssetEffects.reservation(absPath),
-      docClaimed: () =>
-        new Set(
-          this.#custody.allMappings(this.#workspaceId).map((mapping) => pathFold(mapping.relPath)),
-        ),
+      docClaimed: () => this.#custody.mappedPathFolds(this.#workspaceId),
       notice: (reason, relPath, detail) =>
         notices.record({
           workspaceId: config.workspaceId,
@@ -2650,11 +2649,13 @@ export class SyncCoordinator {
     router: LaneRouter = this.#unreadLaneRouterAssumingText,
   ): 'eligible' | 'excluded' | 'outside-document-lane' {
     try {
-      const routed = router.route(relPath);
-      if (routed.lane !== 'document') return 'outside-document-lane';
-      const admission = this.#scope.documentAdmission(relPath);
-      if (admission.kind === 'unavailable') throw admission.error;
-      return admission.kind === 'admitted' ? 'eligible' : 'excluded';
+      return this.#scope.readPolicyOnce(() => {
+        const routed = router.route(relPath);
+        if (routed.lane !== 'document') return 'outside-document-lane';
+        const admission = this.#scope.documentAdmission(relPath);
+        if (admission.kind === 'unavailable') throw admission.error;
+        return admission.kind === 'admitted' ? 'eligible' : 'excluded';
+      });
     } catch (error) {
       throw spellingFailure(relPath, error);
     }
@@ -9268,7 +9269,7 @@ export class SyncCoordinator {
               },
               'Cloud snapshot entries unavailable, falling back to individual reads',
             );
-          await mapWithConcurrency(page.value, RECONCILE_FETCH_CONCURRENCY, async (entry) => {
+          await mapWithConcurrency(page.value, PAGE_LAND_CONCURRENCY, async (entry) => {
             if (stopped()) return;
             const target = targets[entry.index];
             if (target === undefined || !pending.has(target) || entry.kind !== 'document') return;
@@ -10705,13 +10706,6 @@ export class SyncCoordinator {
           if (!(await this.#finishRecoveredPublication(key, recovery))) return 'held';
           if (recovery.state === 'published') accountedBytes = recovery.incoming;
         }
-        if (this.#custody.readMapping(key) === null) {
-          this.#custody.commitMapping(key, seq, {
-            relPath,
-            contentHash:
-              accountedBytes === null ? null : contentHash(decoder.decode(accountedBytes)),
-          });
-        }
         const pendingPushEvidence = await this.#pendingPushEvidence(key, documentPath, relPath);
         const result = await this.#materializer.materialize({
           key,
@@ -10723,6 +10717,22 @@ export class SyncCoordinator {
           accountedBytes,
           executable: this.#serverExecutables.has(documentPath),
           ...(cleanIncoming && { cleanIncoming: true }),
+          reserveMapping: () => {
+            if (this.#custody.readMapping(key) !== null) return;
+            this.#custody.commitMapping(key, seq, {
+              relPath,
+              contentHash:
+                accountedBytes === null ? null : contentHash(decoder.decode(accountedBytes)),
+            });
+          },
+          settleMapping: (file, { executable }) =>
+            this.#custody.commitMapping(key, seq, {
+              relPath,
+              contentHash: contentHash(server),
+              ...(remoteRevision !== undefined && { remoteRevision }),
+              ...(executable !== undefined && { executable }),
+              ...this.#observedHints(diskRelPath, file),
+            }),
         });
         if (accountedBytes !== null) this.#markDisplaced(diskRelPath, accountedBytes);
         if (result.kind === 'held') {
@@ -10743,13 +10753,6 @@ export class SyncCoordinator {
         }
         if (result.kind === 'recovered')
           throw new Error('Publication ownership changed during materialization');
-        this.#custody.commitMapping(key, seq, {
-          relPath,
-          contentHash: contentHash(server),
-          ...(remoteRevision !== undefined && { remoteRevision }),
-          ...(result.executable !== undefined && { executable: result.executable }),
-          ...this.#observedHints(diskRelPath, result.file),
-        });
         this.#acknowledgeObservations(diskRelPath, result.file, result.file.bytes);
         this.#noteOwnLanding(diskRelPath, result.file);
         this.#landedDuringPush(key, pendingPushEvidence);
@@ -11431,10 +11434,12 @@ export class SyncCoordinator {
               docId: mapping.docId,
             }),
           ];
-    for (const path of new Set(paths)) {
-      if (this.#unreadDocumentAdmission(path, router) !== 'eligible')
-        throw new DocumentAdmissionRefused();
-    }
+    this.#scope.readPolicyOnce(() => {
+      for (const path of new Set(paths)) {
+        if (this.#unreadDocumentAdmission(path, router) !== 'eligible')
+          throw new DocumentAdmissionRefused();
+      }
+    });
   }
 
   #pushSource(

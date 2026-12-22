@@ -1,5 +1,6 @@
 import {
   closeSync,
+  constants,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,7 +13,7 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs';
-import { link, open } from 'node:fs/promises';
+import { link, open, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ATOMIC_TEMP_PATH_RE, type AtomicWriteFsAdapter } from '@inkeep/openknowledge-core/server';
@@ -39,7 +40,12 @@ const scripted = vi.hoisted(() => ({ active: false, watcher: null as FSWatcher |
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
-  return { ...fs, link: vi.fn(fs.link), open: vi.fn(fs.open) };
+  return {
+    ...fs,
+    link: vi.fn(fs.link),
+    open: vi.fn(fs.open),
+    writeFile: vi.fn(fs.writeFile),
+  };
 });
 
 vi.mock('chokidar', async (importOriginal) => {
@@ -302,49 +308,210 @@ describe('Materializer', () => {
     },
   );
 
-  test.skipIf(process.platform === 'win32').each(['delete', 'edit-crash'])(
-    'a visible download retains publication history on %s',
-    async (action) => {
-      const relPath = 'visible.md';
-      const absPath = join(folder, relPath);
-      const materializer = new Materializer({ boundFolder: folder, custody });
-      const write = custody.writePublication.bind(custody);
-      const input = {
-        key: KEY,
-        relPath,
-        absPath,
-        content: 'from cloud',
-        replicaUpdate: bytes(1),
-        seq: 1,
-        accountedBytes: null,
-        cleanIncoming: true,
-      };
-      const spy = vi.spyOn(custody, 'writePublication').mockImplementation((key, record) => {
-        if (record.phase === 'published') {
-          if (action === 'edit-crash') {
-            writeFileSync(absPath, 'edit');
-            throw new Error('interrupted');
-          }
+  test
+    .skipIf(process.platform === 'win32')
+    .each([
+      'delete',
+      'delete before a refused commit',
+      'edit before a refused commit',
+      'save before a refused commit',
+      'delete before a failed final read',
+    ])('a visible download retains publication history on %s', async (action) => {
+    const deletes = action.startsWith('delete');
+    const relPath = 'visible.md';
+    const absPath = join(folder, relPath);
+    const materializer = new Materializer({ boundFolder: folder, custody });
+    const read = custody.readPublication.bind(custody);
+    const input = {
+      key: KEY,
+      relPath,
+      absPath,
+      content: 'from cloud',
+      replicaUpdate: bytes(1),
+      seq: 1,
+      accountedBytes: null,
+      cleanIncoming: true,
+    };
+    let deleted = false;
+    using _read = vi.spyOn(custody, 'readPublication').mockImplementation((key) => {
+      if (action === 'delete' && !deleted && existsSync(absPath)) {
+        deleted = true;
+        rmSync(absPath);
+      }
+      return read(key);
+    });
+    const complete = vi.spyOn(custody, 'completeDownload');
+    const failure = action.endsWith('read') ? 'read failed' : 'commit refused';
+    if (failure === 'read failed') {
+      const native = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+      let flushed = false;
+      vi.mocked(open).mockImplementation(async (path, flags, mode) => {
+        if (flushed && path === absPath) {
           rmSync(absPath);
+          throw Object.assign(new Error('read failed'), { code: 'EIO' });
         }
-        write(key, record);
+        flushed ||= path === folder && existsSync(absPath);
+        return native.open(path, flags, mode);
+      });
+    } else if (action !== 'delete')
+      complete.mockImplementation(async () => {
+        if (action === 'delete before a refused commit') rmSync(absPath);
+        else if (action === 'edit before a refused commit') writeFileSync(absPath, 'edit');
+        else {
+          writeFileSync(`${absPath}.saving`, 'edit');
+          renameSync(`${absPath}.saving`, absPath);
+        }
+        throw new Error('commit refused');
+      });
+    try {
+      if (action !== 'delete')
+        await expect(materializer.materialize(input)).rejects.toThrow(failure);
+      else
+        expect(await materializer.materialize(input)).toMatchObject({
+          kind: 'held',
+          local: null,
+        });
+    } finally {
+      complete.mockRestore();
+      vi.mocked(open).mockReset();
+    }
+    const result = await new Materializer({ boundFolder: folder, custody }).recover(KEY);
+    expect(result).toMatchObject({
+      kind: 'held',
+      reason: 'destination-recreated',
+      local: deletes ? null : new TextEncoder().encode('edit'),
+    });
+    expect(custody.readPublication(KEY)?.publicationSucceeded).toBe(true);
+    expect(custody.readBase(KEY)).toBeNull();
+    if (deletes) expect(existsSync(absPath)).toBe(false);
+    else expect(readFileSync(absPath, 'utf8')).toBe('edit');
+  });
+
+  test.skipIf(process.platform === 'win32')(
+    'downloads landing together share folder flushes that began after their own stage write and their own link',
+    async () => {
+      const materializer = new Materializer({ boundFolder: folder, custody });
+      const native = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+      const pages = Array.from({ length: 12 }, (_, index) => `page-${index}.md`);
+      const events: string[] = [];
+      let syncs = 0;
+      const stageOf = new Map<string, string>();
+      vi.mocked(writeFile).mockImplementation(async (path, content, options) => {
+        await native.writeFile(path, content, options);
+        const page = Buffer.from(content as Uint8Array).toString();
+        stageOf.set(String(path), page);
+        expect(options).toMatchObject({ flush: false });
+        expect(Number((options as { flag: number }).flag) & constants.O_SYNC).toBe(
+          constants.O_SYNC,
+        );
+        events.push(`wrote ${page}`);
+      });
+      vi.mocked(link).mockImplementation(async (from, to) => {
+        await native.link(from, to);
+        events.push(`linked ${stageOf.get(String(from))}`);
+      });
+      const stage = custody.stageDownload.bind(custody);
+      using _stage = vi.spyOn(custody, 'stageDownload').mockImplementation((key, record) => {
+        events.push(`staged ${record.relPath}`);
+        return stage(key, record);
+      });
+      vi.mocked(open).mockImplementation(async (path, flags, mode) => {
+        const handle = await native.open(path, flags, mode);
+        if (path !== folder) return handle;
+        const id = ++syncs;
+        const sync = handle.sync.bind(handle);
+        vi.spyOn(handle, 'sync').mockImplementation(async () => {
+          events.push(`began ${id}`);
+          if (id === 1)
+            await vi.waitFor(() => expect(stageOf.size).toBe(pages.length), { timeout: 10_000 });
+          await sync();
+          events.push(`synced ${id}`);
+        });
+        return handle;
       });
       try {
-        if (action === 'edit-crash')
-          await expect(materializer.materialize(input)).rejects.toThrow('interrupted');
-        else
-          expect(await materializer.materialize(input)).toMatchObject({
-            kind: 'held',
-            local: null,
-          });
+        await Promise.all(
+          pages.map((relPath) =>
+            materializer.materialize({
+              key: { ...KEY, docId: relPath },
+              relPath,
+              absPath: join(folder, relPath),
+              content: relPath,
+              replicaUpdate: bytes(1),
+              seq: 1,
+              accountedBytes: null,
+              cleanIncoming: true,
+              settleMapping: () => events.push(`settled ${relPath}`),
+            }),
+          ),
+        );
       } finally {
-        spy.mockRestore();
+        vi.mocked(writeFile).mockReset();
+        vi.mocked(open).mockReset();
+        vi.mocked(link).mockReset();
       }
-      const result = await new Materializer({ boundFolder: folder, custody }).recover(KEY);
-      expect(result).toMatchObject({ kind: 'held', reason: 'destination-recreated' });
-      expect(custody.readPublication(KEY)?.publicationSucceeded).toBe(true);
-      if (action === 'edit-crash') expect(readFileSync(absPath, 'utf8')).toBe('edit');
-      else expect(existsSync(absPath)).toBe(false);
+      const flushedBetween = (after: string, before: string): boolean => {
+        const [from, to] = [events.indexOf(after), events.indexOf(before)];
+        expect(from).toBeGreaterThanOrEqual(0);
+        return events.slice(from, to).some((event, index, between) => {
+          const [step, id] = event.split(' ');
+          return step === 'synced' && between.slice(0, index).includes(`began ${id}`);
+        });
+      };
+      for (const page of pages) {
+        expect(flushedBetween(`wrote ${page}`, `staged ${page}`)).toBe(true);
+        expect(flushedBetween(`linked ${page}`, `settled ${page}`)).toBe(true);
+      }
+      const beforeLinks = events.slice(
+        0,
+        events.findIndex((event) => event.startsWith('linked')),
+      );
+      expect(beforeLinks.filter((event) => event.startsWith('began')).length).toBeLessThanOrEqual(
+        2,
+      );
+    },
+    20_000,
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'a nested download is recorded only after every folder down to it is flushed',
+    async () => {
+      const relPath = 'one/two/note.md';
+      const absPath = join(folder, relPath);
+      const materializer = new Materializer({ boundFolder: folder, custody });
+      const native = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+      const flushed: string[] = [];
+      vi.mocked(open).mockImplementation(async (path, flags, mode) => {
+        const handle = await native.open(path, flags, mode);
+        const sync = handle.sync.bind(handle);
+        const linked = existsSync(absPath);
+        vi.spyOn(handle, 'sync').mockImplementation(async () => {
+          await sync();
+          if (linked) flushed.push(String(path));
+        });
+        return handle;
+      });
+      let flushedBeforeSettling: string[] = [];
+      try {
+        await materializer.materialize({
+          key: KEY,
+          relPath,
+          absPath,
+          content: 'body',
+          replicaUpdate: bytes(1),
+          seq: 1,
+          accountedBytes: null,
+          cleanIncoming: true,
+          settleMapping: () => {
+            flushedBeforeSettling = [...flushed];
+          },
+        });
+      } finally {
+        vi.mocked(open).mockReset();
+      }
+      expect(flushedBeforeSettling).toEqual(
+        expect.arrayContaining([folder, join(folder, 'one'), join(folder, 'one/two')]),
+      );
     },
   );
 

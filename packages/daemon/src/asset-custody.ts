@@ -178,7 +178,7 @@ export class AssetCustody {
   byFold(workspaceId: string, fold: PathFold): AssetSettlement | null {
     const row = this.#prep(
       `SELECT ${SETTLEMENT_READ} FROM asset_custody
-       WHERE workspace_id = ? AND rel_path_fold = ? ORDER BY asset_id LIMIT 1`,
+       WHERE workspace_id = ? AND rel_path_fold = ? ORDER BY +asset_id LIMIT 1`,
     ).get(workspaceId, fold);
     return row === undefined ? null : toSettlement(row);
   }
@@ -186,7 +186,7 @@ export class AssetCustody {
   byInode(workspaceId: string, ino: FileId): AssetSettlement[] {
     return this.#prep(
       `SELECT ${SETTLEMENT_READ} FROM asset_custody
-       WHERE workspace_id = ? AND inode = ? ORDER BY asset_id`,
+       WHERE workspace_id = ? AND inode = ? ORDER BY +asset_id`,
     )
       .all(workspaceId, ino)
       .map(toSettlement);
@@ -195,7 +195,7 @@ export class AssetCustody {
   bySha256(workspaceId: string, sha256: Sha256Hex): AssetSettlement[] {
     return this.#prep(
       `SELECT ${SETTLEMENT_READ} FROM asset_custody
-       WHERE workspace_id = ? AND sha256 = ? ORDER BY asset_id`,
+       WHERE workspace_id = ? AND sha256 = ? ORDER BY +asset_id`,
     )
       .all(workspaceId, sha256)
       .map(toSettlement);

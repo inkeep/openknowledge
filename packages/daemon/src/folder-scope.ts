@@ -43,12 +43,14 @@ export interface RefreshableFolderScope extends FolderScope, FolderRouteScope {
 }
 
 export function mayReadFile(scope: RefreshableFolderScope, relPath: string): boolean {
-  const document = scope.documentAdmission(relPath);
-  if (document.kind === 'unavailable') throw document.error;
-  if (document.kind === 'admitted') return true;
-  const asset = scope.assetAdmission(relPath as RelPath);
-  if (asset.kind === 'unavailable') throw asset.error;
-  return asset.kind === 'admitted';
+  return scope.readPolicyOnce(() => {
+    const document = scope.documentAdmission(relPath);
+    if (document.kind === 'unavailable') throw document.error;
+    if (document.kind === 'admitted') return true;
+    const asset = scope.assetAdmission(relPath as RelPath);
+    if (asset.kind === 'unavailable') throw asset.error;
+    return asset.kind === 'admitted';
+  });
 }
 
 export function holdsRegularFile(
@@ -121,6 +123,7 @@ export function createFolderScope(
   const withheld = options.withheld ?? (() => false);
   const scope: FolderRouteScope = {
     ...withholding(routeScope, withheld),
+    readPolicyOnce: routeScope.readPolicyOnce,
     refreshInPlaceSkillDirs: () => routeScope.refreshInPlaceSkillDirs(),
     createDiscoveryRouteScope: () => withholding(routeScope.createDiscoveryRouteScope(), withheld),
   };
@@ -139,7 +142,9 @@ export function createFolderScope(
   };
   const documentAdmission = (relPath: string): PathAdmission => {
     try {
-      return scope.refusal(relPath, 'page') === undefined ? PATH_ADMITTED : PATH_EXCLUDED;
+      return scope.readPolicyOnce(() => scope.refusal(relPath, 'page')) === undefined
+        ? PATH_ADMITTED
+        : PATH_EXCLUDED;
     } catch (error) {
       return unavailable(error);
     }
@@ -147,7 +152,9 @@ export function createFolderScope(
   const dirAdmission = (relDir: string): PathAdmission => {
     if (isOpenKnowledgeSidecarPath(relDir)) return PATH_EXCLUDED;
     try {
-      return [...ancestorDirs(relDir), relDir].some((dir) => scope.isDirExcluded(dir))
+      return scope.readPolicyOnce(() =>
+        [...ancestorDirs(relDir), relDir].some((dir) => scope.isDirExcluded(dir)),
+      )
         ? PATH_EXCLUDED
         : PATH_ADMITTED;
     } catch (error) {
@@ -158,7 +165,7 @@ export function createFolderScope(
     relPath: string,
     candidate: FolderDiscoveryRouteScope = scope,
   ): boolean => candidate.refusal(relPath, 'file') === undefined;
-  const assetAdmission = (relPath: RelPath): PathAdmission => {
+  const storedAssetAdmission = (relPath: RelPath): PathAdmission => {
     try {
       if (!admitsAssetSpelling(relPath)) return PATH_EXCLUDED;
       let storedPath = relative(nativeFolder, realpathSync.native(join(nativeFolder, relPath)));
@@ -173,6 +180,8 @@ export function createFolderScope(
       return unavailable(err);
     }
   };
+  const assetAdmission = (relPath: RelPath): PathAdmission =>
+    scope.readPolicyOnce(() => storedAssetAdmission(relPath));
   return {
     ...scope,
     createDiscoverySnapshot() {

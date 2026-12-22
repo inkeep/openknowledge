@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { PathFold } from './asset-model.ts';
+import { type PathFold, pathFold, sha256Bytes } from './asset-model.ts';
 import {
   CustodyIntegrityError,
   CustodyOutdatedError,
@@ -169,11 +169,14 @@ describe('a new folder', () => {
     expect(storedBytes(path)).toEqual(created);
   });
 
-  test('answers the inode and content-hash lookups from an index, not a scan', () => {
+  test('answers page and attachment lookups from an index, not a scan', () => {
     const store = open();
     const prepare = vi.spyOn(DatabaseSync.prototype, 'prepare');
     store.findMappingsByInode('ws-1', '7');
     store.findMappingsByContentHash('ws-1', 'x');
+    store.assets.byFold('ws-1', pathFold('x'));
+    store.assets.byInode('ws-1', '7');
+    store.assets.bySha256('ws-1', sha256Bytes(new Uint8Array()));
     const lookups = prepare.mock.calls.map(([sql]) => sql);
     prepare.mockRestore();
     store.close();
@@ -192,6 +195,11 @@ describe('a new folder', () => {
       expect.stringContaining(
         'USING INDEX idx_doc_mapping_content_hash (workspace_id=? AND content_hash=?)',
       ),
+      expect.stringContaining(
+        'USING INDEX idx_asset_custody_fold (workspace_id=? AND rel_path_fold=?)',
+      ),
+      expect.stringContaining('USING INDEX idx_asset_custody_inode (workspace_id=? AND inode=?)'),
+      expect.stringContaining('USING INDEX idx_asset_custody_sha256 (workspace_id=? AND sha256=?)'),
     ]);
   });
 

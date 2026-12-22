@@ -158,7 +158,7 @@ patchedDependencies:
   '@tiptap/y-tiptap@3.0.7': 4f639b8298b9d219967d2398368035ac11cfbc009414031e1b347bec70cbd780
   '@vitest/browser@5.1.0': 6fe6325abc9ece5d4c0d87c920572f02c687594db6b4b506c33fcc3ddc9b753c
   '@xterm/xterm@6.0.0': 308b48f39ef61455e7c2a6c7d4c50cf2616e083ac03ea2adf47c9741d332c585
-  chokidar@5.0.0: 0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4
+  chokidar@5.0.0: e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006
   cmdk@1.1.1: b06bc76a3813cc8142d7f75f85020a8ebff65a0ee84fac816da25986da6aa2a1
   electron-updater@6.8.4: 7d749ab1443aad770e1f679e2a81544c9a25e5e8ddad8bfcc0e60417088a4289
   force-graph@1.51.4: 34bcd3665678eb2fa97282609722c2fb064d862482345935513a5b5fd5385240
@@ -1284,7 +1284,7 @@ importers:
         version: 1.9.1
       chokidar:
         specifier: ^5.0.0
-        version: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+        version: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       pino:
         specifier: ^10.3.1
         version: 10.3.1
@@ -1571,7 +1571,7 @@ importers:
         version: 8.18.2
       chokidar:
         specifier: ^5.0.0
-        version: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+        version: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       lib0:
         specifier: ^0.2.117
         version: 0.2.119
@@ -1678,7 +1678,7 @@ importers:
         version: 1.6.0
       chokidar:
         specifier: ^5.0.0
-        version: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+        version: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       diff:
         specifier: ^8.0.4
         version: 8.0.4
@@ -17673,7 +17673,7 @@ snapshots:
 
   '@alchemy.run/node-utils@2.0.0-beta.88(effect@4.2.0)':
     dependencies:
-      chokidar: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+      chokidar: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       effect: 4.2.0
       rolldown: 1.2.16
 
@@ -19926,7 +19926,7 @@ snapshots:
       '@lingui/format-po': 6.13.0
       '@lingui/message-utils': 6.13.0
       '@lingui/native-tools': 0.2.0(@lingui/conf@6.13.0)
-      chokidar: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+      chokidar: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       cli-table3: 0.6.5
       commander: 14.0.3
       jiti: 2.7.0
@@ -23780,7 +23780,7 @@ snapshots:
       '@vitejs/plugin-vue': 6.0.9(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.0)(yaml@2.9.1))(vue@3.5.43(typescript@6.0.3))
       '@vitejs/plugin-vue-jsx': 5.1.6(supports-color@7.2.0)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.0)(yaml@2.9.1))(vue@3.5.43(typescript@6.0.3))
       ansis: 4.4.0
-      chokidar: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+      chokidar: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       cli-progress: 3.12.0
       connect: 3.7.0(supports-color@7.2.0)
       fast-deep-equal: 3.1.3
@@ -24527,7 +24527,7 @@ snapshots:
       '@tanstack/router-core': 1.171.39
       '@tanstack/router-generator': 1.167.46(supports-color@7.2.0)
       '@tanstack/router-utils': 1.162.4(supports-color@7.2.0)
-      chokidar: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+      chokidar: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       unplugin: 3.4.0(esbuild@0.28.1)(rolldown@1.2.16)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.0)(yaml@2.9.1))
       zod: 4.6.7
     optionalDependencies:
@@ -25516,7 +25516,7 @@ snapshots:
       '@unocss/preset-wind4': 66.10.5
       '@unocss/transformer-directives': 66.10.5
       cac: 7.0.0
-      chokidar: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+      chokidar: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       colorette: 2.0.20
       consola: 3.4.2
       magic-string: 1.4.2
@@ -25613,7 +25613,7 @@ snapshots:
       '@jridgewell/remapping': 2.3.5
       '@unocss/config': 66.10.5
       '@unocss/core': 66.10.5
-      chokidar: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+      chokidar: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       magic-string: 1.4.2
       pathe: 2.0.3
       tinyglobby: 0.2.17
@@ -25626,7 +25626,7 @@ snapshots:
       '@jridgewell/remapping': 2.3.5
       '@unocss/config': 66.10.5
       '@unocss/core': 66.10.5
-      chokidar: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+      chokidar: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       magic-string: 1.4.2
       pathe: 2.0.3
       tinyglobby: 0.2.17
@@ -25665,7 +25665,7 @@ snapshots:
       '@unocss/config': 66.10.5
       '@unocss/core': 66.10.5
       '@unocss/inspector': 66.10.5(cac@7.0.0)(srvx@1.0.5)
-      chokidar: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+      chokidar: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       magic-string: 1.4.2
       pathe: 2.0.3
       tinyglobby: 0.2.17
@@ -26880,7 +26880,7 @@ snapshots:
 
   c12@3.3.4:
     dependencies:
-      chokidar: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+      chokidar: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       confbox: 0.2.4
       defu: 6.1.7
       dotenv: 17.4.2
@@ -27013,7 +27013,7 @@ snapshots:
     dependencies:
       readdirp: 4.1.2
 
-  chokidar@5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4):
+  chokidar@5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006):
     dependencies:
       readdirp: 5.0.0
 
@@ -28698,7 +28698,7 @@ snapshots:
     dependencies:
       '@mdx-js/mdx': 3.1.1(supports-color@7.2.0)
       '@standard-schema/spec': 1.1.0
-      chokidar: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+      chokidar: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       esbuild: 0.28.1
       estree-util-value-to-estree: 3.5.0
       fumadocs-core: 16.1.0(@tanstack/react-router@1.170.46(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@types/react@19.2.17)(lucide-react@0.503.0(react@19.2.5))(next@16.5.3(@babel/core@7.29.7(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.65.0)(@types/node@24.13.3)(babel-plugin-react-compiler@0.0.0-experimental-a8e64ef-20260402)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(sass@1.51.0))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(supports-color@7.2.0)
@@ -32234,7 +32234,7 @@ snapshots:
       '@babel/parser': 7.29.2
       '@babel/traverse': 7.29.0(supports-color@7.2.0)
       '@react-email/render': 2.1.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
-      chokidar: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+      chokidar: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       commander: 13.1.0
       conf: 15.1.0
       css-tree: 3.2.1
@@ -34106,7 +34106,7 @@ snapshots:
 
   unplugin-vue-components@32.1.0(@nuxt/kit@3.21.11)(esbuild@0.28.1)(rolldown@1.2.6)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.0)(yaml@2.9.1))(vue@3.5.43(typescript@6.0.3)):
     dependencies:
-      chokidar: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+      chokidar: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       local-pkg: 1.2.1
       magic-string: 0.30.21
       mlly: 1.8.2
@@ -34532,7 +34532,7 @@ snapshots:
       '@vue-macros/common': 3.1.4(vue@3.5.43(typescript@6.0.3))
       '@vue/devtools-api': 8.2.1
       ast-walker-scope: 0.9.0
-      chokidar: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+      chokidar: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       confbox: 0.2.4
       local-pkg: 1.2.1
       magic-string: 0.30.21
@@ -34565,7 +34565,7 @@ snapshots:
       '@vue-macros/common': 3.1.4(vue@3.5.43(typescript@6.0.3))
       '@vue/devtools-api': 8.2.1
       ast-walker-scope: 0.9.0
-      chokidar: 5.0.0(patch_hash=0e269b7a697bafce0547a382ed5067c6f553fdcf6434079a15c7087e25c41ae4)
+      chokidar: 5.0.0(patch_hash=e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006)
       confbox: 0.2.4
       local-pkg: 1.2.1
       magic-string: 0.30.21

@@ -91,6 +91,7 @@ export interface FolderDiscoveryRouteScope extends RouteScope {
 export interface FolderRouteScope extends FolderDiscoveryRouteScope {
   readonly refreshInPlaceSkillDirs: () => void;
   readonly createDiscoveryRouteScope: () => FolderDiscoveryRouteScope;
+  readonly readPolicyOnce: <T>(decide: () => T) => T;
 }
 
 export interface FolderRouteScopeOptions {
@@ -179,10 +180,12 @@ export function createFolderRouteScope(
   };
   let filter: ContentFilter;
   let discoveryFilter: () => ContentDiscoveryFilter;
+  let readPolicyOnce: FolderRouteScope['readPolicyOnce'] = (decide) => decide();
   if (options.liveIgnoreFiles === true) {
     const live = createContentFilter({ ...filterOptions, liveIgnoreFiles: true });
     filter = live;
     discoveryFilter = () => live.createDiscoverySnapshot();
+    readPolicyOnce = live.readPolicyOnce;
   } else {
     const fixed = createContentFilter(filterOptions);
     filter = fixed;
@@ -190,6 +193,7 @@ export function createFolderRouteScope(
   }
   return {
     ...discoveryRouteScope(filter, folder, keepsLocal, headAt),
+    readPolicyOnce,
     refreshInPlaceSkillDirs: () => filter.refreshInPlaceSkillDirs(),
     createDiscoveryRouteScope: () =>
       discoveryRouteScope(discoveryFilter(), folder, keepsLocal, headAt),

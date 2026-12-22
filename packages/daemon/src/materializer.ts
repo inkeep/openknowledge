@@ -56,6 +56,8 @@ import { HOST_NAME_RULES, type HostNameRules } from './windows-names.ts';
 
 const encoder = new TextEncoder();
 const SETTLED_READ_ATTEMPTS = 3;
+const CREATE_WRITTEN_THROUGH =
+  constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_SYNC;
 
 export interface OwnedPublicationLink {
   readonly publicationId: string;
@@ -88,6 +90,11 @@ export interface PublicationLinkReplace {
 }
 
 export interface PublicationFsAdapter extends AtomicWriteFsAdapter {
+  writeFile(
+    path: string,
+    content: string | Uint8Array,
+    opts: { encoding?: 'utf-8'; mode?: number; flushedByFolder?: boolean },
+  ): Promise<void>;
   publish?(from: string, to: string): Promise<void>;
   unlink?(path: string, ownedPair?: OwnedPublicationLink): Promise<void>;
   sync?(path: string): Promise<void>;
@@ -96,26 +103,53 @@ export interface PublicationFsAdapter extends AtomicWriteFsAdapter {
 }
 
 export const daemonFsAdapter: PublicationFsAdapter = {
-  writeFile: (path, content, opts) =>
-    nodeWriteFile(path, content, { ...opts, flag: 'wx', flush: true }),
+  writeFile: (path, content, { flushedByFolder = false, ...opts }) =>
+    nodeWriteFile(path, content, {
+      ...opts,
+      flag: flushedByFolder ? CREATE_WRITTEN_THROUGH : 'wx',
+      flush: !flushedByFolder,
+    }),
   rename: (from, to) => nodeRename(from, to),
   publish: async (from, to) => {
     publishFile(from, to, false);
   },
 };
 
-async function syncDownloadParents(path: string): Promise<void> {
-  let directory = dirname(path);
-  for (;;) {
-    const handle = await open(directory, constants.O_RDONLY | constants.O_DIRECTORY);
-    try {
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    const parent = dirname(directory);
-    if (parent === directory) return;
-    directory = parent;
+async function syncDirectory(directory: string): Promise<void> {
+  const handle = await open(directory, constants.O_RDONLY | constants.O_DIRECTORY);
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+function ancestorsOf(path: string, last?: string): string[] {
+  const parent = dirname(path);
+  if (parent === path) return [];
+  return parent === last ? [parent] : [parent, ...ancestorsOf(parent, last)];
+}
+
+class DirectorySyncs {
+  readonly #running = new Map<string, { readonly done: Promise<void>; next?: Promise<void> }>();
+
+  sync(directory: string): Promise<void> {
+    const running = this.#running.get(directory);
+    if (running === undefined) return this.#start(directory);
+    running.next ??= running.done.then(
+      () => this.#start(directory),
+      () => this.#start(directory),
+    );
+    return running.next;
+  }
+
+  #start(directory: string): Promise<void> {
+    const done = syncDirectory(directory).finally(() => {
+      if (this.#running.get(directory) === entry) this.#running.delete(directory);
+    });
+    const entry = { done };
+    this.#running.set(directory, entry);
+    return done;
   }
 }
 
@@ -143,6 +177,8 @@ export interface MaterializeInput {
   readonly sourceRemoval?: Omit<PublicationSourceRemoval, 'completed'>;
   readonly executable?: boolean;
   readonly cleanIncoming?: boolean;
+  readonly reserveMapping?: () => void;
+  readonly settleMapping?: (file: PublishedFile, mode: CreatedMode) => void;
 }
 
 interface ArtifactPaths {
@@ -213,7 +249,22 @@ export interface MaterializerConfig {
   readonly logger?: Pick<DaemonLogger, 'warn'>;
 }
 
-export interface MaterializationCustody {
+interface DownloadCustody {
+  beginDownload(
+    settlement: Settlement,
+    record: PublicationRecord,
+    reserve?: () => void,
+  ): Promise<void>;
+  stageDownload(key: DocKey, record: PublicationRecord): Promise<void>;
+  completeDownload(
+    key: DocKey,
+    record: PublicationRecord,
+    file: FileObservation,
+    settle?: () => void,
+  ): Promise<void>;
+}
+
+export interface MaterializationCustody extends Partial<DownloadCustody> {
   commitReplicaPhase(settlement: Settlement): void | Promise<void>;
   commitBase(
     key: DocKey,
@@ -254,6 +305,8 @@ export class Materializer {
     | undefined;
   readonly #safety: EffectGate | undefined;
   readonly #hostNames: HostNameRules;
+  readonly #directorySyncs = new DirectorySyncs();
+  #folderSynced: Promise<unknown> | undefined;
   readonly #keepsModes: boolean;
   readonly #log: Pick<DaemonLogger, 'warn'>;
 
@@ -309,12 +362,12 @@ export class Materializer {
       );
     this.#assertAdmitted?.(input.relPath);
     const incomingBytes = encoder.encode(input.content);
-    await this.#custody.commitReplicaPhase({
+    const settlement: Settlement = {
       key: input.key,
       seq: input.seq,
       replicaUpdate: input.replicaUpdate,
       baseBytes: incomingBytes,
-    });
+    };
     const record: PublicationRecord = {
       version: 2,
       id: randomUUID(),
@@ -335,45 +388,82 @@ export class Materializer {
       phase: 'prepared',
       holdReason: null,
     };
-    await this.#custody.writePublication(input.key, record);
+    const downloads = this.#downloadCustody(input);
+    if (downloads === null) {
+      input.reserveMapping?.();
+      await this.#custody.commitReplicaPhase(settlement);
+      await this.#custody.writePublication(input.key, record);
+    } else await downloads.beginDownload(settlement, record, input.reserveMapping);
     let releaseCapture: (() => void) | undefined;
     try {
-      return await this.#runAdmitted(
+      const result = await this.#runAdmitted(
         input.key,
         record,
         () =>
-          this.#materializePrepared(input, record, permit, (release) => {
+          this.#materializePrepared(input, record, downloads, permit, (release) => {
             releaseCapture = release;
           }),
         permit,
       );
+      if (downloads === null && result.kind === 'settled')
+        input.settleMapping?.(result.file, result);
+      return result;
     } finally {
       if (typeof releaseCapture === 'function') releaseCapture();
+    }
+  }
+
+  #downloadCustody(input: MaterializeInput): DownloadCustody | null {
+    const { beginDownload, stageDownload, completeDownload } = this.#custody;
+    return input.cleanIncoming === true &&
+      input.accountedBytes === null &&
+      input.sourceRemoval === undefined &&
+      input.executable !== true &&
+      this.#fs === daemonFsAdapter &&
+      process.platform !== 'win32' &&
+      beginDownload !== undefined &&
+      stageDownload !== undefined &&
+      completeDownload !== undefined
+      ? {
+          beginDownload: beginDownload.bind(this.#custody),
+          stageDownload: stageDownload.bind(this.#custody),
+          completeDownload: completeDownload.bind(this.#custody),
+        }
+      : null;
+  }
+
+  async #syncDownload(target: string): Promise<void> {
+    this.#folderSynced ??= Promise.all(ancestorsOf(this.#boundFolder).map(syncDirectory));
+    const synced = this.#folderSynced;
+    try {
+      await Promise.all([
+        synced,
+        ...ancestorsOf(target, this.#boundFolder).map((directory) =>
+          this.#directorySyncs.sync(directory),
+        ),
+      ]);
+    } catch (error) {
+      if (this.#folderSynced === synced) this.#folderSynced = undefined;
+      throw error;
     }
   }
 
   async #materializePrepared(
     input: MaterializeInput,
     record: PublicationRecord,
+    downloads: DownloadCustody | null,
     permit: SafetyPermit | undefined,
     registerCaptureRelease: (release: (() => void) | undefined) => void,
   ): Promise<MaterializeResult> {
     const incomingBytes = record.incomingBytes;
     const paths = this.#paths(record);
-    this.#checkAdmission(record);
     await this.#prepareDirectory(permit, dirname(paths.target));
     this.#checkAdmission(record);
-    const download =
-      input.cleanIncoming === true &&
-      record.accountedBytes === null &&
-      record.sourceRemoval === null &&
-      record.executable !== true &&
-      this.#fs === daemonFsAdapter &&
-      process.platform !== 'win32';
-    if (download) {
+    if (downloads !== null) {
       await crossWith(permit, () =>
-        this.#fs.writeFile(paths.stage, incomingBytes, { mode: 0o644 }),
+        this.#fs.writeFile(paths.stage, incomingBytes, { mode: 0o644, flushedByFolder: true }),
       );
+      await this.#directorySyncs.sync(dirname(paths.stage));
     } else {
       await crossWith(permit, () =>
         this.#fs.writeFile(paths.draft, incomingBytes, { mode: 0o644 }),
@@ -385,13 +475,17 @@ export class Materializer {
         throw error;
       }
     }
-    const staged = await this.#read(record, paths.stage);
+    const staged = await (downloads === null
+      ? this.#read(record, paths.stage)
+      : readPublicationFile(paths.stage));
     if (staged === null || !equalPublicationBytes(staged.bytes, incomingBytes))
       throw new Error('Staged publication differs from its candidate');
     record = { ...record, stagedIdentity: staged.fileIdentity };
-    await this.#custody.writePublication(input.key, record);
+    if (downloads === null) await this.#custody.writePublication(input.key, record);
+    else await downloads.stageDownload(input.key, record);
     registerCaptureRelease(this.#onStaged?.(input.relPath, staged, paths.capture));
-    if (download) return this.#publishDownload(input, record, paths, staged, permit);
+    if (downloads !== null)
+      return this.#publishDownload(input, record, paths, staged, downloads, permit);
     const replaceable = await this.#replaceable(record);
     const exchanged =
       replaceable === null ? null : await this.#exchangeIntoPlace(record, replaceable, permit);
@@ -509,9 +603,9 @@ export class Materializer {
     record: PublicationRecord,
     paths: ArtifactPaths & { target: string },
     staged: PublishedFile,
+    downloads: DownloadCustody,
     permit: SafetyPermit | undefined,
   ): Promise<MaterializeResult> {
-    await this.#verifyStaged(record, paths.stage);
     const publish = async () => {
       this.#checkAdmission(record);
       try {
@@ -546,9 +640,26 @@ export class Materializer {
     }
     await this.#normalizeOwnedLinks(input.key, record, permit, 'checked', 'download');
     record = { ...record, phase: 'published', publicationSucceeded: true };
-    await this.#custody.writePublication(input.key, record);
-    const current = await this.#readSettled(record, paths.target);
-    if (current === null || current.fileIdentity !== staged.fileIdentity)
+    const mode = this.#createdMode(record);
+    let current: PublishedFile | null;
+    let baseline: PublishedFile | null = null;
+    try {
+      current = await this.#readSettled(record, paths.target);
+      if (current !== null && current.fileIdentity === staged.fileIdentity) {
+        const file = equalPublicationBytes(current.bytes, record.incomingBytes) ? current : staged;
+        await crossWith(permit, () =>
+          downloads.completeDownload(input.key, record, file, () => {
+            this.#checkAdmission(record);
+            input.settleMapping?.(file, mode);
+          }),
+        );
+        baseline = file;
+      }
+    } catch (error) {
+      await this.#recordLanding(input.key, record);
+      throw error;
+    }
+    if (baseline === null)
       return this.#hold(
         input.key,
         record,
@@ -557,8 +668,19 @@ export class Materializer {
         permit,
         'leave',
       );
-    const baseline = equalPublicationBytes(current.bytes, record.incomingBytes) ? current : staged;
-    return this.#commitPublished(input, record, paths.target, baseline, permit);
+    this.#onReplaced?.(paths.target);
+    return { kind: 'settled', file: baseline, ...mode };
+  }
+
+  async #recordLanding(key: DocKey, record: PublicationRecord): Promise<void> {
+    try {
+      await this.#custody.writePublication(key, record);
+    } catch (error) {
+      this.#log.warn(
+        { err: error, docId: key.docId },
+        'a downloaded page landed but its journal record could not be updated',
+      );
+    }
   }
 
   async #commitPublished(
@@ -667,7 +789,7 @@ export class Materializer {
     return {
       publicationId: record.id,
       source,
-      destinationPath: this.#paths(record).target,
+      destinationPath: this.#target(record.relPath),
       fileIdentity,
     };
   }
@@ -1359,7 +1481,7 @@ export class Materializer {
       );
       if (durability === 'file-and-parents') await this.#sync(paths.target);
     }
-    if (durability === 'download') await syncDownloadParents(paths.target);
+    if (durability === 'download') await this.#syncDownload(paths.target);
   }
 
   async #removeOwned(

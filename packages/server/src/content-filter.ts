@@ -850,6 +850,7 @@ export interface LiveContentFilter extends ContentFilter {
   createDiscoverySnapshot(): ContentDiscoverySnapshot;
   isSkillFolderFileAsync(relativePath: string): Promise<boolean>;
   isPhysicalReadExcluded(relativePath: string, directory: boolean): boolean;
+  readPolicyOnce<T>(decide: () => T): T;
 }
 
 export interface ContentFilter {
@@ -1005,6 +1006,7 @@ function readIgnoreFile(path: string): string | null {
 
 interface LiveIgnoreReader {
   read(path: string): boolean;
+  readPolicyOnce<T>(decide: () => T): T;
   folderInputs(folder: string): readonly FolderInput[];
   forkSnapshot(): LiveIgnoreReader;
 }
@@ -1053,10 +1055,20 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
       readonly canonical: string;
       readonly spelling: string;
     }
-    const files = new Map<string, { value: string | null } | { error: unknown }>();
-    const directories = new Map<string, { value: Directory } | { error: unknown }>();
+    interface PolicyReads {
+      readonly files: Map<string, { value: string | null } | { error: unknown }>;
+      readonly directories: Map<string, { value: Directory } | { error: unknown }>;
+      readonly resolutions: Map<string, Resolution>;
+    }
+    const newReads = (): PolicyReads => ({
+      files: new Map(),
+      directories: new Map(),
+      resolutions: new Map(),
+    });
+    let reads = snapshot ? newReads() : null;
     const readFile = (path: string): string | null => {
-      if (!snapshot) return readRuleFile(path);
+      if (reads === null) return readRuleFile(path);
+      const { files } = reads;
       const cached = files.get(path);
       if (cached !== undefined) {
         if ('error' in cached) throw cached.error;
@@ -1105,7 +1117,8 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
       return { canonical, spelling: stored };
     };
     const canonicalPath = (path: string): Directory => {
-      if (!snapshot) return resolveDirectory(path);
+      if (reads === null) return resolveDirectory(path);
+      const { directories } = reads;
       const cached = directories.get(path);
       if (cached !== undefined) {
         if ('error' in cached) throw cached.error;
@@ -1163,7 +1176,6 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
       readonly requested: string;
       readonly inputs: readonly FolderInput[];
     }
-    const resolutions = new Map<string, Resolution>();
     const ignoredAt = (layer: Layer, requested: string, requestedPath: string) => {
       const { ig, requestedIg } = layer;
       const storedPath = `${layer.directory}${requestedPath.slice(requested.length)}`;
@@ -1173,7 +1185,7 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
       return storedPath !== requestedPath && ig.ignoresCanonical(storedPath);
     };
     const resolve = (folder: string): Resolution => {
-      const known = resolutions.get(folder);
+      const known = reads?.resolutions.get(folder);
       if (known !== undefined) return known;
       const gitBytes = gitInputs.map(readFile);
       let layer = gitLayerFor(gitBytes);
@@ -1262,7 +1274,7 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
       }
       inputs.push(GIT_EXCLUDES, ...gitBytes);
       const resolution = { layer, requested, inputs };
-      if (snapshot) resolutions.set(folder, resolution);
+      reads?.resolutions.set(folder, resolution);
       return resolution;
     };
     const read = (path: string) => {
@@ -1299,6 +1311,15 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
           return resolve(folder).inputs;
         } catch (error) {
           return policyUnavailable(error);
+        }
+      },
+      readPolicyOnce(decide) {
+        if (reads !== null) return decide();
+        reads = newReads();
+        try {
+          return decide();
+        } finally {
+          reads = null;
         }
       },
       forkSnapshot: () => createReader(true),
@@ -1609,6 +1630,8 @@ function createContentFilterWithReader(
   let rebuildTrailing: Promise<RebuildResult> | null = null;
 
   const filter: LiveContentFilter = {
+    readPolicyOnce: (decide) =>
+      liveIgnore === null ? decide() : liveIgnore.readPolicyOnce(decide),
     isPhysicalReadExcluded(relativePath: string, directory: boolean): boolean {
       const view =
         liveIgnore === null
