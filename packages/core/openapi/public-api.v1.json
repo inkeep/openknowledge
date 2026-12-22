@@ -18916,6 +18916,15 @@
             },
             "description": "Assets stored so far. To resume an interrupted upload, send only the assets this list lacks; an asset sent again is read in full before it is answered as a duplicate. Empty after cancellation or expiry."
           },
+          "batchContentEncodings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-extensible-enum": ["br"],
+              "examples": ["br"]
+            },
+            "description": "Compression formats a batch may use, named as in its `Content-Encoding` header. An uncompressed batch is always accepted."
+          },
           "ownerPrincipalId": {
             "type": "string",
             "description": "Cloud account ID of the importing Owner. The server maps all `ownerLocalIds` to this ID."
@@ -18939,6 +18948,7 @@
           "batches",
           "assets",
           "storedAssets",
+          "batchContentEncodings",
           "ownerPrincipalId",
           "receipt"
         ],
@@ -19074,6 +19084,7 @@
           },
           "records": {
             "minItems": 1,
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "object",
@@ -19109,6 +19120,7 @@
           },
           "records": {
             "minItems": 1,
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "object",
@@ -19242,6 +19254,7 @@
           },
           "records": {
             "minItems": 1,
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "object",
@@ -19289,6 +19302,7 @@
           },
           "records": {
             "minItems": 1,
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "object",
@@ -19441,6 +19455,7 @@
           },
           "records": {
             "minItems": 1,
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "object",
@@ -19516,6 +19531,7 @@
           },
           "records": {
             "minItems": 1,
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "object",
@@ -19684,6 +19700,7 @@
           },
           "records": {
             "minItems": 1,
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "object",
@@ -19837,6 +19854,7 @@
           },
           "records": {
             "minItems": 1,
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "object",
@@ -19891,6 +19909,7 @@
           },
           "records": {
             "minItems": 1,
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "object",
@@ -20032,6 +20051,7 @@
           },
           "records": {
             "minItems": 1,
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "object",
@@ -20153,6 +20173,7 @@
           },
           "records": {
             "minItems": 1,
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "object",
@@ -20194,6 +20215,7 @@
           },
           "records": {
             "minItems": 1,
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "object",
@@ -20277,6 +20299,7 @@
           },
           "records": {
             "minItems": 1,
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "object",
@@ -67959,6 +67982,16 @@
             }
           },
           {
+            "in": "header",
+            "name": "Content-Encoding",
+            "description": "Set to `br` when the body is compressed with Brotli. Send a compressed batch only if `batchContentEncodings` in the registration reply lists the format. The request size limit applies to the decompressed body too.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["br"]
+            }
+          },
+          {
             "$ref": "#/components/parameters/OpenknowledgeExpectedPrincipalId"
           },
           {
@@ -68152,7 +68185,7 @@
             "$ref": "#/components/responses/UnlistedStatus"
           }
         },
-        "description": "Imports one batch of records of a single `kind`, from batch 1, in dependency order: principal, folder, directory_revision, document, symlink, catalog_event, document_update, document_update_chunk, comment_thread, comment_message, skill_import, skill_baseline, skill_baseline_chunk. A failed batch changes nothing; check `data.recordIndex` and `data.field`.\n\nAn identical resend returns `duplicate=true`, a reused number with other data `IMPORT_BATCH_CONFLICT`, and a skipped number `IMPORT_BATCH_OUT_OF_ORDER`; both give `data.expectedBatchNumber`. Reaching `stopBytes` returns `STORAGE_FULL`; leave room for each page’s Markdown at sealing.\n\n### Required permissions\n\nRequires `can_edit` on the brain. Only the original Owner who created the brain for this import can perform this operation.",
+        "description": "Imports up to 2000 records of one `kind`, from batch 1, in dependency order: principal, folder, directory_revision, document, symlink, catalog_event, document_update, document_update_chunk, comment_thread, comment_message, skill_import, skill_baseline, skill_baseline_chunk. A failed batch changes nothing; check `data.recordIndex` and `data.field`, or `data.issues`.\n\nAn identical resend returns `duplicate=true`, a reused number with other data `IMPORT_BATCH_CONFLICT`, and a skipped number `IMPORT_BATCH_OUT_OF_ORDER`; both give `data.expectedBatchNumber`. Reaching `stopBytes` returns `STORAGE_FULL`; leave room for each page’s Markdown at sealing.\n\n### Required permissions\n\nRequires `can_edit` on the brain. Only the original Owner who created the brain for this import can perform this operation.",
         "x-openknowledge": {
           "permission": {
             "requires": {

@@ -1,3 +1,4 @@
+import { IMPORT_BATCH_MAX_RECORDS } from '@inkeep/openknowledge-core/public-api/import-records';
 import { getTableColumns } from 'drizzle-orm';
 import type { BrainQueryable } from '../db/contract.ts';
 import { docUpdates } from '../db/schema.ts';
@@ -17,7 +18,6 @@ import {
 import { importPage } from './page.ts';
 
 export const DEFAULT_IMPORT_BATCH_BYTES = 3 * 1024 * 1024;
-const MAX_ROWS_PER_BATCH = 2000;
 
 export interface BrainImportExportOptions {
   readonly ownerLocalIds: readonly string[];
@@ -86,7 +86,7 @@ export class ImportBatchWriter {
       this.#table !== undefined &&
       (this.#table !== table ||
         this.#bytes + bytes > this.#budget ||
-        this.#rows.length >= MAX_ROWS_PER_BATCH)
+        this.#rows.length >= IMPORT_BATCH_MAX_RECORDS)
     )
       yield* this.flush();
     this.#table = table;

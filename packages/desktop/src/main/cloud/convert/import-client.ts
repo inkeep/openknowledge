@@ -1,10 +1,19 @@
+import { promisify } from 'node:util';
+import { brotliCompress, constants as zlib } from 'node:zlib';
 import {
   FILE_TRANSFER_IMPORT_ROUTES,
   type FileTransferImportOperation,
   fileTransferImportPath,
 } from '@inkeep/openknowledge-core/public-api/file-transfer-routes';
+import {
+  IMPORT_BATCH_CONTENT_ENCODINGS,
+  type ImportBatchContentEncoding,
+} from '@inkeep/openknowledge-core/public-api/import-records';
 import { parseRetryAfterMs } from '@inkeep/openknowledge-core/uploads';
 import type { ConvertReceipt } from '../../../shared/convert-host-protocol.ts';
+
+const compress = promisify(brotliCompress);
+const BATCH_BROTLI_QUALITY = 4;
 
 type CloudImportFetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -33,6 +42,7 @@ export interface CloudImportRegistered {
   readonly nextBatchNumber: number;
   readonly ownerPrincipalId: string;
   readonly storedAssets: ReadonlyMap<string, string> | null;
+  readonly batchEncoding: ImportBatchContentEncoding | null;
 }
 
 interface CloudImportSealed {
@@ -50,6 +60,7 @@ export interface CloudImportClient {
     importId: string,
     batchNumber: number,
     batchJson: string,
+    encoding: ImportBatchContentEncoding | null,
   ): Promise<{ readonly nextBatchNumber: number }>;
   asset(
     importId: string,
@@ -114,6 +125,29 @@ function storedAssets(body: Record<string, unknown>): ReadonlyMap<string, string
     stored.set(path, sha256);
   }
   return stored;
+}
+
+function batchEncoding(body: Record<string, unknown>): ImportBatchContentEncoding | null {
+  const offered = body.batchContentEncodings;
+  if (!Array.isArray(offered)) return null;
+  return IMPORT_BATCH_CONTENT_ENCODINGS.find((encoding) => offered.includes(encoding)) ?? null;
+}
+
+async function batchRequest(
+  batchJson: string,
+  encoding: ImportBatchContentEncoding | null,
+): Promise<{ body: BodyInit; headers: Record<string, string> }> {
+  const headers = { 'content-type': 'application/json' };
+  const body = `{"batch":${batchJson}}`;
+  if (encoding === null) return { body, headers };
+  const bytes = Buffer.from(body);
+  const compressed = await compress(bytes, {
+    params: {
+      [zlib.BROTLI_PARAM_QUALITY]: BATCH_BROTLI_QUALITY,
+      [zlib.BROTLI_PARAM_SIZE_HINT]: bytes.byteLength,
+    },
+  });
+  return { body: compressed, headers: { ...headers, 'content-encoding': encoding } };
 }
 
 function sealedAssetRecords(
@@ -192,16 +226,13 @@ export function createCloudImportClient(options: CloudImportClientOptions): Clou
         nextBatchNumber: nextBatchNumber(body),
         ownerPrincipalId: owner,
         storedAssets: storedAssets(body),
+        batchEncoding: batchEncoding(body),
       };
     },
-    async batch(importId, batchNumber, batchJson) {
+    async batch(importId, batchNumber, batchJson, encoding) {
       return {
         nextBatchNumber: nextBatchNumber(
-          await call(
-            'batch',
-            { importId, batchNumber },
-            { body: `{"batch":${batchJson}}`, headers: { 'content-type': 'application/json' } },
-          ),
+          await call('batch', { importId, batchNumber }, await batchRequest(batchJson, encoding)),
         ),
       };
     },

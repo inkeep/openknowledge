@@ -976,7 +976,7 @@ export function createCloudConvertCoordinator(
         batchNumber = (
           await withRetry(attempt, () => {
             receipt.signal.throwIfAborted();
-            return client.batch(attempt.id, sending, batchJson);
+            return client.batch(attempt.id, sending, batchJson, registered.batchEncoding);
           })
         ).nextBatchNumber;
       } catch (err) {

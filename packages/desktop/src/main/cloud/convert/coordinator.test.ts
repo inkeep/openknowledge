@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { brotliDecompressSync } from 'node:zlib';
 import {
   CLOUD_IMPORT_MAX_CONCURRENT_UPLOADS,
   CLOUD_IMPORT_SHARED_UPLOAD_MAX_BYTES,
@@ -174,6 +175,7 @@ interface FakeCloudOptions {
   readonly accountStatusSequence?: readonly number[];
   readonly sealMismatch?: boolean;
   readonly outOfOrderOnce?: boolean;
+  readonly batchContentEncodings?: readonly string[] | null;
   readonly batchDelay?: () => Promise<void>;
   readonly assetGate?: (upload: {
     readonly relPath: string;
@@ -253,6 +255,7 @@ const IMPORT_VERSIONS = { min: IMPORT_FORMAT_VERSION, max: IMPORT_FORMAT_VERSION
 function createFakeCloud(options: FakeCloudOptions = {}) {
   const log: string[] = [];
   const batches: number[] = [];
+  const batchEncodings: (string | null)[] = [];
   let outOfOrderSent = false;
   let deleted = false;
   let importSealed = options.importSealed === true;
@@ -274,7 +277,12 @@ function createFakeCloud(options: FakeCloudOptions = {}) {
     const parsed = new URL(url);
     const method = init.method ?? 'GET';
     const path = parsed.pathname;
-    const body = typeof init.body === 'string' ? JSON.parse(init.body) : null;
+    const contentEncoding = new Headers(init.headers).get('content-encoding');
+    const text =
+      contentEncoding === 'br' && init.body instanceof Uint8Array
+        ? brotliDecompressSync(init.body).toString()
+        : init.body;
+    const body = typeof text === 'string' ? JSON.parse(text) : null;
     log.push(`${method} ${path}`);
     if (parsed.origin !== ORIGIN) return new Response('Forbidden', { status: 403 });
     if (path === CLOUD_RELEASE_PATH)
@@ -543,6 +551,7 @@ function createFakeCloud(options: FakeCloudOptions = {}) {
         });
       }
       batches.push(batchNumber);
+      batchEncodings.push(contentEncoding);
       appliedBatches = batchNumber;
       return json({ nextBatchNumber: batchNumber + 1 });
     }
@@ -597,6 +606,9 @@ function createFakeCloud(options: FakeCloudOptions = {}) {
           nextBatchNumber: appliedBatches + 1,
           ownerPrincipalId: OWNER,
           storedAssets: [...storedAssets].map(([path, sha256]) => ({ path, sha256 })),
+          ...(options.batchContentEncodings
+            ? { batchContentEncodings: options.batchContentEncodings }
+            : {}),
         },
         status,
       );
@@ -619,6 +631,7 @@ function createFakeCloud(options: FakeCloudOptions = {}) {
     fetch,
     log,
     batches,
+    batchEncodings,
     expireImport() {
       importing = false;
       appliedBatches = 0;
@@ -3673,6 +3686,20 @@ describe('cloud convert coordinator', () => {
     aborting.resolve();
     expect(await rig.settle()).toMatchObject({ stage: 'failed', problem: 'receipt-mismatch' });
   });
+
+  test.each([
+    { cloud: 'offers Brotli', batchContentEncodings: ['br'], sent: 'br' },
+    { cloud: 'offers no compression', batchContentEncodings: null, sent: null },
+  ])(
+    'a Cloud that $cloud receives every batch as $sent',
+    async ({ batchContentEncodings, sent }) => {
+      const rig = createRig({ batchContentEncodings });
+      await rig.coordinator.start(rig.event, INPUT);
+      expect((await rig.settle()).stage).toBe('ready');
+      expect(rig.cloud.batches).toEqual([1, 2, 3]);
+      expect(rig.cloud.batchEncodings).toEqual([sent, sent, sent]);
+    },
+  );
 
   test('an out-of-order answer resumes from the sequence the cloud expects', async () => {
     const rig = createRig({ outOfOrderOnce: true });

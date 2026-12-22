@@ -28,6 +28,8 @@ import {
 } from './guard-refusals.ts';
 import { ImportReceiptSchema } from './import-receipt.ts';
 import {
+  IMPORT_BATCH_CONTENT_ENCODINGS,
+  IMPORT_BATCH_MAX_RECORDS,
   IMPORT_FORMAT_VERSION,
   IMPORT_RECORD_KINDS,
   ImportBatchSchema,
@@ -101,6 +103,10 @@ const state = z
         description:
           'Assets stored so far. To resume an interrupted upload, send only the assets this list lacks; an asset sent again is read in full before it is answered as a duplicate. Empty after cancellation or expiry.',
       }),
+    batchContentEncodings: z.array(responseEnum(IMPORT_BATCH_CONTENT_ENCODINGS)).meta({
+      description:
+        'Compression formats a batch may use, named as in its `Content-Encoding` header. An uncompressed batch is always accepted.',
+    }),
     ownerPrincipalId: string.meta({
       description:
         'Cloud account ID of the importing Owner. The server maps all `ownerLocalIds` to this ID.',
@@ -710,7 +716,7 @@ export const fileTransferOpenApi: {
       [FILE_TRANSFER_IMPORT_ROUTES.batch.method]: operation(
         'brains_imports_batches_submit',
         'Import a batch of records',
-        `Imports one batch of records of a single \`kind\`, from batch 1, in dependency order: ${IMPORT_RECORD_KINDS.join(', ')}. A failed batch changes nothing; check \`data.recordIndex\` and \`data.field\`.\n\nAn identical resend returns \`duplicate=true\`, a reused number with other data \`IMPORT_BATCH_CONFLICT\`, and a skipped number \`IMPORT_BATCH_OUT_OF_ORDER\`; both give \`data.expectedBatchNumber\`. Reaching \`stopBytes\` returns \`STORAGE_FULL\`; leave room for each page’s Markdown at sealing.`,
+        `Imports up to ${IMPORT_BATCH_MAX_RECORDS} records of one \`kind\`, from batch 1, in dependency order: ${IMPORT_RECORD_KINDS.join(', ')}. A failed batch changes nothing; check \`data.recordIndex\` and \`data.field\`, or \`data.issues\`.\n\nAn identical resend returns \`duplicate=true\`, a reused number with other data \`IMPORT_BATCH_CONFLICT\`, and a skipped number \`IMPORT_BATCH_OUT_OF_ORDER\`; both give \`data.expectedBatchNumber\`. Reaching \`stopBytes\` returns \`STORAGE_FULL\`; leave room for each page’s Markdown at sealing.`,
         importPermission,
         {
           parameters: [
@@ -725,6 +731,12 @@ export const fileTransferOpenApi: {
                 'Batch number from 1 to the manifest’s `batches`. Send batches in order.',
               schema: { type: 'integer', minimum: 1 },
             },
+            header(
+              'Content-Encoding',
+              'Set to `br` when the body is compressed with Brotli. Send a compressed batch only if `batchContentEncodings` in the registration reply lists the format. The request size limit applies to the decompressed body too.',
+              false,
+              { type: 'string', enum: [...IMPORT_BATCH_CONTENT_ENCODINGS] },
+            ),
           ],
           requestBody: json('FileTransferImportBatchRequest'),
           responses: {

@@ -1,3 +1,4 @@
+import { brotliDecompressSync } from 'node:zlib';
 import { expect, test } from 'vitest';
 import { CloudImportHttpError, createCloudImportClient } from './import-client.ts';
 
@@ -85,6 +86,7 @@ test('each import step calls its route under /v1/brains/{brainId}/imports/{impor
     IMPORT_ID,
     1,
     '{"kind":"principal","records":[{"id":"local-a","displayName":null}]}',
+    null,
   );
   await client.seal(IMPORT_ID, 'a'.repeat(64));
   await client.cancel(IMPORT_ID);
@@ -101,6 +103,43 @@ test('each import step calls its route under /v1/brains/{brainId}/imports/{impor
   ]);
 });
 
+test.each([
+  { offered: ['br'], sent: 'br' },
+  { offered: ['zstd', 'br'], sent: 'br' },
+  { offered: ['zstd'], sent: null },
+  { offered: undefined, sent: null },
+])('a Cloud offering $offered for batches receives them as $sent', async ({ offered, sent }) => {
+  const batches: RequestInit[] = [];
+  const client = createCloudImportClient({
+    projectUrl: `https://cloud.example/brains/${BRAIN_ID}`,
+    brainId: BRAIN_ID,
+    token: async () => 'token',
+    fetch: async (url, init) => {
+      if (url.includes('/batches/')) batches.push(init);
+      return Response.json({
+        id: IMPORT_ID,
+        status: 'importing',
+        nextBatchNumber: 1,
+        ownerPrincipalId: 'owner',
+        batchContentEncodings: offered,
+      });
+    },
+  });
+  const batchJson = JSON.stringify({ kind: 'principal', records: [{ id: 'é'.repeat(2000) }] });
+  const { batchEncoding } = await client.register(IMPORT_ID, {});
+  await client.batch(IMPORT_ID, 1, batchJson, batchEncoding);
+
+  const [request] = batches;
+  if (request === undefined) throw new Error('no batch was sent');
+  const headers = new Headers(request.headers);
+  expect(headers.get('content-encoding')).toBe(sent);
+  expect(headers.get('content-type')).toBe('application/json');
+  const received = Buffer.from(await new Response(request.body).arrayBuffer());
+  expect((sent === null ? received : brotliDecompressSync(received)).toString()).toBe(
+    `{"batch":${batchJson}}`,
+  );
+});
+
 test('an out-of-order refusal carries the batch number the Cloud expects next', async () => {
   const client = createCloudImportClient({
     projectUrl: `https://cloud.example/brains/${BRAIN_ID}`,
@@ -109,7 +148,7 @@ test('an out-of-order refusal carries the batch number the Cloud expects next', 
     fetch: async () =>
       errorResponse(409, 'IMPORT_BATCH_OUT_OF_ORDER', { expectedBatchNumber: 3, batches: 6 }),
   });
-  const refused = client.batch(IMPORT_ID, 5, '{}');
+  const refused = client.batch(IMPORT_ID, 5, '{}', null);
   await expect(refused).rejects.toMatchObject({
     status: 409,
     code: 'IMPORT_BATCH_OUT_OF_ORDER',

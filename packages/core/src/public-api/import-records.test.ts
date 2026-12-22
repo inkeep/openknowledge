@@ -3,6 +3,7 @@ import { COMMENT_BODY_MAX_LENGTH } from '../comments/v1-contract.ts';
 import { ARCHIVE_MAX_TEXT_BYTES } from '../constants/cloud.ts';
 import { SkillLockEntrySchema } from '../skills-catalog/acquire/lockfile.ts';
 import {
+  IMPORT_BATCH_MAX_RECORDS,
   IMPORT_COMMENT_TARGET_MAX_BYTES,
   ImportBatchSchema,
   ImportManifestSchema,
@@ -314,5 +315,22 @@ describe('an import batch carrying text over the limits the API sets', () => {
       },
     ];
     expect(batches.map(refusedFields)).toEqual([[], [], []]);
+  });
+});
+
+describe('the number of records in an import batch', () => {
+  const batchOf = (records: readonly unknown[]) =>
+    ImportBatchSchema.safeParse({ kind: 'comment_message', records });
+
+  test('can reach the limit', () => {
+    const records = Array.from({ length: IMPORT_BATCH_MAX_RECORDS }, () => commentMessage('Hi'));
+    expect(batchOf(records).success).toBe(true);
+  });
+
+  test('over the limit is refused once, without checking each record', () => {
+    const parsed = batchOf(Array(IMPORT_BATCH_MAX_RECORDS + 1).fill(0));
+    expect(parsed.error?.issues).toMatchObject([
+      { code: 'too_big', path: ['records'], maximum: IMPORT_BATCH_MAX_RECORDS },
+    ]);
   });
 });

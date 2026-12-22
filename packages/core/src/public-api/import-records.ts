@@ -16,6 +16,9 @@ export const MAX_NEW_IMPORTED_DOCUMENT_ID_BYTES = 2048;
 export const IMPORT_COMMENT_TARGET_MAX_BYTES = 256 * 1024;
 export const IMPORT_SKILL_BASELINE_METADATA_MAX_BYTES = 512 * 1024;
 export const IMPORT_FORMAT_VERSION = 4;
+export const IMPORT_BATCH_MAX_RECORDS = 2000;
+export const IMPORT_BATCH_CONTENT_ENCODINGS = ['br'] as const;
+export type ImportBatchContentEncoding = (typeof IMPORT_BATCH_CONTENT_ENCODINGS)[number];
 export const UNSEALED_IMPORT_EXPIRY_MS = CLOUD_UPLOAD_IDLE_EXPIRY_MS;
 export const CATALOG_EVENT_OPERATIONS = [
   'create',
@@ -327,6 +330,7 @@ function batchOf<K extends ImportRecordKind>(kind: K) {
       records: z
         .array(IMPORT_RECORD_SCHEMAS[kind])
         .min(1)
+        .max(IMPORT_BATCH_MAX_RECORDS)
         .meta({ description: 'Records to apply in order.' }),
     })
     .meta({

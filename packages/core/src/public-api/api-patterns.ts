@@ -257,6 +257,7 @@ const STANDARD_HEADERS: ReadonlySet<string> = new Set(
     'baggage',
     'Cache-Control',
     'Content-Disposition',
+    'Content-Encoding',
     'Content-Length',
     'Content-Range',
     'Content-Type',

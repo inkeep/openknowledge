@@ -1,7 +1,8 @@
+import { IMPORT_BATCH_MAX_RECORDS } from '@inkeep/openknowledge-core/public-api/import-records';
 import { expect, test } from 'vitest';
 import { applyLocalBrainMigrations } from '../db/migrate.ts';
 import { openNodeSqliteDb } from '../db/open.ts';
-import { brainImportCatalogEntries } from './export.ts';
+import { brainImportCatalogEntries, ImportBatchWriter } from './export.ts';
 
 test('exports 130000 siblings in folder ID order after both root folders', async ({
   onTestFinished,
@@ -27,4 +28,13 @@ test('exports 130000 siblings in folder ID order after both root folders', async
     'Parent',
     ...Array.from({ length: 130_000 }, (_, i) => `child-${i + 1}`),
   ]);
+});
+
+test('starts another batch when the next row would pass the record limit of an import', () => {
+  const writer = new ImportBatchWriter(Number.MAX_SAFE_INTEGER);
+  const batches = [];
+  for (let n = 0; n <= IMPORT_BATCH_MAX_RECORDS; n++)
+    batches.push(...writer.push('folders', { folder_id: `folder-${n}` }));
+  batches.push(...writer.flush());
+  expect(batches.map(({ rows }) => rows.length)).toEqual([IMPORT_BATCH_MAX_RECORDS, 1]);
 });
