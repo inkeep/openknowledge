@@ -1,20 +1,20 @@
 ---
 title: Hermes
-description: Use OpenKnowledge with Hermes Agent.
+description: Connect Hermes Agent to OpenKnowledge brains.
 icon: custom/Hermes
 ---
 
-[Hermes Agent](https://hermes-agent.nousresearch.com) is an open-source, self-improving AI agent framework.
-
 ## Install
+
+Start [Hermes Agent](https://hermesagent.com) once so it creates `~/.hermes`, then connect it from OpenKnowledge.
 
 <McpInstall editor="Hermes">
 
-Restart Hermes or run `/reload-mcp`.
+Restart Hermes or run `/reload mcp` in a running session so it picks up the new server.
 
 </McpInstall>
 
-The desktop app adds an entry under `mcp_servers` in `~/.hermes/config.yaml`. For manual setup, add the same entry.
+To configure `~/.hermes/config.yaml` manually, add the `openknowledge` entry under `mcp_servers`:
 
 ```yaml
 mcp_servers:
@@ -23,39 +23,12 @@ mcp_servers:
     args: [mcp]
 ```
 
-If Hermes can't find `openknowledge`, set `command` to the full path that `which openknowledge` prints.
-
-OpenKnowledge Beta registers as `openknowledge-beta` instead; see [Beta uses its own entry](/docs/reference/what-openknowledge-writes#beta-uses-its-own-entry).
-
-If Hermes is missing in **Agent connections**, launch it once to create `~/.hermes/`, then choose **Connect**.
-
-## Set up a knowledge base
-
-To make a folder a knowledge base, open it in the desktop app, or run this in the folder:
-
-```bash
-cd /path/to/your/knowledge-base
-openknowledge brains create_local --op.source existing --op.folder .
-```
-
-See [Set up a brain](/docs/reference/cli#set-up-a-brain) for the folders OpenKnowledge won't make a brain in.
+If Hermes can't find `openknowledge`, set `command` to the full path from `which openknowledge`.
 
 ## Verify
 
-Start Hermes in the brain and ask it to exercise the server:
+Run `hermes chat` in a brain folder and ask:
 
 <VerifyExec subject="Hermes" />
 
-If the MCP tools don’t appear, restart Hermes or run `/reload-mcp`.
-
-See the [MCP reference](/docs/reference/mcp).
-
-## Troubleshooting
-
-| Symptom | Cause | Fix |
-| --- | --- | --- |
-| The desktop app doesn't offer Hermes | `~/.hermes/` doesn't exist yet, so Hermes wasn't detected | Launch Hermes once (it creates its home directory), then choose **Connect** for Hermes in **Agent connections** |
-| Connecting says OpenKnowledge left the file alone because it could not parse it safely | OpenKnowledge declined to edit `~/.hermes/config.yaml`, for example because the YAML is invalid or repeats the `mcp_servers` key | Fix the file by hand, then connect Hermes again |
-| Agent doesn't see the `openknowledge` tools | MCP tools lazy-loaded, or Hermes' process predates the entry | Restart Hermes or run `/reload-mcp` |
-
-New to OpenKnowledge itself? Start with the [quickstart](/docs/get-started/quickstart).
+If the tools don't appear, run `/reload mcp` or restart Hermes. See [Hermes MCP docs](https://hermesagent.com/docs/user-guide/features/mcp), the [MCP reference](/docs/reference/mcp), [Installation details](/docs/reference/what-openknowledge-writes#ai-tool-settings) and [Troubleshooting](/docs/help/troubleshooting).

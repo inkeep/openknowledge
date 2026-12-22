@@ -1,22 +1,26 @@
 ---
 title: Antigravity
-description: Use OpenKnowledge with Antigravity.
+description: Connect the Antigravity app, IDE and agy CLI to OpenKnowledge brains.
 icon: custom/Antigravity
 ---
 
-[Antigravity](https://antigravity.google) is Google's agentic development platform: an IDE and the `agy` terminal agent.
-
 ## Install
 
+Start [Antigravity](https://antigravity.google) or run `agy` once so it creates `~/.gemini`. The app, IDE and `agy` CLI share one configuration file.
+
 <McpInstall editor="Antigravity">
-  After the entry is added, restart Antigravity (or reload MCP servers from the agent
-  panel) so it picks up the entry. The IDE and the `agy` CLI share one config file, so one entry
-  connects both.
+
+Restart Antigravity, or run `/mcp` in `agy`, so it picks up the new server.
+
 </McpInstall>
 
-Connecting Antigravity from the desktop app writes the OpenKnowledge server into `~/.gemini/config/mcp_config.json` under `mcpServers`.
+Without the desktop app, register the server with `agy`:
 
-To add the entry by hand, put it in the same place:
+```bash
+agy mcp add openknowledge -- openknowledge mcp
+```
+
+Or add the `openknowledge` entry under `mcpServers` in `~/.gemini/config/mcp_config.json`, or `%USERPROFILE%\.gemini\config\mcp_config.json` on Windows:
 
 ```json
 {
@@ -26,56 +30,14 @@ To add the entry by hand, put it in the same place:
 }
 ```
 
-If Antigravity can't find `openknowledge`, set `command` to the full path that `which openknowledge` prints (`where openknowledge` on Windows).
+If Antigravity can't find `openknowledge`, set `command` to the full path from `which openknowledge`, or `where openknowledge` on Windows.
 
-<Callout type="info">
-  This connection works across the account. Use the name or `scope/name` from `brains` to select a brain. Only a pinned brain lets you omit the name.
-
-  [Deleting a brain](/docs/reference/mcp) always requires its name. [Device settings](/docs/reference/mcp#brain-settings) take none.
-
-</Callout>
+With `agy` on your `PATH`, you can also start `agy` in the desktop app's docked terminal using **Open with AI > Antigravity**.
 
 ## Verify
 
-Open a brain in the IDE or run `agy` in its folder. Try this prompt.
+Open a brain in Antigravity or run `agy` in its folder, then ask:
 
 <VerifyExec subject="Antigravity" />
 
-If the agent doesn't see the tool, reload the MCP servers (the agent panel's **Manage MCP Servers** view, or restart `agy`) and check that OpenKnowledge is listed and enabled. If the server cannot start, install or update OpenKnowledge and restart Antigravity.
-
-See the [MCP reference](/docs/reference/mcp).
-
-## Use the `agy` CLI
-
-`agy` is Antigravity's terminal agent. Start it in a knowledge base and pass an opening prompt as the positional argument:
-
-```bash
-cd /path/to/your/knowledge-base
-agy "Summarize the open questions across this brain's specs."
-```
-
-In the desktop app, **Open in Antigravity** starts `agy` in the docked terminal with your selection. The command must be on your `PATH`.
-
-## Set up a knowledge base
-
-To make a folder a knowledge base, open it in the desktop app, or run this in the folder:
-
-```bash
-cd /path/to/your/knowledge-base
-openknowledge brains create_local --op.source existing --op.folder .
-```
-
-See [Set up a brain](/docs/reference/cli#set-up-a-brain) for the folders OpenKnowledge won't make a brain in.
-
-## Troubleshooting
-
-| Symptom | Cause | Fix |
-| --- | --- | --- |
-| The desktop app doesn't offer Antigravity | `~/.gemini/` doesn't exist yet, so Antigravity wasn't detected | Launch Antigravity or run `agy` once (it creates the directory), then choose **Connect** for Antigravity in **Settings → This Mac → Agent connections** (**This PC** on Windows, **This computer** on Linux) |
-| Connecting says OpenKnowledge left the file alone because it could not parse it safely | OpenKnowledge declined to edit `~/.gemini/config/mcp_config.json`, for example because the JSON is invalid or has a duplicated server block | Fix the file by hand, then connect Antigravity again |
-| Antigravity doesn't see the `openknowledge` tools | MCP servers not reloaded, or the agent's process predates the entry | Reload MCP servers (or restart `agy`), and confirm the server is enabled |
-| "Open in Antigravity" row is missing in the desktop app | `agy` isn't on `PATH` | Install the Antigravity CLI and ensure its platform-specific install directory is on your `PATH` |
-
-OpenKnowledge Beta registers as `openknowledge-beta` instead; see [Beta uses its own entry](/docs/reference/what-openknowledge-writes#beta-uses-its-own-entry).
-
-New to OpenKnowledge itself? Start with the [quickstart](/docs/get-started/quickstart).
+If the tools don't appear, run `agy mcp list` or `/mcp` in `agy`, or click `…` and open **MCP Servers > Manage MCP Servers** in the IDE agent panel. See [Antigravity's MCP guide](https://antigravity.google/docs/mcp), the [MCP reference](/docs/reference/mcp), [Installation details](/docs/reference/what-openknowledge-writes#ai-tool-settings) and [Troubleshooting](/docs/help/troubleshooting).

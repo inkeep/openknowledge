@@ -1,49 +1,40 @@
 ---
 title: Pi
-description: Use OpenKnowledge with Pi.
+description: Connect Pi to OpenKnowledge brains.
 icon: custom/Pi
 ---
 
-Connect [Pi](https://pi.dev) for your account or [install a bridge in one brain](#bridge-extension-in-one-brain).
-
 ## Install
 
-1. Open **Agent connections** in desktop Settings.
-2. Choose **Connect** for Pi. You can also install the `openknowledge` skill here.
+Start [Pi](https://pi.dev) once so it creates `~/.pi/agent`, then connect it from the OpenKnowledge desktop app:
 
-Pi stores the connection in `~/.pi/agent/mcp.json` or `$PI_CODING_AGENT_DIR/mcp.json` if set.
+1. Open **Settings > Agent connections**.
+2. Click **Connect**, **Manage** or **Update** next to **Pi**, make sure **Global MCP server** and **Skill** are checked, and save any changes.
+
+OpenKnowledge writes `~/.pi/agent/mcp.json`, or `$PI_CODING_AGENT_DIR/mcp.json` when set.
+
+Without the desktop app, register the MCP server from a terminal:
+
+```bash
+pi mcp add openknowledge -- openknowledge mcp
+```
 
 <PublicInstall>
 
-Without the desktop app, add the `openknowledge` skill from [inkeep/openknowledge-plugins](https://github.com/inkeep/openknowledge-plugins), and optionally an `openknowledge` entry under `mcpServers` in that `mcp.json` with `"command": "openknowledge"` and `"args": ["mcp"]`.
+To add the `openknowledge` skill without the desktop app, install it from [inkeep/openknowledge-plugins](https://github.com/inkeep/openknowledge-plugins).
 
 </PublicInstall>
 
 ### Bridge extension in one brain
 
-1. Run `openknowledge start` in the brain folder.
-2. Start a Pi chat in the local browser editor.
-3. Review the folder and extensions before approving **Enable OpenKnowledge tools for Pi?**. Approval trusts the entire folder.
-
-The bridge in `.pi/extensions/openknowledge.ts` starts the MCP server and registers tools such as `ok_exec` and `ok_search`.
-
-OpenKnowledge Beta writes `.pi/extensions/openknowledge-beta.ts` instead and registers its tools as `ok-beta_*`; see [Beta uses its own entry](/docs/reference/what-openknowledge-writes#beta-uses-its-own-entry).
-
-OpenKnowledge removes these managed files when you select the folder during [uninstall](../reference/cli.mdx#remove-openknowledge).
-
-## Trust the project
-
-Pi loads local extensions and skills only in trusted folders. Review [Pi's trust rules](https://pi.dev/docs/latest/security#project-trust) before granting access. See [Pi folder trust](../reference/what-openknowledge-writes.mdx#pi-folder-trust) to remove a grant.
+To connect one local brain instead of your account, run `openknowledge start` in its folder and start a Pi chat in the local browser editor. Approving **Enable OpenKnowledge tools for Pi?** trusts the entire folder and loads every extension in it, so review existing extensions before you click **Approve**. See [Pi's project trust rules](https://docs.earendil.com/pi/latest/security#understand-project-trust), or [Pi folder trust](../reference/what-openknowledge-writes.mdx#pi-folder-trust) to revoke a grant.
 
 ## Verify
 
-Run `pi` in the brain, and ask:
+Run `pi` in a brain folder and ask:
 
 <CopyPrompt>List the first 5 documents you come across in this brain.</CopyPrompt>
 
-Pi should list pages in the brain. If it doesn't, run `/reload` and check how you connected.
+Pi calls the OpenKnowledge tools and lists up to five pages from the brain. If it doesn't, run `/reload`, or run `pi mcp list` to inspect an account connection.
 
-- **Account connection.** Run `pi mcp list`. Look for `openknowledge`, `openknowledge-beta` or `openknowledge-oss`.
-- **Bridge extension.** Check folder trust. Look for `ok_exec`, `ok-beta_exec` or `ok-oss_exec`.
-
-If Pi says "OpenKnowledge tools unavailable", install or update the app or CLI and reload.
+See [Pi's MCP guide](https://docs.earendil.com/pi/latest/mcp), the [MCP reference](/docs/reference/mcp), [Installation details](/docs/reference/what-openknowledge-writes#ai-tool-settings) and [Troubleshooting](/docs/help/troubleshooting).

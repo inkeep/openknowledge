@@ -1,20 +1,15 @@
 ---
 title: LM Studio
-description: Use OpenKnowledge with LM Studio.
+description: Connect LM Studio to OpenKnowledge brains using a local model.
 icon: LuCpu
 ---
 
-[LM Studio](https://lmstudio.ai) is a desktop app for running open models locally on your machine.
-
 ## Install
 
-<McpInstall editor="LM Studio" />
+Start [LM Studio](https://lmstudio.ai) once so it creates its configuration folder.
 
-Enable `openknowledge` in LM Studio's **Program** tab. [Choose a model that supports tools](#pick-a-tool-capable-model).
-
-OpenKnowledge Beta registers as `openknowledge-beta` instead; see [Beta uses its own entry](/docs/reference/what-openknowledge-writes#beta-uses-its-own-entry).
-
-For manual setup, open **Program > Install > Edit mcp.json**. Add the server and save the file.
+- **Desktop app.** In OpenKnowledge, choose **File > Set up OpenKnowledge integrations…**, check **Add the OpenKnowledge MCP server** to connect every detected tool, and click **Finish setup**.
+- **Manual setup.** In LM Studio, open the **Program** tab in the right sidebar, click **Install > Edit mcp.json**, add the `openknowledge` entry under `mcpServers` and save:
 
 ```json
 {
@@ -27,46 +22,17 @@ For manual setup, open **Program > Install > Edit mcp.json**. Add the server and
 }
 ```
 
-If the file already has other servers, add only the `openknowledge` entry inside `mcpServers`. If LM Studio can't find `openknowledge`, use the full path that `which openknowledge` prints (`where openknowledge` on Windows).
-
-<Callout type="info">
-  This connection works across the account. Use the name or `scope/name` from `brains` to select a brain. Only a pinned brain lets you omit the name.
-
-  [Deleting a brain](/docs/reference/mcp) always requires its name. [Device settings](/docs/reference/mcp#brain-settings) take none.
-
-</Callout>
-
-## Pick a tool-capable model
-
-Choose a model that supports function calls and has enough context for the tool descriptions. If the model answers without using a tool, check that the server is enabled.
-
-## Chat and agent mode [#two-surfaces-chat-and-agent-mode]
-
-Both modes can use MCP tools. Switch to agent mode to use installed skills.
-
-## Skills
-
-- LM Studio lists skills in `~/.lmstudio/skills` under **Bionic Skills**.
-- In a brain folder, LM Studio reads `.agents/skills`, where OpenKnowledge saves brain skills.
-- **Use skills found in other apps** imports an entire folder when you enable it. Review its contents first.
+Then turn on the `openknowledge` server in LM Studio's **Program** tab. If LM Studio can't find `openknowledge`, set `command` to the full path from `which openknowledge`, or `where openknowledge` on Windows.
 
 ## Verify
 
-Load a tool-capable model, open a knowledge base, and ask:
+Load a model that supports tool calls with a context window large enough for the MCP tool descriptions, then ask:
 
-<VerifyExec subject="LM Studio" />
+<CopyPrompt>List my OpenKnowledge brains.</CopyPrompt>
 
-If you connected over MCP and the model doesn't call the tool, confirm the `openknowledge` server is toggled on in the **Program** tab and that the loaded model supports tool use.
+LM Studio should call the OpenKnowledge `brains` tool over MCP and list every brain you can open.
 
-For the complete tool surface, see the [MCP reference](/docs/reference/mcp).
+- **The model answers without calling a tool.** Load a tool-capable model and confirm the server is turned on in the **Program** tab.
+- **A call fails with a context-length error.** Reload the model with a larger context window or choose a larger model.
 
-## Troubleshooting
-
-| Symptom | Cause | Fix |
-| --- | --- | --- |
-| The desktop app doesn't offer LM Studio | LM Studio's config dir doesn't exist yet, so it wasn't detected | Launch LM Studio once (it creates its config dir), then choose **Connect** for LM Studio in **Settings → This Mac → Agent connections** (**This PC** on Windows, **This computer** on Linux) |
-| Connecting says OpenKnowledge left the file alone because it could not parse it safely | OpenKnowledge declined to edit `mcp.json`, for example because the JSON is invalid, has a duplicated server block or is too large | Fix the file by hand, then connect LM Studio again |
-| Model answers in prose, never calls a tool | the loaded model doesn't support tool use, or the server is disabled | Load a tool-capable model and enable `openknowledge` in the **Program** tab |
-| MCP call fails with `... exceeds the available context size ...` (400) | OpenKnowledge's MCP tool surface is larger than a small local model's context window (e.g. 8K tokens), so the request can't fit | Load the model with the largest context window it supports (or pick a bigger model). If that still isn't enough, [open an issue](https://github.com/inkeep/openknowledge/issues). |
-
-New to OpenKnowledge itself? Start with the [quickstart](/docs/get-started/quickstart).
+See [LM Studio's MCP guide](https://lmstudio.ai/docs/app/mcp), the [MCP reference](/docs/reference/mcp), [Installation details](/docs/reference/what-openknowledge-writes#ai-tool-settings) and [Troubleshooting](/docs/help/troubleshooting).

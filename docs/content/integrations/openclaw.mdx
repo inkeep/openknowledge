@@ -1,23 +1,20 @@
 ---
 title: OpenClaw
-description: Use OpenKnowledge with OpenClaw.
+description: Connect OpenClaw to OpenKnowledge brains.
 icon: custom/OpenClaw
 ---
 
-[OpenClaw](https://openclaw.ai) is an open-source personal AI assistant framework.
-
-Use the OpenClaw gateway to schedule tasks such as importing meeting notes into a brain.
-
 ## Install
 
+Start [OpenClaw](https://openclaw.ai) once so it creates `~/.openclaw`, then connect it from OpenKnowledge.
+
 <McpInstall editor="OpenClaw">
-  Restart the gateway so running agents see the new server. `openclaw mcp reload` refreshes only the current CLI process.
+
+Restart the gateway so running agents see the new server. `openclaw mcp reload` refreshes only the current CLI process.
 
 </McpInstall>
 
-Connecting OpenClaw from the desktop app writes the OpenKnowledge server into `~/.openclaw/openclaw.json` under `mcp.servers`.
-
-To add the entry by hand, put it in the same place:
+To configure `~/.openclaw/openclaw.json` manually, add the `openknowledge` entry under `mcp.servers`:
 
 ```json
 {
@@ -29,56 +26,16 @@ To add the entry by hand, put it in the same place:
 }
 ```
 
-If the gateway can't find `openknowledge`, set `command` to the full path that `which openknowledge` prints.
+If the gateway can't find `openknowledge`, set `command` to the full path from `which openknowledge`.
 
-<Callout type="info">
-  This connection works across the account. Use the name or `scope/name` from `brains` to select a brain. Only a pinned brain lets you omit the name.
-
-  [Deleting a brain](/docs/reference/mcp) always requires its name. [Device settings](/docs/reference/mcp#brain-settings) take none.
-
-</Callout>
+OpenKnowledge installs its skill in `~/.agents/skills/openknowledge`. OpenClaw loads that folder only for its default state, not for named profiles or a custom `OPENCLAW_STATE_DIR`.
 
 ## Verify
 
-Open the brain with an OpenClaw agent and ask:
+Ask an OpenClaw agent:
 
-<VerifyExec subject="OpenClaw" />
+<CopyPrompt>List my OpenKnowledge brains.</CopyPrompt>
 
-If you connected over MCP and the tools don’t appear, run tool discovery and restart the gateway.
+OpenClaw should call the OpenKnowledge `brains` tool over MCP or run `openknowledge brains` through the skill, and list every brain you can open.
 
-For the complete tool surface, see the [MCP reference](/docs/reference/mcp).
-
-## Set up a knowledge base
-
-To make a folder a knowledge base, open it in the desktop app, or run this in the folder:
-
-```bash
-cd /path/to/your/knowledge-base
-openknowledge brains create_local --op.source existing --op.folder .
-```
-
-See [Set up a brain](/docs/reference/cli#set-up-a-brain) for the folders OpenKnowledge won't make a brain in.
-
-## Ingest meetings
-
-See [Ingest meetings](../workflows/meeting-ingestion.mdx) to schedule imports and save each transcript as `meetings/<source>-<source_meeting_id>.md`.
-
-## Skill folder
-
-Launch OpenClaw once to create `~/.openclaw`. In **Agent connections**, choose **Connect** to install the skill in `~/.agents/skills/openknowledge`.
-
-Only the default profile reads that folder. Named profiles and sessions with a custom `OPENCLAW_STATE_DIR` don't load it.
-
-## Troubleshooting
-
-| Symptom | Cause | Fix |
-| --- | --- | --- |
-| The desktop app doesn't offer OpenClaw | `~/.openclaw/` doesn't exist yet, so OpenClaw wasn't detected | Launch OpenClaw once (it creates its home directory), then choose **Connect** for OpenClaw in **Settings → This Mac → Agent connections** (**This PC** on Windows, **This computer** on Linux) |
-| Connecting says OpenKnowledge left the file alone because it could not parse it safely | OpenKnowledge declined to edit `~/.openclaw/openclaw.json`, for example because the JSON is invalid or has a duplicated server block | Fix the file by hand, then connect OpenClaw again |
-| The gateway can’t start the MCP server | The launcher can’t find OpenKnowledge | Confirm `openknowledge` is installed<PublicOnly> (desktop app or `npm i -g @inkeep/openknowledge`)</PublicOnly> and restart the gateway |
-| Agent doesn't see the `openknowledge` tools | MCP tools lazy-loaded, or the agent's process predates the entry | Run tool discovery, then restart the gateway |
-| Broken-link warning on a just-written doc | forward link to a not-yet-created target | Create the target, then re-check with `links` `op.kind` `list_dead` |
-
-OpenKnowledge Beta registers as `openknowledge-beta` instead; see [Beta uses its own entry](/docs/reference/what-openknowledge-writes#beta-uses-its-own-entry).
-
-New to OpenKnowledge itself? Start with the [quickstart](/docs/get-started/quickstart).
+If the tools don't appear, run `openclaw mcp doctor --probe` and restart the gateway. See [OpenClaw's MCP guide](https://docs.openclaw.ai/tools/mcp), the [MCP reference](/docs/reference/mcp), [Installation details](/docs/reference/what-openknowledge-writes#ai-tool-settings) and [Troubleshooting](/docs/help/troubleshooting).
