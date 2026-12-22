@@ -27,7 +27,7 @@ import {
   startHostProcess,
   stopHostAndServers,
 } from '../testing/host-process.test-helper.ts';
-import { createGatewayClient } from './gateway-client.ts';
+import { createGatewayClient, GATEWAY_START_WAIT_MS } from './gateway-client.ts';
 import { type LaunchedHost, launchBackgroundHost } from './launch.ts';
 
 let hostHome: HostHome;
@@ -39,6 +39,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   for (const host of hosts) {
     host.sigkill();
@@ -317,19 +318,19 @@ test('a launch that never becomes ready is reported with the wait and its log', 
 });
 
 test('a launch whose own reads take longer than the start wait still gives the process the whole wait to come up', async () => {
-  const waitMs = 5_000;
   const port = await freePort();
+  let heldNow = Date.now();
+  vi.spyOn(Date, 'now').mockImplementation(() => heldNow);
   const gateways = createGatewayClient({
     paths: hostHome.paths,
     productName: DESKTOP_PRODUCTS.cloud.productName,
     version: 'test',
     client: 'cli',
     launch: () => {
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, waitMs);
+      heldNow += GATEWAY_START_WAIT_MS;
       hosts.push(startHostProcess(hostHome, ['--port', String(port)]));
       return { failure: () => undefined, logWriteError: () => undefined };
     },
-    waitMs,
   });
   expect(await gateways.start()).toMatchObject({ kind: 'live' });
 }, 60_000);
@@ -378,8 +379,9 @@ function appLauncherStandIn() {
   return {
     launcher,
     async startWhatItWasAskedFor() {
-      const args = await vi.waitFor(() =>
-        z.array(z.string()).parse(JSON.parse(readFileSync(asked, 'utf8'))),
+      const args = await vi.waitFor(
+        () => z.array(z.string()).parse(JSON.parse(readFileSync(asked, 'utf8'))),
+        { timeout: GATEWAY_START_WAIT_MS },
       );
       const hostArgs = args.slice(args.indexOf('--host-kind'));
       const host = startHostProcess(hostHome, hostArgs);

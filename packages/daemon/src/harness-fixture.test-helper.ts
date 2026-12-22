@@ -46,13 +46,33 @@ export async function rewriteListingPage(
 
 const actualWatcherAdd = FSWatcher.prototype.add;
 
-export function watcherNotifications(folder: string) {
+const FILE_EVENTS: ReadonlySet<unknown> = new Set([
+  'add',
+  'change',
+  'unlink',
+  'addDir',
+  'unlinkDir',
+  'raw',
+]);
+
+export function watcherNotifications(
+  folder: string,
+  { fileEvents = 'all' }: { readonly fileEvents?: 'all' | 'notified-only' } = {},
+) {
   let watcher: FSWatcher | undefined;
+  let notifying = false;
   const spy = vi.spyOn(FSWatcher.prototype, 'add').mockImplementation(function (
     this: FSWatcher,
     ...args
   ) {
-    if (args[0] === folder) watcher = this;
+    if (args[0] === folder) {
+      watcher = this;
+      if (fileEvents === 'notified-only') {
+        const emit = this.emit;
+        this.emit = (...event) =>
+          !notifying && FILE_EVENTS.has(event[0]) ? false : emit.apply(this, event);
+      }
+    }
     return actualWatcherAdd.apply(this, args);
   });
   let restored = false;
@@ -68,8 +88,13 @@ export function watcherNotifications(folder: string) {
     },
     notify(kind: 'add' | 'change', absPath: string): void {
       if (watcher === undefined) throw new Error('Fixture watcher was not acquired');
-      if (!watcher.emit(kind, absPath))
-        throw new Error('Fixture watcher has no notification handler');
+      notifying = true;
+      try {
+        if (!watcher.emit(kind, absPath))
+          throw new Error('Fixture watcher has no notification handler');
+      } finally {
+        notifying = false;
+      }
     },
     async stop(): Promise<void> {
       if (watcher === undefined) throw new Error('Fixture watcher was not acquired');

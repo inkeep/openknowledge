@@ -6,6 +6,7 @@ import { LazySessionsHost } from './AgentsPanel';
 import { openPaneWindow, paneButton, paneUnit } from './pane-window.test-helper';
 
 test('a narrow selection survives a late dock restore and widening reveals the saved layout', async () => {
+  await LazySessionsHost.preload();
   const restore = Promise.withResolvers<OkTerminalDockState>();
   const state = { agentPanelVisible: false, terminalVisible: true };
   onTestFinished(() => restore.resolve(state));

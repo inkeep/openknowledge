@@ -116,11 +116,11 @@ test('a local video renders in the opaque preview without granting pixel or fetc
     body: { base64: clip.split(',')[1] },
   });
   onTestFinished(() => commands.stopServingPathBytes());
-  const messages: unknown[] = [];
+  const videoResult = Promise.withResolvers<unknown>();
   const reports: unknown[] = [];
   const receive = (event: MessageEvent) => {
     if (event.source !== document.querySelector('iframe')?.contentWindow) return;
-    if (event.data?.videoResult) messages.push(event.data.videoResult);
+    if (event.data?.videoResult) videoResult.resolve(event.data.videoResult);
     if (event.data?.okPreviewCspViolation) reports.push(event.data.okPreviewCspViolation);
   };
   window.addEventListener('message', receive);
@@ -143,7 +143,7 @@ test('a local video renders in the opaque preview without granting pixel or fetc
       });
     </script>`,
   );
-  await expect.poll(() => messages[0]).toEqual([location.origin + pathname, 'SecurityError']);
+  expect(await videoResult.promise).toEqual([location.origin + pathname, 'SecurityError']);
   expect(reports).toEqual([]);
   expect(screen.queryByRole('button', { name: 'Dismiss notice' })).toBeNull();
   document.querySelector('iframe')?.contentWindow?.postMessage('probe', '*');

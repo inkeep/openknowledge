@@ -25,6 +25,8 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { z } from 'zod';
 import { createGatewayRoute } from '../../brain/gateway-route.ts';
 import { createBrainDispatcher } from '../../brain/routing.ts';
+import { loadHostControl } from '../../commands/host-control.ts';
+import { PACKAGE_VERSION } from '../../constants.ts';
 import {
   CLI_ENTRY,
   createHostHome,
@@ -301,8 +303,22 @@ test.skipIf(process.platform === 'win32')(
     const create = await brainsCreateLocal();
     const target = await importServingFolder(create, 'notes', signal);
     const neighbor = await importServingFolder(create, 'control', signal);
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
+    vi.stubEnv(OK_TEST_STATE_ROOT_ENV, undefined);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const control = await loadHostControl(hostHome.home, PACKAGE_VERSION, () =>
+      Promise.reject(new Error('the host is already running')),
+    );
+    expect(await control.stopBrain('missing')).toMatchObject({ kind: 'unknown' });
+    expect(await servingId(target.config, signal)).toBe(target.id);
     renameSync(target.folder, `${target.folder}-moved`);
-    await expectOnlyBrainStopped(target.alias, target, neighbor, signal);
+    expect(await control.stopBrain(target.alias)).toMatchObject({ kind: 'stopped' });
+    await expect(servingId(target.config, signal)).rejects.toMatchObject({
+      cause: { code: 'ECONNREFUSED' },
+    });
+    expect(await servingId(neighbor.config, signal)).toBe(neighbor.id);
   },
 );
 

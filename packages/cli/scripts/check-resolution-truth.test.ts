@@ -8,7 +8,7 @@ const CORE = '@inkeep/openknowledge-core';
 const SOURCE_CONDITION = "condition '@inkeep/source'";
 
 function trace(cwd: string, args: string[], mode = '--traceResolution'): string {
-  const run = spawnSync('pnpm', ['exec', 'tsc', '--noEmit', mode, ...args], {
+  const run = spawnSync('pnpm', ['exec', 'tsc', '--noEmit', '--noCheck', mode, ...args], {
     cwd: path.join(okRoot, cwd),
     encoding: 'utf8',
     maxBuffer: 512 * 1024 * 1024,

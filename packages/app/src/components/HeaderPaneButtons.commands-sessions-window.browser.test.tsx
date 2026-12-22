@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { trackedTerminalPaneAnswers } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
+import { LazySessionsHost } from './AgentsPanel';
 import {
   openPaneDocument,
   openPaneWindow,
@@ -9,6 +10,7 @@ import {
 } from './pane-window.test-helper';
 
 test('palette commands add terminal sessions and kill them until the Terminal button turns off', async () => {
+  await LazySessionsHost.preload();
   const { terminal } = trackedTerminalPaneAnswers();
   await openPaneWindow({ terminal });
   await openPaneDocument();
