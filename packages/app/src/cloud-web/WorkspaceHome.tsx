@@ -461,7 +461,7 @@ function GuestOrMemberHome({
         <ShellPage>
           <ShellPageColumn>
             <ShellLoadError
-              message={<Trans>Files shared with you couldn't be loaded.</Trans>}
+              message={<Trans>Couldn't load shared brains and pages.</Trans>}
               onRetry={guest.retry}
             />
           </ShellPageColumn>

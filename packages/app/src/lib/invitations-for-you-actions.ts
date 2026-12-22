@@ -89,7 +89,12 @@ function inboxFailure(failure: ClassifiedAnswerFailure): InvitationAnswerFailure
 
 function invitationAnswerReads(accountId: string): readonly QueryKey[] {
   const keys = settingsKeys(accountId);
-  return [keys.invitationsForYou(), keys.companyWorkspaces()];
+  return [
+    keys.invitationsForYou(),
+    keys.companyWorkspaces(),
+    keys.brainOffers(),
+    keys.discoveredBrains(),
+  ];
 }
 
 function invalidate(queryKeys: readonly QueryKey[]): Promise<unknown> {
@@ -134,7 +139,7 @@ export async function refreshAfterCompanyJoin(
 ): Promise<void> {
   const keys = settingsKeys(accountId);
   await invalidate([...readsAfterJoin(accountId), keys.brains(workspaceId)]);
-  void invalidate([keys.companyWorkspaces()]);
+  void invalidate([keys.companyWorkspaces(), keys.discoveredBrains(), keys.brainOffers()]);
 }
 
 export function refreshAfterJoinFailure(

@@ -50,7 +50,8 @@ function sharedGuides(owner: typeof workspace, count: number) {
     workspaceId: owner.workspaceId,
     workspaceAlias: owner.alias,
     workspaceName: owner.name,
-    workspaceStanding: 'member' as const,
+    workspaceStanding:
+      owner.workspaceId === workspace.workspaceId ? ('member' as const) : ('guest' as const),
     id: `00000000-0000-4000-8000-00000000001${index}`,
     brainId: '2b1e2c34-5d6f-4a8b-9c0d-1e2f3a4b5c70',
     title: `Guide ${index + 1}`,
@@ -74,7 +75,7 @@ test('centers the guest greeting and shared files together', async () => {
     brains: seededBrains,
     sharedFilePages: [sharedGuides(guestWorkspace, 3)],
   });
-  await expectCenteredCards('Shared with you', 'Guide 3');
+  await expectCenteredCards('Shared pages', 'Guide 3');
 });
 
 test('keeps the group in place when the shared files arrive after the brains', async () => {

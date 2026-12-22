@@ -362,7 +362,7 @@ describe('Shared files on brain People and access', () => {
   test('refresh failures and recovery preserve focus outside Shared files', async () => {
     const h = mount(RAVI_FILES);
     await sharedFilesTable();
-    const invite = await screen.findByRole('button', { name: 'Invite people' });
+    const invite = await screen.findByRole('button', { name: 'Add members' });
     invite.focus();
     const recover = h.fake.failEvery('brains.documentShares.list', { status: 409 });
 

@@ -39,10 +39,12 @@ import {
   type LargestFiles,
   largestFilesKey,
   largestFilesOfKindKey,
+  readBrainGuestInvitations,
   readBrainMembers,
   readLargestFiles,
 } from '@/lib/data/settings-reads';
 import type { SettingsWriteClients } from '@/lib/data/settings-write';
+import { classifyInvitationEmail, type InvitationEmail } from '@/lib/invitation-email-state';
 import { unpublishOutcomeOf } from '@/lib/publish/unpublish-outcome';
 import { documentAccess, shareBrain, shareBrainWithUsage } from '@/lib/share/share-reads';
 
@@ -52,6 +54,8 @@ type BrainTrash = PublicApiOutputs['brains']['trash']['list'];
 export type BrainMember = Awaited<ReturnType<typeof readBrainMembers>>['items'][number];
 
 interface BrainActionReads {
+  readonly myAccess: () => Promise<PublicApiOutputs['brains']['myAccess']['get']>;
+  readonly guestInvitations: () => ReturnType<typeof readBrainGuestInvitations>;
   readonly accountId: string;
   readonly brain: () => Promise<CloudBrain | null>;
   readonly members: () => Promise<readonly BrainMember[] | null>;
@@ -140,7 +144,15 @@ export const brainTransfer: BrainActionDefinition<BrainTransferInput> = {
   },
   staleReads: (scope) => {
     const keys = settingsKeys(scope.accountId);
-    return [keys.brain(scope.brainId), keys.brainLists(), keys.brainTransferPreviews()];
+    return [
+      keys.brain(scope.brainId),
+      keys.brainLists(),
+      keys.discoveredBrains(),
+      keys.workspaceGuests(scope.workspaceId),
+      keys.guestDetails(scope.workspaceId),
+      keys.pendingGuestInvitations(scope.workspaceId),
+      keys.brainTransferPreviews(),
+    ];
   },
   notFoundMayNameInput: true,
 };
@@ -149,6 +161,9 @@ function brainPeopleReads(scope: BrainScope): readonly QueryKey[] {
   const keys = settingsKeys(scope.accountId);
   return [
     keys.brain(scope.brainId),
+    keys.workspaceGuests(scope.workspaceId),
+    keys.guestDetails(scope.workspaceId),
+    keys.brainTransferPreviews(),
     keys.brainMembers(scope.brainId),
     keys.brainAudience(scope.brainId),
     keys.workspaceActiveMembers(scope.workspaceId),
@@ -201,6 +216,66 @@ const MEMBER_WRITE = {
   storeLanded: async () => forgetMentionPeople(),
 } as const;
 
+export type GuestRole = 'viewer' | 'editor';
+export type PendingBrainInvitation = Awaited<ReturnType<typeof readBrainGuestInvitations>>[number];
+const guestInviteWrite = {
+  staleReads: (scope: BrainScope) => [
+    settingsKeys(scope.accountId).pendingGuestInvitations(scope.workspaceId, scope.brainId),
+  ],
+  refreshesOnFailure: true,
+  notFoundMayNameInput: true,
+} as const;
+export const inviteBrainGuest: BrainActionDefinition<
+  { email: string; role: GuestRole },
+  InvitationEmail
+> = {
+  ...guestInviteWrite,
+  action: 'workspaces.invitations.create',
+  send: async ({ accountApi }, { workspaceId, brainId }, input) =>
+    classifyInvitationEmail(
+      await accountApi.workspaces.invitations.create({
+        workspaceId,
+        brainId,
+        kind: 'brain',
+        ...input,
+      }),
+    ),
+  landed: async (reads, { email, role }) =>
+    (await reads.guestInvitations()).some(
+      (invite) => invite.email === email && invite.role === role,
+    )
+      ? { result: { kind: 'unconfirmed', invitationUrl: null } }
+      : 'unknown',
+};
+export const updateBrainInvitation: BrainActionDefinition<{
+  invitationId: string;
+  role: GuestRole;
+}> = {
+  ...guestInviteWrite,
+  action: 'workspaces.invitations.update',
+  send: ({ accountApi }, { workspaceId }, input) =>
+    accountApi.workspaces.invitations.update({ workspaceId, kind: 'brain', ...input }),
+  landed: async (reads, { invitationId, role }) =>
+    (await reads.guestInvitations()).some(
+      (invite) => invite.id === invitationId && invite.role === role,
+    ),
+};
+export const cancelBrainInvitation: BrainActionDefinition<string> = {
+  ...guestInviteWrite,
+  action: 'workspaces.invitations.delete',
+  send: ({ accountApi }, { workspaceId }, invitationId) =>
+    accountApi.workspaces.invitations.delete({ workspaceId, invitationId }),
+  landed: async (reads, invitationId) =>
+    (await reads.guestInvitations()).some((invite) => invite.id === invitationId)
+      ? false
+      : 'unknown',
+  storeLanded: (client, scope, id) =>
+    patchCachedReads<PendingBrainInvitation[]>(
+      client,
+      settingsKeys(scope.accountId).pendingGuestInvitations(scope.workspaceId, scope.brainId),
+      (items) => items.filter((item) => item.id !== id),
+    ),
+};
 export interface BrainMemberAssignment {
   readonly userId: string;
   readonly role: BrainRole;
@@ -320,6 +395,40 @@ export const brainMemberRemoval: BrainActionDefinition<BrainMemberTarget> = {
     );
     forgetMentionPeople();
   },
+};
+
+const guestChange = {
+  staleReads: ({ accountId, brainId }: BrainScope) => {
+    const keys = settingsKeys(accountId);
+    return [
+      keys.myBrainAccess(brainId),
+      keys.brain(brainId),
+      keys.discoveredBrains(),
+      resourceFamilyKey(shareBrain),
+      resourceFamilyKey(shareBrainWithUsage),
+    ];
+  },
+  refreshesOnFailure: true,
+  storeLanded: async () => forgetMentionPeople(),
+} as const;
+
+export const guestSwitchToViewer: BrainActionDefinition<string> = {
+  ...guestChange,
+  action: 'brains.myAccess.update',
+  send: ({ accountApi }, { brainId }, ifMatch) =>
+    accountApi.brains.myAccess.update({ brainId, ifMatch, role: 'viewer' }),
+  landed: async (reads) => {
+    const access = await reads.myAccess();
+    return access.kind === 'guest' && access.role === 'viewer';
+  },
+};
+export const guestBrainLeave: BrainActionDefinition<string> = {
+  ...guestChange,
+  action: 'brains.leave',
+  mutationName: 'guest-leave',
+  send: ({ accountApi }, { brainId }, ifMatch) => accountApi.brains.leave({ brainId, ifMatch }),
+  landed: async (reads) => ((await reads.brain()) === null ? true : 'unknown'),
+  removesBrain: () => true,
 };
 
 export interface BrainLeave {
@@ -564,6 +673,8 @@ function actionReads(
   return {
     accountId: scope.accountId,
     brain: () => readBrain(host, scope),
+    myAccess: () => host.accountApi.brains.myAccess.get({ brainId: scope.brainId }),
+    guestInvitations: () => readBrainGuestInvitations(host, scope),
     members: () => readMembers(host, scope),
     sitePage: (pageId) => readPageAfterUnpublish(host, scope, client, pageId),
     trash: () =>
@@ -612,15 +723,13 @@ async function settleUnanswered<TInput, TResult>(
 
 type ListedBrains = PublicApiOutputs['workspaces']['brains']['list'];
 
-function unlistRemovedBrain(client: QueryClient, scope: BrainScope): Promise<void> {
-  return patchCachedReads<ListedBrains>(
-    client,
-    settingsKeys(scope.accountId).brainLists(),
-    (listed) => ({
+async function unlistRemovedBrain(client: QueryClient, scope: BrainScope): Promise<void> {
+  const keys = settingsKeys(scope.accountId);
+  for (const queryKey of [keys.brainLists(), keys.discoveredBrains()])
+    await patchCachedReads<ListedBrains>(client, queryKey, (listed) => ({
       ...listed,
       items: listed.items.filter((item) => item.id !== scope.brainId),
-    }),
-  );
+    }));
 }
 
 const OUTCOME_UNKNOWN: { readonly [Kind in BrainActionFailure['kind']]: boolean } = {

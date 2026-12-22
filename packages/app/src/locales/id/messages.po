@@ -102,6 +102,9 @@ msgstr "{0, plural, other {# lampiran siap dikirim}}"
 msgid "{0, plural, one {# backlink} other {# backlinks}}"
 msgstr "{0, plural, other {# tautan balik}}"
 
+msgid "{0, plural, one {# brain} other {# brains}}"
+msgstr "{0, plural, other {# otak}}"
+
 msgid "{0, plural, one {# doc} other {# docs}}"
 msgstr "{0, plural, other {# dokumen}}"
 
@@ -122,6 +125,9 @@ msgstr "{0, plural, other {# versi sebelumnya dimuat}}"
 
 msgid "{0, plural, one {# page reached {name}. The rest is still on this device.} other {# pages reached {name}. The rest is still on this device.}}"
 msgstr "{0, plural, other {# halaman sampai di {name}. Sisanya masih ada di perangkat ini.}}"
+
+msgid "{0, plural, one {# page} other {# pages}}"
+msgstr "{0, plural, other {# halaman}}"
 
 msgid "{0, plural, one {# person} other {# people}}"
 msgstr "{0, plural, other {# orang}}"
@@ -284,6 +290,9 @@ msgstr "{actors} menerima undangan"
 
 msgid "{actors} added you to {title}"
 msgstr "{actors} menambahkan Anda ke {title}"
+
+msgid "{actors} changed your role in {title}"
+msgstr "{actors} mengubah peran Anda di {title}"
 
 msgid "{actors} invited {invitee}"
 msgstr "{actors} mengundang {invitee}"
@@ -892,6 +901,9 @@ msgstr "{head} · {title} (+{others} lainnya)"
 
 msgid "{head} · {why}"
 msgstr "{head} · {why}"
+
+msgid "{hidden, plural, one {# restricted brain hidden} other {# restricted brains hidden}}"
+msgstr "{hidden, plural, other {# otak terbatas disembunyikan}}"
 
 msgid "{hidden, plural, one {and # more} other {and # more}}"
 msgstr "{hidden, plural, other {dan # lainnya}}"
@@ -2265,6 +2277,9 @@ msgstr "Terima versi masuk untuk konflik {0}"
 msgid "Accept their deletion"
 msgstr "Terima penghapusan mereka"
 
+msgid "Access changed. Review it again."
+msgstr "Akses berubah. Tinjau kembali."
+
 msgid "Access changes in it are still being applied, so it can't be deleted right now. Try again in a few minutes."
 msgstr "Perubahan akses di dalamnya masih diterapkan, jadi belum bisa dihapus sekarang. Coba lagi dalam beberapa menit."
 
@@ -2399,6 +2414,12 @@ msgstr "Tambahkan item ke {keyName}"
 
 msgid "Add link"
 msgstr "Tambahkan tautan"
+
+msgid "Add members"
+msgstr "Tambahkan anggota"
+
+msgid "Add members to {brainName}"
+msgstr "Tambahkan anggota ke {brainName}"
 
 #. Cloud first-launch checkbox on macOS that turns on the menu bar icon and starts the app when the person logs in
 msgid "Add menu bar icon and start at login"
@@ -2679,8 +2700,14 @@ msgstr "allowed-tools harus berupa teks yang tidak kosong"
 msgid "Almost done. Here's what happened and what's left."
 msgstr "Hampir selesai. Berikut yang sudah dilakukan dan yang masih perlu dilakukan."
 
+msgid "Already a guest."
+msgstr "Sudah menjadi tamu."
+
 msgid "Already a member"
 msgstr "Sudah menjadi anggota"
+
+msgid "Already a workspace member."
+msgstr "Sudah menjadi anggota ruang kerja."
 
 msgid "Already at {assetContentPath} — reusing."
 msgstr "Sudah ada di {assetContentPath} — memakai ulang."
@@ -2978,6 +3005,9 @@ msgstr "Minta {inviter} untuk mengundang Anda ke {workspace} lagi."
 
 msgid "Ask a brain Owner or Editor for edit access."
 msgstr "Minta akses edit kepada pemilik atau editor otak."
+
+msgid "Ask a workspace admin to invite them."
+msgstr "Minta admin ruang kerja untuk mengundangnya."
 
 msgid "Ask a workspace Owner to free up a spot for you."
 msgstr "Minta Pemilik ruang kerja menyediakan tempat untuk Anda."
@@ -3472,6 +3502,9 @@ msgstr "Batalkan di Stripe"
 msgid "Cancel invitation"
 msgstr "Batalkan undangan"
 
+msgid "Cancel invitation for {email}"
+msgstr "Batalkan undangan untuk {email}"
+
 msgid "Cancel plan"
 msgstr "Batalkan paket"
 
@@ -3670,6 +3703,9 @@ msgstr "Pastikan Anda membuka tautan lengkap dari email undangan. Jika masih tid
 msgid "Check the Git operation or branch in this folder."
 msgstr "Periksa operasi atau cabang Git di folder ini."
 
+msgid "Check the invitation list and try again."
+msgstr "Periksa daftar undangan dan coba lagi."
+
 msgid "Check the latest message before saving your changes again."
 msgstr "Periksa pesan terbaru sebelum menyimpan perubahan Anda lagi."
 
@@ -3693,6 +3729,9 @@ msgstr "Periksa apa yang dipindahkan ke ruang kerja {0}. Foldernya akan tetap te
 
 msgid "Check what moves to the cloud before you start."
 msgstr "Periksa apa yang dipindahkan ke cloud sebelum Anda mulai."
+
+msgid "Check your access and try again."
+msgstr "Periksa akses Anda dan coba lagi."
 
 msgid "Check your connection and try again."
 msgstr "Periksa koneksi Anda lalu coba lagi."
@@ -4204,6 +4243,9 @@ msgstr "Akses perusahaan"
 
 msgid "Company access for <0>{requestedDomain}</0> is being turned on."
 msgstr "Akses perusahaan untuk <0>{requestedDomain}</0> sedang diaktifkan."
+
+msgid "Company emails require a paid workspace seat."
+msgstr "Email perusahaan memerlukan kursi berbayar di ruang kerja."
 
 msgid "Compare to current"
 msgstr "Bandingkan dengan halaman saat ini"
@@ -4927,6 +4969,9 @@ msgstr "Tidak dapat menampilkan daftar shell di komputer ini"
 msgid "Couldn't load {fileName}"
 msgstr "{fileName} tidak bisa dimuat"
 
+msgid "Couldn't load access."
+msgstr "Tidak dapat memuat hak akses."
+
 msgid "Couldn't load account details."
 msgstr "Tidak dapat memuat detail akun."
 
@@ -4941,6 +4986,9 @@ msgstr "Dokumen tidak bisa dimuat"
 
 msgid "Couldn't load Global skills."
 msgstr "Tidak dapat memuat keterampilan Global."
+
+msgid "Couldn't load invitations."
+msgstr "Tidak dapat memuat undangan."
 
 msgid "Couldn't load more notifications."
 msgstr "Tidak dapat memuat notifikasi lainnya."
@@ -4962,6 +5010,9 @@ msgstr "Tidak dapat memuat keterampilan populer."
 
 msgid "Couldn't load sessions."
 msgstr "Tidak dapat memuat sesi."
+
+msgid "Couldn't load shared brains and pages."
+msgstr "Tidak dapat memuat otak dan halaman yang dibagikan."
 
 msgid "Couldn't load skill pages. Try again or hide skill nodes."
 msgstr "Halaman keterampilan tidak dapat dimuat. Coba lagi atau sembunyikan simpul keterampilan."
@@ -5205,6 +5256,9 @@ msgstr "Tidak dapat menghapus {name}: akses ke salah satu otak mereka tidak dapa
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "Tidak dapat menghapus {name}. Coba lagi."
+
+msgid "Couldn't remove access. Check the guest list and try again."
+msgstr "Tidak dapat mencabut akses. Periksa daftar tamu dan coba lagi."
 
 msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
 msgstr "File kunci server di {lockPath} tidak dapat dihapus. Periksa izin Anda untuk file dan folder induknya, lalu coba lagi."
@@ -6357,6 +6411,9 @@ msgctxt "access role"
 msgid "Editor"
 msgstr "Penyunting"
 
+msgid "Editor access is unavailable. Keep Viewer access."
+msgstr "Akses Penyunting tidak tersedia. Pertahankan akses Pembaca."
+
 msgid "Editor and cursor-agent"
 msgstr "Editor dan cursor-agent"
 
@@ -6962,9 +7019,6 @@ msgstr "File yang berhenti ditulis OpenKnowledge di tengah jalan"
 
 msgid "Files shared directly, or opened to everyone in {0}, stay shared."
 msgstr "File yang dibagikan langsung, atau dibuka untuk semua orang di {0}, tetap dibagikan."
-
-msgid "Files shared with you couldn't be loaded."
-msgstr "File yang dibagikan dengan Anda tidak dapat dimuat."
 
 msgid "Files sidebar"
 msgstr "Bilah sisi Berkas"
@@ -7576,6 +7630,12 @@ msgstr "Kisi baris dan kolom dengan satu baris kepala."
 msgid "Guest"
 msgstr "Tamu"
 
+msgid "Guest role"
+msgstr "Peran tamu"
+
+msgid "Guests"
+msgstr "Tamu"
+
 msgid "Guests still see only what's shared with them."
 msgstr "Tamu tetap hanya melihat yang dibagikan kepada mereka."
 
@@ -8111,17 +8171,26 @@ msgstr "Undangan"
 msgid "Invite"
 msgstr "Undang"
 
+msgid "Invite a guest"
+msgstr "Undang tamu"
+
+msgid "Invite a guest to {0}"
+msgstr "Undang tamu ke {0}"
+
 msgid "Invite again"
 msgstr "Undang lagi"
+
+msgid "Invite as member"
+msgstr "Undang sebagai anggota"
 
 msgid "Invite colleagues with an <0>@{memberDomain}</0> email address."
 msgstr "Undang rekan kerja dengan alamat email <0>@{memberDomain}</0>."
 
+msgid "Invite guests from People and access in a brain's settings."
+msgstr "Undang tamu melalui Orang dan akses di pengaturan otak."
+
 msgid "Invite people"
 msgstr "Undang orang"
-
-msgid "Invite people to {brainName}"
-msgstr "Undang orang ke {brainName}"
 
 msgid "Invite people to {teamName}. Everyone you invite joins as a member."
 msgstr "Undang orang ke {teamName}. Semua orang yang Anda undang bergabung sebagai anggota."
@@ -8561,6 +8630,9 @@ msgstr "Folder tetap disinkronkan setelah aplikasi ditutup, dan OpenKnowledge di
 msgid "Keeps folders syncing after you close the app, and starts OpenKnowledge in the system tray when you log in."
 msgstr "Folder tetap disinkronkan setelah aplikasi ditutup, dan OpenKnowledge dimulai di baki sistem saat Anda masuk."
 
+msgid "Keeps shared pages."
+msgstr "Tetap dapat mengakses halaman yang dibagikan."
+
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "Salinan Anda dan versi cloud dari {path} sama-sama disimpan"
 
@@ -8685,6 +8757,9 @@ msgstr "Pelajari lebih lanjut tentang keterampilan"
 
 msgid "Leave"
 msgstr "Keluar"
+
+msgid "Leave {0}?"
+msgstr "Keluar dari {0}?"
 
 msgid "Leave {brainName}?"
 msgstr "Keluar dari {brainName}?"
@@ -8976,6 +9051,9 @@ msgstr "Kehilangan akses ke file tersebut"
 
 msgid "Loses access"
 msgstr "Kehilangan akses"
+
+msgid "Loses brain access."
+msgstr "Kehilangan akses ke otak."
 
 msgid "Lost connection to {name}."
 msgstr "Koneksi ke {name} terputus."
@@ -9574,6 +9652,12 @@ msgstr "Melamun…"
 msgid "Muted section heading."
 msgstr "Judul bagian redup."
 
+msgid "My access · {role}"
+msgstr "Akses saya · {role}"
+
+msgid "My access to {name}"
+msgstr "Akses saya ke {name}"
+
 msgid "My legs are imaginary."
 msgstr "Kakiku cuma khayalan."
 
@@ -9748,6 +9832,9 @@ msgstr "Pemilik baru telah disimpan untuk {brains}. Menutup ini tidak akan memba
 
 msgid "New people at <0>{domain}</0> will need an invitation to join. No one is removed. Members' pending invitations to <1>{domain}</1> are canceled."
 msgstr "Orang baru di <0>{domain}</0> akan memerlukan undangan untuk bergabung. Tidak ada yang dikeluarkan. Undangan tertunda dari anggota ke <1>{domain}</1> dibatalkan."
+
+msgid "New people join {workspaceName} as members."
+msgstr "Orang baru bergabung dengan {workspaceName} sebagai anggota."
 
 msgid "New property name"
 msgstr "Nama properti baru"
@@ -9991,6 +10078,9 @@ msgstr "Belum ada folder yang dipilih. Gunakan Telusuri untuk memilih folder."
 
 msgid "No form? Tap Add to Claude again. If Claude says you already have this connector, find OpenKnowledge in Claude's connectors and turn it on or tap Connect."
 msgstr "Formulir tidak muncul? Ketuk Tambahkan ke Claude lagi. Jika Claude bilang Anda sudah punya konektor ini, cari OpenKnowledge di konektor Claude lalu aktifkan atau ketuk Hubungkan."
+
+msgid "No guests"
+msgstr "Belum ada tamu"
 
 msgid "No headings in {pageTarget}"
 msgstr "Tidak ada judul di {pageTarget}"
@@ -10289,9 +10379,6 @@ msgstr "Tidak ditemukan"
 
 msgid "Not great"
 msgstr "Kurang bagus"
-
-msgid "Not in {workspaceName}? Type their email to invite them."
-msgstr "Tidak ada di {workspaceName}? Ketik email mereka untuk mengundangnya."
 
 msgid "Not in sidebar"
 msgstr "Tidak ada di bilah sisi"
@@ -10659,6 +10746,9 @@ msgstr "Hanya sebagian salinan {oldName} yang namanya diganti menjadi {newName}.
 msgid "Only some of your sessions loaded. Load them all to sign out other sessions."
 msgstr "Hanya sebagian sesi Anda yang dimuat. Muat semuanya untuk keluar dari sesi lain."
 
+msgid "Only Team workspaces have members."
+msgstr "Hanya ruang kerja Tim yang memiliki anggota."
+
 msgid "Only the account that linked this folder can do that."
 msgstr "Hanya akun yang menautkan folder ini yang dapat melakukannya."
 
@@ -10685,6 +10775,9 @@ msgstr "Hanya digunakan untuk menindaklanjuti laporan ini."
 
 msgid "Only want to leave a workspace? <0>Go to Workspaces</0>."
 msgstr "Hanya ingin keluar dari ruang kerja? <0>Buka Ruang kerja</0>."
+
+msgid "Only workspace members can do this."
+msgstr "Hanya anggota ruang kerja yang dapat melakukan ini."
 
 msgid "Only you can open it."
 msgstr "Hanya Anda yang dapat membukanya."
@@ -11604,6 +11697,12 @@ msgstr "Mengintip {name}. Sst."
 msgid "pending"
 msgstr "tertunda"
 
+msgid "Pending guest invitations"
+msgstr "Undangan tamu tertunda"
+
+msgid "Pending guest invitations will be canceled."
+msgstr "Undangan tamu yang tertunda akan dibatalkan."
+
 msgid "Pending invite"
 msgstr "Undangan tertunda"
 
@@ -11660,6 +11759,9 @@ msgstr "Orang yang saat ini memiliki file yang dibagikan langsung dengan mereka 
 
 msgid "People with files currently shared with them directly who are neither members of {target} nor Guests there who accepted an invitation to {brain}"
 msgstr "Orang yang saat ini memiliki file yang dibagikan langsung dengan mereka dan bukan anggota {target}, juga bukan tamu di sana yang telah menerima undangan ke {brain}"
+
+msgid "People you share brains or pages with appear here."
+msgstr "Orang yang menerima akses ke otak atau halaman dari Anda muncul di sini."
 
 msgid "Percolating…"
 msgstr "Mengendap…"
@@ -12353,6 +12455,9 @@ msgstr "Hapus"
 msgid "Remove {0}"
 msgstr "Hapus {0}"
 
+msgid "Remove {0} from {1}?"
+msgstr "Hapus {0} dari {1}?"
+
 msgid "Remove {0} from this device?"
 msgstr "Hapus {0} dari perangkat ini?"
 
@@ -12412,6 +12517,12 @@ msgstr "Hapus {tag}"
 
 msgid "Remove access"
 msgstr "Hapus akses"
+
+msgid "Remove all"
+msgstr "Cabut semua"
+
+msgid "Remove all access for {name}"
+msgstr "Cabut semua akses {name}"
 
 msgid "Remove any of {characters} from “{name}”."
 msgstr "Hapus karakter {characters} dari “{name}”."
@@ -12535,6 +12646,9 @@ msgstr "Menghapus"
 
 msgid "Removing OpenKnowledge files…"
 msgstr "Menghapus berkas OpenKnowledge…"
+
+msgid "Removing…"
+msgstr "Mencabut…"
 
 msgid "Rename"
 msgstr "Ganti nama"
@@ -12976,6 +13090,9 @@ msgstr "Tinjau laporan Anda"
 
 msgid "Role"
 msgstr "Peran"
+
+msgid "Role for {email}"
+msgstr "Peran untuk {email}"
 
 msgid "Role for {name}"
 msgstr "Peran {name}"
@@ -13586,6 +13703,18 @@ msgstr "Dibagikan"
 msgid "Shared {when}"
 msgstr "Dibagikan {when}"
 
+msgid "Shared access"
+msgstr "Akses bersama"
+
+msgid "Shared brain"
+msgstr "Otak yang dibagikan"
+
+msgid "Shared brains"
+msgstr "Otak yang dibagikan"
+
+msgid "Shared brains and pages will appear here."
+msgstr "Otak dan halaman yang dibagikan akan muncul di sini."
+
 msgid "Shared by {inviter} · {workspace}"
 msgstr "Dibagikan oleh {inviter} · {workspace}"
 
@@ -13600,6 +13729,12 @@ msgstr "Dibagikan langsung"
 
 msgid "Shared files"
 msgstr "Berkas yang dibagikan"
+
+msgid "Shared page"
+msgstr "Halaman yang dibagikan"
+
+msgid "Shared pages"
+msgstr "Halaman yang dibagikan"
 
 msgid "Shared with {name}"
 msgstr "Dibagikan dengan {name}"
@@ -14610,6 +14745,12 @@ msgstr "Beralih ke tahunan"
 
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "Beralih ke penyunting visual untuk mengekspor halaman ini sebagai PDF."
+
+msgid "Switch to Viewer"
+msgstr "Beralih ke Pembaca"
+
+msgid "Switch to Viewer in {0}?"
+msgstr "Beralih ke Pembaca di {0}?"
 
 msgid "Switch to Viewer in another brain or upgrade to accept."
 msgstr "Untuk menerima, beralih ke Pembaca di otak lain atau tingkatkan paket."
@@ -16020,6 +16161,9 @@ msgstr "Otak ini hanya ada di komputer ini. Pindahkan ke ruang kerja cloud."
 msgid "This brain is open in another app"
 msgstr "Otak ini sedang terbuka di aplikasi lain"
 
+msgid "This brain is read-only. Contact the workspace owner to restore editing."
+msgstr "Otak ini hanya bisa dibaca. Hubungi pemilik ruang kerja untuk memulihkan akses penyuntingan."
+
 msgid "This brain is running an older version of OpenKnowledge. Until it restarts with this app's version, search can't match page contents, comments are unavailable, and link previews show no tags or excerpts."
 msgstr "Otak ini menjalankan versi OpenKnowledge yang lebih lama. Sampai dimulai ulang dengan versi aplikasi ini, pencarian tidak dapat mencocokkan isi halaman, komentar tidak tersedia, dan pratinjau tautan tidak menampilkan tag atau cuplikan."
 
@@ -16696,12 +16840,6 @@ msgstr "Orang ini memiliki akses melalui ruang kerja dan tidak memiliki peran di
 msgid "This person is already a member of this workspace and can't be invited by email. Try again once the member list loads."
 msgstr "Orang ini sudah menjadi anggota ruang kerja ini dan tidak bisa diundang lewat email. Coba lagi setelah daftar anggota dimuat."
 
-msgid "This Personal workspace is just for you. To share a brain with others, create a Team workspace and move the brain there."
-msgstr "Ruang kerja pribadi ini hanya untuk Anda. Untuk membagikan otak dengan orang lain, buat ruang kerja tim lalu pindahkan otak ke sana."
-
-msgid "This Personal workspace is just for you. To share a brain with others, move it to a Team workspace from the brain's settings."
-msgstr "Ruang kerja pribadi ini hanya untuk Anda. Untuk membagikan otak dengan orang lain, pindahkan otak itu ke ruang kerja tim dari pengaturan otaknya."
-
 msgid "This plan can't be bought on this deployment."
 msgstr "Paket ini tidak dapat dibeli di server ini."
 
@@ -16981,6 +17119,9 @@ msgstr "Ruang kerja ini tidak memiliki paket gratis, jadi tidak bisa kembali ke 
 msgid "This workspace has reached a limit of its plan."
 msgstr "Ruang kerja ini telah mencapai batas paketnya."
 
+msgid "This workspace has reached its guest limit."
+msgstr "Ruang kerja ini sudah mencapai batas tamu."
+
 msgid "This workspace has reached its plan limit of {maximum, plural, one {# brain} other {# brains}}."
 msgstr "Ruang kerja ini telah mencapai batas {maximum, plural, other {#}} otak pada paketnya."
 
@@ -17028,6 +17169,9 @@ msgstr "Ruang kerja ini hanya dapat dibaca sampai memiliki langganan. Tambahkan 
 
 msgid "This workspace is read-only until it has a subscription. Add a card in Billing to edit."
 msgstr "Ruang kerja ini hanya dapat dibaca sampai memiliki langganan. Tambahkan kartu di Penagihan untuk mengedit."
+
+msgid "This workspace is read-only."
+msgstr "Ruang kerja ini hanya bisa dibaca."
 
 msgid "This workspace is read-only. Contact the workspace owner."
 msgstr "Ruang kerja ini hanya bisa dibaca. Hubungi pemilik ruang kerja."
@@ -17530,6 +17674,9 @@ msgstr "Tanggal tidak diketahui"
 
 msgid "Unknown error"
 msgstr "Galat tidak diketahui"
+
+msgid "Unknown role"
+msgstr "Peran tidak dikenal"
 
 msgid "Unknown setting"
 msgstr "Pengaturan tidak diketahui"
@@ -18302,9 +18449,6 @@ msgstr "Saat OpenKnowledge terakhir memeriksa, folder ini tidak dapat dibaca. Ti
 msgid "When OpenKnowledge last looked, this brain's folder wasn't at this location. It may have been moved, renamed or deleted, its drive may not be connected, or a different folder may be there now. Nothing syncs, and nothing is deleted in the cloud."
 msgstr "Saat OpenKnowledge terakhir memeriksa, folder otak ini tidak ada di lokasi ini. Folder mungkin telah dipindahkan, diganti namanya, atau dihapus, drive-nya mungkin tidak terhubung, atau mungkin ada folder lain di sana sekarang. Tidak ada yang disinkronkan, dan tidak ada yang dihapus di cloud."
 
-msgid "When someone shares a page with you here, it will show up on this page."
-msgstr "Saat seseorang membagikan halaman dengan Anda di sini, halaman itu akan muncul di sini."
-
 msgid "When you tick Detailed diagnostics in Report a bug. If a tab crashes, a short health note, such as memory use, may be sent with the browser's crash notice."
 msgstr "Saat Anda mencentang Diagnostik terperinci di Laporkan bug. Jika tab mogok, catatan kondisi singkat, seperti penggunaan memori, mungkin dikirim bersama pemberitahuan mogok dari browser."
 
@@ -18519,6 +18663,9 @@ msgstr "Anda sudah memiliki ruang kerja pribadi."
 
 msgid "You and the cloud both changed this file"
 msgstr "Anda dan cloud sama-sama mengubah berkas ini"
+
+msgid "You and your agents will lose edit access."
+msgstr "Anda dan agen Anda akan kehilangan akses penyuntingan."
 
 msgid "You appear to be offline. Check your connection and try again."
 msgstr "Sepertinya Anda sedang offline. Periksa koneksi Anda lalu coba lagi."
@@ -18775,6 +18922,9 @@ msgstr "Anda telah bergabung dengan ruang kerja. Coba periksa lagi atau kembali 
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "Anda tetap punya akses Penyunting sebagai anggota {workspaceName}."
 
+msgid "You keep separately shared pages."
+msgstr "Anda tetap dapat mengakses halaman yang dibagikan secara terpisah."
+
 msgid "You leave {0}. Its members can invite you back."
 msgstr "Anda keluar dari {0}. Anggotanya dapat mengundang Anda kembali."
 
@@ -18832,8 +18982,8 @@ msgstr "Anda akan kehilangan akses."
 msgid "You'll lose access to its brains."
 msgstr "Anda akan kehilangan akses ke otaknya."
 
-msgid "You'll lose access to the files shared with you there."
-msgstr "Anda akan kehilangan akses ke file yang dibagikan dengan Anda di sana."
+msgid "You'll lose access to the brains and pages shared with you there."
+msgstr "Anda akan kehilangan akses ke otak dan halaman yang dibagikan kepada Anda di sana."
 
 msgid "You'll need to sign in again from the CLI."
 msgstr "Anda perlu masuk lagi dari CLI."
@@ -18852,6 +19002,9 @@ msgstr "Anda hanya dapat membaca {brainName}. Hanya Pemilik atau Editor yang dap
 
 msgid "You'll stop managing members and workspace settings. Invitations you sent that a member couldn't send are canceled. Only an Owner or Admin can make you an Admin again."
 msgstr "Anda berhenti mengelola anggota dan pengaturan ruang kerja. Undangan yang Anda kirim dan tidak dapat dikirim oleh anggota dibatalkan. Hanya Pemilik atau Admin yang dapat menjadikan Anda Admin lagi."
+
+msgid "You're a guest in {name}."
+msgstr "Anda adalah tamu di {name}."
 
 msgid "You're a guest in {name}. You see only what's shared with you."
 msgstr "Anda tamu di {name}. Anda hanya melihat yang dibagikan dengan Anda."

@@ -203,6 +203,7 @@ export const SETTINGS_SEARCH_ENTRIES = {
     description: msg`People with a Google Workspace account at an approved domain can join this workspace as members, without an invitation. Members at an approved domain can also invite others from the same domain.`,
     keywords: [msg`domain`],
   },
+  'guests.people': { label: msg`Guests`, keywords: [msg`Shared access`] },
   'members.people': {
     label: msg`People in this workspace`,
     keywords: [msg`Members`, msg`Invite`, msg`Find a member`],
@@ -252,6 +253,10 @@ export const SETTINGS_SEARCH_ENTRIES = {
   'brainPeople.generalAccess': {
     label: msg`Workspace access`,
     keywords: [msg`General access`],
+  },
+  'brainPeople.guests': {
+    label: msg`Invite a guest`,
+    keywords: [msg`Guests`, msg`Pending guest invitations`],
   },
   'brainPeople.people': {
     label: msg`People with access`,

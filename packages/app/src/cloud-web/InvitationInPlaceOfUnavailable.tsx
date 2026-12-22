@@ -481,6 +481,7 @@ function WorkspaceInvitationScreen({
         answers={answers}
         view={{
           kind: 'pending',
+          accountId,
           preview: {
             kind: 'workspace',
             id: invitation.id,

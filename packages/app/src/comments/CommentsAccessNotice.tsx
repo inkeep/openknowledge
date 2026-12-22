@@ -6,7 +6,9 @@ import { type CommentsPanelReadiness, useCommentsPanelState } from './machines/p
 
 export function CommentsAccessNotice({
   why,
+  guest = false,
 }: {
+  readonly guest?: boolean;
   readonly why: Extract<CommentsPanelReadiness, { kind: 'refused' }>['why'];
 }) {
   const { t } = useLingui();
@@ -22,7 +24,7 @@ export function CommentsAccessNotice({
       <PanelBody className="flex flex-col gap-2 text-sm text-muted-foreground">
         <p>
           {why === 'workspace-read-only'
-            ? t(REASON_COPY.workspace_read_only())
+            ? t(REASON_COPY.workspace_read_only(guest ? 'guest' : 'ask-owner'))
             : t`Comments aren’t available with your current access.`}
         </p>
       </PanelBody>

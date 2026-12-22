@@ -5,20 +5,23 @@ import {
   publicApiChangeMayHaveApplied,
 } from '@inkeep/openknowledge-core/public-api';
 import { msg } from '@lingui/core/macro';
-import { Trans, useLingui } from '@lingui/react/macro';
-import { useMutation } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { renderEntityName } from '@/components/entity-name';
+import { Plural, Trans, useLingui } from '@lingui/react/macro';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { renderEntityName, renderEntityNameList } from '@/components/entity-name';
 import { useSignOut } from '@/components/launcher/use-sign-out';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button, buttonVariants } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
 import { welcomeHref } from '@/components/welcome/welcome';
 import { catalogBrainPath } from '@/lib/cloud-brain-catalog';
-import { queryClient } from '@/lib/data/query-client';
+import { queryClient, refreshReads } from '@/lib/data/query-client';
 import { endAccountSession } from '@/lib/data/resource';
+import { brainOffersReadOptions, discoveredBrainsReadOptions } from '@/lib/data/settings-reads';
 import { messageContent, namedMessage } from '@/lib/named-message';
 import { REASON_COPY } from '@/lib/reason-copy';
+import { renderLocalizedMessage } from '@/lib/render-localized-message';
+import { toast } from '@/lib/toast';
 import { useBrainRoleLabel } from '@/settings/kit/use-brain-role-label';
 import type { InvitationNavigation, InvitationReload } from './InvitationApp';
 import type {
@@ -90,6 +93,37 @@ async function submitBrainAnswer(
     }
     return { kind: 'error', error };
   }
+}
+
+export function SharedBrainSummary({
+  api,
+  accountId,
+  workspaceId,
+}: {
+  api: PublicApiClient;
+  accountId: string;
+  workspaceId: string;
+}) {
+  const { i18n } = useLingui();
+  const listed = useQuery(discoveredBrainsReadOptions({ accountApi: api }, accountId), queryClient);
+  const names = listed.data?.items
+    .filter((brain) => brain.workspaceStanding === 'guest' && brain.workspaceId === workspaceId)
+    .map((brain) => brain.name);
+  if (!names?.length) return null;
+  return (
+    <span className="flex flex-wrap gap-x-2 text-muted-foreground text-sm">
+      <span>
+        <Trans>Shared brains</Trans>
+      </span>
+      <span className="text-foreground">
+        {names.length <= 3 ? (
+          renderEntityNameList(names, i18n.locale)
+        ) : (
+          <Plural value={names.length} one="# brain" other="# brains" />
+        )}
+      </span>
+    </span>
+  );
 }
 
 function BrainTerms({ offer }: { offer: BrainPreview | BrainOffer }) {
@@ -253,24 +287,29 @@ function ChangedNotice({ roleChanged }: { roleChanged: boolean }) {
   );
 }
 
-export function BrainInvitation({
-  offer,
-  account,
-  api,
-  navigation,
-  reload,
-  onReload,
-  focus,
-}: {
+type BrainInvitationProps = {
   offer: BrainOffer;
-  account: InvitationAccount;
   api: PublicApiClient;
   navigation: InvitationNavigation;
   reload: InvitationReload | null;
   onReload: (reload: InvitationReload | null) => void;
-  focus: boolean;
-}) {
+} & (
+  | { inbox: true; accountId: string }
+  | { inbox?: false; account: InvitationAccount; focus: boolean }
+);
+
+export function BrainInvitation({
+  offer,
+  api,
+  navigation,
+  reload,
+  onReload,
+  ...surface
+}: BrainInvitationProps) {
   const { t } = useLingui();
+  const title = offer.brainName ? renderEntityName(offer.brainName) : t`a brain`;
+  const titleId = useId();
+  const describedBy = surface.inbox ? titleId : undefined;
   const pending = useRef(false);
   const answered = useRef(false);
   const [problem, setProblem] = useState<
@@ -290,10 +329,34 @@ export function BrainInvitation({
 
   const answer = useMutation(
     {
-      mutationKey: ['answer-brain-invitation', offer.id, offer.etag],
+      mutationKey: [
+        'answer-brain-invitation',
+        surface.inbox ? surface.accountId : null,
+        offer.id,
+        offer.etag,
+      ],
       networkMode: 'offlineFirst',
       retry: false,
       mutationFn: (action: 'accept' | 'decline') => submitBrainAnswer(api, offer, action),
+      onSuccess: (outcome, action, _result, { client }) => {
+        if (!surface.inbox || outcome.kind !== 'navigate') return;
+        const clients = { accountApi: api };
+        const offers = brainOffersReadOptions(clients, surface.accountId);
+        const brains = discoveredBrainsReadOptions(clients, surface.accountId);
+        refreshReads(client, [brains.queryKey, offers.queryKey]);
+        client.setQueryData(offers.queryKey, (items) =>
+          items?.filter((row) => row.id !== offer.id),
+        );
+        toast.show({
+          title: renderLocalizedMessage(
+            action === 'accept'
+              ? msg({ message: 'You accepted the invitation to {name}.' })
+              : msg({ message: 'You declined the invitation to {name}.' }),
+            { name: title },
+          ),
+          tone: 'success',
+        });
+      },
     },
     queryClient,
   );
@@ -331,44 +394,39 @@ export function BrainInvitation({
     });
   };
 
-  const title = offer.brainName ? renderEntityName(offer.brainName) : t`a brain`;
   const refusalCopy = useBrainRefusalCopy(reload?.advice ?? null, offer.invitedBy.name);
   const changed = reload?.previousRole !== undefined;
   const roleChanged = changed && reload.previousRole !== offer.role;
   const alertTakesFocus = changed || refusalCopy !== null;
 
-  return (
-    <MessageScreen
-      testId="brain-invitation"
-      title={title}
-      description={<BrainTerms offer={offer} />}
-      accountMenu={<SignedInAs email={account.email} />}
-      focus={focus && !alertTakesFocus}
-      actions={
-        <>
-          <Button
-            variant="outline-mono"
-            disabled={answer.isPending}
-            onClick={() => respond('decline')}
-          >
-            {answer.isPending && answer.variables === 'decline' && <Spinner />}
-            <span>
-              <Trans>Decline</Trans>
-            </span>
-          </Button>
-          <Button
-            variant="default"
-            disabled={answer.isPending || (offer.role !== 'viewer' && offer.role !== 'editor')}
-            onClick={() => respond('accept')}
-          >
-            {answer.isPending && answer.variables === 'accept' && <Spinner />}
-            <span>
-              <Trans>Accept</Trans>
-            </span>
-          </Button>
-        </>
-      }
-    >
+  const actions = (
+    <>
+      <Button
+        variant="outline-mono"
+        disabled={answer.isPending}
+        aria-describedby={describedBy}
+        onClick={() => respond('decline')}
+      >
+        {answer.isPending && answer.variables === 'decline' && <Spinner />}
+        <span>
+          <Trans>Decline</Trans>
+        </span>
+      </Button>
+      <Button
+        variant={surface.inbox ? 'outline-mono' : 'default'}
+        aria-describedby={describedBy}
+        disabled={answer.isPending || (offer.role !== 'viewer' && offer.role !== 'editor')}
+        onClick={() => respond('accept')}
+      >
+        {answer.isPending && answer.variables === 'accept' && <Spinner />}
+        <span>
+          <Trans>Accept</Trans>
+        </span>
+      </Button>
+    </>
+  );
+  const feedback = (
+    <>
       {changed && <ChangedNotice roleChanged={roleChanged} />}
       {refusalCopy !== null && problem === null && (
         <FailureAlert testId="brain-invitation-refused">{refusalCopy}</FailureAlert>
@@ -383,6 +441,29 @@ export function BrainInvitation({
           <BrainAnswerFailure error={problem.error} />
         </FailureAlert>
       )}
+    </>
+  );
+  if (surface.inbox)
+    return (
+      <div className="flex flex-col gap-2 px-2 py-2 text-sm">
+        <span id={titleId} className="font-medium">
+          {title}
+        </span>
+        <BrainTerms offer={offer} />
+        {feedback}
+        <div className="flex gap-2">{actions}</div>
+      </div>
+    );
+  return (
+    <MessageScreen
+      testId="brain-invitation"
+      title={title}
+      description={<BrainTerms offer={offer} />}
+      accountMenu={<SignedInAs email={surface.account.email} />}
+      focus={surface.focus && !alertTakesFocus}
+      actions={actions}
+    >
+      {feedback}
     </MessageScreen>
   );
 }

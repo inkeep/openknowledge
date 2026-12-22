@@ -1132,7 +1132,7 @@ function CommandPaletteBody({
     !inExclusiveMode && recentLanding !== undefined && rankedBrains.length > 0;
   const rankedSwitchBrains = rankRows(paletteBrainSwitch?.brains ?? [], deferredQuery, (row) => ({
     label: row.name,
-    keywords: ['switch project'],
+    keywords: ['switch project', row.workspaceName ?? ''],
   })).slice(0, 10);
   const showSwitchBrains = !inExclusiveMode && rankedSwitchBrains.length > 0;
   const isEmbedded = useIsEmbedded();
@@ -1398,6 +1398,11 @@ function CommandPaletteBody({
             >
               {row.icon}
               <UserText className="truncate">{row.name}</UserText>
+              {row.workspaceName && (
+                <UserText className="ms-auto max-w-1/2 truncate text-muted-foreground text-xs">
+                  {row.workspaceName}
+                </UserText>
+              )}
             </CommandItem>
           ))}
         </CommandGroup>

@@ -6,6 +6,7 @@ const guest = (workspaceId: string, name: string): GuestWorkspace => ({
   workspaceId,
   alias: workspaceId,
   name,
+  brains: [],
   files: [],
 });
 

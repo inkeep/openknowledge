@@ -13,6 +13,7 @@ import { use, useLayoutEffect, useState } from 'react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { AppHeaderHostContext } from '@/components/app-header-host';
+import { BannerToaster, closeBannerToasts } from '@/components/header-banner-toast.test-helper';
 import { ShellSidebarProvider } from '@/components/ui/shell-sidebar';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
@@ -371,6 +372,39 @@ const LAUNCH_PLAN_SHARED = {
   url: 'https://example.com/acme/private-plans/~/launch-plan',
 };
 
+test('a guest opens the named brain from a role change without workspace details', async () => {
+  const guest = { ...ROADMAP, guestWorkspace: ACME };
+  const router = renderBellAt(
+    '/acme',
+    inboxRow({
+      subject: { kind: 'brain', id: ROADMAP.brainId },
+      workspaceId: ACME.workspaceId,
+      eventName: 'brain_role_changed',
+      title: 'Roadmap',
+      actors: [
+        {
+          createdBy: {
+            id: 'user_alex_000000000000000000000',
+            name: 'Alex',
+            email: null,
+            image: null,
+          },
+          actor: null,
+        },
+      ],
+    }),
+    { workspaces: [DOCS], brains: [guest] },
+  );
+  await userEvent.click(await screen.findByTestId('notification-bell'));
+  const link = await within(await screen.findByTestId('inbox-popover')).findByRole('link', {
+    name: /Alex changed your role in Roadmap/,
+  });
+  expect(link.getAttribute('href')).toMatch(/^\/acme\/roadmap/);
+  await userEvent.click(link);
+  await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/acme\/roadmap/));
+  expect(installed?.requests.map((request) => request.operation)).not.toContain('workspaces.get');
+});
+
 describe('a file shared with you in the bell', () => {
   test('opens the file at its address, naming the file and who shared it but no brain', async () => {
     const router = renderBellAt('/acme', fileShared(), {
@@ -445,6 +479,31 @@ function invitationForYou(workspaceId: string, workspaceName: string, fields = {
   };
 }
 
+function brainInvitationForYou(): NonNullable<
+  SettingsApiOptions['brainInvitationsForYou']
+>[number] {
+  const { id, workspaceId, workspaceAlias, workspaceName, invitedBy, createdAt, expiresAt, email } =
+    invitationForYou('ws_studio', 'Studio');
+  return {
+    kind: 'brain',
+    id,
+    workspaceId,
+    workspaceAlias,
+    workspaceName,
+    invitedBy,
+    createdAt,
+    expiresAt,
+    email,
+    role: 'viewer',
+    status: 'pending',
+    acceptedByYou: false,
+    brainAlias: 'design',
+    brainName: 'Design',
+    brainId: '11111111-2222-4333-8444-555555555555',
+    etag: '"invitation-1"',
+  };
+}
+
 function invitationRows(): string[] {
   return within(screen.getByTestId('inbox-popover'))
     .queryAllByTestId('inbox-invitation-sentence')
@@ -452,6 +511,96 @@ function invitationRows(): string[] {
 }
 
 describe('invitations for you in the web shell inbox', () => {
+  test('a pending brain invitation names the role and agent access separately from joining the workspace', async () => {
+    renderBellAt('/acme', [], { brainInvitationsForYou: [brainInvitationForYou()] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Inbox (1 unread)' }));
+    const panel = screen.getByTestId('inbox-popover');
+    await within(panel).findByText('Your tools and agents can view this brain.');
+    expect(panel.textContent).toContain('Design');
+    expect(panel.textContent).toContain('guest Viewer in Studio');
+    expect(within(panel).queryByRole('button', { name: 'Join Studio' })).toBeNull();
+    expect(within(panel).getByRole('button', { name: 'Accept' })).toHaveAccessibleDescription(
+      'Design',
+    );
+    await userEvent.click(within(panel).getByRole('button', { name: 'Decline' }));
+    await waitFor(() => expect(panel.textContent).not.toContain('Design'));
+    expect(
+      installed?.requests.some((request) => request.operation === 'me.invitations.decline'),
+    ).toBe(true);
+  });
+
+  test.each([
+    ['opens the brain', true, '/studio/design'],
+    ['stays here while the brain is not ready', false, '/acme'],
+  ] as const)(
+    'accepting a brain invitation confirms it and %s',
+    async (_outcome, ready, destination) => {
+      onTestFinished(closeBannerToasts);
+      const offer = brainInvitationForYou();
+      renderWithI18n(<BannerToaster />);
+      const router = renderBellAt('/acme', [], {
+        brainInvitationsForYou: [offer],
+        brains: ready
+          ? [
+              {
+                brainId: offer.brainId,
+                workspaceId: offer.workspaceId,
+                guestWorkspace: {
+                  workspaceId: offer.workspaceId,
+                  alias: 'studio',
+                  name: 'Studio',
+                },
+                alias: 'design',
+                name: 'Design',
+              },
+            ]
+          : [],
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Inbox (1 unread)' }));
+      const panel = within(screen.getByTestId('inbox-popover'));
+      await userEvent.click(await panel.findByRole('button', { name: 'Accept' }));
+      await screen.findByRole('dialog', { name: 'You accepted the invitation to Design.' });
+      await waitFor(() => expect(router.state.location.pathname).toBe(destination));
+      expect(installed?.requests.map((request) => request.operation)).toContain('brains.get');
+    },
+  );
+
+  test('a decline confirmed after the inbox closes removes only that brain invitation', async () => {
+    const design = brainInvitationForYou();
+    renderBellAt('/acme', [], {
+      brainInvitationsForYou: [
+        design,
+        {
+          ...design,
+          id: 'inv-research',
+          brainName: 'Research',
+          brainAlias: 'research',
+          brainId: HANDBOOK.brainId,
+        },
+      ],
+      invitationsForYou: [invitationForYou('ws_northwind', 'Northwind')],
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Inbox (3 unread)' }));
+    const panel = await screen.findByTestId('inbox-popover');
+    const row = (await within(panel).findByText('Design')).closest('li');
+    if (!row || !installed) throw new Error('Missing Design invitation');
+    const held = installed.hold('me.invitations.decline');
+    try {
+      await userEvent.click(within(row).getByRole('button', { name: 'Decline' }));
+      await held.reached;
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(panel.isConnected).toBe(false));
+    } finally {
+      held.release();
+    }
+    await waitFor(() => expect(bellLabel()).toBe('Inbox (2 unread)'));
+    await userEvent.click(screen.getByTestId('notification-bell'));
+    const reopened = within(await screen.findByTestId('inbox-popover'));
+    await reopened.findByText('Research');
+    expect(reopened.queryByText('Design')).toBeNull();
+    expect(reopened.getByRole('button', { name: 'Join Northwind' })).toBeTruthy();
+  });
+
   test('lists your pending invitations at the top; Decline takes its invitation away and Join opens the joined workspace', async () => {
     const router = renderBellAt('/acme', [], {
       invitationsForYou: [
@@ -601,8 +750,7 @@ describe('invitations for you in the web shell inbox', () => {
     renderBellAt('/acme', brainEntries(), {
       invitationsForYou: [invitationForYou('ws_northwind', 'Northwind')],
     });
-    installed?.failNext('me.invitations.list', { status: 400 });
-    installed?.failNext('me.invitations.list', { status: 400 });
+    installed?.failEvery('me.invitations.list', { status: 400 });
     await waitFor(() => expect(bellLabel()).toBe('Inbox (2 unread)'));
     await userEvent.click(await screen.findByTestId('notification-bell'));
     expect((await entryLabels()).length).toBeGreaterThan(0);

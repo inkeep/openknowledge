@@ -31,17 +31,38 @@ const workspaceUnread = (counts: UnreadCounts) => counts.workspace;
 
 export const ShellActionsHoldContext = createContext<() => () => void>(() => () => {});
 
+type InboxWorkspace = Pick<ShellWorkspace, 'alias' | 'name' | 'workspaceId'> & {
+  readonly guest?: true;
+};
+
 interface ShellBell {
   readonly accountId: string;
   readonly queries: ShellQueries;
-  readonly workspace: ShellWorkspace;
+  readonly workspace: InboxWorkspace;
   readonly openBrain: ShellOpenBrain | null;
   readonly unread: number;
   readonly unreadNotifications: number | null;
 }
 
 export function useShellBell(accountId: string | null): ShellBell | null {
-  const { queries, workspace, openBrain } = useShellWorkspace(accountId);
+  const { queries, workspace: membership, route, openBrain } = useShellWorkspace(accountId);
+  const discovery = useQuery({
+    ...(queries?.discoveredBrains() ?? skippedAccountQuery),
+    enabled: membership === undefined && route.workspaceAlias !== null,
+  });
+  const shared = discovery.data?.items.find(
+    (brain) => brain.workspaceStanding === 'guest' && brain.workspaceAlias === route.workspaceAlias,
+  );
+  const workspace: InboxWorkspace | undefined =
+    membership ??
+    (shared === undefined
+      ? undefined
+      : {
+          name: shared.workspaceName,
+          workspaceId: shared.workspaceId,
+          alias: shared.workspaceAlias,
+          guest: true,
+        });
   const inWorkspace = workspace !== undefined;
   const counted = useQueries({
     queries: (queries === null || workspace === undefined ? [] : [queries]).map((q) => ({
@@ -49,6 +70,10 @@ export function useShellBell(accountId: string | null): ShellBell | null {
       select: workspaceUnread,
     })),
   }).at(0);
+  const offers = useQuery({
+    ...(queries?.brainOffers() ?? skippedAccountQuery),
+    enabled: inWorkspace,
+  });
   const invitations = useQuery({
     ...(queries?.invitationsForYou() ?? skippedAccountQuery),
     enabled: inWorkspace,
@@ -61,7 +86,7 @@ export function useShellBell(accountId: string | null): ShellBell | null {
     queries,
     workspace,
     openBrain,
-    unread: (unreadNotifications ?? 0) + pendingInvitations,
+    unread: (unreadNotifications ?? 0) + pendingInvitations + (offers.data?.length ?? 0),
     unreadNotifications,
   };
 }
@@ -135,7 +160,7 @@ function WorkspaceInbox({
 }: {
   accountId: string;
   queries: ShellQueries;
-  workspace: ShellWorkspace;
+  workspace: InboxWorkspace;
   openBrain: ShellOpenBrain | null;
   unreadNotifications: number | null;
   onNavigate: () => void;
@@ -143,8 +168,12 @@ function WorkspaceInbox({
   const router = useRouter();
   const queryClient = useQueryClient();
   const brainsOptions = queries.brains(workspace.workspaceId);
-  const brainsQuery = useQuery(brainsOptions);
-  const brains = brainsQuery.data === undefined ? null : shellBrains(brainsQuery.data);
+  const brainsQuery = useQuery({ ...brainsOptions, enabled: !workspace.guest });
+  const discovery = useQuery({ ...queries.discoveredBrains(), enabled: workspace.guest === true });
+  const items = workspace.guest
+    ? discovery.data?.items.filter((brain) => brain.workspaceId === workspace.workspaceId)
+    : brainsQuery.data?.items;
+  const brains = items === undefined ? null : shellBrains({ items });
   const sharedFiles = useSharedFiles(accountId).files;
 
   const targetOf: InboxTargetOf = (entry, markRead) => {
@@ -177,7 +206,11 @@ function WorkspaceInbox({
           return;
         }
         const refreshBrains = () => {
-          void queryClient.invalidateQueries({ queryKey: brainsOptions.queryKey });
+          void queryClient.invalidateQueries({
+            queryKey: workspace.guest
+              ? queries.discoveredBrains().queryKey
+              : brainsOptions.queryKey,
+          });
         };
         if (destination.kind === 'shared-file') {
           void openSharedFile(router, {

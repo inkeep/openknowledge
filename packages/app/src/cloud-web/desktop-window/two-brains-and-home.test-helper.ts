@@ -193,7 +193,8 @@ function answerForCloudP(
     brainId: CLOUD_P as string,
     lastOpenedAt: '2026-11-17T12:00:00Z',
   }));
-  endpoint.answerCloud('workspaces.brains.list', () => ({ items: [], nextCursor: null }));
+  endpoint.answerCloud('brains.list', () => ({ items: [], nextCursor: null }));
+  endpoint.answerCloud('workspaces.brains.list', () => ({ items: [record], nextCursor: null }));
   endpoint.answerCloud('brains.server.get', () => ({
     serverInstanceId: 'cloud-p',
     runtimeVersion: '0.0.0-unknown',

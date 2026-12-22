@@ -48,6 +48,7 @@ export interface ShellWorkspace {
   readonly sharesName: boolean;
   readonly canManageBilling: boolean;
   readonly canUpdate: boolean;
+  readonly canManageGuests?: boolean;
   readonly canManageMembers: boolean;
 }
 
@@ -123,6 +124,7 @@ export function listedShellWorkspaces(page: WorkspacePage): readonly ListedShell
         canManageBilling: can(capabilities, 'manageBilling'),
         canUpdate: can(capabilities, 'update'),
         pendingGeneral: pendingGeneralAccess(capabilities),
+        canManageGuests: can(capabilities, 'manageWorkspaceGuests'),
         canManageMembers: can(capabilities, 'manageMembers'),
       },
     };

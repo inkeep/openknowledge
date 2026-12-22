@@ -98,6 +98,10 @@ function answerThisComputer(endpoint: LocalEndpointStandIn, computer: ThisComput
     'workspaces.brains.list',
     whileSignedIn(() => ({ items: [], nextCursor: null })),
   );
+  endpoint.answerCloud(
+    'brains.list',
+    whileSignedIn(() => ({ items: [], nextCursor: null })),
+  );
   for (const operation of [
     'me.sharedDocuments.list',
     'me.invitations.list',

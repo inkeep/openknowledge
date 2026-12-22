@@ -54,22 +54,22 @@ describe('guestWorkspaces', () => {
       shared('welcome-guide', REVIEW_CREW),
     ];
 
-    expect(guestWorkspaces(files, [])).toEqual([
-      { ...REVIEW_CREW, files: [files[0], files[2]] },
-      { ...ACME, files: [files[1]] },
+    expect(guestWorkspaces(files, [], [])).toEqual([
+      { ...REVIEW_CREW, brains: [], files: [files[0], files[2]] },
+      { ...ACME, brains: [], files: [files[1]] },
     ]);
   });
 
   test('leaves out workspaces the person is a member of', () => {
     const files = [shared('pricing-faq', REVIEW_CREW), shared('q4-roadmap', ACME)];
 
-    expect(guestWorkspaces(files, [membership(ACME)])).toEqual([
-      { ...REVIEW_CREW, files: [files[0]] },
+    expect(guestWorkspaces(files, [membership(ACME)], [])).toEqual([
+      { ...REVIEW_CREW, brains: [], files: [files[0]] },
     ]);
   });
 
   test('has no guest workspaces when nothing is shared', () => {
-    expect(guestWorkspaces([], [membership(ACME)])).toEqual([]);
+    expect(guestWorkspaces([], [membership(ACME)], [])).toEqual([]);
   });
 });
 

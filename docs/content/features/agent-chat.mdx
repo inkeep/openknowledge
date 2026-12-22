@@ -52,9 +52,9 @@ Click an agent's avatar in the header (or under **More actions** when the header
 
 By default, sending a message follows that agent until it finishes replying. To turn off automatic following, disable **Follow the agent's edits** at the top of a chat or under **Settings > Appearance and editing**.
 
-## Config files in a brain's folder [#config-in-a-team-brains-synced-folder]
+## Config files in a shared or local brain's folder [#config-in-a-team-brains-synced-folder]
 
-Agent config files can run commands on your computer, and a teammate who edits a Team brain or a repository you opened as a local brain can add them. They are MCP server lists, hooks, agent settings and plugins, such as `.mcp.json`, `.claude/`, `.codex/`, `opencode.json` and `.gemini/settings.json`, and skills that declare `hooks` or `allowed-tools`. Instruction files such as `AGENTS.md` and plain skills don't count.
+Agent config files can run commands on your computer, and a teammate or guest with Editor access to a shared brain, or a repository you opened as a local brain, can add them. They are MCP server lists, hooks, agent settings and plugins, such as `.mcp.json`, `.claude/`, `.codex/`, `opencode.json` and `.gemini/settings.json`, and skills that declare `hooks` or `allowed-tools`. Instruction files such as `AGENTS.md` and plain skills don't count.
 
 Before the first chat in a brain's folder, the desktop app asks once whether every agent may use them, including `.claude` folders and `.mcp.json` files above it, and lists them under **Which files**. It doesn't ask in a Cloud brain when the only files sit in folders Cloud never syncs, such as `.claude/settings.json`. Chats hosted by `openknowledge start` don't make this check.
 

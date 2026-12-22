@@ -20,7 +20,7 @@ afterEach(cleanupCloudWeb);
 
 function sharedCard() {
   const home = within(screen.getByRole('main'));
-  const section = within(home.getByRole('region', { name: 'Shared with you' }));
+  const section = within(home.getByRole('region', { name: /^Shared (with you|pages)$/ }));
   const card = section.getByRole('listitem');
   within(card).getByRole('link', { name: TITLE });
   return within(card);
@@ -31,7 +31,7 @@ test.each([
     home: 'guest Home',
     workspace: REVIEW_CREW,
     projects: [],
-    homeText: "You're a guest in Review Crew. You see only what's shared with you.",
+    homeText: "You're a guest in Review Crew.",
   },
   {
     home: 'empty member Home',

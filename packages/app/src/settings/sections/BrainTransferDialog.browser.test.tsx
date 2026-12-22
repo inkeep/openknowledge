@@ -223,6 +223,32 @@ function nothingAdded(dialog: HTMLElement) {
   );
 }
 
+test('preview distinguishes Guest roles kept as members, pages kept, and access lost', async () => {
+  const h = mountTransfer({
+    docs: {
+      ...PRIVATE_DOCS,
+      people: [
+        { ...GIA_GUEST_OF_BOTH, role: 'editor' },
+        { ...RAVI_GUEST_OF_ACME, role: 'viewer' },
+        { ...JORDAN_IN_BOTH, workspaceIds: [GLOBEX], guestOf: [ACME] },
+      ],
+    },
+  });
+  const dialog = await openTransfer(h);
+  await ready(dialog);
+  const guests = within(dialog).getByRole('list', { name: 'Guests' });
+  expect(
+    within(guests)
+      .getAllByRole('listitem')
+      .map((row) => row.innerText.replace(/\s+/g, ' ')),
+  ).toEqual([
+    'Gia Guest Loses brain access. Keeps shared pages.',
+    'Ravi Menon Loses brain access.',
+    'Jordan Lee Editor',
+  ]);
+  expect(within(dialog).getByText('Pending guest invitations will be canceled.')).toBeVisible();
+});
+
 describe('Transfer to another workspace: the four cases', () => {
   test('Private to Private: people in the target keep their roles and files, everyone else loses access, and nothing is added', async () => {
     const moved = vi.fn();

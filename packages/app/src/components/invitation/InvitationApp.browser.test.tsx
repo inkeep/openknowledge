@@ -105,6 +105,7 @@ interface FakeApi {
   accept: () => Promise<unknown>;
   decline: () => Promise<unknown>;
   workspaces: () => Promise<unknown>;
+  brains: () => Promise<unknown>;
   brainGet: (input: unknown) => Promise<unknown>;
   updateMe: (input: unknown) => Promise<unknown>;
   settings: () => Promise<unknown>;
@@ -133,7 +134,7 @@ function client(): PublicApiClient {
       settings: { get: record('settings'), update: record('updateSettings') },
     },
     workspaces: { list: record('workspaces') },
-    brains: { get: record('brainGet') },
+    brains: { get: record('brainGet'), list: record('brains') },
   } as unknown as PublicApiClient;
 }
 
@@ -185,6 +186,7 @@ beforeEach(() => {
     accept: async () => detail({ status: 'accepted', member: true, acceptedByYou: true }),
     decline: async () => detail({ status: 'declined' }),
     workspaces: async () => ({ items: [{ id: 'w1' }], nextCursor: null }),
+    brains: async () => ({ items: [], nextCursor: null }),
     brainGet: async () => ({
       kind: 'cloud',
       id: '11111111-2222-4333-8444-555555555555',
@@ -205,6 +207,23 @@ afterEach(() => {
   assign.mockReset();
   signOutBrowser.mockReset();
   endAccountSession.mockReset();
+});
+
+test('joining a workspace summarizes existing guest brains only in that workspace', async () => {
+  api.me = async () => ({ id: 'u2', name: 'Sam', email: 'sam@example.test', deactivatedAt: null });
+  api.brains = async () => ({
+    items: [
+      { workspaceId: 'w1', workspaceStanding: 'guest', name: 'Engineering' },
+      { workspaceId: 'w2', workspaceStanding: 'guest', name: 'Unrelated' },
+    ],
+    nextCursor: null,
+  });
+  renderInvitation();
+  await screen.findByRole('button', { name: 'Join Acme' });
+  expect((await screen.findByText('Engineering')).textContent).toBe('Engineering');
+  expect(screen.queryByText('Unrelated')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Join Acme' }));
+  await waitFor(() => expect(assign).toHaveBeenCalledWith('/~/workspaces/w1?arrival=invited'));
 });
 
 describe('brain invitations', () => {

@@ -17,7 +17,11 @@ export function showEditAccessRefusal(): void {
   toast.show({
     title: t(
       blockedOnlyBy(whyNot(capabilities, 'edit'), 'workspace_read_only')
-        ? REASON_COPY.workspace_read_only()
+        ? REASON_COPY.workspace_read_only(
+            whyNot(capabilities, 'share').includes('workspace_membership_required')
+              ? 'guest'
+              : 'ask-owner',
+          )
         : REASON_COPY.insufficient_role('can_edit'),
     ),
     tone: 'error',

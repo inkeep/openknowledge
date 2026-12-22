@@ -255,13 +255,18 @@ test.each(['brain', 'workspace'] as const)(
     await page.getByRole('banner').getByRole('button', { name: SEARCH_NAME }).click();
     const palette = page.getByRole('dialog', { name: 'Workspace Command Palette' });
     await expect.element(palette).toBeVisible();
+    const switches = palette.getByRole('group', { name: 'Switch brain', exact: true });
+    const workspace = renamed === 'workspace' ? RENAMED_WORKSPACE : ACME;
     await expect
-      .element(palette.getByRole('option', { name: `Team ${LAUNCH.name}`, exact: true }))
+      .element(
+        switches.getByRole('option', {
+          name: `Team ${LAUNCH.name} ${workspace.name}`,
+          exact: true,
+        }),
+      )
       .toBeVisible();
-    const current = renamed === 'brain' ? RENAMED_BRAIN.name : ROADMAP.name;
-    await expect
-      .element(palette.getByRole('option', { name: `Team ${current}`, exact: true }))
-      .not.toBeInTheDocument();
+    for (const name of [ROADMAP.name, RENAMED_BRAIN.name])
+      await expect.element(switches.getByRole('option', { name })).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe(ADDRESS);
   },
 );

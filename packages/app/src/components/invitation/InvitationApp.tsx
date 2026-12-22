@@ -43,7 +43,7 @@ import {
 } from '@/lib/use-apply-config-language';
 import { cn } from '@/lib/utils';
 import { workspaceArrivalPath } from '@/lib/workspace-arrival';
-import { BrainInvitation, BrainInvitationPreview } from './BrainInvitation';
+import { BrainInvitation, BrainInvitationPreview, SharedBrainSummary } from './BrainInvitation';
 import {
   INITIAL_INVITATION_CARD,
   type ShownInvitationActionFailure,
@@ -767,6 +767,9 @@ export function PendingInvitation({
       }
       accountMenu={<SignedInAs email={account.email} />}
     >
+      {!detail.member && (
+        <SharedBrainSummary api={api} accountId={view.accountId} workspaceId={detail.workspaceId} />
+      )}
       <JoinWorkspaceForm
         workspaceName={detail.workspaceName}
         joining={accepting}

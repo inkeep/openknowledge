@@ -9,10 +9,10 @@ import {
 import { useResourceQuery } from '@/lib/data/resource';
 import {
   mentionNamePending,
-  mentionPeople,
   mentionPeopleAvailability,
   PENDING_MENTION_NAME,
   subscribeMentionPeopleAvailability,
+  useCurrentMentionPeople,
 } from '@/lib/data/resources/mention-people';
 
 export interface MentionNames {
@@ -27,7 +27,7 @@ export function useMentionNames(enabled: boolean): MentionNames {
     mentionPeopleAvailability,
     mentionPeopleAvailability,
   );
-  const { data, fetchStatus } = useResourceQuery(mentionPeople, { enabled });
+  const { data, fetchStatus } = useResourceQuery(useCurrentMentionPeople(), { enabled });
   const members = useSyncExternalStore(
     subscribeWorkspaceMemberAnswers,
     workspaceMemberAnswers,

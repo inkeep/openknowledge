@@ -5,6 +5,7 @@ import {
   CLOUD_REQUEST_HEADER,
   CLOUD_RESPONSE_HEADER,
 } from '@inkeep/openknowledge-core/cloud-request-headers';
+import { commentMentionToken } from '@inkeep/openknowledge-core/comments-api';
 import { documentLinkHash } from '@inkeep/openknowledge-core/doc-route';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
@@ -22,6 +23,7 @@ import {
   brainActionReasons,
   brainCapabilities,
   brainMemberCapabilities,
+  brainMemberWithoutNamedRoleCapabilities,
   brainPermissionReasons,
   brainPermissionRefusal,
   brainRoleMutationActions,
@@ -60,6 +62,7 @@ import {
   type SoleOwnedBrain,
   USAGE_MEASURES,
   usageStatusOf,
+  visibleUser,
   WORKSPACE_MEASURE_IDS,
   type WorkspaceCapabilityAction,
   type WorkspaceMeasureId,
@@ -165,6 +168,10 @@ type InvitationForYou = Extract<
   PublicApiHandlerOutputs['me']['invitations']['list']['items'][number],
   { kind: 'workspace' }
 >;
+type BrainInvitationForYou = Extract<
+  PublicApiHandlerOutputs['me']['invitations']['list']['items'][number],
+  { kind: 'brain' }
+>;
 type FileInvitationForYou = Extract<
   PublicApiHandlerOutputs['me']['invitations']['list']['items'][number],
   { kind: 'document' }
@@ -201,12 +208,16 @@ export type SettingsApiOperation =
   | 'workspaces.create'
   | 'workspaces.join'
   | 'workspaces.update'
+  | 'workspaces.guests.list'
+  | 'workspaces.guests.get'
+  | 'workspaces.guests.remove'
   | 'workspaces.members.list'
   | 'workspaces.members.get'
   | 'workspaces.members.update'
   | 'workspaces.members.remove'
   | 'workspaces.leave'
   | 'workspaces.invitations.list'
+  | 'workspaces.invitations.update'
   | 'workspaces.invitations.create'
   | 'workspaces.invitations.resend'
   | 'workspaces.invitations.delete'
@@ -220,16 +231,20 @@ export type SettingsApiOperation =
   | 'plans.get'
   | 'trialOffers.list'
   | 'workspaces.delete'
+  | 'brains.discover'
   | 'brains.list'
   | 'brains.get'
   | 'brains.update'
   | 'brains.delete'
   | 'brains.transfer'
   | 'brains.previewTransfer'
+  | 'brains.mentionCandidates.list'
   | 'brains.members.list'
   | 'brains.members.add'
   | 'brains.members.update'
   | 'brains.members.remove'
+  | 'brains.myAccess.get'
+  | 'brains.myAccess.update'
   | 'brains.leave'
   | 'brains.audience.get'
   | 'brains.audience.switch'
@@ -362,6 +377,11 @@ interface SettingsApiBrainPerson {
 }
 
 export interface SettingsApiBrainSeed {
+  readonly guestWorkspace?: {
+    readonly alias: string;
+    readonly name: string;
+    readonly readOnly?: boolean;
+  };
   readonly brainId: string;
   readonly workspaceId: string;
   readonly name: string;
@@ -378,6 +398,7 @@ export interface SettingsApiBrainSeed {
 }
 
 interface SettingsApiBrainState {
+  readonly guestWorkspace: SettingsApiBrainSeed['guestWorkspace'];
   brain: Brain;
   role: BrainRole;
   accountNamed: boolean;
@@ -442,6 +463,10 @@ export interface SettingsApiOptions {
   readonly privateBrains?: readonly SettingsApiPrivateBrainSeed[];
   readonly themes?: readonly SettingsApiThemeSeed[];
   readonly invitationsForYou?: readonly InvitationForYou[];
+  readonly workspaceGuests?: Readonly<
+    Record<string, readonly PublicApiHandlerOutputs['workspaces']['guests']['get'][]>
+  >;
+  readonly brainInvitationsForYou?: readonly BrainInvitationForYou[];
   readonly fileInvitationsForYou?: readonly FileInvitationForYou[];
   readonly fileInvitationBrainPath?: string;
   readonly sharedFilePages?: readonly (readonly SharedFileSeed[])[];
@@ -551,7 +576,7 @@ const SETTINGS_API_DOMAIN_APPROVER = {
 } as const;
 
 export const SETTINGS_API_ACCOUNT: Me = {
-  id: 'user_settings_reader_00000000000000',
+  id: 'usr_settings0001',
   name: 'Sam',
   email: 'sam@example.com',
   image: null,
@@ -701,6 +726,21 @@ const ROUTES = {
     method: 'PATCH',
     path: /^(?<at>.*)\/v1\/workspaces\/(?<workspaceId>[^/]+)$/,
   },
+  'workspaces.guests.list': {
+    procedure: publicApiContract.workspaces.guests.list,
+    method: 'GET',
+    path: /^(?<at>.*)\/v1\/workspaces\/(?<workspaceId>[^/]+)\/guests$/,
+  },
+  'workspaces.guests.get': {
+    procedure: publicApiContract.workspaces.guests.get,
+    method: 'GET',
+    path: /^(?<at>.*)\/v1\/workspaces\/(?<workspaceId>[^/]+)\/guests\/(?<userId>[^/]+)$/,
+  },
+  'workspaces.guests.remove': {
+    procedure: publicApiContract.workspaces.guests.remove,
+    method: 'DELETE',
+    path: /^(?<at>.*)\/v1\/workspaces\/(?<workspaceId>[^/]+)\/guests\/(?<userId>[^/]+)$/,
+  },
   'workspaces.members.list': {
     procedure: publicApiContract.workspaces.members.list,
     method: 'GET',
@@ -740,6 +780,11 @@ const ROUTES = {
     procedure: publicApiContract.workspaces.invitations.resend,
     method: 'POST',
     path: /^(?<at>.*)\/v1\/workspaces\/(?<workspaceId>[^/]+)\/invitations\/(?<invitationId>[^/]+)\/resend$/,
+  },
+  'workspaces.invitations.update': {
+    procedure: publicApiContract.workspaces.invitations.update,
+    method: 'PATCH',
+    path: /^(?<at>.*)\/v1\/workspaces\/(?<workspaceId>[^/]+)\/invitations\/(?<invitationId>[^/]+)$/,
   },
   'workspaces.invitations.delete': {
     procedure: publicApiContract.workspaces.invitations.delete,
@@ -796,6 +841,11 @@ const ROUTES = {
     method: 'DELETE',
     path: /^(?<at>.*)\/v1\/workspaces\/(?<workspaceId>[^/]+)$/,
   },
+  'brains.discover': {
+    procedure: publicApiContract.brains.list,
+    method: 'GET',
+    path: /^(?<at>.*)\/v1\/brains$/,
+  },
   'brains.list': {
     procedure: publicApiContract.workspaces.brains.list,
     method: 'GET',
@@ -826,10 +876,25 @@ const ROUTES = {
     method: 'GET',
     path: new RegExp(`^(?<at>.*)${BRAIN_PATH}/preview-transfer$`),
   },
+  'brains.mentionCandidates.list': {
+    procedure: publicApiContract.brains.mentionCandidates.list,
+    method: 'GET',
+    path: new RegExp(`^(?<at>.*)${BRAIN_PATH}/mention-candidates$`),
+  },
   'brains.members.list': {
     procedure: publicApiContract.brains.members.list,
     method: 'GET',
     path: new RegExp(`^(?<at>.*)${BRAIN_PATH}/members$`),
+  },
+  'brains.myAccess.get': {
+    procedure: publicApiContract.brains.myAccess.get,
+    method: 'GET',
+    path: new RegExp(`^(?<at>.*)${BRAIN_PATH}/my-access$`),
+  },
+  'brains.myAccess.update': {
+    procedure: publicApiContract.brains.myAccess.update,
+    method: 'PATCH',
+    path: new RegExp(`^(?<at>.*)${BRAIN_PATH}/my-access$`),
   },
   'brains.leave': {
     procedure: publicApiContract.brains.leave,
@@ -1425,6 +1490,7 @@ function memberRows(
 const WORKSPACE_CAPABILITY_PERMISSIONS = [
   'can_invite_members',
   'can_manage_members',
+  'can_manage_workspace_guests',
   'can_manage_billing',
   'can_update',
   'can_manage_company_domains',
@@ -1469,6 +1535,7 @@ function workspaceAnswer(
   const held: Partial<Record<WorkspacePermission, boolean>> = {
     can_invite_members: overrides.canInviteMembers ?? (administers || memberInvites),
     can_manage_members: overrides.canManageMembers ?? administers,
+    can_manage_workspace_guests: administers,
     can_manage_billing: role === 'owner',
     can_update: administers,
     can_manage_company_domains: administers,
@@ -1601,12 +1668,13 @@ function workspaceEntry(
 
 function brainState(seed: SettingsApiBrainSeed): SettingsApiBrainState {
   return {
+    guestWorkspace: seed.guestWorkspace,
     brain: {
       id: seed.brainId,
       workspaceId: seed.workspaceId,
-      workspaceAlias: seed.workspaceId,
-      workspaceName: seed.workspaceId,
-      workspaceStanding: 'member',
+      workspaceAlias: seed.guestWorkspace?.alias ?? seed.workspaceId,
+      workspaceName: seed.guestWorkspace?.name ?? seed.workspaceId,
+      workspaceStanding: seed.guestWorkspace ? 'guest' : 'member',
       name: seed.name,
       alias: seed.alias,
       description: seed.description ?? '',
@@ -1733,6 +1801,8 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
     { failure: SettingsApiFailure; only: ((request: SettingsApiRequest) => boolean) | undefined }
   >();
   const localBrain = options.localBrain && { ...options.localBrain };
+  const workspaceGuests = new Map(Object.entries(options.workspaceGuests ?? {}));
+  const brainOffers = new Map(options.brainInvitationsForYou?.map((invite) => [invite.id, invite]));
   const sitePages = new Map(Object.entries(options.sitePages ?? {}));
 
   const themesFor = (
@@ -1811,7 +1881,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
 
   const workspaceReadOnly = (state: SettingsApiBrainState): boolean => {
     const entry = fake.workspaces.find((candidate) => candidate.id === state.brain.workspaceId);
-    return entry !== undefined && readOnlyOf(entry);
+    return state.guestWorkspace?.readOnly ?? (entry !== undefined && readOnlyOf(entry));
   };
 
   const listedAccess = (state: SettingsApiBrainState) => {
@@ -1819,7 +1889,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
     if (state.brain.status === 'reopening') return brainCapabilities({ kind: 'reopening' });
     return brainCapabilities({
       kind: 'role',
-      standing: 'member',
+      standing: state.guestWorkspace ? 'guest' : 'member',
       role: state.role,
       workspaceReadOnly: workspaceReadOnly(state),
     });
@@ -1833,7 +1903,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
     const reasons = brainActionReasons(
       {
         kind: 'role',
-        standing: 'member' as const,
+        standing: state.guestWorkspace ? ('guest' as const) : ('member' as const),
         role: state.role,
         workspaceReadOnly: workspaceReadOnly(state),
       },
@@ -1854,7 +1924,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
     const reasons = brainPermissionReasons(
       {
         kind: 'role',
-        standing: 'member' as const,
+        standing: state.guestWorkspace ? ('guest' as const) : ('member' as const),
         role: state.role,
         workspaceReadOnly: workspaceReadOnly(state),
       },
@@ -1875,7 +1945,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
       ? { kind: 'local', gitHeld: false }
       : {
           kind: 'role',
-          standing: 'member' as const,
+          standing: state.guestWorkspace ? ('guest' as const) : ('member' as const),
           role: state.role,
           workspaceReadOnly: workspaceReadOnly(state),
         };
@@ -1886,6 +1956,11 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
     return fake.account;
   };
 
+  type BrainInvite = Extract<
+    PublicApiHandlerOutputs['workspaces']['invitations']['list']['items'][number],
+    { kind: 'brain' }
+  >;
+  const brainInvites = new Map<string, BrainInvite>();
   const invitationSender = () => {
     const { id, name, email, image } = signedIn();
     return { id, name, email, image: image ?? null };
@@ -1920,6 +1995,8 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
 
   const brainAnswer = (state: SettingsApiBrainState, includeUsage: boolean): CloudBrain => ({
     ...state.brain,
+    workspaceAlias: workspaceByRef(state.brain.workspaceId)?.alias ?? state.brain.workspaceAlias,
+    workspaceName: workspaceByRef(state.brain.workspaceId)?.name ?? state.brain.workspaceName,
     id: state.brain.id,
     kind: 'cloud',
     ...listedAccess(state),
@@ -1931,7 +2008,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
   });
 
   const dropAccount = (state: SettingsApiBrainState): void => {
-    if ((state.brain.audience ?? 'team') === 'restricted') {
+    if (state.guestWorkspace || (state.brain.audience ?? 'team') === 'restricted') {
       fake.brains.delete(state.brain.id);
       return;
     }
@@ -1989,7 +2066,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
     return state.people.flatMap((person): [string, TransferEffect][] => {
       const inSource = person.workspaceIds.includes(sourceId);
       const inTarget = person.workspaceIds.includes(target.id);
-      const hasRole = inSource && person.role !== null;
+      const hasRole = participant(person, sourceId) && person.role !== null;
       const throughAudience = inSource && !hasRole && openToSource;
       const opensAfter = audience === 'team' && inTarget;
       const effects: TransferEffect[] = [];
@@ -2016,7 +2093,23 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
       workspaceId: target.id,
       audience,
       preview: previewToken([target.id, audience, effects, [...state.roleRevisions]]),
-      guestImpacts: [],
+      guestImpacts: state.people.flatMap((p): TransferPreviewAnswer['guestImpacts'] => {
+        if (
+          !p.guestOf?.includes(state.brain.workspaceId) ||
+          (p.role !== 'viewer' && p.role !== 'editor')
+        )
+          return [];
+        const member = p.workspaceIds.includes(target.id);
+        return [
+          {
+            user: { id: p.userId, name: p.name, image: null, email: null },
+            role: p.role,
+            brainAccessAfter: member ? (audience === 'team' ? 'editor' : p.role) : 'none',
+            keepsDirectDocuments:
+              p.files !== undefined && (member || p.acceptedFileInvitation === true),
+          },
+        ];
+      }),
       affected: TRANSFER_EFFECT_ORDER.filter((effect) => present.has(effect)),
     };
   };
@@ -2400,15 +2493,23 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
     return { brainId: state.brain.id };
   };
 
+  const inheritedBrainUsers = (state: SettingsApiBrainState) =>
+    !state.guestWorkspace && state.brain.audience === 'team'
+      ? workspaceDirectory(state.brain.workspaceId)
+      : [];
+
   const brainMemberRows = (state: SettingsApiBrainState, userIds: readonly string[]) => {
     const roster = brainRoster(state);
     return userIds.flatMap((userId) => {
       const member = roster.find((entry) => entry.userId === userId);
       if (member === undefined) return [];
       const { role, userId: id, ...profile } = member;
+      const guest =
+        (id === signedIn().id && state.guestWorkspace !== undefined) ||
+        state.people.some((p) => p.userId === id && p.guestOf?.includes(state.brain.workspaceId));
       return [
         {
-          kind: 'member' as const,
+          kind: guest ? 'guest' : 'member',
           user: { id, ...profile },
           role,
           accessFrom: 'brain' as const,
@@ -2416,7 +2517,8 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
           createdAt: FAKE_CREATED_AT,
           updatedAt: FAKE_CREATED_AT,
           ...brainMemberCapabilities({
-            callerStanding: 'member',
+            callerStanding: state.guestWorkspace ? 'guest' : 'member',
+            memberStanding: guest ? 'guest' : 'member',
             callerRole: state.role,
             roster,
             member,
@@ -2562,6 +2664,10 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
     if (exists) return reference;
     const visible = [
       ...known.map(({ id, alias }) => ({ id, alias })),
+      ...[...fake.brains.values()].map(({ brain }) => ({
+        id: brain.workspaceId,
+        alias: brain.workspaceAlias,
+      })),
       ...fake.companyWorkspaces.map(({ id, alias }) => ({ id, alias })),
       ...fake.invitationsForYou.flatMap((invitation) =>
         invitation.kind === 'workspace'
@@ -2840,14 +2946,16 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
           readonly includeTotalCount: boolean;
         };
         const matching =
-          input.kind === 'document'
-            ? fake.fileInvitationsForYou
-            : input.kind === 'all'
-              ? [...fake.invitationsForYou, ...fake.fileInvitationsForYou].sort(
-                  (a, b) =>
-                    Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id),
-                )
-              : fake.invitationsForYou;
+          input.kind === 'brain'
+            ? [...brainOffers.values()]
+            : input.kind === 'document'
+              ? fake.fileInvitationsForYou
+              : input.kind === 'all'
+                ? [...fake.invitationsForYou, ...fake.fileInvitationsForYou].sort(
+                    (a, b) =>
+                      Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id),
+                  )
+                : fake.invitationsForYou;
         const start = Number(input.cursor ?? '0');
         const end = start + input.limit;
         return ok({
@@ -2865,6 +2973,18 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
       }
       case 'me.invitations.accept':
       case 'me.invitations.decline': {
+        const brainOffer = brainOffers.get(params.invitationId ?? '');
+        if (brainOffer) {
+          brainOffers.delete(brainOffer.id);
+          const accepted = operation === 'me.invitations.accept';
+          return ok({
+            ...brainOffer,
+            acceptedByYou: accepted,
+            status: accepted ? 'accepted' : 'declined',
+            brainName: null,
+            brainAlias: null,
+          });
+        }
         const fileInvitation = fake.fileInvitationsForYou.find(
           (candidate) => candidate.id === params.invitationId,
         );
@@ -3076,6 +3196,36 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
         fake.workspaces = fake.workspaces.map((entry) => (entry === workspace ? updated : entry));
         return ok(listedWorkspace(updated, false));
       }
+      case 'workspaces.guests.list':
+      case 'workspaces.guests.get':
+      case 'workspaces.guests.remove': {
+        const workspaceId = params.workspaceId ?? '';
+        const all = workspaceGuests.get(workspaceId) ?? [];
+        const summary = ({ user, etag, brainCount, documentCount }: (typeof all)[number]) => ({
+          user,
+          etag,
+          brainCount,
+          documentCount,
+        });
+        if (operation === 'workspaces.guests.list')
+          return ok({ items: all.map(summary), nextCursor: null });
+        const row = all.find((g) => g.user.id === params.userId);
+        if (!row) return refusal(operation, 'NOT_FOUND', 'Guest not found');
+        if (operation === 'workspaces.guests.get')
+          return ok(params.includeGrants === 'true' ? row : summary(row));
+        const input = (await validated(
+          inputSchemaOf(operation),
+          { params: { workspaceId, userId: params.userId }, query: sentQuery(sent) },
+          operation,
+        )) as PublicApiInputs['workspaces']['guests']['remove'];
+        if (input.query.ifMatch !== row.etag)
+          return refusal(operation, 'PRECONDITION_FAILED', 'Access changed', { etag: row.etag });
+        workspaceGuests.set(
+          workspaceId,
+          all.filter((candidate) => candidate !== row),
+        );
+        return ok(summary(row));
+      }
       case 'workspaces.members.list': {
         const workspace = workspaceByRef(params.workspaceId);
         if (workspace === undefined) return workspaceHidden();
@@ -3193,6 +3343,16 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
         return ok({ workspaceId: workspace.id });
       }
       case 'workspaces.invitations.list': {
+        if (params.kind === 'brain')
+          return ok({
+            items: [...brainInvites.values()].filter(
+              (invite) =>
+                invite.workspaceId === params.workspaceId &&
+                invite.brainId === params.brainId &&
+                invite.status === params.status,
+            ),
+            nextCursor: null,
+          });
         if (params.brainId !== undefined && params.sender === undefined) {
           const state = fake.brains.get(params.brainId);
           if (
@@ -3264,8 +3424,29 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
           { ...(body as object), workspaceId: params.workspaceId },
           `${operation} input`,
         )) as PublicApiInputs['workspaces']['invitations']['create'];
-        if (input.kind !== 'workspace')
-          throw new Error('the settings fake serves workspace invitations');
+        if (input.kind === 'brain') {
+          const id = `inv_brain_${brainInvites.size + 1}`;
+          const createdAt = new Date(fake.serverNow()).toISOString();
+          const invite: BrainInvite = {
+            ...input,
+            id,
+            invitedBy: invitationSender(),
+            status: 'pending',
+            createdAt,
+            updatedAt: createdAt,
+            expiresAt: new Date(
+              fake.serverNow() + INVITATION_LIFETIME_DAYS * 86400000,
+            ).toISOString(),
+            etag: '"invite1"',
+          };
+          brainInvites.set(id, invite);
+          return ok({
+            ...invite,
+            invitationUrl: `https://cloud.test/invitations/${id}`,
+            emailDelivery: fake.invitationEmail,
+          });
+        }
+        if (input.kind !== 'workspace') throw new Error('unexpected document invite');
         const [leading, ...rest] = whyNot(
           readWorkspaceCapabilities(workspace.capabilities),
           input.role === 'admin' ? 'manageMembers' : 'inviteMembers',
@@ -3336,8 +3517,26 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
           emailDelivery: fake.invitationEmail,
         });
       }
+      case 'workspaces.invitations.update': {
+        const input = (await validated(
+          inputSchemaOf(operation),
+          { ...(body as object), ...params },
+          operation,
+        )) as PublicApiInputs['workspaces']['invitations']['update'];
+        const invite = brainInvites.get(input.invitationId);
+        if (!invite || input.kind !== 'brain')
+          return refusal(operation, 'NOT_FOUND', 'Invitation not found');
+        const next = { ...invite, role: input.role, etag: '"invite2"' };
+        brainInvites.set(invite.id, next);
+        return ok(next);
+      }
       case 'workspaces.invitations.resend':
       case 'workspaces.invitations.delete': {
+        const brainInvite = brainInvites.get(params.invitationId ?? '');
+        if (brainInvite && operation === 'workspaces.invitations.delete') {
+          brainInvites.delete(brainInvite.id);
+          return ok({ ...brainInvite, status: 'canceled' });
+        }
         const [workspaceId, invitations] = [...fake.invitations].find(([, stored]) =>
           stored.some(
             (candidate) => candidate.kind === 'workspace' && candidate.id === params.invitationId,
@@ -3566,6 +3765,23 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
         storeBilling(workspace.id, { plan });
         return ok(plan.trial);
       }
+      case 'brains.discover': {
+        const input = (await validated(
+          inputSchemaOf(operation),
+          params,
+          operation,
+        )) as PublicApiInputs['brains']['list'];
+        return ok({
+          items: [...fake.brains.values()]
+            .filter(
+              ({ brain }) =>
+                brain.status === 'ready' &&
+                (!input.workspaceStanding || brain.workspaceStanding === input.workspaceStanding),
+            )
+            .map((state) => brainAnswer(state, false)),
+          nextCursor: null,
+        });
+      }
       case 'brains.list': {
         const input = (await validated(
           inputSchemaOf(operation),
@@ -3730,14 +3946,72 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
           brainId: state.brain.id,
         });
       }
+      case 'brains.mentionCandidates.list': {
+        const state = fake.brains.get(params.brainId ?? '');
+        if (state === undefined) return refusal(operation, 'NOT_FOUND', 'Project not found');
+        const input = (await validated(inputSchemaOf(operation), params, `${operation} input`)) as {
+          readonly limit: number;
+          readonly cursor?: string;
+          readonly includeTotalCount: boolean;
+        };
+        const commenters = new Map(inheritedBrainUsers(state).map((user) => [user.id, user]));
+        for (const { userId, role, ...profile } of brainRoster(state)) {
+          if (role !== 'viewer') commenters.set(userId, { id: userId, ...profile });
+        }
+        const people = [...commenters.values()].sort((a, b) => a.id.localeCompare(b.id));
+        const start = Number(input.cursor ?? 0);
+        const end = start + input.limit;
+        const items = people.slice(start, end).map((person) => ({
+          user: visibleUser(
+            person,
+            state.guestWorkspace ? 'guest' : 'member',
+            person.id === signedIn().id ? 'self' : 'member',
+          ),
+          mentionToken: commentMentionToken(person.id),
+        }));
+        return ok({
+          items,
+          nextCursor: end < people.length ? String(end) : null,
+          ...(input.includeTotalCount ? { totalCount: people.length } : {}),
+        });
+      }
       case 'brains.members.list': {
         const state = fake.brains.get(params.brainId ?? '');
         if (state === undefined) return refusal(operation, 'NOT_FOUND', 'Project not found');
+        if (state.guestWorkspace)
+          return refusal(
+            operation,
+            'WORKSPACE_MEMBERSHIP_REQUIRED',
+            'Only workspace members can list people',
+            {
+              reasons: ['workspace_membership_required'],
+            },
+          );
+        const direct =
+          params.accessFrom === 'workspace'
+            ? []
+            : brainMemberRows(
+                state,
+                brainRoster(state).map((member) => member.userId),
+              );
+        const named = new Set(direct.map(({ user }) => user.id));
+        const inherited =
+          params.accessFrom === 'brain'
+            ? []
+            : inheritedBrainUsers(state)
+                .filter((user) => !named.has(user.id))
+                .map((user) => ({
+                  kind: 'member',
+                  user,
+                  role: 'editor',
+                  accessFrom: 'workspace',
+                  etag: null,
+                  createdAt: null,
+                  updatedAt: null,
+                  ...brainMemberWithoutNamedRoleCapabilities(),
+                }));
         return ok({
-          items: brainMemberRows(
-            state,
-            brainRoster(state).map((member) => member.userId),
-          ),
+          items: [...direct, ...inherited],
           nextCursor: null,
         });
       }
@@ -3791,7 +4065,12 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
           return refusal(operation, 'PRECONDITION_FAILED', 'Role changed', {
             etag: memberEtagOf(state, userId),
           });
-        if (!workspaceDirectory(state.brain.workspaceId).some((person) => person.id === userId))
+        if (
+          !state.people.some(
+            (p) => p.userId === userId && p.guestOf?.includes(state.brain.workspaceId),
+          ) &&
+          !workspaceDirectory(state.brain.workspaceId).some((person) => person.id === userId)
+        )
           return refusal(operation, 'MEMBERS_INELIGIBLE', 'Members ineligible', {
             userIds: [userId],
           });
@@ -3832,11 +4111,39 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
         else setPersonRole(state, userId, null);
         return ok(removed);
       }
+      case 'brains.myAccess.get':
+      case 'brains.myAccess.update': {
+        const state = fake.brains.get(params.brainId ?? '');
+        if (!state?.accountNamed) return refusal(operation, 'NOT_FOUND', 'Brain not found');
+        const id = signedIn().id;
+        if (operation === 'brains.myAccess.update') {
+          const input = (await validated(
+            inputSchemaOf(operation),
+            { brainId: params.brainId, ...(body as object) },
+            operation,
+          )) as PublicApiInputs['brains']['myAccess']['update'];
+          if (input.ifMatch !== memberEtagOf(state, id))
+            return refusal(operation, 'PRECONDITION_FAILED', 'Role changed', {
+              etag: memberEtagOf(state, id),
+            });
+          state.role = input.role;
+          changeRoleRevision(state, id);
+        }
+        return ok(brainMemberRows(state, [id])[0]);
+      }
       case 'brains.leave': {
         const state = fake.brains.get(params.brainId ?? '');
         if (state === undefined || !state.accountNamed)
           return refusal(operation, 'NOT_FOUND', 'Project not found');
-        await validated(inputSchemaOf(operation), params, `${operation} input`);
+        const input = (await validated(
+          inputSchemaOf(operation),
+          { ...params, ...(body as object) },
+          operation,
+        )) as PublicApiInputs['brains']['leave'];
+        if (input.ifMatch !== undefined && input.ifMatch !== memberEtagOf(state, signedIn().id))
+          return refusal(operation, 'PRECONDITION_FAILED', 'Role changed', {
+            etag: memberEtagOf(state, signedIn().id),
+          });
         if (state.role === 'owner' && brainOwnerCount(state) === 1)
           return refusal(operation, 'LAST_OWNER', 'Last owner');
         changeRoleRevision(state, signedIn().id);

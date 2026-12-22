@@ -31,6 +31,7 @@ export interface PaletteBrainFilters {
 }
 
 interface PaletteSwitchBrain {
+  readonly workspaceName?: string;
   readonly key: string;
   readonly name: string;
   readonly icon: ReactNode;

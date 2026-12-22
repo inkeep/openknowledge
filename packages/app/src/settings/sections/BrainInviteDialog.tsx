@@ -651,10 +651,9 @@ export function BrainInviteForm({
   const footer =
     needle === ''
       ? !nobodyLeft && mayInvite
-        ? renderLocalizedMessage(
-            msg({ message: 'Not in {workspaceName}? Type their email to invite them.' }),
-            { workspaceName: renderEntityName(workspaceName) },
-          )
+        ? renderLocalizedMessage(msg({ message: 'New people join {workspaceName} as members.' }), {
+            workspaceName: renderEntityName(workspaceName),
+          })
         : null
       : nobodyLeft
         ? renderLocalizedMessage(
@@ -675,7 +674,7 @@ export function BrainInviteForm({
     >
       <DialogHeader>
         <DialogTitle multiline>
-          {renderLocalizedMessage(msg({ message: 'Invite people to {brainName}' }), {
+          {renderLocalizedMessage(msg({ message: 'Add members to {brainName}' }), {
             brainName: renderEntityName(brainName),
           })}
         </DialogTitle>

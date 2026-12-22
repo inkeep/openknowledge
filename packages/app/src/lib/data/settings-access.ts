@@ -31,7 +31,12 @@ type WorkspaceDecision = Extract<
 >;
 type WorkspaceActionDecision = Extract<
   WorkspaceCapabilityAction,
-  'delete' | 'inviteMembers' | 'manageMembers' | 'update' | 'manageCompanyDomains'
+  | 'delete'
+  | 'inviteMembers'
+  | 'manageMembers'
+  | 'update'
+  | 'manageCompanyDomains'
+  | 'manageWorkspaceGuests'
 >;
 type BrainDecision = Extract<
   BrainCapabilityAction,
@@ -55,6 +60,7 @@ const SETTINGS_WRITE_DECISIONS = {
 };
 
 const WORKSPACE_ACTION_DECISIONS = {
+  'workspaces.guests.remove': { decision: 'manageWorkspaceGuests' },
   'workspaces.delete': { decision: 'delete' },
   'workspaces.invitations.create': { decision: 'inviteMembers' },
   'workspaces.invitations.resend': { decision: 'manageMembers' },
@@ -72,6 +78,10 @@ const BRAIN_ACTION_DECISIONS = {
   'brains.site.pages.unpublish': { decision: 'delete' },
   'brains.audience.switch': { decision: 'manageOwners' },
   'brains.members.add': { decision: 'share', ownerDecision: 'manageOwners' },
+  'workspaces.invitations.create': { decision: 'share' },
+  'workspaces.invitations.update': { decision: 'share' },
+  'workspaces.invitations.delete': { decision: 'share' },
+  'brains.myAccess.update': { decision: null },
   'brains.leave': { decision: null },
   'brains.documents.access.remove': { decision: 'share' },
 } as const satisfies Readonly<Record<string, BrainActionDecision>> & {

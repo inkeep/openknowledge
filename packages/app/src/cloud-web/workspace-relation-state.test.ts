@@ -8,7 +8,7 @@ import {
 } from './workspace-relation-state';
 
 const LISTED = { shell: { alias: 'acme' }, entry: { alias: 'acme' } } as ListedShellWorkspace;
-const GUEST = { workspaceId: 'ws_review', alias: 'review', name: 'Review', files: [] };
+const GUEST = { workspaceId: 'ws_review', alias: 'review', name: 'Review', brains: [], files: [] };
 const retry = () => undefined;
 const failure = new Error('list failed');
 

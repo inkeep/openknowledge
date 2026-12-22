@@ -11,10 +11,12 @@ import {
   SETTINGS_MEMBERS_SECTION,
   SETTINGS_STORAGE_SECTION,
   WORKSPACE_BILLING_SECTION,
+  WORKSPACE_GUESTS_SECTION,
 } from './settings-sections';
 
 const WORKSPACE_SCREEN_PLACEHOLDERS: Readonly<Record<string, () => ReactNode>> = {
   [SETTINGS_GENERAL_SECTION]: WorkspaceGeneralPlaceholder,
+  [WORKSPACE_GUESTS_SECTION.id]: WorkspaceMembersPlaceholder,
   [SETTINGS_MEMBERS_SECTION]: WorkspaceMembersPlaceholder,
   [SETTINGS_STORAGE_SECTION]: StoragePlaceholder,
   [WORKSPACE_BILLING_SECTION.id]: WorkspaceBillingPlaceholder,

@@ -30,8 +30,7 @@ export type ReasonCopyTable = {
 };
 
 export const REASON_COPY = {
-  workspace_membership_required: (): MessageDescriptor =>
-    msg`You don't have permission to do this. Ask a brain Owner or Editor for access.`,
+  workspace_membership_required: (): MessageDescriptor => msg`Only workspace members can do this.`,
   insufficient_role: (permission: BrainActionPermission | undefined): MessageDescriptor => {
     switch (permission) {
       case undefined:
@@ -58,8 +57,7 @@ export const REASON_COPY = {
     msg`A file shared with you can only be viewed. A brain Owner can give you a role on its brain to edit, comment or share.`,
   company_domain_required: (): MessageDescriptor =>
     msg`You can invite people only while your email is at one of this workspace's approved company domains. Ask an Owner or Admin to invite them.`,
-  team_workspace_required: (): MessageDescriptor =>
-    msg`This Personal workspace is just for you. To share a brain with others, create a Team workspace and move the brain there.`,
+  team_workspace_required: (): MessageDescriptor => msg`Only Team workspaces have members.`,
   billing_not_configured: (): MessageDescriptor =>
     msg`This plan can't be bought on this deployment.`,
   workspace_read_only: (remedy: ReadOnlyRemedy = 'ask-owner'): MessageDescriptor => {

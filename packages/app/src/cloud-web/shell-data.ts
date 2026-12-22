@@ -48,8 +48,10 @@ import { endAccountSession } from '@/lib/data/resource';
 import { isTransientFailure, retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
 import type { BrainBytesSort } from '@/lib/data/settings-keys';
 import {
+  brainOffersReadOptions,
   brainReadOptions,
   companyWorkspacesReadOptions,
+  discoveredBrainsReadOptions,
   fileInvitationsForYouReadOptions,
   invitationsForYouReadOptions,
   largestBrainsReadOptions,
@@ -651,6 +653,7 @@ export function shellQueries(accountId: string) {
       largestBrainsReadOptions({ accountApi }, { accountId, workspaceId }, sortBy),
     lastOpenedReadyBrain: (workspaceId: string) =>
       lastOpenedReadyBrainReadOptions({ accountApi }, { accountId, workspaceId }),
+    discoveredBrains: () => discoveredBrainsReadOptions({ accountApi }, accountId),
     sharedFiles: () =>
       queryOptions({
         queryKey: [accountQueryPrefix(accountId), 'shared-files'] as const,
@@ -690,6 +693,7 @@ export function shellQueries(accountId: string) {
       });
     },
     planOffers: () => planOffersReadOptions({ accountApi }, { accountId }),
+    brainOffers: () => brainOffersReadOptions({ accountApi }, accountId),
     invitationsForYou: () => invitationsForYouReadOptions({ accountApi }, { accountId }),
     fileInvitationsForYou: () => fileInvitationsForYouReadOptions({ accountApi }, { accountId }),
     companyWorkspaces: () => companyWorkspacesReadOptions({ accountApi }, { accountId }),

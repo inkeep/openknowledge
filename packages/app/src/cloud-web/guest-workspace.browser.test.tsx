@@ -1,8 +1,17 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
+import axe from 'axe-core';
 import { afterEach, assert, beforeEach, describe, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { BannerToaster, closeBannerToasts } from '@/components/header-banner-toast.test-helper';
 import { queryClient } from '@/lib/data/query-client';
-import type { SettingsApiFake, SettingsApiOptions } from '@/lib/data/settings-api.test-helper';
+import {
+  SETTINGS_API_ACCOUNT,
+  type SettingsApiFake,
+  type SettingsApiOptions,
+} from '@/lib/data/settings-api.test-helper';
+import { settingsKeys } from '@/lib/data/settings-keys';
+import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 
 beforeEach(async () => {
@@ -36,7 +45,7 @@ function sharedFile(title: string, workspace = REVIEW_CREW) {
 }
 
 function memberOfAcmeSharedWith(
-  ...pages: readonly (readonly ReturnType<typeof sharedFile>[])[]
+  ...pages: NonNullable<SettingsApiOptions['sharedFilePages']>
 ): SettingsApiOptions {
   return { workspaces: [ACME], brains: [], sharedFilePages: pages };
 }
@@ -80,8 +89,269 @@ function expectGuestDestination(label: HTMLElement, alias: string) {
 }
 
 afterEach(cleanupCloudWeb);
+afterEach(closeBannerToasts);
 
 describe('guest workspaces', () => {
+  function guestEditor(readOnly: boolean) {
+    const brainId = '11111111-2222-4333-8444-555555555555';
+    return renderCloudWebAt('/review-crew/launch/', {
+      workspaces: [ACME],
+      brains: [
+        {
+          brainId,
+          workspaceId: REVIEW_CREW.workspaceId,
+          guestWorkspace: { ...REVIEW_CREW, readOnly },
+          alias: 'launch',
+          name: 'Spring launch',
+          role: 'editor',
+        },
+      ],
+      sharedFilePages: [[sharedFile('Outline')]],
+      trash: {
+        [brainId]: {
+          entries: [
+            {
+              id: 'trash-guide',
+              kind: 'document',
+              path: 'guide.md',
+              fileCount: 1,
+              bytes: 100,
+              createdAt: '2026-11-01T00:00:00.000Z',
+              deletedAt: '2026-11-01T00:00:00.000Z',
+              expiresAt: '2026-11-08T00:00:00.000Z',
+            },
+          ],
+        },
+      },
+    });
+  }
+  test('a read-only Guest Editor can switch to Viewer and leave with fresh terms, keeping a shared page', async () => {
+    renderWithI18n(<BannerToaster />);
+    const shell = guestEditor(true);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Workspace sidebar', expanded: false }),
+    );
+    const trigger = await screen.findByRole('button', { name: 'My access to Spring launch' });
+    await screen.findByText(
+      'This brain is read-only. Contact the workspace owner to restore editing.',
+    );
+    expect(screen.queryByRole('link', { name: 'Brain settings' })).toBeNull();
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Switch to Viewer' }));
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Switch to Viewer in Spring launch?',
+    });
+    await Promise.all(
+      confirm.getAnimations({ subtree: true }).map((animation) => animation.finished),
+    );
+    expect((await axe.run(confirm)).violations).toEqual([]);
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Switch to Viewer' }));
+    await expect
+      .poll(() => shell.fake.requests.find((r) => r.operation === 'brains.myAccess.update')?.body)
+      .toEqual({ role: 'viewer', ifMatch: expect.any(String) });
+    await expect.poll(() => confirm.isConnected).toBe(false);
+    await expect.poll(() => document.activeElement === trigger).toBe(true);
+    await userEvent.click(trigger);
+    await screen.findByText(/My access.*Viewer/);
+    expect(screen.queryByRole('menuitem', { name: 'Switch to Viewer' })).toBeNull();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Leave brain' }));
+    const leave = await screen.findByRole('alertdialog', { name: 'Leave Spring launch?' });
+    expect(leave.textContent).toContain('You keep separately shared pages.');
+    await userEvent.click(within(leave).getByRole('button', { name: 'Leave brain' }));
+    await shell.shownAt('/review-crew');
+    expect(shell.fake.requests.find((r) => r.operation === 'brains.leave')?.body).toEqual({
+      ifMatch: expect.any(String),
+    });
+    expect(
+      within(await screen.findByRole('region', { name: 'Shared pages' })).getByRole('link', {
+        name: 'Outline',
+      }),
+    ).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Spring launch' })).toBeNull();
+    expect(
+      shell.fake.requests.filter((r) =>
+        ['brains.members.list', 'brains.audience.get', 'workspaces.get'].includes(r.operation),
+      ),
+    ).toEqual([]);
+  });
+  test('a Guest Editor can restore trash without People, Audience or permanent delete', async () => {
+    const shell = guestEditor(false);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Workspace sidebar', expanded: false }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'My access to Spring launch' }),
+    );
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Trash' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Trash' });
+    const restore = await within(dialog).findByRole('button', { name: /Restore guide/ });
+    expect(
+      within(dialog).queryByRole('button', { name: /Empty trash|Permanently delete/ }),
+    ).toBeNull();
+    expect(within(dialog).queryByText('People and access')).toBeNull();
+    await userEvent.click(restore);
+    await within(dialog).findByText('Nothing in the trash');
+    expect(shell.fake.requests.filter((r) => r.operation === 'brains.trash.restore')).toHaveLength(
+      1,
+    );
+    expect(
+      shell.fake.requests.filter((r) =>
+        ['brains.members.list', 'brains.audience.get', 'workspaces.get'].includes(r.operation),
+      ),
+    ).toEqual([]);
+  });
+  test('the keyboard palette on guest Home opens a brain across workspaces while searching pages only here', async () => {
+    const searched: string[] = [];
+    const launch = {
+      brainId: '11111111-2222-4333-8444-555555555555',
+      workspaceId: REVIEW_CREW.workspaceId,
+      guestWorkspace: REVIEW_CREW,
+      alias: 'launch',
+      name: 'Spring launch',
+    };
+    const studio = {
+      brainId: '22222222-2222-4333-8444-555555555555',
+      workspaceId: GLOBEX.workspaceId,
+      guestWorkspace: GLOBEX,
+      alias: 'launch',
+      name: 'Spring launch',
+    };
+    const shell = renderCloudWebAt(
+      '/review-crew',
+      {
+        workspaces: [ACME],
+        brains: [
+          launch,
+          studio,
+          {
+            brainId: '33333333-2222-4333-8444-555555555555',
+            workspaceId: ACME.workspaceId,
+            name: 'Launch plans',
+            alias: 'plans',
+          },
+        ],
+      },
+      (url) => {
+        if (!url.pathname.endsWith('/search')) return;
+        searched.push(url.pathname);
+        return Promise.resolve(Response.json({ items: [] }));
+      },
+    );
+    await expect.element(page.getByRole('region', { name: 'Shared brains' })).toBeVisible();
+    await userEvent.keyboard(`{${primaryModifierKey()}>}k{/${primaryModifierKey()}}`);
+    const dialog = page.getByRole('dialog', { name: 'Search', exact: true });
+    await dialog.getByRole('combobox').fill('launch');
+    const results = dialog.getByRole('group', { name: 'Open brain', exact: true });
+    await expect.element(results.getByRole('option', { name: /Launch plans.*Acme/ })).toBeVisible();
+    await expect
+      .element(results.getByRole('option', { name: /Spring launch.*Review Crew/ }))
+      .toBeVisible();
+    await expect.poll(() => searched).toContain(`/v1/brains/${launch.brainId}/search`);
+    await results.getByRole('option', { name: /Spring launch.*Globex/ }).click();
+    await shell.shownAt('/globex/launch/');
+    await expect
+      .poll(() => shell.fake.brains.get(studio.brainId)?.lastOpenedAt)
+      .toBeTypeOf('string');
+    expect(new Set(searched)).toEqual(new Set([`/v1/brains/${launch.brainId}/search`]));
+    expect(
+      shell.fake.requests.filter(
+        (r) =>
+          r.operation === 'workspaces.get' ||
+          r.operation === 'brains.members.list' ||
+          r.operation === 'brains.audience.get',
+      ),
+    ).toEqual([]);
+  });
+
+  test('a mixed guest Home keeps both roles and loses its switcher entry with the final grant', async () => {
+    const shell = renderCloudWebAt('/acme', {
+      ...memberOfAcmeSharedWith([{ ...sharedFile('Outline'), sharedBy: null }]),
+      brains: [
+        {
+          brainId: '11111111-2222-4333-8444-555555555555',
+          workspaceId: REVIEW_CREW.workspaceId,
+          guestWorkspace: REVIEW_CREW,
+          alias: 'launch',
+          name: 'Spring launch',
+          role: 'editor',
+        },
+        {
+          brainId: '22222222-2222-4333-8444-555555555555',
+          workspaceId: REVIEW_CREW.workspaceId,
+          guestWorkspace: REVIEW_CREW,
+          alias: 'brand',
+          name: 'Brand guide',
+          role: 'viewer',
+        },
+      ],
+    });
+    const group = await openGuestGroupFromAcme();
+    await userEvent.click(await group.findByRole('menuitem', { name: /Review Crew/ }));
+    await shell.shownAt('/review-crew');
+    const brains = page.getByRole('region', { name: 'Shared brains' });
+    await expect
+      .element(brains.getByRole('link', { name: 'Spring launch' }))
+      .toHaveAttribute('href', '/review-crew/launch/');
+    await expect.element(brains.getByText('Editor')).toBeVisible();
+    await expect.element(brains.getByText('Viewer')).toBeVisible();
+    await expect
+      .element(
+        page
+          .getByRole('list', { name: 'Shared brains' })
+          .getByRole('link', { name: 'Spring launch' }),
+      )
+      .toBeVisible();
+    const pages = page.getByRole('region', { name: 'Shared pages' });
+    await expect.element(pages.getByRole('link', { name: 'Outline' })).toBeVisible();
+    shell.fake.sharedFilePages = [[]];
+    await queryClient.invalidateQueries({ predicate: (q) => q.queryKey.includes('shared-files') });
+    await expect.element(pages).not.toBeInTheDocument();
+    await expect.element(brains.getByText('Brand guide')).toBeVisible();
+    shell.fake.brains.clear();
+    await queryClient.refetchQueries({
+      queryKey: settingsKeys(SETTINGS_API_ACCOUNT.id).discoveredBrains(),
+    });
+    await expect.element(page.getByText(/Nothing's shared with you in/)).toBeVisible();
+    await page.getByRole('button', { name: /Review Crew, as a guest/ }).click();
+    await expect.element(page.getByRole('menuitem', { name: /Acme/ })).toBeVisible();
+    await expect
+      .element(page.getByRole('menuitem', { name: /Review Crew/ }))
+      .not.toBeInTheDocument();
+  });
+
+  test.each([
+    ['brains.discover', 'Shared pages', 'Outline'],
+    ['me.sharedDocuments.list', 'Shared brains', 'Spring launch'],
+  ] as const)(
+    'guest Home still opens what loaded when %s fails',
+    async (operation, region, link) => {
+      const shell = renderCloudWebAt(
+        '/review-crew',
+        {
+          ...memberOfAcmeSharedWith([sharedFile('Outline')]),
+          brains: [
+            {
+              brainId: '11111111-2222-4333-8444-555555555555',
+              workspaceId: REVIEW_CREW.workspaceId,
+              guestWorkspace: REVIEW_CREW,
+              alias: 'launch',
+              name: 'Spring launch',
+              role: 'editor',
+            },
+          ],
+        },
+        undefined,
+        (fake) => fake.failNext(operation, { status: 403 }),
+      );
+      await shell.shownAt('/review-crew');
+      await expect
+        .element(page.getByRole('region', { name: region }).getByRole('link', { name: link }))
+        .toBeVisible();
+      expect(shell.fake.requests.map((r) => r.operation)).toContain(operation);
+    },
+  );
+
   test('a workspace that shared files with a non-member opens as its guest Home', async () => {
     const shell = renderCloudWebAt(
       '/review-crew',
@@ -90,12 +360,10 @@ describe('guest workspaces', () => {
     await shell.shownAt('/review-crew');
 
     await screen.findByText(
-      (_, element) =>
-        element?.textContent ===
-        "You're a guest in Review Crew. You see only what's shared with you.",
+      (_, element) => element?.textContent === "You're a guest in Review Crew.",
       { selector: 'p' },
     );
-    const cards = within(await screen.findByRole('region', { name: 'Shared with you' }));
+    const cards = within(await screen.findByRole('region', { name: 'Shared pages' }));
     expect(cards.getByRole('link', { name: 'pricing-faq' }).getAttribute('href')).toBe(
       '/review-crew/handbook/~/guides/pricing-faq',
     );
@@ -153,7 +421,7 @@ describe('guest workspaces', () => {
       memberOfAcmeSharedWith([sharedFile('pricing-faq')]),
     );
     await shell.shownAt('/review-crew');
-    const cards = within(await screen.findByRole('region', { name: 'Shared with you' }));
+    const cards = within(await screen.findByRole('region', { name: 'Shared pages' }));
     const card = await cards.findByRole('link', { name: 'pricing-faq' });
     const sharedFileReads = () =>
       shell.fake.requests.filter(({ operation }) => operation === 'me.sharedDocuments.list').length;
@@ -208,7 +476,7 @@ describe('guest workspaces', () => {
       memberOfAcmeSharedWith([sharedFile('pricing-faq')]),
     );
     await shell.shownAt('/review-crew');
-    await screen.findByRole('region', { name: 'Shared with you' });
+    await screen.findByRole('region', { name: 'Shared pages' });
 
     shell.fake.sharedFilePages = [[]];
     await queryClient.invalidateQueries({
@@ -244,7 +512,7 @@ describe('same-named workspaces in the switcher', () => {
       const home = `/${alias}`;
       const shell = renderCloudWebAt(home, memberOfAcmeSharedWith(SAME_NAMED_GUEST_FILES));
       await shell.shownAt(home);
-      const cards = within(await screen.findByRole('region', { name: 'Shared with you' }));
+      const cards = within(await screen.findByRole('region', { name: 'Shared pages' }));
       expect(await cards.findByRole('link', { name: title })).toHaveAttribute('href', path);
 
       const trigger = await screen.findByRole('button', { name: /Switch workspace/ });
@@ -256,7 +524,7 @@ describe('same-named workspaces in the switcher', () => {
     const home = `/${CEDAR_EAST.workspaceAlias}`;
     const shell = renderCloudWebAt(home, memberOfAcmeSharedWith(SAME_NAMED_GUEST_FILES));
     await shell.shownAt(home);
-    const cards = within(await screen.findByRole('region', { name: 'Shared with you' }));
+    const cards = within(await screen.findByRole('region', { name: 'Shared pages' }));
     await cards.findByRole('link', { name: CEDAR_EAST.title });
 
     const trigger = await screen.findByRole('button', {
@@ -303,7 +571,7 @@ describe('reading Shared with you', () => {
       ...memberOfAcmeSharedWith([sharedFile('pricing-faq')], [sharedFile('welcome-guide')]),
     });
     await shell.shownAt('/review-crew');
-    const cards = within(await screen.findByRole('region', { name: 'Shared with you' }));
+    const cards = within(await screen.findByRole('region', { name: 'Shared pages' }));
     await waitFor(() => expect(cards.getByRole('link', { name: 'welcome-guide' })).toBeTruthy());
     shell.fake.sharedFilePages = [
       [sharedFile('pricing-faq')],
@@ -316,7 +584,7 @@ describe('reading Shared with you', () => {
 
     await waitFor(() =>
       expect(
-        within(screen.getByRole('region', { name: 'Shared with you' })).getByRole('link', {
+        within(screen.getByRole('region', { name: 'Shared pages' })).getByRole('link', {
           name: 'partner-onboarding',
         }),
       ).toBeTruthy(),
@@ -357,9 +625,7 @@ describe('a guest in settings', () => {
     );
     await shell.shownAt('/review-crew');
     await screen.findByText(
-      (_, element) =>
-        element?.textContent ===
-        "You're a guest in Review Crew. You see only what's shared with you.",
+      (_, element) => element?.textContent === "You're a guest in Review Crew.",
       { selector: 'p' },
     );
 
@@ -393,7 +659,7 @@ describe('a guest in settings', () => {
     );
     await shell.shownAt('/review-crew/~/settings/storage');
 
-    await screen.findByText("Files shared with you couldn't be loaded.");
+    await screen.findByText("Couldn't load shared brains and pages.");
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByText("You don't have access to this page");
   });

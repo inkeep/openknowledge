@@ -1,3 +1,8 @@
+import {
+  blockedOnlyBy,
+  readBrainCapabilities,
+  whyNot,
+} from '@inkeep/openknowledge-core/public-api';
 import { Trans } from '@lingui/react/macro';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { HeaderBanner } from '@/components/HeaderBanner';
@@ -122,6 +127,15 @@ export function BrainAccessBoundary(props: BoundaryProps) {
   return <BrainEntryBoundary key={JSON.stringify([props.brainPath, principalId])} {...props} />;
 }
 
+function GuestReadOnlyBanner() {
+  const [closed, dismiss] = useState(false);
+  return closed ? null : (
+    <HeaderBanner severity="info" onDismiss={() => dismiss(true)}>
+      <Trans>This brain is read-only. Contact the workspace owner to restore editing.</Trans>
+    </HeaderBanner>
+  );
+}
+
 function BrainEntryBoundary({ access, brainPath, children }: BoundaryProps) {
   const [shown, setShown] = useState<BrainAccessClassification | null>(null);
   const [resetting, setResetting] = useState(false);
@@ -205,6 +219,12 @@ function BrainEntryBoundary({ access, brainPath, children }: BoundaryProps) {
   }, [presented]);
   return (
     <div tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
+      {presented?.kind === 'member' &&
+        presented.brain.workspaceStanding === 'guest' &&
+        blockedOnlyBy(
+          whyNot(readBrainCapabilities(presented.brain.capabilities), 'edit'),
+          'workspace_read_only',
+        ) && <GuestReadOnlyBanner />}
       {notice !== null && (
         <HeaderBanner
           severity="info"

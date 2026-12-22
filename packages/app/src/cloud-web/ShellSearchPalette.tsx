@@ -164,7 +164,7 @@ function ShellSearchDialog({
       ? []
       : rankRows(openableBrains, query, (row) => ({
           label: row.name,
-          keywords: ['open brain'],
+          keywords: ['open brain', row.workspaceName ?? ''],
         })).slice(0, BRAIN_ROWS_SHOWN);
   const rankedSettings =
     picking || filtering
@@ -387,6 +387,11 @@ function ShellSearchDialog({
               >
                 {row.icon}
                 <UserText className="truncate">{row.name}</UserText>
+                {row.workspaceName && (
+                  <UserText className="ms-auto max-w-1/2 truncate text-muted-foreground text-xs">
+                    {row.workspaceName}
+                  </UserText>
+                )}
               </CommandItem>
             ))}
           </CommandGroup>

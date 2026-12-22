@@ -16,6 +16,7 @@ import {
   SettingsIcon,
   SpellCheckIcon,
   Trash2Icon,
+  UserRoundCheckIcon,
   UserRoundIcon,
   UsersIcon,
 } from 'lucide-react';
@@ -50,6 +51,7 @@ export type SettingsView = 'account' | 'workspace' | 'project';
 
 type SettingsReader =
   | 'workspace-viewers'
+  | 'guest-managers'
   | 'workspace-updaters'
   | 'known-kind-workspace-readers'
   | 'brain-people-readers'
@@ -58,6 +60,7 @@ type SettingsReader =
 export interface SettingsReaderAccess {
   readonly member: boolean;
   readonly kind?: 'personal' | 'team';
+  readonly canManageGuests?: boolean;
   readonly canUpdate: boolean;
   readonly pendingGeneral?: ShellWorkspace['pendingGeneral'];
   readonly billingConfigured?: boolean;
@@ -292,6 +295,15 @@ export const WORKSPACE_MEMBERS_SECTION = {
   readableBy: 'known-kind-workspace-readers',
 } as const satisfies SettingsSection;
 
+export const WORKSPACE_GUESTS_SECTION = {
+  id: 'guests',
+  layer: 'workspace',
+  label: msg`Guests`,
+  icon: UserRoundCheckIcon,
+  home: { kind: 'screen' },
+  readableBy: 'guest-managers',
+} as const satisfies SettingsSection;
+
 export const WORKSPACE_STORAGE_SECTION = {
   id: SETTINGS_STORAGE_SECTION,
   layer: 'workspace',
@@ -373,6 +385,7 @@ const SETTINGS_SECTIONS = [
   DEVICE_ABOUT_SECTION,
   WORKSPACE_GENERAL_SECTION,
   WORKSPACE_MEMBERS_SECTION,
+  WORKSPACE_GUESTS_SECTION,
   WORKSPACE_STORAGE_SECTION,
   WORKSPACE_BILLING_SECTION,
   BRAIN_GENERAL_SECTION,
@@ -433,12 +446,16 @@ export interface SettingsLayerGroup {
 export type SettingsSectionAccess = 'readable' | 'denied' | 'pending' | 'not-applicable';
 
 export function memberSettingsAccess(
-  workspace: Pick<SettingsReaderAccess, 'kind' | 'canUpdate' | 'pendingGeneral'>,
+  workspace: Pick<
+    SettingsReaderAccess,
+    'kind' | 'canUpdate' | 'pendingGeneral' | 'canManageGuests'
+  >,
   billingConfigured?: boolean,
 ): SettingsReaderAccess {
   return {
     member: true,
     ...(workspace.kind === undefined ? {} : { kind: workspace.kind }),
+    canManageGuests: workspace.canManageGuests === true,
     canUpdate: workspace.canUpdate,
     pendingGeneral: workspace.pendingGeneral,
     ...(billingConfigured === undefined ? {} : { billingConfigured }),
@@ -480,6 +497,8 @@ export function settingsSectionAccess(
   switch (reader) {
     case 'workspace-viewers':
       return 'readable';
+    case 'guest-managers':
+      return access.canManageGuests ? 'readable' : 'denied';
     case 'workspace-updaters':
       if (access.canUpdate) return 'readable';
       return access.pendingGeneral == null ? 'denied' : 'pending';

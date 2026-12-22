@@ -39,7 +39,11 @@ export interface ShellOpenBrain {
   readonly identity: ShellBrainIdentity;
 }
 
-function brainHref(workspace: ShellWorkspace, brain: ShellBrain, hash: string): string {
+function brainHref(
+  workspace: Pick<ShellWorkspace, 'alias'>,
+  brain: ShellBrain,
+  hash: string,
+): string {
   return brainAddressOfRoute(shellBrainPath(workspace.alias, brain.alias), hash);
 }
 
@@ -66,7 +70,7 @@ export function shellBellDestination(
     openBrain,
     sharedFiles,
   }: {
-    readonly workspace: ShellWorkspace;
+    readonly workspace: Pick<ShellWorkspace, 'alias'>;
     readonly brains: readonly ShellBrain[] | null;
     readonly openBrain: ShellOpenBrain | null;
     readonly sharedFiles: readonly SharedFile[];

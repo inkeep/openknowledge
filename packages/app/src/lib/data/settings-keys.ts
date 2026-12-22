@@ -43,6 +43,8 @@ export function settingsKeys(accountId: string) {
     workspace: (workspaceId: string) => readKey(accountId, ['workspaces', 'get'], { workspaceId }),
     workspaceUsage: (workspaceId: string) =>
       readKey(accountId, ['workspaces', 'get'], { workspaceId, includeUsage: true }),
+    discoveredBrains: () =>
+      readKey(accountId, ['brains', 'list'], { sortBy: 'lastOpenedAt', sortOrder: 'desc' }),
     brains: (workspaceId: string) =>
       readKey(accountId, ['workspaces', 'brains', 'list'], { workspaceId }),
     workspaceBrainUsage: (workspaceId: string) =>
@@ -62,6 +64,25 @@ export function settingsKeys(accountId: string) {
         sortBy,
         sortOrder: 'desc',
       }),
+    workspaceGuests: (workspaceId: string) =>
+      readKey(accountId, ['workspaces', 'guests', 'list'], { workspaceId }),
+    guestDetails: (workspaceId: string) =>
+      readKey(accountId, ['workspaces', 'guests', 'get'], { workspaceId }),
+    guest: (workspaceId: string, userId: string) =>
+      readKey(accountId, ['workspaces', 'guests', 'get'], {
+        workspaceId,
+        userId,
+        includeGrants: true,
+      }),
+    guestPage: (brainId: string, documentId: string) =>
+      readKey(accountId, ['brains', 'documents', 'get'], { brainId, documentId }),
+    pendingGuestInvitations: (workspaceId: string, brainId?: string) =>
+      readKey(accountId, ['workspaces', 'invitations', 'list'], {
+        workspaceId,
+        kind: 'brain',
+        status: 'pending',
+        brainId,
+      }),
     workspaceMemberLists: () => readKey(accountId, ['workspaces', 'members', 'list']),
     brainMemberLists: () => readKey(accountId, ['members', 'list']),
     workspaceBrainUsageLists: () =>
@@ -71,11 +92,12 @@ export function settingsKeys(accountId: string) {
     workspaceRoster: (workspaceId: string) =>
       readKey(accountId, ['workspaces', 'members', 'list'], { workspaceId, status: 'all' }),
     workspaceInvitations: (workspaceId: string) =>
-      readKey(accountId, ['workspaces', 'invitations', 'list'], { workspaceId }),
+      readKey(accountId, ['workspaces', 'invitations', 'list'], { workspaceId, kind: 'workspace' }),
     workspaceSentInvitations: (workspaceId: string) =>
       readKey(accountId, ['workspaces', 'invitations', 'list'], {
         workspaceId,
         sender: 'me',
+        kind: 'workspace',
         status: 'pending',
       }),
     brainInvitationLists: () => readKey(accountId, ['brains', 'invitations', 'list']),
@@ -85,6 +107,8 @@ export function settingsKeys(accountId: string) {
       readKey(accountId, ['workspaces', 'companyDomains', 'list'], { workspaceId }),
     brainLists: () => readKey(accountId, ['workspaces', 'brains', 'list']),
     brainDetails: () => readKey(accountId, ['brains', 'get']),
+    myBrainAccess: (brainId: string) =>
+      readKey(accountId, ['brains', 'myAccess', 'get'], { brainId }),
     brainMembers: (brainId: string) => readKey(accountId, ['members', 'list'], { brainId }),
     brainSitePages: (brainId: string) =>
       readKey(accountId, ['brains', 'site', 'pages', 'list'], { brainId }),
@@ -108,6 +132,7 @@ export function settingsKeys(accountId: string) {
         limit: INVITATIONS_FOR_YOU_LIMIT,
         includeTotalCount: true,
       }),
+    brainOffers: () => readKey(accountId, ['me', 'invitations', 'list'], { kind: 'brain' }),
     fileInvitationsForYou: () =>
       readKey(accountId, ['me', 'invitations', 'list'], {
         kind: 'document',

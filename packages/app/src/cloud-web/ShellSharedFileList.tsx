@@ -1,7 +1,8 @@
 import { Trans } from '@lingui/react/macro';
-import { useRouter } from '@tanstack/react-router';
+import { Link, useRouter } from '@tanstack/react-router';
 import { FileTextIcon } from 'lucide-react';
 import { useId } from 'react';
+import { BrainIcon } from '@/components/icons/BrainIcon';
 import { SidebarGroupContent, SidebarMenu, SidebarMenuItem } from '@/components/ui/base-sidebar';
 import {
   ShellSidebarExpandedGroup,
@@ -9,18 +10,83 @@ import {
   ShellSidebarMenuButton,
   useShellSidebar,
 } from '@/components/ui/shell-sidebar';
-import { isPlainActivation, openSharedFile } from './brain-switch';
+import { isPlainActivation, openSharedFile, switchToBrain } from './brain-switch';
+import { GuestBrainMenu } from './GuestBrainMenu';
 import { sharedFileHref, sharedFileTarget } from './shared-file-target';
-import { type SharedFile, useIsSharedFileOpen } from './shared-files';
+import { type GuestWorkspace, type SharedFile, useIsSharedFileOpen } from './shared-files';
+import { usePresentedRoute } from './use-shell-location';
 
-export function ShellSharedFileList({ files }: { files: readonly SharedFile[] }) {
+export function ShellGuestBrains({
+  accountId,
+  guest,
+}: {
+  accountId: string;
+  guest: GuestWorkspace;
+}) {
+  const { brainAlias } = usePresentedRoute();
+  const { railed } = useShellSidebar();
+  const router = useRouter();
+  const id = useId();
+  if (railed || !guest.brains.length) return null;
+  return (
+    <ShellSidebarExpandedGroup>
+      <ShellSidebarGroupLabel id={id}>
+        <Trans>Shared brains</Trans>
+      </ShellSidebarGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu aria-labelledby={id}>
+          {guest.brains.map((brain) => (
+            <SidebarMenuItem key={brain.id}>
+              <ShellSidebarMenuButton
+                isActive={brainAlias === brain.alias}
+                render={
+                  <Link
+                    to="/$workspace/$brain/"
+                    params={{ workspace: guest.alias, brain: brain.alias }}
+                    onClick={(event) => {
+                      if (!isPlainActivation(event)) return;
+                      event.preventDefault();
+                      void switchToBrain(router, {
+                        workspace: guest.alias,
+                        brain: brain.alias,
+                        name: brain.name,
+                        focus: 'stay',
+                        refreshBrains: () => undefined,
+                      });
+                    }}
+                  />
+                }
+              >
+                <BrainIcon aria-hidden="true" />
+                <span className="truncate">{brain.name}</span>
+              </ShellSidebarMenuButton>
+              <GuestBrainMenu
+                accountId={accountId}
+                current={brainAlias === brain.alias}
+                brain={brain}
+              />
+            </SidebarMenuItem>
+          ))}
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </ShellSidebarExpandedGroup>
+  );
+}
+
+export function ShellSharedFileList({
+  files,
+  guest = false,
+}: {
+  files: readonly SharedFile[];
+  guest?: boolean;
+}) {
   const { railed } = useShellSidebar();
   const labelId = useId();
   if (files.length === 0 || railed) return null;
   return (
     <ShellSidebarExpandedGroup>
       <ShellSidebarGroupLabel id={labelId}>
-        <Trans>Shared with you</Trans>
+        {guest ? <Trans>Shared pages</Trans> : <Trans>Shared with you</Trans>}
       </ShellSidebarGroupLabel>
       <SidebarGroupContent>
         <SidebarMenu aria-labelledby={labelId}>

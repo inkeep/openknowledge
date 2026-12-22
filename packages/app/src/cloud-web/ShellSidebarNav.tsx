@@ -42,7 +42,7 @@ import { ThisDeviceOnboardingCard, WorkspaceOnboardingCard } from './ShellOnboar
 import { ShellPlaceLinks } from './ShellPlaceLinks';
 import { ShellPlanCard } from './ShellPlanCard';
 import { ShellSettingsNav } from './ShellSettingsNav';
-import { ShellSharedFileList } from './ShellSharedFileList';
+import { ShellGuestBrains, ShellSharedFileList } from './ShellSharedFileList';
 import { ShellSignedOutNotice } from './ShellSignedOutNotice';
 import {
   memberSettingsAccess,
@@ -460,7 +460,8 @@ function SignedInSidebar({
                   <SidebarMenuSkeleton showIcon />
                 </SidebarGroup>
               )}
-              <ShellSharedFileList files={sharedHere} />
+              {currentGuest && <ShellGuestBrains accountId={accountId} guest={currentGuest} />}
+              <ShellSharedFileList files={sharedHere} guest={currentGuest !== null} />
             </SidebarContent>
             {workspaceChecklist === null ? null : (
               <SidebarFooter

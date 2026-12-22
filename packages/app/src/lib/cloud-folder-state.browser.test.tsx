@@ -185,10 +185,9 @@ test.each(['immediate', 'held'])(
         }));
         endpoint.answerCloud('workspaces.list', () => ({ items: [WORKSPACE], nextCursor: null }));
         endpoint.answerCloud('workspaces.get', () => WORKSPACE);
-        endpoint.answerCloud('workspaces.brains.list', () => ({
-          items: [PLANS, ATLAS],
-          nextCursor: null,
-        }));
+        const listedBrains = () => ({ items: [PLANS, ATLAS], nextCursor: null });
+        endpoint.answerCloud('brains.list', listedBrains);
+        endpoint.answerCloud('workspaces.brains.list', listedBrains);
         const listedBrain = (request: Request) =>
           request.url.includes(ATLAS.id) || request.url.includes('/atlas') ? ATLAS : PLANS;
         endpoint.answerCloud('brains.get', (request) => Response.json(listedBrain(request)));

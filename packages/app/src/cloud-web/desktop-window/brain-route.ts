@@ -2,7 +2,6 @@ import type { BrainIdentity } from '@inkeep/openknowledge-core/names';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { brainAccessFailure } from '../brain-access';
 import { readShellQuery, shellQueries } from '../shell-data';
-import { shellWorkspaces } from '../shell-lists';
 import { readThisComputerAccount } from './this-computer-account';
 
 export type CloudBrainIdentity = Extract<BrainIdentity, { readonly host: 'cloud' }>;
@@ -35,37 +34,18 @@ function arrivalOfFailure(error: unknown): CloudBrainArrival {
   }
 }
 
-function aliasesOfBrainLink(url: string | null): readonly [string, string] | null {
-  const pathname = url === null ? null : URL.parse(url)?.pathname;
-  const [workspace, brain, ...rest] = pathname?.split('/').filter(Boolean) ?? [];
-  return workspace !== undefined && brain !== undefined && rest.length === 0
-    ? [workspace, brain]
-    : null;
-}
-
-async function listedWorkspaceAlias(
-  accountId: string,
-  workspaceId: string,
-): Promise<string | null> {
-  const listed = await readShellQuery(shellQueries(accountId).workspaces());
-  return shellWorkspaces(listed).find((entry) => entry.workspaceId === workspaceId)?.alias ?? null;
-}
-
 async function readShownBrain(
   accountId: string,
   brainId: CloudBrainIdentity['brainId'],
 ): Promise<CloudBrainArrival> {
   const brain = await readShellQuery(shellQueries(accountId).brain(brainId));
-  const linked = aliasesOfBrainLink(brain.url);
-  const workspace = linked?.[0] ?? (await listedWorkspaceAlias(accountId, brain.workspaceId));
-  if (workspace === null) return { kind: 'refused' };
   return {
     kind: 'shown',
     brain: {
       accountId,
       workspaceId: brain.workspaceId,
-      workspace,
-      brain: linked?.[1] ?? brain.alias,
+      workspace: brain.workspaceAlias,
+      brain: brain.alias,
       name: brain.name,
     },
   };

@@ -223,7 +223,7 @@ export function WorkspaceLeaveConfirmation({
       description={
         <>
           {guest
-            ? t`You'll lose access to the files shared with you there.`
+            ? t`You'll lose access to the brains and pages shared with you there.`
             : t`You'll lose access to everything in this workspace.`}
           {savedOwners === null ? null : (
             <>

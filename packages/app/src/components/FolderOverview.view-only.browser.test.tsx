@@ -1,3 +1,4 @@
+import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -36,6 +37,28 @@ function renderFolderAs(role: 'viewer' | 'editor') {
 }
 
 describe('New on a folder page, for each brain role', () => {
+  test('an edit refusal directs a Guest Editor to the owner without billing language', async () => {
+    setBrowserBrainId('11111111-2222-4333-8444-555555555555');
+    bindBrowserBrainPrincipal({
+      ...brainPrincipalFor('editor'),
+      ...brainCapabilities({
+        kind: 'role',
+        standing: 'guest',
+        role: 'editor',
+        workspaceReadOnly: true,
+      }),
+    });
+    renderWithI18n(
+      <>
+        <BaseToaster />
+        <FolderOverview folderPath="guides" />
+      </>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'New' }));
+    await screen.findByText('This workspace is read-only. Contact the workspace owner.');
+    expect(screen.queryByRole('dialog', { name: 'New file' })).toBeNull();
+  });
+
   test('a Brain Viewer who clicks it is told they can view but not change the brain, and no dialog opens', async () => {
     const refused = vi.spyOn(toast, 'show');
     renderFolderAs('viewer');

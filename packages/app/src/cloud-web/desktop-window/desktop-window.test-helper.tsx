@@ -76,6 +76,7 @@ export function answerDesktopAccount(
     items: [...SIGN_UP_TRIALS],
     nextCursor: null,
   }));
+  endpoint.answerCloud('brains.list', () => ({ items: [], nextCursor: null }));
   endpoint.answerCloud('workspaces.list', () => ({ items: [], nextCursor: null }));
   endpoint.answerCloud('me.invitations.list', () => ({ items: [], nextCursor: null }));
   endpoint.answerCloud('me.joinableWorkspaces.list', () => ({ items: [], nextCursor: null }));

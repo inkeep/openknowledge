@@ -21,7 +21,17 @@ export function understoodTransferPreview(read: TransferPreviewRead): TransferPr
     const known = BRAIN_TRANSFER_EFFECTS.find((entry) => entry === effect);
     return known === undefined ? [] : [known];
   });
-  if (audience === undefined || affected.length !== read.affected.length) return null;
+  if (
+    audience === undefined ||
+    affected.length !== read.affected.length ||
+    read.guestImpacts.some(
+      ({ brainAccessAfter }) =>
+        brainAccessAfter !== 'none' &&
+        brainAccessAfter !== 'viewer' &&
+        brainAccessAfter !== 'editor',
+    )
+  )
+    return null;
   return { ...read, audience, affected };
 }
 

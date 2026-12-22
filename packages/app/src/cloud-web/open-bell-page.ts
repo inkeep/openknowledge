@@ -6,7 +6,7 @@ import type { ShellBellPage } from './shell-notifications';
 
 export function openBellPage(
   router: ReturnType<typeof createCloudWebRouter>,
-  workspace: ShellWorkspace,
+  workspace: Pick<ShellWorkspace, 'name'>,
   destination: ShellBellPage,
 ): Promise<void> {
   return openShellPage(router, {

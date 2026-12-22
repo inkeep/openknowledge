@@ -816,7 +816,7 @@ function AccessRows({
       ) : null}
       {fromBrain.length > 0 ? (
         <div className="flex flex-col">
-          <SectionLabel action={model.workspaceKind === 'team' ? manageLink : null}>
+          <SectionLabel action={model.workspaceKind !== null ? manageLink : null}>
             <Trans>From the brain</Trans>
           </SectionLabel>
           {fromBrain.map((row) => (

@@ -14,7 +14,8 @@ import {
   PaletteBrainSearchFailure,
   type PaletteBrainSwitch,
 } from '@/components/palette-brain-switch';
-import { readMentionPeople } from '@/lib/data/resources/mention-people';
+import { orderByRecent } from '@/lib/cloud-brain-catalog';
+import { readGuestMentions, readMentionPeople } from '@/lib/data/resources/mention-people';
 import { hashFromAssetPath, hashFromDocPath, hashFromFolderPath } from '@/lib/doc-hash';
 import { nextPageQuery, readListPages } from '@/lib/list-pages';
 import { BrainAudienceIcon } from './BrainAudienceIcon';
@@ -26,7 +27,7 @@ import {
   skippedAccountQuery,
   useSignedInAccount,
 } from './shell-data';
-import { matchesShellBrain, shellBrains } from './shell-lists';
+import { matchesShellBrain, shellBrain } from './shell-lists';
 import { useShellPaletteSettings } from './shell-palette-settings';
 import { usePaletteWorkspaceAlias } from './use-palette-workspace';
 import { useRouteWorkspace } from './use-route-workspace';
@@ -57,7 +58,7 @@ async function askBrain<Answer>(
   }
 }
 
-function brainFilters(accountId: string): PaletteBrainFilters {
+function brainFilters(accountId: string, guest: boolean): PaletteBrainFilters {
   const keys = brainFilterQueryKeys(accountId);
   return {
     tags: {
@@ -95,9 +96,15 @@ function brainFilters(accountId: string): PaletteBrainFilters {
       },
     },
     people: {
-      queryKey: (brainKey) => keys.people(brainKey),
+      queryKey: (brainKey) => (guest ? [...keys.people(brainKey), 'guest'] : keys.people(brainKey)),
       read: async (brainKey, _subject, signal) =>
-        (await askBrain(accountId, (api) => readMentionPeople(api, brainKey, signal))).candidates,
+        (
+          await askBrain(accountId, (api) =>
+            guest
+              ? readGuestMentions(api, brainKey, signal)
+              : readMentionPeople(api, brainKey, signal),
+          )
+        ).candidates,
     },
     mentionPages: {
       queryKey: (brainKey, userId) =>
@@ -125,68 +132,81 @@ export function useShellPaletteBrainSwitch(): PaletteBrainSwitch | null {
   const accountId = account.data?.id ?? null;
   const shell = useShellWorkspace(accountId);
   const resolved = usePaletteWorkspaceAlias(accountId);
-  const fallback = useRouteWorkspace(shell.workspace === undefined ? resolved.alias : null);
-  const workspace = shell.workspace ?? fallback.workspace ?? undefined;
-  const workspaces = useQuery({
-    ...(shell.queries?.workspaces() ?? skippedAccountQuery),
-    enabled: accountId !== null && resolved.alias !== null && workspace === undefined,
-  });
-  const brains = useQuery({
-    ...(shell.queries?.brains(workspace?.workspaceId ?? '') ?? skippedAccountQuery),
-    enabled: workspace !== undefined,
-  });
+  const { workspace, brains, refetchBrains } = useRouteWorkspace(
+    shell.workspace?.alias ?? resolved.alias,
+  );
+  const discovery = useQuery(shell.queries?.discoveredBrains() ?? skippedAccountQuery);
   const settings = useShellPaletteSettings();
   if (accountId === null) return { brains: [], settings };
-  if (workspace === undefined) {
-    const unresolved = () => {
-      if (resolved.status !== 'known') return resolved.status;
-      if (resolved.alias === null) return null;
-      if (workspaces.isError) return 'failed';
-      return workspaces.data === undefined ? 'loading' : null;
-    };
-    const status = unresolved();
+  if (discovery.data === undefined && brains === null) {
     return {
       brains: [],
       settings,
-      ...(status === null ? {} : { brainDiscovery: { status, settingUp: 0 } }),
+      workspaceKey: workspace?.workspaceId,
+      brainDiscovery: { status: discovery.isError ? 'failed' : 'loading', settingUp: 0 },
     };
   }
-  if (brains.data === undefined) {
-    return {
-      brains: [],
-      settings,
-      workspaceKey: workspace.workspaceId,
-      brainDiscovery: { status: brains.isError ? 'failed' : 'loading', settingUp: 0 },
-    };
-  }
-  const listed = shellBrains(brains.data);
+  const discovered = (discovery.data?.items ?? []).map((item) => ({
+    ...shellBrain(item),
+    workspaceAlias: item.workspaceAlias,
+    workspaceName: item.workspaceName,
+    workspaceId: item.workspaceId,
+    guest: item.workspaceStanding === 'guest',
+  }));
+  const listed =
+    workspace !== null && brains !== null
+      ? orderByRecent([
+          ...discovered.filter((brain) => brain.workspaceId !== workspace.workspaceId),
+          ...brains.map((brain) => ({
+            ...brain,
+            workspaceAlias: workspace.alias,
+            workspaceName: workspace.name,
+            workspaceId: workspace.workspaceId,
+            guest: false,
+          })),
+        ])
+      : discovered;
   const ready = listed.filter((brain) => brain.availability === 'ready');
-  const current = ready.find((brain) => matchesShellBrain(brain, shell.brain)) ?? null;
+  const scoped = ready.filter((brain) =>
+    workspace
+      ? brain.workspaceId === workspace.workspaceId
+      : brain.workspaceAlias === resolved.alias,
+  );
+  const current = scoped.find((brain) => matchesShellBrain(brain, shell.brain)) ?? null;
   const switchRow = (brain: (typeof ready)[number]) => ({
     key: brain.brainId,
     name: brain.name,
-    icon: createElement(BrainAudienceIcon, { audience: brain.audience }),
+    workspaceName: brain.workspaceName,
+    icon: createElement(BrainAudienceIcon, { audience: brain.guest ? null : brain.audience }),
     switchTo: () =>
       void switchToBrain(router, {
-        workspace: workspace.alias,
+        workspace: brain.workspaceAlias,
         brain: brain.alias,
         name: brain.name,
-        refreshBrains: () => void brains.refetch(),
-        focus: 'heading',
+        refreshBrains:
+          brain.workspaceId === workspace?.workspaceId
+            ? refetchBrains
+            : () => void discovery.refetch(),
+        focus: 'files',
       }),
   });
-  return {
+  const workspaceKey = workspace?.workspaceId ?? scoped[0]?.workspaceId;
+  const switching = {
     brains: ready.filter((brain) => brain !== current).map(switchRow),
     ...(current === null ? {} : { openBrain: switchRow(current) }),
     settings,
-    workspaceKey: workspace.workspaceId,
+    workspaceKey,
     brainDiscovery: {
-      status: brains.isError ? 'outdated' : 'ready',
-      settingUp: listed.filter((brain) => brain.availability === 'setting-up').length,
+      status: discovery.isError ? ('outdated' as const) : ('ready' as const),
+      settingUp: brains?.filter((brain) => brain.availability === 'setting-up').length ?? 0,
     },
+  };
+  if (workspaceKey === undefined) return switching;
+  return {
+    ...switching,
     brainSearch: {
       current: current === null ? null : { key: current.brainId, name: current.name },
-      brains: ready.map((brain) => ({
+      brains: scoped.map((brain) => ({
         key: brain.brainId,
         name: brain.name,
         icon: createElement(BrainAudienceIcon, { audience: brain.audience }),
@@ -198,12 +218,12 @@ export function useShellPaletteBrainSwitch(): PaletteBrainSwitch | null {
             api.brains.search(searchInput(brainKey, query), { signal }),
           ),
         ),
-      filters: brainFilters(accountId),
+      filters: brainFilters(accountId, scoped[0]?.guest === true),
       open: (brainKey, entry) => {
-        const brain = ready.find((candidate) => candidate.brainId === brainKey);
+        const brain = scoped.find((candidate) => candidate.brainId === brainKey);
         if (brain === undefined) return;
         void openSharedFile(router, {
-          workspace: workspace.alias,
+          workspace: brain.workspaceAlias,
           brain: brain.alias,
           hash: resultHash(entry).slice(1),
           name: brain.name,

@@ -64,6 +64,7 @@ const ACME: PublicApiOutputs['workspaces']['list']['items'][number] = {
 };
 
 const FRAME_READS_LEFT_UNREACHABLE = [
+  'brains.list',
   'me.sharedDocuments.list',
   'me.settings.get',
   'me.settings.themes.list',

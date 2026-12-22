@@ -353,6 +353,7 @@ function signedInWithTeamPlans(endpoint: LocalEndpointStandIn): void {
   endpoint.answerCloud('workspaces.list', () => ({ items: [], nextCursor: null }));
   endpoint.answerCloud('workspaces.brains.list', () => ({ items: [], nextCursor: null }));
   for (const operation of [
+    'brains.list',
     'me.sharedDocuments.list',
     'me.invitations.list',
     'me.joinableWorkspaces.list',

@@ -312,6 +312,7 @@ export function CommentsTab({
         }}
       >
         <TabReadinessView
+          guest={access.data?.workspaceStanding === 'guest'}
           readiness={readiness}
           view={view}
           brainListInCover={brainListInCover}
@@ -351,6 +352,7 @@ export function CommentsTab({
 }
 
 function TabReadinessView({
+  guest,
   readiness,
   view,
   brainListInCover,
@@ -363,6 +365,7 @@ function TabReadinessView({
   awaiting,
   renderOpen,
 }: {
+  guest: boolean;
   readiness: CommentsTabReadiness;
   view: PanelScope;
   brainListInCover: boolean;
@@ -390,7 +393,7 @@ function TabReadinessView({
         />
       );
     case 'refused':
-      return <CommentsAccessNotice why={readiness.why} />;
+      return <CommentsAccessNotice why={readiness.why} guest={guest} />;
     case 'failed':
       switch (readiness.on) {
         case 'identity':

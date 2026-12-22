@@ -104,6 +104,9 @@ msgstr "{0, plural, one {# вложение готово к отправке} fe
 msgid "{0, plural, one {# backlink} other {# backlinks}}"
 msgstr "{0, plural, one {# обратная ссылка} few {# обратные ссылки} many {# обратных ссылок} other {# обратной ссылки}}"
 
+msgid "{0, plural, one {# brain} other {# brains}}"
+msgstr "{0, plural, one {# мозг} few {# мозга} many {# мозгов} other {# мозга}}"
+
 msgid "{0, plural, one {# doc} other {# docs}}"
 msgstr "{0, plural, one {# документ} few {# документа} many {# документов} other {# документа}}"
 
@@ -124,6 +127,9 @@ msgstr "{0, plural, one {# более ранняя версия загружен
 
 msgid "{0, plural, one {# page reached {name}. The rest is still on this device.} other {# pages reached {name}. The rest is still on this device.}}"
 msgstr "{0, plural, one {# страница попала в мозг {name}. Остальное по-прежнему на этом устройстве.} few {# страницы попали в мозг {name}. Остальное по-прежнему на этом устройстве.} many {# страниц попали в мозг {name}. Остальное по-прежнему на этом устройстве.} other {# страницы попали в мозг {name}. Остальное по-прежнему на этом устройстве.}}"
+
+msgid "{0, plural, one {# page} other {# pages}}"
+msgstr "{0, plural, one {# страница} few {# страницы} many {# страниц} other {# страницы}}"
 
 msgid "{0, plural, one {# person} other {# people}}"
 msgstr "{0, plural, one {# человек} few {# человека} many {# человек} other {# человека}}"
@@ -286,6 +292,9 @@ msgstr "{actors}: приглашение принято"
 
 msgid "{actors} added you to {title}"
 msgstr "{actors}: вас добавили в {title}"
+
+msgid "{actors} changed your role in {title}"
+msgstr "{actors} меняет вашу роль в {title}"
 
 msgid "{actors} invited {invitee}"
 msgstr "{actors}: приглашён участник {invitee}"
@@ -894,6 +903,9 @@ msgstr "{head} · {title} (ещё {others})"
 
 msgid "{head} · {why}"
 msgstr "{head} · {why}"
+
+msgid "{hidden, plural, one {# restricted brain hidden} other {# restricted brains hidden}}"
+msgstr "{hidden, plural, one {Скрыт # мозг с ограниченным доступом} few {Скрыто # мозга с ограниченным доступом} many {Скрыто # мозгов с ограниченным доступом} other {Скрыто # мозга с ограниченным доступом}}"
 
 msgid "{hidden, plural, one {and # more} other {and # more}}"
 msgstr "{hidden, plural, one {и ещё #} few {и ещё #} many {и ещё #} other {и ещё #}}"
@@ -2267,6 +2279,9 @@ msgstr "Принять входящую версию для конфликта {
 msgid "Accept their deletion"
 msgstr "Принять удаление"
 
+msgid "Access changed. Review it again."
+msgstr "Доступ изменился. Проверьте его ещё раз."
+
 msgid "Access changes in it are still being applied, so it can't be deleted right now. Try again in a few minutes."
 msgstr "Изменения доступа в этом рабочем пространстве ещё применяются, поэтому сейчас его нельзя удалить. Повторите попытку через несколько минут."
 
@@ -2401,6 +2416,12 @@ msgstr "Добавить элемент в «{keyName}»"
 
 msgid "Add link"
 msgstr "Добавить ссылку"
+
+msgid "Add members"
+msgstr "Добавить участников"
+
+msgid "Add members to {brainName}"
+msgstr "Добавить участников в {brainName}"
 
 #. Cloud first-launch checkbox on macOS that turns on the menu bar icon and starts the app when the person logs in
 msgid "Add menu bar icon and start at login"
@@ -2681,8 +2702,14 @@ msgstr "значение allowed-tools должно быть непустым т
 msgid "Almost done. Here's what happened and what's left."
 msgstr "Почти готово. Вот что сделано и что осталось."
 
+msgid "Already a guest."
+msgstr "Уже гость."
+
 msgid "Already a member"
 msgstr "Уже участник"
+
+msgid "Already a workspace member."
+msgstr "Уже участник рабочего пространства."
 
 msgid "Already at {assetContentPath} — reusing."
 msgstr "Файл уже есть по пути {assetContentPath} — используется повторно."
@@ -2980,6 +3007,9 @@ msgstr "Попросите пользователя {inviter} снова при�
 
 msgid "Ask a brain Owner or Editor for edit access."
 msgstr "Запросите доступ на редактирование у владельца или редактора мозга."
+
+msgid "Ask a workspace admin to invite them."
+msgstr "Попросите администратора рабочего пространства отправить приглашение."
 
 msgid "Ask a workspace Owner to free up a spot for you."
 msgstr "Попросите владельца рабочего пространства освободить для вас место."
@@ -3474,6 +3504,9 @@ msgstr "Отменить в Stripe"
 msgid "Cancel invitation"
 msgstr "Отменить приглашение"
 
+msgid "Cancel invitation for {email}"
+msgstr "Отменить приглашение для {email}"
+
 msgid "Cancel plan"
 msgstr "Отказаться от тарифа"
 
@@ -3672,6 +3705,9 @@ msgstr "Убедитесь, что вы открыли полную ссылку
 msgid "Check the Git operation or branch in this folder."
 msgstr "Проверьте операцию или ветку Git в этой папке."
 
+msgid "Check the invitation list and try again."
+msgstr "Проверьте список приглашений и повторите попытку."
+
 msgid "Check the latest message before saving your changes again."
 msgstr "Прежде чем снова сохранить изменения, проверьте последнее сообщение."
 
@@ -3695,6 +3731,9 @@ msgstr "Проверьте, что переносится в рабочее пр
 
 msgid "Check what moves to the cloud before you start."
 msgstr "Перед началом проверьте, что переносится в облако."
+
+msgid "Check your access and try again."
+msgstr "Проверьте свои права доступа и повторите попытку."
 
 msgid "Check your connection and try again."
 msgstr "Проверьте подключение и повторите попытку."
@@ -4206,6 +4245,9 @@ msgstr "Корпоративный доступ"
 
 msgid "Company access for <0>{requestedDomain}</0> is being turned on."
 msgstr "Корпоративный доступ для <0>{requestedDomain}</0> включается."
+
+msgid "Company emails require a paid workspace seat."
+msgstr "Для корпоративной почты нужно платное место в рабочем пространстве."
 
 msgid "Compare to current"
 msgstr "Сравнить с текущей версией"
@@ -4929,6 +4971,9 @@ msgstr "Не удалось получить список оболочек на 
 msgid "Couldn't load {fileName}"
 msgstr "Не удалось загрузить файл {fileName}"
 
+msgid "Couldn't load access."
+msgstr "Не удалось загрузить права доступа."
+
 msgid "Couldn't load account details."
 msgstr "Не удалось загрузить данные аккаунта."
 
@@ -4943,6 +4988,9 @@ msgstr "Не удалось загрузить документ"
 
 msgid "Couldn't load Global skills."
 msgstr "Не удалось загрузить глобальные навыки."
+
+msgid "Couldn't load invitations."
+msgstr "Не удалось загрузить приглашения."
 
 msgid "Couldn't load more notifications."
 msgstr "Не удалось загрузить остальные уведомления."
@@ -4964,6 +5012,9 @@ msgstr "Не удалось загрузить популярные навыки
 
 msgid "Couldn't load sessions."
 msgstr "Не удалось загрузить сеансы."
+
+msgid "Couldn't load shared brains and pages."
+msgstr "Не удалось загрузить общие мозги и страницы."
 
 msgid "Couldn't load skill pages. Try again or hide skill nodes."
 msgstr "Не удалось загрузить страницы навыков. Повторите попытку или скройте узлы навыков."
@@ -5207,6 +5258,9 @@ msgstr "Не удалось удалить пользователя {name}: до
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "Не удалось удалить пользователя {name}. Повторите попытку."
+
+msgid "Couldn't remove access. Check the guest list and try again."
+msgstr "Не удалось отозвать доступ. Проверьте список гостей и повторите попытку."
 
 msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
 msgstr "Не удалось удалить файл блокировки сервера по пути {lockPath}. Проверьте права доступа к файлу и содержащей его папке и повторите попытку."
@@ -6359,6 +6413,9 @@ msgctxt "access role"
 msgid "Editor"
 msgstr "Редактор"
 
+msgid "Editor access is unavailable. Keep Viewer access."
+msgstr "Роль «Редактор» недоступна. Оставьте роль «Читатель»."
+
 msgid "Editor and cursor-agent"
 msgstr "Редактор и cursor-agent"
 
@@ -6964,9 +7021,6 @@ msgstr "Файлы, запись которых OpenKnowledge прервал н�
 
 msgid "Files shared directly, or opened to everyone in {0}, stay shared."
 msgstr "Файлы, к которым предоставлен прямой доступ или которые открыты для всех в рабочем пространстве {0}, останутся общими."
-
-msgid "Files shared with you couldn't be loaded."
-msgstr "Не удалось загрузить файлы, которыми с вами поделились."
 
 msgid "Files sidebar"
 msgstr "Боковая панель «Файлы»"
@@ -7578,6 +7632,12 @@ msgstr "Таблица из строк и столбцов со строкой �
 msgid "Guest"
 msgstr "Гость"
 
+msgid "Guest role"
+msgstr "Роль гостя"
+
+msgid "Guests"
+msgstr "Гости"
+
 msgid "Guests still see only what's shared with them."
 msgstr "Гости по-прежнему видят только то, чем с ними поделились."
 
@@ -8113,17 +8173,26 @@ msgstr "Приглашения"
 msgid "Invite"
 msgstr "Пригласить"
 
+msgid "Invite a guest"
+msgstr "Пригласить гостя"
+
+msgid "Invite a guest to {0}"
+msgstr "Пригласить гостя в {0}"
+
 msgid "Invite again"
 msgstr "Пригласить снова"
+
+msgid "Invite as member"
+msgstr "Пригласить как участника"
 
 msgid "Invite colleagues with an <0>@{memberDomain}</0> email address."
 msgstr "Пригласите коллег с адресом электронной почты <0>@{memberDomain}</0>."
 
+msgid "Invite guests from People and access in a brain's settings."
+msgstr "Пригласить гостей можно в разделе «Участники и доступ» в настройках мозга."
+
 msgid "Invite people"
 msgstr "Пригласить участников"
-
-msgid "Invite people to {brainName}"
-msgstr "Пригласить людей в мозг {brainName}"
 
 msgid "Invite people to {teamName}. Everyone you invite joins as a member."
 msgstr "Пригласите людей в команду {teamName}. Все приглашённые присоединятся как участники."
@@ -8563,6 +8632,9 @@ msgstr "Папки синхронизируются и после закрыти
 msgid "Keeps folders syncing after you close the app, and starts OpenKnowledge in the system tray when you log in."
 msgstr "Папки синхронизируются и после закрытия приложения, а OpenKnowledge запускается в области уведомлений при входе в систему."
 
+msgid "Keeps shared pages."
+msgstr "Сохранит доступ к общим страницам."
+
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "Сохранены и ваша копия файла {path}, и его версия из облака"
 
@@ -8687,6 +8759,9 @@ msgstr "Подробнее о навыке"
 
 msgid "Leave"
 msgstr "Покинуть"
+
+msgid "Leave {0}?"
+msgstr "Выйти из {0}?"
 
 msgid "Leave {brainName}?"
 msgstr "Покинуть мозг {brainName}?"
@@ -8978,6 +9053,9 @@ msgstr "Теряют доступ к этим файлам"
 
 msgid "Loses access"
 msgstr "Теряют доступ"
+
+msgid "Loses brain access."
+msgstr "Потеряет доступ к мозгу."
 
 msgid "Lost connection to {name}."
 msgstr "Соединение с документом {name} прервано."
@@ -9576,6 +9654,12 @@ msgstr "Размышляет…"
 msgid "Muted section heading."
 msgstr "Приглушённый заголовок раздела."
 
+msgid "My access · {role}"
+msgstr "Мой доступ · {role}"
+
+msgid "My access to {name}"
+msgstr "Мой доступ к {name}"
+
 msgid "My legs are imaginary."
 msgstr "Мои ноги воображаемые."
 
@@ -9750,6 +9834,9 @@ msgstr "Новые владельцы сохранены для {brains}. Зак
 
 msgid "New people at <0>{domain}</0> will need an invitation to join. No one is removed. Members' pending invitations to <1>{domain}</1> are canceled."
 msgstr "Новым пользователям из домена <0>{domain}</0> для присоединения потребуется приглашение. Никто не будет удалён. Ожидающие приглашения, отправленные участниками на адреса домена <1>{domain}</1>, будут отменены."
+
+msgid "New people join {workspaceName} as members."
+msgstr "Новые пользователи присоединятся к {workspaceName} как участники."
 
 msgid "New property name"
 msgstr "Название нового свойства"
@@ -9993,6 +10080,9 @@ msgstr "Папка не выбрана. Нажмите «Обзор», чтоб�
 
 msgid "No form? Tap Add to Claude again. If Claude says you already have this connector, find OpenKnowledge in Claude's connectors and turn it on or tap Connect."
 msgstr "Формы нет? Снова нажмите «Добавить в Claude». Если Claude сообщает, что этот коннектор у вас уже есть, найдите OpenKnowledge в коннекторах Claude и включите его или нажмите «Подключить»."
+
+msgid "No guests"
+msgstr "Нет гостей"
 
 msgid "No headings in {pageTarget}"
 msgstr "На странице {pageTarget} нет заголовков"
@@ -10291,9 +10381,6 @@ msgstr "Не найден"
 
 msgid "Not great"
 msgstr "Не очень"
-
-msgid "Not in {workspaceName}? Type their email to invite them."
-msgstr "Нет в рабочем пространстве {workspaceName}? Введите адрес электронной почты, чтобы пригласить."
 
 msgid "Not in sidebar"
 msgstr "Нет на боковой панели"
@@ -10661,6 +10748,9 @@ msgstr "Только некоторые копии {oldName} переимено�
 msgid "Only some of your sessions loaded. Load them all to sign out other sessions."
 msgstr "Загружены не все ваши сеансы. Загрузите их все, чтобы завершить другие сеансы."
 
+msgid "Only Team workspaces have members."
+msgstr "Участники есть только в командных рабочих пространствах."
+
 msgid "Only the account that linked this folder can do that."
 msgstr "Это может сделать только аккаунт, который связал эту папку."
 
@@ -10687,6 +10777,9 @@ msgstr "Используется только для связи с вами по
 
 msgid "Only want to leave a workspace? <0>Go to Workspaces</0>."
 msgstr "Хотите только выйти из рабочего пространства? <0>Перейти в Рабочие пространства</0>."
+
+msgid "Only workspace members can do this."
+msgstr "Это могут делать только участники рабочего пространства."
 
 msgid "Only you can open it."
 msgstr "Открывать его можете только вы."
@@ -11606,6 +11699,12 @@ msgstr "Подглядываю в {name}. Тсс."
 msgid "pending"
 msgstr "ожидает"
 
+msgid "Pending guest invitations"
+msgstr "Ожидающие ответа приглашения для гостей"
+
+msgid "Pending guest invitations will be canceled."
+msgstr "Приглашения для гостей, ожидающие ответа, будут отменены."
+
 msgid "Pending invite"
 msgstr "Приглашение ожидает ответа"
 
@@ -11662,6 +11761,9 @@ msgstr "Люди, с которыми сейчас напрямую подели
 
 msgid "People with files currently shared with them directly who are neither members of {target} nor Guests there who accepted an invitation to {brain}"
 msgstr "Люди, с которыми сейчас напрямую поделились файлами и которые не являются ни участниками {target}, ни гостями там, принявшими приглашение в {brain}"
+
+msgid "People you share brains or pages with appear here."
+msgstr "Здесь появятся те, кому вы открыли доступ к мозгам или страницам."
 
 msgid "Percolating…"
 msgstr "Идея созревает…"
@@ -12355,6 +12457,9 @@ msgstr "Удалить"
 msgid "Remove {0}"
 msgstr "Убрать: {0}"
 
+msgid "Remove {0} from {1}?"
+msgstr "Удалить {0} из {1}?"
+
 msgid "Remove {0} from this device?"
 msgstr "Удалить мозг {0} с этого устройства?"
 
@@ -12414,6 +12519,12 @@ msgstr "Удалить тег {tag}"
 
 msgid "Remove access"
 msgstr "Отозвать доступ"
+
+msgid "Remove all"
+msgstr "Отозвать весь доступ"
+
+msgid "Remove all access for {name}"
+msgstr "Отозвать весь доступ у {name}"
 
 msgid "Remove any of {characters} from “{name}”."
 msgstr "Удалите из «{name}» символы {characters}."
@@ -12537,6 +12648,9 @@ msgstr "Удаление"
 
 msgid "Removing OpenKnowledge files…"
 msgstr "Удаление файлов OpenKnowledge…"
+
+msgid "Removing…"
+msgstr "Отзыв доступа…"
 
 msgid "Rename"
 msgstr "Переименовать"
@@ -12978,6 +13092,9 @@ msgstr "Проверьте отчёт"
 
 msgid "Role"
 msgstr "Роль"
+
+msgid "Role for {email}"
+msgstr "Роль для {email}"
 
 msgid "Role for {name}"
 msgstr "Роль пользователя {name}"
@@ -13588,6 +13705,18 @@ msgstr "Общий"
 msgid "Shared {when}"
 msgstr "Доступ открыт {when}"
 
+msgid "Shared access"
+msgstr "Общий доступ"
+
+msgid "Shared brain"
+msgstr "Общий мозг"
+
+msgid "Shared brains"
+msgstr "Общие мозги"
+
+msgid "Shared brains and pages will appear here."
+msgstr "Здесь появятся общие мозги и страницы."
+
 msgid "Shared by {inviter} · {workspace}"
 msgstr "Доступ от пользователя {inviter} · {workspace}"
 
@@ -13602,6 +13731,12 @@ msgstr "Прямой доступ"
 
 msgid "Shared files"
 msgstr "Файлы с общим доступом"
+
+msgid "Shared page"
+msgstr "Общая страница"
+
+msgid "Shared pages"
+msgstr "Общие страницы"
 
 msgid "Shared with {name}"
 msgstr "Доступ открыт: {name}"
@@ -14612,6 +14747,12 @@ msgstr "Перейти на ежегодную оплату"
 
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "Переключитесь на визуальный редактор, чтобы экспортировать эту страницу в PDF."
+
+msgid "Switch to Viewer"
+msgstr "Стать читателем"
+
+msgid "Switch to Viewer in {0}?"
+msgstr "Стать читателем в {0}?"
 
 msgid "Switch to Viewer in another brain or upgrade to accept."
 msgstr "Чтобы принять приглашение, станьте читателем в другом мозге или перейдите на более высокий тариф."
@@ -16022,6 +16163,9 @@ msgstr "Этот мозг есть только на этом компьютер
 msgid "This brain is open in another app"
 msgstr "Этот мозг открыт в другом приложении"
 
+msgid "This brain is read-only. Contact the workspace owner to restore editing."
+msgstr "Этот мозг доступен только для чтения. Чтобы снова редактировать его, свяжитесь с владельцем рабочего пространства."
+
 msgid "This brain is running an older version of OpenKnowledge. Until it restarts with this app's version, search can't match page contents, comments are unavailable, and link previews show no tags or excerpts."
 msgstr "В этом мозге работает более старая версия OpenKnowledge. Пока он не будет перезапущен с версией этого приложения, поиск не сможет находить совпадения в содержимом страниц, комментарии будут недоступны, а в предпросмотре ссылок не будет тегов и фрагментов текста."
 
@@ -16698,12 +16842,6 @@ msgstr "У этого человека есть доступ через рабо
 msgid "This person is already a member of this workspace and can't be invited by email. Try again once the member list loads."
 msgstr "Этот пользователь уже состоит в рабочем пространстве, поэтому его нельзя пригласить по электронной почте. Повторите попытку, когда загрузится список участников."
 
-msgid "This Personal workspace is just for you. To share a brain with others, create a Team workspace and move the brain there."
-msgstr "Это личное рабочее пространство только для вас. Чтобы поделиться мозгом с другими, создайте командное рабочее пространство и переместите мозг туда."
-
-msgid "This Personal workspace is just for you. To share a brain with others, move it to a Team workspace from the brain's settings."
-msgstr "Это личное рабочее пространство только для вас. Чтобы поделиться мозгом с другими, переместите его в командное рабочее пространство в настройках мозга."
-
 msgid "This plan can't be bought on this deployment."
 msgstr "Этот тариф нельзя приобрести в этом развёртывании."
 
@@ -16983,6 +17121,9 @@ msgstr "У этого рабочего пространства нет бесп�
 msgid "This workspace has reached a limit of its plan."
 msgstr "В этом рабочем пространстве достигнут лимит тарифа."
 
+msgid "This workspace has reached its guest limit."
+msgstr "В этом рабочем пространстве достигнут лимит гостей."
+
 msgid "This workspace has reached its plan limit of {maximum, plural, one {# brain} other {# brains}}."
 msgstr "В этом рабочем пространстве достигнут лимит тарифа. Максимальное число мозгов: {maximum, plural, one {#} few {#} many {#} other {#}}."
 
@@ -17030,6 +17171,9 @@ msgstr "Это рабочее пространство доступно толь
 
 msgid "This workspace is read-only until it has a subscription. Add a card in Billing to edit."
 msgstr "Это рабочее пространство доступно только для чтения, пока не оформлена подписка. Добавьте карту в разделе «Оплата», чтобы редактировать."
+
+msgid "This workspace is read-only."
+msgstr "Это рабочее пространство доступно только для чтения."
 
 msgid "This workspace is read-only. Contact the workspace owner."
 msgstr "Это рабочее пространство доступно только для чтения. Свяжитесь с его владельцем."
@@ -17532,6 +17676,9 @@ msgstr "Дата неизвестна"
 
 msgid "Unknown error"
 msgstr "Неизвестная ошибка"
+
+msgid "Unknown role"
+msgstr "Неизвестная роль"
 
 msgid "Unknown setting"
 msgstr "Неизвестная настройка"
@@ -18304,9 +18451,6 @@ msgstr "При последней проверке OpenKnowledge не удало
 msgid "When OpenKnowledge last looked, this brain's folder wasn't at this location. It may have been moved, renamed or deleted, its drive may not be connected, or a different folder may be there now. Nothing syncs, and nothing is deleted in the cloud."
 msgstr "При последней проверке OpenKnowledge папки этого мозга не было в этом расположении. Возможно, её переместили, переименовали или удалили, её диск не подключён или сейчас там находится другая папка. Ничего не синхронизируется и ничего не удаляется в облаке."
 
-msgid "When someone shares a page with you here, it will show up on this page."
-msgstr "Когда с вами поделятся страницей в этом рабочем пространстве, она появится здесь."
-
 msgid "When you tick Detailed diagnostics in Report a bug. If a tab crashes, a short health note, such as memory use, may be sent with the browser's crash notice."
 msgstr "Когда вы отмечаете «Подробная диагностика» в «Сообщить об ошибке». При сбое вкладки вместе с уведомлением браузера о сбое может быть отправлена краткая заметка о состоянии, например об использовании памяти."
 
@@ -18521,6 +18665,9 @@ msgstr "У вас уже есть личное рабочее пространс
 
 msgid "You and the cloud both changed this file"
 msgstr "Этот файл изменён и вами, и в облаке"
+
+msgid "You and your agents will lose edit access."
+msgstr "Вы и ваши агенты потеряете права на редактирование."
 
 msgid "You appear to be offline. Check your connection and try again."
 msgstr "Похоже, нет подключения к интернету. Проверьте подключение и повторите попытку."
@@ -18777,6 +18924,9 @@ msgstr "Вы присоединились к рабочему пространс
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "У вас останется доступ редактора как у участника рабочего пространства {workspaceName}."
 
+msgid "You keep separately shared pages."
+msgstr "Вы сохраните доступ к страницам, которыми с вами поделились отдельно."
+
 msgid "You leave {0}. Its members can invite you back."
 msgstr "Вы покидаете рабочее пространство {0}. Его участники могут пригласить вас снова."
 
@@ -18834,8 +18984,8 @@ msgstr "Вы потеряете к нему доступ."
 msgid "You'll lose access to its brains."
 msgstr "Вы потеряете доступ к его мозгам."
 
-msgid "You'll lose access to the files shared with you there."
-msgstr "Вы потеряете доступ к файлам, которыми с вами там поделились."
+msgid "You'll lose access to the brains and pages shared with you there."
+msgstr "Вы потеряете доступ к мозгам и страницам, которыми с вами там поделились."
 
 msgid "You'll need to sign in again from the CLI."
 msgstr "Вам потребуется снова войти через CLI."
@@ -18854,6 +19004,9 @@ msgstr "Вы сможете только читать мозг {brainName}. Ве
 
 msgid "You'll stop managing members and workspace settings. Invitations you sent that a member couldn't send are canceled. Only an Owner or Admin can make you an Admin again."
 msgstr "Вы больше не сможете управлять участниками и настройками рабочего пространства. Отправленные вами приглашения, которые не мог бы отправить обычный участник, будут отменены. Вернуть вам роль администратора может только владелец или администратор."
+
+msgid "You're a guest in {name}."
+msgstr "Вы гость в {name}."
 
 msgid "You're a guest in {name}. You see only what's shared with you."
 msgstr "Вы гость в рабочем пространстве {name}. Вам видно только то, чем с вами поделились."

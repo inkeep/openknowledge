@@ -26,6 +26,8 @@ function refusesPermission(
 
 export function brainRefusalCopy(error: unknown): string | undefined {
   const failure = classifyPublicApiError(error);
+  if (failure.cause === 'WORKSPACE_MEMBERSHIP_REQUIRED')
+    return t(REASON_COPY.workspace_membership_required());
   if (!failure.defined || !refusesPermission(failure)) return undefined;
   if (
     (failure.cause === 'WORKSPACE_READ_ONLY' && failure.data.reasons === undefined) ||

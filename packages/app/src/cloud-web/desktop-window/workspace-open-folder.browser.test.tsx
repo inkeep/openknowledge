@@ -135,13 +135,15 @@ async function folderWindow({
         Response.json({ items: [], nextCursor: null }),
       );
       const tripJournal = () =>
-        Response.json(
-          cloudBrainAnswer({
+        Response.json({
+          ...cloudBrainAnswer({
             brainId: CLOUD_BRAIN_ID,
             workspaceId: ACME.id,
             alias: 'trip-journal',
           }),
-        );
+          workspaceAlias: ACME.alias,
+          workspaceName: ACME.name,
+        });
       endpoint.answerCloud('brains.get', tripJournal);
       endpoint.answerCloud('workspaces.brains.get', tripJournal);
       endpoint.answerCloud('me.brains.markOpened', () => ({

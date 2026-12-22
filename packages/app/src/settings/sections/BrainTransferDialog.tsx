@@ -56,6 +56,7 @@ import { messageContent, namedMessage, type ProseMessage } from '@/lib/named-mes
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
 import { spacesAsHyphensRef } from '@/settings/kit/spaces-into-hyphens';
+import { useBrainRoleLabel } from '@/settings/kit/use-brain-role-label';
 import { workspaceAccessOf } from '@/settings/sections/billing-view';
 import {
   type TransferAlias,
@@ -623,6 +624,7 @@ export function BrainTransferDialog({
                       names={{ brain: brainName, source: sourceName, target: targetName }}
                       afterAudience={ready.audience}
                     />
+                    <TransferGuests guests={ready.guestImpacts} />
                     {loses ? (
                       <p className="text-sm text-muted-foreground">
                         {workspaceSettingsAccess(workspace).allowsAction(
@@ -693,6 +695,40 @@ function PeopleLink({
       { children },
     ),
   });
+}
+
+function TransferGuests({ guests }: { guests: TransferPreview['guestImpacts'] }) {
+  const { t } = useLingui();
+  const label = useBrainRoleLabel();
+  return (
+    <>
+      {guests.length > 0 && (
+        <ul aria-label={t`Guests`} className="divide-y rounded-lg border text-sm">
+          {guests.map(({ user, brainAccessAfter, keepsDirectDocuments }) => (
+            <li key={user.id} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
+              <EntityName>{user.name.trim() || user.email || t`Guest`}</EntityName>
+              <span className="text-end text-muted-foreground">
+                {brainAccessAfter === 'none' ? (
+                  <Trans>Loses brain access.</Trans>
+                ) : (
+                  label(brainAccessAfter)
+                )}
+                {keepsDirectDocuments && (
+                  <span>
+                    {' '}
+                    <Trans>Keeps shared pages.</Trans>
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-sm text-muted-foreground">
+        <Trans>Pending guest invitations will be canceled.</Trans>
+      </p>
+    </>
+  );
 }
 
 function WhoKeepsAccess({

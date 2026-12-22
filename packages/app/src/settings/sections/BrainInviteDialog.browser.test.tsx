@@ -115,8 +115,8 @@ type Harness = ReturnType<typeof mountPeople>;
 const FIELD = 'Add people by name or email';
 
 async function openInvite(h: Harness): Promise<HTMLElement> {
-  await h.user.click(await screen.findByRole('button', { name: 'Invite people' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Invite people to Docs' });
+  await h.user.click(await screen.findByRole('button', { name: 'Add members' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add members to Docs' });
   await within(dialog).findByRole('combobox', { name: FIELD });
   return dialog;
 }
@@ -182,9 +182,7 @@ describe('Invite people to a brain', () => {
       expect.stringContaining('Cy'),
       expect.stringContaining('Ana Silva'),
     ]);
-    const footer = await screen.findByText(
-      exactTextContent('Not in Acme? Type their email to invite them.'),
-    );
+    const footer = await screen.findByText(exactTextContent('New people join Acme as members.'));
     expect(footer).toBeVisible();
     expect(footer.closest('[role="status"]')).not.toBeNull();
   });
@@ -206,7 +204,7 @@ describe('Invite people to a brain', () => {
 
   test('a person on the brain with a role this version does not know is offered as already in it', async () => {
     const h = mountPeople();
-    await screen.findByRole('button', { name: 'Invite people' });
+    await screen.findByRole('button', { name: 'Add members' });
     const members = directBrainMembers('owner', [
       { ...SETTINGS_API_ACCOUNT, userId: SETTINGS_API_ACCOUNT.id, role: 'owner' },
       { ...ANA, role: 'editor' },
@@ -356,7 +354,7 @@ describe('Invite people to a brain', () => {
     });
     const dialog = await openInvite(h);
     expect(
-      await screen.findByText(exactTextContent('Not in Acme? Type their email to invite them.')),
+      await screen.findByText(exactTextContent('New people join Acme as members.')),
     ).toBeVisible();
     await typeEmail(h, dialog, 'dana@northwind.test');
     const blocked = await screen.findByRole('option', { name: /dana@northwind\.test/ });

@@ -10,6 +10,7 @@ import {
 import { invitationCreation, workspaceActionKey } from '@/lib/data/workspace-actions';
 import { triggerOrArrivalHeading } from '@/settings/kit/arrival-focus';
 import {
+  type InitialInvitee,
   type InviteRoster,
   unreadRoster,
   WorkspaceInviteForm,
@@ -19,6 +20,7 @@ import { shellQueries, shellSettingsWriteHost } from './shell-data';
 export function ShellInviteDialog({
   accountId,
   accountEmail,
+  initialInvitee,
   workspaceId,
   open,
   onOpenChange,
@@ -26,6 +28,7 @@ export function ShellInviteDialog({
 }: {
   accountId: string;
   accountEmail: string;
+  initialInvitee?: InitialInvitee;
   workspaceId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -82,6 +85,7 @@ export function ShellInviteDialog({
         roster={roster}
         ownEmail={accountEmail}
         returningEmail={null}
+        initialInvitee={initialInvitee}
         finalFocus={() => triggerOrArrivalHeading(returnFocusRef.current)}
         sent={close}
         failed={close}

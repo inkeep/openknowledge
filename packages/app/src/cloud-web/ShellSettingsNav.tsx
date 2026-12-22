@@ -281,6 +281,7 @@ export function ShellSettingsNav({ view, workspaceAlias, returnPath }: ShellSett
     {
       member: viewer.member,
       ...(workspace?.kind === undefined ? {} : { kind: workspace.kind }),
+      canManageGuests: workspace?.canManageGuests === true,
       canUpdate: workspace?.canUpdate === true,
       pendingGeneral: workspace?.pendingGeneral,
       ...(billingConfigured === undefined ? {} : { billingConfigured }),

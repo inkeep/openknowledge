@@ -253,8 +253,8 @@ function scrollingAncestor(element: HTMLElement): HTMLElement {
 }
 
 async function openInvite(h: Harness): Promise<HTMLElement> {
-  await h.user.click(await screen.findByRole('button', { name: 'Invite people' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Invite people to Docs' });
+  await h.user.click(await screen.findByRole('button', { name: 'Add members' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add members to Docs' });
   await within(dialog).findByRole('combobox', { name: PEOPLE_FIELD });
   return dialog;
 }
@@ -546,7 +546,7 @@ describe('Brain People and access', () => {
     const table = await screen.findByRole('table', { name: /^People with (direct )?access$/ });
     await within(table).findByText('Alex');
     expect((await generalAccess()).hasAttribute('data-disabled')).toBe(false);
-    expect(screen.queryByRole('button', { name: 'Invite people' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add members' })).toBeNull();
     const menu = await openRoleMenu(h, 'Alex');
     expect(
       within(menu)
@@ -570,7 +570,7 @@ describe('Brain People and access', () => {
       READ_ONLY_ACCESS,
     );
     expect(await screen.findByText('Alex')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Invite people' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add members' })).toBeNull();
     expect(screen.queryByRole('button', { name: roleName('Alex') })).toBeNull();
     expect(screen.queryByRole('button', { name: 'More actions for Alex' })).toBeNull();
 
@@ -1656,7 +1656,7 @@ describe('Brain People and access', () => {
       }),
     );
     expect(await screen.findByText('Alex')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Invite people' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add members' })).toBeNull();
     expect(screen.queryByRole('button', { name: roleName('Alex') })).toBeNull();
     expect(screen.queryByRole('button', { name: roleName('Bea') })).toBeNull();
     const menu = await openActionsMenu(h, SETTINGS_API_ACCOUNT.name);
@@ -1787,7 +1787,7 @@ describe('Brain People and access', () => {
     expect((await roleButton('Bea')).textContent).toContain('Editor');
     expect((await roleButton('Cy')).textContent).toContain('Editor');
     await vi.waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Invite people to Docs' })).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'Add members to Docs' })).toBeNull(),
     );
   });
 
@@ -1809,7 +1809,7 @@ describe('Brain People and access', () => {
     await h.user.keyboard('{Escape}');
     await vi.waitFor(() => expect(screen.queryByRole('option')).toBeNull());
     expect(dialog.isConnected).toBe(true);
-    expect(screen.getByRole('dialog', { name: 'Invite people to Docs' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Add members to Docs' })).toBeTruthy();
   });
 
   test('Escape after picking closes the invite dialog without clearing people', async () => {
@@ -1835,7 +1835,7 @@ describe('Brain People and access', () => {
     await h.user.keyboard('{Escape}');
 
     await vi.waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Invite people to Docs' })).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'Add members to Docs' })).toBeNull(),
     );
     expect(sent(h.fake, 'brains.members.add')).toHaveLength(0);
   });
@@ -1860,13 +1860,13 @@ describe('Brain People and access', () => {
 
     await vi.waitFor(() => expect(field.getAttribute('aria-expanded')).toBe('false'));
     await vi.waitFor(() => expect(screen.queryByRole('listbox', { hidden: true })).toBeNull());
-    expect(screen.getByRole('dialog', { name: 'Invite people to Docs' })).toBe(dialog);
+    expect(screen.getByRole('dialog', { name: 'Add members to Docs' })).toBe(dialog);
     expect(within(dialog).getByRole('button', { name: 'Remove Bea' })).toBeTruthy();
 
     await h.user.keyboard('{Escape}');
 
     await vi.waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Invite people to Docs' })).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'Add members to Docs' })).toBeNull(),
     );
     expect(sent(h.fake, 'brains.members.add')).toHaveLength(0);
   });
@@ -1918,7 +1918,7 @@ describe('Brain People and access', () => {
     expect(screen.queryByRole('option', { name: /Cy/ })).toBeNull();
     await h.user.keyboard('{Escape}');
     await vi.waitFor(() => expect(screen.queryByRole('option')).toBeNull());
-    expect(screen.getByRole('dialog', { name: 'Invite people to Docs' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Add members to Docs' })).toBeTruthy();
 
     await h.user.keyboard('{Enter}');
     await screen.findByRole('option', { name: 'Editor' });

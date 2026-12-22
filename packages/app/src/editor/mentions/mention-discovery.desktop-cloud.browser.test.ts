@@ -18,7 +18,11 @@ import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-st
 import { queryClient } from '@/lib/data/query-client';
 import { memberRemoval, workspaceActionOptions } from '@/lib/data/workspace-actions';
 import { connectPublicApi } from '@/lib/public-api-client';
-import { __resetMentionDirectoryForTests, loadMentionPeople } from './mention-discovery';
+import {
+  __resetMentionDirectoryForTests,
+  loadMentionNamingList,
+  loadMentionPeople,
+} from './mention-discovery';
 
 const ada = {
   userId: 'usr_3hq8vn2wt6pd',
@@ -52,7 +56,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function showBrain() {
+function showBrain(standing: 'member' | 'guest' = 'member') {
   enterBrain({
     brain: {
       host: 'cloud',
@@ -72,7 +76,7 @@ function showBrain() {
     createdAt: '2026-10-01T00:00:00.000Z',
     ...brainCapabilities({
       kind: 'role',
-      standing: 'member',
+      standing,
       role: 'editor',
       workspaceReadOnly: false,
     }),
@@ -95,7 +99,7 @@ async function brainAction<TInput, TResult>(
   );
 }
 
-function openCloudBrain() {
+function openCloudBrain(standing: 'member' | 'guest' = 'member') {
   localStorage.clear();
   Object.defineProperty(window, 'okDesktop', {
     configurable: true,
@@ -110,9 +114,31 @@ function openCloudBrain() {
       backgroundHost: { status: async () => null, onStatus: () => () => undefined },
     }),
   );
-  showBrain();
+  showBrain(standing);
   return endpoint;
 }
+
+test('guest discovery reads direct mention candidates without any directory email or workspace roster', async () => {
+  const endpoint = openCloudBrain('guest');
+  endpoint.answerCloud('brains.mentionCandidates.list', () => ({
+    items: [
+      {
+        user: { id: shelby.userId, name: shelby.displayName, email: null, image: null },
+        mentionToken: shelby.mentionToken,
+      },
+    ],
+    nextCursor: null,
+  }));
+  const people = await loadMentionPeople();
+  expect(people).toEqual([{ ...shelby, email: null }]);
+  expect(await loadMentionNamingList()).toEqual({
+    people: [{ userId: shelby.userId, displayName: shelby.displayName, removed: false }],
+    complete: false,
+  });
+  const requests = endpoint.requests.map((request) => request.url.pathname);
+  expect(requests).toContain(`/v1/brains/${BRAIN_ID}/mention-candidates`);
+  expect(requests).not.toContain(`/v1/brains/${BRAIN_ID}/members`);
+});
 
 test('a desktop window showing a Cloud brain persists people under the brain and its account', async () => {
   const endpoint = openCloudBrain();

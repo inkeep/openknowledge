@@ -3,6 +3,7 @@ import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import type { QueryKey } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { getCollaborationBrainId, subscribeBrowserBrain } from '../brain-capabilities';
+import { orderByRecent } from '../cloud-brain-catalog';
 import { connectPublicApi } from '../public-api-client';
 import { patchCachedReads } from './cached-reads';
 import { clients, configuredClients } from './clients/installed-clients';
@@ -29,16 +30,20 @@ function recordOpened<TAnswer>(
 }
 
 function storeOpened(accountId: string, opened: OpenedBrain): Promise<void> {
-  return patchCachedReads<ListedBrains>(
-    queryClient,
-    settingsKeys(accountId).brainLists(),
-    (listed) => ({
+  const keys = settingsKeys(accountId);
+  const update = (listed: ListedBrains) => ({
+    ...listed,
+    items: listed.items.map((item) =>
+      item.id === opened.brainId ? { ...item, lastOpenedAt: opened.lastOpenedAt } : item,
+    ),
+  });
+  return Promise.all([
+    patchCachedReads<ListedBrains>(queryClient, keys.brainLists(), update),
+    patchCachedReads<ListedBrains>(queryClient, keys.discoveredBrains(), (listed) => ({
       ...listed,
-      items: listed.items.map((item) =>
-        item.id === opened.brainId ? { ...item, lastOpenedAt: opened.lastOpenedAt } : item,
-      ),
-    }),
-  );
+      items: orderByRecent(update(listed).items),
+    })),
+  ]).then(() => undefined);
 }
 
 export function recordBrainOpened(brain: BrainRef): void {

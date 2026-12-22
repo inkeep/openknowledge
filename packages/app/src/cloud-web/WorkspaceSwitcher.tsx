@@ -157,6 +157,7 @@ function hasUnread(unread: ReadonlyMap<string, number>, workspace: ShellWorkspac
 }
 
 function onlySharedFile(workspace: GuestWorkspace) {
+  if (workspace.brains.length > 0) return null;
   const [only, ...others] = workspace.files;
   if (only === undefined || others.length > 0) return null;
   const target = sharedFileTarget(only.url);

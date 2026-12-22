@@ -27,7 +27,13 @@ const CORP = {
   alias: 'corp',
   domain: 'example.com',
 };
-const NORTHWIND = { workspaceId: 'ws_northwind', alias: 'northwind', name: 'Northwind', files: [] };
+const NORTHWIND = {
+  workspaceId: 'ws_northwind',
+  alias: 'northwind',
+  name: 'Northwind',
+  brains: [],
+  files: [],
+};
 
 async function openSwitcher(name?: string) {
   await userEvent.click(

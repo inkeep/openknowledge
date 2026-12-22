@@ -26,9 +26,10 @@ import { LIST_ITEM_HIGHLIGHT_CLASSES } from '@/components/ui/list-item-states';
 import { insertEmojiAtCaret } from '@/editor/components/EmojiInsertPopover';
 import { readResource, useResourceQuery } from '@/lib/data/resource';
 import {
+  currentMentionPeople,
   knownMentionCandidates,
-  mentionPeople,
   needsWorkspaceCandidates,
+  useCurrentMentionPeople,
   workspaceMentionIds,
 } from '@/lib/data/resources/mention-people';
 import { hasDistinctPersonDetail } from '@/lib/person-detail';
@@ -115,7 +116,7 @@ function documentPages(items: readonly PageItem[]): PageItem[] {
 
 function commentMentionNames() {
   const candidates = knownMentionCandidates(
-    readResource(mentionPeople),
+    readResource(currentMentionPeople()),
     readResource(workspaceMentionIds),
   );
   return new Map(candidates.map(({ userId, displayName }) => [userId, displayName]));
@@ -288,7 +289,7 @@ export function CommentMentionInput({
   const updateQueryRef = useRef<(editor: NonNullable<ReturnType<typeof useEditor>>) => void>(
     () => {},
   );
-  const people = useResourceQuery(mentionPeople, { enabled: allowMentions });
+  const people = useResourceQuery(useCurrentMentionPeople(), { enabled: allowMentions });
   const needsWorkspace = allowMentions && needsWorkspaceCandidates(people.data);
   const workspace = useResourceQuery(workspaceMentionIds, { enabled: needsWorkspace });
   const listId = useId();

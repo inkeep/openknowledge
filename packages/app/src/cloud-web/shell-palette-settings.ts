@@ -60,6 +60,7 @@ export function useShellPaletteSettings(): readonly PaletteSettingsEntry[] {
   const access = {
     member: viewer.member,
     ...(workspace?.kind === undefined ? {} : { kind: workspace.kind }),
+    canManageGuests: workspace?.canManageGuests === true,
     canUpdate: workspace?.canUpdate === true,
     billingConfigured,
     brainShares: allowsStoppingDocumentShares(brain?.capabilities),

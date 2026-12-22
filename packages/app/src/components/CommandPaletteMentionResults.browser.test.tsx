@@ -1,3 +1,4 @@
+import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { cleanup } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -5,10 +6,12 @@ import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { setCommentsAvailable } from '@/comments/provider';
 import { Command, CommandList } from '@/components/ui/command';
 import { __resetMentionDirectoryForTests } from '@/editor/mentions/mention-discovery';
-import { setBrowserBrainId } from '@/lib/brain-capabilities';
+import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { initializeBrainScope } from '@/lib/brain-scope';
 import { brainMemberPage } from '@/lib/data/brain-member-page.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { installSettingsApi } from '@/lib/data/settings-api.test-helper';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { CommandPaletteMentionResults } from './CommandPaletteMentionResults';
@@ -37,6 +40,77 @@ function renderPeople() {
     </Command>,
   );
 }
+
+test('guest mention picker shows a direct collaborator without an email', async () => {
+  const meta = markPageAsCloudWeb();
+  onTestFinished(() => meta.remove());
+  const id = '0a0b0c0d-0000-4000-8000-000000000001';
+  setBrowserBrainId(id);
+  bindBrowserBrainPrincipal({
+    ...brainPrincipalFor('editor'),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'guest',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
+  });
+  setCommentsAvailable(true);
+  const workspaceId = 'ws_studio';
+  const fake = installSettingsApi({
+    brains: [
+      {
+        brainId: id,
+        alias: 'design',
+        name: 'Design',
+        workspaceId,
+        guestWorkspace: { alias: 'studio', name: 'Studio' },
+        role: 'editor',
+        audience: 'team',
+        people: [
+          {
+            userId: 'usr_olu000000001',
+            name: 'Olu',
+            email: 'olu@studio.test',
+            role: 'owner',
+            workspaceIds: [workspaceId],
+          },
+          {
+            userId: 'usr_lee000000001',
+            name: 'lee@studio.test',
+            email: 'lee@studio.test',
+            role: 'editor',
+            workspaceIds: [workspaceId],
+          },
+          {
+            userId: 'usr_ivy000000001',
+            name: 'Ivy',
+            email: 'ivy@studio.test',
+            role: null,
+            workspaceIds: [workspaceId],
+          },
+          {
+            userId: 'usr_vic000000001',
+            name: 'Vic',
+            email: 'vic@studio.test',
+            role: 'viewer',
+            workspaceIds: [workspaceId],
+          },
+        ],
+      },
+    ],
+  });
+  onTestFinished(() => fake.uninstall());
+  renderPeople();
+  const option = page.getByRole('option', { name: 'Olu', exact: true });
+  await expect.element(option).toBeVisible();
+  await expect.element(page.getByRole('option', { name: 'Someone', exact: true })).toBeVisible();
+  await expect.element(page.getByRole('option', { name: /Sam.*sam@example.com/ })).toBeVisible();
+  expect(page.getByRole('option').elements()).toHaveLength(3);
+  const requested = fake.requests.map((request) => request.operation);
+  expect(requested).toContain('brains.mentionCandidates.list');
+  expect(requested).not.toContain('brains.members.list');
+});
 
 test.each(['success', 'failure'])(
   'the palette waits for Viewer eligibility on workspace %s',

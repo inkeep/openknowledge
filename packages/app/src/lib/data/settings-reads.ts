@@ -338,6 +338,38 @@ export function workspacePickablePeopleReadOptions(
   };
 }
 
+export async function readBrainGuestInvitations(
+  { accountApi }: AccountClients,
+  { brainId, workspaceId }: SettingsLayerScope<'project'>,
+  signal?: AbortSignal,
+) {
+  const page = await readAllPages(
+    paginate((input) => accountApi.workspaces.invitations.list(input, { signal }), {
+      workspaceId,
+      brainId,
+      kind: 'brain',
+      status: 'pending',
+    } as const),
+  );
+  return page.items
+    .filter((item) => item.kind === 'brain')
+    .filter((item) => item.brainId === brainId && item.status === 'pending');
+}
+export function brainGuestInvitationsReadOptions(
+  host: AccountClients,
+  scope: SettingsLayerScope<'project'>,
+) {
+  return queryOptions({
+    queryKey: settingsKeys(scope.accountId).pendingGuestInvitations(
+      scope.workspaceId,
+      scope.brainId,
+    ),
+    queryFn: ({ signal }) => readBrainGuestInvitations(host, scope, signal),
+    networkMode: 'offlineFirst',
+    retry: retryTransientOnceWhileOnline,
+  });
+}
+
 export function workspaceInvitationsReadOptions(
   clients: AccountClients,
   scope: SettingsLayerScope<'workspace'>,
@@ -348,6 +380,7 @@ export function workspaceInvitationsReadOptions(
       readAllPages(
         paginate((input) => clients.accountApi.workspaces.invitations.list(input, { signal }), {
           workspaceId: scope.workspaceId,
+          kind: 'workspace' as const,
         }),
       ),
     networkMode: 'offlineFirst',
@@ -366,6 +399,7 @@ export function workspaceSentInvitationsReadOptions(
         paginate((input) => clients.accountApi.workspaces.invitations.list(input, { signal }), {
           workspaceId: scope.workspaceId,
           sender: 'me' as const,
+          kind: 'workspace' as const,
           status: 'pending' as const,
         }),
       ),
@@ -483,6 +517,24 @@ export async function readInvitationsForYou(clients: AccountClients, signal?: Ab
   return { ...page, items: page.items.filter(isWorkspaceInvitationForYou) };
 }
 
+export function brainOffersReadOptions({ accountApi }: AccountClients, accountId: string) {
+  return queryOptions({
+    queryKey: settingsKeys(accountId).brainOffers(),
+    queryFn: async ({ signal }) => {
+      const page = await readAllPages(
+        paginate((input) => accountApi.me.invitations.list(input, { signal }), {
+          kind: 'brain',
+        } as const),
+      );
+      return page.items
+        .filter((item) => item.kind === 'brain')
+        .filter((offer) => offer.status === 'pending');
+    },
+    networkMode: 'offlineFirst',
+    retry: retryTransientOnceWhileOnline,
+  });
+}
+
 export function fileInvitationsForYouReadOptions(
   clients: AccountClients,
   scope: Pick<SettingsLayerScope<'account'>, 'accountId'>,
@@ -514,6 +566,36 @@ export function companyWorkspacesReadOptions(
         }),
       ),
     networkMode: 'offlineFirst',
+    retry: retryTransientOnceWhileOnline,
+  });
+}
+
+export function myBrainAccessReadOptions(
+  { accountApi }: AccountClients,
+  { accountId, brainId }: SettingsLayerScope<'project'>,
+) {
+  return queryOptions({
+    queryKey: settingsKeys(accountId).myBrainAccess(brainId),
+    queryFn: ({ signal }) => accountApi.brains.myAccess.get({ brainId }, { signal }),
+    networkMode: 'offlineFirst',
+    retry: retryTransientOnceWhileOnline,
+  });
+}
+
+export function discoveredBrainsReadOptions({ accountApi }: AccountClients, accountId: string) {
+  return queryOptions({
+    queryKey: settingsKeys(accountId).discoveredBrains(),
+    queryFn: ({ signal }) =>
+      readAllPages(
+        paginate((input) => accountApi.brains.list(input, { signal }), {
+          sortBy: 'lastOpenedAt',
+          sortOrder: 'desc',
+          limit: PAGE_LIMIT_MAX,
+        } as const),
+      ),
+    networkMode: 'offlineFirst',
+    staleTime: AUTHORIZED_LIST_FRESH_MS,
+    refetchOnWindowFocus: 'always',
     retry: retryTransientOnceWhileOnline,
   });
 }

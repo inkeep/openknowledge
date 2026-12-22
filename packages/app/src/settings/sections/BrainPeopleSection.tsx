@@ -3,6 +3,7 @@ import {
   type BrainAudience,
   blockedOnlyBy,
   can,
+  classifyPublicApiError,
   type OpenEnum,
   type PublicApiOutputs,
   REASON,
@@ -127,6 +128,7 @@ import {
   useSettingsSearchFailed,
 } from '@/settings/search/settings-search';
 import type { SettingsSectionProblem } from './BrainGeneralSection';
+import { BrainGuestInvites } from './BrainGuestInvites';
 import { BrainInviteForm } from './BrainInviteDialog';
 import { BrainInvitedSection } from './BrainInvitedSection';
 import { BrainPeoplePlaceholder } from './BrainSectionPlaceholders';
@@ -162,6 +164,7 @@ function withRoleChanges(members: MemberList, changes: readonly BrainRoleChange[
 }
 
 export interface BrainPeopleSectionProps {
+  readonly personal?: boolean;
   readonly host: SettingsWriteHost;
   readonly scope: BrainScope;
   readonly workspaceName: string;
@@ -171,6 +174,7 @@ export interface BrainPeopleSectionProps {
 }
 
 interface PeopleContext {
+  readonly personal: boolean;
   readonly host: SettingsWriteHost;
   readonly scope: BrainScope;
   readonly workspaceName: string;
@@ -187,6 +191,7 @@ interface PeopleContext {
 }
 
 export function BrainPeopleSection({
+  personal = false,
   host,
   scope,
   workspaceName,
@@ -195,7 +200,7 @@ export function BrainPeopleSection({
   fileLink,
 }: BrainPeopleSectionProps) {
   const brain = useQuery(brainReadOptions(host, scope));
-  const audience = useQuery(brainAudienceReadOptions(host, scope));
+  const audience = useQuery({ ...brainAudienceReadOptions(host, scope), enabled: !personal });
   const membersRead = brainMembersReadOptions(async () => host, scope);
   const members = useQuery(membersRead);
   const roleChanges = usePendingActionInputs(
@@ -203,7 +208,7 @@ export function BrainPeopleSection({
   );
   const peopleHeading = useRef<HTMLHeadingElement>(null);
   const access = brainSettingsAccess(brain.data);
-  const reads = [brain, audience, members] as const;
+  const reads = personal ? [brain, members] : [brain, audience, members];
   const failedReads = reads.filter((read) => read.isError);
   const retry = () => {
     for (const read of reads) void read.refetch({ cancelRefetch: false });
@@ -222,17 +227,21 @@ export function BrainPeopleSection({
   if (failedReads.some((read) => read.data === undefined)) return unavailable({ retry });
   if (
     brain.data === undefined ||
-    audience.data === undefined ||
+    (!personal && audience.data === undefined) ||
     members.data === undefined ||
     access.status === 'pending'
   )
     return <BrainPeoplePlaceholder />;
-  const brainAudience = knownBrainAudience(audience.data.audience);
+  const brainAudience = personal
+    ? 'restricted'
+    : audience.data && knownBrainAudience(audience.data.audience);
   if (brainAudience === undefined) return <UnreadableAudience />;
   const teamCanEdit = everyoneInWorkspaceEdits('team', brain.data.capabilities);
   const refreshing = reads.some((read) => read.fetchStatus !== 'idle');
-  const readProblem = failedReads.length > 0 || brain.data.audience !== brainAudience;
+  const readProblem =
+    failedReads.length > 0 || (!personal && brain.data.audience !== brainAudience);
   const people: PeopleContext = {
+    personal,
     host,
     scope,
     workspaceName,
@@ -249,13 +258,21 @@ export function BrainPeopleSection({
   };
   return (
     <>
-      <GeneralAccess people={people} audienceRead={audience.data} />
+      {offersBrainInvitations(access) && (
+        <BrainGuestInvites
+          host={host}
+          scope={scope}
+          brainName={brain.data.name}
+          personal={personal}
+        />
+      )}
+      {!personal && audience.data && <GeneralAccess people={people} audienceRead={audience.data} />}
       <PeopleWithAccess
         people={people}
         members={withRoleChanges(members.data, roleChanges)}
         heading={peopleHeading}
       />
-      {offersBrainInvitations(access) ? (
+      {!personal && offersBrainInvitations(access) ? (
         <BrainInvitedSection
           host={host}
           scope={scope}
@@ -264,7 +281,7 @@ export function BrainPeopleSection({
           afterLastCancel={peopleHeading}
         />
       ) : null}
-      {offersBrainSharedFiles(access) ? (
+      {!personal && offersBrainSharedFiles(access) ? (
         <BrainSharedFilesSection
           host={host}
           scope={scope}
@@ -919,7 +936,9 @@ function PeopleWithAccess({
           >
             {listHeading}
           </h2>
-          {canAdd ? <InvitePeople people={people} members={members.items} /> : null}
+          {canAdd && !people.personal ? (
+            <InvitePeople people={people} members={members.items} />
+          ) : null}
         </header>
         <AccessReadRetry people={people} heading={heading} />
         <SettingsMembersTable caption={listHeading} accountId={accountId}>
@@ -931,7 +950,7 @@ function PeopleWithAccess({
           <TableBody>
             {shown.map((member) => (
               <TableRow noHover key={member.user.id}>
-                <SettingsMembersTablePerson member={member.user} />
+                <SettingsMembersTablePerson member={member.user} standing={member.kind} />
                 <MemberControls
                   people={people}
                   member={member}
@@ -1052,9 +1071,15 @@ function MemberControls({
   const returnFocus = (source: RefObject<HTMLButtonElement | null>) =>
     source.current?.isConnected === true ? source.current : fallbackFocus.current;
   const roleChoices = ROLES.filter(
-    (role) => role === member.role || assignableRolesOf(member.capabilities).includes(role),
+    (role) =>
+      (member.kind !== 'guest' || role !== 'owner') &&
+      (role === member.role || assignableRolesOf(member.capabilities).includes(role)),
   );
+  const editorLimit = (error: unknown) =>
+    error instanceof BrainActionError &&
+    classifyPublicApiError(error.cause).cause === 'RECIPIENT_EDITOR_LIMIT';
   const reportFailure = (error: unknown) => {
+    if (editorLimit(error)) return;
     if (lostBrain(error)) return;
     const message = failureMessage(
       error,
@@ -1147,6 +1172,11 @@ function MemberControls({
             label={roleName ?? ''}
             raisedBy={raised ? workspaceName : undefined}
           />
+        )}
+        {editorLimit(memberChange.error) && (
+          <p role="alert" className="max-w-56 text-sm whitespace-normal">
+            <Trans>Editor access is unavailable. Keep Viewer access.</Trans>
+          </p>
         )}
       </TableCell>
       <TableCell>
@@ -1586,7 +1616,7 @@ function InvitePeople({
       }}
     >
       <DialogTrigger render={<Button />}>
-        <Trans>Invite people</Trans>
+        <Trans>Add members</Trans>
       </DialogTrigger>
       {open ? (
         <BrainInviteForm

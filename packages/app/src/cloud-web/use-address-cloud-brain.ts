@@ -42,7 +42,8 @@ export function useAddressCloudBrain(
   });
   const brains = useQuery({
     ...(queries?.brains(answered?.brain.workspaceId ?? '') ?? skippedAccountQuery),
-    enabled: answered !== null,
+    enabled:
+      answered !== null && access?.kind === 'member' && access.brain.workspaceStanding === 'member',
   });
   if (access === null) return { kind: 'unanswered' };
   if (answered === null) return { kind: 'no-brain' };

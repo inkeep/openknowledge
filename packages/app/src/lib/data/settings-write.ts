@@ -404,6 +404,7 @@ export const brainDetailsWrite: UnrevisionedSettingsWrite<
   staleReads: (scope) => [
     settingsKeys(scope.accountId).brains(scope.workspaceId),
     settingsKeys(scope.accountId).brainLists(),
+    settingsKeys(scope.accountId).discoveredBrains(),
   ],
   reread: (host, scope) =>
     host.accountApi.brains.get({ brainId: scope.brainId }).then((brain) => onlyCloudBrain(brain)),

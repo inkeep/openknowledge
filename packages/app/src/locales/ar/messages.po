@@ -102,6 +102,9 @@ msgstr "{0, plural, zero {لا مرفقات جاهزة للإرسال} one {مر
 msgid "{0, plural, one {# backlink} other {# backlinks}}"
 msgstr "{0, plural, zero {# رابط خلفي} one {رابط خلفي واحد} two {رابطان خلفيان} few {# روابط خلفية} many {# رابطًا خلفيًا} other {# رابط خلفي}}"
 
+msgid "{0, plural, one {# brain} other {# brains}}"
+msgstr "{0, plural, zero {# دماغ} one {# دماغ} two {# دماغ} few {# أدمغة} many {# دماغًا} other {# دماغ}}"
+
 msgid "{0, plural, one {# doc} other {# docs}}"
 msgstr "{0, plural, zero {# مستند} one {مستند واحد} two {مستندان} few {# مستندات} many {# مستندًا} other {# مستند}}"
 
@@ -122,6 +125,9 @@ msgstr "{0, plural, zero {لم يُحمَّل أي إصدار أقدم} one {ت�
 
 msgid "{0, plural, one {# page reached {name}. The rest is still on this device.} other {# pages reached {name}. The rest is still on this device.}}"
 msgstr "{0, plural, zero {لم تصل أي صفحة إلى {name}. البقية لا تزال على هذا الجهاز.} one {وصلت صفحة واحدة إلى {name}. البقية لا تزال على هذا الجهاز.} two {وصلت صفحتان إلى {name}. البقية لا تزال على هذا الجهاز.} few {وصلت # صفحات إلى {name}. البقية لا تزال على هذا الجهاز.} many {وصلت # صفحة إلى {name}. البقية لا تزال على هذا الجهاز.} other {وصلت # صفحة إلى {name}. البقية لا تزال على هذا الجهاز.}}"
+
+msgid "{0, plural, one {# page} other {# pages}}"
+msgstr "{0, plural, zero {# صفحة} one {# صفحة} two {# صفحة} few {# صفحات} many {# صفحة} other {# صفحة}}"
 
 msgid "{0, plural, one {# person} other {# people}}"
 msgstr "{0, plural, zero {لا أحد} one {شخص واحد} two {شخصان} few {# أشخاص} many {# شخصًا} other {# شخص}}"
@@ -284,6 +290,9 @@ msgstr "قبل {actors} دعوة"
 
 msgid "{actors} added you to {title}"
 msgstr "تمت إضافتك إلى {title} بواسطة {actors}"
+
+msgid "{actors} changed your role in {title}"
+msgstr "غيّر {actors} دورك في {title}"
 
 msgid "{actors} invited {invitee}"
 msgstr "دعا {actors} {invitee}"
@@ -892,6 +901,9 @@ msgstr "{head} · {title} (+{others} أخرى)"
 
 msgid "{head} · {why}"
 msgstr "{head} · {why}"
+
+msgid "{hidden, plural, one {# restricted brain hidden} other {# restricted brains hidden}}"
+msgstr "{hidden, plural, zero {عدد الأدمغة المقيّدة المخفية هو #} one {عدد الأدمغة المقيّدة المخفية هو #} two {عدد الأدمغة المقيّدة المخفية هو #} few {عدد الأدمغة المقيّدة المخفية هو #} many {عدد الأدمغة المقيّدة المخفية هو #} other {عدد الأدمغة المقيّدة المخفية هو #}}"
 
 msgid "{hidden, plural, one {and # more} other {and # more}}"
 msgstr "{hidden, plural, zero {ولا شيء آخر} one {وعنصر واحد آخر} two {وعنصران آخران} few {و# عناصر أخرى} many {و# عنصرًا آخر} other {و# عنصر آخر}}"
@@ -2265,6 +2277,9 @@ msgstr "قبول النسخة الواردة للتعارض {0}"
 msgid "Accept their deletion"
 msgstr "قبول حذفهم"
 
+msgid "Access changed. Review it again."
+msgstr "تغيّرت صلاحيات الوصول. راجعها مجددًا."
+
 msgid "Access changes in it are still being applied, so it can't be deleted right now. Try again in a few minutes."
 msgstr "لا تزال تغييرات الوصول فيها قيد التطبيق، لذا لا يمكن حذفها الآن. أعد المحاولة بعد بضع دقائق."
 
@@ -2399,6 +2414,12 @@ msgstr "إضافة عنصر إلى {keyName}"
 
 msgid "Add link"
 msgstr "إضافة رابط"
+
+msgid "Add members"
+msgstr "إضافة أعضاء"
+
+msgid "Add members to {brainName}"
+msgstr "إضافة أعضاء إلى {brainName}"
 
 #. Cloud first-launch checkbox on macOS that turns on the menu bar icon and starts the app when the person logs in
 msgid "Add menu bar icon and start at login"
@@ -2679,8 +2700,14 @@ msgstr "يجب أن يكون allowed-tools نصًا غير فارغ"
 msgid "Almost done. Here's what happened and what's left."
 msgstr "أوشكنا على الانتهاء. إليك ما تم وما تبقى."
 
+msgid "Already a guest."
+msgstr "هذا الشخص ضيف بالفعل."
+
 msgid "Already a member"
 msgstr "عضو بالفعل"
+
+msgid "Already a workspace member."
+msgstr "هذا الشخص عضو في مساحة العمل بالفعل."
 
 msgid "Already at {assetContentPath} — reusing."
 msgstr "موجود بالفعل في {assetContentPath} — يعاد استخدامه."
@@ -2978,6 +3005,9 @@ msgstr "اطلب من {inviter} دعوتك إلى {workspace} مرة أخرى."
 
 msgid "Ask a brain Owner or Editor for edit access."
 msgstr "اطلب صلاحية التعديل من مالك الدماغ أو محرره."
+
+msgid "Ask a workspace admin to invite them."
+msgstr "اطلب من مسؤول مساحة العمل دعوته."
 
 msgid "Ask a workspace Owner to free up a spot for you."
 msgstr "اطلب من أحد مالكي مساحة العمل إخلاء مكان لك."
@@ -3472,6 +3502,9 @@ msgstr "الإلغاء في Stripe"
 msgid "Cancel invitation"
 msgstr "إلغاء الدعوة"
 
+msgid "Cancel invitation for {email}"
+msgstr "إلغاء الدعوة المرسلة إلى {email}"
+
 msgid "Cancel plan"
 msgstr "إلغاء الخطة"
 
@@ -3670,6 +3703,9 @@ msgstr "تأكد من أنك فتحت الرابط الكامل من رسالة 
 msgid "Check the Git operation or branch in this folder."
 msgstr "تحقق من عملية Git أو الفرع في هذا المجلد."
 
+msgid "Check the invitation list and try again."
+msgstr "راجع قائمة الدعوات وحاول مجددًا."
+
 msgid "Check the latest message before saving your changes again."
 msgstr "راجع أحدث رسالة قبل حفظ تغييراتك مجددًا."
 
@@ -3693,6 +3729,9 @@ msgstr "راجِع ما سيُنقل إلى مساحة العمل {0}. سيست�
 
 msgid "Check what moves to the cloud before you start."
 msgstr "راجِع ما سيُنقل إلى السحابة قبل أن تبدأ."
+
+msgid "Check your access and try again."
+msgstr "تحقق من صلاحياتك وحاول مجددًا."
 
 msgid "Check your connection and try again."
 msgstr "تحقق من اتصالك وحاول مرة أخرى."
@@ -4204,6 +4243,9 @@ msgstr "وصول الشركة"
 
 msgid "Company access for <0>{requestedDomain}</0> is being turned on."
 msgstr "يجري تفعيل وصول الشركة لـ <0>{requestedDomain}</0>."
+
+msgid "Company emails require a paid workspace seat."
+msgstr "تتطلب عناوين البريد الإلكتروني للشركة مقعدًا مدفوعًا في مساحة العمل."
 
 msgid "Compare to current"
 msgstr "قارن بالصفحة الحالية"
@@ -4927,6 +4969,9 @@ msgstr "تعذّر عرض قائمة الـ shell على هذا الكمبيوت
 msgid "Couldn't load {fileName}"
 msgstr "تعذّر تحميل {fileName}"
 
+msgid "Couldn't load access."
+msgstr "تعذّر تحميل صلاحيات الوصول."
+
 msgid "Couldn't load account details."
 msgstr "تعذّر تحميل تفاصيل الحساب."
 
@@ -4941,6 +4986,9 @@ msgstr "تعذّر تحميل المستند"
 
 msgid "Couldn't load Global skills."
 msgstr "تعذر تحميل المهارات العامة."
+
+msgid "Couldn't load invitations."
+msgstr "تعذّر تحميل الدعوات."
 
 msgid "Couldn't load more notifications."
 msgstr "تعذّر تحميل مزيد من الإشعارات."
@@ -4962,6 +5010,9 @@ msgstr "تعذر تحميل المهارات الشائعة."
 
 msgid "Couldn't load sessions."
 msgstr "تعذّر تحميل الجلسات."
+
+msgid "Couldn't load shared brains and pages."
+msgstr "تعذّر تحميل الأدمغة والصفحات المشاركة."
 
 msgid "Couldn't load skill pages. Try again or hide skill nodes."
 msgstr "تعذّر تحميل صفحات المهارات. أعد المحاولة أو أخفِ عقد المهارات."
@@ -5205,6 +5256,9 @@ msgstr "تعذّرت إزالة {name}: لا يمكن تغيير الوصول إ
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "تعذّرت إزالة {name}. حاول مرة أخرى."
+
+msgid "Couldn't remove access. Check the guest list and try again."
+msgstr "تعذّر إلغاء الوصول. راجع قائمة الضيوف وحاول مجددًا."
 
 msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
 msgstr "تعذّر حذف ملف قفل الخادم في {lockPath}. تحقّق من أذوناتك للملف والمجلد الذي يحتوي عليه، ثم أعد المحاولة."
@@ -6357,6 +6411,9 @@ msgctxt "access role"
 msgid "Editor"
 msgstr "محرر"
 
+msgid "Editor access is unavailable. Keep Viewer access."
+msgstr "صلاحيات المحرر غير متاحة. أبقِ على صلاحيات القارئ."
+
 msgid "Editor and cursor-agent"
 msgstr "المحرر و cursor-agent"
 
@@ -6962,9 +7019,6 @@ msgstr "ملفات توقفت OpenKnowledge عن كتابتها في منتصف 
 
 msgid "Files shared directly, or opened to everyone in {0}, stay shared."
 msgstr "تظل الملفات المشتركة مباشرةً، أو المفتوحة للجميع في {0}، مشتركة."
-
-msgid "Files shared with you couldn't be loaded."
-msgstr "تعذّر تحميل الملفات المشاركة معك."
 
 msgid "Files sidebar"
 msgstr "الشريط الجانبي للملفات"
@@ -7576,6 +7630,12 @@ msgstr "شبكة من الصفوف والأعمدة مع صف رأس."
 msgid "Guest"
 msgstr "ضيف"
 
+msgid "Guest role"
+msgstr "دور الضيف"
+
+msgid "Guests"
+msgstr "الضيوف"
+
 msgid "Guests still see only what's shared with them."
 msgstr "لا يزال الضيوف يرون فقط ما تمت مشاركته معهم."
 
@@ -8111,17 +8171,26 @@ msgstr "الدعوات"
 msgid "Invite"
 msgstr "دعوة"
 
+msgid "Invite a guest"
+msgstr "دعوة ضيف"
+
+msgid "Invite a guest to {0}"
+msgstr "دعوة ضيف إلى {0}"
+
 msgid "Invite again"
 msgstr "دعوة مرة أخرى"
+
+msgid "Invite as member"
+msgstr "دعوة بصفة عضو"
 
 msgid "Invite colleagues with an <0>@{memberDomain}</0> email address."
 msgstr "ادعُ زملاء لديهم عنوان بريد إلكتروني <0>@{memberDomain}</0>."
 
+msgid "Invite guests from People and access in a brain's settings."
+msgstr "ادعُ الضيوف من قسم «الأشخاص والوصول» في إعدادات الدماغ."
+
 msgid "Invite people"
 msgstr "دعوة أشخاص"
-
-msgid "Invite people to {brainName}"
-msgstr "دعوة أشخاص إلى {brainName}"
 
 msgid "Invite people to {teamName}. Everyone you invite joins as a member."
 msgstr "ادعُ أشخاصًا إلى {teamName}. ينضم كل من تدعوه بصفة عضو."
@@ -8561,6 +8630,9 @@ msgstr "تواصل المجلدات المزامنة بعد إغلاق التط�
 msgid "Keeps folders syncing after you close the app, and starts OpenKnowledge in the system tray when you log in."
 msgstr "تواصل المجلدات المزامنة بعد إغلاق التطبيق، ويبدأ تشغيل OpenKnowledge في علبة النظام عند تسجيل الدخول."
 
+msgid "Keeps shared pages."
+msgstr "يحتفظ بالوصول إلى الصفحات المشاركة."
+
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "تم الاحتفاظ بنسختك وبنسخة السحابة من {path}"
 
@@ -8685,6 +8757,9 @@ msgstr "اعرف المزيد عن المهارة"
 
 msgid "Leave"
 msgstr "مغادرة"
+
+msgid "Leave {0}?"
+msgstr "هل تريد مغادرة {0}؟"
 
 msgid "Leave {brainName}?"
 msgstr "مغادرة {brainName}؟"
@@ -8976,6 +9051,9 @@ msgstr "يفقدون الوصول إلى تلك الملفات"
 
 msgid "Loses access"
 msgstr "يفقدون الوصول"
+
+msgid "Loses brain access."
+msgstr "يفقد الوصول إلى الدماغ."
 
 msgid "Lost connection to {name}."
 msgstr "فُقد الاتصال بـ {name}."
@@ -9574,6 +9652,12 @@ msgstr "يجري التفكّر…"
 msgid "Muted section heading."
 msgstr "عنوان قسم بلون خافت."
 
+msgid "My access · {role}"
+msgstr "صلاحياتي · {role}"
+
+msgid "My access to {name}"
+msgstr "صلاحياتي في {name}"
+
 msgid "My legs are imaginary."
 msgstr "ساقاي خياليتان."
 
@@ -9748,6 +9832,9 @@ msgstr "تم حفظ مالكين جدد لـ {brains}. إغلاق هذه الن�
 
 msgid "New people at <0>{domain}</0> will need an invitation to join. No one is removed. Members' pending invitations to <1>{domain}</1> are canceled."
 msgstr "سيحتاج الأشخاص الجدد من <0>{domain}</0> إلى دعوة للانضمام. لن تتم إزالة أي شخص. تُلغى الدعوات المعلّقة التي أرسلها الأعضاء إلى <1>{domain}</1>."
+
+msgid "New people join {workspaceName} as members."
+msgstr "ينضم الأشخاص الجدد إلى {workspaceName} بصفة أعضاء."
 
 msgid "New property name"
 msgstr "اسم خاصية جديد"
@@ -9991,6 +10078,9 @@ msgstr "لم يتم تحديد مجلد. استخدم «استعراض» لاخ�
 
 msgid "No form? Tap Add to Claude again. If Claude says you already have this connector, find OpenKnowledge in Claude's connectors and turn it on or tap Connect."
 msgstr "لا يظهر النموذج؟ اضغط «أضِف إلى Claude» مرة أخرى. وإذا قال Claude إن لديك هذا الموصل بالفعل، فابحث عن OpenKnowledge في موصلات Claude وفعّله أو اضغط «اتصال»."
+
+msgid "No guests"
+msgstr "لا يوجد ضيوف"
 
 msgid "No headings in {pageTarget}"
 msgstr "لا توجد عناوين في {pageTarget}"
@@ -10289,9 +10379,6 @@ msgstr "غير موجود"
 
 msgid "Not great"
 msgstr "ليس رائعًا"
-
-msgid "Not in {workspaceName}? Type their email to invite them."
-msgstr "ليس في {workspaceName}؟ اكتب بريده الإلكتروني لدعوته."
 
 msgid "Not in sidebar"
 msgstr "ليس في الشريط الجانبي"
@@ -10659,6 +10746,9 @@ msgstr "تم تغيير اسم بعض نسخ {oldName} فقط إلى {newName}. 
 msgid "Only some of your sessions loaded. Load them all to sign out other sessions."
 msgstr "تم تحميل بعض جلساتك فقط. حمّلها كلها لتسجيل الخروج من الجلسات الأخرى."
 
+msgid "Only Team workspaces have members."
+msgstr "مساحات عمل الفرق وحدها تضم أعضاء."
+
 msgid "Only the account that linked this folder can do that."
 msgstr "لا يمكن تنفيذ ذلك إلا للحساب الذي ربط هذا المجلد."
 
@@ -10685,6 +10775,9 @@ msgstr "يُستخدم فقط لمتابعة هذا التقرير."
 
 msgid "Only want to leave a workspace? <0>Go to Workspaces</0>."
 msgstr "هل تريد فقط مغادرة مساحة عمل؟ <0>انتقل إلى مساحات العمل</0>."
+
+msgid "Only workspace members can do this."
+msgstr "يمكن لأعضاء مساحة العمل فقط تنفيذ هذا الإجراء."
 
 msgid "Only you can open it."
 msgstr "يمكنك وحدك فتحه."
@@ -11604,6 +11697,12 @@ msgstr "أختلس النظر إلى {name}. صه."
 msgid "pending"
 msgstr "معلّق"
 
+msgid "Pending guest invitations"
+msgstr "دعوات الضيوف المعلّقة"
+
+msgid "Pending guest invitations will be canceled."
+msgstr "ستُلغى دعوات الضيوف المعلّقة."
+
 msgid "Pending invite"
 msgstr "دعوة معلّقة"
 
@@ -11660,6 +11759,9 @@ msgstr "الأشخاص الذين تُشارَك معهم ملفات مباشر�
 
 msgid "People with files currently shared with them directly who are neither members of {target} nor Guests there who accepted an invitation to {brain}"
 msgstr "الأشخاص الذين تُشارَك معهم ملفات مباشرةً حاليًا وليسوا أعضاء في {target}، ولا ضيوفًا فيها قبلوا دعوة إلى {brain}"
+
+msgid "People you share brains or pages with appear here."
+msgstr "يظهر هنا الأشخاص الذين تشارك معهم أدمغة أو صفحات."
 
 msgid "Percolating…"
 msgstr "يجري الترشيح…"
@@ -12353,6 +12455,9 @@ msgstr "إزالة"
 msgid "Remove {0}"
 msgstr "إزالة {0}"
 
+msgid "Remove {0} from {1}?"
+msgstr "هل تريد إزالة {0} من {1}؟"
+
 msgid "Remove {0} from this device?"
 msgstr "هل تريد إزالة {0} من هذا الجهاز؟"
 
@@ -12412,6 +12517,12 @@ msgstr "إزالة {tag}"
 
 msgid "Remove access"
 msgstr "إزالة الوصول"
+
+msgid "Remove all"
+msgstr "إلغاء كل الصلاحيات"
+
+msgid "Remove all access for {name}"
+msgstr "إلغاء كل صلاحيات الوصول الممنوحة إلى {name}"
 
 msgid "Remove any of {characters} from “{name}”."
 msgstr "أزل أيًا من الرموز {characters} من «{name}»."
@@ -12535,6 +12646,9 @@ msgstr "يجري الإزالة"
 
 msgid "Removing OpenKnowledge files…"
 msgstr "تجري إزالة ملفات OpenKnowledge…"
+
+msgid "Removing…"
+msgstr "جارٍ الإلغاء…"
 
 msgid "Rename"
 msgstr "إعادة تسمية"
@@ -12976,6 +13090,9 @@ msgstr "راجع تقريرك"
 
 msgid "Role"
 msgstr "الدور"
+
+msgid "Role for {email}"
+msgstr "دور {email}"
 
 msgid "Role for {name}"
 msgstr "دور {name}"
@@ -13586,6 +13703,18 @@ msgstr "مشترك"
 msgid "Shared {when}"
 msgstr "تمت المشاركة {when}"
 
+msgid "Shared access"
+msgstr "الوصول المشترك"
+
+msgid "Shared brain"
+msgstr "دماغ مشارك"
+
+msgid "Shared brains"
+msgstr "الأدمغة المشاركة"
+
+msgid "Shared brains and pages will appear here."
+msgstr "ستظهر هنا الأدمغة والصفحات المشاركة."
+
 msgid "Shared by {inviter} · {workspace}"
 msgstr "شاركه {inviter} · {workspace}"
 
@@ -13600,6 +13729,12 @@ msgstr "مشترك مباشرةً"
 
 msgid "Shared files"
 msgstr "الملفات المشاركة"
+
+msgid "Shared page"
+msgstr "صفحة مشاركة"
+
+msgid "Shared pages"
+msgstr "الصفحات المشاركة"
 
 msgid "Shared with {name}"
 msgstr "تمت المشاركة مع {name}"
@@ -14610,6 +14745,12 @@ msgstr "التحويل إلى الفوترة السنوية"
 
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "انتقل إلى المحرر المرئي لتصدير هذه الصفحة بصيغة PDF."
+
+msgid "Switch to Viewer"
+msgstr "التبديل إلى دور قارئ"
+
+msgid "Switch to Viewer in {0}?"
+msgstr "هل تريد التبديل إلى دور قارئ في {0}؟"
 
 msgid "Switch to Viewer in another brain or upgrade to accept."
 msgstr "للقبول، بدّل دورك إلى قارئ في دماغ آخر أو رقِّ خطتك."
@@ -16020,6 +16161,9 @@ msgstr "هذا الدماغ موجود على هذا الكمبيوتر فقط. 
 msgid "This brain is open in another app"
 msgstr "هذا الدماغ مفتوح في تطبيق آخر"
 
+msgid "This brain is read-only. Contact the workspace owner to restore editing."
+msgstr "هذا الدماغ للقراءة فقط. تواصل مع مالك مساحة العمل لاستعادة صلاحية التحرير."
+
 msgid "This brain is running an older version of OpenKnowledge. Until it restarts with this app's version, search can't match page contents, comments are unavailable, and link previews show no tags or excerpts."
 msgstr "يشغّل هذا الدماغ نسخة أقدم من OpenKnowledge. إلى أن يُعاد تشغيله بنسخة هذا التطبيق، لا يمكن للبحث مطابقة محتوى الصفحات، والتعليقات غير متاحة، ولا تعرض معاينات الروابط الوسوم أو المقتطفات."
 
@@ -16696,12 +16840,6 @@ msgstr "لدى هذا الشخص وصول عبر مساحة العمل، ولي�
 msgid "This person is already a member of this workspace and can't be invited by email. Try again once the member list loads."
 msgstr "هذا الشخص عضو بالفعل في مساحة العمل هذه ولا يمكن دعوته عبر البريد الإلكتروني. أعد المحاولة بعد تحميل قائمة الأعضاء."
 
-msgid "This Personal workspace is just for you. To share a brain with others, create a Team workspace and move the brain there."
-msgstr "مساحة العمل الشخصية هذه لك وحدك. لمشاركة دماغ مع الآخرين، أنشئ مساحة عمل فريق وانقل الدماغ إليها."
-
-msgid "This Personal workspace is just for you. To share a brain with others, move it to a Team workspace from the brain's settings."
-msgstr "مساحة العمل الشخصية هذه لك وحدك. لمشاركة دماغ مع الآخرين، انقله إلى مساحة عمل فريق من إعدادات الدماغ."
-
 msgid "This plan can't be bought on this deployment."
 msgstr "لا يمكن شراء هذه الخطة على هذا الخادم."
 
@@ -16981,6 +17119,9 @@ msgstr "ليست لدى مساحة العمل هذه خطة مجانية، لذ�
 msgid "This workspace has reached a limit of its plan."
 msgstr "بلغت مساحة العمل هذه أحد حدود خطتها."
 
+msgid "This workspace has reached its guest limit."
+msgstr "بلغت مساحة العمل هذه الحد الأقصى للضيوف."
+
 msgid "This workspace has reached its plan limit of {maximum, plural, one {# brain} other {# brains}}."
 msgstr "بلغت مساحة العمل هذه الحد الأقصى للأدمغة في خطتها، وهو {maximum, plural, zero {#} one {#} two {#} few {#} many {#} other {#}}."
 
@@ -17028,6 +17169,9 @@ msgstr "مساحة العمل هذه للقراءة فقط إلى أن يكون 
 
 msgid "This workspace is read-only until it has a subscription. Add a card in Billing to edit."
 msgstr "مساحة العمل هذه للقراءة فقط إلى أن يكون لها اشتراك. أضف بطاقة من الفوترة للتعديل."
+
+msgid "This workspace is read-only."
+msgstr "مساحة العمل هذه للقراءة فقط."
 
 msgid "This workspace is read-only. Contact the workspace owner."
 msgstr "مساحة العمل هذه للقراءة فقط. تواصل مع مالكها."
@@ -17530,6 +17674,9 @@ msgstr "تاريخ غير معروف"
 
 msgid "Unknown error"
 msgstr "خطأ غير معروف"
+
+msgid "Unknown role"
+msgstr "دور غير معروف"
 
 msgid "Unknown setting"
 msgstr "إعداد غير معروف"
@@ -18302,9 +18449,6 @@ msgstr "عندما تحقّق OpenKnowledge آخر مرة، لم يتمكن من
 msgid "When OpenKnowledge last looked, this brain's folder wasn't at this location. It may have been moved, renamed or deleted, its drive may not be connected, or a different folder may be there now. Nothing syncs, and nothing is deleted in the cloud."
 msgstr "عندما تحقّق OpenKnowledge آخر مرة، لم يكن مجلد هذا الدماغ في هذا الموقع. ربما نُقل أو أُعيدت تسميته أو حُذف، أو ربما يكون قرصه غير متصل، أو ربما يوجد مجلد آخر هناك الآن. لا تتم مزامنة أي شيء، ولا يُحذف أي شيء في السحابة."
 
-msgid "When someone shares a page with you here, it will show up on this page."
-msgstr "عندما يشارك شخص ما صفحة معك هنا، ستظهر في هذه الصفحة."
-
 msgid "When you tick Detailed diagnostics in Report a bug. If a tab crashes, a short health note, such as memory use, may be sent with the browser's crash notice."
 msgstr "عندما تحدد تشخيصات مفصّلة في الإبلاغ عن علة. إذا تعطّلت علامة تبويب، فقد تُرسَل ملاحظة حالة قصيرة، مثل استخدام الذاكرة، مع إشعار التعطّل من المتصفح."
 
@@ -18519,6 +18663,9 @@ msgstr "لديك مساحة عمل شخصية بالفعل."
 
 msgid "You and the cloud both changed this file"
 msgstr "عدّلت أنت والسحابة كلاكما هذا الملف"
+
+msgid "You and your agents will lose edit access."
+msgstr "ستفقد أنت ووكلاؤك صلاحية التحرير."
 
 msgid "You appear to be offline. Check your connection and try again."
 msgstr "يبدو أنك غير متصل بالإنترنت. تحقّق من اتصالك وأعد المحاولة."
@@ -18775,6 +18922,9 @@ msgstr "انضممت إلى مساحة العمل. حاول التحقق مرة 
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "تحتفظ بحق الوصول كمحرّر بصفتك عضوًا في {workspaceName}."
 
+msgid "You keep separately shared pages."
+msgstr "ستحتفظ بالوصول إلى الصفحات التي تمت مشاركتها معك بشكل منفصل."
+
 msgid "You leave {0}. Its members can invite you back."
 msgstr "ستغادر {0}. يمكن لأعضائها دعوتك من جديد."
 
@@ -18832,8 +18982,8 @@ msgstr "ستفقد حق الوصول."
 msgid "You'll lose access to its brains."
 msgstr "ستفقد الوصول إلى أدمغتها."
 
-msgid "You'll lose access to the files shared with you there."
-msgstr "ستفقد الوصول إلى الملفات المشاركة معك هناك."
+msgid "You'll lose access to the brains and pages shared with you there."
+msgstr "ستفقد الوصول إلى الأدمغة والصفحات التي تمت مشاركتها معك هناك."
 
 msgid "You'll need to sign in again from the CLI."
 msgstr "ستحتاج إلى تسجيل الدخول مجددًا من CLI."
@@ -18852,6 +19002,9 @@ msgstr "ستتمكن من قراءة {brainName} فقط. لا يمكن إلا ل
 
 msgid "You'll stop managing members and workspace settings. Invitations you sent that a member couldn't send are canceled. Only an Owner or Admin can make you an Admin again."
 msgstr "ستتوقف عن إدارة الأعضاء وإعدادات مساحة العمل. ستُلغى الدعوات التي أرسلتها ولا يمكن لعضو إرسالها. لا يمكن إلا لمالك أو مسؤول أن يجعلك مسؤولًا مرة أخرى."
+
+msgid "You're a guest in {name}."
+msgstr "أنت ضيف في {name}."
 
 msgid "You're a guest in {name}. You see only what's shared with you."
 msgstr "أنت ضيف في {name}. لا ترى إلا ما تمت مشاركته معك."

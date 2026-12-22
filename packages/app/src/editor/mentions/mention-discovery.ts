@@ -9,7 +9,8 @@ import { getBrainScopeSignal, getShownBrain, registerBrainScopeReset } from '@/l
 import { isResourceFresh, loadResource, readResource, removeResource } from '@/lib/data/resource';
 import {
   candidatesWithWorkspaceAccess,
-  mentionPeople,
+  currentMentionPeople,
+  guestMentions,
   needsWorkspaceCandidates,
   workspaceMentionIds,
 } from '@/lib/data/resources/mention-people';
@@ -76,7 +77,7 @@ registerBrainScopeReset(forgetWorkspaceMembers);
 export function __resetMentionDirectoryForTests(): void {
   pendingPages.clear();
   forgetWorkspaceMembers();
-  removeResource(mentionPeople);
+  removeResource(currentMentionPeople());
   removeResource(workspaceMentionIds);
 }
 
@@ -124,18 +125,18 @@ export function loadMentionPages(): Promise<PageItem[]> {
 }
 
 export function getCachedMentionPerson(userId: string): CommentMentionPerson | undefined {
-  const response = readResource(mentionPeople);
+  const response = readResource(currentMentionPeople());
   return response === undefined
     ? undefined
     : response.people.find((person) => person.userId === userId);
 }
 
 export function hasCachedMentionPeople(): boolean {
-  return readResource(mentionPeople) !== undefined;
+  return readResource(currentMentionPeople()) !== undefined;
 }
 
 export function getCachedMentionPeople(): readonly CommentMentionCandidate[] {
-  const directory = readResource(mentionPeople);
+  const directory = readResource(currentMentionPeople());
   if (!directory) return [];
   return needsWorkspaceCandidates(directory)
     ? candidatesWithWorkspaceAccess(directory, readResource(workspaceMentionIds))
@@ -143,7 +144,7 @@ export function getCachedMentionPeople(): readonly CommentMentionCandidate[] {
 }
 
 export function cachedMentionPeopleFresh(): boolean {
-  return isResourceFresh(mentionPeople);
+  return isResourceFresh(currentMentionPeople());
 }
 
 export async function loadMentionPeople({
@@ -152,7 +153,7 @@ export async function loadMentionPeople({
   revalidate?: boolean;
 } = {}): Promise<readonly CommentMentionCandidate[]> {
   const scope = getBrainScopeSignal();
-  const directory = await loadResource(mentionPeople, { revalidate });
+  const directory = await loadResource(currentMentionPeople(), { revalidate });
   if (!directory || scope.aborted) return [];
   if (!needsWorkspaceCandidates(directory)) return directory.candidates;
   const workspaceIds = await loadResource(workspaceMentionIds, { revalidate });
@@ -177,7 +178,7 @@ function reportReadFailure(error: unknown): void {
 
 export async function loadMentionNamingList(): Promise<MentionNamingList | undefined> {
   try {
-    const response = await loadResource(mentionPeople, { revalidate: false });
+    const response = await loadResource(currentMentionPeople(), { revalidate: false });
     return response === undefined
       ? undefined
       : { people: response.people, complete: response.peopleComplete };
@@ -227,7 +228,7 @@ export function lookupWorkspaceMember(
   userId: string,
 ): Promise<CommentMentionPerson | null | undefined> {
   const shown = getShownBrain();
-  if (shown?.kind !== 'cloud') return Promise.resolve(undefined);
+  if (shown?.kind !== 'cloud' || guestMentions()) return Promise.resolve(undefined);
   const key = `${currentMentionScope()}:${userId}`;
   const inFlight = workspaceMemberLookups.get(key);
   if (inFlight !== undefined) return inFlight;
@@ -262,7 +263,7 @@ export function lookupWorkspaceMember(
 export async function settledMentionNames(
   userIds: Iterable<string>,
 ): Promise<ReadonlyMap<string, string>> {
-  const response = readResource(mentionPeople);
+  const response = readResource(currentMentionPeople());
   if (response === undefined || response.peopleComplete) return new Map();
   const listed = new Set(response.people.map((person) => person.userId));
   const found = await Promise.all(
@@ -278,7 +279,7 @@ export async function settledMentionNames(
 }
 
 export function cachedMentionNamingListComplete(): boolean {
-  return readResource(mentionPeople)?.peopleComplete === true;
+  return readResource(currentMentionPeople())?.peopleComplete === true;
 }
 
 export function mentionPersonMatches(person: CommentMentionCandidate, query: string): boolean {

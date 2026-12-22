@@ -102,6 +102,9 @@ msgstr "{0, plural, other {첨부 #개를 보낼 준비가 되었습니다}}"
 msgid "{0, plural, one {# backlink} other {# backlinks}}"
 msgstr "{0, plural, other {#개 백링크}}"
 
+msgid "{0, plural, one {# brain} other {# brains}}"
+msgstr "{0, plural, other {브레인 #개}}"
+
 msgid "{0, plural, one {# doc} other {# docs}}"
 msgstr "{0, plural, other {#개 문서}}"
 
@@ -122,6 +125,9 @@ msgstr "{0, plural, other {이전 버전 #개 로드됨}}"
 
 msgid "{0, plural, one {# page reached {name}. The rest is still on this device.} other {# pages reached {name}. The rest is still on this device.}}"
 msgstr "{0, plural, other {페이지 #개가 {name}에 도착했어요. 나머지는 아직 이 기기에 있어요.}}"
+
+msgid "{0, plural, one {# page} other {# pages}}"
+msgstr "{0, plural, other {페이지 #개}}"
 
 msgid "{0, plural, one {# person} other {# people}}"
 msgstr "{0, plural, other {#명}}"
@@ -284,6 +290,9 @@ msgstr "{actors} 님이 초대를 수락했습니다"
 
 msgid "{actors} added you to {title}"
 msgstr "{actors}이(가) 회원님을 {title}에 추가했습니다"
+
+msgid "{actors} changed your role in {title}"
+msgstr "{actors} 님이 {title}에서 내 역할을 변경했습니다"
 
 msgid "{actors} invited {invitee}"
 msgstr "{actors} 님이 {invitee} 님을 초대했습니다"
@@ -892,6 +901,9 @@ msgstr "{head} · {title} (외 {others}개)"
 
 msgid "{head} · {why}"
 msgstr "{head} · {why}"
+
+msgid "{hidden, plural, one {# restricted brain hidden} other {# restricted brains hidden}}"
+msgstr "{hidden, plural, other {제한된 브레인 #개 숨김}}"
 
 msgid "{hidden, plural, one {and # more} other {and # more}}"
 msgstr "{hidden, plural, other {외 #개}}"
@@ -2265,6 +2277,9 @@ msgstr "충돌 {0}에 수신 버전 적용"
 msgid "Accept their deletion"
 msgstr "삭제를 수락"
 
+msgid "Access changed. Review it again."
+msgstr "접근 권한이 변경되었습니다. 다시 확인하세요."
+
 msgid "Access changes in it are still being applied, so it can't be deleted right now. Try again in a few minutes."
 msgstr "이 워크스페이스의 접근 권한 변경이 아직 적용 중이라 지금은 삭제할 수 없습니다. 몇 분 후 다시 시도하세요."
 
@@ -2399,6 +2414,12 @@ msgstr "{keyName}에 항목 추가"
 
 msgid "Add link"
 msgstr "링크 추가"
+
+msgid "Add members"
+msgstr "멤버 추가"
+
+msgid "Add members to {brainName}"
+msgstr "{brainName}에 멤버 추가"
 
 #. Cloud first-launch checkbox on macOS that turns on the menu bar icon and starts the app when the person logs in
 msgid "Add menu bar icon and start at login"
@@ -2679,8 +2700,14 @@ msgstr "allowed-tools는 비어 있지 않은 텍스트여야 합니다"
 msgid "Almost done. Here's what happened and what's left."
 msgstr "거의 완료되었습니다. 완료된 작업과 남은 작업을 확인하세요."
 
+msgid "Already a guest."
+msgstr "이미 게스트입니다."
+
 msgid "Already a member"
 msgstr "이미 멤버임"
+
+msgid "Already a workspace member."
+msgstr "이미 워크스페이스 멤버입니다."
 
 msgid "Already at {assetContentPath} — reusing."
 msgstr "이미 {assetContentPath}에 있으므로 재사용합니다."
@@ -2978,6 +3005,9 @@ msgstr "{inviter}님에게 {workspace}에 다시 초대해 달라고 요청하�
 
 msgid "Ask a brain Owner or Editor for edit access."
 msgstr "브레인 소유자나 편집자에게 편집 권한을 요청하세요."
+
+msgid "Ask a workspace admin to invite them."
+msgstr "워크스페이스 관리자에게 초대를 요청하세요."
 
 msgid "Ask a workspace Owner to free up a spot for you."
 msgstr "워크스페이스 소유자에게 자리를 비워 달라고 요청하세요."
@@ -3472,6 +3502,9 @@ msgstr "Stripe에서 취소"
 msgid "Cancel invitation"
 msgstr "초대 취소"
 
+msgid "Cancel invitation for {email}"
+msgstr "{email} 초대 취소"
+
 msgid "Cancel plan"
 msgstr "요금제 취소"
 
@@ -3670,6 +3703,9 @@ msgstr "초대 이메일의 전체 링크를 열었는지 확인하세요. 그�
 msgid "Check the Git operation or branch in this folder."
 msgstr "이 폴더의 Git 작업 또는 브랜치를 확인하세요."
 
+msgid "Check the invitation list and try again."
+msgstr "초대 목록을 확인하고 다시 시도하세요."
+
 msgid "Check the latest message before saving your changes again."
 msgstr "변경 사항을 다시 저장하기 전에 최신 메시지를 확인하세요."
 
@@ -3693,6 +3729,9 @@ msgstr "{0} 워크스페이스로 옮겨질 항목을 확인하세요. 폴더는
 
 msgid "Check what moves to the cloud before you start."
 msgstr "시작하기 전에 클라우드로 옮겨질 항목을 확인하세요."
+
+msgid "Check your access and try again."
+msgstr "접근 권한을 확인하고 다시 시도하세요."
 
 msgid "Check your connection and try again."
 msgstr "연결을 확인한 후 다시 시도하세요."
@@ -4204,6 +4243,9 @@ msgstr "회사 접근 권한"
 
 msgid "Company access for <0>{requestedDomain}</0> is being turned on."
 msgstr "<0>{requestedDomain}</0>의 회사 접근 권한을 켜는 중입니다."
+
+msgid "Company emails require a paid workspace seat."
+msgstr "회사 이메일 주소로 가입하려면 워크스페이스의 유료 시트가 필요합니다."
 
 msgid "Compare to current"
 msgstr "현재 페이지와 비교"
@@ -4927,6 +4969,9 @@ msgstr "이 컴퓨터의 셸 목록을 가져올 수 없습니다"
 msgid "Couldn't load {fileName}"
 msgstr "{fileName}을 불러오지 못했습니다"
 
+msgid "Couldn't load access."
+msgstr "접근 권한을 불러올 수 없습니다."
+
 msgid "Couldn't load account details."
 msgstr "계정 세부 정보를 불러올 수 없습니다."
 
@@ -4941,6 +4986,9 @@ msgstr "문서를 불러오지 못했습니다"
 
 msgid "Couldn't load Global skills."
 msgstr "전역 스킬을 불러올 수 없습니다."
+
+msgid "Couldn't load invitations."
+msgstr "초대를 불러올 수 없습니다."
 
 msgid "Couldn't load more notifications."
 msgstr "알림을 더 불러오지 못했습니다."
@@ -4962,6 +5010,9 @@ msgstr "인기 스킬을 불러올 수 없습니다."
 
 msgid "Couldn't load sessions."
 msgstr "세션을 불러오지 못했습니다."
+
+msgid "Couldn't load shared brains and pages."
+msgstr "공유된 브레인과 페이지를 불러올 수 없습니다."
 
 msgid "Couldn't load skill pages. Try again or hide skill nodes."
 msgstr "스킬 페이지를 불러오지 못했습니다. 다시 시도하거나 스킬 노드를 숨기세요."
@@ -5205,6 +5256,9 @@ msgstr "{name}님을 제거할 수 없습니다. 이 사용자의 브레인 중 
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "{name}님을 제거할 수 없습니다. 다시 시도하세요."
+
+msgid "Couldn't remove access. Check the guest list and try again."
+msgstr "접근 권한을 삭제할 수 없습니다. 게스트 목록을 확인하고 다시 시도하세요."
 
 msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
 msgstr "{lockPath} 경로의 서버 잠금 파일을 삭제할 수 없습니다. 파일과 상위 폴더에 대한 권한을 확인한 후 다시 시도하세요."
@@ -6357,6 +6411,9 @@ msgctxt "access role"
 msgid "Editor"
 msgstr "편집자"
 
+msgid "Editor access is unavailable. Keep Viewer access."
+msgstr "편집자 권한을 부여할 수 없습니다. 뷰어 권한을 유지하세요."
+
 msgid "Editor and cursor-agent"
 msgstr "편집기 및 cursor-agent"
 
@@ -6962,9 +7019,6 @@ msgstr "OpenKnowledge가 쓰다가 중간에 멈춘 파일"
 
 msgid "Files shared directly, or opened to everyone in {0}, stay shared."
 msgstr "직접 공유되었거나 {0}의 모든 사람에게 공개된 파일은 계속 공유됩니다."
-
-msgid "Files shared with you couldn't be loaded."
-msgstr "나와 공유된 파일을 불러올 수 없습니다."
 
 msgid "Files sidebar"
 msgstr "파일 사이드바"
@@ -7576,6 +7630,12 @@ msgstr "헤더 행이 있는 행과 열 그리드입니다."
 msgid "Guest"
 msgstr "게스트"
 
+msgid "Guest role"
+msgstr "게스트 역할"
+
+msgid "Guests"
+msgstr "게스트"
+
 msgid "Guests still see only what's shared with them."
 msgstr "게스트는 계속 자신과 공유된 항목만 볼 수 있습니다."
 
@@ -8111,17 +8171,26 @@ msgstr "초대"
 msgid "Invite"
 msgstr "초대"
 
+msgid "Invite a guest"
+msgstr "게스트 초대"
+
+msgid "Invite a guest to {0}"
+msgstr "{0}에 게스트 초대"
+
 msgid "Invite again"
 msgstr "다시 초대"
+
+msgid "Invite as member"
+msgstr "멤버로 초대"
 
 msgid "Invite colleagues with an <0>@{memberDomain}</0> email address."
 msgstr "<0>@{memberDomain}</0> 이메일 주소를 사용하는 동료를 초대하세요."
 
+msgid "Invite guests from People and access in a brain's settings."
+msgstr "브레인 설정의 사람 및 접근 권한에서 게스트를 초대하세요."
+
 msgid "Invite people"
 msgstr "사람 초대"
-
-msgid "Invite people to {brainName}"
-msgstr "{brainName}에 사람 초대"
 
 msgid "Invite people to {teamName}. Everyone you invite joins as a member."
 msgstr "{teamName}에 사람들을 초대하세요. 초대받은 모든 사람은 멤버로 참여합니다."
@@ -8561,6 +8630,9 @@ msgstr "앱을 닫은 후에도 폴더가 계속 동기화되며, 로그인하�
 msgid "Keeps folders syncing after you close the app, and starts OpenKnowledge in the system tray when you log in."
 msgstr "앱을 닫은 후에도 폴더가 계속 동기화되며, 로그인하면 OpenKnowledge가 시스템 트레이에서 시작됩니다."
 
+msgid "Keeps shared pages."
+msgstr "공유된 페이지에 계속 접근할 수 있습니다."
+
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "{path}의 내 사본과 클라우드 버전을 모두 보관했습니다"
 
@@ -8685,6 +8757,9 @@ msgstr "자세히 알아보기: 스킬"
 
 msgid "Leave"
 msgstr "나가기"
+
+msgid "Leave {0}?"
+msgstr "{0}에서 나가시겠어요?"
 
 msgid "Leave {brainName}?"
 msgstr "{brainName}에서 나가시겠어요?"
@@ -8976,6 +9051,9 @@ msgstr "해당 파일에 대한 접근 권한 잃음"
 
 msgid "Loses access"
 msgstr "접근 권한 잃음"
+
+msgid "Loses brain access."
+msgstr "브레인 접근 권한을 잃게 됩니다."
 
 msgid "Lost connection to {name}."
 msgstr "{name} 연결이 끊겼습니다."
@@ -9574,6 +9652,12 @@ msgstr "생각 중…"
 msgid "Muted section heading."
 msgstr "흐린 색 섹션 제목입니다."
 
+msgid "My access · {role}"
+msgstr "내 접근 권한 · {role}"
+
+msgid "My access to {name}"
+msgstr "{name}에 대한 내 접근 권한"
+
 msgid "My legs are imaginary."
 msgstr "내 다리는 상상 속에만 있어."
 
@@ -9748,6 +9832,9 @@ msgstr "{brains}의 새 소유자가 저장되었습니다. 이 창을 닫아도
 
 msgid "New people at <0>{domain}</0> will need an invitation to join. No one is removed. Members' pending invitations to <1>{domain}</1> are canceled."
 msgstr "<0>{domain}</0>의 새 사용자는 참여하려면 초대가 필요합니다. 아무도 제거되지 않습니다. 멤버가 <1>{domain}</1>(으)로 보낸 대기 중인 초대는 취소됩니다."
+
+msgid "New people join {workspaceName} as members."
+msgstr "새로 참여하는 사람은 {workspaceName}의 멤버가 됩니다."
 
 msgid "New property name"
 msgstr "새 속성 이름"
@@ -9991,6 +10078,9 @@ msgstr "선택한 폴더가 없습니다. 찾아보기를 눌러 폴더를 선�
 
 msgid "No form? Tap Add to Claude again. If Claude says you already have this connector, find OpenKnowledge in Claude's connectors and turn it on or tap Connect."
 msgstr "양식이 보이지 않나요? Claude에 추가를 다시 탭하세요. Claude에서 이미 이 커넥터가 있다고 하면 Claude의 커넥터에서 OpenKnowledge를 찾아 켜거나 연결을 탭하세요."
+
+msgid "No guests"
+msgstr "게스트 없음"
 
 msgid "No headings in {pageTarget}"
 msgstr "{pageTarget}에 제목이 없습니다"
@@ -10289,9 +10379,6 @@ msgstr "찾을 수 없음"
 
 msgid "Not great"
 msgstr "별로 좋지 않음"
-
-msgid "Not in {workspaceName}? Type their email to invite them."
-msgstr "{workspaceName}에 없나요? 초대하려면 이메일을 입력하세요."
 
 msgid "Not in sidebar"
 msgstr "사이드바에 없음"
@@ -10659,6 +10746,9 @@ msgstr "{oldName}의 사본 중 일부만 이름이 {newName}(으)로 바뀌었�
 msgid "Only some of your sessions loaded. Load them all to sign out other sessions."
 msgstr "일부 세션만 불러왔습니다. 다른 세션에서 로그아웃하려면 모든 세션을 불러오세요."
 
+msgid "Only Team workspaces have members."
+msgstr "팀 워크스페이스에만 멤버가 있습니다."
+
 msgid "Only the account that linked this folder can do that."
 msgstr "이 폴더를 연결한 계정만 할 수 있습니다."
 
@@ -10685,6 +10775,9 @@ msgstr "이 보고서에 대한 후속 연락에만 사용됩니다."
 
 msgid "Only want to leave a workspace? <0>Go to Workspaces</0>."
 msgstr "워크스페이스에서 나가기만 하시겠어요? <0>워크스페이스로 이동</0>."
+
+msgid "Only workspace members can do this."
+msgstr "워크스페이스 멤버만 할 수 있습니다."
 
 msgid "Only you can open it."
 msgstr "본인만 열 수 있습니다."
@@ -11604,6 +11697,12 @@ msgstr "{name} 살짝 엿보는 중. 쉿."
 msgid "pending"
 msgstr "대기 중"
 
+msgid "Pending guest invitations"
+msgstr "대기 중인 게스트 초대"
+
+msgid "Pending guest invitations will be canceled."
+msgstr "대기 중인 게스트 초대가 취소됩니다."
+
 msgid "Pending invite"
 msgstr "대기 중인 초대"
 
@@ -11660,6 +11759,9 @@ msgstr "현재 파일을 직접 공유받고 있고 {target}의 멤버이거나,
 
 msgid "People with files currently shared with them directly who are neither members of {target} nor Guests there who accepted an invitation to {brain}"
 msgstr "현재 파일을 직접 공유받고 있지만 {target}의 멤버도 아니고, {brain} 초대를 수락한 {target}의 게스트도 아닌 사람"
+
+msgid "People you share brains or pages with appear here."
+msgstr "브레인이나 페이지를 공유한 대상이 여기에 표시됩니다."
 
 msgid "Percolating…"
 msgstr "전파 중…"
@@ -12353,6 +12455,9 @@ msgstr "제거"
 msgid "Remove {0}"
 msgstr "{0} 제거"
 
+msgid "Remove {0} from {1}?"
+msgstr "{1}에서 {0} 님을 삭제하시겠어요?"
+
 msgid "Remove {0} from this device?"
 msgstr "이 기기에서 {0}을(를) 제거할까요?"
 
@@ -12412,6 +12517,12 @@ msgstr "{tag} 제거"
 
 msgid "Remove access"
 msgstr "액세스 제거"
+
+msgid "Remove all"
+msgstr "모두 삭제"
+
+msgid "Remove all access for {name}"
+msgstr "{name} 님의 접근 권한 모두 삭제"
 
 msgid "Remove any of {characters} from “{name}”."
 msgstr "“{name}”에서 {characters} 문자를 삭제하세요."
@@ -12535,6 +12646,9 @@ msgstr "제거 중"
 
 msgid "Removing OpenKnowledge files…"
 msgstr "OpenKnowledge 파일 제거 중…"
+
+msgid "Removing…"
+msgstr "삭제 중…"
 
 msgid "Rename"
 msgstr "이름 변경"
@@ -12976,6 +13090,9 @@ msgstr "보고서 검토"
 
 msgid "Role"
 msgstr "역할"
+
+msgid "Role for {email}"
+msgstr "{email}의 역할"
 
 msgid "Role for {name}"
 msgstr "{name}의 역할"
@@ -13586,6 +13703,18 @@ msgstr "공유됨"
 msgid "Shared {when}"
 msgstr "{when} 공유됨"
 
+msgid "Shared access"
+msgstr "공유 권한"
+
+msgid "Shared brain"
+msgstr "공유된 브레인"
+
+msgid "Shared brains"
+msgstr "공유된 브레인"
+
+msgid "Shared brains and pages will appear here."
+msgstr "공유된 브레인과 페이지가 여기에 표시됩니다."
+
 msgid "Shared by {inviter} · {workspace}"
 msgstr "{inviter} 님이 공유함 · {workspace}"
 
@@ -13600,6 +13729,12 @@ msgstr "직접 공유됨"
 
 msgid "Shared files"
 msgstr "공유된 파일"
+
+msgid "Shared page"
+msgstr "공유된 페이지"
+
+msgid "Shared pages"
+msgstr "공유된 페이지"
 
 msgid "Shared with {name}"
 msgstr "{name}에게 공유했습니다"
@@ -14610,6 +14745,12 @@ msgstr "연간으로 전환"
 
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "이 페이지를 PDF로 내보내려면 비주얼 편집기로 전환하세요."
+
+msgid "Switch to Viewer"
+msgstr "뷰어로 전환"
+
+msgid "Switch to Viewer in {0}?"
+msgstr "{0}에서 뷰어로 전환하시겠어요?"
 
 msgid "Switch to Viewer in another brain or upgrade to accept."
 msgstr "수락하려면 다른 브레인에서 뷰어로 전환하거나 요금제를 업그레이드하세요."
@@ -16020,6 +16161,9 @@ msgstr "이 브레인은 이 컴퓨터에만 있습니다. 클라우드 워크�
 msgid "This brain is open in another app"
 msgstr "이 브레인이 다른 앱에서 열려 있습니다"
 
+msgid "This brain is read-only. Contact the workspace owner to restore editing."
+msgstr "이 브레인은 읽기 전용입니다. 편집 권한을 복구하려면 워크스페이스 소유자에게 문의하세요."
+
 msgid "This brain is running an older version of OpenKnowledge. Until it restarts with this app's version, search can't match page contents, comments are unavailable, and link previews show no tags or excerpts."
 msgstr "이 브레인은 오래된 OpenKnowledge 버전을 실행 중입니다. 이 앱의 버전으로 다시 시작할 때까지 검색에서 페이지 내용을 찾을 수 없고, 댓글을 사용할 수 없으며, 링크 미리보기에 태그나 발췌문이 표시되지 않습니다."
 
@@ -16696,12 +16840,6 @@ msgstr "이 사람은 워크스페이스를 통해 접근 권한이 있으며, �
 msgid "This person is already a member of this workspace and can't be invited by email. Try again once the member list loads."
 msgstr "이 사용자는 이미 이 워크스페이스의 멤버라 이메일로 초대할 수 없습니다. 멤버 목록이 로드되면 다시 시도하세요."
 
-msgid "This Personal workspace is just for you. To share a brain with others, create a Team workspace and move the brain there."
-msgstr "이 개인 워크스페이스는 나만 사용합니다. 브레인을 다른 사람과 공유하려면 팀 워크스페이스를 만들고 브레인을 그곳으로 옮기세요."
-
-msgid "This Personal workspace is just for you. To share a brain with others, move it to a Team workspace from the brain's settings."
-msgstr "이 개인 워크스페이스는 나만 사용합니다. 브레인을 다른 사람과 공유하려면 브레인 설정에서 팀 워크스페이스로 옮기세요."
-
 msgid "This plan can't be bought on this deployment."
 msgstr "이 배포 환경에서는 이 요금제를 구매할 수 없습니다."
 
@@ -16981,6 +17119,9 @@ msgstr "이 워크스페이스에는 무료 요금제가 없어 {offered} 체험
 msgid "This workspace has reached a limit of its plan."
 msgstr "이 워크스페이스는 요금제의 한도에 도달했습니다."
 
+msgid "This workspace has reached its guest limit."
+msgstr "이 워크스페이스의 게스트 수가 한도에 도달했습니다."
+
 msgid "This workspace has reached its plan limit of {maximum, plural, one {# brain} other {# brains}}."
 msgstr "이 워크스페이스는 요금제의 브레인 한도({maximum, plural, other {#}}개)에 도달했습니다."
 
@@ -17028,6 +17169,9 @@ msgstr "구독이 생길 때까지 이 워크스페이스는 읽기 전용입니
 
 msgid "This workspace is read-only until it has a subscription. Add a card in Billing to edit."
 msgstr "구독이 생길 때까지 이 워크스페이스는 읽기 전용입니다. 편집하려면 결제에서 카드를 추가하세요."
+
+msgid "This workspace is read-only."
+msgstr "이 워크스페이스는 읽기 전용입니다."
 
 msgid "This workspace is read-only. Contact the workspace owner."
 msgstr "이 워크스페이스는 읽기 전용입니다. 워크스페이스 소유자에게 문의하세요."
@@ -17530,6 +17674,9 @@ msgstr "알 수 없는 날짜"
 
 msgid "Unknown error"
 msgstr "알 수 없는 오류"
+
+msgid "Unknown role"
+msgstr "알 수 없는 역할"
 
 msgid "Unknown setting"
 msgstr "알 수 없는 설정"
@@ -18302,9 +18449,6 @@ msgstr "OpenKnowledge가 마지막으로 확인했을 때 이 폴더를 읽을 �
 msgid "When OpenKnowledge last looked, this brain's folder wasn't at this location. It may have been moved, renamed or deleted, its drive may not be connected, or a different folder may be there now. Nothing syncs, and nothing is deleted in the cloud."
 msgstr "OpenKnowledge가 마지막으로 확인했을 때 이 브레인의 폴더가 이 위치에 없었습니다. 폴더가 이동, 이름 변경 또는 삭제되었거나, 드라이브가 연결되어 있지 않거나, 지금은 다른 폴더가 그 자리에 있을 수 있습니다. 아무것도 동기화되지 않으며 클라우드에서 아무것도 삭제되지 않습니다."
 
-msgid "When someone shares a page with you here, it will show up on this page."
-msgstr "누군가 여기에서 나와 페이지를 공유하면 이 페이지에 표시됩니다."
-
 msgid "When you tick Detailed diagnostics in Report a bug. If a tab crashes, a short health note, such as memory use, may be sent with the browser's crash notice."
 msgstr "버그 신고에서 상세 진단을 선택하면 전송됩니다. 탭이 비정상 종료되면 메모리 사용량 같은 짧은 상태 메모가 브라우저의 비정상 종료 알림과 함께 전송될 수 있습니다."
 
@@ -18519,6 +18663,9 @@ msgstr "이미 개인 워크스페이스가 있습니다."
 
 msgid "You and the cloud both changed this file"
 msgstr "사용자와 클라우드가 모두 이 파일을 변경했습니다"
+
+msgid "You and your agents will lose edit access."
+msgstr "나와 내 에이전트가 편집 권한을 잃게 됩니다."
 
 msgid "You appear to be offline. Check your connection and try again."
 msgstr "오프라인 상태인 것 같습니다. 연결 상태를 확인하고 다시 시도하세요."
@@ -18775,6 +18922,9 @@ msgstr "워크스페이스에 참여했습니다. 다시 확인하거나 나중�
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "{workspaceName}의 멤버로서 편집자 접근 권한은 유지됩니다."
 
+msgid "You keep separately shared pages."
+msgstr "별도로 공유된 페이지에는 계속 접근할 수 있습니다."
+
 msgid "You leave {0}. Its members can invite you back."
 msgstr "{0}에서 나갑니다. 해당 멤버가 다시 초대할 수 있습니다."
 
@@ -18832,8 +18982,8 @@ msgstr "접근 권한을 잃게 됩니다."
 msgid "You'll lose access to its brains."
 msgstr "해당 브레인에 대한 액세스 권한을 잃게 됩니다."
 
-msgid "You'll lose access to the files shared with you there."
-msgstr "그곳에서 나와 공유된 파일에 더 이상 액세스할 수 없습니다."
+msgid "You'll lose access to the brains and pages shared with you there."
+msgstr "해당 워크스페이스에서 나에게 공유된 브레인과 페이지에 더 이상 접근할 수 없습니다."
 
 msgid "You'll need to sign in again from the CLI."
 msgstr "CLI에서 다시 로그인해야 합니다."
@@ -18852,6 +19002,9 @@ msgstr "{brainName}을(를) 읽기만 할 수 있습니다. 소유자나 편집�
 
 msgid "You'll stop managing members and workspace settings. Invitations you sent that a member couldn't send are canceled. Only an Owner or Admin can make you an Admin again."
 msgstr "멤버와 워크스페이스 설정을 더 이상 관리할 수 없습니다. 내가 보낸 초대 중 멤버가 보낼 수 없는 초대는 취소됩니다. 소유자나 관리자만 나를 다시 관리자로 지정할 수 있습니다."
+
+msgid "You're a guest in {name}."
+msgstr "{name}에 게스트로 참여하고 있습니다."
 
 msgid "You're a guest in {name}. You see only what's shared with you."
 msgstr "{name}의 게스트입니다. 나와 공유된 항목만 볼 수 있습니다."

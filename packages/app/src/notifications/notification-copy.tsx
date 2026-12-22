@@ -76,6 +76,7 @@ function notificationSubjectTitle(entry: InboxEntry): NotificationName | null {
 const TITLED_SENTENCES: Readonly<Record<string, MessageDescriptor>> = {
   comment_mention: msg({ message: '{actors} mentioned you in {title}' }),
   comment_reply: msg({ message: '{actors} replied in {title}' }),
+  brain_role_changed: msg({ message: '{actors} changed your role in {title}' }),
   membership_added: msg({ message: '{actors} added you to {title}' }),
   document_shared: msg({ message: '{actors} shared {title} with you' }),
 };

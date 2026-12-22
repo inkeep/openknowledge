@@ -179,7 +179,7 @@ export function BrainTrashSection({ unavailable }: BrainTrashSectionProps) {
     return unavailable({ retry: () => void trash.refetch() });
   if (trash.data === undefined) return <BrainTrashPlaceholder />;
   const { retentionDays } = trash.data;
-  const offersChanges = allows('brains.trash.restore') && allows('brains.trash.delete');
+  const offersChanges = allows('brains.trash.restore') || allows('brains.trash.delete');
   const entries = shownEntries(
     trash.data.items.filter(
       (entry) => entry.kind === 'unreadable' || !restoring.includes(entry.id),
@@ -335,6 +335,7 @@ function TrashRow({
   const { t, i18n } = useLingui();
   const { entry, name, folder, kind } = shown;
   const Icon = KIND_ICONS[kind];
+  const allows = useBrainTrashChanges();
   const restore = useRestore(shown, removalFocus.rowReturns);
   const kindLabels: Record<ShownKind, string> = {
     folder: t`Folder`,
@@ -400,49 +401,53 @@ function TrashRow({
           className="py-1.5 pe-2 text-end"
         >
           <div className="inline-flex items-center gap-1">
-            <Tooltip>
-              <TooltipTrigger
-                aria-label={t`Restore ${name}`}
-                render={
-                  <Button
-                    ref={removalFocus.returnRef(entry.id)}
-                    variant="ghost"
-                    size="icon-sm"
-                    disabled={restore.isPending}
-                    focusableWhenDisabled
-                    onClick={(event) => {
-                      if (event.detail > 1) return;
-                      restore.mutate({ entryId: entry.id });
-                    }}
-                  />
-                }
-              >
-                <RotateCcwIcon aria-hidden="true" />
-              </TooltipTrigger>
-              <TooltipContent>
-                <Trans>Restore</Trans>
-              </TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger
-                aria-label={t`Permanently delete ${name}`}
-                render={
-                  <Button
-                    ref={deleteRef}
-                    variant="ghost"
-                    size="icon-sm"
-                    disabled={restore.isPending}
-                    focusableWhenDisabled
-                    onClick={onDelete}
-                  />
-                }
-              >
-                <Trash2Icon aria-hidden="true" />
-              </TooltipTrigger>
-              <TooltipContent>
-                <Trans>Permanently delete</Trans>
-              </TooltipContent>
-            </Tooltip>
+            {allows('brains.trash.restore') && (
+              <Tooltip>
+                <TooltipTrigger
+                  aria-label={t`Restore ${name}`}
+                  render={
+                    <Button
+                      ref={removalFocus.returnRef(entry.id)}
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={restore.isPending}
+                      focusableWhenDisabled
+                      onClick={(event) => {
+                        if (event.detail > 1) return;
+                        restore.mutate({ entryId: entry.id });
+                      }}
+                    />
+                  }
+                >
+                  <RotateCcwIcon aria-hidden="true" />
+                </TooltipTrigger>
+                <TooltipContent>
+                  <Trans>Restore</Trans>
+                </TooltipContent>
+              </Tooltip>
+            )}
+            {allows('brains.trash.delete') && (
+              <Tooltip>
+                <TooltipTrigger
+                  aria-label={t`Permanently delete ${name}`}
+                  render={
+                    <Button
+                      ref={deleteRef}
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={restore.isPending}
+                      focusableWhenDisabled
+                      onClick={onDelete}
+                    />
+                  }
+                >
+                  <Trash2Icon aria-hidden="true" />
+                </TooltipTrigger>
+                <TooltipContent>
+                  <Trans>Permanently delete</Trans>
+                </TooltipContent>
+              </Tooltip>
+            )}
           </div>
         </TableCell>
       ) : null}

@@ -1,4 +1,5 @@
 import { workspaceSettingsPathById } from '@inkeep/openknowledge-core/notifications-api';
+import { can, operationAction, readBrainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useRouter } from '@tanstack/react-router';
@@ -10,6 +11,13 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { MembershipPendingNotice } from '@/components/MembershipPendingNotice';
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/base-dialog';
 import { currentRoute, pushRouteClosingSettings } from '@/lib/app-route';
 import {
   brainCapabilities,
@@ -56,6 +64,7 @@ import type { BillingArrival } from '@/settings/sections/billing-view';
 import { PersonalWorkspaceMembersSection } from '@/settings/sections/PersonalWorkspaceMembersSection';
 import { WorkspaceBillingSection } from '@/settings/sections/WorkspaceBillingSection';
 import { WorkspaceGeneralSection } from '@/settings/sections/WorkspaceGeneralSection';
+import { WorkspaceGuestsSection } from '@/settings/sections/WorkspaceGuestsSection';
 import {
   WorkspaceMemberDirectorySection,
   WorkspaceMembersSection,
@@ -81,6 +90,7 @@ import {
   useRequestedBrainSettings,
 } from './brain-settings-navigation';
 import { isPlainActivation, requestArrivalFocus, switchToBrain } from './brain-switch';
+import { usePresentedBrainAccessAt } from './file-access';
 import { landAfterLeaving } from './land-after-leaving';
 import { SettingsNoAccess } from './SettingsNoAccess';
 import { SettingsPageHeading } from './SettingsPageHeading';
@@ -107,6 +117,7 @@ import {
   settingsGroups,
   settingsSectionAccess,
   WORKSPACE_BILLING_SECTION,
+  WORKSPACE_GUESTS_SECTION,
   workspaceSettingsLanding,
 } from './settings-sections';
 import { shellQueries, shellSettingsWriteHost, useSignedInAccount } from './shell-data';
@@ -193,7 +204,7 @@ const BRAIN_SCREEN_SECTIONS = {
       workspaceAlias={screen.workspace.alias}
       deleted={screen.toWorkspace}
       moved={screen.toBrain}
-      peopleLink={screen.workspace.kind === 'team' ? screen.peopleLink : null}
+      peopleLink={screen.peopleReadable ? screen.peopleLink : null}
       settingUp={screen.settingUp}
     />
   ),
@@ -211,12 +222,23 @@ const BRAIN_SCREEN_SECTIONS = {
     !screen.peopleReadable || screen.workspace.kind === undefined ? (
       screen.toGeneral()
     ) : screen.workspace.kind === 'personal' ? (
-      <BrainSharedFilesSection
-        host={screen.host}
-        scope={screen.scope}
-        workspace={{ kind: 'personal' }}
-        fileLink={screen.fileLink}
-      />
+      <>
+        <BrainPeopleSection
+          personal
+          host={screen.host}
+          scope={screen.scope}
+          workspaceName={screen.workspace.name}
+          unavailable={screen.unavailable}
+          lostAccess={screen.toWorkspace}
+          fileLink={screen.fileLink}
+        />
+        <BrainSharedFilesSection
+          host={screen.host}
+          scope={screen.scope}
+          workspace={{ kind: 'personal' }}
+          fileLink={screen.fileLink}
+        />
+      </>
     ) : (
       <BrainPeopleSection
         host={screen.host}
@@ -534,6 +556,15 @@ function WorkspaceScreenContent({
   entry: WorkspaceEntry;
   section: SettingsSection;
 } & BillingArrivalRoute) {
+  if (section.id === WORKSPACE_GUESTS_SECTION.id)
+    return (
+      <WorkspaceGuestsSection
+        key={workspace.workspaceId}
+        host={shellSettingsWriteHost(accountId)}
+        scope={{ accountId, workspaceId: workspace.workspaceId, layer: 'workspace' }}
+        workspaceName={workspace.name}
+      />
+    );
   return section.id === SETTINGS_MEMBERS_SECTION ? (
     <WorkspaceMembersScreen accountId={accountId} workspace={workspace} entry={entry} />
   ) : section.id === WORKSPACE_BILLING_SECTION.id ? (
@@ -1104,7 +1135,53 @@ function CloudBrainSettingsDialogSections({
   );
 }
 
+function CloseGuestSettings({ path }: { path: string }) {
+  const router = useRouter();
+  useLayoutEffect(() => closeBrainSettings(router, path), [router, path]);
+  return null;
+}
+
 export function CloudBrainSettingsDialog({
+  workspace,
+  brain,
+}: {
+  workspace: string;
+  brain: string;
+}) {
+  const path = shellBrainPath(workspace, brain);
+  const shown = usePresentedBrainAccessAt(path);
+  const router = useRouter();
+  const requested = useRequestedBrainSettings(path);
+  if (shown?.kind !== 'member' || shown.brain.workspaceStanding === 'member')
+    return <MemberBrainSettingsDialog workspace={workspace} brain={brain} />;
+  if (requested === null) return null;
+  if (
+    requested !== 'trash' ||
+    !can(readBrainCapabilities(shown.brain.capabilities), operationAction('brains.trash.restore'))
+  )
+    return <CloseGuestSettings path={path} />;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) closeBrainSettings(router, path);
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            <Trans>Trash</Trans>
+          </DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <BrainTrashSection unavailable={SectionUnavailable} />
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function MemberBrainSettingsDialog({
   workspace,
   brain: brainAlias,
 }: {

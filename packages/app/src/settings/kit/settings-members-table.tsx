@@ -66,9 +66,11 @@ export function SettingsMembersTableActionsHead() {
 export function SettingsMembersTablePerson({
   member,
   deactivated = false,
+  standing,
 }: {
   readonly member: SettingsMember;
   readonly deactivated?: boolean;
+  readonly standing?: 'member' | 'guest';
 }) {
   const accountId = use(MembersTableViewerContext);
   if (accountId === null)
@@ -95,6 +97,10 @@ export function SettingsMembersTablePerson({
           ) : member.id === accountId ? (
             <Badge variant="gray" size="sm">
               <Trans>You</Trans>
+            </Badge>
+          ) : standing ? (
+            <Badge variant="gray" size="sm">
+              {standing === 'guest' ? <Trans>Guest</Trans> : <Trans>Member</Trans>}
             </Badge>
           ) : null
         }

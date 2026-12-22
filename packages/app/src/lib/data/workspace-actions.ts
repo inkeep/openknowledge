@@ -168,7 +168,7 @@ export function workspaceDeletionOptions(
     networkMode: 'offlineFirst',
     retry: false,
     meta: {
-      staleReads: workspaceReads(scope.accountId),
+      staleReads: [...workspaceReads(scope.accountId), keys.discoveredBrains()],
       failureReads: () => [...workspaceReads(scope.accountId), keys.brains(scope.workspaceId)],
     },
     mutationFn: async (confirmation, { client }) => {
@@ -778,7 +778,11 @@ export function workspaceLeaveOptions(
 ): UseMutationOptions<readonly WorkspaceEntry[], Error, readonly BrainHandover[]> {
   const keys = settingsKeys(scope.accountId);
   const listKey = workspaceListReadOptions(host, scope).queryKey;
-  const listReads = [...workspaceReads(scope.accountId), keys.brains(scope.workspaceId)];
+  const listReads = [
+    ...workspaceReads(scope.accountId),
+    keys.brains(scope.workspaceId),
+    keys.discoveredBrains(),
+  ];
   return {
     mutationKey: ['ok-workspace-action', 'workspaces.leave', scope.accountId, scope.workspaceId],
     networkMode: 'offlineFirst',

@@ -287,7 +287,12 @@ test.each(['already ready', 'poll', 'resume'] as const)(
 
 async function startNoteMove(source: Awaited<ReturnType<typeof sourceWindow>>) {
   const { shell } = source;
-  const record = cloudBrainAnswer({ brainId: BRAIN_ID, workspaceId: 'wsp_acme', alias: 'notes' });
+  const [workspace] = READY_PREVIEW.workspaces;
+  const record = {
+    ...cloudBrainAnswer({ brainId: BRAIN_ID, workspaceId: workspace.workspaceId, alias: 'notes' }),
+    workspaceAlias: workspace.alias,
+    workspaceName: workspace.name,
+  };
   answerAsAnEmptyCloudBrain(shell.endpoint);
   for (const operation of [
     'workspaces.get',

@@ -85,6 +85,8 @@ interface Invitee {
   readonly failure: string | null;
 }
 
+export type InitialInvitee = Pick<Invitee, 'email' | 'brains'>;
+
 type InviteeStanding =
   | { readonly kind: 'unknown' }
   | { readonly kind: 'invitable' }
@@ -138,6 +140,7 @@ export function WorkspaceInviteForm({
   roster,
   ownEmail,
   returningEmail,
+  initialInvitee,
   finalFocus,
   sent,
   failed,
@@ -148,6 +151,7 @@ export function WorkspaceInviteForm({
   readonly roster: InviteRoster;
   readonly ownEmail: string | null;
   readonly returningEmail: string | null;
+  readonly initialInvitee?: InitialInvitee;
   readonly finalFocus: () => HTMLElement | null | true;
   readonly sent: () => void;
   readonly failed: () => void;
@@ -162,7 +166,11 @@ export function WorkspaceInviteForm({
   const goneId = useId();
   const ownDomain = managesMembers || ownEmail === null ? null : emailDomain(ownEmail);
   const [invitees, setInvitees] = useState<readonly Invitee[]>(() =>
-    returningEmail === null ? [] : [newInvitee(returningEmail)],
+    returningEmail === null
+      ? initialInvitee
+        ? [{ ...newInvitee(initialInvitee.email), brains: initialInvitee.brains }]
+        : []
+      : [newInvitee(returningEmail)],
   );
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);

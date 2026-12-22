@@ -63,6 +63,7 @@ export type InvitationView =
     }
   | {
       readonly kind: 'pending';
+      readonly accountId: string;
       readonly preview: InvitationPreview;
       readonly detail: InvitationDetail;
       readonly account: InvitationAccount;
@@ -245,7 +246,7 @@ export function classifyInvitationView(reads: InvitationReads, now: number): Inv
     workspaceCount: workspaces.status === 'fulfilled' ? workspaces.value.items.length : 0,
     name: accountRead.value.name,
   });
-  return { kind: 'pending', preview, detail, account, person };
+  return { kind: 'pending', accountId: accountRead.value.id, preview, detail, account, person };
 }
 
 export function personAskedAbout({

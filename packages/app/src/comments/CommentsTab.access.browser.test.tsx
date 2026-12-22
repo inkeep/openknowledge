@@ -66,6 +66,7 @@ const unavailable = 'Comments aren’t available with your current access.';
 let permissionFailure: (() => Response | Promise<never>) | null;
 let role: BrainRole;
 let workspaceReadOnly: boolean;
+let workspaceStanding: 'member' | 'guest';
 let requests: Array<{ url: URL; namedAccount: string | null }>;
 
 beforeEach(() => {
@@ -92,6 +93,7 @@ beforeEach(() => {
   window.history.pushState(null, '', `${BRAIN_PATH}/notes`);
   role = 'editor';
   workspaceReadOnly = false;
+  workspaceStanding = 'member';
   permissionFailure = null;
   requests = [];
   vi.stubGlobal(
@@ -110,7 +112,7 @@ beforeEach(() => {
         workspaceId: 'workspace',
         workspaceAlias: 'workspace',
         workspaceName: 'Workspace',
-        workspaceStanding: 'member' as const,
+        workspaceStanding,
         name: 'Notes',
         alias: 'notes',
         description: '',
@@ -121,7 +123,12 @@ beforeEach(() => {
         audience: 'restricted',
         createdAt: '2026-09-01T09:00:00.000Z',
         updatedAt: '2026-10-02T10:30:00.000Z',
-        ...brainCapabilities({ kind: 'role', standing: 'member', role, workspaceReadOnly }),
+        ...brainCapabilities({
+          kind: 'role',
+          standing: workspaceStanding,
+          role,
+          workspaceReadOnly,
+        }),
         lastOpenedAt: null,
         owners: [],
       } satisfies CloudBrain);
@@ -149,6 +156,14 @@ function renderTab(as: BrainRole) {
     </QueryClientProvider>,
   );
 }
+
+test('a Guest Editor in a read-only workspace is directed to the owner without subscription details', async () => {
+  workspaceReadOnly = true;
+  workspaceStanding = 'guest';
+  renderTab('editor');
+  await screen.findByText('This workspace is read-only. Contact the workspace owner.');
+  expect(screen.queryByText(/subscrib|billing/i)).toBeNull();
+});
 
 test('viewers see why comments are unavailable without a retry or invitation', async () => {
   renderTab('viewer');

@@ -107,9 +107,7 @@ test('a Personal workspace Members page explains that adding people needs a Team
   await screen.findByRole('heading', { name: 'Members', level: 1 });
   expect(await screen.findByText('Add people in a Team workspace')).toBeTruthy();
   expect(
-    screen.getByText(
-      'This Personal workspace is just for you. To share a brain with others, create a Team workspace and move the brain there.',
-    ),
+    screen.getByText("Invite guests from People and access in a brain's settings."),
   ).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'Move a brain' })).toBeNull();
   expect(screen.queryByRole('textbox')).toBeNull();
@@ -123,14 +121,12 @@ test('a Personal workspace Members page explains that adding people needs a Team
   await waitFor(() => expect(router.state.resolvedLocation?.href).toBe('/setup?start=team'));
 });
 
-test("a Personal workspace Members page points someone who already has a Team workspace to moving a brain from the brain's settings", async () => {
+test('a Personal workspace Members page points to invitations in the brain settings without creating another Team', async () => {
   openSettings('/sam/~/settings/members', [PERSONAL, TEAM], [PERSONAL_BRAIN]);
 
   await screen.findByRole('heading', { name: 'Members', level: 1 });
   expect(
-    await screen.findByText(
-      "This Personal workspace is just for you. To share a brain with others, move it to a Team workspace from the brain's settings.",
-    ),
+    await screen.findByText("Invite guests from People and access in a brain's settings."),
   ).toBeTruthy();
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   expect(screen.queryByRole('link', { name: 'Create a Team workspace' })).toBeNull();

@@ -102,6 +102,9 @@ msgstr "{0, plural, one {# załącznik jest gotowy do wysłania} few {# załącz
 msgid "{0, plural, one {# backlink} other {# backlinks}}"
 msgstr "{0, plural, one {# link zwrotny} few {# linki zwrotne} many {# linków zwrotnych} other {# linku zwrotnego}}"
 
+msgid "{0, plural, one {# brain} other {# brains}}"
+msgstr "{0, plural, one {# mózg} few {# mózgi} many {# mózgów} other {# mózgu}}"
+
 msgid "{0, plural, one {# doc} other {# docs}}"
 msgstr "{0, plural, one {# dokument} few {# dokumenty} many {# dokumentów} other {# dokumentu}}"
 
@@ -122,6 +125,9 @@ msgstr "{0, plural, one {# wcześniejsza wersja wczytana} few {# wcześniejsze w
 
 msgid "{0, plural, one {# page reached {name}. The rest is still on this device.} other {# pages reached {name}. The rest is still on this device.}}"
 msgstr "{0, plural, one {# strona trafiła do {name}. Reszta jest nadal na tym urządzeniu.} few {# strony trafiły do {name}. Reszta jest nadal na tym urządzeniu.} many {# stron trafiło do {name}. Reszta jest nadal na tym urządzeniu.} other {# strony trafiło do {name}. Reszta jest nadal na tym urządzeniu.}}"
+
+msgid "{0, plural, one {# page} other {# pages}}"
+msgstr "{0, plural, one {# strona} few {# strony} many {# stron} other {# strony}}"
 
 msgid "{0, plural, one {# person} other {# people}}"
 msgstr "{0, plural, one {# osoba} few {# osoby} many {# osób} other {# osoby}}"
@@ -284,6 +290,9 @@ msgstr "{actors} przyjmuje zaproszenie"
 
 msgid "{actors} added you to {title}"
 msgstr "{actors}: dodanie do {title}"
+
+msgid "{actors} changed your role in {title}"
+msgstr "{actors} zmienia Twoją rolę w {title}"
 
 msgid "{actors} invited {invitee}"
 msgstr "{actors} zaprasza {invitee}"
@@ -892,6 +901,9 @@ msgstr "{head} · {title} (+{others} więcej)"
 
 msgid "{head} · {why}"
 msgstr "{head} · {why}"
+
+msgid "{hidden, plural, one {# restricted brain hidden} other {# restricted brains hidden}}"
+msgstr "{hidden, plural, one {Ukryto # mózg z ograniczonym dostępem} few {Ukryto # mózgi z ograniczonym dostępem} many {Ukryto # mózgów z ograniczonym dostępem} other {Ukryto # mózgu z ograniczonym dostępem}}"
 
 msgid "{hidden, plural, one {and # more} other {and # more}}"
 msgstr "{hidden, plural, one {i jeszcze #} few {i jeszcze #} many {i jeszcze #} other {i jeszcze #}}"
@@ -2265,6 +2277,9 @@ msgstr "Akceptuj przychodzącą wersję dla konfliktu {0}"
 msgid "Accept their deletion"
 msgstr "Akceptuj ich usunięcie"
 
+msgid "Access changed. Review it again."
+msgstr "Dostęp się zmienił. Sprawdź go ponownie."
+
 msgid "Access changes in it are still being applied, so it can't be deleted right now. Try again in a few minutes."
 msgstr "Zmiany dostępu w nim są jeszcze wprowadzane, więc nie można go teraz usunąć. Spróbuj ponownie za kilka minut."
 
@@ -2399,6 +2414,12 @@ msgstr "Dodaj element do {keyName}"
 
 msgid "Add link"
 msgstr "Dodaj link"
+
+msgid "Add members"
+msgstr "Dodaj członków"
+
+msgid "Add members to {brainName}"
+msgstr "Dodaj członków do {brainName}"
 
 #. Cloud first-launch checkbox on macOS that turns on the menu bar icon and starts the app when the person logs in
 msgid "Add menu bar icon and start at login"
@@ -2679,8 +2700,14 @@ msgstr "allowed-tools musi być niepustym tekstem"
 msgid "Almost done. Here's what happened and what's left."
 msgstr "Prawie gotowe. Oto, co się wydarzyło i co pozostało."
 
+msgid "Already a guest."
+msgstr "Ta osoba jest już gościem."
+
 msgid "Already a member"
 msgstr "Już jest członkiem"
+
+msgid "Already a workspace member."
+msgstr "Ta osoba należy już do obszaru roboczego."
 
 msgid "Already at {assetContentPath} — reusing."
 msgstr "Już w {assetContentPath} — ponowne użycie."
@@ -2978,6 +3005,9 @@ msgstr "Poproś {inviter} o ponowne zaproszenie do {workspace}."
 
 msgid "Ask a brain Owner or Editor for edit access."
 msgstr "Poproś właściciela lub edytora mózgu o dostęp do edycji."
+
+msgid "Ask a workspace admin to invite them."
+msgstr "Poproś administratora obszaru roboczego o wysłanie zaproszenia."
 
 msgid "Ask a workspace Owner to free up a spot for you."
 msgstr "Poproś właściciela obszaru roboczego o zwolnienie dla Ciebie miejsca."
@@ -3472,6 +3502,9 @@ msgstr "Anuluj w Stripe"
 msgid "Cancel invitation"
 msgstr "Anuluj zaproszenie"
 
+msgid "Cancel invitation for {email}"
+msgstr "Anuluj zaproszenie dla {email}"
+
 msgid "Cancel plan"
 msgstr "Anuluj plan"
 
@@ -3670,6 +3703,9 @@ msgstr "Sprawdź, czy otwierasz pełny link z e-maila z zaproszeniem. Jeśli nad
 msgid "Check the Git operation or branch in this folder."
 msgstr "Sprawdź operację lub gałąź Git w tym folderze."
 
+msgid "Check the invitation list and try again."
+msgstr "Sprawdź listę zaproszeń i spróbuj ponownie."
+
 msgid "Check the latest message before saving your changes again."
 msgstr "Sprawdź najnowszą wiadomość, zanim ponownie zapiszesz swoje zmiany."
 
@@ -3693,6 +3729,9 @@ msgstr "Sprawdź, co zostanie przeniesione do obszaru roboczego {0}. Jego folder
 
 msgid "Check what moves to the cloud before you start."
 msgstr "Zanim zaczniesz, sprawdź, co zostanie przeniesione do chmury."
+
+msgid "Check your access and try again."
+msgstr "Sprawdź swoje uprawnienia i spróbuj ponownie."
 
 msgid "Check your connection and try again."
 msgstr "Sprawdź połączenie i spróbuj ponownie."
@@ -4204,6 +4243,9 @@ msgstr "Dostęp firmowy"
 
 msgid "Company access for <0>{requestedDomain}</0> is being turned on."
 msgstr "Trwa włączanie dostępu firmowego dla <0>{requestedDomain}</0>."
+
+msgid "Company emails require a paid workspace seat."
+msgstr "Firmowe adresy e-mail wymagają płatnego miejsca w obszarze roboczym."
 
 msgid "Compare to current"
 msgstr "Porównaj z bieżącą stroną"
@@ -4927,6 +4969,9 @@ msgstr "Nie udało się wyświetlić listy powłok na tym komputerze"
 msgid "Couldn't load {fileName}"
 msgstr "Nie udało się wczytać {fileName}"
 
+msgid "Couldn't load access."
+msgstr "Nie udało się wczytać uprawnień."
+
 msgid "Couldn't load account details."
 msgstr "Nie udało się wczytać danych konta."
 
@@ -4941,6 +4986,9 @@ msgstr "Nie udało się wczytać dokumentu"
 
 msgid "Couldn't load Global skills."
 msgstr "Nie udało się wczytać globalnych umiejętności."
+
+msgid "Couldn't load invitations."
+msgstr "Nie udało się wczytać zaproszeń."
 
 msgid "Couldn't load more notifications."
 msgstr "Nie udało się wczytać więcej powiadomień."
@@ -4962,6 +5010,9 @@ msgstr "Nie udało się wczytać popularnych umiejętności."
 
 msgid "Couldn't load sessions."
 msgstr "Nie udało się wczytać sesji."
+
+msgid "Couldn't load shared brains and pages."
+msgstr "Nie udało się wczytać udostępnionych mózgów i stron."
 
 msgid "Couldn't load skill pages. Try again or hide skill nodes."
 msgstr "Nie udało się wczytać stron umiejętności. Spróbuj ponownie lub ukryj węzły umiejętności."
@@ -5205,6 +5256,9 @@ msgstr "Nie udało się usunąć {name}: dostępu do jednego z mózgów tej osob
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "Nie udało się usunąć {name}. Spróbuj ponownie."
+
+msgid "Couldn't remove access. Check the guest list and try again."
+msgstr "Nie udało się odebrać dostępu. Sprawdź listę gości i spróbuj ponownie."
 
 msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
 msgstr "Nie udało się usunąć pliku blokady serwera w lokalizacji {lockPath}. Sprawdź swoje uprawnienia do pliku i jego folderu nadrzędnego, a następnie spróbuj ponownie."
@@ -6357,6 +6411,9 @@ msgctxt "access role"
 msgid "Editor"
 msgstr "Edytor"
 
+msgid "Editor access is unavailable. Keep Viewer access."
+msgstr "Rola Edytor jest niedostępna. Zachowaj rolę Czytelnik."
+
 msgid "Editor and cursor-agent"
 msgstr "Edytor i cursor-agent"
 
@@ -6962,9 +7019,6 @@ msgstr "Pliki, których zapisywanie OpenKnowledge przerwał w połowie"
 
 msgid "Files shared directly, or opened to everyone in {0}, stay shared."
 msgstr "Pliki udostępnione bezpośrednio lub otwarte dla wszystkich w {0} pozostają udostępnione."
-
-msgid "Files shared with you couldn't be loaded."
-msgstr "Nie udało się wczytać plików udostępnionych Tobie."
 
 msgid "Files sidebar"
 msgstr "Panel boczny plików"
@@ -7576,6 +7630,12 @@ msgstr "Siatka wierszy i kolumn z wierszem nagłówka."
 msgid "Guest"
 msgstr "Gość"
 
+msgid "Guest role"
+msgstr "Rola gościa"
+
+msgid "Guests"
+msgstr "Goście"
+
 msgid "Guests still see only what's shared with them."
 msgstr "Goście nadal widzą tylko to, co im udostępniono."
 
@@ -8111,17 +8171,26 @@ msgstr "Zaproszenia"
 msgid "Invite"
 msgstr "Zaproś"
 
+msgid "Invite a guest"
+msgstr "Zaproś gościa"
+
+msgid "Invite a guest to {0}"
+msgstr "Zaproś gościa do {0}"
+
 msgid "Invite again"
 msgstr "Zaproś ponownie"
+
+msgid "Invite as member"
+msgstr "Zaproś jako członka"
 
 msgid "Invite colleagues with an <0>@{memberDomain}</0> email address."
 msgstr "Zaproś współpracowników z adresem e-mail <0>@{memberDomain}</0>."
 
+msgid "Invite guests from People and access in a brain's settings."
+msgstr "Zaproś gości w sekcji Osoby i dostęp w ustawieniach mózgu."
+
 msgid "Invite people"
 msgstr "Zaproś osoby"
-
-msgid "Invite people to {brainName}"
-msgstr "Zaproś osoby do {brainName}"
 
 msgid "Invite people to {teamName}. Everyone you invite joins as a member."
 msgstr "Zaproś osoby do {teamName}. Każda zaproszona osoba dołącza jako członek."
@@ -8561,6 +8630,9 @@ msgstr "Foldery synchronizują się dalej po zamknięciu aplikacji, a OpenKnowle
 msgid "Keeps folders syncing after you close the app, and starts OpenKnowledge in the system tray when you log in."
 msgstr "Foldery synchronizują się dalej po zamknięciu aplikacji, a OpenKnowledge uruchamia się w zasobniku systemowym po zalogowaniu."
 
+msgid "Keeps shared pages."
+msgstr "Zachowuje dostęp do udostępnionych stron."
+
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "Zachowano zarówno Twoją kopię, jak i wersję z chmury pliku {path}"
 
@@ -8685,6 +8757,9 @@ msgstr "Dowiedz się więcej o umiejętności"
 
 msgid "Leave"
 msgstr "Opuść"
+
+msgid "Leave {0}?"
+msgstr "Opuścić {0}?"
 
 msgid "Leave {brainName}?"
 msgstr "Opuścić {brainName}?"
@@ -8976,6 +9051,9 @@ msgstr "Tracą dostęp do tych plików"
 
 msgid "Loses access"
 msgstr "Tracą dostęp"
+
+msgid "Loses brain access."
+msgstr "Traci dostęp do mózgu."
 
 msgid "Lost connection to {name}."
 msgstr "Utracono połączenie z {name}."
@@ -9574,6 +9652,12 @@ msgstr "Zastanawiam się…"
 msgid "Muted section heading."
 msgstr "Przygaszony nagłówek sekcji."
 
+msgid "My access · {role}"
+msgstr "Mój dostęp · {role}"
+
+msgid "My access to {name}"
+msgstr "Mój dostęp do {name}"
+
 msgid "My legs are imaginary."
 msgstr "Moje nogi są wyimaginowane."
 
@@ -9748,6 +9832,9 @@ msgstr "Zapisano nowych właścicieli dla: {brains}. Zamknięcie tego okna nie c
 
 msgid "New people at <0>{domain}</0> will need an invitation to join. No one is removed. Members' pending invitations to <1>{domain}</1> are canceled."
 msgstr "Nowe osoby z domeny <0>{domain}</0> będą potrzebować zaproszenia, aby dołączyć. Nikt nie zostanie usunięty. Oczekujące zaproszenia wysłane przez członków do domeny <1>{domain}</1> zostaną anulowane."
+
+msgid "New people join {workspaceName} as members."
+msgstr "Nowe osoby dołączą do {workspaceName} jako członkowie."
 
 msgid "New property name"
 msgstr "Nowa nazwa właściwości"
@@ -9991,6 +10078,9 @@ msgstr "Nie wybrano folderu. Użyj przycisku Przeglądaj, aby wybrać folder."
 
 msgid "No form? Tap Add to Claude again. If Claude says you already have this connector, find OpenKnowledge in Claude's connectors and turn it on or tap Connect."
 msgstr "Brak formularza? Stuknij ponownie Dodaj do Claude. Jeśli Claude informuje, że masz już ten łącznik, znajdź OpenKnowledge w łącznikach Claude i włącz go albo stuknij Połącz."
+
+msgid "No guests"
+msgstr "Brak gości"
 
 msgid "No headings in {pageTarget}"
 msgstr "Brak nagłówków w {pageTarget}"
@@ -10289,9 +10379,6 @@ msgstr "Nie znaleziono"
 
 msgid "Not great"
 msgstr "Nie najlepiej"
-
-msgid "Not in {workspaceName}? Type their email to invite them."
-msgstr "Nie ma tej osoby w {workspaceName}? Wpisz jej adres e-mail, aby ją zaprosić."
 
 msgid "Not in sidebar"
 msgstr "Poza paskiem bocznym"
@@ -10659,6 +10746,9 @@ msgstr "Tylko niektóre kopie {oldName} mają teraz nazwę {newName}. Pozostałe
 msgid "Only some of your sessions loaded. Load them all to sign out other sessions."
 msgstr "Wczytano tylko część Twoich sesji. Wczytaj wszystkie, aby wylogować inne sesje."
 
+msgid "Only Team workspaces have members."
+msgstr "Tylko zespołowe obszary robocze mają członków."
+
 msgid "Only the account that linked this folder can do that."
 msgstr "Tylko konto, które połączyło ten folder, może to zrobić."
 
@@ -10685,6 +10775,9 @@ msgstr "Używany tylko do kontaktu w sprawie tego zgłoszenia."
 
 msgid "Only want to leave a workspace? <0>Go to Workspaces</0>."
 msgstr "Chcesz tylko opuścić obszar roboczy? <0>Przejdź do Obszarów roboczych</0>."
+
+msgid "Only workspace members can do this."
+msgstr "Mogą to zrobić tylko członkowie obszaru roboczego."
 
 msgid "Only you can open it."
 msgstr "Tylko Ty możesz go otwierać."
@@ -11604,6 +11697,12 @@ msgstr "Zerkam na {name}. Ciii."
 msgid "pending"
 msgstr "oczekuje"
 
+msgid "Pending guest invitations"
+msgstr "Oczekujące zaproszenia dla gości"
+
+msgid "Pending guest invitations will be canceled."
+msgstr "Oczekujące zaproszenia dla gości zostaną anulowane."
+
 msgid "Pending invite"
 msgstr "Zaproszenie oczekuje"
 
@@ -11660,6 +11759,9 @@ msgstr "Osoby, którym obecnie bezpośrednio udostępniono pliki i które są cz
 
 msgid "People with files currently shared with them directly who are neither members of {target} nor Guests there who accepted an invitation to {brain}"
 msgstr "Osoby, którym obecnie bezpośrednio udostępniono pliki i które nie są członkami {target} ani gośćmi tam, którzy przyjęli zaproszenie do {brain}"
+
+msgid "People you share brains or pages with appear here."
+msgstr "Tutaj zobaczysz osoby, którym udostępniasz mózgi lub strony."
 
 msgid "Percolating…"
 msgstr "Analizowanie…"
@@ -12353,6 +12455,9 @@ msgstr "Usuń"
 msgid "Remove {0}"
 msgstr "Usuń {0}"
 
+msgid "Remove {0} from {1}?"
+msgstr "Usunąć {0} z {1}?"
+
 msgid "Remove {0} from this device?"
 msgstr "Usunąć {0} z tego urządzenia?"
 
@@ -12412,6 +12517,12 @@ msgstr "Usuń {tag}"
 
 msgid "Remove access"
 msgstr "Usuń dostęp"
+
+msgid "Remove all"
+msgstr "Odbierz cały dostęp"
+
+msgid "Remove all access for {name}"
+msgstr "Odbierz cały dostęp osobie {name}"
 
 msgid "Remove any of {characters} from “{name}”."
 msgstr "Usuń z „{name}” znaki {characters}."
@@ -12535,6 +12646,9 @@ msgstr "Usuwanie"
 
 msgid "Removing OpenKnowledge files…"
 msgstr "Usuwanie plików OpenKnowledge…"
+
+msgid "Removing…"
+msgstr "Odbieranie dostępu…"
 
 msgid "Rename"
 msgstr "Zmień nazwę"
@@ -12976,6 +13090,9 @@ msgstr "Przejrzyj swoje zgłoszenie"
 
 msgid "Role"
 msgstr "Rola"
+
+msgid "Role for {email}"
+msgstr "Rola dla {email}"
 
 msgid "Role for {name}"
 msgstr "Rola osoby {name}"
@@ -13586,6 +13703,18 @@ msgstr "Udostępniony"
 msgid "Shared {when}"
 msgstr "Udostępniono {when}"
 
+msgid "Shared access"
+msgstr "Udostępniony dostęp"
+
+msgid "Shared brain"
+msgstr "Udostępniony mózg"
+
+msgid "Shared brains"
+msgstr "Udostępnione mózgi"
+
+msgid "Shared brains and pages will appear here."
+msgstr "Tutaj pojawią się udostępnione mózgi i strony."
+
 msgid "Shared by {inviter} · {workspace}"
 msgstr "Udostępnione przez {inviter} · {workspace}"
 
@@ -13600,6 +13729,12 @@ msgstr "Udostępnione bezpośrednio"
 
 msgid "Shared files"
 msgstr "Udostępnione pliki"
+
+msgid "Shared page"
+msgstr "Udostępniona strona"
+
+msgid "Shared pages"
+msgstr "Udostępnione strony"
 
 msgid "Shared with {name}"
 msgstr "Udostępniono: {name}"
@@ -14610,6 +14745,12 @@ msgstr "Przejdź na rozliczenie roczne"
 
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "Przełącz na edytor wizualny, aby wyeksportować tę stronę jako PDF."
+
+msgid "Switch to Viewer"
+msgstr "Przejdź na rolę Czytelnik"
+
+msgid "Switch to Viewer in {0}?"
+msgstr "Przejść na rolę Czytelnik w {0}?"
 
 msgid "Switch to Viewer in another brain or upgrade to accept."
 msgstr "Aby przyjąć zaproszenie, przejdź na rolę Czytelnik w innym mózgu lub wybierz wyższy plan."
@@ -16020,6 +16161,9 @@ msgstr "Ten mózg jest tylko na tym komputerze. Przenieś go do obszaru roboczeg
 msgid "This brain is open in another app"
 msgstr "Ten mózg jest otwarty w innej aplikacji"
 
+msgid "This brain is read-only. Contact the workspace owner to restore editing."
+msgstr "Ten mózg jest tylko do odczytu. Aby przywrócić edycję, skontaktuj się z właścicielem obszaru roboczego."
+
 msgid "This brain is running an older version of OpenKnowledge. Until it restarts with this app's version, search can't match page contents, comments are unavailable, and link previews show no tags or excerpts."
 msgstr "Ten mózg uruchamia starszą wersję OpenKnowledge. Dopóki nie zostanie uruchomiony ponownie z wersją tej aplikacji, wyszukiwanie nie dopasuje treści stron, komentarze są niedostępne, a podglądy linków nie pokazują tagów ani fragmentów."
 
@@ -16696,12 +16840,6 @@ msgstr "Ta osoba ma dostęp przez obszar roboczy i nie ma w tym mózgu roli, kt�
 msgid "This person is already a member of this workspace and can't be invited by email. Try again once the member list loads."
 msgstr "Ta osoba jest już członkiem tego obszaru roboczego i nie można jej zaprosić e-mailem. Spróbuj ponownie, gdy lista członków się wczyta."
 
-msgid "This Personal workspace is just for you. To share a brain with others, create a Team workspace and move the brain there."
-msgstr "Ten osobisty obszar roboczy jest tylko dla Ciebie. Aby udostępnić mózg innym, utwórz zespołowy obszar roboczy i przenieś tam mózg."
-
-msgid "This Personal workspace is just for you. To share a brain with others, move it to a Team workspace from the brain's settings."
-msgstr "Ten osobisty obszar roboczy jest tylko dla Ciebie. Aby udostępnić mózg innym, przenieś go do zespołowego obszaru roboczego w ustawieniach mózgu."
-
 msgid "This plan can't be bought on this deployment."
 msgstr "Tego planu nie można kupić w tej instalacji."
 
@@ -16981,6 +17119,9 @@ msgstr "Ten obszar roboczy nie ma bezpłatnego planu, więc nie może wrócić d
 msgid "This workspace has reached a limit of its plan."
 msgstr "Ten obszar roboczy osiągnął limit swojego planu."
 
+msgid "This workspace has reached its guest limit."
+msgstr "Osiągnięto limit gości w tym obszarze roboczym."
+
 msgid "This workspace has reached its plan limit of {maximum, plural, one {# brain} other {# brains}}."
 msgstr "Ten obszar roboczy osiągnął limit mózgów w swoim planie ({maximum, plural, one {#} few {#} many {#} other {#}})."
 
@@ -17028,6 +17169,9 @@ msgstr "Ten obszar roboczy jest tylko do odczytu, dopóki nie ma subskrypcji. Do
 
 msgid "This workspace is read-only until it has a subscription. Add a card in Billing to edit."
 msgstr "Ten obszar roboczy jest tylko do odczytu, dopóki nie ma subskrypcji. Dodaj kartę w Rozliczeniach, aby edytować."
+
+msgid "This workspace is read-only."
+msgstr "Ten obszar roboczy jest tylko do odczytu."
 
 msgid "This workspace is read-only. Contact the workspace owner."
 msgstr "Ten obszar roboczy jest tylko do odczytu. Skontaktuj się z jego właścicielem."
@@ -17530,6 +17674,9 @@ msgstr "Nieznana data"
 
 msgid "Unknown error"
 msgstr "Nieznany błąd"
+
+msgid "Unknown role"
+msgstr "Nieznana rola"
 
 msgid "Unknown setting"
 msgstr "Nieznane ustawienie"
@@ -18302,9 +18449,6 @@ msgstr "Gdy OpenKnowledge sprawdzał ostatnio, nie mógł odczytać tego folderu
 msgid "When OpenKnowledge last looked, this brain's folder wasn't at this location. It may have been moved, renamed or deleted, its drive may not be connected, or a different folder may be there now. Nothing syncs, and nothing is deleted in the cloud."
 msgstr "Gdy OpenKnowledge sprawdzał ostatnio, folderu tego mózgu nie było w tej lokalizacji. Mógł zostać przeniesiony, przemianowany lub usunięty, jego dysk może nie być podłączony albo może tam teraz być inny folder. Nic się nie synchronizuje i nic nie jest usuwane w chmurze."
 
-msgid "When someone shares a page with you here, it will show up on this page."
-msgstr "Gdy ktoś udostępni Ci tutaj stronę, pojawi się ona na tej stronie."
-
 msgid "When you tick Detailed diagnostics in Report a bug. If a tab crashes, a short health note, such as memory use, may be sent with the browser's crash notice."
 msgstr "Gdy zaznaczysz Szczegółowa diagnostyka w Zgłoś błąd. Jeśli karta ulegnie awarii, wraz z powiadomieniem przeglądarki o awarii może zostać wysłana krótka notatka o stanie, na przykład o użyciu pamięci."
 
@@ -18519,6 +18663,9 @@ msgstr "Masz już osobisty obszar roboczy."
 
 msgid "You and the cloud both changed this file"
 msgstr "Ten plik został zmieniony zarówno przez Ciebie, jak i w chmurze"
+
+msgid "You and your agents will lose edit access."
+msgstr "Ty i Twoi agenci stracicie możliwość edycji."
 
 msgid "You appear to be offline. Check your connection and try again."
 msgstr "Wygląda na to, że jesteś offline. Sprawdź połączenie i spróbuj ponownie."
@@ -18775,6 +18922,9 @@ msgstr "Dołączono do obszaru roboczego. Sprawdź ponownie lub wróć później
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "Zachowujesz dostęp edytora jako członek {workspaceName}."
 
+msgid "You keep separately shared pages."
+msgstr "Zachowasz dostęp do stron udostępnionych oddzielnie."
+
 msgid "You leave {0}. Its members can invite you back."
 msgstr "Opuszczasz {0}. Jego członkowie mogą zaprosić Cię ponownie."
 
@@ -18832,8 +18982,8 @@ msgstr "Utracisz dostęp."
 msgid "You'll lose access to its brains."
 msgstr "Stracisz dostęp do jego mózgów."
 
-msgid "You'll lose access to the files shared with you there."
-msgstr "Stracisz dostęp do plików udostępnionych Ci w tym miejscu."
+msgid "You'll lose access to the brains and pages shared with you there."
+msgstr "Stracisz dostęp do udostępnionych Ci tam mózgów i stron."
 
 msgid "You'll need to sign in again from the CLI."
 msgstr "Trzeba będzie ponownie zalogować się z CLI."
@@ -18852,6 +19002,9 @@ msgstr "Będziesz mieć tylko dostęp do odczytu mózgu {brainName}. Tylko Wła�
 
 msgid "You'll stop managing members and workspace settings. Invitations you sent that a member couldn't send are canceled. Only an Owner or Admin can make you an Admin again."
 msgstr "Przestaniesz zarządzać członkami i ustawieniami obszaru roboczego. Wysłane przez Ciebie zaproszenia, których członek nie mógłby wysłać, zostaną anulowane. Tylko Właściciel lub Administrator może ponownie uczynić Cię Administratorem."
+
+msgid "You're a guest in {name}."
+msgstr "Jesteś gościem w {name}."
 
 msgid "You're a guest in {name}. You see only what's shared with you."
 msgstr "Jesteś gościem w {name}. Widzisz tylko to, co Ci udostępniono."

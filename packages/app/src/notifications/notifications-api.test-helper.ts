@@ -167,6 +167,7 @@ function eventNameOf(spec: InboxRowSpec): NotificationItem['eventName'] {
     case 'document':
       return 'document_shared';
     case 'brain':
+      return spec.eventName === 'brain_role_changed' ? 'brain_role_changed' : 'membership_added';
     case 'workspace':
       return 'membership_added';
     case 'member':

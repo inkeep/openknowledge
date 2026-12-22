@@ -3606,7 +3606,7 @@ describe('managing brain roles from Share', () => {
     ).toBeNull();
   });
 
-  test('in a personal workspace, From the brain has no Manage link', async () => {
+  test('a Personal workspace links Share to the same People and access screen', async () => {
     await renderShareInShell(
       fakeShareApi({
         role: 'owner',
@@ -3619,7 +3619,10 @@ describe('managing brain roles from Share', () => {
     const dialog = await openDialog();
     await waitFor(() => expect(linkAudience(dialog)).toBe('Only you can open this link'));
     expect(within(dialog).getByText('From the brain')).toBeVisible();
-    expect(within(dialog).queryByRole('link', { name: 'Manage people and access' })).toBeNull();
+    expect(within(dialog).getByRole('link', { name: 'Manage people and access' })).toHaveAttribute(
+      'href',
+      `${BRAIN_PATH}/?settings=people`,
+    );
   });
 
   test.each(['restricted', 'team'] as const)(

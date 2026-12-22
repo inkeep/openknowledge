@@ -4,15 +4,31 @@ import {
   isUserMentionId,
   mentionCandidatesFilledIn,
 } from '@inkeep/openknowledge-core/comments-api';
-import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
+import {
+  classifyPublicApiError,
+  PAGE_LIMIT_MAX,
+  paginate,
+  readBrainCapabilities,
+  whyNot,
+} from '@inkeep/openknowledge-core/public-api';
+import { t } from '@lingui/core/macro';
+import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
+import { presentedBrainAccessAt } from '@/cloud-web/file-access';
 import {
   commentsAvailabilityKnown,
   commentsAvailable,
   subscribeCommentsAvailable,
 } from '@/comments/provider';
-import { brainCapabilities, isCloudHost, publicApiBrainId } from '@/lib/brain-capabilities';
+import {
+  brainCapabilities,
+  getBrowserBrainPrincipalReply,
+  isCloudHost,
+  publicApiBrainId,
+  subscribeBrowserBrain,
+} from '@/lib/brain-capabilities';
 import { subscribeBrainDirectoryScope } from '@/lib/brain-directory-scope';
+import { getBrainScope } from '@/lib/brain-scope';
 import { connectLocalApi } from '@/lib/local-api-client';
 import {
   presentedPendingBrain,
@@ -28,7 +44,11 @@ import {
   seconds,
 } from '../resource';
 import { ResourceError } from '../resource-error';
-import { readEveryoneWithBrainAccess, readWorkspaceBrainAccess } from '../settings-reads';
+import {
+  readEveryoneWithBrainAccess,
+  readPagesRestartingWhenChanged,
+  readWorkspaceBrainAccess,
+} from '../settings-reads';
 import { retryAfterOf, v1Failure } from '../sources';
 
 export const MENTION_PEOPLE_REVALIDATE_MS = seconds(60);
@@ -129,6 +149,46 @@ export function knownMentionCandidates(
   ].sort(byNameThenId);
 }
 
+export function guestMentions() {
+  const path = getBrainScope().brainPath;
+  const entry = path === null ? null : presentedBrainAccessAt(path);
+  if (entry?.kind === 'member' && entry.brain.workspaceStanding === 'guest') return true;
+  const principal = getBrowserBrainPrincipalReply();
+  return (
+    principal !== null &&
+    whyNot(readBrainCapabilities(principal.capabilities), 'share').includes(
+      'workspace_membership_required',
+    )
+  );
+}
+
+export async function readGuestMentions(
+  accountApi: Parameters<typeof readEveryoneWithBrainAccess>[0]['accountApi'],
+  brainId: string,
+  signal: AbortSignal | undefined,
+): Promise<MentionDirectory> {
+  const { items } = await readPagesRestartingWhenChanged(() =>
+    paginate((input) => accountApi.brains.mentionCandidates.list(input, { signal }), {
+      brainId,
+      limit: PAGE_LIMIT_MAX,
+    }),
+  );
+  const candidates = items
+    .filter(({ user }) => isUserMentionId(user.id))
+    .map(({ user, mentionToken }) => ({
+      userId: user.id,
+      displayName: user.name || user.email || t`Someone`,
+      email: user.email,
+      mentionToken,
+    }))
+    .sort(byNameThenId);
+  return {
+    candidates,
+    people: candidates.map(({ userId, displayName }) => ({ userId, displayName, removed: false })),
+    peopleComplete: false,
+  };
+}
+
 export async function readMentionPeople(
   accountApi: Parameters<typeof readEveryoneWithBrainAccess>[0]['accountApi'],
   brainId: string,
@@ -149,9 +209,14 @@ export async function readMentionPeople(
   };
 }
 
-async function cloudMembers(
+async function cloudDirectory<T>(
   context: ResourceFetchContext,
-  read: typeof readEveryoneWithBrainAccess,
+  procedure: string,
+  read: (
+    api: Parameters<typeof readGuestMentions>[0],
+    brainId: string,
+    signal: AbortSignal,
+  ) => Promise<T>,
 ) {
   const brainId = publicApiBrainId();
   if (brainId === null) throw unavailable('No Cloud brain is open');
@@ -164,10 +229,10 @@ async function cloudMembers(
   });
   if (accountApi === undefined) throw unavailable('No public API client is available');
   try {
-    return (await read({ accountApi }, brainId, context.signal)).items;
+    return await read(accountApi, brainId, context.signal);
   } catch (error) {
     if (context.signal.aborted) throw error;
-    throw v1Failure('brains.members.list', error, retryAfter);
+    throw v1Failure(procedure, error, retryAfter);
   }
 }
 
@@ -213,12 +278,16 @@ export const mentionPeople = defineResource({
   name: 'mention-people',
   version: 4,
   scope: 'project',
-  available: mentionPeopleAvailable,
+  available: () => mentionPeopleAvailable() && !guestMentions(),
   fresh: MENTION_PEOPLE_REVALIDATE_MS,
   keepInMemory: Number.POSITIVE_INFINITY,
   fetch: async (context) =>
     isCloudHost()
-      ? mentionPeopleFromMembers(await cloudMembers(context, readEveryoneWithBrainAccess))
+      ? cloudDirectory(context, 'brains.members.list', async (accountApi, brainId, signal) =>
+          mentionPeopleFromMembers(
+            (await readEveryoneWithBrainAccess({ accountApi }, brainId, signal)).items,
+          ),
+        )
       : localMentionPeople(context),
   persist: {
     maxAge: days(7),
@@ -226,15 +295,36 @@ export const mentionPeople = defineResource({
   },
 });
 
+const directMentions = defineResource({
+  name: 'guest-mention-people',
+  version: 1,
+  scope: 'project',
+  available: () => mentionPeopleAvailable() && guestMentions(),
+  fresh: MENTION_PEOPLE_REVALIDATE_MS,
+  fetch: (context) => cloudDirectory(context, 'brains.mentionCandidates.list', readGuestMentions),
+});
+
+export function currentMentionPeople() {
+  return guestMentions() ? directMentions : mentionPeople;
+}
+
+export function useCurrentMentionPeople() {
+  return useSyncExternalStore(subscribeBrowserBrain, currentMentionPeople, currentMentionPeople);
+}
+
 export const workspaceMentionIds = defineResource({
   name: 'workspace-mention-ids',
   version: 1,
   scope: 'project',
-  available: mentionPeopleAvailable,
+  available: () => mentionPeopleAvailable() && !guestMentions(),
   fresh: MENTION_PEOPLE_REVALIDATE_MS,
   keepInMemory: Number.POSITIVE_INFINITY,
   fetch: async (context) =>
-    (await cloudMembers(context, readWorkspaceBrainAccess)).map(({ user }) => user.id),
+    cloudDirectory(context, 'brains.members.list', async (accountApi, brainId, signal) =>
+      (await readWorkspaceBrainAccess({ accountApi }, brainId, signal)).items.map(
+        ({ user }) => user.id,
+      ),
+    ),
   persist: {
     maxAge: days(7),
     schema: z.array(z.string()),
@@ -242,6 +332,6 @@ export const workspaceMentionIds = defineResource({
 });
 
 export function forgetMentionPeople(): void {
-  void readResourceAgain(mentionPeople);
+  void readResourceAgain(currentMentionPeople());
   void readResourceAgain(workspaceMentionIds);
 }

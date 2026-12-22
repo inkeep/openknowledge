@@ -3,9 +3,11 @@ import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { use, useEffect, useId, useReducer, useRef } from 'react';
+import { use, useEffect, useId, useReducer, useRef, useState } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { useFailureToast } from '@/components/failure-toast';
+import { BrainInvitation, SharedBrainSummary } from '@/components/invitation/BrainInvitation';
+import type { InvitationReload } from '@/components/invitation/InvitationApp';
 import { Button } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
 import type { InvitationForYou } from '@/lib/invitations-for-you';
@@ -60,6 +62,10 @@ export function ShellInboxInvitations({
   const inboxHeading = use(InboxHeadingContext);
   const heading = useRef<HTMLHeadingElement>(null);
   const router = useRouter();
+  const offers = useQuery(shellQueries(accountId).brainOffers());
+  const [changed, setChanged] = useState<{ id: string; reload: InvitationReload | null } | null>(
+    null,
+  );
   const invitations = useQuery(shellQueries(accountId).invitationsForYou());
   const [inbox, dispatchAnswer] = useReducer(transitionInboxAnswer, IDLE_INBOX_ANSWER);
   const mounted = useRef(false);
@@ -81,7 +87,7 @@ export function ShellInboxInvitations({
     (joinedElsewhere === undefined
       ? null
       : { invitationId: joinedElsewhere.id, action: 'join' as const });
-  if (items.length === 0 && failure === null) return null;
+  if (items.length === 0 && failure === null && !offers.data?.length) return null;
 
   const answered = (action: InboxAnswerAction, invitation: InvitationForYou) => {
     dispatchAnswer({ kind: 'answered' });
@@ -159,6 +165,32 @@ export function ShellInboxInvitations({
         <Trans>Invitations</Trans>
       </h3>
       <ul className="flex flex-col">
+        {offers.data?.map((offer) => (
+          <li key={offer.id}>
+            <BrainInvitation
+              key={offer.etag}
+              inbox
+              accountId={accountId}
+              api={shellAccountApi(accountId)}
+              offer={offer}
+              reload={changed?.id === offer.id ? changed.reload : null}
+              onReload={(reload) => {
+                setChanged({ id: offer.id, reload });
+                void offers.refetch();
+              }}
+              navigation={{
+                assign: (href) => {
+                  inboxHeading.current?.focus();
+                  if (href !== '/')
+                    void openPageThrough(router, {
+                      href,
+                      name: offer.brainName ?? offer.workspaceName,
+                    });
+                },
+              }}
+            />
+          </li>
+        ))}
         {items.map((invitation) => {
           const name = invitation.workspaceName;
           const busyThis = busy?.invitationId === invitation.id;
@@ -179,6 +211,13 @@ export function ShellInboxInvitations({
                 >
                   <InvitationSentence invitation={invitation} />
                 </span>
+                {!invitation.member && (
+                  <SharedBrainSummary
+                    api={shellAccountApi(accountId)}
+                    accountId={accountId}
+                    workspaceId={invitation.workspaceId}
+                  />
+                )}
                 <span className="flex items-center gap-2">
                   <Button
                     variant="outline-mono"

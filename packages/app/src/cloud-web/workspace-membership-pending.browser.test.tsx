@@ -4,7 +4,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { focusManager, notifyManager } from '@tanstack/react-query';
 import { act, screen, within } from '@testing-library/react';
-import { afterEach, assert, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, expect, type FakeTimersConfig, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { queryClient } from '@/lib/data/query-client';
 import {
@@ -48,6 +48,18 @@ const PENDING = /permission change is still being applied/i;
 const PERSON = WORKSPACE.members[0].name;
 const RESTORING = /Restoring brains/;
 const FAILED = /Brains couldn't be loaded\./;
+
+const MEMBERSHIP_CLOCK: FakeTimersConfig = {
+  toFake: [
+    'Date',
+    'setTimeout',
+    'clearTimeout',
+    'setInterval',
+    'clearInterval',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+  ],
+};
 
 afterEach(() => {
   try {
@@ -153,10 +165,7 @@ const PAGES = [
   },
 ] as const;
 
-test.each(PAGES)('$name explains the pending membership change', async ({ path, actor, prior }) => {
-  await desktopViewport();
-  const shell = openPending(path, actor);
-  await shell.shownAt(path);
+async function expectMembershipPending(prior: RegExp) {
   const main = page.getByRole('main');
   await expect
     .element(main)
@@ -164,15 +173,20 @@ test.each(PAGES)('$name explains the pending membership change', async ({ path, 
   const message = screen.getByRole('main').innerText;
   expect(message).toMatch(PENDING);
   expect(message).not.toMatch(prior);
+}
+
+test.each(PAGES)('$name explains the pending membership change', async ({ path, actor, prior }) => {
+  await desktopViewport();
+  const shell = openPending(path, actor);
+  await shell.shownAt(path);
+  await expectMembershipPending(prior);
 });
 
 test.each(PAGES)(
   '$name recovers on the open page when membership settles',
   async ({ path, actor, prior, restored }) => {
     await desktopViewport();
-    vi.useFakeTimers({
-      toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
-    });
+    vi.useFakeTimers(MEMBERSHIP_CLOCK);
     const shell = openPending(path, actor);
     const renderedMain = async () => {
       await act(async () => {
@@ -180,7 +194,7 @@ test.each(PAGES)(
       });
       return screen.queryByRole('main')?.innerText ?? '';
     };
-    await expect.poll(renderedMain).toMatch(new RegExp(`${PENDING.source}|${prior.source}`, 'i'));
+    await expectMembershipPending(prior);
     shell.settle();
     await expect.poll(renderedMain).toContain(restored);
     expect(screen.getByRole('main').innerText).not.toMatch(PENDING);
@@ -190,9 +204,7 @@ test.each(PAGES)(
 
 test('a hidden Members tab stops rereading the workspace list while only the membership change is pending and resumes when shown', async () => {
   await desktopViewport();
-  vi.useFakeTimers({
-    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
-  });
+  vi.useFakeTimers(MEMBERSHIP_CLOCK);
   onTestFinished(() => focusManager.setFocused(undefined));
   const shell = openPending(MEMBERS, 'member');
   const { queryKey } = shellQueries(SETTINGS_API_ACCOUNT.id).workspaces();
@@ -281,9 +293,7 @@ test('Home and its sidebar keep the membership wait after a failed refresh of an
 
 test('client contract with synthetic replies: Home keeps a cached restore status when a membership settlement cannot read the brain list, and lists the brains once they reopen', async () => {
   await desktopViewport();
-  vi.useFakeTimers({
-    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
-  });
+  vi.useFakeTimers(MEMBERSHIP_CLOCK);
   const shell = openPending(HOME, 'member', { reopening: true });
   const { queryKey } = shellQueries(SETTINGS_API_ACCOUNT.id).brains(WORKSPACE.workspaceId);
   const afterNextTimer = async <T,>(read: () => T) => {
@@ -326,9 +336,7 @@ test('client contract with synthetic replies: Home keeps a cached restore status
 
 test('Home lists the brains after the change settled while the person was on Members', async () => {
   await desktopViewport();
-  vi.useFakeTimers({
-    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
-  });
+  vi.useFakeTimers(MEMBERSHIP_CLOCK);
   const shell = openPending(HOME, 'member');
   const queries = shellQueries(SETTINGS_API_ACCOUNT.id);
   const brainsList = queries.brains(WORKSPACE.workspaceId);
@@ -374,9 +382,7 @@ test('Home lists the brains after the change settled while the person was on Mem
 
 test('Home lists the brains when the person first opened Members and the change settled there', async () => {
   await desktopViewport();
-  vi.useFakeTimers({
-    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
-  });
+  vi.useFakeTimers(MEMBERSHIP_CLOCK);
   const shell = openPending(MEMBERS, 'member');
   const queries = shellQueries(SETTINGS_API_ACCOUNT.id);
   const brainsList = queries.brains(WORKSPACE.workspaceId);
@@ -679,9 +685,7 @@ function openDuringAnotherMembersChange(path: string) {
 }
 
 test('the directory recovers on the open page when a role change settles as Member', async () => {
-  vi.useFakeTimers({
-    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
-  });
+  vi.useFakeTimers(MEMBERSHIP_CLOCK);
   const { fake, settle } = openPending(MEMBERS, 'admin');
   const directoryText = async () => {
     await act(async () => {

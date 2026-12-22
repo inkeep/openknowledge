@@ -21,13 +21,19 @@ export function WorkspaceSharedWithYou({
   return <SharedWithYou files={filesInWorkspace(files, workspaceId)} />;
 }
 
-export function SharedWithYou({ files }: { files: readonly SharedFile[] }) {
+export function SharedWithYou({
+  files,
+  guest = false,
+}: {
+  files: readonly SharedFile[];
+  guest?: boolean;
+}) {
   const headingId = useId();
   if (files.length === 0) return null;
   return (
     <section aria-labelledby={headingId} className="flex w-full flex-col gap-3">
       <h2 id={headingId} className="section-label">
-        <Trans>Shared with you</Trans>
+        {guest ? <Trans>Shared pages</Trans> : <Trans>Shared with you</Trans>}
       </h2>
       <BrainCardList>
         {files.map((file) => (

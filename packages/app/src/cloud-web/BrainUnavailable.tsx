@@ -28,6 +28,7 @@ function useSharedFilesReadAgain(): void {
   useEffect(() => {
     if (accountId === null) return;
     void readAgain(queryClient, { queryKey: shellQueries(accountId).sharedFiles().queryKey });
+    void readAgain(queryClient, { queryKey: shellQueries(accountId).discoveredBrains().queryKey });
   }, [accountId]);
 }
 

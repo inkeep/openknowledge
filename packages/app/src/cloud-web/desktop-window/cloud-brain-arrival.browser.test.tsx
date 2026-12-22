@@ -84,7 +84,12 @@ function signedInThisComputer(endpoint: LocalEndpointStandIn): void {
 }
 
 function frameReadsUnanswered(endpoint: LocalEndpointStandIn): void {
-  for (const operation of ['me.get', 'workspaces.list', 'me.sharedDocuments.list'] as const)
+  for (const operation of [
+    'me.get',
+    'workspaces.list',
+    'brains.list',
+    'me.sharedDocuments.list',
+  ] as const)
     endpoint.answerCloud(operation, () => endpoint.stateAnswer('cloud_unreachable'));
 }
 
@@ -432,6 +437,67 @@ function teamPlansRecord() {
     owners: [],
   };
 }
+
+test('a desktop guest opens a brain by ID without a workspace membership or browser link', async () => {
+  readsWithoutWaiting();
+  const desktop = await openDesktopWindow({
+    windowKind: 'main',
+    startTarget: { kind: 'brain', brain: TEAM_PLANS },
+    prepare: (endpoint) => {
+      answerDesktopAccount(endpoint, () => true);
+      answerAsAnEmptyCloudBrain(endpoint);
+      const guest = {
+        ...teamPlansRecord(),
+        workspaceStanding: 'guest' as const,
+        url: null,
+        ...brainCapabilities({
+          kind: 'role',
+          standing: 'guest',
+          role: 'editor',
+          workspaceReadOnly: false,
+        }),
+      };
+      endpoint.answerCloud('brains.get', () => guest);
+      endpoint.answerCloud('brains.list', () => ({ items: [guest], nextCursor: null }));
+      endpoint.answerCloud('workspaces.brains.get', () => guest);
+      endpoint.answerCloud('brains.server.get', () => ({
+        serverInstanceId: 'guest-brain',
+        runtimeVersion: '0.0.0-unknown',
+        protocolVersion: 1,
+        serves: {
+          history: false,
+          comments: false,
+          search: false,
+          uploads: false,
+          trash: false,
+          deleteUndo: false,
+          linkGraph: false,
+          agentThreads: false,
+          skillMoves: false,
+        },
+        uploadLimits: null,
+        trashRetentionDays: null,
+        collaborationKeepAlive: null,
+        editorOpenByteLimit: null,
+      }));
+      endpoint.answerCloud('me.brains.markOpened', () => ({
+        brainId: BRAIN_ID,
+        lastOpenedAt: '2026-11-17T12:00:00Z',
+      }));
+      endpoint.answerLocal('cloudRelease.get', () => ({ kind: 'current' }));
+      endpoint.answerRelay((relay) => relay.join());
+    },
+  });
+  await desktop.shownAt('/acme/team-plans/');
+  await expect
+    .poll(() => cloudCallsThrough(desktop.endpoint))
+    .toContain(`POST /v1/me/brains/${BRAIN_ID}/mark-opened`);
+  expect(
+    cloudCallsThrough(desktop.endpoint).filter((call) => /\/(members|audience)$/.test(call)),
+  ).toEqual([]);
+  expect(cloudCallsThrough(desktop.endpoint)).toContain(`GET /v1/brains/${BRAIN_ID}`);
+  expect(cloudCallsThrough(desktop.endpoint)).not.toContain('GET /v1/workspaces/wsp_acme');
+});
 
 function teamPlansReadable(
   endpoint: LocalEndpointStandIn,

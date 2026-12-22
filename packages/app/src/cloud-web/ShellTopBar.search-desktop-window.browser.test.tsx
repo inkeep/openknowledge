@@ -148,6 +148,7 @@ test('at the smallest desktop window a long brain name truncates inside the sear
         'me.settings.themes.list',
         'workspaces.list',
         'workspaces.brains.list',
+        'brains.list',
         'workspaces.brains.get',
         'brains.get',
         'me.sharedDocuments.list',

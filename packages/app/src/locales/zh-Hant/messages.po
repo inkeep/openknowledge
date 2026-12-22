@@ -102,6 +102,9 @@ msgstr "{0, plural, other {# 個附件已準備好傳送}}"
 msgid "{0, plural, one {# backlink} other {# backlinks}}"
 msgstr "{0, plural, other {# 個反向連結}}"
 
+msgid "{0, plural, one {# brain} other {# brains}}"
+msgstr "{0, plural, other {# 個大腦}}"
+
 msgid "{0, plural, one {# doc} other {# docs}}"
 msgstr "{0, plural, other {# 份文件}}"
 
@@ -122,6 +125,9 @@ msgstr "{0, plural, other {已載入 # 個更早版本}}"
 
 msgid "{0, plural, one {# page reached {name}. The rest is still on this device.} other {# pages reached {name}. The rest is still on this device.}}"
 msgstr "{0, plural, other {已有 # 個頁面抵達 {name}。其餘內容仍在這部裝置上。}}"
+
+msgid "{0, plural, one {# page} other {# pages}}"
+msgstr "{0, plural, other {# 個頁面}}"
 
 msgid "{0, plural, one {# person} other {# people}}"
 msgstr "{0, plural, other {# 人}}"
@@ -284,6 +290,9 @@ msgstr "{actors} 接受了邀請"
 
 msgid "{actors} added you to {title}"
 msgstr "{actors} 將你加入了 {title}"
+
+msgid "{actors} changed your role in {title}"
+msgstr "{actors}變更了你在{title}中的角色"
 
 msgid "{actors} invited {invitee}"
 msgstr "{actors} 邀請了 {invitee}"
@@ -892,6 +901,9 @@ msgstr "{head} · {title}（另有 {others} 項）"
 
 msgid "{head} · {why}"
 msgstr "{head} · {why}"
+
+msgid "{hidden, plural, one {# restricted brain hidden} other {# restricted brains hidden}}"
+msgstr "{hidden, plural, other {已隱藏 # 個受限的大腦}}"
 
 msgid "{hidden, plural, one {and # more} other {and # more}}"
 msgstr "{hidden, plural, other {以及另外 # 項}}"
@@ -2265,6 +2277,9 @@ msgstr "對衝突 {0} 採用傳入版本"
 msgid "Accept their deletion"
 msgstr "接受對方的刪除"
 
+msgid "Access changed. Review it again."
+msgstr "存取權已變更，請再次確認。"
+
 msgid "Access changes in it are still being applied, so it can't be deleted right now. Try again in a few minutes."
 msgstr "其中的存取權限變更仍在套用中，因此暫時無法刪除。請幾分鐘後再試。"
 
@@ -2399,6 +2414,12 @@ msgstr "為 {keyName} 新增項目"
 
 msgid "Add link"
 msgstr "新增連結"
+
+msgid "Add members"
+msgstr "新增成員"
+
+msgid "Add members to {brainName}"
+msgstr "將成員加入{brainName}"
 
 #. Cloud first-launch checkbox on macOS that turns on the menu bar icon and starts the app when the person logs in
 msgid "Add menu bar icon and start at login"
@@ -2679,8 +2700,14 @@ msgstr "allowed-tools 必須是非空文字"
 msgid "Almost done. Here's what happened and what's left."
 msgstr "即將完成。以下是已完成和尚待完成的事項。"
 
+msgid "Already a guest."
+msgstr "已是訪客。"
+
 msgid "Already a member"
 msgstr "已是成員"
+
+msgid "Already a workspace member."
+msgstr "已是工作區成員。"
 
 msgid "Already at {assetContentPath} — reusing."
 msgstr "已經在 {assetContentPath} 了——直接重複使用。"
@@ -2978,6 +3005,9 @@ msgstr "請讓 {inviter} 再次邀請你加入 {workspace}。"
 
 msgid "Ask a brain Owner or Editor for edit access."
 msgstr "請向大腦擁有者或編輯者申請編輯權限。"
+
+msgid "Ask a workspace admin to invite them."
+msgstr "請工作區管理員發出邀請。"
 
 msgid "Ask a workspace Owner to free up a spot for you."
 msgstr "請工作區擁有者為你空出一個名額。"
@@ -3472,6 +3502,9 @@ msgstr "在 Stripe 中取消"
 msgid "Cancel invitation"
 msgstr "取消邀請"
 
+msgid "Cancel invitation for {email}"
+msgstr "取消對 {email} 的邀請"
+
 msgid "Cancel plan"
 msgstr "取消方案"
 
@@ -3670,6 +3703,9 @@ msgstr "請確認你開啟的是邀請郵件中的完整連結。如果仍無法
 msgid "Check the Git operation or branch in this folder."
 msgstr "請檢查這個資料夾的 Git 操作或分支。"
 
+msgid "Check the invitation list and try again."
+msgstr "請查看邀請清單後再試一次。"
+
 msgid "Check the latest message before saving your changes again."
 msgstr "再次儲存變更前，請先查看最新訊息。"
 
@@ -3693,6 +3729,9 @@ msgstr "請確認要移到 {0} 工作區的內容。其資料夾會繼續同步�
 
 msgid "Check what moves to the cloud before you start."
 msgstr "開始前，請確認要移到雲端的內容。"
+
+msgid "Check your access and try again."
+msgstr "請確認你的存取權後再試一次。"
 
 msgid "Check your connection and try again."
 msgstr "請檢查網路連線後再試一次。"
@@ -4204,6 +4243,9 @@ msgstr "公司存取權"
 
 msgid "Company access for <0>{requestedDomain}</0> is being turned on."
 msgstr "正在為 <0>{requestedDomain}</0> 開啟公司存取權。"
+
+msgid "Company emails require a paid workspace seat."
+msgstr "使用公司電子郵件地址須占用工作區的付費席位。"
 
 msgid "Compare to current"
 msgstr "與目前頁面比較"
@@ -4927,6 +4969,9 @@ msgstr "無法列出這部電腦上的 shell"
 msgid "Couldn't load {fileName}"
 msgstr "無法載入 {fileName}"
 
+msgid "Couldn't load access."
+msgstr "無法載入存取權限。"
+
 msgid "Couldn't load account details."
 msgstr "無法載入帳戶詳細資料。"
 
@@ -4941,6 +4986,9 @@ msgstr "無法載入文件"
 
 msgid "Couldn't load Global skills."
 msgstr "無法載入全域技能。"
+
+msgid "Couldn't load invitations."
+msgstr "無法載入邀請。"
 
 msgid "Couldn't load more notifications."
 msgstr "無法載入更多通知。"
@@ -4962,6 +5010,9 @@ msgstr "無法載入熱門技能。"
 
 msgid "Couldn't load sessions."
 msgstr "無法載入工作階段。"
+
+msgid "Couldn't load shared brains and pages."
+msgstr "無法載入共用的大腦和頁面。"
 
 msgid "Couldn't load skill pages. Try again or hide skill nodes."
 msgstr "無法載入技能頁面。再試一次或隱藏技能節點。"
@@ -5205,6 +5256,9 @@ msgstr "無法移除 {name}：此人的一個大腦有問題，修復之前無�
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "無法移除 {name}。請再試一次。"
+
+msgid "Couldn't remove access. Check the guest list and try again."
+msgstr "無法移除存取權。請查看訪客清單後再試一次。"
 
 msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
 msgstr "無法刪除位於 {lockPath} 的伺服器鎖定檔。請確認您對該檔案及其所在資料夾的存取權限，然後再試一次。"
@@ -6357,6 +6411,9 @@ msgctxt "access role"
 msgid "Editor"
 msgstr "編輯者"
 
+msgid "Editor access is unavailable. Keep Viewer access."
+msgstr "無法授予編輯者權限。請保留檢視者權限。"
+
 msgid "Editor and cursor-agent"
 msgstr "編輯器和 cursor-agent"
 
@@ -6962,9 +7019,6 @@ msgstr "OpenKnowledge 寫到一半就停止的檔案"
 
 msgid "Files shared directly, or opened to everyone in {0}, stay shared."
 msgstr "直接共用或向 {0} 中所有人開放的檔案會維持共用。"
-
-msgid "Files shared with you couldn't be loaded."
-msgstr "無法載入與你分享的檔案。"
 
 msgid "Files sidebar"
 msgstr "「檔案」側邊欄"
@@ -7576,6 +7630,12 @@ msgstr "由列和欄組成的表格，含一列標頭。"
 msgid "Guest"
 msgstr "訪客"
 
+msgid "Guest role"
+msgstr "訪客角色"
+
+msgid "Guests"
+msgstr "訪客"
+
 msgid "Guests still see only what's shared with them."
 msgstr "訪客仍然只能看到與其共用的內容。"
 
@@ -8111,17 +8171,26 @@ msgstr "邀請"
 msgid "Invite"
 msgstr "邀請"
 
+msgid "Invite a guest"
+msgstr "邀請訪客"
+
+msgid "Invite a guest to {0}"
+msgstr "邀請訪客加入{0}"
+
 msgid "Invite again"
 msgstr "再次邀請"
+
+msgid "Invite as member"
+msgstr "邀請成為成員"
 
 msgid "Invite colleagues with an <0>@{memberDomain}</0> email address."
 msgstr "邀請使用 <0>@{memberDomain}</0> 電子郵件地址的同事。"
 
+msgid "Invite guests from People and access in a brain's settings."
+msgstr "前往大腦設定中的「人員和存取權」邀請訪客。"
+
 msgid "Invite people"
 msgstr "邀請成員"
-
-msgid "Invite people to {brainName}"
-msgstr "邀請成員加入 {brainName}"
 
 msgid "Invite people to {teamName}. Everyone you invite joins as a member."
 msgstr "邀請他人加入 {teamName}。你邀請的每個人都會以成員身分加入。"
@@ -8561,6 +8630,9 @@ msgstr "關閉 App 後資料夾仍持續同步，並在你登入時於選單列�
 msgid "Keeps folders syncing after you close the app, and starts OpenKnowledge in the system tray when you log in."
 msgstr "關閉 App 後資料夾仍持續同步，並在你登入時於系統匣中啟動 OpenKnowledge。"
 
+msgid "Keeps shared pages."
+msgstr "仍可存取共用頁面。"
+
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "已同時保留你的副本和 {path} 的雲端版本"
 
@@ -8685,6 +8757,9 @@ msgstr "了解更多關於技能的資訊"
 
 msgid "Leave"
 msgstr "退出"
+
+msgid "Leave {0}?"
+msgstr "要離開{0}嗎？"
 
 msgid "Leave {brainName}?"
 msgstr "退出 {brainName}？"
@@ -8976,6 +9051,9 @@ msgstr "失去這些檔案的存取權"
 
 msgid "Loses access"
 msgstr "失去存取權"
+
+msgid "Loses brain access."
+msgstr "將失去大腦的存取權。"
 
 msgid "Lost connection to {name}."
 msgstr "與{name}的連線已中斷。"
@@ -9574,6 +9652,12 @@ msgstr "沉思中…"
 msgid "Muted section heading."
 msgstr "淡色章節標題。"
 
+msgid "My access · {role}"
+msgstr "我的存取權 · {role}"
+
+msgid "My access to {name}"
+msgstr "我對{name}的存取權"
+
 msgid "My legs are imaginary."
 msgstr "我的腿是想像出來的。"
 
@@ -9748,6 +9832,9 @@ msgstr "已為 {brains} 儲存新的擁有者。關閉此視窗不會復原這�
 
 msgid "New people at <0>{domain}</0> will need an invitation to join. No one is removed. Members' pending invitations to <1>{domain}</1> are canceled."
 msgstr "<0>{domain}</0> 的新使用者需要邀請才能加入。不會移除任何人。成員寄給 <1>{domain}</1> 的待處理邀請將會取消。"
+
+msgid "New people join {workspaceName} as members."
+msgstr "新加入{workspaceName}的人會成為成員。"
 
 msgid "New property name"
 msgstr "新屬性名稱"
@@ -9991,6 +10078,9 @@ msgstr "尚未選取資料夾。請按「瀏覽」選擇資料夾。"
 
 msgid "No form? Tap Add to Claude again. If Claude says you already have this connector, find OpenKnowledge in Claude's connectors and turn it on or tap Connect."
 msgstr "沒有出現表單？再點一下「新增到 Claude」。如果 Claude 提示你已有此連接器，請在 Claude 的連接器中找到 OpenKnowledge，然後將其開啟或點一下「連接」。"
+
+msgid "No guests"
+msgstr "目前沒有訪客"
 
 msgid "No headings in {pageTarget}"
 msgstr "{pageTarget} 中沒有標題"
@@ -10289,9 +10379,6 @@ msgstr "找不到"
 
 msgid "Not great"
 msgstr "不太好"
-
-msgid "Not in {workspaceName}? Type their email to invite them."
-msgstr "不在 {workspaceName} 中？輸入對方的電子郵件即可邀請。"
 
 msgid "Not in sidebar"
 msgstr "不在側邊欄中"
@@ -10659,6 +10746,9 @@ msgstr "{oldName} 只有部分副本的名稱改為 {newName}，其餘副本保�
 msgid "Only some of your sessions loaded. Load them all to sign out other sessions."
 msgstr "只載入了部分工作階段。請載入全部工作階段後再登出其他工作階段。"
 
+msgid "Only Team workspaces have members."
+msgstr "只有團隊工作區可以新增成員。"
+
 msgid "Only the account that linked this folder can do that."
 msgstr "只有連結這個資料夾的帳號才能執行這項操作。"
 
@@ -10685,6 +10775,9 @@ msgstr "僅用於跟進此回報。"
 
 msgid "Only want to leave a workspace? <0>Go to Workspaces</0>."
 msgstr "只想退出某個工作區？<0>前往工作區</0>。"
+
+msgid "Only workspace members can do this."
+msgstr "只有工作區成員可以執行這項操作。"
 
 msgid "Only you can open it."
 msgstr "只有你可以開啟它。"
@@ -11604,6 +11697,12 @@ msgstr "偷看 {name}。噓。"
 msgid "pending"
 msgstr "待處理"
 
+msgid "Pending guest invitations"
+msgstr "尚待回覆的訪客邀請"
+
+msgid "Pending guest invitations will be canceled."
+msgstr "尚待回覆的訪客邀請將會取消。"
+
 msgid "Pending invite"
 msgstr "邀請待處理"
 
@@ -11660,6 +11759,9 @@ msgstr "目前有檔案直接與其共用，且是 {target} 的成員，或是�
 
 msgid "People with files currently shared with them directly who are neither members of {target} nor Guests there who accepted an invitation to {brain}"
 msgstr "目前有檔案直接與其共用，但既不是 {target} 的成員，也不是在那裡接受了 {brain} 邀請的訪客的人員"
+
+msgid "People you share brains or pages with appear here."
+msgstr "你開放大腦或頁面存取權的對象會顯示在這裡。"
 
 msgid "Percolating…"
 msgstr "醞釀中…"
@@ -12353,6 +12455,9 @@ msgstr "移除"
 msgid "Remove {0}"
 msgstr "移除 {0}"
 
+msgid "Remove {0} from {1}?"
+msgstr "要從{1}移除{0}嗎？"
+
 msgid "Remove {0} from this device?"
 msgstr "要從這部裝置移除 {0} 嗎？"
 
@@ -12412,6 +12517,12 @@ msgstr "移除 {tag}"
 
 msgid "Remove access"
 msgstr "移除存取權"
+
+msgid "Remove all"
+msgstr "全部移除"
+
+msgid "Remove all access for {name}"
+msgstr "移除{name}的所有存取權"
 
 msgid "Remove any of {characters} from “{name}”."
 msgstr "請從「{name}」移除下列字元 {characters}。"
@@ -12535,6 +12646,9 @@ msgstr "正在移除"
 
 msgid "Removing OpenKnowledge files…"
 msgstr "正在移除 OpenKnowledge 的檔案…"
+
+msgid "Removing…"
+msgstr "正在移除…"
 
 msgid "Rename"
 msgstr "重新命名"
@@ -12976,6 +13090,9 @@ msgstr "檢查你的回報"
 
 msgid "Role"
 msgstr "角色"
+
+msgid "Role for {email}"
+msgstr "{email} 的角色"
 
 msgid "Role for {name}"
 msgstr "{name} 的角色"
@@ -13586,6 +13703,18 @@ msgstr "已分享"
 msgid "Shared {when}"
 msgstr "{when}分享"
 
+msgid "Shared access"
+msgstr "共用權限"
+
+msgid "Shared brain"
+msgstr "共用的大腦"
+
+msgid "Shared brains"
+msgstr "共用的大腦"
+
+msgid "Shared brains and pages will appear here."
+msgstr "共用的大腦和頁面會顯示在這裡。"
+
 msgid "Shared by {inviter} · {workspace}"
 msgstr "由 {inviter} 共用 · {workspace}"
 
@@ -13600,6 +13729,12 @@ msgstr "直接共用"
 
 msgid "Shared files"
 msgstr "共用的檔案"
+
+msgid "Shared page"
+msgstr "共用的頁面"
+
+msgid "Shared pages"
+msgstr "共用的頁面"
 
 msgid "Shared with {name}"
 msgstr "已與 {name} 分享"
@@ -14610,6 +14745,12 @@ msgstr "改為按年計費"
 
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "切換到視覺化編輯器以將此頁面匯出為 PDF。"
+
+msgid "Switch to Viewer"
+msgstr "改為檢視者"
+
+msgid "Switch to Viewer in {0}?"
+msgstr "要將你在{0}的角色改為檢視者嗎？"
 
 msgid "Switch to Viewer in another brain or upgrade to accept."
 msgstr "請先在其他大腦中改為檢視者，或升級方案，再接受邀請。"
@@ -16020,6 +16161,9 @@ msgstr "這個大腦只在這台電腦上。將它移到雲端工作區。"
 msgid "This brain is open in another app"
 msgstr "這個大腦已在其他應用程式中開啟"
 
+msgid "This brain is read-only. Contact the workspace owner to restore editing."
+msgstr "此大腦目前只能檢視。請聯絡工作區擁有者以恢復編輯權限。"
+
 msgid "This brain is running an older version of OpenKnowledge. Until it restarts with this app's version, search can't match page contents, comments are unavailable, and link previews show no tags or excerpts."
 msgstr "這個大腦執行的 OpenKnowledge 版本較舊。在用這個應用程式的版本重新啟動之前，搜尋無法比對頁面內容，註解無法使用，連結預覽也不會顯示標籤或摘錄。"
 
@@ -16696,12 +16840,6 @@ msgstr "此人透過工作區取得存取權，在此大腦中沒有可變更的
 msgid "This person is already a member of this workspace and can't be invited by email. Try again once the member list loads."
 msgstr "此人已是此工作區的成員，無法透過電子郵件邀請。請在成員清單載入後再試一次。"
 
-msgid "This Personal workspace is just for you. To share a brain with others, create a Team workspace and move the brain there."
-msgstr "此個人工作區僅供你使用。如需與他人共用大腦，請建立團隊工作區並將大腦移到其中。"
-
-msgid "This Personal workspace is just for you. To share a brain with others, move it to a Team workspace from the brain's settings."
-msgstr "此個人工作區僅供你使用。如需與他人共用大腦，請在大腦設定中將其移到團隊工作區。"
-
 msgid "This plan can't be bought on this deployment."
 msgstr "此部署無法購買此方案。"
 
@@ -16981,6 +17119,9 @@ msgstr "此工作區沒有免費方案，因此無法回到 {offered} 試用。"
 msgid "This workspace has reached a limit of its plan."
 msgstr "此工作區已達到其方案的一項上限。"
 
+msgid "This workspace has reached its guest limit."
+msgstr "此工作區的訪客人數已達上限。"
+
 msgid "This workspace has reached its plan limit of {maximum, plural, one {# brain} other {# brains}}."
 msgstr "此工作區已達到其方案的大腦上限（{maximum, plural, other {#}} 個）。"
 
@@ -17028,6 +17169,9 @@ msgstr "此工作區在有訂閱之前為唯讀。請在帳單中新增信用卡
 
 msgid "This workspace is read-only until it has a subscription. Add a card in Billing to edit."
 msgstr "此工作區在有訂閱之前為唯讀。請在帳單中新增信用卡以進行編輯。"
+
+msgid "This workspace is read-only."
+msgstr "此工作區目前只能檢視。"
 
 msgid "This workspace is read-only. Contact the workspace owner."
 msgstr "此工作區目前只能檢視。請聯絡工作區擁有者。"
@@ -17530,6 +17674,9 @@ msgstr "日期不明"
 
 msgid "Unknown error"
 msgstr "未知的錯誤"
+
+msgid "Unknown role"
+msgstr "不明的角色"
 
 msgid "Unknown setting"
 msgstr "未知的設定"
@@ -18302,9 +18449,6 @@ msgstr "OpenKnowledge 上次檢查時無法讀取這個資料夾。不會同步�
 msgid "When OpenKnowledge last looked, this brain's folder wasn't at this location. It may have been moved, renamed or deleted, its drive may not be connected, or a different folder may be there now. Nothing syncs, and nothing is deleted in the cloud."
 msgstr "OpenKnowledge 上次檢查時，這個大腦的資料夾不在這個位置。它可能已被移動、重新命名或刪除，其磁碟可能未連接，或者現在那裡可能是另一個資料夾。不會同步任何內容，雲端也不會刪除任何內容。"
 
-msgid "When someone shares a page with you here, it will show up on this page."
-msgstr "有人在這裡與你分享頁面後，頁面會顯示在這裡。"
-
 msgid "When you tick Detailed diagnostics in Report a bug. If a tab crashes, a short health note, such as memory use, may be sent with the browser's crash notice."
 msgstr "當你在回報問題中勾選詳細診斷資訊時傳送。如果分頁當機，瀏覽器的當機通知中可能會附帶一則簡短的狀態說明，例如記憶體用量。"
 
@@ -18519,6 +18663,9 @@ msgstr "你已經有一個個人工作區。"
 
 msgid "You and the cloud both changed this file"
 msgstr "你和雲端都修改了該檔案"
+
+msgid "You and your agents will lose edit access."
+msgstr "你和你的智慧代理將失去編輯權限。"
 
 msgid "You appear to be offline. Check your connection and try again."
 msgstr "你似乎處於離線狀態。請檢查網路連線後再試一次。"
@@ -18775,6 +18922,9 @@ msgstr "你已加入該工作區。請再試一次，或稍後再回來。"
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "你是 {workspaceName} 的成員，仍保留編輯者存取權。"
 
+msgid "You keep separately shared pages."
+msgstr "你仍可存取個別與你共用的頁面。"
+
 msgid "You leave {0}. Its members can invite you back."
 msgstr "你將離開 {0}。其成員可以再次邀請你。"
 
@@ -18832,8 +18982,8 @@ msgstr "你將無法再存取。"
 msgid "You'll lose access to its brains."
 msgstr "你將失去對其中大腦的存取權。"
 
-msgid "You'll lose access to the files shared with you there."
-msgstr "你將無法再存取那裡與你分享的檔案。"
+msgid "You'll lose access to the brains and pages shared with you there."
+msgstr "你將無法再存取該工作區中與你共用的大腦和頁面。"
 
 msgid "You'll need to sign in again from the CLI."
 msgstr "你需要從 CLI 重新登入。"
@@ -18852,6 +19002,9 @@ msgstr "你將只能閱讀 {brainName}。只有擁有者或編輯者才能再次
 
 msgid "You'll stop managing members and workspace settings. Invitations you sent that a member couldn't send are canceled. Only an Owner or Admin can make you an Admin again."
 msgstr "你將無法再管理成員和工作區設定。你傳送的、成員無法傳送的邀請將被取消。只有擁有者或管理員才能再次將你設為管理員。"
+
+msgid "You're a guest in {name}."
+msgstr "你是{name}的訪客。"
 
 msgid "You're a guest in {name}. You see only what's shared with you."
 msgstr "你是 {name} 的訪客，只能看到與你分享的內容。"

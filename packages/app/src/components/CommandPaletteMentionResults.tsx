@@ -24,8 +24,8 @@ import { queryClient } from '@/lib/data/query-client';
 import { useResourceQuery } from '@/lib/data/resource';
 import {
   candidatesWithWorkspaceAccess,
-  mentionPeople,
   needsWorkspaceCandidates,
+  useCurrentMentionPeople,
   workspaceMentionIds,
 } from '@/lib/data/resources/mention-people';
 import { hasDistinctPersonDetail } from '@/lib/person-detail';
@@ -44,7 +44,7 @@ export function CommandPaletteMentionResults({
   onOpenDoc: (entry: BrainSearchEntry) => void;
 }) {
   const { t } = useLingui();
-  const people = useResourceQuery(mentionPeople, {});
+  const people = useResourceQuery(useCurrentMentionPeople(), {});
   const needsWorkspace = needsWorkspaceCandidates(people.data);
   const workspace = useResourceQuery(workspaceMentionIds, { enabled: needsWorkspace });
   const candidates =
