@@ -6,6 +6,7 @@ import {
   cloudFolderReviewStaleBlocksReject,
   normalizeCloudFolderReviewDependencyGapReason,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import { pathFold } from './asset-model.ts';
 import { classifyBulk, DETECTOR_POLICY_VERSION } from './bulk-policy.ts';
 import { sameEncodedFsIdentity } from './fs-identity.ts';
 import type { ClassCounts, ContentLane } from './outbound-plan.ts';
@@ -953,7 +954,10 @@ export function classifyReviewInvalidation(
         observation,
         guard,
         guard.kind === 'absent'
-          ? (precedingRenames.find((rename) => rename.sourcePath === guard.path)?.itemId ?? null)
+          ? (precedingRenames.find(
+              ({ sourcePath }) =>
+                sourcePath !== null && pathFold(sourcePath) === pathFold(guard.path),
+            )?.itemId ?? null)
           : null,
       );
   }

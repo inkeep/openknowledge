@@ -321,6 +321,7 @@ import {
   failureErrnoCode,
   folderWideFailure,
   isAuthFailure,
+  isUnreachableFailure,
   PageRenameNameRefusedError,
 } from './failure-classes.ts';
 import { fenceUnackedReplicas } from './fence-unacked-replicas.ts';
@@ -349,6 +350,7 @@ import {
 } from './folder-scope.ts';
 import { failureOf } from './folder-sync/api.ts';
 import {
+  type AdmittedPageCreation,
   type ConditionalCreateOutcome,
   type InitialCreateResult,
   pagePathRefusal,
@@ -364,10 +366,14 @@ import {
 } from './folder-sync/held-conflicts.ts';
 import type { OperationAttempt } from './folder-sync/journal.ts';
 import type { LinkSyncOutcome } from './folder-sync/link-operations.ts';
-import type { CreatedPageSettlement } from './folder-sync/local-phases.ts';
+import type { AutomaticPageReceipt, CreatedPageSettlement } from './folder-sync/local-phases.ts';
 import { type DocumentContent, holdsDocumentContent } from './folder-sync/manifest.ts';
 import { ReviewItemReader } from './folder-sync/review-item-content.ts';
-import { type FolderSyncSession, targetPath } from './folder-sync/session.ts';
+import {
+  ACCESS_PROBE_INTERVAL_MS,
+  type FolderSyncSession,
+  targetPath,
+} from './folder-sync/session.ts';
 import {
   createFolderSyncWiring,
   type FolderSyncProtocolConfig,
@@ -410,7 +416,15 @@ import {
   type ReconcileInput,
 } from './guarded-merge.ts';
 import { IncomingChanges, type IncomingCustody, type IncomingRef } from './incoming-changes.ts';
-import { createLaneRouter, type LaneRouter, type RoutedPath, type RouteOutcome } from './lane.ts';
+import {
+  composedPageDestination,
+  createLaneRouter,
+  type LaneRouter,
+  type PageDestination,
+  pageDestination,
+  type RoutedPath,
+  type RouteOutcome,
+} from './lane.ts';
 import {
   type FolderContentDeps,
   type LinkCustody,
@@ -445,6 +459,7 @@ import {
 } from './outstanding-push-machine.ts';
 import {
   type DaemonPublicApi,
+  DaemonPublicApiError,
   daemonPublicApi,
   documentVersionTexts,
   isMissingDocument,
@@ -543,6 +558,7 @@ import {
 } from './telemetry.ts';
 import {
   CollaborationUnavailableError,
+  DaemonAuthenticationError,
   type DaemonTransport,
   daemonBuildIdentity,
   FolderSyncIdentityRefusedError,
@@ -951,7 +967,7 @@ const DEFAULT_MAINTENANCE_INTERVAL_MS = 2_000;
 
 const SUSPENSION_THRESHOLD_MS = 5_000;
 
-export const ACCESS_PROBE_INTERVAL_MS = 30_000;
+export { ACCESS_PROBE_INTERVAL_MS };
 
 const CLOUD_ABSENT = 'absent';
 
@@ -1248,6 +1264,14 @@ interface OpTarget {
   readonly docId: string;
   readonly documentPath: string;
   readonly relPath: string;
+  readonly creation?: PageCreationWitness;
+}
+
+interface PageCreationWitness {
+  readonly destination: PageDestination;
+  readonly file: FileObservation;
+  readonly birth: string | null;
+  readonly accountId: string;
 }
 
 interface OrderedRead {
@@ -1313,7 +1337,7 @@ type InitialPage = LocalCreate & {
 
 type MintOutcome = 'created' | 'adopted' | 'conflict';
 
-type CreatePageOutcome = 'created' | 'exists' | { readonly kind: 'created' };
+type CreatePageOutcome = 'created' | ConditionalCreateOutcome;
 
 type CreatedPage = Extract<CreatePageOutcome, 'created' | { readonly kind: 'created' }>;
 
@@ -1981,6 +2005,7 @@ export class SyncCoordinator {
     );
     this.#folderSync = createFolderSyncWiring({
       config: config.folderSync,
+      retryMaxPerTick: this.#retryMaxPerTick,
       channel: UPLOAD_CHANNEL_BY_SYNC_MODE[mode],
       serverUrl: config.serverUrl,
       transport: config.transport,
@@ -1988,6 +2013,8 @@ export class SyncCoordinator {
       workspaceId: config.workspaceId,
       boundFolder,
       assertAdmitted: (relPath) => this.#assertFolderPathAdmitted(relPath),
+      assertPageDestination: (path, movingDocId) => this.#assertPageDestination(path, movingDocId),
+      notePageDestination: (path) => this.#noteCloudPath(path),
       gate,
       logger: this.#log,
       onStatus: () => this.#emitSafety(),
@@ -2011,8 +2038,7 @@ export class SyncCoordinator {
         this.#stuck.relocate(docId, relPath);
       },
       documentKey: (documentPath) => this.#documentKeyFor(documentPath),
-      settleCreatedPage: (relPath, cloudIdentity, sent) =>
-        this.#settleFolderSyncCreatedPage(relPath, cloudIdentity, sent),
+      settleCreatedPage: (page) => this.#settleFolderSyncCreatedPage(page),
       settleDiskLink: (relPath, target) => this.#settleFolderSyncDiskLink(relPath, target),
       ...(config.principal === undefined ? {} : { principal: config.principal }),
       localPresence: (relPath) => this.#reviewPresence(relPath),
@@ -2540,7 +2566,7 @@ export class SyncCoordinator {
 
   #suspendExcludedIncident(entry: StuckEntry): 'inactive' | 'excluded' {
     const key = { workspaceId: this.#workspaceId, docId: entry.docId };
-    if (!this.#custody.hasRetainedDocumentArtifacts(key)) {
+    if (!isHeldPageCreation(entry) && !this.#custody.hasRetainedDocumentArtifacts(key)) {
       this.#stuck.clear(entry.docId, 'local');
       return 'inactive';
     }
@@ -5217,7 +5243,7 @@ export class SyncCoordinator {
     for (const [index, mapping] of mappings.entries()) {
       if (this.#deferWhileHeld('recovery')) return false;
       this.#emit({ kind: 'recovering', done: offset + index, total });
-      const documentPath = mapping.relPath;
+      const documentPath = this.#mappedRoom(mapping.docId, mapping.relPath);
       const target: OpTarget = { docId: mapping.docId, documentPath, relPath: mapping.relPath };
       const key: DocKey = { workspaceId: this.#workspaceId, docId: mapping.docId };
       this.#markedThisTurn.clear();
@@ -6306,7 +6332,20 @@ export class SyncCoordinator {
         )
           this.#reviewDocumentObservations = { review, files };
         const unavailable = new Set(observation.unavailable ?? []);
+        const heldPages = new Map(
+          this.#stuck
+            .all()
+            .filter(isHeldPageCreation)
+            .map((entry) => [entry.relPath, digestOf(entry.recovery.evidence.local)]),
+        );
+        const excluded = [...observation.excluded];
         for (const entry of observation.local) {
+          if (
+            entry.kind === 'present' &&
+            entry.lane === 'document' &&
+            heldPages.get(entry.relPath) === entry.digest
+          )
+            excluded.push(entry.relPath);
           if (!unavailable.has(entry.relPath))
             this.#pendingPolicyPaths.delete(pathFold(entry.relPath));
         }
@@ -6320,7 +6359,7 @@ export class SyncCoordinator {
           'observe.unreadable': stats.unreadable,
           'observe.entries': observation.local.length,
         });
-        return observation;
+        return { ...observation, excluded };
       },
     );
   }
@@ -7464,7 +7503,14 @@ export class SyncCoordinator {
         await this.#handleEdit(op.docId, admission.path, op.content, readOrder);
         return;
       case 'create':
-        return this.#handleCreate(admission.path, op.content, op.toInode, target.docId, 'group');
+        return this.#handleCreate(
+          admission.path,
+          op.content,
+          op.toInode,
+          target.docId,
+          'group',
+          target.creation,
+        );
       case 'rename':
         setActiveSpanAttributes({ 'rename.match': op.pairedBy, 'rename.origin': op.origin });
         await this.#handleRename(op.docId, from.path, admission.path, op.content, op.toInode);
@@ -7692,6 +7738,52 @@ export class SyncCoordinator {
     }
   }
 
+  #uniquePageFile(relPath: string): FileObservation | null {
+    if (classifyDiskEntry(this.#boundFolder, relPath).kind !== 'not-link') return null;
+    let parent = this.#boundFolder;
+    for (const segment of relPath.split('/')) {
+      const fold = pathFold(segment);
+      const matches = readdirSync(parent).filter((name) => pathFold(name) === fold);
+      if (matches.length !== 1 || matches[0] !== segment) return null;
+      parent = join(parent, segment);
+    }
+    return observeFileSync(parent);
+  }
+
+  #assertPageDestination(relPath: string, movingDocId?: string): void {
+    this.#assertDocumentAdmitted(relPath);
+    const accountId = this.#accountId();
+    if (accountId === null) throw new DocumentAdmissionRefused();
+    const file = this.#uniquePageFile(relPath);
+    if (file === null) throw new DocumentAdmissionRefused();
+    const name = pathFold(relPath);
+    if (
+      this.#stuck
+        .all()
+        .some(
+          (entry) =>
+            entry.owner === 'user' &&
+            isDocStuckSubject(entry.docId) &&
+            pathFold(entry.documentPath) === name,
+        )
+    )
+      throw new DocumentAdmissionRefused('held');
+    const owner = this.#custody.recoverySubjectForFile({
+      workspaceId: this.#workspaceId,
+      accountId,
+      bindingId: this.#config.stateDir,
+      fileIdentity: file.fileIdentity,
+      fileBirth: this.#observedBirth(relPath, file),
+    });
+    if (
+      owner !== null &&
+      (owner.docId !== movingDocId ||
+        this.#originalOperations.get(owner.docId)?.receipt.incidentId !== owner.incidentId ||
+        this.#stuck.get(owner.docId)?.owner === 'user')
+    )
+      throw new DocumentAdmissionRefused();
+  }
+
   async #createTarget(relPath: string, content: string): Promise<OpTarget> {
     const documentPath = relPath;
     const local = await this.#readAdmittedLocal(relPath);
@@ -7711,6 +7803,7 @@ export class SyncCoordinator {
       fileBirth: this.#observedBirth(relPath, local.file),
     });
     if (owner !== null) this.#stuck.relocate(owner.docId, relPath);
+    const destination = composedPageDestination(relPath);
     return {
       docId:
         owner?.docId ??
@@ -7718,6 +7811,15 @@ export class SyncCoordinator {
         this.#documentKeyFor(documentPath),
       documentPath,
       relPath,
+      ...(destination !== null &&
+        local.diskRelPath === relPath && {
+          creation: {
+            destination,
+            file: local.file,
+            birth: this.#observedBirth(relPath, local.file),
+            accountId,
+          },
+        }),
     };
   }
 
@@ -7743,6 +7845,7 @@ export class SyncCoordinator {
     inode: FileId | null,
     docId: string,
     mode: 'group' | 'single',
+    creation?: PageCreationWitness,
   ): Promise<InitialPage | undefined> {
     const minted = this.#mappingAt(relPath);
     if (minted !== null) {
@@ -7774,13 +7877,17 @@ export class SyncCoordinator {
         if (
           unlisted &&
           mode === 'group' &&
+          creation === undefined &&
           docId === documentPath &&
           fitsOneCreateRequest(content)
         ) {
           const permit = this.#gate.require('remote-document-create', { relPath });
           return { docId, relPath, content, inode, permit };
         }
-        await this.#mint(relPath, content, docId, unlisted ? { initialCreate: create } : {});
+        await this.#mint(relPath, content, docId, {
+          ...(unlisted && { initialCreate: create }),
+          ...(creation && { creation }),
+        });
         return;
       case 'adopted': {
         const conn = await this.#bind(documentPath, relPath);
@@ -7825,10 +7932,13 @@ export class SyncCoordinator {
     this.#cancelPublicationAbsence(key);
     this.#stuck.relocate(docId, toPath);
     this.#emit({ kind: 'renamed', from: fromPath, to: toPath, direction: 'local' });
-    this.#reannounceOutstanding(docId, { documentPath: toPath, relPath: toPath });
+    const destination = pageDestination({ sourcePath: fromPath, destinationPath: toPath });
+    const documentPath = destination?.cloudPath ?? toPath;
+    this.#reannounceOutstanding(docId, { documentPath, relPath: toPath });
     this.#dropBinding(docId);
-    const conn = await this.#bind(toPath, toPath);
-    this.#register(docId, toPath, toPath, conn);
+    if (destination !== null) this.#noteCloudPath(documentPath);
+    const conn = await this.#bind(documentPath, toPath);
+    this.#register(docId, documentPath, toPath, conn);
 
     if (conn.readSource() !== content) await this.#handleEdit(docId, toPath, content, null);
   }
@@ -7870,14 +7980,10 @@ export class SyncCoordinator {
         this.#failOp({ docId: replaced, documentPath: toPath, relPath: toPath }, err, 'batch-op');
         return;
       }
-    } else
-      await this.#handleCreate(
-        toPath,
-        content,
-        inode,
-        (await this.#createTarget(toPath, content)).docId,
-        'single',
-      );
+    } else {
+      const target = await this.#createTarget(toPath, content);
+      await this.#handleCreate(toPath, content, inode, target.docId, 'single', target.creation);
+    }
     try {
       if (replaced !== null && this.#conflictOpen(replaced, toPath)) {
         await this.#restoreAgreedText(key, fromPath);
@@ -10163,10 +10269,12 @@ export class SyncCoordinator {
     {
       onCreated,
       initialCreate,
+      creation,
       grouped,
     }: {
       onCreated?: () => void;
       initialCreate?: LocalCreate;
+      creation?: PageCreationWitness;
       grouped?: {
         operation: RecoveryOperation | null | undefined;
         result: Exclude<InitialCreateResult, { kind: 'retry' }>;
@@ -10184,9 +10292,27 @@ export class SyncCoordinator {
           grouped?.operation === undefined
             ? await this.#prepareMint(target, content)
             : grouped.operation;
-        let created = await this.#createOriginalPage(relPath, operation, grouped?.result);
+        let created = await this.#createOriginalPage(
+          relPath,
+          operation,
+          content,
+          creation,
+          grouped?.result,
+        );
         if (operation !== null)
           await this.#config.operationCheckpoint?.('after-creation', operation);
+        if (typeof created === 'object' && created.kind === 'populated') {
+          const name = created.destination.cloudPath;
+          const conn = await this.#bind(name, relPath);
+          if (this.#cloudIdentity(conn.snapshot()) !== created.itemId) {
+            conn.destroy();
+            throw new FolderSyncOutcomeUnknownError();
+          }
+          const binding = this.#register(docId, name, relPath, conn);
+          this.#emit({ kind: 'created', documentPath: name, relPath });
+          await this.#reconcileDoc(key, binding, true, content);
+          return 'created';
+        }
         let boundName: string = documentPath;
         if (created === 'exists') {
           if (operation !== null)
@@ -10236,7 +10362,7 @@ export class SyncCoordinator {
                 relPath,
                 encoder.encode(content),
               );
-            created = await this.#createOriginalPage(destination.path, operation);
+            created = await this.#createOriginalPage(destination.path, operation, content);
             if (operation !== null && created === 'exists')
               this.#custody.recordOriginalCreationResult(operation.operationId, {
                 kind: 'not-created',
@@ -10311,16 +10437,60 @@ export class SyncCoordinator {
   async #createOriginalPage(
     relPath: AdmittedDocumentPath,
     operation: RecoveryOperation | null,
+    content: string,
+    creation?: PageCreationWitness,
     result?: Exclude<InitialCreateResult, { kind: 'retry' }>,
   ): Promise<CreatePageOutcome> {
+    let dispatched = false;
+    const page: AdmittedPageCreation | undefined =
+      creation !== undefined && operation !== null
+        ? {
+            destination: creation.destination,
+            operationId: operation.operationId,
+            source: content,
+            dispatched: () => {
+              dispatched = true;
+            },
+            verify: async () => {
+              const current = await this.#readAdmittedLocal(relPath);
+              if (
+                current === null ||
+                current.diskRelPath !== relPath ||
+                current.text !== content ||
+                !sameFileObservation(current.file, creation.file)
+              ) {
+                this.#carry([relPath]);
+                throw new Error('Local creation changed before dispatch');
+              }
+            },
+            assertAdmitted: () => {
+              const { destination, file, accountId, birth } = creation;
+              if (
+                accountId !== operation.accountId ||
+                this.#originalOperations.get(operation.docId)?.receipt.operationId !==
+                  operation.operationId ||
+                this.#custody.readRecoveryOperation(operation.operationId)?.completedAtMs !==
+                  null ||
+                !this.#ownsPageCreation(operation, destination, contentHash(content), file) ||
+                !birthsAgree(birth, this.#observedBirth(relPath, file))
+              )
+                throw new Error('The admitted file no longer owns this page creation');
+            },
+          }
+        : undefined;
     try {
       if (result?.kind === 'failed') throw result.error;
       if (result?.kind === 'exists') return 'exists';
-      const outcome = result?.kind === 'created' ? result : await this.#sendCreatePage(relPath);
+      const outcome =
+        result?.kind === 'created' ? result : await this.#sendCreatePage(relPath, page);
       if (createdPage(outcome)) this.#noteCloudPath(relPath);
       return outcome;
     } catch (error) {
-      if (operation !== null && creationNotCommitted(error))
+      if (
+        operation !== null &&
+        (creationNotCommitted(error) || (page !== undefined && !dispatched)) &&
+        this.#custody.readRecoveryOperation(operation.operationId)?.completedAtMs === null
+      )
         this.#custody.recordOriginalCreationResult(operation.operationId, {
           kind: 'not-created',
         });
@@ -10398,19 +10568,197 @@ export class SyncCoordinator {
     this.#acknowledgeObservations(target.relPath, read.file, read.bytes);
   }
 
-  async #settleFolderSyncCreatedPage(
-    relPath: string,
-    cloudIdentity: string,
-    sent: DocumentContent,
+  #ownsPageCreation(
+    original: RecoveryOperation,
+    { localPath, cloudPath }: PageDestination,
+    digest: string,
+    observed?: FileObservation,
+  ): boolean {
+    this.#assertDocumentAdmitted(localPath);
+    this.#assertDocumentAdmitted(cloudPath);
+    const file = this.#uniquePageFile(localPath);
+    if (
+      !this.#syncsDocuments ||
+      file === null ||
+      (observed !== undefined && !sameFileObservation(observed, file)) ||
+      original.workspaceId !== this.#workspaceId ||
+      original.accountId !== this.#accountId() ||
+      original.bindingId !== this.#config.stateDir
+    )
+      return false;
+    const episode = this.#custody.recoverySubjectForFile({
+      ...original,
+      fileIdentity: file.fileIdentity,
+      fileBirth: this.#observedBirth(localPath, file),
+    });
+    if (
+      episode === null ||
+      episode.docId !== original.docId ||
+      episode.incidentId !== original.incidentId ||
+      episode.outcome !== 'identity-uncertain' ||
+      episode.evidence.local.kind !== 'present' ||
+      episode.evidence.local.digest !== digest ||
+      (original.completedAtMs === null
+        ? episode.lifecycle !== 'running'
+        : original.outcome !== 'failed')
+    )
+      return false;
+    const inode = fileIdOfIdentity(file.fileIdentity);
+    return (
+      !this.#custody.hasRetainedDocumentArtifacts(original) &&
+      this.#custody.findMappingsByPath(this.#workspaceId, localPath).length === 0 &&
+      (inode === null ||
+        this.#custody.findMappingsByInode(this.#workspaceId, inode).length === 0) &&
+      !this.#stuck
+        .all()
+        .some(
+          (entry) =>
+            isDocStuckSubject(entry.docId) &&
+            pathFold(entry.documentPath) === cloudPath &&
+            (entry.incidentId !== original.incidentId || entry.reason === 'conflict'),
+        )
+    );
+  }
+
+  #unconfirmedPage(operationId: string, reason: string): CreatedPageSettlement {
+    this.#log.warn({ operationId, reason }, 'the created page identity could not be confirmed');
+    return 'identity-unconfirmed';
+  }
+
+  #pageObservationFailed(
+    operationId: string,
+    error: unknown,
+    requestId?: string,
+  ): CreatedPageSettlement {
+    const { kind, status } =
+      error instanceof DaemonPublicApiError ? error : classifyPublicApiError(error);
+    const transient =
+      error instanceof DaemonAuthenticationError ||
+      kind === 'network' ||
+      kind === 'timeout' ||
+      kind === 'unavailable' ||
+      kind === 'rate-limited' ||
+      (kind === 'internal' && status !== undefined && status >= 500) ||
+      (status === undefined && isUnreachableFailure(error));
+    if (error instanceof FolderSyncIdentityRefusedError || !transient)
+      throw requestId === undefined
+        ? error
+        : publicApiFailure(error, 'Cloud identity probe', requestId);
+    this.#log.warn(
+      { err: error, requestId, kind, status, operationId },
+      'the created page identity could not be checked yet',
+    );
+    return 'observation-unavailable';
+  }
+
+  async #settlePopulatedPage(
+    { operation, receipt }: AutomaticPageReceipt,
+    destination: PageDestination,
   ): Promise<CreatedPageSettlement> {
+    const { localPath, cloudPath } = destination;
+    const { operationId } = operation;
+    const original = this.#custody.readRecoveryOperation(operationId);
+    const cloudIdentity = receipt.item.itemId;
+    if (
+      original === null ||
+      original.workspaceId !== this.#workspaceId ||
+      original.bindingId !== this.#config.stateDir ||
+      original.accountId !== this.#accountId() ||
+      operation.path !== cloudPath ||
+      receipt.item.kind !== 'document' ||
+      receipt.result.state !== 'present' ||
+      receipt.result.path !== cloudPath
+    )
+      return this.#unconfirmedPage(operationId, 'receipt');
+    const bytes = this.#custody.originalCreationBytes(original, localPath);
+    if (bytes === null || bytes.byteLength !== operation.content.length)
+      return this.#unconfirmedPage(operationId, 'creation-bytes');
+    const digest = sha256Bytes(bytes);
+    if (operation.content.digest !== `sha256:${digest}`)
+      return this.#unconfirmedPage(operationId, 'creation-digest');
+    const mapping = this.#custody.readMapping(original);
+    if (mapping !== null) {
+      const episode = this.#custody.readRecoveryEpisodeById(original.incidentId);
+      return mapping.relPath === localPath &&
+        episode?.evidence.cloudIdentity === cloudIdentity &&
+        this.#savedCloudIdentity(original) === cloudIdentity
+        ? 'settled'
+        : this.#unconfirmedPage(operationId, 'existing-mapping');
+    }
+    const admission = await this.#admitDocument(localPath);
+    if (
+      admission.kind !== 'admitted' ||
+      admission.diskPath !== localPath ||
+      !this.#ownsPageCreation(original, destination, digest)
+    )
+      return this.#unconfirmedPage(operationId, 'local-ownership');
+    const lookup = await this.#lookupCloudDocument(cloudPath);
+    if (!lookup.ok) return this.#pageObservationFailed(operationId, lookup.error, lookup.requestId);
+    const remote = lookup.document;
+    if (remote?.id !== cloudIdentity || remote.path !== cloudPath)
+      return this.#unconfirmedPage(operationId, 'cloud-lookup');
+    let cloud: ServerDocSnapshot | null;
+    try {
+      cloud = await this.#reader.fetchServerDoc(cloudPath, cloudPath);
+    } catch (error) {
+      return this.#pageObservationFailed(operationId, error);
+    }
+    if (cloud === null || this.#cloudIdentity(cloud.replicaUpdate) !== cloudIdentity)
+      return this.#unconfirmedPage(operationId, 'cloud-replica');
+    const local = await this.#readAdmittedLocal(localPath);
+    if (
+      local === null ||
+      local.diskRelPath !== localPath ||
+      !this.#ownsPageCreation(original, destination, digest)
+    )
+      return this.#unconfirmedPage(operationId, 'local-ownership-after-lookup');
+    const unchanged = equalPublicationBytes(local.bytes, bytes);
+    const hints = this.#observedHints(localPath, local.file);
+    this.#custody.settleOriginalPage(
+      {
+        key: original,
+        seq: this.#nextSeq(original),
+        replicaUpdate: cloud.replicaUpdate,
+        baseBytes: bytes,
+        mapping: {
+          relPath: localPath,
+          contentHash: digest,
+          inode: hints.inode,
+          fileBirth: hints.fileBirth,
+          ...(unchanged && cloud.content === local.text && hints),
+        },
+        ...(unchanged && { observedFile: local.file }),
+      },
+      cloudIdentity,
+    );
+    this.#noteCloudPath(cloudPath);
+    this.#markedThisTurn.delete(original.docId);
+    this.#clearIfSettled(original.docId, settledHow(original.origin));
+    if (original.completedAtMs === null)
+      this.#custody.completeOriginalOperation(original.operationId, 'succeeded', Date.now());
+    if (this.#originalOperations.get(original.docId)?.receipt.operationId === original.operationId)
+      this.#originalOperations.delete(original.docId);
+    return 'settled';
+  }
+
+  async #settleFolderSyncCreatedPage(page: AutomaticPageReceipt): Promise<CreatedPageSettlement> {
+    if (page.localPath !== null) {
+      const destination = composedPageDestination(page.localPath);
+      return destination === null
+        ? this.#unconfirmedPage(page.operation.operationId, 'destination')
+        : this.#settlePopulatedPage(page, destination);
+    }
+    const relPath = page.operation.path;
+    const cloudIdentity = page.receipt.item.itemId;
     const admitted = await this.#admitDocument(relPath);
     if (admitted.kind !== 'admitted') throw new DocumentAdmissionRefused();
     const documentPath = admitted.path;
     if ((await this.#remoteCloudIdentity(admitted.path)) !== cloudIdentity)
-      return 'identity-unconfirmed';
+      return this.#unconfirmedPage(page.operation.operationId, 'cloud-identity');
     const key = { workspaceId: this.#workspaceId, docId: this.#documentKeyFor(documentPath) };
-    const source = await this.#sentCreationText(key, admitted.path, sent);
-    if (source === null) return 'identity-unconfirmed';
+    const source = await this.#sentCreationText(key, admitted.path, page.operation.content);
+    if (source === null)
+      return this.#unconfirmedPage(page.operation.operationId, 'creation-source');
     this.#commitCreatedPage(key, admitted.path, source);
     this.#creationProven(key, admitted.path, cloudIdentity);
     return 'settled';
@@ -11803,6 +12151,17 @@ export class SyncCoordinator {
     });
   }
 
+  #mappedRoom(docId: string, relPath: string): string {
+    const composed = pathFold(relPath);
+    return relPath !== composed &&
+      fileRouteOfName(relPath) === 'page' &&
+      this.#serverDocPaths.has(composed) &&
+      this.#custody.readMapping({ workspaceId: this.#workspaceId, docId })?.relPath === relPath &&
+      ![...this.#serverDocPaths].some((path) => path !== composed && pathFold(path) === composed)
+      ? composed
+      : relPath;
+  }
+
   async #ensureBinding(docId: string, relPath: AdmittedDocumentPath): Promise<Binding | null> {
     const existing = this.#bindings.get(docId);
     if (existing !== undefined) {
@@ -11810,7 +12169,7 @@ export class SyncCoordinator {
       existing.lastActiveAt = Date.now();
       return existing;
     }
-    const documentPath = relPath;
+    const documentPath = this.#mappedRoom(docId, relPath);
     try {
       this.#injectFailure('ensure-binding-missing-doc', { documentPath, relPath });
       const conn = await this.#bind(documentPath, relPath);
@@ -13125,9 +13484,12 @@ export class SyncCoordinator {
     }
   }
 
-  async #sendCreatePage(relPath: AdmittedDocumentPath): Promise<CreatePageOutcome> {
+  async #sendCreatePage(
+    relPath: AdmittedDocumentPath,
+    page?: AdmittedPageCreation,
+  ): Promise<CreatePageOutcome> {
     const permit = this.#gate.require('remote-document-create', { relPath });
-    return this.#folderSync.documents.create(relPath, '', permit);
+    return this.#folderSync.documents.create(relPath, '', permit, page);
   }
 
   #injectFailure(
@@ -13882,12 +14244,13 @@ export class SyncCoordinator {
     if (held !== undefined && held.conn.liveEditRefusal !== null) return false;
     if (isResidentLimitRefusal(entry)) this.#releaseIdleBindingsBeside(entry.docId);
     if (held !== undefined) return this.#reconcileDoc(key, held, true);
-    const conn = await this.#bindReplica(key, entry.documentPath, entry.relPath);
+    const room = this.#mappedRoom(key.docId, entry.relPath);
+    const conn = await this.#bindReplica(key, room, entry.relPath);
     if (conn === null) {
       const { docId, documentPath, relPath } = entry;
       return this.#rebindReplacedDoc({ docId, documentPath, relPath }, true, null);
     }
-    const binding = this.#register(entry.docId, entry.documentPath, entry.relPath, conn);
+    const binding = this.#register(entry.docId, room, entry.relPath, conn);
     this.#adoptRecoveredPush(binding);
     return this.#reconcileDoc(key, binding, true);
   }
@@ -16069,16 +16432,25 @@ export class SyncCoordinator {
   }
 
   async #remoteCloudIdentity(path: string): Promise<string | null> {
+    const lookup = await this.#lookupCloudDocument(path);
+    if (!lookup.ok) throw publicApiFailure(lookup.error, 'Cloud identity probe', lookup.requestId);
+    return lookup.document?.id ?? null;
+  }
+
+  async #lookupCloudDocument(path: string) {
     const {
       client,
       projectId: brainId,
       requestId,
     } = daemonPublicApi(this.#serverUrl, this.#config.transport);
     try {
-      return DocumentSchema.parse(await client.brains.documents.lookup({ brainId, path })).id;
+      const document = DocumentSchema.parse(
+        await client.brains.documents.lookup({ brainId, path }),
+      );
+      return { ok: true, document } as const;
     } catch (error) {
-      if (isMissingDocument(error)) return null;
-      throw publicApiFailure(error, 'Cloud identity probe', requestId);
+      if (isMissingDocument(error)) return { ok: true, document: null } as const;
+      return { ok: false, error, requestId } as const;
     }
   }
 }
@@ -16445,6 +16817,15 @@ function raisedLocally(
 function digestOf(local: RecoveryEvidence['local']): string | null {
   if (local.kind === 'present') return local.digest;
   return local.kind === 'absent' ? (local.lastDigest ?? null) : null;
+}
+
+function isHeldPageCreation(entry: StuckEntry): boolean {
+  return (
+    entry.owner === 'user' &&
+    entry.reason === 'name-refused' &&
+    entry.recovery.evidence.initiatedBy === 'local-create' &&
+    decomposedPathSegment(entry.relPath) !== undefined
+  );
 }
 
 function isDocStuckSubject(docId: string): boolean {

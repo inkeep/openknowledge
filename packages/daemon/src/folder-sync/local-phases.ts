@@ -23,7 +23,6 @@ import type { FileId } from '../file-id.ts';
 import { fileStatHints } from '../fs-identity.ts';
 import type { DaemonLogger } from '../logger.ts';
 import type { LocalPhase } from './journal.ts';
-import type { DocumentContent } from './manifest.ts';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -64,10 +63,23 @@ export interface ApprovedLocalState {
   settleAutomatic(
     operation: Exclude<FolderSyncOperation, AssetOperation>,
     receipt: FolderSyncReceipt,
+    localPath?: string | null,
   ): Promise<LocalPhase>;
 }
 
-export type CreatedPageSettlement = 'settled' | 'identity-unconfirmed';
+export type CreatedPageSettlement = 'settled' | 'identity-unconfirmed' | 'observation-unavailable';
+
+const CREATED_PAGE_PHASE = {
+  settled: 'done',
+  'identity-unconfirmed': 'retained',
+  'observation-unavailable': 'pending',
+} as const satisfies Record<CreatedPageSettlement, LocalPhase>;
+
+export interface AutomaticPageReceipt {
+  readonly operation: Extract<FolderSyncOperation, { kind: 'document_create' }>;
+  readonly receipt: FolderSyncReceipt;
+  readonly localPath: string | null;
+}
 
 export interface RecoveredAsset {
   readonly assetId: AssetId;
@@ -88,11 +100,8 @@ export interface LocalPhaseHost {
   clearStuck(docId: string): void;
   relocateStuck(docId: string, relPath: string): void;
   documentKey(documentPath: string): string;
-  settleCreatedPage(
-    relPath: string,
-    cloudIdentity: string,
-    sent: DocumentContent,
-  ): Promise<CreatedPageSettlement>;
+  notePageDestination?(cloudPath: string): void;
+  settleCreatedPage(page: AutomaticPageReceipt): Promise<CreatedPageSettlement>;
   settleDiskLink(relPath: string, target: string | null): void;
 }
 
@@ -146,16 +155,23 @@ export class CustodyLocalPhases implements ApprovedLocalState {
     for (const path of paths) this.#host.assertAdmitted(path);
     switch (operation.kind) {
       case 'document_create':
-        return this.#documentWritten(operation.path, settled.source, null, settled.localSource);
+        return this.#documentWritten(
+          operation.path,
+          settled.source,
+          null,
+          settled.localSource,
+          localPath,
+        );
       case 'document_update':
         return this.#documentWritten(
           operation.path,
           settled.source,
           operation.path,
           settled.localSource,
+          localPath,
         );
       case 'document_rename':
-        return this.#documentRenamed(operation.fromPath, operation.toPath, 'approved');
+        return this.#documentRenamed(operation.fromPath, operation.toPath, 'approved', localPath);
       case 'document_delete':
         return this.#documentDeleted(localPath ?? operation.path);
       case 'asset_create':
@@ -188,22 +204,21 @@ export class CustodyLocalPhases implements ApprovedLocalState {
   async settleAutomatic(
     operation: Exclude<FolderSyncOperation, AssetOperation>,
     receipt: FolderSyncReceipt,
+    localPath: string | null = null,
   ): Promise<LocalPhase> {
     const { assertAdmitted } = this.#host;
     switch (operation.kind) {
       case 'document_create':
         assertAdmitted(operation.path);
-        return (await this.#host.settleCreatedPage(
-          operation.path,
-          receipt.item.itemId,
-          operation.content,
-        )) === 'settled'
-          ? 'done'
-          : 'retained';
+        if (localPath !== null) assertAdmitted(localPath);
+        return CREATED_PAGE_PHASE[
+          await this.#host.settleCreatedPage({ operation, receipt, localPath })
+        ];
       case 'document_rename':
         assertAdmitted(operation.fromPath);
         assertAdmitted(operation.toPath);
-        return this.#documentRenamed(operation.fromPath, operation.toPath, 'recovered');
+        if (localPath !== null) assertAdmitted(localPath);
+        return this.#documentRenamed(operation.fromPath, operation.toPath, 'recovered', localPath);
       case 'document_delete':
         assertAdmitted(operation.path);
         return this.#documentDeleted(operation.path);
@@ -227,8 +242,10 @@ export class CustodyLocalPhases implements ApprovedLocalState {
     source: string | null,
     mappedAt: string | null,
     localSource: string | null,
+    localPath: string | null,
   ): LocalPhase {
     if (source === null) return 'retained';
+    const diskPath = localPath ?? path;
     const { custody, workspaceId, boundFolder } = this.#host;
     const mapping = mappedAt === null ? null : custody.findMappingByPath(workspaceId, mappedAt);
     if (mappedAt !== null && mapping === null) return this.#retained('document');
@@ -242,19 +259,22 @@ export class CustodyLocalPhases implements ApprovedLocalState {
       replicaUpdate: custody.readReplica(key)?.updateBytes ?? EMPTY_REPLICA_UPDATE,
       baseBytes: encoder.encode(source),
       mapping: {
-        relPath: path,
+        relPath: diskPath,
         contentHash: contentHash(localSource ?? source),
-        ...statHints(join(boundFolder, path)),
+        ...statHints(join(boundFolder, diskPath)),
       },
     });
+    if (localPath !== null) this.#host.notePageDestination?.(path);
     return 'done';
   }
 
   #documentRenamed(
     fromPath: string,
-    toPath: string,
+    cloudPath: string,
     settlement: 'approved' | 'recovered',
+    localPath: string | null,
   ): LocalPhase {
+    const toPath = localPath ?? cloudPath;
     const { custody, workspaceId, boundFolder } = this.#host;
     const mapping = custody.findMappingByPath(workspaceId, fromPath);
     if (mapping === null) return this.#retained('document');
@@ -272,6 +292,7 @@ export class CustodyLocalPhases implements ApprovedLocalState {
             mtimeMs: null,
           }),
     });
+    if (localPath !== null) this.#host.notePageDestination?.(cloudPath);
     if (settlement === 'recovered') this.#host.relocateStuck(mapping.docId, toPath);
     return 'done';
   }

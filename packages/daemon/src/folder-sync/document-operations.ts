@@ -19,6 +19,7 @@ import {
   PageNameNotComposedError,
   PagePathRefusedError,
 } from '../failure-classes.ts';
+import { type PageDestination, pageDestination } from '../lane.ts';
 import type { DaemonLogger } from '../logger.ts';
 import { type FolderSyncRenameDependency, type FolderSyncSnapshotEntry, failureOf } from './api.ts';
 import type { ContentResult, PlannedOperation } from './executor.ts';
@@ -51,8 +52,22 @@ export type ConditionalRenameOutcome =
   | { readonly kind: 'name-refused' }
   | { readonly kind: 'stale' };
 
+export interface AdmittedPageCreation {
+  readonly destination: PageDestination;
+  readonly operationId: string;
+  readonly source: string;
+  readonly verify: () => Promise<void>;
+  readonly assertAdmitted: () => void;
+  readonly dispatched: () => void;
+}
+
 export type ConditionalCreateOutcome =
   | 'exists'
+  | {
+      readonly kind: 'populated';
+      readonly destination: PageDestination;
+      readonly itemId: string;
+    }
   | { readonly kind: 'created'; readonly itemId: string | null };
 
 interface InitialPage {
@@ -262,22 +277,31 @@ export class FolderSyncDocuments {
     fromPath: string,
     toPath: string,
     permit?: SafetyPermit,
+    assertDestination: (path: string) => void = () => {
+      throw new DocumentAdmissionRefused();
+    },
   ): Promise<ConditionalRenameOutcome> {
     const cloudFromPath = fromPath.normalize('NFC');
+    const destination = pageDestination({ sourcePath: fromPath, destinationPath: toPath });
+    const cloudToPath = destination?.cloudPath ?? toPath;
     return this.#session.exclusive(async (identity) => {
       const api = this.#session.api;
       const view = new SnapshotIndex(
         (
           await api.snapshot(identity, [
             ...pathSubjects([cloudFromPath], false),
-            ...pathSubjects([toPath]),
+            ...pathSubjects([cloudToPath]),
           ])
         ).entries,
       );
       const source = documentAt(view, cloudFromPath);
       if (source === 'busy') throw new FolderSyncSnapshotBusyError(fromPath);
       if (source === 'absent') return { kind: 'source-gone' };
-      const dependencies = await api.snapshot(identity, [], [{ item: source.item, toPath }]);
+      const dependencies = await api.snapshot(
+        identity,
+        [],
+        [{ item: source.item, toPath: cloudToPath }],
+      );
       const dependency = dependencies.dependencies[0];
       if (dependency === undefined || dependency.kind !== 'complete')
         throw new FolderSyncDependencyError(
@@ -290,7 +314,7 @@ export class FolderSyncDocuments {
         renameId = builder.rename(
           'document_rename',
           cloudFromPath,
-          toPath,
+          cloudToPath,
           source.item,
           source.version,
           dependency.references,
@@ -300,7 +324,7 @@ export class FolderSyncDocuments {
           return { kind: 'occupied' };
         throw error;
       }
-      const sources = addReferrerRepairs(builder, dependency, source.item, toPath, renameId);
+      const sources = addReferrerRepairs(builder, dependency, source.item, cloudToPath, renameId);
       const repairRefused = (refusal: {
         readonly operationId: string;
         readonly reason: string;
@@ -320,7 +344,16 @@ export class FolderSyncDocuments {
       };
       let result: AutomaticResult;
       try {
-        result = await this.#session.runAutomatic(identity, plan(builder), {
+        const operations = builder.operations().map((operation) => ({
+          operation,
+          sourcePath: operation.operationId === renameId ? (destination?.localPath ?? null) : null,
+        }));
+        if (destination !== null) assertDestination(destination.localPath);
+        result = await this.#session.runAutomatic(identity, operations, {
+          assertAdmitted: (op) => {
+            if (destination !== null && op.operationId === renameId)
+              assertDestination(destination.localPath);
+          },
           admit: (op) =>
             op.kind === 'document_rename'
               ? (permit ??
@@ -486,7 +519,12 @@ export class FolderSyncDocuments {
     return results;
   }
 
-  create(relPath: string, seed: string, permit?: SafetyPermit): Promise<ConditionalCreateOutcome> {
+  create(
+    relPath: string,
+    seed: string,
+    permit?: SafetyPermit,
+    page?: AdmittedPageCreation,
+  ): Promise<ConditionalCreateOutcome> {
     const cloudPath = relPath.normalize('NFC');
     if (isReservedCatalogPath(cloudPath))
       return Promise.reject(new PageInReservedPathError(relPath));
@@ -501,7 +539,7 @@ export class FolderSyncDocuments {
       const view = new SnapshotIndex(entries);
       const builder = new ManifestBuilder(view);
       try {
-        builder.create('document_create', cloudPath, documentContentOf(seed));
+        builder.create('document_create', cloudPath, documentContentOf(page?.source ?? seed));
       } catch (error) {
         if (!(error instanceof ManifestProblemError)) throw error;
         if (error.problem.code === 'occupied') return 'exists';
@@ -509,11 +547,27 @@ export class FolderSyncDocuments {
         throw error;
       }
       const decomposed = decomposedNewName(relPath, view);
-      if (decomposed !== undefined) throw new PageNameNotComposedError(relPath, decomposed);
+      if (decomposed !== undefined && page === undefined)
+        throw new PageNameNotComposedError(relPath, decomposed);
+      const operations =
+        page === undefined
+          ? plan(builder)
+          : builder.operations().map((operation) => ({
+              operation: { ...operation, operationId: page.operationId },
+              sourcePath: page.destination.localPath,
+            }));
+      await page?.verify();
+      page?.assertAdmitted();
       const result = await this.#session
-        .runAutomatic(identity, plan(builder), {
+        .runAutomatic(identity, operations, {
+          ...(page === undefined
+            ? {}
+            : { assertAdmitted: page.assertAdmitted, dispatched: page.dispatched }),
           admit: () => permit ?? this.#session.gate.require('remote-document-create', { relPath }),
-          content: async () => ({ kind: 'content', content: { kind: 'document', source: seed } }),
+          content: async () => {
+            await page?.verify();
+            return { kind: 'content', content: { kind: 'document', source: page?.source ?? seed } };
+          },
         })
         .catch((error: unknown) => {
           if (
@@ -525,6 +579,20 @@ export class FolderSyncDocuments {
           throw error;
         });
       if (result.kind === 'applied') {
+        if (page !== undefined) {
+          const receipt = result.receipts[0];
+          if (
+            receipt?.item.kind !== 'document' ||
+            receipt.result.state !== 'present' ||
+            receipt.result.path !== cloudPath
+          )
+            throw new Error('The created page has no matching document receipt');
+          return {
+            kind: 'populated',
+            destination: page.destination,
+            itemId: receipt.item.itemId,
+          };
+        }
         return createdPage(result.receipts[0]);
       }
       const refusal = createRefusal(relPath, result.reason);

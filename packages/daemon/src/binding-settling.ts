@@ -31,6 +31,7 @@ import {
   type SettlingEnd,
 } from './folder-sync-telemetry.ts';
 import { encodeFsIdentity, probeFsIdentity } from './fs-identity.ts';
+import { pageDestination } from './lane.ts';
 import type { DaemonLogger } from './logger.ts';
 import { classifyOutboundPlan } from './outbound-plan.ts';
 import type {
@@ -960,7 +961,7 @@ export class BindingSettling {
     const staged = (await this.#host.stagedReview?.()) ?? NO_STAGED_CONTENT;
     const local = new Map(planned.local);
     for (const [path, presence] of staged.local) local.set(path, presence);
-    const guards = reviewGuards(snapshot);
+    const { guards, projected } = reviewGuards(snapshot, port !== null);
     let candidates: readonly ReviewOperation[] = [...planned.operations, ...staged.operations];
     let cloudItems = new Map<string, CloudItemPresence>();
     let cloudPaths = new Map<string, string | null>();
@@ -976,7 +977,14 @@ export class BindingSettling {
       const seen = await port.observe(guards);
       cloudItems = new Map(seen.cloudItems);
       cloudPaths = new Map(seen.cloudPaths);
-      cloudPathVersions = seen.cloudPathVersions;
+      const versions = new Map(seen.cloudPathVersions);
+      for (const [localPath, cloudPath] of projected) {
+        const occupant = seen.cloudPaths.get(cloudPath);
+        const version = seen.cloudPathVersions.get(cloudPath);
+        if (occupant !== undefined) cloudPaths.set(localPath, occupant);
+        if (version !== undefined) versions.set(localPath, version);
+      }
+      cloudPathVersions = versions;
     } else if (scope !== 'folder') {
       for (const guard of guards) {
         if (guard.kind === 'version') {
@@ -1510,13 +1518,23 @@ export function safetyStatusWith(
   };
 }
 
-function reviewGuards(snapshot: ReviewSnapshot): CloudGuard[] {
+function reviewGuards(snapshot: ReviewSnapshot, negotiated: boolean) {
   const guards: CloudGuard[] = [];
-  for (const op of snapshot.operations) guards.push(...op.expectedCloud);
+  const projected = new Map<string, string>();
+  for (const op of snapshot.operations) {
+    const destination = negotiated ? pageDestination(op) : null;
+    for (const guard of op.expectedCloud) {
+      if (guard.kind !== 'absent' || destination === null) guards.push(guard);
+      else {
+        projected.set(guard.path, destination.cloudPath);
+        guards.push({ ...guard, path: destination.cloudPath });
+      }
+    }
+  }
   for (const choice of snapshot.stagedChoices) guards.push(choice.cloud);
   for (const effect of snapshot.localEffects)
     if (effect.cloudSource !== null) guards.push(effect.cloudSource);
-  return guards;
+  return { guards, projected };
 }
 
 function reviewEntryFor(snapshot: ReviewSnapshot, itemKey: string): ReviewPageEntry | null {

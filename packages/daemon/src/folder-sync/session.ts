@@ -35,7 +35,9 @@ import {
   FolderSyncUnknownRefusalError,
 } from '../failure-classes.ts';
 import { toPosix } from '../folder-escape.ts';
+import { composedPageDestination } from '../lane.ts';
 import type { DaemonLogger } from '../logger.ts';
+import { RETRY_MAX_PER_TICK } from '../stuck-registry.ts';
 import { SyncFailureBackoff } from '../sync-failure-backoff.ts';
 import {
   DaemonAuthenticationError,
@@ -76,6 +78,7 @@ const DEFAULT_RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000, 60_000] as const;
 const STATUS_THROTTLE_MS = 250;
 const DEFAULT_STARTUP_BUDGET_MS = 15_000;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
+export const ACCESS_PROBE_INTERVAL_MS = 30_000;
 
 export interface FolderSyncStatus {
   readonly pendingOutcomeCount: number;
@@ -100,6 +103,7 @@ export interface FolderSyncSessionConfig {
   readonly logger: DaemonLogger;
   readonly api?: FolderSyncApi;
   readonly retryDelaysMs?: readonly number[];
+  readonly retryMaxPerTick?: number;
   readonly startupBudgetMs?: number;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly onStatus?: () => void;
@@ -272,11 +276,16 @@ export class FolderSyncSession {
   readonly #executor: FolderSyncExecutor;
   readonly #batchesNeedingEditAccess = new Set<string>();
   readonly #batchesWithUnknownStatus = new Set<string>();
+  readonly #deferredPageChecks = new Map<
+    string,
+    { operationId: string; sourcePath: string; commitId: string; due: number }
+  >();
   readonly #bindingStatusesLogged = new Set<string>();
   readonly #slot = new SerialSlot();
   readonly #turnAway = new Set<(refusal: SafetyRefusedError) => void>();
   readonly #parked = new Set<{ readonly permit: SafetyPermit }>();
   readonly #retryDelaysMs: readonly number[];
+  readonly #retryMaxPerTick: number;
   readonly #startupBudgetMs: number;
   readonly #onStatus: () => void;
   readonly #onIdentityRefused: () => void;
@@ -313,6 +322,7 @@ export class FolderSyncSession {
     this.#gate = config.gate;
     this.#log = config.logger;
     this.#retryDelaysMs = config.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+    this.#retryMaxPerTick = config.retryMaxPerTick ?? RETRY_MAX_PER_TICK;
     this.#startupBudgetMs = config.startupBudgetMs ?? DEFAULT_STARTUP_BUDGET_MS;
     this.#onStatus = config.onStatus ?? (() => {});
     this.#onIdentityRefused = config.onIdentityRefused ?? (() => {});
@@ -501,6 +511,7 @@ export class FolderSyncSession {
     this.#statusTimer = null;
     await this.#ticking;
     const release = await this.#slot.acquire();
+    this.#deferredPageChecks.clear();
     release();
   }
 
@@ -641,7 +652,7 @@ export class FolderSyncSession {
     const release = await this.#acquireUnlessParked(acquire);
     try {
       if (this.#stopped) throw new FolderSyncNotReadyError('stopping', { beforeSend: true });
-      if (this.#retryBackoff.admit()) await this.#recover();
+      if (this.#retryBackoff.admit()) await this.#recover('foreground');
       if (this.#hasUnresolved())
         throw this.#batchesWithUnknownStatus.size > 0
           ? new FolderSyncNotReadyError('batch-status', { beforeSend: true })
@@ -713,7 +724,7 @@ export class FolderSyncSession {
           )
           .map((op) => op.position),
       );
-    const handOver = (batch: JournalBatch, outcome: AutomaticResult | null = null) => {
+    const handOver = async (batch: JournalBatch, outcome: AutomaticResult | null = null) => {
       const failures: unknown[] = [];
       const attempt = (step: () => void) => {
         try {
@@ -723,8 +734,26 @@ export class FolderSyncSession {
         }
       };
       const { acceptOutcome } = hooks;
-      if (acceptOutcome === undefined) attempt(() => settle(batch.operations));
-      else
+      if (acceptOutcome === undefined) {
+        const [op] = batch.operations;
+        if (
+          batch.operations.length === 1 &&
+          op.remote === 'applied' &&
+          op.localPhase === 'pending' &&
+          op.kind === 'document_create' &&
+          op.sourcePath !== null &&
+          op.receipt !== null
+        ) {
+          try {
+            const phase = await this.#recoverAutomatic(op, op.receipt, batchKey);
+            this.#journal.markLocalPhase(batchKey, op.position, phase);
+            if (phase !== 'done') throw new FolderSyncOutcomeUnknownError();
+          } catch (error) {
+            this.holdOutcomeChecking();
+            throw error;
+          }
+        } else attempt(() => settle(batch.operations));
+      } else
         for (const op of batch.operations) {
           const refusal =
             outcome?.kind === 'refused' && outcome.operationId === op.operationId
@@ -758,24 +787,24 @@ export class FolderSyncSession {
           { err: asError(error), batchKey },
           'a folder sync batch failed after every operation was applied; its result was taken from the journal',
         );
-        handOver(batch);
+        await handOver(batch);
         this.holdOutcomeChecking();
         return { kind: 'applied', receipts: receiptsOf(batch) };
       }
-      if (batch !== null && hooks.acceptOutcome) handOver(batch);
+      if (batch !== null && hooks.acceptOutcome) await handOver(batch);
       this.#recoveryOwed = true;
       this.#reflectPendingOutcomes();
       this.#scheduleRetry();
       throw nothingCommitted(batch) ? beforeCreateSent(error) : error;
     }
     if (result.kind === 'completed') {
-      handOver(result.batch);
+      await handOver(result.batch);
       await this.#acknowledgeDecided(batchKey);
       return { kind: 'applied', receipts: receiptsOf(result.batch) };
     }
     const { cause, sealed } = result;
     if (!sealed) {
-      if (hooks.acceptOutcome) handOver(result.batch);
+      if (hooks.acceptOutcome) await handOver(result.batch);
       this.#recoveryOwed = true;
       this.#reflectPendingOutcomes();
       this.#scheduleRetry();
@@ -810,7 +839,7 @@ export class FolderSyncSession {
         : batch.operations.every((op) => op.remote === 'applied')
           ? { kind: 'applied', receipts }
           : null;
-    if (returned !== null || hooks.acceptOutcome) handOver(batch, returned);
+    if (returned !== null || hooks.acceptOutcome) await handOver(batch, returned);
     await this.#acknowledgeDecided(batchKey);
     if (hooks.settled !== undefined) {
       for (const op of batch.operations)
@@ -862,7 +891,20 @@ export class FolderSyncSession {
   ): Promise<LocalPhase> {
     if (isPageOverTextSibling(operation.kind, receipt))
       return this.#settlePageOverTextSibling(operation, receipt, batchKey);
-    return (await this.#automaticPhases?.(operation, receipt, batchKey)) ?? 'retained';
+    this.#deferredPageChecks.delete(batchKey);
+    const phase = (await this.#automaticPhases?.(operation, receipt, batchKey)) ?? 'retained';
+    if (
+      phase === 'pending' &&
+      operation.kind === 'document_create' &&
+      operation.sourcePath !== null
+    )
+      this.#deferredPageChecks.set(batchKey, {
+        operationId: operation.operationId,
+        sourcePath: operation.sourcePath,
+        commitId: receipt.commitId,
+        due: performance.now() + ACCESS_PROBE_INTERVAL_MS,
+      });
+    return phase;
   }
 
   async #settlePageOverTextSibling(
@@ -934,7 +976,7 @@ export class FolderSyncSession {
               this.#scheduleRetry();
               return;
             }
-            await this.#recover();
+            await this.#recover('tick');
           } finally {
             release();
           }
@@ -1294,18 +1336,45 @@ export class FolderSyncSession {
       if (owned(hold.detail)) this.#gate.clearCause(kind, hold.detail);
   }
 
-  async #recover(): Promise<void> {
+  async #recover(trigger: 'foreground' | 'tick'): Promise<void> {
     this.#cloudRequestFailed = false;
     this.#cloudAnswered = false;
-    await this.#recoverPending();
+    await this.#recoverPending(trigger);
     if (this.#cloudRequestFailed) this.#retryBackoff.failed();
     else if (this.#cloudAnswered || (!this.#hasUnresolved() && !this.#recoveryOwed))
       this.#retryBackoff.succeeded();
     else this.#retryBackoff.nothingSent();
   }
 
-  async #recoverPending(): Promise<void> {
+  #isDeferredPageCheck(batch: JournalBatch): boolean {
+    const check = this.#deferredPageChecks.get(batch.batchKey);
+    if (check === undefined) return false;
+    const [op] = batch.operations;
+    return (
+      batch.origin === 'automatic' &&
+      batch.state === 'terminal' &&
+      batch.operationCount === 1 &&
+      batch.operations.length === 1 &&
+      op.operationId === check.operationId &&
+      op.operation.kind === 'document_create' &&
+      op.remote === 'applied' &&
+      op.localPhase === 'pending' &&
+      op.sourcePath === check.sourcePath &&
+      composedPageDestination(op.sourcePath)?.cloudPath === op.operation.path &&
+      op.receipt?.commitId === check.commitId &&
+      op.receipt.item.kind === 'document' &&
+      op.receipt.result.state === 'present' &&
+      op.receipt.result.path === op.operation.path
+    );
+  }
+
+  async #recoverPending(trigger: 'foreground' | 'tick'): Promise<void> {
     const pending = this.#journal.unacknowledged();
+    const deferred = new Set(
+      pending.filter((batch) => this.#isDeferredPageCheck(batch)).map((batch) => batch.batchKey),
+    );
+    for (const key of this.#deferredPageChecks.keys())
+      if (!deferred.has(key)) this.#deferredPageChecks.delete(key);
     if (pending.length === 0) {
       this.#recoveryOwed = false;
       if (this.#gate.has('outcome-checking')) this.#reflectPendingOutcomes();
@@ -1316,7 +1385,17 @@ export class FolderSyncSession {
       'daemon.folder_sync.recover',
       { attributes: { 'recover.batches': pending.length } },
       async (span) => {
-        const recovered = await this.#recoverBatches(pending);
+        const now = performance.now();
+        const due = new Set(
+          [...this.#deferredPageChecks]
+            .filter(([, check]) => trigger === 'tick' && check.due <= now)
+            .slice(0, this.#retryMaxPerTick)
+            .map(([key]) => key),
+        );
+        const recovery = pending.filter(
+          ({ batchKey }) => !this.#deferredPageChecks.has(batchKey) || due.has(batchKey),
+        );
+        const recovered = await this.#recoverBatches(recovery);
         span.setAttributes({
           'recover.unresolved': this.#recoveryOwed,
           'recover.completed_reviews': recovered,
@@ -1373,7 +1452,7 @@ export class FolderSyncSession {
       }
       if (result === 'unresolved') unresolved = true;
     }
-    this.#recoveryOwed = unresolved;
+    this.#recoveryOwed = unresolved || this.#deferredPageChecks.size > 0;
     this.#reflectPendingOutcomes();
     for (const reviewId of recovered) this.#onApprovedRecovered(reviewId);
     return recovered.length;
@@ -1410,10 +1489,13 @@ export class FolderSyncSession {
   #reflectPendingOutcomes(batches = this.#journal.unacknowledged()): void {
     const pending = this.#journal.status().pendingOutcomeCount;
     const registrations = batches.filter((batch) => batch.state === 'intent').length;
-    const settlementOwed = batches.some((batch) =>
-      batch.operations.some(
-        (op) => op.remote === 'applied' && op.localPhase === 'pending' && !settlementSendsDraft(op),
-      ),
+    const settlementOwed = batches.some(
+      (batch) =>
+        !this.#isDeferredPageCheck(batch) &&
+        batch.operations.some(
+          (op) =>
+            op.remote === 'applied' && op.localPhase === 'pending' && !settlementSendsDraft(op),
+        ),
     );
     for (const key of this.#batchesNeedingEditAccess) {
       if (!batches.some((batch) => batch.batchKey === key && this.#hasCurrentSentWrite(batch)))

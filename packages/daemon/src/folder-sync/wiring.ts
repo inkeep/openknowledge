@@ -30,6 +30,7 @@ export interface FolderSyncProtocolConfig {
 
 export interface FolderSyncWiringInput {
   readonly config: FolderSyncProtocolConfig;
+  readonly retryMaxPerTick: number;
   readonly channel: DaemonUploadChannel;
   readonly serverUrl: string;
   readonly transport: DaemonTransport | undefined;
@@ -37,6 +38,8 @@ export interface FolderSyncWiringInput {
   readonly workspaceId: string;
   readonly boundFolder: string;
   readonly assertAdmitted: (relPath: string) => void;
+  readonly assertPageDestination: (path: string, movingDocId?: string) => void;
+  readonly notePageDestination: (cloudPath: string) => void;
   readonly gate: BindingSafetyGate;
   readonly logger: DaemonLogger;
   readonly onStatus: () => void;
@@ -85,6 +88,7 @@ export function createFolderSyncWiring(input: FolderSyncWiringInput): FolderSync
   const fetch: FetchLike = input.transport?.fetch ?? ((url, init) => globalThis.fetch(url, init));
   const session = new FolderSyncSession({
     assertAdmitted: input.assertAdmitted,
+    retryMaxPerTick: input.retryMaxPerTick,
     serverUrl: input.serverUrl,
     ...(input.transport === undefined ? {} : { transport: input.transport }),
     identity: input.config.identity,
@@ -131,6 +135,7 @@ export function createFolderSyncWiring(input: FolderSyncWiringInput): FolderSync
     clearStuck: input.clearStuck,
     relocateStuck: input.relocateStuck,
     documentKey: input.documentKey,
+    notePageDestination: input.notePageDestination,
     settleCreatedPage: input.settleCreatedPage,
     settleDiskLink: input.settleDiskLink,
   });
@@ -138,6 +143,7 @@ export function createFolderSyncWiring(input: FolderSyncWiringInput): FolderSync
     session,
     boundFolder: input.boundFolder,
     assertAdmitted: input.assertAdmitted,
+    assertPageDestination: input.assertPageDestination,
     serverUrl: input.serverUrl,
     fetch,
     logger: input.logger,
@@ -165,7 +171,10 @@ export function createFolderSyncWiring(input: FolderSyncWiringInput): FolderSync
         documents.delete(relPath, accept, permit, target, onRefused),
     },
     renameClient: {
-      conditionalRename: (fromPath, toPath, permit) => documents.rename(fromPath, toPath, permit),
+      conditionalRename: (fromPath, toPath, permit) =>
+        documents.rename(fromPath, toPath, permit, (path) =>
+          input.assertPageDestination(path, permit?.scope.docId),
+        ),
     },
     assetHttp: (base) => assets.decorate(base),
   };

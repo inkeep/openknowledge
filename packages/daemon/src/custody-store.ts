@@ -589,6 +589,39 @@ export class CustodyStore {
       .map((row) => new Uint8Array(reqBytes(row.bytes)));
   }
 
+  originalCreationBytes(receipt: RecoveryOperation, relPath: string): Uint8Array | null {
+    const rows = this.#prep(`SELECT bytes, content_hash FROM recovery_version
+      WHERE workspace_id = ? AND doc_id = ? AND rel_path = ? AND reason = ?`).all(
+      receipt.workspaceId,
+      receipt.docId,
+      relPath,
+      `original-creation:${receipt.operationId}`,
+    );
+    if (rows.length !== 1) return null;
+    const bytes = reqBytes(rows[0].bytes);
+    return sha256Bytes(bytes) === rows[0].content_hash ? bytes : null;
+  }
+
+  settleOriginalPage(
+    settlement: Settlement & { key: RecoveryOperation; mapping: DocMapping },
+    cloudIdentity: string,
+  ): void {
+    this.#transaction(() => {
+      const { key, mapping } = settlement;
+      if (
+        this.hasRetainedDocumentArtifacts(key) ||
+        this.findMappingsByPath(key.workspaceId, mapping.relPath).length !== 0
+      )
+        throw new Error('The local page acquired another owner during creation');
+      this.commit(settlement);
+      if (key.completedAtMs !== null)
+        this.confirmInterruptedCreation(key.operationId, mapping.relPath, cloudIdentity);
+      else if (this.readDocStatus(key) !== null)
+        this.recordOriginalCreationResult(key.operationId, { kind: 'bound', cloudIdentity });
+      else this.completeBoundCreation(key.operationId, cloudIdentity, Date.now());
+    });
+  }
+
   recordOriginalCreationResult(
     operationId: string,
     result:

@@ -50,18 +50,32 @@ function keepsItsIdentity(error: unknown, failure: PublicApiErrorClassification)
   return name === 'AbortError' || name === 'TimeoutError' || failureErrnoCode(error) !== null;
 }
 
+export class DaemonPublicApiError extends Error {
+  readonly kind: PublicApiErrorClassification['kind'];
+  readonly status: number | undefined;
+
+  constructor(message: string, failure: PublicApiErrorClassification, options?: ErrorOptions) {
+    super(message, options);
+    this.kind = failure.kind;
+    this.status = failure.status;
+  }
+}
+
 export function publicApiFailure(error: unknown, subject: string, requestId: string): unknown {
   const failure = classifyPublicApiError(error);
   if (keepsItsIdentity(error, failure)) return error;
   const request = `(request ${requestId})`;
   if (failure.status !== undefined) {
     const reason = error instanceof Error && error.message !== '' ? ` ${error.message}` : '';
-    return new Error(`${subject} failed: ${failure.status}${reason} ${request}`);
+    return new DaemonPublicApiError(
+      `${subject} failed: ${failure.status}${reason} ${request}`,
+      failure,
+    );
   }
   if (failure.kind === 'malformed-response') {
     return new Error(`${subject} was invalid ${request}`, { cause: error });
   }
-  return new Error(`${subject} failed ${request}`, { cause: error });
+  return new DaemonPublicApiError(`${subject} failed ${request}`, failure, { cause: error });
 }
 
 export async function preflightCloudBrain(

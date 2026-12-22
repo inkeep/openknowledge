@@ -82,7 +82,11 @@ export function cloudReviewFailureCode(failure: FolderSyncFailure): CloudFolderR
 export function reviewFailureCode(error: unknown): CloudFolderReviewFailureCode {
   if (error instanceof RootUnavailableError) return 'folder-unavailable';
   if (error instanceof DaemonAuthenticationError) return 'authentication-required';
-  if (isSafetyRefusal(error)) return 'held';
+  if (
+    isSafetyRefusal(error) ||
+    (error instanceof DocumentAdmissionRefused && error.reason === 'held')
+  )
+    return 'held';
   if (error instanceof FolderSyncNotReadyError && error.reason === 'client-outdated')
     return 'client-update-required';
   if (

@@ -6,6 +6,7 @@ import {
 } from '@inkeep/openknowledge-core/asset-type';
 import type { ReviewItemContent, ReviewItemSide } from '../binding-settling.ts';
 import { openContainedFile, readContainedChunks } from '../doc-target.ts';
+import { pageDestination } from '../lane.ts';
 import type {
   CloudGuard,
   LocalEffect,
@@ -16,7 +17,7 @@ import type {
 } from '../review-snapshot.ts';
 import type { FolderSyncSnapshotEntry, FolderSyncSnapshotSubject } from './api.ts';
 import type { ConflictContentSource } from './held-conflicts.ts';
-import { hexDigest, parseServerItemKey } from './review-cloud.ts';
+import { hexDigest, parseServerItemKey, reviewItemCloudPath } from './review-cloud.ts';
 import type { FolderSyncSession } from './session.ts';
 
 const REVIEW_ITEM_TEXT_LIMIT = 1024 * 1024;
@@ -81,7 +82,11 @@ export class ReviewItemReader {
   }
 
   async #operation(op: ReviewOperation, snapshot: ReviewSnapshot): Promise<ReviewItemContent> {
-    const cloud = await this.#cloudFor(op.expectedCloud, op.sourcePath ?? op.destinationPath);
+    const pathInReview = op.sourcePath ?? op.destinationPath;
+    const cloud = await this.#cloudFor(
+      op.expectedCloud,
+      pathInReview === null ? null : reviewItemCloudPath(op, pathInReview),
+    );
     if (op.derived) return { local: await this.#rewritten(op, snapshot), cloud };
     const source = this.#deps.sources(snapshot).get(op.operationId);
     if (source?.kind === 'manual') return { local: textSide(source.text), cloud };
@@ -191,7 +196,7 @@ export class ReviewItemReader {
       const { dependencies } = await this.#deps.session.api.snapshot(
         identity,
         [],
-        [{ item, toPath: rename.destinationPath }],
+        [{ item, toPath: pageDestination(rename)?.cloudPath ?? rename.destinationPath }],
       );
       const [dependency] = dependencies;
       if (dependency?.kind !== 'complete') return { kind: 'unavailable', reason: 'incomplete' };

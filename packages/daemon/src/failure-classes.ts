@@ -262,9 +262,16 @@ export class PageInReservedPathError extends Error {
 }
 
 export class DocumentAdmissionRefused extends Error {
-  constructor() {
-    super('Document path is excluded from folder sync');
+  readonly reason: 'excluded' | 'held';
+
+  constructor(reason: 'excluded' | 'held' = 'excluded') {
+    super(
+      reason === 'held'
+        ? 'The document needs attention before syncing'
+        : 'Document path is excluded from folder sync',
+    );
     this.name = 'DocumentAdmissionRefused';
+    this.reason = reason;
   }
 }
 

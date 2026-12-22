@@ -7,7 +7,46 @@ import {
   type RouteScope,
   routeAndAdmit,
 } from '@inkeep/openknowledge-core/route-admit';
-import type { Lane, RelPath, SyncMode } from './asset-model.ts';
+import { type Lane, type PathFold, pathFold, type RelPath, type SyncMode } from './asset-model.ts';
+import type { ReviewOperation } from './review-snapshot.ts';
+
+export interface PageDestination {
+  readonly localPath: string;
+  readonly cloudPath: PathFold;
+}
+
+export function composedPageDestination(localPath: string): PageDestination | null {
+  if (fileRouteOfName(localPath) !== 'page') return null;
+  const cloudPath = pathFold(localPath);
+  return localPath === cloudPath ? null : { localPath, cloudPath };
+}
+
+export function pageDestination(
+  input:
+    | ReviewOperation
+    | {
+        readonly sourcePath: string;
+        readonly destinationPath: string;
+      },
+): PageDestination | null {
+  if (
+    'kind' in input &&
+    (input.lane !== 'document' ||
+      input.derived ||
+      input.conflictId !== null ||
+      (input.kind !== 'create' && input.kind !== 'rename'))
+  )
+    return null;
+  const { sourcePath, destinationPath: localPath } = input;
+  const destination = localPath === null ? null : composedPageDestination(localPath);
+  if (destination === null) return null;
+  if (
+    sourcePath !== null &&
+    (fileRouteOfName(sourcePath) !== 'page' || pathFold(sourcePath) === destination.cloudPath)
+  )
+    return null;
+  return destination;
+}
 
 export type RoutedPath =
   | {

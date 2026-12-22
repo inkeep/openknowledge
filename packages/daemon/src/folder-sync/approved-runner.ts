@@ -21,6 +21,8 @@ import {
 import { type DaemonUploadChannel, etagOf, executableBitOf } from '../asset-model.ts';
 import type { SafetyGrant, SafetyPermit } from '../binding-safety/safety-model.ts';
 import { openContainedFile } from '../doc-target.ts';
+import { DocumentAdmissionRefused } from '../failure-classes.ts';
+import { composedPageDestination, type PageDestination, pageDestination } from '../lane.ts';
 import type { DaemonLogger } from '../logger.ts';
 import type { ReviewStaleness } from '../review-commands.ts';
 import type { ReviewOperation, ReviewSnapshot } from '../review-snapshot.ts';
@@ -51,7 +53,12 @@ import {
   pathSubjects,
   SnapshotIndex,
 } from './manifest.ts';
-import { frozenVersion, parseServerItemKey, serverItemKey } from './review-cloud.ts';
+import {
+  frozenVersion,
+  parseServerItemKey,
+  reviewItemCloudPath,
+  serverItemKey,
+} from './review-cloud.ts';
 import {
   cloudReviewFailureCode,
   REVIEW_FAILURE_MESSAGE,
@@ -77,6 +84,7 @@ const OUTCOMES_UNCONFIRMED =
 
 interface ApprovedPlan {
   readonly operations: readonly PlannedOperation[];
+  readonly pageDestinations: ReadonlyMap<string, PageDestination>;
   readonly derivedSources: ReadonlyMap<string, string>;
   readonly manualSources: ReadonlyMap<string, string>;
   readonly conflictOwned: ReadonlySet<string>;
@@ -87,6 +95,7 @@ export interface ApprovedRunnerConfig {
   readonly session: FolderSyncSession;
   readonly boundFolder: string;
   readonly assertAdmitted: (relPath: string) => void;
+  readonly assertPageDestination?: (path: string) => void;
   readonly serverUrl: string;
   readonly fetch: FetchLike;
   readonly local: ApprovedLocalState;
@@ -167,6 +176,20 @@ async function readLocalBytesChecked(
   }
 }
 
+function reviewedPagePath({ operation, sourcePath }: JournalOperation): string | null {
+  if (operation.kind === 'document_delete') return sourcePath;
+  if (
+    sourcePath === null ||
+    (operation.kind !== 'document_create' &&
+      operation.kind !== 'document_update' &&
+      operation.kind !== 'document_rename')
+  )
+    return null;
+  return composedPageDestination(sourcePath)?.cloudPath === targetPath(operation)
+    ? sourcePath
+    : null;
+}
+
 function sha256Hex(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
@@ -238,6 +261,7 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
   readonly #session: FolderSyncSession;
   readonly #boundFolder: string;
   readonly #assertAdmitted: (relPath: string) => void;
+  readonly #assertPageDestination: (path: string) => void;
   readonly #serverUrl: string;
   readonly #fetch: FetchLike;
   readonly #local: ApprovedLocalState;
@@ -248,6 +272,11 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
   constructor(config: ApprovedRunnerConfig) {
     this.#session = config.session;
     this.#boundFolder = config.boundFolder;
+    this.#assertPageDestination =
+      config.assertPageDestination ??
+      (() => {
+        throw new DocumentAdmissionRefused();
+      });
     this.#assertAdmitted = (path) => {
       try {
         config.assertAdmitted(path);
@@ -429,6 +458,8 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
   ): Promise<ApprovedBatchOutcome | null> {
     const { snapshot } = batch;
     const gate = this.#session.gate;
+    for (const destination of new Set(planned.pageDestinations.values()))
+      this.#assertPageDestination(destination.localPath);
     attempt.registrationStarted = true;
     const registered = await this.#session.executor.register(
       {
@@ -474,10 +505,20 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
       admit: this.#session.admitting((op) =>
         gate.require(
           planned.derivedSources.has(op.operationId) ? 'derived-write' : effectFor(op.kind),
-          { relPath: targetPath(op.operation) },
+          {
+            relPath:
+              planned.pageDestinations.get(op.operationId)?.localPath ??
+              reviewedPagePath(op) ??
+              targetPath(op.operation),
+          },
           { grant },
         ),
       ),
+      assertAdmitted: (op) => {
+        const destination = planned.pageDestinations.get(op.operationId);
+        if (destination !== undefined && !planned.derivedSources.has(op.operationId))
+          this.#assertPageDestination(destination.localPath);
+      },
       content: (op, journaled, permit) => this.#content(op, journaled, planned, permit),
       applied: (op, receipt) =>
         planned.conflictOwned.has(op.operationId)
@@ -527,17 +568,17 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
         .find((dep) => dep?.kind === 'rename' && dep.entity === op.entity);
     const subjects = new Set<string>();
     const ancestors = new Set<string>();
+    const destinations = new Map<string, PageDestination>();
     for (const op of operations) {
       if (op.derived) continue;
-      if (op.kind === 'create' && op.destinationPath !== null) ancestors.add(op.destinationPath);
-      if (op.kind === 'rename') {
-        if (op.sourcePath !== null) subjects.add(op.sourcePath);
-        if (op.destinationPath !== null) ancestors.add(op.destinationPath);
+      if ((op.kind === 'create' || op.kind === 'rename') && op.destinationPath !== null) {
+        const destination = pageDestination(op);
+        if (destination !== null) destinations.set(op.operationId, destination);
+        ancestors.add(destination?.cloudPath ?? op.destinationPath);
       }
-      if (op.kind === 'delete' && op.sourcePath !== null)
-        subjects.add(op.cloudPath ?? op.sourcePath);
+      if (op.sourcePath !== null) subjects.add(reviewItemCloudPath(op, op.sourcePath));
       if (op.kind === 'update' && op.destinationPath !== null && renamedFirst(op) === undefined)
-        subjects.add(op.destinationPath);
+        subjects.add(reviewItemCloudPath(op, op.destinationPath));
     }
     const requested = [...pathSubjects(subjects, false), ...pathSubjects(ancestors)];
     const view = new SnapshotIndex(
@@ -552,7 +593,7 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
         stale.push({ code: 'cloud-unobserved', subject: path });
         return null;
       }
-      const entry = view.at(path);
+      const entry = view.at(reviewItemCloudPath(op, path));
       if (entry === undefined || entry.kind === 'unavailable') {
         stale.push({ code: 'cloud-unobserved', subject: path });
         return null;
@@ -570,9 +611,14 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
     for (const op of operations) {
       if (op.derived) continue;
       for (const guard of op.expectedCloud) {
-        if (guard.kind !== 'absent' || guard.version === undefined) continue;
-        const entry = view.at(guard.path);
-        if (entry?.kind === 'absent' && entry.pathVersion !== guard.version)
+        if (guard.kind !== 'absent') continue;
+        const destination = destinations.get(op.operationId);
+        const entry = view.at(destination?.cloudPath ?? guard.path);
+        if (entry?.kind !== 'absent') continue;
+        if (guard.version === undefined) {
+          if (destination !== undefined)
+            stale.push({ code: 'cloud-unobserved', subject: guard.path });
+        } else if (entry.pathVersion !== guard.version)
           stale.push({ code: 'cloud-path-occupied', subject: guard.path });
       }
     }
@@ -583,7 +629,10 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
       const entry = present(op, op.sourcePath);
       if (entry === null) continue;
       renameItems.set(op.operationId, entry.item);
-      renames.push({ item: entry.item, toPath: op.destinationPath });
+      renames.push({
+        item: entry.item,
+        toPath: destinations.get(op.operationId)?.cloudPath ?? op.destinationPath,
+      });
     }
     if (stale.length > 0) throw new StalePlan(stale);
     const dependencies =
@@ -598,6 +647,7 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
     const paths = new Set<string>();
     const planned: PlannedOperation[] = [];
     const sourcePaths = new Map<string, string | null>();
+    const pageDestinations = new Map<string, PageDestination>();
     const build = async (op: ReviewOperation): Promise<void> => {
       const deps = op.dependsOn.flatMap((id) => {
         const mapped = ids.get(id);
@@ -605,8 +655,11 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
       });
       const document = op.lane === 'document';
       const source = sources.get(op.operationId);
+      const renamed = op.kind === 'update' ? renamedFirst(op) : undefined;
+      const destination = destinations.get(renamed?.operationId ?? op.operationId);
       const remember = (id: string, sourcePath: string | null): void => {
         ids.set(op.operationId, id);
+        if (destination !== undefined) pageDestinations.set(id, destination);
         sourcePaths.set(id, sourcePath);
         if (source?.kind === 'manual') manualSources.set(id, source.text);
         if (conflicts?.ownsBaseline(op, snapshot)) conflictOwned.add(id);
@@ -617,7 +670,12 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
           const content = await this.#localContent(op, source, stale);
           if (content === null) return;
           remember(
-            builder.create(document ? 'document_create' : 'asset_create', path, content, deps),
+            builder.create(
+              document ? 'document_create' : 'asset_create',
+              destination?.cloudPath ?? path,
+              content,
+              deps,
+            ),
             source?.kind === 'manual'
               ? null
               : source?.kind === 'file'
@@ -632,7 +690,6 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
           const path = op.destinationPath ?? '';
           const content = await this.#localContent(op, source, stale);
           if (content === null) return;
-          const renamed = renamedFirst(op);
           const item =
             renamed === undefined ? present(op, path)?.item : renameItems.get(renamed.operationId);
           if (item === undefined) return;
@@ -640,7 +697,7 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
           remember(
             builder.update(
               document ? 'document_update' : 'asset_update',
-              path,
+              destination?.cloudPath ?? reviewItemCloudPath(op, path),
               item,
               version,
               content,
@@ -652,8 +709,8 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
           return;
         }
         case 'delete': {
-          const path = op.cloudPath ?? op.sourcePath ?? '';
-          const entry = present(op, path);
+          const path = reviewItemCloudPath(op, op.sourcePath ?? '');
+          const entry = present(op, op.sourcePath);
           if (entry === null) return;
           remember(
             builder.delete(
@@ -663,15 +720,15 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
               entry.version,
               deps,
             ),
-            op.cloudPath === undefined ? null : op.sourcePath,
+            path === op.sourcePath ? null : op.sourcePath,
           );
           paths.add(path);
           if (op.sourcePath !== null) paths.add(op.sourcePath);
           return;
         }
         case 'rename': {
-          const fromPath = op.sourcePath ?? '';
-          const toPath = op.destinationPath ?? '';
+          const fromPath = reviewItemCloudPath(op, op.sourcePath ?? '');
+          const toPath = destination?.cloudPath ?? op.destinationPath ?? '';
           const item = renameItems.get(op.operationId);
           const entry = view.at(fromPath) as PresentEntry | undefined;
           if (item === undefined || entry === undefined) return;
@@ -702,10 +759,15 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
             deps,
           );
           ids.set(op.operationId, renameId);
+          if (destination !== undefined) {
+            sourcePaths.set(renameId, destination.localPath);
+            pageDestinations.set(renameId, destination);
+          }
           paths.add(fromPath);
-          paths.add(toPath);
+          paths.add(destination?.localPath ?? toPath);
           this.#addRepairs(op, dependency, item, toPath, renameId, operations, builder, {
             ids,
+            pageDestinations,
             derivedSources,
             consumed,
             paths,
@@ -740,6 +802,7 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
     }
     return {
       operations: planned,
+      pageDestinations,
       derivedSources,
       manualSources,
       conflictOwned,
@@ -757,6 +820,7 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
     builder: ManifestBuilder,
     state: {
       readonly ids: Map<string, string>;
+      readonly pageDestinations: Map<string, PageDestination>;
       readonly derivedSources: Map<string, string>;
       readonly consumed: Set<string>;
       readonly paths: Set<string>;
@@ -769,13 +833,15 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
     for (const referrer of dependency.referrers) {
       const self = referrer.item.itemId === item.itemId && item.kind === 'document';
       const path = self ? toPath : referrer.path;
+      const destination = self ? state.pageDestinations.get(renameId) : undefined;
+      const reviewedPath = destination?.localPath ?? path;
       const key = serverItemKey({ kind: 'document', itemId: referrer.item.itemId });
       const digest = hexOf(referrer.rewritten.digest);
       const match = reviewed.find(
         (op) =>
           !state.consumed.has(op.operationId) &&
           op.itemId === key &&
-          op.destinationPath === path &&
+          op.destinationPath === reviewedPath &&
           op.intendedDigest !== null &&
           hexOf(op.intendedDigest) === digest &&
           (self || frozenVersion(op) === referrer.version),
@@ -794,8 +860,9 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
         [renameId],
       );
       state.ids.set(match.operationId, id);
+      if (destination !== undefined) state.pageDestinations.set(id, destination);
       state.derivedSources.set(id, referrer.rewritten.source);
-      state.paths.add(path);
+      state.paths.add(reviewedPath);
     }
   }
 
@@ -974,10 +1041,11 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
         operation,
         receipt,
         localPath:
-          operation.kind === 'document_delete' ||
-          (origin === 'automatic' && isAssetOperation(operation))
-            ? op.sourcePath
-            : null,
+          origin === 'approved'
+            ? reviewedPagePath(op)
+            : isAssetOperation(operation)
+              ? op.sourcePath
+              : null,
         source,
         localSource,
         assetEtag: origin === 'automatic' ? op.uploadEtag : (asset?.etag ?? null),
@@ -995,7 +1063,7 @@ export class FolderSyncBatchRunner implements ApprovedBatchRunner {
     batchKey: string,
   ): Promise<LocalPhase> {
     try {
-      return await this.#local.settleAutomatic(operation, receipt);
+      return await this.#local.settleAutomatic(operation, receipt, op.sourcePath);
     } catch (error) {
       return this.#recordingFailed(error, op, batchKey);
     }

@@ -1,5 +1,6 @@
 import { normalizeCloudFolderReviewDependencyGapReason } from '@inkeep/openknowledge-core/desktop-bridge';
-import { type CloudEtag, etagOf } from '../asset-model.ts';
+import { type CloudEtag, etagOf, pathFold } from '../asset-model.ts';
+import { composedPageDestination, pageDestination } from '../lane.ts';
 import type {
   CloudGuard,
   CloudItemPresence,
@@ -51,6 +52,11 @@ export interface ReviewCloudPort {
 
 export function serverItemKey(item: ItemRef): string {
   return `${item.kind}:${item.itemId}`;
+}
+
+export function reviewItemCloudPath(op: ReviewOperation, localPath: string): string {
+  if (op.lane !== 'document' || op.derived || op.conflictId !== null) return localPath;
+  return op.cloudPath ?? composedPageDestination(localPath)?.cloudPath ?? localPath;
 }
 
 export function parseServerItemKey(key: string): ItemRef | null {
@@ -123,14 +129,11 @@ export class FolderSyncReviewCloud implements ReviewCloudPort {
     const itemPaths = new Set<string>();
     const destinations = new Set<string>();
     for (const op of operations) {
-      if (op.kind === 'create' && op.destinationPath !== null) destinations.add(op.destinationPath);
+      if ((op.kind === 'create' || op.kind === 'rename') && op.destinationPath !== null)
+        destinations.add(pageDestination(op)?.cloudPath ?? op.destinationPath);
       if (op.kind === 'update' && op.destinationPath !== null && renameOf(op) === undefined)
-        itemPaths.add(op.destinationPath);
-      if (op.kind === 'delete' && op.sourcePath !== null) itemPaths.add(op.sourcePath);
-      if (op.kind === 'rename') {
-        if (op.sourcePath !== null) itemPaths.add(op.sourcePath);
-        if (op.destinationPath !== null) destinations.add(op.destinationPath);
-      }
+        itemPaths.add(reviewItemCloudPath(op, op.destinationPath));
+      if (op.sourcePath !== null) itemPaths.add(reviewItemCloudPath(op, op.sourcePath));
     }
     const subjects = subjectsFor(itemPaths, destinations);
     const view = new SnapshotIndex(
@@ -153,13 +156,13 @@ export class FolderSyncReviewCloud implements ReviewCloudPort {
       };
     };
     const bindItem = (op: ReviewOperation, path: string, overwrites: boolean): BoundItem | null => {
-      const entry = view.at(path);
+      const entry = view.at(reviewItemCloudPath(op, path));
       if (entry === undefined || entry.kind !== op.lane) return null;
       return boundTo(op, path, entry as PresentEntry, overwrites);
     };
     const { relocations, gone } = await this.#locateDeleted(identity, operations, view);
-    const absence = (path: string): CloudGuard => {
-      const entry = view.at(path);
+    const absence = (op: ReviewOperation, path: string): CloudGuard => {
+      const entry = view.at(pageDestination(op)?.cloudPath ?? path);
       return entry?.kind === 'absent'
         ? { kind: 'absent', path, version: entry.pathVersion }
         : { kind: 'absent', path };
@@ -171,7 +174,7 @@ export class FolderSyncReviewCloud implements ReviewCloudPort {
         case 'create':
           out.push({
             ...op,
-            expectedCloud: op.destinationPath === null ? [] : [absence(op.destinationPath)],
+            expectedCloud: op.destinationPath === null ? [] : [absence(op, op.destinationPath)],
           });
           break;
         case 'rename': {
@@ -179,7 +182,7 @@ export class FolderSyncReviewCloud implements ReviewCloudPort {
             op.sourcePath === null
               ? null
               : bindItem(op, op.sourcePath, this.#editedAfter(op, operations));
-          const dest = op.destinationPath === null ? [] : [absence(op.destinationPath)];
+          const dest = op.destinationPath === null ? [] : [absence(op, op.destinationPath)];
           if (bound === null) {
             out.push({
               ...op,
@@ -316,7 +319,12 @@ export class FolderSyncReviewCloud implements ReviewCloudPort {
     for (const op of operations) {
       if (op.kind !== 'delete' || op.lane !== 'document' || op.derived) continue;
       const path = op.sourcePath;
-      if (path === null || pageIds.has(path) || view.at(path)?.kind === 'document') continue;
+      if (
+        path === null ||
+        pageIds.has(path) ||
+        view.at(reviewItemCloudPath(op, path))?.kind === 'document'
+      )
+        continue;
       const pageId = this.#local.documentIdentity(path);
       if (pageId !== null) pageIds.set(path, pageId);
     }
@@ -332,7 +340,11 @@ export class FolderSyncReviewCloud implements ReviewCloudPort {
       const path = paths[entry.index];
       if (path === undefined) continue;
       if (entry.kind === 'missing') gone.add(path);
-      else if (entry.kind === 'document' && entry.path !== path && this.#local.admits(entry.path))
+      else if (
+        entry.kind === 'document' &&
+        entry.path !== pathFold(path) &&
+        this.#local.admits(entry.path)
+      )
         relocations.set(path, entry);
     }
     return { relocations, gone };
@@ -375,7 +387,10 @@ export class FolderSyncReviewCloud implements ReviewCloudPort {
     const { dependencies } = await this.#session.api.snapshot(
       identity,
       [],
-      renames.map(({ bound, toPath }) => ({ item: bound.item, toPath })),
+      renames.map(({ op, bound, toPath }) => ({
+        item: bound.item,
+        toPath: pageDestination(op)?.cloudPath ?? toPath,
+      })),
     );
     const inUse = new Set<string>(reserved);
     for (const op of operations) if (op.itemId !== null) inUse.add(op.itemId);

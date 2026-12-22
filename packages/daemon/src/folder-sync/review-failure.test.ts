@@ -97,6 +97,7 @@ describe('pre-send reviewed failure classification', () => {
     [new DaemonAuthenticationError(401), 'authentication-required'],
     [new AssetAdmissionRefused(), 'admission-changed'],
     [new DocumentAdmissionRefused(), 'admission-changed'],
+    [new DocumentAdmissionRefused('held'), 'held'],
     [new IgnorePolicyUnavailableError('policy unavailable'), 'admission-changed'],
     [Object.assign(new Error('disk unreadable'), { code: 'EIO' }), 'local-unreadable'],
     [new Error('unclassified failure'), 'start-failed'],
