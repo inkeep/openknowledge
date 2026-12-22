@@ -41,7 +41,7 @@ The user approves one plan and signs in. You do everything else.
 
 Ask the user only in these cases:
 
-- **Plan approval**, once. If step 1 finds an unfinished migration, asking whether to continue it is asking the user to approve the plan its report records.
+- **Plan approval**, once. If step 1 finds an unfinished migration whose report records an approved plan, asking whether to continue it is asking the user to approve that plan.
 - **Cloud sign-in and Move to cloud**, if a project goes to the cloud. Only the user can sign in, and **Move to cloud** runs only in the desktop app.
 - **Something the plan didn't cover** that deletes, uploads or overwrites data, such as a file you didn't expect, an upload to a different workspace or with different access, or a folder larger than the plan showed.
 
@@ -71,7 +71,7 @@ Don't use an MCP server named `open-knowledge` for the migration. That name belo
 
 ## Step 1. Inventory the setup [#step-1-inventory-the-setup]
 
-First, check whether this continues an earlier migration. If the user's request names a `Migration report.md`, resume from it as [While you work](#while-you-work) says, and keep using its backup folder even if its date isn't today's. Otherwise, if a report in `~/OpenKnowledge v0 backup */` has projects that aren't complete, tell the user which projects it covers and ask whether to continue it before going on. If they don't, leave that report and its backup folder as they are, and give this migration a backup folder of its own: if today's folder already exists, add a number, such as `~/OpenKnowledge v0 backup YYYY-MM-DD 2/`. Never copy a project over a backup the report marks as verified. A project whose backup isn't marked verified can be copied again into a new subfolder.
+First, check whether this continues an earlier migration. If the user's request names a `Migration report.md`, resume from it as [While you work](#while-you-work) says, and keep using its backup folder even if its date isn't today's. When you resume, run step 1's private-file inventory again for each project not yet opened or not yet moved to the cloud. If it lists a file the recorded plan doesn't name, or on a different list than the plan records, show it to the user and ask before opening or uploading that project. Otherwise, if a report in `~/OpenKnowledge v0 backup */` has projects that aren't complete, tell the user which projects it covers and ask whether to continue it before going on. If it records no approved plan, show a plan for its remaining projects as step 2 says and get approval before changing anything. If they don't want to continue it, leave that report and its backup folder as they are, and give this migration a backup folder of its own: if today's folder already exists, add a number, such as `~/OpenKnowledge v0 backup YYYY-MM-DD 2/`. Never copy a project over a backup the report marks as verified. A project whose backup isn't marked verified can be copied again into a new subfolder.
 
 Gather everything the plan needs in one pass. Read files and run read-only commands only (`openknowledge` may create its own app data folder). Don't ask the user anything yet, except whether to continue an unfinished migration and to sign in when a cloud destination is likely. If a command returns `gateway-unavailable` with `retryable: true`, the app is still starting: wait a few seconds and retry.
 
@@ -98,7 +98,30 @@ For each project, collect:
 - **Git state.** In each repository, including nested ones, run `git rev-parse --path-format=absolute --git-dir --git-common-dir`, `git --no-optional-locks status`, `git branch --show-current` and `git worktree list`. Note Git data outside the folder, linked worktrees, a merge or rebase in progress, and folders that contain or sit inside a submodule. v1 refuses a folder in the middle of a rebase. Also note whether v0's [shadow repository](#version-history-and-the-v0-shadow-repository) exists, usually `.git/ok/`.
 - **Git sync.** The project used v0 Git sync if `autoSync.mode` in `.ok/local/config.yml` is `follow`, `full` or the older `pull`, or, when `mode` is missing or `null`, if the older `autoSync.enabled` is `true`. When the local file sets neither, or sets them to `null`, v0 used `autoSync.default` from the committed `.ok/config.yml`, so `follow`, `full`, `pull` or `true` there counts too. For those projects, note the remote from `git remote -v` and who committed recently, from `git log --since=90.days --format='%an' | sort -u`.
 - **Scripts.** Search each project, outside `.git` and `.ok`, for scripts that run `ok` or `open-knowledge` commands, for example with `grep -rlE '\b(ok|open-knowledge) (audit|auth|clean|clone|config|deinit|diagnose|editors|embeddings|init|lint|mcp|migrate|open|preview|ps|pull|push|seed|share|skills|start|status|stop|sync|uninstall)\b' --exclude-dir=.git --exclude-dir=.ok --exclude='*.md' --exclude='*.mdx' .`. Read each match and keep only files that run the command. A comment or text that mentions it doesn't count.
-- **Private files.** Find every `.okignore` and `.openknowledgeignore`, including in subfolders. Read the rules in order: a line starting with `!` makes a file visible again, and a file holding only comments hides nothing. List files that v0 hid only through these files. v1 doesn't read them. If the folder with the pages is inside a Git repository but isn't its root, also list files that a `.gitignore` above that folder hides: v0 read the repository root's `.gitignore`, and v1 reads only those in the folder with the pages and below it. The ignore files themselves sync too, and they name the files they hid, so keep them private along with those files. Also list files that look like secrets that OpenKnowledge doesn't already skip, such as folders named `secrets` or files with `credentials` in the name, even when nothing hid them: a brain shows them to every connected AI tool. It always skips `.env`, `*.pem`, `*.key` and the other [built-in secret files](/docs/reference/configuration#what-a-local-brain-skips).
+- **Private files.** Find the files v0 hid from the brain, and the files it showed but never synced with Git:
+  - In the v0 project folder (the folder with `.ok/`), run `find . -name .gitignore -type l` and read each listed file's rules yourself, as for `.okignore` below: Git skips them.
+  - Then run this there, in a POSIX shell (Git Bash on Windows). Files under a `Hidden` heading are ones v0 hid; files only under `## Not synced` are ones v0 showed but never synced. The lists can include a few files v0 showed; keep them on the list anyway.
+
+    ```sh
+    t=$(mktemp -d) && git init -q --bare --template= "$t/g"
+    s() { git --git-dir="$t/g" --work-tree=. -c core.quotePath=false -c core.ignoreCase=true "$@"; }
+    echo "## Hidden"
+    find . -name .git -prune -o ! -type d -print0 | s -c core.excludesFile="$t/none" check-ignore --no-index -z --stdin | tr '\0' '\n' | sed 's|^\./||'
+    if c=$(git rev-parse --git-common-dir 2>/dev/null); then
+      g=$(git config --get --type=path core.excludesfile || echo "${XDG_CONFIG_HOME:-$HOME/.config}/git/ignore")
+      set --; [ -f "$c/info/exclude" ] && set -- "$@" --exclude-from="$c/info/exclude"; [ -f "$g" ] && set -- "$@" --exclude-from="$g"
+      echo "## Hidden by the exclude or global file"
+      [ $# -gt 0 ] && s ls-files -z --others --ignored "$@" | tr '\0' '\n'
+      echo "## Not synced"
+      git ls-files -z --others --ignored --exclude-standard | tr '\0' '\n'
+    fi
+    rm -rf "$t"
+    ```
+
+  - Find every `.okignore` and `.openknowledgeignore`, including in subfolders. Read the rules in order and ignore letter case, as v0 did: a line starting with `!` makes a file visible again, unless an earlier rule hid a folder it is in, and a file holding only comments hides nothing. Add the files they hide to the hidden list. A file on the hidden list that a `!` line in an `.okignore` matches may be one v0 showed: keep it on the list, and note it as one v0 may have shown.
+  - If any rule in these files, a `.gitignore` or the Git exclude file has a character outside plain ASCII, add each file in its folder and below whose path has one too, and ask in the plan whether v0 hid it.
+
+  Keep the files that are in the folder with the pages, and list their paths from that folder. Leave out files under `.ok/` and files OpenKnowledge [always skips](/docs/reference/configuration#what-a-local-brain-skips), such as `node_modules`. The ignore files themselves sync too, and they name the files they hid, so keep them private along with those files. Also list files that look like secrets that OpenKnowledge doesn't already skip, such as folders named `secrets` or files with `credentials` in the name, even when nothing hid them: a brain shows them to every connected AI tool. It always skips `.env`, `*.pem`, `*.key` and the other [built-in secret files](/docs/reference/configuration#what-a-local-brain-skips).
 - **Unsaved conflicts.** Check `.ok/local/` in the project folder for `conflicts.json` and `stale-external-writes.json`, even if the pages live in a subfolder.
 - **Old MCP entries.** Check `.mcp.json`, `.cursor/mcp.json`, `.codex/config.toml` and `opencode.json`. An OpenKnowledge entry is from v0 if its command or arguments run `ok mcp`, `@inkeep/open-knowledge` or a script marked `ok-mcp-v2`. The name `open-knowledge` alone doesn't identify the version. Run `git ls-files` to see which of these files the repository shares with teammates.
 - **Old skills and links.** In the `skills/` folders under `.agents/`, `.claude/`, `.codex/`, `.cursor/`, `.github/`, `.opencode/` and `.pi/`, find copies of the v0 `open-knowledge` skill and links that point into `.ok/skills/`. Note each link's target, including links that sit outside the folder with the pages and targets that are missing. Run `git ls-files` on the copies too.
@@ -143,7 +166,7 @@ The plan says what will happen and what needs the user, not what you checked. Do
 
 - **Backup:** the full path, the space needed and the space free.
 - **Stop v0:** each running v0 server, by project name.
-- **Private files:** how the plan keeps secrets and files that only `.okignore` hid out of the brain.
+- **Private files:** how the plan handles each kind of private file, and that its rules cover only today's files, so the user adds new private files to their ignore rules.
 - **Removals:** each old MCP entry and v0 skill copy, with its file. Say which ones Git tracks, since their deletions are left for the user to commit.
 - **Other changes:** renames, links to repoint, and edits to scripts and shell startup files. For a script that runs `ok sync`, remove that command by default and say so: an automatic Git push running alongside folder sync can push changes nobody reviewed. Offer a Git command in its place only if the user asks.
 - **Skipped:** projects you recommend skipping, and why.
@@ -175,7 +198,7 @@ Here's the plan, and nothing has changed yet.
 
 - **Backup:** `~/OpenKnowledge v0 backup 2026-12-21/`, about 3 MB of 50 GB free.
 - **Stop v0:** the team-wiki server.
-- **Private files:** the Git exclude file keeps `drafts/private.md` and its `.okignore` out of the brain, but Git already tracks that `.okignore`, so it stays in the repository's history and on its remote.
+- **Private files:** the Git exclude file keeps `drafts/private.md` and its `.okignore` out of the brain. Git already tracks that `.okignore`, so it stays in the repository's history and on its remote, and these rules cover only today's files, so add new private files to your ignore rules.
 - **Removals:** the v0 entry in `~/.claude.json`.
 
 **What changes for you**
@@ -197,11 +220,14 @@ Use these defaults unless the user told you otherwise:
 | Access | Everyone in the workspace, unless the user named who should see the brain. |
 | Backup folder | `~/OpenKnowledge v0 backup YYYY-MM-DD/`, or with a number added if another migration already uses that folder, with one subfolder per project. It must be outside every project and every folder that syncs. |
 | Not enough space for a full copy | On macOS, copy with `cp -c` so APFS clones the files on the same disk without using more space. Otherwise, ask for another disk in the plan. |
-| Secrets, and files that only `.okignore` hid | Add the same rules, plus the `.okignore` and `.openknowledgeignore` files themselves, to the Git exclude file, so nothing moves. Write a rule from a subfolder's `.okignore` relative to the root, so it still matches only that subfolder's files. For a project that already has a v1 brain, move the files to the backup instead, and say so: a rule doesn't remove pages the brain already indexed. The move puts each indexed page in the brain's trash, which keeps it for seven days in the cloud, where Viewers can read it, or 30 days locally. Offer to delete those trash entries permanently, which also deletes their history and comments, and say that a credential already uploaded should be changed. If the folder with the pages isn't the root of a Git repository, use a root `.gitignore` instead, and say in the plan that it syncs, so anyone who can open the brain can read the file names in it. In a Personal workspace, say that today that's only the user. If the user wants the names private too, move the files to `Private files/<project>/` in the backup folder instead. |
+| Files v0 hid | Keep them out with one exact rule per file, plus the `.okignore` and `.openknowledgeignore` files themselves, in the Git exclude file, so nothing moves. Write each rule as the file's path from the folder with the pages, starting with `/`, and put a `\` before any `*`, `?`, `[`, `\`, a leading `!` or `#`, and a trailing space. A folder whose files are all private can take one rule ending in `/`. Move a file whose path has a character outside plain ASCII, such as `é`, `’` or an emoji, to the backup instead. For a project that already has a v1 brain, move the files to the backup instead, and say so. The move puts each indexed page in the brain's trash, which keeps it for seven days in the cloud, where Viewers can read it, or 30 days locally. Offer to delete those trash entries permanently, which also deletes their history and comments, and say that a credential already uploaded should be changed. If the folder with the pages isn't the root of a Git repository, use a root `.gitignore` instead, and say in the plan that it syncs, so anyone who can open the brain can read the file names in it. In a Personal workspace, say that today that's only the user. If the user wants the names private too, move the files to `Private files/<project>/` in the backup folder instead. |
 | Old MCP entries | Remove v0 entries from project and user settings, except those a project staying on v0 still uses. Keep user-level entries while any project stays on v0, including one the plan pauses or skips and one that keeps its own project-level entries, and say on the **Removals** line that the tool keeps starting v0 in every folder until they're removed. If a shared repository tracks the file, say in the plan that teammates still on v0 lose the entry. |
 | v0 skill copies | Delete copies of the v0 `open-knowledge` and `open-knowledge-discovery` skills. Keep any copy that has files or edits the others lack, and list it. Keep user-level copies while a project stays on v0. |
 | Links into `.ok/skills/` | Copy the skill to `.agents/skills/` in the folder with the pages and repoint the link. Leave personal skills out of cloud projects. |
 | Names | Normalize accented names to NFC when nothing else changes. List any other rename with the proposed new name. |
+| Files that look like secrets | Keep them out like the files v0 hid, and say v0 showed them. |
+| Pages v0 may have shown through `.okignore` | Keep them out like the files v0 hid, and name them as pages v0 may have shown. |
+| Files v0 showed but never synced | Leave them for a local brain, which shows them as v0 did. For a cloud project, name them and ask: they upload unless the user wants them kept out like the files v0 hid. |
 | Comments | Recreate them as private comments. |
 | Nested projects | Open only the outermost folder. |
 
@@ -225,28 +251,32 @@ Apply the plan to each project whose backup you verified, before opening it in v
 
 ### Private files
 
-Before opening any brain, add the rules for the files the plan keeps in place to each project, including scripts and data in the skill folders listed in step 1. Folder sync reads [Git's exclude file and `.gitignore`](/docs/app/folder-sync#ignore-rules-and-limits), matches them against paths in the synced folder, and skips matching files even when Git tracks them. A local brain skips them too, so they also stay out of the AI tools connected to it. A file Git already tracks stays in the repository's history and on any remote; say so in the plan. Adding a rule after the upload won't remove a copy that's already in the cloud, and removing the file only moves that copy to the brain's trash, which keeps it for seven days.
+Before opening any brain, add the plan's rules for the files it keeps in place to each project, including scripts and data in the skill folders listed in step 1. Folder sync and local brains skip files that [Git's exclude file and `.gitignore`](/docs/app/folder-sync#ignore-rules-and-limits) match, even ones Git tracks, so connected AI tools don't see them either. A file Git already tracks stays in the repository's history and on any remote; say so in the plan. Adding a rule after the upload won't remove a copy that's already in the cloud, and removing the file only moves that copy to the brain's trash, which keeps it for seven days.
 
 - If the folder with the pages is the root of a Git repository, add the rules to the file `git rev-parse --git-path info/exclude` prints there. In a linked worktree that is the main repository's file. The file stays on this computer.
-- Otherwise, add them to a `.gitignore` at the root of the folder with the pages. That file syncs, so anyone who can open the brain sees the names in it. Where the plan says to, move the files to `Private files/<project>/` in the backup folder instead.
+- Otherwise, add them at the end of a `.gitignore` at the root of the folder with the pages, after any line that starts with `!`. Where the plan says to, move the files to `Private files/<project>/` in the backup folder instead.
 
-Then confirm that each private file the plan keeps in place is left out. Run this in the folder with the pages, in a POSIX shell (Git Bash on Windows), with the file's path from that folder. It checks the path against a scratch repository whose working folder is the folder with the pages, so Git reads the same rules OpenKnowledge does, from the same place, and ignores letter case as OpenKnowledge does:
+Then confirm that each private file the plan keeps in place is left out. Run this in the folder with the pages, in a POSIX shell (Git Bash on Windows), with each private file's path from that folder on its own line between the `PATHS` lines:
 
 ```sh
-t=$(mktemp -d) && git init -q --bare "$t/g"
+t=$(mktemp -d) && git init -q --bare --template= "$t/g" && mkdir -p "$t/g/info"
+cat > "$t/paths" <<'PATHS'
+drafts/plan.md
+Owner's notes.md
+PATHS
 if c=$(git rev-parse --git-common-dir 2>/dev/null); then
   cp "$c/info/exclude" "$t/g/info/exclude" 2>/dev/null
   g=$(git config --get --type=path core.excludesfile || echo "${XDG_CONFIG_HOME:-$HOME/.config}/git/ignore")
 else g="$t/none"; fi
-git --git-dir="$t/g" --work-tree=. -c core.ignoreCase=true -c core.excludesFile="$g" check-ignore --no-index -v -- "<path>"
+tr '\n' '\0' < "$t/paths" | git --git-dir="$t/g" --work-tree=. -c core.ignoreCase=true -c core.excludesFile="$g" check-ignore --no-index -v -n -z --stdin | tr '\0' '\n' | paste - - - -
 rm -rf "$t"
 ```
 
-The file is left out only if the command prints a rule that doesn't start with `!`. Git doesn't read a `.gitignore` that is a symbolic link, and OpenKnowledge does, so if `find . -name .gitignore -type l` lists any, every private file in that link's folder fails. Files the plan moved to the backup need no check.
+A file is left out only if its line shows a rule that doesn't start with `!`. Git doesn't read a `.gitignore` that is a symbolic link, and OpenKnowledge does, so if `find . -name .gitignore -type l` lists any, every private file in that link's folder fails. Files the plan moved to the backup need no check.
 
-If a file fails, don't open or upload that project yet. Tell the user which rule is missing or which line brings the file back, and offer to fix the rule or to move the file to `Private files/<project>/` in the backup folder. A `.gitignore` change is shared with anyone using the repository.
+If a file fails, don't open or upload that project. Tell the user which rule is missing or which line brings the file back, and offer to fix the rule, which a `.gitignore` shares with the repository, or to move the file to `Private files/<project>/` in the backup folder.
 
-For a project that already has a v1 brain, move its private files before adding any rule for them: once a rule matches a page, the brain keeps the page even after its file is gone. After the move, run `openknowledge exec --brain "<brain>" "ls <path>"` until it no longer finds each file, checking again a minute apart, since the brain notices a missing file on its next sync pass. Only then add the rules. If a page is still listed after a few minutes, don't add its rule: tell the user and stop that project. Then, with the user's OK, find each page's entry with `openknowledge trash list --brain "<brain>"` and delete it with `openknowledge trash delete --brain "<brain>" --op.entryId <id>`. In Cloud, that needs permission to delete from the trash. See [after you change a rule](/docs/reference/configuration#after-you-change-a-rule) and [Trash](/docs/reference/mcp#trash).
+For a project that already has a v1 brain, move its private files before adding any rule for them: once a rule matches a page, the brain keeps it even after its file is gone. Move them one by one, leaving their folders in place, so each page gets a trash entry of its own. Then run `openknowledge exec --brain "<brain>" 'find . ! -type d'` a minute apart (on each folder that held them if it answers `output-too-large`) until none of the moved files is listed, and only then add the rules. If one is still listed after a few minutes, don't add its rule: tell the user and stop that project. Then, with the user's OK, list the trash with `openknowledge trash list --brain "<brain>"`, passing each `nextCursor` back as `--op.cursor` until it's `null`, and delete each private page's entry with `openknowledge trash delete --brain "<brain>" --op.entryId <id>`. Never delete a folder's entry: that also permanently deletes every page trashed earlier under the folder. A private page with no entry of its own, because an earlier run moved its whole folder, stays in the trash until it expires: tell the user, and who can read it there. In Cloud, deleting needs permission to delete from the trash. See [after you change a rule](/docs/reference/configuration#after-you-change-a-rule) and [Trash](/docs/reference/mcp#trash).
 
 ### Git and unsaved edits
 
@@ -459,7 +489,7 @@ Update the scripts and shell startup files the plan lists, using [Reference: wha
 
 For each project, read a known page with `openknowledge exec`. For an attachment, run `openknowledge exec --json`. In a local brain, `cat` exits with `binary file, not readable as text` but lists the file under `filesRead` with its type and size. Compare that size with the original. In a cloud brain, a `downloadError` means the read failed. For cloud projects, [wait for sync to finish](#verify-cloud-sync), then read them directly from the cloud brain.
 
-A local brain doesn't list files that the Git exclude file or `.gitignore` hides, such as `.okignore` and `.mcp.json`. If anything else is missing or unexpected, investigate the affected files before marking the project complete.
+List each brain's files with `openknowledge exec --brain "<brain>" 'find . ! -type d'`, or folder by folder if it answers `output-too-large`. If any file the plan keeps out is there, stop that project and tell the user. Files the Git exclude file or `.gitignore` hides, such as `.okignore` and `.mcp.json`, aren't listed. If anything else is missing or unexpected, investigate the affected files before marking the project complete.
 
 Update the migration report. In chat, explain what you migrated, what still needs attention and what remains only in the backup, and name every project step 1 found that you didn't migrate, with the reason. Include the full paths to the backup folder and `Migration report.md` as copyable text.
 
