@@ -13,10 +13,32 @@ import type { VariantBootObservation } from './desktop-variant-boot.test-helper.
 
 const helperModule = new URL('./desktop-variant-boot.test-helper.ts', import.meta.url).href;
 
-describe('packaged desktop variant main-process bootstrap', () => {
+type PreloadGroup = 'core and TypeScript' | 'app host and IPC handlers';
+type PreloadTermination = {
+  elapsedMs: number;
+  code: number | null;
+  signal: NodeJS.Signals | null;
+};
+type PreloadObservations = {
+  spawnMs?: number;
+  importsConfirmedMs?: number;
+  exit?: PreloadTermination;
+  close?: PreloadTermination;
+  error?: { elapsedMs: number; kind: 'abort' | 'child error' };
+};
+type Preload = {
+  group: PreloadGroup;
+  startedAt: number;
+  observations: PreloadObservations;
+};
+
+const variantBootSuite = describe('packaged desktop variant main-process bootstrap', () => {
   let compileCache = '';
   const preloadLifetime = new AbortController();
   const preloadCloses: Promise<void>[] = [];
+  const preloadMarker = '\u001eok-desktop-variant-preload-complete';
+  const framedPreloadMarker = `${preloadMarker}\n`;
+  let lastPreload: Preload | undefined;
 
   const bootEnv = (home: string) => ({
     HOME: home,
@@ -30,36 +52,117 @@ describe('packaged desktop variant main-process bootstrap', () => {
     compileCache = mkdtempSync(join(tmpdir(), 'ok-variant-boot-compile-cache-'));
   });
 
-  function warm(...imports: string[]) {
+  function warm(group: PreloadGroup, ...imports: string[]) {
+    const preload: Preload = { group, startedAt: performance.now(), observations: {} };
+    lastPreload = preload;
+    const elapsedMs = () => Math.round(performance.now() - preload.startedAt);
     const execution = promisify(execFile)(
       process.execPath,
-      ['--conditions=development', ...imports.flatMap((id) => ['--import', id]), '-e', ''],
+      [
+        '--conditions=development',
+        ...imports.flatMap((id) => ['--import', id]),
+        '-e',
+        `console.log(${JSON.stringify(preloadMarker)})`,
+      ],
       {
         cwd: import.meta.dirname,
         env: bootEnv(compileCache),
         signal: preloadLifetime.signal,
       },
     );
-    preloadCloses.push(new Promise((resolve) => execution.child.once('close', () => resolve())));
+    const { child } = execution;
+    child.once('spawn', () => {
+      preload.observations.spawnMs = elapsedMs();
+    });
+    child.on('error', (error) => {
+      preload.observations.error ??= {
+        elapsedMs: elapsedMs(),
+        kind: error.name === 'AbortError' ? 'abort' : 'child error',
+      };
+    });
+    child.once('exit', (code, signal) => {
+      preload.observations.exit = { elapsedMs: elapsedMs(), code, signal };
+    });
+    const { stdout } = child;
+    if (stdout) {
+      let matched = 0;
+      const observeImports = (chunk: string) => {
+        for (const character of chunk) {
+          if (character === framedPreloadMarker[matched]) {
+            matched += 1;
+            if (matched === framedPreloadMarker.length) {
+              preload.observations.importsConfirmedMs = elapsedMs();
+              stdout.off('data', observeImports);
+              return;
+            }
+          } else {
+            matched = character === framedPreloadMarker[0] ? 1 : 0;
+          }
+        }
+      };
+      stdout.on('data', observeImports);
+      stdout.once('close', () => stdout.off('data', observeImports));
+    }
+    preloadCloses.push(
+      new Promise((resolve) => {
+        child.once('close', (code, signal) => {
+          preload.observations.close = { elapsedMs: elapsedMs(), code, signal };
+          resolve();
+        });
+      }),
+    );
     return execution;
   }
 
   beforeAll(() => {
-    return warm('@inkeep/openknowledge-core', 'typescript');
+    return warm('core and TypeScript', '@inkeep/openknowledge-core', 'typescript');
   });
 
   beforeAll(() => {
-    return warm('./background/client/app-host.ts', './ipc-handlers.ts');
+    return warm(
+      'app host and IPC handlers',
+      './background/client/app-host.ts',
+      './ipc-handlers.ts',
+    );
   });
 
   afterAll(async () => {
+    const result = variantBootSuite.suite?.result;
+    const failedPreload =
+      result?.state === 'fail' && result.hooks?.beforeAll === 'run' ? lastPreload : undefined;
+    let beforeAbort: string | undefined;
+    if (failedPreload) {
+      const { group, startedAt, observations } = failedPreload;
+      beforeAbort = JSON.stringify({
+        group,
+        elapsedMs: Math.round(performance.now() - startedAt),
+        spawnMs: observations.spawnMs ?? 'unobserved',
+        importsConfirmedMs: observations.importsConfirmedMs ?? 'unobserved',
+        exit: observations.exit ?? 'unobserved',
+        close: observations.close ?? 'unobserved',
+        error: observations.error ?? 'unobserved',
+      });
+      failedPreload.observations = {};
+    }
     preloadLifetime.abort();
+    if (beforeAbort !== undefined) {
+      console.error(`[desktop-variant-boot] preload before teardown abort ${beforeAbort}`);
+    }
     await Promise.all(preloadCloses);
+    if (failedPreload && Object.keys(failedPreload.observations).length > 0) {
+      console.error(
+        `[desktop-variant-boot] preload after teardown abort ${JSON.stringify({
+          group: failedPreload.group,
+          ...failedPreload.observations,
+        })}`,
+      );
+    }
     rmSync(compileCache, { recursive: true, force: true });
   });
 
   test.for(INSTALLED_DESKTOP_PRODUCT_NAMES)(
     '%s starts its background host and installs shell windows and landing without crashing',
+    { timeout: 30_000 },
     async (variant: InstalledDesktopProductName, { signal, onTestFailed, onTestFinished }) => {
       const home = mkdtempSync(join(tmpdir(), `ok-variant-boot-${variant}-`));
       const lifetime = new AbortController();
@@ -138,6 +241,5 @@ describe('packaged desktop variant main-process bootstrap', () => {
         landingInstalled: true,
       });
     },
-    30_000,
   );
 });
