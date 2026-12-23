@@ -114,9 +114,9 @@ export function resolveDetachedSpawnArgs(
     },
     detached: true,
     stdio:
-      stopMode === 'parent-ipc'
-        ? ['ignore', 'ignore', spawnErrorLogFd, 'ipc']
-        : ['ignore', 'ignore', spawnErrorLogFd],
+      singleFile === undefined
+        ? ['ignore', 'ignore', spawnErrorLogFd]
+        : ['ignore', 'ignore', spawnErrorLogFd, 'ipc'],
     cwd: stopMode === 'parent-ipc' ? win32.dirname(brainRoot) : brainRoot,
     /*
      * UPSTREAM(nodejs/node#21825): Node ignores `windowsHide` under

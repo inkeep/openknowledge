@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { SINGLE_FILE_PARENT_STOP } from '@inkeep/openknowledge-core';
+import { idleShutdownToMs, SINGLE_FILE_PARENT_STOP } from '@inkeep/openknowledge-core';
 import { createEphemeralBrainDir } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { resolveDetachedSpawnArgs } from '../../src/main/resolve-detached-spawn-args.ts';
@@ -53,6 +53,13 @@ async function waitForLock(lockDir: string): Promise<ServerLockMetadata> {
   }
   throw new Error(`server.lock with a bound port did not appear at ${lockDir}`);
 }
+
+const APP_THAT_STARTS_A_SERVER = `
+const { spawn } = require('node:child_process');
+const { file, args, opts } = JSON.parse(process.argv[1]);
+spawn(file, args, { ...opts, env: process.env });
+process.stdin.resume().on('end', () => process.exit());
+`;
 
 describe('ephemeral single-file lifecycle (real CLI)', () => {
   let userDir: string;
@@ -166,6 +173,69 @@ describe('ephemeral single-file lifecycle (real CLI)', () => {
     expect(readdirSync(notesDir).sort()).toEqual(['other.md', 'pic.png', 'todo.md']);
     expect(readFileSync(filePath, 'utf-8')).toBe('# Todo\n\n- one\n- two\n');
   }, 60_000);
+
+  test(
+    'the server ends when the app that started it dies, so the file opens again',
+    async () => {
+      const spawnedByMain = (brainDir: string) => {
+        const { file, args, opts } = resolveDetachedSpawnArgs({
+          platform: process.platform,
+          isPackaged: false,
+          parentExecPath: process.execPath,
+          bundleCliMjsPath: CLI_MJS_PATH,
+          reactShellDistDir: SHELL_DIST_PATH,
+          contentDir: notesDir,
+          spawnErrorLogFd: 2,
+          env: {
+            ...process.env,
+            HOME: join(userDir, 'home'),
+            USERPROFILE: join(userDir, 'home'),
+            NODE_ENV: 'test',
+          },
+          singleFile: filePath,
+          projectDir: brainDir,
+        });
+        return { file, args: [...args, '--port', '0'], opts };
+      };
+      const first = spawnedByMain(tempBrainDir);
+      const idleStop = idleShutdownToMs(
+        first.args[first.args.indexOf('--idle-shutdown') + 1] ?? '',
+      );
+      expect(idleStop).toBeGreaterThan(LOCK_POLL_TIMEOUT_MS);
+
+      const { env, ...opts } = first.opts;
+      const app = spawn(
+        process.execPath,
+        ['-e', APP_THAT_STARTS_A_SERVER, JSON.stringify({ ...first, opts })],
+        { env, stdio: ['pipe', 'ignore', 'pipe'] },
+      );
+      server = app;
+      let stderrOfAppAndServer = '';
+      app.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+        stderrOfAppAndServer += chunk;
+      });
+      await waitForLock(join(tempBrainDir, '.openknowledge', 'local'));
+      const appAndServerEnded = once(app, 'close', {
+        signal: AbortSignal.timeout(LOCK_POLL_TIMEOUT_MS),
+      });
+      app.kill('SIGKILL');
+      await appAndServerEnded.catch((cause: unknown) => {
+        throw new Error(
+          `the single-file server outlived the app that started it: ${stderrOfAppAndServer.slice(-2000)}`,
+          { cause },
+        );
+      });
+
+      await rm(tempBrainDir, { recursive: true, force: true });
+      tempBrainDir = createEphemeralBrainDir(notesDir);
+      const second = spawnedByMain(tempBrainDir);
+      const reopened = spawn(second.file, second.args, second.opts);
+      server = reopened;
+      const lock = await waitForLock(join(tempBrainDir, '.openknowledge', 'local'));
+      expect(lock.pid).toBe(reopened.pid);
+    },
+    4 * LOCK_POLL_TIMEOUT_MS,
+  );
 
   test('a server started with main’s lone-file arguments ends itself once nothing is connected and removes its session folder', async () => {
     if (!existsSync(CLI_MJS_PATH)) {
