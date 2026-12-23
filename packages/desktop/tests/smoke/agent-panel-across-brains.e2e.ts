@@ -5,7 +5,12 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { Page } from '@playwright/test';
 import { CLOUD_VARIANT_BUILD, smokeUserHomeDir } from './_helpers/app-product.ts';
 import { stopBackgroundHostsBeforeRemoving } from './_helpers/background-host-cleanup';
-import { localBrainShownAt, openBrainOfFolder, openFolderInWindow } from './_helpers/brain-window';
+import {
+  localBrainShownAt,
+  openBrainFromHome,
+  openBrainOfFolder,
+  openFolderInWindow,
+} from './_helpers/brain-window';
 import {
   ATTACHMENT_AGENT_ID,
   registerAttachmentAgent,
@@ -175,6 +180,7 @@ async function panelWithChatAt(
           reading.shown &&
           reading.settled &&
           reading.tabPlaces.includes(owner) &&
+          reading.tabBrains.every((brain) => brain !== '') &&
           (placed === undefined || samePlacement(reading, placed));
         if (matches) matched = reading;
         return matches;
@@ -183,8 +189,8 @@ async function panelWithChatAt(
         timeout: 30_000,
         message:
           placed === undefined
-            ? `the agent panel is open on ${place}, showing a chat tab of ${owner}`
-            : `the agent panel is open on ${place}, showing a chat tab of ${owner}, on the ${placed.side} side at width ${placed.width}`,
+            ? `the agent panel is open on ${place}, showing a chat tab of ${owner} with its brain names loaded`
+            : `the agent panel is open on ${place}, showing a chat tab of ${owner} with its brain names loaded, on the ${placed.side} side at width ${placed.width}`,
       },
     )
     .toBe(true);
@@ -210,10 +216,6 @@ async function askAi(page: Page, question: string): Promise<void> {
   await page.getByTestId(`ask-ai-agent-option-thread-custom:${ATTACHMENT_AGENT_ID}`).click();
   await page.getByRole('textbox', { name: 'Ask AI', exact: true }).fill(question);
   await page.getByTestId('ask-ai-send').click();
-}
-
-function brainTreeItem(page: Page, folder: string) {
-  return page.getByRole('treeitem', { name: new RegExp(`^${folder}\\b`) });
 }
 
 async function moveAgentsToLeftEdge(page: Page): Promise<void> {
@@ -355,10 +357,9 @@ test.describe('The agent panel across brains and Home', () => {
       ['Q chat', Q_FOLDER],
     ]);
 
-    await brainTreeItem(page, P_FOLDER).click();
-    await expect
-      .poll(() => localBrainShownAt(page.url()), { timeout: 30_000 })
-      .toBe(brainP.brainId);
+    expect(await openBrainFromHome(page, { justLeft: Q_FOLDER, next: P_FOLDER })).toBe(
+      brainP.brainId,
+    );
     await expect(
       page.getByRole('tab', { name: new RegExp(`^${QUESTION}\\b`) }),
       "P's chat tab is back on P",

@@ -7,8 +7,8 @@ import type { Page } from '@playwright/test';
 import { CLOUD_VARIANT_BUILD, smokeUserHomeDir } from './_helpers/app-product.ts';
 import { stopBackgroundHostsBeforeRemoving } from './_helpers/background-host-cleanup';
 import {
-  localBrainShownAt,
   type OpenedBrain,
+  openBrainFromHome,
   openBrainOfFolder,
   openFolderInWindow,
 } from './_helpers/brain-window';
@@ -124,10 +124,12 @@ async function registerCommandAgent(page: Page): Promise<void> {
   );
 }
 
-async function showBrainInApp(page: Page, name: string, brain: OpenedBrain): Promise<void> {
+async function switchBrainFromHome(
+  page: Page,
+  { from, to, brain }: { from: string; to: string; brain: OpenedBrain },
+): Promise<void> {
   await page.getByRole('link', { name: 'Home', exact: true }).click();
-  await page.getByRole('treeitem', { name: new RegExp(`^${name}\\b`) }).click();
-  await expect.poll(() => localBrainShownAt(page.url())).toBe(brain.brainId);
+  expect(await openBrainFromHome(page, { justLeft: from, next: to })).toBe(brain.brainId);
 }
 
 async function openNewTabMenu(page: Page, name: string): Promise<void> {
@@ -185,7 +187,11 @@ test.describe('Agent commands per brain', () => {
     await page.getByTestId('ask-ai-send').click();
     await expect.poll(() => existsSync(seeded.agent.prompted), { timeout: 120_000 }).toBe(true);
 
-    await showBrainInApp(page, 'commands-brain-b', brainB);
+    await switchBrainFromHome(page, {
+      from: 'commands-brain-a',
+      to: 'commands-brain-b',
+      brain: brainB,
+    });
     writeFileSync(seeded.agent.go, '');
     await expect.poll(() => existsSync(seeded.agent.announced), { timeout: 30_000 }).toBe(true);
     await expect
@@ -202,14 +208,22 @@ test.describe('Agent commands per brain', () => {
       )
       .toBe(true);
 
-    await showBrainInApp(page, 'commands-brain-a', brainA);
+    await switchBrainFromHome(page, {
+      from: 'commands-brain-b',
+      to: 'commands-brain-a',
+      brain: brainA,
+    });
     await openNewTabMenu(page, 'commands-brain-a');
     await expect(page.getByRole('menuitem', { name: 'Commands', exact: true })).toBeVisible({
       timeout: 30_000,
     });
     await page.keyboard.press('Escape');
 
-    await showBrainInApp(page, 'commands-brain-b', brainB);
+    await switchBrainFromHome(page, {
+      from: 'commands-brain-a',
+      to: 'commands-brain-b',
+      brain: brainB,
+    });
     await openNewTabMenu(page, 'commands-brain-b');
     await expect(page.getByRole('menuitem', { name: 'Commands', exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => Reflect.get(window, 'commandsSpecWindow'))).toBe(true);

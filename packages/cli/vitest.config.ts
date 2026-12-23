@@ -27,27 +27,31 @@ export const CLI_ISOLATED_TEST_FILES: readonly string[] = [
   'vitest.config.test.ts',
 ];
 
-const shared = withSharedWorkers(
-  {
-    ...okVitestBase,
-    resolve: {
-      ...okVitestBase.resolve,
-      alias: [{ find: /^@\//, replacement: appSrcDir }],
-    },
-    test: {
-      ...okVitestBase.test,
-      setupFiles: [
-        ...okVitestBase.test.setupFiles,
-        fileURLToPath(new URL('./tests/support/zod-compile.test-helper.ts', import.meta.url)),
-        isolatedHomeEnvironment,
-        serverAuthorityRegistrySetup,
-        fileURLToPath(
-          new URL('../../test-support/windows-process-start-reader.setup.ts', import.meta.url),
-        ),
-      ],
-      exclude: [...okVitestBase.test.exclude, '.ok-skill-publish-*'],
-    },
+const STARTUP_TIMING_TEST_FILE = 'src/background-host/host/harness.test.ts';
+
+const base = {
+  ...okVitestBase,
+  resolve: {
+    ...okVitestBase.resolve,
+    alias: [{ find: /^@\//, replacement: appSrcDir }],
   },
+  test: {
+    ...okVitestBase.test,
+    setupFiles: [
+      ...okVitestBase.test.setupFiles,
+      fileURLToPath(new URL('./tests/support/zod-compile.test-helper.ts', import.meta.url)),
+      isolatedHomeEnvironment,
+      serverAuthorityRegistrySetup,
+      fileURLToPath(
+        new URL('../../test-support/windows-process-start-reader.setup.ts', import.meta.url),
+      ),
+    ],
+    exclude: [...okVitestBase.test.exclude, '.ok-skill-publish-*'],
+  },
+};
+
+const shared = withSharedWorkers(
+  { ...base, test: { ...base.test, exclude: [...base.test.exclude, STARTUP_TIMING_TEST_FILE] } },
   {
     root: new URL('./', import.meta.url),
     pool: 'forks',
@@ -55,7 +59,23 @@ const shared = withSharedWorkers(
   },
 );
 
+const runsAfterEveryOtherFile = {
+  ...base,
+  extends: false as const,
+  test: {
+    ...base.test,
+    name: 'startup-timing',
+    include: [STARTUP_TIMING_TEST_FILE],
+    pool: 'forks' as const,
+    sequence: { groupOrder: 1 },
+  },
+};
+
 export default defineConfig({
   ...shared,
-  test: { ...shared.test, sequence: durationSequence(new URL('./', import.meta.url)) },
+  test: {
+    ...shared.test,
+    projects: [...shared.test.projects, runsAfterEveryOtherFile],
+    sequence: durationSequence(new URL('./', import.meta.url)),
+  },
 });

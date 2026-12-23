@@ -797,12 +797,20 @@ describe('stallLogFields', () => {
 });
 
 describe('the worker witness', () => {
-  test('a stop that arrives while the stall session is connected waits until main has released the session, and the next start waits for the exit', async () => {
+  test('a stop that arrives while the stall session is connected waits until main has released the session, and the next start waits for the exit', async ({
+    signal,
+  }) => {
     const dir = makeDir();
     const lifecycleProbeForTests = createLifecycleProbeForTests();
     const probe = new Int32Array(lifecycleProbeForTests);
     const markOf = (slot: keyof typeof LIFECYCLE_PROBE_SLOTS): number =>
       Atomics.load(probe, LIFECYCLE_PROBE_SLOTS[slot]);
+    signal.addEventListener('abort', () => {
+      const reached = Object.entries(LIFECYCLE_PROBE_SLOTS).map(
+        ([slot, index]) => `${slot}=${Atomics.load(probe, index)}`,
+      );
+      console.error(`watchdog lifecycle steps reached, 0 for never: ${reached.join(' ')}`);
+    });
     const watchdog = createMainThreadWatchdog({
       path: join(dir, 'watchdog.json'),
       stallPath: join(dir, 'stall.json'),

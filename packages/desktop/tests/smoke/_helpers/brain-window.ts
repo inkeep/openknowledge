@@ -50,6 +50,23 @@ export async function waitForLocalBrainRoute(page: Page): Promise<DeviceBrainId>
   return brainId;
 }
 
+export async function openBrainFromHome(
+  page: Page,
+  { justLeft, next }: { justLeft: string; next: string },
+): Promise<DeviceBrainId> {
+  const row = (name: string) => page.getByRole('treeitem', { name: new RegExp(`^${name}\\b`) });
+  await expect(async () => {
+    const [left, target] = await Promise.all(
+      [justLeft, next].map((name) => row(name).boundingBox({ timeout: 1_000 })),
+    );
+    expect(left?.y, `Home lists ${justLeft}, the brain just left, above ${next}`).toBeLessThan(
+      target?.y ?? 0,
+    );
+  }).toPass({ timeout: 30_000 });
+  await row(next).click();
+  return waitForLocalBrainRoute(page);
+}
+
 export async function showLocalBrain(
   page: Page,
   brainId: DeviceBrainId,

@@ -518,14 +518,17 @@ describe('desktop variant builder config', () => {
         }
         rmSync(scratch, { recursive: true, force: true, maxRetries: 10 });
       });
+      const commandsEndAt = performance.now() + task.timeout * 0.8;
       const run = (command: string) => {
+        const timeLeft = Math.floor(commandsEndAt - performance.now());
+        expect(timeLeft).toBeGreaterThan(0);
         const result = spawnSync(
           'powershell.exe',
           ['-NoProfile', '-NonInteractive', '-C', command],
           {
             env: { ...process.env, OK_NSIS_INSTALL_DIR: installed },
             encoding: 'utf8',
-            timeout: task.timeout / 5,
+            timeout: timeLeft,
           },
         );
         expect(result.error).toBeUndefined();
