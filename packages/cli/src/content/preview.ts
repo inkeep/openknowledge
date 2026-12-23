@@ -17,6 +17,8 @@ export interface PreviewResult {
   warnings: string[];
 }
 
+type DiscoveryFilter = Pick<ReturnType<typeof createContentFilter>, 'isExcluded' | 'isDirExcluded'>;
+
 const DEFAULT_SAMPLE_CAP = 5;
 
 export function previewContent(opts: PreviewOptions): PreviewResult {
@@ -36,34 +38,19 @@ export function previewContent(opts: PreviewOptions): PreviewResult {
     };
   }
 
-  let filter: ReturnType<typeof createContentFilter>;
-  try {
-    filter = createContentFilter({
-      projectDir: brainDir,
-      contentDir,
-    });
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    return {
-      totalCount: 0,
-      sample: [],
-      contentDir,
-      warnings: [msg],
-    };
-  }
-
-  function walk(dir: string): void {
+  function walk(dir: string, prefix: string, filter: DiscoveryFilter): void {
     let entries: import('node:fs').Dirent[];
     try {
       entries = readdirSync(dir, { withFileTypes: true });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      warnings.push(`could not read directory ${relative(contentDir, dir) || '.'}: ${msg}`);
+      warnings.push(`could not read directory ${prefix.slice(0, -1) || '.'}: ${msg}`);
       return;
     }
 
     for (const entry of entries) {
       const fullPath = join(dir, entry.name);
+      const relPath = `${prefix}${entry.name}`;
 
       if (entry.isSymbolicLink()) {
         let canonical: string;
@@ -72,11 +59,9 @@ export function previewContent(opts: PreviewOptions): PreviewResult {
         } catch (e) {
           const code = (e as NodeJS.ErrnoException).code;
           if (code === 'ENOENT' || code === 'ELOOP') {
-            warnings.push(`broken or cyclic symlink: ${relative(contentDir, fullPath)}`);
+            warnings.push(`broken or cyclic symlink: ${relPath}`);
           } else {
-            warnings.push(
-              `cannot resolve symlink ${relative(contentDir, fullPath)}: ${code ?? 'unknown error'}`,
-            );
+            warnings.push(`cannot resolve symlink ${relPath}: ${code ?? 'unknown error'}`);
           }
           continue;
         }
@@ -87,27 +72,40 @@ export function previewContent(opts: PreviewOptions): PreviewResult {
           continue;
         }
         if (resolved.isDirectory()) {
-          const relPath = relative(contentDir, fullPath);
           if (filter.isDirExcluded(relPath, { symbolicLink: true })) continue;
-          walk(fullPath);
+          walk(fullPath, `${relPath}/`, filter);
         } else if (resolved.isFile()) {
-          const relPath = relative(contentDir, fullPath);
           if (filter.isExcluded(relPath)) continue;
           files.push(relPath);
         }
       } else if (entry.isDirectory()) {
-        const relPath = relative(contentDir, fullPath);
         if (filter.isDirExcluded(relPath)) continue;
-        walk(fullPath);
+        walk(fullPath, `${relPath}/`, filter);
       } else if (entry.isFile()) {
-        const relPath = relative(contentDir, fullPath);
         if (filter.isExcluded(relPath)) continue;
         files.push(relPath);
       }
     }
   }
 
-  walk(contentDir);
+  try {
+    const filter = createContentFilter({
+      projectDir: brainDir,
+      contentDir,
+      liveIgnoreFiles: true,
+      normalizeIgnorePaths: true,
+      includeAssets: false,
+    });
+    walk(contentDir, '', filter.createDiscoverySnapshot());
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return {
+      totalCount: 0,
+      sample: [],
+      contentDir,
+      warnings: [msg],
+    };
+  }
 
   return {
     totalCount: files.length,

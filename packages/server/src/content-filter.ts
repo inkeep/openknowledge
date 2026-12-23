@@ -15,9 +15,10 @@ import {
 } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import { devNull, homedir } from 'node:os';
-import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { attachmentFolderSegmentMatcher } from '@inkeep/openknowledge-core/asset-naming';
+import { canonicalizeForCompare } from '@inkeep/openknowledge-core/brain-discovery';
 import { LEGACY_SKILL_STORE_ROOT } from '@inkeep/openknowledge-core/constants/cc1';
 import {
   foldName,
@@ -61,7 +62,7 @@ import { gitExecutable } from './git-preflight.ts';
 import { createGitignoreMatcher } from './gitignore-matcher.ts';
 import { getLogger } from './logger.ts';
 import { incrementInPlaceSkillRescanFailures } from './metrics.ts';
-import { escapesRoot, toContentSeparators } from './path-utils.ts';
+import { escapesRoot, isWithinDir, toContentSeparators } from './path-utils.ts';
 import { statSignature } from './stat-signature.ts';
 import { withSpan } from './telemetry.ts';
 
@@ -621,7 +622,7 @@ const IGNORE_FILE = '.gitignore';
  */
 function loadGitExcludeSources(brainDir: string, bytesAcc: { value: number }): string[] {
   const patterns: string[] = [];
-  for (const path of gitExcludeFilePaths(brainDir))
+  for (const path of locateGitRules(brainDir)?.excludeFiles ?? [])
     patterns.push(...parseAndCountPatterns(readIgnoreFile(path), bytesAcc));
   return patterns;
 }
@@ -630,10 +631,21 @@ const GIT_PROBE_TIMEOUT_MS = 5_000;
 
 export const GIT_EXCLUDE_PROBES_ALLOWANCE_MS = 2 * GIT_PROBE_TIMEOUT_MS;
 
-function gitExcludeFilePaths(brainDir: string, knownGlobalExclude?: string): readonly string[] {
-  const commonDir = readGitCommonDirSync(brainDir);
-  if (commonDir === null) return [];
-  return gitExcludePaths(commonDir, resolveGlobalExcludesfileSync(brainDir, knownGlobalExclude));
+interface GitWorkTree {
+  readonly top: string;
+  readonly commonDir: string;
+}
+
+interface GitRules {
+  readonly top: string;
+  readonly excludeFiles: readonly string[];
+}
+
+function locateGitRules(brainDir: string, knownGlobalExclude?: string): GitRules | null {
+  const workTree = readGitWorkTreeSync(brainDir);
+  if (workTree === null) return null;
+  const globalExclude = resolveGlobalExcludesfileSync(brainDir, workTree.top, knownGlobalExclude);
+  return { top: workTree.top, excludeFiles: gitExcludePaths(workTree.commonDir, globalExclude) };
 }
 
 function gitExcludePaths(commonDir: string, globalExcludePath: string | null): readonly string[] {
@@ -642,17 +654,16 @@ function gitExcludePaths(commonDir: string, globalExcludePath: string | null): r
   return paths;
 }
 
-function createGitExcludeLocator(brainDir: string): () => readonly string[] {
+function createGitRulesLocator(brainDir: string): () => GitRules | null {
   let locatedFor = gitSetupFingerprint(brainDir);
-  let paths = gitExcludeFilePaths(brainDir);
+  let rules = locateGitRules(brainDir);
   return () => {
     const setup = gitSetupFingerprint(brainDir);
     if (setup !== locatedFor) {
-      const located = gitExcludeFilePaths(brainDir, paths.at(-2));
-      if (located.length > 0) paths = located;
+      rules = locateGitRules(brainDir, rules?.excludeFiles.at(-2)) ?? rules;
       locatedFor = setup;
     }
-    return paths;
+    return rules;
   };
 }
 
@@ -708,64 +719,96 @@ async function loadGitExcludeSourcesAsync(
   brainDir: string,
   bytesAcc: { value: number },
 ): Promise<string[]> {
-  const commonDir = await readGitCommonDirAsync(brainDir);
-  if (commonDir === null) return [];
+  const workTree = await readGitWorkTreeAsync(brainDir);
+  if (workTree === null) return [];
 
   const patterns: string[] = [];
-  const globalExcludePath = await resolveGlobalExcludesfileAsync(brainDir);
-  for (const path of gitExcludePaths(commonDir, globalExcludePath))
+  const globalExcludePath = await resolveGlobalExcludesfileAsync(brainDir, workTree.top);
+  for (const path of gitExcludePaths(workTree.commonDir, globalExcludePath))
     patterns.push(...parseAndCountPatterns(await readIgnoreFileAsync(path), bytesAcc));
 
   return patterns;
 }
 
-function readGitCommonDirSync(brainDir: string): string | null {
+const GIT_WORK_TREE_PROBE = ['rev-parse', '--git-common-dir', '--show-prefix'];
+
+function readGitWorkTreeSync(brainDir: string): GitWorkTree | null {
   const probe = spawnSync(
     gitExecutable(),
-    ['rev-parse', '--git-common-dir'],
+    GIT_WORK_TREE_PROBE,
     withHiddenWindowsConsole({
       cwd: brainDir,
+      env: { ...process.env, LC_ALL: 'C' },
       encoding: 'utf-8',
       timeout: GIT_PROBE_TIMEOUT_MS,
     }),
   );
-  if (probe.error !== undefined || probe.status === null) return readGitCommonDirFromDisk(brainDir);
-  if (probe.status !== 0 || !probe.stdout) return null;
-  return resolve(brainDir, probe.stdout.trim());
+  if (probe.status === 0) return parseGitWorkTree(brainDir, probe.stdout);
+  return gitFoundNoRepository(probe.stderr) ? null : readGitWorkTreeFromDisk(brainDir);
 }
 
-export async function readGitCommonDirAsync(brainDir: string): Promise<string | null> {
+async function readGitWorkTreeAsync(brainDir: string): Promise<GitWorkTree | null> {
   try {
     const { stdout } = await execFileAsync(
       gitExecutable(),
-      ['rev-parse', '--git-common-dir'],
+      GIT_WORK_TREE_PROBE,
       withHiddenWindowsConsole({
         cwd: brainDir,
+        env: { ...process.env, LC_ALL: 'C' },
         encoding: 'utf-8',
         timeout: GIT_PROBE_TIMEOUT_MS,
       }),
     );
-    if (!stdout) return null;
-    return resolve(brainDir, stdout.trim());
+    return parseGitWorkTree(brainDir, stdout);
   } catch (error) {
-    if (gitExitedWithStatus(error)) return null;
-    return readGitCommonDirFromDisk(brainDir);
+    if (error instanceof Error && 'stderr' in error && gitFoundNoRepository(error.stderr))
+      return null;
+    return readGitWorkTreeFromDisk(brainDir);
   }
 }
 
-function gitExitedWithStatus(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && typeof error.code === 'number';
+function parseGitWorkTree(brainDir: string, answer: string): GitWorkTree {
+  const [commonDir = '', ...prefix] = answer.split('\n');
+  const levels = prefix.join('').split('/').length - 1;
+  return {
+    top: resolve(canonicalizeForCompare(brainDir), ...Array<string>(levels).fill('..')),
+    commonDir: resolve(brainDir, commonDir.trim()),
+  };
 }
 
-function readGitCommonDirFromDisk(brainDir: string): string | null {
-  const found = discoverGitRepository(brainDir);
+function gitFoundNoRepository(stderr: unknown): boolean {
+  return typeof stderr === 'string' && /not a git repository/i.test(stderr);
+}
+
+function readGitWorkTreeFromDisk(brainDir: string): GitWorkTree | null {
+  const found = discoverGitRepository(canonicalizeForCompare(brainDir));
   if (found.kind !== 'repository') return null;
   const commonDir = found.repository.readCommonDir();
-  return commonDir.kind === 'resolved' ? commonDir.path : null;
+  if (commonDir.kind !== 'resolved') return null;
+  return { top: found.repository.projectRoot, commonDir: commonDir.path };
+}
+
+function foldersBetween(top: string, folder: string): readonly string[] {
+  const path = toContentSeparators(relative(top, folder));
+  return path === '' ? [] : path.split('/');
+}
+
+export async function locateIgnoreRuleFiles(brainDir: string): Promise<readonly string[]> {
+  const files = [join(brainDir, IGNORE_FILE)];
+  const workTree = await readGitWorkTreeAsync(brainDir);
+  if (workTree === null) return files;
+  files.push(join(workTree.commonDir, 'info', 'exclude'));
+  const { top } = workTree;
+  const names = foldersBetween(top, canonicalizeForCompare(brainDir));
+  const above = names.map((_, depth) => join(top, ...names.slice(0, depth)));
+  const home = canonicalizeForCompare(homedir());
+  for (const folder of above) if (folder !== home) files.push(join(folder, IGNORE_FILE));
+  return files;
 }
 
 function resolveGlobalExcludesfileSync(
   brainDir: string,
+  top: string,
   knownGlobalExclude = xdgGlobalIgnoreDefault(),
 ): string {
   const configProbe = spawnSync(
@@ -779,13 +822,16 @@ function resolveGlobalExcludesfileSync(
   );
   if (configProbe.status === 0 && configProbe.stdout) {
     const raw = configProbe.stdout.trim();
-    if (raw) return raw;
+    if (raw) return isAbsolute(raw) ? raw : join(top, raw);
   }
   const gitAnswered = configProbe.status === 0 || configProbe.status === 1;
   return gitAnswered ? xdgGlobalIgnoreDefault() : knownGlobalExclude;
 }
 
-async function resolveGlobalExcludesfileAsync(brainDir: string): Promise<string | null> {
+async function resolveGlobalExcludesfileAsync(
+  brainDir: string,
+  top: string,
+): Promise<string | null> {
   try {
     const { stdout } = await execFileAsync(
       gitExecutable(),
@@ -797,7 +843,7 @@ async function resolveGlobalExcludesfileAsync(brainDir: string): Promise<string 
       }),
     );
     const raw = stdout.trim();
-    if (raw) return raw;
+    if (raw) return isAbsolute(raw) ? raw : join(top, raw);
   } catch {}
   return xdgGlobalIgnoreDefault();
 }
@@ -842,7 +888,10 @@ interface IgnoreMatcher {
   ignoresCanonical(path: string): boolean;
 }
 
-function createIgnoreMatcher(normalizePaths = false, root?: string): IgnoreMatcher {
+function createIgnoreMatcher(
+  normalizePaths = false,
+  { root, chosenDepth }: { root?: string; chosenDepth?: number } = {},
+): IgnoreMatcher {
   const sameDirectory =
     root === undefined
       ? undefined
@@ -853,7 +902,7 @@ function createIgnoreMatcher(normalizePaths = false, root?: string): IgnoreMatch
           const source = lstatSync(join(root, stored), options);
           return entry.dev === source?.dev && entry.ino === source.ino;
         };
-  const raw = createGitignoreMatcher(sameDirectory);
+  const raw = createGitignoreMatcher(sameDirectory, chosenDepth);
   if (!normalizePaths) {
     const ignores = (path: string) => raw.ignores(path);
     return {
@@ -862,7 +911,7 @@ function createIgnoreMatcher(normalizePaths = false, root?: string): IgnoreMatch
       ignoresCanonical: ignores,
     };
   }
-  const canonical = createGitignoreMatcher(sameDirectory);
+  const canonical = createGitignoreMatcher(sameDirectory, chosenDepth);
   const ignoresCanonical = (path: string) => canonical.ignores(path.normalize('NFC'));
   return {
     add(patterns, directory) {
@@ -1102,10 +1151,12 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
   const contentRelative = relative(root, opts.contentDir);
   if (isRelativePathOutsideRoot(contentRelative, 'native'))
     throw new TypeError('Live ignore files require content within the project root');
-  const locateGitExcludes =
+  const home = canonicalizeForCompare(homedir());
+  const rulesWithoutGit: GitRules = { top: root, excludeFiles: [] };
+  const locateGit =
     opts.includeGitExcludes === false || opts.includeIgnoreRules === false
-      ? () => []
-      : createGitExcludeLocator(root);
+      ? () => null
+      : createGitRulesLocator(opts.contentDir);
   const skippedCodes = new Set<string>();
   const skipsUnreadable = (error: unknown): boolean => {
     if (opts.skipUnreadableIgnoreFiles !== true) return false;
@@ -1136,7 +1187,7 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
       readonly files: Map<string, { value: string | null } | { error: unknown }>;
       readonly directories: Map<string, { value: Directory } | { error: unknown }>;
       readonly resolutions: Map<string, Resolution>;
-      gitExcludePaths?: readonly string[];
+      gitRules?: GitRules;
     }
     const newReads = (): PolicyReads => ({
       files: new Map(),
@@ -1161,10 +1212,10 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
         throw error;
       }
     };
-    const currentGitExcludePaths = (): readonly string[] => {
-      if (reads === null) return locateGitExcludes();
-      reads.gitExcludePaths ??= locateGitExcludes();
-      return reads.gitExcludePaths;
+    const currentGitRules = (): GitRules => {
+      if (reads === null) return locateGit() ?? rulesWithoutGit;
+      reads.gitRules ??= locateGit() ?? rulesWithoutGit;
+      return reads.gitRules;
     };
     const recoverEquivalentDirectory = (
       path: string,
@@ -1181,7 +1232,7 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
     };
     const resolveDirectory = (path: string): Directory => {
       const requested = basename(path);
-      if (!opts.normalizeIgnorePaths || path === root)
+      if (!opts.normalizeIgnorePaths || isWithinDir(root, path))
         return { canonical: realpathSync.native(path), spelling: requested };
       let canonical: string;
       try {
@@ -1218,8 +1269,9 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
     };
     type PathMatcher = Pick<IgnoreMatcher, 'ignores' | 'ignoresCanonical'>;
     type RuleSource = { directory: string; patterns: readonly string[] };
-    const matcherFor = (sources: readonly RuleSource[]): PathMatcher => {
-      const matcher = createIgnoreMatcher(opts.normalizeIgnorePaths);
+    const matcherFor = (sources: readonly RuleSource[], top: string): PathMatcher => {
+      const chosenDepth = foldersBetween(top, opts.contentDir).length;
+      const matcher = createIgnoreMatcher(opts.normalizeIgnorePaths, { chosenDepth });
       for (const source of sources) matcher.add(source.patterns, source.directory);
       return matcher;
     };
@@ -1234,18 +1286,21 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
       readonly requestedIg: PathMatcher;
     }
     const layers = new Map<string, Layer>();
-    let gitLayer: (Layer & { readonly bytes: readonly (string | null)[] }) | undefined;
-    const gitLayerFor = (bytes: readonly (string | null)[]): Layer => {
-      if (gitLayer !== undefined && sameInputs(gitLayer.bytes, bytes)) return gitLayer;
+    let gitLayer:
+      | (Layer & { readonly gitTop: string; readonly bytes: readonly (string | null)[] })
+      | undefined;
+    const gitLayerFor = (top: string, gitTop: string, bytes: readonly (string | null)[]): Layer => {
+      if (gitLayer?.gitTop === gitTop && sameInputs(gitLayer.bytes, bytes)) return gitLayer;
       const patterns = bytes.flatMap((value) => (value === null ? [] : parseIgnorePatterns(value)));
       patterns.push('.git');
-      const sources = [{ directory: '', patterns }];
-      const ig = matcherFor(sources);
+      const sources = [{ directory: foldersBetween(top, gitTop).join('/'), patterns }];
+      const ig = matcherFor(sources, top);
       gitLayer = {
+        gitTop,
         bytes,
         parent: null,
         directory: '',
-        canonical: root,
+        canonical: top,
         git: null,
         sources,
         ig,
@@ -1255,6 +1310,7 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
       return gitLayer;
     };
     interface Resolution {
+      readonly foldersAbove: readonly string[];
       readonly layer: Layer;
       readonly requested: string;
       readonly inputs: readonly FolderInput[];
@@ -1270,22 +1326,25 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
     const resolve = (folder: string): Resolution => {
       const known = reads?.resolutions.get(folder);
       if (known !== undefined) return known;
-      const gitBytes = currentGitExcludePaths().map(readFile);
-      let layer = gitLayerFor(gitBytes);
+      const { top: gitTop, excludeFiles } = currentGitRules();
+      const top = isWithinDir(gitTop, root) ? root : gitTop;
+      const gitBytes = excludeFiles.map(readFile);
+      let layer = gitLayerFor(top, gitTop, gitBytes);
       let requested = '';
       const inputs: FolderInput[] = [];
-      const segments = folder === '' ? [] : folder.split('/');
+      const foldersAbove = foldersBetween(top, root);
+      const segments = folder === '' ? foldersAbove : [...foldersAbove, ...folder.split('/')];
       const directories = [
         '',
         ...segments.map((_, index) => segments.slice(0, index + 1).join('/')),
       ];
-      for (const directory of directories) {
+      for (const [depth, directory] of directories.entries()) {
         if (directory !== '' && ignoredAt(layer, requested, `${directory}/`)) break;
         let resolved: Directory;
         try {
           resolved = canonicalPath(
             directory === ''
-              ? root
+              ? top
               : join(layer.canonical, directory.slice(directory.lastIndexOf('/') + 1)),
           );
         } catch (error) {
@@ -1311,9 +1370,9 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
             : layer.directory === ''
               ? resolved.spelling
               : `${layer.directory}/${resolved.spelling}`;
-        const within = relative(root, canonical);
-        if (isRelativePathOutsideRoot(within, 'native')) break;
-        const git = readFile(join(canonical, '.gitignore'));
+        const isAbove = depth < foldersAbove.length;
+        if (!isAbove && isRelativePathOutsideRoot(relative(root, canonical), 'native')) break;
+        const git = isAbove && canonical === home ? null : readFile(join(canonical, IGNORE_FILE));
         inputs.push(git);
         const cached = layers.get(directory);
         layers.delete(directory);
@@ -1330,7 +1389,7 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
           const extend = (base: readonly RuleSource[], ig: PathMatcher, anchor: string) => {
             if (added.length === 0) return { sources: base, ig };
             const sources = [...base, { directory: anchor, patterns: added }];
-            return { sources, ig: matcherFor(sources) };
+            return { sources, ig: matcherFor(sources, top) };
           };
           const stored = extend(layer.sources, layer.ig, policyDirectory);
           const requestedFrame =
@@ -1356,14 +1415,14 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
         }
       }
       inputs.push(GIT_EXCLUDES, ...gitBytes);
-      const resolution = { layer, requested, inputs };
+      const resolution = { foldersAbove, layer, requested, inputs };
       reads?.resolutions.set(folder, resolution);
       return resolution;
     };
     const read = (path: string) => {
       const slash = path.lastIndexOf('/');
-      const { layer, requested } = resolve(slash < 0 ? '' : path.slice(0, slash));
-      return ignoredAt(layer, requested, path);
+      const { foldersAbove, layer, requested } = resolve(slash < 0 ? '' : path.slice(0, slash));
+      return ignoredAt(layer, requested, [...foldersAbove, path].join('/'));
     };
     const policyUnavailable = (error: unknown): never => {
       if (error instanceof IgnorePolicyUnavailableError) throw error;
@@ -1474,7 +1533,7 @@ function createContentFilterWithReader(
     nestedFileCount: number;
     bytes: number;
   } {
-    const newIg = createIgnoreMatcher(opts.normalizeIgnorePaths, brainDir);
+    const newIg = createIgnoreMatcher(opts.normalizeIgnorePaths, { root: brainDir });
 
     newIg.add(['.git']);
 
@@ -2225,7 +2284,7 @@ export async function createContentFilterAsync(opts: ContentFilterOptions): Prom
   }
 
   async function buildAndSwapPatternState(): Promise<void> {
-    const newIg = createIgnoreMatcher(opts.normalizeIgnorePaths, brainDir);
+    const newIg = createIgnoreMatcher(opts.normalizeIgnorePaths, { root: brainDir });
     newIg.add(['.git']);
     const bytesAcc = { value: 0 };
     const newRootPatterns =

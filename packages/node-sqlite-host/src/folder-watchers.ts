@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import { brainSettingsCopyPath } from '@inkeep/openknowledge-core/brain-discovery';
 import { brainSettingsFilePath, inspectBrainSettingsPath } from '@inkeep/openknowledge-core/server';
 import {
   type CC1Broadcaster,
   type ContentFilter,
   getLogger,
-  readGitCommonDirAsync,
+  locateIgnoreRuleFiles,
   tracedRmSync,
 } from '@inkeep/openknowledge-server';
 import {
@@ -77,14 +77,9 @@ export async function watchFolderIgnoreRules(options: {
     );
   };
 
-  const gitCommonDir = await readGitCommonDirAsync(options.brainDir);
-  const gitInfoDir = gitCommonDir === null ? undefined : join(gitCommonDir, 'info');
-  const ignorePaths = [
-    resolve(options.brainDir, '.gitignore'),
-    ...(gitInfoDir !== undefined && existsSync(gitInfoDir) ? [join(gitInfoDir, 'exclude')] : []),
-  ];
+  const ruleFiles = await locateIgnoreRuleFiles(resolve(options.brainDir));
   const watcher = await startMultiPathConfigFileWatcher(
-    ignorePaths,
+    ruleFiles.filter((path) => existsSync(dirname(path))),
     rebuildIgnoreRules,
     recordWatcherDecision,
   );

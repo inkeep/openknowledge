@@ -210,7 +210,12 @@ function matchesSource(prefix: string, path: string, sameDirectory?: SameDirecto
   return sameDirectory(prefix.slice(0, -1), path.slice(0, prefix.length - 1));
 }
 
-function ignores(sources: Source[], path: string, sameDirectory?: SameDirectory): boolean {
+function ignores(
+  sources: Source[],
+  path: string,
+  chosenDepth: number,
+  sameDirectory?: SameDirectory,
+): boolean {
   const directory = path.endsWith('/');
   const names = (directory ? path.slice(0, -1) : path).split('/');
   const winners = new Int32Array(names.length + 1);
@@ -244,10 +249,10 @@ function ignores(sources: Source[], path: string, sameDirectory?: SameDirectory)
       }
     }
   }
-  return winners.some((winner) => winner > 0);
+  return winners.some((winner, depth) => depth > chosenDepth && winner > 0);
 }
 
-export function createGitignoreMatcher(sameDirectory?: SameDirectory) {
+export function createGitignoreMatcher(sameDirectory?: SameDirectory, chosenDepth = 0) {
   const sources: Source[] = [];
   let line = 0;
   return {
@@ -262,7 +267,7 @@ export function createGitignoreMatcher(sameDirectory?: SameDirectory) {
       if (rules.length > 0) sources.push({ prefix, depth, rules });
     },
     ignores(path: string): boolean {
-      return ignores(sources, relativePath(path), sameDirectory);
+      return ignores(sources, relativePath(path), chosenDepth, sameDirectory);
     },
   };
 }

@@ -48,6 +48,31 @@ describe('previewContent', () => {
     expect(result.sample).toEqual(['visible.md']);
   });
 
+  it('applies the Git rules a folder inheriting them from its repository syncs with', () => {
+    const folder = join(testDir, 'team/notes');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(testDir, '.gitignore'), '/team/notes/private.md\n');
+    writeFileSync(join(testDir, '.git/info/exclude'), '/plan.md\n/team/notes/draft.md\n');
+    for (const name of ['draft.md', 'plan.md', 'private.md'])
+      writeFileSync(join(folder, name), '# Page');
+
+    expect(previewContent({ projectDir: folder, contentDir: folder })).toMatchObject({
+      totalCount: 1,
+      sample: ['plan.md'],
+      warnings: [],
+    });
+  });
+
+  it('applies a rule to a name stored with another Unicode form of the same accent', () => {
+    writeFileSync(join(testDir, '.gitignore'), 'caf\u00e9.md\n');
+    writeFileSync(join(testDir, 'cafe\u0301.md'), '# Private');
+    writeFileSync(join(testDir, 'page.md'), '# Page');
+
+    expect(previewContent({ projectDir: testDir, contentDir: testDir }).sample).toEqual([
+      'page.md',
+    ]);
+  });
+
   it('returns warning and zero count when contentDir does not exist', () => {
     const missing = join(testDir, 'nonexistent');
 

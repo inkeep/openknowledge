@@ -220,10 +220,10 @@ export {
   isPathWithheldFromReads,
   isSkillBundlePathWithheld,
   type LiveContentFilter,
+  locateIgnoreRuleFiles,
   NonRegularIgnoreFileError,
   pathHasBuiltinSkipSegment,
   type RebuildResult as ContentFilterRebuildResult,
-  readGitCommonDirAsync,
   secretFileHeadAt,
 } from './content-filter.ts';
 export { safeContentPath } from './content-path.ts';

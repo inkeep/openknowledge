@@ -36,9 +36,9 @@ import {
   isOpenKnowledgeSidecarPath,
   isPathAlwaysWithheld,
   isPathWithheldFromReads,
+  locateIgnoreRuleFiles,
   NonRegularIgnoreFileError,
   pathHasBuiltinSkipSegment,
-  readGitCommonDirAsync,
   VCS_AND_DEPENDENCY_DIRS,
 } from './content-filter.ts';
 import { gitExecutable } from './git-preflight.ts';
@@ -1022,10 +1022,10 @@ describe('ContentFilter', () => {
         const filter = createContentFilter({ projectDir: dir, contentDir: dir });
         const asyncFilter = await createContentFilterAsync({ projectDir: dir, contentDir: dir });
         expect({
-          commonDir: await readGitCommonDirAsync(dir),
+          ruleFiles: await locateIgnoreRuleFiles(dir),
           excluded: candidates.filter((path) => filter.isExcluded(path)),
           excludedAsync: candidates.filter((path) => asyncFilter.isExcluded(path)),
-        }).toEqual({ commonDir: null, excluded: [], excludedAsync: [] });
+        }).toEqual({ ruleFiles: [join(dir, '.gitignore')], excluded: [], excludedAsync: [] });
       });
     });
 

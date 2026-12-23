@@ -1,7 +1,8 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { createIgnoreRepository } from '../../../test-support/ignore-repository.test-helper.ts';
 import { watchFolderIgnoreRules } from './folder-watchers.ts';
 
 test('a failed ignore-rule rebuild broadcasts nothing, and the next successful one signals files', async ({
@@ -41,4 +42,37 @@ test('a failed ignore-rule rebuild broadcasts nothing, and the next successful o
 
   expect(rebuilds).toBe(2);
   expect(broadcasts).toEqual([['signal', 'files']]);
+});
+
+test('an ignore file saved above the folder in its repository rebuilds the rules', async ({
+  onTestFinished,
+}) => {
+  const repository = await mkdtemp(join(tmpdir(), 'ok-ignore-rules-above-'));
+  onTestFinished(() => rm(repository, { recursive: true, force: true }));
+  createIgnoreRepository(repository);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const folder = join(repository, 'team/notes');
+  await mkdir(folder, { recursive: true });
+  let rebuilds = 0;
+  const watcher = await watchFolderIgnoreRules({
+    brainDir: folder,
+    filter: {
+      rebuildIgnorePatterns: async () => {
+        rebuilds += 1;
+        return { ok: true, patternCount: 1, nestedFileCount: 0, bytes: 3, durationMs: 0 };
+      },
+    },
+    reconcile: async () => undefined,
+    broadcaster: { signal: () => undefined },
+  });
+  onTestFinished(() => watcher.close());
+
+  for (const [index, file] of ['.gitignore', 'team/.gitignore', '.git/info/exclude'].entries()) {
+    const saved = join(repository, 'saved');
+    await writeFile(saved, 'private.md\n');
+    await rename(saved, join(repository, file));
+    await expect.poll(() => rebuilds, { timeout: 10_000, interval: 50 }).toBe(index + 1);
+  }
 });

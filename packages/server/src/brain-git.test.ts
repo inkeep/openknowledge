@@ -6,7 +6,7 @@ import { delimiter, isAbsolute, join, relative, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { configureTestGitRepository } from '../../../test-support/configure-git-fixture.test-helper.ts';
 import { readBrainGit } from './brain-git.ts';
-import { readGitCommonDirAsync } from './content-filter.ts';
+import { locateIgnoreRuleFiles } from './content-filter.ts';
 import { gitExecutable } from './git-preflight.ts';
 
 let tmpDir = '';
@@ -66,8 +66,11 @@ describe.skipIf(process.platform === 'win32')('git reads in a project folder', (
     expect(isAbsolute(next)).toBe(true);
   });
 
-  test('the git common dir is read with the git from PATH', async () => {
-    expect(await readGitCommonDirAsync(brainDir)).toBe(join(brainDir, '.git'));
+  test('the ignore files are located with the git from PATH', async () => {
+    expect(await locateIgnoreRuleFiles(brainDir)).toEqual([
+      join(brainDir, '.gitignore'),
+      join(brainDir, '.git', 'info', 'exclude'),
+    ]);
     expect(existsSync(marker)).toBe(false);
   });
 

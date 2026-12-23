@@ -264,7 +264,7 @@ cat > "$t/paths" <<'PATHS'
 drafts/plan.md
 Owner's notes.md
 PATHS
-if c=$(git rev-parse --git-common-dir 2>/dev/null); then
+if [ -z "$(git rev-parse --show-prefix 2>/dev/null)" ] && c=$(git rev-parse --git-common-dir 2>/dev/null); then
   cp "$c/info/exclude" "$t/g/info/exclude" 2>/dev/null
   g=$(git config --get --type=path core.excludesfile || echo "${XDG_CONFIG_HOME:-$HOME/.config}/git/ignore")
 else g="$t/none"; fi
@@ -272,7 +272,7 @@ tr '\n' '\0' < "$t/paths" | git --git-dir="$t/g" --work-tree=. -c core.ignoreCas
 rm -rf "$t"
 ```
 
-A file is left out only if its line shows a rule that doesn't start with `!`. Git doesn't read a `.gitignore` that is a symbolic link, and OpenKnowledge does, so if `find . -name .gitignore -type l` lists any, every private file in that link's folder fails. Files the plan moved to the backup need no check.
+A file is left out only if its line shows a rule that doesn't start with `!`. In a subfolder of a Git repository, the check counts only the `.gitignore` files in that subfolder. Git doesn't read a `.gitignore` that is a symbolic link, and OpenKnowledge does, so if `find . -name .gitignore -type l` lists any, every private file in that link's folder fails. Files the plan moved to the backup need no check.
 
 If a file fails, don't open or upload that project. Tell the user which rule is missing or which line brings the file back, and offer to fix the rule, which a `.gitignore` shares with the repository, or to move the file to `Private files/<project>/` in the backup folder.
 

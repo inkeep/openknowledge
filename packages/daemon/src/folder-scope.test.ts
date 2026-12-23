@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs, {
   appendFileSync,
   cpSync,
@@ -328,6 +328,169 @@ describe('folder scope', () => {
       expect(scope.documentAdmission('private.md').kind).toBe('admitted');
       expect(scope.assetAdmission('private.png' as RelPath).kind).toBe('admitted');
     }
+  });
+
+  describe('a folder below the top of its Git repository', () => {
+    let home: string;
+    let work: string;
+    let notes: string;
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' });
+    const admitted = (path: string) => {
+      const { kind } = createFolderScope(notes).documentAdmission(path);
+      expect(kind).toMatch(/^(admitted|excluded)$/);
+      return kind === 'admitted';
+    };
+    const keptByGit = (path: string) => {
+      const { status } = spawnSync('git', ['check-ignore', '-q', path], { cwd: notes });
+      expect(status).toBeOneOf([0, 1]);
+      return status === 1;
+    };
+
+    beforeEach(() => {
+      home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-folder-scope-nested-')));
+      for (const name of Object.keys(process.env))
+        if (name.startsWith('GIT_')) vi.stubEnv(name, undefined);
+      vi.stubEnv('HOME', home);
+      vi.stubEnv('USERPROFILE', home);
+      vi.stubEnv('XDG_CONFIG_HOME', join(home, 'xdg'));
+      vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+      work = join(home, 'work');
+      notes = join(work, 'team/notes');
+      mkdirSync(join(notes, 'sub'), { recursive: true });
+      mkdirSync(join(home, 'xdg/git'), { recursive: true });
+      git(work, 'init', '-q');
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    });
+
+    const fromTop = '/team/notes/private.md\n/team/notes/sub/*.txt\n/plan.md\ndraft.md\n';
+    test.each([
+      { source: 'info/exclude', file: 'work/.git/info/exclude', rules: fromTop },
+      { source: 'the global ignore file', file: 'xdg/git/ignore', rules: fromTop },
+      { source: 'a relative core.excludesFile', file: 'work/shared-rules', rules: fromTop },
+      { source: 'the .gitignore at the top', file: 'work/.gitignore', rules: fromTop },
+      {
+        source: 'a .gitignore between the top and the folder',
+        file: 'work/team/.gitignore',
+        rules: '/notes/private.md\n/notes/sub/*.txt\n/plan.md\ndraft.md\n',
+      },
+    ])('matches rules in $source from where Git does', ({ file, rules }) => {
+      if (file === 'work/shared-rules') git(work, 'config', 'core.excludesFile', 'shared-rules');
+      writeFileSync(join(home, file), rules);
+      const verdicts = {
+        'private.md': false,
+        'sub/a.txt': false,
+        'sub/draft.md': false,
+        'plan.md': true,
+        'sub/private.md': true,
+        'page.md': true,
+      };
+      const paths = Object.keys(verdicts);
+      expect(Object.fromEntries(paths.map((path) => [path, keptByGit(path)]))).toEqual(verdicts);
+      expect(Object.fromEntries(paths.map((path) => [path, admitted(path)]))).toEqual(verdicts);
+    });
+
+    test('a .gitignore in the folder overrides the ones above it', () => {
+      writeFileSync(join(work, '.gitignore'), 'draft.md\nprivate.md\n');
+      writeFileSync(join(work, 'team/.gitignore'), '!private.md\n');
+      writeFileSync(join(notes, '.gitignore'), '!draft.md\n/private.md\n');
+      expect([admitted('draft.md'), keptByGit('draft.md')]).toEqual([true, true]);
+      expect([admitted('private.md'), keptByGit('private.md')]).toEqual([false, false]);
+      expect([admitted('sub/private.md'), keptByGit('sub/private.md')]).toEqual([true, true]);
+    });
+
+    test.each([
+      ['work/.git/info/exclude', '/team/notes/'],
+      ['work/.gitignore', '/team/notes/'],
+      ['work/.gitignore', 'team'],
+      ['work/team/.gitignore', 'notes/'],
+    ])('a rule in %s for the folder itself (%s) does not stop sync', (file, rule) => {
+      writeFileSync(join(home, file), `${rule}\nprivate.md\n`);
+      expect(keptByGit('page.md')).toBe(false);
+      expect(admitted('page.md')).toBe(true);
+      expect(admitted('sub/page.md')).toBe(true);
+      expect(admitted('sub/private.md')).toBe(false);
+    });
+
+    test('a rule for everything inside the folder still applies', () => {
+      writeFileSync(join(work, '.gitignore'), '/team/notes/*\n');
+      expect([admitted('page.md'), keptByGit('page.md')]).toEqual([false, false]);
+    });
+
+    test('a repository in the home folder does not bring in its .gitignore', () => {
+      rmSync(join(work, '.git'), { recursive: true });
+      git(home, 'init', '-q');
+      writeFileSync(join(home, '.gitignore'), '*\n');
+      writeFileSync(join(work, '.gitignore'), 'draft.md\n');
+      writeFileSync(join(home, '.git/info/exclude'), '/work/team/notes/private.md\n');
+      expect(admitted('page.md')).toBe(true);
+      expect(admitted('draft.md')).toBe(false);
+      expect(admitted('private.md')).toBe(false);
+    });
+
+    test('rules saved or removed above the folder apply to the open scope', () => {
+      const scope = createFolderScope(notes);
+      const kinds = () =>
+        ['private.md', 'page.md'].map((path) => [
+          scope.documentAdmission(path).kind,
+          scope.createDiscoverySnapshot().admits({ lane: 'document', relPath: path as RelPath }),
+        ]);
+      const bothAdmitted = [
+        ['admitted', true],
+        ['admitted', true],
+      ];
+      expect(kinds()).toEqual(bothAdmitted);
+      writeFileSync(join(work, '.gitignore'), '/team/notes/private.md\n');
+      expect(kinds()).toEqual([
+        ['excluded', false],
+        ['admitted', true],
+      ]);
+      unlinkSync(join(work, '.gitignore'));
+      expect(kinds()).toEqual(bothAdmitted);
+    });
+
+    test('a repository inside the folder path ends the search for rules', () => {
+      writeFileSync(join(work, '.gitignore'), 'draft.md\n');
+      git(notes, 'init', '-q');
+      expect([admitted('draft.md'), keptByGit('draft.md')]).toEqual([true, true]);
+    });
+
+    test('a repository between the folder and its brain root brings its own rules', () => {
+      mkdirSync(join(work, 'team/.openknowledge'));
+      writeFileSync(join(work, 'team/.openknowledge/config.yml'), 'version: 1\n');
+      writeFileSync(join(work, '.gitignore'), 'outer.md\n');
+      writeFileSync(join(work, 'team/.gitignore'), '/notes/brain.md\n');
+      git(notes, 'init', '-q');
+      writeFileSync(join(notes, '.git/info/exclude'), '/private.md\n');
+      const paths = ['private.md', 'sub/private.md', 'outer.md', 'brain.md', 'page.md'];
+      expect(paths.filter(keptByGit)).toEqual([
+        'sub/private.md',
+        'outer.md',
+        'brain.md',
+        'page.md',
+      ]);
+      expect(paths.filter(admitted)).toEqual(['sub/private.md', 'outer.md', 'page.md']);
+    });
+
+    test.each([
+      ['another user owns', () => vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1')],
+      ['has a broken config', () => writeFileSync(join(work, '.git/config'), '[core\n')],
+    ])('the rules still apply when Git refuses a repository that %s', (_reason, refuse) => {
+      writeFileSync(join(work, '.gitignore'), 'draft.md\n');
+      writeFileSync(join(work, '.git/info/exclude'), '/team/notes/private.md\n');
+      refuse();
+      expect(spawnSync('git', ['rev-parse', '--show-prefix'], { cwd: notes }).status).toBe(128);
+      expect(['draft.md', 'private.md', 'page.md'].filter(admitted)).toEqual(['page.md']);
+    });
+
+    test('an unreadable .gitignore above the folder holds its files back', () => {
+      mkdirSync(join(work, '.gitignore'));
+      expect(createFolderScope(notes).documentAdmission('page.md').kind).toBe('unavailable');
+    });
   });
 
   describe('a repository set up after the scope opened', () => {
