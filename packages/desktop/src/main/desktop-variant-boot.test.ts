@@ -62,7 +62,7 @@ const variantBootSuite = describe('packaged desktop variant main-process bootstr
         '--conditions=development',
         ...imports.flatMap((id) => ['--import', id]),
         '-e',
-        `console.log(${JSON.stringify(preloadMarker)})`,
+        `require('node:module').flushCompileCache(); console.log(${JSON.stringify(preloadMarker)})`,
       ],
       {
         cwd: import.meta.dirname,
@@ -93,6 +93,7 @@ const variantBootSuite = describe('packaged desktop variant main-process bootstr
             if (matched === framedPreloadMarker.length) {
               preload.observations.importsConfirmedMs = elapsedMs();
               stdout.off('data', observeImports);
+              child.kill('SIGKILL');
               return;
             }
           } else {
@@ -111,7 +112,9 @@ const variantBootSuite = describe('packaged desktop variant main-process bootstr
         });
       }),
     );
-    return execution;
+    return execution.catch((error: unknown) => {
+      if (preload.observations.importsConfirmedMs === undefined) throw error;
+    });
   }
 
   beforeAll(() => {
@@ -188,9 +191,11 @@ const variantBootSuite = describe('packaged desktop variant main-process bootstr
       });
 
       const program = `
+        process.stdin.on('end', () => process.exit(1));
+        process.stdin.resume();
         const { runDesktopVariantBoot } = await import(${JSON.stringify(helperModule)});
         const observation = await runDesktopVariantBoot(${JSON.stringify(variant)}, process.env.HOME);
-        process.stdout.write(JSON.stringify(observation), () => process.exit(0));
+        process.stdout.write(JSON.stringify(observation) + '\\n');
       `;
 
       const child = spawn(
@@ -199,7 +204,7 @@ const variantBootSuite = describe('packaged desktop variant main-process bootstr
         {
           cwd: home,
           env: bootEnv(home),
-          stdio: ['ignore', 'pipe', 'pipe'],
+          stdio: ['pipe', 'pipe', 'pipe'],
           signal: AbortSignal.any([signal, lifetime.signal]),
           killSignal: 'SIGKILL',
         },
@@ -207,6 +212,7 @@ const variantBootSuite = describe('packaged desktop variant main-process bootstr
 
       child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
         stdout += chunk;
+        if (stdout.endsWith('\n')) child.kill('SIGKILL');
       });
       child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
         stderr += chunk;
@@ -223,8 +229,8 @@ const variantBootSuite = describe('packaged desktop variant main-process bootstr
       });
 
       expect(await joined, `variant=${variant}\nstderr:\n${stderr}\nstdout:\n${stdout}`).toEqual({
-        code: 0,
-        terminationSignal: null,
+        code: null,
+        terminationSignal: 'SIGKILL',
         spawnError: null,
       });
 

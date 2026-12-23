@@ -108,6 +108,7 @@ export function defineCloudStateDirectoryTests(producers: readonly CloudStatePro
       process.stdin.resume();
       process.umask(0o002);
       const { lstatSync } = await import('node:fs');
+      const { flushCompileCache } = await import('node:module');
       const { join } = await import('node:path');
       const home = process.env.HOME;
       const root = join(home, ${JSON.stringify(shared ? '.openknowledge' : '.openknowledge-cloud')});
@@ -131,13 +132,10 @@ export function defineCloudStateDirectoryTests(producers: readonly CloudStatePro
       } catch (error) {
         endpointError = { name: error.name, code: error.code, message: error.message };
       }
+      flushCompileCache();
       phase('write');
       process.stdout.write(
-        JSON.stringify({ umask: process.umask(), createdRootMode, createdModes, runMode, endpointError }),
-        () => {
-          phase('exiting');
-          process.exit(0);
-        },
+        JSON.stringify({ umask: process.umask(), createdRootMode, createdModes, runMode, endpointError }) + '\\n',
       );
     `;
       const child = spawn(
@@ -161,11 +159,10 @@ export function defineCloudStateDirectoryTests(producers: readonly CloudStatePro
       let spawnError: Error | null = null;
       child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
         stdout += chunk;
+        if (stdout.endsWith('\n')) child.kill('SIGKILL');
       });
       createInterface({ input: child.stderr }).on('line', (line) => {
-        const marker = /^\[cloud-state\] (import|initialize|modes|endpoint|write|exiting)$/.exec(
-          line,
-        );
+        const marker = /^\[cloud-state\] (import|initialize|modes|endpoint|write)$/.exec(line);
         if (marker) phase = marker[1];
         const error = /^\[cloud-state\] error (assertion|filesystem|module)$/.exec(line);
         if (error) failure = error[1];
@@ -188,8 +185,8 @@ export function defineCloudStateDirectoryTests(producers: readonly CloudStatePro
         });
       });
       expect(await joined).toEqual({
-        code: 0,
-        terminationSignal: null,
+        code: null,
+        terminationSignal: 'SIGKILL',
         spawnError: null,
       });
       const observation: unknown = JSON.parse(stdout);

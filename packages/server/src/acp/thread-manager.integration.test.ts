@@ -7140,7 +7140,7 @@ describe('AcpThreadManager permission resolution reasons', () => {
     try {
       manager.sendPrompt(info.threadId, 'ask first');
       await waitUntil(
-        () => pendingPermissionCount(info.threadId) === 1,
+        () => pendingPermissionCount(info.threadId) === 1 && requestIn(events) !== undefined,
         20_000,
         'a pending permission request',
       );

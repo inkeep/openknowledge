@@ -1030,9 +1030,11 @@ describe('ThreadHistoryPanel refused delete', () => {
         "Couldn't delete the chat because the agent service didn't start. Choose Cancel, then Retry in Chat history, and delete it again.",
       );
     await expect.poll(() => shownNoticeCards()).not.toHaveLength(0);
+    const cancel = dialog.getByRole('button', { name: 'Cancel' });
+    await expect.poll(() => hitByPointer(cancel.element())).toBe(true);
     await dialogSettled();
+    expect(hitByPointer(cancel.element())).toBe(true);
 
-    expect(hitByPointer(dialog.getByRole('button', { name: 'Cancel' }).element())).toBe(true);
     explanation.element().scrollIntoView({ block: 'end' });
     const popup = dialog.element().getBoundingClientRect();
     const shown = explanation.element().getBoundingClientRect();
