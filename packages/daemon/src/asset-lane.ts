@@ -421,6 +421,7 @@ const DEFAULT_TICK_BUDGET: TickBudget = {
   digests: { count: 64, bytes: 256 * MIB },
 };
 const DEFAULT_TRANSFER_WIDTHS: TransferWidths = { fetch: 8, upload: 6, path: 4 };
+const TRANSFER_REFILL_MS = 25;
 const DIGEST_ROUNDS = 2;
 const VERIFY_ROUNDS = 2;
 const DIGEST_CHUNK_BYTES = 4 * MIB;
@@ -4366,7 +4367,7 @@ export class AssetLane {
           this.#project();
           if (this.#wantsTick) {
             this.#wantsTick = false;
-            this.#kick(0);
+            this.#kick(TRANSFER_REFILL_MS);
           }
         }
       });

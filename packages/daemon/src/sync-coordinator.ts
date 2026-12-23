@@ -1638,6 +1638,7 @@ type OwnEffect =
       readonly untilMs: number;
       readonly capture?: { readonly path: string; readonly file: FileObservation };
       readonly reservation?: OwnReservation;
+      readonly publishing?: boolean;
     }
   | { readonly kind: 'reserved'; readonly reservation: OwnReservation; readonly untilMs: number }
   | { readonly kind: 'removed'; readonly untilMs: number }
@@ -3851,7 +3852,14 @@ export class SyncCoordinator {
             const effect = this.#ownEffects.get(pathFold(relPath));
             if (effect?.kind === 'landed' && effect.untilMs > Date.now()) {
               const file = observeFileSync(join(this.#boundFolder, relPath));
-              if (file !== null && sameFileObservation(effect.file, file)) return VERIFIED_DOWNLOAD;
+              if (
+                file !== null &&
+                sameFileObservation(
+                  effect.publishing ? { ...effect.file, ctimeNs: file.ctimeNs } : effect.file,
+                  file,
+                )
+              )
+                return VERIFIED_DOWNLOAD;
             }
           }
           return this.#watchSignal(kind, relPath);
@@ -5875,7 +5883,9 @@ export class SyncCoordinator {
         ctimeNs: observed.ctimeNs,
       },
       ...(capturePath !== undefined &&
-        displaced !== null && { capture: { path: capturePath, file: displaced } }),
+        (displaced === null
+          ? { publishing: true }
+          : { capture: { path: capturePath, file: displaced } })),
       untilMs: Date.now() + OWN_EFFECT_WINDOW_MS,
     };
     this.#noteOwnEffect(relPath, effect);
@@ -9594,7 +9604,7 @@ export class SyncCoordinator {
             if (entry.path !== target.documentPath.normalize('NFC')) return;
             pending.delete(target);
             const { source } = entry.content;
-            const valid = holdsDocumentContent(encoder.encode(source), entry.content);
+            const valid = holdsDocumentContent(source, entry.content);
             await land(
               target,
               valid

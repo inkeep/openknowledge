@@ -674,6 +674,12 @@ test('a forked folder sync child is registered and unregistered once it exits', 
     () => expect(added).toEqual([{ pid: expect.any(Number), kind: 'folder-sync' }]),
     { timeout: 15_000 },
   );
+  if (process.platform !== 'win32')
+    expect(
+      execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(added[0]?.pid)], {
+        encoding: 'utf8',
+      }),
+    ).toContain('--max-semi-space-size=8 --heap-growing-percent=50 ');
   await started.close();
   sync = undefined;
   await vi.waitFor(() => expect(removed).toEqual([added[0]?.pid]), { timeout: 10_000 });

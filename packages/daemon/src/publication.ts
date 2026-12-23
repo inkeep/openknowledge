@@ -103,7 +103,11 @@ export function publicationArtifactPath(
 }
 
 export function equalPublicationBytes(left: Uint8Array | null, right: Uint8Array | null): boolean {
-  return left === null || right === null ? left === right : Buffer.from(left).equals(right);
+  return left === null || right === null ? left === right : Buffer.compare(left, right) === 0;
+}
+
+export function freeBytes({ buffer, byteLength }: Uint8Array): void {
+  if (buffer instanceof ArrayBuffer && buffer.byteLength === byteLength) buffer.transfer(0);
 }
 
 export function equalPublishedFiles(
@@ -136,6 +140,7 @@ function sameStat(left: BigIntStats, right: BigIntStats): boolean {
 export async function readPublicationFile(
   path: string,
   assertAdmitted?: () => void,
+  expected: Uint8Array | null = null,
 ): Promise<PublishedFile | null> {
   let named: BigIntStats;
   try {
@@ -183,8 +188,10 @@ export async function readPublicationFile(
         'changed-during-read',
         'Publication file changed while being read',
       );
+    const matches = expected !== null && equalPublicationBytes(bytes, expected);
+    if (matches) freeBytes(bytes);
     return {
-      bytes: Uint8Array.from(bytes),
+      bytes: matches ? expected : new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength),
       fileIdentity: `${after.dev}:${after.ino}`,
       size: Number(after.size),
       mtimeNs: after.mtimeNs.toString(),
@@ -235,7 +242,9 @@ function literal<T extends string>(value: unknown, values: readonly T[], message
 }
 
 function encodedBytes(value: Uint8Array | null): string | null {
-  return value === null ? null : Buffer.from(value).toString('base64');
+  return value === null
+    ? null
+    : Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('base64');
 }
 
 export function encodePublication(record: PublicationRecord): Uint8Array {

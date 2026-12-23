@@ -270,6 +270,36 @@ describe('Materializer', () => {
   });
 
   test.skipIf(process.platform === 'win32')(
+    'landing a download keeps no extra copies of its page',
+    async () => {
+      const materializer = new Materializer({ boundFolder: folder, custody });
+      const content = 'x'.repeat(256 * 1024);
+      const pages = Array.from({ length: 32 }, (_, index) => `page-${index}.md`);
+      const before = process.memoryUsage().arrayBuffers;
+      for (const relPath of pages)
+        await materializer.materialize({
+          key: { ...KEY, docId: relPath },
+          relPath,
+          absPath: join(folder, relPath),
+          content,
+          replicaUpdate: bytes(1),
+          seq: 1,
+          accountedBytes: null,
+          cleanIncoming: true,
+        });
+      const copies =
+        (process.memoryUsage().arrayBuffers - before) / (pages.length * content.length);
+      expect(copies).toBeLessThan(2);
+      for (const relPath of pages) {
+        expect(readFileSync(join(folder, relPath), 'utf8')).toBe(content);
+        expect(
+          new TextDecoder().decode(custody.readBase({ ...KEY, docId: relPath })?.baseBytes),
+        ).toBe(content);
+      }
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
     'an edit to a visible download stays ahead of the Cloud baseline',
     async () => {
       const relPath = 'note.md';

@@ -16818,6 +16818,58 @@ describe('AssetLane upload requests in flight without a width override', () => {
   });
 });
 
+describe('AssetLane download slots during a large first sync', () => {
+  test('downloads that finish close together share one pass over the folder, then every slot fills again', async () => {
+    useFakeClock();
+    const rig = createRig();
+    const names = Array.from({ length: 24 }, (_, i) => `photo-${i}.png`);
+    for (const [i, name] of names.entries()) rig.cloud.seed(name, bytes(170 + i, 40 + i));
+    const held: (() => void)[] = [];
+    let holding = true;
+    rig.cloud.fetchGate = async (record) => {
+      if (holding) await new Promise<void>((resolve) => held.push(resolve));
+      const stored = rig.cloud.records.get(record.assetId);
+      return stored === undefined
+        ? { kind: 'gone' }
+        : { kind: 'serve', bytes: stored.bytes, etag: stored.etag };
+    };
+    try {
+      await rig.start();
+      await yieldUntil(() => held.length === 8, 'the first downloads never filled the slots');
+      await elapse(STABILITY_MS);
+      await yieldToIo();
+      spanExporter.reset();
+      const slotsFilledAt = Date.now();
+
+      for (let landed = 1; landed <= 8; landed++) {
+        held.shift()?.();
+        await yieldUntil(
+          () => rig.custody.settlements(WS).length === landed,
+          'a released download never landed',
+        );
+        await elapse(2);
+      }
+      await elapse(50);
+      await yieldUntil(() => held.length === 8, 'the freed slots never filled again');
+
+      expect(
+        spanExporter
+          .getFinishedSpans()
+          .filter(
+            (span) =>
+              span.name === 'daemon.asset.tick' &&
+              hrTimeToMilliseconds(span.startTime) > slotsFilledAt,
+          ),
+      ).toHaveLength(1);
+    } finally {
+      holding = false;
+      for (const release of held) release();
+    }
+    await rig.settle({ until: () => rig.custody.settlements(WS).length === names.length });
+    expect(rig.files()).toEqual([...names].sort());
+  });
+});
+
 describe('AssetLane first sync of a folder that waits on upload slots', () => {
   async function firstSync(count: number): Promise<{ lstats: number; uploads: number }> {
     const rig = createRig();

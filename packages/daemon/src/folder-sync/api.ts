@@ -384,6 +384,7 @@ export function createFolderSyncApi(serverUrl: string, transport?: DaemonTranspo
   const clientFor = (assertAdmitted?: () => void, dispatched?: () => void) =>
     createPublicApiClient({
       validation: 'full',
+      keepAnswerText: true,
       connection: { connectionType: 'folder_sync' },
       ...address,
       timeoutMs: transport?.apiTimeoutMs,

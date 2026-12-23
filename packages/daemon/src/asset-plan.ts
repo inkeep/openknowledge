@@ -1312,6 +1312,7 @@ function planCreates(
     readonly forgottenOnMint: ReadonlyMap<PathFold, AssetId>;
   },
 ): void {
+  if (candidates.length === 0) return;
   const { input, ledger, heldPaths } = tick;
   const parkOrigins = new Map<PathFold, RelPath>(
     input.settlements.map((settlement) => [

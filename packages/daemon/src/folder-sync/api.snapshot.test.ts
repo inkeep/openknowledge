@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { createAuthenticatedTransport } from '../transport.ts';
 import { createFolderSyncApi } from './api.ts';
 import { ManifestBuilder, SnapshotIndex } from './manifest.ts';
@@ -86,4 +86,22 @@ test('rename dependencies of a kind this version does not know are left out, so 
   expect(dependencies).toEqual([
     expect.objectContaining({ index: 0, kind: 'incomplete', reason: 'busy' }),
   ]);
+});
+
+test('a page of documents is read without turning its text back into bytes', async () => {
+  const page = Buffer.from(JSON.stringify(snapshotPage([], [])));
+  const api = createFolderSyncApi(
+    URL_OF_BRAIN,
+    createAuthenticatedTransport(
+      URL_OF_BRAIN,
+      async () => ({ authorization: 'Bearer test' }),
+      async () => new Response(page, { headers: { 'content-type': 'application/json' } }),
+    ),
+  );
+  const encoded = vi.spyOn(TextEncoder.prototype, 'encode');
+  onTestFinished(() => encoded.mockRestore());
+
+  expect(await Array.fromAsync(api.documentPages(IDENTITY, ['known.md']))).toEqual([[]]);
+
+  expect(encoded.mock.calls.filter(([text]) => text?.includes(SNAPSHOT_ID))).toEqual([]);
 });

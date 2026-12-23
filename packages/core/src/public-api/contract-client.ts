@@ -60,6 +60,7 @@ export interface PublicApiClientOptions {
   readonly credentials?: RequestCredentials;
   readonly timeoutMs?: number;
   readonly validation: PublicApiValidation;
+  readonly keepAnswerText?: boolean;
 }
 
 export class InvalidBrainWorkspaceError extends RangeError {
@@ -145,9 +146,23 @@ function jsonSyntaxError(text: string): unknown {
   }
 }
 
+class DecodedJsonResponse extends Response {
+  readonly #text: string;
+
+  constructor(text: string, init: ResponseInit) {
+    super(null, init);
+    this.#text = text;
+  }
+
+  override async text(): Promise<string> {
+    return this.#text;
+  }
+}
+
 async function apiAnswer(
   send: () => Promise<Response>,
   signal: AbortSignal | null | undefined,
+  keepText: boolean,
 ): Promise<Response> {
   let response: Response;
   let text: string;
@@ -195,7 +210,10 @@ async function apiAnswer(
     recordThrownFailure(syntaxError, 'unreadable');
     throw syntaxError;
   }
-  return new Response(text, { status, statusText, headers: response.headers });
+  const init = { status, statusText, headers: response.headers };
+  return keepText && mediaType(response) === 'application/json'
+    ? new DecodedJsonResponse(text, init)
+    : new Response(text, init);
 }
 
 const answersByCall = new WeakMap<object, { retryAfter: string | undefined }>();
@@ -291,6 +309,7 @@ export function createContractClient<TContract extends AnyContractRouter>(
               ...(options.credentials ? { credentials: options.credentials } : {}),
             }),
           init.signal,
+          options.keepAnswerText === true,
         );
       },
     }),

@@ -477,7 +477,7 @@ export class Materializer {
     }
     const staged = await (downloads === null
       ? this.#read(record, paths.stage)
-      : readPublicationFile(paths.stage));
+      : readPublicationFile(paths.stage, undefined, incomingBytes));
     if (staged === null || !equalPublicationBytes(staged.bytes, incomingBytes))
       throw new Error('Staged publication differs from its candidate');
     record = { ...record, stagedIdentity: staged.fileIdentity };
@@ -1347,7 +1347,7 @@ export class Materializer {
 
   #read(record: PublicationRecord, path: string): Promise<PublishedFile | null> {
     this.#checkAdmission(record);
-    return readPublicationFile(path, () => this.#checkAdmission(record));
+    return readPublicationFile(path, () => this.#checkAdmission(record), record.incomingBytes);
   }
 
   async #runAdmitted<T>(

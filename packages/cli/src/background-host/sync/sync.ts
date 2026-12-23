@@ -788,7 +788,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     () => {
       const child = fork(options.cliEntry, ['host', 'folder-sync', hostChildArg(process.pid)], {
         execPath: process.execPath,
-        execArgv: [],
+        execArgv: ['--max-semi-space-size=8', '--heap-growing-percent=50'],
         env: folderHostEnv(process.env),
         stdio: ['ignore', options.logFd, options.logFd, 'ipc'],
       });

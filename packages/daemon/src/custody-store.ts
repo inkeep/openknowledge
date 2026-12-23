@@ -40,6 +40,7 @@ import {
   equalPublicationBytes,
   equalPublishedFiles,
   type FileObservation,
+  freeBytes,
   PUBLICATION_OP_ID,
   type PublicationRecord,
 } from './publication.ts';
@@ -1318,11 +1319,13 @@ export class CustodyStore {
         )
           throw new Error('Publication source removal ownership changed');
       }
+      const payload = encodePublication(record);
       this.#prep(
         `INSERT INTO pending_op (workspace_id, doc_id, op_id, seq, payload) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(workspace_id, doc_id, op_id)
          DO UPDATE SET seq = excluded.seq, payload = excluded.payload`,
-      ).run(key.workspaceId, key.docId, PUBLICATION_OP_ID, record.seq, encodePublication(record));
+      ).run(key.workspaceId, key.docId, PUBLICATION_OP_ID, record.seq, payload);
+      freeBytes(payload);
       this.#rememberPublication(key, record);
       if (!this.#borrowed && current === null) {
         for (const operation of this.#openOriginalOperations(key)) {
