@@ -37,8 +37,12 @@ const INTERCEPTION_PROBE: PathBytes & { readonly body: string } = {
 
 async function waitUntilIntercepted(page: Page): Promise<void> {
   await page.evaluate(async ({ pathname, body }) => {
+    const answer = () =>
+      fetch(pathname, { cache: 'no-store', signal: AbortSignal.timeout(1_000) })
+        .then((response) => response.text())
+        .catch(() => undefined);
     const giveUpAt = performance.now() + 5_000;
-    while ((await (await fetch(pathname, { cache: 'no-store' })).text()) !== body) {
+    while ((await answer()) !== body) {
       if (performance.now() > giveUpAt) {
         throw new Error('Chromium did not start intercepting requests within 5 seconds');
       }
@@ -61,7 +65,7 @@ export const servePathBytes: BrowserCommand<PathResponses> = async (
   await stopServing(sessionId);
   const served: Served[] = [];
   servedBySession.set(sessionId, served);
-  for (const answer of [...answers, INTERCEPTION_PROBE]) {
+  for (const answer of [INTERCEPTION_PROBE, ...answers]) {
     const matches = (url: URL) =>
       url.pathname === answer.pathname &&
       (answer.origin === undefined
@@ -78,8 +82,8 @@ export const servePathBytes: BrowserCommand<PathResponses> = async (
       });
     served.push({ page, matches, handler });
     await page.route(matches, handler);
+    if (answer === INTERCEPTION_PROBE) await waitUntilIntercepted(page);
   }
-  await waitUntilIntercepted(page);
 };
 
 export const stopServingPathBytes: BrowserCommand<[]> = ({ sessionId }) => stopServing(sessionId);
