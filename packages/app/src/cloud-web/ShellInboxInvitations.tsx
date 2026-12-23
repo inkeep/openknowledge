@@ -3,7 +3,7 @@ import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { use, useEffect, useId, useReducer, useRef, useState } from 'react';
+import { type ReactNode, use, useEffect, useId, useReducer, useRef, useState } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { useFailureToast } from '@/components/failure-toast';
 import { BrainInvitation, SharedBrainSummary } from '@/components/invitation/BrainInvitation';
@@ -35,6 +35,25 @@ import {
 import { WorkspaceAvatar } from './ShellAvatar';
 import { ShellLoadError } from './ShellLoadError';
 import { shellAccountApi, shellQueries } from './shell-data';
+
+function InvitationRow({
+  seed,
+  name,
+  children,
+}: {
+  seed: string;
+  name: string | null;
+  children: ReactNode;
+}) {
+  return (
+    <li className="flex items-start gap-2.5 rounded-md px-2 py-2" data-testid="inbox-invitation">
+      <span aria-hidden="true" className="mt-0.5 inline-flex shrink-0">
+        <WorkspaceAvatar seed={seed} name={name} surface="popover" />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">{children}</div>
+    </li>
+  );
+}
 
 function InvitationSentence({ invitation }: { readonly invitation: InvitationForYou }) {
   const { t } = useLingui();
@@ -205,7 +224,7 @@ export function ShellInboxInvitations({
       )}
       <ul className="flex flex-col">
         {offers.data?.map((offer) => (
-          <li key={offer.id}>
+          <InvitationRow key={offer.id} seed={offer.brainId} name={offer.brainName}>
             <BrainInvitation
               key={offer.etag}
               inbox
@@ -225,60 +244,51 @@ export function ShellInboxInvitations({
                 },
               }}
             />
-          </li>
+          </InvitationRow>
         ))}
         {items.map((invitation) => {
           const name = invitation.workspaceName;
           const busyThis = busy?.invitationId === invitation.id;
           const joiningThis = busyThis && busy.action === 'join';
           return (
-            <li
-              key={invitation.id}
-              className="flex items-start gap-2.5 rounded-md px-2 py-2"
-              data-testid="inbox-invitation"
-            >
-              <span aria-hidden="true" className="mt-0.5 inline-flex shrink-0">
-                <WorkspaceAvatar seed={invitation.workspaceId} name={name} surface="popover" />
+            <InvitationRow key={invitation.id} seed={invitation.workspaceId} name={name}>
+              <span
+                data-testid="inbox-invitation-sentence"
+                className="text-muted-foreground text-sm leading-snug wrap-anywhere"
+              >
+                <InvitationSentence invitation={invitation} />
               </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <span
-                  data-testid="inbox-invitation-sentence"
-                  className="text-muted-foreground text-sm leading-snug wrap-anywhere"
+              {!invitation.member && (
+                <SharedBrainSummary
+                  api={shellAccountApi(accountId)}
+                  accountId={accountId}
+                  workspaceId={invitation.workspaceId}
+                />
+              )}
+              <span className="flex items-center gap-2">
+                <Button
+                  variant="outline-mono"
+                  size="xs"
+                  disabled={locked}
+                  focusableWhenDisabled
+                  aria-label={t`Decline the invitation to ${name}`}
+                  onClick={() => void answer('decline', invitation)}
                 >
-                  <InvitationSentence invitation={invitation} />
-                </span>
-                {!invitation.member && (
-                  <SharedBrainSummary
-                    api={shellAccountApi(accountId)}
-                    accountId={accountId}
-                    workspaceId={invitation.workspaceId}
-                  />
-                )}
-                <span className="flex items-center gap-2">
-                  <Button
-                    variant="outline-mono"
-                    size="xs"
-                    disabled={locked}
-                    focusableWhenDisabled
-                    aria-label={t`Decline the invitation to ${name}`}
-                    onClick={() => void answer('decline', invitation)}
-                  >
-                    <Trans>Decline</Trans>
-                  </Button>
-                  <Button
-                    size="xs"
-                    disabled={locked}
-                    focusableWhenDisabled
-                    aria-busy={busyThis}
-                    aria-label={joiningThis ? t`Joining ${name}` : t`Join ${name}`}
-                    onClick={() => void answer('join', invitation)}
-                  >
-                    {busyThis ? <Spinner aria-hidden="true" /> : null}
-                    <span>{joiningThis ? <Trans>Joining</Trans> : <Trans>Join</Trans>}</span>
-                  </Button>
-                </span>
+                  <Trans>Decline</Trans>
+                </Button>
+                <Button
+                  size="xs"
+                  disabled={locked}
+                  focusableWhenDisabled
+                  aria-busy={busyThis}
+                  aria-label={joiningThis ? t`Joining ${name}` : t`Join ${name}`}
+                  onClick={() => void answer('join', invitation)}
+                >
+                  {busyThis ? <Spinner aria-hidden="true" /> : null}
+                  <span>{joiningThis ? <Trans>Joining</Trans> : <Trans>Join</Trans>}</span>
+                </Button>
               </span>
-            </li>
+            </InvitationRow>
           );
         })}
       </ul>

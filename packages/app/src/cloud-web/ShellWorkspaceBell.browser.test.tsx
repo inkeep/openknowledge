@@ -620,8 +620,12 @@ describe('invitations for you in the web shell inbox', () => {
     const { api, popover } = await openCanceledBrainInvitation();
     const held = api.hold('me.invitations.accept');
     try {
-      await userEvent.click(within(popover).getByRole('button', { name: 'Accept' }));
+      const accept = within(popover).getByRole('button', { name: 'Accept' });
+      accept.focus();
+      await userEvent.keyboard('{Enter}');
       await held.reached;
+      await waitFor(() => expect(accept).toHaveAttribute('aria-disabled', 'true'));
+      expect(accept).toHaveFocus();
       await userEvent.keyboard('{Escape}');
       await waitFor(() => expect(popover.isConnected).toBe(false));
     } finally {
@@ -659,8 +663,12 @@ describe('invitations for you in the web shell inbox', () => {
     if (!row || !installed) throw new Error('Missing Design invitation');
     const held = installed.hold('me.invitations.decline');
     try {
-      await userEvent.click(within(row).getByRole('button', { name: 'Decline' }));
+      const decline = within(row).getByRole('button', { name: 'Decline' });
+      decline.focus();
+      await userEvent.keyboard('{Enter}');
       await held.reached;
+      await waitFor(() => expect(decline).toHaveAttribute('aria-disabled', 'true'));
+      expect(decline).toHaveFocus();
       await userEvent.keyboard('{Escape}');
       await waitFor(() => expect(panel.isConnected).toBe(false));
     } finally {

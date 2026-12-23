@@ -25,8 +25,8 @@ import {
 import { myBrainAccessReadOptions } from '@/lib/data/settings-reads';
 import { useBrainRoleLabel } from '@/settings/kit/use-brain-role-label';
 import { forgetBrainEntryAnswers } from './brain-entry';
-import { switchToWorkspace } from './brain-switch';
-import { guestEditorAccess } from './shared-files';
+import { openPageThrough, switchToWorkspace, takePlaceInNavigationOrder } from './brain-switch';
+import { guestEditorAccess, guestLeaveDestination } from './shared-files';
 import { shellSettingsWriteHost } from './shell-data';
 import { shellBrainPath } from './shell-paths';
 
@@ -75,17 +75,26 @@ export function GuestBrainMenu({
   const confirm = () => {
     if (!review || stale) return;
     change.mutate(review.etag, {
-      onSuccess: () => {
+      onSuccess: async () => {
         setReview(null);
         forgetBrainEntryAnswers();
-        if (!current) return;
-        if (leave)
-          void switchToWorkspace(router, {
-            workspace: workspaceAlias,
-            name: workspaceName,
-            landing: async () => null,
-          });
-        else void recheckBrainAccess('authorization-changed');
+        if (!leave) {
+          if (current) void recheckBrainAccess('authorization-changed');
+          return;
+        }
+        const order = takePlaceInNavigationOrder(router);
+        const destination = await guestLeaveDestination(accountId, workspaceId);
+        if (order.superseded()) return;
+        if (destination === 'home') {
+          void openPageThrough(router, { name: t`Home`, href: '/' });
+          return;
+        }
+        if (destination === 'stay' && !current) return;
+        void switchToWorkspace(router, {
+          workspace: destination === 'stay' ? workspaceAlias : destination.alias,
+          name: destination === 'stay' ? workspaceName : destination.name,
+          landing: async () => null,
+        });
       },
     });
   };
@@ -149,11 +158,7 @@ export function GuestBrainMenu({
             <Trans>Switch to Viewer in {renderEntityName(name)}?</Trans>
           )
         }
-        description={
-          leave
-            ? t`You keep separately shared pages.`
-            : t`You and your agents will lose edit access.`
-        }
+        description={leave ? undefined : t`You and your agents will lose edit access.`}
         action={leave ? t`Leave brain` : t`Switch to Viewer`}
         destructive={leave}
         outlineAction={!leave}

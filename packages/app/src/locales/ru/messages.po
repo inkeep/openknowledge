@@ -19004,9 +19004,6 @@ msgstr "Вы присоединились к рабочему пространс
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "У вас останется доступ редактора как у участника рабочего пространства {workspaceName}."
 
-msgid "You keep separately shared pages."
-msgstr "Вы сохраните доступ к страницам, которыми с вами поделились отдельно."
-
 msgid "You leave {0}. Its members can invite you back."
 msgstr "Вы покидаете рабочее пространство {0}. Его участники могут пригласить вас снова."
 

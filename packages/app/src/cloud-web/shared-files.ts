@@ -13,8 +13,8 @@ import { routeOfBrainAddress } from '@/lib/app-route';
 import { accountQueryPrefix, queryClient } from '@/lib/data/query-client';
 import { isSameHash } from '@/lib/doc-hash';
 import type { SharedFileTarget } from './shared-file-target';
-import { shellQueries, skippedAccountQuery } from './shell-data';
-import type { ShellWorkspace } from './shell-lists';
+import { readShellQuery, shellQueries, skippedAccountQuery } from './shell-data';
+import { type ShellWorkspace, shellWorkspaces } from './shell-lists';
 import { shellBrainPath } from './shell-paths';
 
 export type SharedFile = Awaited<
@@ -102,6 +102,23 @@ export function forgetGuestWorkspace(accountId: string, workspaceId: string): vo
   queryClient.setQueryData(seenGuestWorkspacesOptions(accountId).queryKey, (seen) =>
     seen?.filter((workspace) => workspace.workspaceId !== workspaceId),
   );
+}
+
+export async function guestLeaveDestination(
+  accountId: string,
+  workspaceId: string,
+): Promise<'stay' | 'home' | GuestWorkspace> {
+  const queries = shellQueries(accountId);
+  const files = await readShellQuery({ ...queries.sharedFiles(), staleTime: 0 }).catch(
+    () => undefined,
+  );
+  const brains = queryClient.getQueryData(queries.discoveredBrains().queryKey);
+  const workspaces = queryClient.getQueryData(queries.workspaces().queryKey);
+  if (!files || !brains || !workspaces) return 'stay';
+  const memberships = shellWorkspaces(workspaces);
+  const guests = guestWorkspaces(files.items, memberships, brains.items);
+  if (guests.some((guest) => guest.workspaceId === workspaceId)) return 'stay';
+  return memberships.length === 0 && guests[0] ? guests[0] : 'home';
 }
 
 export function useSharedFiles(accountId: string | null): {

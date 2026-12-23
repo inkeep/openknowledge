@@ -19002,9 +19002,6 @@ msgstr "انضممت إلى مساحة العمل. حاول التحقق مرة 
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "تحتفظ بحق الوصول كمحرّر بصفتك عضوًا في {workspaceName}."
 
-msgid "You keep separately shared pages."
-msgstr "ستحتفظ بالوصول إلى الصفحات التي تمت مشاركتها معك بشكل منفصل."
-
 msgid "You leave {0}. Its members can invite you back."
 msgstr "ستغادر {0}. يمكن لأعضائها دعوتك من جديد."
 

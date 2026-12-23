@@ -19002,9 +19002,6 @@ msgstr "Anda telah bergabung dengan ruang kerja. Coba periksa lagi atau kembali 
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "Anda tetap punya akses Penyunting sebagai anggota {workspaceName}."
 
-msgid "You keep separately shared pages."
-msgstr "Anda tetap dapat mengakses halaman yang dibagikan secara terpisah."
-
 msgid "You leave {0}. Its members can invite you back."
 msgstr "Anda keluar dari {0}. Anggotanya dapat mengundang Anda kembali."
 

@@ -126,7 +126,13 @@ export function SharedBrainSummary({
   );
 }
 
-function BrainTerms({ offer }: { offer: BrainPreview | BrainOffer }) {
+function BrainTerms({
+  offer,
+  inbox = false,
+}: {
+  offer: BrainPreview | BrainOffer;
+  inbox?: boolean;
+}) {
   const { t } = useLingui();
   const name = 'inviterName' in offer ? offer.inviterName : inviterLabel(offer.invitedBy);
   const inviter = name ? renderEntityName(name) : t`Someone`;
@@ -139,7 +145,13 @@ function BrainTerms({ offer }: { offer: BrainPreview | BrainOffer }) {
       </Trans>
     );
   return (
-    <p className="text-foreground wrap-anywhere">
+    <p
+      className={
+        inbox
+          ? 'text-muted-foreground text-sm leading-snug wrap-anywhere'
+          : 'text-foreground wrap-anywhere'
+      }
+    >
       {offer.role === 'editor' ? (
         <Trans>
           {inviter} invited you to {brain} as an editor.
@@ -398,10 +410,13 @@ export function BrainInvitation({
   const roleChanged = changed && reload.previousRole !== offer.role;
   const alertTakesFocus = changed || refusalCopy !== null;
 
+  const actionSize = surface.inbox ? 'xs' : 'default';
   const actions = (
     <>
       <Button
         variant="outline-mono"
+        size={actionSize}
+        focusableWhenDisabled={surface.inbox}
         disabled={answer.isPending}
         aria-describedby={describedBy}
         onClick={() => respond('decline')}
@@ -412,7 +427,8 @@ export function BrainInvitation({
         </span>
       </Button>
       <Button
-        variant={surface.inbox ? 'outline-mono' : 'default'}
+        size={actionSize}
+        focusableWhenDisabled={surface.inbox}
         aria-describedby={describedBy}
         disabled={answer.isPending || (offer.role !== 'viewer' && offer.role !== 'editor')}
         onClick={() => respond('accept')}
@@ -444,13 +460,13 @@ export function BrainInvitation({
   );
   if (surface.inbox)
     return (
-      <div className="flex flex-col gap-2 px-2 py-2 text-sm">
+      <>
         <div id={termsId}>
-          <BrainTerms offer={offer} />
+          <BrainTerms offer={offer} inbox />
         </div>
         {feedback}
-        <div className="flex gap-2">{actions}</div>
-      </div>
+        <div className="flex items-center gap-2">{actions}</div>
+      </>
     );
   return (
     <MessageScreen

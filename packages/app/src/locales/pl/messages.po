@@ -19002,9 +19002,6 @@ msgstr "Dołączono do obszaru roboczego. Sprawdź ponownie lub wróć później
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "Zachowujesz dostęp edytora jako członek {workspaceName}."
 
-msgid "You keep separately shared pages."
-msgstr "Zachowasz dostęp do stron udostępnionych oddzielnie."
-
 msgid "You leave {0}. Its members can invite you back."
 msgstr "Opuszczasz {0}. Jego członkowie mogą zaprosić Cię ponownie."
 

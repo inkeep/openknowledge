@@ -19002,9 +19002,6 @@ msgstr "Você entrou no espaço de trabalho. Tente verificar novamente ou volte 
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "Você mantém o acesso de editor como membro de {workspaceName}."
 
-msgid "You keep separately shared pages."
-msgstr "Você mantém as páginas compartilhadas separadamente."
-
 msgid "You leave {0}. Its members can invite you back."
 msgstr "Você sai de {0}. Os membros dele podem convidar você de novo."
 

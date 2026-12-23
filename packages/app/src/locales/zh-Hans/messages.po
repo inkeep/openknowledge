@@ -19002,9 +19002,6 @@ msgstr "你已加入该工作区。请重试，或稍后再回来。"
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "作为 {workspaceName} 的成员，你仍保留编辑者访问权限。"
 
-msgid "You keep separately shared pages."
-msgstr "你仍可访问单独与你共享的页面。"
-
 msgid "You leave {0}. Its members can invite you back."
 msgstr "你将离开 {0}。其成员可以再次邀请你。"
 

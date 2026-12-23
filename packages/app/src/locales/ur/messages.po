@@ -19002,9 +19002,6 @@ msgstr "آپ ورک اسپیس میں شامل ہو گئے ہیں۔ دوبارہ
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "{workspaceName} کے رکن کے طور پر آپ کی مدیر کی رسائی برقرار رہے گی۔"
 
-msgid "You keep separately shared pages."
-msgstr "الگ سے شیئر کیے گئے صفحات تک آپ کی رسائی برقرار رہے گی۔"
-
 msgid "You leave {0}. Its members can invite you back."
 msgstr "آپ {0} چھوڑ دیتے ہیں۔ اس کے اراکین آپ کو دوبارہ مدعو کر سکتے ہیں۔"
 

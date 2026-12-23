@@ -157,7 +157,7 @@ describe('guest workspaces', () => {
     expect(screen.queryByRole('menuitem', { name: 'Switch to Viewer' })).toBeNull();
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Leave brain' }));
     const leave = await screen.findByRole('alertdialog', { name: 'Leave Spring launch?' });
-    expect(leave.textContent).toContain('You keep separately shared pages.');
+    expect(leave).not.toHaveAccessibleDescription();
     await userEvent.click(within(leave).getByRole('button', { name: 'Leave brain' }));
     await shell.shownAt('/review-crew');
     expect(shell.fake.requests.find((r) => r.operation === 'brains.leave')?.body).toEqual({
@@ -174,6 +174,116 @@ describe('guest workspaces', () => {
         ['brains.members.list', 'brains.audience.get', 'workspaces.get'].includes(r.operation),
       ),
     ).toEqual([]);
+  });
+  const springLaunch = {
+    brainId: '11111111-2222-4333-8444-555555555555',
+    workspaceId: REVIEW_CREW.workspaceId,
+    guestWorkspace: REVIEW_CREW,
+    alias: 'launch',
+    name: 'Spring launch',
+    role: 'viewer' as const,
+  };
+  const brandGuide = {
+    ...springLaunch,
+    brainId: '22222222-2222-4333-8444-555555555555',
+    alias: 'brand',
+    name: 'Brand guide',
+  };
+  const globexBrain = { ...brandGuide, workspaceId: GLOBEX.workspaceId, guestWorkspace: GLOBEX };
+  const personal = { ...ACME, kind: 'personal' as const };
+
+  async function leaveSpringLaunch() {
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'My access to Spring launch' }),
+    );
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Leave brain' }));
+    const leave = await screen.findByRole('alertdialog', { name: 'Leave Spring launch?' });
+    await userEvent.click(within(leave).getByRole('button', { name: 'Leave brain' }));
+    await waitFor(() => expect(leave.isConnected).toBe(false));
+  }
+  test.each([
+    { path: '/review-crew/launch/', workspaces: [personal], others: [], destination: '/acme' },
+    { path: '/review-crew', workspaces: [personal], others: [globexBrain], destination: '/acme' },
+    { path: '/review-crew', workspaces: [], others: [globexBrain], destination: '/globex' },
+    {
+      path: '/review-crew/launch/',
+      workspaces: [personal],
+      others: [brandGuide],
+      destination: '/review-crew',
+    },
+  ])(
+    'leaving Spring launch from $path lands on $destination',
+    async ({ path, workspaces, others, destination }) => {
+      const shell = renderCloudWebAt(path, {
+        workspaces,
+        brains: [springLaunch, ...others],
+        sharedFilePages: workspaces.length ? [[sharedFile('Guide', GLOBEX)]] : [],
+      });
+      if (path === '/review-crew/launch/') {
+        await userEvent.click(
+          await screen.findByRole('button', { name: 'Workspace sidebar', expanded: false }),
+        );
+      }
+      await leaveSpringLaunch();
+      await shell.shownAt(destination);
+    },
+  );
+  test.each([
+    { pages: [], destination: '/acme' },
+    { pages: [sharedFile('Outline')], destination: '/review-crew' },
+  ])(
+    'leaving while shared pages are loading lands on $destination',
+    async ({ pages, destination }) => {
+      let pending: ReturnType<SettingsApiFake['hold']> | undefined;
+      const shell = renderCloudWebAt(
+        '/review-crew',
+        { workspaces: [personal], brains: [springLaunch], sharedFilePages: [pages] },
+        undefined,
+        (fake) => {
+          pending = fake.hold('me.sharedDocuments.list');
+        },
+      );
+      assert(pending);
+      try {
+        await pending.reached;
+        await leaveSpringLaunch();
+        expect(shell.router.state.location.pathname).toBe('/review-crew');
+      } finally {
+        pending.release();
+      }
+      if (pages.length > 0) await screen.findByRole('region', { name: 'Shared pages' });
+      await shell.shownAt(destination);
+    },
+  );
+  async function openGuestHomeWithNoSharedPages() {
+    const shell = renderCloudWebAt('/review-crew', {
+      workspaces: [personal],
+      brains: [springLaunch],
+    });
+    await screen.findByRole('button', { name: 'My access to Spring launch' });
+    await expect.poll(() => queryClient.isFetching()).toBe(0);
+    return shell;
+  }
+
+  test('a page shared since the last read keeps the guest in the workspace', async () => {
+    const shell = await openGuestHomeWithNoSharedPages();
+    shell.fake.sharedFilePages = [[sharedFile('Outline')]];
+    await leaveSpringLaunch();
+    await screen.findByRole('region', { name: 'Shared pages' });
+    await shell.shownAt('/review-crew');
+  });
+  test('a late shared pages response respects navigation after leaving', async () => {
+    const shell = await openGuestHomeWithNoSharedPages();
+    const refresh = shell.fake.hold('me.sharedDocuments.list');
+    try {
+      await leaveSpringLaunch();
+      await refresh.reached;
+      await act(() => shell.router.navigate({ to: '/~/account' }));
+    } finally {
+      refresh.release();
+    }
+    await expect.poll(() => queryClient.isFetching()).toBe(0);
+    expect(shell.router.state.location.pathname).toBe('/~/account');
   });
   test('a Guest Editor can restore trash without People, Audience or permanent delete', async () => {
     const shell = guestEditor(false);

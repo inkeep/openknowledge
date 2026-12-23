@@ -19002,9 +19002,6 @@ msgstr "आप कार्यक्षेत्र में शामिल �
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "{workspaceName} के सदस्य के रूप में आपकी संपादक पहुँच बनी रहेगी।"
 
-msgid "You keep separately shared pages."
-msgstr "अलग से साझा किए गए पेजों तक आपकी पहुँच बनी रहेगी।"
-
 msgid "You leave {0}. Its members can invite you back."
 msgstr "आप {0} छोड़ देते हैं। इसके सदस्य आपको फिर से आमंत्रित कर सकते हैं।"
 

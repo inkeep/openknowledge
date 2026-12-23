@@ -19002,9 +19002,6 @@ msgstr "You joined the workspace. Try checking again, or return later."
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "You keep Editor access as a member of {workspaceName}."
 
-msgid "You keep separately shared pages."
-msgstr "You keep separately shared pages."
-
 msgid "You leave {0}. Its members can invite you back."
 msgstr "You leave {0}. Its members can invite you back."
 

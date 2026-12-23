@@ -19002,9 +19002,6 @@ msgstr "আপনি ওয়ার্কস্পেসে যোগ দিয
 msgid "You keep Editor access as a member of {workspaceName}."
 msgstr "{workspaceName}-এর সদস্য হিসেবে আপনার সম্পাদক অ্যাক্সেস থাকবে।"
 
-msgid "You keep separately shared pages."
-msgstr "আলাদাভাবে শেয়ার করা পৃষ্ঠাগুলোতে আপনার অ্যাক্সেস থাকবে।"
-
 msgid "You leave {0}. Its members can invite you back."
 msgstr "আপনি {0} ছেড়ে যাবেন। এর সদস্যরা আপনাকে আবার আমন্ত্রণ জানাতে পারেন।"
 
