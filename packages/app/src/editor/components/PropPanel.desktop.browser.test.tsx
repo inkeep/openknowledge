@@ -11,7 +11,6 @@ import { act, fireEvent } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { PageCoverWidget } from '@/components/PageHeaderWidgets';
-import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { documentIndexOf } from '@/editor/document-index';
 import { assetBytes } from '@/editor/image-upload/cloud-lifecycle.test-helper.ts';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
@@ -30,12 +29,6 @@ import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import type { JsxComponentDescriptor } from '../registry/types.ts';
-
-const pageList = pageListDouble({ assetPaths: new Set() });
-vi.doMock('@/components/PageListContext', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/PageListContext')>();
-  return { ...actual, usePageList: () => pageList, useOptionalPageList: () => pageList };
-});
 
 const { PropPanel } = await import('./PropPanel');
 

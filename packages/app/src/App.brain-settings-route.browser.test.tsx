@@ -19,15 +19,6 @@ const activeTarget: DocTarget = { kind: 'doc', target: 'loose', documentPath: 'l
 const served = { singleFile: false };
 const apiConfigAnswers: Promise<FetchApiConfigResult>[] = [];
 
-vi.doMock('@/lib/perf', async (importOriginal) => {
-  const actual = await importOriginal<object>();
-  return {
-    ...actual,
-    mark: () => {},
-    ProfilerBoundary: ({ children }: { children: ReactNode }) => children,
-  };
-});
-
 vi.doMock('@/editor/DocumentContext', async (importOriginal) => {
   const actual = await importOriginal<object>();
   return {

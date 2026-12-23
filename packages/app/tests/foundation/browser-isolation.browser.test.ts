@@ -3,9 +3,6 @@ import { commands } from 'vitest/browser';
 import type { BrowserFixtureFile } from './browser-fixture-run';
 import { NESTED_RUN_DEADLINE_MS, NESTED_RUN_TIMEOUT_MS } from './nested-run-budget';
 
-const REJECTED_FACTORY_ERROR =
-  'vi.mock factory for /tests/foundation/fixtures/mock-subject.ts rejected';
-
 function verdicts(files: readonly BrowserFixtureFile[] | null) {
   return files?.map(({ file, status, tests }) => ({
     file,
@@ -42,10 +39,48 @@ describe('the browser tier keeps one file failure inside that file', {
       },
     ]);
     expect(run.files?.[0]?.message).toContain('Failed to import test file');
-    expect(`${run.stdout}${run.stderr}`).toContain(
-      `Caused by: Error: ${REJECTED_FACTORY_ERROR}: [vitest] There was an error when mocking a module.`,
+    expect(`${run.stdout}${run.stderr}`).toMatch(
+      /Caused by: Error: planted factory rejection\n\s+❯ tests\/foundation\/fixtures\/rejected-factory\.fixture\.ts:5:9/,
     );
     expect(run.exitCode).toBe(1);
+  });
+});
+
+describe('browser test files share downloaded modules but not mocks', {
+  timeout: NESTED_RUN_TIMEOUT_MS,
+}, () => {
+  test('a file that mocks modules an earlier file loaded gets its mocks, and the rest from the browser cache', async () => {
+    const run = await commands.runBrowserFixture({
+      files: [
+        'rejected-import-observed.fixture.ts',
+        'real-modules.fixture.ts',
+        'mocks-after-real-modules.fixture.ts',
+      ],
+    });
+
+    expect(verdicts(run.files)).toEqual([
+      {
+        file: 'mocks-after-real-modules.fixture.ts',
+        status: 'passed',
+        tests: [
+          ['mocks replace a source module and a dependency that an earlier file loaded', 'passed'],
+          ['a source module that an earlier file loaded comes from the browser cache', 'passed'],
+        ],
+      },
+      {
+        file: 'real-modules.fixture.ts',
+        status: 'passed',
+        tests: [['a file loads the real source module and the real dependency', 'passed']],
+      },
+      {
+        file: 'rejected-import-observed.fixture.ts',
+        status: 'passed',
+        tests: [
+          ['a test that expects its mocked import to reject observes the rejection', 'passed'],
+        ],
+      },
+    ]);
+    expect(run.exitCode).toBe(0);
   });
 });
 

@@ -27,14 +27,6 @@ import { documentItem } from '@/test-utils/file-items.test-helper';
 import { renderWithI18n } from '../tests/foundation/render-with-i18n.test-helper';
 
 const OPEN_PAGE = 'notes/page-a';
-vi.doMock('@/lib/perf', async (importOriginal) => {
-  const actual = await importOriginal<object>();
-  return {
-    ...actual,
-    ProfilerBoundary: ({ children }: { children: ReactNode }) => children,
-  };
-});
-
 const FIRST_COLLAB_URL = 'ws://localhost:1/collab';
 let collabUrl = FIRST_COLLAB_URL;
 const collabUrlSubscribers = new Set<() => void>();

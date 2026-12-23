@@ -98,10 +98,6 @@ function documentContext() {
   };
 }
 
-vi.doMock('@/lib/brain-capabilities', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/brain-capabilities')>();
-  return { ...actual, useServerServesAgentThreads: () => true };
-});
 vi.doMock('@/components/PropertyContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/PropertyContext')>();
   return {

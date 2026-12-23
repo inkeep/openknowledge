@@ -78,7 +78,6 @@ vi.doMock('@/hooks/use-skills', () => ({
   useSkills: () => ({ status: 'loading' }),
   whenSkillsListContains,
 }));
-vi.doMock('@/lib/toast', { spy: true });
 let answersAsProblems = false;
 vi.doMock('@/lib/brain-api-fetch', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/brain-api-fetch')>();

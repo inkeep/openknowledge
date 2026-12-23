@@ -5,7 +5,8 @@ vi.mock('./mock-subject', async () => {
 });
 
 test('a test that expects its mocked import to reject observes the rejection', async () => {
-  await expect(import('./mock-consumer')).rejects.toThrow(
-    'vi.mock factory for /tests/foundation/fixtures/mock-subject.ts rejected',
+  await expect(import('./mock-consumer')).rejects.toHaveProperty(
+    'cause.message',
+    'planted factory rejection',
   );
 });

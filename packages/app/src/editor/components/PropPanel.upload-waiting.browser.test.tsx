@@ -4,7 +4,6 @@ import { cleanup, screen } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { registerEditor, unregisterEditor } from '@/editor/active-editor';
 import { documentIndexOf } from '@/editor/document-index';
 import { sharedExtensions } from '@/editor/extensions/shared';
@@ -33,12 +32,6 @@ import type { JsxComponentDescriptor } from '../registry/types.ts';
 
 const BRAIN_PATH = '/projects/12345678-1234-4234-8234-123456789012';
 const OTHER_BRAIN_PATH = '/projects/87654321-4321-4321-8321-210987654321';
-
-const pageList = pageListDouble({ assetPaths: new Set() });
-vi.doMock('@/components/PageListContext', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/PageListContext')>();
-  return { ...actual, usePageList: () => pageList, useOptionalPageList: () => pageList };
-});
 
 const { PropPanel } = await import('./PropPanel');
 

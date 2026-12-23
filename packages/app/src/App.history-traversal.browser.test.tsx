@@ -221,20 +221,6 @@ vi.doMock('@/components/PageListContext', async (importOriginal) => {
   };
 });
 
-vi.doMock('@/components/navigation-targets', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/navigation-targets')>();
-  return {
-    ...actual,
-    resolveNavigationTarget: (documentPath: string) => ({
-      kind: 'doc' as const,
-      target: documentPath,
-      documentPath,
-    }),
-    downgradeFolderIndexForHashNav: (target: ResolvedNavigationTarget) => target,
-    withLargeFileOpenGuard: (target: ResolvedNavigationTarget) => target,
-  };
-});
-
 vi.doMock('@/lib/api-config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api-config')>();
   return {

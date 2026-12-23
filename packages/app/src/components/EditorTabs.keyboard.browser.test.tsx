@@ -69,23 +69,6 @@ vi.mock('@/components/PageListContext', () => ({
   usePageList: () => pageListDouble({ pageMeta: new Map() }),
   useOptionalPageList: () => pageListDouble({ pageMeta: new Map() }),
 }));
-vi.doMock('@/components/skill-actions', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/skill-actions')>();
-  return {
-    ...actual,
-    SkillContextMenuItems: ({ skill }: { skill: { name: string } }) => (
-      <div role="menuitem" tabIndex={-1}>
-        Delete skill {skill.name}
-      </div>
-    ),
-    SkillFileContextMenuItems: ({ filePath }: { filePath: string }) => (
-      <div role="menuitem" tabIndex={-1}>
-        Rename skill file {filePath}
-      </div>
-    ),
-    useSkillActions: () => ({ dialogs: null }),
-  };
-});
 vi.mock('@/editor/DocumentContext', () => {
   const noop = () => {};
   const pane = () => ({

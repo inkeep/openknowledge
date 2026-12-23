@@ -36,9 +36,6 @@ vi.doMock('@/editor/DocumentContext', () => ({
 vi.doMock('@/hooks/use-skills', () => ({
   useSkills: () => ({ status: 'loading' }),
 }));
-vi.doMock('@/lib/skill-scope', () => ({
-  useSkillScopeLabels: () => ({ project: 'Project', global: 'Global' }),
-}));
 const beginSkillRelocation = vi.fn();
 const endSkillRelocation = vi.fn();
 vi.doMock('@/lib/documents-events', async () => ({

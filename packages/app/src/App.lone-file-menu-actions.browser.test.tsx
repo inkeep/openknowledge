@@ -22,15 +22,6 @@ const openTargetTransitionMock = vi.fn(
   (_target: DocTarget, _options: { deliberate?: boolean }) => {},
 );
 
-vi.doMock('@/lib/perf', async (importOriginal) => {
-  const actual = await importOriginal<object>();
-  return {
-    ...actual,
-    mark: () => {},
-    ProfilerBoundary: ({ children }: { children: ReactNode }) => children,
-  };
-});
-
 vi.doMock('@/editor/DocumentContext', async (importOriginal) => {
   const actual = await importOriginal<object>();
   return {

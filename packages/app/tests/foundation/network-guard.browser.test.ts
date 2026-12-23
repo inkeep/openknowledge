@@ -31,8 +31,9 @@ describe('the browser tier network guard, each side a nested controlled run', ()
       tests: [
         {
           status: 'failed',
-          failure:
-            'Error: The browser tier reaches only loopback hosts, and this test requested https://network-guard.example/data.json. Fake the dependency at its seam, or serve it from the test server.',
+          failure: expect.stringMatching(
+            /^Error: The browser tier reaches only loopback hosts, and this test requested http:\/\/localhost\.:\d+\/\. Fake the dependency at its seam, or serve it from the test server\.$/,
+          ),
         },
       ],
     });

@@ -143,11 +143,6 @@ vi.doMock('@/lib/acp/launch-agent-thread', () => ({
   launchAgentThread: vi.fn(async () => 'started'),
   hasInflightThreadLaunch: () => false,
 }));
-vi.doMock('@tanstack/react-query', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tanstack/react-query')>()),
-  useQuery: () => ({ data: undefined, isLoading: false, isError: false }),
-}));
-
 const PUBLISHED_CONTAINER_SELECTOR = '[data-published-container],[data-terminal-panel-mount]';
 
 type GateMount = { readonly adopt: string; readonly hostInPublishedContainer: boolean };

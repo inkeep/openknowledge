@@ -59,14 +59,6 @@ vi.doMock('./FolderOverview', async (importOriginal) => {
   };
 });
 
-vi.doMock('@/lib/perf', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/perf')>();
-  return {
-    ...actual,
-    mark: () => {},
-    ProfilerBoundary: ({ children }: { children: ReactNode }) => children,
-  };
-});
 vi.doMock('@/components/PropertyContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/PropertyContext')>();
   return {

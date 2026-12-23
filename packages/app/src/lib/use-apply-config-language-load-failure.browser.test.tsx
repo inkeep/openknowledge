@@ -1,6 +1,7 @@
 import type { LanguagePreference, SupportedLocale } from '@inkeep/openknowledge-core';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { commands } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNoticeCards } from '@/components/ui/base-toast.test-helper';
 import { toast } from '@/lib/toast';
@@ -12,41 +13,15 @@ import { LANGUAGE_CACHE_STORAGE_KEY, useApplyConfigLanguage } from './use-apply-
 const READING = 'es';
 const WORKING = 'fr';
 
-const refusals = new Map<SupportedLocale, number>();
-
-function refuseWhilePending(locale: SupportedLocale): boolean {
-  const left = refusals.get(locale) ?? 0;
-  if (left <= 0) return false;
-  refusals.set(locale, left - 1);
-  return true;
-}
-
-const CHUNK_UNREACHABLE = 'Failed to fetch dynamically imported module';
-
-vi.doMock('@/locales/zh-Hans/messages.json', async () => {
-  if (refuseWhilePending('zh-Hans')) throw new Error(CHUNK_UNREACHABLE);
-  return await vi.importActual('@/locales/zh-Hans/messages.json');
-});
-vi.doMock('@/locales/zh-Hant/messages.json', async () => {
-  if (refuseWhilePending('zh-Hant')) throw new Error(CHUNK_UNREACHABLE);
-  return await vi.importActual('@/locales/zh-Hant/messages.json');
-});
-vi.doMock('@/locales/hi/messages.json', async () => {
-  if (refuseWhilePending('hi')) throw new Error(CHUNK_UNREACHABLE);
-  return await vi.importActual('@/locales/hi/messages.json');
-});
-vi.doMock('@/locales/bn/messages.json', async () => {
-  if (refuseWhilePending('bn')) throw new Error(CHUNK_UNREACHABLE);
-  return await vi.importActual('@/locales/bn/messages.json');
-});
-vi.doMock('@/locales/id/messages.json', async () => {
-  if (refuseWhilePending('id')) throw new Error(CHUNK_UNREACHABLE);
-  return await vi.importActual('@/locales/id/messages.json');
-});
-vi.doMock('@/locales/pt-BR/messages.json', async () => {
-  if (refuseWhilePending('pt-BR')) throw new Error(CHUNK_UNREACHABLE);
-  return await vi.importActual('@/locales/pt-BR/messages.json');
-});
+const refuseCatalogs = (...[first, ...rest]: [SupportedLocale, ...SupportedLocale[]]) => {
+  const refusal = (locale: SupportedLocale) => ({
+    pathname: `/src/locales/${locale}/messages.json`,
+    contentType: 'text/plain',
+    status: 503,
+    body: '',
+  });
+  return commands.servePathBytes(refusal(first), ...rest.map(refusal));
+};
 
 function LanguageHarness({ preference }: { preference: LanguagePreference }) {
   useApplyConfigLanguage({ preference, userConfigSynced: true });
@@ -93,10 +68,10 @@ beforeEach(async () => {
     LANGUAGE_CACHE_STORAGE_KEY,
     JSON.stringify({ pref: READING, locale: READING, dir: 'ltr' }),
   );
-  refusals.clear();
 });
 
 afterEach(async () => {
+  await commands.stopServingPathBytes();
   act(() => {
     toast.clearAll();
   });
@@ -115,7 +90,7 @@ afterEach(async () => {
 
 describe('a catalog that never arrives', () => {
   test('leaves the interface in the language the user was already reading', async () => {
-    refusals.set('zh-Hans', 1);
+    await refuseCatalogs('zh-Hans');
 
     await renderHarness('zh-Hans');
     await awaitNotice();
@@ -125,7 +100,7 @@ describe('a catalog that never arrives', () => {
   });
 
   test('does not seed the next launch with a language that never loaded', async () => {
-    refusals.set('zh-Hant', 1);
+    await refuseCatalogs('zh-Hant');
 
     await renderHarness('zh-Hant');
     await awaitNotice();
@@ -134,8 +109,7 @@ describe('a catalog that never arrives', () => {
   });
 
   test('two languages failing in a row leave one notice, not a pile', async () => {
-    refusals.set('hi', 1);
-    refusals.set('bn', 1);
+    await refuseCatalogs('hi', 'bn');
 
     const { rerender } = await renderHarness('hi');
     await screen.findByText(/hindi/i, {}, SETTLE);
@@ -150,7 +124,7 @@ describe('a catalog that never arrives', () => {
   });
 
   test('a failure the user has already moved past says nothing', async () => {
-    refusals.set('id', 1);
+    await refuseCatalogs('id');
 
     const { rerender } = await renderHarness('id');
     await act(async () => {
@@ -164,7 +138,7 @@ describe('a catalog that never arrives', () => {
   });
 
   test('a different language that works clears the notice about the one that did not', async () => {
-    refusals.set('pt-BR', 1);
+    await refuseCatalogs('pt-BR');
 
     const { rerender } = await renderHarness('pt-BR');
     await awaitNotice();

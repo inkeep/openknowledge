@@ -7,15 +7,16 @@ import { durationSequence } from '../../test-support/duration-sequencer.ts';
 import { okVitestBase } from '../../test-support/vitest.base.ts';
 import { mermaidLayoutPlugin } from './src/build/mermaid-layout-plugin.ts';
 import { agentThreadHosts } from './tests/foundation/agent-thread-hosts.test-helper.ts';
+import { withCommandObservation } from './tests/foundation/browser-command-observer.ts';
 import {
   BROWSER_OPTIMIZE_DEPS_INCLUDE,
   dependencyReloadGuard,
 } from './tests/foundation/browser-dependency-optimizer.ts';
 import { runBrowserFixture } from './tests/foundation/browser-fixture-command.ts';
 import { lazyLoadTargets } from './tests/foundation/browser-lazy-warmup.ts';
-import { withMockContracts } from './tests/foundation/browser-mock-provider.ts';
 import {
   installNetworkGuard,
+  LOOPBACK_ONLY_LAUNCH_ARGS,
   takeBlockedNetworkRequests,
 } from './tests/foundation/browser-network-guard.ts';
 import {
@@ -24,6 +25,10 @@ import {
   browserNodeSubstitutes,
 } from './tests/foundation/browser-node-compat.ts';
 import { servePathBytes, stopServingPathBytes } from './tests/foundation/browser-path-bytes.ts';
+import {
+  cacheSourceModulesForRun,
+  NO_COMPILED_CODE_CACHE_LAUNCH_ARG,
+} from './tests/foundation/browser-source-cache.ts';
 import {
   readSystemClipboard,
   writeSystemClipboard,
@@ -180,6 +185,7 @@ function browserPlugins(...launchGuards: Plugin[]) {
     ...okVitestBase.plugins,
     ...launchGuards,
     dependencyReloadGuard(),
+    cacheSourceModulesForRun(),
     devDomFreeParserAliasPlugin(),
     browserCiValue(process.env),
     browserNodeSubstitutes(BROWSER_FILE_BRIDGE_ROOTS),
@@ -190,6 +196,8 @@ function browserPlugins(...launchGuards: Plugin[]) {
     }),
   ];
 }
+
+const CHROMIUM_LAUNCH_ARGS = [...LOOPBACK_ONLY_LAUNCH_ARGS, NO_COMPILED_CODE_CACHE_LAUNCH_ARG];
 
 const browserOptions = {
   tsconfig: okVitestBase.tsconfig,
@@ -220,10 +228,12 @@ const browserOptions = {
     isolate: true,
     browser: {
       enabled: true,
-      importMapMocks: false,
+      importMapMocks: true,
       traceView: 'off',
       dependencySourcemaps: process.env.CI === 'true' ? false : undefined,
-      provider: withMockContracts(playwright()),
+      provider: withCommandObservation(
+        playwright({ launchOptions: { args: CHROMIUM_LAUNCH_ARGS } }),
+      ),
       headless: true,
       screenshotFailures: false,
       instances: [
@@ -246,8 +256,12 @@ const browserOptions = {
           name,
           include: [INPUT_PROFILE_BROWSER_FILE],
           setupFiles: [PARK_POINTER_SETUP_FILE],
-          provider: withMockContracts(
-            playwright({ launchOptions: { args: [`--blink-settings=${blinkSettings}`] } }),
+          provider: withCommandObservation(
+            playwright({
+              launchOptions: {
+                args: [...CHROMIUM_LAUNCH_ARGS, `--blink-settings=${blinkSettings}`],
+              },
+            }),
           ),
         })),
       ],

@@ -128,14 +128,6 @@ vi.doMock('@/lib/acp/launch-agent-thread', async (importOriginal) => {
   };
 });
 
-vi.doMock('@tanstack/react-query', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tanstack/react-query')>();
-  return {
-    ...actual,
-    useQuery: () => ({ data: undefined, isLoading: false, isError: false }),
-  };
-});
-
 vi.doMock('@lingui/react/macro', () => ({
   ...actualLinguiMacro,
   Trans: ({ children }: { children: ReactNode }) => <>{children}</>,

@@ -10,10 +10,6 @@ vi.mock('@inkeep/openknowledge-core/utils/github-stars', () => ({
   getGitHubStars: async () => 1234,
 }));
 
-vi.mock('@/lib/external-link', () => ({
-  dispatchExternalLinkClick: () => {},
-}));
-
 const reportBugDialogProps = vi.hoisted<Array<{ capture: BugReportCapture | null }>>(() => []);
 
 vi.mock('@/components/ReportBugDialog', () => ({

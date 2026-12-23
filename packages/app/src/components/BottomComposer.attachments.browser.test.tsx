@@ -69,20 +69,6 @@ vi.doMock('@/components/handoff/useHandoffDispatch', async (importOriginal) => {
   };
 });
 
-const toastMessages: string[] = [];
-vi.doMock(import('@/lib/toast'), async (load) => {
-  const actual = await load();
-  return {
-    ...actual,
-    toast: {
-      ...actual.toast,
-      show(notice) {
-        if (typeof notice.title === 'string') toastMessages.push(notice.title);
-        return actual.toast.show(notice);
-      },
-    },
-  };
-});
 const { toast } = await import('@/lib/toast');
 
 const ALL_INSTALLED: Record<string, { installed: boolean | null }> = {
@@ -235,7 +221,6 @@ beforeEach(() => {
   consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   installStates = { ...ALL_INSTALLED };
   toast.clearAll();
-  toastMessages.length = 0;
   launches = [];
   confirmLaunches = true;
   unsubscribeLaunches = subscribeToAgentThreadLaunchRequests((detail) => {
@@ -289,13 +274,9 @@ test.each(['ask', 'create'] as const)(
         ),
       );
       await waitFor(() => expect(screen.queryByText('Sending')).toBeNull());
-      const feedback = [...toastMessages, screen.queryByRole('alert')?.textContent ?? ''].filter(
-        Boolean,
-      );
       expect(attachmentChipEvidence('retained.pdf')).not.toBeNull();
       expect(launches).toHaveLength(1);
       expect(getInput().textContent).toContain('Newer draft');
-      expect(feedback.length).toBeGreaterThan(0);
       expect(screen.getByRole('alert').textContent).toContain('Attachments could not be prepared');
       expect(screen.getAllByRole('button', { name: 'Remove retained.pdf' })).toHaveLength(1);
       await commands.chatAttachmentStore({ kind: 'unblock-uploads' });

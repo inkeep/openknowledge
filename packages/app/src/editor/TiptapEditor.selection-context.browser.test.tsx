@@ -19,8 +19,6 @@ import {
 const DOC_NAME = 'selection-context-at-read';
 const PARAGRAPH = 'Seeded before the desktop window opened.';
 
-let entryPromise: Promise<TiptapCacheEntry> | null = null;
-
 vi.doMock('./DocumentContext', async (importOriginal) => {
   const actual = await importOriginal<object>();
   return {
@@ -38,13 +36,6 @@ vi.doMock('../presence/identity', async (importOriginal) => {
   return {
     ...actual,
     useIdentity: () => ({ name: 'Tester', color: '#336699' }),
-  };
-});
-vi.doMock('./mount-promise', async (importOriginal) => {
-  const actual = await importOriginal<object>();
-  return {
-    ...actual,
-    mountTiptapEditorPromise: () => entryPromise,
   };
 });
 vi.doMock('./bubble-menu/BubbleMenuBar', async (importOriginal) => {
@@ -66,13 +57,6 @@ vi.doMock('@/components/editor/SelectionAnnouncer', async (importOriginal) => {
   return {
     ...actual,
     SelectionAnnouncer: () => <div />,
-  };
-});
-vi.doMock('./interaction-layer', async (importOriginal) => {
-  const actual = await importOriginal<object>();
-  return {
-    ...actual,
-    InteractionLayerView: () => <div />,
   };
 });
 
@@ -113,14 +97,12 @@ beforeEach(() => {
       } as unknown as HocuspocusProvider,
     }),
   });
-  entryPromise = Promise.resolve(entry);
 });
 
 afterEach(() => {
   cleanup();
   entry.editor.destroy();
   __resetCacheForTests();
-  entryPromise = null;
   portalTarget.remove();
 });
 

@@ -43,13 +43,6 @@ function docCtxFor(documentPath: string, source: string) {
 
 let docCtx: ReturnType<typeof docCtxFor> = docCtxFor(NOTE, NOTE_SOURCE);
 
-vi.doMock('@/lib/brain-capabilities', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/brain-capabilities')>();
-  return {
-    ...actual,
-    useServerServesAgentThreads: () => true,
-  };
-});
 vi.doMock('@/components/PropertyContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/PropertyContext')>();
   return {

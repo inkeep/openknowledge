@@ -29,6 +29,24 @@ interface Served {
 
 const servedBySession = new Map<string, Served[]>();
 
+const INTERCEPTION_PROBE: PathBytes & { readonly body: string } = {
+  pathname: '/__ok_interception_probe__',
+  contentType: 'text/plain',
+  body: 'intercepted',
+};
+
+async function waitUntilIntercepted(page: Page): Promise<void> {
+  await page.evaluate(async ({ pathname, body }) => {
+    const giveUpAt = performance.now() + 5_000;
+    while ((await (await fetch(pathname, { cache: 'no-store' })).text()) !== body) {
+      if (performance.now() > giveUpAt) {
+        throw new Error('Chromium did not start intercepting requests within 5 seconds');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }, INTERCEPTION_PROBE);
+}
+
 async function stopServing(sessionId: string): Promise<void> {
   const served = servedBySession.get(sessionId);
   if (served === undefined) return;
@@ -43,7 +61,7 @@ export const servePathBytes: BrowserCommand<PathResponses> = async (
   await stopServing(sessionId);
   const served: Served[] = [];
   servedBySession.set(sessionId, served);
-  for (const answer of answers) {
+  for (const answer of [...answers, INTERCEPTION_PROBE]) {
     const matches = (url: URL) =>
       url.pathname === answer.pathname &&
       (answer.origin === undefined
@@ -61,6 +79,7 @@ export const servePathBytes: BrowserCommand<PathResponses> = async (
     served.push({ page, matches, handler });
     await page.route(matches, handler);
   }
+  await waitUntilIntercepted(page);
 };
 
 export const stopServingPathBytes: BrowserCommand<[]> = ({ sessionId }) => stopServing(sessionId);

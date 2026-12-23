@@ -1,14 +1,24 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
+import { commands } from 'vitest/browser';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import koreanCatalog from '@/locales/ko/messages.json?raw';
 import { openPersonalSettingsPage } from './personal-settings-page.test-helper';
 
-const koCatalogGate = vi.hoisted(() => Promise.withResolvers<void>());
-
-vi.mock('@/locales/ko/messages.json', async () => {
-  await koCatalogGate.promise;
-  return await vi.importActual('@/locales/ko/messages.json');
-});
+async function holdKoreanCatalog(): Promise<() => void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  Object.assign(globalThis, { koreanCatalogReleased: promise });
+  await commands.servePathBytes({
+    pathname: '/src/locales/ko/messages.json',
+    contentType: 'text/javascript',
+    body: `await globalThis.koreanCatalogReleased; export default ${koreanCatalog};`,
+  });
+  onTestFinished(async () => {
+    resolve();
+    await commands.stopServingPathBytes();
+  });
+  return resolve;
+}
 
 type SettingsPage = Awaited<ReturnType<typeof openPersonalSettingsPage>>;
 
@@ -41,19 +51,17 @@ test.each([
 ])(
   'picking $option translates the page and the account reads it back',
   async ({ option, locale, label, heading, holdCatalog }) => {
-    onTestFinished(() => {
-      if (holdCatalog) koCatalogGate.resolve();
-    });
+    const releaseCatalog = holdCatalog ? await holdKoreanCatalog() : null;
     const settings = await openPersonalSettingsPage('Cloud web', { 'appearance.language': 'en' });
     const menu = await openLanguageMenu(settings, 'Language');
     await settings.user.click(menu.getByRole('option', { name: option }));
 
     await settings.settled();
-    if (holdCatalog) {
+    if (releaseCatalog !== null) {
       expect(document.documentElement).toHaveAttribute('lang', 'en');
       expect(await screen.findByText(`Language set to ${option}`)).toBeVisible();
       expect(screen.queryByText('언어이(가) 한국어(으)로 설정됨')).toBeNull();
-      koCatalogGate.resolve();
+      releaseCatalog();
     }
     await waitFor(() => expect(document.documentElement).toHaveAttribute('lang', locale));
     expect(screen.getByRole('heading', { name: heading, level: 1 })).toBeVisible();

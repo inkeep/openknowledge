@@ -1,4 +1,4 @@
-import type { BrowserContext } from 'playwright';
+import type { BrowserContext, Page, Request } from 'playwright';
 import type { BrowserCommand } from 'vitest/node';
 import { isLoopbackHostname } from '../../../../test-support/no-net-connect-loopback.ts';
 
@@ -9,33 +9,47 @@ declare module 'vitest/browser' {
   }
 }
 
+export const LOOPBACK_ONLY_LAUNCH_ARGS = [
+  '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost, EXCLUDE 127.*.*.*, EXCLUDE ::1',
+  '--proxy-server=direct://',
+];
+
 function leavesLoopback(url: URL): boolean {
   return (
     (url.protocol === 'http:' || url.protocol === 'https:') && !isLoopbackHostname(url.hostname)
   );
 }
 
-const NOT_LOCALHOST_OR_127_0_0_1 =
-  /^https?:\/\/(?!(?:localhost|127\.0\.0\.1)(?::\d+)?(?:[/?#]|$))/i;
-
+const CANCELED_BY_PAGE = 'net::ERR_ABORTED';
 const guardedContexts = new WeakSet<BrowserContext>();
-const blockedBySession = new Map<string, string[]>();
+const outsideRequestsBySession = new Map<string, Request[]>();
 
-export const installNetworkGuard: BrowserCommand<[]> = async ({ context, sessionId }) => {
+async function receiveEarlierRequestEvents(page: Page): Promise<void> {
+  await page.evaluate(() => undefined);
+}
+
+export const installNetworkGuard: BrowserCommand<[]> = async ({ context, page, sessionId }) => {
   if (guardedContexts.has(context)) return;
   guardedContexts.add(context);
-  await context.route(NOT_LOCALHOST_OR_127_0_0_1, async (route) => {
-    if (!leavesLoopback(new URL(route.request().url()))) return route.fallback();
-    blockedBySession.set(sessionId, [
-      ...(blockedBySession.get(sessionId) ?? []),
-      route.request().url(),
+  context.on('request', (request) => {
+    if (!leavesLoopback(new URL(request.url()))) return;
+    outsideRequestsBySession.set(sessionId, [
+      ...(outsideRequestsBySession.get(sessionId) ?? []),
+      request,
     ]);
-    await route.abort('blockedbyclient').catch(() => route.fallback());
   });
+  await receiveEarlierRequestEvents(page);
 };
 
-export const takeBlockedNetworkRequests: BrowserCommand<[]> = ({ sessionId }) => {
-  const blocked = blockedBySession.get(sessionId) ?? [];
-  blockedBySession.delete(sessionId);
-  return blocked;
+export const takeBlockedNetworkRequests: BrowserCommand<[]> = async ({ page, sessionId }) => {
+  await receiveEarlierRequestEvents(page);
+  const requests = outsideRequestsBySession.get(sessionId) ?? [];
+  outsideRequestsBySession.delete(sessionId);
+  const answers = await Promise.all(requests.map((request) => request.response()));
+  return requests
+    .filter(
+      (request, index) =>
+        answers[index] === null && request.failure()?.errorText !== CANCELED_BY_PAGE,
+    )
+    .map((request) => request.url());
 };
