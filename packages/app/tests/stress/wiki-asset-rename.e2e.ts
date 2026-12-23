@@ -3,6 +3,7 @@ import {
   createPdfBuffer,
   createSizedPngBuffer,
   expect,
+  routeBrainMutation,
   test,
   waitForImageDecoded,
 } from './_helpers';
@@ -149,8 +150,70 @@ test('nested wiki embeds and file blocks survive local asset renames and folder 
   await verifyEmbeds(page);
   await exerciseRename(page, 'pic.png', 'final.png');
   await verifyEmbeds(page, 'assets/final.png');
-  await exerciseRename(page, 'spec.pdf', 'final.pdf');
+  const tree = page.locator('[data-slot="sidebar-container"] file-tree-container');
+  await expect(tree).toHaveAttribute('data-state', 'idle');
+  const releaseRename = Promise.withResolvers<void>();
+  let heldMove: unknown;
+  let serverReceipt: { status: number; body: unknown } | undefined;
+  await routeBrainMutation(
+    page,
+    'rename-path',
+    async (route) => {
+      heldMove = route.request().postDataJSON();
+      const response = await route.fetch();
+      serverReceipt = { status: response.status(), body: await response.json() };
+      await releaseRename.promise;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  try {
+    await exerciseRename(page, 'spec.pdf', 'final.pdf');
+    expect(heldMove).toMatchObject({ path: 'assets/final.pdf' });
+    await expect(page).toHaveURL(url);
+    await expect(tree).toHaveAttribute('data-state', 'busy');
+    await expect
+      .poll(() => serverReceipt, 'The server committed the PDF move')
+      .toMatchObject({
+        status: 200,
+        body: { asset: { path: 'assets/final.pdf' } },
+      });
+
+    const readReconciliation = await page.evaluateHandle(() => {
+      let reconciled = false;
+      const listener = new AbortController();
+      window.addEventListener(
+        'openknowledge:documents-changed',
+        (event) => {
+          if (!(event instanceof CustomEvent)) return;
+          const detail = event.detail;
+          if (
+            Array.isArray(detail?.dirs) &&
+            detail.dirs.length === 0 &&
+            Array.isArray(detail.channels) &&
+            ['files', 'backlinks', 'graph'].every((channel) => detail.channels.includes(channel))
+          ) {
+            reconciled = true;
+          }
+        },
+        { signal: listener.signal },
+      );
+      return () => {
+        listener.abort();
+        return reconciled;
+      };
+    });
+    releaseRename.resolve();
+    await expect(tree).toHaveAttribute('data-state', 'idle');
+    const reconciled = await readReconciliation.evaluate((finish) => finish());
+    await readReconciliation.dispose();
+    expect(reconciled, 'The browser reconciled the successful PDF move reply').toBe(true);
+  } finally {
+    releaseRename.resolve();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
   await verifyEmbeds(page, 'assets/final.png');
+  await expect(page).toHaveURL(url);
   await expect(page.locator('.ProseMirror:visible a.ok-file-attachment')).toHaveAttribute(
     'href',
     /assets\/final\.pdf/,

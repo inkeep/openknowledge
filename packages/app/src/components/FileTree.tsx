@@ -1204,6 +1204,7 @@ interface PendingTreeMoves {
 
 interface PendingTreeMovesBatch {
   current: PendingTreeMoves;
+  readonly releaseAssetTab: (() => void) | null;
 }
 
 interface DropOperation {
@@ -1253,6 +1254,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const {
     activePath,
     activeTarget,
+    getFocusedRoute,
     isAutomaticSidebarActivation,
     isNewTabActive,
     openTabs,
@@ -1264,6 +1266,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     reconcileLocalDraftRename,
     reconcileLocalRemoval,
     reconcileLocalRename,
+    retainActiveUnkeyedAsset,
     tabMountKeys,
   } = useDocumentContext();
   const offlineStatus = useOfflineStatus();
@@ -2017,23 +2020,31 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
 
   const clearPendingTreeMoves = (batch: PendingTreeMovesBatch) => {
     pendingTreeMovesRef.current = pendingTreeMovesRef.current.filter((other) => other !== batch);
+    batch.releaseAssetTab?.();
   };
 
-  const beginPendingTreeMoves = (moves: readonly TreeMove[]): PendingTreeMovesBatch => {
+  const beginPendingTreeMoves = (
+    moves: readonly TreeMove[],
+    signal: AbortSignal,
+  ): PendingTreeMovesBatch => {
     movedExpandedFoldersRef.current = new Set([
       ...movedExpandedFoldersRef.current,
       ...expandedFoldersMovedBy(folderTreePathsRef.current, moves, treeExpansionOf),
     ]);
     const paths = pathsCoveredByTreeMoves(modelTreePathsRef.current, moves);
     const retainedPaths = new Set(paths);
+    const entries = documentsRef.current.filter((entry) =>
+      retainedPaths.has(fileEntryToTreePath(entry)),
+    );
+    const active = activeTargetRef.current;
+    const releaseAssetTab =
+      active?.kind === 'asset' &&
+      moves.some(({ from }) => from.endsWith('/') && active.assetPath.startsWith(from))
+        ? retainActiveUnkeyedAsset(active.assetPath, signal)
+        : null;
     const batch: PendingTreeMovesBatch = {
-      current: {
-        moves,
-        paths,
-        entries: documentsRef.current.filter((entry) =>
-          retainedPaths.has(fileEntryToTreePath(entry)),
-        ),
-      },
+      current: { moves, paths, entries },
+      releaseAssetTab,
     };
     pendingTreeMovesRef.current = [...pendingTreeMovesRef.current, batch];
     return batch;
@@ -2869,7 +2880,9 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       navigateWithPulse({ kind: 'doc', documentPath: nextActivePath });
     } else if (
       nextActiveAssetPath &&
-      (activeDocToAssetPath || nextActiveAssetPath !== currentActiveAssetPath)
+      (activeDocToAssetPath ||
+        (nextActiveAssetPath !== currentActiveAssetPath &&
+          getFocusedRoute() === hashFromAssetPath(nextActiveAssetPath)))
     ) {
       navigateWithPulse({
         kind: 'asset',
@@ -2941,125 +2954,124 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     const requestScope = takeBrainRequestScope();
     const { signal } = requestScope;
     const pendingBrain = presentedPendingBrain();
-    const pendingMoves = beginPendingTreeMoves(moves);
-    const earlier = earlierWritesTouching(
-      moves.flatMap((move) => [move.from, move.to]).map(treePathPlace),
-      claim,
-    );
-    if (earlier !== null) await earlier;
-    try {
-      for (const move of moves) {
-        if (signal.aborted) break;
-        const payload = renamePathPayload(move);
-        const draft =
-          pendingBrain === null
-            ? null
-            : await renamePendingDraftPath(pendingBrain, payload, reconcileLocalDraftRename);
-        if (draft?.kind === 'refused') {
-          failure = { message: draft.message, offline: false, unconfirmed: false };
-          break;
-        }
-        if (draft?.kind === 'renamed') {
-          if (draft.warning !== undefined) toast.show({ title: draft.warning, tone: 'warning' });
-          draftsOnThisDevice = true;
-          renamed.push(...draft.renamed);
-          moved.push(move);
-          continue;
-        }
-        const refusal = pageToStoredFileRefusal(move);
-        if (refusal !== null) {
-          failure = { message: refusal, offline: false, unconfirmed: false };
-          break;
-        }
-        const res = await sendKeyedFileChange('moveItem', {
-          body: payload,
-          scope: requestScope,
-        });
-        const parsed = await parseServerResponse(res, t`Failed to rename path`);
-        if (!parsed.ok) {
-          failure = {
-            message: renameFailureMessage(parsed),
-            offline: false,
-            unconfirmed: writeOutcomeUnknown(res) || appliedBeforeFailing(parsed.body),
-          };
-          break;
-        }
-        const success = parseSuccessOrWarn(RenamePathReceiptSchema, parsed.body, 'rename-path', {
-          renamed: [],
-          renamedAssets: [],
-          rewrittenDocs: [],
-          skippedDocs: [],
-          linksNotRewritten: null,
-        });
-        if (!signal.aborted)
-          recordRenameLinkRepair({
-            fromPath: payload.fromPath,
-            toPath: payload.toPath,
-            result: success,
-          });
-        renamed.push(...success.renamed);
-        renamedAssets.push(...success.renamedAssets);
-        if (payload.kind === 'folder') {
-          renamedFolders.push({ fromPath: payload.fromPath, toPath: payload.toPath });
-        }
-        moved.push(move);
-      }
-    } catch (err) {
-      if (signal.aborted) renameUnconfirmed = cutInFlight(err);
-      else {
-        console.warn('[FileTree] rename failed:', err);
-        failure = thrownWriteMayHaveApplied(err)
-          ? { message: unconfirmedFileChangeGuidance(), offline: false, unconfirmed: true }
-          : { message: t`Network error — please try again`, offline: true, unconfirmed: false };
-      }
-    }
-    const unconfirmedMove = failure?.unconfirmed === true ? moves[moved.length] : undefined;
-    if (unconfirmedMove !== undefined && !signal.aborted)
-      keepUnconfirmedTreeMove(pendingMoves, unconfirmedMove);
-    settlePendingTreeMoves(
-      pendingMoves,
-      treeMovesToConfirmedPaths(moved, renamed, renamedAssets),
-      signal.aborted,
-    );
-    if (signal.aborted) {
-      clearPendingTreeMoves(pendingMoves);
-      return { moved, failure: null, brainLeft: true, unconfirmed: renameUnconfirmed };
-    }
-    if (failure !== null) {
-      cancelRenameFocusIntent(renameFocusGeneration);
-      resetModelToDocuments();
-    }
-    if (moved.length === 0) {
-      clearPendingTreeMoves(pendingMoves);
-      return { moved, failure, brainLeft: false };
-    }
-    try {
-      await applyRenamedDocuments(
-        requestScope,
-        renamed,
-        renamedFolders,
-        renamedAssets,
-        activeBeforeRename,
-        shownAt === undefined || first === undefined ? undefined : { from: first.from, shownAt },
-        resyncModel,
-        draftsOnThisDevice,
-        renameFocusGeneration,
+    const pendingMoves = beginPendingTreeMoves(moves, signal);
+    return (async () => {
+      const earlier = earlierWritesTouching(
+        moves.flatMap((move) => [move.from, move.to]).map(treePathPlace),
+        claim,
       );
-    } catch (reconcileErr) {
-      cancelRenameFocusIntent(renameFocusGeneration);
-      console.warn('[FileTree] post-rename reconciliation failed', {
-        err: reconcileErr,
-        moveCount: moved.length,
-        renamedCount: renamed.length,
-        renamedAssetCount: renamedAssets.length,
-      });
-      toast.show({
-        title: t`Rename succeeded but the sidebar may be out of date — refresh to resync`,
-        tone: 'error',
-      });
-    }
-    clearPendingTreeMoves(pendingMoves);
-    return { moved, failure, brainLeft: signal.aborted };
+      if (earlier !== null) await earlier;
+      try {
+        for (const move of moves) {
+          if (signal.aborted) break;
+          const payload = renamePathPayload(move);
+          const draft =
+            pendingBrain === null
+              ? null
+              : await renamePendingDraftPath(pendingBrain, payload, reconcileLocalDraftRename);
+          if (draft?.kind === 'refused') {
+            failure = { message: draft.message, offline: false, unconfirmed: false };
+            break;
+          }
+          if (draft?.kind === 'renamed') {
+            if (draft.warning !== undefined) toast.show({ title: draft.warning, tone: 'warning' });
+            draftsOnThisDevice = true;
+            renamed.push(...draft.renamed);
+            moved.push(move);
+            continue;
+          }
+          const refusal = pageToStoredFileRefusal(move);
+          if (refusal !== null) {
+            failure = { message: refusal, offline: false, unconfirmed: false };
+            break;
+          }
+          const res = await sendKeyedFileChange('moveItem', {
+            body: payload,
+            scope: requestScope,
+          });
+          const parsed = await parseServerResponse(res, t`Failed to rename path`);
+          if (!parsed.ok) {
+            failure = {
+              message: renameFailureMessage(parsed),
+              offline: false,
+              unconfirmed: writeOutcomeUnknown(res) || appliedBeforeFailing(parsed.body),
+            };
+            break;
+          }
+          const success = parseSuccessOrWarn(RenamePathReceiptSchema, parsed.body, 'rename-path', {
+            renamed: [],
+            renamedAssets: [],
+            rewrittenDocs: [],
+            skippedDocs: [],
+            linksNotRewritten: null,
+          });
+          if (!signal.aborted)
+            recordRenameLinkRepair({
+              fromPath: payload.fromPath,
+              toPath: payload.toPath,
+              result: success,
+            });
+          renamed.push(...success.renamed);
+          renamedAssets.push(...success.renamedAssets);
+          if (payload.kind === 'folder') {
+            renamedFolders.push({ fromPath: payload.fromPath, toPath: payload.toPath });
+          }
+          moved.push(move);
+        }
+      } catch (err) {
+        if (signal.aborted) renameUnconfirmed = cutInFlight(err);
+        else {
+          console.warn('[FileTree] rename failed:', err);
+          failure = thrownWriteMayHaveApplied(err)
+            ? { message: unconfirmedFileChangeGuidance(), offline: false, unconfirmed: true }
+            : { message: t`Network error — please try again`, offline: true, unconfirmed: false };
+        }
+      }
+      const unconfirmedMove = failure?.unconfirmed === true ? moves[moved.length] : undefined;
+      if (unconfirmedMove !== undefined && !signal.aborted)
+        keepUnconfirmedTreeMove(pendingMoves, unconfirmedMove);
+      settlePendingTreeMoves(
+        pendingMoves,
+        treeMovesToConfirmedPaths(moved, renamed, renamedAssets),
+        signal.aborted,
+      );
+      if (signal.aborted) {
+        return { moved, failure: null, brainLeft: true, unconfirmed: renameUnconfirmed };
+      }
+      if (failure !== null) {
+        cancelRenameFocusIntent(renameFocusGeneration);
+        resetModelToDocuments();
+      }
+      if (moved.length === 0) {
+        return { moved, failure, brainLeft: false };
+      }
+      try {
+        await applyRenamedDocuments(
+          requestScope,
+          renamed,
+          renamedFolders,
+          renamedAssets,
+          activeBeforeRename,
+          shownAt === undefined || first === undefined ? undefined : { from: first.from, shownAt },
+          resyncModel,
+          draftsOnThisDevice,
+          renameFocusGeneration,
+        );
+      } catch (reconcileErr) {
+        cancelRenameFocusIntent(renameFocusGeneration);
+        console.warn('[FileTree] post-rename reconciliation failed', {
+          err: reconcileErr,
+          moveCount: moved.length,
+          renamedCount: renamed.length,
+          renamedAssetCount: renamedAssets.length,
+        });
+        toast.show({
+          title: t`Rename succeeded but the sidebar may be out of date — refresh to resync`,
+          tone: 'error',
+        });
+      }
+      return { moved, failure, brainLeft: signal.aborted };
+    })().finally(() => clearPendingTreeMoves(pendingMoves));
   }
 
   function reportNamingFailure(failure: NonNullable<RenameTreePathsOutcome['failure']>) {
@@ -3383,171 +3395,169 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         from: operation.sourcePath,
         to: operation.destinationTreePath,
       })),
+      signal,
     );
-    const progress = startMoveProgress(operations.length);
-    let renamed: RenamedDocMapping[] = [];
-    let renamedAssets: RenamedAssetMapping[] = [];
-    const renamedFolders: RenamedFolderMapping[] = [];
-    const activeBeforeRename = {
-      documentPath: activePathRef.current,
-      folderPath:
-        activeTargetRef.current?.kind === 'folder' ? activeTargetRef.current.folderPath : null,
-      assetPath:
-        activeTargetRef.current?.kind === 'asset' ? activeTargetRef.current.assetPath : null,
-    };
-    let failureMessage: string | null = null;
-    let failureUnconfirmed = false;
-    let failureCause: 'refused' | 'unknown' = 'refused';
-    let cutUnconfirmed = false;
-    const earlier = earlierWritesTouching(
-      operations
-        .flatMap((operation) => [operation.sourcePath, operation.destinationTreePath])
-        .map(treePathPlace),
-      claim,
-    );
-    if (earlier !== null) await earlier;
-    try {
-      for (const operation of operations) {
-        if (signal.aborted) break;
-        const isFolder = operation.sourcePath.endsWith('/');
-        const sourceIsAsset = !isFolder && isAssetTreePath(operation.sourcePath);
-        const payload = isFolder
-          ? {
-              kind: 'folder' as const,
+    await (async () => {
+      const progress = startMoveProgress(operations.length);
+      let renamed: RenamedDocMapping[] = [];
+      let renamedAssets: RenamedAssetMapping[] = [];
+      const renamedFolders: RenamedFolderMapping[] = [];
+      const activeBeforeRename = {
+        documentPath: activePathRef.current,
+        folderPath:
+          activeTargetRef.current?.kind === 'folder' ? activeTargetRef.current.folderPath : null,
+        assetPath:
+          activeTargetRef.current?.kind === 'asset' ? activeTargetRef.current.assetPath : null,
+      };
+      let failureMessage: string | null = null;
+      let failureUnconfirmed = false;
+      let failureCause: 'refused' | 'unknown' = 'refused';
+      let cutUnconfirmed = false;
+      const earlier = earlierWritesTouching(
+        operations
+          .flatMap((operation) => [operation.sourcePath, operation.destinationTreePath])
+          .map(treePathPlace),
+        claim,
+      );
+      if (earlier !== null) await earlier;
+      try {
+        for (const operation of operations) {
+          if (signal.aborted) break;
+          const isFolder = operation.sourcePath.endsWith('/');
+          const sourceIsAsset = !isFolder && isAssetTreePath(operation.sourcePath);
+          const payload = isFolder
+            ? {
+                kind: 'folder' as const,
+                fromPath: treeDirectoryPathToFolderPath(operation.sourcePath),
+                toPath: treeDirectoryPathToFolderPath(operation.destinationTreePath),
+              }
+            : {
+                kind: sourceIsAsset ? ('asset' as const) : ('file' as const),
+                fromPath: operation.sourcePath,
+                toPath: operation.destinationTreePath,
+              };
+          const identity = entryIdentity(
+            findEntryByTreePath(operation.sourcePath, documentsRef.current),
+          );
+
+          const res = await sendKeyedFileChange('moveItem', {
+            body: { ...payload, ...identity },
+            scope: requestScope,
+          });
+          const parsed = await parseServerResponse(res, t`Failed to move`);
+          if (signal.aborted) {
+            if (parsed.ok)
+              moved.push({ from: operation.sourcePath, to: operation.destinationTreePath });
+            break;
+          }
+
+          if (!parsed.ok) {
+            failureMessage = renameFailureMessage(parsed);
+            failureUnconfirmed = writeOutcomeUnknown(res) || appliedBeforeFailing(parsed.body);
+            if (res.status >= 500 && !refusedBeforeApplying(parsed.body)) failureCause = 'unknown';
+            break;
+          }
+          const success = parseSuccessOrWarn(
+            RenamePathReceiptSchema,
+            parsed.body,
+            'rename-path:drop',
+            {
+              renamed: [],
+              renamedAssets: [],
+              rewrittenDocs: [],
+              skippedDocs: [],
+              linksNotRewritten: null,
+            },
+          );
+          recordRenameLinkRepair({
+            fromPath: payload.fromPath,
+            toPath: payload.toPath,
+            result: success,
+          });
+          renamed = renamed.concat(success.renamed);
+          renamedAssets = renamedAssets.concat(success.renamedAssets);
+          if (isFolder) {
+            renamedFolders.push({
               fromPath: treeDirectoryPathToFolderPath(operation.sourcePath),
               toPath: treeDirectoryPathToFolderPath(operation.destinationTreePath),
-            }
-          : {
-              kind: sourceIsAsset ? ('asset' as const) : ('file' as const),
-              fromPath: operation.sourcePath,
-              toPath: operation.destinationTreePath,
-            };
-        const identity = entryIdentity(
-          findEntryByTreePath(operation.sourcePath, documentsRef.current),
-        );
-
-        const res = await sendKeyedFileChange('moveItem', {
-          body: { ...payload, ...identity },
-          scope: requestScope,
-        });
-        const parsed = await parseServerResponse(res, t`Failed to move`);
-        if (signal.aborted) {
-          if (parsed.ok)
-            moved.push({ from: operation.sourcePath, to: operation.destinationTreePath });
-          break;
+            });
+          }
+          moved.push({ from: operation.sourcePath, to: operation.destinationTreePath });
+          progress?.advance(moved.length);
         }
-
-        if (!parsed.ok) {
-          failureMessage = renameFailureMessage(parsed);
-          failureUnconfirmed = writeOutcomeUnknown(res) || appliedBeforeFailing(parsed.body);
-          if (res.status >= 500 && !refusedBeforeApplying(parsed.body)) failureCause = 'unknown';
-          break;
+      } catch (err) {
+        if (signal.aborted) cutUnconfirmed = cutInFlight(err);
+        else {
+          console.warn('[FileTree] move failed:', err);
+          failureCause = 'unknown';
+          failureUnconfirmed = thrownWriteMayHaveApplied(err);
+          failureMessage = failureUnconfirmed
+            ? unconfirmedFileChangeGuidance()
+            : progress
+              ? t`Connection lost`
+              : t`Network error — please try again`;
         }
-        const success = parseSuccessOrWarn(
-          RenamePathReceiptSchema,
-          parsed.body,
-          'rename-path:drop',
-          {
-            renamed: [],
-            renamedAssets: [],
-            rewrittenDocs: [],
-            skippedDocs: [],
-            linksNotRewritten: null,
-          },
-        );
-        recordRenameLinkRepair({
-          fromPath: payload.fromPath,
-          toPath: payload.toPath,
-          result: success,
+      }
+
+      const unconfirmedOperation = failureUnconfirmed ? operations[moved.length] : undefined;
+      if (unconfirmedOperation !== undefined && !signal.aborted)
+        keepUnconfirmedTreeMove(pendingMoves, {
+          from: unconfirmedOperation.sourcePath,
+          to: unconfirmedOperation.destinationTreePath,
         });
-        renamed = renamed.concat(success.renamed);
-        renamedAssets = renamedAssets.concat(success.renamedAssets);
-        if (isFolder) {
-          renamedFolders.push({
-            fromPath: treeDirectoryPathToFolderPath(operation.sourcePath),
-            toPath: treeDirectoryPathToFolderPath(operation.destinationTreePath),
+      settlePendingTreeMoves(
+        pendingMoves,
+        treeMovesToConfirmedPaths(moved, renamed, renamedAssets),
+        signal.aborted,
+      );
+      if (signal.aborted) {
+        const brain = brainNameOf(requestScope.brain);
+        if (brain === null) progress?.dismiss();
+        else progress?.cutShort(moved.length, brain, cutUnconfirmed);
+        return;
+      }
+      if (failureMessage !== null) {
+        cancelRenameFocusIntent(renameFocusGeneration);
+        resetModelToDocuments();
+        if (progress)
+          progress.fail(
+            failureMessage,
+            moved.length,
+            failureUnconfirmed ? 'unconfirmed' : failureCause,
+          );
+        else toastFileChangeFailure(failureMessage, failureUnconfirmed);
+      }
+      if (moved.length > 0) {
+        try {
+          await applyRenamedDocuments(
+            requestScope,
+            renamed,
+            renamedFolders,
+            renamedAssets,
+            activeBeforeRename,
+            undefined,
+            false,
+            false,
+            renameFocusGeneration,
+          );
+          if (failureMessage === null) progress?.succeed();
+        } catch (reconcileErr) {
+          cancelRenameFocusIntent(renameFocusGeneration);
+          console.warn('[FileTree] post-move reconciliation failed', {
+            err: reconcileErr,
+            operationCount: operations.length,
+            renamedCount: renamed.length,
+            renamedAssetCount: renamedAssets.length,
+          });
+          if (failureMessage === null) progress?.dismiss();
+          toast.show({
+            title: t`Move succeeded but the sidebar may be out of date — refresh to resync`,
+            tone: 'error',
           });
         }
-        moved.push({ from: operation.sourcePath, to: operation.destinationTreePath });
-        progress?.advance(moved.length);
       }
-    } catch (err) {
-      if (signal.aborted) cutUnconfirmed = cutInFlight(err);
-      else {
-        console.warn('[FileTree] move failed:', err);
-        failureCause = 'unknown';
-        failureUnconfirmed = thrownWriteMayHaveApplied(err);
-        failureMessage = failureUnconfirmed
-          ? unconfirmedFileChangeGuidance()
-          : progress
-            ? t`Connection lost`
-            : t`Network error — please try again`;
-      }
-    }
-
-    const unconfirmedOperation = failureUnconfirmed ? operations[moved.length] : undefined;
-    if (unconfirmedOperation !== undefined && !signal.aborted)
-      keepUnconfirmedTreeMove(pendingMoves, {
-        from: unconfirmedOperation.sourcePath,
-        to: unconfirmedOperation.destinationTreePath,
-      });
-    settlePendingTreeMoves(
-      pendingMoves,
-      treeMovesToConfirmedPaths(moved, renamed, renamedAssets),
-      signal.aborted,
-    );
-    if (signal.aborted) {
-      clearPendingTreeMoves(pendingMoves);
-      const brain = brainNameOf(requestScope.brain);
-      if (brain === null) progress?.dismiss();
-      else progress?.cutShort(moved.length, brain, cutUnconfirmed);
-      return;
-    }
-    if (failureMessage !== null) {
-      cancelRenameFocusIntent(renameFocusGeneration);
-      resetModelToDocuments();
-      if (progress)
-        progress.fail(
-          failureMessage,
-          moved.length,
-          failureUnconfirmed ? 'unconfirmed' : failureCause,
-        );
-      else toastFileChangeFailure(failureMessage, failureUnconfirmed);
-    }
-    if (moved.length > 0) {
-      try {
-        await applyRenamedDocuments(
-          requestScope,
-          renamed,
-          renamedFolders,
-          renamedAssets,
-          activeBeforeRename,
-          undefined,
-          false,
-          false,
-          renameFocusGeneration,
-        );
-        if (failureMessage === null) progress?.succeed();
-      } catch (reconcileErr) {
-        cancelRenameFocusIntent(renameFocusGeneration);
-        console.warn('[FileTree] post-move reconciliation failed', {
-          err: reconcileErr,
-          operationCount: operations.length,
-          renamedCount: renamed.length,
-          renamedAssetCount: renamedAssets.length,
-        });
-        if (failureMessage === null) progress?.dismiss();
-        toast.show({
-          title: t`Move succeeded but the sidebar may be out of date — refresh to resync`,
-          tone: 'error',
-        });
-      }
-      clearPendingTreeMoves(pendingMoves);
-      if (signal.aborted) return;
-      recordMoves(moved);
-      return;
-    }
-    clearPendingTreeMoves(pendingMoves);
+    })().finally(() => clearPendingTreeMoves(pendingMoves));
+    if (!signal.aborted && moved.length > 0) recordMoves(moved);
   }
 
   async function moveDroppedItems(event: FileTreeDropResult) {

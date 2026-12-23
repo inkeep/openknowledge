@@ -292,6 +292,7 @@ export interface DocumentContextValue {
   getFocusedRoute: () => string;
   documentViewOf: (documentPath: string) => DocumentView;
   hasCommittedTab: (tabId: string) => boolean;
+  retainActiveUnkeyedAsset: (assetPath: string, signal: AbortSignal) => (() => void) | null;
   syncOpenTabsWithKnownTargets: (targets: {
     index?: DocumentIndex;
     pages: ReadonlySet<string>;
@@ -755,6 +756,12 @@ interface ListedEditCarry {
   to: string;
 }
 
+interface RetainedAssetTab {
+  readonly assetPath: string;
+  readonly isSameUnkeyedMount: () => boolean;
+  missingFromListing: boolean;
+}
+
 export function DocumentProvider({
   children,
   readOnlyDocument,
@@ -780,6 +787,7 @@ export function DocumentProvider({
   const savedKeysRef = useRef(keyed.items.byAddress);
   const keysRef = useRef(keyed.items.byAddress);
   const listingRef = useRef<TabItems | undefined>(undefined);
+  const retainedAssetTabsRef = useRef(new Set<RetainedAssetTab>());
   const retiredListingKeysRef = useRef(new Map<string, string>());
   const carryingTabKeysRef = useRef(new Set<string>());
   const workspaceRef = useRef(workspace);
@@ -2619,6 +2627,36 @@ export function DocumentProvider({
     documentViewOf: (documentPath: string) =>
       documentViewOfTarget(recordedDocTarget(documentPath, studioPathsRef.current)),
     hasCommittedTab: (tabId) => flattenWorkspaceTabs(workspaceRef.current).includes(tabId),
+    retainActiveUnkeyedAsset: (assetPath, signal) => {
+      const tabId = assetTabId(assetPath);
+      const pane = focusedPane(workspaceRef.current);
+      const mountKey = keyedRef.current.mountKeys.get(tabId);
+      if (
+        signal.aborted ||
+        pane.activeNewTabId !== null ||
+        pane.activeTabId !== tabId ||
+        mountKey === undefined ||
+        keysRef.current.has(tabId)
+      )
+        return null;
+
+      const retained: RetainedAssetTab = {
+        assetPath,
+        isSameUnkeyedMount: () =>
+          keyedRef.current.mountKeys.get(tabId) === mountKey && !keysRef.current.has(tabId),
+        missingFromListing: false,
+      };
+      const retainedTabs = retainedAssetTabsRef.current;
+      retainedTabs.add(retained);
+      const release = () => {
+        if (!retainedTabs.delete(retained)) return;
+        signal.removeEventListener('abort', release);
+        if (!signal.aborted && retained.missingFromListing && retained.isSameUnkeyedMount())
+          requestPageListRefresh();
+      };
+      signal.addEventListener('abort', release, { once: true });
+      return release;
+    },
     syncOpenTabsWithKnownTargets: ({
       index = currentDocumentIndex(),
       pages,
@@ -2774,6 +2812,11 @@ export function DocumentProvider({
           ...currentSettledAssetRows(),
         ]),
       };
+      for (const retained of retainedAssetTabsRef.current) {
+        if (!retained.isSameUnkeyedMount()) continue;
+        retained.missingFromListing = !assetPaths.has(retained.assetPath);
+        knownTargets.keepAssetPaths.add(retained.assetPath);
+      }
       const reconciledTabIds = new Map(
         allOpenTabs.map((tabId) => [tabId, reconcileTabWithKnownTargets(tabId, knownTargets)]),
       );
