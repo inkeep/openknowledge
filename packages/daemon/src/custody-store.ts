@@ -464,6 +464,12 @@ export class CustodyStore {
     this.#db.close();
   }
 
+  releaseMemory(): void {
+    this.#stmts.clear();
+    this.#assets?.releaseStatements();
+    this.#db.exec('PRAGMA shrink_memory');
+  }
+
   readRecoveryEpisode(key: DocKey): RecoveryEpisode | null {
     return this.#decodeEpisode(
       this.#prep(`SELECT ${EPISODE_COLUMNS} FROM recovery_episode

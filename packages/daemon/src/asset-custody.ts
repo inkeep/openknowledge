@@ -987,6 +987,10 @@ export class AssetCustody {
     );
   }
 
+  releaseStatements(): void {
+    this.#stmts.clear();
+  }
+
   #prep(sql: string): StatementSync {
     let stmt = this.#stmts.get(sql);
     if (stmt === undefined) {

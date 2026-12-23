@@ -34,9 +34,14 @@ interface DirectoryWatch {
   seen: ReadonlyMap<string, string>;
 }
 
-interface PollWatch {
+type EntryListener = (key: string) => void;
+
+interface SharedPoll {
   readonly timer: ReturnType<typeof setInterval>;
+  readonly listeners: Set<EntryListener>;
 }
+
+const sharedPolls = new Map<string, SharedPoll>();
 
 function isDirectory(path: string): boolean {
   try {
@@ -112,10 +117,53 @@ function polledKey(path: string): string {
   }
 }
 
+function startSharedPoll(path: string, pollMs: number): SharedPoll {
+  const listeners = new Set<EntryListener>();
+  let checking = false;
+  const timer = setInterval(() => {
+    if (checking) return;
+    checking = true;
+    const asking = [...listeners];
+    void pollStat(path, { bigint: true })
+      .then(
+        (info) =>
+          `${info.dev}:${info.ino}:${info.mtimeNs}:${info.ctimeNs}:${info.size}:${info.nlink}`,
+        (error: unknown) => `missing:${errorCode(error)}`,
+      )
+      .then((key) => {
+        for (const listener of asking) if (listeners.has(listener)) listener(key);
+      })
+      .finally(() => {
+        checking = false;
+      });
+  }, pollMs);
+  timer.unref();
+  return { timer, listeners };
+}
+
+function pollEntry(path: string, pollMs: number, onChange: () => void): () => void {
+  let seen = polledKey(path);
+  const listener = (key: string) => {
+    if (key === seen) return;
+    seen = key;
+    onChange();
+  };
+  const id = `${pollMs}:${path}`;
+  const poll = sharedPolls.get(id) ?? startSharedPoll(path, pollMs);
+  sharedPolls.set(id, poll);
+  poll.listeners.add(listener);
+  return () => {
+    poll.listeners.delete(listener);
+    if (poll.listeners.size > 0) return;
+    clearInterval(poll.timer);
+    sharedPolls.delete(id);
+  };
+}
+
 export class GitMetadataWatch {
   readonly #options: GitMetadataWatchOptions;
   readonly #directories = new Map<string, DirectoryWatch>();
-  readonly #polls = new Map<string, PollWatch>();
+  readonly #polls = new Map<string, () => void>();
   #failure: GitWatchFailure | null = null;
   #closed = false;
 
@@ -172,9 +220,9 @@ export class GitMetadataWatch {
       watched.watcher.close();
       this.#directories.delete(dir);
     }
-    for (const [path, polled] of this.#polls) {
+    for (const [path, stopPolling] of this.#polls) {
       if (wantedPolls.has(path)) continue;
-      clearInterval(polled.timer);
+      stopPolling();
       this.#polls.delete(path);
     }
 
@@ -192,28 +240,10 @@ export class GitMetadataWatch {
     for (const path of wantedPolls) {
       if (this.#polls.has(path)) continue;
       if (this.#polls.size >= maxPolls) break;
-      let seen = polledKey(path);
-      let checking = false;
-      const timer = setInterval(() => {
-        if (this.#closed || checking) return;
-        checking = true;
-        void pollStat(path, { bigint: true })
-          .then(
-            (info) =>
-              `${info.dev}:${info.ino}:${info.mtimeNs}:${info.ctimeNs}:${info.size}:${info.nlink}`,
-            (error: unknown) => `missing:${errorCode(error)}`,
-          )
-          .then((current) => {
-            if (this.#closed || this.#polls.get(path)?.timer !== timer || current === seen) return;
-            seen = current;
-            this.#options.onSignal('polled');
-          })
-          .finally(() => {
-            checking = false;
-          });
-      }, this.#options.pollMs);
-      timer.unref();
-      this.#polls.set(path, { timer });
+      this.#polls.set(
+        path,
+        pollEntry(path, this.#options.pollMs, () => this.#options.onSignal('polled')),
+      );
     }
     this.#failure = failure;
     return failure;
@@ -223,7 +253,7 @@ export class GitMetadataWatch {
     this.#closed = true;
     for (const watched of this.#directories.values()) watched.watcher.close();
     this.#directories.clear();
-    for (const polled of this.#polls.values()) clearInterval(polled.timer);
+    for (const stopPolling of this.#polls.values()) stopPolling();
     this.#polls.clear();
   }
 

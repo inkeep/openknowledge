@@ -14134,6 +14134,7 @@ export class SyncCoordinator {
       if (now - this.#lastInventoryMs < this.#inventoryIntervalMs) return;
       this.#lastInventoryMs = now;
       await this.#inventoryPass();
+      this.#custody.releaseMemory();
     } catch (err) {
       if (isSafetyRefusal(err)) return;
       const error = asError(err);

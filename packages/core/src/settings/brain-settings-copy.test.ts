@@ -2,7 +2,12 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { brainSettingsCopyPath, hasBrainSettingsCopy } from './brain-settings-copy.ts';
+import { brainStateRoot } from '../named-brain-lock-dir.ts';
+import {
+  brainSettingsCopyPath,
+  hasBrainSettingsCopy,
+  hasSavedBrainState,
+} from './brain-settings-copy.ts';
 
 let root: string;
 let folder: string;
@@ -41,4 +46,17 @@ test('a saved copy reached through a symlinked settings directory does not mark 
   await mkdir(dirname(settingsDir), { recursive: true });
   await symlink(elsewhere, settingsDir);
   expect(hasBrainSettingsCopy(folder)).toBe(false);
+});
+
+test('a folder has saved brain state once its state directory exists', async () => {
+  expect(hasSavedBrainState(folder)).toBe(false);
+  await mkdir(join(brainStateRoot(folder), '.openknowledge'), { recursive: true });
+  expect(hasSavedBrainState(folder)).toBe(true);
+});
+
+test('the home folder has saved brain state only once it holds a settings copy', async () => {
+  await mkdir(dirname(brainSettingsCopyPath(root)), { recursive: true });
+  expect(hasSavedBrainState(root)).toBe(false);
+  await writeFile(brainSettingsCopyPath(root), 'brain:\n  name: Home\n');
+  expect(hasSavedBrainState(root)).toBe(true);
 });

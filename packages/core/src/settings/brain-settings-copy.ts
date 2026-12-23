@@ -1,7 +1,8 @@
-import { lstatSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { OPENKNOWLEDGE_DIR } from '../constants/openknowledge-dir.ts';
-import { brainLockDirIn, brainStateRoot } from '../named-brain-lock-dir.ts';
+import { brainLockDirIn, brainStateRoot, folderStateRoot } from '../named-brain-lock-dir.ts';
 import { boundedErrnoCode } from '../util/cause-code.ts';
 import { inspectBrainSettingsPath } from './brain-settings-path.ts';
 import type { UnreadableStoredSettings } from './service.ts';
@@ -47,4 +48,11 @@ export function inspectBrainSettingsCopy(
 
 export function hasBrainSettingsCopy(folder: string): boolean {
   return inspectBrainSettingsCopy(folder) === 'file';
+}
+
+export function hasSavedBrainState(folder: string): boolean {
+  const state = folderStateRoot(folder, homedir());
+  return state === undefined
+    ? hasBrainSettingsCopy(folder)
+    : existsSync(join(state, OPENKNOWLEDGE_DIR));
 }

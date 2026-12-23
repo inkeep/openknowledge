@@ -46,7 +46,7 @@ export function brainStateFoldersDir(home: string = homedir()): string {
   );
 }
 
-function folderStateRoot(folder: string, home: string, literal = false): string | undefined {
+export function folderStateRoot(folder: string, home: string, literal = false): string | undefined {
   if (literal ? isEphemeralLiteralPath(folder) : isEphemeralBrainDir(folder)) return undefined;
   const real = literal ? folder : canonicalPath(folder);
   const realHome = canonicalPath(home);

@@ -78,6 +78,7 @@ export {
   brainSettingsCopyPath,
   brainSettingsCopyPathIn,
   hasBrainSettingsCopy,
+  hasSavedBrainState,
   inspectBrainSettingsCopy,
 } from './settings/brain-settings-copy.ts';
 export type { Principal } from './types/principal.ts';

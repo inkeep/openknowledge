@@ -1,9 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import {
-  hasBrainSettingsCopy,
-  hasExternalBrainState,
-} from '@inkeep/openknowledge-core/brain-discovery';
+import { hasSavedBrainState } from '@inkeep/openknowledge-core/brain-discovery';
 import { OPENKNOWLEDGE_BRAIN_MARKER } from '@inkeep/openknowledge-core/constants/openknowledge-dir';
 
 export function canonical(path: string): string {
@@ -16,9 +13,7 @@ export function canonical(path: string): string {
 
 export function brainRootFor(folder: string): string | undefined {
   const root = canonical(folder);
-  return hasExternalBrainState(root) ||
-    hasBrainSettingsCopy(root) ||
-    existsSync(join(root, OPENKNOWLEDGE_BRAIN_MARKER))
+  return hasSavedBrainState(root) || existsSync(join(root, OPENKNOWLEDGE_BRAIN_MARKER))
     ? root
     : undefined;
 }
