@@ -13255,7 +13255,7 @@ Homepage: https://github.com/mafintosh/dns-socket
 
 Copyright (c) 2016 Mathias Buus
 
-### `dom-serializer@3.1.1`
+### `dom-serializer@3.2.0`
 Homepage: https://github.com/cheeriojs/dom-serializer
 
 Copyright © 2022 The Cheerio contributors
@@ -13345,7 +13345,7 @@ Homepage: https://github.com/ljharb/es-object-atoms#readme
 
 Copyright (c) 2024 Jordan Harband
 
-### `es-toolkit@1.49.0`
+### `es-toolkit@1.54.0`
 Homepage: https://es-toolkit.dev
 
 Copyright (c) 2024 Viva Republica, Inc.
@@ -13857,7 +13857,7 @@ Homepage: https://github.com/Popmotion/hey-listen#readme
 
 Copyright (c) 2018 Popmotion
 
-### `hono@4.13.20`
+### `hono@4.13.28`
 Homepage: https://hono.dev
 
 Copyright (c) 2021 - present, Yusuke Wada and Hono contributors
@@ -17394,7 +17394,7 @@ Homepage: https://github.com/fb55/domhandler
 
 Copyright (c) Felix Böhm
 
-### `domutils@4.0.2`
+### `domutils@4.1.2`
 Homepage: https://github.com/fb55/domutils
 
 Copyright (c) Felix Böhm

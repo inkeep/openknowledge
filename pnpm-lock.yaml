@@ -34,7 +34,7 @@ overrides:
   fast-uri@3: ~3.1.9
   fast-xml-parser@5: ~5.12.1
   follow-redirects@1: ~1.16.3
-  hono@4: ~4.13.18
+  hono@4: ~4.13.26
   ip-address@10: ~10.7.7
   js-yaml@3: ~3.15.1
   js-yaml@4: ~4.3.1
@@ -1519,7 +1519,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: ~2.1.13
-        version: 2.1.13(hono@4.13.20)
+        version: 2.1.13(hono@4.13.28)
       '@inkeep/openknowledge-core':
         specifier: workspace:*
         version: link:../core
@@ -1600,7 +1600,7 @@ importers:
         version: 4.6.0(patch_hash=f165ca67793ce096dec3cebd2f7d535975c63a01d474d2c538ccacdc16215198)(srvx@1.0.5)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
       '@hono/node-server':
         specifier: ~2.1.13
-        version: 2.1.13(hono@4.13.20)
+        version: 2.1.13(hono@4.13.28)
       '@inkeep/openknowledge-core':
         specifier: workspace:*
         version: link:../core
@@ -1689,8 +1689,8 @@ importers:
         specifier: ^21.0.4
         version: 21.0.4
       hono:
-        specifier: ~4.13.18
-        version: 4.13.20
+        specifier: ~4.13.26
+        version: 4.13.28
       jsonc-parser:
         specifier: ^3.3.1
         version: 3.3.1
@@ -3499,7 +3499,7 @@ packages:
     resolution: {integrity: sha512-/GunSCimhJKMmv3jREzs5qk1DlWxjETtyxlqsQBSEsG7LUUeVpD2VEwrDsCqU4jdedRodnhJpOHW/64iugnQiw==}
     engines: {node: '>=20'}
     peerDependencies:
-      hono: ~4.13.18
+      hono: ~4.13.26
 
   '@hookform/resolvers@6.0.0':
     resolution: {integrity: sha512-6iBzQnB+YwAveVc8HUi6QYLITn5X+xNKRMFIcNXHZlvp2aTI7yWbj4n/JodXxirMCcBc4VCjb2aYAJh4x07mVw==}
@@ -5083,7 +5083,7 @@ packages:
     resolution: {integrity: sha512-xyIEk9aULR2nBTzyTgxljkM8aS+Ppe9oVw/t5mdqYOlY/mLFppHSZHq8hiWVDWy6Ca8oLd3loTtfVz+cZQQjsA==}
     engines: {node: '>=20.19.0'}
     peerDependencies:
-      hono: ~4.13.18
+      hono: ~4.13.26
     peerDependenciesMeta:
       hono:
         optional: true
@@ -11730,8 +11730,8 @@ packages:
   dom-serializer@2.0.0:
     resolution: {integrity: sha512-wIkAryiqt/nV5EQKqQpo3SToSOV9J0DnbJqwK7Wv/Trc92zIAYZ4FlMu+JPFW1DfGFt81ZTCGgDEabffXeLyJg==}
 
-  dom-serializer@3.1.1:
-    resolution: {integrity: sha512-4MEa38/QexBob6gFNwu+EGdWvhJ1OKuNwdYY3Y3NyeWDQfnGeDYQUDfIRzWu5B5gsv03so2Uxd28YC6zrsx3Lw==}
+  dom-serializer@3.2.0:
+    resolution: {integrity: sha512-qSwy2wBIDAEcElArdIvo2TIarfWJuyKrtmNFPQ43l3ADeEdvXxTcmjFKb+Xw+1ryolATMQLCsecVnypTnFeHKg==}
     engines: {node: '>=20.19.0'}
 
   domelementtype@2.3.0:
@@ -11755,8 +11755,8 @@ packages:
   domutils@3.2.2:
     resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
 
-  domutils@4.0.2:
-    resolution: {integrity: sha512-qI4JLRKnSzqFqr7hAlS5xQDusBCjKSEG4t4+7aNrIQMHBcsC2TGEhuyABJdYkgSewL57PNLYEiibY2iPKhKpaA==}
+  domutils@4.1.2:
+    resolution: {integrity: sha512-oSgrKh9KaGyxAsJSThQksmgAExC1H+pns6jiR63KYshmOIO96L5mt77RwcjsVT9SyRH/AyjLOVqORK49HQ+XAg==}
     engines: {node: '>=20.19.0'}
 
   dot-case@3.0.4:
@@ -12063,8 +12063,8 @@ packages:
     resolution: {integrity: sha512-j6vWzfrGVfyXxge+O0x5sh6cvxAog0a/4Rdd2K36zCMV5eJ+/+tOAngRO8cODMNWbVRdVlmGZQL2YS3yR8bIUA==}
     engines: {node: '>= 0.4'}
 
-  es-toolkit@1.49.0:
-    resolution: {integrity: sha512-G5iZ6Pc/FNRY/soKZHC+TxGDD83rHUDXxzaWhGCX44vAv/tMs56WMusnm/KMNK+luUPsgA9U28cGr4RDlSzL2g==}
+  es-toolkit@1.54.0:
+    resolution: {integrity: sha512-FJGi3boRWj37yPXkjLxSJnz0NZoDrBZbmWFz1EBu4bi57oeiOubUrucPwm4TEF4z5G4RIfD28utqMrXa/evTNQ==}
 
   es6-error@4.1.1:
     resolution: {integrity: sha512-Um/+FxMr9CISWh0bi5Zv0iOD+4cFh5qLeks1qhAopKVAJw3drgKbKySikp7wGhDL0HPeaja0P5ULZrxLkniUVg==}
@@ -12879,8 +12879,8 @@ packages:
     resolution: {integrity: sha512-Xwwo44whKBVCYoliBQwaPvtd/2tYFkRQtXDWj1nackaV2JPXx3L0+Jvd8/qCJ2p+ML0/XVkJ2q+Mr+UVdpJK5w==}
     engines: {node: '>=12.0.0'}
 
-  hono@4.13.20:
-    resolution: {integrity: sha512-xo6gecEJQ+CjTtOUUbcLHE8CdRKMeF4qITe+DT+OhFnSUmZR/ZBa9XavAfiGh4HlukmlaHFdaK4dz5tkTYFNmA==}
+  hono@4.13.28:
+    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
     engines: {node: '>=16.9.0'}
 
   hookable@5.5.3:
@@ -17650,14 +17650,14 @@ snapshots:
       effect: 4.2.0
       rolldown: 1.2.16
 
-  '@alchemy.run/neon@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/pg@8.23.1)(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/react@19.2.17)(effect@4.2.0)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.0)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.0)(hono@4.13.20)(pg@8.23.1)':
+  '@alchemy.run/neon@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/pg@8.23.1)(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/react@19.2.17)(effect@4.2.0)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.0)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.0)(hono@4.13.28)(pg@8.23.1)':
     dependencies:
       '@alchemy.run/sql': 2.0.0-beta.88(@types/pg@8.23.1)(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/react@19.2.17)(effect@4.2.0)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.0)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.0)(pg@8.23.1)
       '@distilled.cloud/aws': 1.0.0-rc.23(effect@4.2.0)
       '@distilled.cloud/core': 1.0.0-rc.23(effect@4.2.0)
       '@distilled.cloud/neon': 1.0.0-rc.23(effect@4.2.0)
       '@distilled.cloud/s3': 1.0.0-rc.23(effect@4.2.0)
-      '@neon/functions': 0.11.0(hono@4.13.20)
+      '@neon/functions': 0.11.0(hono@4.13.28)
       alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/react@19.2.17)(effect@4.2.0)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.0)(yaml@2.9.1))(ws@8.23.4)
       effect: 4.2.0
     optionalDependencies:
@@ -19266,9 +19266,9 @@ snapshots:
     transitivePeerDependencies:
       - srvx
 
-  '@hono/node-server@2.1.13(hono@4.13.20)':
+  '@hono/node-server@2.1.13(hono@4.13.28)':
     dependencies:
-      hono: 4.13.20
+      hono: 4.13.28
 
   '@hookform/resolvers@6.0.0(@sinclair/typebox@0.27.10)(@standard-schema/spec@1.1.0)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(effect@4.2.0)(react-hook-form@7.91.0(@types/react@19.2.17)(react@19.2.5))(typanion@3.14.0)(zod@4.6.7)':
     dependencies:
@@ -20172,7 +20172,7 @@ snapshots:
 
   '@modelcontextprotocol/inspector@2.7.0(@types/node@24.13.3)(@types/react@19.2.17)(esbuild@0.28.1)(express@5.2.1(supports-color@7.2.0))(jiti@2.7.0)(react-dom@19.2.5(react@19.2.5))(tsx@4.23.0)':
     dependencies:
-      '@hono/node-server': 2.1.13(hono@4.13.20)
+      '@hono/node-server': 2.1.13(hono@4.13.28)
       '@modelcontextprotocol/client': 2.3.0
       '@modelcontextprotocol/core': 2.0.0
       '@modelcontextprotocol/ext-apps': 2.0.3(@modelcontextprotocol/client@2.3.0)(@modelcontextprotocol/core@2.0.0)(@modelcontextprotocol/server@2.3.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(zod@4.6.7)
@@ -20184,7 +20184,7 @@ snapshots:
       atomically: 2.1.1
       chokidar: 4.0.3
       commander: 13.1.0
-      hono: 4.13.20
+      hono: 4.13.28
       ink: 6.8.0(@types/react@19.2.17)(react@19.2.5)
       open: 10.2.0
       pino: 9.14.0
@@ -20217,13 +20217,13 @@ snapshots:
 
   '@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.5.0)':
     dependencies:
-      '@hono/node-server': 2.1.13(hono@4.13.20)
+      '@hono/node-server': 2.1.13(hono@4.13.28)
       '@modelcontextprotocol/server': 2.5.0
-      hono: 4.13.20
+      hono: 4.13.28
 
   '@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.6.7)':
     dependencies:
-      '@hono/node-server': 2.1.13(hono@4.13.20)
+      '@hono/node-server': 2.1.13(hono@4.13.28)
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
@@ -20233,7 +20233,7 @@ snapshots:
       eventsource-parser: 3.1.0
       express: 5.2.1(supports-color@7.2.0)
       express-rate-limit: 8.5.2(express@5.2.1(supports-color@7.2.0))
-      hono: 4.13.20
+      hono: 4.13.28
       jose: 6.2.12
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
@@ -20329,7 +20329,7 @@ snapshots:
       clipanion: 4.0.0-rc.4(typanion@3.14.0)
       colorette: 2.0.20
       emnapi: 1.11.2(node-addon-api@8.9.0)
-      es-toolkit: 1.49.0
+      es-toolkit: 1.54.0
       js-yaml: 4.3.2
       obug: 2.1.4
       semver: 7.8.6
@@ -20716,9 +20716,9 @@ snapshots:
       - '@emnapi/core'
       - '@emnapi/runtime'
 
-  '@neon/functions@0.11.0(hono@4.13.20)':
+  '@neon/functions@0.11.0(hono@4.13.28)':
     optionalDependencies:
-      hono: 4.13.20
+      hono: 4.13.28
 
   '@next/env@16.0.10': {}
 
@@ -27753,11 +27753,11 @@ snapshots:
       domhandler: 5.0.3
       entities: 4.5.0
 
-  dom-serializer@3.1.1:
+  dom-serializer@3.2.0:
     dependencies:
       domelementtype: 3.0.0
       domhandler: 6.0.1
-      entities: 8.0.0
+      entities: 9.0.0
 
   domelementtype@2.3.0: {}
 
@@ -27781,9 +27781,9 @@ snapshots:
       domelementtype: 2.3.0
       domhandler: 5.0.3
 
-  domutils@4.0.2:
+  domutils@4.1.2:
     dependencies:
-      dom-serializer: 3.1.1
+      dom-serializer: 3.2.0
       domelementtype: 3.0.0
       domhandler: 6.0.1
 
@@ -28016,7 +28016,7 @@ snapshots:
       has-tostringtag: 1.0.2
       hasown: 2.0.4
 
-  es-toolkit@1.49.0: {}
+  es-toolkit@1.54.0: {}
 
   es6-error@4.1.1:
     optional: true
@@ -29223,7 +29223,7 @@ snapshots:
 
   highlight.js@11.11.1: {}
 
-  hono@4.13.20: {}
+  hono@4.13.28: {}
 
   hookable@5.5.3: {}
 
@@ -29270,7 +29270,7 @@ snapshots:
     dependencies:
       domelementtype: 3.0.0
       domhandler: 6.0.1
-      domutils: 4.0.2
+      domutils: 4.1.2
       entities: 8.0.0
 
   htmlparser2@8.0.2:
@@ -29433,7 +29433,7 @@ snapshots:
       cli-cursor: 4.0.0
       cli-truncate: 5.2.0
       code-excerpt: 4.0.0
-      es-toolkit: 1.49.0
+      es-toolkit: 1.54.0
       indent-string: 5.0.0
       is-in-ci: 2.0.0
       patch-console: 2.0.0
@@ -30395,7 +30395,7 @@ snapshots:
       dagre-d3-es: 7.0.14
       dayjs: 1.11.21
       dompurify: 3.5.1
-      es-toolkit: 1.49.0
+      es-toolkit: 1.54.0
       katex: 0.18.10
       khroma: 2.1.0
       marked: 16.4.2

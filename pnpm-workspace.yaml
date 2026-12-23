@@ -50,6 +50,10 @@ minimumReleaseAgeStrict: true
 minimumReleaseAgeExclude:
   - '@inkeep/*'
   - '@visimer/*'
+  # Emergency CVE exception (remove after 2026-12-25T09:21:13Z): hono@4.13.28
+  # fixes GHSA-mw99-gmf7-9h45 (HEAD uncancelled streaming body) and prior 4.13.x
+  # advisories without introducing 4.13.27's validator regression (GHSA-fp85-3h2p-83r3).
+  - 'hono@4.13.28'
 
 # Bootstrap is explicit; running a script must not trigger an implicit install.
 verifyDepsBeforeRun: false
@@ -135,7 +139,11 @@ overrides:
   'fast-uri@3': ~3.1.9
   'fast-xml-parser@5': ~5.12.1
   'follow-redirects@1': ~1.16.3
-  'hono@4': ~4.13.18
+  # Temporarily ~4.13.26 while the Slidev plugin stays on 4.13.26 under its 72h
+  # cooldown (workspace lockfile resolves 4.13.28 via the exact-version exclusion
+  # above). Raise back to ~4.13.28 after 2026-12-25T09:21:13Z when the exclusion
+  # and the plugin pin are removed together.
+  'hono@4': ~4.13.26
   'ip-address@10': ~10.7.7
   'js-yaml@3': ~3.15.1
   'js-yaml@4': ~4.3.1
