@@ -111,6 +111,17 @@ test('a process is killed only after every folder has timed out', async () => {
   expect(children[1]?.killed).toBe(false);
 });
 
+test('a worker that is already gone at the stop deadline counts as stopped', async () => {
+  const { open, children } = fixture();
+  const folder = open();
+  folder.postMessage({ type: 'shutdown' });
+  await vi.waitFor(() => expect(children[0]?.connected).toBe(false), workerWait);
+  const windowsKillOfExitedProcess = vi.spyOn(children[0] as ChildProcess, 'kill');
+  windowsKillOfExitedProcess.mockReturnValueOnce(false);
+  expect(folder.kill()).toBe(true);
+  expect(windowsKillOfExitedProcess).toHaveBeenCalledExactlyOnceWith('SIGKILL');
+});
+
 test('a folder that could not be killed gets another chance when its sibling exits', async () => {
   const { open, children } = fixture();
   const stuck = open();

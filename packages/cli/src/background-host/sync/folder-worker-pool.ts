@@ -53,10 +53,14 @@ export function createFolderWorkerPool(
 
   function killIfTimedOut(worker: Worker): boolean {
     for (const session of worker.sessions.values()) if (!session.timedOut) return false;
+    const { child } = worker;
     try {
-      return worker.child.killed || worker.child.kill('SIGKILL');
+      const alreadyGone = !child.killed && !child.kill('SIGKILL');
+      if (alreadyGone)
+        log(`folder sync worker was already gone at its stop deadline pid=${child.pid}`);
+      return true;
     } catch (error) {
-      log(`folder sync worker could not be stopped pid=${worker.child.pid}: ${String(error)}`);
+      log(`folder sync worker could not be stopped pid=${child.pid}: ${String(error)}`);
       return false;
     }
   }
