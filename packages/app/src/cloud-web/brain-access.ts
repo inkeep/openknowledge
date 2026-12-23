@@ -23,7 +23,7 @@ import {
   VIEW_ONLY_ACCESS,
 } from '@/lib/brain-capabilities';
 import type { CloudBrainRef } from '@/lib/data/clients/clients';
-import { documentNameParts } from '@/lib/listed-entry';
+import { documentNameParts, isPagePath } from '@/lib/listed-entry';
 import type { PendingBrainRecord } from '@/lib/pending-brain-record';
 import type { PrincipalIdentity } from '@/lib/principal-identity';
 import { warnPublicApiFailure, warnUnreadablePublicApiResponse } from '@/lib/public-api-failure';
@@ -38,6 +38,7 @@ export type BrainAccessClassification =
       readonly kind: 'member';
       readonly brain: CloudBrain;
       readonly principalId: string;
+      readonly linkedPage?: Promise<{ path: DocumentPath; size: number } | null>;
     }
   | {
       readonly kind: 'setting-up';
@@ -191,12 +192,12 @@ export async function readBrainAccess(
   signal: AbortSignal,
   readMembership: () => Promise<BrainMembership> = () => readBrainMembership(api, input, signal),
 ): Promise<BrainAccessClassification> {
-  if (input.path === null) return readMembership();
+  const { brainId, path, principalId, workspaceId } = input;
+  if (path === null) return readMembership();
   const fileLookup = new AbortController();
-  const file = readFileAccess(
-    api,
-    { ...input, path: input.path },
-    AbortSignal.any([signal, fileLookup.signal]),
+  const file = api.brains.documents.lookup(
+    { brainId, path },
+    { signal: AbortSignal.any([signal, fileLookup.signal]) },
   );
   file.catch(() => undefined);
   let membership: BrainMembership;
@@ -207,12 +208,27 @@ export async function readBrainAccess(
     fileLookup.abort();
     throw error;
   }
+  if (membership.kind === 'member' && membership.brain.status === 'ready' && isPagePath(path)) {
+    return {
+      ...membership,
+      linkedPage: file.then(
+        (document) =>
+          !signal.aborted &&
+          document.brainId === membership.brain.id &&
+          document.path === path &&
+          document.documentType === 'markdown'
+            ? { path, size: document.size }
+            : null,
+        () => null,
+      ),
+    };
+  }
   if (membership.kind !== 'none') {
     fileLookup.abort();
     return membership;
   }
   try {
-    return await file;
+    return { ...fileLocatorOf(await file), kind: 'file', workspaceId, principalId };
   } catch (error) {
     signal.throwIfAborted();
     return accessFailure(error, 'file');
@@ -234,15 +250,6 @@ export function fileLocatorOf(document: DocumentItem): FileLocator {
     ...documentNameParts(document),
     capabilities: document.capabilities,
   };
-}
-
-async function readFileAccess(
-  api: PublicApiClient,
-  { workspaceId, brainId, principalId, path }: BrainAccessInput & { readonly path: DocumentPath },
-  signal: AbortSignal,
-): Promise<FileAccess> {
-  const document = await api.brains.documents.lookup({ brainId, path }, { signal });
-  return { ...fileLocatorOf(document), kind: 'file', workspaceId, principalId };
 }
 
 export function brainAccessPermissions(access: BrainAccessClassification): BrainAccess | null {

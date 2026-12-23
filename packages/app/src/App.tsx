@@ -17,7 +17,12 @@ import {
   useRef,
   useState,
 } from 'react';
-import { type FileAccess, FileAccessContext, useFileAccess } from '@/cloud-web/file-access';
+import {
+  type FileAccess,
+  FileAccessContext,
+  useFileAccess,
+  usePresentedBrainAccessAt,
+} from '@/cloud-web/file-access';
 import { openThreadLink } from '@/comments/thread-link';
 import { AppConnecting } from '@/components/AppConnecting';
 import { APP_HEADER_HEIGHT, AppHeader } from '@/components/AppHeader';
@@ -53,6 +58,7 @@ import {
   createDirForNavigationTarget,
   docNavigationTarget,
   documentPathForNavigationTarget,
+  largeFileNavigationTarget,
   type ResolvedNavigationTarget,
   resolveNavigationTarget,
   skillFileNavigationTarget,
@@ -310,6 +316,12 @@ function NavigationHandler({
     sidebarDeliberate: boolean;
   } | null>(null);
   const [mountedBrainPath] = useState(() => getBrainScope().brainPath);
+  const access = usePresentedBrainAccessAt(mountedBrainPath);
+  const linkedPage = access?.kind === 'member' ? access.linkedPage : undefined;
+  const alreadyOpen = useEffectEvent(
+    (target: ResolvedNavigationTarget) =>
+      activeTarget?.kind === target.kind && activeTarget.target === target.target,
+  );
   const initialDocumentNavigationRef = useRef(isExplicitInitialDocumentNavigation());
   const lastResolvedSurfaceHashRef = useRef<string | null>(null);
   const openedDocAddressRef = useRef<{ documentPath: string; path: DocumentPath } | null>(null);
@@ -406,6 +418,7 @@ function NavigationHandler({
 
   useEffect(() => {
     if (!tabSessionLoaded) return;
+    let disposed = false;
     if (initialDocumentNavigationRef.current) {
       initialDocumentNavigationRef.current = false;
       revealEditor();
@@ -628,6 +641,25 @@ function NavigationHandler({
           openHashTarget({ kind: 'doc', target: awaitingCreate, documentPath: awaitingCreate });
           return;
         }
+        if (address.kind === 'doc' && linkedPage !== undefined) {
+          void linkedPage.then((page) => {
+            if (
+              disposed ||
+              page?.path !== address.path ||
+              currentRoute() !== route ||
+              urlNamesAnotherBrain(mountedBrainPath)
+            )
+              return;
+            const target =
+              largeFileNavigationTarget(page.path, page.size) ??
+              docNavigationTarget(page.path, 'plain');
+            if (target.kind === 'doc')
+              openedDocAddressRef.current = { documentPath: page.path, path: page.path };
+            if (alreadyOpen(target)) return;
+            mark('ok/nav/hash-change', { documentPath: page.path, kind: target.kind });
+            openHashTarget(target);
+          });
+        }
         mark('ok/nav/hash-change', { documentPath: addressName, kind: 'deferred-loading' });
         return;
       }
@@ -646,6 +678,7 @@ function NavigationHandler({
             documentIndex.listedPath(path) === undefined
           ) {
             const shown = shownPageListing(opened.documentPath, pageMeta);
+            if (!listingAuthoritative && shown.kind === 'unlisted') return;
             if (
               !savedListing &&
               shown.kind === 'listed' &&
@@ -769,6 +802,7 @@ function NavigationHandler({
     const unsubscribeRoute = subscribeRoute(onRouteChange);
     const unsubscribeHashWrites = subscribeHashWrites(forgetTraversalOnceAddressLeavesIt);
     return () => {
+      disposed = true;
       window.removeEventListener('popstate', onPopState);
       unsubscribeRoute();
       unsubscribeHashWrites();
@@ -781,6 +815,7 @@ function NavigationHandler({
     clearTarget,
     filePaths,
     folderPaths,
+    linkedPage,
     listingAuthoritative,
     loading,
     mountedBrainPath,

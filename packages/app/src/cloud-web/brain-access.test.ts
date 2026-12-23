@@ -94,7 +94,7 @@ function error(status: number, data?: { resource: 'brain' | 'document' }) {
 }
 function client(
   brainAnswer: () => Response | Promise<Response>,
-  fileAnswer = () => Response.json(file),
+  fileAnswer: () => Response | Promise<Response> = () => Response.json(file),
 ) {
   const requests: URL[] = [];
   return {
@@ -156,13 +156,33 @@ describe('brain access classification', () => {
     });
     expect(fileLookup.requests).toHaveLength(2);
   });
-  test('opens a member with the returned brain identity and permissions', async () => {
-    const { api } = client(() => Response.json(brain));
-    expect(await readBrainAccess(api, input, new AbortController().signal)).toEqual({
+  test('admits a member without waiting for the linked page and reuses the lookup', async () => {
+    const answer = Promise.withResolvers<Response>();
+    const { api, requests } = client(
+      () => Response.json(brain),
+      () => answer.promise,
+    );
+    const access = await readBrainAccess(api, input, new AbortController().signal);
+    expect(access).toMatchObject({
       kind: 'member',
       brain,
       principalId: 'reader',
     });
+    if (access.kind !== 'member') throw new Error('Expected brain membership');
+    answer.resolve(Response.json(file));
+    expect(await access.linkedPage).toEqual({ path: input.path, size: file.size });
+    expect(requests.filter((url) => url.pathname === DOCUMENT_LOOKUP)).toHaveLength(1);
+  });
+  test.each([
+    ['missing page', () => error(404)],
+    ['different path', () => Response.json({ ...file, path: 'other.md' })],
+    ['different brain', () => Response.json({ ...file, brainId: file.id })],
+    ['text file', () => Response.json({ ...file, documentType: 'text' })],
+  ] as const)('leaves a %s to the normal listing', async (_reason, response) => {
+    const { api } = client(() => Response.json(brain), response);
+    const access = await readBrainAccess(api, input, new AbortController().signal);
+    if (access.kind !== 'member') throw new Error('Expected brain membership');
+    expect(await access.linkedPage).toBeNull();
   });
   test('asks for the brain and for the document at the address at the same time', async () => {
     const brainAnswer = Promise.withResolvers<Response>();
@@ -404,7 +424,7 @@ describe('brain access classification', () => {
       kind: 'unavailable',
     });
   });
-  test('cancels the document lookup once the brain read answers that the reader is a member', async () => {
+  test('cancels a non-page lookup once the brain read confirms membership', async () => {
     const lookup = Promise.withResolvers<AbortSignal>();
     const api = createPublicApiClient({
       connection: { connectionType: 'cli' },
@@ -417,7 +437,8 @@ describe('brain access classification', () => {
         return new Promise<Response>(() => {});
       },
     });
-    expect(await readBrainAccess(api, input, new AbortController().signal)).toMatchObject({
+    const link = { ...input, path: storedDocumentPath('notes/file.txt') };
+    expect(await readBrainAccess(api, link, new AbortController().signal)).toMatchObject({
       kind: 'member',
     });
     expect((await lookup.promise).aborted).toBe(true);

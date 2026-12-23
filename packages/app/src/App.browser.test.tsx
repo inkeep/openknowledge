@@ -1,10 +1,12 @@
 import { APP_HEADER_HEIGHT_PX } from '@inkeep/openknowledge-core/constants/chrome';
+import { DOCUMENT_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core/constants/document-open';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { LocalApiOutputs } from '@inkeep/openknowledge-core/local-api';
 import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { type ReactNode, useSyncExternalStore } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { setPresentedBrainAccess } from '@/cloud-web/file-access';
 import type { ResolvedNavigationTarget as NavigationTarget } from '@/components/navigation-targets';
 import type { PageMeta } from '@/components/PageListContext';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
@@ -12,6 +14,8 @@ import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { documentIndexOf } from '@/editor/document-index';
 import { tabIdForNavigationTarget } from '@/editor/editor-tabs';
 import { setBrowserBrainEntryAccess } from '@/lib/brain-capabilities';
+import { brainAnswerFor, brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
+import { switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import { pushHashWithoutNavigation } from '@/lib/doc-hash';
 import {
@@ -405,6 +409,58 @@ describe('App runtime wiring', () => {
     __resetPaneVisibilityStoreForTests();
     __resetLocalMenuActionBusForTests();
     vi.restoreAllMocks();
+  });
+
+  describe('direct Cloud links while the file list loads', () => {
+    const brainPath = '/workspace/brain';
+    const path = storedDocumentPath('page-a.md');
+
+    function openLink() {
+      const lookup = Promise.withResolvers<{ path: typeof path; size: number }>();
+      const principal = brainPrincipalFor('editor');
+      window.history.replaceState(null, '', `${brainPath}/~/${path}`);
+      switchBrainScope({ brainPath });
+      onTestFinished(() => switchBrainScope({ brainPath: null }));
+      setPresentedBrainAccess(brainPath, {
+        kind: 'member',
+        brain: brainAnswerFor('12345678-1234-4234-8234-123456789012', principal),
+        principalId: principal.id,
+        linkedPage: lookup.promise,
+      });
+      pages.clear();
+      loading = true;
+      renderApp();
+      return lookup;
+    }
+
+    test('a late lookup leaves a newer page address alone', async () => {
+      const lookup = openLink();
+      window.history.pushState(null, '', `${brainPath}/~/page-b.md`);
+      lookup.resolve({ path, size: 12 });
+      await lookup.promise;
+      expect(openTargetTransitionMock).not.toHaveBeenCalled();
+    });
+
+    test.each(['fresh', 'restored'])('a %s tab respects the page size limit', async (tab) => {
+      if (tab === 'restored') {
+        activeTarget = { kind: 'doc', target: path, documentPath: path };
+        openTabs = [path];
+      }
+      const lookup = openLink();
+      const size = DOCUMENT_OPEN_BYTE_LIMIT + 1;
+      lookup.resolve({ path, size });
+      await lookup.promise;
+      expect(openTargetTransitionMock).toHaveBeenCalledWith(
+        {
+          kind: 'large-file',
+          target: path,
+          documentPath: path,
+          size,
+          limit: DOCUMENT_OPEN_BYTE_LIMIT,
+        },
+        OPEN_FROM_ADDRESS,
+      );
+    });
   });
 
   describe('cloud project landing document', () => {

@@ -9,6 +9,7 @@ import { brainBootstrapPath } from '@inkeep/openknowledge-core/public-api';
 import { brainPathPrefix } from '@inkeep/openknowledge-core/utils/asset-href';
 import { type Query, type QueryKey, queryOptions } from '@tanstack/react-query';
 import { notFound, redirect } from '@tanstack/react-router';
+import { routeOfBrainAddress } from '@/lib/app-route';
 import { noteBrainAccessChecked } from '@/lib/brain-admission';
 import { getBrowserBrainId, isDesktopPage } from '@/lib/brain-capabilities';
 import { loadBrainListing } from '@/lib/brain-listing-loader';
@@ -178,7 +179,7 @@ function brainAccessQueryOptions(
     staleTime: 0,
     retry: false,
     networkMode: 'always',
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal, queryKey }) => {
       const membership = brainMembershipQueryOptions(api, workspaceId, brainId, principalId, reuse);
       const access = (readMembership: () => Promise<BrainMembership>) =>
         readBrainAccess(
@@ -190,7 +191,9 @@ function brainAccessQueryOptions(
       if (!reusesMemberAnswer(membership.queryKey, reuse))
         return access(() => readShellQuery(membership));
       const answered = await readShellQuery(membership);
-      return answered.kind === 'member' ? answered : access(async () => answered);
+      if (answered.kind !== 'member') return access(async () => answered);
+      const previous = queryClient.getQueryData<BrainAccessClassification>(queryKey);
+      return previous?.kind === 'member' && previous.brain === answered.brain ? previous : answered;
     },
   });
 }
@@ -224,10 +227,14 @@ export function startBrainData(brainId: string, principalId: string): void {
 }
 
 export function startBrainEntryAtPageLoad(): void {
-  const { pathname, hash } = window.location;
+  const { pathname } = window.location;
   const brainPath = brainPathPrefix(pathname);
   if (brainPath === null || isCloudBrainPath(pathname)) return;
-  startedEntry = newEntry(brainPath, hash, stillAtAddress(brainPath));
+  startedEntry = newEntry(
+    brainPath,
+    routeOfBrainAddress(brainPath, window.location),
+    stillAtAddress(brainPath),
+  );
 }
 
 function newEntry(brainPath: string, hash: string, stillWanted: () => boolean): StartedEntry {

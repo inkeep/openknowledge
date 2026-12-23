@@ -133,6 +133,12 @@ const account = {
   companyDomain: null,
   deactivatedAt: null,
 };
+const linkedMember = {
+  kind: 'member',
+  principalId: account.id,
+  brain: editorBrain,
+  linkedPage: expect.any(Promise),
+};
 let answer: (url: URL) => Response | Promise<Response>;
 let requests: { url: URL; headers: Headers }[];
 const entry = (signal = new AbortController().signal) =>
@@ -183,14 +189,39 @@ afterEach(() => {
 
 test('classifies a member with the account fence and preserves the readable address', async () => {
   const result = await entry();
-  expect(result.access).toEqual({
-    kind: 'member',
-    principalId: account.id,
-    brain: editorBrain,
-  });
+  expect(result.access).toEqual(linkedMember);
   const request = requests.find(({ url }) => isBrainRead(url));
   expect(request?.url.pathname + request?.url.search).toBe('/v1/workspaces/team/brains/project');
   expect(request?.headers.get(CLOUD_REQUEST_HEADER.expectedPrincipalId)).toBe(account.id);
+});
+test('reusing membership for the same link keeps its pending page lookup', async () => {
+  const lookup = Promise.withResolvers<Response>();
+  const normal = answer;
+  answer = (url) => (url.pathname === DOCUMENT_LOOKUP ? lookup.promise : normal(url));
+  expect((await entry()).access).toEqual(linkedMember);
+  const { access } = await entry();
+  lookup.resolve(Response.json(file));
+  if (access?.kind !== 'member') throw new Error('Expected a member');
+  expect(await access.linkedPage).toEqual({ path: file.path, size: file.size });
+  expect(sentAfterAccount()).toEqual(['/v1/me', BRAIN_READ, DOCUMENT_LOOKUP]);
+});
+test('returning to a link uses the viewer role learned on another page', async () => {
+  expect((await entry()).access).toEqual(linkedMember);
+  await queryClient.invalidateQueries({
+    predicate: ({ queryKey }) => queryKey.includes('project-entry-membership'),
+    refetchType: 'none',
+  });
+  const normal = answer;
+  answer = (url) => (isBrainRead(url) ? Response.json(viewerBrain) : normal(url));
+  await checkBrainEntry({
+    brainPath: '/team/project',
+    preload: false,
+    hash: '#/other.md',
+    signal: new AbortController().signal,
+  });
+  requests = [];
+  expect((await entry()).access).toMatchObject({ kind: 'member', brain: viewerBrain });
+  expect(requests).toEqual([]);
 });
 test('a repeat entry into the same brain reuses its recent member answer for any document', async () => {
   const at = (hash: string) =>
@@ -606,7 +637,7 @@ test('a brain opened before on this device is drawn from what it saved once the 
   answerReads();
   await drawn.answered;
   expect(await entry()).toEqual({
-    access: { kind: 'member', principalId: account.id, brain: editorBrain },
+    access: linkedMember,
     answered: null,
   });
   expect(sentAfterAccount()).toEqual(['/v1/me', BRAIN_READ, DOCUMENT_LOOKUP]);
@@ -647,7 +678,7 @@ test('a brain another account opened on this device is not drawn for the account
   expect(await stillChecking(pending)).toBe('still checking');
   answerBrain();
   expect(await pending).toEqual({
-    access: { kind: 'member', principalId: 'someone-else', brain: editorBrain },
+    access: { ...linkedMember, principalId: 'someone-else' },
     answered: null,
   });
 });
@@ -705,7 +736,7 @@ test('a recheck of a brain still drawn from saved data joins the check it starte
   expect(await stillChecking(again)).toBe('still checking');
   answerReads();
   expect(await again).toEqual({
-    access: { kind: 'member', principalId: account.id, brain: editorBrain },
+    access: linkedMember,
     answered: null,
   });
   expect(sentAfterAccount()).toEqual(['/v1/me', BRAIN_READ, DOCUMENT_LOOKUP]);
@@ -724,7 +755,7 @@ test('a recheck of a brain drawn from saved data after its check failed checks a
   expect(await stillChecking(again)).toBe('still checking');
   answerReads();
   expect(await again).toEqual({
-    access: { kind: 'member', principalId: account.id, brain: editorBrain },
+    access: linkedMember,
     answered: null,
   });
 });
@@ -762,14 +793,14 @@ test('a brain already shown here is checked again without being drawn from saved
     brain: editorBrain,
   });
   expect(await entry()).toEqual({
-    access: { kind: 'member', principalId: account.id, brain: editorBrain },
+    access: linkedMember,
     answered: null,
   });
 });
 
 test('a brain with nothing saved on this device waits for its check', async () => {
   expect(await entry()).toEqual({
-    access: { kind: 'member', principalId: account.id, brain: editorBrain },
+    access: linkedMember,
     answered: null,
   });
 });
@@ -939,11 +970,7 @@ test('a ready Brain whose address now serves another Brain fails as replaced', a
   markPendingBrainReady(account.id, cloudBrainId);
   notePendingWriting(account.id, cloudBrainId);
 
-  expect((await entry()).access).toEqual({
-    kind: 'member',
-    principalId: account.id,
-    brain: other,
-  });
+  expect((await entry()).access).toEqual({ ...linkedMember, brain: other });
   expect(readPendingBrains(account.id)).toMatchObject([
     { brainId: cloudBrainId, phase: 'failed', failure: 'brain-replaced' },
   ]);
@@ -1014,11 +1041,7 @@ test('a Brain marked ready opens as a member once the server answers it ready', 
   recordAcceptedBrain(account.id, pendingIdentity);
   markPendingBrainReady(account.id, cloudBrainId);
 
-  expect((await entry()).access).toEqual({
-    kind: 'member',
-    principalId: account.id,
-    brain: editorBrain,
-  });
+  expect((await entry()).access).toEqual(linkedMember);
 });
 test('a Brain marked ready stays pending while the server still answers it setting up', async () => {
   showSignedInAccount(account);
