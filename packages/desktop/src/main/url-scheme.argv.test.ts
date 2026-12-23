@@ -187,16 +187,13 @@ describe('Windows file-association argv delivery', () => {
     },
   );
 
-  test.each<NodeJS.Platform>(['darwin', 'linux'])(
-    'retains URL-only argv behavior on %s',
-    (platform) => {
-      const file = documentPath('notes.md');
-      const h = makeHandler([executable, file], { platform });
-      h.secondInstance([executable, file]);
-      h.control.drainQueuedUrls();
-      expect(h.routed).toEqual([]);
-    },
-  );
+  test('retains URL-only argv behavior on macOS', () => {
+    const file = documentPath('notes.md');
+    const h = makeHandler([executable, file], { platform: 'darwin' });
+    h.secondInstance([executable, file]);
+    h.control.drainQueuedUrls();
+    expect(h.routed).toEqual([]);
+  });
 
   test.each(['C:\\Users\\Test User\\Documents\\notes.md', 'D:\\日本語\\100% # & notes.mdx'])(
     'routes native Windows path %s',

@@ -835,6 +835,8 @@ test('OSS packages only its own identity and protocol without vendor metadata', 
     nsis: { guid: '67f2fbd0-b651-4b0c-b1de-3a1d58eadd39' },
   });
   expect(config).not.toHaveProperty('fileAssociations');
+  expect(config.linux).not.toHaveProperty('fileAssociations');
+  expect(config.linux).not.toHaveProperty('mimeTypes');
   expect(config.mac).not.toHaveProperty('provisioningProfile');
   expect(config.publish).toEqual([]);
   expect(

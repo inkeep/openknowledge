@@ -542,6 +542,11 @@ linux:
   # conventional slot for knowledge/editor tools.
   category: Office
   synopsis: Collaborative markdown knowledge base
+  mimeTypes: [text/markdown]
+  fileAssociations:
+    - ext: mdx
+      description: MDX Document
+      mimeType: text/x-mdx
   # deb only (integration-grade: .desktop protocol registration +
   # /usr/bin/openknowledge symlink via postinst). electron-builder appends
   # MimeType=x-scheme-handler/openknowledge to the generated .desktop from

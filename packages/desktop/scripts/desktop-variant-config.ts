@@ -48,6 +48,8 @@ interface BuilderConfig {
     artifactName: string;
     executableName: string;
     extraResources: ResourceEntry[];
+    fileAssociations?: unknown;
+    mimeTypes?: string[];
   };
   nsis: { guid?: string; artifactName: string; include: string };
   deb: LinuxPackageTargetConfig;
@@ -119,6 +121,8 @@ export function createVariantBuilderConfig(
       : config.publish.map((entry) => ({ ...entry, channel: feed }));
   if (variant.name === 'oss') {
     delete config.fileAssociations;
+    delete config.linux.fileAssociations;
+    delete config.linux.mimeTypes;
     delete config.mac.extendInfo?.NSUserActivityTypes;
     config.mac.identity = null;
     config.mac.helperBundleId = variant.appId + '.helper';

@@ -11,6 +11,7 @@
  */
 
 import { extname, isAbsolute, resolve, win32 } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   AGENT_SIGN_IN_HOST,
   APP_REVEAL_HOST,
@@ -293,6 +294,26 @@ export type FileOrFolderLink = Extract<AppLink, { readonly kind: 'file' | 'folde
 export type LinkLocation =
   | { readonly kind: 'computer'; readonly name: string }
   | { readonly kind: 'unrecognized' };
+
+const LINUX_MARKDOWN_TYPE_EXTENSIONS = [...SUPPORTED_DOC_EXTENSIONS, '.markdown', '.mkd'] as const;
+
+function pathOfFileAddress(address: string): string | null {
+  try {
+    return fileURLToPath(address, { windows: false });
+  } catch {
+    return null;
+  }
+}
+
+function documentPathOfArgument(arg: string, platform: NodeJS.Platform): string | null {
+  if (platform !== 'win32' && platform !== 'linux') return null;
+  const isAddress = platform === 'linux' && /^file:/i.test(arg);
+  const path = isAddress ? pathOfFileAddress(arg) : arg;
+  if (path === null || !isAbsolute(path)) return null;
+  const extensions: readonly string[] =
+    platform === 'linux' ? LINUX_MARKDOWN_TYPE_EXTENSIONS : SUPPORTED_DOC_EXTENSIONS;
+  return extensions.includes(extname(path).toLowerCase()) ? path : null;
+}
 
 const DEVICE_ROOT = /^\\\\[?.]\\/;
 const DEVICE_SHARE = /^\\\\[?.]\\(?:UNC|GLOBALROOT\\Device\\Mup)(?:\\;[^\\]*)?\\([^\\;][^\\]*)/i;
@@ -640,18 +661,15 @@ export function registerProtocolHandler(deps: ProtocolHandlerDeps): ProtocolHand
       } else if (arg === NEW_WINDOW_ARGUMENT) {
         urlArguments += 1;
         enqueueOrRouteLink({ kind: 'new-window' });
-      } else if (
-        platform === 'win32' &&
-        deps.app.isPackaged &&
-        isAbsolute(arg) &&
-        (SUPPORTED_DOC_EXTENSIONS as readonly string[]).includes(extname(arg).toLowerCase())
-      ) {
-        if (!arg.isWellFormed()) {
+      } else if (deps.app.isPackaged) {
+        const path = documentPathOfArgument(arg, platform);
+        if (path === null) continue;
+        if (!path.isWellFormed()) {
           unencodableArguments += 1;
           continue;
         }
         fileArguments += 1;
-        enqueueOrRouteFile(arg, routeFile);
+        enqueueOrRouteFile(path, routeFile);
       }
     }
     deps.log?.info?.(
