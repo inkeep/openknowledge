@@ -920,6 +920,9 @@ msgstr "{hidden, plural, one {Show # more file shared with {name}} other {Show #
 msgid "{hidden, plural, one {Show # more file} other {Show # more files}}"
 msgstr "{hidden, plural, one {Show # more file} other {Show # more files}}"
 
+msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
+msgstr "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
+
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 
@@ -5054,6 +5057,12 @@ msgstr "Couldn't load sessions."
 
 msgid "Couldn't load shared brains and pages."
 msgstr "Couldn't load shared brains and pages."
+
+msgid "Couldn't load shared brains."
+msgstr "Couldn't load shared brains."
+
+msgid "Couldn't load shared pages."
+msgstr "Couldn't load shared pages."
 
 msgid "Couldn't load skill pages. Try again or hide skill nodes."
 msgstr "Couldn't load skill pages. Try again or hide skill nodes."
@@ -14047,6 +14056,9 @@ msgstr "Sign in to your cloud account, then try again."
 msgid "Sign in with {0}"
 msgstr "Sign in with {0}"
 
+msgid "Sign in with {email} to open the brain."
+msgstr "Sign in with {email} to open the brain."
+
 msgid "Sign in with Google using your Google Workspace account at {domain}, then turn it on in Settings › Members."
 msgstr "Sign in with Google using your Google Workspace account at {domain}, then turn it on in Settings › Members."
 
@@ -14813,15 +14825,6 @@ msgstr "Switch to annual"
 
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "Switch to the visual editor to export this page as a PDF."
-
-msgid "Switch to Viewer"
-msgstr "Switch to Viewer"
-
-msgid "Switch to Viewer in {0}?"
-msgstr "Switch to Viewer in {0}?"
-
-msgid "Switch to Viewer in another brain or upgrade to accept."
-msgstr "Switch to Viewer in another brain or upgrade to accept."
 
 msgid "Switch workspace"
 msgstr "Switch workspace"
@@ -16740,6 +16743,9 @@ msgstr "This invitation to {workspace} was canceled."
 msgid "This invitation to {workspace} was declined."
 msgstr "This invitation to {workspace} was declined."
 
+msgid "This invitation was already accepted"
+msgstr "This invitation was already accepted"
+
 msgid "This invitation was canceled"
 msgstr "This invitation was canceled"
 
@@ -17282,6 +17288,9 @@ msgstr "Title"
 
 msgid "To"
 msgstr "To"
+
+msgid "To accept, leave another brain you edit as a guest, or upgrade your plan."
+msgstr "To accept, leave another brain you edit as a guest, or upgrade your plan."
 
 msgid "To change it, contact <0>{SUPPORT_EMAIL}</0>"
 msgstr "To change it, contact <0>{SUPPORT_EMAIL}</0>"
@@ -18387,14 +18396,14 @@ msgstr "We could not add you to {name} right now. Try again in a moment."
 msgid "We could not add you to {workspace} right now. Try again in a moment."
 msgstr "We could not add you to {workspace} right now. Try again in a moment."
 
-msgid "We could not check for files shared with you."
-msgstr "We could not check for files shared with you."
-
 msgid "We could not check for invitations sent to you."
 msgstr "We could not check for invitations sent to you."
 
 msgid "We could not check for workspaces you can join. Reload this page to check again before you create a new one."
 msgstr "We could not check for workspaces you can join. Reload this page to check again before you create a new one."
+
+msgid "We could not check what's shared with you."
+msgstr "We could not check what's shared with you."
 
 msgid "We could not confirm your answer. It may have been saved. Reload the page to check before trying again."
 msgstr "We could not confirm your answer. It may have been saved. Reload the page to check before trying again."
@@ -18740,9 +18749,6 @@ msgstr "You already have a personal workspace."
 
 msgid "You and the cloud both changed this file"
 msgstr "You and the cloud both changed this file"
-
-msgid "You and your agents will lose edit access."
-msgstr "You and your agents will lose edit access."
 
 msgid "You appear to be offline. Check your connection and try again."
 msgstr "You appear to be offline. Check your connection and try again."

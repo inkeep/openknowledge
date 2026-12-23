@@ -21,6 +21,7 @@ import {
 import { page, userEvent } from 'vitest/browser';
 import { DESKTOP_CLOUD_SERVER } from '@/cloud-web/desktop-window/desktop-window.test-helper';
 import { installShellClients } from '@/cloud-web/shell-data';
+import { BRAIN_INVITATION, NORTHWIND_SHARED_FILE } from '@/cloud-web/workspace-join.test-helper';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
@@ -127,6 +128,9 @@ function signedIn({
   join = async (input) => ({ workspaceId: input.workspaceId }),
   invitationsList = servedInvitations([]),
   fileInvitationsList = servedFileInvitations([]),
+  brainInvitations = [],
+  sharedPages = [],
+  sharedBrains = [],
   accept = async () => ({ kind: 'workspace', workspaceId: 'w-accepted' }),
   decline = async () => ({ id: 'i', status: 'declined' }),
   plansList = servedPlans(OFFERED_PLANS),
@@ -155,6 +159,9 @@ function signedIn({
   join?: Call;
   invitationsList?: Call;
   fileInvitationsList?: Call;
+  brainInvitations?: readonly (typeof BRAIN_INVITATION)[];
+  sharedPages?: readonly (typeof NORTHWIND_SHARED_FILE)[];
+  sharedBrains?: readonly { readonly workspaceStanding: 'guest' }[];
   accept?: Call;
   decline?: Call;
   plansList?: Call;
@@ -215,16 +222,20 @@ function signedIn({
           })),
         update: calls.updateSettings,
       },
+      sharedDocuments: { list: async () => ({ items: sharedPages, nextCursor: null }) },
       joinableWorkspaces: { list: calls.joinableList },
       invitations: {
         list: (input: Record<string, unknown>) =>
-          input.kind === 'document'
-            ? calls.fileInvitationsList(input)
-            : calls.invitationsList(input),
+          input.kind === 'brain'
+            ? Promise.resolve({ items: brainInvitations, nextCursor: null })
+            : input.kind === 'document'
+              ? calls.fileInvitationsList(input)
+              : calls.invitationsList(input),
         accept: calls.accept,
         decline: calls.decline,
       },
     },
+    brains: { list: async () => ({ items: sharedBrains, nextCursor: null }) },
     plans: { list: plansList },
     trialOffers: { list: trialOffersList },
     workspaces: {
@@ -1738,6 +1749,29 @@ describe('SetupWorkspaceApp', () => {
     expect(calls.join).not.toHaveBeenCalled();
   });
 
+  test('links a pending brain to its review under Shared with you', async () => {
+    signedIn({ brainInvitations: [BRAIN_INVITATION] });
+    renderSetup();
+    const shared = await screen.findByRole('region', { name: 'Shared with you' });
+    expect(shared.textContent).toContain('Handbook');
+    expect(shared.textContent).toContain('Ada Park (inviter@example.test) · Northwind');
+    expect(within(shared).getByRole('link', { name: 'Review' })).toHaveAttribute(
+      'href',
+      '/invitations/inv-handbook',
+    );
+    expect(screen.queryByTestId('setup-open-projects')).toBeNull();
+  });
+
+  test.each([
+    ['page', { sharedPages: [NORTHWIND_SHARED_FILE] }],
+    ['brain', { sharedBrains: [{ workspaceStanding: 'guest' }] }],
+  ] as const)('a Guest with only a shared %s can go back to the app', async (_share, shares) => {
+    signedIn(shares);
+    renderSetup();
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to app' }));
+    expect(navigations.urls()).toContain(resolvedHref('/'));
+  });
+
   test('lists files shared with you above the workspaces you can join, and Open accepts one and opens the file', async () => {
     const calls = signedIn({
       invitationsList: servedInvitations([invitationForYou('w-beta', { workspaceName: 'Beta' })]),
@@ -2104,7 +2138,7 @@ describe('SetupWorkspaceApp', () => {
     });
     renderSetup();
     const notice = await screen.findByTestId('file-invitations-for-you-unavailable');
-    expect(notice.textContent).toContain('We could not check for files shared with you.');
+    expect(notice.textContent).toContain("We could not check what's shared with you.");
     expect(screen.queryAllByTestId('file-invitation-for-you')).toEqual([]);
     expect(screen.getByTestId('setup-continue')).toBeTruthy();
     reachable = true;

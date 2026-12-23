@@ -13,7 +13,7 @@ import { routeOfBrainAddress } from '@/lib/app-route';
 import { accountQueryPrefix, queryClient } from '@/lib/data/query-client';
 import { isSameHash } from '@/lib/doc-hash';
 import type { SharedFileTarget } from './shared-file-target';
-import { readShellQuery, shellQueries, skippedAccountQuery } from './shell-data';
+import { readShellQuery, shellQueries } from './shell-data';
 import { type ShellWorkspace, shellWorkspaces } from './shell-lists';
 import { shellBrainPath } from './shell-paths';
 
@@ -21,12 +21,17 @@ export type SharedFile = Awaited<
   ReturnType<PublicApiClient['me']['sharedDocuments']['list']>
 >['items'][number];
 
+export function guestEditorReadOnly(brain: CloudBrain) {
+  return (
+    brain.workspaceStanding === 'guest' &&
+    blockedOnlyBy(whyNot(readBrainCapabilities(brain.capabilities), 'edit'), 'workspace_read_only')
+  );
+}
+
 export function guestEditorAccess(brain: CloudBrain) {
   const capabilities = readBrainCapabilities(brain.capabilities);
   return (
-    brain.workspaceStanding === 'guest' &&
-    (can(capabilities, 'edit') ||
-      blockedOnlyBy(whyNot(capabilities, 'edit'), 'workspace_read_only'))
+    brain.workspaceStanding === 'guest' && (can(capabilities, 'edit') || guestEditorReadOnly(brain))
   );
 }
 
@@ -46,6 +51,8 @@ export type GuestWorkspaceAnswer =
       readonly kind: 'guest';
       readonly workspace: GuestWorkspace;
       readonly brainRolesKnown: boolean;
+      readonly retryBrains: (() => void) | null;
+      readonly retryPages: (() => void) | null;
     };
 
 type SeenGuestWorkspace = Omit<GuestWorkspace, 'files' | 'brains'>;
@@ -121,31 +128,43 @@ export async function guestLeaveDestination(
   return memberships.length === 0 && guests[0] ? guests[0] : 'home';
 }
 
-export function useSharedFiles(accountId: string | null): {
+export function useSharedFiles(
+  accountId: string | null,
+  { retryOnMount = true } = {},
+): {
   readonly files: readonly SharedFile[];
   readonly status: 'pending' | 'failed' | 'ready';
   readonly retry: () => void;
 } {
   const query = useQueries({
-    queries: (accountId === null ? [] : [accountId]).map((id) => shellQueries(id).sharedFiles()),
+    queries: (accountId === null ? [] : [accountId]).map((id) => ({
+      ...shellQueries(id).sharedFiles(),
+      retryOnMount,
+    })),
   }).at(0);
   if (query === undefined) return { files: [], status: 'pending', retry: () => {} };
   return {
     files: query.data?.items ?? [],
-    status: query.data !== undefined ? 'ready' : query.isError ? 'failed' : 'pending',
+    status: query.data !== undefined ? 'ready' : query.errorUpdatedAt > 0 ? 'failed' : 'pending',
     retry: () => void query.refetch(),
   };
 }
 
-function useGuestShares(accountId: string | null, memberships: readonly ShellWorkspace[] | null) {
-  const shared = useSharedFiles(accountId);
-  const brains = useQuery(
-    accountId === null ? skippedAccountQuery : shellQueries(accountId).discoveredBrains(),
-  );
+export function useGuestShares(
+  accountId: string | null,
+  memberships: readonly ShellWorkspace[] | null,
+) {
+  const shared = useSharedFiles(accountId, { retryOnMount: false });
+  const brains = useQueries({
+    queries: (accountId === null ? [] : [accountId]).map((id) => ({
+      ...shellQueries(id).discoveredBrains(),
+      retryOnMount: false,
+    })),
+  }).at(0);
   const guests =
     memberships === null
       ? []
-      : guestWorkspaces(shared.files, memberships, brains.data?.items ?? []);
+      : guestWorkspaces(shared.files, memberships, brains?.data?.items ?? []);
   const seenJson = JSON.stringify(
     guests.map(({ workspaceId, alias, name }) => ({ workspaceId, alias, name })),
   );
@@ -170,7 +189,7 @@ export function useGuestWorkspaces(
   memberships: readonly ShellWorkspace[] | null,
 ) {
   const { guests, shared, brains } = useGuestShares(accountId, memberships);
-  return shared.status === 'pending' || brains.isPending ? [] : guests;
+  return shared.status === 'pending' || brains === undefined || brains.isPending ? [] : guests;
 }
 
 export function useGuestWorkspace(
@@ -184,11 +203,18 @@ export function useGuestWorkspace(
     enabled: accountId !== null,
   }).data;
   if (alias === null || accountId === null) return { kind: 'none' };
-  if (memberships === null) return { kind: 'pending' };
+  if (memberships === null || brains === undefined) return { kind: 'pending' };
   if (memberships.some((workspace) => workspace.alias === alias)) return { kind: 'none' };
   const current = guests.find((workspace) => workspace.alias === alias);
   if (current !== undefined) {
-    return { kind: 'guest', workspace: current, brainRolesKnown: brains.data !== undefined };
+    return {
+      kind: 'guest',
+      workspace: current,
+      brainRolesKnown: brains.data !== undefined,
+      retryBrains:
+        brains.data === undefined && brains.errorUpdatedAt > 0 ? () => void brains.refetch() : null,
+      retryPages: shared.status === 'failed' ? shared.retry : null,
+    };
   }
   if (shared.status === 'failed') return { kind: 'failed', retry: shared.retry };
   if (brains.isLoadingError) return { kind: 'failed', retry: () => void brains.refetch() };
@@ -196,7 +222,13 @@ export function useGuestWorkspace(
   const remembered = seen.find((workspace) => workspace.alias === alias);
   return remembered === undefined
     ? { kind: 'none' }
-    : { kind: 'guest', workspace: { ...remembered, files: [], brains: [] }, brainRolesKnown: true };
+    : {
+        kind: 'guest',
+        workspace: { ...remembered, files: [], brains: [] },
+        brainRolesKnown: true,
+        retryBrains: null,
+        retryPages: null,
+      };
 }
 
 export function useIsSharedFileOpen(): (target: SharedFileTarget) => boolean {

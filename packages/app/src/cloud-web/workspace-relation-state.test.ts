@@ -21,7 +21,7 @@ const GUESTS: readonly GuestWorkspaceAnswer[] = [
   { kind: 'none' },
   { kind: 'pending' },
   { kind: 'failed', retry },
-  { kind: 'guest', workspace: GUEST, brainRolesKnown: true },
+  { kind: 'guest', workspace: GUEST, brainRolesKnown: true, retryBrains: null, retryPages: null },
 ];
 
 function expected(

@@ -14,7 +14,7 @@ const documentId = '22222222-2222-4333-8444-555555555555';
 const guest = {
   user: { id: 'user_leo', name: 'Leo Park', email: null, image: null },
   brainCount: 2,
-  documentCount: 1,
+  documentCount: 2,
   etag: '"grants1"',
 };
 
@@ -49,10 +49,10 @@ test.each(['team', 'personal'] as const)(
       },
       undefined,
       (fake) =>
-        fake.replaceEveryAnswer(
-          'brains.documents.get',
-          sharedDocument(brainId, documentId, 'Outline'),
-        ),
+        fake.replaceEveryAnswer('brains.documents.get', {
+          ...sharedDocument(brainId, documentId, 'Plans/Outline'),
+          title: 'An unrelated heading',
+        }),
     );
     const details = () =>
       fake.requests
@@ -64,7 +64,7 @@ test.each(['team', 'personal'] as const)(
         .map((r) => r.params.ifMatch);
     const table = await screen.findByRole('table', { name: 'Guests' });
     const expand = within(table).getByRole('button', { name: 'Leo Park', expanded: false });
-    expect(table.textContent).toContain('2 brains · 1 page');
+    expect(table.textContent).toContain('2 brains · 2 pages');
     expect(details()).toEqual([]);
     expand.focus();
     await userEvent.keyboard('{Enter}');
@@ -74,12 +74,13 @@ test.each(['team', 'personal'] as const)(
     expect(table.textContent).toContain('Editor');
     expect(table.textContent).toContain('Viewer');
     expect(table.textContent).toContain('1 restricted brain hidden');
+    expect(table.textContent).toContain('1 restricted page hidden');
     expect((await axe.run(table)).violations).toEqual([]);
     const remove = within(table).getByRole('button', { name: /Remove all/ });
     remove.focus();
     await userEvent.keyboard('{Enter}');
     const dialog = await screen.findByRole('alertdialog', { name: /Leo Park.*Acme/ });
-    expect(dialog.textContent).toContain('2 brains · 1 page');
+    expect(dialog.textContent).toContain('2 brains · 2 pages');
     expect(dialog.textContent).toContain('Pending guest invitations will be canceled.');
     await Promise.all(
       dialog.getAnimations({ subtree: true }).map((animation) => animation.finished),

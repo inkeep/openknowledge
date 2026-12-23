@@ -34,7 +34,7 @@ import {
 } from './inbox-answer-state';
 import { WorkspaceAvatar } from './ShellAvatar';
 import { ShellLoadError } from './ShellLoadError';
-import { shellAccountApi, shellQueries } from './shell-data';
+import { shellAccountApi, shellQueries, signedInAccountQueryOptions } from './shell-data';
 
 function InvitationRow({
   seed,
@@ -84,6 +84,10 @@ export function ShellInboxInvitations({
   const heading = useRef<HTMLHeadingElement>(null);
   const router = useRouter();
   const offers = useQuery(shellQueries(accountId).brainOffers());
+  const account = useQuery({
+    ...signedInAccountQueryOptions(accountId),
+    enabled: Boolean(offers.data?.length),
+  });
   const [changed, setChanged] = useState<{ id: string; reload: InvitationReload | null } | null>(
     null,
   );
@@ -108,7 +112,11 @@ export function ShellInboxInvitations({
     (joinedElsewhere === undefined
       ? null
       : { invitationId: joinedElsewhere.id, action: 'join' as const });
-  const failedReads = [offers, invitations].filter((read) => read.isError);
+  const failedReads = [
+    offers,
+    invitations,
+    ...(offers.data?.length && !account.data ? [account] : []),
+  ].filter((read) => read.isError);
   if (items.length === 0 && failure === null && !offers.data?.length && failedReads.length === 0)
     return null;
 
@@ -223,29 +231,32 @@ export function ShellInboxInvitations({
         />
       )}
       <ul className="flex flex-col">
-        {offers.data?.map((offer) => (
-          <InvitationRow key={offer.id} seed={offer.brainId} name={offer.brainName}>
-            <BrainInvitation
-              key={offer.etag}
-              inbox
-              accountId={accountId}
-              api={shellAccountApi(accountId)}
-              offer={offer}
-              reload={changed?.id === offer.id ? changed.reload : null}
-              onReload={(reload, refused) => reloadOffer(offer, reload, refused)}
-              navigation={{
-                assign: (href) => {
-                  inboxHeading.current?.focus();
-                  if (href !== '/')
-                    void openPageThrough(router, {
-                      href,
-                      name: offer.brainName ?? offer.workspaceName,
-                    });
-                },
-              }}
-            />
-          </InvitationRow>
-        ))}
+        {account.data &&
+          offers.data?.map((offer) => (
+            <InvitationRow key={offer.id} seed={offer.brainId} name={offer.brainName}>
+              <BrainInvitation
+                key={offer.etag}
+                inbox
+                account={account.data}
+                onNameSaved={() => void account.refetch()}
+                accountId={accountId}
+                api={shellAccountApi(accountId)}
+                offer={offer}
+                reload={changed?.id === offer.id ? changed.reload : null}
+                onReload={(reload, refused) => reloadOffer(offer, reload, refused)}
+                navigation={{
+                  assign: (href) => {
+                    inboxHeading.current?.focus();
+                    if (href !== '/')
+                      void openPageThrough(router, {
+                        href,
+                        name: offer.brainName ?? offer.workspaceName,
+                      });
+                  },
+                }}
+              />
+            </InvitationRow>
+          ))}
         {items.map((invitation) => {
           const name = invitation.workspaceName;
           const busyThis = busy?.invitationId === invitation.id;

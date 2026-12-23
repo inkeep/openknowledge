@@ -7,6 +7,7 @@ import { TextLink } from '@/components/ui/text-link';
 import { type AccountLinks, workspaceSettingsUrl } from '@/lib/account-links';
 import { useControlPlane } from '@/lib/brain-capabilities';
 import { useBrainCapacityFull } from '@/lib/brain-capacity-notice';
+import { isBrainGuest } from '@/lib/brain-guest';
 import { formatLocalizedDecimalByteSize } from '@/lib/byte-size';
 import { usePageAccountId } from '@/lib/page-account';
 import {
@@ -70,9 +71,12 @@ function CloudWorkspaceStorageBanner({
   readonly links: AccountLinks;
   readonly brainFull: boolean;
 }) {
-  const usage = useQuery(shellQueries(accountId).workspaceUsage(links.workspaceId));
+  const usage = useQuery({
+    ...shellQueries(accountId).workspaceUsage(links.workspaceId),
+    enabled: () => !isBrainGuest(),
+  });
   const reading = useUndismissedWorkspaceStorageNotice(
-    usage.data === undefined
+    !usage.isEnabled || usage.data === undefined
       ? null
       : workspaceStorageReading(accountId, workspaceUsageAnswer(usage.data)),
   );

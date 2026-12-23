@@ -9,6 +9,7 @@ import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { sidebarBrainNames } from './shell-brain-tree.test-helper';
+import { BRAIN_INVITATION } from './workspace-join.test-helper';
 
 const ACME = { workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' };
 const INVITATION_TO_NORTHWIND = {
@@ -38,6 +39,28 @@ afterEach(() => {
     toast.clearAll();
   });
   cleanupCloudWeb();
+});
+
+test('saving a name from the Inbox updates the greeting when accepting a brain', async () => {
+  const { fake, shownAt } = renderCloudWebAt('/acme', {
+    account: { ...SETTINGS_API_ACCOUNT, name: 'old@example.com' },
+    workspaces: [ACME],
+    brains: [DOCS],
+    brainInvitationsForYou: [BRAIN_INVITATION],
+  });
+  renderWithI18n(<BaseToaster />);
+  await shownAt('/acme');
+  await screen.findByRole('heading', { level: 1, name: /old@example.com/ });
+  await userEvent.click(await screen.findByTestId('notification-bell'));
+  const panel = within(await screen.findByTestId('inbox-popover'));
+  const field = await panel.findByRole('textbox', { name: 'Your name' });
+  expect(field).toHaveValue('Sam');
+  await userEvent.fill(field, 'Taylor Brooks');
+  await userEvent.click(panel.getByRole('button', { name: 'Accept' }));
+  await screen.findByRole('dialog', { name: 'You accepted the invitation to Handbook.' });
+  await userEvent.keyboard('{Escape}');
+  await screen.findByRole('heading', { level: 1, name: /Taylor/ });
+  expect(fake.account?.name).toBe('Taylor Brooks');
 });
 
 test('Join on an invitation in the inbox takes you into the workspace you joined, with focus on its heading', async () => {

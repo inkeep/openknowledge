@@ -1,4 +1,5 @@
 import { parseDocRoute } from '@inkeep/openknowledge-core/doc-route';
+import { invitationPath } from '@inkeep/openknowledge-core/notifications-api';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { type QueryObserverResult, useQuery } from '@tanstack/react-query';
 import { useRouter, useRouterState } from '@tanstack/react-router';
@@ -10,16 +11,18 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { renderEntityName } from '@/components/entity-name';
 import { type InvitationReload, PendingInvitation } from '@/components/invitation/InvitationApp';
 import {
   afterDeclineHref,
+  type BrainOffer,
   type InvitationActionFailure,
   type InvitationAnswers,
   pageFailure,
   personAskedAbout,
 } from '@/components/invitation/invitation-data';
 import { MessageScreen } from '@/components/invitation/invitation-screen';
-import { Button } from '@/components/ui/base-button';
+import { Button, buttonVariants } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
 import { routeOfBrainAddress } from '@/lib/app-route';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
@@ -67,6 +70,7 @@ interface PageAddress {
 }
 
 type Decision =
+  | { readonly kind: 'brain'; readonly invitation: BrainOffer }
   | { readonly kind: 'file'; readonly invitation: FileInvitationForYou }
   | { readonly kind: 'workspace'; readonly invitation: InvitationForYou }
   | { readonly kind: 'none' };
@@ -150,6 +154,11 @@ function useDecision(accountId: string, address: PageAddress): Decision | null {
     enabled: wantsFiles,
     refetchOnMount: 'always',
   });
+  const brains = useQuery({
+    ...shellQueries(accountId).brainOffers(),
+    enabled: wantsFiles,
+    refetchOnMount: 'always',
+  });
   const workspaces = useQuery({
     ...shellQueries(accountId).invitationsForYou(),
     refetchOnMount: 'always',
@@ -157,9 +166,22 @@ function useDecision(accountId: string, address: PageAddress): Decision | null {
   const filesState = wantsFiles ? readStateOf(files) : 'answered';
   const workspacesState = readStateOf(workspaces);
   if (filesState === 'reading') return null;
-  if (filesState === 'failed') return NONE;
-  const file = fileInvitationNamedBy(files.data?.items ?? [], address);
+  const file =
+    filesState === 'answered' ? fileInvitationNamedBy(files.data?.items ?? [], address) : null;
   if (file !== null) return { kind: 'file', invitation: file };
+  if (address.brainAlias !== null) {
+    const state = readStateOf(brains);
+    if (state === 'reading') return null;
+    const invitation =
+      state === 'answered' &&
+      brains.data?.find(
+        (offer) =>
+          offer.workspaceAlias === address.workspaceAlias &&
+          offer.brainAlias === address.brainAlias,
+      );
+    if (invitation) return { kind: 'brain', invitation };
+    if (filesState === 'failed') return NONE;
+  }
   if (workspacesState === 'reading') return null;
   if (workspacesState === 'failed') return NONE;
   const workspace = workspaceInvitationFor(workspaces.data?.items ?? [], address.workspaceAlias);
@@ -256,6 +278,14 @@ function Matching({
     pagePath === null ? <ShellFrameless>{page}</ShellFrameless> : page;
   if (settled === null)
     return framed(address.brainAlias === null ? <ShellPageLoading /> : <BrainPageLoading />);
+  if (settled.kind === 'brain')
+    return framed(
+      <InvitationPage>
+        <div className="flex w-full max-w-md px-4">
+          <BrainInvitationReview offer={settled.invitation} />
+        </div>
+      </InvitationPage>,
+    );
   if (settled.kind === 'file')
     return framed(
       <FileInvitationScreen
@@ -276,6 +306,30 @@ function Matching({
         historyKey={historyKey}
       />
     </InvitationPage>,
+  );
+}
+
+function BrainInvitationReview({ offer }: { offer: BrainOffer }) {
+  const { t } = useLingui();
+  const inviter = renderEntityName(inviterLabel(offer.invitedBy) || t`Someone`);
+  const workspace = renderEntityName(offer.workspaceName);
+  return (
+    <MessageScreen
+      embedded
+      focus
+      testId="page-brain-invitation"
+      title={offer.brainName ? renderEntityName(offer.brainName) : t`a brain`}
+      description={
+        <Trans>
+          Shared by {inviter} · {workspace}
+        </Trans>
+      }
+      actions={
+        <a className={buttonVariants()} href={invitationPath(offer.id)}>
+          <Trans>Review</Trans>
+        </a>
+      }
+    />
   );
 }
 

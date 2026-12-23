@@ -920,6 +920,9 @@ msgstr "{hidden, plural, other {再顯示 # 個檔案（與 {name} 共用）}}"
 msgid "{hidden, plural, one {Show # more file} other {Show # more files}}"
 msgstr "{hidden, plural, other {再顯示 # 個檔案}}"
 
+msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
+msgstr "{hiddenPages, plural, other {已隱藏 # 個受限的頁面}}"
+
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "{holder} 正在為此大腦提供服務，因此此應用程式不會停止它。關閉此視窗並再次開啟大腦，即可停止 {holder} 的伺服器並在此處開啟大腦。"
 
@@ -5054,6 +5057,12 @@ msgstr "無法載入工作階段。"
 
 msgid "Couldn't load shared brains and pages."
 msgstr "無法載入共用的大腦和頁面。"
+
+msgid "Couldn't load shared brains."
+msgstr "無法載入共用的大腦。"
+
+msgid "Couldn't load shared pages."
+msgstr "無法載入共用的頁面。"
 
 msgid "Couldn't load skill pages. Try again or hide skill nodes."
 msgstr "無法載入技能頁面。再試一次或隱藏技能節點。"
@@ -14047,6 +14056,9 @@ msgstr "請登入你的雲端帳號，然後再試一次。"
 msgid "Sign in with {0}"
 msgstr "使用 {0} 登入"
 
+msgid "Sign in with {email} to open the brain."
+msgstr "請使用 {email} 登入以開啟大腦。"
+
 msgid "Sign in with Google using your Google Workspace account at {domain}, then turn it on in Settings › Members."
 msgstr "請使用你在 {domain} 的 Google Workspace 帳戶透過 Google 登入，然後在「設定 › 成員」中開啟。"
 
@@ -14813,15 +14825,6 @@ msgstr "改為按年計費"
 
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "切換到視覺化編輯器以將此頁面匯出為 PDF。"
-
-msgid "Switch to Viewer"
-msgstr "改為檢視者"
-
-msgid "Switch to Viewer in {0}?"
-msgstr "要將你在{0}的角色改為檢視者嗎？"
-
-msgid "Switch to Viewer in another brain or upgrade to accept."
-msgstr "請先在其他大腦中改為檢視者，或升級方案，再接受邀請。"
 
 msgid "Switch workspace"
 msgstr "切換工作區"
@@ -16740,6 +16743,9 @@ msgstr "這份 {workspace} 邀請已被取消。"
 msgid "This invitation to {workspace} was declined."
 msgstr "這份 {workspace} 邀請已被拒絕。"
 
+msgid "This invitation was already accepted"
+msgstr "這份邀請已被接受"
+
 msgid "This invitation was canceled"
 msgstr "這份邀請已被取消"
 
@@ -17282,6 +17288,9 @@ msgstr "標題"
 
 msgid "To"
 msgstr "新路徑"
+
+msgid "To accept, leave another brain you edit as a guest, or upgrade your plan."
+msgstr "請先退出另一個你以訪客身分編輯的大腦，或升級方案，再接受邀請。"
 
 msgid "To change it, contact <0>{SUPPORT_EMAIL}</0>"
 msgstr "如需變更，請聯絡 <0>{SUPPORT_EMAIL}</0>"
@@ -18387,14 +18396,14 @@ msgstr "我們暫時無法將你加入 {name}。請稍後再試。"
 msgid "We could not add you to {workspace} right now. Try again in a moment."
 msgstr "我們暫時無法將你加入 {workspace}。請稍後再試。"
 
-msgid "We could not check for files shared with you."
-msgstr "無法檢查與你共用的檔案。"
-
 msgid "We could not check for invitations sent to you."
 msgstr "無法檢查寄給你的邀請。"
 
 msgid "We could not check for workspaces you can join. Reload this page to check again before you create a new one."
 msgstr "無法檢查你可以加入的工作區。請先重新載入此頁面再次檢查，再建立新的工作區。"
+
+msgid "We could not check what's shared with you."
+msgstr "無法確認有哪些內容與你共用。"
 
 msgid "We could not confirm your answer. It may have been saved. Reload the page to check before trying again."
 msgstr "我們無法確認你的回覆，它可能已經儲存。請先重新載入頁面確認，再試一次。"
@@ -18740,9 +18749,6 @@ msgstr "你已經有一個個人工作區。"
 
 msgid "You and the cloud both changed this file"
 msgstr "你和雲端都修改了該檔案"
-
-msgid "You and your agents will lose edit access."
-msgstr "你和你的智慧代理將失去編輯權限。"
 
 msgid "You appear to be offline. Check your connection and try again."
 msgstr "你似乎處於離線狀態。請檢查網路連線後再試一次。"

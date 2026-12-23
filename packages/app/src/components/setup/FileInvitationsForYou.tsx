@@ -1,12 +1,15 @@
+import { invitationPath } from '@inkeep/openknowledge-core/notifications-api';
 import type { PublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useEffect, useId, useRef, useState } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { useFailureToast } from '@/components/failure-toast';
 import { FileEntryIcon } from '@/components/file-entry-icon';
+import { BrainIcon } from '@/components/icons/BrainIcon';
+import type { BrainOffer } from '@/components/invitation/invitation-data';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/base-badge';
-import { Button } from '@/components/ui/base-button';
+import { Button, buttonVariants } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
 import { type FileInvitationForYou, inviterLabel } from '@/lib/invitations-for-you';
 import { acceptFileInvitationForYou } from '@/lib/invitations-for-you-actions';
@@ -21,6 +24,7 @@ import {
 export function FileInvitationsForYou({
   api,
   accountId,
+  brains,
   invitations,
   unavailable,
   onRetry,
@@ -31,6 +35,7 @@ export function FileInvitationsForYou({
 }: {
   api: PublicApiClient;
   accountId: string;
+  brains: readonly BrainOffer[];
   invitations: readonly FileInvitationForYou[];
   unavailable: boolean;
   onRetry: () => void;
@@ -47,7 +52,7 @@ export function FileInvitationsForYou({
   useEffect(() => {
     if (failure !== null) alert.current?.focus();
   }, [failure]);
-  if (invitations.length === 0 && !unavailable) return null;
+  if (invitations.length === 0 && brains.length === 0 && !unavailable) return null;
 
   const open = async (invitation: FileInvitationForYou) => {
     setFailure(null);
@@ -86,7 +91,7 @@ export function FileInvitationsForYou({
         <Alert data-testid="file-invitations-for-you-unavailable">
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
             <span>
-              <Trans>We could not check for files shared with you.</Trans>
+              <Trans>We could not check what's shared with you.</Trans>
             </span>
             <Button type="button" variant="outline" size="sm" onClick={onRetry}>
               <Trans>Try again</Trans>
@@ -95,8 +100,11 @@ export function FileInvitationsForYou({
         </Alert>
       ) : null}
       <ul className="flex flex-col gap-2">
-        {invitations.map((invitation) => {
-          const file = invitation.documentTitle;
+        {[...brains, ...invitations].map((invitation) => {
+          const file =
+            invitation.kind === 'brain'
+              ? (invitation.brainName ?? t`a brain`)
+              : invitation.documentTitle;
           const inviter = renderEntityName(inviterLabel(invitation.invitedBy) || t`Someone`);
           const workspace = renderEntityName(invitation.workspaceName);
           const openingThis = opening === invitation.id;
@@ -104,19 +112,23 @@ export function FileInvitationsForYou({
             <li
               key={invitation.id}
               className="flex items-center justify-between gap-3 rounded-lg border bg-background px-4 py-3"
-              data-testid="file-invitation-for-you"
+              data-testid={invitation.kind === 'document' ? 'file-invitation-for-you' : undefined}
             >
               <div className="flex min-w-0 items-center gap-3">
                 <span
                   aria-hidden="true"
                   className="inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
                 >
-                  <FileEntryIcon
-                    kind="file"
-                    path={file}
-                    showExtensionBadge={false}
-                    className="size-4"
-                  />
+                  {invitation.kind === 'brain' ? (
+                    <BrainIcon className="size-4" />
+                  ) : (
+                    <FileEntryIcon
+                      kind="file"
+                      path={file}
+                      showExtensionBadge={false}
+                      className="size-4"
+                    />
+                  )}
                 </span>
                 <div className="flex min-w-0 flex-col">
                   <span className="truncate font-medium text-sm">{file}</span>
@@ -132,31 +144,41 @@ export function FileInvitationsForYou({
                   </span>
                 </div>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                aria-disabled={locked}
-                aria-busy={openingThis}
-                className="shrink-0 aria-disabled:pointer-events-none aria-disabled:opacity-50"
-                onClick={() => {
-                  if (!locked) void open(invitation);
-                }}
-                aria-label={openingThis ? t`Opening ${file}` : t`Open ${file}`}
-                data-testid="open-file-invitation-button"
-              >
-                {openingThis ? (
-                  <>
-                    <Spinner data-icon="inline-start" />
+              {invitation.kind === 'brain' ? (
+                <a
+                  className={buttonVariants({ size: 'sm' })}
+                  href={locked ? undefined : invitationPath(invitation.id)}
+                  aria-disabled={locked}
+                >
+                  <Trans>Review</Trans>
+                </a>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  aria-disabled={locked}
+                  aria-busy={openingThis}
+                  className="shrink-0 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                  onClick={() => {
+                    if (!locked) void open(invitation);
+                  }}
+                  aria-label={openingThis ? t`Opening ${file}` : t`Open ${file}`}
+                  data-testid="open-file-invitation-button"
+                >
+                  {openingThis ? (
+                    <>
+                      <Spinner data-icon="inline-start" />
+                      <span>
+                        <Trans>Opening</Trans>
+                      </span>
+                    </>
+                  ) : (
                     <span>
-                      <Trans>Opening</Trans>
+                      <Trans>Open</Trans>
                     </span>
-                  </>
-                ) : (
-                  <span>
-                    <Trans>Open</Trans>
-                  </span>
-                )}
-              </Button>
+                  )}
+                </Button>
+              )}
             </li>
           );
         })}

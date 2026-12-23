@@ -126,10 +126,22 @@ export function NotificationSentence({ entry }: { readonly entry: InboxEntry }) 
   );
 }
 
-export type NotificationKind = 'mention' | 'reply' | 'added' | 'invite' | 'joined' | 'activity';
+export type NotificationKind =
+  | 'mention'
+  | 'reply'
+  | 'added'
+  | 'invite'
+  | 'joined'
+  | 'shared'
+  | 'role'
+  | 'activity';
 
 export function notificationKind(entry: InboxEntry): NotificationKind {
   switch (entry.eventName) {
+    case 'document_shared':
+      return 'shared';
+    case 'brain_role_changed':
+      return 'role';
     case 'comment_mention':
       return 'mention';
     case 'comment_reply':

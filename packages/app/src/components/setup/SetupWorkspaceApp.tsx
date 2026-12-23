@@ -40,8 +40,11 @@ import { welcomeHref } from '@/components/welcome/welcome';
 import { PlanBadge } from '@/components/workspace-plan/WorkspacePlan';
 import { CLOUD_LINKS } from '@/lib/cloud-links';
 import {
+  brainOffersReadOptions,
+  discoveredBrainsReadOptions,
   fileInvitationsForYouReadOptions,
   invitationsForYouReadOptions,
+  sharedFilesReadOptions,
 } from '@/lib/data/settings-reads';
 import {
   inviterLabel,
@@ -351,6 +354,22 @@ function SetupSteps({
     ...fileInvitationsForYouReadOptions({ accountApi: api }, { accountId: account.userId }),
     retryOnMount: false,
   });
+  const brainInvitations = useQuery({
+    ...brainOffersReadOptions({ accountApi: api }, account.userId),
+    retryOnMount: false,
+  });
+  const checkShares = account.workspaces === 'none' && !desktopWindow;
+  const brains = useQuery({
+    ...discoveredBrainsReadOptions({ accountApi: api }, account.userId),
+    enabled: checkShares,
+  });
+  const pages = useQuery({
+    ...sharedFilesReadOptions({ accountApi: api }, account.userId),
+    enabled: checkShares,
+  });
+  const hasShares =
+    brains.data?.items.some((brain) => brain.workspaceStanding === 'guest') ||
+    pages.data?.items.some((page) => page.workspaceStanding === 'guest');
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [joinFailure, setJoinFailure] = useState<JoinWorkspacesFailure | null>(null);
   const [chosenRow, setChosenRow] = useState<JoinRow | null>(null);
@@ -398,7 +417,11 @@ function SetupSteps({
       ? chosenRow
       : null;
   const invitationsFailed = readHasOnlyFailed(invitations);
-  const fileInvitationsFailed = readHasOnlyFailed(fileInvitations);
+  const failedShares = [
+    fileInvitations,
+    brainInvitations,
+    ...(checkShares ? [brains, pages] : []),
+  ].filter(readHasOnlyFailed);
   const detailsUnavailable = navigation.step === 'details' && !(continued && hasDetailsStep(form));
   const leaveDetailsUrl = useEffectEvent(() => navigation.replace('create'));
   useEffect(() => {
@@ -413,7 +436,10 @@ function SetupSteps({
     step: detailsUnavailable ? 'create' : joinDetailsUnavailable ? 'join' : navigation.step,
     checkFailed: joinable.status === 'failed' || invitationsFailed,
     joinHasContent: rows.length > 0 || joinFailure !== null,
-    sharedFilesShown: (fileInvitations.data?.items.length ?? 0) > 0 || fileInvitationsFailed,
+    sharedFilesShown:
+      (fileInvitations.data?.items.length ?? 0) > 0 ||
+      (brainInvitations.data?.length ?? 0) > 0 ||
+      failedShares.length > 0,
     stayOnCreate,
   };
   if (viewHoldsCreate(viewInputs)) setStayOnCreate(true);
@@ -585,7 +611,7 @@ function SetupSteps({
           <BackLink onClick={navigation.back} disabled={action.kind !== 'idle'}>
             <Trans>Back</Trans>
           </BackLink>
-        ) : account.workspaces === 'some' || desktopWindow ? (
+        ) : account.workspaces === 'some' || desktopWindow || hasShares ? (
           <BackLink
             onClick={() => navigate('/')}
             disabled={action.kind !== 'idle'}
@@ -610,8 +636,11 @@ function SetupSteps({
           api={api}
           accountId={account.userId}
           invitations={fileInvitations.data?.items ?? []}
-          unavailable={fileInvitationsFailed}
-          onRetry={() => void fileInvitations.refetch()}
+          brains={brainInvitations.data ?? []}
+          unavailable={failedShares.length > 0}
+          onRetry={() => {
+            for (const read of failedShares) void read.refetch();
+          }}
           onOpened={navigate}
           onSignedOut={signIn}
           action={action}

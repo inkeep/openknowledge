@@ -143,17 +143,16 @@ export function useShellWorkspace(accountId: string | null) {
     ...(queries?.workspaces() ?? skippedAccountQuery),
     enabled: cloud === null && accountId !== null && route.workspaceAlias !== null,
   });
+  const memberships = workspaces.data === undefined ? null : shellWorkspaces(workspaces.data);
   const workspace =
     cloud !== null
       ? cloud.workspace
-      : accountId === null || route.workspaceAlias === null || workspaces.data === undefined
-        ? undefined
-        : shellWorkspaces(workspaces.data).find((listed) => listed.alias === route.workspaceAlias);
+      : memberships?.find((listed) => listed.alias === route.workspaceAlias);
   const openBrain: ShellOpenBrain | null =
     route.place.kind === 'project' && brain !== null
       ? { path: route.place.brainPath, identity: brain }
       : null;
-  return { route, cloud, queries, workspace, brain, openBrain };
+  return { route, cloud, queries, workspace, memberships, brain, openBrain };
 }
 
 function useScopedBrainPath(): string | null {

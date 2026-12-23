@@ -15,6 +15,7 @@ import type { DesktopBridgeStandInAnswers } from '@/lib/desktop-bridge-stand-in.
 import { resetPageAccountForTests } from '@/lib/page-account';
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
+import { NORTHWIND_SHARED_FILE } from '../workspace-join.test-helper';
 import { DESKTOP_CLOUD_SERVER, openDesktopWindow } from './desktop-window.test-helper';
 
 const ADA = 'usr_ada';
@@ -206,6 +207,7 @@ test('a brand-new account with no workspace lands on workspace setup, even when 
   });
   const workspaces = Promise.withResolvers<{ items: []; nextCursor: null }>();
   endpoint.answerCloud('workspaces.list', () => workspaces.promise);
+  endpoint.answerCloud('me.sharedDocuments.list', () => ({ items: [], nextCursor: null }));
   const navigations = catchPageNavigations();
   await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
 
@@ -227,22 +229,32 @@ test('a brand-new account with no workspace lands on workspace setup, even when 
     .toEqual([{ navigationType: 'push', url: new URL('/setup', window.location.origin).href }]);
 });
 
-test('a brand-new account that already belongs to a workspace skips workspace setup', async () => {
-  const { computer } = await signedOutElsewhere('/this-device/', {
-    signIn: async () => {
-      computer.signedIn = ADA;
-      computer.accountCreatedAt = new Date().toISOString();
-      return { kind: 'signed-in', replacedOtherTerminalAccount: false };
-    },
-  });
-  const navigations = catchPageNavigations();
+test.each(['membership', 'shared page'] as const)(
+  'a brand-new account with a %s skips workspace setup',
+  async (access) => {
+    const { computer, endpoint } = await signedOutElsewhere('/this-device/', {
+      signIn: async () => {
+        computer.signedIn = ADA;
+        computer.accountCreatedAt = new Date().toISOString();
+        return { kind: 'signed-in', replacedOtherTerminalAccount: false };
+      },
+    });
+    if (access === 'shared page') {
+      endpoint.answerCloud('workspaces.list', () => ({ items: [], nextCursor: null }));
+      endpoint.answerCloud('me.sharedDocuments.list', () => ({
+        items: [NORTHWIND_SHARED_FILE],
+        nextCursor: null,
+      }));
+    }
+    const navigations = catchPageNavigations();
 
-  await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
 
-  await expect
-    .poll(() => navigations)
-    .toEqual([{ navigationType: 'push', url: new URL('/', window.location.origin).href }]);
-});
+    await expect
+      .poll(() => navigations)
+      .toEqual([{ navigationType: 'push', url: new URL('/', window.location.origin).href }]);
+  },
+);
 
 test('a brand-new account lands where it would have anyway when its workspace list cannot be read', async () => {
   const { computer, endpoint } = await signedOutElsewhere('/this-device/', {

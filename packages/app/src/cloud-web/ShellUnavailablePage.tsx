@@ -18,7 +18,7 @@ import {
 } from './doorway-state';
 import { ShellFrameless } from './ShellFrameless';
 import { ShellPageState } from './ShellPageState';
-import { useGuestWorkspace } from './shared-files';
+import { useGuestShares } from './shared-files';
 import {
   shellQueries,
   signedInSessionQueryOptions,
@@ -49,11 +49,15 @@ function useHomeDestination(workspaceAlias: string | null): HomeDestination {
   const workspaces =
     accountId === undefined || listed.data === undefined ? undefined : shellWorkspaces(listed.data);
   const named = workspaces?.find((workspace) => workspace.alias === workspaceAlias);
-  const guestAnswer = useGuestWorkspace(
-    accountId ?? null,
-    workspaceAlias,
-    named === undefined ? (workspaces ?? null) : null,
+  const { guests, shared, brains } = useGuestShares(
+    named === undefined &&
+      workspaces !== undefined &&
+      (workspaceAlias !== null || workspaces.length === 0)
+      ? (accountId ?? null)
+      : null,
+    workspaces ?? null,
   );
+  const [first] = guests;
   const landing = useLandingWorkspaceAnswer(
     accountId ?? null,
     workspaces ?? [],
@@ -62,13 +66,18 @@ function useHomeDestination(workspaceAlias: string | null): HomeDestination {
   return deriveHomeDestination(
     {
       workspaceAlias,
-      guestAlias: guestAnswer.kind === 'guest' ? guestAnswer.workspace.alias : null,
+      guestAlias: guests.find((guest) => guest.alias === workspaceAlias)?.alias ?? null,
     },
     {
       account: deriveAccountFact(accountId, ended, account.error),
       workspaces: deriveWorkspacesFact(workspaces, listed.error),
       landingWorkspace: landing.data ?? UNREAD,
       landingBrains: UNREAD,
+      shared: first
+        ? { kind: 'shared', workspace: first.alias, brain: null }
+        : shared.status === 'ready' && brains?.data !== undefined
+          ? { kind: 'empty' }
+          : UNREAD,
     },
   );
 }

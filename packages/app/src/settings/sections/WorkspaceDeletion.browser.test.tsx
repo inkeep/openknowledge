@@ -284,7 +284,7 @@ describe('Workspace deletion', () => {
         h.fake.failNext('workspaces.delete', { answer: 'none', applied: true });
       await confirm(h, dialog);
       await vi.waitFor(() =>
-        expect(h.router.state.location.pathname).toBe(hasOther ? '/globex' : '/setup'),
+        expect(h.router.state.location.pathname).toBe(hasOther ? '/globex' : '/'),
       );
       expect(
         await screen.findByText(

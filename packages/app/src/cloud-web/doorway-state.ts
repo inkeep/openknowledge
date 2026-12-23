@@ -83,7 +83,13 @@ export type DoorwayEntry =
     }
   | ({ readonly kind: 'home-link' } & HomeLink);
 
+export type SharedLanding =
+  | { readonly kind: 'shared'; readonly workspace: string; readonly brain: string | null }
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'failed'; readonly cause: unknown };
+
 export interface DoorwayFacts {
+  readonly shared: SharedLanding | Unread;
   readonly account: AccountRead | Unread;
   readonly workspaces: WorkspacesRead | Unread;
   readonly landingWorkspace: LandingWorkspace | Unread;
@@ -91,6 +97,7 @@ export interface DoorwayFacts {
 }
 
 export const UNREAD_DOORWAY_FACTS: DoorwayFacts = {
+  shared: UNREAD,
   account: UNREAD,
   workspaces: UNREAD,
   landingWorkspace: UNREAD,
@@ -131,6 +138,7 @@ export type DoorwayDestination =
 export type NotListed = { readonly kind: 'not-listed'; readonly accountId: string };
 
 type DoorwayReadStep =
+  | { readonly kind: 'read-shared'; readonly accountId: string }
   | { readonly kind: 'read-account' }
   | {
       readonly kind: 'read-workspaces';
@@ -151,6 +159,7 @@ type DoorwayReadStep =
 export type DoorwayStep = DoorwayReadStep | DoorwayDestination | NotListed;
 
 const READ_STEP_KINDS: Record<DoorwayReadStep['kind'], true> = {
+  'read-shared': true,
   'read-account': true,
   'read-workspaces': true,
   'read-landing-workspace': true,
@@ -257,6 +266,27 @@ function landIn(
   }
 }
 
+function withoutLandingWorkspace(
+  accountId: string,
+  workspaces: readonly ShellWorkspace[],
+  shared: DoorwayFacts['shared'],
+  entry: 'bare' | 'home-link',
+): DoorwayReadStep | DoorwayDestination {
+  if (workspaces.length > 0) return { kind: 'account-workspaces' };
+  switch (shared.kind) {
+    case 'unread':
+      return { kind: 'read-shared', accountId };
+    case 'failed':
+      return { kind: 'read-failed', read: 'brains', cause: shared.cause };
+    case 'empty':
+      return { kind: 'setup' };
+    case 'shared':
+      return entry === 'home-link' || shared.brain === null
+        ? { kind: 'home', workspace: shared.workspace }
+        : { kind: 'brain', workspace: shared.workspace, brain: shared.brain };
+  }
+}
+
 function enterTheBareAddress(
   accountId: string,
   workspaces: readonly ShellWorkspace[],
@@ -267,7 +297,7 @@ function enterTheBareAddress(
     case 'unread':
       return { kind: 'read-landing-workspace', accountId, workspaces };
     case 'no-workspace':
-      return workspaces.length === 0 ? { kind: 'setup' } : { kind: 'account-workspaces' };
+      return withoutLandingWorkspace(accountId, workspaces, facts.shared, 'bare');
     case 'this-computer':
       return landing;
     case 'unverified':
@@ -281,8 +311,9 @@ function followHomeLink(
   link: HomeLink,
   accountId: string,
   workspaces: readonly ShellWorkspace[],
-  landing: LandingWorkspace | Unread,
+  facts: DoorwayFacts,
 ): DoorwayReadStep | DoorwayDestination {
+  const landing = facts.landingWorkspace;
   const named = workspaces.find((workspace) => workspace.alias === link.workspaceAlias);
   if (named !== undefined) return { kind: 'home', workspace: named.alias };
   if (link.guestAlias !== null) return { kind: 'home', workspace: link.guestAlias };
@@ -290,7 +321,7 @@ function followHomeLink(
     case 'unread':
       return { kind: 'read-landing-workspace', accountId, workspaces };
     case 'no-workspace':
-      return workspaces.length === 0 ? { kind: 'setup' } : { kind: 'account-workspaces' };
+      return withoutLandingWorkspace(accountId, workspaces, facts.shared, 'home-link');
     case 'this-computer':
       return landing;
     case 'chosen':
@@ -328,7 +359,7 @@ function deriveHomeLinkStep(
   facts: DoorwayFacts,
 ): DoorwayReadStep | DoorwayDestination {
   return deriveSignedInStep(facts, 'cached', (accountId, listed) =>
-    followHomeLink(link, accountId, listed, facts.landingWorkspace),
+    followHomeLink(link, accountId, listed, facts),
   );
 }
 
@@ -354,6 +385,7 @@ export function deriveDoorwayStep(entry: DoorwayEntry, facts: DoorwayFacts): Doo
 }
 
 export interface DoorwayReads {
+  readonly shared: (accountId: string) => Promise<SharedLanding>;
   readonly account: () => Promise<AccountRead>;
   readonly workspaces: (accountId: string, freshness: ReadFreshness) => Promise<WorkspacesRead>;
   readonly landingWorkspace: (
@@ -372,6 +404,8 @@ async function readFact(
   facts: DoorwayFacts,
 ): Promise<DoorwayFacts> {
   switch (step.kind) {
+    case 'read-shared':
+      return { ...facts, shared: await reads.shared(step.accountId) };
     case 'read-account':
       return { ...facts, account: await reads.account() };
     case 'read-workspaces':
@@ -424,6 +458,7 @@ export function deriveHomeDestination(link: HomeLink, facts: DoorwayFacts): Home
       return { kind: 'setup' };
     case 'account-workspaces':
     case 'read-account':
+    case 'read-shared':
     case 'read-workspaces':
     case 'read-landing-workspace':
     case 'read-landing-brains':

@@ -14,11 +14,13 @@ import {
   type DoorwayRead,
   type DoorwayReads,
   type ReadFreshness,
+  type SharedLanding,
   settleBareDoorway,
   settleDoorway,
   type WorkspacesRead,
 } from './doorway-state';
 import { WORKSPACE_BILLING_SECTION } from './settings-sections';
+import { guestWorkspaces } from './shared-files';
 import { readShellQuery, readSignedInAccount, shellQueries } from './shell-data';
 import { shellWorkspaces } from './shell-lists';
 import { findLandingWorkspace, readLandingBrains } from './workspace-landing';
@@ -70,7 +72,28 @@ function readWorkspaces(accountId: string, freshness: ReadFreshness): Promise<Wo
   );
 }
 
+export async function readSharedLanding(accountId: string): Promise<SharedLanding> {
+  const queries = shellQueries(accountId);
+  const [brains, pages] = await Promise.allSettled([
+    readShellQuery(queries.discoveredBrains()),
+    readShellQuery(queries.sharedFiles()),
+  ]);
+  const listed = brains.status === 'fulfilled' ? brains.value.items : [];
+  const files = pages.status === 'fulfilled' ? pages.value.items : [];
+  const recent = listed.find(
+    (brain) =>
+      brain.workspaceStanding === 'guest' && brain.lastOpenedAt && brain.status === 'ready',
+  );
+  if (recent) return { kind: 'shared', workspace: recent.workspaceAlias, brain: recent.alias };
+  const [first] = guestWorkspaces(files, [], listed);
+  if (first) return { kind: 'shared', workspace: first.alias, brain: null };
+  if (brains.status === 'rejected') return { kind: 'failed', cause: brains.reason };
+  if (pages.status === 'rejected') return { kind: 'failed', cause: pages.reason };
+  return { kind: 'empty' };
+}
+
 const doorwayReads: DoorwayReads = {
+  shared: readSharedLanding,
   account: readAccount,
   workspaces: readWorkspaces,
   landingWorkspace: findLandingWorkspace,

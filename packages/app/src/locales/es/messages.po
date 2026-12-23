@@ -920,6 +920,9 @@ msgstr "{hidden, plural, one {Mostrar # archivo más compartido con {name}} many
 msgid "{hidden, plural, one {Show # more file} other {Show # more files}}"
 msgstr "{hidden, plural, one {Mostrar # archivo más} many {Mostrar # archivos más} other {Mostrar # archivos más}}"
 
+msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
+msgstr "{hiddenPages, plural, one {# página restringida oculta} many {# páginas restringidas ocultas} other {# páginas restringidas ocultas}}"
+
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "{holder} está sirviendo este cerebro, así que esta app no lo detendrá. Cierra esta ventana y vuelve a abrir el cerebro para detener el servidor de {holder} y abrir el cerebro aquí."
 
@@ -5054,6 +5057,12 @@ msgstr "No se pudieron cargar las sesiones."
 
 msgid "Couldn't load shared brains and pages."
 msgstr "No se pudieron cargar los cerebros y las páginas compartidos."
+
+msgid "Couldn't load shared brains."
+msgstr "No se pudieron cargar los cerebros compartidos."
+
+msgid "Couldn't load shared pages."
+msgstr "No se pudieron cargar las páginas compartidas."
 
 msgid "Couldn't load skill pages. Try again or hide skill nodes."
 msgstr "No se pudieron cargar las páginas de habilidades. Inténtalo de nuevo u oculta los nodos de habilidades."
@@ -14047,6 +14056,9 @@ msgstr "Inicia sesión en tu cuenta de la nube y vuelve a intentarlo."
 msgid "Sign in with {0}"
 msgstr "Iniciar sesión con {0}"
 
+msgid "Sign in with {email} to open the brain."
+msgstr "Inicia sesión con {email} para abrir el cerebro."
+
 msgid "Sign in with Google using your Google Workspace account at {domain}, then turn it on in Settings › Members."
 msgstr "Inicia sesión con Google usando tu cuenta de Google Workspace de {domain} y actívalo en Ajustes › Miembros."
 
@@ -14813,15 +14825,6 @@ msgstr "Cambiar a anual"
 
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "Cambia al editor visual para exportar esta página como PDF."
-
-msgid "Switch to Viewer"
-msgstr "Cambiar a Lector"
-
-msgid "Switch to Viewer in {0}?"
-msgstr "¿Cambiar a Lector en {0}?"
-
-msgid "Switch to Viewer in another brain or upgrade to accept."
-msgstr "Para aceptar, cambia a Lector en otro cerebro o mejora tu plan."
 
 msgid "Switch workspace"
 msgstr "Cambiar de espacio de trabajo"
@@ -16740,6 +16743,9 @@ msgstr "Esta invitación a {workspace} se canceló."
 msgid "This invitation to {workspace} was declined."
 msgstr "Esta invitación a {workspace} fue rechazada."
 
+msgid "This invitation was already accepted"
+msgstr "Esta invitación ya se aceptó"
+
 msgid "This invitation was canceled"
 msgstr "Esta invitación fue cancelada"
 
@@ -17282,6 +17288,9 @@ msgstr "Título"
 
 msgid "To"
 msgstr "A"
+
+msgid "To accept, leave another brain you edit as a guest, or upgrade your plan."
+msgstr "Para aceptar, sal de otro cerebro que edites como invitado o mejora tu plan."
 
 msgid "To change it, contact <0>{SUPPORT_EMAIL}</0>"
 msgstr "Para cambiarla, escribe a <0>{SUPPORT_EMAIL}</0>"
@@ -18387,14 +18396,14 @@ msgstr "No pudimos añadirte a {name} en este momento. Vuelve a intentarlo en un
 msgid "We could not add you to {workspace} right now. Try again in a moment."
 msgstr "No pudimos añadirte a {workspace} en este momento. Vuelve a intentarlo en un momento."
 
-msgid "We could not check for files shared with you."
-msgstr "No pudimos comprobar los archivos compartidos contigo."
-
 msgid "We could not check for invitations sent to you."
 msgstr "No pudimos comprobar las invitaciones que te enviaron."
 
 msgid "We could not check for workspaces you can join. Reload this page to check again before you create a new one."
 msgstr "No pudimos comprobar a qué espacios de trabajo puedes unirte. Vuelve a cargar esta página para comprobarlo de nuevo antes de crear uno nuevo."
+
+msgid "We could not check what's shared with you."
+msgstr "No pudimos comprobar qué se ha compartido contigo."
 
 msgid "We could not confirm your answer. It may have been saved. Reload the page to check before trying again."
 msgstr "No pudimos confirmar tu respuesta. Es posible que se haya guardado. Vuelve a cargar la página para comprobarlo antes de intentarlo de nuevo."
@@ -18740,9 +18749,6 @@ msgstr "Ya tienes un espacio de trabajo personal."
 
 msgid "You and the cloud both changed this file"
 msgstr "Tú y la nube cambiaron este archivo"
-
-msgid "You and your agents will lose edit access."
-msgstr "Tú y tus agentes perderéis el permiso de edición."
 
 msgid "You appear to be offline. Check your connection and try again."
 msgstr "Parece que estás sin conexión. Revisa tu conexión e inténtalo de nuevo."

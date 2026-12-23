@@ -4,13 +4,14 @@ import { HEADER_BANNER_LINK_PROPS, HeaderBanner } from '@/components/HeaderBanne
 import { TextLink } from '@/components/ui/text-link';
 import { workspaceSettingsUrl } from '@/lib/account-links';
 import { useControlPlane } from '@/lib/brain-capabilities';
+import { isBrainGuest } from '@/lib/brain-guest';
 import { useWorkspaceAccess, workspaceAccessNotice } from '@/lib/workspace-access-notice';
 
 export function WorkspaceAccessBanner() {
   const { t } = useLingui();
   const controlPlane = useControlPlane();
   const links = controlPlane.kind === 'cloud' ? controlPlane.links : null;
-  const reading = useWorkspaceAccess(links === null ? null : links.workspaceId);
+  const reading = useWorkspaceAccess(links === null || isBrainGuest() ? null : links.workspaceId);
   const message = reading === null ? null : workspaceAccessNotice(reading);
   const notice = message === null ? null : t(message);
   const [dismissedNotice, setDismissedNotice] = useState<string | null>(null);

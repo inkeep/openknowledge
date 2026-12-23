@@ -1,5 +1,6 @@
 import { parseCloudServer, storageName, storageNameBase } from '@inkeep/openknowledge-core/names';
 import {
+  brainCapabilities,
   type MeasureUsage,
   planLimitOf,
   usageStatusOf,
@@ -402,6 +403,27 @@ describe('the over-limit banner in a cloud brain', () => {
     await settleAnsweredReads(reads);
 
     expect(screen.queryByTestId('workspace-storage-banner') !== null).toBe(shown);
+  });
+
+  test('a Guest makes no workspace usage request on open or capacity refresh', async () => {
+    serve(FILES_OVER);
+    openCloudBrain();
+    setBrowserBrainId(BRAIN_ID);
+    bindBrowserBrainPrincipal({
+      ...brainPrincipalFor('editor'),
+      ...brainCapabilities({
+        kind: 'role',
+        standing: 'guest',
+        role: 'editor',
+        workspaceReadOnly: false,
+      }),
+    });
+    const banner = renderBanner();
+    await settleBannerToasts();
+    act(() => invalidateChannelResources(['capacity']));
+    await settleBannerToasts();
+    banner.unmount();
+    expect(storageReadsOf(WORKSPACE_ID)).toBe(0);
   });
 
   test('shows nothing when the workspace of the open brain is not one the person belongs to', async () => {

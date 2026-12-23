@@ -4,6 +4,7 @@ import type {
   PublicApiClient,
   PublicApiOutputs,
 } from '@inkeep/openknowledge-core/public-api';
+import { isEmailShapedName } from '@inkeep/openknowledge-core/public-api/schemas';
 import {
   emailCompanyLabel,
   isUnclaimableWorkspaceAlias,
@@ -16,6 +17,7 @@ import type { WorkspacePlan } from '@/components/workspace-plan/plan';
 import { queryClient } from '@/lib/data/query-client';
 import { endAccountSession } from '@/lib/data/resource';
 import {
+  brainOffersReadOptions,
   fileInvitationsForYouReadOptions,
   invitationsForYouReadOptions,
   readPlanOffers,
@@ -132,6 +134,7 @@ export async function loadSetupAccount(
         await Promise.allSettled([
           queryClient.query(invitationsForYouReadOptions({ accountApi: api }, scope)),
           queryClient.query(fileInvitationsForYouReadOptions({ accountApi: api }, scope)),
+          queryClient.query(brainOffersReadOptions({ accountApi: api }, account.id)),
         ]);
         return account;
       }),
@@ -232,12 +235,16 @@ export function workspaceAliasPreview(teamName: string): string {
   return isUnclaimableWorkspaceAlias(base) ? withAliasSuffix(base, '-2') : base;
 }
 
+export function needsPersonName(name: string) {
+  return name.trim() === '' || isEmailShapedName(name);
+}
+
 export function suggestPersonName(account: {
   readonly email: string;
   readonly name: string;
 }): string {
   const name = account.name.trim();
-  if (name !== '' && name !== account.email) return name;
+  if (!needsPersonName(name)) return name;
   return account.email
     .slice(0, Math.max(account.email.lastIndexOf('@'), 0))
     .split(/[._+-]+/)

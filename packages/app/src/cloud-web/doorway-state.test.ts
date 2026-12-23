@@ -392,9 +392,9 @@ describe('the step the doorway takes next', () => {
       step: { kind: 'read-landing-workspace', accountId: 'user_1', workspaces: [DOCS, SALES] },
     },
     {
-      name: 'with no workspace, it sends the person to set one up',
+      name: 'with no workspace, it checks what is shared',
       facts: listing([], { landingWorkspace: { kind: 'no-workspace' } }),
-      step: { kind: 'setup' },
+      step: { kind: 'read-shared', accountId: 'user_1' },
     },
     {
       name: 'with this computer as the last place, it sends the person there',
@@ -511,10 +511,10 @@ describe('the step the doorway takes next', () => {
       step: { kind: 'read-landing-workspace', accountId: 'user_1', workspaces: [DOCS, SALES] },
     },
     {
-      name: 'with no workspace, setup',
+      name: 'with no workspace, check what is shared',
       entry: HOME_LINK,
       facts: listing([], { landingWorkspace: { kind: 'no-workspace' } }),
-      step: { kind: 'setup' },
+      step: { kind: 'read-shared', accountId: 'user_1' },
     },
     {
       name: 'with this computer as the last place, this computer',
@@ -545,6 +545,7 @@ function recordingReads(answers: {
   account: AccountRead;
   workspaces?: WorkspacesRead;
   landingWorkspace?: LandingWorkspace;
+  shared?: DoorwayFacts['shared'];
   landingBrains?: LandingBrainsRead;
 }) {
   const calls: string[] = [];
@@ -566,6 +567,10 @@ function recordingReads(answers: {
         `landing workspace ${accountId} ${workspaces.map(({ alias }) => alias).join(',')}`,
       );
       return answer('the landing workspace', answers.landingWorkspace);
+    },
+    shared: (accountId) => {
+      calls.push(`shared ${accountId}`);
+      return answer('shares', answers.shared);
     },
     landingBrains: (accountId, landed) => {
       calls.push(`landing brains ${accountId} ${landed.alias}`);
@@ -627,15 +632,38 @@ describe('walking the doorway to a destination', () => {
     expect(calls).toEqual(['account', 'workspaces user_1 fresh']);
   });
 
-  test('an account with no workspace is sent to setup without reading any brain list', async () => {
-    const { reads, calls } = recordingReads({
-      account: SIGNED_IN,
-      workspaces: { kind: 'listed', workspaces: [] },
-      landingWorkspace: { kind: 'no-workspace' },
-    });
-    expect(await settleBareDoorway(reads)).toEqual({ kind: 'setup' });
-    expect(calls).toEqual(['account', 'workspaces user_1 cached', 'landing workspace user_1 ']);
-  });
+  test.each([
+    {
+      shared: { kind: 'shared', workspace: 'design', brain: 'guides' },
+      destination: { kind: 'brain', workspace: 'design', brain: 'guides' },
+    },
+    {
+      shared: { kind: 'shared', workspace: 'design', brain: null },
+      destination: { kind: 'home', workspace: 'design' },
+    },
+    { shared: { kind: 'empty' }, destination: { kind: 'setup' } },
+    {
+      shared: { kind: 'failed', cause: CAUSE },
+      destination: { kind: 'read-failed', read: 'brains', cause: CAUSE },
+    },
+  ] as const)(
+    'with no workspace, checks shares before choosing $destination.kind',
+    async ({ shared, destination }) => {
+      const { reads, calls } = recordingReads({
+        account: SIGNED_IN,
+        workspaces: { kind: 'listed', workspaces: [] },
+        landingWorkspace: { kind: 'no-workspace' },
+        shared,
+      });
+      expect(await settleBareDoorway(reads)).toEqual(destination);
+      expect(calls).toEqual([
+        'account',
+        'workspaces user_1 cached',
+        'landing workspace user_1 ',
+        'shared user_1',
+      ]);
+    },
+  );
 
   test('a failed read stops the walk and names what failed', async () => {
     const { reads, calls } = recordingReads({
@@ -693,8 +721,8 @@ describe('where Go to Home leads', () => {
       destination: { kind: 'doorway' },
     },
     {
-      name: 'to setup with no workspace',
-      facts: listing([], { landingWorkspace: { kind: 'no-workspace' } }),
+      name: 'to setup without a workspace or shares',
+      facts: listing([], { landingWorkspace: { kind: 'no-workspace' }, shared: { kind: 'empty' } }),
       destination: { kind: 'setup' },
     },
     {

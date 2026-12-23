@@ -31,6 +31,7 @@ import {
 import { structuredConsoleLines } from '@/test-utils/structured-console.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { findOpenedBrain } from './opened-brain.test-helper';
+import { NORTHWIND_SHARED_FILE } from './workspace-join.test-helper';
 
 const ACME = { workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' };
 const DOCS = { workspaceId: 'ws_docs', name: 'Docs', alias: 'docs' };
@@ -226,6 +227,44 @@ describe('the bare address for someone with nowhere in the app yet', () => {
     installed = installSettingsApi({ workspaces: [] });
     const router = arriveAtTheBareAddress();
     await landsAt(router, '/setup');
+  });
+});
+
+describe('the bare address without a membership', () => {
+  const shared = {
+    ...HANDBOOK,
+    guestWorkspace: DOCS,
+    role: 'editor' as const,
+    lastOpenedAt: '2026-10-20T09:00:00.000Z',
+  };
+
+  test('opens the last shared brain even when shared pages cannot load', async () => {
+    installed = installSettingsApi({ workspaces: [], brains: [shared] });
+    installed.failNext('me.sharedDocuments.list', { status: 403 });
+    const router = arriveAtTheBareAddress();
+    await landsAt(router, '/docs/handbook/');
+    expect(await findOpenedBrain(HANDBOOK)).toBeTruthy();
+  });
+
+  test('opens Guest Home with only a shared page', async () => {
+    installed = installSettingsApi({
+      workspaces: [],
+      brains: [],
+      sharedFilePages: [[NORTHWIND_SHARED_FILE]],
+    });
+    const router = arriveAtTheBareAddress();
+    await landsAt(router, '/northwind');
+    await screen.findByRole('link', { name: 'Roadmap' });
+  });
+
+  test('offers a retry instead of setup when shares cannot be read', async () => {
+    installed = installSettingsApi({ workspaces: [], brains: [{ ...shared, lastOpenedAt: null }] });
+    installed.failNext('brains.discover', { status: 403 });
+    installed.failNext('me.sharedDocuments.list', { status: 403 });
+    const router = arriveAtTheBareAddress();
+    await screen.findByRole('heading', { name: "Brains couldn't be loaded." });
+    await userEvent.click(within(shownPage()).getByRole('button', { name: 'Try again' }));
+    await landsAt(router, '/docs');
   });
 });
 

@@ -699,30 +699,38 @@ function PeopleLink({
 
 function TransferGuests({ guests }: { guests: TransferPreview['guestImpacts'] }) {
   const { t } = useLingui();
+  const heading = useId();
   const label = useBrainRoleLabel();
   return (
     <>
       {guests.length > 0 && (
-        <ul aria-label={t`Guests`} className="divide-y rounded-lg border text-sm">
-          {guests.map(({ user, brainAccessAfter, keepsDirectDocuments }) => (
-            <li key={user.id} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
-              <EntityName>{user.name.trim() || user.email || t`Guest`}</EntityName>
-              <span className="text-end text-muted-foreground">
-                {brainAccessAfter === 'none' ? (
-                  <Trans>Loses brain access.</Trans>
-                ) : (
-                  label(brainAccessAfter)
-                )}
-                {keepsDirectDocuments && (
-                  <span>
-                    {' '}
-                    <Trans>Keeps shared pages.</Trans>
-                  </span>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <section className="flex flex-col gap-2">
+          <h3 id={heading} className="text-sm font-medium">
+            <Trans>Guests</Trans>
+          </h3>
+          <ul aria-labelledby={heading} className="divide-y rounded-lg border text-sm">
+            {guests.map(({ user, brainAccessAfter, keepsDirectDocuments }) => (
+              <li key={user.id} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
+                <EntityName>{user.name.trim() || user.email || t`Guest`}</EntityName>
+                <span className="text-end text-muted-foreground">
+                  {brainAccessAfter === 'none' ? (
+                    <span className="text-destructive">
+                      <Trans>Loses brain access.</Trans>
+                    </span>
+                  ) : (
+                    label(brainAccessAfter)
+                  )}
+                  {keepsDirectDocuments && (
+                    <span>
+                      {' '}
+                      <Trans>Keeps shared pages.</Trans>
+                    </span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       <p className="text-sm text-muted-foreground">
         <Trans>

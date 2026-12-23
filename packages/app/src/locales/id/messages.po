@@ -920,6 +920,9 @@ msgstr "{hidden, plural, other {Tampilkan # berkas lagi yang dibagikan dengan {n
 msgid "{hidden, plural, one {Show # more file} other {Show # more files}}"
 msgstr "{hidden, plural, other {Tampilkan # berkas lagi}}"
 
+msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
+msgstr "{hiddenPages, plural, other {# halaman terbatas disembunyikan}}"
+
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "{holder} sedang melayani otak ini, jadi aplikasi ini tidak akan menghentikannya. Tutup jendela ini lalu buka otak lagi untuk menghentikan server {holder} dan membuka otak di sini."
 
@@ -5054,6 +5057,12 @@ msgstr "Tidak dapat memuat sesi."
 
 msgid "Couldn't load shared brains and pages."
 msgstr "Tidak dapat memuat otak dan halaman yang dibagikan."
+
+msgid "Couldn't load shared brains."
+msgstr "Tidak dapat memuat otak yang dibagikan."
+
+msgid "Couldn't load shared pages."
+msgstr "Tidak dapat memuat halaman yang dibagikan."
 
 msgid "Couldn't load skill pages. Try again or hide skill nodes."
 msgstr "Halaman keterampilan tidak dapat dimuat. Coba lagi atau sembunyikan simpul keterampilan."
@@ -14047,6 +14056,9 @@ msgstr "Masuk ke akun cloud Anda, lalu coba lagi."
 msgid "Sign in with {0}"
 msgstr "Masuk dengan {0}"
 
+msgid "Sign in with {email} to open the brain."
+msgstr "Masuk dengan {email} untuk membuka otak."
+
 msgid "Sign in with Google using your Google Workspace account at {domain}, then turn it on in Settings › Members."
 msgstr "Masuk dengan Google menggunakan akun Google Workspace Anda di {domain}, lalu aktifkan di Pengaturan › Anggota."
 
@@ -14813,15 +14825,6 @@ msgstr "Beralih ke tahunan"
 
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "Beralih ke penyunting visual untuk mengekspor halaman ini sebagai PDF."
-
-msgid "Switch to Viewer"
-msgstr "Beralih ke Pembaca"
-
-msgid "Switch to Viewer in {0}?"
-msgstr "Beralih ke Pembaca di {0}?"
-
-msgid "Switch to Viewer in another brain or upgrade to accept."
-msgstr "Untuk menerima, beralih ke Pembaca di otak lain atau tingkatkan paket."
 
 msgid "Switch workspace"
 msgstr "Ganti ruang kerja"
@@ -16740,6 +16743,9 @@ msgstr "Undangan ke {workspace} ini dibatalkan."
 msgid "This invitation to {workspace} was declined."
 msgstr "Undangan ke {workspace} ini ditolak."
 
+msgid "This invitation was already accepted"
+msgstr "Undangan ini sudah diterima"
+
 msgid "This invitation was canceled"
 msgstr "Undangan ini dibatalkan"
 
@@ -17282,6 +17288,9 @@ msgstr "Judul"
 
 msgid "To"
 msgstr "Menjadi"
+
+msgid "To accept, leave another brain you edit as a guest, or upgrade your plan."
+msgstr "Untuk menerima, keluar dari otak lain yang Anda edit sebagai tamu atau tingkatkan paket."
 
 msgid "To change it, contact <0>{SUPPORT_EMAIL}</0>"
 msgstr "Untuk mengubahnya, hubungi <0>{SUPPORT_EMAIL}</0>"
@@ -18387,14 +18396,14 @@ msgstr "Kami tidak dapat menambahkan Anda ke {name} saat ini. Coba lagi sebentar
 msgid "We could not add you to {workspace} right now. Try again in a moment."
 msgstr "Kami tidak dapat menambahkan Anda ke {workspace} saat ini. Coba lagi sebentar lagi."
 
-msgid "We could not check for files shared with you."
-msgstr "Kami tidak dapat memeriksa file yang dibagikan kepada Anda."
-
 msgid "We could not check for invitations sent to you."
 msgstr "Kami tidak dapat memeriksa undangan yang dikirim kepada Anda."
 
 msgid "We could not check for workspaces you can join. Reload this page to check again before you create a new one."
 msgstr "Kami tidak dapat memeriksa ruang kerja yang dapat Anda ikuti. Muat ulang halaman ini untuk memeriksa lagi sebelum membuat yang baru."
+
+msgid "We could not check what's shared with you."
+msgstr "Kami tidak dapat memeriksa apa yang dibagikan kepada Anda."
 
 msgid "We could not confirm your answer. It may have been saved. Reload the page to check before trying again."
 msgstr "Kami tidak dapat mengonfirmasi jawaban Anda. Jawaban mungkin sudah tersimpan. Muat ulang halaman untuk memeriksanya sebelum mencoba lagi."
@@ -18740,9 +18749,6 @@ msgstr "Anda sudah memiliki ruang kerja pribadi."
 
 msgid "You and the cloud both changed this file"
 msgstr "Anda dan cloud sama-sama mengubah berkas ini"
-
-msgid "You and your agents will lose edit access."
-msgstr "Anda dan agen Anda akan kehilangan akses penyuntingan."
 
 msgid "You appear to be offline. Check your connection and try again."
 msgstr "Sepertinya Anda sedang offline. Periksa koneksi Anda lalu coba lagi."

@@ -1068,6 +1068,7 @@ function MemberControls({
   const canChangeRole = can(capabilities, 'changeRole');
   const canRemove = can(capabilities, 'remove');
   const onlyOwnerSelf = you && blockedOnlyBy(whyNot(capabilities, 'remove'), 'last_owner');
+  const personalOwner = people.personal && onlyOwnerSelf;
   const returnFocus = (source: RefObject<HTMLButtonElement | null>) =>
     source.current?.isConnected === true ? source.current : fallbackFocus.current;
   const roleChoices = ROLES.filter(
@@ -1180,7 +1181,7 @@ function MemberControls({
         )}
       </TableCell>
       <TableCell>
-        {canChangeRole || canRemove || you ? (
+        {!personalOwner && (canChangeRole || canRemove || you) ? (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
@@ -1227,7 +1228,7 @@ function MemberControls({
           </DropdownMenu>
         ) : null}
       </TableCell>
-      {onlyOwnerSelf ? (
+      {onlyOwnerSelf && !people.personal ? (
         <OnlyOwnerLeave
           brainName={people.brainName}
           open={explainingLeave}

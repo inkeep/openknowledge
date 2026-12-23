@@ -922,6 +922,9 @@ msgstr "{hidden, plural, one {Показать ещё # файл, которым
 msgid "{hidden, plural, one {Show # more file} other {Show # more files}}"
 msgstr "{hidden, plural, one {Показать ещё # файл} few {Показать ещё # файла} many {Показать ещё # файлов} other {Показать ещё # файла}}"
 
+msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
+msgstr "{hiddenPages, plural, one {Скрыта # страница с ограниченным доступом} few {Скрыто # страницы с ограниченным доступом} many {Скрыто # страниц с ограниченным доступом} other {Скрыто # страницы с ограниченным доступом}}"
+
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "Этот мозг обслуживает {holder}, поэтому данное приложение не будет останавливать сервер. Закройте это окно и снова откройте мозг, чтобы остановить сервер {holder} и открыть мозг здесь."
 
@@ -5056,6 +5059,12 @@ msgstr "Не удалось загрузить сеансы."
 
 msgid "Couldn't load shared brains and pages."
 msgstr "Не удалось загрузить общие мозги и страницы."
+
+msgid "Couldn't load shared brains."
+msgstr "Не удалось загрузить общие мозги."
+
+msgid "Couldn't load shared pages."
+msgstr "Не удалось загрузить общие страницы."
 
 msgid "Couldn't load skill pages. Try again or hide skill nodes."
 msgstr "Не удалось загрузить страницы навыков. Повторите попытку или скройте узлы навыков."
@@ -14049,6 +14058,9 @@ msgstr "Войдите в облачный аккаунт и повторите 
 msgid "Sign in with {0}"
 msgstr "Войти через {0}"
 
+msgid "Sign in with {email} to open the brain."
+msgstr "Войдите с адресом {email}, чтобы открыть мозг."
+
 msgid "Sign in with Google using your Google Workspace account at {domain}, then turn it on in Settings › Members."
 msgstr "Войдите через Google с аккаунтом Google Workspace в домене {domain}, затем включите это в разделе «Настройки › Участники»."
 
@@ -14815,15 +14827,6 @@ msgstr "Перейти на ежегодную оплату"
 
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "Переключитесь на визуальный редактор, чтобы экспортировать эту страницу в PDF."
-
-msgid "Switch to Viewer"
-msgstr "Стать читателем"
-
-msgid "Switch to Viewer in {0}?"
-msgstr "Стать читателем в {0}?"
-
-msgid "Switch to Viewer in another brain or upgrade to accept."
-msgstr "Чтобы принять приглашение, станьте читателем в другом мозге или перейдите на более высокий тариф."
 
 msgid "Switch workspace"
 msgstr "Сменить рабочее пространство"
@@ -16742,6 +16745,9 @@ msgstr "Это приглашение в {workspace} отменено."
 msgid "This invitation to {workspace} was declined."
 msgstr "Это приглашение в {workspace} отклонено."
 
+msgid "This invitation was already accepted"
+msgstr "Это приглашение уже принято"
+
 msgid "This invitation was canceled"
 msgstr "Это приглашение отменено"
 
@@ -17284,6 +17290,9 @@ msgstr "Заголовок"
 
 msgid "To"
 msgstr "Стало"
+
+msgid "To accept, leave another brain you edit as a guest, or upgrade your plan."
+msgstr "Чтобы принять приглашение, покиньте другой мозг, который вы редактируете как гость, или перейдите на более высокий тариф."
 
 msgid "To change it, contact <0>{SUPPORT_EMAIL}</0>"
 msgstr "Чтобы изменить его, напишите на <0>{SUPPORT_EMAIL}</0>"
@@ -18389,14 +18398,14 @@ msgstr "Сейчас не удалось добавить вас в рабоче
 msgid "We could not add you to {workspace} right now. Try again in a moment."
 msgstr "Сейчас не удалось добавить вас в {workspace}. Повторите попытку чуть позже."
 
-msgid "We could not check for files shared with you."
-msgstr "Не удалось проверить файлы, к которым вам предоставлен доступ."
-
 msgid "We could not check for invitations sent to you."
 msgstr "Не удалось проверить отправленные вам приглашения."
 
 msgid "We could not check for workspaces you can join. Reload this page to check again before you create a new one."
 msgstr "Не удалось проверить, к каким рабочим пространствам можно присоединиться. Перезагрузите страницу, чтобы проверить снова, прежде чем создавать новое."
+
+msgid "We could not check what's shared with you."
+msgstr "Не удалось проверить, чем с вами поделились."
 
 msgid "We could not confirm your answer. It may have been saved. Reload the page to check before trying again."
 msgstr "Не удалось подтвердить ваш ответ. Возможно, он сохранён. Перезагрузите страницу и проверьте это, прежде чем повторять попытку."
@@ -18735,16 +18744,13 @@ msgid "You"
 msgstr "Вы"
 
 msgid "You accepted the invitation to {name}."
-msgstr "Вы приняли приглашение в рабочее пространство {name}."
+msgstr "Вы приняли приглашение в {name}."
 
 msgid "You already have a personal workspace."
 msgstr "У вас уже есть личное рабочее пространство."
 
 msgid "You and the cloud both changed this file"
 msgstr "Этот файл изменён и вами, и в облаке"
-
-msgid "You and your agents will lose edit access."
-msgstr "Вы и ваши агенты потеряете права на редактирование."
 
 msgid "You appear to be offline. Check your connection and try again."
 msgstr "Похоже, нет подключения к интернету. Проверьте подключение и повторите попытку."
@@ -18909,7 +18915,7 @@ msgid "You couldn't be signed out. Try again."
 msgstr "Не удалось выйти из аккаунта. Повторите попытку."
 
 msgid "You declined the invitation to {name}."
-msgstr "Вы отклонили приглашение в рабочее пространство {name}."
+msgstr "Вы отклонили приглашение в {name}."
 
 msgid "You declined the invitation."
 msgstr "Вы отклонили приглашение."

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createShellRouter } from '@/cloud-web/router';
 import { readShellQuery, shellQueries } from '@/cloud-web/shell-data';
+import { NORTHWIND_SHARED_FILE } from '@/cloud-web/workspace-join.test-helper';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
 import {
@@ -186,11 +187,15 @@ describe('leaving from your own Members row', () => {
 
   test.each([
     { remaining: 'another workspace', workspaces: [ACME, DOCS], landing: '/docs' },
+    { remaining: 'a shared page', workspaces: [ACME], landing: '/northwind' },
     { remaining: 'no workspace', workspaces: [ACME], landing: '/setup' },
   ])(
-    'leaving takes you to the next workspace or setup, with focus on its heading, when $remaining remains',
+    'leaving focuses the destination heading when $remaining remains',
     async ({ workspaces, landing }) => {
-      installed = installShellApis({ workspaces });
+      installed = installShellApis({
+        workspaces,
+        sharedFilePages: landing === '/northwind' ? [[NORTHWIND_SHARED_FILE]] : [],
+      });
       const router = openAddress('/acme/~/settings/members');
       await chooseLeave(userEvent);
       const dialog = await screen.findByRole('alertdialog', { name: 'Leave Acme?' });

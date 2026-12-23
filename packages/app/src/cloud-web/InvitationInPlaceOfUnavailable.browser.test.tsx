@@ -14,7 +14,7 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { openShellPage } from './brain-switch';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { shellQueries, signedInAccountQueryOptions } from './shell-data';
-import { INVITATION_TO_NORTHWIND } from './workspace-join.test-helper';
+import { BRAIN_INVITATION, INVITATION_TO_NORTHWIND } from './workspace-join.test-helper';
 
 let navigations: ReturnType<typeof recordDocumentNavigations>;
 
@@ -162,6 +162,38 @@ test('a refused page accepts only the invitation to the page the link names, onc
   expect(replacedUrls()).toHaveLength(1);
   expect(seen).toEqual([]);
   expect(screen.queryByRole('button', { name: /^Join/ })).toBeNull();
+});
+
+test('a refused brain offers review of the invitation matching both aliases', async () => {
+  const { fake } = renderCloudWebAt('/northwind/handbook/', {
+    workspaces: [ACME],
+    brains: [],
+    brainInvitationsForYou: [
+      { ...BRAIN_INVITATION, id: 'inv-other', workspaceAlias: 'other', workspaceId: 'ws_other' },
+      { ...BRAIN_INVITATION, id: 'inv-design', brainAlias: 'design' },
+      BRAIN_INVITATION,
+    ],
+  });
+  expect(await screen.findByRole('link', { name: 'Review' })).toHaveAttribute(
+    'href',
+    '/invitations/inv-handbook',
+  );
+  expect(acceptsOf(fake)).toEqual([]);
+});
+
+test('a brain page still offers the workspace invitation when brain invitations cannot be read', async () => {
+  const { fake } = renderCloudWebAt('/northwind/handbook/', {
+    workspaces: [ACME],
+    brains: [],
+    invitationsForYou: [INVITATION_TO_NORTHWIND],
+  });
+  fake.failEvery(
+    'me.invitations.list',
+    { status: 400 },
+    (request) => request.params.kind === 'brain',
+  );
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Join Northwind' })).toBeVisible();
 });
 
 test('a link that names no page, or names one that two invitations match, accepts nothing and offers the workspace invitation', async () => {

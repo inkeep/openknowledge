@@ -14,7 +14,7 @@ import type { UnreadCounts } from '@/notifications/notification-queries';
 import { isPlainActivation, openSharedFile, switchToBrain } from './brain-switch';
 import { openBellPage } from './open-bell-page';
 import { ShellInboxInvitations } from './ShellInboxInvitations';
-import { useSharedFiles } from './shared-files';
+import { useGuestWorkspace, useSharedFiles } from './shared-files';
 import {
   shellNotificationsSource,
   type shellQueries,
@@ -45,24 +45,20 @@ interface ShellBell {
 }
 
 export function useShellBell(accountId: string | null): ShellBell | null {
-  const { queries, workspace: membership, route, openBrain } = useShellWorkspace(accountId);
-  const discovery = useQuery({
-    ...(queries?.discoveredBrains() ?? skippedAccountQuery),
-    enabled: membership === undefined && route.workspaceAlias !== null,
-  });
-  const shared = discovery.data?.items.find(
-    (brain) => brain.workspaceStanding === 'guest' && brain.workspaceAlias === route.workspaceAlias,
+  const {
+    queries,
+    workspace: membership,
+    memberships,
+    route,
+    openBrain,
+  } = useShellWorkspace(accountId);
+  const shared = useGuestWorkspace(
+    accountId,
+    memberships !== null && membership === undefined ? route.workspaceAlias : null,
+    memberships,
   );
   const workspace: InboxWorkspace | undefined =
-    membership ??
-    (shared === undefined
-      ? undefined
-      : {
-          name: shared.workspaceName,
-          workspaceId: shared.workspaceId,
-          alias: shared.workspaceAlias,
-          guest: true,
-        });
+    membership ?? (shared.kind === 'guest' ? { ...shared.workspace, guest: true } : undefined);
   const inWorkspace = workspace !== undefined;
   const counted = useQueries({
     queries: (queries === null || workspace === undefined ? [] : [queries]).map((q) => ({
@@ -184,7 +180,7 @@ function WorkspaceInbox({
       sharedFiles,
     });
     const place =
-      entry.subject?.kind === 'document'
+      entry.subject?.kind === 'document' || entry.eventName === 'brain_role_changed'
         ? undefined
         : brains?.find((brain) => brain.brainId === entry.brainId)?.name;
     if (destination === null) return { kind: 'inert', place };

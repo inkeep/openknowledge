@@ -38,6 +38,7 @@ import { BrainUnavailable } from './BrainUnavailable';
 import type { ShellRouterContext } from './router-context';
 import { GoToHome, ShellPageError } from './ShellUnavailablePage';
 import { shellQueries } from './shell-data';
+import { NORTHWIND_SHARED_FILE } from './workspace-join.test-helper';
 
 const ACME = { workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' };
 const DOCS = { workspaceId: 'ws_docs', name: 'Docs', alias: 'docs' };
@@ -168,6 +169,21 @@ describe('a page the router does not know', () => {
     expect(within(content).queryByRole('link', { name: 'See all your brains' })).toBeNull();
     expectReportWithoutRetry(shownPage());
     expect(screen.queryByRole('link', { name: 'General' })).toBeNull();
+  });
+
+  test('offers another shared Home after losing access to a workspace', async () => {
+    installed = installSettingsApi({
+      workspaces: [],
+      brains: [],
+      sharedFilePages: [[NORTHWIND_SHARED_FILE]],
+    });
+    openShellAt('/acme/~/nope');
+    await screen.findByRole('heading', { name: 'Page not found' });
+    await waitFor(() =>
+      expect(
+        within(shownPage()).getByRole('link', { name: 'Go to Home' }).getAttribute('href'),
+      ).toBe('/northwind'),
+    );
   });
 
   test('with no workspace to go to, offers to set one up', async () => {

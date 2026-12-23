@@ -31,6 +31,25 @@ export const INVITATION_TO_NORTHWIND = {
   expiresAt: '2027-01-01T12:00:00.000Z',
 };
 
+export const BRAIN_INVITATION = {
+  kind: 'brain',
+  id: 'inv-handbook',
+  workspaceId: 'ws_northwind',
+  workspaceAlias: 'northwind',
+  workspaceName: 'Northwind',
+  invitedBy: INVITATION_TO_NORTHWIND.invitedBy,
+  email: 'sam@example.com',
+  role: 'viewer',
+  status: 'pending',
+  acceptedByYou: false,
+  brainAlias: 'handbook',
+  brainName: 'Handbook',
+  brainId: '11111111-2222-4333-8444-555555555555',
+  etag: '"invitation-1"',
+  createdAt: INVITATION_TO_NORTHWIND.createdAt,
+  expiresAt: INVITATION_TO_NORTHWIND.expiresAt,
+} as const;
+
 export async function sizeJoinTestPage(): Promise<void> {
   await page.viewport(1280, 800);
 }

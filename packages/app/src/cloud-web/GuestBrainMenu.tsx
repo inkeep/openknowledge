@@ -1,8 +1,9 @@
 import { type CloudBrain, can, readBrainCapabilities } from '@inkeep/openknowledge-core/public-api';
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { EllipsisIcon, EyeIcon, LogOutIcon } from 'lucide-react';
+import { EllipsisIcon, LogOutIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { ConfirmationDialog } from '@/components/confirmation/confirmation';
 import { renderEntityName } from '@/components/entity-name';
@@ -15,20 +16,21 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
 import { SidebarMenuAction } from '@/components/ui/base-sidebar';
-import { recheckBrainAccess } from '@/lib/brain-admission';
 import {
   brainActionOptions,
   guestBrainLeave,
-  guestSwitchToViewer,
   isOutdatedBrainAction,
 } from '@/lib/data/brain-actions';
 import { myBrainAccessReadOptions } from '@/lib/data/settings-reads';
+import { renderLocalizedMessage } from '@/lib/render-localized-message';
+import { toast } from '@/lib/toast';
+import { triggerOrArrivalHeading } from '@/settings/kit/arrival-focus';
 import { useBrainRoleLabel } from '@/settings/kit/use-brain-role-label';
 import { forgetBrainEntryAnswers } from './brain-entry';
-import { openPageThrough, switchToWorkspace, takePlaceInNavigationOrder } from './brain-switch';
-import { guestEditorAccess, guestLeaveDestination } from './shared-files';
+import { type NavigationOrder, openPageThrough, takePlaceInNavigationOrder } from './brain-switch';
+import { guestLeaveDestination } from './shared-files';
 import { shellSettingsWriteHost } from './shell-data';
-import { shellBrainPath } from './shell-paths';
+import { shellBrainPath, workspaceHomePath } from './shell-paths';
 
 export function GuestBrainMenu({
   accountId,
@@ -43,7 +45,7 @@ export function GuestBrainMenu({
   const roleName = useBrainRoleLabel();
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [review, setReview] = useState<{ action: 'leave' | 'demote'; etag: string } | null>(null);
+  const [review, setReview] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const { id: brainId, workspaceId, workspaceAlias, workspaceName, name } = brain;
   const host = shellSettingsWriteHost(accountId);
@@ -58,45 +60,44 @@ export function GuestBrainMenu({
     ...myBrainAccessReadOptions(host, scope),
     enabled: open || review !== null,
   });
-  const change = useMutation(
-    brainActionOptions(
-      host,
-      review?.action === 'leave' ? guestBrainLeave : guestSwitchToViewer,
-      scope,
-    ),
-  );
+  const openAfterLeaving = async (order: NavigationOrder) => {
+    const destination = await guestLeaveDestination(accountId, workspaceId);
+    if (order.superseded()) return;
+    if (destination === 'stay' && !current) {
+      triggerOrArrivalHeading(null)?.focus({ preventScroll: true });
+      return;
+    }
+    const next =
+      destination === 'home'
+        ? { name: t`Home`, href: '/' }
+        : destination === 'stay'
+          ? { name: workspaceName, href: workspaceHomePath(workspaceAlias) }
+          : { name: destination.name, href: workspaceHomePath(destination.alias) };
+    void openPageThrough(router, next);
+  };
+  const change = useMutation({
+    ...brainActionOptions(host, guestBrainLeave, scope),
+    onMutate: () => takePlaceInNavigationOrder(router),
+    onSuccess: (_left, _etag, order) => {
+      setReview(null);
+      forgetBrainEntryAnswers();
+      toast.show({
+        title: renderLocalizedMessage(msg({ message: 'You left {brainName}' }), {
+          brainName: renderEntityName(name),
+        }),
+        tone: 'success',
+      });
+      void openAfterLeaving(order);
+    },
+  });
   const capabilities = readBrainCapabilities(brain.capabilities);
   if (!can(capabilities, 'leave')) return null;
   const grant = access.data;
   const etag = grant?.kind === 'guest' && grant.accessFrom === 'brain' ? grant.etag : null;
   const role = grant?.kind === 'guest' ? roleName(grant.role) : null;
-  const leave = review?.action === 'leave';
-  const stale = isOutdatedBrainAction(change.error) || (review !== null && etag !== review.etag);
+  const stale = isOutdatedBrainAction(change.error) || (review !== null && etag !== review);
   const confirm = () => {
-    if (!review || stale) return;
-    change.mutate(review.etag, {
-      onSuccess: async () => {
-        setReview(null);
-        forgetBrainEntryAnswers();
-        if (!leave) {
-          if (current) void recheckBrainAccess('authorization-changed');
-          return;
-        }
-        const order = takePlaceInNavigationOrder(router);
-        const destination = await guestLeaveDestination(accountId, workspaceId);
-        if (order.superseded()) return;
-        if (destination === 'home') {
-          void openPageThrough(router, { name: t`Home`, href: '/' });
-          return;
-        }
-        if (destination === 'stay' && !current) return;
-        void switchToWorkspace(router, {
-          workspace: destination === 'stay' ? workspaceAlias : destination.alias,
-          name: destination === 'stay' ? workspaceName : destination.name,
-          landing: async () => null,
-        });
-      },
-    });
+    if (review !== null && !stale) change.mutate(review);
   };
   return (
     <>
@@ -127,16 +128,7 @@ export function GuestBrainMenu({
                 <DropdownMenuLabel>
                   <Trans>My access · {role}</Trans>
                 </DropdownMenuLabel>
-                {grant?.kind === 'guest' && grant.role === 'editor' && guestEditorAccess(brain) && (
-                  <DropdownMenuItem onClick={() => setReview({ action: 'demote', etag })}>
-                    <EyeIcon aria-hidden />
-                    <Trans>Switch to Viewer</Trans>
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem
-                  variant="destructive"
-                  onClick={() => setReview({ action: 'leave', etag })}
-                >
+                <DropdownMenuItem variant="destructive" onClick={() => setReview(etag)}>
                   <LogOutIcon aria-hidden />
                   <Trans>Leave brain</Trans>
                 </DropdownMenuItem>
@@ -151,17 +143,9 @@ export function GuestBrainMenu({
           if (!next) setReview(null);
         }}
         onConfirm={confirm}
-        title={
-          leave ? (
-            <Trans>Leave {renderEntityName(name)}?</Trans>
-          ) : (
-            <Trans>Switch to Viewer in {renderEntityName(name)}?</Trans>
-          )
-        }
-        description={leave ? undefined : t`You and your agents will lose edit access.`}
-        action={leave ? t`Leave brain` : t`Switch to Viewer`}
-        destructive={leave}
-        outlineAction={!leave}
+        title={<Trans>Leave {renderEntityName(name)}?</Trans>}
+        action={t`Leave brain`}
+        destructive
         pending={change.isPending}
         available={!stale}
         failure={

@@ -5,7 +5,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -105,6 +105,7 @@ interface FakeApi {
   accept: () => Promise<unknown>;
   decline: () => Promise<unknown>;
   workspaces: () => Promise<unknown>;
+  sharedDocuments: () => Promise<unknown>;
   brains: () => Promise<unknown>;
   brainGet: (input: unknown) => Promise<unknown>;
   updateMe: (input: unknown) => Promise<unknown>;
@@ -129,6 +130,7 @@ function client(): PublicApiClient {
         accept: record('accept'),
         decline: record('decline'),
       },
+      sharedDocuments: { list: record('sharedDocuments') },
       get: record('me'),
       update: record('updateMe'),
       settings: { get: record('settings'), update: record('updateSettings') },
@@ -186,6 +188,7 @@ beforeEach(() => {
     accept: async () => detail({ status: 'accepted', member: true, acceptedByYou: true }),
     decline: async () => detail({ status: 'declined' }),
     workspaces: async () => ({ items: [{ id: 'w1' }], nextCursor: null }),
+    sharedDocuments: async () => ({ items: [], nextCursor: null }),
     brains: async () => ({ items: [], nextCursor: null }),
     brainGet: async () => ({
       kind: 'cloud',
@@ -246,7 +249,7 @@ describe('brain invitations', () => {
       409,
       'ACCOUNT_LIMIT',
       { limit: 'guest_editor_brains', maximum: 25 },
-      /Switch to Viewer in another brain/,
+      /leave another brain you edit as a guest/,
     ],
     [409, 'GUEST_WORKSPACE_LIMIT', undefined, /Leave another guest workspace/],
     [409, 'MEMBER_LIMIT', undefined, /no room for more guests/],
@@ -270,6 +273,98 @@ describe('brain invitations', () => {
       ]);
     },
   );
+  function inviteAccount(name: string) {
+    api.me = async () => ({ id: 'u1', name, email: offer.email, deactivatedAt: null });
+    api.preview = async () => preview(offer);
+    api.get = async () => detail(offer);
+    api.accept = async () =>
+      detail({
+        ...offer,
+        status: 'accepted',
+        acceptedByYou: true,
+        brainAlias: null,
+        brainName: null,
+      });
+    renderInvitation();
+  }
+
+  test.each(['', 'old@elsewhere.test'])(
+    'asks %j for a name before accepting with Enter',
+    async (name) => {
+      const update = vi.fn(async (_input: unknown) => ({}));
+      api.updateMe = update;
+      inviteAccount(name);
+      const field = await screen.findByRole('textbox', { name: 'Your name' });
+      expect(field).toHaveValue('Ada');
+      await userEvent.fill(field, ' Ada Lovelace ');
+      await userEvent.keyboard('{Enter}');
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('/acme/launch/'));
+      expect(update).toHaveBeenCalledWith({ name: 'Ada Lovelace' });
+      expect(calls.filter((call) => call === 'updateMe' || call === 'accept')).toEqual([
+        'updateMe',
+        'accept',
+      ]);
+    },
+  );
+
+  test('an invalid name focuses the field and sends nothing', async () => {
+    inviteAccount('');
+    const field = await screen.findByRole('textbox', { name: 'Your name' });
+    await userEvent.fill(field, '  ');
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    expect(await screen.findByText('Enter your name.')).toBeVisible();
+    expect(field).toHaveFocus();
+    expect(calls).not.toContain('updateMe');
+    expect(calls).not.toContain('accept');
+    await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
+    expect(calls).not.toContain('updateMe');
+  });
+
+  test('a real name needs no field or profile write', async () => {
+    api.workspaces = async () => ({ items: [], nextCursor: null });
+    inviteAccount('Ada Lovelace');
+    const accept = await screen.findByRole('button', { name: 'Accept' });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await userEvent.click(accept);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/acme/launch/'));
+    expect(calls).not.toContain('updateMe');
+  });
+
+  test('an unavailable name save still accepts the brain', async () => {
+    quietWarnings();
+    api.updateMe = () => refusal('SERVICE_UNAVAILABLE');
+    inviteAccount('');
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/acme/launch/'));
+    expect(calls).toContain('updateMe');
+  });
+
+  test('a signed-out name save stops before accepting', async () => {
+    api.updateMe = () => {
+      api.preview = async () => preview({ ...offer, viewer: 'signed_out' });
+      api.me = () => refusal('UNAUTHORIZED');
+      api.get = () => refusal('UNAUTHORIZED');
+      return refusal('UNAUTHORIZED');
+    };
+    inviteAccount('');
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+    await screen.findByRole('link', { name: 'Sign in to continue' });
+    expect(calls).not.toContain('accept');
+  });
+
+  test('declining a brain without any shares confirms the decline on setup without saving a name', async () => {
+    api.me = async () => ({ id: 'u1', name: '', email: offer.email, deactivatedAt: null });
+    api.preview = async () => preview(offer);
+    api.get = async () => detail(offer);
+    api.workspaces = async () => ({ items: [], nextCursor: null });
+    api.decline = async () => detail({ ...offer, status: 'declined' });
+    renderInvitation();
+    await userEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/setup?notice=invitation-declined'));
+    expect(calls).not.toContain('updateMe');
+  });
+
   test('acceptance reviews a changed offer before sending the new etag and opens the live brain alias', async () => {
     api.preview = async () => preview(offer);
     api.get = async () => detail(offer);
@@ -559,9 +654,10 @@ describe('brain invitations', () => {
       api.get = get;
       renderInvitation();
       const card = await screen.findByTestId('brain-invitation-preview');
-      expect(card.textContent).toContain(
-        'This invitation to ada@example.test was already accepted. Sign in with that email address to open a brain.',
-      );
+      expect(
+        within(card).getByRole('heading', { name: 'This invitation was already accepted' }),
+      ).toBeVisible();
+      expect(card.textContent).toContain('Sign in with ada@example.test to open the brain.');
       expect(card.textContent).not.toContain('to accept.');
       expect(card.textContent).not.toContain('invited you to');
       expect(screen.getByRole(action.role, { name: action.name })).toBeTruthy();
@@ -1022,6 +1118,22 @@ describe('a pending invitation for the signed-in recipient', () => {
     await waitFor(() => expect(document.activeElement).toBe(decline));
     expect(screen.getByTestId('invitation-action-unavailable')).toBe(message);
   });
+
+  test.each([
+    ['brains', { items: [{ workspaceStanding: 'guest' }], nextCursor: null }],
+    ['sharedDocuments', { items: [{ workspaceStanding: 'guest' }], nextCursor: null }],
+    ['sharedDocuments', { items: [], nextCursor: 'older' }],
+  ] as const)(
+    'returns to shared content after declining a workspace with access through %s: %j',
+    async (list, page) => {
+      api.workspaces = async () => ({ items: [], nextCursor: null });
+      api[list] = async () => page;
+      renderInvitation();
+      await userEvent.click(await screen.findByTestId('invitation-decline'));
+      await userEvent.click(await screen.findByTestId('invitation-confirm-decline'));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
+    },
+  );
 
   test('sends a person with no workspace to workspace setup after declining', async () => {
     api.workspaces = async () => ({ items: [], nextCursor: null });

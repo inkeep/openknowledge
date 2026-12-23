@@ -6,6 +6,7 @@ import { cloudAccountDeletedCopy } from '@/lib/cloud-connection-copy';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { listedLocalBrains } from '@/lib/data/this-computer-brains';
 import { toast } from '@/lib/toast';
+import { readSharedLanding } from '../doorway';
 import { readShellQuery, readSignedInAccount, shellQueries } from '../shell-data';
 import type { AccountSignInAction } from '../this-mac-home-inputs';
 import {
@@ -105,7 +106,8 @@ async function readNewAccountWithoutWorkspace(): Promise<boolean> {
     staleTime: 0,
     retry: false,
   });
-  return workspaces.items.length === 0 && workspaces.otherWorkspaces === undefined;
+  if (workspaces.items.length > 0 || workspaces.otherWorkspaces !== undefined) return false;
+  return (await readSharedLanding(account.id)).kind === 'empty';
 }
 
 function newAccountWithoutWorkspace(): Promise<boolean> {

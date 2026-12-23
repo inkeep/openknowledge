@@ -1,5 +1,14 @@
 import { useLingui } from '@lingui/react/macro';
-import { AtSign, Check, FolderPlus, Mail, MessageSquare, UserPlus } from 'lucide-react';
+import {
+  AtSign,
+  Check,
+  FileText,
+  FolderPlus,
+  Mail,
+  MessageSquare,
+  UserCog,
+  UserPlus,
+} from 'lucide-react';
 import { type MouseEvent, type ReactNode, useId, useRef } from 'react';
 import { NamedAgentIcon } from '@/components/icons/AgentIcon';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/base-avatar';
@@ -37,6 +46,8 @@ const KIND_ICONS: Record<NotificationKind, typeof AtSign> = {
   invite: Mail,
   joined: UserPlus,
   activity: MessageSquare,
+  shared: FileText,
+  role: UserCog,
 };
 
 export function ActorAvatar({ entry }: { readonly entry: InboxEntry }) {

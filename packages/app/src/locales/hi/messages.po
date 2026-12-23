@@ -920,6 +920,9 @@ msgstr "{hidden, plural, one {{name} के साथ साझा की गई
 msgid "{hidden, plural, one {Show # more file} other {Show # more files}}"
 msgstr "{hidden, plural, one {# और फ़ाइल दिखाएँ} other {# और फ़ाइलें दिखाएँ}}"
 
+msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
+msgstr "{hiddenPages, plural, one {# प्रतिबंधित पेज छिपा है} other {# प्रतिबंधित पेज छिपे हैं}}"
+
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "{holder} इस ब्रेन को सर्व कर रहा है, इसलिए यह ऐप उसे नहीं रोकेगा। यह विंडो बंद करें और {holder} का सर्वर रोककर ब्रेन यहाँ खोलने के लिए ब्रेन फिर से खोलें।"
 
@@ -5054,6 +5057,12 @@ msgstr "सत्र लोड नहीं हो सके।"
 
 msgid "Couldn't load shared brains and pages."
 msgstr "साझा किए गए ब्रेन और पेज लोड नहीं हो सके।"
+
+msgid "Couldn't load shared brains."
+msgstr "साझा किए गए ब्रेन लोड नहीं हो सके।"
+
+msgid "Couldn't load shared pages."
+msgstr "साझा किए गए पेज लोड नहीं हो सके।"
 
 msgid "Couldn't load skill pages. Try again or hide skill nodes."
 msgstr "स्किल पेज लोड नहीं हो सके। फिर से कोशिश करें या स्किल नोड छिपाएँ।"
@@ -14047,6 +14056,9 @@ msgstr "अपने क्लाउड खाते में साइन इ�
 msgid "Sign in with {0}"
 msgstr "{0} से साइन इन करें"
 
+msgid "Sign in with {email} to open the brain."
+msgstr "ब्रेन खोलने के लिए {email} से साइन इन करें।"
+
 msgid "Sign in with Google using your Google Workspace account at {domain}, then turn it on in Settings › Members."
 msgstr "{domain} के अपने Google Workspace खाते से Google के साथ साइन इन करें, फिर इसे सेटिंग › सदस्य में चालू करें।"
 
@@ -14813,15 +14825,6 @@ msgstr "वार्षिक पर जाएँ"
 
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "इस पेज को PDF के रूप में निर्यात करने के लिए दृश्य संपादक पर जाएँ।"
-
-msgid "Switch to Viewer"
-msgstr "दर्शक बनें"
-
-msgid "Switch to Viewer in {0}?"
-msgstr "{0} में दर्शक बनें?"
-
-msgid "Switch to Viewer in another brain or upgrade to accept."
-msgstr "स्वीकार करने के लिए किसी और ब्रेन में दर्शक बनें या अपना प्लान अपग्रेड करें।"
 
 msgid "Switch workspace"
 msgstr "कार्यक्षेत्र बदलें"
@@ -16740,6 +16743,9 @@ msgstr "{workspace} का यह आमंत्रण रद्द कर द�
 msgid "This invitation to {workspace} was declined."
 msgstr "{workspace} का यह आमंत्रण अस्वीकार कर दिया गया।"
 
+msgid "This invitation was already accepted"
+msgstr "यह आमंत्रण पहले ही स्वीकार किया जा चुका है"
+
 msgid "This invitation was canceled"
 msgstr "यह आमंत्रण रद्द कर दिया गया"
 
@@ -17282,6 +17288,9 @@ msgstr "शीर्षक"
 
 msgid "To"
 msgstr "नया पथ"
+
+msgid "To accept, leave another brain you edit as a guest, or upgrade your plan."
+msgstr "स्वीकार करने के लिए कोई दूसरा ब्रेन छोड़ें जिसे आप अतिथि के रूप में संपादित करते हैं या अपना प्लान अपग्रेड करें।"
 
 msgid "To change it, contact <0>{SUPPORT_EMAIL}</0>"
 msgstr "इसे बदलने के लिए <0>{SUPPORT_EMAIL}</0> से संपर्क करें"
@@ -18387,14 +18396,14 @@ msgstr "हम अभी आपको {name} में नहीं जोड़
 msgid "We could not add you to {workspace} right now. Try again in a moment."
 msgstr "हम अभी आपको {workspace} में नहीं जोड़ सके। थोड़ी देर में फिर कोशिश करें।"
 
-msgid "We could not check for files shared with you."
-msgstr "हम आपके साथ साझा की गई फ़ाइलें नहीं जाँच सके।"
-
 msgid "We could not check for invitations sent to you."
 msgstr "हम आपको भेजे गए आमंत्रण नहीं जाँच सके।"
 
 msgid "We could not check for workspaces you can join. Reload this page to check again before you create a new one."
 msgstr "हम यह जाँच नहीं सके कि आप किन कार्यक्षेत्रों से जुड़ सकते हैं। नया बनाने से पहले दोबारा जाँचने के लिए यह पेज फिर से लोड करें।"
+
+msgid "We could not check what's shared with you."
+msgstr "हम जाँच नहीं कर सके कि आपके साथ क्या साझा किया गया है।"
 
 msgid "We could not confirm your answer. It may have been saved. Reload the page to check before trying again."
 msgstr "हम आपके जवाब की पुष्टि नहीं कर सके। हो सकता है वह सहेज लिया गया हो। फिर कोशिश करने से पहले जाँचने के लिए पेज रीलोड करें।"
@@ -18740,9 +18749,6 @@ msgstr "आपके पास पहले से एक निजी कार
 
 msgid "You and the cloud both changed this file"
 msgstr "आपने और क्लाउड, दोनों ने यह फ़ाइल बदली है"
-
-msgid "You and your agents will lose edit access."
-msgstr "आप और आपके एजेंट संपादन नहीं कर पाएँगे।"
 
 msgid "You appear to be offline. Check your connection and try again."
 msgstr "लगता है आप ऑफ़लाइन हैं। अपना कनेक्शन जाँचें और फिर कोशिश करें।"

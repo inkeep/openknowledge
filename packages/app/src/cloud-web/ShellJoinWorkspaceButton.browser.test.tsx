@@ -168,7 +168,7 @@ test('after an in-place join, keyboard focus moves from the departing button to 
   await userEvent.keyboard('{Enter}');
 
   await waitFor(() => expect(topBar().queryByRole('button', { name: /^Join/ })).toBeNull());
-  expect(document.activeElement).toBe(topBar().getByRole('button', { name: 'Resources' }));
+  expect(document.activeElement).toBe(topBar().getByRole('button', { name: 'Inbox' }));
 });
 
 test("the Join workspace button leads the top bar's actions, before the help button", async () => {
@@ -237,7 +237,7 @@ test('a refused join moves keyboard focus from the departing button to the next 
   await userEvent.keyboard('{Enter}');
 
   await waitFor(() => expect(topBar().queryByRole('button', { name: /^Join/ })).toBeNull());
-  expect(document.activeElement).toBe(topBar().getByRole('button', { name: 'Resources' }));
+  expect(document.activeElement).toBe(topBar().getByRole('button', { name: 'Inbox' }));
 });
 
 test('a refused offer stays gone when the offers cannot be read again', async () => {

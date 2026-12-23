@@ -310,14 +310,17 @@ export function navigateToRemainingWorkspace(
   remaining: readonly { readonly alias: string }[],
 ): void {
   const next = remaining[0];
-  requestArrivalFocus(next === undefined ? '/setup' : workspaceHomePath(next.alias));
-  if (next === undefined) void router.navigate({ to: '/setup', replace: true });
-  else
-    void router.navigate({
-      to: '/$workspace',
-      params: { workspace: next.alias },
-      replace: true,
-    });
+  if (next === undefined) {
+    noteArrivalIntent({ kind: 'leaving-for-unknown-page', through: '/' });
+    void router.navigate({ to: '/', replace: true });
+    return;
+  }
+  requestArrivalFocus(workspaceHomePath(next.alias));
+  void router.navigate({
+    to: '/$workspace',
+    params: { workspace: next.alias },
+    replace: true,
+  });
 }
 
 export function takeArrivalFocus(brainPath: string | null): ArrivalFocus {

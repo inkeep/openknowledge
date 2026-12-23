@@ -408,16 +408,6 @@ const guestChange = {
   storeLanded: async () => forgetMentionPeople(),
 } as const;
 
-export const guestSwitchToViewer: BrainActionDefinition<string> = {
-  ...guestChange,
-  action: 'brains.myAccess.update',
-  send: ({ accountApi }, { brainId }, ifMatch) =>
-    accountApi.brains.myAccess.update({ brainId, ifMatch, role: 'viewer' }),
-  landed: async (reads) => {
-    const access = await reads.myAccess();
-    return access.kind === 'guest' && access.role === 'viewer';
-  },
-};
 export const guestBrainLeave: BrainActionDefinition<string> = {
   ...guestChange,
   action: 'brains.leave',

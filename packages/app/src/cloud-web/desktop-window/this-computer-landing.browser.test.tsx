@@ -110,12 +110,16 @@ test.each([
   ['a ready local brain', [OPENED_LAST], `/this-device/${OPENED_LAST.id}/`],
   ['no local brain', [], '/this-device/'],
 ] as const)(
-  'a signed-in main window whose account has no workspace, on a computer with %s, lands where a signed-out window would',
+  'a signed-in main window whose account has no workspace and nothing shared, on a computer with %s, lands where a signed-out window would',
   async (_brains, brains, landing) => {
     const window = await openDesktopWindow({
       windowKind: 'main',
       answers: { open: () => new Promise(() => {}) },
-      prepare: (endpoint) => signedInThisComputer(endpoint, [], brains),
+      prepare: (endpoint) => {
+        signedInThisComputer(endpoint, [], brains);
+        for (const operation of ['brains.list', 'me.sharedDocuments.list'] as const)
+          endpoint.answerCloud(operation, () => Response.json({ items: [], nextCursor: null }));
+      },
     });
 
     await window.shownAt(landing);

@@ -7,7 +7,9 @@ import { BrainCard, BrainCardList } from '@/components/home/BrainCard';
 import { Badge } from '@/components/ui/base-badge';
 import { useActivityClock } from '@/lib/acp/activity-clock';
 import { timeAgo } from '@/lib/time-display';
+import { triggerOrArrivalHeading } from '@/settings/kit/arrival-focus';
 import { isPlainActivation, switchToBrain } from './brain-switch';
+import { ShellLoadError } from './ShellLoadError';
 import { sharedFileHref, sharedFileTarget } from './shared-file-target';
 import { filesInWorkspace, type SharedFile, useSharedFiles } from './shared-files';
 
@@ -27,22 +29,32 @@ type GuestRoleLabel = (brainId: string) => string | undefined;
 export function SharedWithYou({
   files,
   guestRoleLabel,
+  retryPages = null,
 }: {
+  retryPages?: (() => void) | null;
   files: readonly SharedFile[];
   guestRoleLabel?: GuestRoleLabel;
 }) {
   const headingId = useId();
-  if (files.length === 0) return null;
+  if (files.length === 0 && !retryPages) return null;
   return (
     <section aria-labelledby={headingId} className="flex w-full flex-col gap-3">
       <h2 id={headingId} className="section-label">
         {guestRoleLabel ? <Trans>Shared pages</Trans> : <Trans>Shared with you</Trans>}
       </h2>
-      <BrainCardList>
-        {files.map((file) => (
-          <SharedFileCard key={file.id} file={file} guestRoleLabel={guestRoleLabel} />
-        ))}
-      </BrainCardList>
+      {retryPages ? (
+        <ShellLoadError
+          message={<Trans>Couldn't load shared pages.</Trans>}
+          onRetry={retryPages}
+          onFocusedRetryLeave={() => triggerOrArrivalHeading(null)?.focus({ preventScroll: true })}
+        />
+      ) : (
+        <BrainCardList>
+          {files.map((file) => (
+            <SharedFileCard key={file.id} file={file} guestRoleLabel={guestRoleLabel} />
+          ))}
+        </BrainCardList>
+      )}
     </section>
   );
 }

@@ -21,6 +21,7 @@ import {
   guestsReadOptions,
   type WorkspaceGuest,
 } from '@/lib/data/workspace-guests';
+import { pageTitleOf } from '@/lib/listed-entry';
 import { SettingsEmpty } from '@/settings/kit/settings-empty';
 import { SettingsSectionLayout } from '@/settings/kit/settings-section-layout';
 import {
@@ -54,7 +55,7 @@ function PageName({
 }: Directory & { brainId: string; documentId: string }) {
   const page = useQuery(guestPageReadOptions(host, scope, brainId, documentId));
   if (!page.data) return page.isPending ? <Spinner /> : <Trans>Shared page</Trans>;
-  return <EntityName>{page.data.title || page.data.path}</EntityName>;
+  return <EntityName>{pageTitleOf(page.data.path)}</EntityName>;
 }
 
 function Grants({ host, scope, userId }: Directory & { userId: string }) {
@@ -74,6 +75,8 @@ function Grants({ host, scope, userId }: Directory & { userId: string }) {
       />
     );
   if (!details.data || !brains.data) return <Spinner />;
+  const hiddenPages =
+    details.data.documentCount - rows.filter((grant) => grant.kind === 'document').length;
   const hidden = details.data.brainCount - rows.filter((grant) => grant.kind === 'brain').length;
   const names = new Map(brains.data.items.map((brain) => [brain.id, brain.name]));
   return (
@@ -109,6 +112,16 @@ function Grants({ host, scope, userId }: Directory & { userId: string }) {
             value={hidden}
             one="# restricted brain hidden"
             other="# restricted brains hidden"
+          />
+        </li>
+      )}
+      {hiddenPages > 0 && (
+        <li className="flex items-center gap-2 text-muted-foreground">
+          <Lock aria-hidden className="size-4" />
+          <Plural
+            value={hiddenPages}
+            one="# restricted page hidden"
+            other="# restricted pages hidden"
           />
         </li>
       )}

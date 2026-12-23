@@ -113,6 +113,9 @@ function mountPersonalBrainSettings(
 
 test("a Personal brain's People and access lists the files shared from it, without marking everyone a Guest", async () => {
   const h = mountPersonalBrainSettings('people');
+  const peopleTable = await screen.findByRole('table', { name: 'People with access' });
+  await within(peopleTable).findByText('Owner');
+  expect(within(peopleTable).queryByRole('button', { name: /More actions for/ })).toBeNull();
 
   const table = await screen.findByRole('table', { name: 'Shared files' });
   const rows = within(table).getAllByRole('row').slice(1);

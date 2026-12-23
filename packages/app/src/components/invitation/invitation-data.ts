@@ -34,7 +34,11 @@ export type InvitationView =
       readonly preview: BrainPreview;
       readonly account: InvitationAccount | null;
     }
-  | { readonly kind: 'brain'; readonly offer: BrainOffer; readonly account: InvitationAccount }
+  | {
+      readonly kind: 'brain';
+      readonly offer: BrainOffer;
+      readonly account: InvitationAccount & InvitationPerson;
+    }
   | {
       readonly kind: 'brain-already-joined';
       readonly brainName: string | null;
@@ -139,7 +143,11 @@ export function classifyInvitationView(reads: InvitationReads, now: number): Inv
     accountRead.status === 'fulfilled'
       ? { email: accountRead.value.email, image: accountRead.value.image ?? null }
       : null;
-  if (account !== null && detailRead.status === 'fulfilled' && detailRead.value.kind === 'brain') {
+  if (
+    accountRead.status === 'fulfilled' &&
+    detailRead.status === 'fulfilled' &&
+    detailRead.value.kind === 'brain'
+  ) {
     const offer = detailRead.value;
     const offerEnding = brainStatusEnding(offer.status);
     if (offerEnding !== null) {
@@ -170,7 +178,7 @@ export function classifyInvitationView(reads: InvitationReads, now: number): Inv
       };
     }
     if (offer.role !== 'editor' && offer.role !== 'viewer') return { kind: 'unsupported' };
-    return { kind: 'brain', offer, account };
+    return { kind: 'brain', offer, account: accountRead.value };
   }
   if (previewRead.status === 'rejected')
     return errorCode(previewRead.reason) === 'NOT_FOUND'
@@ -417,7 +425,14 @@ export async function acceptInvitation(
 
 export async function afterDeclineHref(api: PublicApiClient): Promise<string> {
   const workspaces = await api.workspaces.list({ limit: 1 }).catch(() => null);
-  return workspaces?.items.length === 0 ? `${SETUP_PATH}?notice=${DECLINED_NOTICE}` : '/';
+  if (workspaces?.items.length !== 0) return '/';
+  const shares = await Promise.all([
+    api.brains.list({ limit: 1 }),
+    api.me.sharedDocuments.list({ limit: 1 }),
+  ]).catch(() => null);
+  return shares?.every((page) => page.items.length === 0 && page.nextCursor === null)
+    ? `${SETUP_PATH}?notice=${DECLINED_NOTICE}`
+    : '/';
 }
 
 export async function declineInvitation(

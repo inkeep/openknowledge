@@ -10,6 +10,14 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { renderEntityName, renderEntityNameList } from '@/components/entity-name';
 import { useSignOut } from '@/components/launcher/use-sign-out';
+import { PersonNameField } from '@/components/setup/PersonFields';
+import {
+  needsPersonName,
+  type PersonNameProblem,
+  personNameProblem,
+  suggestPersonName,
+} from '@/components/setup/setup-workspace';
+import { useSavePersonName } from '@/components/setup/use-save-person-name';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button, buttonVariants } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
@@ -24,11 +32,13 @@ import { REASON_COPY } from '@/lib/reason-copy';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
 import type { InvitationNavigation, InvitationReload } from './InvitationApp';
-import type {
-  BrainOffer,
-  BrainPreview,
-  InvitationAccount,
-  InvitationRefusalAdvice,
+import {
+  afterDeclineHref,
+  type BrainOffer,
+  type BrainPreview,
+  type InvitationAccount,
+  type InvitationPerson,
+  type InvitationRefusalAdvice,
 } from './invitation-data';
 import { FailureAlert, MessageScreen, SignedInAs } from './invitation-screen';
 
@@ -183,7 +193,7 @@ export function BrainInvitationPreview({
   const next = token ? `${path}?${new URLSearchParams({ token })}` : path;
   const signIn = welcomeHref({ next, email: preview.email });
   const { signOut, busy, failed } = useSignOut(() => navigation.assign(signIn));
-  const workspace = preview.brainName ? renderEntityName(preview.brainName) : t`a brain`;
+  const brain = preview.brainName ? renderEntityName(preview.brainName) : t`a brain`;
   const email = renderEntityName(preview.email);
   const accepted = preview.status === 'accepted';
   return (
@@ -191,14 +201,11 @@ export function BrainInvitationPreview({
       testId="brain-invitation-preview"
       focus={focus}
       accountMenu={account === null ? undefined : <SignedInAs email={account.email} />}
-      title={workspace}
+      title={accepted ? t`This invitation was already accepted` : brain}
       description={
         accepted ? (
           <p>
-            <Trans>
-              This invitation to {email} was already accepted. Sign in with that email address to
-              open {workspace}.
-            </Trans>
+            <Trans>Sign in with {email} to open the brain.</Trans>
           </p>
         ) : (
           <BrainTerms offer={preview} />
@@ -235,7 +242,7 @@ function BrainAnswerFailure({ error }: { error: unknown }) {
   const failure = classifyPublicApiError(error);
   switch (failure.cause) {
     case 'ACCOUNT_LIMIT':
-      return t`Switch to Viewer in another brain or upgrade to accept.`;
+      return t`To accept, leave another brain you edit as a guest, or upgrade your plan.`;
     case 'GUEST_WORKSPACE_LIMIT':
       return t`Leave another guest workspace to accept.`;
     case 'MEMBER_LIMIT':
@@ -294,6 +301,7 @@ function ChangedNotice({ roleChanged }: { roleChanged: boolean }) {
 }
 
 type BrainInvitationProps = {
+  account: InvitationAccount & InvitationPerson;
   offer: BrainOffer;
   api: PublicApiClient;
   navigation: InvitationNavigation;
@@ -303,11 +311,12 @@ type BrainInvitationProps = {
     refused?: 'accept' | 'decline',
   ) => void | Promise<void>;
 } & (
-  | { inbox: true; accountId: string }
-  | { inbox?: false; account: InvitationAccount; focus: boolean }
+  | { inbox: true; accountId: string; onNameSaved: () => void }
+  | { inbox?: false; focus: boolean }
 );
 
 export function BrainInvitation({
+  account,
   offer,
   api,
   navigation,
@@ -317,6 +326,12 @@ export function BrainInvitation({
 }: BrainInvitationProps) {
   const { t } = useLingui();
   const title = offer.brainName ? renderEntityName(offer.brainName) : t`a brain`;
+  const asksName = needsPersonName(account.name);
+  const [name, setName] = useState(() => suggestPersonName(account));
+  const [nameProblem, setNameProblem] = useState<PersonNameProblem | null>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const saveName = useSavePersonName(api, account.name);
+  const formId = useId();
   const termsId = useId();
   const describedBy = surface.inbox ? termsId : undefined;
   const pending = useRef(false);
@@ -346,7 +361,18 @@ export function BrainInvitation({
       ],
       networkMode: 'offlineFirst',
       retry: false,
-      mutationFn: (action: 'accept' | 'decline') => submitBrainAnswer(api, offer, action),
+      mutationFn: async (action: 'accept' | 'decline'): Promise<BrainAnswerOutcome> => {
+        if (action === 'accept' && asksName) {
+          const saved = await saveName(name.trim());
+          if (saved === 'signed-out')
+            return { kind: 'reload', reload: { advice: null }, endSession: true };
+          if (saved === 'saved' && surface.inbox) surface.onNameSaved();
+        }
+        const outcome = await submitBrainAnswer(api, offer, action);
+        if (action === 'decline' && !surface.inbox && outcome.kind === 'navigate')
+          return { kind: 'navigate', href: await afterDeclineHref(api) };
+        return outcome;
+      },
       onSuccess: (outcome, action, _result, { client }) => {
         if (outcome.kind === 'reload') {
           if (outcome.endSession) endAccountSession();
@@ -376,6 +402,14 @@ export function BrainInvitation({
 
   const respond = (action: 'accept' | 'decline') => {
     if (pending.current) return;
+    if (action === 'accept' && asksName) {
+      const issue = personNameProblem(name);
+      setNameProblem(issue);
+      if (issue !== null) {
+        nameInput.current?.focus();
+        return;
+      }
+    }
     pending.current = true;
     setProblem(null);
     answer.mutate(action, {
@@ -431,7 +465,8 @@ export function BrainInvitation({
         focusableWhenDisabled={surface.inbox}
         aria-describedby={describedBy}
         disabled={answer.isPending || (offer.role !== 'viewer' && offer.role !== 'editor')}
-        onClick={() => respond('accept')}
+        type="submit"
+        form={formId}
       >
         {answer.isPending && answer.variables === 'accept' && <Spinner />}
         <span>
@@ -441,7 +476,27 @@ export function BrainInvitation({
     </>
   );
   const feedback = (
-    <>
+    <form
+      id={formId}
+      noValidate
+      className="flex flex-col gap-2 empty:hidden"
+      onSubmit={(event) => {
+        event.preventDefault();
+        respond('accept');
+      }}
+    >
+      {asksName && (
+        <PersonNameField
+          name={name}
+          problem={nameProblem}
+          readOnly={answer.isPending}
+          inputRef={nameInput}
+          onNameChange={(next) => {
+            setName(next);
+            if (nameProblem !== null) setNameProblem(personNameProblem(next));
+          }}
+        />
+      )}
       {changed && <ChangedNotice roleChanged={roleChanged} />}
       {refusalCopy !== null && problem === null && (
         <FailureAlert testId="brain-invitation-refused">{refusalCopy}</FailureAlert>
@@ -456,7 +511,7 @@ export function BrainInvitation({
           <BrainAnswerFailure error={problem.error} />
         </FailureAlert>
       )}
-    </>
+    </form>
   );
   if (surface.inbox)
     return (
@@ -473,7 +528,7 @@ export function BrainInvitation({
       testId="brain-invitation"
       title={title}
       description={<BrainTerms offer={offer} />}
-      accountMenu={<SignedInAs email={surface.account.email} />}
+      accountMenu={<SignedInAs email={account.email} />}
       focus={surface.focus && !alertTakesFocus}
       actions={actions}
     >

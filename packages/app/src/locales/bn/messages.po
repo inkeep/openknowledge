@@ -920,6 +920,9 @@ msgstr "{hidden, plural, one {{name}-এর সঙ্গে শেয়ার �
 msgid "{hidden, plural, one {Show # more file} other {Show # more files}}"
 msgstr "{hidden, plural, one {আরও # টি ফাইল দেখান} other {আরও # টি ফাইল দেখান}}"
 
+msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
+msgstr "{hiddenPages, plural, one {সীমিত অ্যাক্সেসের #টি পৃষ্ঠা লুকানো আছে} other {সীমিত অ্যাক্সেসের #টি পৃষ্ঠা লুকানো আছে}}"
+
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "{holder} এই ব্রেইনটি সার্ভ করছে, তাই এই অ্যাপ এটি বন্ধ করবে না। এই উইন্ডোটি বন্ধ করুন এবং {holder}-এর সার্ভার বন্ধ করে ব্রেইনটি এখানে খুলতে আবার ব্রেইনটি খুলুন।"
 
@@ -5054,6 +5057,12 @@ msgstr "সেশন লোড করা যায়নি।"
 
 msgid "Couldn't load shared brains and pages."
 msgstr "শেয়ার করা ব্রেইন ও পৃষ্ঠা লোড করা যায়নি।"
+
+msgid "Couldn't load shared brains."
+msgstr "শেয়ার করা ব্রেইন লোড করা যায়নি।"
+
+msgid "Couldn't load shared pages."
+msgstr "শেয়ার করা পৃষ্ঠা লোড করা যায়নি।"
 
 msgid "Couldn't load skill pages. Try again or hide skill nodes."
 msgstr "স্কিলের পৃষ্ঠাগুলো লোড করা যায়নি। আবার চেষ্টা করুন অথবা স্কিল নোড লুকান।"
@@ -14047,6 +14056,9 @@ msgstr "আপনার ক্লাউড অ্যাকাউন্টে স
 msgid "Sign in with {0}"
 msgstr "{0} দিয়ে সাইন ইন করুন"
 
+msgid "Sign in with {email} to open the brain."
+msgstr "ব্রেইন খুলতে {email} দিয়ে সাইন ইন করুন।"
+
 msgid "Sign in with Google using your Google Workspace account at {domain}, then turn it on in Settings › Members."
 msgstr "{domain}-এর আপনার Google Workspace অ্যাকাউন্ট ব্যবহার করে Google দিয়ে সাইন ইন করুন, তারপর সেটিং › সদস্যরা থেকে এটি চালু করুন।"
 
@@ -14813,15 +14825,6 @@ msgstr "বার্ষিক বিলিংয়ে বদলান"
 
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "এই পৃষ্ঠাটি PDF হিসেবে রপ্তানি করতে দৃশ্য সম্পাদকে যান।"
-
-msgid "Switch to Viewer"
-msgstr "দর্শক হন"
-
-msgid "Switch to Viewer in {0}?"
-msgstr "{0}-এ দর্শক হবেন?"
-
-msgid "Switch to Viewer in another brain or upgrade to accept."
-msgstr "গ্রহণ করতে অন্য কোনো ব্রেইনে দর্শক হন বা প্ল্যান আপগ্রেড করুন।"
 
 msgid "Switch workspace"
 msgstr "ওয়ার্কস্পেস বদলান"
@@ -16740,6 +16743,9 @@ msgstr "{workspace}-এর এই আমন্ত্রণ বাতিল ক�
 msgid "This invitation to {workspace} was declined."
 msgstr "{workspace}-এর এই আমন্ত্রণ প্রত্যাখ্যান করা হয়েছে।"
 
+msgid "This invitation was already accepted"
+msgstr "এই আমন্ত্রণটি আগেই গ্রহণ করা হয়েছে"
+
 msgid "This invitation was canceled"
 msgstr "এই আমন্ত্রণ বাতিল করা হয়েছে"
 
@@ -17282,6 +17288,9 @@ msgstr "শিরোনাম"
 
 msgid "To"
 msgstr "নতুন পথ"
+
+msgid "To accept, leave another brain you edit as a guest, or upgrade your plan."
+msgstr "গ্রহণ করতে আপনি অতিথি হিসেবে সম্পাদনা করেন এমন অন্য কোনো ব্রেইন ছাড়ুন বা প্ল্যান আপগ্রেড করুন।"
 
 msgid "To change it, contact <0>{SUPPORT_EMAIL}</0>"
 msgstr "এটি পরিবর্তন করতে <0>{SUPPORT_EMAIL}</0>-এ যোগাযোগ করুন"
@@ -18387,14 +18396,14 @@ msgstr "আমরা এখন আপনাকে {name}-এ যোগ করত
 msgid "We could not add you to {workspace} right now. Try again in a moment."
 msgstr "আমরা এখন আপনাকে {workspace}-এ যোগ করতে পারিনি। একটু পরে আবার চেষ্টা করুন।"
 
-msgid "We could not check for files shared with you."
-msgstr "আপনার সাথে শেয়ার করা ফাইলগুলো আমরা যাচাই করতে পারিনি।"
-
 msgid "We could not check for invitations sent to you."
 msgstr "আপনাকে পাঠানো আমন্ত্রণগুলো আমরা যাচাই করতে পারিনি।"
 
 msgid "We could not check for workspaces you can join. Reload this page to check again before you create a new one."
 msgstr "আপনি কোন ওয়ার্কস্পেসে যোগ দিতে পারেন তা আমরা যাচাই করতে পারিনি। নতুন একটি তৈরি করার আগে আবার যাচাই করতে এই পেজটি রিলোড করুন।"
+
+msgid "We could not check what's shared with you."
+msgstr "আপনার সঙ্গে কী শেয়ার করা হয়েছে তা আমরা যাচাই করতে পারিনি।"
 
 msgid "We could not confirm your answer. It may have been saved. Reload the page to check before trying again."
 msgstr "আমরা আপনার উত্তর নিশ্চিত করতে পারিনি। এটি হয়তো সংরক্ষিত হয়েছে। আবার চেষ্টা করার আগে যাচাই করতে পেজটি রিলোড করুন।"
@@ -18740,9 +18749,6 @@ msgstr "আপনার ইতিমধ্যে একটি ব্যক্ত
 
 msgid "You and the cloud both changed this file"
 msgstr "আপনি এবং ক্লাউড দুজনেই এই ফাইলটি বদলেছেন"
-
-msgid "You and your agents will lose edit access."
-msgstr "আপনি ও আপনার এজেন্টরা সম্পাদনার অ্যাক্সেস হারাবেন।"
 
 msgid "You appear to be offline. Check your connection and try again."
 msgstr "মনে হচ্ছে আপনি অফলাইনে আছেন। আপনার সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।"

@@ -39,6 +39,7 @@ import { unreadableAnswerGuidance } from '@/lib/public-api-guidance';
 import { noteRetainedAssetUsage } from '@/lib/storage-usage-store';
 import { noteBrainStatusChanges } from './brain-status-telemetry';
 import { walkEveryPage } from './page-walk';
+import { accountQueryPrefix } from './query-client';
 import { isReopeningBrain, withoutReopeningBrains } from './reopening-brains';
 import { retryTransientOnceWhileOnline } from './resource-error';
 import type { AccountSession } from './session-actions';
@@ -577,6 +578,20 @@ export function myBrainAccessReadOptions(
   return queryOptions({
     queryKey: settingsKeys(accountId).myBrainAccess(brainId),
     queryFn: ({ signal }) => accountApi.brains.myAccess.get({ brainId }, { signal }),
+    networkMode: 'offlineFirst',
+    retry: retryTransientOnceWhileOnline,
+  });
+}
+
+export function sharedFilesReadOptions({ accountApi }: AccountClients, accountId: string) {
+  return queryOptions({
+    queryKey: [accountQueryPrefix(accountId), 'shared-files'] as const,
+    queryFn: async ({ signal }) => {
+      const { items } = await readAllPages(
+        paginate((input) => accountApi.me.sharedDocuments.list(input, { signal }), { limit: 50 }),
+      );
+      return { items };
+    },
     networkMode: 'offlineFirst',
     retry: retryTransientOnceWhileOnline,
   });

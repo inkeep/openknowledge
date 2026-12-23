@@ -1,7 +1,7 @@
 import { Trans } from '@lingui/react/macro';
 import { Link, useRouter } from '@tanstack/react-router';
 import { FileTextIcon } from 'lucide-react';
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import { BrainIcon } from '@/components/icons/BrainIcon';
 import { SidebarGroupContent, SidebarMenu, SidebarMenuItem } from '@/components/ui/base-sidebar';
 import {
@@ -10,8 +10,10 @@ import {
   ShellSidebarMenuButton,
   useShellSidebar,
 } from '@/components/ui/shell-sidebar';
+import { triggerOrArrivalHeading } from '@/settings/kit/arrival-focus';
 import { isPlainActivation, openSharedFile, switchToBrain } from './brain-switch';
 import { GuestBrainMenu } from './GuestBrainMenu';
+import { ShellLoadError } from './ShellLoadError';
 import { sharedFileHref, sharedFileTarget } from './shared-file-target';
 import { type GuestWorkspace, type SharedFile, useIsSharedFileOpen } from './shared-files';
 import { usePresentedRoute } from './use-shell-location';
@@ -19,7 +21,9 @@ import { usePresentedRoute } from './use-shell-location';
 export function ShellGuestBrains({
   accountId,
   guest,
+  retryBrains,
 }: {
+  retryBrains: (() => void) | null;
   accountId: string;
   guest: GuestWorkspace;
 }) {
@@ -27,47 +31,57 @@ export function ShellGuestBrains({
   const { railed } = useShellSidebar();
   const router = useRouter();
   const id = useId();
-  if (railed || !guest.brains.length) return null;
+  const label = useRef<HTMLDivElement>(null);
+  if (railed || (!guest.brains.length && !retryBrains)) return null;
   return (
     <ShellSidebarExpandedGroup>
-      <ShellSidebarGroupLabel id={id}>
+      <ShellSidebarGroupLabel ref={label} id={id} tabIndex={-1}>
         <Trans>Shared brains</Trans>
       </ShellSidebarGroupLabel>
       <SidebarGroupContent>
-        <SidebarMenu aria-labelledby={id}>
-          {guest.brains.map((brain) => (
-            <SidebarMenuItem key={brain.id}>
-              <ShellSidebarMenuButton
-                isActive={brainAlias === brain.alias}
-                render={
-                  <Link
-                    to="/$workspace/$brain/"
-                    params={{ workspace: guest.alias, brain: brain.alias }}
-                    onClick={(event) => {
-                      if (!isPlainActivation(event)) return;
-                      event.preventDefault();
-                      void switchToBrain(router, {
-                        workspace: guest.alias,
-                        brain: brain.alias,
-                        name: brain.name,
-                        focus: 'stay',
-                        refreshBrains: () => undefined,
-                      });
-                    }}
-                  />
-                }
-              >
-                <BrainIcon aria-hidden="true" />
-                <span className="truncate">{brain.name}</span>
-              </ShellSidebarMenuButton>
-              <GuestBrainMenu
-                accountId={accountId}
-                current={brainAlias === brain.alias}
-                brain={brain}
-              />
-            </SidebarMenuItem>
-          ))}
-        </SidebarMenu>
+        {retryBrains ? (
+          <ShellLoadError
+            className="px-2"
+            message={<Trans>Couldn't load shared brains.</Trans>}
+            onRetry={retryBrains}
+            onFocusedRetryLeave={() => (label.current ?? triggerOrArrivalHeading(null))?.focus()}
+          />
+        ) : (
+          <SidebarMenu aria-labelledby={id}>
+            {guest.brains.map((brain) => (
+              <SidebarMenuItem key={brain.id}>
+                <ShellSidebarMenuButton
+                  isActive={brainAlias === brain.alias}
+                  render={
+                    <Link
+                      to="/$workspace/$brain/"
+                      params={{ workspace: guest.alias, brain: brain.alias }}
+                      onClick={(event) => {
+                        if (!isPlainActivation(event)) return;
+                        event.preventDefault();
+                        void switchToBrain(router, {
+                          workspace: guest.alias,
+                          brain: brain.alias,
+                          name: brain.name,
+                          focus: 'stay',
+                          refreshBrains: () => undefined,
+                        });
+                      }}
+                    />
+                  }
+                >
+                  <BrainIcon aria-hidden="true" />
+                  <span className="truncate">{brain.name}</span>
+                </ShellSidebarMenuButton>
+                <GuestBrainMenu
+                  accountId={accountId}
+                  current={brainAlias === brain.alias}
+                  brain={brain}
+                />
+              </SidebarMenuItem>
+            ))}
+          </SidebarMenu>
+        )}
       </SidebarGroupContent>
     </ShellSidebarExpandedGroup>
   );

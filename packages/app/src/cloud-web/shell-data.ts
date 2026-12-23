@@ -3,7 +3,6 @@ import {
   classifyPublicApiError,
   createPublicApiClient,
   type PublicApiClient,
-  paginate,
   readArrivals,
   retryAfterMs,
 } from '@inkeep/openknowledge-core/public-api';
@@ -57,6 +56,7 @@ import {
   largestBrainsReadOptions,
   lastOpenedReadyBrainReadOptions,
   planOffersReadOptions,
+  sharedFilesReadOptions,
   workspaceBrainsReadOptions,
   workspaceListReadOptions,
   workspaceUsageReadOptions,
@@ -542,14 +542,6 @@ export function useSignedInAccount(): SignedInAccountRead {
   return profile;
 }
 
-const SHARED_FILES_PAGE_SIZE = 50;
-
-type SharedFilesPage = Awaited<ReturnType<PublicApiClient['me']['sharedDocuments']['list']>>;
-
-interface SharedFilesRead {
-  readonly items: SharedFilesPage['items'];
-}
-
 function datedAccountClient(accountId: string) {
   let dated: string | null = null;
   const { transport } = accountClients(accountId);
@@ -609,18 +601,7 @@ async function readTotalWithArrivals(accountId: string): Promise<number | undefi
   return query.state.data?.unreadTotal;
 }
 
-async function readSharedFiles(
-  accountApi: PublicApiClient,
-  signal: AbortSignal,
-): Promise<SharedFilesRead> {
-  const list = (input: Parameters<PublicApiClient['me']['sharedDocuments']['list']>[0]) =>
-    accountApi.me.sharedDocuments.list(input, { signal });
-  const items: SharedFilesRead['items'][number][] = [];
-  for await (const file of paginate(list, { limit: SHARED_FILES_PAGE_SIZE })) items.push(file);
-  return { items };
-}
-
-export function rereadSharedFiles(accountId: string): Promise<SharedFilesRead> {
+export function rereadSharedFiles(accountId: string) {
   const options = shellQueries(accountId).sharedFiles();
   void queryClient.invalidateQueries({ queryKey: options.queryKey });
   return readShellQuery(options);
@@ -654,13 +635,7 @@ export function shellQueries(accountId: string) {
     lastOpenedReadyBrain: (workspaceId: string) =>
       lastOpenedReadyBrainReadOptions({ accountApi }, { accountId, workspaceId }),
     discoveredBrains: () => discoveredBrainsReadOptions({ accountApi }, accountId),
-    sharedFiles: () =>
-      queryOptions({
-        queryKey: [accountQueryPrefix(accountId), 'shared-files'] as const,
-        networkMode: 'offlineFirst',
-        retry: retryTransientOnceWhileOnline,
-        queryFn: ({ signal }) => readSharedFiles(accountApi, signal),
-      }),
+    sharedFiles: () => sharedFilesReadOptions({ accountApi }, accountId),
     unreadCount: (workspaceId: string | null) =>
       unreadCountOptions(shellNotificationsSource(accountId), workspaceId),
     unreadCounts: (workspaceId: string | null) =>

@@ -460,7 +460,13 @@ function SignedInSidebar({
                   <SidebarMenuSkeleton showIcon />
                 </SidebarGroup>
               )}
-              {currentGuest && <ShellGuestBrains accountId={accountId} guest={currentGuest} />}
+              {guestAnswer.kind === 'guest' && (
+                <ShellGuestBrains
+                  accountId={accountId}
+                  guest={guestAnswer.workspace}
+                  retryBrains={guestAnswer.retryBrains}
+                />
+              )}
               <ShellSharedFileList files={sharedHere} guest={currentGuest !== null} />
             </SidebarContent>
             {workspaceChecklist === null ? null : (

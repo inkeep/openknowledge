@@ -920,6 +920,9 @@ msgstr "{hidden, plural, other {{name}님과 공유한 파일 #개 더 보기}}"
 msgid "{hidden, plural, one {Show # more file} other {Show # more files}}"
 msgstr "{hidden, plural, other {파일 #개 더 보기}}"
 
+msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
+msgstr "{hiddenPages, plural, other {접근이 제한된 페이지 #개 숨김}}"
+
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "{holder}이(가) 이 브레인을 서비스하고 있으므로 이 앱은 중지하지 않습니다. 이 창을 닫고 브레인을 다시 열면 {holder}의 서버를 중지하고 여기에서 브레인을 열 수 있습니다."
 
@@ -5054,6 +5057,12 @@ msgstr "세션을 불러오지 못했습니다."
 
 msgid "Couldn't load shared brains and pages."
 msgstr "공유된 브레인과 페이지를 불러올 수 없습니다."
+
+msgid "Couldn't load shared brains."
+msgstr "공유된 브레인을 불러올 수 없습니다."
+
+msgid "Couldn't load shared pages."
+msgstr "공유된 페이지를 불러올 수 없습니다."
 
 msgid "Couldn't load skill pages. Try again or hide skill nodes."
 msgstr "스킬 페이지를 불러오지 못했습니다. 다시 시도하거나 스킬 노드를 숨기세요."
@@ -14047,6 +14056,9 @@ msgstr "클라우드 계정에 로그인한 다음 다시 시도하세요."
 msgid "Sign in with {0}"
 msgstr "{0}으로 로그인"
 
+msgid "Sign in with {email} to open the brain."
+msgstr "브레인을 열려면 {email} 주소로 로그인하세요."
+
 msgid "Sign in with Google using your Google Workspace account at {domain}, then turn it on in Settings › Members."
 msgstr "{domain}의 Google Workspace 계정을 사용해 Google로 로그인한 후 설정 › 멤버에서 켜세요."
 
@@ -14813,15 +14825,6 @@ msgstr "연간으로 전환"
 
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "이 페이지를 PDF로 내보내려면 비주얼 편집기로 전환하세요."
-
-msgid "Switch to Viewer"
-msgstr "뷰어로 전환"
-
-msgid "Switch to Viewer in {0}?"
-msgstr "{0}에서 뷰어로 전환하시겠어요?"
-
-msgid "Switch to Viewer in another brain or upgrade to accept."
-msgstr "수락하려면 다른 브레인에서 뷰어로 전환하거나 요금제를 업그레이드하세요."
 
 msgid "Switch workspace"
 msgstr "워크스페이스 전환"
@@ -16740,6 +16743,9 @@ msgstr "{workspace}에 대한 이 초대가 취소되었습니다."
 msgid "This invitation to {workspace} was declined."
 msgstr "{workspace}에 대한 이 초대는 거절되었습니다."
 
+msgid "This invitation was already accepted"
+msgstr "이미 수락한 초대입니다"
+
 msgid "This invitation was canceled"
 msgstr "이 초대는 취소되었습니다"
 
@@ -17282,6 +17288,9 @@ msgstr "제목"
 
 msgid "To"
 msgstr "새 경로"
+
+msgid "To accept, leave another brain you edit as a guest, or upgrade your plan."
+msgstr "수락하려면 게스트로 편집하는 다른 브레인에서 나가거나 요금제를 업그레이드하세요."
 
 msgid "To change it, contact <0>{SUPPORT_EMAIL}</0>"
 msgstr "변경하려면 <0>{SUPPORT_EMAIL}</0>으로 문의하세요"
@@ -18387,14 +18396,14 @@ msgstr "지금은 {name}에 추가할 수 없습니다. 잠시 후 다시 시도
 msgid "We could not add you to {workspace} right now. Try again in a moment."
 msgstr "지금은 {workspace}에 추가할 수 없습니다. 잠시 후 다시 시도하세요."
 
-msgid "We could not check for files shared with you."
-msgstr "공유받은 파일을 확인하지 못했습니다."
-
 msgid "We could not check for invitations sent to you."
 msgstr "받은 초대를 확인하지 못했습니다."
 
 msgid "We could not check for workspaces you can join. Reload this page to check again before you create a new one."
 msgstr "참여할 수 있는 워크스페이스를 확인하지 못했습니다. 새로 만들기 전에 이 페이지를 새로고침하여 다시 확인하세요."
+
+msgid "We could not check what's shared with you."
+msgstr "공유받은 항목을 확인할 수 없습니다."
 
 msgid "We could not confirm your answer. It may have been saved. Reload the page to check before trying again."
 msgstr "응답을 확인하지 못했습니다. 저장되었을 수도 있습니다. 다시 시도하기 전에 페이지를 새로고침하여 확인하세요."
@@ -18740,9 +18749,6 @@ msgstr "이미 개인 워크스페이스가 있습니다."
 
 msgid "You and the cloud both changed this file"
 msgstr "사용자와 클라우드가 모두 이 파일을 변경했습니다"
-
-msgid "You and your agents will lose edit access."
-msgstr "나와 내 에이전트가 편집 권한을 잃게 됩니다."
 
 msgid "You appear to be offline. Check your connection and try again."
 msgstr "오프라인 상태인 것 같습니다. 연결 상태를 확인하고 다시 시도하세요."

@@ -38,7 +38,8 @@ import type { FileAccess } from './file-access';
 import { ShellFrame } from './ShellFrame';
 import { ShellTopBar, type ShellTopBarSlotSetters } from './ShellTopBar';
 import { ShellWorkspaceBell } from './ShellWorkspaceBell';
-import { readSignedInAccount, shellQueries } from './shell-data';
+import { shellQueries } from './shell-data';
+import { NORTHWIND_SHARED_FILE } from './workspace-join.test-helper';
 
 const ACME = { workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' };
 const DOCS = { workspaceId: 'ws_docs', name: 'Docs', alias: 'docs' };
@@ -116,9 +117,9 @@ const NO_SLOTS: ShellTopBarSlotSetters = {
   paneSlot: () => undefined,
 };
 
-function renderTopBarWithSharedFileAt(path: string) {
+function renderTopBarWithSharedFileAt(path: string, options: SettingsApiOptions = {}) {
   api = installNotificationsApi();
-  installed = installSettingsApi({ workspaces: [ACME], brains: [ROADMAP] });
+  installed = installSettingsApi({ workspaces: [ACME], brains: [ROADMAP], ...options });
   const root = createRootRoute({ component: Outlet });
   const topBar = () => (
     <ShellSidebarProvider>
@@ -400,6 +401,7 @@ test('a guest opens the named brain from a role change without workspace details
   const link = await within(await screen.findByTestId('inbox-popover')).findByRole('link', {
     name: /Alex changed your role in Roadmap/,
   });
+  expect(link.textContent?.match(/Roadmap/g)).toHaveLength(1);
   expect(link.getAttribute('href')).toMatch(/^\/acme\/roadmap/);
   await userEvent.click(link);
   await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/acme\/roadmap/));
@@ -446,12 +448,18 @@ describe('the top bar while only a shared file is open', () => {
     await waitFor(() => expect(bellLabel()).toBe('Inbox (2 unread)'));
   });
 
-  test('a guest in the workspace gets no bell', async () => {
-    renderTopBarWithSharedFileAt('/globex/private#/launch-plan');
-    await readSignedInAccount();
-    await queryClient.fetchQuery(shellQueries(SETTINGS_API_ACCOUNT.id).workspaces());
-    await screen.findByRole('button', { name: 'Resources' });
-    expect(screen.queryByTestId('notification-bell')).toBeNull();
+  test('a page-only Guest can answer a pending brain invitation from the bell', async () => {
+    renderTopBarWithSharedFileAt('/northwind/private#/launch-plan', {
+      workspaces: [],
+      brains: [],
+      sharedFilePages: [[NORTHWIND_SHARED_FILE]],
+      brainInvitationsForYou: [brainInvitationForYou()],
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Inbox (1 unread)' }));
+    const panel = within(screen.getByTestId('inbox-popover'));
+    expect(await panel.findByRole('button', { name: 'Accept' })).toHaveAccessibleDescription(
+      /invited you to Design/,
+    );
   });
 });
 

@@ -5,12 +5,12 @@ import type {
 import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import { isHiddenPath } from '@inkeep/openknowledge-core/util/doc-name';
 import { brainDirectoryScope as currentMentionScope } from '@/lib/brain-directory-scope';
+import { isBrainGuest } from '@/lib/brain-guest';
 import { getBrainScopeSignal, getShownBrain, registerBrainScopeReset } from '@/lib/brain-scope';
 import { isResourceFresh, loadResource, readResource, removeResource } from '@/lib/data/resource';
 import {
   candidatesWithWorkspaceAccess,
   currentMentionPeople,
-  guestMentions,
   needsWorkspaceCandidates,
   workspaceMentionIds,
 } from '@/lib/data/resources/mention-people';
@@ -228,7 +228,7 @@ export function lookupWorkspaceMember(
   userId: string,
 ): Promise<CommentMentionPerson | null | undefined> {
   const shown = getShownBrain();
-  if (shown?.kind !== 'cloud' || guestMentions()) return Promise.resolve(undefined);
+  if (shown?.kind !== 'cloud' || isBrainGuest()) return Promise.resolve(undefined);
   const key = `${currentMentionScope()}:${userId}`;
   const inFlight = workspaceMemberLookups.get(key);
   if (inFlight !== undefined) return inFlight;

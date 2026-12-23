@@ -8,13 +8,10 @@ import {
   classifyPublicApiError,
   PAGE_LIMIT_MAX,
   paginate,
-  readBrainCapabilities,
-  whyNot,
 } from '@inkeep/openknowledge-core/public-api';
 import { t } from '@lingui/core/macro';
 import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
-import { presentedBrainAccessAt } from '@/cloud-web/file-access';
 import {
   commentsAvailabilityKnown,
   commentsAvailable,
@@ -22,13 +19,12 @@ import {
 } from '@/comments/provider';
 import {
   brainCapabilities,
-  getBrowserBrainPrincipalReply,
   isCloudHost,
   publicApiBrainId,
   subscribeBrowserBrain,
 } from '@/lib/brain-capabilities';
 import { subscribeBrainDirectoryScope } from '@/lib/brain-directory-scope';
-import { getBrainScope } from '@/lib/brain-scope';
+import { isBrainGuest } from '@/lib/brain-guest';
 import { connectLocalApi } from '@/lib/local-api-client';
 import {
   presentedPendingBrain,
@@ -149,19 +145,6 @@ export function knownMentionCandidates(
   ].sort(byNameThenId);
 }
 
-export function guestMentions() {
-  const path = getBrainScope().brainPath;
-  const entry = path === null ? null : presentedBrainAccessAt(path);
-  if (entry?.kind === 'member' && entry.brain.workspaceStanding === 'guest') return true;
-  const principal = getBrowserBrainPrincipalReply();
-  return (
-    principal !== null &&
-    whyNot(readBrainCapabilities(principal.capabilities), 'share').includes(
-      'workspace_membership_required',
-    )
-  );
-}
-
 export async function readGuestMentions(
   accountApi: Parameters<typeof readEveryoneWithBrainAccess>[0]['accountApi'],
   brainId: string,
@@ -278,7 +261,7 @@ export const mentionPeople = defineResource({
   name: 'mention-people',
   version: 4,
   scope: 'project',
-  available: () => mentionPeopleAvailable() && !guestMentions(),
+  available: () => mentionPeopleAvailable() && !isBrainGuest(),
   fresh: MENTION_PEOPLE_REVALIDATE_MS,
   keepInMemory: Number.POSITIVE_INFINITY,
   fetch: async (context) =>
@@ -299,13 +282,13 @@ const directMentions = defineResource({
   name: 'guest-mention-people',
   version: 1,
   scope: 'project',
-  available: () => mentionPeopleAvailable() && guestMentions(),
+  available: () => mentionPeopleAvailable() && isBrainGuest(),
   fresh: MENTION_PEOPLE_REVALIDATE_MS,
   fetch: (context) => cloudDirectory(context, 'brains.mentionCandidates.list', readGuestMentions),
 });
 
 export function currentMentionPeople() {
-  return guestMentions() ? directMentions : mentionPeople;
+  return isBrainGuest() ? directMentions : mentionPeople;
 }
 
 export function useCurrentMentionPeople() {
@@ -316,7 +299,7 @@ export const workspaceMentionIds = defineResource({
   name: 'workspace-mention-ids',
   version: 1,
   scope: 'project',
-  available: () => mentionPeopleAvailable() && !guestMentions(),
+  available: () => mentionPeopleAvailable() && !isBrainGuest(),
   fresh: MENTION_PEOPLE_REVALIDATE_MS,
   keepInMemory: Number.POSITIVE_INFINITY,
   fetch: async (context) =>

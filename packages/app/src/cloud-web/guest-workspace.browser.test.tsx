@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
-import { afterEach, assert, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BannerToaster, closeBannerToasts } from '@/components/header-banner-toast.test-helper';
 import { queryClient } from '@/lib/data/query-client';
@@ -125,7 +125,7 @@ describe('guest workspaces', () => {
       },
     });
   }
-  test('a read-only Guest Editor can switch to Viewer and leave with fresh terms, keeping a shared page', async () => {
+  test('a Guest Editor leaves a read-only brain with fresh terms, keeping a shared page', async () => {
     renderWithI18n(<BannerToaster />);
     const shell = guestEditor(true);
     await userEvent.click(
@@ -138,28 +138,18 @@ describe('guest workspaces', () => {
     expect(screen.queryByRole('link', { name: 'Brain settings' })).toBeNull();
     trigger.focus();
     await userEvent.keyboard('{Enter}');
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Switch to Viewer' }));
-    const confirm = await screen.findByRole('alertdialog', {
-      name: 'Switch to Viewer in Spring launch?',
-    });
-    await Promise.all(
-      confirm.getAnimations({ subtree: true }).map((animation) => animation.finished),
-    );
-    expect((await axe.run(confirm)).violations).toEqual([]);
-    await userEvent.click(within(confirm).getByRole('button', { name: 'Switch to Viewer' }));
-    await expect
-      .poll(() => shell.fake.requests.find((r) => r.operation === 'brains.myAccess.update')?.body)
-      .toEqual({ role: 'viewer', ifMatch: expect.any(String) });
-    await expect.poll(() => confirm.isConnected).toBe(false);
-    await expect.poll(() => document.activeElement === trigger).toBe(true);
-    await userEvent.click(trigger);
-    await screen.findByText(/My access.*Viewer/);
-    expect(screen.queryByRole('menuitem', { name: 'Switch to Viewer' })).toBeNull();
+    await screen.findByText(/My access.*Editor/);
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Leave brain' }));
     const leave = await screen.findByRole('alertdialog', { name: 'Leave Spring launch?' });
     expect(leave).not.toHaveAccessibleDescription();
+    await Promise.all(
+      leave.getAnimations({ subtree: true }).map((animation) => animation.finished),
+    );
+    expect((await axe.run(leave)).violations).toEqual([]);
     await userEvent.click(within(leave).getByRole('button', { name: 'Leave brain' }));
     await shell.shownAt('/review-crew');
+    await screen.findByRole('dialog', { name: 'You left Spring launch' });
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
     expect(shell.fake.requests.find((r) => r.operation === 'brains.leave')?.body).toEqual({
       ifMatch: expect.any(String),
     });
@@ -226,6 +216,7 @@ describe('guest workspaces', () => {
       }
       await leaveSpringLaunch();
       await shell.shownAt(destination);
+      await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
     },
   );
   test.each([
@@ -285,6 +276,75 @@ describe('guest workspaces', () => {
     await expect.poll(() => queryClient.isFetching()).toBe(0);
     expect(shell.router.state.location.pathname).toBe('/~/account');
   });
+  test('leaving the only listed brain stays in the workspace while its shared pages cannot be read', async () => {
+    const outline = sharedFile('Outline');
+    const shell = renderCloudWebAt(
+      '/review-crew',
+      {
+        ...memberOfAcmeSharedWith([outline]),
+        brains: [springLaunch],
+      },
+      undefined,
+      (fake) => fake.failEvery('me.sharedDocuments.list', { status: 403 }),
+    );
+    await leaveSpringLaunch();
+    await screen.findByText("Couldn't load shared brains and pages.");
+    await expect.poll(() => queryClient.isMutating() + queryClient.isFetching()).toBe(0);
+    expect(shell.router.state.location.pathname).toBe('/review-crew');
+  });
+
+  test.each(['/acme', '/review-crew/brand/'])(
+    'a leave that finishes after you went to %s keeps you there and says it worked',
+    async (elsewhere) => {
+      renderWithI18n(<BannerToaster />);
+      const shell = renderCloudWebAt('/review-crew/launch/', {
+        workspaces: [ACME],
+        brains: [springLaunch, brandGuide],
+      });
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Workspace sidebar', expanded: false }),
+      );
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'My access to Spring launch' }),
+      );
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Leave brain' }));
+      const dialog = await screen.findByRole('alertdialog', { name: 'Leave Spring launch?' });
+      const leave = shell.fake.hold('brains.leave');
+      onTestFinished(() => leave.release());
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Leave brain' }));
+      await leave.reached;
+      await act(() => shell.router.navigate({ href: elsewhere }));
+      await shell.shownAt(elsewhere);
+      const visited: string[] = [];
+      onTestFinished(
+        shell.router.subscribe('onBeforeNavigate', ({ toLocation }) => {
+          visited.push(toLocation.pathname);
+        }),
+      );
+
+      leave.release();
+
+      await screen.findByRole('dialog', { name: 'You left Spring launch' });
+      await expect.poll(() => queryClient.isMutating() + queryClient.isFetching()).toBe(0);
+      expect(visited).toEqual([]);
+      expect(shell.router.state.location.pathname).toBe(elsewhere);
+    },
+  );
+
+  test('retrying shared brains from the sidebar keeps focus when only pages are shared', async () => {
+    const shell = renderCloudWebAt(
+      '/review-crew',
+      memberOfAcmeSharedWith([sharedFile('Outline')]),
+      undefined,
+      (fake) => fake.failNext('brains.discover', { status: 403 }),
+    );
+    const retry = page.getByRole('navigation').getByRole('button', { name: 'Try again' });
+    await retry.click();
+    await expect.element(retry).not.toBeInTheDocument();
+    expect(shell.fake.requests.filter((r) => r.operation === 'brains.discover')).toHaveLength(2);
+    await expect.element(page.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
+
   test('a Guest Editor can restore trash without People, Audience or permanent delete', async () => {
     const shell = guestEditor(false);
     await act(() => shell.router.navigate({ href: '/review-crew/launch/?settings=trash' }));
@@ -367,6 +427,37 @@ describe('guest workspaces', () => {
       ),
     ).toEqual([]);
   });
+
+  test.each([
+    ['editor', true, 'Editor', true],
+    ['viewer', true, 'Viewer', false],
+    ['editor', false, 'Editor', false],
+  ] as const)(
+    'Guest Home explains read-only access for %s when read-only is %s',
+    async (role, readOnly, badge, showsNotice) => {
+      const shell = renderCloudWebAt('/review-crew', {
+        workspaces: [],
+        brains: [
+          {
+            brainId: '11111111-2222-4333-8444-555555555555',
+            workspaceId: REVIEW_CREW.workspaceId,
+            guestWorkspace: { ...REVIEW_CREW, readOnly },
+            alias: 'launch',
+            name: 'Spring launch',
+            role,
+          },
+        ],
+      });
+      await shell.shownAt('/review-crew');
+      const section = await screen.findByRole('region', { name: 'Shared brains' });
+      expect(within(section).getByText(badge)).toBeVisible();
+      const notice = screen.queryByText(
+        'This workspace is read-only. Contact the workspace owner.',
+      );
+      if (showsNotice) expect(notice).toBeVisible();
+      else expect(notice).toBeNull();
+    },
+  );
 
   test('a mixed guest Home keeps both roles and loses its switcher entry with the final grant', async () => {
     const launchId = '11111111-2222-4333-8444-555555555555';
@@ -468,9 +559,30 @@ describe('guest workspaces', () => {
         const queryKey = settingsKeys(SETTINGS_API_ACCOUNT.id).discoveredBrains();
         await expect.poll(() => queryClient.getQueryState(queryKey)?.status).toBe('error');
         expect(section.element().textContent).not.toMatch(/Viewer|Editor/);
-        await queryClient.refetchQueries({ queryKey });
-        await expect.element(section.getByText('Editor')).toBeVisible();
       }
+      const missing = page.getByRole('region', {
+        name: operation === 'brains.discover' ? 'Shared brains' : 'Shared pages',
+      });
+      const retry = missing.getByRole('button', { name: 'Try again' });
+      await expect.element(retry).toBeVisible();
+      const reread = shell.fake.hold(operation, { phase: 'answer' });
+      onTestFinished(() => reread.release());
+      await retry.click();
+      await reread.reached;
+      await expect.element(retry).toHaveFocus();
+      await expect.element(section.getByRole('link', { name: link })).toBeVisible();
+      reread.release();
+      await expect
+        .element(
+          missing.getByRole('link', {
+            name: operation === 'brains.discover' ? 'Spring launch' : 'Outline',
+          }),
+        )
+        .toBeVisible();
+      await expect.element(page.getByRole('heading', { level: 1 })).toHaveFocus();
+      await expect.element(section.getByRole('link', { name: link })).toBeVisible();
+      if (operation === 'brains.discover')
+        await expect.element(section.getByText('Editor')).toBeVisible();
     },
   );
 
@@ -698,6 +810,37 @@ describe('same-named workspaces in the switcher', () => {
 });
 
 describe('reading Shared with you', () => {
+  test('a member who returns to Home sees the pages an earlier read could not load', async () => {
+    let stopFailing: (() => void) | undefined;
+    const shell = renderCloudWebAt(
+      '/acme',
+      memberOfAcmeSharedWith([{ ...sharedFile('Outline', ACME), workspaceStanding: 'member' }]),
+      undefined,
+      (fake) => {
+        stopFailing = fake.failEvery('me.sharedDocuments.list', { status: 403 });
+      },
+    );
+    await shell.shownAt('/acme');
+    await expect
+      .poll(
+        () =>
+          queryClient
+            .getQueryCache()
+            .find({ predicate: ({ queryKey }) => queryKey.includes('shared-files') })?.state.status,
+      )
+      .toBe('error');
+    await act(() => shell.router.navigate({ href: '/~/account/profile' }));
+    await shell.shownAt('/~/account/profile');
+    assert(stopFailing, 'the shared pages read is failing');
+    stopFailing();
+
+    await act(() => shell.router.navigate({ href: '/acme' }));
+
+    await shell.shownAt('/acme');
+    const shared = await screen.findByRole('region', { name: 'Shared with you' });
+    expect(within(shared).getByRole('link', { name: 'Outline' })).toBeVisible();
+  });
+
   test('a reread reads every page again and shows a file shared on a later page', async () => {
     const shell = renderCloudWebAt('/review-crew', {
       ...memberOfAcmeSharedWith([sharedFile('pricing-faq')], [sharedFile('welcome-guide')]),

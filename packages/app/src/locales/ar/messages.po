@@ -920,6 +920,9 @@ msgstr "{hidden, plural, zero {عرض # ملف إضافي تمت مشاركته 
 msgid "{hidden, plural, one {Show # more file} other {Show # more files}}"
 msgstr "{hidden, plural, zero {عرض # ملف إضافي} one {عرض # ملف إضافي} two {عرض # ملفين إضافيين} few {عرض # ملفات إضافية} many {عرض # ملفًا إضافيًا} other {عرض # ملف إضافي}}"
 
+msgid "{hiddenPages, plural, one {# restricted page hidden} other {# restricted pages hidden}}"
+msgstr "{hiddenPages, plural, zero {عدد الصفحات المقيّدة المخفية هو #} one {عدد الصفحات المقيّدة المخفية هو #} two {عدد الصفحات المقيّدة المخفية هو #} few {عدد الصفحات المقيّدة المخفية هو #} many {عدد الصفحات المقيّدة المخفية هو #} other {عدد الصفحات المقيّدة المخفية هو #}}"
+
 msgid "{holder} is serving this brain, so this app won't stop it. Close this window and open the brain again to stop {holder}'s server and open the brain here."
 msgstr "{holder} يخدم هذا الدماغ، لذا لن يوقفه هذا التطبيق. أغلق هذه النافذة وافتح الدماغ مرة أخرى لإيقاف خادم {holder} وفتح الدماغ هنا."
 
@@ -5054,6 +5057,12 @@ msgstr "تعذّر تحميل الجلسات."
 
 msgid "Couldn't load shared brains and pages."
 msgstr "تعذّر تحميل الأدمغة والصفحات المشاركة."
+
+msgid "Couldn't load shared brains."
+msgstr "تعذّر تحميل الأدمغة المشتركة."
+
+msgid "Couldn't load shared pages."
+msgstr "تعذّر تحميل الصفحات المشتركة."
 
 msgid "Couldn't load skill pages. Try again or hide skill nodes."
 msgstr "تعذّر تحميل صفحات المهارات. أعد المحاولة أو أخفِ عقد المهارات."
@@ -14047,6 +14056,9 @@ msgstr "سجّل الدخول إلى حسابك السحابي، ثم أعد ا�
 msgid "Sign in with {0}"
 msgstr "تسجيل الدخول باستخدام {0}"
 
+msgid "Sign in with {email} to open the brain."
+msgstr "سجّل الدخول باستخدام {email} لفتح الدماغ."
+
 msgid "Sign in with Google using your Google Workspace account at {domain}, then turn it on in Settings › Members."
 msgstr "سجّل الدخول باستخدام Google بحساب Google Workspace الخاص بك على {domain}، ثم فعّل ذلك من الإعدادات › الأعضاء."
 
@@ -14813,15 +14825,6 @@ msgstr "التحويل إلى الفوترة السنوية"
 
 msgid "Switch to the visual editor to export this page as a PDF."
 msgstr "انتقل إلى المحرر المرئي لتصدير هذه الصفحة بصيغة PDF."
-
-msgid "Switch to Viewer"
-msgstr "التبديل إلى دور قارئ"
-
-msgid "Switch to Viewer in {0}?"
-msgstr "هل تريد التبديل إلى دور قارئ في {0}؟"
-
-msgid "Switch to Viewer in another brain or upgrade to accept."
-msgstr "للقبول، بدّل دورك إلى قارئ في دماغ آخر أو رقِّ خطتك."
 
 msgid "Switch workspace"
 msgstr "تبديل مساحة العمل"
@@ -16740,6 +16743,9 @@ msgstr "أُلغيت هذه الدعوة إلى {workspace}."
 msgid "This invitation to {workspace} was declined."
 msgstr "رُفضت هذه الدعوة إلى {workspace}."
 
+msgid "This invitation was already accepted"
+msgstr "سبق قبول هذه الدعوة"
+
 msgid "This invitation was canceled"
 msgstr "أُلغيت هذه الدعوة"
 
@@ -17282,6 +17288,9 @@ msgstr "العنوان"
 
 msgid "To"
 msgstr "إلى"
+
+msgid "To accept, leave another brain you edit as a guest, or upgrade your plan."
+msgstr "للقبول، غادر دماغًا آخر تعدّله كضيف أو رقِّ خطتك."
 
 msgid "To change it, contact <0>{SUPPORT_EMAIL}</0>"
 msgstr "لتغييره، تواصل مع <0>{SUPPORT_EMAIL}</0>"
@@ -18387,14 +18396,14 @@ msgstr "تعذّر علينا إضافتك إلى {name} الآن. حاول مر
 msgid "We could not add you to {workspace} right now. Try again in a moment."
 msgstr "تعذّر علينا إضافتك إلى {workspace} الآن. حاول مرة أخرى بعد قليل."
 
-msgid "We could not check for files shared with you."
-msgstr "تعذر علينا التحقق من الملفات التي تمت مشاركتها معك."
-
 msgid "We could not check for invitations sent to you."
 msgstr "تعذر علينا التحقق من الدعوات المرسلة إليك."
 
 msgid "We could not check for workspaces you can join. Reload this page to check again before you create a new one."
 msgstr "تعذّر علينا التحقق من مساحات العمل التي يمكنك الانضمام إليها. أعد تحميل هذه الصفحة للتحقق مجددًا قبل إنشاء مساحة جديدة."
+
+msgid "We could not check what's shared with you."
+msgstr "تعذّر علينا التحقق مما تمت مشاركته معك."
 
 msgid "We could not confirm your answer. It may have been saved. Reload the page to check before trying again."
 msgstr "تعذّر علينا تأكيد ردك. ربما تم حفظه. أعد تحميل الصفحة للتحقق قبل المحاولة مرة أخرى."
@@ -18740,9 +18749,6 @@ msgstr "لديك مساحة عمل شخصية بالفعل."
 
 msgid "You and the cloud both changed this file"
 msgstr "عدّلت أنت والسحابة كلاكما هذا الملف"
-
-msgid "You and your agents will lose edit access."
-msgstr "ستفقد أنت ووكلاؤك صلاحية التحرير."
 
 msgid "You appear to be offline. Check your connection and try again."
 msgstr "يبدو أنك غير متصل بالإنترنت. تحقّق من اتصالك وأعد المحاولة."
