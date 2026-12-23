@@ -1,3 +1,4 @@
+import { formatDocumentVersion } from '@inkeep/openknowledge-core';
 import type { FolderSyncGuardResource } from '@inkeep/openknowledge-core/public-api';
 import { foldCatalogName } from '../storage/asset-naming-policy.ts';
 import type {
@@ -6,7 +7,7 @@ import type {
   FolderSyncPathObservation,
 } from '../storage/folder-sync-store.ts';
 import { folderSyncDigest } from './digest.ts';
-import { encodeFolderSyncVersion } from './item-version.ts';
+import { decodeFolderSyncVersion, encodeFolderSyncVersion } from './item-version.ts';
 
 export type FolderSyncParentResource = Extract<
   FolderSyncGuardResource,
@@ -23,6 +24,13 @@ export function documentVersion(brainId: string, observed: FolderSyncDocumentObs
     pathRevision: observed.pathRevision,
     deleted: observed.deleted,
   });
+}
+
+export function listedDocumentVersion(brainId: string, version: string): string | undefined {
+  const fields = decodeFolderSyncVersion(version, brainId);
+  return fields?.resource === 'document' && !fields.deleted
+    ? formatDocumentVersion(fields.epoch, fields.seq)
+    : undefined;
 }
 
 export function assetVersion(brainId: string, observed: FolderSyncAssetObservation): string {

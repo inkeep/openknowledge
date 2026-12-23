@@ -80,7 +80,11 @@ interface InitialPage {
 }
 
 export type InitialCreateResult =
-  | { readonly kind: 'created'; readonly itemId: string }
+  | {
+      readonly kind: 'created';
+      readonly itemId: string;
+      readonly documentVersion?: string;
+    }
   | { readonly kind: 'exists' }
   | { readonly kind: 'retry' }
   | { readonly kind: 'failed'; readonly error: unknown };
@@ -411,6 +415,7 @@ export class FolderSyncDocuments {
     });
     if (candidates.length === 0) return results;
     const byId = new Map<string, InitialPage>();
+    const documentVersions = new Map<string, string>();
     const pageFor = (id: string) => {
       const page = byId.get(id);
       if (page === undefined) throw new Error('Missing page for a registered create operation');
@@ -474,6 +479,10 @@ export class FolderSyncDocuments {
             }
             return { kind: 'content', content: { kind: 'document', source: page.source } };
           },
+          settled: async (op, { result }) => {
+            if (result.documentVersion !== undefined)
+              documentVersions.set(op.operationId, result.documentVersion);
+          },
           acceptOutcome: (op, settle, refusal) => {
             const page = pageFor(op.operationId);
             const { relPath } = page;
@@ -487,7 +496,12 @@ export class FolderSyncDocuments {
                 results.set(relPath, { kind: 'failed', error });
                 throw error;
               }
-              results.set(relPath, { kind: 'created', itemId });
+              const documentVersion = documentVersions.get(op.operationId);
+              results.set(relPath, {
+                kind: 'created',
+                itemId,
+                ...(documentVersion !== undefined && { documentVersion }),
+              });
             } else if (refusal !== null) results.set(relPath, createRefusal(relPath, refusal));
             else if (relPath === active)
               notCommitted = op.remote === 'refused' || op.remote === 'unsent';

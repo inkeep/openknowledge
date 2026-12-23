@@ -154,6 +154,37 @@ describe('folder sync values spelled before the snake_case rename', () => {
     );
   });
 
+  test('a receipt naming its document version digests and is stored as released builds read it, without that field', async () => {
+    const result = { state: 'present' as const, path: 'a.md', version: 'v1' };
+    const receipt = (extra: { documentVersion?: string }) => ({
+      item: { kind: 'document' as const, itemId: ITEM },
+      result: { ...result, ...extra },
+      produced: [],
+      commitId: 'commit',
+    });
+    const summary = (extra: { documentVersion?: string }) => ({
+      batchId: BATCH,
+      bindingId: BINDING,
+      incarnationId: INCARNATION,
+      sequence: 1,
+      manifestHash: DIGEST,
+      operations: [
+        {
+          operationId: 'create',
+          operationHash: DIGEST,
+          state: 'applied' as const,
+          receipt: receipt(extra),
+        },
+      ],
+    });
+    const documentVersion = 'c188d82a-b809-4a2f-a6b8-aed11a430396.1';
+
+    expect(await folderSyncSummaryDigest(summary({ documentVersion }))).toBe(
+      releasedDigest({ protocol: 1, summary: summary({}) }),
+    );
+    expect(earlierSpelledFolderSyncReceipt(receipt({ documentVersion }))).toEqual(receipt({}));
+  });
+
   test('values stored for builds that read only the launch spellings take those spellings, at their declared fields only', () => {
     expect(earlierSpelledFolderSyncOperation(publishedRename)).toEqual(earlierRename);
     expect(earlierSpelledFolderSyncOperation(earlierRename)).toEqual(earlierRename);

@@ -275,6 +275,21 @@ test('receipts also identify links and folders, but item guards accept only docu
       kind === 'document' || kind === 'asset',
     );
   }
+  const documentItem = { kind: 'document' as const, itemId: resourceIdFromUuid('document', ITEM) };
+  expect(
+    FolderSyncReceiptSchema.parse({
+      ...receipt,
+      item: documentItem,
+      result: { ...receipt.result, documentVersion: 'c188d82a-b809-4a2f-a6b8-aed11a430396.1' },
+    }).result.documentVersion,
+  ).toBe('c188d82a-b809-4a2f-a6b8-aed11a430396.1');
+  expect(
+    FolderSyncReceiptSchema.safeParse({
+      ...receipt,
+      item: documentItem,
+      result: { ...receipt.result, documentVersion: 'not-an-epoch-seq' },
+    }).success,
+  ).toBe(false);
 });
 
 test('a staging batch reads as staging even when a newer server adds the fields of an executable batch', () => {

@@ -116,7 +116,10 @@ export function earlierSpelledFolderSyncOperation(operation: unknown): unknown {
 }
 
 export function earlierSpelledFolderSyncReceipt(receipt: unknown): unknown {
-  return spelledReceipt(receipt, TO_LAUNCH);
+  const spelled = spelledReceipt(receipt, TO_LAUNCH);
+  if (!isRecord(spelled) || !isRecord(spelled.result)) return spelled;
+  const { documentVersion: _unknownToEarlierBuilds, ...result } = spelled.result;
+  return { ...spelled, result };
 }
 
 export type StoredAssetDigest =
@@ -134,7 +137,7 @@ export function earlierSpelledFolderSyncSummary(summary: FolderSyncTerminalSumma
     ...summary,
     operations: summary.operations.map((outcome) =>
       outcome.state === 'applied'
-        ? { ...outcome, receipt: spelledReceipt(outcome.receipt, TO_LAUNCH) }
+        ? { ...outcome, receipt: earlierSpelledFolderSyncReceipt(outcome.receipt) }
         : outcome,
     ),
   };

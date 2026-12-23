@@ -3542,6 +3542,28 @@ describe('the folder sync session on the final wire contract', () => {
     expect(session.journal.unacknowledged()).toEqual([]);
   });
 
+  test('createInitial passes on the document version of the receipts that name one', async () => {
+    groupedCreates();
+    const documentVersion = 'c188d82a-b809-4a2f-a6b8-aed11a430396.1';
+    const pages = initialPages('named.md', 'omitted.md');
+    const realOutcome = cloud.outcome.bind(cloud);
+    vi.spyOn(cloud, 'outcome').mockImplementation((batch, operation) => {
+      const base = realOutcome(batch, operation);
+      if (base.kind !== 'applied' || operation.kind !== 'document_create') return base;
+      if (operation.path !== 'named.md') return base;
+      const { receipt } = base;
+      const result = { ...receipt.result, state: 'present' as const, documentVersion };
+      return { ...base, receipt: { ...receipt, result } };
+    });
+
+    const outcomes = await new FolderSyncDocuments(session, silent).createInitial(pages);
+
+    const itemId = expect.any(String);
+    expect(outcomes.get('named.md')).toEqual({ kind: 'created', itemId, documentVersion });
+    expect(outcomes.get('omitted.md')).toEqual({ kind: 'created', itemId });
+    expect(session.journal.unacknowledged()).toEqual([]);
+  });
+
   async function publishGroup(names: string[]) {
     vi.spyOn(session.api, 'snapshot').mockResolvedValue({
       entries: names.map((name, i) => absentAt(i, name)),

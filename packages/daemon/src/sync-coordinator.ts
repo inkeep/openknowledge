@@ -10617,7 +10617,7 @@ export class SyncCoordinator {
             this.#saveCreatedPage(key, relPath, operation, null);
           onCreated?.();
           if (grouped?.result.kind === 'created') {
-            await this.#settleStoredPage(key, target, content);
+            await this.#settleStoredPage(key, target, content, grouped.result.documentVersion);
             this.#emit({ kind: 'created', documentPath, relPath });
             this.#emit({ kind: 'pushed', documentPath, relPath });
             this.#emit({ kind: 'acked', documentPath, relPath });
@@ -10765,7 +10765,12 @@ export class SyncCoordinator {
     });
   }
 
-  async #settleStoredPage(key: DocKey, target: AdmittedTarget, source: string): Promise<void> {
+  async #settleStoredPage(
+    key: DocKey,
+    target: AdmittedTarget,
+    source: string,
+    remoteRevision?: string,
+  ): Promise<void> {
     const read = await this.#readLocalWithin(target.relPath);
     if (read?.kind !== 'found' || !equalPublicationBytes(read.bytes, encoder.encode(source)))
       return;
@@ -10781,6 +10786,7 @@ export class SyncCoordinator {
         mapping: {
           relPath: target.relPath,
           contentHash: contentHash(source),
+          ...(remoteRevision !== undefined && { remoteRevision }),
           ...this.#observedHints(read.diskRelPath, read.file),
         },
       }),

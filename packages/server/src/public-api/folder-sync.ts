@@ -8,6 +8,7 @@ import {
   FOLDER_SYNC_PROTOCOL,
   type FolderSyncOperation,
   type FolderSyncOperationKind,
+  type FolderSyncReceipt,
   FolderSyncStoredOperationSchema,
   type PublicApiHandlerOutputs,
   publicApiContract,
@@ -37,6 +38,7 @@ import type {
 } from '../folder-sync/operations.ts';
 import { folderSyncIdentityRequiredError, folderSyncRefusalError } from '../folder-sync/refusal.ts';
 import type { FolderSyncService } from '../folder-sync/service.ts';
+import { listedDocumentVersion } from '../folder-sync/versions.ts';
 import { MAX_BODY_BYTES } from '../http/request-body-policy.ts';
 import type { ResolvedClient, ResolvedPrincipal } from '../identity/principal-resolver.ts';
 import type { WriterActor } from '../identity/resolve-actor.ts';
@@ -392,7 +394,15 @@ type FolderSyncOperationResultAnswer = FolderSyncAnswers['batches']['execute'];
 type FolderSyncGroupedResultAnswer =
   FolderSyncAnswers['batches']['operations']['execute']['results'][number];
 
+function receiptOutput(brainId: string, receipt: FolderSyncReceipt): FolderSyncReceipt {
+  const documentVersion = listedDocumentVersion(brainId, receipt.result.version);
+  return documentVersion === undefined
+    ? receipt
+    : { ...receipt, result: { ...receipt.result, documentVersion } };
+}
+
 function operationOutcomeOutput(
+  brainId: string,
   operation: FolderSyncOperationRecord,
 ): FolderSyncOperationOutcomeAnswer {
   const base = {
@@ -405,13 +415,14 @@ function operationOutcomeOutput(
     case 'pending':
       return { ...base, kind: 'pending' };
     case 'applied':
-      return { ...base, kind: 'applied', receipt: operation.receipt };
+      return { ...base, kind: 'applied', receipt: receiptOutput(brainId, operation.receipt) };
     case 'refused':
       return { ...base, kind: 'refused', reason: operation.reason };
   }
 }
 
 function operationResultOutput(
+  brainId: string,
   operation: Extract<FolderSyncExecuteResult, { readonly kind: 'outcome' }>['record'],
 ): FolderSyncOperationResultAnswer {
   const base = {
@@ -421,7 +432,7 @@ function operationResultOutput(
     cleanup: operation.cleanup,
   };
   return operation.state === 'applied'
-    ? { ...base, kind: 'applied', receipt: operation.receipt }
+    ? { ...base, kind: 'applied', receipt: receiptOutput(brainId, operation.receipt) }
     : { ...base, kind: 'refused', reason: operation.reason };
 }
 
@@ -434,7 +445,7 @@ function bindingOutput(binding: FolderSyncBindingRecord): FolderSyncBindingAnswe
   };
 }
 
-function batchOutput(batch: FolderSyncBatchRecord): FolderSyncBatchAnswer {
+function batchOutput(brainId: string, batch: FolderSyncBatchRecord): FolderSyncBatchAnswer {
   const identity = {
     id: batch.batchId,
     bindingId: batch.bindingId,
@@ -464,7 +475,7 @@ function batchOutput(batch: FolderSyncBatchRecord): FolderSyncBatchAnswer {
     status: batch.status,
     reviewId: batch.reviewId,
     ...(batch.summaryDigest === undefined ? {} : { summaryDigest: batch.summaryDigest }),
-    operations: batch.operations.map(operationOutcomeOutput),
+    operations: batch.operations.map((operation) => operationOutcomeOutput(brainId, operation)),
   };
 }
 
@@ -530,10 +541,10 @@ function notAttempted(operationId: string): FolderSyncGroupedResultAnswer {
   return { operationId, kind: 'not_attempted' };
 }
 
-function executeAnswer(errors: FolderSyncErrors, result: FolderSyncExecuteResult) {
+function executeAnswer(brainId: string, errors: FolderSyncErrors, result: FolderSyncExecuteResult) {
   switch (result.kind) {
     case 'outcome':
-      return operationResultOutput(result.record);
+      return operationResultOutput(brainId, result.record);
     case 'not-found':
       throw errors.NOT_FOUND({
         message: `No folder sync ${result.resource} matches this request.`,
@@ -662,7 +673,9 @@ export function createBrainFolderSyncPublicApi(options: BrainFolderSyncPublicApi
             return {
               replaced: bindingOutput(result.replaced),
               sealedBatch:
-                result.sealedBatch === undefined ? null : batchOutput(result.sealedBatch),
+                result.sealedBatch === undefined
+                  ? null
+                  : batchOutput(options.projectId, result.sealedBatch),
               binding: bindingOutput(result.binding),
             };
           }),
@@ -747,7 +760,7 @@ export function createBrainFolderSyncPublicApi(options: BrainFolderSyncPublicApi
               }),
             );
             if (!result.ok) throw bindingStoreRefusal(errors, result);
-            return batchOutput(result.batch);
+            return batchOutput(options.projectId, result.batch);
           }),
           stage: api.batches.stage.handler(async ({ input, context, errors }) => {
             const caller = await controlAuthority(context);
@@ -776,7 +789,7 @@ export function createBrainFolderSyncPublicApi(options: BrainFolderSyncPublicApi
               }),
             );
             if (!result.ok) throw bindingStoreRefusal(errors, result);
-            return batchOutput(result.batch);
+            return batchOutput(options.projectId, result.batch);
           }),
           pages: {
             add: api.batches.pages.add.handler(async ({ input, context, errors }) => {
@@ -800,7 +813,7 @@ export function createBrainFolderSyncPublicApi(options: BrainFolderSyncPublicApi
                 }),
               );
               if (!result.ok) throw batchStoreRefusal(errors, result);
-              return batchOutput(result.batch);
+              return batchOutput(options.projectId, result.batch);
             }),
           },
           finalize: api.batches.finalize.handler(async ({ input, context, errors }) => {
@@ -829,7 +842,7 @@ export function createBrainFolderSyncPublicApi(options: BrainFolderSyncPublicApi
                 }),
               );
               if (!finalized.ok) throw batchStoreRefusal(errors, finalized);
-              return batchOutput(finalized.batch);
+              return batchOutput(options.projectId, finalized.batch);
             };
             if (!head.staging) return finalize(0, []);
             const check = verification.check(
@@ -889,7 +902,7 @@ export function createBrainFolderSyncPublicApi(options: BrainFolderSyncPublicApi
               }),
             );
             if (!result.ok) throw missingRefusal(errors, result.reason);
-            return batchOutput(result.batch);
+            return batchOutput(options.projectId, result.batch);
           }),
           seal: api.batches.seal.handler(async ({ input, context, errors }) => {
             const caller = await controlAuthority(context);
@@ -904,7 +917,7 @@ export function createBrainFolderSyncPublicApi(options: BrainFolderSyncPublicApi
               }),
             );
             if (!result.ok) throw batchStoreRefusal(errors, result);
-            return batchOutput(result.batch);
+            return batchOutput(options.projectId, result.batch);
           }),
           execute: api.batches.execute.handler(async ({ input, context, errors }) => {
             if (service === undefined) throw notExecutable();
@@ -922,7 +935,7 @@ export function createBrainFolderSyncPublicApi(options: BrainFolderSyncPublicApi
                 input.content,
               ),
             );
-            return executeAnswer(errors, result);
+            return executeAnswer(options.projectId, errors, result);
           }),
           operations: {
             execute: api.batches.operations.execute.handler(async ({ input, context, errors }) => {
@@ -983,7 +996,7 @@ export function createBrainFolderSyncPublicApi(options: BrainFolderSyncPublicApi
                 try {
                   const result = await run(operation);
                   return result.kind === 'outcome'
-                    ? operationResultOutput(result.record)
+                    ? operationResultOutput(options.projectId, result.record)
                     : notAttempted(operation.operationId);
                 } catch (error) {
                   log[error instanceof ORPCError ? 'warn' : 'error'](
@@ -1006,7 +1019,7 @@ export function createBrainFolderSyncPublicApi(options: BrainFolderSyncPublicApi
               for (const operation of input.operations) {
                 const previous = results.at(-1);
                 if (previous === undefined) {
-                  results.push(executeAnswer(errors, await run(operation)));
+                  results.push(executeAnswer(options.projectId, errors, await run(operation)));
                   continue;
                 }
                 if (
@@ -1040,7 +1053,7 @@ export function createBrainFolderSyncPublicApi(options: BrainFolderSyncPublicApi
               }),
             );
             if (!result.ok) throw batchStoreRefusal(errors, result);
-            return batchOutput(result.batch);
+            return batchOutput(options.projectId, result.batch);
           }),
         },
       },

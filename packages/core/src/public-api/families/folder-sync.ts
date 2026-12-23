@@ -1,6 +1,7 @@
 import * as z from 'zod';
 import { isAbsoluteLinkTarget } from '../../link-target.ts';
 import { ResourceIdSchemas } from '../../resource-ids.ts';
+import { DOCUMENT_VERSION_RE } from '../../schemas/api/version-id.ts';
 import { isPublicApiAnswerObject, nullFilledIn } from '../answer.ts';
 import { editBrain } from '../brain/actions.ts';
 import { StorageRefusalReasonsSchema } from '../capabilities.ts';
@@ -664,6 +665,11 @@ export const FolderSyncReceiptSchema = z
         }),
         path: FolderSyncPathSchema,
         version: FolderSyncVersionSchema,
+        documentVersion: z.string().regex(DOCUMENT_VERSION_RE).optional().meta({
+          'x-openknowledge-omitted-when': 'not_applicable',
+          description:
+            'The committed document version, as `version` in the file listing. Omitted for non-document items and tombstones.',
+        }),
       })
       .meta({ description: 'The resulting path and version, or the tombstone.' }),
     produced: z
@@ -833,7 +839,7 @@ const FolderSyncBatchSchema = readingOwnIdFrom(
           summaryDigest: FolderSyncDigestSchema.optional().meta({
             'x-openknowledge-omitted-when': 'not_applicable',
             description:
-              'Digest of a sealed or completed batch. Send it to `brains_folderSync_batches_acknowledge` when every operation has a result. The hash uses `new-folder` for parent folders with `kind` set to `new_folder` in a receipt.',
+              'Digest of a sealed or completed batch. Send it to `brains_folderSync_batches_acknowledge` when every operation has a result. The hash leaves out `documentVersion` and uses `new-folder` for parent folders with `kind` set to `new_folder` in a receipt.',
           }),
           operations: z.array(OperationOutcomeSchema).meta({
             description: 'Operations in manifest order.',

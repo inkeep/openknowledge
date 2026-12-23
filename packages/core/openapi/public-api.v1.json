@@ -15936,7 +15936,7 @@
           },
           "summaryDigest": {
             "x-openknowledge-omitted-when": "not_applicable",
-            "description": "Digest of a sealed or completed batch. Send it to `brains_folderSync_batches_acknowledge` when every operation has a result. The hash uses `new-folder` for parent folders with `kind` set to `new_folder` in a receipt.",
+            "description": "Digest of a sealed or completed batch. Send it to `brains_folderSync_batches_acknowledge` when every operation has a result. The hash leaves out `documentVersion` and uses `new-folder` for parent folders with `kind` set to `new_folder` in a receipt.",
             "type": "string",
             "pattern": "^sha256:[0-9a-f]{64}$"
           },
@@ -16152,6 +16152,12 @@
                 "maxLength": 1024,
                 "pattern": "^[A-Za-z0-9._~-]+$",
                 "description": "Version from a snapshot or receipt. Send it unchanged."
+              },
+              "documentVersion": {
+                "x-openknowledge-omitted-when": "not_applicable",
+                "description": "The committed document version, as `version` in the file listing. Omitted for non-document items and tombstones.",
+                "type": "string",
+                "pattern": "^[^:.]+[.:][0-9]+$"
               }
             },
             "required": ["state", "path", "version"],
