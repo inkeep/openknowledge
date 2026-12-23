@@ -545,6 +545,7 @@ describe('parseServerListing', () => {
   const empty = {
     documents: [],
     folders: [],
+    folderIds: new Map(),
     assets: [],
     symlinks: [],
     uploads: [],
@@ -645,6 +646,7 @@ describe('parseServerListing', () => {
         { relPath: 'deck.mdx', docId: 'id-deck.mdx' },
       ],
       folders: ['notes'],
+      folderIds: new Map([['notes', 'folder-notes']]),
       assets: [
         {
           assetId,

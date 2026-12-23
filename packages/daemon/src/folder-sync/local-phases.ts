@@ -196,6 +196,7 @@ export class CustodyLocalPhases implements ApprovedLocalState {
       case 'document_mode':
       case 'symlink_create':
       case 'symlink_delete':
+      case 'folder_create':
       case 'folder_delete':
         return 'not-required';
     }
@@ -232,6 +233,7 @@ export class CustodyLocalPhases implements ApprovedLocalState {
         return 'done';
       case 'document_update':
       case 'document_mode':
+      case 'folder_create':
       case 'folder_delete':
         return 'not-required';
     }

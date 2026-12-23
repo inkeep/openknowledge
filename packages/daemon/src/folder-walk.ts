@@ -12,6 +12,7 @@ import { classifyDiskEntry } from './disk-links.ts';
 import { resolveWithinFolder, toPosix } from './folder-escape.ts';
 import type { FolderScope } from './folder-scope.ts';
 import type { LaneRouter } from './lane.ts';
+import { holdsOnlyDisposable } from './link-projection.ts';
 
 interface UnlistedDir {
   readonly dir: string;
@@ -38,6 +39,8 @@ export interface FolderWalk {
   readonly document: readonly string[];
   readonly asset: readonly RelPath[];
   readonly links: readonly RelPath[];
+  readonly folders: readonly string[];
+  readonly emptyFolders: readonly string[];
   readonly skipped: readonly LocalSkip[];
   readonly outOfScope: number;
   readonly unlisted: readonly UnlistedDir[];
@@ -93,6 +96,8 @@ export async function walkFolder(
   const document: string[] = [];
   const asset: RelPath[] = [];
   const links: RelPath[] = [];
+  const folders: string[] = [];
+  const emptyFolders: string[] = [];
   const skipped: LocalSkip[] = [];
   const unlisted: UnlistedDir[] = [];
   const entryFailures: UnreadEntry[] = [];
@@ -109,6 +114,11 @@ export async function walkFolder(
     } catch (err) {
       unlisted.push({ dir, err: err instanceof Error ? err : new Error(String(err)) });
       return;
+    }
+    if (dir !== root) {
+      const ownRelPath = toPosix(relative(root, dir));
+      folders.push(ownRelPath);
+      if (holdsOnlyDisposable(entries)) emptyFolders.push(ownRelPath);
     }
     let sinceYield = 0;
     for (const entry of entries) {
@@ -158,15 +168,27 @@ export async function walkFolder(
     }
   };
 
+  const walked = (): FolderWalk => ({
+    document,
+    asset,
+    links,
+    folders,
+    emptyFolders,
+    skipped,
+    outOfScope,
+    unlisted,
+    entryFailures,
+  });
+
   if (from !== root) {
     try {
       const info = await lstat(from);
       if (!info.isDirectory() || containedRelPath(root, from) === null) {
-        return { document, asset, links, skipped, outOfScope, unlisted, entryFailures };
+        return walked();
       }
     } catch (err) {
       unlisted.push({ dir: from, err: err instanceof Error ? err : new Error(String(err)) });
-      return { document, asset, links, skipped, outOfScope, unlisted, entryFailures };
+      return walked();
     }
   }
   await visit(from);
@@ -181,8 +203,10 @@ export async function walkFolder(
   document.sort();
   asset.sort();
   links.sort();
+  folders.sort();
+  emptyFolders.sort();
   skipped.sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
-  return { document, asset, links, skipped, outOfScope, unlisted, entryFailures };
+  return walked();
 }
 
 function containedRelPath(root: string, absPath: string): string | null {

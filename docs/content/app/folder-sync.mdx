@@ -23,6 +23,13 @@ If the brain already has files, pick an empty folder or one it synced with befor
 
 Pages, files and [skills](../features/skills/cloud-brains.mdx) sync both ways. Local uploads start after one second without edits while incoming cloud edits to untouched files keep downloading. Credentials, `.git`, `node_modules` and most build outputs stay local (build outputs inside skill folders can sync). Right-click a file or tab to reveal or open the local copy.
 
+New empty folders you make on your computer appear in the cloud too. When you delete a synced folder or move it out of the synced folder, OpenKnowledge deletes its files from the cloud and then removes the empty cloud folder. These folders stay in the cloud:
+
+- A folder you emptied but kept on your computer
+- A folder holding anything your computer doesn't have, such as a page a teammate just added
+
+An empty folder made in the cloud doesn't appear on your computer until it holds a file. An empty folder that was already on your computer when you updated to a version that syncs them stays on your computer only. To sync it, add a file to it. You can also delete it and make it again while OpenKnowledge is open.
+
 If you move or rename a file in the folder on your computer while a page that links to it has an unsynced edit, the move waits for that page. If it's still waiting once you're online, check **Brain settings > Folder sync** for a page that needs attention. Check the links yourself after approving a move in a [review of large changes](#git-branches), or if you first added the link in an edit that is too large to sync.
 
 Accented file and folder names keep their spelling on your computer. The cloud stores each letter and accent as one character where Unicode has one.

@@ -16,7 +16,7 @@ export type LinkSyncOutcome =
   | { readonly kind: 'folder-not-empty' }
   | { readonly kind: 'refused'; readonly reason: FolderSyncOperationRefusalReason };
 
-const RESNAPSHOT_REASONS: ReadonlySet<FolderSyncOperationRefusalReason> = new Set([
+export const RESNAPSHOT_REASONS: ReadonlySet<FolderSyncOperationRefusalReason> = new Set([
   'stale_version',
   'identity_changed',
   'destination_conflict',

@@ -45,6 +45,7 @@ export const FOLDER_SYNC_LISTED_OPERATION_KINDS = [
   'asset_delete',
   'symlink_create',
   'symlink_delete',
+  'folder_create',
   'folder_delete',
 ] as const;
 
@@ -122,7 +123,7 @@ export const FolderSyncPathSchema = z
   })
   .meta({
     description:
-      'Brain-relative path with extension (Unicode NFC, `/` separators; no empty segments, `.`, `..`, or NUL). Invalid filenames return `invalid_name`.',
+      'Brain-relative path (Unicode NFC, `/` separators; no empty segments, `.`, `..`, or NUL). A file path includes its extension. Invalid names return `invalid_name`.',
   });
 
 export const FolderSyncDocumentPathSchema = z
@@ -407,7 +408,7 @@ const EffectsSchema = z
   .strictObject({
     createsFolders: z.array(FolderSyncPathSchema).max(FOLDER_SYNC_LIMITS.foldersPerOperation).meta({
       description:
-        'Paths of the missing parent folders to create. The operation creates only these folders and leaves links unchanged.',
+        'Paths of the missing folders to create above the operation’s destination. The destination is `toPath` for a rename and `path` for other operations. The operation creates no other folder above it and leaves links unchanged.',
     }),
   })
   .meta({
@@ -590,9 +591,21 @@ export const FolderSyncOperationSchema = z
       }),
     z
       .strictObject({
+        kind: z.literal('folder_create').meta({
+          description: 'Create an empty folder at `path`.',
+        }),
+        ...operationFields,
+        ...createFields,
+      })
+      .meta({
+        id: 'FolderSyncFolderCreateOperation',
+        description: 'Creates an empty folder.',
+      }),
+    z
+      .strictObject({
         kind: z.literal('folder_delete').meta({
           description:
-            'Delete an empty folder. If it still contains items in the cloud, the operation returns `folder_not_empty`.',
+            'Delete an empty folder. If it still contains items or an unfinished upload in the cloud, the operation returns `folder_not_empty`.',
         }),
         ...operationFields,
         path: FolderSyncPathSchema,
@@ -708,7 +721,7 @@ export const FOLDER_SYNC_OPERATION_REFUSAL_REACTIONS = {
   batch_sealed:
     'The batch closed before the change took effect. Review the remaining changes in a new batch.',
   folder_not_empty:
-    'The cloud folder still contains items. Review a new snapshot before deleting it.',
+    'The cloud folder still contains items or an unfinished upload, which a snapshot does not show. Review a new snapshot, and finish or discard any upload, before deleting it.',
   symlink_outside_brain: 'The symlink points outside the brain and cannot sync.',
   symlink_loop: 'The symlink loops back to itself. Change its target and review it again.',
   symlink_kind_mismatch:

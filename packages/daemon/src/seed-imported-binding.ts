@@ -145,6 +145,7 @@ export interface CustodySeeds {
   readonly assets: readonly ImportedAssetSeed[];
   readonly cloudAssetBits: CloudAssetBits;
   readonly links?: readonly ImportedLinkSeed[];
+  readonly localFolders?: readonly string[];
   readonly stranded?: readonly StrandedFileSeed[];
   readonly now?: () => number;
 }
@@ -677,6 +678,10 @@ export async function seedCustody(
       now,
     );
     const links = seedLinks(custody, workspaceId, canonicalFolder, seeds.links ?? []);
+    custody.atomically(() => {
+      for (const relPath of seeds.localFolders ?? [])
+        custody.folders.keepLocalUnlessKnown(workspaceId, relPath);
+    });
     return { documents, assets, links, stranded };
   } finally {
     custody.close();

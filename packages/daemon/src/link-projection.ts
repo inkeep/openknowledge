@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { type Dirent, readdirSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { tracedRmdirSync, tracedUnlinkSync } from '@inkeep/openknowledge-server/fs-traced';
 import { parseRelPath, pathFold } from './asset-model.ts';
@@ -45,6 +45,10 @@ export interface LinkProjectionDeps {
 }
 
 const DISPOSABLE_NAMES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
+
+export function holdsOnlyDisposable(entries: readonly Pick<Dirent, 'name' | 'isFile'>[]): boolean {
+  return entries.every((entry) => entry.isFile() && DISPOSABLE_NAMES.has(entry.name));
+}
 
 interface FolderClearing {
   readonly disposable: readonly string[];

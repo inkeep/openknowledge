@@ -21,10 +21,9 @@ import {
   type FolderSyncJob,
 } from './operations.ts';
 
-type LinkOperation<Kind extends 'symlink_create' | 'symlink_delete' | 'folder_delete'> = Extract<
-  FolderSyncOperation,
-  { readonly kind: Kind }
->;
+type LinkOperation<
+  Kind extends 'symlink_create' | 'symlink_delete' | 'folder_create' | 'folder_delete',
+> = Extract<FolderSyncOperation, { readonly kind: Kind }>;
 
 const SYMLINK_TARGET_REFUSALS = {
   'invalid-path': 'invalid_name',
@@ -130,6 +129,30 @@ function deleteSymlinkOperation(
   );
 }
 
+function createFolderOperation(
+  job: FolderSyncJob,
+  operation: LinkOperation<'folder_create'>,
+): Promise<FolderSyncExecuteResult> {
+  const { path } = operation;
+  const parents = operation.effects.createsFolders;
+  const created = [...parents, path];
+  return runCatalogOperation(
+    job,
+    { ...emptyCatalog(job), createdFolders: created },
+    (transaction) => {
+      const { occupant } = job.host.store.catalog.path(transaction, path);
+      if (occupant?.kind !== 'folder') throw new Error('A created folder sync folder vanished');
+      const item = { kind: 'folder', itemId: occupant.itemId } as const;
+      return receiptOf(job, transaction, item, 'present', path, parents);
+    },
+    { deleted: [], renamed: [], created: [], changedFolders: created },
+    {
+      planRefusal: (reason) =>
+        reason === 'reserved-name' ? 'invalid_name' : catalogPlanRefusal(reason),
+    },
+  );
+}
+
 function deleteFolderOperation(
   job: FolderSyncJob,
   operation: LinkOperation<'folder_delete'>,
@@ -154,5 +177,6 @@ function deleteFolderOperation(
 export const LINK_FOLDER_SYNC_EXECUTORS: FolderSyncExecutors = {
   symlink_create: contentlessExecutor('symlink_create', createOperation),
   symlink_delete: contentlessExecutor('symlink_delete', deleteSymlinkOperation),
+  folder_create: contentlessExecutor('folder_create', createFolderOperation),
   folder_delete: contentlessExecutor('folder_delete', deleteFolderOperation),
 };

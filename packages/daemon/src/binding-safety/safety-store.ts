@@ -177,6 +177,17 @@ export class BindingSafetyStore {
     this.#update('replacement_restore = ?', pending ? 1 : 0);
   }
 
+  folderBaselineOwed(): boolean {
+    const row = this.#db
+      .prepare('SELECT folder_baseline_owed FROM binding_safety WHERE workspace_id = ?')
+      .get(this.#workspaceId);
+    return row !== undefined && integer(row.folder_baseline_owed, 'folder_baseline_owed') === 1;
+  }
+
+  settleFolderBaseline(): void {
+    this.#update('folder_baseline_owed = ?', 0);
+  }
+
   replaceRoot(
     rootPath: string,
     rootIdentity: string,

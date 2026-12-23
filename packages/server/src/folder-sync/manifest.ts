@@ -98,6 +98,7 @@ function productionsOf(operation: FolderSyncOperation): Production[] {
     case 'document_create':
     case 'asset_create':
     case 'symlink_create':
+    case 'folder_create':
       return [...folders, { resource: operation.destination.resource, state: 'occupied' }];
     case 'document_update':
     case 'document_mode':

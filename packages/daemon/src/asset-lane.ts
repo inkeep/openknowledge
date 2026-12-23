@@ -2247,6 +2247,31 @@ export class AssetLane {
     this.#kick(0);
   }
 
+  retryRefusedUnder(folders: readonly string[]): void {
+    const within = folders.map((path) => `${cloudNameFold(path)}/`);
+    void this.#schedule(async () => {
+      const refused = this.#custody
+        .holds(this.#ws)
+        .filter(
+          (hold) =>
+            hold.reason === 'name-refused' &&
+            within.some((folder) => cloudNameFold(hold.relPath).startsWith(folder)),
+        );
+      if (refused.length === 0) return;
+      this.#custody.atomically(() => {
+        for (const hold of refused) {
+          this.#releaseHold(hold.subject);
+          this.#clearWaitsFor(hold);
+        }
+      });
+      this.#project();
+      this.#kick(0);
+    }).catch((err) => {
+      if (isSafetyRefusal(err)) return;
+      this.#log.error({ err: asError(err) }, 'refused attachments were not retried');
+    });
+  }
+
   #claimHeldUpload(hold: AssetHold): void {
     if (hold.reason !== 'not-uploader' || hold.subject.kind !== 'path') return;
     const progress = this.#progress.get(hold.subject.fold);

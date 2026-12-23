@@ -15,6 +15,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { type CloudEtag, cloudEquivalent, cloudNameFold, parseCloudEtag } from '../asset-model.ts';
 import type { HeldConflictStore } from '../binding-safety/held-conflict-store.ts';
+import { FolderCustody } from '../folder-custody.ts';
 import type { FolderSyncBindingIdentity } from './identity.ts';
 
 const RETAINED_ACKNOWLEDGED_BATCHES = 100;
@@ -555,13 +556,19 @@ export class FolderSyncJournal {
 
   recordOutcome(batchKey: string, position: number, outcome: RemoteOutcome): void {
     if (outcome.state === 'applied')
-      this.#updateOperation(
-        batchKey,
-        position,
-        "remote = 'applied', receipt = ?, refusal_reason = NULL",
-        "remote <> 'refused'",
-        JSON.stringify(earlierSpelledFolderSyncReceipt(outcome.receipt)),
-      );
+      this.#transaction(() => {
+        this.#updateOperation(
+          batchKey,
+          position,
+          "remote = 'applied', receipt = ?, refusal_reason = NULL",
+          "remote <> 'refused'",
+          JSON.stringify(earlierSpelledFolderSyncReceipt(outcome.receipt)),
+        );
+        new FolderCustody((sql) => this.#db.prepare(sql)).recordReceipt(
+          this.#workspaceId,
+          outcome.receipt,
+        );
+      });
     else
       this.#transaction(() => {
         const refused = this.#db

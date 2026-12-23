@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import { applyLocalBrainMigrations } from '../db/migrate.ts';
 import { type BrainDb, openNodeSqliteDb } from '../db/open.ts';
-import { observeFolderSyncPath } from './observe.ts';
+import { folderSyncFolderHolds, observeFolderSyncPath } from './observe.ts';
 
 const BRAIN = '12345678-1234-4234-8234-123456789012';
 const NFC = 'résumé'.normalize('NFC');
@@ -207,5 +207,44 @@ test.each([
       occupant: null,
       contested: undefined,
     });
+  },
+);
+
+test.each([
+  ['is running', { state: 'uploading' }, true],
+  ['stopped and can be resumed', { state: 'unfinished' }, true],
+  ['was discarded', { state: 'discarded' }, false],
+  ['only replaces a file stored elsewhere', { state: 'unfinished', etag: 'etag' }, false],
+  ['belongs to folder sync, which lists none', { state: 'unfinished', operation: 'op' }, false],
+  ['is going to another folder', { state: 'uploading', folder: 'other' }, false],
+] as const)(
+  'a folder holding nothing but an upload that %s: %o holds something is %s',
+  async (_what, upload, holds) => {
+    const db = await brainWith(
+      [],
+      [
+        { id: 'folder', name: 'inbox', fold: 'inbox' },
+        { id: 'other', name: 'other', fold: 'other' },
+      ],
+    );
+    await db.query(
+      `INSERT INTO uploads (upload_id, brain_id, asset_id, state, mode, declared_size,
+         declared_content_type, declared_ext, parent_folder_id, name, name_fold, part_size,
+         part_count, uploaded_by, created_at, last_progress_at, expires_at, hard_expires_at,
+         replace_expected_etag, sync_operation_id)
+       VALUES ('upload', ?, 'asset', ?, 'parts', 1, 'image/png', 'png', ?, 'a.png',
+         'a.png', 1, 1, 'someone', 0, 0, 0, 0, ?, ?)`,
+      [
+        BRAIN,
+        upload.state,
+        'folder' in upload ? upload.folder : 'folder',
+        'etag' in upload ? upload.etag : null,
+        'operation' in upload ? upload.operation : null,
+      ],
+    );
+
+    expect(
+      await db.transaction((transaction) => folderSyncFolderHolds(transaction, BRAIN, 'folder')),
+    ).toBe(holds);
   },
 );

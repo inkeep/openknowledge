@@ -28,6 +28,7 @@ export const CATALOG_FOLDER_SYNC_EXECUTION: FolderSyncExecution = Object.freeze(
     'asset_delete',
     'symlink_create',
     'symlink_delete',
+    'folder_create',
     'folder_delete',
   ]),
 });

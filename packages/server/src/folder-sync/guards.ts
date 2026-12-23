@@ -209,7 +209,8 @@ type CreatingOperation = Extract<
       | 'asset_create'
       | 'document_rename'
       | 'asset_rename'
-      | 'symlink_create';
+      | 'symlink_create'
+      | 'folder_create';
   }
 >;
 
@@ -237,6 +238,7 @@ function guardedShape(operation: FolderSyncOperation): GuardedShape {
     case 'document_create':
     case 'asset_create':
     case 'symlink_create':
+    case 'folder_create':
       return { destination: operation };
     case 'document_update':
     case 'document_mode':

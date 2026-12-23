@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, posix, relative } from 'node:path';
 import { NAME_ONLY_SCOPE } from '@inkeep/openknowledge-core/route-admit';
 import { atomicTempPath } from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -67,6 +67,10 @@ const EXPECTED_DOCUMENTS = [
   'site/index.htm',
   'site/index.html',
 ];
+
+const EXPECTED_FOLDERS = [
+  ...new Set(TREE.map((relPath) => posix.dirname(relPath)).filter((dir) => dir !== '.')),
+].sort();
 
 const EXPECTED_ASSETS = ['art/logo.svg', 'bin/setup.exe', 'images/photo.png'];
 
@@ -220,6 +224,8 @@ describe('lane routing symmetry between the watcher and the walk', () => {
       document: EXPECTED_DOCUMENTS,
       asset: EXPECTED_ASSETS,
       links: [],
+      folders: EXPECTED_FOLDERS,
+      emptyFolders: [],
       skipped: EXPECTED_SECRET_SKIPS,
       outOfScope: EXPECTED_OUT_OF_SCOPE.length,
       entryFailures: [],
@@ -292,6 +298,8 @@ describe('lane routing symmetry between the watcher and the walk', () => {
       document: [],
       asset: [inside, 'images/real.png'].sort(),
       links: [],
+      folders: ['images', stagingDir].sort(),
+      emptyFolders: [],
       skipped: [],
       outOfScope: 2,
       entryFailures: [],
@@ -354,6 +362,8 @@ describe('lane routing symmetry between the watcher and the walk', () => {
       document: ['notes/page.md'],
       asset: ['._stash/inner.png', 'images/photo.png'],
       links: [],
+      folders: ['._stash', 'images', 'notes'],
+      emptyFolders: [],
       skipped: [],
       outOfScope: 2,
       entryFailures: [],
@@ -422,6 +432,13 @@ describe('lane routing symmetry between the watcher and the walk', () => {
       document: ['blogs/post.md'],
       asset: [],
       links: [],
+      folders: [
+        '.openknowledge',
+        '.openknowledge/skills',
+        '.openknowledge/skills/example',
+        'blogs',
+      ],
+      emptyFolders: [],
       skipped: [],
       outOfScope: 2,
       entryFailures: [],
@@ -495,11 +512,38 @@ describe('lane routing symmetry between the watcher and the walk', () => {
       document: EXPECTED_DOCUMENTS.filter((relPath) => !relPath.startsWith('config/')),
       asset: EXPECTED_ASSETS.filter((relPath) => !relPath.startsWith('config/')),
       links: [],
+      folders: EXPECTED_FOLDERS.filter((relPath) => relPath !== 'config'),
+      emptyFolders: [],
       skipped: EXPECTED_SECRET_SKIPS,
       outOfScope: EXPECTED_OUT_OF_SCOPE.length,
       entryFailures: [],
       unlisted: [{ dir: join(folder, 'config'), err: refused }],
     });
+  });
+
+  test('the walk calls a folder empty when it holds nothing but system files, never when it holds a folder, a withheld file or anything it could not read', async () => {
+    for (const dir of ['bare', 'finder', 'nest/inner', 'ignored-only/node_modules', 'locked'])
+      mkdirSync(join(folder, dir), { recursive: true });
+    for (const file of ['finder/.DS_Store', 'finder/desktop.ini'])
+      writeFileSync(join(folder, file), '');
+    mkdirSync(join(folder, 'withheld'));
+    writeFileSync(join(folder, 'withheld/id_rsa'), 'synthetic');
+
+    const walk = await walkFolder(folder, nameRouter, createFolderScope(folder), async (absDir) => {
+      if (absDir === join(folder, 'locked')) throw new Error('EACCES: permission denied');
+      const { readdir } = await import('node:fs/promises');
+      return readdir(absDir, { withFileTypes: true });
+    });
+
+    expect(walk.emptyFolders).toEqual(['bare', 'finder', 'nest/inner']);
+    expect(walk.folders).toEqual([
+      'bare',
+      'finder',
+      'ignored-only',
+      'nest',
+      'nest/inner',
+      'withheld',
+    ]);
   });
 
   test('a walk from a subdirectory lists only that subtree, keyed from the folder root, with the same scope', async () => {
@@ -521,6 +565,8 @@ describe('lane routing symmetry between the watcher and the walk', () => {
       document: ['notes/deep/child.md', 'notes/page.md', 'notes/todo.txt'],
       asset: ['notes/deep/diagram.svg'],
       links: [],
+      folders: ['notes', 'notes/deep'],
+      emptyFolders: [],
       skipped: [],
       outOfScope: 0,
       entryFailures: [],
@@ -621,6 +667,8 @@ describe('lane routing symmetry between the watcher and the walk', () => {
           document: [],
           asset: [],
           links: [],
+          folders: [],
+          emptyFolders: [],
           skipped: [],
           outOfScope: 0,
           unlisted: [],

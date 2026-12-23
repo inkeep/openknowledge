@@ -2135,6 +2135,7 @@
                 "asset_delete",
                 "symlink_create",
                 "symlink_delete",
+                "folder_create",
                 "folder_delete"
               ],
               "examples": [
@@ -2148,6 +2149,7 @@
                 "asset_delete",
                 "symlink_create",
                 "symlink_delete",
+                "folder_create",
                 "folder_delete"
               ]
             },
@@ -2187,6 +2189,7 @@
                 "asset_delete",
                 "symlink_create",
                 "symlink_delete",
+                "folder_create",
                 "folder_delete"
               ],
               "examples": [
@@ -2200,6 +2203,7 @@
                 "asset_delete",
                 "symlink_create",
                 "symlink_delete",
+                "folder_create",
                 "folder_delete"
               ]
             },

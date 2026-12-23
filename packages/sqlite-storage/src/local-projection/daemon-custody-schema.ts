@@ -60,6 +60,7 @@ export const bindingSafety = sqliteTable(
     generation: integer('generation').notNull().default(0),
     rescanRequired: integer('rescan_required').notNull().default(0),
     replacementRestore: integer('replacement_restore').notNull().default(0),
+    folderBaselineOwed: integer('folder_baseline_owed').notNull().default(0),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },
@@ -68,6 +69,17 @@ export const bindingSafety = sqliteTable(
     check('binding_safety_generation_nonnegative', sql`${t.generation} >= 0`),
     check('binding_safety_rescan_required_flag', sql`${t.rescanRequired} IN (0, 1)`),
   ],
+);
+
+export const folderCustody = sqliteTable(
+  'folder_custody',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    nameFold: text('name_fold').notNull(),
+    relPath: text('rel_path').notNull(),
+    folderId: text('folder_id'),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.nameFold] })],
 );
 
 export const bindingSafetyHold = sqliteTable(

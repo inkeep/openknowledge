@@ -669,6 +669,12 @@ const OPERATION_OF_EVERY_KIND: readonly unknown[] = [
     target: 'to.md',
   },
   { kind: 'symlink_delete', path: 'old-link', target: 'edit.md', symlink: occupiedAt('old-link') },
+  {
+    kind: 'folder_create',
+    path: 'new-folder',
+    destination: absentAt('new-folder'),
+    effects: { createsFolders: [] },
+  },
   { kind: 'folder_delete', path: 'empty', folder: occupiedAt('empty') },
   { kind: 'document_mode', ...existing(7, 'document', 'run.md'), executable: true },
 ];

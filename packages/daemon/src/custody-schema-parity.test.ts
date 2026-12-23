@@ -142,6 +142,7 @@ const DAEMON_ONLY_TABLES = [
   'binding_safety_hold',
   'binding_staged_choice',
   'binding_unacked_push',
+  'folder_custody',
   'folder_sync_batch',
   'folder_sync_binding',
   'folder_sync_operation',

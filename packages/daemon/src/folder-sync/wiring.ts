@@ -13,6 +13,7 @@ import type { FolderSyncApi } from './api.ts';
 import { FolderSyncBatchRunner } from './approved-runner.ts';
 import { type AssetMoveLinks, FolderSyncAssets } from './asset-operations.ts';
 import { FolderSyncDocuments } from './document-operations.ts';
+import { FolderSyncFolders } from './folder-operations.ts';
 import type { HeldConflicts } from './held-conflicts.ts';
 import type { FolderSyncIdentitySlot } from './identity.ts';
 import { FolderSyncLinks } from './link-operations.ts';
@@ -67,6 +68,7 @@ export interface FolderSyncWiring {
   readonly documents: FolderSyncDocuments;
   readonly assets: FolderSyncAssets;
   readonly links: FolderSyncLinks;
+  readonly folders: FolderSyncFolders;
   readonly runner: FolderSyncBatchRunner;
   readonly reviewCloud: FolderSyncReviewCloud;
   status(): FolderSyncStatus;
@@ -165,6 +167,7 @@ export function createFolderSyncWiring(input: FolderSyncWiringInput): FolderSync
     documents,
     assets,
     links: new FolderSyncLinks(session),
+    folders: new FolderSyncFolders(session),
     runner,
     reviewCloud,
     status: () => session.status(),

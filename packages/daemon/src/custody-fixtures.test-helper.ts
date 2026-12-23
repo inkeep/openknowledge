@@ -107,11 +107,12 @@ export function storedRows(db: DatabaseSync): StoredRows {
 }
 
 export function underCurrentNames(rows: StoredRows): StoredRows {
-  return Object.fromEntries(
+  const current = Object.fromEntries(
     Object.entries(rows).map(([table, stored]) => [
       table,
       stored.map((row) => ({
         ...(table === 'folder_sync_operation' ? { upload_etag: 'NULL' } : {}),
+        ...(table === 'binding_safety' ? { folder_baseline_owed: '1' } : {}),
         ...Object.fromEntries(
           Object.entries(row).map(([column, value]) => [
             CURRENT_COLUMN_NAMES[column] ?? column,
@@ -123,6 +124,7 @@ export function underCurrentNames(rows: StoredRows): StoredRows {
       })),
     ]),
   );
+  return { ...current, folder_custody: [] };
 }
 
 function digest(file: string): string {

@@ -28,7 +28,12 @@ import { CustodyStore } from './custody-store.ts';
 import type { DaemonLogger } from './logger.ts';
 
 const SILENT: DaemonLogger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
-const CURRENT_VERSION = 29;
+const CURRENT_VERSION = 30;
+const TO_VERSION_28 = `
+  DROP TABLE folder_custody;
+  ALTER TABLE binding_safety DROP COLUMN folder_baseline_owed;
+  PRAGMA user_version = 28;
+`;
 const RESUME_NFC = 'notes/résumé.md'.normalize('NFC');
 const RESUME_NFD = 'notes/résumé.md'.normalize('NFD');
 
@@ -76,7 +81,7 @@ test('a version 28 link follows the stored spelling of its mapped page on upgrad
     VALUES ('w', 'doc', 'notes/guide.MDX', 1);
     INSERT INTO asset_link (workspace_id, rel_path_fold, rel_path, doc_name, created_at, local_fold, local_path, sha256)
     VALUES ('w', 'a.png', 'a.png', 'notes/guide', 1, 'a.png', 'a.png', 'sha');
-    PRAGMA user_version = 28;
+    ${TO_VERSION_28}
   `),
   );
 
@@ -107,7 +112,7 @@ test('version 28 repairs follow page IDs and keep uncertain work out of automati
     link.run('three', null, 6, sha, 0);
     link.run('missing', null, 7, sha, 0);
     link.run('unknown.md', 'missing-id', 8, sha, 1);
-    db.exec('PRAGMA user_version = 28');
+    db.exec(TO_VERSION_28);
   });
 
   openAndClose();
@@ -427,11 +432,11 @@ describe('a database this build cannot use', () => {
   test('a database written by a newer build is refused with its bytes unchanged', () => {
     for (const write of [writeCustody, writeCustodyWithRowsOnlyInTheLog]) {
       const newer = join(dir, `${write.name}.db`);
-      write(newer, `${fixtureSql('custody-v27-upgraded')} PRAGMA user_version = 30;`);
+      write(newer, `${fixtureSql('custody-v27-upgraded')} PRAGMA user_version = 31;`);
       const before = storedBytes(newer);
 
       expect(refusalOf(() => CustodyStore.open(newer, { logger: SILENT }))).toEqual(
-        new CustodyTooNewError(30, CURRENT_VERSION),
+        new CustodyTooNewError(31, CURRENT_VERSION),
       );
 
       expect(storedBytes(newer)).toEqual(before);

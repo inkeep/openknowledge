@@ -316,10 +316,18 @@ export class ManifestBuilder {
   }
 
   createSymlink(path: string, target: string): string {
-    const destination = this.#destination(path);
     const deps = new Set<string>();
-    const operation: FolderSyncOperation = {
-      kind: 'symlink_create',
+    return this.#push({ kind: 'symlink_create', ...this.#createdAt(path, deps), target }, deps);
+  }
+
+  createFolder(path: string): string {
+    const deps = new Set<string>();
+    return this.#push({ kind: 'folder_create', ...this.#createdAt(path, deps) }, deps);
+  }
+
+  #createdAt(path: string, deps: Set<string>) {
+    const destination = this.#destination(path);
+    return {
       operationId: this.#id(),
       dependsOn: [],
       guards: destination.guards.map((guard) => ({
@@ -327,15 +335,13 @@ export class ManifestBuilder {
         expected: this.#expect(guard.resource, deps, guard.version),
       })),
       path,
-      target,
       destination: {
         resource: destination.resource,
-        predicate: 'absent',
+        predicate: 'absent' as const,
         expected: this.#expect(destination.resource, deps, destination.version),
       },
       effects: { createsFolders: destination.createsFolders },
     };
-    return this.#push(operation, deps);
   }
 
   deleteSymlink(path: string, target: string): string {
@@ -510,6 +516,7 @@ function productionKeys(operation: FolderSyncOperation): string[] {
     case 'asset_delete':
       return [resourceKey(operation.item.resource), `path:${operation.path}`];
     case 'symlink_create':
+    case 'folder_create':
       return [...folders, `path:${operation.path}`];
     case 'symlink_delete':
     case 'folder_delete':

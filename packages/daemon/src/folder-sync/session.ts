@@ -132,6 +132,7 @@ type HaltReason =
 const LINK_OPERATION_KINDS: ReadonlySet<FolderSyncOperationKind> = new Set([
   'symlink_create',
   'symlink_delete',
+  'folder_create',
   'folder_delete',
 ]);
 
@@ -207,6 +208,8 @@ export function effectFor(kind: FolderSyncOperationKind): SafetyEffectKind {
       return 'remote-symlink-create';
     case 'symlink_delete':
       return 'remote-symlink-delete';
+    case 'folder_create':
+      return 'remote-folder-create';
     case 'folder_delete':
       return 'remote-folder-delete';
   }
@@ -295,6 +298,7 @@ export class FolderSyncSession {
   #variants: readonly OperationVariant[] = [];
   #groupedExecution: FolderSyncGroupedExecution | null = null;
   #negotiated = false;
+  #offered: ReadonlySet<string> = new Set();
   #hasNegotiatedThisProcess = false;
   #recoveryOwed = true;
   #crashedApproved = new Set<string>();
@@ -422,6 +426,10 @@ export class FolderSyncSession {
 
   set automaticLocalPhases(phases: OperationHooks['applied'] | undefined) {
     this.#automaticPhases = phases;
+  }
+
+  offers(kind: FolderSyncOperationKind): boolean {
+    return this.#negotiated && this.#offered.has(kind);
   }
 
   negotiatedVariants(): readonly OperationVariant[] {
@@ -1022,6 +1030,7 @@ export class FolderSyncSession {
       });
       return 'held';
     }
+    this.#offered = offered;
     this.#variants = OPERATION_VARIANTS.filter((variant) => offered.has(variant));
     this.#groupedExecution = capabilities.groupedExecution;
     const registered = await this.#registerBinding();

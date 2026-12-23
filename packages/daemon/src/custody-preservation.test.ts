@@ -403,6 +403,23 @@ test('older records whose rows live only in their WAL are rebuilt from the cloud
   expect(readFileSync(join(folder, 'note.md'), 'utf8')).toBe('# Not in Cloud yet\n');
 });
 
+test('rebuilt records keep the folders already on disk as local, so none of them is sent as new', async () => {
+  olderBetaCustody();
+  mkdirSync(join(folder, 'old/empty'), { recursive: true });
+
+  expect(await rebuildAgainst(cloudHolding(theFolder()))).toEqual({ kind: 'records-rebuilt' });
+
+  const custody = CustodyStore.open(custodyPath(), { logger });
+  try {
+    expect(custody.folders.list(BRAIN)).toEqual([
+      { relPath: 'old', folderId: null },
+      { relPath: 'old/empty', folderId: null },
+    ]);
+  } finally {
+    custody.close();
+  }
+});
+
 test.skipIf(process.platform === 'win32')(
   'records rebuilt from the cloud owe no send for an executable stored file whose cloud copy is not executable',
   async () => {

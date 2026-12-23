@@ -14,6 +14,7 @@ const LAUNCH_OPERATION_KINDS = {
   asset_delete: 'asset-delete',
   symlink_create: 'symlink-create',
   symlink_delete: 'symlink-delete',
+  folder_create: 'folder-create',
   folder_delete: 'folder-delete',
   document_mode: 'document_mode',
 } as const satisfies Record<FolderSyncOperationKind, string>;

@@ -344,6 +344,7 @@ import {
   WRITE_TARGET_REFUSED,
   WriteEscapeError,
 } from './folder-escape.ts';
+import { FolderLifecycle } from './folder-lifecycle.ts';
 import {
   createFolderRouter,
   createFolderScope,
@@ -744,6 +745,7 @@ interface ServerDocRow {
 export interface ServerListing {
   readonly documents: readonly ServerDocRow[];
   readonly folders: readonly string[];
+  readonly folderIds: ReadonlyMap<string, string>;
   readonly assets: readonly AssetRecord[];
   readonly symlinks: readonly { readonly path: string; readonly target: string }[];
   readonly uploads: readonly ListedUpload[];
@@ -833,6 +835,7 @@ export function parseServerListingWithCompleteness(
   }
   const documents: ServerDocRow[] = [];
   const folders: string[] = [];
+  const folderIds = new Map<string, string>();
   const assets: AssetRecord[] = [];
   const symlinks: { path: string; target: string }[] = [];
   const uploads: ListedUpload[] = [];
@@ -854,7 +857,9 @@ export function parseServerListingWithCompleteness(
       continue;
     }
     if (row.kind === 'folder') {
-      if (typeof row.path === 'string') folders.push(row.path);
+      if (typeof row.path !== 'string') continue;
+      folders.push(row.path);
+      if (typeof row.id === 'string' && row.id !== '') folderIds.set(row.path, row.id);
       continue;
     }
     if (row.kind === 'asset') {
@@ -914,6 +919,7 @@ export function parseServerListingWithCompleteness(
     listing: {
       documents,
       folders,
+      folderIds,
       assets,
       symlinks,
       uploads,
@@ -1851,6 +1857,7 @@ export class SyncCoordinator {
   #unsubscribeClientOutdated: (() => void) | null = null;
   #unregisterSafetyTelemetry: (() => void) | null = null;
   readonly #folderSync: FolderSyncWiring;
+  readonly #folders: FolderLifecycle;
   #heldConflicts: HeldConflicts | null = null;
   #heldLinkFolders: ReadonlyMap<string, readonly string[]> = new Map();
   #awaitingMoves: AwaitingMoves = NO_AWAITING_MOVES;
@@ -2055,6 +2062,18 @@ export class SyncCoordinator {
       documentIdentity: (relPath) => this.#reviewDocumentIdentity(relPath),
       conflicts: () => this.#heldConflicts,
       onApprovedRecovered: (reviewId) => this.#completeRecoveredReview(reviewId),
+    });
+    this.#folders = new FolderLifecycle({
+      root: boundFolder,
+      workspaceId: config.workspaceId,
+      custody,
+      operations: this.#folderSync.folders,
+      admission: (relPath) => this.#scope.dirAdmission(relPath).kind,
+      rootIntact: () => this.#gate.checkRoot() === 'intact',
+      replaced: (relPaths) => this.#assets.retryRefusedUnder(relPaths),
+      open: () => !this.#inputsClosed() && !this.#holdClosed(),
+      now: config.refusalClock ?? Date.now,
+      logger: this.#log,
     });
     this.#staging = new StagingCopies({
       custody,
@@ -5934,6 +5953,7 @@ export class SyncCoordinator {
     for (;;) {
       const relPath = this.#rootRelative(current);
       if (relPath === null || existsSync(current)) return;
+      this.#folders.making(relPath);
       this.#noteOwnEffect(relPath, {
         kind: 'directory',
         untilMs: Date.now() + OWN_EFFECT_WINDOW_MS,
@@ -6126,7 +6146,11 @@ export class SyncCoordinator {
       return null;
     }
     if (kind !== 'addDir' && this.#noteDiskLinkEvent(relPath)) return null;
-    if (kind === 'addDir' && this.#verifiedOwnDirectory(relPath)) return null;
+    if (kind === 'addDir' && this.#verifiedOwnDirectory(relPath)) {
+      this.#folders.made(relPath);
+      return null;
+    }
+    if (kind === 'unlinkDir') this.#folders.touched(relPath);
     const hint: DirtyHint =
       kind === 'addDir' || kind === 'unlinkDir'
         ? { scope: 'subtree', relPath }
@@ -6317,6 +6341,7 @@ export class SyncCoordinator {
   #prepareReplacementRestore(observation: SettledObservation): void {
     this.#pendingRestore = null;
     if (!this.#gate.replacementRestorePending) return;
+    this.#folders.forgetMissing();
     const documents: string[] = [];
     for (const entry of observation.restore ?? []) {
       if (entry.lane === 'document') {
@@ -6383,7 +6408,12 @@ export class SyncCoordinator {
               return routed.lane === 'document' || routed.lane === 'asset' ? routed.lane : null;
             },
             walk: (from) =>
-              walkFolder(this.#boundFolder, this.#router, this.#scope, undefined, from),
+              walkFolder(this.#boundFolder, this.#router, this.#scope, undefined, from).then(
+                (walk) => {
+                  this.#folders.noteWalk(walk, this.#walkedFrom(from));
+                  return walk;
+                },
+              ),
             readDocument: async (relPath) => {
               try {
                 const admission = await this.#admitDocument(relPath);
@@ -6595,6 +6625,7 @@ export class SyncCoordinator {
     const { grant } = issued;
     let changed = false;
     try {
+      this.#folders.forgetMissing();
       for (const step of plan.steps) {
         const stop = await this.#revertStep(step, grant);
         if (stop !== null) {
@@ -6786,9 +6817,10 @@ export class SyncCoordinator {
 
   async #pruneEmptied(dir: string, grant: SafetyGrant): Promise<void> {
     try {
-      await this.#gate
-        .require('local-landing', { relPath: dir }, { grant })
-        .cross(() => rmdir(join(this.#boundFolder, dir)));
+      await this.#gate.require('local-landing', { relPath: dir }, { grant }).cross(() => {
+        this.#folders.removing(dir);
+        return rmdir(join(this.#boundFolder, dir));
+      });
     } catch (error) {
       if (!isErrno(error, 'ENOTEMPTY') && !isErrno(error, 'EEXIST') && !isMissingEntry(error))
         this.#log.debug({ err: asError(error) }, 'an emptied folder was left in place');
@@ -6922,7 +6954,10 @@ export class SyncCoordinator {
       this.#assets.reconnected();
     }
     this.#assets.resume();
-    if ([...this.#diskLinkPaths].some((relPath) => this.#linkUnsettled(relPath)))
+    if (
+      [...this.#diskLinkPaths].some((relPath) => this.#linkUnsettled(relPath)) ||
+      this.#folders.unsettled()
+    )
       this.#requestReconcile();
     if ((this.#recoveryOwed || this.#publicationRecoveryOwed) && this.#activated()) {
       const pass = this.#recoveryOwed ? 'all' : 'publications';
@@ -8477,6 +8512,7 @@ export class SyncCoordinator {
       .all()
       .map((entry) => this.#excludedDownloadIncident(entry))
       .filter((entry) => entry !== undefined);
+    this.#folders.listing();
     const listed = await this.#listServer();
     if (listed === null) {
       if (!this.#effectsClosed()) await this.#assets.tick(null);
@@ -8543,11 +8579,41 @@ export class SyncCoordinator {
           [...listing.documents, ...listing.outsideLaneDocuments].map(({ relPath }) => relPath),
         );
       await this.#projectLinks(listing.symlinks, listing.folders, canRetireMissingDownloads);
-      if (canRetireMissingDownloads && !this.#holdClosed())
+      if (canRetireMissingDownloads && !this.#holdClosed()) {
         await this.#pruneRenamedFolders(cloudPaths);
+        await this.#reconcileFolders(listing);
+      }
     } finally {
       this.#emit({ kind: 'server-index', total: indexTotal });
       await this.#maintenance();
+    }
+  }
+
+  async #reconcileFolders({
+    folders,
+    folderIds,
+    symlinks,
+    outsideLaneDocuments,
+  }: ServerListing): Promise<void> {
+    try {
+      if (this.#gate.replacementRestorePending) this.#folders.forgetMissing();
+      const more = await this.#folders.reconcile(
+        folders.map((path) => ({ path, id: folderIds.get(path) ?? null })),
+        new Set([
+          ...this.#cloudNames,
+          ...cloudNameFolds([
+            ...symlinks.map(({ path }) => path),
+            ...outsideLaneDocuments.map(({ relPath }) => relPath),
+          ]),
+        ]),
+      );
+      if (more) this.#requestReconcile();
+    } catch (error) {
+      if (isSafetyRefusal(error)) return;
+      this.#log.warn(
+        { err: asError(error) },
+        'a folder made or deleted on this computer did not reach the cloud; the next listing retries it',
+      );
     }
   }
 
@@ -8897,7 +8963,11 @@ export class SyncCoordinator {
         {
           ...this.#folderContentDeps(),
           custody: trackManagedCopies(this.#custody.symlinks, this.#managedCopies),
-          land: (relPath, effect) => this.#landLink(relPath, effect),
+          land: (relPath, effect) =>
+            this.#landLink(relPath, () => {
+              this.#noteOwnDirectory(dirname(join(this.#boundFolder, relPath)));
+              return effect();
+            }),
           removed: (relPath) => this.#noteOwnRemoval(relPath),
           failed: (relPath, error) =>
             isLocalReadUnavailable(error)
@@ -9027,6 +9097,7 @@ export class SyncCoordinator {
               if (!isMissingEntry(error)) throw error;
             }
           }
+          this.#folders.removing(dir);
           await rmdir(absPath);
         });
         this.#renamedFromDirectories.delete(dir);
@@ -11574,6 +11645,10 @@ export class SyncCoordinator {
     }
   }
 
+  #walkedFrom(from: string | undefined): string | null {
+    return from === undefined ? null : this.#rootRelative(from);
+  }
+
   async #walk(from?: string, notifyAssets = true): Promise<FolderWalk> {
     const discovery = this.#discovery();
     const walk = await walkFolder(
@@ -11593,6 +11668,8 @@ export class SyncCoordinator {
       this.#onAssetPaths(from === undefined ? 'walk' : 'watcher', walk.asset);
     }
     this.#noteDiskLinks(walk.links, from === undefined);
+    this.#folders.noteWalk(walk, this.#walkedFrom(from));
+    if (this.#folders.unsettled()) this.#requestReconcile();
     if (from === undefined) this.#projectLocalSkips(walk, discovery.scope);
     this.#reportWalkFailures(walk);
     return walk;

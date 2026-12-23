@@ -217,8 +217,12 @@ export function folderSyncFolderHolds(
        UNION ALL
        SELECT 1 FROM symlinks
         WHERE brain_id = ? AND parent_folder_id = ? AND deleted_at IS NULL
+       UNION ALL
+       SELECT 1 FROM uploads
+        WHERE brain_id = ? AND parent_folder_id = ? AND state IN ('uploading', 'unfinished')
+          AND replace_expected_etag IS NULL AND sync_operation_id IS NULL
        LIMIT 1`,
-      [brainId, folderId, brainId, folderId, brainId, folderId, brainId, folderId],
+      Array.from({ length: 5 }, () => [brainId, folderId]).flat(),
     ).rows.length > 0
   );
 }

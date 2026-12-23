@@ -417,6 +417,7 @@ async function proveOnce(
     assets: snapshot.attachments,
     cloudAssetBits: 'current',
     links: snapshot.links,
+    localFolders: walk.folders,
   });
   const difference = seedDifference(report, snapshot);
   if (difference !== null) return kept(difference);

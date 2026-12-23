@@ -22,6 +22,7 @@ import { BindingSafetyStore } from './binding-safety/safety-store.ts';
 import { UnackedPushStore } from './binding-safety/unacked-push-store.ts';
 import { openCustodyDatabase } from './custody-migrations.ts';
 import { type FileId, fileIdOfIdentity, fileIdsAsText, optFileId } from './file-id.ts';
+import { FolderCustody } from './folder-custody.ts';
 import {
   FolderSyncJournal,
   type NeverCreated,
@@ -366,6 +367,10 @@ export class CustodyStore {
 
   get symlinks(): SymlinkCustody {
     return new SymlinkCustody((sql) => this.#prep(sql));
+  }
+
+  get folders(): FolderCustody {
+    return new FolderCustody((sql) => this.#prep(sql));
   }
 
   safetyFor(workspaceId: string): BindingSafetyStore {
