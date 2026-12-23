@@ -59,7 +59,7 @@ export interface CreateCommentsServiceOptions {
   readonly db: BrainDb;
   readonly workspaceId: string;
   readonly mintId?: () => string;
-  readonly activePrincipalIds?: () => Promise<ReadonlySet<string>>;
+  readonly activePrincipalIds?: (introducedIds?: readonly string[]) => Promise<ReadonlySet<string>>;
   readonly knownActivePrincipalIds?: () => Promise<ReadonlySet<string> | undefined>;
   readonly workspacePrincipals?: () => Promise<WorkspacePrincipals | undefined>;
 }
@@ -110,16 +110,17 @@ function mentionedPeople(body: string | undefined): string[] {
   return parts.flatMap((part) => (part.kind === 'mention' ? [part.userId] : []));
 }
 
-function introducesPeople(body: string, previousBody?: string): boolean {
+function introducedPeople(people: readonly string[], previousBody?: string): string[] {
   const remaining = new Map<string, number>();
   for (const userId of mentionedPeople(previousBody))
     remaining.set(userId, (remaining.get(userId) ?? 0) + 1);
-  return mentionedPeople(body).some((userId) => {
+  const introduced = new Set<string>();
+  for (const userId of people) {
     const left = remaining.get(userId) ?? 0;
-    if (left === 0) return true;
-    remaining.set(userId, left - 1);
-    return false;
-  });
+    if (left === 0) introduced.add(userId);
+    else remaining.set(userId, left - 1);
+  }
+  return [...introduced];
 }
 
 const THREAD_COLUMNS =
@@ -687,29 +688,27 @@ function createScopedCommentsService(
     };
   };
 
-  const verifiedMembers =
-    (supplier = options.activePrincipalIds) =>
-    async (): Promise<CommentMembers> => {
-      const mentionable = supplier
-        ? await supplier()
-        : new Set(
-            (
-              await options.db.drizzle
-                .select({ principalId: principals.principalId })
-                .from(principals)
-            ).map((row) => row.principalId),
-          );
-      const listed = options.knownActivePrincipalIds
-        ? await options.knownActivePrincipalIds()
-        : mentionable;
-      return {
-        mentionable,
-        isMember: (principalId) => listed?.has(principalId) ?? false,
-      };
+  const verifiedMembers = async (introducedIds?: readonly string[]): Promise<CommentMembers> => {
+    const mentionable = options.activePrincipalIds
+      ? await options.activePrincipalIds(introducedIds)
+      : new Set(
+          (
+            await options.db.drizzle
+              .select({ principalId: principals.principalId })
+              .from(principals)
+          ).map((row) => row.principalId),
+        );
+    const listed = options.knownActivePrincipalIds
+      ? await options.knownActivePrincipalIds()
+      : mentionable;
+    return {
+      mentionable,
+      isMember: (principalId) => listed?.has(principalId) ?? false,
     };
+  };
 
   const knownMembers = async (): Promise<CommentMembers> => {
-    if (!options.knownActivePrincipalIds) return verifiedMembers()();
+    if (!options.knownActivePrincipalIds) return verifiedMembers();
     const known = await options.knownActivePrincipalIds();
     return {
       mentionable: NO_MENTIONABLE_PRINCIPALS,
@@ -717,24 +716,29 @@ function createScopedCommentsService(
     };
   };
 
-  const membersFor = (body: string, previousBody?: string) =>
-    mentionScope !== 'document' && introducesPeople(body, previousBody)
-      ? verifiedMembers()
-      : knownMembers;
+  const membersForCreate = (body: string, visibility: StoredThread['visibility']) => {
+    if (visibility === 'private' || mentionScope === 'document') return knownMembers;
+    const ids = introducedPeople(mentionedPeople(body));
+    return ids.length ? () => verifiedMembers(ids) : knownMembers;
+  };
 
-  const membersForCreate = (body: string, visibility: StoredThread['visibility']) =>
-    visibility === 'private' ? knownMembers : membersFor(body);
-
-  const membersForEdit = (threadId: string, messageId: string, body: string) =>
-    mentionScope === 'document' || mentionedPeople(body).length === 0
-      ? knownMembers
-      : async (): Promise<CommentMembers> => {
-          const stored = await options.db.query<{ body: string }>(
-            'SELECT body FROM comment_messages WHERE message_id = ? AND thread_id = ? AND deleted_at IS NULL',
-            [messageId, threadId],
-          );
-          return membersFor(body, stored.rows[0]?.body)();
-        };
+  const membersForThread = (threadId: string, body: string, messageId?: string) => {
+    if (mentionScope === 'document') return knownMembers;
+    const people = mentionedPeople(body);
+    if (!people.length) return knownMembers;
+    return async (): Promise<CommentMembers> => {
+      const { rows } = await options.db.query<{ body: string | null }>(
+        `SELECT m.body FROM comment_threads t
+         JOIN docs d ON d.doc_id = t.doc_id
+         LEFT JOIN comment_messages m ON m.thread_id = t.thread_id AND m.message_id = ? AND m.deleted_at IS NULL
+         WHERE t.thread_id = ? AND d.brain_id = ? AND t.visibility = 'shared' AND t.deleted_at IS NULL`,
+        [messageId ?? null, threadId, options.workspaceId],
+      );
+      if (!rows[0]) return knownMembers();
+      const ids = introducedPeople(people, rows[0].body ?? undefined);
+      return ids.length ? verifiedMembers(ids) : knownMembers();
+    };
+  };
 
   const withStorageErrors = async <R>(
     operation: () => Promise<R>,
@@ -893,7 +897,6 @@ function createScopedCommentsService(
     withActionAuthority: (authority, scope, scopedWriter) =>
       createScopedCommentsService(options, scope, authority, scopedWriter),
     listMentionCandidates() {
-      const candidateMembers = verifiedMembers(options.activePrincipalIds);
       return run<
         CommentMentionCandidatesOutcome,
         CommentMembers & { workspace: WorkspacePrincipals | undefined }
@@ -941,7 +944,7 @@ function createScopedCommentsService(
         },
         async () => {
           const [members, workspace] = await Promise.all([
-            candidateMembers(),
+            verifiedMembers(),
             options.workspacePrincipals?.(),
           ]);
           return { ...members, workspace };
@@ -1086,7 +1089,7 @@ function createScopedCommentsService(
           });
           return { ok: true, thread: withMessages(tx, touchThread(tx, thread, at), members) };
         },
-        membersFor(command.body),
+        membersForThread(command.threadId, command.body),
       );
     },
 
@@ -1135,7 +1138,7 @@ function createScopedCommentsService(
           if (edited.rowCount !== 1) return { ok: false, reason: 'message-not-found' };
           return { ok: true, thread: withMessages(tx, touchThread(tx, thread, editedAt), members) };
         },
-        membersForEdit(command.threadId, command.messageId, command.body),
+        membersForThread(command.threadId, command.body, command.messageId),
       );
     },
 
@@ -1196,11 +1199,13 @@ function createScopedCommentsService(
       const now = options.db.now();
       const target = commentOperationTarget(operation);
       const loadMembers =
-        operation.kind === 'edit'
-          ? membersForEdit(target.threadId, target.messageId, operation.payload.body)
-          : operation.kind === 'create'
-            ? membersForCreate(operation.payload.body, operation.payload.visibility)
-            : membersFor(operation.payload.body);
+        operation.kind === 'create'
+          ? membersForCreate(operation.payload.body, operation.payload.visibility)
+          : membersForThread(
+              target.threadId,
+              operation.payload.body,
+              operation.kind === 'edit' ? target.messageId : undefined,
+            );
       return mutate<CommentOperationResult | CommentsServiceFailure>((tx, members) => {
         let thread: StoredThread;
         const messageId = target.messageId;
