@@ -1363,6 +1363,12 @@
       "types": "./dist/utils-code-fence-tracker.d.mts",
       "default": "./dist/utils-code-fence-tracker.mjs"
     },
+    "./utils/code-highlight-limits": {
+      "@inkeep/source": "./src/utils/code-highlight-limits.ts",
+      "development": "./src/utils/code-highlight-limits.ts",
+      "types": "./dist/utils-code-highlight-limits.d.mts",
+      "default": "./dist/utils-code-highlight-limits.mjs"
+    },
     "./utils/embed-url-rewrite": {
       "@inkeep/source": "./src/utils/embed-url-rewrite.ts",
       "development": "./src/utils/embed-url-rewrite.ts",

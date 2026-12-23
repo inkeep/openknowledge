@@ -68,3 +68,36 @@ test('keeps a text selection inside a code block as its content mounts', async (
   expect(editor.view.dom.querySelector('pre code')?.textContent).toBe('beta');
   expect(document.getSelection()?.toString()).toBe('beta');
 });
+
+const ORDINARY_CODE = Array.from({ length: 400 }, (_, i) => `const value${i} = ${i};`).join('\n');
+
+test.each([
+  ['a very long line', `const token = "${'a1'.repeat(8_000)}";`],
+  ['deeply nested syntax', '`${\n'.repeat(4_000)],
+])('shows and edits a code block with %s as plain text', async (_name, source) => {
+  const editor = mountEditor();
+  const block = (text: string) => ({
+    type: 'codeBlock',
+    attrs: { language: 'typescript' },
+    content: [{ type: 'text', text }],
+  });
+  const codes = () => Array.from(editor.view.dom.querySelectorAll('pre code'));
+  const keywords = (code: Element | undefined) => code?.querySelectorAll('.hljs-keyword').length;
+
+  await act(async () => {
+    editor.commands.setContent({ type: 'doc', content: [block(ORDINARY_CODE)] });
+  });
+  await expect.poll(() => keywords(codes()[0])).toBe(400);
+
+  await act(async () => {
+    editor.commands.setContent({ type: 'doc', content: [block(ORDINARY_CODE), block(source)] });
+  });
+  await act(async () => {
+    editor.commands.insertContentAt(editor.state.doc.content.size - 1, 'edited');
+  });
+
+  const [ordinary, plain] = codes();
+  expect(keywords(ordinary)).toBe(400);
+  expect(plain?.textContent).toBe(`${source}edited`);
+  expect(plain?.querySelectorAll('[class*="hljs-"]')).toHaveLength(0);
+});

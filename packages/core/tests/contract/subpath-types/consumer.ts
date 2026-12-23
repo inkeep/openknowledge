@@ -815,6 +815,7 @@ export type {
   chunkedYTextInsert,
 } from '@inkeep/openknowledge-core/utils/chunked-insert';
 export type { createCodeFenceTracker } from '@inkeep/openknowledge-core/utils/code-fence-tracker';
+export type { highlightWithinLimits } from '@inkeep/openknowledge-core/utils/code-highlight-limits';
 export type { rewriteEmbedUrl } from '@inkeep/openknowledge-core/utils/embed-url-rewrite';
 export type { extensionOf } from '@inkeep/openknowledge-core/utils/extension';
 export type { formatFileSize } from '@inkeep/openknowledge-core/utils/file-size';

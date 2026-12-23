@@ -197,6 +197,7 @@ import * as utilsAssetHrefSubpath from '@inkeep/openknowledge-core/utils/asset-h
 import * as utilsBrainFileAddressSubpath from '@inkeep/openknowledge-core/utils/brain-file-address';
 import * as utilsChunkedInsertSubpath from '@inkeep/openknowledge-core/utils/chunked-insert';
 import * as utilsCodeFenceTrackerSubpath from '@inkeep/openknowledge-core/utils/code-fence-tracker';
+import * as utilsCodeHighlightLimitsSubpath from '@inkeep/openknowledge-core/utils/code-highlight-limits';
 import * as utilsEmbedUrlRewriteSubpath from '@inkeep/openknowledge-core/utils/embed-url-rewrite';
 import * as utilsExtensionSubpath from '@inkeep/openknowledge-core/utils/extension';
 import * as utilsFileSizeSubpath from '@inkeep/openknowledge-core/utils/file-size';
@@ -443,6 +444,7 @@ const MODULE_SUBPATHS: Record<string, object> = {
   './utils/asset-href': utilsAssetHrefSubpath,
   './utils/chunked-insert': utilsChunkedInsertSubpath,
   './utils/code-fence-tracker': utilsCodeFenceTrackerSubpath,
+  './utils/code-highlight-limits': utilsCodeHighlightLimitsSubpath,
   './utils/embed-url-rewrite': utilsEmbedUrlRewriteSubpath,
   './utils/extension': utilsExtensionSubpath,
   './utils/file-size': utilsFileSizeSubpath,

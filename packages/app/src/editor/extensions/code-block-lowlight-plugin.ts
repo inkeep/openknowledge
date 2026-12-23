@@ -1,3 +1,4 @@
+import { highlightWithinLimits } from '@inkeep/openknowledge-core/utils/code-highlight-limits';
 import { findChildren } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
@@ -66,12 +67,15 @@ function getDecorations(opts: {
       onUnsupported(lang);
       return;
     }
-    let tree: LowlightTree;
+    let tree: LowlightTree | null;
     try {
-      tree = lowlight.highlight(lang, block.node.textContent);
+      tree = highlightWithinLimits(block.node.textContent, (code) =>
+        lowlight.highlight(lang, code),
+      );
     } catch {
       return;
     }
+    if (tree === null) return;
     const children = (tree.children ?? []) as HastNode[];
     for (const segment of parseNodes(children)) {
       const to = from + segment.text.length;
