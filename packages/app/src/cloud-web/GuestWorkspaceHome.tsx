@@ -22,13 +22,22 @@ const GUEST_GREETING_CLASS = `${HOME_HEADING_CLASS} text-center`;
 export function GuestWorkspaceHome({
   accountName,
   workspace,
+  brainRolesKnown,
 }: {
   accountName: string;
   workspace: GuestWorkspace;
+  brainRolesKnown: boolean;
 }) {
   const router = useRouter();
   const heading = useId();
   const role = useBrainRoleLabel();
+  const editorBrainIds = new Set(
+    workspace.brains.filter(guestEditorAccess).map((brain) => brain.id),
+  );
+  const roleLabel = (brainId: string) => {
+    if (!brainRolesKnown) return undefined;
+    return role(editorBrainIds.has(brainId) ? 'editor' : 'viewer');
+  };
   const greeting = useGreeting(accountName);
   const name = renderEntityName(workspace.name);
   return (
@@ -78,15 +87,13 @@ export function GuestWorkspaceHome({
                     </Link>
                   }
                 >
-                  <Badge variant="gray">
-                    {role(guestEditorAccess(brain) ? 'editor' : 'viewer')}
-                  </Badge>
+                  <Badge variant="gray">{roleLabel(brain.id)}</Badge>
                 </BrainCard>
               ))}
             </BrainCardList>
           </section>
         )}
-        <SharedWithYou files={workspace.files} guest />
+        <SharedWithYou files={workspace.files} guestRoleLabel={roleLabel} />
         {workspace.files.length === 0 && workspace.brains.length === 0 && (
           <div
             role="status"

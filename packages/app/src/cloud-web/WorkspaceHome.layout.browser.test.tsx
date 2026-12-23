@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { queryClient } from '@/lib/data/query-client';
-import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
+import { SETTINGS_API_ACCOUNT, type SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
@@ -68,14 +68,34 @@ test('centers the workspace greeting and recent brains together', async () => {
   await expectCenteredCards('Jump back in', 'Roadmap');
 });
 
-test('centers the guest greeting and shared files together', async () => {
+test('keeps guest page cards centered and in place as role badges appear', async () => {
   const guestWorkspace = { workspaceId: 'ws_review', alias: 'review', name: 'Review' };
-  renderCloudWebAt('/review', {
-    workspaces: [workspace],
-    brains: seededBrains,
-    sharedFilePages: [sharedGuides(guestWorkspace, 3)],
-  });
+  let brainRead: ReturnType<SettingsApiFake['hold']> | undefined;
+  renderCloudWebAt(
+    '/review',
+    {
+      workspaces: [workspace],
+      brains: seededBrains,
+      sharedFilePages: [sharedGuides(guestWorkspace, 3)],
+    },
+    undefined,
+    (fake) => {
+      brainRead = fake.hold('brains.discover');
+    },
+  );
+  if (!brainRead) throw new Error('The brain list was not held');
+  await brainRead.reached;
   await expectCenteredCards('Shared pages', 'Guide 3');
+  const pages = page.getByRole('region', { name: 'Shared pages' });
+  const cardBounds = () =>
+    pages
+      .getByRole('listitem')
+      .elements()
+      .map((card) => card.getBoundingClientRect().toJSON());
+  const before = cardBounds();
+  brainRead.release();
+  await expect.element(pages.getByText('Viewer').first()).toBeVisible();
+  expect(cardBounds()).toEqual(before);
 });
 
 test('keeps the group in place when the shared files arrive after the brains', async () => {

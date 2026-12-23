@@ -42,7 +42,11 @@ export type GuestWorkspaceAnswer =
   | { readonly kind: 'pending' }
   | { readonly kind: 'failed'; readonly retry: () => void }
   | { readonly kind: 'none' }
-  | { readonly kind: 'guest'; readonly workspace: GuestWorkspace };
+  | {
+      readonly kind: 'guest';
+      readonly workspace: GuestWorkspace;
+      readonly brainRolesKnown: boolean;
+    };
 
 type SeenGuestWorkspace = Omit<GuestWorkspace, 'files' | 'brains'>;
 
@@ -166,14 +170,16 @@ export function useGuestWorkspace(
   if (memberships === null) return { kind: 'pending' };
   if (memberships.some((workspace) => workspace.alias === alias)) return { kind: 'none' };
   const current = guests.find((workspace) => workspace.alias === alias);
-  if (current !== undefined) return { kind: 'guest', workspace: current };
+  if (current !== undefined) {
+    return { kind: 'guest', workspace: current, brainRolesKnown: brains.data !== undefined };
+  }
   if (shared.status === 'failed') return { kind: 'failed', retry: shared.retry };
   if (brains.isLoadingError) return { kind: 'failed', retry: () => void brains.refetch() };
   if (shared.status === 'pending' || brains.data === undefined) return { kind: 'pending' };
   const remembered = seen.find((workspace) => workspace.alias === alias);
   return remembered === undefined
     ? { kind: 'none' }
-    : { kind: 'guest', workspace: { ...remembered, files: [], brains: [] } };
+    : { kind: 'guest', workspace: { ...remembered, files: [], brains: [] }, brainRolesKnown: true };
 }
 
 export function useIsSharedFileOpen(): (target: SharedFileTarget) => boolean {

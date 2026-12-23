@@ -259,11 +259,19 @@ describe('guest workspaces', () => {
   });
 
   test('a mixed guest Home keeps both roles and loses its switcher entry with the final grant', async () => {
+    const launchId = '11111111-2222-4333-8444-555555555555';
     const shell = renderCloudWebAt('/acme', {
-      ...memberOfAcmeSharedWith([{ ...sharedFile('Outline'), sharedBy: null }]),
+      ...memberOfAcmeSharedWith([
+        { ...sharedFile('Outline'), sharedBy: null },
+        {
+          ...sharedFile('Timeline'),
+          brainId: launchId,
+          url: 'https://example.com/review-crew/launch/~/guides/Timeline',
+        },
+      ]),
       brains: [
         {
-          brainId: '11111111-2222-4333-8444-555555555555',
+          brainId: launchId,
           workspaceId: REVIEW_CREW.workspaceId,
           guestWorkspace: REVIEW_CREW,
           alias: 'launch',
@@ -298,6 +306,9 @@ describe('guest workspaces', () => {
       .toBeVisible();
     const pages = page.getByRole('region', { name: 'Shared pages' });
     await expect.element(pages.getByRole('link', { name: 'Outline' })).toBeVisible();
+    const cards = pages.getByRole('listitem');
+    await expect.element(cards.filter({ hasText: 'Outline' }).getByText('Viewer')).toBeVisible();
+    await expect.element(cards.filter({ hasText: 'Timeline' }).getByText('Editor')).toBeVisible();
     shell.fake.sharedFilePages = [[]];
     await queryClient.invalidateQueries({ predicate: (q) => q.queryKey.includes('shared-files') });
     await expect.element(pages).not.toBeInTheDocument();
@@ -320,16 +331,17 @@ describe('guest workspaces', () => {
   ] as const)(
     'guest Home still opens what loaded when %s fails',
     async (operation, region, link) => {
+      const outline = sharedFile('Outline');
       const shell = renderCloudWebAt(
         '/review-crew',
         {
-          ...memberOfAcmeSharedWith([sharedFile('Outline')]),
+          ...memberOfAcmeSharedWith([outline]),
           brains: [
             {
-              brainId: '11111111-2222-4333-8444-555555555555',
+              brainId: outline.brainId,
               workspaceId: REVIEW_CREW.workspaceId,
               guestWorkspace: REVIEW_CREW,
-              alias: 'launch',
+              alias: 'handbook',
               name: 'Spring launch',
               role: 'editor',
             },
@@ -339,18 +351,31 @@ describe('guest workspaces', () => {
         (fake) => fake.failNext(operation, { status: 403 }),
       );
       await shell.shownAt('/review-crew');
-      await expect
-        .element(page.getByRole('region', { name: region }).getByRole('link', { name: link }))
-        .toBeVisible();
+      const section = page.getByRole('region', { name: region });
+      await expect.element(section.getByRole('link', { name: link })).toBeVisible();
       expect(shell.fake.requests.map((r) => r.operation)).toContain(operation);
+      if (operation === 'brains.discover') {
+        const queryKey = settingsKeys(SETTINGS_API_ACCOUNT.id).discoveredBrains();
+        await expect.poll(() => queryClient.getQueryState(queryKey)?.status).toBe('error');
+        expect(section.element().textContent).not.toMatch(/Viewer|Editor/);
+        await queryClient.refetchQueries({ queryKey });
+        await expect.element(section.getByText('Editor')).toBeVisible();
+      }
     },
   );
 
   test('a workspace that shared files with a non-member opens as its guest Home', async () => {
+    let brainRead: ReturnType<SettingsApiFake['hold']> | undefined;
     const shell = renderCloudWebAt(
       '/review-crew',
       memberOfAcmeSharedWith([sharedFile('pricing-faq'), sharedFile('welcome-guide')]),
+      undefined,
+      (fake) => {
+        brainRead = fake.hold('brains.discover');
+      },
     );
+    assert(brainRead);
+    await brainRead.reached;
     await shell.shownAt('/review-crew');
 
     await screen.findByText(
@@ -362,6 +387,9 @@ describe('guest workspaces', () => {
       '/review-crew/handbook/~/guides/pricing-faq',
     );
     expect(cards.getByRole('link', { name: 'welcome-guide' })).toBeTruthy();
+    expect(cards.queryAllByText(/Viewer|Editor/)).toHaveLength(0);
+    brainRead.release();
+    expect(await cards.findAllByText('Viewer')).toHaveLength(2);
   });
 
   test('the switcher names the guest workspace and lists it under Shared with you', async () => {

@@ -4,6 +4,7 @@ import { FileTextIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { BrainCard, BrainCardList } from '@/components/home/BrainCard';
+import { Badge } from '@/components/ui/base-badge';
 import { useActivityClock } from '@/lib/acp/activity-clock';
 import { timeAgo } from '@/lib/time-display';
 import { isPlainActivation, switchToBrain } from './brain-switch';
@@ -21,30 +22,38 @@ export function WorkspaceSharedWithYou({
   return <SharedWithYou files={filesInWorkspace(files, workspaceId)} />;
 }
 
+type GuestRoleLabel = (brainId: string) => string | undefined;
+
 export function SharedWithYou({
   files,
-  guest = false,
+  guestRoleLabel,
 }: {
   files: readonly SharedFile[];
-  guest?: boolean;
+  guestRoleLabel?: GuestRoleLabel;
 }) {
   const headingId = useId();
   if (files.length === 0) return null;
   return (
     <section aria-labelledby={headingId} className="flex w-full flex-col gap-3">
       <h2 id={headingId} className="section-label">
-        {guest ? <Trans>Shared pages</Trans> : <Trans>Shared with you</Trans>}
+        {guestRoleLabel ? <Trans>Shared pages</Trans> : <Trans>Shared with you</Trans>}
       </h2>
       <BrainCardList>
         {files.map((file) => (
-          <SharedFileCard key={file.id} file={file} />
+          <SharedFileCard key={file.id} file={file} guestRoleLabel={guestRoleLabel} />
         ))}
       </BrainCardList>
     </section>
   );
 }
 
-function SharedFileCard({ file }: { file: SharedFile }) {
+function SharedFileCard({
+  file,
+  guestRoleLabel,
+}: {
+  file: SharedFile;
+  guestRoleLabel: GuestRoleLabel | undefined;
+}) {
   const { i18n } = useLingui();
   const router = useRouter();
   const [mountedAt] = useState(() => Date.now());
@@ -79,6 +88,11 @@ function SharedFileCard({ file }: { file: SharedFile }) {
         </a>
       }
     >
+      {guestRoleLabel && (
+        <Badge variant="gray" className="empty:invisible">
+          {guestRoleLabel(file.brainId)}
+        </Badge>
+      )}
       <span className="truncate text-muted-foreground text-xs">
         {sharer === null ? (
           <Trans>Shared {when}</Trans>

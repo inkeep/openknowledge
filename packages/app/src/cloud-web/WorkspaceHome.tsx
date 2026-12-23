@@ -468,7 +468,13 @@ function GuestOrMemberHome({
         </ShellPage>
       );
     case 'guest':
-      return <GuestWorkspaceHome accountName={accountName} workspace={guest.workspace} />;
+      return (
+        <GuestWorkspaceHome
+          accountName={accountName}
+          workspace={guest.workspace}
+          brainRolesKnown={guest.brainRolesKnown}
+        />
+      );
   }
 }
 
