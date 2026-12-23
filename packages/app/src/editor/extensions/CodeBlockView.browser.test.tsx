@@ -131,11 +131,14 @@ test('a local video renders in the opaque preview without granting pixel or fetc
     <script>
       const video = document.querySelector('video');
       video.onerror = () => parent.postMessage({videoResult: video.src}, '*');
-      video.onloadeddata = () => {
+      video.onloadeddata = function readPixel() {
         const ctx = document.createElement('canvas').getContext('2d');
         ctx.drawImage(video, 0, 0);
         let result = 'readable';
-        try { ctx.getImageData(0, 0, 1, 1); } catch (error) { result = error.name; }
+        try {
+          const [, , , alpha] = ctx.getImageData(0, 0, 1, 1).data;
+          if (alpha === 0) return requestAnimationFrame(readPixel);
+        } catch (error) { result = error.name; }
         parent.postMessage({videoResult: [video.currentSrc, result]}, '*');
       };
       addEventListener('message', event => {

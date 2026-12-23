@@ -24,7 +24,7 @@ import {
   answerDesktopAccount,
   openDesktopWindow,
 } from './desktop-window/desktop-window.test-helper';
-import { showSignedInAccount } from './shell-data';
+import { knownSignedInAccount, showSignedInAccount } from './shell-data';
 
 const JANE = {
   id: 'user_jane_doe_000000000000000000000',
@@ -549,6 +549,7 @@ test('a window warning already showing survives account deactivation until the b
   act(() => endpoint.setBackgroundHostStatus('could-not-start'));
   const message = "OpenKnowledge can't open a brain on this computer right now.";
   expect(await screen.findByRole('dialog', { name: message })).toBeVisible();
+  await waitFor(() => expect(knownSignedInAccount()).toEqual(SETTINGS_API_ACCOUNT));
   act(() => showSignedInAccount({ ...SETTINGS_API_ACCOUNT, deactivatedAt: DEACTIVATED_AT }));
   await deletedHeading();
   expect(screen.getByRole('dialog', { name: message })).toBeVisible();
