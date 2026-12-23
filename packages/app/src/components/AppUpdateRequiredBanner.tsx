@@ -9,6 +9,7 @@ import { useUpdateChecksAvailable } from '@/lib/desktop-about-watch';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { dispatchExternalLinkClick } from '@/lib/external-link';
 import { hostRequiredUpdateNotice } from '@/lib/page-update-offer';
+import { checkForUpdates } from '@/lib/update-check';
 import { useReadyUpdate } from '@/lib/update-notices-store';
 import { cn } from '@/lib/utils';
 
@@ -29,7 +30,7 @@ function useRequiredUpdateAction(bridge: OkDesktopBridge) {
       kind: 'act',
       label: t`Update`,
       onSelect: () => {
-        bridge.update.checkNow().catch((err: unknown) => {
+        checkForUpdates(bridge, { from: 'required-update' }).catch((err: unknown) => {
           console.warn('[app-update-required] bridge.update.checkNow() failed', err);
         });
       },

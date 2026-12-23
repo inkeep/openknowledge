@@ -1,6 +1,8 @@
 import { releaseUrlFor } from '@inkeep/openknowledge-core/cloud-constants';
 import { MANUAL_CHECK_NOTICE_EXPIRY_MS } from '@inkeep/openknowledge-core/constants/manual-update-check';
 import type {
+  OkUpdateCheckFailure,
+  OkUpdateCheckOutcome,
   OkUpdateDownloadProgressInfo,
   OkUpdateRelaunchBlockedReason,
   OkUpdateWaitingChat,
@@ -8,7 +10,11 @@ import type {
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
+import { appDownloadUrl } from '@/lib/app-download-url';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
+import { pageShowsUpdate } from '@/lib/page-update-offer';
+import type { UpdateCheckAnswer } from '@/lib/update-activity';
+import { checkForUpdates, updateCheckAnswered, updateCheckAnswerOwed } from '@/lib/update-check';
 import type { UpdateBlobMood } from './UpdateBlob';
 
 export function installFailedBody(version: string): MessageDescriptor {
@@ -41,6 +47,38 @@ export function toastBBody(version: string): MessageDescriptor {
 
 export function downloadingBody(version: string): MessageDescriptor {
   return msg`Downloading version ${version}`;
+}
+
+function checkFailureBody(reason: OkUpdateCheckFailure): MessageDescriptor {
+  switch (reason) {
+    case 'offline':
+      return msg`Couldn't check for updates because this device is offline.`;
+    case 'timed-out':
+      return msg`Couldn't check for updates because the update server took too long to respond.`;
+    case 'restart-needed':
+      return msg`OpenKnowledge can't check again until it restarts. Quit and reopen it, then check again.`;
+    case 'download-failed':
+      return msg`The update couldn't be downloaded.`;
+    case 'other':
+      return msg`Couldn't check for updates.`;
+  }
+}
+
+export function checkAnswerBody(answer: UpdateCheckAnswer): MessageDescriptor {
+  switch (answer.kind) {
+    case 'ready':
+      return toastABody(answer.version);
+    case 'manual-download': {
+      const { version } = answer;
+      return version === null
+        ? msg`This copy of OpenKnowledge can't update itself.`
+        : msg`Version ${version} is available to download.`;
+    }
+    case 'none-newer':
+      return msg`No newer version was found.`;
+    case 'failed':
+      return checkFailureBody(answer.reason);
+  }
 }
 
 export const gettingLatestBody = msg`Getting the latest version…`;
@@ -137,6 +175,22 @@ const UPDATE_CHECKING_NOTICE_ID = 'update-checking';
 
 const MANUAL_CHECK_AUTO_DISMISS_MS = MANUAL_CHECK_NOTICE_EXPIRY_MS;
 
+const DOWNLOAD_FAILED = {
+  kind: 'failed',
+  reason: 'download-failed',
+} as const satisfies OkUpdateCheckOutcome;
+
+function endsDownload(outcome: OkUpdateCheckOutcome | undefined): boolean {
+  switch (outcome?.kind) {
+    case 'downloading':
+    case 'ready':
+    case 'manual-download':
+      return true;
+    default:
+      return false;
+  }
+}
+
 type InstallFailureRecovery = { noticeId: string; restore: () => void };
 
 type AddNoticeFn = (notice: UpdateNotice) => void;
@@ -158,12 +212,14 @@ export function attachUpdateSubscribers(
   let manualCheckAutoDismissTimer: ReturnType<typeof setTimeout> | null = null;
   let gettingLatest = false;
   let downloadingVersion: string | null = null;
+  let followedDownload: string | null = null;
 
   const downloadedNoticeId = 'update-downloaded';
   const noLongerPendingNoticeId = 'update-no-longer-pending';
   const waitingNoticeId = 'update-waiting-for-agents';
   let closedWaitVersion: string | null = null;
   const manualCheckNoticeId = UPDATE_CHECKING_NOTICE_ID;
+  const checkAnswerNoticeId = 'update-check-answer';
   const relaunchingNotice: UpdateNotice = {
     id: downloadedNoticeId,
     body: relaunchingBody,
@@ -401,9 +457,91 @@ export function attachUpdateSubscribers(
     );
   };
 
+  const showCheckAnswer = (
+    answer: Exclude<UpdateCheckAnswer, { kind: 'ready' }>,
+    description?: MessageDescriptor,
+  ): void => {
+    const notice = {
+      id: checkAnswerNoticeId,
+      body: checkAnswerBody(answer),
+      description,
+      priority: PRIORITY_MANUAL_CHECK,
+    };
+    if (answer.kind === 'none-newer') {
+      addNotice({ ...notice, mood: 'done', variant: 'success' });
+      return;
+    }
+    const download = {
+      kind: 'external',
+      label: msg`Download`,
+      href: appDownloadUrl(bridge),
+      onOpenFailure: () => showCheckAnswer(answer, msg`Couldn't open the link.`),
+    } as const;
+    if (answer.kind === 'manual-download') {
+      addNotice({ ...notice, persistent: true, action: download });
+      return;
+    }
+    addNotice({
+      ...notice,
+      persistent: true,
+      variant: 'error',
+      ...(answer.reason === 'restart-needed'
+        ? { action: download }
+        : {
+            action: {
+              kind: 'retry',
+              label: msg`Check again`,
+              keepOpen: true,
+              onClick: () => {
+                checkForUpdates(bridge, { from: 'update-notice' }).catch((err: unknown) => {
+                  console.warn('[update-notice] check again rejected', err);
+                });
+              },
+            },
+            secondaryAction: download,
+          }),
+    });
+  };
+
+  const showCheckOutcome = (
+    settled: OkUpdateCheckOutcome | undefined,
+    runningDownload: string | undefined,
+  ): void => {
+    const owed = updateCheckAnswerOwed();
+    const downloadEnded = followedDownload !== null && followedDownload !== runningDownload;
+    if (!owed && !downloadEnded) return;
+    updateCheckAnswered();
+    if (downloadEnded) followedDownload = null;
+    const outcome = owed || endsDownload(settled) ? settled : DOWNLOAD_FAILED;
+    if (outcome?.kind === 'downloading') {
+      const { version, percent } = outcome;
+      followedDownload = version;
+      onDownloadProgress(percent === undefined ? null : { version, percent });
+      addNotice({
+        id: checkAnswerNoticeId,
+        body: downloadingBody(version),
+        showsDownloadProgress: true,
+        persistent: true,
+        priority: PRIORITY_MANUAL_CHECK,
+        offerStep: 'checking',
+      });
+      return;
+    }
+    if (outcome === undefined || outcome.kind === 'ready' || pageShowsUpdate()) {
+      dismissNotice(checkAnswerNoticeId);
+      if (outcome?.kind === 'ready') armReadyNotice();
+      return;
+    }
+    showCheckAnswer(outcome);
+  };
+
   unsubscribers.push(
     bridge.onUpdateDownloaded(({ version }) => {
       setDownloadedVersion(version);
+      if (version !== null && followedDownload !== null) {
+        followedDownload = null;
+        dismissNotice(checkAnswerNoticeId);
+      }
       const noticeId = downloadedNoticeId;
       if (version === null) {
         invalidateRecovery();
@@ -447,8 +585,8 @@ export function attachUpdateSubscribers(
 
   unsubscribers.push(
     bridge.onUpdateDownloadProgress(({ version, percent }) => {
+      if (gettingLatest || followedDownload === version) onDownloadProgress({ version, percent });
       if (!gettingLatest) return;
-      onDownloadProgress({ version, percent });
       if (downloadingVersion === version) return;
       downloadingVersion = version;
       addNotice({
@@ -501,7 +639,7 @@ export function attachUpdateSubscribers(
             label: msg`Check for updates`,
             onClick: () => {
               dismissNotice(noLongerPendingNoticeId);
-              bridge.update.checkNow().catch((err: unknown) => {
+              checkForUpdates(bridge, { from: 'update-notice' }).catch((err: unknown) => {
                 console.warn(
                   '[update-notice] check-for-updates from no-longer-pending rejected',
                   err,
@@ -594,16 +732,18 @@ export function attachUpdateSubscribers(
   );
 
   unsubscribers.push(
-    bridge.onUpdateManualCheck(({ phase }) => {
-      if (phase === 'settled') {
+    bridge.onUpdateManualCheck((info) => {
+      if (info.phase === 'settled') {
         if (manualCheckAutoDismissTimer !== null) {
           clearTimeout(manualCheckAutoDismissTimer);
           manualCheckAutoDismissTimer = null;
         }
         dismissNotice(manualCheckNoticeId);
+        showCheckOutcome(info.outcome, info.runningDownload);
         return;
       }
       if (manualCheckAutoDismissTimer !== null) clearTimeout(manualCheckAutoDismissTimer);
+      if (updateCheckAnswerOwed()) dismissNotice(checkAnswerNoticeId);
       addNotice({
         id: manualCheckNoticeId,
         body: msg`Checking for updates…`,

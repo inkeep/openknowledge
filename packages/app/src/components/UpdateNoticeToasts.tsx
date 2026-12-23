@@ -5,17 +5,17 @@ import { NoticeFocusAfterRemoval } from '@/components/notice-card';
 import { Button } from '@/components/ui/base-button';
 import { useAgentChatHost } from '@/lib/acp/thread-client';
 import {
-  pageOffersUpdate,
+  pageShowsUpdate,
   requiredUpdateNoticeShown,
-  usePageOffersUpdate,
+  usePageShowsUpdate,
   useRequiredUpdateNoticeShown,
 } from '@/lib/page-update-offer';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { type ToastAction, type ToastId, toast } from '@/lib/toast';
+import { updateNoticeToastHosts } from '@/lib/update-check';
 import {
   dismissNotice,
   getNoticesSnapshot,
-  hostUpdateNoticeToasts,
   subscribeToNotices,
   useDownloadProgress,
 } from '@/lib/update-notices-store';
@@ -87,10 +87,10 @@ function updateToastAction(
   return {
     kind: action.kind,
     label: action.label,
-    completion: action.kind === 'act' && action.keepOpen ? 'keep' : undefined,
+    completion: action.keepOpen ? 'keep' : undefined,
     onSelect: () => {
       action.onClick();
-      if (!(action.kind === 'act' && action.keepOpen)) closeNotice(notice);
+      if (!action.keepOpen) closeNotice(notice);
     },
   };
 }
@@ -182,14 +182,14 @@ function DownloadTitle({ notice }: { notice: UpdateNotice }) {
       <span className="min-w-0">
         <UpdateNoticeTitle notice={notice} />
       </span>
-      <UpdateDownloadPercent percent={Math.floor(progress?.percent ?? 0)} />
+      {progress === null ? null : <UpdateDownloadPercent percent={Math.floor(progress.percent)} />}
     </span>
   );
 }
 
 function DownloadDescription() {
   const progress = useDownloadProgress();
-  return <UpdateDownloadTrack percent={Math.floor(progress?.percent ?? 0)} />;
+  return <UpdateDownloadTrack percent={progress === null ? null : Math.floor(progress.percent)} />;
 }
 
 function noticeMood(notice: UpdateNotice) {
@@ -240,14 +240,14 @@ function showUpdateToast(notice: UpdateNotice, id?: ToastId): ToastId {
 export function UpdateNoticeToasts(): null {
   const notices = useSyncExternalStore(subscribeToNotices, getNoticesSnapshot, getNoticesSnapshot);
   const requiredNotice = useRequiredUpdateNoticeShown();
-  const page = usePageOffersUpdate();
+  const page = usePageShowsUpdate();
   const active = pickToastedNotice(notices, { requiredNotice, page });
   const shown = useRef<ShownToast | null>(null);
   useEffect(() => {
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
-      const offeredBy = { requiredNotice: requiredUpdateNoticeShown(), page: pageOffersUpdate() };
+      const offeredBy = { requiredNotice: requiredUpdateNoticeShown(), page: pageShowsUpdate() };
       if (pickToastedNotice(getNoticesSnapshot(), offeredBy) !== active) return;
       const toasted = active;
       const previous = shown.current;
@@ -267,7 +267,7 @@ export function UpdateNoticeToasts(): null {
       cancelled = true;
     };
   }, [active]);
-  useEffect(() => hostUpdateNoticeToasts(), []);
+  useEffect(() => updateNoticeToastHosts.host(null), []);
   useEffect(
     () => () => {
       if (shown.current !== null) toast.clear(shown.current.toastId);

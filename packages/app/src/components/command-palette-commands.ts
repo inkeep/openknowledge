@@ -73,6 +73,7 @@ import type { KeyboardShortcutId } from '@/lib/keyboard-shortcuts';
 import { openDocInNoteWindow } from '@/lib/open-note-window';
 import { moveChatHistory, type PhysicalSide, swapEditorSidebars } from '@/lib/sidebar-side-store';
 import { refuseOverStorageLimit } from '@/lib/storage-limit-capability';
+import { checkForUpdates } from '@/lib/update-check';
 import { terminalAvailable, type ViewMenuState } from '@/lib/view-menu-state-store';
 
 export type ContextualTargetKind = Exclude<CommandTargetKind, 'project'>;
@@ -376,7 +377,7 @@ const COMMAND_DISPATCH: Record<string, (ctx: PaletteCommandContext) => void> = {
   },
   'check-for-updates': (ctx) =>
     ctx.runAction(async () => {
-      await ctx.bridge?.update.checkNow();
+      if (ctx.bridge) await checkForUpdates(ctx.bridge, { from: 'command-palette' });
     }),
   'set-up-integrations': (ctx) =>
     ctx.runAction(async () => {

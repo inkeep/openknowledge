@@ -5824,6 +5824,36 @@ describe('a manual check whose result goes to the page that asked', () => {
     expect(dialog).not.toHaveBeenCalled();
   });
 
+  test('every settled check says which download is still running, until it ends', async () => {
+    const download = Promise.withResolvers<never>();
+    const { rig } = pageRig({
+      updaterSetup: (updater) => {
+        updater.downloadUpdate = vi.fn(() => download.promise);
+      },
+    });
+    await settleAsyncWork();
+    const running = () =>
+      rig.captured.flatMap(({ channel, payload }) => {
+        const check = payload as { phase?: string; runningDownload?: string };
+        return channel === 'ok:update:manual-check' && check.phase === 'settled'
+          ? [check.runningDownload]
+          : [];
+      });
+    rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+    rig.updater.emit('update-available', { version: '0.5.0' });
+    await settleAsyncWork();
+    rig.updater.checkForUpdates.mockImplementation(() => new Promise(() => {}));
+    rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+    rig.updater.emit('update-not-available', { version: '0.4.0' });
+    expect(running()).toEqual(['0.5.0', '0.5.0']);
+
+    const assetMissing = failure('asset missing', 'ERR_UPDATER_ASSET_NOT_FOUND');
+    rig.updater.emit('error', assetMissing);
+    download.reject(assetMissing);
+    await settleAsyncWork();
+    expect(running()).toEqual(['0.5.0', '0.5.0', undefined]);
+  });
+
   describe('that finds the update already downloaded', () => {
     const READY = { kind: 'ready', version: '0.5.0' };
 

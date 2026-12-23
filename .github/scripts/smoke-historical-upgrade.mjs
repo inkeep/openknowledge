@@ -127,7 +127,7 @@ export async function smokeHistoricalUpgrade(argv = process.argv.slice(2)) {
       const upgraded = await launch();
       assert.equal(await application.evaluate(({ app }) => app.getVersion()), manifest.version);
       const before = manifestRequests;
-      await upgraded.evaluate(() => window.okDesktop.update.checkNow());
+      await upgraded.evaluate(() => window.okDesktop.update.checkNow({ from: 'settings' }));
       await expect.poll(() => manifestRequests, { timeout: 60_000 }).toBeGreaterThan(before);
       await expect.poll(() => state().versionPendingInstall, { timeout: 30_000 }).toBeNull();
       await application.close();

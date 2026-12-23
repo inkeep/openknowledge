@@ -6,8 +6,8 @@ import {
   type ReadyUpdate,
   type UpdateNotice,
 } from '@/components/UpdateNotices.shared';
-import { createHostCount } from '@/lib/host-count';
 import { watchUpdateActivity } from '@/lib/update-activity';
+import { updateCheckAnswered, updateNoticeToastHosts } from '@/lib/update-check';
 
 let notices: UpdateNotice[] = [];
 const listeners = new Set<() => void>();
@@ -19,8 +19,6 @@ let readyUpdate: ReadyUpdate | null = null;
 // precedent #project-scope-as-one-unit app-wide: the app's own update download belongs to the app, not to the open project.
 let downloadProgress: DownloadProgress | null = null;
 const progressListeners = new Set<() => void>();
-// precedent #project-scope-as-one-unit app-wide: counts mounted update-notice toasters, which unmount with their window's app header.
-const noticeToastHosts = createHostCount<null>();
 
 function notify(): void {
   for (const l of listeners) l();
@@ -87,13 +85,9 @@ export function useDownloadProgress(): DownloadProgress | null {
   );
 }
 
-export function hostUpdateNoticeToasts(): () => void {
-  return noticeToastHosts.host(null);
-}
-
 function subscribeToReadyUpdate(listener: () => void): () => void {
   const stopNotices = subscribeToNotices(listener);
-  const stopHosts = noticeToastHosts.subscribe(listener);
+  const stopHosts = updateNoticeToastHosts.subscribe(listener);
   return () => {
     stopNotices();
     stopHosts();
@@ -101,7 +95,7 @@ function subscribeToReadyUpdate(listener: () => void): () => void {
 }
 
 function readRelaunchableUpdate(): ReadyUpdate | null {
-  return noticeToastHosts.hosted(null) ? readyUpdate : null;
+  return updateNoticeToastHosts.hosted(null) ? readyUpdate : null;
 }
 
 export function useReadyUpdate(): ReadyUpdate | null {
@@ -154,6 +148,7 @@ export function resetUpdateNoticesForTests(): void {
   detach();
   detach = () => {};
   attached = false;
+  updateCheckAnswered();
   notices = [];
   setReadyUpdate(null);
   setDownloadProgress(null);

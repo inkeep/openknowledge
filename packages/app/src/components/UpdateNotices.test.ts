@@ -613,12 +613,12 @@ describe('Notice A cross-window relaunch — ok:update:relaunching', () => {
 
     const notice = addNotice.mock.calls.at(-1)?.[0] as UpdateNotice;
     notice.action?.onClick?.();
-    await Promise.resolve();
-    await Promise.resolve();
 
-    expect(warn).toHaveBeenCalledWith(
-      '[update-notice] check-for-updates from no-longer-pending rejected',
-      failure,
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        '[update-notice] check-for-updates from no-longer-pending rejected',
+        failure,
+      ),
     );
     warn.mockRestore();
   });

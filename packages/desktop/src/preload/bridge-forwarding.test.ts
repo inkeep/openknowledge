@@ -124,7 +124,9 @@ type BridgeProbe = ShellWindowMembers & {
     relaunchNow(): Promise<
       import('@inkeep/openknowledge-core/desktop-bridge').OkUpdateRelaunchResult
     >;
-    checkNow(): Promise<void>;
+    checkNow(
+      options: import('@inkeep/openknowledge-core/desktop-bridge').OkUpdateCheckNowOptions,
+    ): Promise<void>;
     dismissWhatsNew(version: string): Promise<void>;
     dismissDownloaded(version: string): Promise<void>;
   };
@@ -2330,8 +2332,8 @@ describe('preload update dispatch marshalling', () => {
     await bridge.update.relaunchNow();
     await bridge.update.relaunchNow({ agents: 'stop' });
     await bridge.update.cancelRelaunch();
-    await bridge.update.checkNow();
-    await bridge.update.checkNow({ report: 'page' });
+    await bridge.update.checkNow({ from: 'help' });
+    await bridge.update.checkNow({ from: 'settings', report: 'page' });
     await bridge.update.dismissWhatsNew('0.3.1');
     await bridge.update.dismissDownloaded('0.3.2');
 
@@ -2339,8 +2341,8 @@ describe('preload update dispatch marshalling', () => {
       ['ok:update:dispatch', { kind: 'relaunch-now' }],
       ['ok:update:dispatch', { kind: 'relaunch-now', agents: 'stop' }],
       ['ok:update:dispatch', { kind: 'relaunch-cancel' }],
-      ['ok:update:dispatch', { kind: 'check-now' }],
-      ['ok:update:dispatch', { kind: 'check-now', report: 'page' }],
+      ['ok:update:dispatch', { kind: 'check-now', from: 'help' }],
+      ['ok:update:dispatch', { kind: 'check-now', from: 'settings', report: 'page' }],
       ['ok:update:dispatch', { kind: 'whats-new-dismiss', version: '0.3.1' }],
       ['ok:update:dispatch', { kind: 'downloaded-dismiss', version: '0.3.2' }],
     ]);
@@ -2371,7 +2373,7 @@ describe('preload update dispatch marshalling', () => {
   it('returns an invocation failure to the person who requested a check', async () => {
     const bridge = await loadBridge();
     invokeMock.mockRejectedValueOnce(new Error('endpoint closed'));
-    await expect(bridge.update.checkNow()).rejects.toThrow('endpoint closed');
+    await expect(bridge.update.checkNow({ from: 'help' })).rejects.toThrow('endpoint closed');
   });
 });
 

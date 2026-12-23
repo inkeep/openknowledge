@@ -338,11 +338,14 @@ describe('About while Cloud refuses to sync this version', () => {
     expect(within(await pausedNotice()).getByText(why)).toBeVisible();
   });
 
-  test('says nothing when every brain syncs, and Check for updates answers in its dialog', async () => {
-    const { checkNow } = installBridge(CLOUD_ABOUT);
+  test('says nothing when every brain syncs, and Check for updates answers in its row', async () => {
+    const { checkNow, emit } = installBridge(CLOUD_ABOUT);
     show();
     await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
-    expect(checkNow.mock.calls).toEqual([[undefined]]);
+    expect(checkNow.mock.calls).toEqual([[{ from: 'settings', report: 'page' }]]);
+    act(() => emit({ phase: 'started' }));
+    act(() => emit({ phase: 'settled', outcome: { kind: 'none-newer' } }));
+    expect(screen.getByRole('status')).toHaveTextContent('No newer version was found.');
     expect(screen.queryByText(/Sync paused/)).toBeNull();
   });
 
@@ -364,7 +367,10 @@ describe('About while Cloud refuses to sync this version', () => {
     const notice = await pausedNotice();
     await userEvent.click(within(notice).getByRole('button', { name: 'Update' }));
     await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
-    expect(checkNow.mock.calls).toEqual([[{ report: 'page' }], [{ report: 'page' }]]);
+    expect(checkNow.mock.calls).toEqual([
+      [{ from: 'settings', report: 'page' }],
+      [{ from: 'settings', report: 'page' }],
+    ]);
   });
 
   test('offers the download while update checks are unavailable', async () => {
@@ -471,7 +477,7 @@ describe('About while Cloud refuses to sync this version', () => {
     const reason = "Couldn't check for updates because this device is offline.";
     expect(within(notice).getByText(reason)).toBeVisible();
     await userEvent.click(within(notice).getByRole('button', { name: 'Check again' }));
-    expect(checkNow.mock.calls).toEqual([[{ report: 'page' }]]);
+    expect(checkNow.mock.calls).toEqual([[{ from: 'settings', report: 'page' }]]);
     act(() => emit({ phase: 'started' }));
     expect(within(notice).queryByText(reason)).toBeNull();
     await userEvent.click(within(notice).getByRole('button', { name: 'Checking for updates' }), {
@@ -515,7 +521,9 @@ describe('About opened to check for updates', () => {
 
     query.mockResolvedValue({ schemaIncompatibility: null, about: PAUSED_ABOUT });
     act(() => emitAboutChanged());
-    await waitFor(() => expect(checkNow.mock.calls).toEqual([[{ report: 'page' }]]));
+    await waitFor(() =>
+      expect(checkNow.mock.calls).toEqual([[{ from: 'settings-link', report: 'page' }]]),
+    );
 
     query.mockResolvedValue({
       schemaIncompatibility: null,
@@ -539,7 +547,9 @@ describe('About opened to check for updates', () => {
     const { query, checkNow, emit, emitAboutChanged } = installBridge(CLOUD_ABOUT);
     requestUpdateCheck();
     show();
-    await waitFor(() => expect(checkNow.mock.calls).toEqual([[{ report: 'page' }]]));
+    await waitFor(() =>
+      expect(checkNow.mock.calls).toEqual([[{ from: 'settings-link', report: 'page' }]]),
+    );
 
     const downloading = { kind: 'downloading', version: '1.4.0' } as const;
     const says = 'Downloading version 1.4.0';

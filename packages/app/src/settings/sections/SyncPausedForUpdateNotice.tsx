@@ -4,6 +4,7 @@ import { renderEntityNameList } from '@/components/entity-name';
 import { UpdateBlob } from '@/components/UpdateBlob';
 import { UpdateDownloadPercent, UpdateDownloadTrack } from '@/components/UpdateDownloadTrack';
 import {
+  checkAnswerBody,
   downloadingBody,
   gettingLatestBody,
   relaunchingBody,
@@ -13,7 +14,7 @@ import {
 import { Alert, AlertButton } from '@/components/ui/alert';
 import { Spinner } from '@/components/ui/spinner';
 import { appDownloadUrl } from '@/lib/app-download-url';
-import type { OkDesktopBridge, OkUpdateCheckFailure } from '@/lib/desktop-bridge-types';
+import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { cn } from '@/lib/utils';
 import { SettingsBrowserLink } from '@/settings/kit/settings-browser-link';
@@ -128,44 +129,13 @@ export function UpdateStepText({ step }: { readonly step: SyncPausedUpdateStep }
       return <Trans>Checking for updates</Trans>;
     case 'downloading':
       return renderLocalizedMessage(downloadingBody(step.version));
-    case 'manual-download': {
-      const { version } = step;
-      return version === null ? (
-        <Trans>This copy of OpenKnowledge can't update itself.</Trans>
-      ) : (
-        <Trans>Version {version} is available to download.</Trans>
-      );
-    }
+    case 'manual-download':
     case 'none-newer':
-      return <Trans>No newer version was found.</Trans>;
     case 'failed':
-      return <FailureText reason={step.reason} />;
+      return renderLocalizedMessage(checkAnswerBody(step));
     case 'checks-unavailable':
     case 'update':
       return null;
-  }
-}
-
-function FailureText({ reason }: { readonly reason: OkUpdateCheckFailure }) {
-  switch (reason) {
-    case 'offline':
-      return <Trans>Couldn't check for updates because this device is offline.</Trans>;
-    case 'timed-out':
-      return (
-        <Trans>
-          Couldn't check for updates because the update server took too long to respond.
-        </Trans>
-      );
-    case 'restart-needed':
-      return (
-        <Trans>
-          OpenKnowledge can't check again until it restarts. Quit and reopen it, then check again.
-        </Trans>
-      );
-    case 'download-failed':
-      return <Trans>The update couldn't be downloaded.</Trans>;
-    case 'other':
-      return <Trans>Couldn't check for updates.</Trans>;
   }
 }
 

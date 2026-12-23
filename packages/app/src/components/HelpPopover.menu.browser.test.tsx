@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import type { BugReportCapture } from '@/lib/bug-report-capture';
+import type { OkUpdateCheckNowOptions } from '@/lib/desktop-bridge-types';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { HelpPopover } from './HelpPopover';
 
@@ -206,7 +207,7 @@ describe('HelpPopover version and updates on the desktop app', () => {
   }
 
   function installBridge(updateChecks: 'available' | 'unavailable' | null) {
-    const checkNow = vi.fn(async () => {});
+    const checkNow = vi.fn(async (_options: OkUpdateCheckNowOptions) => {});
     const snapshot = (checks: 'available' | 'unavailable' | null) => ({
       schemaIncompatibility: null,
       ...(checks ? { about: aboutInfo(checks) } : {}),
@@ -239,7 +240,7 @@ describe('HelpPopover version and updates on the desktop app', () => {
     const nav = screen.getByRole('navigation', { name: 'Product updates' });
     await userEvent.click(await within(nav).findByRole('button', { name: 'Check for updates' }));
 
-    expect(checkNow).toHaveBeenCalledTimes(1);
+    expect(checkNow.mock.calls).toEqual([[{ from: 'help' }]]);
   });
 
   test('What’s new opens the docs changelog, not the release page the installed build names', async () => {

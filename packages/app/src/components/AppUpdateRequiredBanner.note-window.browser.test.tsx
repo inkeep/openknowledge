@@ -59,6 +59,6 @@ test('a window that shows no update toasts, such as a note window, offers Update
   expect(within(banner).getByRole('button', { name: 'Update' })).toBeVisible();
   expect(within(banner).queryByRole('button', { name: 'Relaunch' })).toBeNull();
   await userEvent.click(within(banner).getByRole('button', { name: 'Update' }));
-  expect(bridge.requests.checkNow).toBe(1);
+  expect(bridge.requests.checkNowReports).toEqual(['dialog']);
   expect(bridge.requests.relaunchNow).toBe(0);
 });

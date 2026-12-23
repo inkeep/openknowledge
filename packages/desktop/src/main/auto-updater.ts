@@ -7,6 +7,7 @@ import {
 import type {
   OkUpdateCheckFailure,
   OkUpdateCheckOutcome,
+  OkUpdateCheckSource,
   OkUpdateRelaunchAgents,
   OkUpdateRelaunchBlockedReason,
   OkUpdateRelaunchResult,
@@ -956,15 +957,22 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
 
   let lastProgressSent: { version: string; percent: number; at: number } | null = null;
 
-  const broadcastManualCheckOutcome = (result: ManualCheckResult): void => {
-    const outcome = outcomeOfManualCheck(result);
+  const broadcastManualCheckSettled = (outcome?: OkUpdateCheckOutcome): void => {
+    const runningDownload = currentStaging()?.version;
     broadcastToAllWindows('ok:update:manual-check', {
       phase: 'settled',
-      outcome:
-        outcome.kind === 'downloading' && lastProgressSent?.version === outcome.version
-          ? { ...outcome, percent: lastProgressSent.percent }
-          : outcome,
+      ...(outcome && { outcome }),
+      ...(runningDownload && { runningDownload }),
     });
+  };
+
+  const broadcastManualCheckOutcome = (result: ManualCheckResult): void => {
+    const outcome = outcomeOfManualCheck(result);
+    broadcastManualCheckSettled(
+      outcome.kind === 'downloading' && lastProgressSent?.version === outcome.version
+        ? { ...outcome, percent: lastProgressSent.percent }
+        : outcome,
+    );
   };
 
   const settleMenuCheck = (result: ManualCheckResult | null): void => {
@@ -973,7 +981,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     clock.clearTimeout(watchdog);
     menuCheck = null;
     if (result === null) {
-      broadcastToAllWindows('ok:update:manual-check', { phase: 'settled' });
+      broadcastManualCheckSettled();
       return;
     }
     broadcastManualCheckOutcome(result);
@@ -1290,7 +1298,11 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     logger.info('manual check cleared the recorded card dismissal', { cleared });
   };
 
-  const runMenuDrivenCheck = (report: ManualCheckReport): Promise<unknown> => {
+  const runMenuDrivenCheck = (
+    from: OkUpdateCheckSource | 'menu',
+    report: ManualCheckReport,
+  ): Promise<unknown> => {
+    logger.info('check-now invoked', { from, report });
     if (destroyed) return Promise.resolve(undefined);
     clearDismissalOnManualCheck();
     broadcastToAllWindows('ok:update:manual-check', { phase: 'started' });
@@ -2198,7 +2210,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         cancelRelaunch();
         return { kind: 'relaunch-cancel' };
       case 'check-now':
-        void runMenuDrivenCheck(request.report === 'page' ? 'page' : 'dialog');
+        void runMenuDrivenCheck(request.from, request.report === 'page' ? 'page' : 'dialog');
         return { kind: 'check-now' };
       case 'whats-new-dismiss':
         dismissWhatsNew(typeof request.version === 'string' ? request.version : '');
@@ -2563,8 +2575,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
 
   return {
     checkForUpdatesNow(): Promise<unknown> {
-      logger.info('check-now invoked from menu');
-      return runMenuDrivenCheck('dialog');
+      return runMenuDrivenCheck('menu', 'dialog');
     },
     updateFromCli,
     getActiveWhatsNew(): { version: string; releaseUrl: string } | null {

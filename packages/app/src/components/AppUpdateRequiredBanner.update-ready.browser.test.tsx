@@ -81,7 +81,7 @@ test('the required-update notice offers Update until an update is downloaded, th
   expect(within(banner).queryByRole('button', { name: 'Check for updates' })).toBeNull();
 
   await userEvent.click(within(banner).getByRole('button', { name: 'Update' }));
-  expect(bridge.requests.checkNow).toBe(1);
+  expect(bridge.requests.checkNowReports).toEqual(['page']);
 
   act(() => bridge.updateEvents.downloaded({ version: '9.9.9' }));
   await settleBannerToasts();

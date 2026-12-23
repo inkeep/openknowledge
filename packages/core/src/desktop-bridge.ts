@@ -3023,9 +3023,22 @@ export type OkUpdateCheckOutcome =
 
 export type OkUpdateManualCheckInfo =
   | { readonly phase: 'started' }
-  | { readonly phase: 'settled'; readonly outcome?: OkUpdateCheckOutcome };
+  | {
+      readonly phase: 'settled';
+      readonly outcome?: OkUpdateCheckOutcome;
+      readonly runningDownload?: string;
+    };
+
+export type OkUpdateCheckSource =
+  | 'settings'
+  | 'settings-link'
+  | 'command-palette'
+  | 'help'
+  | 'required-update'
+  | 'update-notice';
 
 export interface OkUpdateCheckNowOptions {
+  readonly from: OkUpdateCheckSource;
   readonly report?: 'page';
 }
 
@@ -4027,7 +4040,7 @@ export interface OkDesktopBridge {
   update: {
     relaunchNow(options?: OkUpdateRelaunchOptions): Promise<OkUpdateRelaunchResult>;
     cancelRelaunch(): Promise<void>;
-    checkNow(options?: OkUpdateCheckNowOptions): Promise<void>;
+    checkNow(options: OkUpdateCheckNowOptions): Promise<void>;
     dismissWhatsNew(version: string): Promise<void>;
     dismissDownloaded(version: string): Promise<void>;
   };

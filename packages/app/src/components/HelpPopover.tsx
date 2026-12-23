@@ -34,6 +34,7 @@ import { isMobileBrowser } from '@/lib/mobile-browser';
 import { proactiveCardsSession } from '@/lib/proactive-cards-store';
 import { useReportBug } from '@/lib/report-bug';
 import { DISCORD_INVITE_URL, DOCS_URL, GITHUB_REPO_URL, X_PROFILE_URL } from '@/lib/social-links';
+import { checkForUpdates } from '@/lib/update-check';
 import { useMarketingSubscription } from '@/lib/use-marketing-subscription';
 import { useOpenAboutSettings } from '@/lib/use-settings-route';
 import { cn } from '@/lib/utils';
@@ -305,7 +306,7 @@ export const HelpPopover: FC<{ resourcesOnly?: boolean }> = ({ resourcesOnly = f
                         icon={RefreshCw}
                         onSelect={() => {
                           setPopoverOpen(false);
-                          bridge.update.checkNow().catch((err: unknown) => {
+                          checkForUpdates(bridge, { from: 'help' }).catch((err: unknown) => {
                             console.warn('[help-popover] bridge.update.checkNow() failed', err);
                           });
                         }}

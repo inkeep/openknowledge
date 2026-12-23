@@ -28,6 +28,20 @@ export function UpdateDownloadPercent({ percent }: { percent: number }) {
   );
 }
 
+export function UpdateDownloadProgressText({ percent }: { percent: number }) {
+  const { t, i18n } = useLingui();
+  return (
+    <Progress.Root
+      value={percent}
+      locale={i18n.locale}
+      aria-label={t`Download progress`}
+      render={<span />}
+    >
+      <UpdateDownloadPercent percent={percent} />
+    </Progress.Root>
+  );
+}
+
 export function UpdateDownloadTrack({ percent }: { percent: number | null }) {
   const { t, i18n } = useLingui();
   return (

@@ -1,7 +1,8 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { ArrowUpRight } from 'lucide-react';
-import { useEffect, useEffectEvent, useId, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ShellLoadError } from '@/cloud-web/ShellLoadError';
+import { UpdateDownloadProgressText } from '@/components/UpdateDownloadTrack';
 import { Button } from '@/components/ui/base-button';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { Spinner } from '@/components/ui/spinner';
@@ -12,12 +13,13 @@ import type {
   OkDesktopBridge,
   OkUpdateCheckNowOptions,
 } from '@/lib/desktop-bridge-types';
-import { hostPageUpdateOffer } from '@/lib/page-update-offer';
+import { hostPageCheckAnswer, hostPageUpdateOffer } from '@/lib/page-update-offer';
 import {
   type UpdateCheckAnswer,
   updateCheckAnswer,
   useUpdateActivity,
 } from '@/lib/update-activity';
+import { checkForUpdates } from '@/lib/update-check';
 import { takeUpdateCheckRequest, useUpdateCheckRequested } from '@/lib/update-check-request';
 import { useReadyUpdate } from '@/lib/update-notices-store';
 import { cn } from '@/lib/utils';
@@ -76,30 +78,52 @@ function SelfManagedUpdates({ bridge }: Pick<AboutUpdatesProps, 'bridge'>) {
     </SettingsSectionLayout>
   );
 }
+
+function RelaunchButton({
+  relaunch,
+  handFocusOn,
+}: {
+  readonly relaunch: () => void;
+  readonly handFocusOn: () => void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const handOn = useEffectEvent(handFocusOn);
+  useLayoutEffect(() => {
+    const shown = button.current;
+    return () => {
+      if (shown !== null && shown.ownerDocument.activeElement === shown) handOn();
+    };
+  }, []);
+  return (
+    <Button ref={button} variant="outline-mono" size="sm" onClick={relaunch}>
+      <Trans>Relaunch</Trans>
+    </Button>
+  );
+}
+
 function VendorUpdates({ bridge, open }: AboutUpdatesProps) {
   const { t } = useLingui();
   const title = useSettingsEntryText('about.section').label;
   const label = useSettingsEntryText('about.autoUpdate').label;
   const [about, setAbout] = useState<OkAboutInfo | null>(null);
   const [answer, setAnswer] = useState<UpdateCheckAnswer | null>(null);
-  const [answersOnPage, setAnswersOnPage] = useState(false);
+  const [asked, setAsked] = useState(false);
   const activity = useUpdateActivity();
   const ready = useReadyUpdate();
   const [shownReady, setShownReady] = useState(ready);
   const checkRequested = useUpdateCheckRequested();
   const errorId = useId();
+  const checkButton = useRef<HTMLButtonElement>(null);
   const settings = useSettingsRead(['updates.mode']);
   const mode = useSetting('updates.mode', { setting: label, location: title, open });
   const write = useSavedCheck(settingRowWrite(mode));
   const note = useSettingNote('updates.mode', mode.entry, label, () =>
     write.commit({ kind: 'reset' }),
   );
-  const check = useDesktopOperationWrite<OkUpdateCheckNowOptions | undefined, never>(
-    async (options) => {
-      await bridge.update.checkNow(options);
-      return { kind: 'succeeded' };
-    },
-  );
+  const check = useDesktopOperationWrite<OkUpdateCheckNowOptions['from'], never>(async (from) => {
+    await checkForUpdates(bridge, { from, report: 'page' });
+    return { kind: 'succeeded' };
+  });
   useEffect(
     () =>
       watchDesktopAbout(bridge, {
@@ -118,24 +142,25 @@ function VendorUpdates({ bridge, open }: AboutUpdatesProps) {
   if (newlyReady) setShownReady(ready);
   if (ready !== null && answer !== null && (newlyReady || answer.kind === 'ready')) setAnswer(null);
   const step = syncPausedUpdateStep({ activity, ready, answer, available });
-  const rowAnswers = answersOnPage && !updateOffered && activity.relaunch === null;
+  const rowAnswers = asked && !updateOffered && activity.relaunch === null;
   const rowAnswer = rowAnswers && answersCheck(step) ? step : null;
   const rowControls = rowAnswer === null ? null : offeredControls(rowAnswer);
   const startCheck = () => {
     if (checking) return;
-    setAnswersOnPage(updateOffered);
-    check.commit(updateOffered ? { report: 'page' } : undefined);
+    setAsked(true);
+    check.commit('settings');
   };
   const followCheckRequest = useEffectEvent(() => {
     if (!takeUpdateCheckRequest()) return;
-    setAnswersOnPage(true);
-    if (ready === null && !checking) check.commit({ report: 'page' });
+    setAsked(true);
+    if (ready === null && !checking) check.commit('settings-link');
   });
   const canFollowRequest = checkRequested && (available || ready !== null);
   useEffect(() => {
     if (canFollowRequest) followCheckRequest();
   }, [canFollowRequest]);
   useEffect(() => (updateOffered ? hostPageUpdateOffer() : undefined), [updateOffered]);
+  useEffect(() => (rowAnswers ? hostPageCheckAnswer() : undefined), [rowAnswers]);
   return (
     <SettingsSectionForm
       entry="about.section"
@@ -179,39 +204,43 @@ function VendorUpdates({ bridge, open }: AboutUpdatesProps) {
             entry="about.updates"
             action={
               <div className="flex min-w-0 flex-col items-end gap-1">
-                <Button
-                  variant="outline-mono"
-                  size="sm"
-                  disabled={!available}
-                  aria-disabled={checking || undefined}
-                  // oxlint-disable-next-line shadcn/no-restyle -- Button only dims native disabled controls. This busy action stays focusable.
-                  className="aria-disabled:opacity-50"
-                  aria-describedby={errorId}
-                  onClick={startCheck}
-                >
-                  {checking ? (
-                    <>
-                      <Spinner aria-hidden="true" />
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    ref={checkButton}
+                    variant="outline-mono"
+                    size="sm"
+                    disabled={!available}
+                    aria-disabled={checking || undefined}
+                    // oxlint-disable-next-line shadcn/no-restyle -- Button only dims native disabled controls. This busy action stays focusable.
+                    className="aria-disabled:opacity-50"
+                    aria-describedby={errorId}
+                    onClick={startCheck}
+                  >
+                    {checking ? (
+                      <>
+                        <Spinner aria-hidden="true" />
+                        <span>
+                          <Trans>Checking for updates</Trans>
+                        </span>
+                      </>
+                    ) : (
                       <span>
-                        <Trans>Checking for updates</Trans>
+                        <Trans>Check for updates</Trans>
                       </span>
-                    </>
-                  ) : (
-                    <span>
-                      <Trans>Check for updates</Trans>
-                    </span>
-                  )}
-                </Button>
-                {rowAnswer?.kind === 'relaunch' ? (
-                  <Button variant="outline-mono" size="sm" onClick={rowAnswer.relaunch}>
-                    <Trans>Relaunch</Trans>
+                    )}
                   </Button>
-                ) : null}
-                {rowControls === 'link' || rowControls === 'button-and-link' ? (
-                  <SettingsBrowserLink href={appDownloadUrl(bridge)} variant="outline-mono">
-                    <Trans>Download</Trans>
-                  </SettingsBrowserLink>
-                ) : null}
+                  {rowAnswer?.kind === 'relaunch' ? (
+                    <RelaunchButton
+                      relaunch={rowAnswer.relaunch}
+                      handFocusOn={() => checkButton.current?.focus()}
+                    />
+                  ) : null}
+                  {rowControls === 'link' || rowControls === 'button-and-link' ? (
+                    <SettingsBrowserLink href={appDownloadUrl(bridge)} variant="outline-mono">
+                      <Trans>Download</Trans>
+                    </SettingsBrowserLink>
+                  ) : null}
+                </div>
                 <SettingsStatusLine
                   id={errorId}
                   status={typeof check.status === 'object' ? check.status : 'idle'}
@@ -223,8 +252,18 @@ function VendorUpdates({ bridge, open }: AboutUpdatesProps) {
               description={available ? undefined : t`Automatic updates are not available right now`}
             />
             {updateOffered ? null : (
-              <span role="status" className={cn(SETTINGS_ROW_DESCRIPTION_CLASS, 'empty:sr-only')}>
-                {rowAnswer === null ? null : <UpdateStepText step={rowAnswer} />}
+              <span
+                className={cn(
+                  SETTINGS_ROW_DESCRIPTION_CLASS,
+                  rowAnswer === null ? 'sr-only' : 'flex items-baseline gap-1.5',
+                )}
+              >
+                <span role="status">
+                  {rowAnswer === null ? null : <UpdateStepText step={rowAnswer} />}
+                </span>
+                {rowAnswer?.kind === 'downloading' && rowAnswer.percent !== null ? (
+                  <UpdateDownloadProgressText percent={rowAnswer.percent} />
+                ) : null}
               </span>
             )}
           </SettingsActionRow>

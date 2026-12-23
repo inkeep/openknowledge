@@ -2,6 +2,7 @@ import { CLOUD_RESPONSE_HEADER } from '@inkeep/openknowledge-core/cloud-request-
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { settleBannerToasts } from '@/components/header-banner-toast.test-helper';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { installClientFetchWrapper } from '@/lib/client-fetch';
 import { queryClient } from '@/lib/data/query-client';
@@ -280,6 +281,33 @@ test('About offers the required update once, and other pages keep its banner', a
   act(() => void opened.bridge.sendTarget({ kind: 'settings', section: 'plugins' }));
   await opened.shownAt('/~/account/plugins');
   await expect.element(banner).toBeVisible();
+});
+
+test('a check asked in About keeps the required-update banner while no brain is paused', async () => {
+  onTestFinished(resetAppUpdateRequiredForTests);
+  onTestFinished(resetUpdateNoticesForTests);
+  const opened = await openToViewUpdate({
+    startTarget: { kind: 'settings', section: 'about' },
+    answers: {
+      stateQuery: () => ({
+        schemaIncompatibility: null,
+        about: { ...ABOUT_WHILE_SYNC_IS_PAUSED, syncPausedForUpdate: [] },
+      }),
+      checkNow: () => {},
+    },
+  });
+  installUpdateNoticesBridge();
+  act(() => reportAppUpdateRequired({ source: 'client-outdated', appVersion: '1.3.0' }));
+  const banner = page.getByTestId('app-update-required-banner');
+  await expect.element(banner).toBeVisible();
+  await page.getByRole('button', { name: 'Check for updates' }).click();
+  act(() => {
+    opened.bridge.updateEvents.manualCheck({ phase: 'started' });
+    opened.bridge.updateEvents.manualCheck({ phase: 'settled', outcome: { kind: 'none-newer' } });
+  });
+  await expect.element(page.getByText('No newer version was found.')).toBeVisible();
+  await settleBannerToasts();
+  expect(banner.query()?.textContent).toContain("This version can't save to the cloud anymore.");
 });
 
 test('About shows each step of the update once, from the check to the restart, and other pages keep its toast', async () => {

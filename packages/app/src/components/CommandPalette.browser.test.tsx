@@ -32,6 +32,7 @@ import {
 import { OK_MENU_ACTIONS } from '@/lib/ok-menu-actions.test-helper';
 import { __resetPaneVisibilityStoreForTests } from '@/lib/pane-visibility-store';
 import { installPointerPositionTracker } from '@/lib/pointer-position';
+import { updateCheckAnswered, updateNoticeToastHosts } from '@/lib/update-check';
 import { __resetViewMenuStateForTests, setViewMenuState } from '@/lib/view-menu-state-store';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import {
@@ -1984,11 +1985,17 @@ describe('Cmd+K menu-parity backfill', () => {
     expect(terminal?.classList.contains('lucide-square-terminal')).toBe(true);
   });
 
-  test('AC1: check-for-updates invokes bridge.update.checkNow', async () => {
+  test('AC1: check-for-updates asks for its answer in the window, not in a dialog', async () => {
+    onTestFinished(updateNoticeToastHosts.host(null));
+    onTestFinished(updateCheckAnswered);
     const { bridge } = await renderPalette({ bridge: createBridge() });
     await setQuery('check for updates');
     fireEvent.click(screen.getByTestId('command-palette-check-for-updates'));
-    await waitFor(() => expect(bridge?.update.checkNow).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(vi.mocked(bridge?.update.checkNow)?.mock.calls).toEqual([
+        [{ from: 'command-palette', report: 'page' }],
+      ]),
+    );
   });
 
   test('AC1: set-up-integrations invokes bridge.mcpWiring.reconfigure', async () => {

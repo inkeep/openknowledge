@@ -1533,7 +1533,7 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
     cancelRelaunch: async () => {
       await dispatchUpdate({ kind: 'relaunch-cancel' });
     },
-    checkNow: async (options?: OkUpdateCheckNowOptions) => {
+    checkNow: async (options: OkUpdateCheckNowOptions) => {
       await dispatchUpdate({ kind: 'check-now', ...options });
     },
     dismissWhatsNew: async (version: string) => {
