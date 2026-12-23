@@ -2645,6 +2645,7 @@ describe('preload members of shell windows reach their channels', () => {
       member: 'landing.openWindow',
       call: (bridge) =>
         bridge.landing.openWindow({
+          kind: 'brain',
           brain: cloudBrain,
           destination: { kind: 'doc', path: storedDocumentPath('plans.md') },
         }),
@@ -2652,8 +2653,11 @@ describe('preload members of shell windows reach their channels', () => {
         'ok:landing:dispatch',
         {
           kind: 'open-window',
-          brain: cloudBrain,
-          destination: { kind: 'doc', path: storedDocumentPath('plans.md') },
+          target: {
+            kind: 'brain',
+            brain: cloudBrain,
+            destination: { kind: 'doc', path: storedDocumentPath('plans.md') },
+          },
         },
       ],
       answer: { kind: 'open-window', result: null },

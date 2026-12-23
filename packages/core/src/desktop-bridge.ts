@@ -72,7 +72,6 @@ import type {
   BrainOpenAnswer,
   BrainOpenEvent,
   BrainOpenRequest,
-  BrainTarget,
   CheckBrainDeletionAnswer,
   CreateFromFolderAnswer,
   CreateFromFolderRequest,
@@ -123,7 +122,6 @@ export type {
   BrainOpenEvent,
   BrainOpenFailure,
   BrainOpenRequest,
-  BrainTarget,
   CreateFromFolderAnswer,
   CreateFromFolderRequest,
   DeleteOpenBrainAnswer,
@@ -3732,7 +3730,7 @@ export interface OkOpenExternalOptions {
 export interface OkLandingBridge {
   takeStartTarget(): Promise<WindowTarget | null>;
   onTarget(listener: (handed: WindowTargetDelivery) => void): OkUnsubscribe;
-  openWindow(target: BrainTarget): Promise<void>;
+  openWindow(target: WindowTarget): Promise<void>;
   targetNotFollowed(delivery: number): Promise<void>;
   recentBrains(): Promise<readonly RecentBrainEntry[]>;
   forgetRecent(request: ForgetRecentRequest): Promise<void>;

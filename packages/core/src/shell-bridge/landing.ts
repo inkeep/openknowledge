@@ -27,14 +27,6 @@ export const BrainDestinationSchema = z.discriminatedUnion('kind', [
 ]);
 export type BrainDestination = z.output<typeof BrainDestinationSchema>;
 
-const brainTargetFields = {
-  brain: BrainIdentitySchema,
-  destination: BrainDestinationSchema.optional(),
-};
-
-export const BrainTargetSchema = z.strictObject(brainTargetFields);
-export type BrainTarget = z.output<typeof BrainTargetSchema>;
-
 export const ThisMacArrivalSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('migrate-projects') }),
   z.object({ kind: z.literal('folder-not-a-brain'), folder }),
@@ -53,7 +45,8 @@ export const WindowTargetSchema = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('brain'),
-    ...brainTargetFields,
+    brain: BrainIdentitySchema,
+    destination: BrainDestinationSchema.optional(),
     reopenAfterMove: z.literal(true).optional(),
   }),
   z.object({ kind: z.literal('cloud-page'), server: CloudServerSchema, path: name }),
@@ -91,7 +84,7 @@ export type RecentBrainEntry = z.output<typeof RecentBrainEntrySchema>;
 export const LandingRequestSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('take-target') }),
   z.strictObject({ kind: z.literal('target-not-followed'), delivery: z.number().int().positive() }),
-  z.strictObject({ kind: z.literal('open-window'), ...brainTargetFields }),
+  z.strictObject({ kind: z.literal('open-window'), target: WindowTargetSchema }),
   z.strictObject({ kind: z.literal('recent-brains') }),
   z.strictObject({ kind: z.literal('forget-recent'), ...ForgetRecentRequestSchema.shape }),
   z.strictObject({ kind: z.literal('land'), target: WindowTargetSchema }),

@@ -426,7 +426,7 @@ export function ShellBrainTree<Row>({
                 if (!view(row).current) openRow(row, 'stay');
               },
             }
-          : { brain },
+          : { target: { kind: 'brain', brain } },
       );
       return;
     }

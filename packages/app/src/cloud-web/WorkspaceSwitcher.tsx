@@ -48,6 +48,7 @@ import {
   transitionFileInvitationOpening,
 } from './file-invitation-opening-state';
 import { guestNameCollisions } from './guest-name-collisions';
+import { whenOpenedInNewWindow, windowTargetMarker, workspaceHomeOf } from './new-window-gesture';
 import { openAcceptedFile } from './open-accepted-file';
 import { ThisComputerAvatar, UnreadDot, WorkspaceAvatar } from './ShellAvatar';
 import { ShellListStatus } from './ShellListStatus';
@@ -364,6 +365,7 @@ export function WorkspaceSwitcher({
           )}
         </DropdownMenuTrigger>
         <DropdownMenuContent
+          ref={whenOpenedInNewWindow(() => setOpen(false))}
           side={narrow ? 'bottom' : 'inline-end'}
           align="start"
           className={cn(
@@ -509,6 +511,7 @@ function WorkspaceSwitcherList({
           localOnly
         ) : (
           <WorkspaceOptions
+            accountId={accountId}
             workspaces={workspaces}
             joining={joinsNotYetListed(
               joining,
@@ -569,6 +572,7 @@ function WorkspaceSettingsItem({ entry }: { entry: WorkspaceSettingsEntry }) {
 }
 
 function WorkspaceOptions({
+  accountId,
   workspaces,
   joining,
   localOnly,
@@ -583,6 +587,7 @@ function WorkspaceOptions({
   openingFile,
   onOpenPendingFile,
 }: {
+  accountId: string;
   workspaces: readonly ShellWorkspace[];
   joining: readonly JoinedInvitation[];
   localOnly: ReactElement | null;
@@ -641,6 +646,7 @@ function WorkspaceOptions({
               <SwitcherLinkItem
                 key={`${workspace.workspaceId}:${workspace.name}:${workspace.alias}`}
                 href={workspaceHref(workspace.alias)}
+                {...windowTargetMarker(workspaceHomeOf(accountId, workspace.workspaceId))}
                 label={workspace.name}
                 aria-description={workspace.plan?.name ?? workspace.plan?.id}
                 onChoose={() => onPick(workspace)}

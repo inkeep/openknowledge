@@ -407,7 +407,7 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
       return () => ipcRenderer.removeListener('ok:landing:target', wrapped);
     },
     openWindow: async (target) => {
-      const answer = await invoke('ok:landing:dispatch', { ...target, kind: 'open-window' });
+      const answer = await invoke('ok:landing:dispatch', { kind: 'open-window', target });
       if (answer.kind !== 'open-window') {
         throw unexpectedKind('ok:landing:dispatch', 'open-window', answer.kind);
       }

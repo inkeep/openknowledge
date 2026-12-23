@@ -8,7 +8,6 @@ import type {
   BrainOpenAnswer,
   BrainOpenEvent,
   BrainOpenRequest,
-  BrainTarget,
   CreateFromFolderAnswer,
   CreateFromFolderRequest,
   DeleteOpenBrainAnswer,
@@ -119,7 +118,7 @@ interface RecordedRequests {
   reports: Omit<WindowReport, 'page'>[];
   pages: string[];
   startTargetTaken: number;
-  openWindow: BrainTarget[];
+  openWindow: WindowTarget[];
   checkBrainDeletion: CheckBrainDeletionRequest[];
   deleteUnavailableBrain: DeleteUnavailableBrainRequest[];
   focusOtherWindow: Pick<BrainDeleteRequest, 'brainId'>[];

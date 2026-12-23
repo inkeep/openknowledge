@@ -12,6 +12,7 @@ import {
 import { ShellSidebarMenuButton, useShellSidebar } from '@/components/ui/shell-sidebar';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
+import { whenOpenedInNewWindow } from './new-window-gesture';
 import { ThisComputerAvatar, WorkspaceAvatar } from './ShellAvatar';
 import { ThisComputerGroup, type ThisComputerPlace } from './ThisComputerGroup';
 import type { AccountSignInAction } from './this-mac-home-inputs';
@@ -56,6 +57,7 @@ export function SignedOutSwitcher({
         <ChevronsUpDownIcon aria-hidden="true" className="ms-auto text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
+        ref={whenOpenedInNewWindow(() => setOpen(false))}
         side={narrow ? 'bottom' : 'inline-end'}
         align="start"
         className={cn('w-64', narrow && 'w-(--anchor-width)')}

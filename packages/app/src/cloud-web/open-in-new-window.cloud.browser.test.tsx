@@ -2,7 +2,10 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { clients } from '@/lib/data/clients/installed-clients';
-import type { SettingsApiBrainSeed } from '@/lib/data/settings-api.test-helper';
+import {
+  SETTINGS_API_ACCOUNT,
+  type SettingsApiBrainSeed,
+} from '@/lib/data/settings-api.test-helper';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { watchNewWindowGestures } from './new-window-gesture';
@@ -12,12 +15,14 @@ import {
   sidebarBrainRow,
   sidebarBrainRowLocator,
 } from './shell-brain-tree.test-helper';
+import { expectSwitcherClosed, switcherList } from './this-computer-switchers.test-helper';
 
 beforeEach(async () => {
   await page.viewport(1280, 800);
 });
 
 const ACME = { workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' };
+const DOCS = { workspaceId: 'ws_docs', name: 'Docs', alias: 'docs' };
 const WIKI_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const WIKI = {
   brainId: WIKI_ID,
@@ -65,7 +70,7 @@ async function acmeHome({
   if (desktop) onTestFinished(watchNewWindowGestures(document));
   const shell = renderCloudWebAt(
     '/acme',
-    { workspaces: [ACME], brains },
+    { workspaces: [ACME, DOCS], brains },
     undefined,
     undefined,
     desktop ? { windowKind: 'main' } : {},
@@ -80,7 +85,21 @@ function wikiInNewWindow() {
 }
 
 function brainInNewWindow(brainId: string) {
-  return { brain: { host: 'cloud', server: clients().cloudServer, brainId } };
+  return { kind: 'brain', brain: { host: 'cloud', server: clients().cloudServer, brainId } };
+}
+
+function workspaceInNewWindow(workspaceId: string) {
+  const account = { server: clients().cloudServer, accountId: SETTINGS_API_ACCOUNT.id };
+  return { kind: 'home', place: { host: 'cloud', account, workspaceId } };
+}
+
+async function clickInSwitcher(workspace: RegExp, options: Parameters<typeof userEvent.click>[1]) {
+  await userEvent.click(screen.getByRole('button', { name: 'Workspace: Acme. Switch workspace' }));
+  await userEvent.click(
+    await within(await switcherList()).findByRole('menuitem', { name: workspace }),
+    options,
+  );
+  await expectSwitcherClosed();
 }
 
 async function pickOnlyOpenInNewWindow() {
@@ -130,6 +149,25 @@ test('Cmd+click and a middle click on a Cloud sidebar row open that brain in a n
     expect(bridge?.requests.openWindow).toEqual([wikiInNewWindow(), wikiInNewWindow()]),
   );
   await shownAt('/acme');
+});
+
+test('Cmd+click and a middle click on a workspace in the switcher open it in a new window, the current one included, and this window stays where it is', async () => {
+  const { bridge, shownAt } = await acmeHome({ desktop: true });
+
+  await clickInSwitcher(/Docs/, { modifiers: ['Meta'] });
+  await clickInSwitcher(/Docs/, { button: 'middle' });
+  await clickInSwitcher(/Acme/, { modifiers: ['Meta'] });
+
+  expect(bridge?.requests.openWindow).toEqual([
+    workspaceInNewWindow(DOCS.workspaceId),
+    workspaceInNewWindow(DOCS.workspaceId),
+    workspaceInNewWindow(ACME.workspaceId),
+  ]);
+  await shownAt('/acme');
+
+  await clickInSwitcher(/Docs/, {});
+  await shownAt('/docs');
+  expect(bridge?.requests.openWindow).toHaveLength(3);
 });
 
 test("a Cloud Home card's menu holds Open in New Window, reachable with the keyboard, and it asks for a new window at that brain", async () => {

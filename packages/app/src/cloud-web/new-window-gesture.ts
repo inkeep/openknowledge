@@ -1,20 +1,21 @@
 import type { LocalListedBrain } from '@inkeep/openknowledge-core/local-api';
 import {
   type BrainIdentity,
-  BrainIdentitySchema,
   parseCloudBrainId,
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
+import { type WindowTarget, WindowTargetSchema } from '@inkeep/openknowledge-core/shell-bridge';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { type ClickModifiers, isPlainActivation } from './brain-switch';
 import { landingBridge } from './desktop-window/window-bridge';
 import { unavailableCause } from './this-mac-brain-availability';
 
-const BRAIN_LINK_ATTRIBUTE = 'data-brain-link';
+const WINDOW_TARGET_ATTRIBUTE = 'data-window-target';
+const OPENED_IN_NEW_WINDOW = 'opened-in-new-window';
 const DOCUMENT_CONTENT = '.ProseMirror, .cm-editor';
 
 export type NewWindowGestureTarget =
-  | { readonly brain: BrainIdentity }
+  | { readonly target: WindowTarget }
   | { readonly activate: () => void };
 
 export function isNewWindowGesture(event: ClickModifiers & Pick<MouseEvent, 'type'>): boolean {
@@ -38,8 +39,17 @@ export function newWindowBrainOf(brain: LocalListedBrain): BrainIdentity | null 
   return brainId === undefined ? null : { host: 'device', brainId };
 }
 
+export const THIS_COMPUTER_HOME: WindowTarget = { kind: 'home', place: { host: 'device' } };
+
+export function workspaceHomeOf(accountId: string, workspaceId: string): WindowTarget | null {
+  const server = clients().cloudServer;
+  return server === null
+    ? null
+    : { kind: 'home', place: { host: 'cloud', account: { server, accountId }, workspaceId } };
+}
+
 export function openBrainInNewWindow(brain: BrainIdentity): void {
-  void landingBridge().openWindow({ brain });
+  void landingBridge().openWindow({ kind: 'brain', brain });
 }
 
 export function openLocalBrainInNewWindow(brainId: string): void {
@@ -47,13 +57,19 @@ export function openLocalBrainInNewWindow(brainId: string): void {
   if (parsed !== undefined) openBrainInNewWindow({ host: 'device', brainId: parsed });
 }
 
-export function brainLinkMarker(brain: BrainIdentity): { readonly 'data-brain-link': string } {
-  return { [BRAIN_LINK_ATTRIBUTE]: JSON.stringify(brain) };
+export interface WindowTargetMarker {
+  readonly 'data-window-target'?: string;
 }
 
-export function newWindowMarkerOf(brain: LocalListedBrain): {
-  readonly 'data-brain-link'?: string;
-} {
+export function windowTargetMarker(target: WindowTarget | null): WindowTargetMarker {
+  return target === null ? {} : { [WINDOW_TARGET_ATTRIBUTE]: JSON.stringify(target) };
+}
+
+export function brainLinkMarker(brain: BrainIdentity): WindowTargetMarker {
+  return windowTargetMarker({ kind: 'brain', brain });
+}
+
+export function newWindowMarkerOf(brain: LocalListedBrain): WindowTargetMarker {
   const identity = newWindowBrainOf(brain);
   return identity === null ? {} : brainLinkMarker(identity);
 }
@@ -61,7 +77,7 @@ export function newWindowMarkerOf(brain: LocalListedBrain): {
 export function answerNewWindowGesture(event: MouseEvent, target: NewWindowGestureTarget): void {
   event.preventDefault();
   event.stopPropagation();
-  if ('brain' in target) openBrainInNewWindow(target.brain);
+  if ('target' in target) void landingBridge().openWindow(target.target);
   else target.activate();
 }
 
@@ -74,18 +90,25 @@ function appLinkOf(event: MouseEvent): HTMLAnchorElement | null {
   return null;
 }
 
+export function whenOpenedInNewWindow(listener: () => void) {
+  return (container: HTMLElement | null) => {
+    container?.addEventListener(OPENED_IN_NEW_WINDOW, listener);
+    return () => container?.removeEventListener(OPENED_IN_NEW_WINDOW, listener);
+  };
+}
+
 export function watchNewWindowGestures(root: Document): () => void {
   const listener = (event: MouseEvent) => {
     if (!isNewWindowGesture(event)) return;
     const link = appLinkOf(event);
     if (link === null) return;
-    const marker = link.getAttribute(BRAIN_LINK_ATTRIBUTE);
-    answerNewWindowGesture(
-      event,
-      marker === null
-        ? { activate: () => link.click() }
-        : { brain: BrainIdentitySchema.parse(JSON.parse(marker)) },
-    );
+    const marker = link.getAttribute(WINDOW_TARGET_ATTRIBUTE);
+    if (marker === null) {
+      answerNewWindowGesture(event, { activate: () => link.click() });
+      return;
+    }
+    answerNewWindowGesture(event, { target: WindowTargetSchema.parse(JSON.parse(marker)) });
+    link.dispatchEvent(new Event(OPENED_IN_NEW_WINDOW, { bubbles: true }));
   };
   root.addEventListener('click', listener, true);
   root.addEventListener('auxclick', listener, true);

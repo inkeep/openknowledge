@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { queryClient } from '@/lib/data/query-client';
 import { sidebarBrainRowLocator } from '../shell-brain-tree.test-helper';
+import { expectSwitcherClosed, switcherList } from '../this-computer-switchers.test-helper';
 import { localBrain } from '../this-mac-home.test-helper';
 import { DESKTOP_CLOUD_SERVER, openDesktopWindow } from './desktop-window.test-helper';
 
@@ -39,7 +40,7 @@ function cardTitle(name: string) {
   return within(screen.getByRole('main')).findByRole('link', { name });
 }
 
-const atlas = { brain: { host: 'device', brainId: BRAIN_ID } };
+const atlas = { kind: 'brain', brain: { host: 'device', brainId: BRAIN_ID } };
 
 test("Open in New Window on a This Mac sidebar row's menu asks for a new window at that brain", async () => {
   const window = await thisMacHomeWith([localBrain(BRAIN_ID, 'Atlas')]);
@@ -104,3 +105,23 @@ test.each(['folder-missing', 'damaged', 'newer-version'])(
     expect(window.bridge.requests.openWindow).toEqual([]);
   },
 );
+
+test('Cmd+click and a middle click on This Mac in the workspace switcher open its Home in a new window, and the switcher closes', async () => {
+  const window = await thisMacHomeWith([localBrain(BRAIN_ID, 'Atlas')]);
+  const thisMacHome = { kind: 'home', place: { host: 'device' } };
+
+  await userEvent.click(screen.getByRole('button', { name: 'This Mac. Switch workspace' }));
+  await userEvent.click(within(await switcherList()).getByRole('menuitem', { name: /This Mac/ }), {
+    modifiers: ['Meta'],
+  });
+  await expectSwitcherClosed();
+  expect(window.bridge.requests.openWindow).toEqual([thisMacHome]);
+
+  await userEvent.click(screen.getByRole('button', { name: 'This Mac. Switch workspace' }));
+  await userEvent.click(within(await switcherList()).getByRole('menuitem', { name: /This Mac/ }), {
+    button: 'middle',
+  });
+  await expectSwitcherClosed();
+  expect(window.bridge.requests.openWindow).toEqual([thisMacHome, thisMacHome]);
+  await window.shownAt('/this-device/');
+});

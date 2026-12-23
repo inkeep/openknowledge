@@ -1,6 +1,7 @@
 import { Trans } from '@lingui/react/macro';
 import { useRouter } from '@tanstack/react-router';
 import { DropdownMenuGroup, DropdownMenuLabel } from '@/components/ui/base-dropdown-menu';
+import { THIS_COMPUTER_HOME, windowTargetMarker } from './new-window-gesture';
 import { ThisComputerAvatar } from './ShellAvatar';
 import { SwitcherLinkItem } from './SwitcherLinkItem';
 
@@ -25,6 +26,7 @@ export function ThisComputerGroup({
       </DropdownMenuLabel>
       <SwitcherLinkItem
         href={router.buildLocation({ to: '/this-device/' }).href}
+        {...windowTargetMarker(THIS_COMPUTER_HOME)}
         isCurrent={place.current}
         onChoose={() => {
           onChoose();

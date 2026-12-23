@@ -70,8 +70,8 @@ test('a modified or middle click on a marked brain link opens that brain in a ne
 
   expect(seen).toEqual([]);
   expect(bridge.requests.openWindow).toEqual([
-    { brain: { host: 'device', brainId: BRAIN_ID } },
-    { brain: { host: 'device', brainId: BRAIN_ID } },
+    { kind: 'brain', brain: { host: 'device', brainId: BRAIN_ID } },
+    { kind: 'brain', brain: { host: 'device', brainId: BRAIN_ID } },
   ]);
 });
 
@@ -94,7 +94,9 @@ test('a Ctrl+click as Windows and Linux send it, a click with only Ctrl held, on
   );
 
   expect(seen).toEqual([]);
-  expect(bridge.requests.openWindow).toEqual([{ brain: { host: 'device', brainId: BRAIN_ID } }]);
+  expect(bridge.requests.openWindow).toEqual([
+    { kind: 'brain', brain: { host: 'device', brainId: BRAIN_ID } },
+  ]);
 });
 
 test('a plain click on an in-app link is left to the link', async () => {

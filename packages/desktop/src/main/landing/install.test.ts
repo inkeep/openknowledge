@@ -358,21 +358,36 @@ describe("a window's landing requests", () => {
     });
   });
 
-  test('open-window opens a new window that starts at the brain and its destination, and leaves the asking window alone', async () => {
-    const r = installRig();
-    r.landing.openNewWindow();
-    await r.load(1);
-    r.report(1, { kind: 'brain', brain: localBrainRef(1), name: 'Plans' });
-    const destination = { kind: 'doc', path: storedDocumentPath('goals.md') } as const;
-    expect(
-      await r.ask(1, LANDING, { kind: 'open-window', brain: localBrain(1), destination }),
-    ).toEqual({ kind: 'open-window', result: null });
-    expect(r.sentTo(1)).toEqual([]);
-    expect(await r.load(2)).toEqual({
-      kind: 'take-target',
-      result: { kind: 'brain', brain: localBrain(1), destination },
-    });
-  });
+  test.each<{ readonly name: string; readonly shown: WindowView; readonly target: WindowTarget }>([
+    {
+      name: 'the brain it shows, at a document',
+      shown: { kind: 'brain', brain: localBrainRef(1), name: 'Plans' },
+      target: {
+        kind: 'brain',
+        brain: localBrain(1),
+        destination: { kind: 'doc', path: storedDocumentPath('goals.md') },
+      },
+    },
+    {
+      name: 'the workspace it shows',
+      shown: { kind: 'home', place: workspace('ws_one') },
+      target: { kind: 'home', place: workspace('ws_one') },
+    },
+  ])(
+    'open-window from a window on $name opens a new window that starts there, and leaves the asking window alone',
+    async ({ shown, target }) => {
+      const r = installRig();
+      r.landing.openNewWindow();
+      await r.load(1);
+      r.report(1, shown);
+      expect(await r.ask(1, LANDING, { kind: 'open-window', target })).toEqual({
+        kind: 'open-window',
+        result: null,
+      });
+      expect(r.sentTo(1)).toEqual([]);
+      expect(await r.load(2)).toEqual({ kind: 'take-target', result: target });
+    },
+  );
 
   test('forgetting a deleted brain drops what main kept under that brain and refreshes the menu', async () => {
     const r = installRig({
@@ -850,8 +865,14 @@ describe('the recent brains a page reads and lands', () => {
       expect(await r.ask(1, LANDING, { kind: 'recent-brains' })).toMatchObject({
         result: [{ name: 'Notes' }],
       });
-      await r.ask(1, LANDING, { kind: 'open-window', brain: cloudBrain(1) });
-      expect(r.opened()).not.toContainEqual(brainTarget(cloudBrain(1)));
+      const dormant: readonly WindowTarget[] = [
+        brainTarget(cloudBrain(1)),
+        { kind: 'home', place: workspace('ws_one') },
+      ];
+      for (const target of dormant) {
+        await r.ask(1, LANDING, { kind: 'open-window', target });
+        expect(r.opened()).not.toContainEqual(target);
+      }
       expect(r.ensured).toEqual([]);
       r.landing.clearRecentBrains();
       expect(r.state().recentBrains.map((row) => row.name)).toEqual(['Dormant']);

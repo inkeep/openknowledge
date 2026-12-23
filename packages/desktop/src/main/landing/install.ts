@@ -437,12 +437,7 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
         core.targetNotFollowed(window, request.delivery);
         return { kind: 'target-not-followed', result: null };
       case 'open-window':
-        if (allowTarget({ kind: 'brain', brain: request.brain }))
-          core.openWindowAt(
-            request.destination === undefined
-              ? { kind: 'brain', brain: request.brain }
-              : { kind: 'brain', brain: request.brain, destination: request.destination },
-          );
+        if (allowTarget(request.target)) core.openWindowAt(request.target);
         return { kind: 'open-window', result: null };
       case 'recent-brains':
         return {

@@ -18,8 +18,6 @@ export {
 export {
   type BrainDestination,
   BrainDestinationSchema,
-  type BrainTarget,
-  BrainTargetSchema,
   type ForgetRecentRequest,
   ForgetRecentRequestSchema,
   type LandingRequest,
