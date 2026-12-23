@@ -1,12 +1,15 @@
+import { CLOUD_RESPONSE_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
+import { installClientFetchWrapper } from '@/lib/client-fetch';
 import { queryClient } from '@/lib/data/query-client';
 import { resetPageAccountForTests } from '@/lib/page-account';
 import { takeUpdateCheckRequest } from '@/lib/update-check-request';
 import { installUpdateNoticesBridge, resetUpdateNoticesForTests } from '@/lib/update-notices-store';
 import { unreadableDeviceSettingsResponse } from '@/settings/root/device-settings-response.test-helper';
+import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { answerDesktopAccount, openDesktopWindow } from './desktop-window.test-helper';
 import { terminalPaneAnswers } from './terminal-pane-answers.test-helper';
 
@@ -367,4 +370,46 @@ test('a desktop window on /~/account/profile goes Home when its account leaves',
 
   await opened.shownAt('/this-device/');
   expect(await screen.findByRole('button', { name: 'Sign in' })).toBeVisible();
+});
+
+test('setting up a workspace, a page with no sidebar, offers a downloaded update, then stops for it once Cloud refuses the workspace because the app is too old', async () => {
+  onTestFinished(resetUpdateNoticesForTests);
+  onTestFinished(resetAppUpdateRequiredForTests);
+  const opened = await openDesktopWindow({
+    windowKind: 'main',
+    startAddress: '/setup',
+    beforeStart: () => installClientFetchWrapper(),
+    prepare: (endpoint) => {
+      answerDesktopAccount(endpoint, () => true);
+      endpoint.answerCloud('workspaces.list', () =>
+        Response.json({ items: [{ id: 'ws_acme', alias: 'acme' }], nextCursor: null }),
+      );
+      endpoint.answerCloud('workspaces.create', () => {
+        const refusal = publicApiError(409, 'CONFLICT', 'Update OpenKnowledge.', {
+          reason: 'client-outdated',
+          minAppVersion: '1.4.0',
+          appVersion: '1.3.0',
+        });
+        refusal.headers.set(CLOUD_RESPONSE_HEADER.minAppVersion, '1.4.0');
+        return refusal;
+      });
+      endpoint.answerCloud('me.joinableWorkspaces.list', () => ({ items: [], nextCursor: null }));
+      endpoint.answerCloud('me.invitations.list', () => ({ items: [], nextCursor: null }));
+      endpoint.answerCloud('me.settings.get', () => ({ settings: {}, savedThemesInUse: [] }));
+    },
+  });
+  await opened.shownAt('/setup');
+  await screen.findByTestId('setup-account');
+  installUpdateNoticesBridge();
+  const ready = page.getByRole('dialog', { name: 'Version 1.4.0 is ready' });
+  act(() => opened.bridge.updateEvents.downloaded({ version: '1.4.0' }));
+  await expect.element(ready.getByRole('button', { name: 'Relaunch' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Create workspace' }).click();
+  await expect
+    .element(
+      page.getByTestId('app-update-required-banner').getByRole('button', { name: 'Relaunch' }),
+    )
+    .toBeVisible();
+  await expect.element(ready).not.toBeInTheDocument();
 });

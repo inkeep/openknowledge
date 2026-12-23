@@ -1,3 +1,4 @@
+import { UpdateNoticeToasts } from '@/components/UpdateNoticeToasts';
 import { BackgroundProcessMessage } from './background-process-message';
 import { useKeptFilesNotice } from './kept-files-notice';
 import { NewBrainDialogHost } from './NewBrainDialogHost';
@@ -10,6 +11,7 @@ export function DesktopMainWindowParts() {
   return (
     <>
       <WindowReporter />
+      <UpdateNoticeToasts />
       <NewBrainDialogHost />
       <UnavailableBrainDeleteHost />
       <OpenFolderDialogHost />

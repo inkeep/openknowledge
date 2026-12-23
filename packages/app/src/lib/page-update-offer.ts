@@ -15,3 +15,22 @@ export function pageOffersUpdate(): boolean {
 export function usePageOffersUpdate(): boolean {
   return useSyncExternalStore(offers.subscribe, pageOffersUpdate, pageOffersUpdate);
 }
+
+// precedent #project-scope-as-one-unit app-wide: counts the required-update notices on screen, a banner or the sync dot's toast, so the update toasts leave the ready update to them.
+const notices = createHostCount<null>();
+
+export function hostRequiredUpdateNotice(): () => void {
+  return notices.host(null);
+}
+
+export function requiredUpdateNoticeShown(): boolean {
+  return notices.hosted(null);
+}
+
+export function useRequiredUpdateNoticeShown(): boolean {
+  return useSyncExternalStore(
+    notices.subscribe,
+    requiredUpdateNoticeShown,
+    requiredUpdateNoticeShown,
+  );
+}

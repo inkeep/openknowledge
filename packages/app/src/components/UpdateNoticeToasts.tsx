@@ -4,8 +4,12 @@ import { requestOpenAgentChat } from '@/comments/open-agent-chat';
 import { NoticeFocusAfterRemoval } from '@/components/notice-card';
 import { Button } from '@/components/ui/base-button';
 import { useAgentChatHost } from '@/lib/acp/thread-client';
-import { isAppUpdateRequired, useAppUpdateRequired } from '@/lib/app-update-required';
-import { pageOffersUpdate, usePageOffersUpdate } from '@/lib/page-update-offer';
+import {
+  pageOffersUpdate,
+  requiredUpdateNoticeShown,
+  usePageOffersUpdate,
+  useRequiredUpdateNoticeShown,
+} from '@/lib/page-update-offer';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { type ToastAction, type ToastId, toast } from '@/lib/toast';
 import {
@@ -26,7 +30,7 @@ import {
 } from './UpdateNotices.shared';
 
 interface UpdateOfferedBy {
-  readonly banner: boolean;
+  readonly requiredNotice: boolean;
   readonly page: boolean;
 }
 
@@ -37,7 +41,7 @@ function pickToastedNotice(
   return pickActiveNotice(
     notices.filter(({ offerStep }) => {
       if (offerStep === undefined) return true;
-      return !offeredBy.page && (offerStep !== 'ready' || !offeredBy.banner);
+      return !offeredBy.page && (offerStep !== 'ready' || !offeredBy.requiredNotice);
     }),
   );
 }
@@ -202,6 +206,7 @@ function showUpdateToast(notice: UpdateNotice, id?: ToastId): ToastId {
   const close = () => closeNotice(notice);
   return toast.show({
     id,
+    scope: 'window',
     title: notice.showsDownloadProgress ? (
       <DownloadTitle notice={notice} />
     ) : (
@@ -234,15 +239,15 @@ function showUpdateToast(notice: UpdateNotice, id?: ToastId): ToastId {
 
 export function UpdateNoticeToasts(): null {
   const notices = useSyncExternalStore(subscribeToNotices, getNoticesSnapshot, getNoticesSnapshot);
-  const banner = useAppUpdateRequired();
+  const requiredNotice = useRequiredUpdateNoticeShown();
   const page = usePageOffersUpdate();
-  const active = pickToastedNotice(notices, { banner, page });
+  const active = pickToastedNotice(notices, { requiredNotice, page });
   const shown = useRef<ShownToast | null>(null);
   useEffect(() => {
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
-      const offeredBy = { banner: isAppUpdateRequired(), page: pageOffersUpdate() };
+      const offeredBy = { requiredNotice: requiredUpdateNoticeShown(), page: pageOffersUpdate() };
       if (pickToastedNotice(getNoticesSnapshot(), offeredBy) !== active) return;
       const toasted = active;
       const previous = shown.current;

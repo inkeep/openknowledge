@@ -9,7 +9,7 @@ import {
   type FileOpsCapabilities,
 } from '@inkeep/openknowledge-core/schemas/api';
 import { useSyncExternalStore } from 'react';
-import { isAppUpdateRequired, subscribeAppUpdateRequired } from './app-update-required';
+import { appUpdateRequiredForShownBrain, subscribeAppUpdateRequired } from './app-update-required';
 import {
   accessWithoutHold,
   getBrowserBrainEditAccess,
@@ -62,7 +62,7 @@ const listeners = new Set<() => void>();
 function fileOpsHold(): 'view-only' | 'setting-up' | null {
   if (
     accountSessionEndedForShownBrain() ||
-    isAppUpdateRequired() ||
+    appUpdateRequiredForShownBrain() ||
     !accessWithoutHold(getBrowserBrainEditAccess()).canEdit
   )
     return 'view-only';

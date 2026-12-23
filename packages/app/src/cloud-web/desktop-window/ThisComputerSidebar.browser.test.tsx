@@ -5,12 +5,14 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { TiptapEditorHTMLElement } from '@tiptap/core';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { registerBrainSessionRecovery } from '@/lib/brain-session-ended';
 import { localItem } from '@/lib/browser-storage/web-storage';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
+import { installUpdateNoticesBridge, resetUpdateNoticesForTests } from '@/lib/update-notices-store';
 import { sidebarBrainRowLocator } from '../shell-brain-tree.test-helper';
 import { setShellSidebarSavedOpen } from '../shell-sidebar-preference';
 import { localBrain } from '../this-mac-home.test-helper';
@@ -763,6 +765,45 @@ test.each([
     }
   },
 );
+
+test('a brain on this computer that cannot open offers a downloaded update when the app is too old for the cloud, with no required-update notice', async () => {
+  onTestFinished(resetUpdateNoticesForTests);
+  onTestFinished(resetAppUpdateRequiredForTests);
+  const desktop = await openDesktopWindow({
+    windowKind: 'main',
+    startAddress: `/this-device/${BRAIN_ID}/`,
+    answers: {
+      open: () => ({
+        kind: 'failed',
+        failure: { kind: 'cannot-open', unopenableCause: 'newer-version', message: 'Newer' },
+      }),
+    },
+    prepare(endpoint) {
+      signedOutThisComputer(endpoint);
+      endpoint.answerLocal('brains.list', () => ({
+        items: [
+          localBrain(BRAIN_ID, 'Atlas', {
+            availability: { kind: 'unavailable', reason: 'newer-version' },
+          }),
+        ],
+        nextCursor: null,
+      }));
+    },
+  });
+  await expect.element(page.getByRole('heading', { name: "Couldn't open Atlas" })).toBeVisible();
+  installUpdateNoticesBridge();
+  act(() => reportAppUpdateRequired({ source: 'client-outdated', appVersion: '1.3.0' }));
+  act(() => desktop.bridge.updateEvents.downloaded({ version: '1.4.0' }));
+
+  await expect
+    .element(
+      page
+        .getByRole('dialog', { name: 'Version 1.4.0 is ready' })
+        .getByRole('button', { name: 'Relaunch' }),
+    )
+    .toBeVisible();
+  expect(page.getByTestId('app-update-required-banner').query()).toBeNull();
+});
 
 test.each(['busy', 'read-error', 'rejected', 'permission', 'timeout', 'binding', 'copy'] as const)(
   'a %s open failure never offers deletion',

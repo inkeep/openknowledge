@@ -318,18 +318,14 @@ describe('cloud config load with a release floor', () => {
     expect(readFloor).toHaveBeenCalledOnce();
   });
 
-  test('once an update is required, reconnecting does not restart the retry loop', async () => {
-    const fetchConfig = vi.fn(
-      async (): Promise<FetchApiConfigResult> => ({ status: 'error', code: 404 }),
-    );
+  test('a Cloud brain opened once an update is required still loads its config, for its read-only pages', async () => {
     reportAppUpdateRequired({ source: 'client-outdated', appVersion: APP_VERSION });
-    expect(isAppUpdateRequired()).toBe(true);
-    const first = loadCloudBrainConfig(fetchConfig);
-    first.cancel();
-    fetchConfig.mockClear();
-    const second = loadCloudBrainConfig(fetchConfig);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(fetchConfig).not.toHaveBeenCalled();
-    second.cancel();
+    const states: Array<string | null> = [];
+    const handle = loadCloudBrainConfig(
+      async () => configured,
+      (state) => states.push(state.collabUrl),
+    );
+    await vi.waitFor(() => expect(states).toEqual([CLOUD_COLLAB]));
+    handle.cancel();
   });
 });

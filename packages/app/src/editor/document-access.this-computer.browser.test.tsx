@@ -10,6 +10,11 @@ import { userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import {
+  isAppUpdateRequired,
+  reportAppUpdateRequired,
+  resetAppUpdateRequiredForTests,
+} from '@/lib/app-update-required';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { enterBrain } from '@/lib/brain-scope';
@@ -18,6 +23,7 @@ import { bindCollaborationIdentity } from '@/lib/collaboration-identity';
 import { CollaborationLifecycle } from '@/lib/collaboration-lifecycle';
 import { CollaborationSession } from '@/lib/collaboration-session';
 import { getFileOpsCapabilities } from '@/lib/file-ops-capability-store';
+import { resetPageAccountForTests } from '@/lib/page-account';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -117,6 +123,8 @@ afterEach(() => {
   __resetCacheForTests();
   vi.restoreAllMocks();
   setBrowserBrainId(null);
+  resetPageAccountForTests();
+  resetAppUpdateRequiredForTests();
   for (const document of created) document.destroy();
   created.length = 0;
   poolEntries.length = 0;
@@ -188,47 +196,68 @@ function boundSession(): CollaborationSession {
   return session;
 }
 
-test("a Cloud brain stops taking edits and file actions and withdraws its document's connection when its account's session ends", async () => {
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
-  expect(hasAccountSessionEnded()).toBe(false);
-  showCloudBrain();
-  const document = pageDocument();
-  await openAsEditor(document);
-  const visual = await editorElement('.ProseMirror');
-  await typeAtEnd(visual, ' before-sign-out');
-  await waitFor(() =>
-    expect(document.getXmlFragment('default').toString()).toContain('before-sign-out'),
-  );
+const CLOUD_STOPS = [
+  {
+    cause: "its account's session ends",
+    stop: () => noteAccountSessionEnded(),
+    stopped: () => [hasAccountSessionEnded(), isAppUpdateRequired()],
+    expected: [true, false],
+  },
+  {
+    cause: 'the app is too old for Cloud',
+    stop: () => reportAppUpdateRequired({ source: 'client-outdated', appVersion: '0.1.0' }),
+    stopped: () => [hasAccountSessionEnded(), isAppUpdateRequired()],
+    expected: [false, true],
+  },
+] as const;
 
-  act(() => noteAccountSessionEnded());
-  const session = boundSession();
+test.for(CLOUD_STOPS)(
+  "a Cloud brain stops taking edits and file actions and withdraws its document's connection when $cause",
+  async ({ stop, stopped, expected }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    showCloudBrain();
+    const document = pageDocument();
+    await openAsEditor(document);
+    const visual = await editorElement('.ProseMirror');
+    await typeAtEnd(visual, ' before-the-stop');
+    await waitFor(() =>
+      expect(document.getXmlFragment('default').toString()).toContain('before-the-stop'),
+    );
 
-  await waitFor(() => expect(visual.getAttribute('contenteditable')).toBe('false'));
-  await typeAtEnd(visual, ' after-sign-out');
-  expect(document.getXmlFragment('default').toString()).not.toContain('after-sign-out');
-  expect(session.websocket.shouldConnect).toBe(false);
-  expect(connectionsMade).toEqual([]);
-  expect(Object.values(getFileOpsCapabilities()).some(Boolean)).toBe(false);
-});
+    act(() => stop());
+    expect(stopped()).toEqual(expected);
+    const session = boundSession();
 
-test("a brain on this computer keeps its document's connection and takes edits and file actions after the account's session ends", async () => {
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
-  showBrainOnThisComputer();
-  const document = pageDocument();
-  await openAsEditor(document);
-  const visual = await editorElement('.ProseMirror');
+    await waitFor(() => expect(visual.getAttribute('contenteditable')).toBe('false'));
+    await typeAtEnd(visual, ' after-the-stop');
+    expect(document.getXmlFragment('default').toString()).not.toContain('after-the-stop');
+    expect(session.websocket.shouldConnect).toBe(false);
+    expect(connectionsMade).toEqual([]);
+    expect(Object.values(getFileOpsCapabilities()).some(Boolean)).toBe(false);
+  },
+);
 
-  act(() => noteAccountSessionEnded());
-  expect(hasAccountSessionEnded()).toBe(true);
+test.for(CLOUD_STOPS)(
+  "a brain on this computer keeps its document's connection and takes edits and file actions when $cause",
+  async ({ stop, stopped, expected }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    showBrainOnThisComputer();
+    const document = pageDocument();
+    await openAsEditor(document);
+    const visual = await editorElement('.ProseMirror');
 
-  const session = boundSession();
+    act(() => stop());
+    expect(stopped()).toEqual(expected);
 
-  await expect.poll(() => connectionsMade.length).toBeGreaterThan(0);
-  expect(session.websocket.shouldConnect).toBe(true);
-  await typeAtEnd(visual, ' after-sign-out');
-  await waitFor(() =>
-    expect(document.getXmlFragment('default').toString()).toContain('after-sign-out'),
-  );
-  expect(visual.getAttribute('contenteditable')).toBe('true');
-  expect(getFileOpsCapabilities().createPage).toBe(true);
-});
+    const session = boundSession();
+
+    await expect.poll(() => connectionsMade.length).toBeGreaterThan(0);
+    expect(session.websocket.shouldConnect).toBe(true);
+    await typeAtEnd(visual, ' after-the-stop');
+    await waitFor(() =>
+      expect(document.getXmlFragment('default').toString()).toContain('after-the-stop'),
+    );
+    expect(visual.getAttribute('contenteditable')).toBe('true');
+    expect(getFileOpsCapabilities().createPage).toBe(true);
+  },
+);

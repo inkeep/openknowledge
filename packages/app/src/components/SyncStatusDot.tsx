@@ -73,6 +73,7 @@ import {
   isPageCreateRetrying,
   retryPageCreate,
 } from '@/lib/page-create-refusals';
+import { hostRequiredUpdateNotice } from '@/lib/page-update-offer';
 import {
   isRetryingStuckSave,
   retryStuckSave,
@@ -939,6 +940,11 @@ export function SyncStatusIndicator({
   }, [onShownChange, shown]);
   useEffect(() => hostSyncStatus(resolveStorageNamespace()), []);
   useLayoutEffect(() => hostLeaveRequests(), []);
+  const updateRequired = issues.some((issue) => issue.kind === 'update-required');
+  useLayoutEffect(
+    () => (updateRequired ? hostRequiredUpdateNotice() : undefined),
+    [updateRequired],
+  );
   useSyncStatusToasts(issues, account, brain, signInUrl, pool, retryCreate);
   return (
     <>

@@ -1,5 +1,5 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import type { ComponentProps } from 'react';
+import { type ComponentProps, useLayoutEffect } from 'react';
 import { HeaderBanner } from '@/components/HeaderBanner';
 import { NoticeActionControl } from '@/components/notice-card';
 import { Button, buttonVariants } from '@/components/ui/base-button';
@@ -8,6 +8,7 @@ import { useAppUpdateRequired } from '@/lib/app-update-required';
 import { useUpdateChecksAvailable } from '@/lib/desktop-about-watch';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { dispatchExternalLinkClick } from '@/lib/external-link';
+import { hostRequiredUpdateNotice } from '@/lib/page-update-offer';
 import { useReadyUpdate } from '@/lib/update-notices-store';
 import { cn } from '@/lib/utils';
 
@@ -89,6 +90,7 @@ export function AppUpdateRequiredMessage({ desktop }: { desktop: boolean }) {
 }
 
 export function AppUpdateRequiredBanner() {
+  useLayoutEffect(() => hostRequiredUpdateNotice(), []);
   const bridge = typeof window === 'undefined' ? undefined : window.okDesktop;
   return (
     <HeaderBanner

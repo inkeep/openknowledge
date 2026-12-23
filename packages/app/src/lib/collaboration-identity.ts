@@ -1,6 +1,6 @@
 import './desktop-bridge-types';
 import { subscribeAccountSignOut } from './account-sign-out';
-import { isAppUpdateRequired, subscribeAppUpdateRequired } from './app-update-required';
+import { appUpdateRequiredForShownBrain, subscribeAppUpdateRequired } from './app-update-required';
 import { brainAdmissionAllowed, subscribeBrainAdmission } from './brain-admission';
 import {
   getBrowserBrainId,
@@ -37,7 +37,7 @@ export function bindCollaborationIdentity(
     if (
       (admission === 'file' || brainAdmissionAllowed()) &&
       brainSessionCollaborationAllowed() &&
-      !isAppUpdateRequired() &&
+      !appUpdateRequiredForShownBrain() &&
       getBrowserBrainId() === brainId &&
       (getBrowserBrainPrincipal()?.id ?? null) === principalId
     ) {

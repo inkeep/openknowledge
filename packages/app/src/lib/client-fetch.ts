@@ -236,7 +236,7 @@ export function installClientFetchWrapper(config: ClientFetchConfig = {}): void 
       return response;
     }
     const minAppVersion = response.headers.get(CLOUD_RESPONSE_HEADER.minAppVersion);
-    if (response.status === 409 && minAppVersion !== null && isCloudHost())
+    if (response.status === 409 && minAppVersion !== null && (desktop || isCloudHost()))
       reportAppUpdateRequired({
         source: 'http-refusal',
         appVersion:

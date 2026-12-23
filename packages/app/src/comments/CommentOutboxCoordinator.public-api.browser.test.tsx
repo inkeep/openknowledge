@@ -26,10 +26,11 @@ vi.mock('./v1-lifecycle', () => ({
   releasePendingCommentAnchor: fixture.releaseAnchor,
 }));
 
+import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { resourceIdFromUuid } from '@inkeep/openknowledge-core/resource-ids';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
-import { switchBrainScope } from '@/lib/brain-scope';
+import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { reportBrainAccountChanged, reportBrainSessionRestored } from '@/lib/brain-session-ended';
 import { CommentOutboxCoordinator } from './CommentOutboxCoordinator';
 import { CommentOutboxProvider, CommentOutboxStatus } from './CommentOutboxStatus';
@@ -482,6 +483,22 @@ test('sends no queued comment once the app needs an update, whichever signal sai
   expect(schedulerSteps.map((step) => step.effect?.kind)).not.toContain('start');
   expect(operationCalls()).toBe(0);
   expect((await onlyRecord(session))?.attempts).toBe(0);
+});
+
+test('sends a comment queued in a brain on this computer though the app is too old for the cloud', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => switchBrainScope({ brainPath: null }));
+  const brainId = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+  if (brainId === undefined) throw new Error('the fixture brain id was refused');
+  enterBrain({ brain: { host: 'device', brainId }, server: window.location.origin });
+  const session = await queueReply();
+  fetchMock.mockResolvedValue(Response.json(applied));
+  reportAppUpdateRequired({ source: 'client-outdated', appVersion: '0.84.1-cloud.1861' });
+
+  renderOutbox();
+
+  await waitFor(async () => expect(await listCommentOutbox(session)).toEqual([]));
+  expect(operationCalls()).toBe(1);
 });
 
 test('marks a comment the client refuses to send as failed without sending anything', async () => {

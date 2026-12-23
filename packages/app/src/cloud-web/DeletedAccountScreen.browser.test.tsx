@@ -4,6 +4,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, assert, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { installCloudBugReportSendToasts } from '@/components/CloudBugReportSendToast';
+import { settleBannerToasts } from '@/components/header-banner-toast.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { CLOUD_BUG_REPORT_PATH } from '@/lib/cloud-bug-report';
@@ -17,6 +18,7 @@ import {
 import { resetPageAccountForTests } from '@/lib/page-account';
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import { toast, toastId } from '@/lib/toast';
+import { installUpdateNoticesBridge, resetUpdateNoticesForTests } from '@/lib/update-notices-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { showBackgroundProcessMessage } from './desktop-window/background-process-message';
@@ -779,4 +781,24 @@ describe('an account deleted while the app is open', () => {
     ).toBeNull();
     expect(dismissed).not.toHaveBeenCalled();
   });
+});
+
+test('a downloaded update already on offer survives account deactivation and reactivation', async () => {
+  onTestFinished(resetPageAccountForTests);
+  onTestFinished(resetUpdateNoticesForTests);
+  const { bridge } = await openDesktopWindow({
+    windowKind: 'main',
+    prepare: (endpoint) => answerDesktopAccount(endpoint, () => true),
+  });
+  installUpdateNoticesBridge();
+  act(() => bridge.updateEvents.downloaded({ version: '1.4.0' }));
+  expect(await screen.findByRole('dialog', { name: 'Version 1.4.0 is ready' })).toBeVisible();
+  await waitFor(() => expect(knownSignedInAccount()).toEqual(SETTINGS_API_ACCOUNT));
+  act(() => showSignedInAccount({ ...SETTINGS_API_ACCOUNT, deactivatedAt: DEACTIVATED_AT }));
+  await deletedHeading();
+  await settleBannerToasts();
+  expect(screen.getByRole('dialog', { name: 'Version 1.4.0 is ready' })).toBeVisible();
+  act(() => showSignedInAccount(SETTINGS_API_ACCOUNT));
+  await waitFor(() => expect(screen.queryByRole('heading', { name: DELETED_HEADING })).toBeNull());
+  expect(screen.getByRole('dialog', { name: 'Version 1.4.0 is ready' })).toBeVisible();
 });

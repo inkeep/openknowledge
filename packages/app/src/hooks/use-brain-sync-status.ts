@@ -4,7 +4,7 @@ import { docSavesRefused, subscribeDocSavesRefused } from '@/editor/document-sav
 import type { ProviderPool } from '@/editor/provider-pool';
 import { recoveryCopyOffers, subscribeRecoveryCopyOffers } from '@/editor/recovery-copy-offers';
 import { useRecoveryFailure } from '@/editor/recovery-failure';
-import { useAppUpdateRequired } from '@/lib/app-update-required';
+import { useAppUpdateRequiredForShownBrain } from '@/lib/app-update-required';
 import { brainSyncPausedForAccess, subscribeBrainAdmission } from '@/lib/brain-admission';
 import {
   getBrowserBrainEditAccess,
@@ -331,7 +331,7 @@ function useSyncProblems(cloud: boolean): {
   readonly keptPages: readonly string[];
   readonly account: SyncAccountProblem | null;
 } {
-  const updateRequired = useAppUpdateRequired();
+  const updateRequired = useAppUpdateRequiredForShownBrain();
   const deviceSaveFailure = useDeviceSaveFailure();
   const accountEnded = useAccountSessionEndedForShownBrain();
   const navigation = useBrainNavigationState();

@@ -1,3 +1,4 @@
+import { isAppUpdateRequired } from '@/lib/app-update-required';
 import { connectBrainApi } from '@/lib/brain-api-support';
 import { createPageRequest } from '@/lib/create-page-request';
 import { emitDocumentsChanged } from '@/lib/documents-events';
@@ -23,6 +24,7 @@ async function createPageOnServer(
   scope: BrainRequestScope,
   verifyOnly = false,
 ): Promise<PageOutcome> {
+  if (isAppUpdateRequired()) return 'pending';
   const attempt = preparePendingBrainWrite(accountId, brainId, path, verifyOnly);
   const result =
     attempt !== undefined && attempt.status !== 'verify'

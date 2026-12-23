@@ -1,22 +1,37 @@
 import type { OkUpdateRelaunchResult } from '@inkeep/openknowledge-core/desktop-bridge';
-import { act, screen, within } from '@testing-library/react';
-import { afterEach, expect, onTestFinished, test } from 'vitest';
+import {
+  parseCloudBrainId,
+  parseCloudServer,
+  parseDeviceBrainId,
+} from '@inkeep/openknowledge-core/names';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { AppUpdateRequiredBanner } from '@/components/AppUpdateRequiredBanner';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
+import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
-import {
-  dismissNotice,
-  getNoticesSnapshot,
-  installUpdateNoticesBridge,
-} from '@/lib/update-notices-store';
+import type { ShownSyncStatus } from '@/lib/sync-status';
+import { installUpdateNoticesBridge, resetUpdateNoticesForTests } from '@/lib/update-notices-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { ConnectingBanner } from './ConnectingBanner';
 import {
   BannerToaster,
   closeBannerToasts,
   settleBannerToasts,
 } from './header-banner-toast.test-helper';
+import { SyncStatusIndicator } from './SyncStatusDot';
 import { UpdateNoticeToasts } from './UpdateNoticeToasts';
+
+vi.mock('@/editor/DocumentContext', () => ({
+  useDocumentContext: () => ({
+    collabUrl: 'wss://ok.example.com/collab',
+    collabTerminal: false,
+    collabLastError: null,
+    retryCollab: () => {},
+  }),
+  useOpenBlobRunner: () => null,
+}));
 
 const CLOUD_ABOUT = {
   productName: 'OpenKnowledge Cloud',
@@ -28,6 +43,9 @@ const CLOUD_ABOUT = {
 
 afterEach(async () => {
   await closeBannerToasts();
+  resetUpdateNoticesForTests();
+  resetAppUpdateRequiredForTests();
+  switchBrainScope({ brainPath: null });
 });
 
 test('the required-update notice offers Update until an update is downloaded, then Relaunch, and the ready-to-install toast does not stack on it', async () => {
@@ -41,10 +59,6 @@ test('the required-update notice offers Update until an update is downloaded, th
     },
   });
   installUpdateNoticesBridge();
-  onTestFinished(() => {
-    for (const notice of getNoticesSnapshot()) dismissNotice(notice.id);
-    resetAppUpdateRequiredForTests();
-  });
   reportAppUpdateRequired({ source: 'client-outdated', appVersion: CLOUD_ABOUT.version });
   await act(async () => {
     renderWithI18n(
@@ -89,4 +103,84 @@ test('the required-update notice offers Update until an update is downloaded, th
   await act(async () => relaunch.resolve({ ok: true, status: 'installing' }));
   await settleBannerToasts();
   expect(within(banner).getByRole('button', { name: 'Relaunch' })).toBeVisible();
+});
+
+test('a window that leaves a Cloud brain for one on this computer drops the required-update notice and offers the downloaded update instead', async () => {
+  const bridge = installDesktopBridgeStandIn({
+    windowKind: 'main',
+    answers: {
+      stateQuery: () => ({ channel: 'cloud', schemaIncompatibility: null, about: CLOUD_ABOUT }),
+    },
+  });
+  installUpdateNoticesBridge();
+  const server = parseCloudServer('https://ok.example.com');
+  const cloudBrainId = parseCloudBrainId('12345678-1234-4234-8234-123456789012');
+  const deviceBrainId = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+  if (server === undefined || cloudBrainId === undefined || deviceBrainId === undefined)
+    throw new Error('a fixture value was refused');
+  enterBrain({
+    brain: {
+      host: 'cloud',
+      account: { server, accountId: 'account-a' },
+      workspaceId: 'w',
+      brainId: cloudBrainId,
+    },
+    name: 'Cloud brain',
+  });
+  reportAppUpdateRequired({ source: 'client-outdated', appVersion: CLOUD_ABOUT.version });
+  await act(async () => {
+    renderWithI18n(
+      <>
+        <BannerToaster />
+        <UpdateNoticeToasts />
+        <ConnectingBanner />
+      </>,
+    );
+  });
+  act(() => bridge.updateEvents.downloaded({ version: '9.9.9' }));
+  const banner = await screen.findByTestId('app-update-required-banner');
+  expect(await within(banner).findByRole('button', { name: 'Relaunch' })).toBeVisible();
+  await settleBannerToasts();
+  expect(screen.queryByText('Version 9.9.9 is ready')).toBeNull();
+
+  act(() =>
+    enterBrain({
+      brain: { host: 'device', brainId: deviceBrainId },
+      server: 'http://127.0.0.1:45123',
+    }),
+  );
+
+  expect(await screen.findByText('Version 9.9.9 is ready')).toBeVisible();
+  await waitFor(() => expect(screen.queryByTestId('app-update-required-banner')).toBeNull());
+});
+
+test('an open Cloud brain, whose sync dot shows the required-update notice, offers Relaunch once, and the downloaded update shows again when that notice goes', async () => {
+  const bridge = installDesktopBridgeStandIn({
+    windowKind: 'main',
+    answers: {
+      stateQuery: () => ({ channel: 'cloud', schemaIncompatibility: null, about: CLOUD_ABOUT }),
+    },
+  });
+  installUpdateNoticesBridge();
+  reportAppUpdateRequired({ source: 'client-outdated', appVersion: CLOUD_ABOUT.version });
+  const openBrain = (issues: readonly ShownSyncStatus[]) => (
+    <>
+      <BannerToaster />
+      <UpdateNoticeToasts />
+      <SyncStatusIndicator issues={issues} brain="cloud" />
+    </>
+  );
+  const view = renderWithI18n(openBrain([{ kind: 'update-required' }]));
+  const required = await screen.findByRole('dialog', {
+    name: "This version can't save to the cloud anymore",
+  });
+  act(() => bridge.updateEvents.downloaded({ version: '9.9.9' }));
+  expect(await within(required).findByRole('button', { name: 'Relaunch' })).toBeVisible();
+  await settleBannerToasts();
+  expect(screen.getAllByRole('button', { name: 'Relaunch' })).toHaveLength(1);
+  expect(screen.queryByText('Version 9.9.9 is ready')).toBeNull();
+
+  view.rerender(openBrain([]));
+
+  expect(await screen.findByText('Version 9.9.9 is ready')).toBeVisible();
 });

@@ -1,3 +1,4 @@
+import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -12,7 +13,7 @@ import { offerRecoveryCopy, retireRecoveryCopy } from '@/editor/recovery-copy-of
 import { clearRecoveryFailure } from '@/editor/recovery-failure';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { resolveStorageNamespace } from '@/lib/brain-capabilities';
-import { getBrainScopeSignal, switchBrainScope } from '@/lib/brain-scope';
+import { enterBrain, getBrainScopeSignal, switchBrainScope } from '@/lib/brain-scope';
 import {
   navigateAfterBrainSave,
   registerBrainSessionRecovery,
@@ -431,6 +432,21 @@ test('a local brain server that drops shows reconnecting after 3 s, stopped afte
   expect(shown()).toBe('All edits saved');
   await advance(SYNC_SUCCESS_SHOWN_MS);
   expect(shown()).toBeNull();
+});
+
+test('a brain on this computer shows its own server state, not an update stop, once the app is too old for the cloud', async () => {
+  useLocalBrain();
+  const brainId = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+  if (brainId === undefined) throw new Error('the fixture brain id was refused');
+  enterBrain({ brain: { host: 'device', brainId }, server: 'http://127.0.0.1:45123' });
+  renderWithI18n(<SyncStatusDot />);
+  await advance(0);
+
+  act(() => reportAppUpdateRequired({ source: 'client-outdated', appVersion: '0.1.0' }));
+  act(() => socket.set('disconnected'));
+  await advance(3_000);
+
+  expect(shown()).toBe('Reconnecting to this brain…');
 });
 
 test('a refused page offered with a recovered copy turns the dot red until the copy is dealt with', async () => {

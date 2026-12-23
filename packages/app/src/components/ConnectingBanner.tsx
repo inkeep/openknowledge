@@ -6,7 +6,7 @@ import { AppUpdateRequiredBanner } from '@/components/AppUpdateRequiredBanner';
 import { HEADER_BANNER_CODE_CLASS, HeaderBanner } from '@/components/HeaderBanner';
 import { NoticeActionControl } from '@/components/notice-card';
 import { useDocumentContext } from '@/editor/DocumentContext';
-import { useAppUpdateRequired } from '@/lib/app-update-required';
+import { useAppUpdateRequiredForShownBrain } from '@/lib/app-update-required';
 import { isDesktopPage } from '@/lib/brain-capabilities';
 import { okCliCommandName, okProductName } from '@/lib/channel-cli-copy';
 import { isCloudBrain } from '@/lib/cloud-connection-copy';
@@ -58,7 +58,7 @@ export function ConnectingBanner() {
   useLingui();
   const { collabUrl, collabTerminal, collabLastError, retryCollab } = useDocumentContext();
   const [graceElapsed, setGraceElapsed] = useState(false);
-  const updateRequired = useAppUpdateRequired();
+  const updateRequired = useAppUpdateRequiredForShownBrain();
 
   useEffect(() => {
     if (collabUrl !== null || collabTerminal) {

@@ -4,6 +4,7 @@ import {
   readCloudRelease,
 } from '@inkeep/openknowledge-core/cloud-constants';
 import { useSyncExternalStore } from 'react';
+import { getShownBrain, shownOnThisComputer, useShownBrain } from './brain-scope';
 
 export type CloudReleaseFloorReason = {
   readonly source: 'release-floor';
@@ -63,6 +64,16 @@ export function isAppUpdateRequired(): boolean {
 
 export function useAppUpdateRequired(): boolean {
   return useSyncExternalStore(subscribeAppUpdateRequired, snapshot, snapshot);
+}
+
+export function appUpdateRequiredForShownBrain(): boolean {
+  return required && !shownOnThisComputer(getShownBrain());
+}
+
+export function useAppUpdateRequiredForShownBrain(): boolean {
+  const updateRequired = useAppUpdateRequired();
+  const shown = useShownBrain();
+  return updateRequired && !shownOnThisComputer(shown);
 }
 
 export function resetAppUpdateRequiredForTests(): void {

@@ -10,7 +10,10 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { AppUpdateRequiredBanner } from '@/components/AppUpdateRequiredBanner';
+import {
+  AppUpdateRequiredBanner,
+  AppUpdateRequiredBannerWhenRequired,
+} from '@/components/AppUpdateRequiredBanner';
 import { type AppHeaderHost, AppHeaderHostContext } from '@/components/app-header-host';
 import { CornerCardStack } from '@/components/CornerCardStack';
 import { FilesToolbarActionContext } from '@/components/files-toolbar-action';
@@ -20,7 +23,6 @@ import { PaletteSettingsContext } from '@/components/palette-settings';
 import { SettingsShortcutHandler } from '@/components/SettingsShortcutHandler';
 import { StaleTabReloadBanner } from '@/components/StaleTabReloadBanner';
 import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
-import { UpdateNoticeToasts } from '@/components/UpdateNoticeToasts';
 import { Button } from '@/components/ui/base-button';
 import { SidebarMenuSkeleton } from '@/components/ui/base-sidebar';
 import {
@@ -183,6 +185,7 @@ function ShellWindowBanners({ desktopWindow }: { desktopWindow: boolean }) {
 function FramelessLayout({ desktopWindow }: { desktopWindow: boolean }) {
   return (
     <HeaderBannerArea>
+      <AppUpdateRequiredBannerWhenRequired />
       <ShellWindowBanners desktopWindow={desktopWindow} />
       <BrainScopeOutlet />
     </HeaderBannerArea>
@@ -457,7 +460,6 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
           {desktopWindow ? <div ref={setPanelLayer} className="contents" /> : null}
           <PendingBrainFollowers />
           <CornerCardStack hidden={!cardsCanShowAt(presented.place)} onFocusLost={focusContent} />
-          <UpdateNoticeToasts />
           <ShellSwitchStatus />
           <SwitchUploadsPrompt />
         </ShellSidebarProvider>

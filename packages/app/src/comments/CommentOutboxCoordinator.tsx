@@ -4,7 +4,7 @@ import {
   commentOperationTarget,
 } from '@inkeep/openknowledge-core/comments-api';
 import { useEffect } from 'react';
-import { isAppUpdateRequired } from '@/lib/app-update-required';
+import { appUpdateRequiredForShownBrain } from '@/lib/app-update-required';
 import {
   brainAccountChangePending,
   getBrainSessionRevision,
@@ -234,7 +234,7 @@ async function startRequestedAgents(operation: CommentOperation, threadId: strin
 }
 
 function dueEvent(): OutboxSchedulerEvent {
-  if (isAppUpdateRequired()) return { kind: 'update-required' };
+  if (appUpdateRequiredForShownBrain()) return { kind: 'update-required' };
   if (offlineWithoutServer()) return { kind: 'gated', by: 'offline' };
   return brainAccountChangePending() ? { kind: 'gated', by: 'account-change' } : { kind: 'due' };
 }
@@ -277,7 +277,7 @@ export function CommentOutboxCoordinator() {
     const claimedElsewhere = (record: CommentOutboxRecord, now: number) =>
       record.claim !== undefined && record.claim.holder !== holder && record.claim.until > now;
     const arm = (delay: number) => {
-      if (!active || halted() || isAppUpdateRequired()) return;
+      if (!active || halted() || appUpdateRequiredForShownBrain()) return;
       if (timer !== null) window.clearTimeout(timer.id);
       const id = window.setTimeout(() => {
         timer = null;

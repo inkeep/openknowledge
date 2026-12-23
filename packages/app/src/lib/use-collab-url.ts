@@ -6,11 +6,7 @@ import type { CloudBrainId } from '@inkeep/openknowledge-core/names';
 import { useEffect, useRef, useState } from 'react';
 import { setCommentsAvailable } from '@/comments/provider';
 import { type FetchApiConfigResult, fetchApiConfig, readSharedApiConfig } from '@/lib/api-config';
-import {
-  type CloudReleaseFloorVerdict,
-  isAppUpdateRequired,
-  reportAppUpdateRequired,
-} from '@/lib/app-update-required';
+import { type CloudReleaseFloorVerdict, reportAppUpdateRequired } from '@/lib/app-update-required';
 import { getControlPlane, isDesktopPage } from '@/lib/brain-capabilities';
 import {
   type LocalPageServer,
@@ -251,7 +247,6 @@ export function loadCloudBrainConfig(
     Promise.resolve({ kind: 'supported' }),
   liveCollabUrl?: string,
 ): CollabPollHandle {
-  if (isAppUpdateRequired()) return { cancel: () => {} };
   const release = new AbortController();
   let connected = false;
   let reread: ReturnType<typeof globalThis.setTimeout> | undefined;

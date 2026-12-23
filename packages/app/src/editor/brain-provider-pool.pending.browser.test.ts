@@ -9,11 +9,12 @@ import {
   writeVarString,
   writeVarUint,
 } from 'lib0/encoding';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { writeSyncStep1, writeSyncStep2 } from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { createNamespaceListingSource } from '@/components/file-tree-listing-sources';
+import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import {
   bindPendingBrainPrincipal,
   setBrowserBrainEntryAccess,
@@ -32,6 +33,7 @@ import { sentFileChange } from '@/lib/keyed-file-change.test-helper';
 import { presentedPendingBrain, presentPendingBrain } from '@/lib/pending-brain-presentation';
 import {
   markPendingBrainReady,
+  pagesMadeDuringSetup,
   pendingBrainRoute,
   readPendingBrains,
   recordAcceptedBrain,
@@ -235,14 +237,22 @@ test('a never-synced page opens its saved draft for typing after its desktop Bra
   expect(recordOf(brainId)?.phase).toBe('ready');
 });
 
-test('a ready Brain with no writing left to sync drops its pending record', async () => {
-  const brainId = newBrain();
-  markPendingBrainReady(ACCOUNT, brainId);
+test.for([
+  { app: 'a current app', tooOld: false },
+  { app: 'an app too old for the cloud', tooOld: true },
+])(
+  'a ready Brain with no writing left to sync drops its pending record in $app',
+  async ({ tooOld }) => {
+    onTestFinished(resetAppUpdateRequiredForTests);
+    const brainId = newBrain();
+    markPendingBrainReady(ACCOUNT, brainId);
+    if (tooOld) reportAppUpdateRequired({ source: 'client-outdated', appVersion: '1.3.0' });
 
-  pendingPool();
+    pendingPool();
 
-  await vi.waitFor(() => expect(recordOf(brainId)).toBeUndefined());
-});
+    await vi.waitFor(() => expect(recordOf(brainId)).toBeUndefined());
+  },
+);
 
 test('a page opened by its address and first written while the Brain is set up is added to the page list', async () => {
   const brainId = newBrain();
@@ -294,6 +304,50 @@ test('once the writing of a ready Brain has synced, the pages made during setup 
   );
   await vi.waitFor(() => expect(recordOf(brainId)).toBeUndefined());
 });
+
+test.for([
+  { found: 'before the Brain opens', foundFirst: true },
+  { found: 'while its drafts are being read', foundFirst: false },
+])(
+  'an app found too old for the cloud $found keeps the pages made during setup, and creates each once it is current again',
+  async ({ foundFirst }) => {
+    onTestFinished(resetAppUpdateRequiredForTests);
+    const brainId = newBrain();
+    presentPendingBrain(brainId);
+    await createPageRequest({ path: 'untitled.md' });
+    presentPendingBrain(null);
+    markPendingBrainReady(ACCOUNT, brainId);
+    const createsSent: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.endsWith('brain:createPage')) createsSent.push(url);
+        return Response.json({ documentPath: 'untitled.md' });
+      }),
+    );
+    const setupPagesHandled = vi.fn();
+    onTestFinished(subscribeToDocumentsChanged(setupPagesHandled));
+    const findTooOld = () =>
+      reportAppUpdateRequired({ source: 'client-outdated', appVersion: '1.3.0' });
+
+    if (foundFirst) findTooOld();
+    pendingPool();
+    if (!foundFirst) findTooOld();
+
+    await vi.waitFor(() =>
+      expect(setupPagesHandled).toHaveBeenCalledWith(['files', 'backlinks', 'graph'], undefined),
+    );
+    expect(createsSent).toEqual([]);
+    expect(pagesMadeDuringSetup(ACCOUNT, brainId)).toEqual(['untitled.md']);
+
+    resetAppUpdateRequiredForTests();
+    pendingPool();
+
+    await vi.waitFor(() => expect(recordOf(brainId)).toBeUndefined());
+    expect(createsSent).toHaveLength(1);
+  },
+);
 
 test('keeps a ready Brain pending until edits made during setup page creation are acknowledged', async ({
   onTestFinished,

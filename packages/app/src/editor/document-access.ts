@@ -2,7 +2,10 @@ import type { HocuspocusProvider } from '@hocuspocus/provider';
 import type { Editor } from '@tiptap/core';
 import { createContext, use, useSyncExternalStore } from 'react';
 import { useFileAccess } from '@/cloud-web/file-access';
-import { isAppUpdateRequired, useAppUpdateRequired } from '@/lib/app-update-required';
+import {
+  appUpdateRequiredForShownBrain,
+  useAppUpdateRequiredForShownBrain,
+} from '@/lib/app-update-required';
 import {
   accessWithoutHold,
   type BrainAccess,
@@ -38,7 +41,7 @@ function documentEditAccess(provider: HocuspocusProvider): DocumentEditAccess {
     brain: getBrowserBrainEditAccess(),
     file: isReadOnlyDocumentProvider(provider) ? fileViewAccess(undefined) : null,
     sessionEnded: accountSessionEndedForShownBrain(),
-    updateRequired: isAppUpdateRequired(),
+    updateRequired: appUpdateRequiredForShownBrain(),
     phase: brainOpenPhase(),
   });
 }
@@ -75,7 +78,7 @@ export function useDocumentAccess(provider?: HocuspocusProvider): DocumentAccess
     getBrowserBrainEditAccess,
   );
   const sessionEnded = useAccountSessionEndedForShownBrain();
-  const updateRequired = useAppUpdateRequired();
+  const updateRequired = useAppUpdateRequiredForShownBrain();
   const phase = useSyncExternalStore(subscribeBrainOpenState, brainOpenPhase, brainOpenPhase);
   const fileAccess = useFileAccess();
   const file =

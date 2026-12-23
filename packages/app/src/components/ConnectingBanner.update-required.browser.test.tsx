@@ -1,4 +1,8 @@
-import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
+import {
+  parseCloudBrainId,
+  parseCloudServer,
+  parseDeviceBrainId,
+} from '@inkeep/openknowledge-core/names';
 import { act, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -93,6 +97,18 @@ test('a desktop Cloud window replaces the retrying cloud banner with an update p
     expect(screen.queryByText("Can't reach the cloud. Retrying automatically.")).toBeNull(),
   );
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+});
+
+test('a window on a brain on this computer says it is waiting for the brain, not to update, once this app version is too old for the cloud', async () => {
+  installCloudWindow();
+  const brainId = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+  if (brainId === undefined) throw new Error('the fixture brain id was refused');
+  enterBrain({ brain: { host: 'device', brainId }, server: 'http://127.0.0.1:45123' });
+  reportAppUpdateRequired({ source: 'client-outdated', appVersion: '0.84.1-cloud.1861' });
+  renderBanner();
+
+  expect(await screen.findByText('Connecting — waiting for collab server')).toBeVisible();
+  expect(screen.queryByTestId('app-update-required-banner')).toBeNull();
 });
 
 function showRequiredUpdate() {
