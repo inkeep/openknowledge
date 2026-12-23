@@ -166,3 +166,20 @@ test('a local Desktop window leaves the refusal alone', () => {
   entry.provider.emit('authenticationFailed', { reason: 'client-outdated' });
   expect(isAppUpdateRequired()).toBe(false);
 });
+
+test('a local Desktop window still lists a page as unsent after the window that typed in it is gone', () => {
+  stubDesktopWindow('local');
+  const entry = openDocument();
+  entry.provider.document.getText('source').insert(0, 'Typed while the server was away');
+  pools.pop()?.dispose();
+
+  const session = new CollaborationSession('ws://localhost:1/collab', new CollaborationLifecycle());
+  sessions.push(session);
+  const nextWindow = createBrainProviderPool(session);
+  pools.push(nextWindow);
+
+  expect(nextWindow.unsavedWorkReport()).toEqual({
+    sources: ['pending-sync'],
+    documentPaths: ['notes'],
+  });
+});

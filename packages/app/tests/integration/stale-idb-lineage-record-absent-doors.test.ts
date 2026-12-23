@@ -63,12 +63,11 @@ async function settleHydrationWindow(read: () => string, doneEarly?: () => boole
   }
 }
 
-async function readPersistedYtext(documentPath: string, serverInstanceId: string): Promise<string> {
+async function readPersistedYtext(documentPath: string): Promise<string> {
   const doc = new Y.Doc();
   const persistence = createClientPersistence({
     storageScope: localBrainScope(),
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId,
     documentPath,
     doc,
   });
@@ -117,7 +116,7 @@ async function stageStaleRowsAndReseed(opts: {
 }): Promise<void> {
   const { server, documentPath, filePath } = opts;
   const poolA = new ProviderPool(3, `ws://127.0.0.1:${server.port}/collab`);
-  const serverInstanceId = await seedPoolServerInstanceId(server, poolA);
+  await seedPoolServerInstanceId(server, poolA);
   poolA.open(documentPath);
   poolA.setActive(documentPath);
   await pollUntil(() => poolA.getActive()?.provider.isSynced === true, 15_000, 50);
@@ -127,11 +126,7 @@ async function stageStaleRowsAndReseed(opts: {
   expect(countOccurrences(session1Text, 'LINEAGE-V1-ONLY')).toBe(1);
 
   await pollUntil(
-    async () =>
-      countOccurrences(
-        await readPersistedYtext(documentPath, serverInstanceId),
-        'LINEAGE-V1-ONLY',
-      ) > 0,
+    async () => countOccurrences(await readPersistedYtext(documentPath), 'LINEAGE-V1-ONLY') > 0,
     10_000,
     100,
   );
@@ -256,7 +251,9 @@ describe('refusing dead-lineage state is observable (boot-window fresh-pool door
     writeFileSync(filePath, FIXTURE_V1, 'utf-8');
     await awaitFileWatcherIndexed(server, documentPath);
 
+    installWebStorageInNode();
     await stageStaleRowsAndReseed({ server, documentPath, filePath });
+    globalThis.localStorage.removeItem(ENVELOPE_KEY);
 
     const capture = captureLineageMismatchWarns();
     cleanups.push(capture.restore);

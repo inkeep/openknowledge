@@ -12,6 +12,7 @@ import {
 } from '../../src/cloud-web/desktop-window/follow-local-brain-server';
 import { UNKNOWN_BRANCH_SENTINEL } from '../../src/editor/client-persistence';
 import { ProviderPool } from '../../src/editor/provider-pool.test-helper';
+import { readStoredDocument } from '../../src/editor/recovered-edits';
 import { readReplayOutboxEntry } from '../../src/editor/replay-outbox';
 import { localBrainScope } from '../../src/editor/stored-names.test-helper';
 import { CollaborationLifecycle } from '../../src/lib/collaboration-lifecycle';
@@ -46,6 +47,7 @@ async function windowOn(
   server: RestartableServer,
   documentPath: string,
   principalId?: string,
+  storageScope = localBrainScope(),
 ): Promise<Window> {
   const url = `ws://127.0.0.1:${server.port}/collab`;
   const sockets: ControllableWebSocket[] = [];
@@ -58,7 +60,7 @@ async function windowOn(
   const session = new CollaborationSession(url, new CollaborationLifecycle(), {
     websocket: { WebSocketPolyfill: CountedSocket },
   });
-  const pool = new ProviderPool(3, url, { session });
+  const pool = new ProviderPool(3, url, { session, storageScope });
   if (principalId !== undefined) pool.setTabIdentity({ principalId, tabSessionId: randomUUID() });
   cleanups.push(() => {
     pool.dispose();
@@ -99,12 +101,17 @@ interface Recorded {
   readonly readsAgain: number[];
   movedTo: string | null;
   failedWith: BrainOpenFailure | null;
-  outboxAtSwitch: boolean | null;
+  keptAtSwitch: boolean | null;
+}
+
+interface Typing {
+  readonly documentPath: string;
+  readonly marker: string;
 }
 
 function recordFollow(
   server: string,
-  documentPath: string,
+  typing: Typing,
   answers: () => Promise<BrainOpenAnswer>,
 ): Recorded {
   const recorded: Recorded = {
@@ -113,7 +120,7 @@ function recordFollow(
     readsAgain: [],
     movedTo: null,
     failedWith: null,
-    outboxAtSwitch: null,
+    keptAtSwitch: null,
     follow: {
       server,
       reopen: () => {
@@ -127,14 +134,14 @@ function recordFollow(
       readAgain: () => recorded.readsAgain.push(Date.now()),
       moveTo: (next) => {
         recorded.movedTo = next;
-        void outboxHolds(documentPath).then((held) => {
-          recorded.outboxAtSwitch = held;
+        void keptOnThisDevice(typing).then((kept) => {
+          recorded.keptAtSwitch = kept;
         });
       },
       fail: (failure) => {
         recorded.failedWith = failure;
-        void outboxHolds(documentPath).then((held) => {
-          recorded.outboxAtSwitch = held;
+        void keptOnThisDevice(typing).then((kept) => {
+          recorded.keptAtSwitch = kept;
         });
       },
     },
@@ -142,14 +149,21 @@ function recordFollow(
   return recorded;
 }
 
-async function outboxHolds(documentPath: string): Promise<boolean> {
-  return (
-    (await readReplayOutboxEntry({
-      branch: UNKNOWN_BRANCH_SENTINEL,
-      documentPath,
-      storageScope: localBrainScope(),
-    })) !== null
-  );
+async function keptOnThisDevice({ documentPath, marker }: Typing): Promise<boolean> {
+  const key = {
+    branch: UNKNOWN_BRANCH_SENTINEL,
+    documentPath,
+    storageScope: localBrainScope(),
+  };
+  const waiting = await readReplayOutboxEntry(key);
+  const stored = await readStoredDocument(key);
+  const kept = stored?.document ?? new Y.Doc();
+  try {
+    if (waiting !== null) Y.applyUpdate(kept, waiting.fullState);
+    return kept.getXmlFragment('default').toString().includes(marker);
+  } finally {
+    kept.destroy();
+  }
 }
 
 async function expectMarkerOnce(
@@ -175,16 +189,17 @@ describe('a window following its local brain server', () => {
     let server = await createRestartableServer({ keepContentDir: true });
     cleanups.push(() => server.shutdown());
     const documentPath = 'followed-move.md';
+    const marker = 'FOLLOWED-TO-ANOTHER-ADDRESS-91c2';
     writeFileSync(join(server.contentDir, documentPath), SEED_MD, 'utf-8');
     const before = await windowOn(server, documentPath);
     const restarted = Promise.withResolvers<RestartableServer>();
-    const recorded = recordFollow(origin(server), documentPath, async () => ({
+    const recorded = recordFollow(origin(server), { documentPath, marker }, async () => ({
       kind: 'ready',
       origin: origin(await restarted.promise),
     }));
     cleanups.push(followLocalBrainServer(before.session, before.pool, recorded.follow));
 
-    typeUnsentParagraph(before, 'FOLLOWED-TO-ANOTHER-ADDRESS-91c2');
+    typeUnsentParagraph(before, marker);
     server = await server.killAndRestartOnAnotherPort({ downtimeMs: 200 });
     cleanups.push(() => server.shutdown());
     restarted.resolve(server);
@@ -193,47 +208,49 @@ describe('a window following its local brain server', () => {
     expect(recorded.opens).toHaveLength(1);
     expect(recorded.heldRequests).toHaveLength(1);
     expect(recorded.movedTo).toBe(origin(server));
-    await pollUntil(() => recorded.outboxAtSwitch !== null, 5_000, 25);
-    expect(recorded.outboxAtSwitch).toBe(true);
+    await pollUntil(() => recorded.keptAtSwitch !== null, 5_000, 25);
+    expect(recorded.keptAtSwitch).toBe(true);
     const after = await windowOn(server, documentPath);
-    await expectMarkerOnce(server, after.pool, documentPath, 'FOLLOWED-TO-ANOTHER-ADDRESS-91c2');
+    await expectMarkerOnce(server, after.pool, documentPath, marker);
   }, 70_000);
 
   test('an open that fails keeps the typing, and the next server of the brain gets it once', async () => {
     let server = await createRestartableServer({ keepContentDir: true });
     cleanups.push(() => server.shutdown());
     const documentPath = 'followed-failure.md';
+    const marker = 'KEPT-THROUGH-A-FAILED-OPEN-5e07';
     writeFileSync(join(server.contentDir, documentPath), SEED_MD, 'utf-8');
     const before = await windowOn(server, documentPath);
-    const recorded = recordFollow(origin(server), documentPath, async () => ({
+    const recorded = recordFollow(origin(server), { documentPath, marker }, async () => ({
       kind: 'failed',
       failure: { kind: 'could-not-start', message: 'The server stopped several times in a row.' },
     }));
     cleanups.push(followLocalBrainServer(before.session, before.pool, recorded.follow));
 
-    typeUnsentParagraph(before, 'KEPT-THROUGH-A-FAILED-OPEN-5e07');
+    typeUnsentParagraph(before, marker);
     server.killNetwork();
     await server.exited;
     await pollUntil(() => recorded.failedWith !== null, 15_000, 25, 'the open failed');
-    await pollUntil(() => recorded.outboxAtSwitch !== null, 5_000, 25);
-    expect(recorded.outboxAtSwitch).toBe(true);
+    await pollUntil(() => recorded.keptAtSwitch !== null, 5_000, 25);
+    expect(recorded.keptAtSwitch).toBe(true);
     expect(recorded.movedTo).toBeNull();
 
     server = await server.killAndRestartOnAnotherPort({ downtimeMs: 200 });
     cleanups.push(() => server.shutdown());
     const after = await windowOn(server, documentPath);
-    await expectMarkerOnce(server, after.pool, documentPath, 'KEPT-THROUGH-A-FAILED-OPEN-5e07');
+    await expectMarkerOnce(server, after.pool, documentPath, marker);
   }, 70_000);
 
   test('a server named again at the same address resumes in place: no move, the reads read again, the typing once', async () => {
     let server = await createRestartableServer({ keepContentDir: true });
     cleanups.push(() => server.shutdown());
     const documentPath = 'followed-resume.md';
+    const marker = 'RESUMED-AT-THE-SAME-ADDRESS-2b48';
     writeFileSync(join(server.contentDir, documentPath), SEED_MD, 'utf-8');
     const window = await windowOn(server, documentPath);
     const sameAddress = origin(server);
     let restarted = Promise.withResolvers<RestartableServer>();
-    const recorded = recordFollow(sameAddress, documentPath, async () => {
+    const recorded = recordFollow(sameAddress, { documentPath, marker }, async () => {
       await restarted.promise;
       return { kind: 'ready', origin: sameAddress };
     });
@@ -248,12 +265,12 @@ describe('a window following its local brain server', () => {
       }),
     );
 
-    typeUnsentParagraph(window, 'RESUMED-AT-THE-SAME-ADDRESS-2b48');
+    typeUnsentParagraph(window, marker);
     server = await server.killAndRestartOnSamePort({ downtimeMs: 200 });
     cleanups.push(() => server.shutdown());
     restarted.resolve(server);
 
-    await expectMarkerOnce(server, window.pool, documentPath, 'RESUMED-AT-THE-SAME-ADDRESS-2b48');
+    await expectMarkerOnce(server, window.pool, documentPath, marker);
     expect(recorded.opens).toHaveLength(1);
     expect(recorded.readsAgain).toHaveLength(1);
     expect(recorded.movedTo).toBeNull();
@@ -272,30 +289,36 @@ describe('a window following its local brain server', () => {
     let server = await createRestartableServer({ keepContentDir: true });
     cleanups.push(() => server.shutdown());
     const documentPath = 'followed-left.md';
+    const marker = 'KEPT-WHEN-THE-WINDOW-LEFT-c3a1';
     writeFileSync(join(server.contentDir, documentPath), SEED_MD, 'utf-8');
     const before = await windowOn(server, documentPath);
-    const recorded = recordFollow(origin(server), documentPath, () => new Promise(() => {}));
+    const recorded = recordFollow(
+      origin(server),
+      { documentPath, marker },
+      () => new Promise(() => {}),
+    );
     const stopFollowing = followLocalBrainServer(before.session, before.pool, recorded.follow);
 
-    typeUnsentParagraph(before, 'KEPT-WHEN-THE-WINDOW-LEFT-c3a1');
+    typeUnsentParagraph(before, marker);
     server.killNetwork();
     await server.exited;
     await pollUntil(() => recorded.opens.length === 1, 15_000, 25, 'the open was asked');
     stopFollowing();
     before.pool.dispose();
     before.session.dispose();
-    await pollUntil(() => outboxHolds(documentPath), 5_000, 25, 'the typing reached the outbox');
+    await pollUntil(() => keptOnThisDevice({ documentPath, marker }), 5_000, 25, 'the typing kept');
 
     server = await server.killAndRestartOnAnotherPort({ downtimeMs: 200 });
     cleanups.push(() => server.shutdown());
     const after = await windowOn(server, documentPath);
-    await expectMarkerOnce(server, after.pool, documentPath, 'KEPT-WHEN-THE-WINDOW-LEFT-c3a1');
+    await expectMarkerOnce(server, after.pool, documentPath, marker);
   }, 70_000);
 
   test("a following window never opens a socket to another brain's server that took its old address, while a window that does not follow binds to it", async () => {
     let first = await createRestartableServer({ keepContentDir: true });
     cleanups.push(() => first.shutdown());
     const documentPath = 'swapped-doc.md';
+    const marker = 'TYPED-WHILE-AWAY-7d3e';
     writeFileSync(join(first.contentDir, documentPath), SEED_MD, 'utf-8');
     const secondBefore = await createRestartableServer({ keepContentDir: true });
     writeFileSync(join(secondBefore.contentDir, documentPath), 'SECOND-BRAIN-PAGE\n', 'utf-8');
@@ -310,9 +333,14 @@ describe('a window following its local brain server', () => {
     copyFileSync(principalFile(first), join(brainLockDir(secondContent), 'principal.json'));
     const identity = await fetchPrincipalId(first);
     const following = await windowOn(first, documentPath, identity);
-    const notFollowing = await windowOn(first, documentPath, identity);
+    const notFollowing = await windowOn(
+      first,
+      documentPath,
+      identity,
+      localBrainScope(randomUUID()),
+    );
     const moved = Promise.withResolvers<RestartableServer>();
-    const recorded = recordFollow(origin(first), documentPath, async () => ({
+    const recorded = recordFollow(origin(first), { documentPath, marker }, async () => ({
       kind: 'ready',
       origin: origin(await moved.promise),
     }));
@@ -323,7 +351,7 @@ describe('a window following its local brain server', () => {
     await first.exited;
     await pollUntil(() => recorded.opens.length === 1, 10_000, 25, 'the following window asked');
     const socketsAtLoss = following.sockets.length;
-    typeUnsentParagraph(following, 'TYPED-WHILE-AWAY-7d3e');
+    typeUnsentParagraph(following, marker);
     const second = await createRestartableServer({
       contentDir: secondContent,
       port: oldPort,
@@ -347,7 +375,7 @@ describe('a window following its local brain server', () => {
     await pollUntil(() => recorded.movedTo !== null, 15_000, 25, 'the following window moved');
     expect(recorded.movedTo).toBe(origin(first));
     const after = await windowOn(first, documentPath, identity);
-    await expectMarkerOnce(first, after.pool, documentPath, 'TYPED-WHILE-AWAY-7d3e');
-    expect(readTestDoc(secondContent, documentPath)).not.toContain('TYPED-WHILE-AWAY-7d3e');
+    await expectMarkerOnce(first, after.pool, documentPath, marker);
+    expect(readTestDoc(secondContent, documentPath)).not.toContain(marker);
   }, 120_000);
 });

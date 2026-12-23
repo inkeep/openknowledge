@@ -4016,9 +4016,6 @@ msgstr "Очистить запись на данный момент"
 msgid "Clear selection"
 msgstr "Снять выделение"
 
-msgid "Clearing local collaboration data for {name} before reconnecting."
-msgstr "Очистка локальных данных совместной работы для документа {name} перед повторным подключением."
-
 msgid "CLI"
 msgstr "CLI"
 
@@ -12825,8 +12822,8 @@ msgstr "Снова открыть закрытую вкладку"
 msgid "Reopen the most recently closed editor tab."
 msgstr "Снова открыть последнюю закрытую вкладку редактора."
 
-msgid "Reopening {name} with a fresh local collaboration cache."
-msgstr "Документ {name} открывается заново с новым локальным кэшем совместной работы."
+msgid "Reopening {name}."
+msgstr "Документ {name} открывается заново."
 
 msgid "Repair folder sync"
 msgstr "Восстановить синхронизацию папки"

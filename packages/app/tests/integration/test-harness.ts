@@ -812,13 +812,9 @@ export async function resetFakeIndexedDB(): Promise<void> {
   );
 }
 
-export async function assertIDBEmpty(
-  documentPath: string,
-  serverInstanceId: string,
-  branch: string = 'main',
-): Promise<void> {
+export async function assertIDBEmpty(documentPath: string, branch: string): Promise<void> {
   if (typeof indexedDB === 'undefined') return;
-  const dbName = `ok@local/${TEST_LOCAL_BRAIN_ID}:ydoc-v1:${[branch, serverInstanceId, documentPath].map(encodeURIComponent).join(':')}`;
+  const dbName = `ok@local/${TEST_LOCAL_BRAIN_ID}:ydoc-v1:${[branch, documentPath].map(encodeURIComponent).join(':')}`;
   const dbs = await indexedDB.databases();
   const info = dbs.find((d) => d.name === dbName);
   if (info === undefined) return;
@@ -863,12 +859,11 @@ export async function assertIDBEmpty(
 
 export async function assertIDBRetained(
   documentPath: string,
-  serverInstanceId: string,
-  branch: string = 'main',
+  branch: string,
   minUpdates: number = 1,
 ): Promise<void> {
   if (typeof indexedDB === 'undefined') return;
-  const dbName = `ok@local/${TEST_LOCAL_BRAIN_ID}:ydoc-v1:${[branch, serverInstanceId, documentPath].map(encodeURIComponent).join(':')}`;
+  const dbName = `ok@local/${TEST_LOCAL_BRAIN_ID}:ydoc-v1:${[branch, documentPath].map(encodeURIComponent).join(':')}`;
   const dbs = await indexedDB.databases();
   if (!dbs.some((d) => d.name === dbName)) {
     throw new Error(`assertIDBRetained: expected ${dbName} to exist, but it was absent`);

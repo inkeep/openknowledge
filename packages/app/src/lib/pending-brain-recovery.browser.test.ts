@@ -107,10 +107,8 @@ async function storeCopy(
   doc: Y.Doc = contentOf(LAUNCH),
 ): Promise<Uint8Array> {
   const persistence = createClientPersistence({
-    accountId,
     storageScope: cloudBrainScope(accountId, brain, location.origin),
     branch,
-    serverInstanceId: '',
     documentPath,
     doc,
   });
@@ -124,10 +122,8 @@ async function storeCopy(
 
 async function storedVector(brain: string, documentPath: string): Promise<Uint8Array | null> {
   const stored = await readStoredDocument({
-    accountId: ACCOUNT,
     storageScope: cloudBrainScope(ACCOUNT, brain, location.origin),
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId: '',
     documentPath,
   });
   if (stored === null) return null;

@@ -4014,9 +4014,6 @@ msgstr "清除目前的紀錄"
 msgid "Clear selection"
 msgstr "清除選擇"
 
-msgid "Clearing local collaboration data for {name} before reconnecting."
-msgstr "正在重新連線前清除{name}的本機協作資料。"
-
 msgid "CLI"
 msgstr "CLI"
 
@@ -12823,8 +12820,8 @@ msgstr "重新開啟已關閉的分頁"
 msgid "Reopen the most recently closed editor tab."
 msgstr "重新開啟最近關閉的那個編輯器分頁。"
 
-msgid "Reopening {name} with a fresh local collaboration cache."
-msgstr "正在用全新的本機協作快取重新開啟{name}。"
+msgid "Reopening {name}."
+msgstr "正在重新開啟{name}。"
 
 msgid "Repair folder sync"
 msgstr "修復資料夾同步"

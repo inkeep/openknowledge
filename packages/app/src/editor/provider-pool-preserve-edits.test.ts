@@ -189,7 +189,6 @@ async function openFromServer(pool: ProviderPool, name: string, text: string, ep
   const stored = await readStoredDocument({
     ...scope,
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId: 'server-one',
     documentPath: name,
   });
   try {
@@ -204,7 +203,6 @@ async function hydrateCachedUpdate(doc: Y.Doc, update: Uint8Array): Promise<void
   const args = {
     ...scope,
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId: 'server-one',
     documentPath: randomUUID(),
   };
   const persistence = createClientPersistence({ ...args, doc: staging });
@@ -285,7 +283,6 @@ async function openCachedDocument(name: string, server: Y.Doc, cached: Y.Doc, wi
   const persistence = createClientPersistence({
     ...scope,
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId: 'server-one',
     documentPath: name,
     doc: cached,
     serverSnapshot: snapshot,
@@ -849,7 +846,6 @@ describe('destructive cache paths preserve pending edits', () => {
       const persistence = createClientPersistence({
         ...scope,
         branch: UNKNOWN_BRANCH_SENTINEL,
-        serverInstanceId: 'server-one',
         documentPath: name,
         doc,
         ...(kind === 'legacy' ? {} : { serverSnapshot }),
@@ -883,6 +879,91 @@ describe('destructive cache paths preserve pending edits', () => {
     }
   });
 
+  async function leaveUnsentWords(name: string, account: string | null, view: string) {
+    const server = new Y.Doc();
+    server.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'old-epoch');
+    server.getText('source').insert(0, 'baseline\n');
+    const paragraph = new Y.XmlElement('paragraph');
+    paragraph.insert(0, [new Y.XmlText('baseline')]);
+    server.getXmlFragment('default').insert(0, [paragraph]);
+    const writer = makePool('server-one', account);
+    const written = writer.open(name);
+    if (written?.kind !== 'active') throw new Error('Expected active entry');
+    written.observerCleanup = () => {};
+    receiveServerUpdate(written.provider, name, Y.encodeStateAsUpdate(server));
+    await vi.waitFor(() => expect(written.persistence?.synced).toBe(true));
+    const { document } = written.provider;
+    if (view === 'source') document.getText('source').insert('baseline\n'.length, 'unsent words\n');
+    else {
+      const shown = document.getXmlFragment('default').get(0);
+      if (!(shown instanceof Y.XmlElement)) throw new Error('Expected the paragraph');
+      shown.insert(1, [new Y.XmlText(' unsent words')]);
+    }
+    await writer.prepareForNavigation();
+    writer.dispose();
+  }
+
+  const keptBrains = [
+    { where: 'a Cloud brain', account: scope.accountId, kept: scope },
+    { where: 'a brain on this computer', account: null, kept: localScope },
+  ];
+
+  test.each(keptBrains)(
+    'a page of $where deleted while it was closed offers its unsent words at once',
+    async ({ account, kept }) => {
+      const name = randomUUID();
+      await leaveUnsentWords(name, account, 'source');
+      const pool = makePool('server-two', account);
+      const entry = pool.open(name);
+      if (entry?.kind !== 'active') throw new Error('Expected active entry');
+      expect(await entry.persistence?.whenSynced).toBe('loaded');
+
+      await pool.closeAndClearPersistence(name, false, 'document-deleted');
+
+      expect(showRecoveredEdit).toHaveBeenCalledWith(
+        expect.objectContaining({ storageScope: kept.storageScope }),
+        expect.objectContaining({ markdown: 'baseline\nunsent words\n' }),
+      );
+    },
+  );
+
+  test.each(
+    keptBrains.flatMap((brain) => [
+      { ...brain, view: 'source', expected: 'baseline\nunsent words\n' },
+      { ...brain, view: 'visual', expected: 'baseline unsent words\n' },
+    ]),
+  )(
+    "a page of $where opened from its saved copy offers that copy's unsent $view edit, and nothing else, when the server refuses its history",
+    async ({ account, kept, view, expected }) => {
+      const name = randomUUID();
+      await leaveUnsentWords(name, account, view);
+
+      const pool = makePool('server-two', account);
+      const entry = pool.open(name);
+      if (entry?.kind !== 'active') throw new Error('Expected active entry');
+      pool.setActive(name);
+      expect(await entry.persistence?.whenSynced).toBe('loaded');
+      entry.provider.permissionDeniedHandler('doc-lineage-mismatch');
+      const reopened = await vi.waitFor(() => {
+        const next = pool.peek(name);
+        if (next?.kind !== 'active' || next === entry) throw new Error('The page has not reopened');
+        return next;
+      });
+      reopened.observerCleanup = () => {};
+      const replacement = new Y.Doc();
+      replacement.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'new-epoch');
+      replacement.getText('source').insert(0, 'another page\n');
+      receiveServerUpdate(reopened.provider, name, Y.encodeStateAsUpdate(replacement));
+
+      await vi.waitFor(() => expect(showRecoveredEdit).toHaveBeenCalled());
+      const offered = new Map(
+        vi.mocked(showRecoveredEdit).mock.calls.map(([, edit]) => [edit.id, edit.markdown]),
+      );
+      expect([...offered.values()]).toEqual([expected]);
+      expect((await readRecoveredEdits(kept)).map((edit) => edit.markdown)).toEqual([expected]);
+    },
+  );
+
   test.each([true, false])('stored epoch mismatch, different text=%s', async (different) => {
     const name = randomUUID();
     const stored = new Y.Doc();
@@ -891,7 +972,6 @@ describe('destructive cache paths preserve pending edits', () => {
     const persistence = createClientPersistence({
       ...scope,
       branch: UNKNOWN_BRANCH_SENTINEL,
-      serverInstanceId: 'server-one',
       documentPath: name,
       doc: stored,
     });
@@ -912,34 +992,6 @@ describe('destructive cache paths preserve pending edits', () => {
     expect(pool.peek(name)?.provider.document.getText('source').toString()).not.toContain(
       'offline old version',
     );
-  });
-
-  test.each([true, false])('deferred attach mismatch, unsent=%s', async (unsent) => {
-    const pool = makePool(null, null);
-    const name = randomUUID();
-    const previous = open(pool, name);
-    pool.close(name);
-    const entry = open(pool, name, 'new baseline', 'new-epoch');
-    expect(entry.lineageEpochRecordAtOpen).toBe('old-epoch');
-    expect(entry.persistence).toBeNull();
-    if (unsent) entry.provider.document.getText('source').insert(0, 'offline ');
-    pool.setExpectedServerInstanceId('server-one');
-    await vi.waitFor(() => expect(pool.peek(name)).not.toBe(entry));
-    expect(previous.kind).toBe('tearing-down');
-    if (unsent) {
-      await vi.waitFor(async () =>
-        expect((await readRecoveredEdits(localScope)).map((edit) => edit.markdown)).toContain(
-          'offline new baseline',
-        ),
-      );
-      expect(showRecoveredEdit).toHaveBeenCalledWith(
-        localScope,
-        expect.objectContaining({ markdown: 'offline new baseline' }),
-      );
-    } else {
-      expect(await readRecoveredEdits(localScope)).toEqual([]);
-      expect(showRecoveredEdit).not.toHaveBeenCalled();
-    }
   });
 
   test.each(['auth', 'local'] as const)('%s removal saves only pending text', async (kind) => {
@@ -1052,7 +1104,6 @@ test('a cold stored database is recovered before removal even without a pooled p
   const persistence = createClientPersistence({
     ...scope,
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId: 'server-one',
     documentPath: name,
     doc,
   });
@@ -1152,7 +1203,6 @@ async function moveCachedPage(
   const from = `${randomUUID()}.md`;
   const to = `Archive/${from}`;
   const key = { ...scope, branch: UNKNOWN_BRANCH_SENTINEL, documentPath: from };
-  const copy = { ...key, serverInstanceId: 'server-one' };
   const server = new Y.Doc();
   onTestFinished(() => server.destroy());
   server.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'page-epoch');
@@ -1175,7 +1225,7 @@ async function moveCachedPage(
     onTestFinished(() => doc.destroy());
     Y.applyUpdate(doc, serverSnapshot);
     if (edited) typeAtParagraphEnd(doc, ' draft');
-    const persistence = createClientPersistence({ ...copy, doc, serverSnapshot });
+    const persistence = createClientPersistence({ ...key, doc, serverSnapshot });
     try {
       await persistence.whenSynced;
       await persistence.flushFullState();
@@ -1198,7 +1248,7 @@ async function moveCachedPage(
     expect(entry.hasSynced).toBe(true);
     expect(entry.provider.unsyncedChanges).toBe(1);
   }
-  const stored = await readStoredDocument(copy);
+  const stored = await readStoredDocument(key);
   if (stored === null) throw new Error('Expected a cached page');
   onTestFinished(() => stored.document.destroy());
   expect(await isServerSnapshot(server, stored)).toBe(true);
@@ -1206,7 +1256,7 @@ async function moveCachedPage(
   expect(await readReplayOutboxEntry(key)).toBeNull();
 
   await reconciler(pool).reconcileLocalRename({ renamed: [{ fromPath: from, toPath: to }] });
-  expect(await readStoredDocument(copy)).toBeNull();
+  expect(await readStoredDocument(key)).toBeNull();
   return { pool, to, serverSnapshot, destination: { ...key, documentPath: to } };
 }
 
@@ -1253,7 +1303,6 @@ test.for([
     const from = `${randomUUID()}.md`;
     const to = `Archive/${from}`;
     const key = { ...scope, branch: UNKNOWN_BRANCH_SENTINEL, documentPath: from };
-    const copy = { ...key, serverInstanceId: 'server-one' };
     const server = new Y.Doc();
     onTestFinished(() => server.destroy());
     server.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'page-epoch');
@@ -1295,7 +1344,7 @@ test.for([
       onTestFinished(() => cached.destroy());
       Y.applyUpdate(cached, snapshot);
       const persistence = createClientPersistence({
-        ...copy,
+        ...key,
         doc: cached,
         serverSnapshot: snapshot,
       });
@@ -1324,7 +1373,7 @@ test.for([
         expect(entry.provider.document.getText('source').toString()).toBe('Page');
       }
     }
-    const stored = await readStoredDocument(copy);
+    const stored = await readStoredDocument(key);
     if (stored === null) throw new Error('Expected a cached page');
     onTestFinished(() => stored.document.destroy());
     expect(await isServerSnapshot(stored.document, stored)).toBe(true);
@@ -1354,7 +1403,6 @@ test.for(['before local load', 'at final handoff'])(
     const from = `${randomUUID()}.md`;
     const to = `Archive/${from}`;
     const key = { ...scope, branch: UNKNOWN_BRANCH_SENTINEL, documentPath: from };
-    const copy = { ...key, serverInstanceId: 'server-one' };
     const server = new Y.Doc();
     onTestFinished(() => server.destroy());
     server.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'page-epoch');
@@ -1364,7 +1412,7 @@ test.for(['before local load', 'at final handoff'])(
     if (when === 'before local load') {
       const cached = new Y.Doc();
       onTestFinished(() => cached.destroy());
-      const persistence = createClientPersistence({ ...copy, doc: cached });
+      const persistence = createClientPersistence({ ...key, doc: cached });
       try {
         expect(await persistence.whenSynced).toBe('loaded');
         cached.getText('source').insert(4, ' draft');
@@ -1375,7 +1423,7 @@ test.for(['before local load', 'at final handoff'])(
     }
     const { entry } = await reopenBeforeFirstSync(pool, from);
     const doc = entry.provider.document;
-    const stored = await readStoredDocument(copy);
+    const stored = await readStoredDocument(key);
     if (!stored) throw new Error('Expected a stored page');
     onTestFinished(() => stored.document.destroy());
     expect(await isServerSnapshot(server, stored)).toBe(true);
@@ -1403,7 +1451,7 @@ test.for(['before local load', 'at final handoff'])(
     }
     await reconciler(pool).reconcileLocalRename({ renamed: [{ fromPath: from, toPath: to }] });
     expect(typed).toBe(when === 'at final handoff');
-    expect(await readStoredDocument(copy)).toBeNull();
+    expect(await readStoredDocument(key)).toBeNull();
     const destination = { ...key, documentPath: to };
     expect.soft(pool.documentPathsUncommitted()).toEqual([to]);
     expect.soft(await readReplayOutboxEntry(destination)).not.toBeNull();
@@ -1574,7 +1622,6 @@ describe('moving pages in a Cloud window', () => {
     const stored = await readStoredDocument({
       ...scope,
       branch: UNKNOWN_BRANCH_SENTINEL,
-      serverInstanceId: 'server-one',
       documentPath: name,
     });
     if (stored === null) throw new Error('Expected the local copy');
@@ -2608,7 +2655,6 @@ test.each([
       const sourceCopy = clientPersistenceDbName({
         ...scope,
         branch: UNKNOWN_BRANCH_SENTINEL,
-        serverInstanceId: 'server-one',
         documentPath: from,
       });
       const realOpen = indexedDB.open.bind(indexedDB);
@@ -2724,7 +2770,6 @@ test.each([
       const fileCopy = clientPersistenceDbName({
         ...scope,
         branch: UNKNOWN_BRANCH_SENTINEL,
-        serverInstanceId: 'server-one',
         documentPath: to,
       });
       const realOpen = indexedDB.open.bind(indexedDB);
@@ -2895,7 +2940,6 @@ test.each(['stored', 'outbox', 'buffer'] as const)(
       const persistence = createClientPersistence({
         ...scope,
         branch: UNKNOWN_BRANCH_SENTINEL,
-        serverInstanceId: 'server-one',
         documentPath: from,
         doc: pending,
       });
@@ -3042,7 +3086,6 @@ async function holdLocalCopyOpenInAnotherTab(documentPath: string): Promise<IDBD
   const args = {
     ...scope,
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId: 'server-one',
     documentPath,
   };
   const staging = new Y.Doc();
@@ -3135,7 +3178,6 @@ test('a deletion the server never acknowledged survives a rename whose source cl
     const stored = await readStoredDocument({
       ...scope,
       branch: UNKNOWN_BRANCH_SENTINEL,
-      serverInstanceId: 'server-one',
       documentPath: from,
     });
     expect(stored?.document.getText('source').toString()).toBe('Gamma Alpha');
@@ -6942,6 +6984,17 @@ test('navigation rejects memory-only edits awaiting disk acknowledgement and all
   }
 });
 
+async function localCopyText(documentPath: string): Promise<string | undefined> {
+  const stored = await readStoredDocument({
+    ...localScope,
+    branch: UNKNOWN_BRANCH_SENTINEL,
+    documentPath,
+  });
+  const text = stored?.document.getText('source').toString();
+  stored?.document.destroy();
+  return text;
+}
+
 test.each([true, false])('restart preserves oversized edits, persistence=%s', async (persisted) => {
   const pool = makePool('server-old', null);
   const name = randomUUID();
@@ -6956,13 +7009,19 @@ test.each([true, false])('restart preserves oversized edits, persistence=%s', as
   entry.provider.unsyncedChanges = 0;
   entry.provider.permissionDeniedHandler('server-instance-mismatch');
   await pool.awaitMismatchSettled();
-  const saved = await readRecoveredEdits(localScope);
-  expect(saved.some((edit) => edit.markdown === `${inserted}baseline`)).toBe(true);
-  expect(showRecoveredEdit).toHaveBeenCalled();
+  const saved = (await readRecoveredEdits(localScope)).map((edit) => edit.markdown);
+  if (persisted) {
+    expect(await localCopyText(name)).toBe(`${inserted}baseline`);
+    expect(saved).toEqual([]);
+    expect(showRecoveredEdit).not.toHaveBeenCalled();
+  } else {
+    expect(saved).toContain(`${inserted}baseline`);
+    expect(showRecoveredEdit).toHaveBeenCalled();
+  }
   expect(pool.peek(name)).not.toBe(entry);
 });
 
-test('restart captures edits made while clearing persistence into the existing replay outbox', async () => {
+test('restart keeps edits made while it saves a page in that page’s copy, and those of a page opened meanwhile in the outbox', async () => {
   const pool = makePool('server-old', null);
   const name = randomUUID();
   const entry = open(pool, name);
@@ -6972,32 +7031,28 @@ test('restart captures edits made while clearing persistence into the existing r
   await persistence.whenSynced;
   pool.observeDiskAck(name, Y.encodeStateVector(entry.provider.document));
   entry.provider.document.getText('source').insert(0, 'before ');
-  let release = () => {};
-  const clear = vi.spyOn(persistence, 'clearData').mockImplementationOnce(() => {
-    const { promise, resolve } = Promise.withResolvers<void>();
-    release = resolve;
-    return promise;
+  const saving = Promise.withResolvers<void>();
+  const flush = persistence.flushFullState.bind(persistence);
+  const save = vi.spyOn(persistence, 'flushFullState').mockImplementationOnce(async () => {
+    const saved = await flush();
+    await saving.promise;
+    return saved;
   });
   entry.provider.permissionDeniedHandler('server-instance-mismatch');
-  await vi.waitFor(() => expect(clear).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
   entry.provider.document.getText('source').insert(0, 'during ');
   const lateName = randomUUID();
   open(pool, lateName).provider.document.getText('source').insert(0, 'late ');
-  release();
+  saving.resolve();
   await pool.awaitMismatchSettled();
-  const buffered = await readReplayOutboxEntry({
-    ...localScope,
-    branch: UNKNOWN_BRANCH_SENTINEL,
-    documentPath: name,
-  });
-  expect(buffered).not.toBeNull();
-  const replica = new Y.Doc();
-  try {
-    if (buffered !== null) Y.applyUpdate(replica, buffered.fullState);
-    expect(replica.getText('source').toString()).toBe('during before baseline');
-  } finally {
-    replica.destroy();
-  }
+  expect(await localCopyText(name)).toBe('during before baseline');
+  expect(
+    await readReplayOutboxEntry({
+      ...localScope,
+      branch: UNKNOWN_BRANCH_SENTINEL,
+      documentPath: name,
+    }),
+  ).toBeNull();
   const lateBuffer = await readReplayOutboxEntry({
     ...localScope,
     branch: UNKNOWN_BRANCH_SENTINEL,
@@ -8088,11 +8143,55 @@ test.each([
   },
 );
 
+test('text the server has but its file lacks is not recorded as saved, even while the page has yet to receive it', async () => {
+  const name = `${randomUUID()}.md`;
+  const docs = { lineage: new Y.Doc(), file: new Y.Doc(), server: new Y.Doc() };
+  onTestFinished(() => {
+    for (const doc of Object.values(docs)) doc.destroy();
+  });
+  docs.lineage.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'page-epoch');
+  docs.file.getText('source').insert(0, 'In the file.');
+  for (const part of [docs.lineage, docs.file])
+    Y.applyUpdate(docs.server, Y.encodeStateAsUpdate(part));
+  docs.server.getText('source').insert(0, 'Typed before the reload. ');
+  const recorded: Y.Snapshot[] = [];
+  const pool = makePool('server-one', null, (args) => {
+    const persistence = createClientPersistence(args);
+    persistence.recordConfirmedServerState = async (state) => {
+      recorded.push(Y.decodeSnapshot(state));
+    };
+    return persistence;
+  });
+  const entry = pool.open(name);
+  if (entry?.kind !== 'active') throw new Error('Expected active entry');
+  entry.observerCleanup = () => {};
+  await vi.waitFor(() => expect(entry.persistence).not.toBeNull());
+  const saved = (doc: Y.Doc) =>
+    (recorded.at(-1)?.sv.get(doc.clientID) ?? 0) === Y.getState(doc.store, doc.clientID);
+
+  receiveServerUpdate(entry.provider, name, Y.encodeStateVector(docs.server), messageYjsSyncStep1);
+  expect(recorded).toEqual([]);
+  pool.observeDiskAck(name, Y.encodeStateVector(docs.file));
+  expect({ file: saved(docs.file), typed: saved(docs.server) }).toEqual({
+    file: true,
+    typed: false,
+  });
+
+  receiveServerUpdate(entry.provider, name, Y.encodeStateAsUpdate(docs.server));
+  expect({
+    file: saved(docs.file),
+    lineage: saved(docs.lineage),
+    typed: saved(docs.server),
+  }).toEqual({ file: true, lineage: true, typed: false });
+
+  pool.observeDiskAck(name, Y.encodeStateVector(docs.server));
+  expect(saved(docs.server)).toBe(true);
+});
+
 test('a server receipt that arrives while the local copy loads stays confirmed after the handshake snapshot is recorded', async () => {
   const copy = {
     ...scope,
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId: 'server-one',
     documentPath: `${randomUUID()}.md`,
   };
   const server = new Y.Doc();

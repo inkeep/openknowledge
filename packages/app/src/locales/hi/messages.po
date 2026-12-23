@@ -4014,9 +4014,6 @@ msgstr "अब तक की रिकॉर्डिंग साफ़ कर�
 msgid "Clear selection"
 msgstr "चयन साफ़ करें"
 
-msgid "Clearing local collaboration data for {name} before reconnecting."
-msgstr "फिर से जुड़ने से पहले {name} का स्थानीय सहयोग डेटा साफ़ किया जा रहा है।"
-
 msgid "CLI"
 msgstr "CLI"
 
@@ -12823,8 +12820,8 @@ msgstr "बंद किया गया टैब फिर से खोले
 msgid "Reopen the most recently closed editor tab."
 msgstr "सबसे हाल में बंद किया गया संपादक टैब फिर से खोलें।"
 
-msgid "Reopening {name} with a fresh local collaboration cache."
-msgstr "{name} को एक नए स्थानीय सहयोग कैश के साथ दोबारा खोला जा रहा है।"
+msgid "Reopening {name}."
+msgstr "{name} को दोबारा खोला जा रहा है।"
 
 msgid "Repair folder sync"
 msgstr "फ़ोल्डर सिंक ठीक करें"

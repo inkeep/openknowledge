@@ -4014,9 +4014,6 @@ msgstr "Clear recording so far"
 msgid "Clear selection"
 msgstr "Clear selection"
 
-msgid "Clearing local collaboration data for {name} before reconnecting."
-msgstr "Clearing local collaboration data for {name} before reconnecting."
-
 msgid "CLI"
 msgstr "CLI"
 
@@ -12823,8 +12820,8 @@ msgstr "Reopen closed tab"
 msgid "Reopen the most recently closed editor tab."
 msgstr "Reopen the most recently closed editor tab."
 
-msgid "Reopening {name} with a fresh local collaboration cache."
-msgstr "Reopening {name} with a fresh local collaboration cache."
+msgid "Reopening {name}."
+msgstr "Reopening {name}."
 
 msgid "Repair folder sync"
 msgstr "Repair folder sync"

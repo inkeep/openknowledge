@@ -13,15 +13,14 @@ import { pollUntil, seedPoolServerInstanceId, wait } from './test-harness';
 export async function seedClientPersistenceState(
   documentPath: string,
   updates: Uint8Array[],
-  serverInstanceId: string,
-  branch: string = 'main',
 ): Promise<void> {
-  const { createClientPersistence } = await import('../../src/editor/client-persistence');
+  const { createClientPersistence, UNKNOWN_BRANCH_SENTINEL } = await import(
+    '../../src/editor/client-persistence'
+  );
   const doc = new Y.Doc();
   const persistence = createClientPersistence({
     storageScope: localBrainScope(),
-    branch,
-    serverInstanceId,
+    branch: UNKNOWN_BRANCH_SENTINEL,
     documentPath,
     doc,
   });

@@ -68,10 +68,8 @@ async function openSyncedPage(pool: ProviderPool, documentPath: string, page: Ui
 
 function localDatabaseName(documentPath: string): string {
   const name = clientPersistenceDbName({
-    accountId: ACCOUNT,
     storageScope: cloudBrainScope(ACCOUNT),
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId: 'server-one',
     documentPath,
   });
   if (name === undefined) throw new Error('expected a local copy name');

@@ -52,10 +52,8 @@ function serverSyncFrame(
 
 function localCopyName(documentPath: string): string | undefined {
   return clientPersistenceDbName({
-    accountId: ACCOUNT_ID,
     storageScope: cloudBrainScope(ACCOUNT_ID),
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId: 'server-one',
     documentPath,
   });
 }

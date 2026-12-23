@@ -75,10 +75,8 @@ function destroyEditorOnEvict(pool: ProviderPool, documentPath: string, entry: A
 
 function localDatabaseName(documentPath: string): string {
   const name = clientPersistenceDbName({
-    accountId: ACCOUNT,
     storageScope: cloudBrainScope(ACCOUNT),
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId: 'server-one',
     documentPath,
   });
   if (name === undefined) throw new Error('expected a local copy name');
@@ -337,7 +335,7 @@ test('renaming a page with no unsent edits after its local copy failed to open f
   expect(showRecoveryFailure).not.toHaveBeenCalled();
 });
 
-test('a synced page too large for the restart buffer, cleared for a server restart before its local copy loads, reports no backfill failure', async () => {
+test('a synced page too large for the restart buffer keeps its copy when the server restarts before that copy loads, and reports no backfill failure', async () => {
   const documentPath = `page-${randomUUID()}`;
   await saveOnThisDevice(documentPath, 'Saved line.\n');
   const recoveryEvents = captureRecoveryEvents();
@@ -354,9 +352,7 @@ test('a synced page too large for the restart buffer, cleared for a server resta
   await expect(persistence?.whenSynced).resolves.toBe('ended-before-load');
   expect(recoveryEvents('ok-client-cache-epoch-mismatch')).toMatchObject([{ documentPath }]);
   expect(recoveryEvents('ok-client-persistence-attach-failed')).toEqual([]);
-  expect((await indexedDB.databases()).map(({ name }) => name)).not.toContain(
-    localDatabaseName(documentPath),
-  );
+  expect(await storedText(documentPath)).toBe('Saved line.\n');
 });
 
 test('clearing a page with nothing unsent whose stored copy cannot be read keeps the copy without a notice', async () => {

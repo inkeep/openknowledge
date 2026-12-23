@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { afterEach, describe, expect, test } from 'vitest';
+import { UNKNOWN_BRANCH_SENTINEL } from '../../src/editor/client-persistence';
 import { ProviderPool } from '../../src/editor/provider-pool.test-helper';
 import {
   assertIDBEmpty,
@@ -41,9 +42,9 @@ describe('T13: cold start with empty IDB after server restart', () => {
 
     const pool = new ProviderPool(3, `ws://127.0.0.1:${server.port}/collab`);
     cleanups.push(() => pool.dispose());
-    const serverInstanceId = await seedPoolServerInstanceId(server, pool);
+    await seedPoolServerInstanceId(server, pool);
 
-    await assertIDBEmpty('test-doc.md', serverInstanceId);
+    await assertIDBEmpty('test-doc.md', UNKNOWN_BRANCH_SENTINEL);
 
     pool.open('test-doc.md');
     pool.setActive('test-doc.md');

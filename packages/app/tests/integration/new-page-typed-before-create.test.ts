@@ -4,17 +4,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { UNKNOWN_BRANCH_SENTINEL } from '../../src/editor/client-persistence';
 import type { ResumedHeldPage } from '../../src/editor/provider-pool';
 import { ProviderPool } from '../../src/editor/provider-pool.test-helper';
 import {
   type RecoveredEdit,
   readRecoveredEdits,
+  readStoredDocument,
   removeRecoveredEdit,
   saveRecoveredEdit,
 } from '../../src/editor/recovered-edits';
 import { currentRecoveryFailure } from '../../src/editor/recovery-failure';
 import { localBrainScope } from '../../src/editor/stored-names.test-helper';
 import { diskContent } from './disk-content.test-helper';
+import { seedClientPersistenceState } from './renderer-harness.test-helper';
 import {
   assertBridgeInvariant,
   createDocument,
@@ -276,6 +279,117 @@ describe('a new page typed into before the server has created it', () => {
     TEST_TIMEOUT_MS,
   );
 
+  test.each([{ removed: 'here' }, { removed: 'by another program' }] as const)(
+    'under the name of a page removed $removed, it keeps every word in the same editor and offers no copy',
+    async ({ removed }) => {
+      const server = await bootLocal();
+      const pool = await openPool(server);
+      const documentPath = `untitled-${randomUUID()}.md`;
+      await createDocument(server.port, documentPath, 'An earlier page.\n');
+      pool.open(documentPath);
+      await pollUntil(
+        () => {
+          const entry = pool.peek(documentPath);
+          return entry?.kind === 'active' && entry.serverCopyStored === true;
+        },
+        15_000,
+        25,
+        'this device to hold a copy of the earlier page',
+      );
+      pool.close(documentPath);
+      if (removed === 'here') {
+        expect((await deletePageRequest(server.port, documentPath)).ok).toBe(true);
+        await pool.closeAndClearPersistence(documentPath, false, 'document-deleted');
+      } else rmSync(join(server.contentDir, documentPath));
+
+      pool.holdUntilCreated(documentPath);
+      pool.open(documentPath);
+      pool.setActive(documentPath);
+      const editor = pool.peek(documentPath);
+      const page = heldDocument(pool, documentPath);
+      typeKeystrokes(page.getXmlFragment('default'), 'Typed before the page existed');
+      await pollUntil(
+        async () => (await createPageRequest(server.port, { path: documentPath })).status === 201,
+        15_000,
+        100,
+        'the name to be free for the new page',
+      );
+      pool.releaseCreated(documentPath);
+      typeKeystrokes(page.getXmlFragment('default'), 'Typed after');
+
+      const lines = (text: string) => text.split('\n').filter((line) => line !== '');
+      const typed = ['Typed before the page existed', 'Typed after'];
+      expect(lines(await diskContent(server, documentPath, typed))).toEqual(typed);
+      await attachesSettled(pool, documentPath);
+      expect(pool.peek(documentPath)).toBe(editor);
+      expect(lines(page.getText('source').toString())).toEqual(typed);
+      await pollUntil(
+        async () => {
+          const copy = await readStoredDocument({
+            branch: UNKNOWN_BRANCH_SENTINEL,
+            documentPath,
+            storageScope: localBrainScope(),
+          });
+          const kept = lines(copy?.document.getText('source').toString() ?? '');
+          copy?.document.destroy();
+          return kept.join('\n') === typed.join('\n');
+        },
+        10_000,
+        25,
+        'this device to hold a copy of the new page only',
+      );
+      expect(offered.copies.filter((copy) => copy.documentPath === documentPath)).toEqual([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    'under the name of a removed page whose last words were never sent, it offers those words',
+    async () => {
+      const server = await bootLocal();
+      const pool = await openPool(server);
+      const documentPath = `untitled-${randomUUID()}.md`;
+      await createDocument(server.port, documentPath, 'An earlier page.\n');
+      pool.open(documentPath);
+      await pollUntil(
+        () => {
+          const entry = pool.peek(documentPath);
+          return entry?.kind === 'active' && entry.serverCopyStored === true;
+        },
+        15_000,
+        25,
+        'this device to hold a copy of the earlier page',
+      );
+      pool.close(documentPath);
+      const unsent = new Y.Doc();
+      unsent.getText('source').insert(0, 'Never sent.\n');
+      await seedClientPersistenceState(documentPath, [Y.encodeStateAsUpdate(unsent)]);
+      rmSync(join(server.contentDir, documentPath));
+
+      pool.holdUntilCreated(documentPath);
+      pool.open(documentPath);
+      pool.setActive(documentPath);
+      const page = heldDocument(pool, documentPath);
+      typeKeystrokes(page.getXmlFragment('default'), 'The new page');
+      await pollUntil(
+        async () => (await createPageRequest(server.port, { path: documentPath })).status === 201,
+        15_000,
+        100,
+        'the name to be free for the new page',
+      );
+      pool.releaseCreated(documentPath);
+
+      expect(await diskContent(server, documentPath, ['The new page'])).toBe('The new page\n');
+      await attachesSettled(pool, documentPath);
+      expect(page.getText('source').toString()).toBe('The new page\n');
+      const kept = await recoveryCopiesOf(documentPath);
+      expect(kept.map(({ markdown }) => markdown).join('\n')).toContain('Never sent.');
+      expect(kept.map(({ reason }) => reason)).toContain('document-deleted');
+      expect(offered.copies.some((copy) => copy.documentPath === documentPath)).toBe(true);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
   test(
     'typed into only after the create answered, it still saves without the blank paragraph the server seeded',
     async () => {
@@ -426,10 +540,10 @@ describe('a new page typed into before the server has created it', () => {
       await pollUntil(() => pool.peek(documentPath)?.hasSynced === true, 10_000, 25);
       pool.close(documentPath);
       expect((await deletePageRequest(server.port, documentPath)).ok).toBe(true);
+      expect(pool.localDocumentId(documentPath)).not.toBeNull();
 
       expect(pool.holdUntilCreated(documentPath)).toBe(true);
       pool.open(documentPath);
-      expect(pool.peek(documentPath)?.lineageEpochRecordAtOpen).not.toBeNull();
       await attachesSettled(pool, documentPath);
       typeKeystrokes(
         heldDocument(pool, documentPath).getXmlFragment('default'),

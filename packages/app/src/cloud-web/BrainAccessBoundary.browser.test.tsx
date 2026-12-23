@@ -227,7 +227,6 @@ test('saves exact document and comment bytes before leaving a revoked brain', as
     accountId: 'writer',
     storageScope: cloudBrainScope('writer'),
     branch: 'main',
-    serverInstanceId: 'server',
     documentPath: crypto.randomUUID(),
   };
   const doc = new Y.Doc();

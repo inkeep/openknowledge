@@ -4014,9 +4014,6 @@ msgstr "এ পর্যন্ত রেকর্ডিং মুছুন"
 msgid "Clear selection"
 msgstr "নির্বাচন মুছুন"
 
-msgid "Clearing local collaboration data for {name} before reconnecting."
-msgstr "পুনরায় যুক্ত হওয়ার আগে {name}-এর স্থানীয় সহযোগিতা তথ্য মুছে ফেলা হচ্ছে।"
-
 msgid "CLI"
 msgstr "CLI"
 
@@ -12823,8 +12820,8 @@ msgstr "বন্ধ করা ট্যাব আবার খুলুন"
 msgid "Reopen the most recently closed editor tab."
 msgstr "সবচেয়ে সম্প্রতি বন্ধ করা সম্পাদক ট্যাবটি আবার খুলুন।"
 
-msgid "Reopening {name} with a fresh local collaboration cache."
-msgstr "{name} একটি নতুন স্থানীয় সহযোগিতা ক্যাশসহ আবার খোলা হচ্ছে।"
+msgid "Reopening {name}."
+msgstr "{name} আবার খোলা হচ্ছে।"
 
 msgid "Repair folder sync"
 msgstr "ফোল্ডার সিঙ্ক মেরামত করুন"

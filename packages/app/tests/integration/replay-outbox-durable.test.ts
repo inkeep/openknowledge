@@ -146,7 +146,7 @@ async function outboxDbsForDoc(documentPath: string): Promise<string[]> {
 }
 
 describe('durable replay outbox across server-instance-mismatch', () => {
-  test('unsynced edit survives the same-tab recycle and its durable outbox is written then consumed', async () => {
+  test('unsynced edit survives the same-tab recycle once, with nothing left in the outbox', async () => {
     let server = await createRestartableServer();
     cleanups.push(() => server.shutdown());
 
@@ -222,9 +222,7 @@ describe('durable replay outbox across server-instance-mismatch', () => {
       expect(liveSource()).not.toContain(marker);
     }
 
-    const outboxDbs = await outboxDbsForDoc(documentPath);
-    expect(outboxDbs.length).toBeGreaterThanOrEqual(1);
-    for (const dbName of outboxDbs) {
+    for (const dbName of await outboxDbsForDoc(documentPath)) {
       const withoutDoc = dbName.slice(0, -(encodeURIComponent(documentPath).length + 1));
       const branch = decodeURIComponent(
         withoutDoc.slice(`ok@local/${TEST_LOCAL_BRAIN_ID}:replay-outbox-v1:`.length),

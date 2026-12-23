@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { LINEAGE_DOC_ID_KEY, LINEAGE_EPOCH_KEY } from '@inkeep/openknowledge-core';
 import { parseHocuspocusAuthToken } from '@inkeep/openknowledge-server';
 import { afterEach, expect, test, vi } from 'vitest';
+import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { CollaborationLifecycle } from '../lib/collaboration-lifecycle';
-import { clientPersistenceDbName, createClientPersistence } from './client-persistence';
+import { clientPersistenceDbName, UNKNOWN_BRANCH_SENTINEL } from './client-persistence';
 import { ProviderPool } from './provider-pool.test-helper';
 import { readReplayOutboxEntry, writeReplayOutboxEntry } from './replay-outbox';
 import { cloudBrainScope, TEST_CLOUD_BRAIN_ID } from './stored-names.test-helper';
@@ -138,16 +139,12 @@ test('principal mismatch disconnects without deleting pending account data', asy
 test('account-owned cache does not adopt legacy unowned data', async () => {
   const documentPath = `legacy-${randomUUID()}`;
   const oldDoc = new Y.Doc();
-  const old = createClientPersistence({
-    storageScope: cloudBrainScope('account-a'),
-    branch: 'main',
-    serverInstanceId: 'server-one',
-    documentPath,
-    doc: oldDoc,
-  });
+  const old = new IndexeddbPersistence(
+    `ok@https%3A%2F%2Fapp.openknowledge.com/a/account-a/b/${TEST_CLOUD_BRAIN_ID}:ydoc-v1:${UNKNOWN_BRANCH_SENTINEL}:server-one:${documentPath}`,
+    oldDoc,
+  );
   await old.whenSynced;
   oldDoc.getText('source').insert(0, 'unowned');
-  await old.flushFullState();
   await old.destroy();
   oldDoc.destroy();
   const entry = await open(createPool('account-a'), documentPath);
@@ -203,10 +200,8 @@ test('recreated cloud documents do not hydrate previous lineage edits', async ({
   );
 
   const dbName = clientPersistenceDbName({
-    accountId: 'account-a',
     storageScope: cloudBrainScope('account-a'),
     branch: original.persistenceBranch,
-    serverInstanceId: 'server-one',
     documentPath,
   });
   if (dbName === undefined) throw new Error('Expected the account persistence database name');

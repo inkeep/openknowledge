@@ -376,10 +376,6 @@ export class PendingDocumentSync {
       this.writtenRevisions.set(documentPath, revision);
   }
 
-  hasWaitingDocuments(): boolean {
-    return this.waitingPaths().length > 0;
-  }
-
   reservePendingDrain(): boolean {
     this.tick();
     return this.drains.size > 0;

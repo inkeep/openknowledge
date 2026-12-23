@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { userEvent } from 'vitest/browser';
 import { clientPersistenceDbName } from '@/editor/client-persistence';
 import { noteUploadAttempt, noteUploadFailed } from '@/editor/image-upload/upload-breadcrumbs';
+import { localBrainScope } from '@/editor/stored-names.test-helper';
 import { browserDeviceSettings } from '@/settings/root/browser-device-settings';
 import {
   chooseRecording,
@@ -524,12 +525,11 @@ describe('the local diagnostic recording', () => {
     for (const documentPath of names) {
       noteDocumentName(documentPath);
       const dbName = clientPersistenceDbName({
-        accountId: 'account-7',
-        namespace: 'brain-7',
+        storageScope: localBrainScope(),
         branch: 'main',
-        serverInstanceId: 'server-7',
         documentPath,
       });
+      expect(dbName).toContain(encodeURIComponent(documentPath));
       console.warn(`[ProviderPool] IDB delete blocked for ${dbName}`);
       console.warn(
         `[ProviderPool] IDB delete on rename failed for ${dbName}:`,

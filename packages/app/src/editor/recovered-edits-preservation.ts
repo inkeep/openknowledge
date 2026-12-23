@@ -151,6 +151,29 @@ export function selectionFromDelta(
   return { baseline: Y.encodeStateVector(baseline), unsentDeletions };
 }
 
+export function selectionFromConfirmedState(doc: Y.Doc, confirmed: Y.Snapshot | null) {
+  if (confirmed === null) return undefined;
+  const names = new Map<object, string>([
+    [doc.getText('source'), 'source'],
+    [doc.getXmlFragment('default'), 'default'],
+  ]);
+  const unsentDeletions = new Set<string>();
+  for (const [client, structs] of doc.store.clients) {
+    const held = confirmed.sv.get(client) ?? 0;
+    const acknowledged = confirmed.ds.clients.get(client) ?? [];
+    for (const struct of structs) {
+      if (struct.id.clock >= held) break;
+      if (!(struct instanceof Y.Item) || !struct.deleted) continue;
+      const end = Math.min(struct.id.clock + struct.length, held);
+      if (rangesNotCovered(struct.id.clock, end, acknowledged).length === 0) continue;
+      const root = rootOf(struct);
+      const name = root === null ? undefined : names.get(root);
+      if (name !== undefined) unsentDeletions.add(name);
+    }
+  }
+  return { baseline: Y.encodeStateVector(confirmed.sv), unsentDeletions };
+}
+
 function rootOf(struct: Y.Item): Y.AbstractType<unknown> | null {
   let type = struct.parent instanceof Y.AbstractType ? struct.parent : null;
   while (type?._item) type = type._item.parent instanceof Y.AbstractType ? type._item.parent : null;
@@ -252,6 +275,26 @@ function rootsWithUnsentChanges(doc: Y.Doc, selection?: RecoveryCopySelection): 
   return names;
 }
 
+export function clientsWithContentBeyond(
+  doc: Y.Doc,
+  clocks: ReadonlyMap<number, number>,
+): ReadonlySet<number> {
+  const roots = new Set<object>([doc.getText('source'), doc.getXmlFragment('default')]);
+  const clients = new Set<number>();
+  for (const [client, structs] of doc.store.clients) {
+    const from = clocks.get(client) ?? 0;
+    for (let index = structs.length - 1; index >= 0; index--) {
+      const struct = structs[index];
+      if (struct === undefined || struct.id.clock + struct.length <= from) break;
+      const root = struct instanceof Y.Item ? rootOf(struct) : null;
+      if (root === null || !roots.has(root)) continue;
+      clients.add(client);
+      break;
+    }
+  }
+  return clients;
+}
+
 export function hasUnsentDocumentContent(
   doc: Y.Doc,
   serverHeldClocks: ReadonlyMap<number, number> | undefined,
@@ -326,6 +369,29 @@ export function documentMarkdownForms(doc: Y.Doc): readonly DocumentMarkdownForm
 
 export function markdownForms(doc: Y.Doc): ReadonlySet<string> {
   return new Set(recoverableDocumentMarkdown(doc));
+}
+
+function isCopyWithOneInsertion(text: string, copy: string): boolean {
+  if (text.length < copy.length) return false;
+  let head = 0;
+  while (head < copy.length && copy[head] === text[head]) head += 1;
+  let tail = 0;
+  while (tail < copy.length - head && copy[copy.length - 1 - tail] === text[text.length - 1 - tail])
+    tail += 1;
+  return head + tail === copy.length;
+}
+
+export interface CopyAwaitingPage {
+  readonly edit: RecoveredEdit;
+  readonly deletesHeldText: boolean;
+}
+
+export function pageHasAllOf(page: Y.Doc, { edit, deletesHeldText }: CopyAwaitingPage): boolean {
+  const source = page.getText('source').toString();
+  const visual = composeWithSourceHead(source, markdownOfFragment(page.getXmlFragment('default')));
+  return [source, visual.md].some((text) =>
+    deletesHeldText ? text === edit.markdown : isCopyWithOneInsertion(text, edit.markdown),
+  );
 }
 
 export async function preserveDocument(
@@ -425,7 +491,6 @@ export interface RenameRecoveryInput {
   branch: string;
   fromDocumentPath: string;
   toDocumentPath: string;
-  serverInstanceId: string | null;
   liveDoc: Y.Doc | null;
   hasPendingEdits: (stored: ConfirmedStoredSource | null) => boolean;
   hasWaitingSource: () => boolean;
@@ -441,17 +506,16 @@ export async function captureRestartEdits(
   doc: Y.Doc,
   baseline: Uint8Array | null,
   maxBytes: number,
+  requireSameLineage = false,
 ) {
   while (true) {
     const fullState = Y.encodeStateAsUpdate(doc);
     const delta = computeUnsyncedUpdate(doc, baseline);
+    const edits = { fullState, delta, ...(requireSameLineage ? { requireSameLineage } : {}) };
     let durable = false;
     if (baseline !== null && fullState.length <= maxBytes && delta.length <= maxBytes) {
       try {
-        durable = await writeReplayOutboxEntry(
-          { ...scope, branch, documentPath },
-          { fullState, delta },
-        );
+        durable = await writeReplayOutboxEntry({ ...scope, branch, documentPath }, edits);
       } catch {}
     }
     if (!durable) {
@@ -476,21 +540,13 @@ export async function captureRestartEdits(
       current.length === fullState.length &&
       current.every((byte, index) => byte === fullState[index])
     )
-      return durable ? { fullState, delta, branch, durable } : null;
+      return durable ? { ...edits, branch, durable } : null;
   }
 }
 
 export async function captureRenamedEdits(input: RenameRecoveryInput) {
-  const { scope, branch, fromDocumentPath, toDocumentPath, serverInstanceId, liveDoc } = input;
-  const stored =
-    serverInstanceId === null
-      ? null
-      : await readStoredDocument({
-          ...scope,
-          branch,
-          serverInstanceId,
-          documentPath: fromDocumentPath,
-        });
+  const { scope, branch, fromDocumentPath, toDocumentPath, liveDoc } = input;
+  const stored = await readStoredDocument({ ...scope, branch, documentPath: fromDocumentPath });
   const storedDoc = stored?.document ?? null;
   const storedHeldByServer = stored !== null && isHeldByServer(stored);
   const durable = await readReplayOutboxEntry({ ...scope, branch, documentPath: fromDocumentPath });

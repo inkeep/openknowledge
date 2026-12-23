@@ -369,7 +369,6 @@ test.each(['before', 'after'] as const)(
     const name = clientPersistenceDbName({
       storageScope: brainStorageScope(),
       branch: UNKNOWN_BRANCH_SENTINEL,
-      serverInstanceId: 'brain-1',
       documentPath: 'note.md',
     });
     if (!name) throw new Error('Expected a local document cache');

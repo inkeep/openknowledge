@@ -126,7 +126,6 @@ function localDatabaseName(namespace: string, documentPath: string): string {
     clientPersistenceDbName({
       ...draftScope(namespace),
       branch: UNKNOWN_BRANCH_SENTINEL,
-      serverInstanceId: '',
       documentPath,
     }) ?? expect.unreachable('a Cloud brain names its copies')
   );

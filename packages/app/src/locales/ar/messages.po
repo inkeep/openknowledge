@@ -4014,9 +4014,6 @@ msgstr "مسح التسجيل حتى الآن"
 msgid "Clear selection"
 msgstr "مسح التحديد"
 
-msgid "Clearing local collaboration data for {name} before reconnecting."
-msgstr "يجري مسح بيانات التعاون المحلية لـ {name} قبل إعادة الاتصال."
-
 msgid "CLI"
 msgstr "CLI"
 
@@ -12823,8 +12820,8 @@ msgstr "إعادة فتح التبويب المغلق"
 msgid "Reopen the most recently closed editor tab."
 msgstr "أعد فتح آخر تبويب محرر مغلق."
 
-msgid "Reopening {name} with a fresh local collaboration cache."
-msgstr "يجري إعادة فتح {name} بذاكرة تعاون محلية جديدة."
+msgid "Reopening {name}."
+msgstr "يجري إعادة فتح {name}."
 
 msgid "Repair folder sync"
 msgstr "إصلاح مزامنة المجلد"

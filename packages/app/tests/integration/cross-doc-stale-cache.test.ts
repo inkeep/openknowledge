@@ -17,7 +17,7 @@ const DOC_B_NAME = 'doc-b.md';
 
 const DOC_A_FIXTURE = `# Doc A
 
-AA-CROSS-STALE-UUq3 Doc A baseline for epoch-scoped IDB naming.
+AA-CROSS-STALE-UUq3 Doc A baseline for stored-copy naming.
 
 ## A section
 
@@ -55,7 +55,7 @@ async function syncOpenDoc(pool: ProviderPool, documentPath: string): Promise<vo
   await wait(150);
 }
 
-describe('Cross-document stale cache (epoch-scoped IDB)', () => {
+describe('Cross-document stale cache', () => {
   test('after server restart, opening doc-a then doc-b does not duplicate doc-b disk body', async () => {
     let server = await createRestartableServer();
     cleanups.push(() => server.shutdown());
@@ -117,17 +117,6 @@ describe('Cross-document stale cache (epoch-scoped IDB)', () => {
     expect((settledB.match(/BB-TAIL-VVt4/g) ?? []).length).toBe(1);
     expect((settledB.match(/# Doc B/g) ?? []).length).toBe(1);
 
-    const docBPersistenceCalls = persistenceCreateCalls.filter(
-      (a) => a.documentPath === DOC_B_NAME,
-    );
-    expect(docBPersistenceCalls.length).toBeGreaterThan(0);
-    for (const args of docBPersistenceCalls) {
-      expect(args.serverInstanceId).toBe(secondServerId);
-      expect(
-        args.serverInstanceId.length > 0 &&
-          args.branch.length > 0 &&
-          args.documentPath === DOC_B_NAME,
-      ).toBe(true);
-    }
+    expect(persistenceCreateCalls.map(({ documentPath }) => documentPath)).toContain(DOC_B_NAME);
   }, 35_000);
 });

@@ -372,7 +372,6 @@ const producers = {
     const stored = createClientPersistence({
       ...scope,
       branch: entry.persistenceBranch,
-      serverInstanceId: 'server-one',
       documentPath,
       doc: otherTab,
     });
@@ -441,7 +440,6 @@ test('a cloud recovery copy of another lineage stored on this device takes no ki
   const stored = createClientPersistence({
     ...scope,
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId: 'server-one',
     documentPath,
     doc: storedDoc,
   });

@@ -292,12 +292,7 @@ export function getServerRestartRecoveryView(
     return {
       kind: 'recovering',
       title: t`Reconnecting after server restart`,
-      summary:
-        state.phase === 'clearing-local-cache' ? (
-          <Trans>Clearing local collaboration data for {name} before reconnecting.</Trans>
-        ) : (
-          <Trans>Reopening {name} with a fresh local collaboration cache.</Trans>
-        ),
+      summary: <Trans>Reopening {name}.</Trans>,
     };
   }
 

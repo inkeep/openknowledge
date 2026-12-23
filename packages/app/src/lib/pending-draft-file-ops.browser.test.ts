@@ -38,7 +38,7 @@ const branch = UNKNOWN_BRANCH_SENTINEL;
 
 function copyName(documentPath: string): string {
   return (
-    clientPersistenceDbName({ ...scope, branch, serverInstanceId: '', documentPath }) ??
+    clientPersistenceDbName({ ...scope, branch, documentPath }) ??
     expect.unreachable('a Cloud brain names its copies')
   );
 }

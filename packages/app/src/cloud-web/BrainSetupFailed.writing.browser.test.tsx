@@ -94,13 +94,11 @@ async function leaveWritingFromAFailedSetup(markdown: string, description = '') 
   const json = new MarkdownManager({ extensions: sharedExtensions }).parse(markdown);
   prosemirrorJSONToYXmlFragment(getSchema(sharedExtensions), json, doc.getXmlFragment('default'));
   const persistence = createClientPersistence({
-    accountId: ACCOUNT,
     storageScope: cloudBrainStorageScope(
       { server: pageCloudServer(), accountId: ACCOUNT },
       FAILED.brainId,
     ),
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId: '',
     documentPath: 'untitled.md',
     doc,
   });

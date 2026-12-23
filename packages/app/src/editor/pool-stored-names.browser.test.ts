@@ -49,17 +49,10 @@ async function databaseNames(): Promise<string[]> {
   return (await indexedDB.databases()).flatMap(({ name }) => (name === undefined ? [] : [name]));
 }
 
-interface CopyAt {
-  readonly storageScope: ScopedStorageScope;
-  readonly accountId?: string;
-  readonly serverInstanceId?: string;
-}
-
-async function keepCopy(at: CopyAt, text: string): Promise<void> {
+async function keepCopy(storageScope: ScopedStorageScope, text: string): Promise<void> {
   const doc = new Y.Doc();
   const copy = createClientPersistence({
-    ...at,
-    serverInstanceId: at.serverInstanceId ?? '',
+    storageScope,
     branch: 'main',
     documentPath: 'notes/plan',
     doc,
@@ -71,11 +64,10 @@ async function keepCopy(at: CopyAt, text: string): Promise<void> {
   doc.destroy();
 }
 
-async function copyText(at: CopyAt): Promise<string> {
+async function copyText(storageScope: ScopedStorageScope): Promise<string> {
   const doc = new Y.Doc();
   const copy = createClientPersistence({
-    ...at,
-    serverInstanceId: at.serverInstanceId ?? '',
+    storageScope,
     branch: 'main',
     documentPath: 'notes/plan',
     doc,
@@ -106,54 +98,36 @@ function openPool(storageScope: ScopedStorageScope | undefined, accountId?: stri
 
 describe('a document copy', () => {
   test('of a Cloud brain is kept under its brain and account, and read back only there', async () => {
-    await keepCopy({ storageScope: cloudBrain, accountId: 'usr_1a2b' }, 'Plan for the launch.');
+    await keepCopy(cloudBrain, 'Plan for the launch.');
 
     expect(await databaseNames()).toContain(`${CLOUD}:ydoc-v1:main:notes%2Fplan`);
-    expect(await copyText({ storageScope: cloudBrain, accountId: 'usr_1a2b' })).toBe(
-      'Plan for the launch.',
-    );
-    expect(
-      await copyText({
-        storageScope: cloudBrainScope('usr_1a2b', SECOND_BRAIN),
-        accountId: 'usr_1a2b',
-      }),
-    ).toBe('');
+    expect(await copyText(cloudBrain)).toBe('Plan for the launch.');
+    expect(await copyText(cloudBrainScope('usr_1a2b', SECOND_BRAIN))).toBe('');
   });
 
   test('of one account is not read by an account whose id it begins with', async () => {
-    await keepCopy({ storageScope: cloudBrainScope('usr_12'), accountId: 'usr_12' }, 'Theirs.');
+    await keepCopy(cloudBrainScope('usr_12'), 'Theirs.');
 
-    expect(await copyText({ storageScope: cloudBrainScope('usr_1'), accountId: 'usr_1' })).toBe('');
-    expect(await copyText({ storageScope: cloudBrainScope('usr_12'), accountId: 'usr_12' })).toBe(
-      'Theirs.',
-    );
+    expect(await copyText(cloudBrainScope('usr_1'))).toBe('');
+    expect(await copyText(cloudBrainScope('usr_12'))).toBe('Theirs.');
   });
 
-  test('of a local brain or a lone file keeps the server instance it was written under', async () => {
-    await keepCopy({ storageScope: localBrain, serverInstanceId: 'inst-1' }, 'Local plan.');
-    await keepCopy({ storageScope: loneFile, serverInstanceId: 'inst-1' }, 'File plan.');
+  test('of a local brain or a lone file is kept under that brain or file, and read back only there', async () => {
+    await keepCopy(localBrain, 'Local plan.');
+    await keepCopy(loneFile, 'File plan.');
 
     const names = await databaseNames();
-    expect(names).toContain(`${LOCAL}:ydoc-v1:main:inst-1:notes%2Fplan`);
-    expect(names).toContain(`${FILE}:ydoc-v1:main:inst-1:notes%2Fplan`);
-    expect(await copyText({ storageScope: localBrain, serverInstanceId: 'inst-1' })).toBe(
-      'Local plan.',
-    );
-    expect(await copyText({ storageScope: loneFile, serverInstanceId: 'inst-1' })).toBe(
-      'File plan.',
-    );
-    expect(
-      await copyText({ storageScope: localBrainScope(SECOND_BRAIN), serverInstanceId: 'inst-1' }),
-    ).toBe('');
+    expect(names).toContain(`${LOCAL}:ydoc-v1:main:notes%2Fplan`);
+    expect(names).toContain(`${FILE}:ydoc-v1:main:notes%2Fplan`);
+    expect(await copyText(localBrain)).toBe('Local plan.');
+    expect(await copyText(loneFile)).toBe('File plan.');
+    expect(await copyText(localBrainScope(SECOND_BRAIN))).toBe('');
   });
 
   test("a scan for a brain's copies lists only that brain's copies of that account", async () => {
-    await keepCopy({ storageScope: cloudBrainScope('usr_1'), accountId: 'usr_1' }, 'Mine.');
-    await keepCopy({ storageScope: cloudBrainScope('usr_12'), accountId: 'usr_12' }, 'Theirs.');
-    await keepCopy(
-      { storageScope: cloudBrainScope('usr_1', SECOND_BRAIN), accountId: 'usr_1' },
-      'Other brain.',
-    );
+    await keepCopy(cloudBrainScope('usr_1'), 'Mine.');
+    await keepCopy(cloudBrainScope('usr_12'), 'Theirs.');
+    await keepCopy(cloudBrainScope('usr_1', SECOND_BRAIN), 'Other brain.');
 
     expect(await listAccountBoundCopies(cloudBrainScope('usr_1'), 'usr_1')).toEqual([
       {
@@ -263,13 +237,29 @@ describe("the pool's records of a brain", () => {
     expect((await claimOf(stranger, 'notes/plan')).expectedDocLineageEpoch).toBe(undefined);
   });
 
-  test('list the documents waiting to sync under the Cloud brain', () => {
-    const pool = new ProviderPool(3, 'ws://127.0.0.1:1/collab', {
-      storageScope: cloudBrain,
-      accountId: 'usr_1a2b',
-      storageNamespace: 'brain',
-      backgroundSync: true,
-    });
+  test.each([
+    {
+      kind: 'Cloud brain',
+      name: CLOUD,
+      open: () =>
+        new ProviderPool(3, 'ws://127.0.0.1:1/collab', {
+          storageScope: cloudBrain,
+          accountId: 'usr_1a2b',
+          storageNamespace: 'brain',
+          backgroundSync: true,
+        }),
+      own: cloudBrain,
+      others: [cloudBrainScope('usr_1a2b', SECOND_BRAIN), cloudBrainScope('usr_1')],
+    },
+    {
+      kind: 'brain on this computer',
+      name: LOCAL,
+      open: () => new ProviderPool(3, 'ws://127.0.0.1:1/collab', { storageScope: localBrain }),
+      own: localBrain,
+      others: [localBrainScope(SECOND_BRAIN)],
+    },
+  ])('list the documents waiting to sync under the $kind', ({ name, open, own, others }) => {
+    const pool = open();
     pools.push(pool);
     const entry = pool.open('notes/plan');
     if (entry?.kind !== 'active') throw new Error('expected an active page');
@@ -277,12 +267,11 @@ describe("the pool's records of a brain", () => {
 
     expect(
       Object.keys(
-        JSON.parse(window.localStorage.getItem(`${CLOUD}:pending-documents-v1:_unknown_`) ?? '{}'),
+        JSON.parse(window.localStorage.getItem(`${name}:pending-documents-v1:_unknown_`) ?? '{}'),
       ),
     ).toEqual(['notes/plan']);
-    expect(pendingDocumentsRecords(cloudBrain)).toHaveLength(1);
-    expect(pendingDocumentsRecords(cloudBrainScope('usr_1a2b', SECOND_BRAIN))).toEqual([]);
-    expect(pendingDocumentsRecords(cloudBrainScope('usr_1'))).toEqual([]);
+    expect(pendingDocumentsRecords(own)).toHaveLength(1);
+    for (const other of others) expect(pendingDocumentsRecords(other)).toEqual([]);
   });
 
   test('keep no copy, outbox or record when they have no storage scope, and keep unsent writing open rather than drop it', async () => {

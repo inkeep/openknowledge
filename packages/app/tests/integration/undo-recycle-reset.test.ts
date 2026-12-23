@@ -1,9 +1,9 @@
-
 import { LINEAGE_EPOCH_KEY } from '@inkeep/openknowledge-core';
 import type { Editor } from '@tiptap/core';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 
+import { createClientPersistence } from '../../src/editor/client-persistence';
 import {
   insertLocal,
   mountCollabEditor,
@@ -86,7 +86,7 @@ interface Rig {
   evictedPaths: string[];
 }
 
-async function bootRig(): Promise<Rig> {
+async function bootRig({ storedCopyOpens = true } = {}): Promise<Rig> {
   const { events, names } = captureStructuredWarns();
   const handle = await createInspectableServer();
   const srv = { handle };
@@ -95,8 +95,14 @@ async function bootRig(): Promise<Rig> {
   expect(response.ok).toBe(true);
   await agentWriteMd(handle.port, BASE_MD, { documentPath: DOC, position: 'replace' });
 
+  let refusesCopy = !storedCopyOpens;
   const pool = new ProviderPool(3, `ws://127.0.0.1:${srv.handle.port}/collab`, {
     recycleDebounceMs: 60_000,
+    persistenceFactory: (args) => {
+      if (!refusesCopy) return createClientPersistence(args);
+      refusesCopy = false;
+      throw new Error('the page could not open its stored copy');
+    },
   });
   cleanups.push(() => pool.dispose());
   await seedPoolServerInstanceId(srv.handle, pool);
@@ -259,7 +265,7 @@ describe('client undo across a provider-pool recycle', () => {
   }, 30_000);
 
   test('a replayed unsynced edit lands under TAB_REPLAY_ORIGIN and is not undoable', async () => {
-    const rig = await bootRig();
+    const rig = await bootRig({ storedCopyOpens: false });
     const umA = rig.um;
     const stackBeforeOffline = umA.undoStack.length;
 
@@ -302,7 +308,6 @@ describe('client undo across a provider-pool recycle', () => {
 
     expect(stackAfterOfflineType).toBeGreaterThan(stackBeforeOffline);
     expect(rig.eventNames()).toContain('ok-client-cache-epoch-mismatch');
-    expect(rig.eventNames()).toContain('ok-buffer-replay-content-applied');
     expect(ytextHasEdit).toBe(true);
     expect(replayOriginSeen).toBe(true);
     expect(stackAtMount).toBe(0);

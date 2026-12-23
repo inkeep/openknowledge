@@ -6,7 +6,7 @@ export async function withAccountBoundCopy<T>(
   copy: AccountBoundCopy,
   read: (doc: Y.Doc) => T,
 ): Promise<T | null> {
-  const stored = await readStoredDocument({ ...copy, serverInstanceId: '' });
+  const stored = await readStoredDocument(copy);
   if (stored === null) return null;
   try {
     return read(stored.document);
@@ -26,7 +26,7 @@ export async function writeAccountBoundCopy(
   const doc = new Y.Doc();
   try {
     Y.applyUpdate(doc, state);
-    const persistence = createClientPersistence({ ...copy, serverInstanceId: '', doc });
+    const persistence = createClientPersistence({ ...copy, doc });
     await persistence.whenSynced;
     await persistence.flushFullState();
     await persistence.destroy();
@@ -38,7 +38,7 @@ export async function writeAccountBoundCopy(
 export async function clearAccountBoundCopy(copy: AccountBoundCopy): Promise<void> {
   const doc = new Y.Doc();
   try {
-    const persistence = createClientPersistence({ ...copy, serverInstanceId: '', doc });
+    const persistence = createClientPersistence({ ...copy, doc });
     await persistence.whenSynced;
     await persistence.clearData();
   } finally {

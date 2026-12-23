@@ -40,12 +40,11 @@ function countOccurrences(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
 }
 
-async function readPersistedYtext(documentPath: string, serverInstanceId: string): Promise<string> {
+async function readPersistedYtext(documentPath: string): Promise<string> {
   const doc = new Y.Doc();
   const persistence = createClientPersistence({
     storageScope: localBrainScope(),
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId,
     documentPath,
     doc,
   });
@@ -78,7 +77,7 @@ describe('client-persisted state meets a re-seeded doc lineage (same server inst
 
     const pool = new ProviderPool(3, `ws://127.0.0.1:${server.port}/collab`);
     cleanups.push(() => pool.dispose());
-    const serverInstanceId = await seedPoolServerInstanceId(server, pool);
+    await seedPoolServerInstanceId(server, pool);
 
     pool.open(documentPath);
     pool.setActive(documentPath);
@@ -89,11 +88,7 @@ describe('client-persisted state meets a re-seeded doc lineage (same server inst
     expect(countOccurrences(session1Text, 'LINEAGE-V1-ONLY')).toBe(1);
 
     await pollUntil(
-      async () =>
-        countOccurrences(
-          await readPersistedYtext(documentPath, serverInstanceId),
-          'LINEAGE-V1-ONLY',
-        ) > 0,
+      async () => countOccurrences(await readPersistedYtext(documentPath), 'LINEAGE-V1-ONLY') > 0,
       10_000,
       100,
     );

@@ -70,10 +70,8 @@ const receipt = { documentPath: 'untitled.md', documentId };
 function storedCopyName(documentPath: string, brain: string): string {
   return (
     clientPersistenceDbName({
-      accountId,
       storageScope: cloudBrainScope(accountId, brain, location.origin),
       branch: UNKNOWN_BRANCH_SENTINEL,
-      serverInstanceId: '',
       documentPath,
     }) ?? expect.unreachable('a Cloud brain names its copies')
   );
@@ -517,10 +515,8 @@ test('once the writing has reached the brain, a page made during setup and left 
   const doc = new Y.Doc();
   doc.getText('source').insert(0, 'Written while the brain was set up\n');
   const persistence = createClientPersistence({
-    accountId,
     storageScope: cloudBrainScope(accountId, brainId, location.origin),
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId: '',
     documentPath: 'written.md',
     doc,
   });

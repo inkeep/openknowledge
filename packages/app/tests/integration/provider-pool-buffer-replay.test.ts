@@ -56,7 +56,7 @@ describe('T12: buffer-and-replay across server-instance-mismatch', () => {
     expect(entry.lastServerSyncedSV).toBeInstanceOf(Uint8Array);
   }, 30_000);
 
-  test('mismatch recycle calls persistence.clearData before destroy', async () => {
+  test('mismatch recycle keeps the stored copy, and the reopened page loads it once', async () => {
     let server = await createRestartableServer();
     cleanups.push(() => server.shutdown());
 
@@ -86,11 +86,13 @@ describe('T12: buffer-and-replay across server-instance-mismatch', () => {
     cleanups.unshift(() => server.shutdown());
     await pollUntil(() => pool.getActive()?.provider.isSynced === true, 15_000, 50);
 
-    expect(clearDataCalled).toBe(true);
+    expect(clearDataCalled).toBe(false);
 
     const postRestartEntry = pool.getActive();
-    if (!postRestartEntry) throw new Error('expected post-restart entry');
+    if (!postRestartEntry?.persistence) throw new Error('expected post-restart persistence');
     expect(postRestartEntry.persistence).not.toBe(preRestartPersistence);
+    expect(await postRestartEntry.persistence.whenSynced).toBe('loaded');
+    expect(postRestartEntry.provider.document.getText('source').toString()).toBe(SEED_MD);
   }, 30_000);
 
   test('buffer-replay helpers are exported from client-persistence module', () => {

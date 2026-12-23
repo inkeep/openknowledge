@@ -4014,9 +4014,6 @@ msgstr "Wyczyść dotychczasowy zapis"
 msgid "Clear selection"
 msgstr "Wyczyść zaznaczenie"
 
-msgid "Clearing local collaboration data for {name} before reconnecting."
-msgstr "Czyszczenie lokalnych danych współpracy dla {name} przed ponownym połączeniem."
-
 msgid "CLI"
 msgstr "CLI"
 
@@ -12823,8 +12820,8 @@ msgstr "Otwórz ponownie zamkniętą kartę"
 msgid "Reopen the most recently closed editor tab."
 msgstr "Otwiera ponownie ostatnio zamkniętą kartę edytora."
 
-msgid "Reopening {name} with a fresh local collaboration cache."
-msgstr "Ponowne otwieranie {name} z nową lokalną pamięcią podręczną współpracy."
+msgid "Reopening {name}."
+msgstr "Ponowne otwieranie {name}."
 
 msgid "Repair folder sync"
 msgstr "Napraw synchronizację folderu"

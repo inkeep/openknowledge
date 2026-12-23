@@ -98,7 +98,7 @@ test.each([false, true])(
     });
     await vi.advanceTimersByTimeAsync(0);
     expect(open.mock.calls).toEqual([['renamed']]);
-    expect(sync.hasWaitingDocuments()).toBe(true);
+    expect(sync.waitingPaths()).not.toHaveLength(0);
   },
 );
 
@@ -140,7 +140,7 @@ test('a timed-out background document does not starve other persisted documents 
   expect(release).not.toHaveBeenCalled();
   expect(resident.get('first')).toBe(first);
   expect(resident.size).toBe(2);
-  expect(sync.hasWaitingDocuments()).toBe(true);
+  expect(sync.waitingPaths()).not.toHaveLength(0);
 });
 
 test.each([
@@ -258,11 +258,11 @@ test('another tab’s pending document is dropped once that tab acknowledges it'
   sync = syncOver(() => records, { open });
   sync.wake();
   await vi.advanceTimersByTimeAsync(1_000);
-  expect(sync.hasWaitingDocuments()).toBe(true);
+  expect(sync.waitingPaths()).not.toHaveLength(0);
   records = {};
   await vi.advanceTimersByTimeAsync(PENDING_LEASE_MS);
   expect(open).not.toHaveBeenCalled();
-  expect(sync.hasWaitingDocuments()).toBe(false);
+  expect(sync.waitingPaths()).toHaveLength(0);
 });
 
 test('a page that another tab saves before this tab’s next pass is reported as saved', async () => {
@@ -310,14 +310,14 @@ test('another tab’s pending document is not reported as saved while the browse
   expect(sync.unreadablePaths()).toEqual(['shared']);
   expect(sync.diagnostic('shared')).toEqual({ storedLease: 'unreadable', editedHere: null });
   expect(sync.diagnostic('never-listed')).toBeNull();
-  expect(sync.hasWaitingDocuments()).toBe(true);
+  expect(sync.waitingPaths()).not.toHaveLength(0);
   expect(sync.pendingPaths()).toEqual([]);
 
   records = {};
   refused = false;
   await vi.advanceTimersByTimeAsync(UNREADABLE_PASS_MAX_MS);
   expect(reported).toEqual([['shared'], []]);
-  expect(sync.hasWaitingDocuments()).toBe(false);
+  expect(sync.waitingPaths()).toHaveLength(0);
 });
 
 test('the status hears when the browser starts and stops refusing to read the record of a page that still waits', async () => {
@@ -387,7 +387,7 @@ test.each([
     await vi.advanceTimersByTimeAsync(10);
 
     expect(reported.at(-1)).toEqual([]);
-    expect(sync.hasWaitingDocuments()).toBe(false);
+    expect(sync.waitingPaths()).toHaveLength(0);
   },
 );
 
@@ -409,7 +409,7 @@ test('a page this tab already read as saved does not come back while the browser
 
   refused = true;
   expect(sync.waitingPaths()).toEqual([]);
-  expect(sync.hasWaitingDocuments()).toBe(false);
+  expect(sync.waitingPaths()).toHaveLength(0);
   await vi.advanceTimersByTimeAsync(0);
   expect(reported).toEqual([[]]);
 });

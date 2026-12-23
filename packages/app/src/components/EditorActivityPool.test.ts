@@ -36,7 +36,7 @@ describe('getServerRestartRecoveryView', () => {
   test('recovering active doc uses server-restart copy instead of generic load copy', () => {
     const view = getServerRestartRecoveryView('Untitled', {
       kind: 'recovering',
-      phase: 'clearing-local-cache',
+      phase: 'keeping-edits',
       documentPaths: ['Untitled'],
       failedPaths: [],
       startedAt: 1,

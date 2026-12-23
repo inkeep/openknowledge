@@ -4014,9 +4014,6 @@ msgstr "Bersihkan rekaman sejauh ini"
 msgid "Clear selection"
 msgstr "Bersihkan pilihan"
 
-msgid "Clearing local collaboration data for {name} before reconnecting."
-msgstr "Membersihkan data kolaborasi lokal untuk {name} sebelum menyambung ulang."
-
 msgid "CLI"
 msgstr "CLI"
 
@@ -12823,8 +12820,8 @@ msgstr "Buka lagi tab yang ditutup"
 msgid "Reopen the most recently closed editor tab."
 msgstr "Membuka lagi tab penyunting yang paling akhir ditutup."
 
-msgid "Reopening {name} with a fresh local collaboration cache."
-msgstr "Membuka lagi {name} dengan cache kolaborasi lokal yang baru."
+msgid "Reopening {name}."
+msgstr "Membuka lagi {name}."
 
 msgid "Repair folder sync"
 msgstr "Perbaiki sinkronisasi folder"

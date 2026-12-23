@@ -34,7 +34,14 @@ export class ProviderPool extends ProductionProviderPool {
     const session =
       fixtureSession ??
       new CollaborationSession(url, lifecycle ?? getCollaborationLifecycle(), { liveness });
-    super(maxSize, { ...poolOptions, storageScope, session });
+    super(maxSize, {
+      ...(poolOptions.accountId === undefined && poolOptions.backgroundSync === undefined
+        ? { backgroundSync: true, hiddenPagesStayConnected: true }
+        : {}),
+      ...poolOptions,
+      storageScope,
+      session,
+    });
     this.ownsFixtureSession = fixtureSession === undefined;
   }
 

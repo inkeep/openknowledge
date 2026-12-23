@@ -124,7 +124,7 @@ describe('ProviderPool reconnects', () => {
     writeFileSync(join(server.contentDir, documentPath), SMALL_FIXTURE, 'utf-8');
 
     const firstPool = new ProviderPool(3, `ws://127.0.0.1:${server.port}/collab`);
-    const serverInstanceId = await seedPoolServerInstanceId(server, firstPool);
+    await seedPoolServerInstanceId(server, firstPool);
     await seedAndSyncSingleClient(server, firstPool, documentPath);
     await wait(300);
 
@@ -137,7 +137,7 @@ describe('ProviderPool reconnects', () => {
     firstPool.dispose();
     await wait(100);
 
-    await assertIDBRetained(documentPath, serverInstanceId, UNKNOWN_BRANCH_SENTINEL);
+    await assertIDBRetained(documentPath, UNKNOWN_BRANCH_SENTINEL);
 
     const secondPool = new ProviderPool(3, `ws://127.0.0.1:${server.port}/collab`);
     cleanups.push(() => secondPool.dispose());
@@ -157,7 +157,7 @@ describe('ProviderPool reconnects', () => {
     expect((afterReload.match(/\[\[test-doc\]\]/g) ?? []).length).toBe(baselineLinks);
   }, 20_000);
 
-  test('page reload after server restart: epoch-scoped DB name prevents IDB hydration', async () => {
+  test('page reload after server restart: the stored copy hydrates without duplicating content', async () => {
     let server = await createRestartableServer();
     cleanups.push(() => server.shutdown());
 

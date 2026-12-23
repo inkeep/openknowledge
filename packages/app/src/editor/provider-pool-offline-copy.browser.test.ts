@@ -38,10 +38,8 @@ type ActiveEntry = Extract<NonNullable<ReturnType<ProviderPool['open']>>, { kind
 function localDatabaseName(documentPath: string): string {
   return (
     clientPersistenceDbName({
-      accountId: ACCOUNT,
       storageScope: cloudBrainScope(ACCOUNT),
       branch: UNKNOWN_BRANCH_SENTINEL,
-      serverInstanceId: SERVER_INSTANCE,
       documentPath,
     }) ?? expect.unreachable('a Cloud brain names its copies')
   );

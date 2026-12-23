@@ -72,6 +72,15 @@ async function awaitAttachedPersistence(entry: {
   return persistence;
 }
 
+function serverSetsEpoch(provider: HocuspocusProvider, epoch: string): void {
+  Y.transact(
+    provider.document,
+    () => provider.document.getMap('lifecycle').set('epoch', epoch),
+    provider,
+    false,
+  );
+}
+
 const DUMMY_WS = 'ws://localhost:1/collab';
 
 const TEST_SERVER_INSTANCE_ID = 'test-server-instance';
@@ -79,8 +88,8 @@ const TEST_SERVER_INSTANCE_ID = 'test-server-instance';
 const BRAIN_A_ID = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
 const BRAIN_B_ID = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb';
 
-function copyName(branch: string, serverInstanceId: string, documentPath: string): string {
-  return `ok@local/${TEST_LOCAL_BRAIN_ID}:ydoc-v1:${[branch, serverInstanceId, documentPath].map(encodeURIComponent).join(':')}`;
+function copyName(documentPath: string): string {
+  return `ok@local/${TEST_LOCAL_BRAIN_ID}:ydoc-v1:${[UNKNOWN_BRANCH_SENTINEL, documentPath].map(encodeURIComponent).join(':')}`;
 }
 
 function lineageEpochsName(brainId = TEST_LOCAL_BRAIN_ID): string {
@@ -103,7 +112,7 @@ function storedValues(): {
 let pool: ProviderPool;
 
 afterEach(() => {
-  pool?.dispose();
+  if (pool?.isDisposed === false) pool.dispose();
 });
 
 describe('ProviderPool basics', () => {
@@ -1085,12 +1094,11 @@ describe('ProviderPool doc-lineage epoch records', () => {
   }
 
   function makeEnvelope(
-    serverInstanceId: string,
     epochs: Record<string, string>,
     branch = '_unknown_',
     documentIds?: Record<string, string>,
   ): string {
-    return JSON.stringify({ branch, serverInstanceId, epochs, documentIds });
+    return JSON.stringify({ branch, epochs, documentIds });
   }
 
   async function tokenOf(entry: { provider: Pick<Parameters<typeof syncPromise>[1], 'getToken'> }) {
@@ -1101,7 +1109,7 @@ describe('ProviderPool doc-lineage epoch records', () => {
 
   test('open() claims the epoch recorded in a valid storage envelope', async () => {
     const store = storedValues();
-    store.set(ENVELOPE_KEY, makeEnvelope(TEST_SERVER_INSTANCE_ID, { doc1: 'epoch-1' }));
+    store.set(ENVELOPE_KEY, makeEnvelope({ doc1: 'epoch-1' }));
     pool = new ProviderPool(3, DUMMY_WS, {
       persistenceFactory: vi.fn(makePersistenceStub),
     });
@@ -1115,7 +1123,7 @@ describe('ProviderPool doc-lineage epoch records', () => {
     const store = storedValues();
     store.set(
       ENVELOPE_KEY,
-      makeEnvelope(TEST_SERVER_INSTANCE_ID, { doc1: 'epoch-1', doc2: 'epoch-2' }, '_unknown_', {
+      makeEnvelope({ doc1: 'epoch-1', doc2: 'epoch-2' }, '_unknown_', {
         doc1: 'document-1',
       }),
     );
@@ -1133,32 +1141,21 @@ describe('ProviderPool doc-lineage epoch records', () => {
     expect((await tokenOf(unidentified)).expectedDocumentId).toBeUndefined();
   });
 
-  test('claim is omitted while the server instance id is unknown', async () => {
+  test('a page opened before its server answers claims the recorded epoch and opens its stored copy', async () => {
     const store = storedValues();
-    store.set(ENVELOPE_KEY, makeEnvelope(TEST_SERVER_INSTANCE_ID, { doc1: 'epoch-1' }));
+    store.set(ENVELOPE_KEY, makeEnvelope({ doc1: 'epoch-1' }));
     pool = new ProviderPool(3, DUMMY_WS, {
       persistenceFactory: vi.fn(makePersistenceStub),
     });
     const entry = pool.open('doc1');
     if (!entry) throw new Error('expected entry');
-    expect((await tokenOf(entry)).expectedDocLineageEpoch).toBeUndefined();
-  });
-
-  test('envelope from a different server instance is ignored', async () => {
-    const store = storedValues();
-    store.set(ENVELOPE_KEY, makeEnvelope('dead-instance', { doc1: 'epoch-1' }));
-    pool = new ProviderPool(3, DUMMY_WS, {
-      persistenceFactory: vi.fn(makePersistenceStub),
-    });
-    pool.setExpectedServerInstanceId(TEST_SERVER_INSTANCE_ID);
-    const entry = pool.open('doc1');
-    if (!entry) throw new Error('expected entry');
-    expect((await tokenOf(entry)).expectedDocLineageEpoch).toBeUndefined();
+    expect((await tokenOf(entry)).expectedDocLineageEpoch).toBe('epoch-1');
+    expect(entry.persistence).not.toBeNull();
   });
 
   test('envelope from a different branch scope is ignored', async () => {
     const store = storedValues();
-    store.set(ENVELOPE_KEY, makeEnvelope(TEST_SERVER_INSTANCE_ID, { doc1: 'epoch-1' }, 'feature'));
+    store.set(ENVELOPE_KEY, makeEnvelope({ doc1: 'epoch-1' }, 'feature'));
     pool = new ProviderPool(3, DUMMY_WS, {
       persistenceFactory: vi.fn(makePersistenceStub),
     });
@@ -1168,7 +1165,7 @@ describe('ProviderPool doc-lineage epoch records', () => {
     expect((await tokenOf(entry)).expectedDocLineageEpoch).toBeUndefined();
   });
 
-  test('synced lifecycle epoch is recorded and round-trips into a fresh pool', async () => {
+  test('synced lifecycle epoch is recorded and round-trips into a fresh pool on the next server', async () => {
     const store = storedValues();
     pool = new ProviderPool(3, DUMMY_WS, {
       persistenceFactory: vi.fn(makePersistenceStub),
@@ -1186,11 +1183,9 @@ describe('ProviderPool doc-lineage epoch records', () => {
     if (raw === undefined) throw new Error('expected envelope written to storage');
     const envelope = JSON.parse(raw) as {
       branch: string;
-      serverInstanceId: string;
       epochs: Record<string, string>;
       documentIds: Record<string, string>;
     };
-    expect(envelope.serverInstanceId).toBe(TEST_SERVER_INSTANCE_ID);
     expect(envelope.epochs[documentPath]).toBe('epoch-live');
     expect(envelope.documentIds[documentPath]).toBe('document-live');
 
@@ -1198,7 +1193,7 @@ describe('ProviderPool doc-lineage epoch records', () => {
       persistenceFactory: vi.fn(makePersistenceStub),
     });
     try {
-      pool2.setExpectedServerInstanceId(TEST_SERVER_INSTANCE_ID);
+      pool2.setExpectedServerInstanceId('the-next-server-instance');
       const entry2 = pool2.open(documentPath);
       if (!entry2) throw new Error('expected entry2');
       expect(await tokenOf(entry2)).toMatchObject({
@@ -1213,10 +1208,7 @@ describe('ProviderPool doc-lineage epoch records', () => {
   test('doc-lineage-mismatch rejection drops the record and reopens claim-less', async () => {
     const store = storedValues();
     const documentPath = uniquePath('pp-lineage-reject');
-    store.set(
-      ENVELOPE_KEY,
-      makeEnvelope(TEST_SERVER_INSTANCE_ID, { [documentPath]: 'epoch-dead' }),
-    );
+    store.set(ENVELOPE_KEY, makeEnvelope({ [documentPath]: 'epoch-dead' }));
     pool = new ProviderPool(3, DUMMY_WS, {
       persistenceFactory: vi.fn(makePersistenceStub),
     });
@@ -1258,60 +1250,13 @@ describe('ProviderPool doc-lineage epoch records', () => {
     await wait(10);
   });
 
-  test('deferred-attach guard replaces a stale-lineage entry instead of hydrating it', async () => {
-    storedValues();
-    pool = new ProviderPool(3, DUMMY_WS, {
-      persistenceFactory: vi.fn(makePersistenceStub),
-    });
-    const documentPath = uniquePath('pp-lineage-deferred');
-
-    const first = pool.open(documentPath);
-    if (!first) throw new Error('expected first entry');
-    first.provider.document.getMap('lifecycle').set('epoch', 'epoch-dead');
-    first.provider.emit('synced', { state: true });
-    pool.close(documentPath);
-
-    const entry = pool.open(documentPath);
-    if (!entry) throw new Error('expected entry');
-    expect(entry.persistence).toBeNull();
-    entry.provider.document.getMap('lifecycle').set('epoch', 'epoch-live');
-    entry.provider.emit('synced', { state: true });
-
-    const warnSpy = vi.fn(() => {});
-    const origWarn = console.warn;
-    console.warn = warnSpy;
-    pool.setExpectedServerInstanceId(TEST_SERVER_INSTANCE_ID);
-    console.warn = origWarn;
-
-    await vi.waitFor(() => {
-      expect(pool.peek(documentPath)).not.toBeNull();
-      expect(pool.peek(documentPath)).not.toBe(entry);
-    });
-    const reopened = pool.peek(documentPath);
-    if (!reopened) throw new Error('expected reopened entry');
-    expect(reopened).not.toBe(entry);
-    expect((await tokenOf(reopened)).expectedDocLineageEpoch).toBe('epoch-live');
-    expect(reopened.lineageEpochRecordAtOpen).toBe('epoch-live');
-
-    const emitted = warnSpy.mock.calls
-      .map((call) => call[0] as string)
-      .filter((line) => typeof line === 'string' && line.includes('ok-doc-lineage-mismatch'));
-    expect(emitted.length).toBe(1);
-    const event = JSON.parse(emitted[0] ?? '{}') as Record<string, string>;
-    expect(event.via).toBe('deferred-attach');
-    expect(event.staleEpoch).toBe('epoch-dead');
-    expect(event.liveEpoch).toBe('epoch-live');
-
-    await wait(10);
-  });
-
   test('rename-redirect and doc-deleted rejections prune the lineage record', () => {
     const store = storedValues();
     const renamedDoc = uniquePath('pp-lineage-renamed');
     const deletedDoc = uniquePath('pp-lineage-deleted');
     store.set(
       ENVELOPE_KEY,
-      makeEnvelope(TEST_SERVER_INSTANCE_ID, {
+      makeEnvelope({
         [renamedDoc]: 'epoch-a',
         [deletedDoc]: 'epoch-b',
       }),
@@ -1506,7 +1451,7 @@ describe('ProviderPool stored-state validation spine', () => {
     const documentPath = uniquePath('pp-spine-match');
     const entry = pool.open(documentPath);
     if (!entry) throw new Error('expected entry');
-    entry.provider.document.getMap('lifecycle').set('epoch', 'epoch-live');
+    serverSetsEpoch(entry.provider, 'epoch-live');
     entry.provider.emit('synced', { state: true });
 
     await awaitAttachedPersistence(entry);
@@ -1532,7 +1477,7 @@ describe('ProviderPool stored-state validation spine', () => {
     expect(persistenceFactory).toHaveBeenCalledTimes(1);
   });
 
-  test('record-present entry that has not synced waits for sync before validating', async () => {
+  test('a stored copy with no recorded identity waits for the first sync before validating', async () => {
     const persistenceFactory = vi.fn(makePersistenceStub);
     const peek = vi.fn(async () => 'epoch-x');
     pool = new ProviderPool(3, DUMMY_WS, {
@@ -1541,15 +1486,9 @@ describe('ProviderPool stored-state validation spine', () => {
     });
     const documentPath = uniquePath('pp-spine-wait');
 
-    const first = pool.open(documentPath);
-    if (!first) throw new Error('expected first entry');
-    first.provider.document.getMap('lifecycle').set('epoch', 'epoch-x');
-    first.provider.emit('synced', { state: true });
-    pool.close(documentPath);
-
     const entry = pool.open(documentPath);
     if (!entry) throw new Error('expected entry');
-    expect(entry.lineageEpochRecordAtOpen).toBe('epoch-x');
+    expect(entry.lineageEpochRecordAtOpen).toBeNull();
     expect(entry.hasSynced).toBe(false);
 
     pool.setExpectedServerInstanceId(TEST_SERVER_INSTANCE_ID);
@@ -1584,7 +1523,7 @@ describe('ProviderPool stored-state validation spine', () => {
 
     const first = pool.open(documentPath);
     if (!first) throw new Error('expected first entry');
-    first.provider.document.getMap('lifecycle').set('epoch', 'epoch-x');
+    serverSetsEpoch(first.provider, 'epoch-x');
     first.provider.emit('synced', { state: true });
     pool.close(documentPath);
     pool.setExpectedServerInstanceId(TEST_SERVER_INSTANCE_ID);
@@ -1597,7 +1536,7 @@ describe('ProviderPool stored-state validation spine', () => {
 
     await wait(20);
     expect(flushSpy).not.toHaveBeenCalled();
-    entry.provider.document.getMap('lifecycle').set('epoch', 'epoch-x');
+    serverSetsEpoch(entry.provider, 'epoch-x');
     entry.provider.emit('synced', { state: true });
     const flushed = await waitFor(() => flushSpy.mock.calls.length === 1, 2_000);
     expect(flushed).toBe(true);
@@ -1974,7 +1913,7 @@ describe("ProviderPool authenticationFailed handling (US-002 / 'server-instance-
     expect(__syncPromiseCacheSize()).toBe(0);
     expect(pool.getServerRestartRecoveryState()).toMatchObject({
       kind: 'recovering',
-      phase: 'clearing-local-cache',
+      phase: 'keeping-edits',
       documentPaths: ['doc1'],
     });
 
@@ -3253,7 +3192,7 @@ describe('ProviderPool client-persistence attachment (US-003)', () => {
     pool = new ProviderPool(3, DUMMY_WS);
     pool.setExpectedServerInstanceId('server-rename-orphan');
     const documentPath = uniquePath('pp-rename-orphan');
-    const dbName = copyName(UNKNOWN_BRANCH_SENTINEL, 'server-rename-orphan', documentPath);
+    const dbName = copyName(documentPath);
 
     await new Promise<void>((resolve, reject) => {
       const req = indexedDB.open(dbName);
@@ -3274,11 +3213,11 @@ describe('ProviderPool client-persistence attachment (US-003)', () => {
     expect(dbs.find((d) => d.name === dbName)).toBeUndefined();
   });
 
-  test('closeAndClearPersistence is a no-op when serverInstanceId is unknown and doc not in pool', async () => {
+  test('closeAndClearPersistence deletes a stored copy before any server has answered', async () => {
     pool = new ProviderPool(3, DUMMY_WS);
     const documentPath = uniquePath('pp-rename-noepoch');
 
-    const dbName = copyName(UNKNOWN_BRANCH_SENTINEL, 'server-prior', documentPath);
+    const dbName = copyName(documentPath);
     await new Promise<void>((resolve, reject) => {
       const req = indexedDB.open(dbName);
       req.onsuccess = () => {
@@ -3288,16 +3227,9 @@ describe('ProviderPool client-persistence attachment (US-003)', () => {
       req.onerror = () => reject(req.error);
     });
 
+    expect((await indexedDB.databases()).map(({ name }) => name)).toContain(dbName);
     await pool.closeAndClearPersistence(documentPath);
-
-    const dbs = await indexedDB.databases();
-    expect(dbs.find((d) => d.name === dbName)).toBeDefined();
-
-    await new Promise<void>((resolve) => {
-      const req = indexedDB.deleteDatabase(dbName);
-      req.onsuccess = () => resolve();
-      req.onerror = () => resolve();
-    });
+    expect((await indexedDB.databases()).map(({ name }) => name)).not.toContain(dbName);
   });
 
   test('rename round-trip (A→B→A) clears IDB so reopen at A starts fresh', async () => {
@@ -3305,8 +3237,8 @@ describe('ProviderPool client-persistence attachment (US-003)', () => {
     pool.setExpectedServerInstanceId('server-roundtrip');
     const nameA = uniquePath('pp-roundtrip-A');
     const nameB = uniquePath('pp-roundtrip-B');
-    const dbA = copyName(UNKNOWN_BRANCH_SENTINEL, 'server-roundtrip', nameA);
-    const dbB = copyName(UNKNOWN_BRANCH_SENTINEL, 'server-roundtrip', nameB);
+    const dbA = copyName(nameA);
+    const dbB = copyName(nameB);
 
     const entryA1 = pool.open(nameA);
     if (!entryA1) throw new Error('expected entry');
@@ -3414,6 +3346,33 @@ describe('ProviderPool client-persistence attachment (US-003)', () => {
     if (post2?.kind !== 'active') throw new Error('expected active doc2 still in pool');
     expect(post2.provider).toBe(preProvider2);
     void preProvider3;
+  });
+
+  test('a page that keeps its own copy reconnects though another page could not be cleared', async () => {
+    pool = new ProviderPool(3, DUMMY_WS);
+    pool.setExpectedServerInstanceId('server-old');
+    const kept = uniquePath('pp-partial-kept');
+    const stuck = uniquePath('pp-partial-stuck');
+    const keptEntry = pool.open(kept);
+    const stuckEntry = pool.open(stuck);
+    if (!keptEntry || !stuckEntry) throw new Error('expected entries');
+    await awaitAttachedPersistence(keptEntry);
+    const stuckCopy = await awaitAttachedPersistence(stuckEntry);
+    keptEntry.provider.document.getMap('lifecycle').set('epoch', 'epoch-kept');
+    stuckCopy.clearData = vi.fn(() => Promise.reject(new Error('idb-clear-blocked')));
+    pool.setActive(kept);
+    const providerOfOldServer = keptEntry.provider;
+
+    keptEntry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+    await pool.awaitMismatchSettled();
+
+    expect(stuckCopy.clearData).toHaveBeenCalledOnce();
+    expect(pool.getActive()?.documentPath).toBe(kept);
+    expect(pool.getActive()?.provider).not.toBe(providerOfOldServer);
+    expect(pool.getServerRestartRecoveryState()).toMatchObject({
+      kind: 'failed',
+      failedPaths: [stuck],
+    });
   });
 
   test('partial clearData with timeout preserves timeout reason after active reconnect syncs', async () => {
@@ -3685,11 +3644,7 @@ describe('ProviderPool client-persistence attachment (US-003)', () => {
 
         expect(entry2.persistence).toBeNull();
 
-        const retryDbName = copyName(
-          UNKNOWN_BRANCH_SENTINEL,
-          TEST_SERVER_INSTANCE_ID,
-          documentPath,
-        );
+        const retryDbName = copyName(documentPath);
         await vi.waitFor(() =>
           expect(deleteDbSpy.mock.calls.length).toBeGreaterThan(baselineDeleteCalls),
         );
@@ -3783,19 +3738,15 @@ describe('ProviderPool observeDiskAck (disk-ack watermark)', () => {
     }).not.toThrow();
   });
 
-  test('no-op when entry has been removed from the pool', async () => {
+  test('a report that arrives while the page is closed counts once it opens', async () => {
     pool = new ProviderPool(3, DUMMY_WS);
     const documentPath = uniquePath('pp-dack');
-    const entry = pool.open(documentPath);
-    if (!entry) throw new Error('expected entry');
-    const initialSV = Y.encodeStateVector(entry.provider.document);
-    pool.observeDiskAck(documentPath, initialSV);
+    const written = new Y.Doc();
+    written.getText('source').insert(0, 'on disk');
 
-    pool.close(documentPath);
-    pool.observeDiskAck(documentPath, new Uint8Array([0xcd]));
-    const fresh = pool.open(documentPath);
-    if (!fresh) throw new Error('expected fresh entry');
-    expect(fresh.lastDiskAckedSV).toBeNull();
+    pool.observeDiskAck(documentPath, Y.encodeStateVector(written));
+
+    expect(pool.open(documentPath)?.lastDiskAckedSV).toEqual(Y.encodeStateVector(written));
   });
 });
 
@@ -4201,7 +4152,7 @@ describe('ProviderPool provider-open gating', () => {
     expect(resolved).toBe('server-first');
   });
 
-  test('open() before serverInstanceId is known does not construct a stale-shape IDB database', async () => {
+  test('open() before serverInstanceId is known creates no stored copy of a page never opened here', async () => {
     pool = new ProviderPool(3, DUMMY_WS);
     const documentPath = uniquePath('pp-cold-boot');
     const entry = pool.open(documentPath);
@@ -4211,13 +4162,11 @@ describe('ProviderPool provider-open gating', () => {
 
     if (typeof indexedDB !== 'undefined') {
       const dbs = await indexedDB.databases();
-      expect(
-        dbs.find((d) => d.name === copyName(UNKNOWN_BRANCH_SENTINEL, '', documentPath)),
-      ).toBeUndefined();
+      expect(dbs.find((d) => d.name === copyName(documentPath))).toBeUndefined();
     }
   });
 
-  test('setExpectedServerInstanceId retroactively attaches persistence with the new-shape DB name', async () => {
+  test('setExpectedServerInstanceId retroactively attaches persistence to pages opened before it', async () => {
     pool = new ProviderPool(3, DUMMY_WS);
     const docA = uniquePath('pp-retro');
     const docB = uniquePath('pp-retro');
@@ -4244,9 +4193,8 @@ describe('ProviderPool provider-open gating', () => {
       await entryB.persistence?.whenSynced;
       const dbs = await indexedDB.databases();
       const names = new Set(dbs.map((d) => d.name).filter((n): n is string => n !== undefined));
-      expect(names.has(copyName(UNKNOWN_BRANCH_SENTINEL, 'server-retro-attach', docA))).toBe(true);
-      expect(names.has(copyName(UNKNOWN_BRANCH_SENTINEL, 'server-retro-attach', docB))).toBe(true);
-      expect(names.has(copyName(UNKNOWN_BRANCH_SENTINEL, '', docA))).toBe(false);
+      expect(names.has(copyName(docA))).toBe(true);
+      expect(names.has(copyName(docB))).toBe(true);
     }
   });
 
@@ -5182,6 +5130,8 @@ function openSavedCopyTypedInTheEditor(documentPath: string) {
   doc.getXmlFragment('default').insert(0, [paragraph]);
   doc.getText('source').insert(0, 'saved text\n');
   entry.localLoadedSnapshot = Y.snapshot(doc);
+  entry.serverHeldClocks = new Map(entry.localLoadedSnapshot.sv);
+  entry.lastDiskAckedSV = Y.encodeStateVector(doc);
   text.insert(text.length, ' typed before the refusal');
   return entry;
 }
@@ -5494,7 +5444,6 @@ test('a local copy that could not be cleared while keeping refused edits is clea
   await persistence.whenSynced;
   const stored = clientPersistenceDbName({
     branch: UNKNOWN_BRANCH_SENTINEL,
-    serverInstanceId: TEST_SERVER_INSTANCE_ID,
     documentPath,
     storageScope: brainOf(namespace),
   });

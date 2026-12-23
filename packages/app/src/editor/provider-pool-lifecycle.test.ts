@@ -75,7 +75,6 @@ describe('provider pool suspension', () => {
     const persistence = createClientPersistence({
       storageScope: localBrainScope(),
       branch: UNKNOWN_BRANCH_SENTINEL,
-      serverInstanceId: 'lifecycle-persistence',
       documentPath: 'persisted',
       doc: restored,
     });

@@ -12,6 +12,7 @@ import {
   captureRestartEdits,
   preserveDocument,
   preserveReplacedLineage,
+  selectionFromConfirmedState,
   selectionFromDelta,
 } from './recovered-edits-preservation';
 import { localBrainScope } from './stored-names.test-helper';
@@ -254,6 +255,30 @@ test('a deletion the server already holds is not counted as unsent', () => {
   );
   expect(Y.decodeUpdate(delta).ds.clients.size, 'the update lists the earlier deletion').toBe(1);
   expect(selectionFromDelta(scratch, delta, live).unsentDeletions).toEqual(new Set());
+});
+
+test('a deletion joined to a part the server confirmed still counts as unconfirmed', () => {
+  const server = serverWithPrefixDeleted();
+  const { scratch } = editedFrom(server, (doc) =>
+    doc.getText('source').delete(0, doc.getText('source').length),
+  );
+  expect(selectionFromConfirmedState(scratch, Y.snapshot(server))?.unsentDeletions).toEqual(
+    new Set(['source']),
+  );
+});
+
+test('text typed and corrected before the server had it is not counted as an unconfirmed deletion', () => {
+  const server = serverWithPrefixDeleted();
+  const { scratch } = editedFrom(server, (doc) => {
+    const source = doc.getText('source');
+    source.insert(source.length, ' and mime');
+    source.delete(source.length - 2, 2);
+    source.insert(source.length, 'ne');
+  });
+  expect(scratch.getText('source').toString()).toBe('saved page and mine');
+  expect(selectionFromConfirmedState(scratch, Y.snapshot(server))?.unsentDeletions).toEqual(
+    new Set(),
+  );
 });
 
 test('without any sync information both differing versions are kept', async () => {

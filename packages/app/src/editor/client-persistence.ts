@@ -123,15 +123,7 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
   readonly whenSynced: Promise<LocalCopyLoad>;
 
   constructor(args: CreateClientPersistenceArgs) {
-    const { serverInstanceId, documentPath, doc } = args;
-    if (
-      args.accountId === undefined &&
-      (typeof serverInstanceId !== 'string' || serverInstanceId.length === 0)
-    ) {
-      throw new Error(
-        'createClientPersistence: serverInstanceId is required and must be non-empty',
-      );
-    }
+    const { documentPath, doc } = args;
     const dbName = clientPersistenceDbName(args);
     if (dbName === undefined)
       throw new Error('createClientPersistence: the storage scope names no brain or file');
@@ -399,9 +391,7 @@ export function createClientPersistence(
 
 export interface PeekStoredLineageEpochArgs {
   readonly storageScope?: ScopedStorageScope;
-  readonly accountId?: string;
   readonly branch: string;
-  readonly serverInstanceId: string;
   readonly documentPath: string;
 }
 
@@ -409,13 +399,10 @@ export function clientPersistenceDbName(
   args: PeekStoredLineageEpochArgs,
 ): StoredDatabaseName | undefined {
   if (args.storageScope === undefined) return undefined;
-  return storedDatabaseName(
-    DOCUMENT_COPY_BASE,
-    args.storageScope,
-    args.accountId === undefined
-      ? [args.branch, args.serverInstanceId, args.documentPath]
-      : [args.branch, args.documentPath],
-  );
+  return storedDatabaseName(DOCUMENT_COPY_BASE, args.storageScope, [
+    args.branch,
+    args.documentPath,
+  ]);
 }
 
 export interface AccountBoundCopy {
@@ -425,7 +412,7 @@ export interface AccountBoundCopy {
   readonly documentPath: string;
 }
 
-function isAccountBoundTail(tail: readonly string[]): tail is readonly [string, string] {
+function isDocumentCopyTail(tail: readonly string[]): tail is readonly [string, string] {
   return tail.length === 2;
 }
 
@@ -435,7 +422,7 @@ export async function listAccountBoundCopies(
 ): Promise<readonly AccountBoundCopy[]> {
   return (await storedDatabasesWithBase(DOCUMENT_COPY_BASE, storageScope))
     .flatMap(({ tail }) => {
-      if (!isAccountBoundTail(tail)) return [];
+      if (!isDocumentCopyTail(tail)) return [];
       const [branch, documentPath] = tail;
       return isSystemDoc(documentPath) ? [] : [{ storageScope, accountId, branch, documentPath }];
     })
@@ -447,13 +434,10 @@ export async function listAccountBoundCopies(
 export async function listDocumentCopyNames(
   storageScope: ScopedStorageScope,
   branch: string,
-  serverInstanceId?: string,
 ): Promise<readonly string[]> {
-  return (await storedDatabasesWithBase(DOCUMENT_COPY_BASE, storageScope)).flatMap(({ tail }) => {
-    if (tail[0] !== branch) return [];
-    if (serverInstanceId === undefined) return isAccountBoundTail(tail) ? [tail[1]] : [];
-    return tail.length === 3 && tail[1] === serverInstanceId ? [tail[2]] : [];
-  });
+  return (await storedDatabasesWithBase(DOCUMENT_COPY_BASE, storageScope)).flatMap(({ tail }) =>
+    isDocumentCopyTail(tail) && tail[0] === branch ? [tail[1]] : [],
+  );
 }
 
 function putConfirmedServerState(
@@ -532,7 +516,7 @@ export async function peekStoredLineageEpoch(
   }
 }
 
-function lineageEpochOf(doc: Y.Doc): string | null {
+export function lineageEpochOf(doc: Y.Doc): string | null {
   const epoch = doc.getMap(LIFECYCLE_ROOT).get(LINEAGE_EPOCH_KEY);
   return typeof epoch === 'string' && epoch.length > 0 ? epoch : null;
 }

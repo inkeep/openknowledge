@@ -4014,9 +4014,6 @@ msgstr "지금까지의 기록 지우기"
 msgid "Clear selection"
 msgstr "선택 해제"
 
-msgid "Clearing local collaboration data for {name} before reconnecting."
-msgstr "다시 연결하기 전에 {name}의 로컬 협업 데이터를 지우는 중입니다."
-
 msgid "CLI"
 msgstr "CLI"
 
@@ -12823,8 +12820,8 @@ msgstr "닫은 탭 다시 열기"
 msgid "Reopen the most recently closed editor tab."
 msgstr "가장 최근에 닫은 편집기 탭을 다시 엽니다."
 
-msgid "Reopening {name} with a fresh local collaboration cache."
-msgstr "새 로컬 협업 캐시로 {name}을 다시 여는 중입니다."
+msgid "Reopening {name}."
+msgstr "{name}을 다시 여는 중입니다."
 
 msgid "Repair folder sync"
 msgstr "폴더 동기화 복구"
