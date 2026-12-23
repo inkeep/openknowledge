@@ -376,7 +376,7 @@ Use `skills` to manage [skills in a brain](../features/skills/cloud-brains.mdx).
 
 For source operations, use Skills Studio or the [CLI](./cli.mdx). Hosted MCP can't reach GitHub or skills.sh. On supported local connections, `import` adds a skill, `get_upstream` checks for changes and `reimport` fetches the latest files.
 
-Reimporting can overwrite local edits and delete files removed upstream. It keeps files you added yourself. Neither reimporting nor reverting changes links from other agents' skill folders.
+Reimporting can overwrite local edits and delete files removed upstream. It keeps files you added yourself: if one is in the way of a file from the source, reimport stops and names it so you can move it. Neither reimporting nor reverting changes links from other agents' skill folders.
 
 ## Brain settings
 

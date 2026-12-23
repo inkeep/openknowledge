@@ -4,7 +4,12 @@ import { renderEntityName } from '@/components/entity-name';
 import { brainRefusalCopy } from '@/lib/brain-refusal-copy';
 import { type BrainReadScope, brainReadKey, useBrainReadScope } from '@/lib/data/brain-read-scope';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
-import { reimportSkill, revertSkill, skillUpdateAvailable } from '@/lib/skills-api';
+import {
+  reimportSkill,
+  revertSkill,
+  skillUpdateAvailable,
+  skillUpdateBlockedCopy,
+} from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
 
 function skillUpdateCheck(scope: BrainReadScope, name: string) {
@@ -48,6 +53,7 @@ export function useSkillUpdate({ name, imported }: { name: string; imported: boo
       toast.show({
         title:
           brainRefusalCopy(error) ??
+          skillUpdateBlockedCopy(error, name)?.rich ??
           renderLocalizedMessage(msg({ message: "Couldn't update {name}. Try again." }), {
             name: skillName,
           }),

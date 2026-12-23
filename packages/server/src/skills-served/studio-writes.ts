@@ -93,7 +93,11 @@ import {
   validateSkillMdForInstall,
 } from '../skill-install-validity.ts';
 import type { SkillImportRecord, SkillReimportRecord } from '../skill-provenance.ts';
-import { groupReimportNamesBySource, planReimportDiff } from '../skill-reimport-plan.ts';
+import {
+  groupReimportNamesBySource,
+  planReimportDiff,
+  priorUpstreamFiles,
+} from '../skill-reimport-plan.ts';
 import {
   isBinary,
   type MarketplaceSkill,
@@ -3099,24 +3103,98 @@ function updateBaselineWarning(
   return `${name} was updated, but its updated version was not recorded because ${refusal.cause}, ${fallback}. ${next}`;
 }
 
-function assertForkUpdatePaths(store: StudioSkillStore, folder: string, skill: MarketplaceSkill) {
-  const paths = store.paths().filter((path) => path.startsWith(`${folder}/`));
+type ExpectedHead = NonNullable<CommitPreconditions['expectedHeads']>[number];
+
+interface UpdateOwnership {
+  readonly installed: ReadonlySet<string>;
+  readonly unchanged: ReadonlySet<string>;
+  readonly unchangedHeads: readonly ExpectedHead[];
+}
+
+async function updateOwnership(
+  store: StudioSkillStore,
+  folder: string,
+  skill: MarketplaceSkill,
+  installedFiles: readonly string[],
+): Promise<UpdateOwnership> {
+  const installed = new Set<string>(installedFiles.map((path) => `${folder}/${path}`));
+  const local = new Set(store.paths());
+  const incoming = new Map<string, Uint8Array>(
+    skill.files
+      .map((file): [string, Uint8Array] => [`${folder}/${file.path}`, file.bytes])
+      .filter(([path]) => path !== `${folder}/SKILL.md` && local.has(path) && !installed.has(path)),
+  );
+  const unchanged = new Set<string>();
+  const unchangedHeads: ExpectedHead[] = [];
+  if (incoming.size === 0) return { installed, unchanged, unchangedHeads };
+  const bundle = await store.catalog.readServedSkill(folder);
+  for (const file of bundle?.files ?? []) {
+    const bytes = incoming.get(file.path);
+    if (bytes === undefined) continue;
+    const head = await store.readStoredHead(file.path);
+    if (!head.ok || head.version === undefined) continue;
+    if (!Buffer.from(head.content, 'utf8').equals(bytes)) continue;
+    unchanged.add(file.path);
+    unchangedHeads.push({ name: file.path, version: head.version });
+  }
+  for (const asset of bundle?.assets ?? []) {
+    const bytes = incoming.get(asset.path);
+    if (bytes === undefined) continue;
+    const stored = await store.catalog.readServedSkillBytes?.(asset.path);
+    if (stored !== undefined && Buffer.from(stored).equals(bytes)) unchanged.add(asset.path);
+  }
+  return { installed, unchanged, unchangedHeads };
+}
+
+function assertUpdatePaths(
+  store: StudioSkillStore,
+  folder: string,
+  skill: MarketplaceSkill,
+  ownership: UpdateOwnership | undefined,
+): CommitPreconditions {
   const folders = new Set(store.folderPaths?.());
+  const documents = store
+    .documentPaths()
+    .filter((path) => path.startsWith(`${folder}/`))
+    .map((path) => path.slice(folder.length + 1))
+    .sort();
+  const userFiles = store
+    .paths()
+    .filter(
+      (path) =>
+        path.startsWith(`${folder}/`) &&
+        path !== `${folder}/SKILL.md` &&
+        !folders.has(path) &&
+        ownership?.installed.has(path) !== true,
+    );
   for (const file of skill.files) {
     const target = `${folder}/${file.path}`;
-    if (
-      folders.has(target) ||
-      paths.some(
-        (path) =>
-          path.startsWith(`${target}/`) || (target.startsWith(`${path}/`) && !folders.has(path)),
-      )
-    )
-      throw operationProblem(
-        409,
-        'document-already-exists',
-        `Updating ${target} would replace a local file or folder. Move it and try again.`,
-      );
+    const blocker = userFiles.find(
+      (path) =>
+        path.startsWith(`${target}/`) ||
+        target.startsWith(`${path}/`) ||
+        (path === target && ownership !== undefined && !ownership.unchanged.has(path)),
+    );
+    if (blocker !== undefined)
+      throw new BrainOperationError({
+        status: 409,
+        type: 'urn:openknowledge:error:document-already-exists',
+        title: `Updating would delete or overwrite the local file ${blocker}. Move it and try again.`,
+        options: { extensions: { path: blocker } },
+      });
   }
+  return {
+    expectedHeads: ownership?.unchangedHeads ?? [],
+    expectedFolders: [{ path: folder, files: documents }],
+  };
+}
+
+function changedWhileUpdating(): BrainOperationError {
+  return operationProblem(
+    409,
+    'concurrent-operation',
+    'The skill changed during the update, so nothing was updated. Try again.',
+  );
 }
 
 async function refreshStudioSkill(
@@ -3126,6 +3204,7 @@ async function refreshStudioSkill(
     readonly skill: MarketplaceSkill;
     readonly removed: readonly string[];
     readonly summary: string;
+    readonly preconditions: CommitPreconditions;
   },
 ): Promise<void> {
   const { installed, skill } = refresh;
@@ -3151,7 +3230,11 @@ async function refreshStudioSkill(
   );
   if (command.length > IMPORT_SCRIPT_MAX_CHARS)
     throw payloadTooLarge(`${skill.name} is too large to import.`);
-  await commit(store, command, refresh.summary);
+  try {
+    await commit(store, command, refresh.summary, refresh.preconditions);
+  } catch (error) {
+    throw error instanceof StaleStagedWriteError ? changedWhileUpdating() : error;
+  }
   for (const file of companions)
     await store.writeSkillAsset?.(`${folder}/${file.path}`, file.bytes);
   if (store.settleProjection === undefined) return;
@@ -3187,7 +3270,7 @@ async function refreshFromUpstream(
     scope: 'project',
     folder: update.installed.path,
   });
-  if (!current || current.preferred !== update.preferred) throw destinationChanged();
+  if (!current || current.preferred !== update.preferred) throw changedWhileUpdating();
   const installed = current.skill;
   const source = sourceWithoutCredentials(entry.source);
   const upstreamFiles = upstream.files.map((file) => file.path);
@@ -3195,15 +3278,12 @@ async function refreshFromUpstream(
   const local = fork
     ? await storedSkillBundle(store, installed.path, new Set(upstreamFiles))
     : await store.provenance.storedSkill(installed.path);
-  if (fork) {
-    if (!local)
-      throw operationProblem(
-        503,
-        'storage-error',
-        `Could not read all files in ${installed.path}. Check the files and try again.`,
-      );
-    assertForkUpdatePaths(store, installed.path, fork.skill);
-  }
+  if (fork && !local)
+    throw operationProblem(
+      503,
+      'storage-error',
+      `Could not read all files in ${installed.path}. Check the files and try again.`,
+    );
   const { upToDate, removedUpstream } = fork
     ? { upToDate: local?.contentHash === bundleHash(fork.skill.files), removedUpstream: [] }
     : planReimportDiff({
@@ -3213,6 +3293,16 @@ async function refreshFromUpstream(
         local: local ?? null,
       });
   if (upToDate) return { name, updated: false, source };
+  const composed = fork ?? upstreamBundle(store, name, upstream);
+  const installedFiles = fork ? undefined : priorUpstreamFiles(entry, local ?? null);
+  const preconditions = assertUpdatePaths(
+    store,
+    installed.path,
+    composed.skill,
+    installedFiles === undefined
+      ? undefined
+      : await updateOwnership(store, installed.path, composed.skill, installedFiles),
+  );
   if (update.dryRun === true) {
     const gitTracked = await store.provenance.gitTracked(installed.path);
     return {
@@ -3224,12 +3314,12 @@ async function refreshFromUpstream(
       ...(gitTracked === undefined ? {} : { gitTracked }),
     };
   }
-  const composed = fork ?? upstreamBundle(store, name, upstream);
   await refreshStudioSkill(store, {
     installed,
     skill: composed.skill,
     removed: removedUpstream,
     summary: update.summary ?? `skill-reimport: ${source} -> ${installed.path}`,
+    preconditions,
   });
   const warnings = codedStudioWarnings(
     composed.warnings,

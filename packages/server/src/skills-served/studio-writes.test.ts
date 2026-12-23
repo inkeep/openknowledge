@@ -15,8 +15,9 @@ import {
   WebsiteSkillPolicyError,
 } from '@inkeep/openknowledge-core';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { isDocumentName } from '@inkeep/openknowledge-core/route-admit';
 import { Bash, InMemoryFs } from 'just-bash/browser';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { assert, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { outsideTempDir } from '../../../../test-support/temp-dir.test-helper.ts';
 import type { ExecCallOutcome } from '../bash/exec-call.ts';
 import {
@@ -25,6 +26,7 @@ import {
   operationProblem,
 } from '../brain-operation-error.ts';
 import { getLogger } from '../logger.ts';
+import { createBrainSkillsPublicApi } from '../public-api/skills.ts';
 import { setRuntimeLoggerFactory } from '../runtime-logger.ts';
 import { reservedBuiltinSkillTitle } from '../skill-bundles.ts';
 import { createSkillProvenance, skillsLockPath } from '../skill-provenance.ts';
@@ -3117,6 +3119,15 @@ async function sourceImportRig(
     }
     return found;
   };
+  const heads = new Map<string, { readonly content: string; readonly seq: number }>();
+  const readHead: StudioSkillStore['readStoredHead'] = async (name) => {
+    if (!paths.includes(name)) return { ok: false, reason: 'not-found' };
+    const content = await fs.readFile(`/${name}`);
+    const known = heads.get(name);
+    const seq = known === undefined ? 1 : known.content === content ? known.seq : known.seq + 1;
+    heads.set(name, { content, seq });
+    return { ok: true, content, version: { epoch: 'rig', seq } };
+  };
   const runs: { command: string; summary: string }[] = [];
   const acquired: (readonly string[])[] = [];
   const updates: (readonly SourceSkillWanted[])[] = [];
@@ -3189,6 +3200,15 @@ async function sourceImportRig(
         if (JSON.stringify(files) !== JSON.stringify(folder.files))
           throw new StaleStagedWriteError();
       }
+      for (const expected of preconditions?.expectedHeads ?? []) {
+        const head = await readHead(expected.name);
+        if (
+          !head.ok ||
+          head.version?.epoch !== expected.version.epoch ||
+          head.version.seq !== expected.version.seq
+        )
+          throw new StaleStagedWriteError();
+      }
       if (hooks.failRun?.(command)) throw new Error('the store stopped');
       const run = await bash.exec(command);
       await refresh();
@@ -3198,7 +3218,7 @@ async function sourceImportRig(
     ...(hooks.writeSkillAsset === undefined ? {} : { writeSkillAsset: hooks.writeSkillAsset }),
   };
   const read = (path: string) => fs.readFile(`/${path}`);
-  return { store, read, runs, acquired, updates, updateSources, fs, refresh };
+  return { store, read, runs, acquired, updates, updateSources, fs, refresh, readHead };
 }
 
 describe('create-only brain skills', () => {
@@ -4205,8 +4225,12 @@ async function reimportRig(
   upstream: SourceSkill[],
   brainDir: string,
   acquisition: { ref?: string } = { ref: 'v1' },
+  beforeRun?: (command: string) => Promise<void>,
 ) {
-  const rig = await sourceImportRig(upstream, { acquisition });
+  const rig = await sourceImportRig(upstream, {
+    acquisition,
+    ...(beforeRun === undefined ? {} : { beforeRun }),
+  });
   const served: StudioSkillStore = {
     ...rig.store,
     catalog: {
@@ -4220,15 +4244,29 @@ async function reimportRig(
         return {
           skill,
           files: await Promise.all(
-            inFolder.map(async (path) => ({
-              path: storedDocumentPath(path),
-              text: await rig.read(path),
-            })),
+            inFolder
+              .filter((path) => isDocumentName(path))
+              .map(async (path) => ({
+                path: storedDocumentPath(path),
+                text: await rig.read(path),
+              })),
+          ),
+          assets: await Promise.all(
+            inFolder
+              .filter((path) => !isDocumentName(path))
+              .map(async (path) => {
+                const bytes = await rig.fs.readFileBuffer(`/${path}`);
+                return { path, size: bytes.byteLength, digest: 'rig', kind: 'asset' as const };
+              }),
           ),
         };
       },
+      readServedSkillBytes: async (path) =>
+        rig.store.paths().includes(path)
+          ? new Uint8Array(await rig.fs.readFileBuffer(`/${path}`))
+          : undefined,
     },
-    readStoredHead: async () => ({ ok: false, reason: 'not-found' }),
+    readStoredHead: rig.readHead,
   };
   const store = withLock(served, brainDir);
   if (!reimportsFromSource(store)) throw new Error('the rig cannot update skills from a source');
@@ -4315,6 +4353,310 @@ test('a brain skill update whose source has not changed reports it up to date an
     expect(readFileSync(skillsLockPath(brainDir), 'utf-8')).toBe(lock);
   }));
 
+async function preferredUpdateRig(
+  brainDir: string,
+  options: {
+    unreadableBundle?: boolean;
+    beforeRun?: (command: string) => Promise<void>;
+  } = {},
+) {
+  const upstream = [writerV1()];
+  const rig = await reimportRig(upstream, brainDir, undefined, options.beforeRun);
+  const { provenance } = rig.store;
+  assert.isDefined(provenance);
+  await importStudioSkill(rig.store, fetch, {
+    scope: 'project',
+    source: 'acme/tools',
+    skill: 'writer',
+  });
+  const folder = '/.agents/skills/writer';
+  const keep = new TextEncoder().encode('Keep me.\r\n');
+  await rig.fs.writeFile(`${folder}/keep.md`, keep);
+  const paths = () => rig.fs.getAllPaths().map((path) => path.slice(1));
+  const { skills } = createBrainSkillsPublicApi({
+    projectId: 'local',
+    websiteTransport: { fetch },
+    catalog: rig.store.catalog,
+    stores: () => ({
+      ...rig.store,
+      ...(options.unreadableBundle === true
+        ? { provenance: { ...provenance, storedSkill: async () => undefined } }
+        : {}),
+      paths,
+      folderPaths: () => paths().filter((path) => !rig.store.paths().includes(path)),
+      writeSkillAsset: async (path, bytes) => {
+        await rig.fs.writeFile(`/${path}`, bytes);
+        await rig.refresh();
+      },
+    }),
+    authorize: async () => ({
+      outcome: 'resolved',
+      context: { workspaceId: 'local', actor: { kind: 'principal', id: 'person' } },
+      principal: { id: 'person', source: 'test' },
+    }),
+  });
+  const update = async (incoming: string, preview = false) => {
+    await rig.refresh();
+    upstream[0] = { ...writerV2(), files: [sourceFile(incoming, 'Upstream\n')] };
+    const route = preview ? 'upstream' : 'reimport';
+    const response = await skills(
+      new Request(`https://example.test/v1/brains/local/skills/writer/${route}`, {
+        headers: { 'openknowledge-connection-type': 'cli', 'content-type': 'application/json' },
+        ...(preview ? {} : { method: 'POST', body: '{}' }),
+      }),
+    );
+    assert.isDefined(response);
+    return { status: response.status, body: await response.json() };
+  };
+  return { ...rig, folder, keep, update };
+}
+
+test.each([
+  ['notes/mine.md', 'notes'],
+  ['notes', 'notes/upstream.md'],
+  ['references/mine.md', 'references'],
+])('preferred reimport protects %s when upstream needs %s', (local, incoming) =>
+  inBrain(async (brainDir) => {
+    const { fs, folder, keep, update, folderFiles, refresh } = await preferredUpdateRig(brainDir);
+    const path = `${folder}/${local}`;
+    const mine = new TextEncoder().encode('My notes.\r\n');
+    await fs.mkdir(posix.dirname(path), { recursive: true });
+    await fs.writeFile(path, mine);
+    await refresh();
+    const files = folderFiles('writer');
+    const lock = lockedSkills(brainDir).writer;
+
+    for (const preview of [false, true]) {
+      const result = await update(incoming, preview);
+      expect({ ...result, files: folderFiles('writer') }).toMatchObject({
+        status: 409,
+        body: {
+          code: 'DOCUMENT_ALREADY_EXISTS',
+          message: `Updating would delete or overwrite the local file ${path.slice(1)}. Move it and try again.`,
+          data: { path: path.slice(1) },
+        },
+        files,
+      });
+      expect(await fs.readFileBuffer(path)).toEqual(mine);
+      expect(await fs.readFileBuffer(`${folder}/keep.md`)).toEqual(keep);
+      expect(await fs.readFile(`${folder}/SKILL.md`)).toBe(writerV1().skillMd);
+      expect(lockedSkills(brainDir).writer).toEqual(lock);
+    }
+  }),
+);
+
+test('preferred reimport replaces an empty local folder inside an upstream folder', () =>
+  inBrain(async (brainDir) => {
+    const { fs, folder, keep, update } = await preferredUpdateRig(brainDir);
+    await fs.mkdir(`${folder}/references/empty`);
+
+    expect(await update('references')).toMatchObject({ status: 200, body: { updated: true } });
+    expect(await fs.readFile(`${folder}/references`)).toBe('Upstream\n');
+    expect(await fs.readFileBuffer(`${folder}/keep.md`)).toEqual(keep);
+  }));
+
+test('preferred reimport protects a local file at the path a new upstream file takes', () =>
+  inBrain(async (brainDir) => {
+    const { fs, folder, keep, update, folderFiles, refresh } = await preferredUpdateRig(brainDir);
+    await refresh();
+    const files = folderFiles('writer');
+    const lock = lockedSkills(brainDir).writer;
+
+    for (const preview of [false, true]) {
+      const result = await update('keep.md', preview);
+      expect({ ...result, files: folderFiles('writer') }).toMatchObject({
+        status: 409,
+        body: { code: 'DOCUMENT_ALREADY_EXISTS', data: { path: `${folder.slice(1)}/keep.md` } },
+        files,
+      });
+      expect(await fs.readFileBuffer(`${folder}/keep.md`)).toEqual(keep);
+      expect(lockedSkills(brainDir).writer).toEqual(lock);
+    }
+  }));
+
+test('preferred reimport protects a local asset at an upstream path when its bytes differ', () =>
+  inBrain(async (brainDir) => {
+    const { fs, folder, update, folderFiles, refresh } = await preferredUpdateRig(brainDir);
+    const path = `${folder}/logo.png`;
+    const mine = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+    await fs.writeFile(path, mine);
+    await refresh();
+    const files = folderFiles('writer');
+    const lock = lockedSkills(brainDir).writer;
+
+    for (const preview of [false, true]) {
+      const result = await update('logo.png', preview);
+      expect({ ...result, files: folderFiles('writer') }).toMatchObject({
+        status: 409,
+        body: {
+          code: 'DOCUMENT_ALREADY_EXISTS',
+          message: `Updating would delete or overwrite the local file ${path.slice(1)}. Move it and try again.`,
+          data: { path: path.slice(1) },
+        },
+        files,
+      });
+      expect(await fs.readFileBuffer(path)).toEqual(mine);
+      expect(lockedSkills(brainDir).writer).toEqual(lock);
+    }
+  }));
+
+test.each(['guide.md', 'logo.png'])(
+  'preferred reimport takes a local %s that already holds the new upstream file',
+  (incoming) =>
+    inBrain(async (brainDir) => {
+      const { fs, folder, update, refresh } = await preferredUpdateRig(brainDir);
+      await fs.writeFile(`${folder}/${incoming}`, 'Upstream\n');
+      await refresh();
+
+      expect(await update(incoming)).toMatchObject({ status: 200, body: { updated: true } });
+      expect(await fs.readFile(`${folder}/${incoming}`)).toBe('Upstream\n');
+      expect(lockedSkills(brainDir).writer.files).toEqual([incoming]);
+    }),
+);
+
+function forgetInstalledFiles(brainDir: string) {
+  const lock = JSON.parse(readFileSync(skillsLockPath(brainDir), 'utf-8'));
+  const { files: _files, localHash: _localHash, ...writer } = lock.skills.writer;
+  writeFileSync(
+    skillsLockPath(brainDir),
+    JSON.stringify({ ...lock, skills: { ...lock.skills, writer } }),
+  );
+}
+
+test('preferred reimport of a skill whose import recorded no file list overwrites a local file at an upstream path', () =>
+  inBrain(async (brainDir) => {
+    const { fs, folder, update } = await preferredUpdateRig(brainDir);
+    forgetInstalledFiles(brainDir);
+    expect(lockedSkills(brainDir).writer).not.toHaveProperty('files');
+
+    expect(await update('keep.md')).toMatchObject({ status: 200, body: { updated: true } });
+    expect(await fs.readFile(`${folder}/keep.md`)).toBe('Upstream\n');
+    expect(lockedSkills(brainDir).writer.files).toEqual(['keep.md']);
+  }));
+
+test.each([
+  ['notes/mine.md', 'notes'],
+  ['notes', 'notes/upstream.md'],
+])(
+  'preferred reimport of a skill whose import recorded no file list protects %s when upstream needs %s',
+  (local, incoming) =>
+    inBrain(async (brainDir) => {
+      const { fs, folder, update, folderFiles, refresh } = await preferredUpdateRig(brainDir);
+      forgetInstalledFiles(brainDir);
+      const path = `${folder}/${local}`;
+      const mine = new TextEncoder().encode('My notes.\r\n');
+      await fs.mkdir(posix.dirname(path), { recursive: true });
+      await fs.writeFile(path, mine);
+      await refresh();
+      const files = folderFiles('writer');
+      const lock = lockedSkills(brainDir).writer;
+
+      expect({ ...(await update(incoming)), files: folderFiles('writer') }).toMatchObject({
+        status: 409,
+        body: { code: 'DOCUMENT_ALREADY_EXISTS' },
+        files,
+      });
+      expect(await fs.readFileBuffer(path)).toEqual(mine);
+      expect(await fs.readFile(`${folder}/SKILL.md`)).toBe(writerV1().skillMd);
+      expect(lockedSkills(brainDir).writer).toEqual(lock);
+    }),
+);
+
+test('preferred reimport whose stored bundle cannot be read still replaces a file the previous version installed', () =>
+  inBrain(async (brainDir) => {
+    const { fs, folder, keep, update } = await preferredUpdateRig(brainDir, {
+      unreadableBundle: true,
+    });
+
+    expect(await update('references/notes.md/guide.md')).toMatchObject({
+      status: 200,
+      body: { updated: true },
+    });
+    expect(await fs.readFile(`${folder}/references/notes.md/guide.md`)).toBe('Upstream\n');
+    expect(await fs.readFileBuffer(`${folder}/keep.md`)).toEqual(keep);
+  }));
+
+test('preferred reimport whose stored bundle cannot be read still protects a local file', () =>
+  inBrain(async (brainDir) => {
+    const { fs, folder, keep, update } = await preferredUpdateRig(brainDir, {
+      unreadableBundle: true,
+    });
+
+    expect(await update('keep.md/guide.md')).toMatchObject({
+      status: 409,
+      body: { code: 'DOCUMENT_ALREADY_EXISTS' },
+    });
+    expect(await fs.readFileBuffer(`${folder}/keep.md`)).toEqual(keep);
+  }));
+
+test('preferred reimport keeps a local file saved into a replaced folder before the update commits', () =>
+  inBrain(async (brainDir) => {
+    let arrive: (() => Promise<void>) | undefined;
+    const { fs, folder, keep, update } = await preferredUpdateRig(brainDir, {
+      beforeRun: async () => {
+        await arrive?.();
+        arrive = undefined;
+      },
+    });
+    const mine = new TextEncoder().encode('My notes.\r\n');
+    arrive = () => fs.writeFile(`${folder}/references/mine.md`, mine);
+    const lock = lockedSkills(brainDir).writer;
+
+    expect(await update('references')).toMatchObject({
+      status: 409,
+      body: { code: 'CONCURRENT_OPERATION' },
+    });
+    expect(await fs.readFileBuffer(`${folder}/references/mine.md`)).toEqual(mine);
+    expect(await fs.readFileBuffer(`${folder}/keep.md`)).toEqual(keep);
+    expect(await fs.readFile(`${folder}/SKILL.md`)).toBe(writerV1().skillMd);
+    expect(lockedSkills(brainDir).writer).toEqual(lock);
+    expect(await update('references')).toMatchObject({
+      status: 409,
+      body: { code: 'DOCUMENT_ALREADY_EXISTS' },
+    });
+  }));
+
+test('preferred reimport keeps a local save to a file matching the upstream file before the update commits', () =>
+  inBrain(async (brainDir) => {
+    let arrive: (() => Promise<void>) | undefined;
+    const { fs, folder, update, refresh } = await preferredUpdateRig(brainDir, {
+      beforeRun: async () => {
+        await arrive?.();
+        arrive = undefined;
+      },
+    });
+    await fs.writeFile(`${folder}/guide.md`, 'Upstream\n');
+    await refresh();
+    const mine = new TextEncoder().encode('My newer notes.\r\n');
+    arrive = () => fs.writeFile(`${folder}/guide.md`, mine);
+    const lock = lockedSkills(brainDir).writer;
+
+    expect(await update('guide.md')).toMatchObject({
+      status: 409,
+      body: { code: 'CONCURRENT_OPERATION' },
+    });
+    expect(await fs.readFileBuffer(`${folder}/guide.md`)).toEqual(mine);
+    expect(await fs.readFile(`${folder}/SKILL.md`)).toBe(writerV1().skillMd);
+    expect(lockedSkills(brainDir).writer).toEqual(lock);
+    expect(await update('guide.md')).toMatchObject({
+      status: 409,
+      body: { code: 'DOCUMENT_ALREADY_EXISTS' },
+    });
+  }));
+
+test.each(['references', 'references/old.md/upstream.md'])(
+  'preferred reimport allows an upstream transition to %s and keeps a local sibling',
+  (incoming) =>
+    inBrain(async (brainDir) => {
+      const { fs, folder, keep, update } = await preferredUpdateRig(brainDir);
+
+      expect(await update(incoming)).toMatchObject({ status: 200, body: { updated: true } });
+      expect(await fs.readFile(`${folder}/${incoming}`)).toBe('Upstream\n');
+      expect(await fs.readFileBuffer(`${folder}/keep.md`)).toEqual(keep);
+      expect(lockedSkills(brainDir).writer.files).toEqual([incoming]);
+    }),
+);
+
 async function forkUpdateRig(brainDir: string) {
   const upstream = [writerV2()];
   const rig = await reimportRig(upstream, brainDir);
@@ -4394,7 +4736,11 @@ test('a fork that becomes preferred during the source fetch is not updated with 
     const changing = { ...store, localImports: { sources: { ...sources, update } } };
     const before = rig.runs.length;
     await expect(reimportStudioSkill(changing, fork)).rejects.toMatchObject({
-      problem: { status: 409, type: 'urn:openknowledge:error:concurrent-operation' },
+      problem: {
+        status: 409,
+        type: 'urn:openknowledge:error:concurrent-operation',
+        title: 'The skill changed during the update, so nothing was updated. Try again.',
+      },
     });
     expect(rig.runs.length).toBe(before);
     expect(await rig.read(`${folder}/SKILL.md`)).toBe(writerV1().skillMd);

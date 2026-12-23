@@ -1513,12 +1513,41 @@ const REIMPORT_SKILL = publicApiCall((api) => api.brains.skills.reimport);
 const SKILL_UPSTREAM = publicApiCall((api) => api.brains.skills.upstream.get);
 const REVERT_SKILL = publicApiCall((api) => api.brains.skills.revert);
 
+function refusedOverLocalFile(error: unknown): boolean {
+  return classifyPublicApiError(error).cause === 'DOCUMENT_ALREADY_EXISTS';
+}
+
 export async function skillUpdateAvailable(name: string): Promise<boolean> {
   const brain = await connectBrainApi('except-outputs');
-  const upstream = await callBrainApi(SKILL_UPSTREAM, brain, (get, brainId) =>
-    get({ brainId, name }),
-  );
-  return upstream.updateAvailable;
+  try {
+    const upstream = await callBrainApi(SKILL_UPSTREAM, brain, (get, brainId) =>
+      get({ brainId, name }),
+    );
+    return upstream.updateAvailable;
+  } catch (error) {
+    if (refusedOverLocalFile(error)) return true;
+    throw error;
+  }
+}
+
+export function skillUpdateBlockedCopy(error: unknown, name: string) {
+  const failure = classifyPublicApiError(error);
+  if (failure.cause !== 'DOCUMENT_ALREADY_EXISTS' || failure.data.path === undefined)
+    return undefined;
+  const { path } = failure.data;
+  const message = msg({
+    message: "Couldn't update {name} without replacing {path}. Move that file, then update again.",
+  });
+  return {
+    text: {
+      ...message,
+      values: { name: escapeNameForDisplay(name), path: escapeNameForDisplay(path) },
+    },
+    rich: renderLocalizedMessage(message, {
+      name: renderEntityName(name),
+      path: renderFilePath(path),
+    }),
+  };
 }
 
 export async function reimportSkill(input: { name: string }) {

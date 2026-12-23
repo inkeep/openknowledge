@@ -184,7 +184,7 @@ export const reimportSkill = procedure(
     operationId: 'brains_skills_reimport',
     summary: 'Update an imported skill from its source',
     description:
-      'Updates the listed copy when its source changes, overwriting edits and deleting files removed upstream. For a different copy selected by `folderId`, only files present upstream are overwritten or added. A file and folder at the same path block that update with `409`. Preview with `brains_skills_upstream_get`.',
+      'Updates the listed copy when its source changes, overwriting edits and deleting files removed upstream. It stops with `409` `DOCUMENT_ALREADY_EXISTS`, writing nothing, before deleting a local file or, when installed files were recorded, overwriting one; `data.path` names it. Another copy selected by `folderId` only gets upstream files added or overwritten, stopping likewise on a file/folder path clash. Empty folders never stop an update. Preview with `brains_skills_upstream_get`.',
   },
   {
     credentials: 'api-client',

@@ -5537,6 +5537,9 @@ msgstr "Impossible de dépublier {title}. Réessayez."
 msgid "Couldn't unstage the choice for {path}."
 msgstr "Impossible de retirer le choix en attente pour {path}."
 
+msgid "Couldn't update {name} without replacing {path}. Move that file, then update again."
+msgstr "Impossible de mettre à jour {name} sans remplacer {path}. Déplacez ce fichier, puis relancez la mise à jour."
+
 msgid "Couldn't update {name}. Try again."
 msgstr "Impossible de mettre à jour {name}. Réessayez."
 

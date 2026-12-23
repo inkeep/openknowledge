@@ -1540,6 +1540,11 @@
           "data": {
             "type": "object",
             "properties": {
+              "path": {
+                "description": "Sent when a brain skill update stops before deleting or overwriting a local file: that file’s path in the brain. Move it, then update again.",
+                "type": "string",
+                "minLength": 1
+              },
               "moveState": {
                 "description": "Sent when a skill move between scopes failed: the state of the files afterward. `nothing_written` means no files changed. Other values describe the destination or indicate a partial move.",
                 "type": "string",

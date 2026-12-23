@@ -13,6 +13,7 @@ import { useSkillOrigin } from '@/hooks/use-skill-origin';
 import { useSkillUpdate } from '@/hooks/use-skill-update';
 import { brainRefusalCopy } from '@/lib/brain-refusal-copy';
 import { namedMessage } from '@/lib/named-message';
+import { skillUpdateBlockedCopy } from '@/lib/skills-api';
 import { foldOrder, type PageAction } from './page-action-fold';
 import { usePageActionPopup } from './page-action-interaction';
 
@@ -49,6 +50,7 @@ export function useSkillUpdateActions(
   const skillName = <EntityName>{name}</EntityName>;
   const updateFailed = (error: unknown) =>
     brainRefusalCopy(error) ??
+    skillUpdateBlockedCopy(error, name) ??
     namedMessage(msg({ message: "Couldn't update {name}. Try again." }), { name });
   const requestUpdate = () => {
     setStarted({ key: 'update', element: document.activeElement });

@@ -5537,6 +5537,9 @@ msgstr "Couldn't unpublish {title}. Try again."
 msgid "Couldn't unstage the choice for {path}."
 msgstr "Couldn't unstage the choice for {path}."
 
+msgid "Couldn't update {name} without replacing {path}. Move that file, then update again."
+msgstr "Couldn't update {name} without replacing {path}. Move that file, then update again."
+
 msgid "Couldn't update {name}. Try again."
 msgstr "Couldn't update {name}. Try again."
 

@@ -5539,6 +5539,9 @@ msgstr "Не удалось отменить публикацию страниц
 msgid "Couldn't unstage the choice for {path}."
 msgstr "Не удалось отменить подготовленный выбор для файла {path}."
 
+msgid "Couldn't update {name} without replacing {path}. Move that file, then update again."
+msgstr "Не удалось обновить {name} без замены {path}. Переместите этот файл и повторите обновление."
+
 msgid "Couldn't update {name}. Try again."
 msgstr "Не удалось обновить {name}. Повторите попытку."
 

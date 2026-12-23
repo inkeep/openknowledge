@@ -216,13 +216,19 @@ export const BRAIN_CAUSES = {
     status: 409,
     retryable: false,
     summary: 'Something already exists at the target path.',
-    data: writeProgressFields(
-      'moveState',
-      'droppedLocations',
-      'sourceState',
-      'detail',
-      'retentionLedger',
-    ),
+    data: {
+      path: z.string().min(1).optional().meta({
+        description:
+          'Sent when a brain skill update stops before deleting or overwriting a local file: that file’s path in the brain. Move it, then update again.',
+      }),
+      ...writeProgressFields(
+        'moveState',
+        'droppedLocations',
+        'sourceState',
+        'detail',
+        'retentionLedger',
+      ),
+    },
     legacyReason: 'already_exists',
   }),
   NAME_COLLISION: defineCause('NAME_COLLISION', {

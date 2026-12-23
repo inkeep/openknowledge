@@ -10073,6 +10073,11 @@
           "data": {
             "type": "object",
             "properties": {
+              "path": {
+                "description": "Sent when a brain skill update stops before deleting or overwriting a local file: that file’s path in the brain. Move it, then update again.",
+                "type": "string",
+                "minLength": 1
+              },
               "moveState": {
                 "description": "Sent when a skill move between scopes failed: the state of the files afterward. `nothing_written` means no files changed. Other values describe the destination or indicate a partial move.",
                 "type": "string",
@@ -57047,7 +57052,7 @@
       "post": {
         "operationId": "brains_skills_reimport",
         "summary": "Update an imported skill from its source",
-        "description": "Updates the listed copy when its source changes, overwriting edits and deleting files removed upstream. For a different copy selected by `folderId`, only files present upstream are overwritten or added. A file and folder at the same path block that update with `409`. Preview with `brains_skills_upstream_get`.\n\n### Required permissions\n\nRequires `can_edit` on the brain and `participant` on its workspace (capabilities `createDocuments` or `upload`). The workspace must allow writes. Adding `SKILL.md` or another text file requires `createDocuments`. Adding other files requires `upload`. These requirements don’t apply when editing existing files. OpenKnowledge credits the change to you. Local requests need no credentials.\n\nIf the workspace is over its storage limit for documents or assets, adding more of that type returns `507` (`STORAGE_LIMIT_REACHED`).",
+        "description": "Updates the listed copy when its source changes, overwriting edits and deleting files removed upstream. It stops with `409` `DOCUMENT_ALREADY_EXISTS`, writing nothing, before deleting a local file or, when installed files were recorded, overwriting one; `data.path` names it. Another copy selected by `folderId` only gets upstream files added or overwritten, stopping likewise on a file/folder path clash. Empty folders never stop an update. Preview with `brains_skills_upstream_get`.\n\n### Required permissions\n\nRequires `can_edit` on the brain and `participant` on its workspace (capabilities `createDocuments` or `upload`). The workspace must allow writes. Adding `SKILL.md` or another text file requires `createDocuments`. Adding other files requires `upload`. These requirements don’t apply when editing existing files. OpenKnowledge credits the change to you. Local requests need no credentials.\n\nIf the workspace is over its storage limit for documents or assets, adding more of that type returns `507` (`STORAGE_LIMIT_REACHED`).",
         "tags": ["skills"],
         "parameters": [
           {

@@ -5537,6 +5537,9 @@ msgstr "{title} کی اشاعت منسوخ نہیں کی جا سکی۔ دوبا�
 msgid "Couldn't unstage the choice for {path}."
 msgstr "{path} کا محفوظ انتخاب ہٹایا نہیں جا سکا۔"
 
+msgid "Couldn't update {name} without replacing {path}. Move that file, then update again."
+msgstr "{path} کو بدلے بغیر {name} اپ ڈیٹ نہیں ہو سکی۔ اس فائل کو کہیں اور منتقل کریں، پھر دوبارہ اپ ڈیٹ کریں۔"
+
 msgid "Couldn't update {name}. Try again."
 msgstr "{name} اپ ڈیٹ نہیں ہو سکی۔ دوبارہ کوشش کریں۔"
 

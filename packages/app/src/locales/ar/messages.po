@@ -5537,6 +5537,9 @@ msgstr "تعذّر إلغاء نشر {title}. حاول مرة أخرى."
 msgid "Couldn't unstage the choice for {path}."
 msgstr "تعذّرت إزالة الاختيار المحفوظ لـ {path}."
 
+msgid "Couldn't update {name} without replacing {path}. Move that file, then update again."
+msgstr "تعذّر تحديث {name} دون استبدال {path}. انقل هذا الملف، ثم حدّث مرة أخرى."
+
 msgid "Couldn't update {name}. Try again."
 msgstr "تعذّر تحديث {name}. حاول مرة أخرى."
 

@@ -5537,6 +5537,9 @@ msgstr "Tidak dapat membatalkan penerbitan {title}. Coba lagi."
 msgid "Couldn't unstage the choice for {path}."
 msgstr "Pilihan tersimpan untuk {path} tidak bisa dibatalkan."
 
+msgid "Couldn't update {name} without replacing {path}. Move that file, then update again."
+msgstr "{name} tidak bisa diperbarui tanpa mengganti {path}. Pindahkan file itu, lalu perbarui lagi."
+
 msgid "Couldn't update {name}. Try again."
 msgstr "{name} tidak bisa diperbarui. Coba lagi."
 

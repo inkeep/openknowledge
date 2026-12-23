@@ -5537,6 +5537,9 @@ msgstr "无法取消发布 {title}。请重试。"
 msgid "Couldn't unstage the choice for {path}."
 msgstr "无法取消暂存 {path} 的选择。"
 
+msgid "Couldn't update {name} without replacing {path}. Move that file, then update again."
+msgstr "无法在不替换 {path} 的情况下更新{name}。请先移走该文件，然后再次更新。"
+
 msgid "Couldn't update {name}. Try again."
 msgstr "无法更新{name}。请重试。"
 

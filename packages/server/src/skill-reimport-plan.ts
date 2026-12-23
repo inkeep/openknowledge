@@ -13,6 +13,16 @@ export function withRecordedFolder(
   return folder.kind === 'set' ? { ...rest, subpath: folder.subpath } : rest;
 }
 
+export function priorUpstreamFiles(
+  entry: Pick<SkillLockEntry, 'files' | 'localHash'>,
+  local: { contentHash: string; files: readonly string[] } | null,
+): readonly string[] | undefined {
+  if (entry.files !== undefined) return entry.files;
+  return entry.localHash !== undefined && local?.contentHash === entry.localHash
+    ? [...new Set(local.files)]
+    : undefined;
+}
+
 export function planReimportDiff(input: {
   upstreamHash: string;
   upstreamFiles: readonly string[];
@@ -21,11 +31,7 @@ export function planReimportDiff(input: {
 }): { upToDate: boolean; removedUpstream: string[] } {
   const upstreamPaths = new Set(input.upstreamFiles);
   const localPaths = new Set(input.local?.files ?? []);
-  const priorUpstreamPaths =
-    input.entry.files ??
-    (input.entry.localHash !== undefined && input.local?.contentHash === input.entry.localHash
-      ? [...localPaths]
-      : []);
+  const priorUpstreamPaths = priorUpstreamFiles(input.entry, input.local) ?? [];
   const removedUpstream = priorUpstreamPaths
     .filter((path) => !upstreamPaths.has(path))
     .filter((path) => localPaths.has(path));

@@ -72,10 +72,16 @@ interface Call {
   readonly body: Record<string, unknown>;
 }
 
+const BLOCKING_FILE = '.agents/skills/trip-log/notes/mine.md';
+const BLOCKED_BY_LOCAL_FILE = `Updating would delete or overwrite the local file ${BLOCKING_FILE}. Move it and try again.`;
+const BLOCKED_COPY = `Couldn't update trip-log without replacing ${BLOCKING_FILE}. Move that file, then update again.`;
+
 const rig = {
   calls: [] as Call[],
   upstreamChanged: true,
   updateFails: false,
+  blockedByLocalFile: false,
+  sourceGone: false,
   forbidden: false,
   held: null as Promise<void> | null,
   heldChecks: null as Promise<void> | null,
@@ -115,6 +121,20 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
         data: { reason: 'permission', permission: 'can_edit', retryable: false },
       },
       { status: 403 },
+    );
+  if (rig.blockedByLocalFile && /\/skills\/[^/]+\/(upstream|reimport)$/.test(url.pathname))
+    return Response.json(
+      {
+        code: 'DOCUMENT_ALREADY_EXISTS',
+        message: BLOCKED_BY_LOCAL_FILE,
+        data: { path: BLOCKING_FILE },
+      },
+      { status: 409 },
+    );
+  if (rig.sourceGone && /\/skills\/[^/]+\/upstream$/.test(url.pathname))
+    return Response.json(
+      { code: 'NOT_FOUND', message: 'Could not locate this skill in its source anymore.' },
+      { status: 404 },
     );
   if (/\/skills\/[^/]+\/upstream$/.test(url.pathname))
     return Response.json({
@@ -242,6 +262,8 @@ describe('imported skill updates in a Cloud brain', () => {
     rig.calls = [];
     rig.upstreamChanged = true;
     rig.updateFails = false;
+    rig.blockedByLocalFile = false;
+    rig.sourceGone = false;
     rig.forbidden = false;
     rig.held = null;
     rig.heldChecks = null;
@@ -378,6 +400,48 @@ describe('imported skill updates in a Cloud brain', () => {
     await expect.element(page.getByRole('button', { name: 'Update' })).toBeVisible();
     expect(notice.elements()).toHaveLength(1);
     expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  test('an unedited skill whose update would overwrite a local file keeps Update, which names the file to move', async () => {
+    rig.blockedByLocalFile = true;
+    listing.entries = [imported('trip-log', { modified: false })];
+    renderSkills('trip-log');
+
+    await userEvent.click(await actions().findByRole('button', { name: 'Update' }));
+
+    const notice = page.getByRole('dialog', { name: BLOCKED_COPY });
+    await expect.element(notice).toBeVisible();
+    expect(notice.element()).toHaveAttribute('data-type', 'error');
+    expect(updates('trip-log')).toHaveLength(1);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await expect
+      .element(page.elementLocator(toolbar()).getByRole('button', { name: 'Update' }))
+      .toBeVisible();
+  });
+
+  test('an edited skill whose update would overwrite a local file names the file to move in the dialog', async () => {
+    rig.blockedByLocalFile = true;
+    listing.entries = [imported('trip-log', { modified: true })];
+    renderSkills('trip-log');
+
+    await userEvent.click(await actions().findByRole('button', { name: 'Update' }));
+    const asked = await screen.findByRole('alertdialog');
+    await userEvent.click(within(asked).getByRole('button', { name: 'Take upstream' }));
+
+    expect(await within(asked).findByRole('alert')).toHaveTextContent(BLOCKED_COPY);
+    expect(updates('trip-log')).toHaveLength(1);
+    expect(screen.getByRole('alertdialog')).toBe(asked);
+  });
+
+  test('a skill whose source no longer ships it shows no Update', async () => {
+    rig.sourceGone = true;
+    listing.entries = [imported('trip-log', { modified: true })];
+    const { client } = renderSkills('trip-log');
+
+    expect(await actions().findByRole('button', { name: 'Revert' })).toBeVisible();
+    await waitFor(() => expect(checks('trip-log')).toHaveLength(1));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(actions().queryByRole('button', { name: 'Update' })).toBeNull();
   });
 
   test('a failed Update of an unedited skill still says so after its page actions remount', async () => {

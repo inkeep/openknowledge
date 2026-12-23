@@ -5537,6 +5537,9 @@ msgstr "{title} को अप्रकाशित नहीं किया ज
 msgid "Couldn't unstage the choice for {path}."
 msgstr "{path} का सहेजा गया विकल्प हटाया नहीं जा सका।"
 
+msgid "Couldn't update {name} without replacing {path}. Move that file, then update again."
+msgstr "{path} को बदले बिना {name} अपडेट नहीं की जा सकी। उस फ़ाइल को दूसरी जगह ले जाएँ, फिर दोबारा अपडेट करें।"
+
 msgid "Couldn't update {name}. Try again."
 msgstr "{name} अपडेट नहीं की जा सकी। फिर से कोशिश करें।"
 

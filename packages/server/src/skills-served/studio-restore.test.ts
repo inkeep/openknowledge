@@ -107,6 +107,19 @@ describe('reverting a brain skill to its install version', () => {
     expect(await fs.readFile(`/${FOLDER}/SKILL.md`)).toBe('# Installed without frontmatter\n');
   });
 
+  test('revert removes local additions even when a folder replaces an installed file', async () => {
+    const { store, fs } = await storeOver({
+      [`${FOLDER}/SKILL.md`]: TWO,
+      [`${FOLDER}/scripts/run.sh/mine.md`]: 'Mine',
+      [`${FOLDER}/keep.md`]: 'Local',
+    });
+
+    await revert(store, installed('trip-log'));
+
+    expect(await fs.readFile(`/${FOLDER}/scripts/run.sh`)).toBe('echo installed\n');
+    expect(await fs.exists(`/${FOLDER}/keep.md`)).toBe(false);
+  });
+
   test('a binary file the brain cannot store refuses the revert in revert terms before anything changes', async () => {
     const { store, fs, summaries } = await storeOver({ [`${FOLDER}/SKILL.md`]: TWO });
 

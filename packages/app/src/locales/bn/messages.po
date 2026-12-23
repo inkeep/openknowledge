@@ -5537,6 +5537,9 @@ msgstr "{title}-এর প্রকাশ বাতিল করা যায়
 msgid "Couldn't unstage the choice for {path}."
 msgstr "{path}-এর রাখা পছন্দ সরানো যায়নি।"
 
+msgid "Couldn't update {name} without replacing {path}. Move that file, then update again."
+msgstr "{path} প্রতিস্থাপন না করে {name} হালনাগাদ করা যায়নি। ফাইলটি অন্য জায়গায় সরান, তারপর আবার হালনাগাদ করুন।"
+
 msgid "Couldn't update {name}. Try again."
 msgstr "{name} হালনাগাদ করা যায়নি। আবার চেষ্টা করুন।"
 

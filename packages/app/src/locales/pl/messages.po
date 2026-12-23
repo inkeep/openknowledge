@@ -5537,6 +5537,9 @@ msgstr "Nie udało się cofnąć publikacji {title}. Spróbuj ponownie."
 msgid "Couldn't unstage the choice for {path}."
 msgstr "Nie udało się wycofać zapisanego wyboru dla {path}."
 
+msgid "Couldn't update {name} without replacing {path}. Move that file, then update again."
+msgstr "Nie udało się zaktualizować {name} bez zastąpienia {path}. Przenieś ten plik, a potem zaktualizuj ponownie."
+
 msgid "Couldn't update {name}. Try again."
 msgstr "Nie udało się zaktualizować {name}. Spróbuj ponownie."
 
