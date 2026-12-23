@@ -31,7 +31,7 @@ const legalLinks = [
 export function SiteFooter() {
   return (
     <footer className="relative space-y-16 overflow-hidden px-6 py-10">
-      <div className="container relative z-10 mx-auto mt-8 grid grid-cols-1 items-center gap-6 min-[24rem]:grid-cols-[auto_auto] min-[24rem]:justify-between sm:grid-cols-3 sm:justify-normal">
+      <div className="container px-4 2xl:max-w-[1400px] relative z-10 mx-auto mt-8 grid grid-cols-1 items-center gap-6 min-[24rem]:grid-cols-[auto_auto] min-[24rem]:justify-between sm:grid-cols-3 sm:justify-normal">
         <div className="flex items-center justify-center gap-5 min-[24rem]:justify-start">
           {socialLinks.map(({ href, label, Icon }) => (
             <a
@@ -40,7 +40,7 @@ export function SiteFooter() {
               target="_blank"
               rel="noreferrer"
               aria-label={label}
-              className="rounded-sm text-slide-muted/60 outline-none transition-colors hover:text-slide-text focus-visible:ring-2 focus-visible:ring-slide-accent focus-visible:ring-offset-2"
+              className="rounded-sm text-slide-muted outline-none transition-colors hover:text-slide-text focus-visible:ring-2 focus-visible:ring-slide-accent focus-visible:ring-offset-2"
             >
               <Icon className="size-5" />
             </a>
@@ -51,7 +51,7 @@ export function SiteFooter() {
           target="_blank"
           rel="noreferrer"
           aria-label="Made by Inkeep"
-          className="order-first flex items-center gap-1.5 justify-self-center rounded-sm text-sm font-medium text-slide-muted/60 outline-none transition-colors min-[24rem]:col-span-2 sm:order-0 sm:col-span-1 hover:text-slide-text focus-visible:ring-2 focus-visible:ring-slide-accent focus-visible:ring-offset-2"
+          className="order-first flex items-center gap-1.5 justify-self-center rounded-sm text-sm font-medium text-slide-muted outline-none transition-colors min-[24rem]:col-span-2 sm:order-0 sm:col-span-1 hover:text-slide-text focus-visible:ring-2 focus-visible:ring-slide-accent focus-visible:ring-offset-2"
         >
           <span>Made by</span>
           <InkeepLogo className="w-20" />

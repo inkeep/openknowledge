@@ -1,4 +1,4 @@
-import { DocsPage, DocsTitle } from 'fumadocs-ui/page';
+import { DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page';
 import type { Metadata } from 'next';
 import { ChangelogTimeline } from '@/components/changelog-timeline';
 import { EMPTY_TIMELINE, getChangelogSource } from '@/lib/changelog-source';
@@ -40,9 +40,9 @@ export default async function ChangelogPage() {
   return (
     <DocsPage
       toc={toc}
-      container={{ className: toc.length > 0 ? 'xl:on-root:[--fd-toc-width:286px]' : undefined }}
-      tableOfContent={{ style: 'clerk' }}
-      article={{ className: 'pb-12' }}
+      data-ok-toc={toc.length > 0 ? '' : undefined}
+      tableOfContent={{ enabled: toc.length > 0, style: 'clerk' }}
+      className="pb-12"
     >
       <DocsTitle>{PAGE_TITLE}</DocsTitle>
       {ISOLATED ? <p>{EMPTY_TIMELINE}</p> : <ChangelogTimeline releases={releases} />}

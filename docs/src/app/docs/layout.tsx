@@ -18,10 +18,7 @@ export default async function Layout({ children }: LayoutProps<'/docs'>) {
   return (
     <DocsProvider>
       <DocsLayout
-        containerProps={{
-          className:
-            'mt-(--fd-banner-height) on-root:scroll-pt-(--fd-banner-height) on-root:[--fd-banner-height:4.25rem] min-[27rem]:on-root:[--fd-banner-height:3.25rem] min-[50rem]:on-root:[--fd-banner-height:2.5rem]',
-        }}
+        containerProps={{ className: 'mt-(--fd-banner-height)' }}
         tree={source.pageTree}
         sidebar={{
           banner: ISOLATED ? (
@@ -36,6 +33,8 @@ export default async function Layout({ children }: LayoutProps<'/docs'>) {
         {...baseOptions({ wordmarkClassName: 'h-7 w-auto text-(--slide-text)' })}
       >
         <Banner
+          role="region"
+          aria-label="Site notice"
           changeLayout={false}
           height="var(--fd-banner-height)"
           className="fixed left-0 right-(--removed-body-scroll-bar-size,0) z-30 border-b text-fd-foreground"

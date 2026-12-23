@@ -19,8 +19,7 @@
       }
     ],
     "paths": {
-      "@/.source": ["./.source"],
-      "@/.source/*": ["./.source/*"],
+      "docs-collection": ["./src/lib/docs-collection.ts"],
       "@/*": ["./src/*"]
     }
   },
@@ -28,7 +27,6 @@
     "next-env.d.ts",
     "**/*.ts",
     "**/*.tsx",
-    ".source/**/*.ts",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],

@@ -50,7 +50,7 @@ export default async function LegacySharePage({ params }: LegacySharePageProps) 
       <DotTexture variant="right" className="top-0 right-0 w-60 sm:w-[42.5rem]" />
       <DotTexture variant="left" className="bottom-0 left-0 w-40 sm:w-72 lg:w-[32.1875rem]" />
       <header className="relative z-10 px-6">
-        <div className="container mx-auto flex pt-8 md:pt-10">
+        <div className="container px-4 2xl:max-w-[1400px] mx-auto flex pt-8 md:pt-10">
           <a
             href="/"
             aria-label="OpenKnowledge home"
@@ -95,7 +95,7 @@ function UpgradeCopy({ file }: { file: SharedGitHubFile | null }) {
           </svg>
         </span>
       </h1>
-      <p className="mt-5 max-w-[28rem] text-pretty text-[clamp(1.0625rem,1.5vw,1.25rem)] leading-normal text-slide-muted">
+      <p className="mt-5 max-w-[28rem] text-pretty text-[clamp(1.0625rem,1.5vw,1.25rem)] leading-normal text-slide-text">
         {noticeFor(file)}
       </p>
       <div className="mt-9 flex flex-wrap items-center gap-x-7 gap-y-5">

@@ -1,23 +1,12 @@
-import { loader, type PageTreeTransformer, type Source } from 'fumadocs-core/source';
+import { docs } from 'docs-collection';
+import { loader } from 'fumadocs-core/source';
 import { icons } from 'lucide-react';
 import { createElement } from 'react';
 import { type BrandIconName, brandIcons } from '@/components/icons/brand';
 import { withSidebarTitle } from '@/lib/sidebar-title';
-import { docs } from '../../.source/server';
 
 const docsSource = docs.toFumadocsSource();
-
-type DocsSourceConfig = typeof docsSource extends Source<infer Config> ? Config : never;
-
-const sidebarTitleTransformer: PageTreeTransformer<DocsSourceConfig> = {
-  file(node, filePath) {
-    if (!filePath) return node;
-    const file = this.storage.read(filePath);
-    if (file?.format !== 'page') return node;
-    const sidebarTitle = file.data.sidebarTitle?.trim();
-    return sidebarTitle ? withSidebarTitle(node, sidebarTitle) : node;
-  },
-};
+docsSource.files.sort((a, b) => a.path.split('/').length - b.path.split('/').length);
 
 export const source = loader({
   baseUrl: '/docs',
@@ -41,6 +30,16 @@ export const source = loader({
     throw new Error(`Unknown icon "${iconName}"`);
   },
   pageTree: {
-    transformers: [sidebarTitleTransformer],
+    transformers: [
+      {
+        file(node, filePath) {
+          if (!filePath) return node;
+          const file = this.storage.read(filePath);
+          if (file?.format !== 'page') return node;
+          const sidebarTitle = file.data.sidebarTitle?.trim();
+          return sidebarTitle ? withSidebarTitle(node, sidebarTitle) : node;
+        },
+      },
+    ],
   },
 });

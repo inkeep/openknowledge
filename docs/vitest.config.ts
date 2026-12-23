@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { okVitestBase } from '../test-support/vitest.base.ts';
+import { collectionPath } from './collection-path.ts';
 
 const docsRoot = fileURLToPath(new URL('.', import.meta.url));
 
@@ -20,7 +21,10 @@ export default defineConfig({
   resolve: {
     ...okVitestBase.resolve,
     alias: [
-      { find: /^@\/\.source(?=$|\/)/, replacement: `${docsRoot}.source` },
+      {
+        find: /^docs-collection$/,
+        replacement: fileURLToPath(new URL(collectionPath, import.meta.url)),
+      },
       { find: /^@\//, replacement: `${docsRoot}src/` },
     ],
   },

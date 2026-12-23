@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { focusOpener } from './search-focus';
+import { focusOpener, manageDialogFocus, searchTrigger } from './search-focus';
 
 class LegacyElement {
   shadowRoot = null;
@@ -55,4 +55,23 @@ test('an opener with no rendered box falls back to Ask AI in a browser without c
   focusOpener(hidden as unknown as HTMLElement, ask as unknown as HTMLButtonElement);
 
   expect(page.activeElement).toBe(ask);
+});
+
+test('search triggers report expanded only while the dialog is open', () => {
+  const attributes = new Map([['aria-expanded', 'false']]);
+  const trigger = {
+    setAttribute: (name: string, value: string) => attributes.set(name, value),
+  };
+  vi.stubGlobal('document', {
+    querySelectorAll: (selector: string) => (selector === searchTrigger ? [trigger] : []),
+  });
+  vi.stubGlobal('window', new EventTarget());
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+
+  const close = manageDialogFocus();
+  expect(attributes.get('aria-expanded')).toBe('true');
+
+  close();
+  expect(attributes.get('aria-expanded')).toBe('false');
 });

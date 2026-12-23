@@ -70,7 +70,7 @@ export function UpgradeHero({ copy }: { copy: ReactNode }) {
       onPointerMove={handlePointerMove}
       onPointerLeave={() => moveYouBy(0, 0)}
     >
-      <div className="container mx-auto grid grid-cols-[repeat(auto-fit,minmax(min(100%,26rem),1fr))] items-center gap-[clamp(2.5rem,5vw,4rem)]">
+      <div className="container px-4 2xl:max-w-[1400px] mx-auto grid grid-cols-[repeat(auto-fit,minmax(min(100%,26rem),1fr))] items-center gap-[clamp(2.5rem,5vw,4rem)]">
         <div>{copy}</div>
         <div className={styles.stage} aria-hidden="true">
           <span

@@ -7,14 +7,13 @@ import {
   focusedElement,
   focusOpener,
   isComposing,
-  keepSidebarToggleFocus,
   manageDialogFocus,
   searchTrigger,
 } from './search-focus';
 import { initialSearch, searchIntent } from './search-intent';
 
 const launcherClassName =
-  'fixed right-[calc(24px+var(--removed-body-scroll-bar-size,0px))] bottom-6 z-50 text-base/6 font-medium [font-family:var(--font-inter),var(--font-dm-sans),system-ui,sans-serif] [&~main>div:has(>button[data-collapsed="false"])]:invisible [&~main>aside[data-collapsed="true"][class~="opacity-0"]>*]:invisible';
+  'fixed right-[calc(24px+var(--removed-body-scroll-bar-size,0px))] bottom-6 z-50 text-base/6 font-medium [font-family:var(--font-inter),var(--font-dm-sans),system-ui,sans-serif]';
 
 const askButtonClassName =
   'flex cursor-pointer touch-manipulation items-center gap-2 rounded-full border border-[#69a3ff] bg-[#d5e5ff] px-[18px] py-3 text-[#231f20] backdrop-blur-[10px] shadow-[5px_6px_18px_rgb(157_194_255/20%),0_8px_32px_rgb(0_0_0/8%)] dark:border-transparent dark:bg-[#3a3a3a] dark:text-white dark:shadow-none [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#c9dbff] [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-[6px_8px_22px_rgb(157_194_255/24%),0_10px_36px_rgb(0_0_0/10%)] [@media(hover:hover)_and_(pointer:fine)]:dark:hover:bg-[#484848] [@media(hover:hover)_and_(pointer:fine)]:dark:hover:shadow-none [@media(hover:hover)_and_(pointer:fine)]:motion-safe:transition-transform [@media(hover:hover)_and_(pointer:fine)]:motion-safe:duration-200 [@media(hover:hover)_and_(pointer:fine)]:motion-safe:ease-[ease] [@media(hover:hover)_and_(pointer:fine)]:motion-safe:hover:-translate-y-px [@media(hover:hover)_and_(pointer:fine)]:motion-safe:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--slide-accent-strong) forced-colors:focus-visible:outline-[Highlight]';
@@ -55,7 +54,6 @@ export function listenForSearchTriggers() {
   document.addEventListener('pointerenter', warmSearch, capture);
   document.addEventListener('focus', warmSearch, capture);
   document.addEventListener('click', focusTrigger, capture);
-  document.addEventListener('click', keepSidebarToggleFocus, { signal });
   return () => controller.abort();
 }
 
@@ -69,33 +67,28 @@ export function SearchDialog({ open, onOpenChange }: SharedProps) {
     initialSearch,
   );
 
-  const providerChanged = useEffectEvent((isOpen: boolean) => {
-    if (isOpen) {
-      dispatch({
-        type: 'activate',
-        request: { mode: 'search', pathname, opener: focusedElement() },
-      });
-    } else if (request?.mode === 'search' && phase !== 'error') {
-      dispatch({ type: 'dismiss', request });
-    }
+  const activateSearch = useEffectEvent(() => {
+    dispatch({
+      type: 'activate',
+      request: { mode: 'search', pathname, opener: focusedElement() },
+    });
+    onOpenChange(false);
   });
 
   useLayoutEffect(listenForSearchTriggers, []);
 
   useLayoutEffect(() => {
-    providerChanged(open);
+    if (open) activateSearch();
   }, [open]);
 
   useLayoutEffect(() => {
     if (!request) return;
     if (request.pathname !== pathname) {
       dispatch({ type: 'cancel' });
-      onOpenChange(false);
       return;
     }
     if (phase === 'open') return manageDialogFocus();
     if (phase === 'returning') {
-      onOpenChange(false);
       return afterDialogTeardown(() => {
         if (!focusedElement() && document.hasFocus() && location.pathname === pathname) {
           focusOpener(request.opener, ask.current);
@@ -112,7 +105,6 @@ export function SearchDialog({ open, onOpenChange }: SharedProps) {
     function cancel() {
       controller.abort();
       dispatch({ type: 'cancel' });
-      onOpenChange(false);
     }
     const outside = (event: Event) => {
       const target = event.target;
@@ -151,12 +143,11 @@ export function SearchDialog({ open, onOpenChange }: SharedProps) {
           dispatch({ type: 'ready', request });
         } else {
           dispatch({ type: 'failed', request });
-          onOpenChange(false);
         }
       });
     }
     return () => controller.abort();
-  }, [request, phase, pathname, onOpenChange]);
+  }, [request, phase, pathname]);
 
   const label = request?.mode === 'chat' ? 'Ask AI' : 'search';
   const active = phase === 'open' && request.pathname === pathname ? request : null;
@@ -175,7 +166,6 @@ export function SearchDialog({ open, onOpenChange }: SharedProps) {
           onFocus={warmWidget}
           onClick={(event) => {
             event.currentTarget.focus({ preventScroll: true });
-            onOpenChange(false);
             dispatch({
               type: 'activate',
               request: { mode: 'chat', pathname, opener: event.currentTarget },
@@ -199,7 +189,6 @@ export function SearchDialog({ open, onOpenChange }: SharedProps) {
                 onClick={() => {
                   focusOpener(request.opener, ask.current);
                   dispatch({ type: 'retry', opener: focusedElement() });
-                  onOpenChange(request.mode === 'search');
                 }}
               >
                 Retry

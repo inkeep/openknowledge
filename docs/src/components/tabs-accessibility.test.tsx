@@ -15,12 +15,15 @@ test('each tab controls its own labelled panel and keeps its deep link', () => {
   expect.assert(panels);
   expect(triggers).toHaveLength(2);
   expect(panels).toHaveLength(2);
+  expect(html).toContain('Desktop instructions');
+  expect(html).toContain('Web instructions');
 
   for (const [index, anchor] of ['ok-install-desktop-app', 'browser'].entries()) {
     const triggerId = triggers[index].match(/ id="([^"]+)"/);
     const panelId = panels[index].match(/ id="([^"]+)"/);
     expect.assert(triggerId);
     expect.assert(panelId);
+    expect(triggerId[1]).toBe(`${anchor}-tab`);
     expect(triggers[index]).toContain(`aria-controls="${panelId[1]}"`);
     expect(panels[index]).toContain(`aria-labelledby="${triggerId[1]}"`);
     expect(panelId[1]).toBe(anchor);

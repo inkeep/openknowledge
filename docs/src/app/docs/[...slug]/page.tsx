@@ -1,5 +1,5 @@
+import { DocsBody, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page';
 import { createRelativeLink } from 'fumadocs-ui/mdx';
-import { DocsBody, DocsPage, DocsTitle } from 'fumadocs-ui/page';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { regexes } from 'zod/v4/core';
@@ -29,7 +29,7 @@ export default async function Page(props: PageProps<'/docs/[...slug]'>) {
     <DocsPage
       toc={page.data.toc}
       full={page.data.full}
-      container={page.data.full ? undefined : { className: 'xl:on-root:[--fd-toc-width:286px]' }}
+      data-ok-toc={page.data.full ? undefined : ''}
       tableOfContent={{
         footer: ISOLATED ? null : (
           <ProductUpdatesForm
@@ -38,8 +38,8 @@ export default async function Page(props: PageProps<'/docs/[...slug]'>) {
           />
         ),
       }}
-      footer={hideFooter ? { enabled: false } : { component: <PreviousNextLinks url={page.url} /> }}
-      article={hideFooter ? { className: 'pb-12' } : undefined}
+      footer={{ enabled: false }}
+      className={hideFooter ? 'pb-12' : undefined}
     >
       <div className="flex items-start justify-between gap-4">
         <DocsTitle>{page.data.title}</DocsTitle>
@@ -56,6 +56,7 @@ export default async function Page(props: PageProps<'/docs/[...slug]'>) {
           })}
         />
       </DocsBody>
+      {!hideFooter && <PreviousNextLinks url={page.url} />}
     </DocsPage>
   );
 }

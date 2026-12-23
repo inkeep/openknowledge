@@ -1,4 +1,4 @@
-import { DocsBody, DocsDescription, DocsPage, DocsTitle } from 'fumadocs-ui/page';
+import { DocsBody, DocsDescription, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page';
 import { ArrowLeft } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -55,7 +55,7 @@ export default async function ReleasePage(props: PageProps<'/docs/changelog/[tag
   const date = formatReleaseDate(release.publishedAt);
 
   return (
-    <DocsPage article={{ className: 'pb-12' }}>
+    <DocsPage className="pb-12" tableOfContent={{ enabled: false }}>
       <Link
         href={CHANGELOG_ROUTE}
         className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-fd-muted-foreground no-underline transition-colors hover:text-fd-primary"

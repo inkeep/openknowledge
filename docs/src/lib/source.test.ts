@@ -2,7 +2,7 @@ import { flattenTree } from 'fumadocs-core/page-tree';
 import { describe, expect, test, vi } from 'vitest';
 import type { DocsPageTreeItem } from './sidebar-title.ts';
 
-vi.doMock('../../.source/server', () => ({
+vi.doMock('docs-collection', () => ({
   docs: {
     toFumadocsSource: () => ({
       files: [

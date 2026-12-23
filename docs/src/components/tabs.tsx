@@ -8,9 +8,7 @@ import {
   type TabsProps,
   TabsTrigger,
 } from 'fumadocs-ui/components/tabs';
-import { Tabs as TabsRoot } from 'fumadocs-ui/components/tabs.unstyled';
-import { Children, isValidElement, useState } from 'react';
-import { cn } from '../lib/utils';
+import { Children, isValidElement } from 'react';
 
 export { Tab } from 'fumadocs-ui/components/tabs';
 
@@ -49,7 +47,6 @@ function LinkedTabs({
   label,
   defaultIndex = 0,
   defaultValue,
-  className,
   ...rest
 }: TabsProps & { items: string[] }) {
   const panels = Children.toArray(children).filter(isValidElement<TabProps>);
@@ -59,33 +56,33 @@ function LinkedTabs({
     const value = (props.value ?? item).toLowerCase().replace(/\s/, '-');
     return { item, id, value, props };
   });
-  const [selected, setSelected] = useState(defaultValue ?? tabs[defaultIndex].value);
 
   return (
-    <TabsRoot
+    <FumadocsTabs
       {...rest}
       groupId={groupId}
       updateAnchor={updateAnchor}
-      className={cn(
-        'my-4 flex flex-col overflow-hidden rounded-xl border bg-fd-secondary',
-        className,
-      )}
-      value={selected}
-      onValueChange={(value) => {
-        if (tabs.some((tab) => tab.value === value)) setSelected(value);
-      }}
+      defaultValue={defaultValue ?? tabs[defaultIndex].value}
     >
-      <TabsList>
+      <TabsList activateOnFocus>
         {label && <span className="my-auto me-auto text-sm font-medium">{label}</span>}
         {tabs.map(({ id, value, item }) => (
-          <TabsTrigger key={id} value={value} aria-controls={id}>
+          <TabsTrigger key={id} id={`${id}-tab`} value={value} aria-controls={id}>
             {item}
           </TabsTrigger>
         ))}
       </TabsList>
       {tabs.map(({ id, value, props }) => (
-        <TabsContent key={id} {...props} id={id} value={value} />
+        <TabsContent
+          key={id}
+          {...props}
+          id={id}
+          value={value}
+          keepMounted
+          aria-labelledby={`${id}-tab`}
+          render={(panel) => <div {...panel} id={id} />}
+        />
       ))}
-    </TabsRoot>
+    </FumadocsTabs>
   );
 }

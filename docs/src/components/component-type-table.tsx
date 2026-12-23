@@ -1,4 +1,4 @@
-import { Markdown } from 'fumadocs-core/content';
+import { Markdown } from 'fumadocs-core/content/md';
 import { TypeTable } from 'fumadocs-ui/components/type-table';
 import { componentPropRows } from '@/lib/component-type-table';
 

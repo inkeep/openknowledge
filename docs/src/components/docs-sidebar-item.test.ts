@@ -3,12 +3,9 @@
 import { FrameworkProvider } from 'fumadocs-core/framework';
 import type * as PageTree from 'fumadocs-core/page-tree';
 import { flattenTree } from 'fumadocs-core/page-tree';
-import {
-  Sidebar,
-  type SidebarComponents,
-  SidebarPageTree,
-} from 'fumadocs-ui/components/layout/sidebar';
-import { TreeContextProvider } from 'fumadocs-ui/contexts/tree';
+import { SidebarProvider } from 'fumadocs-ui/components/sidebar/base';
+import type { SidebarPageTreeComponents } from 'fumadocs-ui/components/sidebar/page-tree';
+import { DocsLayout } from 'fumadocs-ui/layouts/docs';
 import { CodeXml } from 'lucide-react';
 import { act, createElement, type FC, Fragment, type ReactElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -17,7 +14,7 @@ import type { DocsPageTreeItem } from '../lib/sidebar-title.ts';
 import { DocsSidebarItem } from './docs-sidebar-item.tsx';
 import { DocsSidebarSeparator } from './docs-sidebar-separator.tsx';
 
-vi.doMock('../../.source/server', () => ({
+vi.doMock('docs-collection', () => ({
   docs: {
     toFumadocsSource: () => ({
       files: [
@@ -55,7 +52,7 @@ const { default: Layout } = await import('../app/docs/layout.tsx');
 
 const provider = await Layout({ children: null } as never);
 const layout = provider.props.children as ReactElement<{
-  sidebar?: { components?: Partial<SidebarComponents> };
+  sidebar?: { components?: Partial<SidebarPageTreeComponents> };
 }>;
 const sidebarComponents = layout.props.sidebar?.components;
 const LayoutItem = sidebarComponents?.Item;
@@ -99,7 +96,7 @@ describe('docs sidebar item', () => {
   });
 
   const render = (children: ReactNode, pathname: string) =>
-    act(() => {
+    act(async () => {
       root.render(
         createElement(
           FrameworkProvider,
@@ -115,21 +112,21 @@ describe('docs sidebar item', () => {
 
   const renderTree = (pathname: string) =>
     render(
-      createElement(
-        TreeContextProvider,
-        { tree: source.pageTree },
-        createElement(Sidebar, {
-          Content: createElement(SidebarPageTree, { components: sidebarComponents }),
-        }),
-      ),
+      createElement(DocsLayout, {
+        tree: source.pageTree,
+        sidebar: { components: sidebarComponents },
+        nav: { enabled: false },
+      }),
       pathname,
     );
 
   const renderItem = (item: PageTree.Item, pathname = item.url) =>
     render(
-      createElement(Sidebar, {
-        Content: createElement(LayoutItem as FC<{ item: PageTree.Item }>, { item }),
-      }),
+      createElement(
+        SidebarProvider,
+        null,
+        createElement(LayoutItem as FC<{ item: PageTree.Item }>, { item }),
+      ),
       pathname,
     );
 
@@ -146,55 +143,59 @@ describe('docs sidebar item', () => {
     expect(LayoutSeparator).toBe(DocsSidebarSeparator);
   });
 
-  test('a page with sidebarTitle renders the short label without renaming the tree node', () => {
+  test('a page with sidebarTitle renders the short label without renaming the tree node', async () => {
     expect(overrideItem?.name).toBe('Entity vault (GBrain-compatible) workflow');
-    renderTree('/docs/workflows/entity-vault');
+    await renderTree('/docs/workflows/entity-vault/');
     const anchor = anchorByHref('/docs/workflows/entity-vault');
     expect(anchor.textContent).toBe('Entity vault (GBrain)');
+    expect(anchor.getAttribute('aria-current')).toBe('page');
   });
 
-  test('an active page forwards its configured icon', () => {
+  test('an active page forwards its configured icon', async () => {
     const item = overrideItem as PageTree.Item;
-    renderItem({ ...item, icon: undefined });
+    await renderItem({ ...item, icon: undefined });
     expect(anchorByHref(item.url).querySelector('svg')).toBeNull();
-    renderItem(item);
-    expect(anchorByHref(item.url).querySelector('svg')).not.toBeNull();
+    await renderTree(item.url);
+    const anchor = anchorByHref(item.url);
+    expect(anchor.getAttribute('aria-current')).toBe('page');
+    expect(anchor.querySelector('svg')).not.toBeNull();
   });
 
-  test('a page without sidebarTitle renders its title', () => {
-    renderTree('/docs/workflows/entity-vault');
+  test('a page without sidebarTitle renders its title', async () => {
+    await renderTree('/docs/workflows/entity-vault');
     const anchor = anchorByHref('/docs/workflows/plain-notes');
     expect(anchor.textContent).toBe('Plain notes');
+    expect(anchor.hasAttribute('aria-current')).toBe(false);
     expect(anchor.querySelector('svg')).toBeNull();
   });
 
-  test('an empty sidebarTitle falls back to the title at render', () => {
+  test('an empty sidebarTitle falls back to the title at render', async () => {
     const blank: DocsPageTreeItem = { ...(fallbackItem as PageTree.Item), sidebarTitle: '' };
-    renderItem(blank);
+    await renderItem(blank);
     expect(anchorByHref('/docs/workflows/plain-notes').textContent).toBe('Plain notes');
   });
 
-  test('a whitespace-only sidebarTitle falls back to the title at render', () => {
+  test('a whitespace-only sidebarTitle falls back to the title at render', async () => {
     const blank: DocsPageTreeItem = { ...(fallbackItem as PageTree.Item), sidebarTitle: '   ' };
-    renderItem(blank);
+    await renderItem(blank);
     expect(anchorByHref('/docs/workflows/plain-notes').textContent).toBe('Plain notes');
   });
 
-  test('an external item keeps its href and the default external-link icon', () => {
+  test('an external item keeps its href and the default external-link icon', async () => {
     const base = {
       ...(fallbackItem as PageTree.Item),
       icon: undefined,
       name: 'External guide',
       url: 'https://example.com/guide',
     };
-    renderItem({ ...base, external: false });
+    await renderItem({ ...base, external: false });
     expect(anchorByHref(base.url).querySelector('svg')).toBeNull();
-    renderItem({ ...base, external: true });
+    await renderItem({ ...base, external: true });
     const external = anchorByHref(base.url);
     expect(external.querySelectorAll('svg')).toHaveLength(1);
     expect(external.textContent).toBe('External guide (opens in a new tab)');
 
-    renderItem({
+    await renderItem({
       ...base,
       external: true,
       name: 'Hosted API',

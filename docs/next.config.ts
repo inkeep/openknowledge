@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { withMicrofrontends } from '@vercel/microfrontends/next/config';
 import { createMDX } from 'fumadocs-mdx/next';
 import type { NextConfig } from 'next';
+import { collectionPath } from './collection-path';
 import { MARKDOWN_TWIN_SUFFIXES, markdownRewrites } from './src/lib/markdown-routes';
 
 const RENAMED_PAGES = [
@@ -44,6 +45,7 @@ const nextConfig: NextConfig = {
     panicThreshold: 'all_errors',
   },
   turbopack: {
+    resolveAlias: { 'docs-collection': collectionPath },
     root: fileURLToPath(new URL('..', import.meta.url)),
   },
   experimental: {

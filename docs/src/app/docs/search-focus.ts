@@ -32,24 +32,6 @@ export function focusOpener(opener: HTMLElement | null, ask: HTMLButtonElement |
   }
 }
 
-const sidebarToggle = 'button[data-collapsed]';
-
-export function keepSidebarToggleFocus(event: MouseEvent) {
-  if (!(event.target instanceof Element)) return;
-  const toggle = event.target.closest<HTMLButtonElement>(sidebarToggle);
-  if (!toggle) return;
-  requestAnimationFrame(() => {
-    const focus = focusedElement();
-    if ((focus && focus !== toggle) || isRendered(toggle, { checkVisibilityCSS: true })) return;
-    for (const other of document.querySelectorAll<HTMLButtonElement>(sidebarToggle)) {
-      if (other !== toggle && isRendered(other, { checkVisibilityCSS: true })) {
-        other.focus({ preventScroll: true });
-        return;
-      }
-    }
-  });
-}
-
 function widgetDialog() {
   for (const host of document.querySelectorAll('inkeep-portal > [id^="inkeep-shadow"]')) {
     const dialog = host.shadowRoot?.querySelector<HTMLElement>('[role="dialog"]');
@@ -70,6 +52,8 @@ function protectComposition(event: KeyboardEvent) {
 }
 
 export function manageDialogFocus() {
+  const triggers = document.querySelectorAll(searchTrigger);
+  for (const trigger of triggers) trigger.setAttribute('aria-expanded', 'true');
   window.addEventListener('keydown', protectComposition, true);
   const frame = requestAnimationFrame(() => {
     const dialog = widgetDialog();
@@ -88,6 +72,7 @@ export function manageDialogFocus() {
     }
   });
   return () => {
+    for (const trigger of triggers) trigger.setAttribute('aria-expanded', 'false');
     window.removeEventListener('keydown', protectComposition, true);
     cancelAnimationFrame(frame);
   };

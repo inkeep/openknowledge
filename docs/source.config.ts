@@ -1,25 +1,15 @@
 import path from 'node:path';
 import { remarkMdxMermaid } from 'fumadocs-core/mdx-plugins';
-import { defineConfig, defineDocs, frontmatterSchema } from 'fumadocs-mdx/config';
-import { remarkAutoTypeTable } from 'fumadocs-typescript';
-import { mdxSnippet } from 'remark-mdx-snippets';
-import { z } from 'zod';
+import { defineConfig, remarkInclude } from 'fumadocs-mdx/config';
+import type { Root } from 'mdast';
+import type { MdxJsxFlowElement } from 'mdast-util-mdx';
+import type { Plugin } from 'unified';
+import { visit } from 'unist-util-visit';
 import {
   isHtmlPreview,
   type PreviewNode,
   reviewedHtmlPreviewProps,
 } from './src/lib/html-preview-catalogue';
-
-export const docs = defineDocs({
-  dir: process.env.OK_DOCS_BUILD_PROFILE ? '.isolated-content' : 'content',
-  docs: {
-    schema: frontmatterSchema.extend({
-      sidebarTitle: z.string().optional(),
-      keywords: z.string().optional(),
-      footer: z.boolean().optional(),
-    }),
-  },
-});
 
 function remarkHtmlPreview() {
   return (tree: unknown, file: { path?: string }) => {
@@ -49,14 +39,27 @@ function remarkHtmlPreview() {
   };
 }
 
+const remarkSnippets: Plugin<[], Root> = function () {
+  const include = remarkInclude.call(this);
+  return (...args) => {
+    const [tree] = args;
+    visit(tree, 'mdxJsxFlowElement', (node: MdxJsxFlowElement) => {
+      if (node.name !== 'Snippet') return;
+      const source = node.attributes.find((attr) => 'name' in attr && attr.name === 'file');
+      if (typeof source?.value !== 'string')
+        throw new Error('Snippet requires a literal file name');
+      node.name = 'include';
+      node.attributes = [];
+      const value = path.resolve('_snippets', source.value);
+      node.children = [{ type: 'paragraph', children: [{ type: 'text', value }] }];
+    });
+    return include(...args);
+  };
+};
+
 export default defineConfig({
   mdxOptions: {
-    remarkPlugins: [
-      remarkHtmlPreview,
-      remarkAutoTypeTable,
-      remarkMdxMermaid,
-      [mdxSnippet, { snippetsDir: path.resolve(process.cwd(), '_snippets') }],
-    ],
+    remarkPlugins: [remarkHtmlPreview, remarkMdxMermaid, remarkSnippets],
     rehypeCodeOptions: {
       inline: 'tailing-curly-colon',
       themes: {

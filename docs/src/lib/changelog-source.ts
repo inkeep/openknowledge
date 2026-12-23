@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import { loader, type MetaData, type Source } from 'fumadocs-core/source';
+import { loader, type MetaData, type StaticSource } from 'fumadocs-core/source';
 import { PHASE_PRODUCTION_BUILD } from 'next/constants';
 import { loadStableReleases, type Release, releaseSchema } from '@/lib/releases';
 import { CHANGELOG_TIMELINE_LIMIT, ISOLATED } from '@/lib/site';
@@ -82,7 +82,7 @@ async function buildChangelogSource() {
 
 export function buildChangelogSourceFiles(
   releases: Release[],
-): Source<{ pageData: ChangelogPageData; metaData: MetaData }> {
+): StaticSource<{ pageData: ChangelogPageData; metaData: MetaData }> {
   return {
     files: [
       {

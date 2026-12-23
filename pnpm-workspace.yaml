@@ -21,9 +21,6 @@ packageExtensions:
     dependencies:
       prosemirror-gapcursor: '^1.4.1'
       prosemirror-transform: '^1.6.0'
-  '@hookform/resolvers@5':
-    peerDependencies:
-      zod: '^4.5.4'
 
 engineStrict: true
 
@@ -103,9 +100,10 @@ overrides:
   #                       the entry keeps a future 0.34 consumer off 0.34.5.
   #                       0.35.0 is breaking: retuned lossy AVIF defaults, new
   #                       limitInputChannels default, removed install script)
-  #   esbuild@0.27 -> 0.28 (0.27.7 is the final 0.27.x; consumer fumadocs-mdx
-  #                       declares ^0.27.0. Gates the docs build, so a real
-  #                       incompatibility fails loudly)
+  #   esbuild@0.27 -> 0.28 (0.27.7 is the final 0.27.x. Nothing resolves 0.27
+  #                       today; the entry keeps vite's optional
+  #                       `^0.27.0 || ^0.28.0` peer and any future consumer
+  #                       off 0.27.7)
   #   katex@0.16 -> 0.18 (no 0.16.x release has the fix; consumers mermaid,
   #                       micromark-extension-math and rehype-katex declare
   #                       ^0.16. Exact, matching the workspace's direct
