@@ -32,7 +32,7 @@ let presented: {
   file: PresentedFileState;
 } | null = null;
 const listeners = new Set<() => void>();
-function subscribe(listener: () => void) {
+export function subscribePresentedBrainAccess(listener: () => void) {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -47,14 +47,14 @@ export function presentedBrainAccessAt(brainPath: string): BrainAccessClassifica
 export function usePresentedBrainAccessAt(
   brainPath: string | null,
 ): BrainAccessClassification | null {
-  const shown = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const shown = useSyncExternalStore(subscribePresentedBrainAccess, snapshot, snapshot);
   return brainPath !== null && shown?.brainPath === brainPath ? shown.access : null;
 }
 export function presentedFileStateAt(brainPath: string): PresentedFileState | null {
   return presented?.brainPath === brainPath ? presented.file : null;
 }
 export function usePresentedFileStateAt(brainPath: string | null): PresentedFileState | null {
-  const shown = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const shown = useSyncExternalStore(subscribePresentedBrainAccess, snapshot, snapshot);
   return brainPath !== null && shown?.brainPath === brainPath ? shown.file : null;
 }
 export function noteFileState(brainPath: string, state: PresentedFileState): void {
@@ -84,7 +84,7 @@ registerBrainScopeReset(() => {
 
 export function useRouteFileAccess(): FileAccess | null {
   const match = useMatch({ from: '/$workspace/$brain', shouldThrow: false });
-  const shown = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const shown = useSyncExternalStore(subscribePresentedBrainAccess, snapshot, snapshot);
   const access =
     match && shown?.brainPath === shellBrainPath(match.params.workspace, match.params.brain)
       ? shown.access

@@ -1,5 +1,6 @@
 export interface AwarenessUser {
   name: string;
+  fallbackRole?: 'owner' | 'member' | 'guest';
   color: string;
   // STOP: agent presence lives in the __system__ doc's awareness state, never per-doc awareness.
   type: 'human';

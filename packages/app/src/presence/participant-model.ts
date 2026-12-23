@@ -84,6 +84,7 @@ export function participantsEqual(a: Participant[], b: Participant[]): boolean {
       const v = y.user;
       if (
         u.name !== v.name ||
+        u.fallbackRole !== v.fallbackRole ||
         u.color !== v.color ||
         u.icon !== v.icon ||
         u.image !== v.image ||

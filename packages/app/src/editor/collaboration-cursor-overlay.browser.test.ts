@@ -69,13 +69,14 @@ function mountCollaborativeEditor(initialText = 'Action Owner Admin') {
     applyAwarenessUpdate(localAwareness, update, 'remote');
   };
 
+  const stopCaret = vi.fn();
   const view = new EditorView(host, {
     state: EditorState.create({
       schema,
       plugins: [
         ySyncPlugin(localFragment),
         collaborationCursorOverlayPlugin(localAwareness, {
-          caretBuilder: buildCaret,
+          caretBuilder: (user, clientId) => ({ ...buildCaret(user, clientId), stop: stopCaret }),
           selectionBuilder: (user) => ({
             class: 'collaboration-cursor__selection',
             style: `--presence-fill: ${user.color}`,
@@ -111,6 +112,7 @@ function mountCollaborativeEditor(initialText = 'Action Owner Admin') {
   return {
     view,
     host,
+    stopCaret,
     syncAwareness,
     localDoc,
     localAwareness,
@@ -672,6 +674,20 @@ describe('collaboration cursor overlay layer', () => {
     setRemoteCursor(posInText('Header Alpha'));
     await expect.poll(() => carets()[0]?.style.visibility).toBe('');
     await expect.poll(() => labels()[0]?.style.visibility).toBe('');
+  });
+
+  test('releases mounted carets while the view is detached and restores only current peers', async () => {
+    const { view, host, setRemoteCursor, clearRemoteCursor, stopCaret } =
+      mountCollaborativeEditor();
+    setRemoteCursor(3);
+    await expect.poll(() => labels().length).toBe(1);
+    view.dom.remove();
+    clearRemoteCursor();
+    await expect.poll(() => stopCaret.mock.calls.length).toBe(1);
+    expect(labels()).toHaveLength(0);
+    host.append(view.dom);
+    setRemoteCursor(5);
+    await expect.poll(() => labels().length).toBe(1);
   });
 
   test('follows the document when moved to a new parent without a transaction and cleans up on destroy', async () => {

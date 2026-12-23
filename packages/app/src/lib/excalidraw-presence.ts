@@ -5,6 +5,7 @@ import {
 } from '@inkeep/openknowledge-core/types/awareness';
 import type { Awareness } from 'y-protocols/awareness';
 import { createResizeThrottle } from '@/components/terminal-resize-throttle';
+import { presenceFallbackRole, watchPresenceName } from '@/presence/use-presence-name';
 
 export const BOARD_PRESENCE_INTERVAL_MS = 33;
 export const BOARD_ACTIVITY_INTERVAL_MS = 50;
@@ -91,6 +92,8 @@ function socketIdOf(clientId: number): SocketId {
 export function boardCollaborators(
   states: ReadonlyMap<number, Record<string, unknown>>,
   localClientId: number,
+  nameOf: (socketId: SocketId, user: Record<string, unknown>) => string | undefined = (_, user) =>
+    textOf(user.name),
 ): Map<SocketId, Collaborator> {
   const collaborators = new Map<SocketId, Collaborator>();
   for (const [clientId, state] of states) {
@@ -101,7 +104,7 @@ export function boardCollaborators(
     collaborators.set(socketId, {
       socketId,
       id: textOf(user.principalId) ?? textOf(user.tabId),
-      username: textOf(user.name),
+      username: nameOf(socketId, user),
       button: state.board.button === 'down' ? 'down' : 'up',
       selectedElementIds: selectionOf(state.board.selectedElementIds),
       ...(pointer === undefined ? {} : { pointer }),
@@ -237,13 +240,43 @@ export function subscribeBoardCollaborators(
   frames: FrameScheduler = animationFrames,
 ): () => void {
   const glides = new Map<SocketId, PointerGlide>();
+  const names = new Map<
+    SocketId,
+    { principalId: string; role: string; name: string; stop: () => void }
+  >();
   let collaborators = new Map<SocketId, Collaborator>();
   let frame: number | undefined;
   let changed = true;
 
+  const nameOf = (socketId: SocketId, user: Record<string, unknown>) => {
+    const principalId = textOf(user.principalId);
+    const fallbackRole = presenceFallbackRole(user.fallbackRole);
+    const existing = names.get(socketId);
+    if (existing && existing.principalId === principalId && existing.role === fallbackRole)
+      return existing.name;
+    if (existing) {
+      existing.stop();
+      names.delete(socketId);
+    }
+    const name = textOf(user.name);
+    if (!principalId || !fallbackRole || !name) return name;
+    const entry = { principalId, role: fallbackRole, name, stop: () => {} };
+    entry.stop = watchPresenceName({ principalId, fallbackRole, name }, (label) => {
+      entry.name = label;
+      if (!changed) scheduleDraw();
+    });
+    names.set(socketId, entry);
+    return entry.name;
+  };
+
   const retarget = (now: number) => {
     const previous = collaborators;
-    collaborators = boardCollaborators(awareness.getStates(), awareness.clientID);
+    collaborators = boardCollaborators(awareness.getStates(), awareness.clientID, nameOf);
+    for (const [socketId, entry] of names) {
+      if (collaborators.has(socketId)) continue;
+      entry.stop();
+      names.delete(socketId);
+    }
     for (const socketId of glides.keys()) {
       if (collaborators.get(socketId)?.pointer === undefined) glides.delete(socketId);
     }
@@ -287,15 +320,18 @@ export function subscribeBoardCollaborators(
       }
     }
   };
-  const onChange = (_changes: unknown, origin: unknown) => {
-    if (origin === 'local') return;
+  const scheduleDraw = () => {
     changed = true;
     frame ??= frames.request(draw);
+  };
+  const onChange = (_changes: unknown, origin: unknown) => {
+    if (origin !== 'local') scheduleDraw();
   };
   draw();
   awareness.on('change', onChange);
   return () => {
     awareness.off('change', onChange);
+    for (const entry of names.values()) entry.stop();
     if (frame !== undefined) frames.cancel(frame);
   };
 }

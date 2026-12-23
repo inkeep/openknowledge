@@ -14,6 +14,8 @@ import {
   useFollowedAgent,
   useFollowTarget,
 } from './follow-target-store';
+import type { FollowTarget } from './use-collaborator-follow';
+import { usePresenceName } from './use-presence-name';
 
 interface FollowedTarget {
   readonly name: string;
@@ -25,20 +27,23 @@ interface FollowedTarget {
 export function FollowFrame() {
   const person = useFollowTarget();
   const agent = useFollowedAgent();
-  if (person !== null) {
-    return (
-      <FollowIndicator
-        followed={{
-          name: person.user.name,
-          shownName: renderEntityName(person.user.name),
-          color: person.user.color,
-          currentDoc: person.currentDoc,
-        }}
-      />
-    );
-  }
+  if (person !== null) return <HumanFollowIndicator person={person} />;
   if (agent === null) return null;
   return <AgentFollowIndicator agent={agent} />;
+}
+
+function HumanFollowIndicator({ person }: { person: FollowTarget }) {
+  const name = usePresenceName(person.user);
+  return (
+    <FollowIndicator
+      followed={{
+        name,
+        shownName: renderEntityName(name),
+        color: person.user.color,
+        currentDoc: person.currentDoc,
+      }}
+    />
+  );
 }
 
 function AgentFollowIndicator({ agent }: { agent: AgentFollowTarget }) {

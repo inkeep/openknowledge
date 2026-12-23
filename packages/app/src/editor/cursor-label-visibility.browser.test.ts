@@ -100,6 +100,18 @@ describe('temporary caret labels', () => {
     expect(label.classList.contains(VISIBLE)).toBe(false);
   });
 
+  test('reveals only the selected account even when two people share the same role', () => {
+    const { label: rich } = addCaret('wysiwyg', 'Guest');
+    const { label: source } = addCaret('source', 'Guest');
+    const { label: other } = addCaret('source', 'Guest');
+    rich.dataset.presencePrincipalId = source.dataset.presencePrincipalId = 'sam';
+    other.dataset.presencePrincipalId = 'nick';
+    revealCaretLabels({ name: 'Guest', principalId: 'sam' });
+    expect(rich.classList.contains(VISIBLE)).toBe(true);
+    expect(source.classList.contains(VISIBLE)).toBe(true);
+    expect(other.classList.contains(VISIBLE)).toBe(false);
+  });
+
   test('publishes activity when the same caret position is clicked again', () => {
     const { awareness } = createAwareness();
     const editor = document.createElement('div');

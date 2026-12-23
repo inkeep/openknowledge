@@ -162,7 +162,7 @@ export function BoardCursorOverlay({
             </svg>
             {collaborator.username ? (
               <span
-                className="absolute top-4 left-1.5 whitespace-nowrap rounded-lg px-1.5 py-0.5 text-xs font-semibold text-black"
+                className="absolute top-4 left-1.5 max-w-60 truncate rounded-lg px-1.5 py-0.5 text-xs font-semibold text-black"
                 style={{ backgroundColor: color }}
               >
                 {collaborator.username}

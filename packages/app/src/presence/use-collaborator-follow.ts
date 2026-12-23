@@ -309,6 +309,8 @@ export function useCollaboratorFollow({
         if (
           current.clientId === connection.clientId &&
           current.user.tabId === connection.user.tabId &&
+          current.user.name === connection.user.name &&
+          current.user.fallbackRole === connection.user.fallbackRole &&
           current.currentDoc === connection.currentDoc &&
           current.lastActiveAt === connection.lastActiveAt
         ) {

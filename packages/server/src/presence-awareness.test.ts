@@ -13,6 +13,7 @@ describe('stampHumanAwarenessStates', () => {
           user: {
             type: 'human',
             name: 'Imposter',
+            fallbackRole: 'owner',
             color: '#000000',
             principalId: 'someone-else',
             tabId: 'forged-tab',
@@ -231,23 +232,29 @@ describe('stampHumanAwarenessStates', () => {
     });
   });
 
-  test('masks email-shaped and missing names in presence so guests never see teammate addresses', () => {
-    expect(presenceDisplayName({ displayName: 'Ada Lovelace' })).toBe('Ada Lovelace');
-    expect(presenceDisplayName({ displayName: 'ada@acme.test' })).toBe(UNKNOWN_MENTIONED_USER);
-    expect(presenceDisplayName({ displayName: 'Ada <ada@acme.test>' })).toBe(
-      UNKNOWN_MENTIONED_USER,
-    );
-    expect(presenceDisplayName({ displayName: '   ' })).toBe(UNKNOWN_MENTIONED_USER);
-    expect(presenceDisplayName({})).toBe(UNKNOWN_MENTIONED_USER);
-
+  test.each([
+    ['Ada Lovelace', 'owner', 'Ada Lovelace', undefined],
+    ['Guest', 'member', 'Guest', undefined],
+    ['ada@acme.test', 'owner', 'Owner', 'owner'],
+    ['Ada <ada@acme.test>', 'member', 'Member', 'member'],
+    ['   ', 'guest', 'Guest', 'guest'],
+    [undefined, 'guest', 'Guest', 'guest'],
+    ['ada@acme.test', undefined, UNKNOWN_MENTIONED_USER, undefined],
+  ] as const)('shares %s as %s without exposing email', (displayName, role, name, fallbackRole) => {
     const states = new Map<number, Record<string, unknown>>([
-      [101, { user: { type: 'human', name: 'Forged' } }],
+      [101, { user: { type: 'human', name: 'Forged' }, humanPresence: { user: {} } }],
     ]);
     stampHumanAwarenessStates(states, {
       principalId: 'principal-1',
-      displayName: presenceDisplayName({ displayName: 'ada@acme.test' }),
+      displayName: presenceDisplayName({ displayName }),
+      role,
       tabSessionId: 'tab-1',
     });
-    expect(states.get(101)?.user).toMatchObject({ name: UNKNOWN_MENTIONED_USER });
+    const user = states.get(101)?.user;
+    expect(user).toMatchObject({ name });
+    if (fallbackRole === undefined) expect(user).not.toHaveProperty('fallbackRole');
+    else expect(user).toHaveProperty('fallbackRole', fallbackRole);
+    expect(states.get(101)?.humanPresence).toEqual({ user });
+    expect(JSON.stringify(states.get(101))).not.toContain('ada@acme.test');
   });
 });

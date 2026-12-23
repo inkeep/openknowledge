@@ -1,5 +1,6 @@
 import type { AwarenessUser } from '@inkeep/openknowledge-core/types/awareness';
 import * as Y from 'yjs';
+import { watchPresenceName } from '@/presence/use-presence-name';
 import { readRelativePosition } from './peer-relative-position';
 
 export const CARET_LABEL_VISIBLE_MS = 3_000;
@@ -25,7 +26,16 @@ const hideTimers = new WeakMap<Element, ReturnType<typeof setTimeout>>();
 
 const ACTIVE_SELECTION_CLASS = 'has-active-selection';
 
-function matchingLabels(user: Pick<AwarenessUser, 'name'>): Element[] {
+type CaretUser = Pick<AwarenessUser, 'name' | 'principalId' | 'fallbackRole'>;
+
+export function bindCaretName(label: HTMLElement, user: CaretUser): () => void {
+  if (user.principalId) label.dataset.presencePrincipalId = user.principalId;
+  return watchPresenceName(user, (name) => {
+    label.textContent = name;
+  });
+}
+
+function matchingLabels(user: CaretUser): Element[] {
   if (
     !document.getElementsByClassName('collaboration-cursor__label').item(0) &&
     !document.getElementsByClassName('cm-ySelectionInfo').item(0)
@@ -33,11 +43,15 @@ function matchingLabels(user: Pick<AwarenessUser, 'name'>): Element[] {
     return [];
   }
   return Array.from(
-    document.querySelectorAll('.collaboration-cursor__label, .cm-ySelectionInfo'),
-  ).filter((label) => label.textContent === user.name);
+    document.querySelectorAll<HTMLElement>('.collaboration-cursor__label, .cm-ySelectionInfo'),
+  ).filter((label) =>
+    user.principalId
+      ? label.dataset.presencePrincipalId === user.principalId
+      : !label.dataset.presencePrincipalId && label.textContent === user.name,
+  );
 }
 
-export function revealCaretLabels(user: Pick<AwarenessUser, 'name'>): void {
+export function revealCaretLabels(user: CaretUser): void {
   for (const label of matchingLabels(user)) {
     revealCaretLabel(label);
   }
@@ -58,10 +72,7 @@ export function revealCaretLabel(label: Element): void {
   );
 }
 
-function setSelectionLabelVisibility(
-  user: Pick<AwarenessUser, 'name'>,
-  hasActiveSelection: boolean,
-): void {
+function setSelectionLabelVisibility(user: CaretUser, hasActiveSelection: boolean): void {
   for (const label of matchingLabels(user)) {
     const pending = hideTimers.get(label);
     if (pending !== undefined) {

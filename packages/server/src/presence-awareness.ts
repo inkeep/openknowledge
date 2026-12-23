@@ -5,10 +5,15 @@ import {
   isWatcherAwarenessState,
   WATCHER_AWARENESS_STATE,
 } from '@inkeep/openknowledge-core';
+import { UNKNOWN_MENTIONED_USER } from '@inkeep/openknowledge-core/comments-api';
+import type { AwarenessUser } from '@inkeep/openknowledge-core/types/awareness';
+
+const roleNames = { owner: 'Owner', member: 'Member', guest: 'Guest' };
 
 export interface AuthenticatedAwarenessIdentity {
   principalId: string;
-  displayName: string;
+  displayName: string | undefined;
+  role?: AwarenessUser['fallbackRole'];
   image?: string;
   tabSessionId: string;
 }
@@ -21,7 +26,10 @@ export function stampHumanAwarenessStates(
   states: Map<number, Record<string, unknown>>,
   identity: AuthenticatedAwarenessIdentity,
 ): void {
-  const name = formatPresenceLabel(identity.displayName);
+  const fallbackRole = identity.displayName === undefined ? identity.role : undefined;
+  const name = formatPresenceLabel(
+    identity.displayName ?? (fallbackRole ? roleNames[fallbackRole] : UNKNOWN_MENTIONED_USER),
+  );
   const color = colorFromSeed(identity.principalId, HUMAN_COLORS);
 
   for (const [clientId, state] of states) {
@@ -35,6 +43,7 @@ export function stampHumanAwarenessStates(
     const user = {
       type: 'human',
       name,
+      ...(fallbackRole === undefined ? {} : { fallbackRole }),
       color,
       coeditor,
       tabId: identity.tabSessionId,

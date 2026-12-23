@@ -1,6 +1,7 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, assert, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { PresenceBar } from './PresenceBar';
 import type { HumanParticipant } from './participant-model';
@@ -46,7 +47,7 @@ function person(principalId: string, name: string, image?: string): HumanPartici
 }
 
 function showPresence(participants: readonly HumanParticipant[]) {
-  return render(<PresenceBar current={[...participants]} crossDoc={[]} />);
+  return renderWithI18n(<PresenceBar current={[...participants]} crossDoc={[]} />);
 }
 
 function badge(name: string): HTMLElement {

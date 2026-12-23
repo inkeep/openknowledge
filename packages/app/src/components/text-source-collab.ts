@@ -21,10 +21,13 @@ import {
   type ViewUpdate,
   WidgetType,
 } from '@codemirror/view';
+import type { AwarenessUser } from '@inkeep/openknowledge-core/types/awareness';
 import { yRemoteSelectionsTheme } from 'y-codemirror.next';
 import type { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { bindCaretName } from '@/editor/cursor-label-visibility';
 import { readRelativePosition } from '@/editor/peer-relative-position';
+import { presenceFallbackRole } from '@/presence/use-presence-name';
 
 type SourceFormat = 'text' | 'markdown';
 
@@ -511,36 +514,40 @@ class TextSourceSync implements PluginValue {
   }
 }
 
-class RemoteCaretWidget extends WidgetType {
-  readonly color: string;
-  readonly name: string;
+type RemoteCaretElement = HTMLSpanElement & { unbindName: () => void };
 
-  constructor(color: string, name: string) {
+class RemoteCaretWidget extends WidgetType {
+  readonly user: ReturnType<typeof userOf>;
+  constructor(user: ReturnType<typeof userOf>) {
     super();
-    this.color = color;
-    this.name = name;
+    this.user = user;
   }
 
-  toDOM(view: EditorView): HTMLElement {
+  toDOM(view: EditorView): RemoteCaretElement {
     const document = view.dom.ownerDocument;
     const caret = document.createElement('span');
     caret.className = 'cm-ySelectionCaret';
-    caret.style.backgroundColor = this.color;
-    caret.style.borderColor = this.color;
+    caret.style.backgroundColor = this.user.color;
+    caret.style.borderColor = this.user.color;
     const dot = document.createElement('div');
     dot.className = 'cm-ySelectionCaretDot';
     const info = document.createElement('div');
     info.className = 'cm-ySelectionInfo';
-    info.textContent = this.name;
     caret.append('⁠', dot, '⁠', info, '⁠');
-    return caret;
+    return Object.assign(caret, { unbindName: bindCaretName(info, this.user) });
+  }
+
+  override destroy(caret: RemoteCaretElement): void {
+    caret.unbindName();
   }
 
   override eq(widget: WidgetType): boolean {
     return (
       widget instanceof RemoteCaretWidget &&
-      widget.color === this.color &&
-      widget.name === this.name
+      widget.user.color === this.user.color &&
+      widget.user.name === this.user.name &&
+      widget.user.principalId === this.user.principalId &&
+      widget.user.fallbackRole === this.user.fallbackRole
     );
   }
 
@@ -567,11 +574,9 @@ function cursorOf(state: Record<string, unknown> | null | undefined): AwarenessC
   return anchor && head ? { anchor, head } : null;
 }
 
-function userOf(state: Record<string, unknown>): {
-  color: string;
-  colorLight: string;
-  name: string;
-} {
+function userOf(
+  state: Record<string, unknown>,
+): Pick<AwarenessUser, 'color' | 'name' | 'principalId' | 'fallbackRole'> & { colorLight: string } {
   const user: unknown = state.user;
   const field = (key: string): string | null => {
     if (typeof user !== 'object' || user === null || !(key in user)) return null;
@@ -583,6 +588,8 @@ function userOf(state: Record<string, unknown>): {
     color,
     colorLight: field('colorLight') ?? `${color}33`,
     name: field('name') ?? 'Anonymous',
+    principalId: field('principalId') ?? undefined,
+    fallbackRole: presenceFallbackRole(field('fallbackRole')),
   };
 }
 
@@ -641,7 +648,8 @@ class RemoteSelections implements PluginValue {
       if (!cursor) continue;
       const range = this.#binding.editorRangeOf(cursor);
       if (!range) continue;
-      const { color, colorLight, name } = userOf(state);
+      const user = userOf(state);
+      const { colorLight } = user;
       const start = Math.min(range.anchor, range.head);
       const end = Math.max(range.anchor, range.head);
       const startLine = doc.lineAt(start);
@@ -667,7 +675,7 @@ class RemoteSelections implements PluginValue {
         Decoration.widget({
           side: range.head - range.anchor > 0 ? -1 : 1,
           block: false,
-          widget: new RemoteCaretWidget(color, name),
+          widget: new RemoteCaretWidget(user),
         }).range(range.head),
       );
     }

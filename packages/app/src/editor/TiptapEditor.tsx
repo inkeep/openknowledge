@@ -90,6 +90,7 @@ import {
 } from './collaboration-cursor-overlay';
 import {
   bindCaretClickActivity,
+  bindCaretName,
   bindTemporaryCaretLabels,
   revealCaretLabel,
 } from './cursor-label-visibility';
@@ -166,10 +167,10 @@ function renderCursor(user: RemoteCursorUser, clientId: number): RemoteCaretElem
   label.classList.add('collaboration-cursor__label');
   label.style.backgroundColor = user.color;
   label.style.color = deriveIconColor(user.color);
-  label.textContent = user.name;
+  const stop = bindCaretName(label, user);
   revealCaretLabel(label);
 
-  return { caret, label };
+  return { caret, label, stop };
 }
 
 function renderSelection(user: RemoteCursorUser): { class: string; style?: string } {

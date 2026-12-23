@@ -1,9 +1,16 @@
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import type { Messages } from '@lingui/core';
 import { assert, expect, onTestFinished, test } from 'vitest';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { revealCaretLabels } from '@/editor/cursor-label-visibility';
+import { i18n } from '@/lib/i18n';
+import russian from '@/locales/ru/messages.json';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { editorTextForSource, textSourceCollab } from './text-source-collab';
+
+withAppStylesheet();
 
 function mountTextEditor(text: string) {
   const localDoc = new Y.Doc();
@@ -67,8 +74,39 @@ function mountTextEditor(text: string) {
     )?.index;
   };
 
-  return { view, peerText, peerCaretAt, publishStray, caretLabels, publishedHead };
+  return { view, peerAwareness, peerText, peerCaretAt, publishStray, caretLabels, publishedHead };
 }
+
+test('the text editor translates a guest role and preserves a real name that reads Guest', async () => {
+  i18n.load('ru', russian.messages as unknown as Messages);
+  i18n.activate('ru');
+  onTestFinished(() => i18n.activate('en'));
+  const { view, peerAwareness, peerCaretAt, caretLabels } = mountTextEditor('alpha beta');
+  const user = { name: 'Guest', principalId: 'nick', color: '#2563eb' };
+  peerAwareness.setLocalStateField('user', { ...user, fallbackRole: 'guest' });
+  peerCaretAt(2);
+  await expect.poll(caretLabels).toEqual(['Гость']);
+  revealCaretLabels(user);
+  const roleLabel = view.dom.querySelector('.cm-ySelectionInfo');
+  expect(roleLabel).toHaveClass('is-temporarily-visible');
+  peerAwareness.setLocalStateField('user', user);
+  peerCaretAt(2);
+  await expect.poll(caretLabels).toEqual(['Guest']);
+  i18n.activate('en');
+  expect(roleLabel).toHaveTextContent('Гость');
+});
+
+test('a long email is ellipsized in the source editor without changing the label text', async () => {
+  const { view, peerAwareness, peerCaretAt, caretLabels } = mountTextEditor('alpha beta');
+  const email = `${'long-name-'.repeat(6)}@example.com`;
+  peerAwareness.setLocalStateField('user', { name: email, color: '#2563eb' });
+  peerCaretAt(2);
+  await expect.poll(caretLabels).toEqual([email]);
+  const label = view.dom.querySelector('.cm-ySelectionInfo');
+  assert(label);
+  expect(getComputedStyle(label).textOverflow).toBe('ellipsis');
+  expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
+});
 
 function halfClockPastTheEnd(text: Y.Text): unknown {
   const end = Y.createRelativePositionFromTypeIndex(text, text.length, -1);

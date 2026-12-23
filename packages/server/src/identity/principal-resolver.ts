@@ -1,5 +1,4 @@
 import type { AuthenticatedCaller } from '@inkeep/openknowledge-core/cloud-auth';
-import { UNKNOWN_MENTIONED_USER } from '@inkeep/openknowledge-core/comments-api';
 import { isEmailShapedName } from '@inkeep/openknowledge-core/public-api/schemas';
 import type { BrainPermissionAccess } from '../brain-action-authority.ts';
 export type PrincipalId = string;
@@ -26,11 +25,11 @@ export function principalDisplayName(
   return principal.id;
 }
 
-export function presenceDisplayName(principal: Pick<ResolvedPrincipal, 'displayName'>): string {
-  const name = principal.displayName;
-  if (name === undefined) return UNKNOWN_MENTIONED_USER;
-  const trimmed = name.trim();
-  return trimmed !== '' && !isEmailShapedName(trimmed) ? name : UNKNOWN_MENTIONED_USER;
+export function presenceDisplayName(
+  principal: Pick<ResolvedPrincipal, 'displayName'>,
+): string | undefined {
+  const name = principal.displayName?.trim();
+  return name && !isEmailShapedName(name) ? name : undefined;
 }
 
 export interface IdentityEvidence {

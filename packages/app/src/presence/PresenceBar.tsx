@@ -28,6 +28,7 @@ import { HumanAvatarFace } from './HumanAvatarFace';
 import { PresenceStack } from './PresenceStack';
 import { type FollowTarget, useCollaboratorFollow } from './use-collaborator-follow';
 import type { AgentParticipant, HumanParticipant, Participant, usePresence } from './use-presence';
+import { usePresenceName } from './use-presence-name';
 
 export const MAX_PRESENCE_SLOTS = 5;
 
@@ -75,7 +76,7 @@ function HumanAvatar({
   const { readOnlyDocument } = useDocumentContext();
   const followEnabled = readOnlyDocument === undefined;
   const { user } = participant;
-  const userName = user.name;
+  const userName = usePresenceName(user);
   const showCaretLabel = () => revealCaretLabels(user);
 
   return (
@@ -118,13 +119,13 @@ function HumanAvatar({
         }
       >
         <HumanAvatarFace
-          user={user}
+          user={{ ...user, name: userName }}
           className="size-full"
           iconSize={18}
           initialClassName="text-sm"
         />
       </TooltipTrigger>
-      <TooltipContent>{userName}</TooltipContent>
+      <TooltipContent className="wrap-anywhere">{userName}</TooltipContent>
     </Tooltip>
   );
 }

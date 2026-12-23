@@ -7392,7 +7392,7 @@ msgid "Folders first, nested files"
 msgstr "Сначала папки, затем вложенные файлы"
 
 msgid "Follow {userName}"
-msgstr "Следовать за участником {userName}"
+msgstr "Следовать · {userName}"
 
 msgid "Follow agents to their edits, in this browser only"
 msgstr "Следовать за правками агентов (только в этом браузере)"
@@ -7413,7 +7413,7 @@ msgid "Follow us on X"
 msgstr "Следите за нами в X"
 
 msgid "Following {0}"
-msgstr "Вы следуете за участником {0}"
+msgstr "Вы следуете · {0}"
 
 msgid "Follows your account."
 msgstr "Настройки привязаны к вашему аккаунту."
@@ -14652,7 +14652,7 @@ msgid "Stop and send"
 msgstr "Остановить и отправить"
 
 msgid "Stop following {userName}"
-msgstr "Перестать следовать за участником {userName}"
+msgstr "Перестать следовать · {userName}"
 
 msgid "Stop it and open here"
 msgstr "Остановить и открыть здесь"

@@ -1,9 +1,11 @@
-import { autoUpdate, computePosition, hide, offset, platform } from '@floating-ui/dom';
+import { autoUpdate, computePosition, hide, offset, platform, shift } from '@floating-ui/dom';
+import type { AwarenessUser } from '@inkeep/openknowledge-core/types/awareness';
 import { type EditorState, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { setMeta, ySyncPluginKey } from '@tiptap/y-tiptap';
 import type { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { presenceFallbackRole } from '@/presence/use-presence-name';
 import { DOCUMENT_SCROLL_HOST_SELECTOR } from './document-scrollports';
 import {
   overlapOutsideAnchorHeader,
@@ -18,15 +20,15 @@ const HOVERED_CLASS = 'is-caret-hovered';
 const CURSOR_STATE_FIELD = 'cursor';
 const VALID_HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
-export interface RemoteCursorUser {
-  name: string;
-  color: string;
-  principalId?: string;
-}
+export type RemoteCursorUser = Pick<
+  AwarenessUser,
+  'name' | 'color' | 'principalId' | 'fallbackRole'
+>;
 
 export interface RemoteCaretElements {
   caret: HTMLElement;
   label: HTMLElement;
+  stop?: () => void;
 }
 
 export interface CollaborationCursorOverlayOptions {
@@ -90,7 +92,7 @@ function positionLabel(caret: HTMLElement, label: HTMLElement, area: LabelArea):
     strategy: 'absolute',
     platform: physicalPlatform,
     placement: 'top-start',
-    middleware: [offset({ mainAxis: 2, crossAxis: -1 }), hide()],
+    middleware: [offset({ mainAxis: 2, crossAxis: -1 }), shift(), hide()],
   })
     .then(({ x, y, middlewareData }) => {
       if (
@@ -128,11 +130,16 @@ function normalizeCursorUser(
   }
   const name = typeof record.name === 'string' ? record.name : `User: ${clientId}`;
   const principalId = typeof record.principalId === 'string' ? record.principalId : undefined;
-  return principalId ? { name, color: rawColor, principalId } : { name, color: rawColor };
+  return {
+    name,
+    color: rawColor,
+    principalId,
+    fallbackRole: presenceFallbackRole(record.fallbackRole),
+  };
 }
 
 function userIdentityKey(user: RemoteCursorUser): string {
-  return `${user.name}\0${user.color}\0${user.principalId ?? ''}`;
+  return `${user.name}\0${user.color}\0${user.principalId ?? ''}\0${user.fallbackRole ?? ''}`;
 }
 
 function computeCursorState(
@@ -280,6 +287,7 @@ function mountCaretEntry(
     labelArea,
     updateLabel,
     stop: () => {
+      elements.stop?.();
       stopAutoUpdate();
       caret.removeEventListener('pointerenter', onEnter);
       caret.removeEventListener('pointerleave', onLeave);
@@ -391,6 +399,10 @@ class CollaborationCursorOverlayView {
     document.removeEventListener('scroll', this.onAncestorScroll, { capture: true });
     window.removeEventListener('resize', this.onLayoutChange);
     this.awareness.setLocalStateField(CURSOR_STATE_FIELD, null);
+    this.clearCarets();
+  }
+
+  private clearCarets(): void {
     for (const entry of this.mounted.values()) entry.stop();
     this.mounted.clear();
     this.layer.remove();
@@ -455,7 +467,11 @@ class CollaborationCursorOverlayView {
   }
 
   private reconcileOverlay(): void {
-    if (this.destroyed || !this.view.dom.isConnected) return;
+    if (this.destroyed) return;
+    if (!this.view.dom.isConnected) {
+      this.clearCarets();
+      return;
+    }
     this.placeLayerBesideDocument();
     const state = collaborationCursorOverlayKey.getState(this.view.state);
     const targets = state?.carets ?? [];

@@ -398,6 +398,14 @@ export function connectionAuthenticatedCaller(context: unknown): ConnectionPrinc
   return (context as ConnectionContext | undefined)?.[CONNECTION_PRINCIPAL]?.caller;
 }
 
+export function setConnectionPresenceRole(
+  context: unknown,
+  role: AuthenticatedAwarenessIdentity['role'],
+): void {
+  const stamp = (context as ConnectionContext | undefined)?.[PRESENCE_STAMP];
+  if (stamp) stamp.role = role;
+}
+
 export function fileConnectionAdmission(context: unknown): (() => Promise<boolean>) | undefined {
   const principal = (context as ConnectionContext | undefined)?.[CONNECTION_PRINCIPAL];
   return principal?.documentId === undefined ? undefined : () => principal.admit();

@@ -1,17 +1,25 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
+import type { Messages } from '@lingui/core';
 import { act, cleanup } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { Activity, Suspense } from 'react';
 import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { Awareness } from 'y-protocols/awareness';
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { PageListProvider } from '@/components/PageListContext';
+import { i18n } from '@/lib/i18n';
+import russian from '@/locales/ru/messages.json';
+import { PresenceBar } from '@/presence/PresenceBar';
+import type { HumanParticipant } from '@/presence/participant-model';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { createEditorClipboard } from './clipboard';
+import { CARET_LABEL_VISIBLE_MS } from './cursor-label-visibility';
 import { __resetCacheForTests, mountTiptapEditor, type TiptapCacheEntry } from './editor-cache';
-import { sharedExtensions } from './extensions/shared';
 import { __resetMountPromiseCache } from './mount-promise';
-import { TiptapEditor } from './TiptapEditor';
+import { buildExtensionList, TiptapEditor } from './TiptapEditor';
+import { seedFragmentParagraph } from './y-fragment-seed.test-helper';
+import { toRelativePosition, ySyncPositions } from './ysync-positions';
 
 const DOC_NAME = 'remount-ownership-doc';
 
@@ -22,13 +30,19 @@ vi.mock('./DocumentContext', async (importOriginal) => ({
   useDocumentContext: () =>
     ({
       principal: null,
+      activeProvider: null,
       activePath: DOC_NAME,
       recycleDocument: () => {},
       openTarget: () => {},
       systemProvider: null,
     }) satisfies Pick<
       DocumentContext,
-      'principal' | 'activePath' | 'recycleDocument' | 'openTarget' | 'systemProvider'
+      | 'principal'
+      | 'activeProvider'
+      | 'activePath'
+      | 'recycleDocument'
+      | 'openTarget'
+      | 'systemProvider'
     >,
 }));
 
@@ -51,13 +65,15 @@ describe('TiptapEditor remount over one cached editor', () => {
     portalTarget = document.createElement('div');
     portalTarget.style.display = 'contents';
     const ydoc = new Y.Doc();
+    seedFragmentParagraph(ydoc, 'Warm destination');
+    const provider = makeProvider(ydoc);
     const editor = new Editor({
       element: construction,
-      extensions: sharedExtensions,
-      content: {
-        type: 'doc',
-        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Warm destination' }] }],
-      },
+      extensions: buildExtensionList({
+        provider,
+        clipboard: createEditorClipboard({}),
+        ctorStart: 0,
+      }),
     });
     entry = mountTiptapEditor({
       documentPath: DOC_NAME,
@@ -66,7 +82,7 @@ describe('TiptapEditor remount over one cached editor', () => {
         editor,
         ydoc,
         ytext: ydoc.getText('source'),
-        provider: makeProvider(ydoc),
+        provider,
       }),
     });
   });
@@ -109,6 +125,59 @@ describe('TiptapEditor remount over one cached editor', () => {
   function attachedEditorDom(): HTMLElement {
     return entry.editor.view.dom;
   }
+
+  test('hover reveals a translated peer label and parking releases it until the editor returns', async ({
+    onTestFinished,
+  }) => {
+    i18n.load('ru', russian.messages as unknown as Messages);
+    i18n.activate('ru');
+    const remote = new Awareness(new Y.Doc());
+    onTestFinished(() => {
+      remote.doc.destroy();
+      i18n.activate('en');
+    });
+    const result = await mount('doc');
+    const sync = ySyncPositions(entry.editor.state);
+    const awareness = entry.provider.awareness;
+    assert(sync && awareness);
+    const peer: HumanParticipant = {
+      kind: 'human',
+      clientId: remote.clientID,
+      tabCount: 1,
+      currentDoc: DOC_NAME,
+      lastActiveAt: 1,
+      user: {
+        type: 'human',
+        tabId: 'nick-tab',
+        principalId: 'nick',
+        color: '#2563eb',
+        name: 'Guest',
+        fallbackRole: 'guest',
+      },
+    };
+    const head = toRelativePosition(sync, 5);
+    remote.setLocalState({ user: peer.user, cursor: { anchor: head, head } });
+    applyAwarenessUpdate(awareness, encodeAwarenessUpdate(remote, [remote.clientID]), 'remote');
+    const label = () => portalTarget.querySelector('.collaboration-cursor__label');
+    await expect.poll(() => label()?.textContent).toBe('Гость');
+    const first = label();
+    assert(first);
+    await expect
+      .poll(() => first.classList.contains('is-temporarily-visible'), {
+        timeout: CARET_LABEL_VISIBLE_MS + 2_000,
+      })
+      .toBe(false);
+    const avatars = renderWithI18n(<PresenceBar current={[peer]} crossDoc={[]} />);
+    await page.getByRole('button', { name: 'Следовать · Гость' }).hover();
+    expect(first).toHaveClass('is-temporarily-visible');
+    avatars.unmount();
+    await act(async () => result.rerender(tree('doc', 'hidden')));
+    await expect.poll(() => first.parentElement).toBeNull();
+    act(() => i18n.activate('en'));
+    expect(first).toHaveTextContent('Гость');
+    await act(async () => result.rerender(tree('doc')));
+    await expect.poll(() => label()?.textContent).toBe('Guest');
+  });
 
   test('a keyed remount keeps the editor in the document and inside the portal target', async () => {
     const result = await mount('new-doc');

@@ -1466,6 +1466,14 @@ body:has([data-slot="shell-sidebar"] :focus-visible) .corner-card-column .floati
   z-index: 6;
 }
 
+.collaboration-cursor__label,
+.cm-editor .cm-ySelectionInfo {
+  max-width: min(15rem, 80vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .collaboration-cursor__label {
   position: absolute;
   top: 0;
@@ -1477,7 +1485,6 @@ body:has([data-slot="shell-sidebar"] :focus-visible) .corner-card-column .floati
   font-weight: 600;
   line-height: 1.4;
   color: #fff;
-  white-space: nowrap;
   user-select: none;
   pointer-events: none;
   opacity: 0;
@@ -1618,7 +1625,6 @@ body:has([data-slot="shell-sidebar"] :focus-visible) .corner-card-column .floati
   font-weight: 600;
   line-height: 1.4;
   color: #fff;
-  white-space: nowrap;
   user-select: none;
   pointer-events: none;
   z-index: 10;
