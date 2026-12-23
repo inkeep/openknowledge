@@ -38,6 +38,7 @@ function deps({ mount = mountOk, run, read }) {
     withMountedDmg: mount,
     runPlaywright: run ?? (async () => ({ exitCode: 0 })),
     readReport: read ?? (async () => report({ expected: 16, unexpected: 0, flaky: 0, skipped: 0 })),
+    env: {},
   };
 }
 
@@ -181,6 +182,38 @@ describe('smokePackagedDmg', () => {
       }),
     );
     expect(seen).toBe('/tmp/copy/OpenKnowledge.app');
+    expect(v.verdict).toBe(VERDICT.pass);
+  });
+
+  test('a CI Mac that cannot get a laptop-size screen is an error, and the app is not judged on it', async () => {
+    let appRan = false;
+    const v = await smokePackagedDmg('/tmp/OpenKnowledge.dmg', {
+      ...deps({
+        run: async () => {
+          appRan = true;
+          return { exitCode: 1 };
+        },
+        read: async () => report({ expected: 11, unexpected: 1, flaky: 0, skipped: 0 }),
+      }),
+      env: { CI: 'true' },
+      runBounded: async () => ({
+        code: 1,
+        stdout: '',
+        stderr: 'the largest mode offered is smaller',
+      }),
+    });
+    expect(v.verdict).toBe(VERDICT.error);
+    expect(v.reason).toContain('the largest mode offered is smaller');
+    expect(appRan).toBe(false);
+  });
+
+  test("a run on a person's own Mac leaves the screen alone", async () => {
+    const v = await smokePackagedDmg('/tmp/OpenKnowledge.dmg', {
+      ...deps({}),
+      runBounded: async (command) => {
+        throw new Error(`ran ${command}`);
+      },
+    });
     expect(v.verdict).toBe(VERDICT.pass);
   });
 

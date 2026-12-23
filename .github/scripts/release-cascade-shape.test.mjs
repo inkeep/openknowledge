@@ -783,6 +783,7 @@ describe('a deliberately broken DMG never reads as a pass', () => {
       runPlaywright: async () => {
         throw new Error('the Playwright runner must not be reached for a broken DMG');
       },
+      env: {},
     });
 
     expect(result.verdict).not.toBe(VERDICT.pass);
