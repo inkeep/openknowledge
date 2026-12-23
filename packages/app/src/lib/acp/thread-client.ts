@@ -95,6 +95,7 @@ import { dropFirstMessage, isFirstMessageHeld } from './unsent-first-message';
 
 interface OpenThreadTab extends ThreadInfo {
   readonly recoveredFrom?: string;
+  readonly cameWithItsPlace?: true;
 }
 
 export interface ThreadState {
@@ -420,6 +421,11 @@ function createInputsFrom(
   };
 }
 
+export type RenameOutcome =
+  | { readonly kind: 'confirmed'; readonly title: string }
+  | { readonly kind: 'refused'; readonly reason: string }
+  | { readonly kind: 'unknown' };
+
 export type ThreadListStatus = 'loading' | 'loaded' | 'unreachable';
 
 type ArrivalHold = 'arrival' | 'possible-arrival';
@@ -482,11 +488,18 @@ export class AgentThreadClient {
     },
   });
   private openedArchived = new Set<string>();
+  private pickedChats: Set<string> | null = null;
+  private readonly chatsShownWithTheirPlace = new Set<string>();
   private readonly dismissedDuringCreate = new Set<Set<string>>();
   private readonly subscribedOnSocket = new Set<string>();
+  private readonly unansweredSubscribes = new Set<string>();
   private readonly archivedReplayOnSocket = new Set<string>();
   private readonly closedOnSocket = new Set<string>();
-  private readonly pendingDeletes = new Map<string, ThreadDraftPlace | null>();
+  private deletedThreadIds: ReadonlySet<string> = new Set();
+  private readonly pendingDeletes = new Map<
+    string,
+    { readonly draftPlace: ThreadDraftPlace | null; readonly state: ThreadState | undefined }
+  >();
   private readonly pendingDraftTabs = new Map<string, PendingDraftTab>();
   private readonly abandonedReplacements = new Set<string>();
   private readonly repeatedReplacements = new Map<(info: ThreadInfo) => boolean, ArrivalHold>();
@@ -498,6 +511,12 @@ export class AgentThreadClient {
   private rosterCount = 0;
   private latestSendId: string | undefined;
   private confirmationTail: Promise<void> = Promise.resolve();
+  private renameTail: Promise<void> = Promise.resolve();
+  private sentRename: {
+    readonly threadId: string;
+    readonly read: (frame: ThreadServerFrame) => void;
+    readonly lost: () => void;
+  } | null = null;
   private departures = 0;
 
   markThreadViewed = (threadId: string): void => {
@@ -680,14 +699,48 @@ export class AgentThreadClient {
         .map(({ info, recoveredFrom }) =>
           recoveredFrom === undefined ? info : { ...info, recoveredFrom },
         )
+        .map((info) =>
+          this.chatsShownWithTheirPlace.has(info.threadId)
+            ? { ...info, cameWithItsPlace: true as const }
+            : info,
+        )
         .filter((info) => info.archived !== true || this.openedArchived.has(info.threadId))
+        .filter((info) => this.pickedChats?.has(info.threadId) ?? true)
         .sort((a, b) => a.createdAt - b.createdAt);
       this.openTabsSnapshotVersion = this.version;
     }
     return this.openTabsSnapshot;
   };
 
+  showOnlyPickedChats(picked: Iterable<string>): void {
+    this.pickedChats = new Set(picked);
+    this.bump();
+  }
+
+  showEveryOpenChat(): void {
+    if (this.pickedChats === null) return;
+    const picked = this.pickedChats;
+    this.pickedChats = null;
+    for (const threadId of this.threads.keys())
+      if (!picked.has(threadId)) this.chatsShownWithTheirPlace.add(threadId);
+    this.bump();
+  }
+
+  forgetPickedChats(): void {
+    this.pickedChats = null;
+    this.chatsShownWithTheirPlace.clear();
+    this.bump();
+  }
+
+  private pick(threadId: string): void {
+    if (this.pickedChats === null || this.pickedChats.has(threadId)) return;
+    this.pickedChats.add(threadId);
+    this.bump();
+  }
+
   getThread = (threadId: string): ThreadState | null => this.threads.get(threadId) ?? null;
+
+  getDeletedThreadIds = (): ReadonlySet<string> => this.deletedThreadIds;
 
   getInitialRosterThreadIds = (): ReadonlySet<string> | null => this.initialRosterIds;
 
@@ -1067,7 +1120,9 @@ export class AgentThreadClient {
   }
 
   private forgetSubscriptionsOfSocket(): void {
+    this.sentRename?.lost();
     this.subscribedOnSocket.clear();
+    this.unansweredSubscribes.clear();
     this.archivedReplayOnSocket.clear();
     this.closedOnSocket.clear();
   }
@@ -1441,6 +1496,11 @@ export class AgentThreadClient {
     }, ARCHIVE_TIMEOUT_MS);
   }
 
+  openChat(threadId: string, clickedAt?: number): void {
+    this.pick(threadId);
+    this.openArchivedThread(threadId, clickedAt);
+  }
+
   openArchivedThread(threadId: string, clickedAt?: number): void {
     const state = this.threads.get(threadId);
     if (state === undefined || state.info.archived !== true) return;
@@ -1462,14 +1522,97 @@ export class AgentThreadClient {
 
   deleteThread(threadId: string): boolean {
     if (this.replacement !== null || !this.send({ op: 'delete', threadId })) return false;
-    this.pendingDeletes.set(threadId, this.draftPlaceOf(threadId));
+    this.pendingDeletes.set(threadId, {
+      draftPlace: this.draftPlaceOf(threadId),
+      state: this.threads.get(threadId),
+    });
+    this.deletedThreadIds = new Set([...this.deletedThreadIds, threadId]);
     dropFirstMessage(threadId);
     this.openedArchived.delete(threadId);
     this.modelBuilders.delete(threadId);
     this.signalTrackers.delete(threadId);
     this.lastViewedByThread.delete(threadId);
-    if (this.threads.delete(threadId)) this.bump();
+    this.threads.delete(threadId);
+    this.bump();
     return true;
+  }
+
+  private keepRefusedDelete(threadId: string): void {
+    const refused = this.pendingDeletes.get(threadId);
+    if (refused === undefined) return;
+    this.pendingDeletes.delete(threadId);
+    this.deletedThreadIds = this.deletedThreadIds.difference(new Set([threadId]));
+    if (refused.state !== undefined && !this.threads.has(threadId))
+      this.threads.set(threadId, refused.state);
+    this.bump();
+  }
+
+  private async waitForRoster(): Promise<void> {
+    this.connectNow();
+    await this.waitForOpen(CHANNEL_WAIT_MS);
+    await this.waitUntil(
+      () => this.initialRosterIds !== null && this.replacement === null,
+      CHANNEL_WAIT_MS,
+    );
+  }
+
+  renameThreadAndConfirm(threadId: string, title: string): Promise<RenameOutcome> {
+    const outcome = this.renameTail.then(() => this.renameAndReadAnswer(threadId, title));
+    this.renameTail = outcome.then(() => {});
+    return outcome;
+  }
+
+  private async renameAndReadAnswer(threadId: string, title: string): Promise<RenameOutcome> {
+    try {
+      await this.waitForRoster();
+      if (!this.threads.has(threadId)) await this.refreshThreads();
+      await this.waitUntil(() => !this.unansweredSubscribes.has(threadId), CHANNEL_WAIT_MS);
+    } catch (error) {
+      return { kind: 'refused', reason: String(error) };
+    }
+    const state = this.threads.get(threadId);
+    if (state === undefined) return { kind: 'refused', reason: 'the chat is gone' };
+    const subscribed = state.info.archived !== true || this.subscribedOnSocket.has(threadId);
+    const answer = subscribed ? 'subscribed' : 'info';
+    const { promise, resolve } = Promise.withResolvers<RenameOutcome>();
+    const lost = () => resolve({ kind: 'unknown' });
+    if (!this.send({ op: 'rename', threadId, title: title.trim() }))
+      return { kind: 'refused', reason: 'the name was not sent' };
+    this.sentRename = {
+      threadId,
+      lost,
+      read: (frame) => {
+        if (frame.op === answer && frame.info.threadId === threadId)
+          resolve({ kind: 'confirmed', title: frame.info.title });
+        else if (frame.op === 'error' && frame.reqId === undefined && frame.threadId === threadId)
+          resolve(
+            frame.code === 'internal'
+              ? { kind: 'unknown' }
+              : { kind: 'refused', reason: frame.message },
+          );
+      },
+    };
+    const timer = setTimeout(lost, ARCHIVE_TIMEOUT_MS);
+    if (subscribed && !this.send({ op: 'subscribe', threadId, sinceSeq: state.lastSeq + 1 }))
+      lost();
+    try {
+      return await promise;
+    } finally {
+      clearTimeout(timer);
+      this.sentRename = null;
+    }
+  }
+
+  async deleteThreadAndConfirm(threadId: string): Promise<void> {
+    await this.waitForRoster();
+    const before = this.rosterCount;
+    if (!this.deleteThread(threadId)) throw new ThreadChannelUnavailableError();
+    const refused = () => !this.deletedThreadIds.has(threadId);
+    await this.waitUntil(
+      () => refused() || (this.rosterCount > before && !this.threads.has(threadId)),
+      ARCHIVE_TIMEOUT_MS,
+    );
+    if (refused()) throw new Error('The brain refused to delete the chat');
   }
 
   async resumeThread(
@@ -1801,9 +1944,12 @@ export class AgentThreadClient {
     try {
       if (carriesDraft) this.latestSendId = reqId;
       ws.send(raw);
-      if (frame.op === 'subscribe') this.subscribedOnSocket.add(frame.threadId);
-      else if (frame.op === 'unsubscribe' || frame.op === 'close') {
+      if (frame.op === 'subscribe') {
+        this.subscribedOnSocket.add(frame.threadId);
+        this.unansweredSubscribes.add(frame.threadId);
+      } else if (frame.op === 'unsubscribe' || frame.op === 'close') {
         this.subscribedOnSocket.delete(frame.threadId);
+        this.unansweredSubscribes.delete(frame.threadId);
         this.archivedReplayOnSocket.delete(frame.threadId);
         if (frame.op === 'close') this.closedOnSocket.add(frame.threadId);
       }
@@ -1824,6 +1970,7 @@ export class AgentThreadClient {
     }
     const wasUnfinished = this.background && this.hasUnfinishedWork();
     this.handleFrame(frame);
+    this.sentRename?.read(frame);
     if (
       this.background &&
       (wasUnfinished || frame.op === 'info' || frame.op === 'threads') &&
@@ -1856,6 +2003,7 @@ export class AgentThreadClient {
         this.pending.answer('create', frame.reqId, frame.info);
         if (frame.earlyStart === 'claimed' || frame.earlyStart === 'missed')
           chatOpenTimings.noteEarlyStart(frame.info.threadId, frame.earlyStart);
+        this.pick(frame.info.threadId);
         this.upsertInfo(frame.info);
         return;
       }
@@ -1889,7 +2037,10 @@ export class AgentThreadClient {
             known || info.archived === true || this.pendingDraftTabs.has(info.threadId)
               ? undefined
               : this.repeatedReplacementHold(info);
-          if (hold !== undefined) this.pendingDraftTabs.set(info.threadId, hold);
+          if (hold !== undefined) {
+            this.pendingDraftTabs.set(info.threadId, hold);
+            this.pick(info.threadId);
+          }
           if (replacing && previous) {
             if (previous.info.archived !== true && info.archived === true)
               this.openedArchived.add(info.threadId);
@@ -1956,10 +2107,10 @@ export class AgentThreadClient {
         for (const id of this.abandonedReplacements) {
           if (!seen.has(id)) this.abandonedReplacements.delete(id);
         }
-        for (const [threadId, place] of this.pendingDeletes) {
+        for (const [threadId, { draftPlace }] of this.pendingDeletes) {
           if (this.background || seen.has(threadId)) continue;
           this.pendingDeletes.delete(threadId);
-          if (place !== null) forgetStoredThreadDraft(place);
+          if (draftPlace !== null) forgetStoredThreadDraft(draftPlace);
           const bridge = this.attachmentChannel();
           if (bridge !== undefined) {
             void bridge
@@ -1995,6 +2146,7 @@ export class AgentThreadClient {
         return;
       }
       case 'subscribed': {
+        this.unansweredSubscribes.delete(frame.threadId);
         this.upsertInfo(frame.info);
         if (frame.info.archived === true) this.archivedReplayOnSocket.add(frame.threadId);
         const state = this.threads.get(frame.threadId);
@@ -2056,6 +2208,12 @@ export class AgentThreadClient {
           }
         }
         console.warn('[agent-threads] server error frame:', frame.code);
+        if (frame.reqId === undefined && frame.threadId !== undefined) {
+          if (frame.code === 'internal' || frame.code === 'unknown-thread') {
+            if (this.unansweredSubscribes.delete(frame.threadId)) this.bump();
+          } else if (this.sentRename?.threadId !== frame.threadId)
+            this.keepRefusedDelete(frame.threadId);
+        }
         if (
           frame.reqId === undefined &&
           frame.threadId !== undefined &&
@@ -2294,6 +2452,7 @@ export function useAppliedWindowView(): WindowView | null {
 }
 
 export function switchToAgentThreadClient(client: AgentThreadClient): void {
+  client.showEveryOpenChat();
   if (client === lastBound) return;
   const previous = lastBound;
   lastBound = client;
@@ -2319,9 +2478,15 @@ export function holdAgentThreadClient(client: AgentThreadClient): () => void {
       return;
     }
     heldClients.delete(client);
+    client.forgetPickedChats();
     if (client !== lastBound) client.keepWhileUnfinished();
     announceHeldChatsReleased((threadId) => client.getThread(threadId) !== null);
   };
+}
+
+export function heldAgentThreadClient(host: AgentChatHost): AgentThreadClient | undefined {
+  const client = clients.get(host)?.client;
+  return client !== undefined && heldClients.has(client) ? client : undefined;
 }
 
 export function useAgentChatHost(): AgentChatHost | null {
@@ -2345,6 +2510,15 @@ export function useAgentThreads(): ThreadInfo[] {
 export function useOpenAgentThreadTabs(): OpenThreadTab[] {
   const client = useAgentThreadClient();
   return useSyncExternalStore(client.subscribe, client.getOpenTabs, client.getOpenTabs);
+}
+
+export function useDeletedAgentThreadIds(): ReadonlySet<string> {
+  const client = useAgentThreadClient();
+  return useSyncExternalStore(
+    client.subscribe,
+    client.getDeletedThreadIds,
+    client.getDeletedThreadIds,
+  );
 }
 
 export function useInitialRosterThreadIds(): ReadonlySet<string> | null {
@@ -2373,14 +2547,19 @@ export function useAgentThreadModel(threadId: string): ThreadRenderModel | null 
   return useSyncExternalStore(client.subscribe, getSnapshot, getSnapshot);
 }
 
-export function useAgentThreadUnread(threadId: string): boolean {
-  const client = useAgentThreadClient();
+function useTabThreadClient(tabHost: AgentChatHost | undefined): AgentThreadClient {
+  const own = useAgentThreadClient();
+  return (tabHost === undefined ? undefined : heldAgentThreadClient(tabHost)) ?? own;
+}
+
+export function useAgentThreadUnread(threadId: string, tabHost?: AgentChatHost): boolean {
+  const client = useTabThreadClient(tabHost);
   const getSnapshot = () => client.getThreadUnread(threadId);
   return useSyncExternalStore(client.subscribe, getSnapshot, getSnapshot);
 }
 
-export function useAgentThreadStoppedWaiting(threadId: string): boolean {
-  const client = useAgentThreadClient();
+export function useAgentThreadStoppedWaiting(threadId: string, tabHost?: AgentChatHost): boolean {
+  const client = useTabThreadClient(tabHost);
   const getSnapshot = () => client.getThreadStoppedWaiting(threadId);
   return useSyncExternalStore(client.subscribe, getSnapshot, getSnapshot);
 }

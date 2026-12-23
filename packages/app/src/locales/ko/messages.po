@@ -1316,6 +1316,12 @@ msgstr "{name}의 역할이 제거되었습니다"
 msgid "{names} are now Owners of {brainName}"
 msgstr "{names}님은 이제 {brainName}의 소유자입니다"
 
+msgid "{needYou, plural, one {, # chat needs you} other {, # chats need you}}"
+msgstr "{needYou, plural, other {, 채팅 #개에 조치가 필요합니다}}"
+
+msgid "{needYou, plural, one {Agents, # chat needs you} other {Agents, # chats need you}}"
+msgstr "{needYou, plural, other {에이전트, 채팅 #개에 조치가 필요합니다}}"
+
 msgid "{needYou} · {couldNot}"
 msgstr "{needYou} · {couldNot}"
 
@@ -2352,6 +2358,10 @@ msgstr "활성"
 msgid "Active"
 msgstr "활성"
 
+msgctxt "chat history filter"
+msgid "Active"
+msgstr "활성"
+
 msgid "Active now"
 msgstr "현재 사용 중"
 
@@ -2678,6 +2688,10 @@ msgstr "왼쪽 정렬"
 
 msgid "Align right"
 msgstr "오른쪽 정렬"
+
+msgctxt "chat history filter"
+msgid "All"
+msgstr "전체"
 
 msgid "All conflicts resolved. Apply changes to save."
 msgstr "모든 충돌이 해결되었습니다. 변경 사항을 적용하여 저장하세요."
@@ -3672,6 +3686,9 @@ msgstr "채팅 너비"
 
 msgid "Chat with Claude Code or Codex next to your files."
 msgstr "파일 바로 옆에서 Claude Code 또는 Codex와 채팅하세요."
+
+msgid "Chats from"
+msgstr "채팅 범위"
 
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "OpenKnowledge 안의 채팅에는 이미 이 브레인의 스킬이 있습니다."
@@ -5164,6 +5181,9 @@ msgstr "문서를 열지 못했습니다"
 msgid "Couldn't open Stripe. Try again."
 msgstr "Stripe를 열지 못했습니다. 다시 시도하세요."
 
+msgid "Couldn't open the chat. Try again."
+msgstr "채팅을 열지 못했습니다. 다시 시도하세요."
+
 msgid "Couldn't open the cloud brain. Try again."
 msgstr "클라우드 브레인을 열 수 없습니다. 다시 시도하세요."
 
@@ -5289,6 +5309,9 @@ msgstr "{fileName}의 이름을 변경할 수 없습니다. 이 기기에 이전
 
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "{oldName}의 이름을 {newName}(으)로 바꿀 수 없습니다."
+
+msgid "Couldn't rename the chat. Try again."
+msgstr "채팅 이름을 변경하지 못했습니다. 다시 시도하세요."
 
 msgid "Couldn't reopen the chat. Close another chat or try again later."
 msgstr "채팅을 다시 열지 못했습니다. 다른 채팅을 닫거나 나중에 다시 시도하세요."
@@ -7073,6 +7096,12 @@ msgstr "클라우드에 저장할 수 없는 이름의 파일"
 
 msgid "Filter by path"
 msgstr "경로로 필터링"
+
+msgid "Filter chats"
+msgstr "채팅 필터링"
+
+msgid "Filter chats, filter on"
+msgstr "채팅 필터링, 필터 켜짐"
 
 msgid "Filter languages"
 msgstr "언어 필터"
@@ -8941,6 +8970,9 @@ msgstr "브레인 불러오는 중"
 msgid "Loading changes"
 msgstr "변경 사항 불러오는 중"
 
+msgid "Loading chats from other brains…"
+msgstr "다른 브레인의 채팅 불러오는 중…"
+
 msgid "Loading comments"
 msgstr "댓글 불러오는 중"
 
@@ -9764,6 +9796,9 @@ msgstr "확인 필요"
 msgid "Needs attention before this brain can move"
 msgstr "이 브레인을 옮기기 전에 해결해야 할 항목"
 
+msgid "Needs you"
+msgstr "조치 필요"
+
 msgid "Needs you to sign in"
 msgstr "로그인이 필요합니다"
 
@@ -9922,6 +9957,9 @@ msgstr "아니요"
 
 msgid "No access"
 msgstr "접근 권한 없음"
+
+msgid "No active chats"
+msgstr "활성 채팅 없음"
 
 msgid "No active or recent OpenKnowledge brains were found."
 msgstr "활성 상태이거나 최근에 사용한 OpenKnowledge 브레인이 없습니다."
@@ -10662,9 +10700,6 @@ msgstr "오프라인입니다. 다시 연결되면 계속됩니다."
 msgid "Oh, {name}. I remember nothing."
 msgstr "아, {name}. 기억나는 게 없어."
 
-msgid "Older"
-msgstr "이전"
-
 msgid "Older history of templates, folder details and skills"
 msgstr "템플릿, 폴더 정보, 스킬의 이전 기록"
 
@@ -11048,6 +11083,9 @@ msgstr "보고서 다시 열기"
 
 msgid "Open the search field in Settings."
 msgstr "설정에서 검색 필드를 엽니다."
+
+msgid "Open this chat, then close its tab to delete it"
+msgstr "이 채팅을 연 다음 탭을 닫아야 삭제할 수 있습니다"
 
 msgid "Open this document in the editor and collapse the graph."
 msgstr "이 문서를 편집기에서 열고 그래프를 접습니다."
@@ -13853,6 +13891,9 @@ msgstr "폴더에서 보기"
 msgid "Show in sidebar"
 msgstr "사이드바에 표시"
 
+msgid "Show inactive chats"
+msgstr "비활성 채팅 표시"
+
 msgid "Show less"
 msgstr "적게 보기"
 
@@ -14252,6 +14293,9 @@ msgstr "일부 에이전트 채팅이 아직 실행 중입니다. OpenKnowledge�
 
 msgid "Some brains could not be searched. Try again later."
 msgstr "일부 브레인을 검색하지 못했습니다. 나중에 다시 시도하세요."
+
+msgid "Some brains' chats couldn't be loaded."
+msgstr "일부 브레인의 채팅을 불러올 수 없습니다."
 
 msgid "Some commented text couldn't be loaded."
 msgstr "댓글이 달린 텍스트 일부를 불러올 수 없습니다."
@@ -15915,6 +15959,9 @@ msgstr "이 업로드에 사용할 저장 공간이 남아 있지 않습니다."
 msgid "There was a problem"
 msgstr "문제가 있었습니다"
 
+msgid "There was a problem renaming the chat."
+msgstr "채팅 이름을 변경하는 중 문제가 발생했습니다."
+
 msgid "There was a problem restoring {name}"
 msgstr "{name}을(를) 복원하는 중 문제가 발생했습니다"
 
@@ -17130,6 +17177,9 @@ msgstr "문서에 이런 건 없었는데."
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "이 창에서는 지금 이 편집 내용이 저장되었는지 확인할 수 없습니다. 계속 확인하고 있으니 기다리시면 됩니다."
+
+msgid "This workspace"
+msgstr "이 워크스페이스"
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "이 워크스페이스에 있는 브레인의 접근 권한에 문제가 있어, 해결될 때까지 삭제할 수 없습니다."

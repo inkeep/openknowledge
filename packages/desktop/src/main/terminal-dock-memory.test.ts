@@ -112,15 +112,31 @@ describe("what a window's dock is kept under", () => {
     memories.rememberOrder(1, WORKSPACE_HOME, 'agents', { order: ['w-chat'], activeKey: null });
     memories.rememberOrder(1, BRAIN_B, 'agents', { order: ['b-chat'], activeKey: 'b-chat' });
 
-    expect(memories.ofPlace(1, brainKey(localBrain(1))).orders?.agents).toEqual({
+    expect(memories.orderOfPlace(1, brainKey(localBrain(1)), 'own')).toEqual({
       order: ['a-chat'],
       activeKey: 'a-chat',
     });
-    expect(memories.ofPlace(1, homeKey(workspace('ws_one'))).orders?.agents).toEqual({
+    expect(memories.orderOfPlace(1, homeKey(workspace('ws_one')), 'own')).toEqual({
       order: ['w-chat'],
       activeKey: null,
     });
-    expect(memories.ofPlace(2, brainKey(localBrain(1)))).toEqual({});
+    expect(memories.orderOfPlace(2, brainKey(localBrain(1)), 'own')).toBeUndefined();
+  });
+
+  test('the tabs of a place only its picked chats are open from leave its own order as it was', () => {
+    const memories = createDockMemories();
+    const place = brainKey(localBrain(1));
+    memories.rememberPlaceOrder(1, place, 'picked', { order: ['a-old'], activeKey: 'a-old' });
+
+    expect(memories.of(1, BRAIN_A)).toEqual({});
+    expect(memories.orderOfPlace(1, place, 'own')).toBeUndefined();
+    expect(memories.orderOfPlace(1, place, 'picked')).toEqual({
+      order: ['a-old'],
+      activeKey: 'a-old',
+    });
+
+    memories.forgetWindow(1);
+    expect(memories.orderOfPlace(1, place, 'picked')).toBeUndefined();
   });
 
   test("a held place's own tab order replaces what its chat host reads back, leaving the window's other places alone", () => {
@@ -132,7 +148,7 @@ describe("what a window's dock is kept under", () => {
     });
     memories.rememberOrder(1, BRAIN_B, 'agents', { order: ['b-chat'], activeKey: 'b-chat' });
 
-    memories.rememberPlaceOrder(1, brainKey(localBrain(1)), {
+    memories.rememberPlaceOrder(1, brainKey(localBrain(1)), 'own', {
       order: ['a-chat'],
       activeKey: 'a-chat',
     });
@@ -145,7 +161,7 @@ describe("what a window's dock is kept under", () => {
       order: ['b-chat'],
       activeKey: 'b-chat',
     });
-    expect(memories.ofPlace(2, brainKey(localBrain(1)))).toEqual({});
+    expect(memories.orderOfPlace(2, brainKey(localBrain(1)), 'own')).toBeUndefined();
   });
 
   test('a Home keeps no durable dock', () => {

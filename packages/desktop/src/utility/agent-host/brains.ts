@@ -10,6 +10,7 @@ import {
   RESERVED_PROJECT_SKILL_NAME,
   type TerminalCli,
 } from '@inkeep/openknowledge-core';
+import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import {
   agentIdForAcpAgent,
   agentIdForTerminalCli,
@@ -18,6 +19,7 @@ import { fetchCloudRelease } from '@inkeep/openknowledge-core/cloud-auth';
 import { cloudReleaseMismatch } from '@inkeep/openknowledge-core/cloud-constants';
 import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
 import { cloudCheckedReleaseVersion } from '@inkeep/openknowledge-core/constants/product';
+import type { OkAgentChat } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
   APP_CHATS_MAX,
   type AppChat,
@@ -34,6 +36,7 @@ import {
   isMintedThreadId,
   resolveBundledSkillDir,
   sandboxEscalatingAgent,
+  savedThreadInfo,
   ThreadPersistenceStore,
 } from '@inkeep/openknowledge-server';
 import { ensureAgentCliBinDir } from '../../shared/agent-cli-bin-dir.ts';
@@ -96,6 +99,7 @@ export interface AgentBrains {
     sessionId: TerminalSessionId,
   ): Promise<string>;
   chats(): Promise<AppChat[]>;
+  chatList(): Promise<OkAgentChat[]>;
   update(
     epoch: number,
     request: UpdateHoldRequest,
@@ -415,6 +419,50 @@ export function createAgentBrains(
     );
   };
 
+  interface SavedChats {
+    readonly chats: readonly { readonly owner: string; readonly info: ThreadInfo }[];
+    readonly unread: ReadonlySet<string>;
+  }
+  let savedChats: Promise<SavedChats> | undefined;
+  const readSavedChats = async (only?: ReadonlySet<string>): Promise<SavedChats> => {
+    const dir = acpThreadsDir(globalDir);
+    try {
+      await readdir(dir);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { chats: [], unread: new Set() };
+      savedChats = undefined;
+      log.warn({ err, dir }, 'could not read saved chats; listing only the chats of open brains');
+      return { chats: [], unread: new Set() };
+    }
+    const unread = new Set<string>();
+    const metas = await new ThreadPersistenceStore({ primaryDir: globalDir, log }).scan({
+      ...(only === undefined ? {} : { only }),
+      onUnread: (name) => unread.add(name),
+    });
+    const chats = metas.flatMap((meta) =>
+      meta.owner === undefined ? [] : [{ owner: meta.owner, info: savedThreadInfo(meta) }],
+    );
+    return { chats, unread };
+  };
+  const readUnreadChats = async (read: SavedChats): Promise<SavedChats> => {
+    if (read.unread.size === 0) return read;
+    const { chats, unread } = await readSavedChats(read.unread);
+    return { chats: [...read.chats, ...chats], unread };
+  };
+  const listedChats = (key: string, threads: readonly ThreadInfo[]): OkAgentChat[] => {
+    const brain = brainOfAgentKey(key);
+    if (brain === undefined) return [];
+    return threads.map(({ threadId, title, agent, status, archived, lastActivityAt }) => ({
+      threadId,
+      title,
+      agent,
+      status,
+      archived,
+      lastActivityAt,
+      brain,
+    }));
+  };
+
   const start = async (brain: AgentBrain) => {
     await mkdir(brain.stateDir, {
       recursive: true,
@@ -718,7 +766,9 @@ export function createAgentBrains(
       const current = pending;
       current.then(
         (manager) => {
-          if (managers.get(key) === current) started.set(key, manager);
+          if (managers.get(key) !== current) return;
+          started.set(key, manager);
+          onThreadsChanged();
         },
         () => managers.delete(key),
       );
@@ -781,6 +831,16 @@ export function createAgentBrains(
         })
         .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
         .slice(0, APP_CHATS_MAX);
+    },
+    async chatList() {
+      savedChats = savedChats === undefined ? readSavedChats() : savedChats.then(readUnreadChats);
+      const { chats: saved } = await savedChats;
+      return [
+        ...saved.flatMap(({ owner, info }) =>
+          started.has(owner) ? [] : listedChats(owner, [info]),
+        ),
+        ...[...started].flatMap(([key, manager]) => listedChats(key, manager.listThreads())),
+      ];
     },
     update(epoch, request, reply) {
       hold.request(epoch, request, reply);

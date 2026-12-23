@@ -29,11 +29,13 @@ export interface DockMemory {
   readonly terminalSnapshot?: OkTerminalRestartSnapshot;
 }
 
+export type HeldPlaceTabs = 'own' | 'picked';
+
 export type DockMemoryUpdate = Omit<DockMemory, 'orders'>;
 
 export interface DockMemories {
   of(windowId: number, shown: DockShown): DockMemory;
-  ofPlace(windowId: number, place: string): DockMemory;
+  orderOfPlace(windowId: number, place: string, tabs: HeldPlaceTabs): AgentsDockOrder | undefined;
   remember(windowId: number, shown: DockShown, update: DockMemoryUpdate): void;
   rememberOrder(
     windowId: number,
@@ -42,7 +44,12 @@ export interface DockMemories {
     order: AgentsDockOrder,
   ): void;
   rememberOrder(windowId: number, shown: DockShown, surface: 'terminal', order: DockOrder): void;
-  rememberPlaceOrder(windowId: number, place: string, order: AgentsDockOrder): void;
+  rememberPlaceOrder(
+    windowId: number,
+    place: string,
+    tabs: HeldPlaceTabs,
+    order: AgentsDockOrder,
+  ): void;
   forgetWindow(windowId: number): void;
   clear(): void;
 }
@@ -59,7 +66,8 @@ export function createDockMemories(): DockMemories {
 
   return {
     of: (windowId, shown) => byWindow.get(windowId)?.get(windowDockKeyFor(shown)) ?? {},
-    ofPlace: (windowId, place) => byWindow.get(windowId)?.get(place as TerminalScope) ?? {},
+    orderOfPlace: (windowId, place, tabs) =>
+      byWindow.get(windowId)?.get(heldPlaceKeyFor(place, tabs))?.orders?.agents,
     remember(windowId, shown, update) {
       write(windowId, shown, (current) => ({ ...current, ...update }));
     },
@@ -77,9 +85,9 @@ export function createDockMemories(): DockMemories {
             : { ...current.orders, terminal: { order: order.order, activeKey: order.activeKey } },
       }));
     },
-    rememberPlaceOrder(windowId, place, order) {
+    rememberPlaceOrder(windowId, place, tabs, order) {
       const memories = byWindow.get(windowId) ?? new Map<TerminalScope | null, DockMemory>();
-      const key = place as TerminalScope;
+      const key = heldPlaceKeyFor(place, tabs);
       const current = memories.get(key) ?? {};
       memories.set(key, { ...current, orders: { ...current.orders, agents: order } });
       byWindow.set(windowId, memories);
@@ -91,6 +99,10 @@ export function createDockMemories(): DockMemories {
       byWindow.clear();
     },
   };
+}
+
+function heldPlaceKeyFor(place: string, tabs: HeldPlaceTabs): TerminalScope {
+  return (tabs === 'own' ? place : `picked:${place}`) as TerminalScope;
 }
 
 export type DockShown =

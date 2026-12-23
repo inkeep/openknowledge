@@ -385,6 +385,11 @@ function makeRig(
       calls.push(`agents-endpoint:${host ?? 'shown'}`);
       return { brainId: null, endpoint: null };
     },
+    agentsOpenPlace: async (_event, host) => {
+      calls.push(`agents-open-place:${host}`);
+      return null;
+    },
+    agentsChatList: () => null,
     agentsCatalog: async () => ({
       agents: [],
       stale: false,
@@ -1374,6 +1379,20 @@ describe('ok:cloud:dispatch agents-endpoint', () => {
       'agents-endpoint:shown',
       'agents-endpoint:local\u0000p',
       'agents-endpoint:shown',
+    ]);
+  });
+});
+
+describe('ok:cloud:dispatch agents-open-place', () => {
+  test('main is asked about the one brain the window names, and an overlong name never reaches it', async () => {
+    const rig = makeRig();
+    await rig.dispatch({ kind: 'agents-open-place', host: 'local/q' }, HOME_WINDOW);
+    await expect(
+      rig.dispatch({ kind: 'agents-open-place', host: 'x'.repeat(2049) }, HOME_WINDOW),
+    ).resolves.toEqual({ kind: 'agents-open-place', result: null });
+
+    expect(rig.calls.filter((call) => call.startsWith('agents-open-place:'))).toEqual([
+      'agents-open-place:local/q',
     ]);
   });
 });
@@ -3338,7 +3357,7 @@ test.each(['suggest-folder', 'bind-folder'] as const)(
   },
 );
 
-test('device mode refuses Cloud calls and leaves host status available', async () => {
+test('device mode refuses Cloud calls and leaves host status and the chat list available', async () => {
   const rig = makeRig(
     undefined,
     undefined,
@@ -3354,6 +3373,10 @@ test('device mode refuses Cloud calls and leaves host status available', async (
     null,
   );
   await expect(rig.dispatch({ kind: 'account-state' })).rejects.toThrow('Local brains only');
+  await expect(rig.dispatch({ kind: 'agents-chat-list' })).resolves.toEqual({
+    kind: 'agents-chat-list',
+    result: null,
+  });
   await expect(rig.dispatch({ kind: 'bind-folder', brainUrl: BRAIN })).rejects.toThrow(
     'Local brains only',
   );

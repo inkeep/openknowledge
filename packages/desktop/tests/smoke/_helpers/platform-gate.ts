@@ -31,6 +31,7 @@ export const SPEC_PLATFORM_GATES = {
   'agent-panel-dragged-across-brains.e2e.ts': ['!PLATFORM_SUPPORTED'],
   'agent-patch-divergence-probe.e2e.ts': ['!PLATFORM_SUPPORTED'],
   'background-throttle.e2e.ts': ['!PLATFORM_SUPPORTED'],
+  'chat-history-across-brains.e2e.ts': ['!PLATFORM_SUPPORTED'],
   'cloud-duplicate-desktop.e2e.ts': [],
   'cold-single-file-launch.e2e.ts': ['!DARWIN', '!DARWIN'],
   'converged-host.e2e.ts': ['!PLATFORM_SUPPORTED'],

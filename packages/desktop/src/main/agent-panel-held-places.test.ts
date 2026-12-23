@@ -64,6 +64,19 @@ describe("the brains a desktop window's agent panel may reach", () => {
     expect(places.held(1, P)).toBeNull();
   });
 
+  test("a brain main found for a window counts as reached before the window holds it, so a chat deleted there drops its files, and no other window's does", () => {
+    const places = createAgentPanelHeldPlaces<string>();
+    places.shown(1, P, 'P folder');
+
+    expect(places.reached(1, P)).toBe(true);
+    expect(places.reached(1, Q)).toBe(false);
+    expect(places.reached(2, P)).toBe(false);
+
+    places.hold(1, [P], []);
+    places.hold(1, [], []);
+    expect(places.reached(1, P)).toBe(false);
+  });
+
   test('closing a window forgets what it showed and held', () => {
     const places = createAgentPanelHeldPlaces<string>();
     places.shown(1, P, 'P folder');

@@ -131,6 +131,10 @@ export interface WindowTabsBinding {
   readonly selectOwn: (id: string) => void;
   readonly selectNeighbourOf: (id: string) => void;
   readonly setOutlet: (outlet: HTMLElement | null) => void;
+  readonly pickedThreadIds: readonly string[] | null;
+  readonly openThreadIds: ReadonlySet<string>;
+  readonly guestThreadId: string | null;
+  readonly openChat: (host: AgentChatHost, threadId: string, onOpened?: () => void) => void;
   readonly historyOpen: boolean;
   readonly setHistoryOpen: (open: boolean) => void;
 }

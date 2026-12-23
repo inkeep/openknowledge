@@ -1316,6 +1316,12 @@ msgstr "已移除 {name} 的角色"
 msgid "{names} are now Owners of {brainName}"
 msgstr "{names} 現在是 {brainName} 的擁有者"
 
+msgid "{needYou, plural, one {, # chat needs you} other {, # chats need you}}"
+msgstr "{needYou, plural, other {，# 個聊天需要你處理}}"
+
+msgid "{needYou, plural, one {Agents, # chat needs you} other {Agents, # chats need you}}"
+msgstr "{needYou, plural, other {代理，# 個聊天需要你處理}}"
+
 msgid "{needYou} · {couldNot}"
 msgstr "{needYou} · {couldNot}"
 
@@ -2352,6 +2358,10 @@ msgstr "使用中"
 msgid "Active"
 msgstr "使用中"
 
+msgctxt "chat history filter"
+msgid "Active"
+msgstr "使用中"
+
 msgid "Active now"
 msgstr "目前使用中"
 
@@ -2678,6 +2688,10 @@ msgstr "靠左對齊"
 
 msgid "Align right"
 msgstr "靠右對齊"
+
+msgctxt "chat history filter"
+msgid "All"
+msgstr "全部"
 
 msgid "All conflicts resolved. Apply changes to save."
 msgstr "所有衝突已解決。套用變更以儲存。"
@@ -3672,6 +3686,9 @@ msgstr "對話寬度"
 
 msgid "Chat with Claude Code or Codex next to your files."
 msgstr "在檔案旁與 Claude Code 或 Codex 聊天。"
+
+msgid "Chats from"
+msgstr "聊天範圍"
 
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "OpenKnowledge 中的對話已經可以使用此大腦的技能。"
@@ -5164,6 +5181,9 @@ msgstr "無法開啟文件"
 msgid "Couldn't open Stripe. Try again."
 msgstr "無法開啟 Stripe。請再試一次。"
 
+msgid "Couldn't open the chat. Try again."
+msgstr "無法開啟聊天。請再試一次。"
+
 msgid "Couldn't open the cloud brain. Try again."
 msgstr "無法開啟雲端大腦。請再試一次。"
 
@@ -5289,6 +5309,9 @@ msgstr "無法重新命名 {fileName}。它仍以原本的名稱儲存在這部�
 
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "無法將 {oldName} 改名為 {newName}。"
+
+msgid "Couldn't rename the chat. Try again."
+msgstr "無法重新命名聊天。請再試一次。"
 
 msgid "Couldn't reopen the chat. Close another chat or try again later."
 msgstr "無法重新開啟聊天。請關閉另一個聊天，或稍後再試。"
@@ -7073,6 +7096,12 @@ msgstr "雲端無法儲存其名稱的檔案"
 
 msgid "Filter by path"
 msgstr "依路徑篩選"
+
+msgid "Filter chats"
+msgstr "篩選聊天"
+
+msgid "Filter chats, filter on"
+msgstr "篩選聊天，篩選已開啟"
 
 msgid "Filter languages"
 msgstr "篩選語言"
@@ -8941,6 +8970,9 @@ msgstr "正在載入大腦"
 msgid "Loading changes"
 msgstr "正在載入變更"
 
+msgid "Loading chats from other brains…"
+msgstr "正在載入其他大腦的聊天…"
+
 msgid "Loading comments"
 msgstr "正在載入註解"
 
@@ -9764,6 +9796,9 @@ msgstr "需要處理"
 msgid "Needs attention before this brain can move"
 msgstr "需先處理這些問題，這個大腦才能移動"
 
+msgid "Needs you"
+msgstr "需要你處理"
+
 msgid "Needs you to sign in"
 msgstr "需要你登入"
 
@@ -9922,6 +9957,9 @@ msgstr "否"
 
 msgid "No access"
 msgstr "無存取權"
+
+msgid "No active chats"
+msgstr "沒有使用中的聊天"
 
 msgid "No active or recent OpenKnowledge brains were found."
 msgstr "找不到使用中或最近的 OpenKnowledge 大腦。"
@@ -10662,9 +10700,6 @@ msgstr "離線。重新連線後將繼續。"
 msgid "Oh, {name}. I remember nothing."
 msgstr "喔，{name}。我什麼都不記得了。"
 
-msgid "Older"
-msgstr "較早"
-
 msgid "Older history of templates, folder details and skills"
 msgstr "範本、資料夾詳細資料和技能的較早紀錄"
 
@@ -11048,6 +11083,9 @@ msgstr "重新開啟回報"
 
 msgid "Open the search field in Settings."
 msgstr "開啟設定中的搜尋欄位。"
+
+msgid "Open this chat, then close its tab to delete it"
+msgstr "開啟此聊天，然後關閉其分頁即可刪除"
 
 msgid "Open this document in the editor and collapse the graph."
 msgstr "在編輯器中開啟這份文件並摺疊關係圖。"
@@ -13853,6 +13891,9 @@ msgstr "在資料夾中顯示"
 msgid "Show in sidebar"
 msgstr "在側邊欄中顯示"
 
+msgid "Show inactive chats"
+msgstr "顯示非使用中的聊天"
+
 msgid "Show less"
 msgstr "收合"
 
@@ -14252,6 +14293,9 @@ msgstr "仍有智慧代理對話正在執行。請在 OpenKnowledge 中回覆需
 
 msgid "Some brains could not be searched. Try again later."
 msgstr "部分大腦無法搜尋。請稍後再試。"
+
+msgid "Some brains' chats couldn't be loaded."
+msgstr "無法載入部分大腦的聊天。"
 
 msgid "Some commented text couldn't be loaded."
 msgstr "部分留言所針對的文字無法載入。"
@@ -15915,6 +15959,9 @@ msgstr "沒有剩餘儲存空間可完成這次上傳。"
 msgid "There was a problem"
 msgstr "發生了問題"
 
+msgid "There was a problem renaming the chat."
+msgstr "重新命名聊天時發生問題。"
+
 msgid "There was a problem restoring {name}"
 msgstr "還原 {name} 時發生問題"
 
@@ -17130,6 +17177,9 @@ msgstr "文件裡可沒寫這個。"
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "此視窗目前無法檢查這些編輯是否已儲存。它會持續檢查，所以你可以等待。"
+
+msgid "This workspace"
+msgstr "這個工作區"
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "這個工作區中某個大腦的存取權有問題，修復之前無法刪除這個工作區。"

@@ -1316,6 +1316,12 @@ msgstr "Função de {name} removida"
 msgid "{names} are now Owners of {brainName}"
 msgstr "{names} agora são Proprietários de {brainName}"
 
+msgid "{needYou, plural, one {, # chat needs you} other {, # chats need you}}"
+msgstr "{needYou, plural, one {, # chat precisa de você} many {, # chats precisam de você} other {, # chats precisam de você}}"
+
+msgid "{needYou, plural, one {Agents, # chat needs you} other {Agents, # chats need you}}"
+msgstr "{needYou, plural, one {Agentes, # chat precisa de você} many {Agentes, # chats precisam de você} other {Agentes, # chats precisam de você}}"
+
 msgid "{needYou} · {couldNot}"
 msgstr "{needYou} · {couldNot}"
 
@@ -2352,6 +2358,10 @@ msgstr "ativo"
 msgid "Active"
 msgstr "Ativo"
 
+msgctxt "chat history filter"
+msgid "Active"
+msgstr "Ativos"
+
 msgid "Active now"
 msgstr "Ativo agora"
 
@@ -2678,6 +2688,10 @@ msgstr "Alinhar à esquerda"
 
 msgid "Align right"
 msgstr "Alinhar à direita"
+
+msgctxt "chat history filter"
+msgid "All"
+msgstr "Todos"
 
 msgid "All conflicts resolved. Apply changes to save."
 msgstr "Todos os conflitos resolvidos. Aplique as alterações para salvar."
@@ -3672,6 +3686,9 @@ msgstr "Largura do chat"
 
 msgid "Chat with Claude Code or Codex next to your files."
 msgstr "Converse com o Claude Code ou o Codex ao lado dos seus arquivos."
+
+msgid "Chats from"
+msgstr "Chats de"
 
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "Os chats no OpenKnowledge já têm as habilidades deste cérebro."
@@ -5164,6 +5181,9 @@ msgstr "Não deu para abrir o documento"
 msgid "Couldn't open Stripe. Try again."
 msgstr "Não foi possível abrir o Stripe. Tente de novo."
 
+msgid "Couldn't open the chat. Try again."
+msgstr "Não foi possível abrir o chat. Tente de novo."
+
 msgid "Couldn't open the cloud brain. Try again."
 msgstr "Não deu para abrir o cérebro na nuvem. Tente de novo."
 
@@ -5289,6 +5309,9 @@ msgstr "Não foi possível renomear {fileName}. Ele continua salvo neste disposi
 
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "Não foi possível renomear {oldName} para {newName}."
+
+msgid "Couldn't rename the chat. Try again."
+msgstr "Não foi possível renomear o chat. Tente de novo."
 
 msgid "Couldn't reopen the chat. Close another chat or try again later."
 msgstr "Não foi possível reabrir o chat. Feche outro chat ou tente de novo mais tarde."
@@ -7073,6 +7096,12 @@ msgstr "Arquivos com nomes que a nuvem não consegue armazenar"
 
 msgid "Filter by path"
 msgstr "Filtrar por caminho"
+
+msgid "Filter chats"
+msgstr "Filtrar chats"
+
+msgid "Filter chats, filter on"
+msgstr "Filtrar chats, filtro ativado"
 
 msgid "Filter languages"
 msgstr "Filtrar idiomas"
@@ -8941,6 +8970,9 @@ msgstr "Carregando cérebros"
 msgid "Loading changes"
 msgstr "Carregando as alterações"
 
+msgid "Loading chats from other brains…"
+msgstr "Carregando chats de outros cérebros…"
+
 msgid "Loading comments"
 msgstr "Carregando comentários"
 
@@ -9764,6 +9796,9 @@ msgstr "Precisa de atenção"
 msgid "Needs attention before this brain can move"
 msgstr "Precisa de atenção antes que este cérebro possa ser movido"
 
+msgid "Needs you"
+msgstr "Precisa de você"
+
 msgid "Needs you to sign in"
 msgstr "Você precisa fazer login"
 
@@ -9922,6 +9957,9 @@ msgstr "Não"
 
 msgid "No access"
 msgstr "Sem acesso"
+
+msgid "No active chats"
+msgstr "Nenhum chat ativo"
 
 msgid "No active or recent OpenKnowledge brains were found."
 msgstr "Nenhum cérebro do OpenKnowledge ativo ou recente foi encontrado."
@@ -10662,9 +10700,6 @@ msgstr "Offline. Continua quando você se reconectar."
 msgid "Oh, {name}. I remember nothing."
 msgstr "Ah, {name}. Não lembro de nada."
 
-msgid "Older"
-msgstr "Anteriores"
-
 msgid "Older history of templates, folder details and skills"
 msgstr "Histórico antigo de modelos, detalhes de pastas e habilidades"
 
@@ -11048,6 +11083,9 @@ msgstr "Abrir o relatório de novo"
 
 msgid "Open the search field in Settings."
 msgstr "Abre o campo de pesquisa em Configurações."
+
+msgid "Open this chat, then close its tab to delete it"
+msgstr "Abra este chat e depois feche a aba dele para excluí-lo"
 
 msgid "Open this document in the editor and collapse the graph."
 msgstr "Abre este documento no editor e recolhe o grafo."
@@ -13853,6 +13891,9 @@ msgstr "Mostrar na pasta"
 msgid "Show in sidebar"
 msgstr "Mostrar na barra lateral"
 
+msgid "Show inactive chats"
+msgstr "Mostrar chats inativos"
+
 msgid "Show less"
 msgstr "Mostrar menos"
 
@@ -14252,6 +14293,9 @@ msgstr "Alguns chats de agentes ainda estão em andamento. Responda no OpenKnowl
 
 msgid "Some brains could not be searched. Try again later."
 msgstr "Não foi possível buscar em alguns cérebros. Tente novamente mais tarde."
+
+msgid "Some brains' chats couldn't be loaded."
+msgstr "Não foi possível carregar os chats de alguns cérebros."
 
 msgid "Some commented text couldn't be loaded."
 msgstr "Não foi possível carregar parte do texto comentado."
@@ -15915,6 +15959,9 @@ msgstr "Não há espaço de armazenamento restante para este envio."
 msgid "There was a problem"
 msgstr "Houve um problema"
 
+msgid "There was a problem renaming the chat."
+msgstr "Houve um problema ao renomear o chat."
+
 msgid "There was a problem restoring {name}"
 msgstr "Houve um problema ao restaurar {name}"
 
@@ -17130,6 +17177,9 @@ msgstr "Isso não estava na documentação."
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "Esta janela não consegue verificar agora se essas edições estão salvas. Ela continua verificando, então você pode esperar."
+
+msgid "This workspace"
+msgstr "Este espaço de trabalho"
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "Este espaço de trabalho não pode ser excluído até corrigirmos um problema com o acesso a um de seus cérebros."

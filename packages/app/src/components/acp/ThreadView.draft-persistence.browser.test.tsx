@@ -4423,11 +4423,11 @@ test('deleting the chat removes its saved draft', async () => {
   renderWithI18n(
     <ThreadHistorySearchProvider scope="draft-delete-fixture">
       <ThreadHistoryPanel
-        threads={[archived]}
+        sections={[{ brain: null, name: null, chats: [archived] }]}
         listStatus="loaded"
         openThreadIds={new Set()}
         activeThreadId={null}
-        onSelectThread={() => {}}
+        onSelectChat={() => {}}
         mode="docked"
         panelId="draft-delete-history"
         onDismiss={() => {}}

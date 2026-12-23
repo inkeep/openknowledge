@@ -1,5 +1,7 @@
+import { plural } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import { type ReactNode, useSyncExternalStore } from 'react';
+import { useWorkspaceChatsNeedingYou } from '@/components/acp/use-workspace-chats';
 import { PANE_ICON, PANE_LABEL } from '@/components/pane-icons';
 import { Button } from '@/components/ui/base-button';
 import { Separator } from '@/components/ui/base-separator';
@@ -83,6 +85,18 @@ function pressedLook(pressed: boolean, switcher: boolean): string | false {
   return pressed && PRESSED_CLASSES;
 }
 
+type HeaderPaneButtonProps = HeaderPaneButtonState & {
+  readonly switcher: boolean;
+  readonly compact: boolean;
+  readonly shortcutId: KeyboardShortcutId | null;
+  readonly onPress: () => void;
+};
+
+function AgentsPaneButton(props: Omit<HeaderPaneButtonProps, 'pane'>) {
+  const needYou = useWorkspaceChatsNeedingYou();
+  return <HeaderPaneButton {...props} pane="agents" needYou={needYou} />;
+}
+
 function HeaderPaneButton({
   pane,
   pressed,
@@ -90,16 +104,16 @@ function HeaderPaneButton({
   compact,
   shortcutId,
   onPress,
-}: HeaderPaneButtonState & {
-  readonly switcher: boolean;
-  readonly compact: boolean;
-  readonly shortcutId: KeyboardShortcutId | null;
-  readonly onPress: () => void;
-}) {
+  needYou = 0,
+}: HeaderPaneButtonProps & { readonly needYou?: number }) {
   const { t } = useLingui();
   const showsText = !compact && !switcher && PANES_NAMED_IN_TEXT.has(pane);
   const name = t(PANE_LABEL[pane]);
   const Icon = PANE_ICON[pane];
+  const label =
+    needYou === 0
+      ? name
+      : plural(needYou, { one: 'Agents, # chat needs you', other: 'Agents, # chats need you' });
 
   return (
     <Tooltip>
@@ -108,7 +122,7 @@ function HeaderPaneButton({
           <Button
             variant="ghost"
             size={showsText ? 'sm' : 'icon-sm'}
-            aria-label={name}
+            aria-label={label}
             aria-pressed={pressed}
             data-testid={`header-pane-button-${pane}`}
             data-header-pane-button={pane}
@@ -118,15 +132,26 @@ function HeaderPaneButton({
               onPress();
               if (pressed) queueMicrotask(() => button.focus());
             }}
-            className={cn('text-muted-foreground', pressedLook(pressed, switcher))}
+            className={cn('relative text-muted-foreground', pressedLook(pressed, switcher))}
           />
         }
       >
         <Icon aria-hidden="true" className="size-4" />
         {showsText ? <span>{name}</span> : null}
+        {needYou === 0 ? null : (
+          <span
+            data-testid="header-agents-need-you"
+            className={cn(
+              'flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-medium text-2xs text-primary-foreground tabular-nums',
+              !showsText && 'absolute -end-1 -top-1',
+            )}
+          >
+            {needYou}
+          </span>
+        )}
       </TooltipTrigger>
       <TooltipContent>
-        <span>{name}</span>
+        <span>{label}</span>
         {shortcutId === null ? null : (
           <>
             {' '}
@@ -178,9 +203,8 @@ export function HeaderPaneButtons({ compact = false }: { readonly compact?: bool
   if (switcher && phone && agents !== undefined && !terminalOffered) {
     return (
       <HeaderPaneButtonGroup switcher={false}>
-        <HeaderPaneButton
+        <AgentsPaneButton
           key="agents"
-          pane="agents"
           pressed={agents.pressed}
           switcher={false}
           compact
@@ -193,19 +217,23 @@ export function HeaderPaneButtons({ compact = false }: { readonly compact?: bool
 
   return (
     <HeaderPaneButtonGroup switcher={switcher}>
-      {buttons.map(({ pane, pressed }) => (
-        <HeaderPaneButton
-          key={pane}
-          pane={pane}
-          pressed={pressed}
-          switcher={switcher}
-          compact={compact}
-          shortcutId={
-            pane === 'agents' && offersAgentSetup ? AGENT_SETUP_SHORTCUT : PANE_SHORTCUT[pane]
-          }
-          onPress={() => paneVisibilityStore.request(pane, !pressed, 'user')}
-        />
-      ))}
+      {buttons.map(({ pane, pressed }) => {
+        const button = {
+          pressed,
+          switcher,
+          compact,
+          onPress: () => paneVisibilityStore.request(pane, !pressed, 'user'),
+        };
+        return pane === 'agents' ? (
+          <AgentsPaneButton
+            key={pane}
+            {...button}
+            shortcutId={offersAgentSetup ? AGENT_SETUP_SHORTCUT : PANE_SHORTCUT[pane]}
+          />
+        ) : (
+          <HeaderPaneButton key={pane} {...button} pane={pane} shortcutId={PANE_SHORTCUT[pane]} />
+        );
+      })}
     </HeaderPaneButtonGroup>
   );
 }
@@ -236,8 +264,7 @@ export function HeaderHomePaneButtons({
           onPress={terminal.onPress}
         />
       )}
-      <HeaderPaneButton
-        pane="agents"
+      <AgentsPaneButton
         pressed={agents.pressed}
         switcher={false}
         compact={compact}

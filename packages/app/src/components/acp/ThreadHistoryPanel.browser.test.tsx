@@ -1,11 +1,16 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { homeKey } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { type ReactElement, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
+import type { AgentChatHost } from '@/comments/open-agent-chat';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNoticeCards } from '@/components/ui/base-toast.test-helper';
 import { noteAgentHostAnswer, subscribeWindowReportTaken } from '@/lib/acp/agent-host';
+import type { ChatBrain, ChatHistorySection } from '@/lib/acp/chat-history';
+import { chooseChatActivity } from '@/lib/acp/chat-history-filter';
+import { setChatBrainCollapsed } from '@/lib/acp/collapsed-chat-brains';
 import { getAgentThreadClient, type ThreadListStatus } from '@/lib/acp/thread-client';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
@@ -17,6 +22,10 @@ import {
 } from './ThreadHistoryPanel';
 
 withAppStylesheet();
+
+function wine(chats: readonly ThreadInfo[]): ChatHistorySection[] {
+  return [{ brain: { kind: 'folder', projectId: 'wine' }, name: 'Wine', chats }];
+}
 
 function mount(children: ReactElement) {
   const root = document.documentElement;
@@ -61,11 +70,11 @@ describe('ThreadHistoryPanel keyboard focus', () => {
     mount(
       <ThreadHistorySearchProvider scope="focus-ring-fixture">
         <ThreadHistoryPanel
-          threads={[thread]}
+          sections={wine([thread])}
           listStatus="loaded"
           openThreadIds={new Set()}
           activeThreadId={null}
-          onSelectThread={() => {}}
+          onSelectChat={() => {}}
           mode="docked"
           panelId="focus-ring-history"
           onDismiss={() => {}}
@@ -75,6 +84,8 @@ describe('ThreadHistoryPanel keyboard focus', () => {
     await expectUnclippedFocus(
       screen.getByTestId('agent-thread-history-open-focus-chat'),
       async () => {
+        await userEvent.tab();
+        await userEvent.tab();
         await userEvent.tab();
         await userEvent.tab();
       },
@@ -95,11 +106,11 @@ describe('ThreadHistoryPanel keyboard focus', () => {
     mount(
       <ThreadHistorySearchProvider scope="focus-ring-long-roster">
         <ThreadHistoryPanel
-          threads={threads}
+          sections={wine(threads)}
           listStatus="loaded"
           openThreadIds={new Set()}
           activeThreadId={null}
-          onSelectThread={() => {}}
+          onSelectChat={() => {}}
           mode="docked"
           panelId="focus-ring-long-history"
           onDismiss={() => {}}
@@ -142,6 +153,8 @@ describe('ThreadHistoryPanel keyboard focus', () => {
     await expectUnclippedFocus(target, async () => {
       await userEvent.tab();
       await userEvent.tab();
+      await userEvent.tab();
+      await userEvent.tab();
       await expect.element(target).toHaveFocus();
       const focusedGeometry = measure();
       expect(focusedGeometry).toEqual(beforeFocus);
@@ -159,11 +172,11 @@ function ChangingListStatus({ next }: { next: ThreadListStatus }) {
         Change list status
       </button>
       <ThreadHistoryPanel
-        threads={[]}
+        sections={[]}
         listStatus={listStatus}
         openThreadIds={new Set()}
         activeThreadId={null}
-        onSelectThread={() => {}}
+        onSelectChat={() => {}}
         mode="docked"
         panelId="changing-list-status-history"
         onDismiss={() => {}}
@@ -185,11 +198,11 @@ describe('ThreadHistoryPanel without an agent service', () => {
     mount(
       <ThreadHistorySearchProvider scope="agent-service-outage">
         <ThreadHistoryPanel
-          threads={[]}
+          sections={[]}
           listStatus="loading"
           openThreadIds={new Set()}
           activeThreadId={null}
-          onSelectThread={() => {}}
+          onSelectChat={() => {}}
           mode="docked"
           panelId="agent-service-outage-history"
           onDismiss={() => {}}
@@ -264,11 +277,11 @@ describe('ThreadHistoryPanel without an agent service', () => {
     mount(
       <ThreadHistorySearchProvider scope="agent-service-retry-focus">
         <ThreadHistoryPanel
-          threads={[]}
+          sections={[]}
           listStatus="loading"
           openThreadIds={new Set()}
           activeThreadId={null}
-          onSelectThread={() => {}}
+          onSelectChat={() => {}}
           mode="docked"
           panelId="agent-service-retry-focus-history"
           onDismiss={() => {}}
@@ -302,18 +315,20 @@ describe('ThreadHistoryPanel delete confirmation', () => {
         lastSeq: 5,
         archived: true,
       };
-      const dismissals: string[] = [];
+      let dismissals = 0;
       mount(
         <ThreadHistorySearchProvider scope="delete-escape-fixture">
           <ThreadHistoryPanel
-            threads={[thread]}
+            sections={wine([thread])}
             listStatus="loaded"
             openThreadIds={new Set()}
             activeThreadId={null}
-            onSelectThread={() => {}}
+            onSelectChat={() => {}}
             mode="docked"
             panelId="delete-escape-history"
-            onDismiss={(reason) => dismissals.push(reason)}
+            onDismiss={() => {
+              dismissals += 1;
+            }}
           />
         </ThreadHistorySearchProvider>,
       );
@@ -358,12 +373,12 @@ describe('ThreadHistoryPanel delete confirmation', () => {
       await userEvent.keyboard('{Escape}');
 
       await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
-      expect(dismissals).toEqual([]);
+      expect(dismissals).toBe(0);
       expect(screen.getByTestId('agent-thread-history-panel')).toBeDefined();
       vi.restoreAllMocks();
       screen.getByRole('searchbox', { name: 'Search chat history' }).focus();
       await userEvent.keyboard('{Escape}');
-      expect(dismissals).toEqual(['explicit']);
+      expect(dismissals).toBe(1);
     },
   );
 });
@@ -405,11 +420,11 @@ function HistoryHarness({
       <ThreadHistoryToggle open={open} panelId="history-panel-test" onOpenChange={setOpen} />
       {open ? (
         <ThreadHistoryPanel
-          threads={threads}
+          sections={wine(threads)}
           listStatus="loaded"
           openThreadIds={openThreadIds}
           activeThreadId={activeThreadId}
-          onSelectThread={onSelectThread}
+          onSelectChat={onSelectThread}
           mode="cover"
           panelId="history-panel-test"
           onDismiss={() => setOpen(false)}
@@ -439,7 +454,10 @@ const deleteThread = vi.fn<(threadId: string) => boolean>(() => true);
 
 beforeEach(() => {
   const client = getAgentThreadClient();
-  vi.spyOn(client, 'renameThread').mockImplementation(renameThread);
+  vi.spyOn(client, 'renameThreadAndConfirm').mockImplementation(async (threadId, title) => {
+    renameThread(threadId, title);
+    return { kind: 'confirmed', title };
+  });
   vi.spyOn(client, 'deleteThread').mockImplementation(deleteThread);
 });
 
@@ -491,6 +509,32 @@ describe('ThreadHistoryPanel rename', () => {
 
     expect(renameThread).toHaveBeenCalledWith('t1', 'Renamed chat');
     expect(screen.queryByTestId('agent-thread-history-rename-input')).toBeNull();
+  });
+
+  test('a rename whose answer never came says there was a problem and shows the name the next list gives', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(getAgentThreadClient(), 'renameThreadAndConfirm').mockResolvedValue({
+      kind: 'unknown',
+    });
+    const history = (title: string) => (
+      <>
+        <BaseToaster />
+        <HistoryHarness threads={[thread({ title })]} />
+      </>
+    );
+    const { rerender } = render(history('First prompt title'));
+    await userEvent.click(page.getByRole('button', { name: 'Chat history' }));
+    await userEvent.hover(page.getByTestId('agent-thread-history-open-t1'));
+    await userEvent.click(page.getByTestId('agent-thread-history-rename-t1'));
+    await userEvent.fill(page.getByTestId('agent-thread-history-rename-input'), 'New name');
+    await userEvent.keyboard('{Enter}');
+
+    await expect
+      .poll(() => shownNoticeCards().map((card) => card.textContent))
+      .toEqual([expect.stringContaining('There was a problem renaming the chat.')]);
+    await expect.element(page.getByRole('button', { name: /^First prompt title/ })).toBeVisible();
+    rerender(history('New name'));
+    await expect.element(page.getByRole('button', { name: /^New name/ })).toBeVisible();
   });
 
   test('Enter commits and Escape abandons the edit', async () => {
@@ -620,11 +664,11 @@ function panelTree(mode: 'cover' | 'docked', threads: readonly ThreadInfo[]) {
   return (
     <ThreadHistorySearchProvider scope="project-a">
       <ThreadHistoryPanel
-        threads={threads}
+        sections={wine(threads)}
         listStatus="loaded"
         openThreadIds={new Set()}
         activeThreadId={null}
-        onSelectThread={() => {}}
+        onSelectChat={() => {}}
         mode={mode}
         panelId="history-panel-test"
         onDismiss={() => {}}
@@ -655,26 +699,6 @@ describe('ThreadHistoryPanel elapsed time', () => {
     }
   });
 
-  test('a conversation crossing local midnight moves from Today to Older', () => {
-    vi.useFakeTimers();
-    try {
-      const lateLastNight = new Date(2026, 8, 15, 23, 59).getTime();
-      vi.setSystemTime(lateLastNight + 10_000);
-      renderWithI18n(panelTree('docked', [thread({ lastActivityAt: lateLastNight })]));
-
-      expect(screen.getByRole('list', { name: 'Today' })).toBeDefined();
-
-      act(() => {
-        vi.advanceTimersByTime(60_000);
-      });
-
-      expect(screen.queryByRole('list', { name: 'Today' })).toBeNull();
-      expect(screen.getByRole('list', { name: 'Older' })).toBeDefined();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   test('a presentation-mode change neither moves focus nor commits a pending rename', async () => {
     const threads = [thread()];
     const view = renderWithI18n(panelTree('docked', threads));
@@ -693,6 +717,151 @@ describe('ThreadHistoryPanel elapsed time', () => {
     expect(
       (screen.getByTestId('agent-thread-history-rename-input') as HTMLInputElement).value,
     ).toBe('Half typed');
+  });
+});
+
+describe('ThreadHistoryPanel brain groups', () => {
+  const NOTES: ChatBrain = { kind: 'cloud', brainId: 'notes' };
+  const NOTES_HOST = homeKey({ host: 'device' });
+  const RECIPES: ChatBrain = { kind: 'folder', projectId: 'recipes' };
+  const HOME: ChatBrain = { kind: 'home', place: { host: 'device' } };
+
+  function sections(asking: Partial<ThreadInfo> = {}): ChatHistorySection[] {
+    return [
+      { brain: RECIPES, name: 'Recipes', chats: [thread({ threadId: 'bread', title: 'Bread' })] },
+      {
+        brain: NOTES,
+        name: 'Notes',
+        host: NOTES_HOST,
+        chats: [
+          thread({ threadId: 'done', title: 'Old summary', lastActivityAt: 1 }),
+          thread({
+            threadId: 'ask',
+            title: 'Publish',
+            status: 'awaiting_permission',
+            archived: false,
+            lastActivityAt: 2,
+            ...asking,
+          }),
+        ],
+      },
+      { brain: HOME, name: 'Home', chats: [thread({ threadId: 'start', title: 'Start here' })] },
+    ];
+  }
+
+  function panel(
+    shown: readonly ChatHistorySection[],
+    onSelectChat: (threadId: string, place: AgentChatHost | undefined) => void = () => {},
+  ) {
+    return (
+      <ThreadHistorySearchProvider scope="brain-groups">
+        <ThreadHistoryPanel
+          sections={shown}
+          listStatus="loaded"
+          openThreadIds={new Set()}
+          activeThreadId={null}
+          onSelectChat={onSelectChat}
+          mode="docked"
+          panelId="brain-groups"
+          onDismiss={() => {}}
+        />
+      </ThreadHistorySearchProvider>
+    );
+  }
+
+  const headings = () =>
+    screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+  const titles = (brain: string) =>
+    within(screen.getByRole('list', { name: brain }))
+      .getAllByTestId(/^agent-thread-history-open-/)
+      .map((row) => row.getAttribute('data-testid')?.replace('agent-thread-history-open-', ''));
+
+  test("lists Home, then each brain from A to Z, with its newest chat first, and hands over the chosen chat with its brain's place", async () => {
+    const chosen = vi.fn();
+    renderWithI18n(panel(sections(), chosen));
+
+    expect(headings()).toEqual(['Home', 'Notes', 'Recipes']);
+    expect(titles('Notes')).toEqual(['ask', 'done']);
+    await userEvent.click(page.getByRole('button', { name: /^Publish/ }));
+    expect(chosen).toHaveBeenCalledExactlyOnceWith('ask', NOTES_HOST);
+  });
+
+  test('a row says what its chat is doing and follows a change while the list stays open', async () => {
+    const view = renderWithI18n(panel(sections()));
+    const row = page.getByTestId('agent-thread-history-open-ask');
+    const dot = () => row.element().querySelector('[data-thread-state]');
+
+    await expect.element(row).toHaveAccessibleName(/^Publish ?, Waiting for your approval/);
+    await expect.element(row).toMatchTextContent('Needs you');
+    expect(dot()?.getAttribute('data-thread-state')).toBe('needs-you');
+
+    view.rerender(panel(sections({ status: 'running' })));
+    await expect.element(row).toHaveAccessibleName(/^Publish ?, Working/);
+    expect(row.element().textContent).not.toContain('Needs you');
+    expect(dot()?.getAttribute('data-thread-state')).toBe('working');
+
+    const closed = screen.getByTestId('agent-thread-history-open-done');
+    expect(closed.querySelector('[data-thread-state]')?.getAttribute('data-thread-state')).toBe(
+      'closed',
+    );
+    expect(closed.textContent).toContain('Not running');
+  });
+
+  test('hovering a chat says what its tab would: its name, brain, what it is doing and when it was last active', async () => {
+    renderWithI18n(panel(sections({ lastActivityAt: Date.now() })));
+
+    await page.getByTestId('agent-thread-history-open-ask').hover();
+    const peek = page.getByRole('tooltip');
+    for (const line of ['Publish', 'Notes', 'Waiting for your approval', 'Last activity now'])
+      await expect.element(peek.getByText(line, { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Rename Publish' }).hover();
+    await expect.element(peek).toMatchTextContent('Rename chat');
+    await expect.element(peek).not.toMatchTextContent('Waiting for your approval');
+  });
+
+  test('Active keeps only chats with a running agent, and says so when there are none', async () => {
+    onTestFinished(() => chooseChatActivity('all'));
+    const view = renderWithI18n(panel(sections()));
+
+    await page.getByRole('button', { name: 'Filter chats', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Active', exact: true }).click();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+    expect(headings()).toEqual(['Notes']);
+    expect(titles('Notes')).toEqual(['ask']);
+    await expect
+      .element(page.getByRole('button', { name: 'Filter chats, filter on' }))
+      .toBeVisible();
+
+    view.rerender(panel(sections({ status: 'exited', archived: true })));
+    await expect.element(page.getByRole('status')).toMatchTextContent('No active chats');
+    await page.getByRole('button', { name: 'Show inactive chats' }).click();
+    expect(headings()).toEqual(['Home', 'Notes', 'Recipes']);
+    await expect.element(page.getByRole('searchbox')).toHaveFocus();
+  });
+
+  test('a collapsed brain hides its chats, says how many need you, stays collapsed when the panel reopens, and a search looks inside it', async () => {
+    const view = renderWithI18n(panel(sections()));
+    onTestFinished(() => setChatBrainCollapsed('cloud:notes', false));
+
+    await userEvent.click(page.getByRole('button', { name: 'Notes', exact: true }));
+    const collapsed = page.getByRole('button', { name: /^Notes ?, 1 chat needs you$/ });
+    await expect.element(collapsed).toHaveAttribute('aria-expanded', 'false');
+    await expect.element(page.getByText('Publish')).not.toBeInTheDocument();
+
+    view.unmount();
+    renderWithI18n(panel(sections()));
+    await expect.element(collapsed).toBeVisible();
+
+    await userEvent.type(page.getByRole('searchbox', { name: 'Search chat history' }), 'publish');
+    await expect.element(page.getByText('Publish')).toBeVisible();
+    expect(headings()).toEqual(['Notes']);
+
+    await userEvent.click(page.getByRole('button', { name: 'Clear history search' }));
+    await userEvent.click(collapsed);
+    await expect.element(page.getByText('Publish')).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Notes', exact: true })).toBeVisible();
   });
 });
 
@@ -735,44 +904,6 @@ describe('ThreadHistoryPanel search', () => {
     expect(screen.getByTestId('agent-thread-history-open-nonmatch')).toBeDefined();
   });
 
-  test('groups by local calendar date and orders activity with a stable thread tie-break', async () => {
-    const now = new Date(2026, 8, 15, 12).getTime();
-    const tiedActivity = new Date(2026, 8, 15, 9).getTime();
-    vi.spyOn(Date, 'now').mockReturnValue(now);
-    render(
-      <HistoryHarness
-        threads={[
-          thread({
-            threadId: 'older',
-            title: 'Yesterday locally',
-            lastActivityAt: new Date(2026, 8, 14, 23, 59).getTime(),
-          }),
-          thread({ threadId: 'today-b', title: 'Tie B', lastActivityAt: tiedActivity }),
-          thread({
-            threadId: 'today-newest',
-            title: 'Newest today',
-            lastActivityAt: new Date(2026, 8, 15, 11).getTime(),
-          }),
-          thread({ threadId: 'today-a', title: 'Tie A', lastActivityAt: tiedActivity }),
-        ]}
-      />,
-    );
-    await userEvent.click(page.getByRole('button', { name: 'Chat history' }));
-
-    const today = screen.getByRole('list', { name: 'Today' });
-    const older = screen.getByRole('list', { name: 'Older' });
-    expect(
-      within(today)
-        .getAllByTestId(/^agent-thread-history-open-/)
-        .map((row) => row.getAttribute('data-testid')),
-    ).toEqual([
-      'agent-thread-history-open-today-newest',
-      'agent-thread-history-open-today-a',
-      'agent-thread-history-open-today-b',
-    ]);
-    expect(within(older).getByTestId('agent-thread-history-open-older')).toBeDefined();
-  });
-
   test('distinguishes no matches from empty history and clears without changing selection', async () => {
     const onSelectThread = vi.fn((_threadId: string) => {});
     const { rerender } = render(
@@ -791,8 +922,7 @@ describe('ThreadHistoryPanel search', () => {
     expect(screen.getByRole('heading', { name: 'No chats match your search' })).toBeDefined();
     expect(status.textContent).toBe('No chats match your search');
     expect(screen.queryByRole('heading', { name: 'No chats yet.' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Today' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Older' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Wine' })).toBeNull();
 
     await userEvent.click(page.getByRole('button', { name: 'Clear history search' }));
 
@@ -849,15 +979,14 @@ function hitByPointer(element: HTMLElement): boolean {
   return hit !== null && element.contains(hit);
 }
 
+function dialogAndNotices(): Element[] {
+  return [
+    ...document.querySelectorAll('[data-slot="alert-dialog-content"], [data-slot="notice-card"]'),
+  ];
+}
+
 function dialogLayout(): string {
-  const popup = document.querySelector('[data-slot="alert-dialog-content"]');
-  const notices = [...document.querySelectorAll('[data-slot="notice-card"]')];
-  return JSON.stringify(
-    [popup, ...notices].map((element) => [
-      element?.getBoundingClientRect(),
-      element?.getAnimations().length,
-    ]),
-  );
+  return JSON.stringify(dialogAndNotices().map((element) => element.getBoundingClientRect()));
 }
 
 async function dialogSettled(): Promise<void> {
@@ -865,6 +994,7 @@ async function dialogSettled(): Promise<void> {
     const before = dialogLayout();
     await new Promise((resolve) => requestAnimationFrame(resolve));
     await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(dialogAndNotices().flatMap((element) => element.getAnimations())).toHaveLength(0);
     expect(dialogLayout()).toBe(before);
   });
 }

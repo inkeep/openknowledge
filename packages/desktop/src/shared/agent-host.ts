@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { TerminalCli } from '@inkeep/openknowledge-core';
-import type { UpdateBlockerReason } from '@inkeep/openknowledge-core/desktop-bridge';
+import type { OkAgentChat, UpdateBlockerReason } from '@inkeep/openknowledge-core/desktop-bridge';
 import { parseHomeKey } from '@inkeep/openknowledge-core/names';
 import type { AppChat } from '@inkeep/openknowledge-core/server';
 import type { BrainTrustAnswer } from '@inkeep/openknowledge-core/settings';
@@ -142,6 +142,7 @@ export type AgentHostOutgoing =
   | { readonly type: 'ready'; readonly url: string; readonly token: string }
   | { readonly type: 'thread-started'; readonly key: string }
   | { readonly type: 'chats'; readonly chats: readonly AppChat[] }
+  | { readonly type: 'chat-list'; readonly chats: readonly OkAgentChat[] }
   | { readonly type: 'terminal-folder'; readonly requestId: number; readonly folder: string }
   | {
       readonly type: 'terminal-folder-failed';

@@ -1316,6 +1316,12 @@ msgstr "{name}'s role removed"
 msgid "{names} are now Owners of {brainName}"
 msgstr "{names} are now Owners of {brainName}"
 
+msgid "{needYou, plural, one {, # chat needs you} other {, # chats need you}}"
+msgstr "{needYou, plural, one {, # chat needs you} other {, # chats need you}}"
+
+msgid "{needYou, plural, one {Agents, # chat needs you} other {Agents, # chats need you}}"
+msgstr "{needYou, plural, one {Agents, # chat needs you} other {Agents, # chats need you}}"
+
 msgid "{needYou} · {couldNot}"
 msgstr "{needYou} · {couldNot}"
 
@@ -2352,6 +2358,10 @@ msgstr "active"
 msgid "Active"
 msgstr "Active"
 
+msgctxt "chat history filter"
+msgid "Active"
+msgstr "Active"
+
 msgid "Active now"
 msgstr "Active now"
 
@@ -2678,6 +2688,10 @@ msgstr "Align left"
 
 msgid "Align right"
 msgstr "Align right"
+
+msgctxt "chat history filter"
+msgid "All"
+msgstr "All"
 
 msgid "All conflicts resolved. Apply changes to save."
 msgstr "All conflicts resolved. Apply changes to save."
@@ -3672,6 +3686,9 @@ msgstr "Chat width"
 
 msgid "Chat with Claude Code or Codex next to your files."
 msgstr "Chat with Claude Code or Codex next to your files."
+
+msgid "Chats from"
+msgstr "Chats from"
 
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "Chats inside OpenKnowledge already have this brain's skills."
@@ -5164,6 +5181,9 @@ msgstr "Couldn't open document"
 msgid "Couldn't open Stripe. Try again."
 msgstr "Couldn't open Stripe. Try again."
 
+msgid "Couldn't open the chat. Try again."
+msgstr "Couldn't open the chat. Try again."
+
 msgid "Couldn't open the cloud brain. Try again."
 msgstr "Couldn't open the cloud brain. Try again."
 
@@ -5289,6 +5309,9 @@ msgstr "Couldn’t rename {fileName}. It’s still saved on this device under it
 
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "Couldn't rename {oldName} to {newName}."
+
+msgid "Couldn't rename the chat. Try again."
+msgstr "Couldn't rename the chat. Try again."
 
 msgid "Couldn't reopen the chat. Close another chat or try again later."
 msgstr "Couldn't reopen the chat. Close another chat or try again later."
@@ -7073,6 +7096,12 @@ msgstr "Files with names the cloud can't store"
 
 msgid "Filter by path"
 msgstr "Filter by path"
+
+msgid "Filter chats"
+msgstr "Filter chats"
+
+msgid "Filter chats, filter on"
+msgstr "Filter chats, filter on"
 
 msgid "Filter languages"
 msgstr "Filter languages"
@@ -8941,6 +8970,9 @@ msgstr "Loading brains"
 msgid "Loading changes"
 msgstr "Loading changes"
 
+msgid "Loading chats from other brains…"
+msgstr "Loading chats from other brains…"
+
 msgid "Loading comments"
 msgstr "Loading comments"
 
@@ -9764,6 +9796,9 @@ msgstr "Needs attention"
 msgid "Needs attention before this brain can move"
 msgstr "Needs attention before this brain can move"
 
+msgid "Needs you"
+msgstr "Needs you"
+
 msgid "Needs you to sign in"
 msgstr "Needs you to sign in"
 
@@ -9922,6 +9957,9 @@ msgstr "No"
 
 msgid "No access"
 msgstr "No access"
+
+msgid "No active chats"
+msgstr "No active chats"
 
 msgid "No active or recent OpenKnowledge brains were found."
 msgstr "No active or recent OpenKnowledge brains were found."
@@ -10662,9 +10700,6 @@ msgstr "Offline. Resumes when you reconnect."
 msgid "Oh, {name}. I remember nothing."
 msgstr "Oh, {name}. I remember nothing."
 
-msgid "Older"
-msgstr "Older"
-
 msgid "Older history of templates, folder details and skills"
 msgstr "Older history of templates, folder details and skills"
 
@@ -11048,6 +11083,9 @@ msgstr "Open the report again"
 
 msgid "Open the search field in Settings."
 msgstr "Open the search field in Settings."
+
+msgid "Open this chat, then close its tab to delete it"
+msgstr "Open this chat, then close its tab to delete it"
 
 msgid "Open this document in the editor and collapse the graph."
 msgstr "Open this document in the editor and collapse the graph."
@@ -13853,6 +13891,9 @@ msgstr "Show in folder"
 msgid "Show in sidebar"
 msgstr "Show in sidebar"
 
+msgid "Show inactive chats"
+msgstr "Show inactive chats"
+
 msgid "Show less"
 msgstr "Show less"
 
@@ -14252,6 +14293,9 @@ msgstr "Some agent chats are still running. Answer any that need you in OpenKnow
 
 msgid "Some brains could not be searched. Try again later."
 msgstr "Some brains could not be searched. Try again later."
+
+msgid "Some brains' chats couldn't be loaded."
+msgstr "Some brains' chats couldn't be loaded."
 
 msgid "Some commented text couldn't be loaded."
 msgstr "Some commented text couldn't be loaded."
@@ -15915,6 +15959,9 @@ msgstr "There is no storage space left for this upload."
 msgid "There was a problem"
 msgstr "There was a problem"
 
+msgid "There was a problem renaming the chat."
+msgstr "There was a problem renaming the chat."
+
 msgid "There was a problem restoring {name}"
 msgstr "There was a problem restoring {name}"
 
@@ -17130,6 +17177,9 @@ msgstr "This was not in the docs."
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
+
+msgid "This workspace"
+msgstr "This workspace"
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "This workspace can't be deleted until we fix a problem with access to one of its brains."

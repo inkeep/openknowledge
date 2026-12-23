@@ -6,7 +6,9 @@ import type {
   CloudLocalOnlyRefusal,
   CloudLocalRender,
   CloudSyncedOpenRefusal,
+  OkAgentChat,
   OkAgentHostAnswer,
+  OkAgentPlace,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { cloudFolderLinked } from '@inkeep/openknowledge-core/desktop-bridge';
 import { brainKey } from '@inkeep/openknowledge-core/names';
@@ -210,7 +212,9 @@ export interface CloudIpcDeps {
   closeGuard: Pick<CloudCloseGuard, 'decide'>;
   refreshAgentBrain: (brainUrl: string) => Promise<void>;
   agentsEndpoint: (event: IpcMainInvokeEvent, host?: string) => Promise<OkAgentHostAnswer>;
+  agentsOpenPlace: (event: IpcMainInvokeEvent, host: string) => Promise<OkAgentPlace | null>;
   agentsCatalog: () => Promise<AcpCatalogSuccess | null>;
+  agentsChatList: () => readonly OkAgentChat[] | null;
   cloudOrigin: () => string | null;
   convert?: CloudConvertController;
   account: CloudAccountDeps;
@@ -393,7 +397,9 @@ const MAX_CHAT_HOST_LENGTH = 2048;
 
 const DISPATCH_COMMAND_TARGET = {
   'agents-endpoint': 'sender',
+  'agents-open-place': 'sender',
   'agents-catalog': 'sender',
+  'agents-chat-list': 'sender',
   'account-state': 'sender',
   'account-sign-out': 'sender',
   'account-sign-out-pending': 'sender',
@@ -606,7 +612,9 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
       !incoming.kind.startsWith('background-host-') &&
       incoming.kind !== 'close-decision' &&
       incoming.kind !== 'agents-catalog' &&
-      incoming.kind !== 'agents-endpoint'
+      incoming.kind !== 'agents-chat-list' &&
+      incoming.kind !== 'agents-endpoint' &&
+      incoming.kind !== 'agents-open-place'
     )
       throw new Error(
         'Local brains only. Set OK_CLOUD_ORIGIN, then quit OpenKnowledge-OSS completely, including the menu bar or tray icon, and reopen to connect Cloud.',
@@ -636,8 +644,18 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
               : undefined,
           ),
         };
+      case 'agents-open-place':
+        return {
+          kind: 'agents-open-place' as const,
+          result:
+            typeof request.host === 'string' && request.host.length <= MAX_CHAT_HOST_LENGTH
+              ? await deps.agentsOpenPlace(event, request.host)
+              : null,
+        };
       case 'agents-catalog':
         return { kind: 'agents-catalog' as const, result: await deps.agentsCatalog() };
+      case 'agents-chat-list':
+        return { kind: 'agents-chat-list' as const, result: deps.agentsChatList() };
       case 'account-state':
         return { kind: 'account-state' as const, result: await deps.account.state() };
       case 'account-sign-out':

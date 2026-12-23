@@ -302,11 +302,13 @@ describe('createAgentHost', () => {
   test('a host that exits withdraws the chats it reported, so a replacement with no chats leaves none live', async () => {
     const first = fakeChild();
     const reports: (readonly unknown[])[] = [];
+    const lists: (readonly unknown[] | null)[] = [];
     const stopped = vi.fn();
     const host = createAgentHost({
       fork: () => first.child,
       onStopped: stopped,
       onChats: (chats) => reports.push(chats),
+      onChatList: (chats) => lists.push(chats),
       log: recordingLog().log,
     });
     const endpoint = host.endpointFor(brain);
@@ -323,8 +325,10 @@ describe('createAgentHost', () => {
         lastActivityAt: 1,
       },
     ]);
+    first.answer({ type: 'chat-list', chats: [] });
     first.exit(1);
     expect(reports.at(-1)).toEqual([]);
+    expect(lists).toEqual([[], null]);
     expect(stopped).toHaveBeenCalledOnce();
   });
 

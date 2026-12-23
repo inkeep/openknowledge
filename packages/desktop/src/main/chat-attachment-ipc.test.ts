@@ -112,7 +112,7 @@ function heldPlaceRig() {
   registerChatAttachmentIpc({
     ipc,
     attachments: createChatAttachments({ home, sources: attachmentSourcesHere }),
-    placeOfSender: () => ({ shown, holds: (host) => places.held(1, host) !== null }),
+    placeOfSender: () => ({ shown, holds: (host) => places.reached(1, host) }),
   });
   const renderer = {
     invoke: async (channel: string, ...args: unknown[]) => {

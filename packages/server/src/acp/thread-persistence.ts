@@ -118,6 +118,11 @@ const SAVED_LOG_REASON_BY_ERRNO_CLASS = {
   error: 'write-failed',
 } as const satisfies Record<FilesystemErrnoClass, ThreadSavedLogFailureReason>;
 
+export interface ThreadMetaReads {
+  readonly only?: ReadonlySet<string>;
+  readonly onUnread?: (name: string) => void;
+}
+
 export class ThreadPersistenceStore {
   private readonly primaryThreadsDir: string;
   private readonly legacyThreadsDir: string | null;
@@ -312,14 +317,14 @@ export class ThreadPersistenceStore {
     return this.savedLogs.get(threadId)?.tail ?? Promise.resolve();
   }
 
-  async scan(): Promise<PersistedThreadMeta[]> {
+  async scan(reads: ThreadMetaReads = {}): Promise<PersistedThreadMeta[]> {
     const metas: PersistedThreadMeta[] = [];
     const seen = new Set<string>();
     const canonCwd = this.cwd !== null ? await canonicalPath(this.cwd) : null;
     const roots = canonCwd === null ? [] : this.cwdRoots.map(locatedPath);
-    await this.scanDir(this.primaryThreadsDir, canonCwd, roots, metas, seen);
+    await this.scanDir(this.primaryThreadsDir, canonCwd, roots, metas, seen, reads);
     if (this.legacyThreadsDir !== null && this.legacyThreadsDir !== this.primaryThreadsDir) {
-      await this.scanDir(this.legacyThreadsDir, null, [], metas, seen);
+      await this.scanDir(this.legacyThreadsDir, null, [], metas, seen, reads);
     }
     return metas;
   }
@@ -346,6 +351,7 @@ export class ThreadPersistenceStore {
     roots: readonly string[],
     out: PersistedThreadMeta[],
     seen: Set<string>,
+    { only, onUnread }: ThreadMetaReads,
   ): Promise<void> {
     let names: string[];
     try {
@@ -357,12 +363,20 @@ export class ThreadPersistenceStore {
       return;
     }
     for (const name of names) {
-      if (!name.endsWith('.meta.json')) continue;
+      if (!name.endsWith('.meta.json') || only?.has(name) === false) continue;
       const path = join(dir, name);
+      let text: string;
+      try {
+        text = await readFile(path, 'utf8');
+      } catch (err) {
+        this.log.warn({ err, path }, '[acp-persist] skipping unreadable thread meta');
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') onUnread?.(name);
+        continue;
+      }
       let parsed: Partial<PersistedThreadMeta>;
       try {
         const { [STORED_PATH]: documentPath, ...meta } = JSON.parse(
-          await readFile(path, 'utf8'),
+          text,
         ) as Partial<PersistedThreadMeta> & { [STORED_PATH]?: string };
         parsed = { ...meta, ...(documentPath === undefined ? {} : { documentPath }) };
       } catch (err) {

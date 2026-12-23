@@ -4,6 +4,7 @@ import type {
   CloudAssetStatusEvent,
   CloudCloseBlocked,
   CloudFolderBranchRequest,
+  OkAgentChat,
   OkDeepLinkPayload,
   OkHeldChat,
   OkMcpWiringShowPayload,
@@ -56,6 +57,7 @@ export interface EventChannels {
   'ok:sidebar:collapse-all': { payload: undefined };
 
   'ok:agents:stopped': { payload: undefined };
+  'ok:agents:chat-list': { payload: readonly OkAgentChat[] | null };
   'ok:cloud:folder-state': { payload: CloudFolderStateEvent };
   'ok:cloud:folder-branch-request': { payload: CloudFolderBranchRequest };
   'ok:cloud:asset-status': { payload: CloudAssetStatusEvent };

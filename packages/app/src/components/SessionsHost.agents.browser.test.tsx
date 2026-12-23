@@ -1303,26 +1303,6 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     }
   });
 
-  test('history stays reachable for live chats and reflects the active conversation', async () => {
-    setOpenThreads([
-      makeThread({
-        threadId: 'live',
-        title: 'Active work',
-        agent: FIRST_AGENT,
-        status: 'ready',
-      }),
-    ]);
-    render(<Harness />);
-    await screen.findByRole('tab', { name: /Active work/ });
-
-    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
-
-    const row = screen.getByTestId('agent-thread-history-open-live');
-    expect(row.getAttribute('aria-current')).toBe('true');
-    expect(row.textContent).not.toContain('First Agent');
-    expect(row.textContent).not.toContain('Ready');
-  });
-
   test('covers the full narrow chat pane and restores focus on Escape', async () => {
     setOpenThreads([makeThread({ threadId: 'live', title: 'Live conversation' })]);
 

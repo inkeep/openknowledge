@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import fs, {
@@ -30,7 +32,10 @@ import {
   parseFrontmatterRecord,
   type TerminalCli,
 } from '@inkeep/openknowledge-core';
-import { THREAD_REOPEN_OP_TIMEOUT_MS } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import {
+  THREAD_REOPEN_OP_TIMEOUT_MS,
+  threadTabState,
+} from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { nativeMcpResource } from '@inkeep/openknowledge-core/cloud-auth';
 import { psQuoteArg } from '@inkeep/openknowledge-core/handoff';
 import type { CloudServer } from '@inkeep/openknowledge-core/names';
@@ -4421,7 +4426,12 @@ describe('Cloud agent host chats across a restart', () => {
     });
   }
 
-  async function launch(home: string, brain: AgentBrain, agentId = 'where') {
+  async function launch(
+    home: string,
+    brain: AgentBrain,
+    agentId = 'where',
+    onThreadsChanged?: () => void,
+  ) {
     await mkdir(brain.stateDir, { recursive: true });
     const agentPath = join(brain.stateDir, 'where-agent.mjs');
     const whereLog = join(home, 'where.log');
@@ -4446,6 +4456,7 @@ describe('Cloud agent host chats across a restart', () => {
       noFloor,
       {},
       testAgentsFile,
+      onThreadsChanged,
     );
     hosts.push(host);
     host.register(brain);
@@ -4666,6 +4677,121 @@ describe('Cloud agent host chats across a restart', () => {
     expect((await launch(home, wine)).listed()).toEqual([wineChat]);
     expect((await launch(home, beer)).listed()).toEqual([beerChat]);
   }, 60_000);
+
+  describe('the list of every chat on this computer', () => {
+    const wineBrain = { kind: 'cloud', brainId: BRAIN_ID };
+    const localBrain = { kind: 'folder', projectId: LOCAL_BRAIN_ID };
+
+    async function wineChatThenLocalChat(onThreadsChanged?: () => void) {
+      const home = tmp();
+      const wine = chatBrain(
+        home,
+        { kind: 'cloud', workspaceId: WORKSPACE_ID, projectId: BRAIN_ID },
+        null,
+      );
+      const local = chatBrain(home, { kind: 'folder', projectId: LOCAL_BRAIN_ID }, null);
+      const before = await launch(home, wine);
+      const wineChat = await before.chat();
+      await before.quit();
+      const now = await launch(home, local, 'where', onThreadsChanged);
+      const localChat = await now.chat();
+      const rows = async () =>
+        (await now.host.chatList()).map(({ threadId, brain, status, archived }) => ({
+          threadId,
+          brain,
+          state: threadTabState({ status, archived }),
+        }));
+      return { home, wine, wineChat, localChat, now, rows };
+    }
+
+    test('names the brain of a chat whose brain was never opened, beside the live chat of an open one', async () => {
+      const { wineChat, localChat, now, rows } = await wineChatThenLocalChat();
+      expect(await rows()).toEqual(
+        expect.arrayContaining([
+          { threadId: wineChat, brain: wineBrain, state: 'closed' },
+          { threadId: localChat, brain: localBrain, state: 'ready' },
+        ]),
+      );
+      expect(await rows()).toHaveLength(2);
+      const listed = await now.host.chatList();
+      expect(listed.find((chat) => chat.threadId === wineChat)).toEqual({
+        threadId: wineChat,
+        title: 'hi',
+        agent: expect.objectContaining({ id: 'where', name: 'Where' }),
+        status: 'exited',
+        archived: true,
+        lastActivityAt: expect.any(Number),
+        brain: wineBrain,
+      });
+    }, 60_000);
+
+    test('follows a rename and drops a deleted chat, also once a brain listed from its saved chats is opened', async () => {
+      const changed = vi.fn();
+      const { wine, wineChat, localChat, now, rows } = await wineChatThenLocalChat(changed);
+      await rows();
+      await now.manager.renameThread(localChat, 'Renamed');
+      expect((await now.host.chatList()).find((chat) => chat.threadId === localChat)?.title).toBe(
+        'Renamed',
+      );
+      await now.manager.closeThread(localChat);
+      expect(await rows()).toContainEqual({
+        threadId: localChat,
+        brain: localBrain,
+        state: 'closed',
+      });
+      await now.manager.deleteThread(localChat);
+      expect(await rows()).toEqual([{ threadId: wineChat, brain: wineBrain, state: 'closed' }]);
+
+      now.host.register(wine);
+      changed.mockClear();
+      const opened = await now.host.manager(wine.key);
+      expect(changed).toHaveBeenCalled();
+      expect(await rows()).toEqual([{ threadId: wineChat, brain: wineBrain, state: 'closed' }]);
+      await opened?.deleteThread(wineChat);
+      expect(await rows()).toEqual([]);
+    }, 60_000);
+
+    test('lists a saved chat whose file could not be read at first, without reading the other files again', async () => {
+      const home = tmp();
+      const wine = chatBrain(
+        home,
+        { kind: 'cloud', workspaceId: WORKSPACE_ID, projectId: BRAIN_ID },
+        null,
+      );
+      const local = chatBrain(home, { kind: 'folder', projectId: LOCAL_BRAIN_ID }, null);
+      const before = await launch(home, wine);
+      const first = await before.chat();
+      const second = await before.chat();
+      await before.quit();
+      const file = metaPath(home, second);
+      const saved = readFileSync(file, 'utf8');
+      rmSync(file);
+      mkdirSync(file);
+      const { host } = await launch(home, local);
+      const ids = async () => (await host.chatList()).map((chat) => chat.threadId).sort();
+      expect(await ids()).toEqual([first]);
+      expect(await ids()).toEqual([first]);
+
+      rmSync(file, { recursive: true });
+      writeFileSync(file, saved);
+      rmSync(metaPath(home, first));
+      expect(await ids()).toEqual([first, second].sort());
+      expect(await ids()).toEqual([first, second].sort());
+    }, 60_000);
+
+    test('leaves out a chat saved before chats named their brain until that brain is opened', async () => {
+      const { home, wine, wineChat, localChat, now } = await wineChatThenLocalChat();
+      const { owner: _owner, ...ownerless } = JSON.parse(
+        readFileSync(metaPath(home, wineChat), 'utf8'),
+      ) as { owner?: string };
+      writeFileSync(metaPath(home, wineChat), JSON.stringify(ownerless));
+      const ids = async () => (await now.host.chatList()).map((chat) => chat.threadId).sort();
+      expect(await ids()).toEqual([localChat]);
+      now.host.register(wine);
+      await now.host.manager(wine.key);
+      expect(await ids()).toEqual([localChat, wineChat].sort());
+    }, 60_000);
+  });
 
   test('after a brain gets a synced folder, its earlier chat continues in its scratch folder and a new chat works in the synced folder', async () => {
     const home = realpathSync(tmp());

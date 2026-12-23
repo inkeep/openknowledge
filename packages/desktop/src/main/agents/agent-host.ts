@@ -6,6 +6,7 @@ import {
   type TerminalCli,
   truncateLogMessage,
 } from '@inkeep/openknowledge-core';
+import type { OkAgentChat } from '@inkeep/openknowledge-core/desktop-bridge';
 import { createLocalApiClient } from '@inkeep/openknowledge-core/local-api';
 import type { AcpCatalogSuccess } from '@inkeep/openknowledge-core/schemas/api';
 import type { AppChat } from '@inkeep/openknowledge-core/server';
@@ -140,6 +141,7 @@ export interface AgentHostDeps {
   readonly onThreadStarted?: (key: string) => void;
   readonly onStopped?: () => void;
   readonly onChats?: (chats: readonly AppChat[]) => void;
+  readonly onChatList?: (chats: readonly OkAgentChat[] | null) => void;
   readonly fetchFrom?: typeof fetch;
   readonly log: Pick<DesktopLogger, 'info' | 'warn'>;
 }
@@ -148,6 +150,7 @@ export function createAgentHost({
   fork,
   onThreadStarted = () => {},
   onChats = () => {},
+  onChatList = () => {},
   onStopped = () => {},
   fetchFrom = fetch,
   log,
@@ -156,6 +159,7 @@ export function createAgentHost({
   let unexpectedExits: number[] = [];
   function withdraw() {
     onChats([]);
+    onChatList(null);
     if (issuedEndpoint) {
       issuedEndpoint = false;
       onStopped();
@@ -216,6 +220,7 @@ export function createAgentHost({
           }
           if (message?.type === 'thread-started') onThreadStarted(message.key);
           if (message?.type === 'chats') onChats(message.chats);
+          if (message?.type === 'chat-list') onChatList(message.chats);
           if (message?.type === 'registered') registrations.resolve(message.requestId);
           if (message?.type === 'terminal-folder')
             terminalFolders.resolve(message.requestId, message.folder);

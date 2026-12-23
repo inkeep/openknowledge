@@ -1316,6 +1316,12 @@ msgstr "{name} की भूमिका हटाई गई"
 msgid "{names} are now Owners of {brainName}"
 msgstr "{names} अब {brainName} के स्वामी हैं"
 
+msgid "{needYou, plural, one {, # chat needs you} other {, # chats need you}}"
+msgstr "{needYou, plural, one {, # चैट को आपकी ज़रूरत है} other {, # चैट को आपकी ज़रूरत है}}"
+
+msgid "{needYou, plural, one {Agents, # chat needs you} other {Agents, # chats need you}}"
+msgstr "{needYou, plural, one {एजेंट, # चैट को आपकी ज़रूरत है} other {एजेंट, # चैट को आपकी ज़रूरत है}}"
+
 msgid "{needYou} · {couldNot}"
 msgstr "{needYou} · {couldNot}"
 
@@ -2352,6 +2358,10 @@ msgstr "सक्रिय"
 msgid "Active"
 msgstr "सक्रिय"
 
+msgctxt "chat history filter"
+msgid "Active"
+msgstr "सक्रिय"
+
 msgid "Active now"
 msgstr "अभी सक्रिय"
 
@@ -2678,6 +2688,10 @@ msgstr "बाएँ संरेखित करें"
 
 msgid "Align right"
 msgstr "दाएँ संरेखित करें"
+
+msgctxt "chat history filter"
+msgid "All"
+msgstr "सभी"
 
 msgid "All conflicts resolved. Apply changes to save."
 msgstr "सभी कॉन्फ़्लिक्ट हल हो गए। सहेजने के लिए परिवर्तन लागू करें।"
@@ -3672,6 +3686,9 @@ msgstr "चैट की चौड़ाई"
 
 msgid "Chat with Claude Code or Codex next to your files."
 msgstr "अपनी फ़ाइलों के साथ ही Claude Code या Codex से चैट करें।"
+
+msgid "Chats from"
+msgstr "यहाँ की चैट"
 
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "OpenKnowledge के अंदर की चैट में इस ब्रेन की स्किल पहले से मौजूद हैं।"
@@ -5164,6 +5181,9 @@ msgstr "दस्तावेज़ नहीं खोला जा सका"
 msgid "Couldn't open Stripe. Try again."
 msgstr "Stripe नहीं खोला जा सका। फिर कोशिश करें।"
 
+msgid "Couldn't open the chat. Try again."
+msgstr "चैट खोली नहीं जा सकी। फिर कोशिश करें।"
+
 msgid "Couldn't open the cloud brain. Try again."
 msgstr "क्लाउड ब्रेन खोला नहीं जा सका। फिर कोशिश करें।"
 
@@ -5289,6 +5309,9 @@ msgstr "{fileName} का नाम नहीं बदला जा सका�
 
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "{oldName} का नाम बदलकर {newName} नहीं किया जा सका।"
+
+msgid "Couldn't rename the chat. Try again."
+msgstr "चैट का नाम बदला नहीं जा सका। फिर कोशिश करें।"
 
 msgid "Couldn't reopen the chat. Close another chat or try again later."
 msgstr "चैट दोबारा नहीं खुल सकी। कोई दूसरी चैट बंद करें या बाद में फिर कोशिश करें।"
@@ -7073,6 +7096,12 @@ msgstr "ऐसे नाम वाली फ़ाइलें जिन्ह�
 
 msgid "Filter by path"
 msgstr "पथ से फ़िल्टर करें"
+
+msgid "Filter chats"
+msgstr "चैट फ़िल्टर करें"
+
+msgid "Filter chats, filter on"
+msgstr "चैट फ़िल्टर करें, फ़िल्टर चालू है"
 
 msgid "Filter languages"
 msgstr "भाषाएँ फ़िल्टर करें"
@@ -8941,6 +8970,9 @@ msgstr "ब्रेन लोड हो रहे हैं"
 msgid "Loading changes"
 msgstr "बदलाव लोड हो रहे हैं"
 
+msgid "Loading chats from other brains…"
+msgstr "दूसरे ब्रेन की चैट लोड हो रही हैं…"
+
 msgid "Loading comments"
 msgstr "टिप्पणियाँ लोड हो रही हैं"
 
@@ -9764,6 +9796,9 @@ msgstr "ध्यान देना ज़रूरी है"
 msgid "Needs attention before this brain can move"
 msgstr "इस ब्रेन को ले जाने से पहले इन पर ध्यान देना ज़रूरी है"
 
+msgid "Needs you"
+msgstr "आपकी ज़रूरत है"
+
 msgid "Needs you to sign in"
 msgstr "आपको साइन इन करना होगा"
 
@@ -9922,6 +9957,9 @@ msgstr "नहीं"
 
 msgid "No access"
 msgstr "कोई पहुँच नहीं"
+
+msgid "No active chats"
+msgstr "कोई सक्रिय चैट नहीं"
 
 msgid "No active or recent OpenKnowledge brains were found."
 msgstr "कोई सक्रिय या हाल का OpenKnowledge ब्रेन नहीं मिला।"
@@ -10662,9 +10700,6 @@ msgstr "ऑफ़लाइन। दोबारा कनेक्ट होन
 msgid "Oh, {name}. I remember nothing."
 msgstr "अरे, {name}। मुझे कुछ याद नहीं।"
 
-msgid "Older"
-msgstr "पुरानी"
-
 msgid "Older history of templates, folder details and skills"
 msgstr "टेम्पलेट, फ़ोल्डर विवरण और स्किल का पुराना इतिहास"
 
@@ -11048,6 +11083,9 @@ msgstr "रिपोर्ट फिर से खोलें"
 
 msgid "Open the search field in Settings."
 msgstr "सेटिंग में खोज फ़ील्ड खोलें।"
+
+msgid "Open this chat, then close its tab to delete it"
+msgstr "इस चैट को खोलें, फिर हटाने के लिए इसका टैब बंद करें"
 
 msgid "Open this document in the editor and collapse the graph."
 msgstr "इस दस्तावेज़ को संपादक में खोलें और ग्राफ़ समेटें।"
@@ -13853,6 +13891,9 @@ msgstr "फ़ोल्डर में दिखाएँ"
 msgid "Show in sidebar"
 msgstr "साइडबार में दिखाएँ"
 
+msgid "Show inactive chats"
+msgstr "निष्क्रिय चैट दिखाएँ"
+
 msgid "Show less"
 msgstr "कम दिखाएँ"
 
@@ -14252,6 +14293,9 @@ msgstr "कुछ एजेंट चैट अभी भी चल रही �
 
 msgid "Some brains could not be searched. Try again later."
 msgstr "कुछ ब्रेन में खोज नहीं हो सकी। बाद में फिर से कोशिश करें।"
+
+msgid "Some brains' chats couldn't be loaded."
+msgstr "कुछ ब्रेन की चैट लोड नहीं हो सकीं।"
 
 msgid "Some commented text couldn't be loaded."
 msgstr "टिप्पणी वाला कुछ टेक्स्ट लोड नहीं हो सका।"
@@ -15915,6 +15959,9 @@ msgstr "इस अपलोड के लिए संग्रहण में 
 msgid "There was a problem"
 msgstr "कोई समस्या हुई"
 
+msgid "There was a problem renaming the chat."
+msgstr "चैट का नाम बदलने में समस्या हुई।"
+
 msgid "There was a problem restoring {name}"
 msgstr "{name} को बहाल करने में समस्या हुई"
 
@@ -17130,6 +17177,9 @@ msgstr "डॉक्स में यह नहीं लिखा था।"
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "यह विंडो अभी जाँच नहीं सकती कि ये संपादन सहेजे गए हैं या नहीं। यह जाँचती रहती है, इसलिए आप इंतज़ार कर सकते हैं।"
+
+msgid "This workspace"
+msgstr "यह कार्यक्षेत्र"
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "इस कार्यक्षेत्र को तब तक हटाया नहीं जा सकता जब तक हम इसके किसी ब्रेन की पहुँच में आई एक समस्या ठीक नहीं कर देते।"

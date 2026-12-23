@@ -2,6 +2,8 @@ import type { ThreadEvent, ThreadInfo } from '@inkeep/openknowledge-core/acp/thr
 import type {
   ChatAttachmentRequest,
   ChatAttachmentResult,
+  OkAgentChat,
+  OkAgentPlace,
   OkAgentsPlacement,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
@@ -53,6 +55,7 @@ export interface PlaceChats {
   readonly threads: readonly ThreadInfo[];
   readonly transcripts?: Readonly<Record<string, readonly ThreadEvent[]>>;
   readonly savedTabs?: readonly string[];
+  readonly reachedTabs?: readonly string[];
   readonly panelOpen?: boolean;
   readonly dockReads?: 'refused' | 'unanswered' | 'held';
 }
@@ -88,10 +91,24 @@ export interface TwoBrainsAndHome {
   readonly cutOffCloudP: () => () => void;
   readonly reportedTabs: () => readonly OkAgentPanelTabs[];
   readonly chatAddressRequests: () => readonly string[];
+  readonly openedPlaces: () => readonly string[];
+  readonly answerPlaces: (answer: PlaceAnswer) => void;
+  readonly holdPlaces: () => () => Promise<void>;
   readonly bannersShown: () => readonly OkDesktopNotificationShowRequest[];
   readonly openHeldChat: (chat: OkHeldChat) => void;
   readonly attachmentDrafts: () => readonly AttachmentDraft[];
   readonly close: () => Promise<void>;
+}
+
+export type PlaceAnswer = 'reached' | 'refused' | 'failed' | 'host-gone';
+
+type ChatList = readonly OkAgentChat[] | null;
+
+const mainChatList = { held: null as ChatList, hear: (_chats: ChatList) => {} };
+
+export function mainListsChats(chats: ChatList): void {
+  mainChatList.held = chats;
+  act(() => mainChatList.hear(chats));
 }
 
 export interface AttachmentDraft {
@@ -106,6 +123,7 @@ export interface TwoBrainsAndHomeOptions {
   readonly agentsPlacement?: OkAgentsPlacement;
   readonly holdChatAddress?: ChatPlace;
   readonly refuseHeldChatAddress?: ChatPlace;
+  readonly listsEveryBrain?: true;
   readonly pInCloud?: boolean;
   readonly refusePListingOnce?: boolean;
 }
@@ -137,6 +155,8 @@ function listedDocuments(paths: readonly string[]) {
 
 export const P_HOST = `local/${P_ID}`;
 export const Q_HOST = 'local/9b2e1c44-7d3a-4f0e-8a51-2c6d0f9e1b77';
+
+export const HOME_HOST = 'home:this-computer';
 
 function cloudPHost(): string {
   if (CLOUD_P === undefined) throw new Error('The fixture Cloud brain id is invalid');
@@ -341,8 +361,12 @@ export async function openTwoBrainsAndHome(
       },
     });
   const servers = { p: serverFor('p'), q: serverFor('q'), home: serverFor('home') };
+  const goneAddresses = new Set<string>();
   function PlaceThreadSocket(url: string | URL, protocols?: string | string[]) {
-    return new servers[placeOfSocket(url)].WebSocket(url, protocols);
+    const server = servers[placeOfSocket(url)];
+    return goneAddresses.has(String(url))
+      ? new server.GoneWebSocket(url, protocols)
+      : new server.WebSocket(url, protocols);
   }
   const brain = {
     agentThreads: true,
@@ -399,9 +423,59 @@ export async function openTwoBrainsAndHome(
   const placeOfHost = (host: string): ChatPlace => {
     if (host === (options.pInCloud ? cloudPHost() : P_HOST)) return 'p';
     if (host === Q_HOST) return 'q';
-    throw new Error(`The chat address of ${host} was asked for outside P and Q`);
+    if (host === HOME_HOST) return 'home';
+    throw new Error(`The chat address of ${host} was asked for outside P, Q and Home`);
+  };
+  const endpointOf = (place: ChatPlace) => {
+    const token = `fixture-${agentHostStarts[place]}`;
+    const threadUrl = new URL('/collab/thread', BRAIN_SERVER.replace('http:', 'ws:'));
+    threadUrl.searchParams.set('place', place);
+    threadUrl.searchParams.set('token', token);
+    return { threadUrl: threadUrl.href, apiBase: BRAIN_SERVER, token };
+  };
+  const openedPlaces: string[] = [];
+  const reachedOnly = new Set<ChatPlace>(
+    (['p', 'q', 'home'] as const).filter((place) => chats[place].reachedTabs !== undefined),
+  );
+  let placeAnswer: PlaceAnswer = 'reached';
+  let heldPlaces: Promise<void> | null = null;
+  const placeAnswers: Promise<void>[] = [];
+  const everyBrain = {
+    chatList: {
+      read: async () => mainChatList.held,
+      onChange: (listener: (chats: ChatList) => void) => {
+        mainChatList.hear = listener;
+        return () => {};
+      },
+    },
+    openPlace: async (host: string): Promise<OkAgentPlace | null> => {
+      openedPlaces.push(host);
+      const answered = Promise.withResolvers<void>();
+      placeAnswers.push(answered.promise);
+      await heldPlaces;
+      setTimeout(answered.resolve);
+      if (placeAnswer === 'failed') throw new Error('The agent host is not running');
+      if (placeAnswer === 'refused') return null;
+      const place = placeOfHost(host);
+      reachedOnly.add(place);
+      const endpoint = endpointOf(place);
+      if (placeAnswer === 'host-gone') goneAddresses.add(endpoint.threadUrl);
+      return {
+        view:
+          place === 'home'
+            ? { kind: 'home', place: { host: 'device' } }
+            : {
+                kind: 'brain',
+                brain: { host: 'device', brainId: place === 'p' ? P : Q },
+                name: place === 'p' ? 'P' : 'Q',
+              },
+        folder: place === 'home' ? null : `/fixture/${place === 'p' ? P : Q}`,
+        endpoint,
+      };
+    },
   };
   const agents = {
+    ...(options.listsEveryBrain === true ? everyBrain : {}),
     endpoint: async (host?: string) => {
       chatAddressRequests.push(host ?? 'shown');
       const place = host === undefined ? shownChatPlace() : placeOfHost(host);
@@ -410,15 +484,12 @@ export async function openTwoBrainsAndHome(
         throw new Error(`The held chat address of ${place} was refused`);
       if (host === undefined && refusedLookups.delete(place))
         throw new Error(`The agent host lookup for ${place} was refused`);
+      if (host === undefined) reachedOnly.delete(place);
       const view = appliedWindowView();
-      const token = `fixture-${agentHostStarts[place]}`;
-      const threadUrl = new URL('/collab/thread', BRAIN_SERVER.replace('http:', 'ws:'));
-      threadUrl.searchParams.set('place', place);
-      threadUrl.searchParams.set('token', token);
       return {
         brainId: place === 'home' ? null : place === 'q' ? Q : options.pInCloud ? CLOUD_P : P,
         ...(place === 'home' && view?.kind === 'home' ? { homePlace: placeKey(view.place) } : {}),
-        endpoint: { threadUrl: threadUrl.href, apiBase: BRAIN_SERVER, token },
+        endpoint: endpointOf(place),
       };
     },
     catalog: async () => CATALOG,
@@ -434,6 +505,12 @@ export async function openTwoBrainsAndHome(
     q: chats.q.savedTabs,
     home: chats.home.savedTabs,
   };
+  const reachedTabs = new Map(
+    (['p', 'q', 'home'] as const).flatMap((place) => {
+      const tabs = chats[place].reachedTabs;
+      return tabs === undefined ? [] : [[place, tabs] as const];
+    }),
+  );
   const tabWrites: Record<ChatPlace, SavedAgentTabs[]> = { p: [], q: [], home: [] };
   const heldDockReads = Promise.withResolvers<void>();
   onTestFinished(() => heldDockReads.resolve());
@@ -445,7 +522,12 @@ export async function openTwoBrainsAndHome(
       if (reads === 'refused') throw new Error(`The dock read for ${place} was refused`);
       if (reads === 'unanswered') return new Promise<never>(() => {});
       if (reads === 'held') await heldDockReads.promise;
-      const order = place === null ? undefined : storedTabs[place];
+      const order =
+        place === null
+          ? undefined
+          : host !== undefined && reachedOnly.has(place)
+            ? reachedTabs.get(place)
+            : storedTabs[place];
       if (place !== null) answeredReads[place] += 1;
       return {
         terminalVisible: false,
@@ -464,7 +546,11 @@ export async function openTwoBrainsAndHome(
         state.surface === 'agents' && state.host !== undefined
           ? placeOfHost(state.host)
           : shownPlace();
-      if (place !== null && state.surface === 'agents' && state.order !== undefined) {
+      if (state.surface === 'agents-tabs') reportedTabs.push(structuredClone(state.tabs));
+      if (place === null) return { ok: true };
+      if (state.surface === 'agents' && state.host !== undefined && reachedOnly.has(place)) {
+        reachedTabs.set(place, [...state.order]);
+      } else if (state.surface === 'agents' && state.order !== undefined) {
         storedTabs[place] = [...state.order];
         tabWrites[place].push({
           order: [...state.order],
@@ -472,7 +558,6 @@ export async function openTwoBrainsAndHome(
           ...(state.split === undefined ? {} : { split: { ...state.split } }),
         });
       }
-      if (state.surface === 'agents-tabs') reportedTabs.push(structuredClone(state.tabs));
       return { ok: true };
     },
   } as unknown as OkDesktopBridge['terminal'];
@@ -709,6 +794,19 @@ export async function openTwoBrainsAndHome(
     },
     reportedTabs: () => [...reportedTabs],
     chatAddressRequests: () => [...chatAddressRequests],
+    openedPlaces: () => [...openedPlaces],
+    answerPlaces: (answer) => {
+      placeAnswer = answer;
+    },
+    holdPlaces: () => {
+      const held = Promise.withResolvers<void>();
+      heldPlaces = held.promise;
+      return async () => {
+        heldPlaces = null;
+        held.resolve();
+        await Promise.all(placeAnswers);
+      };
+    },
     bannersShown: () => [...bannersShown],
     attachmentDrafts: () => [...drafts.values()],
     openHeldChat: (chat) => {

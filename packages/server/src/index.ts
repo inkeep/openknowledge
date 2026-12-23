@@ -44,6 +44,7 @@ export {
   buildOpenKnowledgeMcpStdioCommand,
   type HarnessManagedMcpEntryHit,
   MAX_ACP_THREADS,
+  savedThreadInfo,
 } from './acp/thread-manager.ts';
 export {
   acpThreadStoreRoots,

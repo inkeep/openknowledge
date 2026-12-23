@@ -45,6 +45,7 @@ import type {
   CloudSignOutPendingChoice,
   LocalEndpointRead,
   NoteWindowEntryPoint,
+  OkAgentChat,
   OkAssetUploadRequest,
   OkAssetUploadResult,
   OkBrainKind,
@@ -634,12 +635,34 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
       }
       return result.result;
     },
+    openPlace: async (host) => {
+      const result = await invoke('ok:cloud:dispatch', { kind: 'agents-open-place', host });
+      if (result.kind !== 'agents-open-place') {
+        throw new Error(`ok:cloud:dispatch: expected agents-open-place, got ${result.kind}`);
+      }
+      return result.result;
+    },
     catalog: async () => {
       const result = await invoke('ok:cloud:dispatch', { kind: 'agents-catalog' });
       if (result.kind !== 'agents-catalog') {
         throw new Error(`ok:cloud:dispatch: expected agents-catalog, got ${result.kind}`);
       }
       return result.result;
+    },
+    chatList: {
+      read: async () => {
+        const result = await invoke('ok:cloud:dispatch', { kind: 'agents-chat-list' });
+        if (result.kind !== 'agents-chat-list') {
+          throw new Error(`ok:cloud:dispatch: expected agents-chat-list, got ${result.kind}`);
+        }
+        return result.result;
+      },
+      onChange(listener: (chats: readonly OkAgentChat[] | null) => void) {
+        const wrapped = (_event: IpcRendererEvent, chats: readonly OkAgentChat[] | null) =>
+          listener(chats);
+        ipcRenderer.on('ok:agents:chat-list', wrapped);
+        return () => ipcRenderer.removeListener('ok:agents:chat-list', wrapped);
+      },
     },
     onOpenHeldChat(listener: (chat: OkHeldChat) => void) {
       const wrapped = (_event: IpcRendererEvent, chat: OkHeldChat) =>

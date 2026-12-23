@@ -22,6 +22,7 @@ import {
 import { CLOUD_UPLOAD_LIMITS } from '@inkeep/openknowledge-core/uploads';
 import type { SyncedItem, SyncedLocation } from '@inkeep/openknowledge-daemon/bindings';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { createAgentChatList } from '../main/agents/agent-chat-list.ts';
 import { broadcastAgentHostStopped } from '../main/agents/agent-host.ts';
 import { openAssetSafely } from '../main/asset-allowlist.ts';
 import { startCloudBackgroundHost } from '../main/background/client/app-host.ts';
@@ -1269,6 +1270,35 @@ describe('preload cloud local-folder marshalling', () => {
     unsubscribe();
     broadcastAgentHostStopped(windows);
     expect(seen).toHaveLength(2);
+  });
+
+  it('a chat list change reaches the window without the raw IPC event object, until it unsubscribes', async () => {
+    const bridge = await loadBridge();
+    const seen: unknown[][] = [];
+    const unsubscribe = bridge.agents.chatList.onChange((...args) => seen.push(args));
+    const chatList = createAgentChatList({
+      windows: () => [
+        {
+          webContents: {
+            isDestroyed: () => false,
+            send(channel: string, payload: unknown) {
+              for (const listener of eventListeners.get(channel) ?? [])
+                listener({ sender: 'ipc' }, payload);
+            },
+          },
+        },
+      ],
+      startHost: () => {},
+    });
+    chatList.report([]);
+    chatList.report(null);
+    unsubscribe();
+    chatList.report([]);
+    expect(seen).toEqual([[[]], [null]]);
+
+    invokeMock.mockResolvedValueOnce({ kind: 'agents-chat-list', result: chatList.read() });
+    expect(await bridge.agents.chatList.read()).toEqual([]);
+    expect(invokeMock).toHaveBeenLastCalledWith('ok:cloud:dispatch', { kind: 'agents-chat-list' });
   });
 
   it('forwards folder-state events without the raw IPC event object', async () => {

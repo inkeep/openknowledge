@@ -1318,6 +1318,12 @@ msgstr "Роль пользователя {name} удалена"
 msgid "{names} are now Owners of {brainName}"
 msgstr "Новые владельцы мозга {brainName}: {names}"
 
+msgid "{needYou, plural, one {, # chat needs you} other {, # chats need you}}"
+msgstr "{needYou, plural, one {, # чат требует вашего внимания} few {, # чата требуют вашего внимания} many {, # чатов требуют вашего внимания} other {, # чата требуют вашего внимания}}"
+
+msgid "{needYou, plural, one {Agents, # chat needs you} other {Agents, # chats need you}}"
+msgstr "{needYou, plural, one {Агенты, # чат требует вашего внимания} few {Агенты, # чата требуют вашего внимания} many {Агенты, # чатов требуют вашего внимания} other {Агенты, # чата требуют вашего внимания}}"
+
 msgid "{needYou} · {couldNot}"
 msgstr "{needYou} · {couldNot}"
 
@@ -2354,6 +2360,10 @@ msgstr "активен"
 msgid "Active"
 msgstr "Активно"
 
+msgctxt "chat history filter"
+msgid "Active"
+msgstr "Активные"
+
 msgid "Active now"
 msgstr "Активен сейчас"
 
@@ -2680,6 +2690,10 @@ msgstr "Выровнять по левому краю"
 
 msgid "Align right"
 msgstr "Выровнять по правому краю"
+
+msgctxt "chat history filter"
+msgid "All"
+msgstr "Все"
 
 msgid "All conflicts resolved. Apply changes to save."
 msgstr "Все конфликты разрешены. Примените изменения, чтобы сохранить их."
@@ -3674,6 +3688,9 @@ msgstr "Ширина чата"
 
 msgid "Chat with Claude Code or Codex next to your files."
 msgstr "Общайтесь с Claude Code или Codex рядом со своими файлами."
+
+msgid "Chats from"
+msgstr "Откуда чаты"
 
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "Чатам в OpenKnowledge навыки этого мозга уже доступны."
@@ -5166,6 +5183,9 @@ msgstr "Не удалось открыть документ"
 msgid "Couldn't open Stripe. Try again."
 msgstr "Не удалось открыть Stripe. Повторите попытку."
 
+msgid "Couldn't open the chat. Try again."
+msgstr "Не удалось открыть чат. Повторите попытку."
+
 msgid "Couldn't open the cloud brain. Try again."
 msgstr "Не удалось открыть облачный мозг. Повторите попытку."
 
@@ -5291,6 +5311,9 @@ msgstr "Не удалось переименовать файл {fileName}. Он
 
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "Не удалось переименовать {oldName} в {newName}."
+
+msgid "Couldn't rename the chat. Try again."
+msgstr "Не удалось переименовать чат. Повторите попытку."
 
 msgid "Couldn't reopen the chat. Close another chat or try again later."
 msgstr "Не удалось снова открыть чат. Закройте другой чат или повторите попытку позже."
@@ -7075,6 +7098,12 @@ msgstr "Файлы с именами, которые облако не може�
 
 msgid "Filter by path"
 msgstr "Фильтр по пути"
+
+msgid "Filter chats"
+msgstr "Фильтровать чаты"
+
+msgid "Filter chats, filter on"
+msgstr "Фильтровать чаты, фильтр включён"
 
 msgid "Filter languages"
 msgstr "Найти язык"
@@ -8943,6 +8972,9 @@ msgstr "Загрузка мозгов"
 msgid "Loading changes"
 msgstr "Загрузка изменений"
 
+msgid "Loading chats from other brains…"
+msgstr "Загрузка чатов из других мозгов…"
+
 msgid "Loading comments"
 msgstr "Загрузка комментариев"
 
@@ -9766,6 +9798,9 @@ msgstr "Требует внимания"
 msgid "Needs attention before this brain can move"
 msgstr "Требует внимания перед переносом этого мозга"
 
+msgid "Needs you"
+msgstr "Требует внимания"
+
 msgid "Needs you to sign in"
 msgstr "Требуется вход в аккаунт"
 
@@ -9924,6 +9959,9 @@ msgstr "Нет"
 
 msgid "No access"
 msgstr "Нет доступа"
+
+msgid "No active chats"
+msgstr "Нет активных чатов"
 
 msgid "No active or recent OpenKnowledge brains were found."
 msgstr "Активные или недавние мозги OpenKnowledge не найдены."
@@ -10664,9 +10702,6 @@ msgstr "Нет подключения. Продолжится, когда вы �
 msgid "Oh, {name}. I remember nothing."
 msgstr "О, {name}. Ничего не помню."
 
-msgid "Older"
-msgstr "Ранее"
-
 msgid "Older history of templates, folder details and skills"
 msgstr "Старая история шаблонов, сведений о папках и навыков"
 
@@ -11050,6 +11085,9 @@ msgstr "Открыть отчёт снова"
 
 msgid "Open the search field in Settings."
 msgstr "Открыть поле поиска в настройках."
+
+msgid "Open this chat, then close its tab to delete it"
+msgstr "Откройте этот чат, затем закройте его вкладку, чтобы удалить его"
 
 msgid "Open this document in the editor and collapse the graph."
 msgstr "Откройте этот документ в редакторе и сверните граф."
@@ -13855,6 +13893,9 @@ msgstr "Показать в папке"
 msgid "Show in sidebar"
 msgstr "Показать на боковой панели"
 
+msgid "Show inactive chats"
+msgstr "Показать неактивные чаты"
+
 msgid "Show less"
 msgstr "Показать меньше"
 
@@ -14254,6 +14295,9 @@ msgstr "Некоторые чаты с агентами ещё выполняю�
 
 msgid "Some brains could not be searched. Try again later."
 msgstr "Не удалось выполнить поиск в некоторых мозгах. Повторите попытку позже."
+
+msgid "Some brains' chats couldn't be loaded."
+msgstr "Не удалось загрузить чаты некоторых мозгов."
 
 msgid "Some commented text couldn't be loaded."
 msgstr "Не удалось загрузить часть прокомментированного текста."
@@ -15917,6 +15961,9 @@ msgstr "В хранилище не осталось места для этой �
 msgid "There was a problem"
 msgstr "Возникла проблема"
 
+msgid "There was a problem renaming the chat."
+msgstr "При переименовании чата возникла проблема."
+
 msgid "There was a problem restoring {name}"
 msgstr "При восстановлении {name} возникла проблема"
 
@@ -17132,6 +17179,9 @@ msgstr "Такого в документации не было."
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "Это окно сейчас не может проверить, сохранены ли эти правки. Оно продолжает проверку, так что можно подождать."
+
+msgid "This workspace"
+msgstr "Это рабочее пространство"
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "Это рабочее пространство нельзя удалить, пока мы не устраним проблему с доступом к одному из его мозгов."

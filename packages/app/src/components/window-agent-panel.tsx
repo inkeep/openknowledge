@@ -1,5 +1,5 @@
 import type { OkHeldChat } from '@inkeep/openknowledge-core/desktop-bridge';
-import { brainKey, placeKey, placeOf } from '@inkeep/openknowledge-core/names';
+import { brainKey, type CloudPlaceRef, placeKey, placeOf } from '@inkeep/openknowledge-core/names';
 import { useLingui } from '@lingui/react/macro';
 import { useRouter } from '@tanstack/react-router';
 import {
@@ -19,6 +19,8 @@ import { createPortal } from 'react-dom';
 import { goToBrain } from '@/cloud-web/desktop-window/go-to-brain';
 import { useHeldPlacePages } from '@/cloud-web/desktop-window/held-place-pages';
 import { goToWindowTarget } from '@/cloud-web/desktop-window/window-targets';
+import { shellQueries } from '@/cloud-web/shell-data';
+import { shellWorkspaces } from '@/cloud-web/shell-lists';
 import { useShellLocation } from '@/cloud-web/use-shell-location';
 import type { AgentChatHost } from '@/comments/open-agent-chat';
 import {
@@ -36,6 +38,8 @@ import {
 } from '@/editor/DocumentContext';
 import { heldPlaceEndpoint, shownHome, subscribeWindowReportTaken } from '@/lib/acp/agent-host';
 import { startAgentSessionBanners } from '@/lib/acp/agent-session-banners';
+import { clickStamp } from '@/lib/acp/chat-open-timing';
+import { type ReachedChatPlace, reachChatPlace } from '@/lib/acp/chat-places';
 import {
   type AgentThreadClient,
   getAgentThreadClient,
@@ -51,11 +55,14 @@ import {
   subscribeShownBrain,
   useShownBrain,
 } from '@/lib/brain-scope';
+import { queryClient } from '@/lib/data/query-client';
 import { type DockPaneLength, sameDockPaneLength } from '@/lib/dock-layout';
 import type { DockEdge } from '@/lib/dock-tree';
 import { type PinnedPlace, PinnedPlaceContext } from '@/lib/pinned-place';
+import { thisComputerLabel } from '@/lib/platform-labels';
 import { moveHostPreservingScroll, observeHostScrollRestore } from '@/lib/preserve-subtree-scroll';
 import { useShownBrainName } from '@/lib/shown-brain-listing';
+import { toast } from '@/lib/toast';
 import { useBrain } from '@/lib/use-brain';
 import { cn } from '@/lib/utils';
 import { LazySessionsHost } from './AgentsPanel';
@@ -110,8 +117,18 @@ interface PanelGroup {
   readonly host: AgentChatHost;
   readonly pin: PlacePin;
   readonly label: PlaceLabel;
+  readonly picked: readonly string[] | null;
   readonly sessions: PlaceSessions;
   readonly bridged: BridgedBrainContexts;
+}
+
+interface OpeningChat {
+  readonly host: AgentChatHost;
+  readonly threadId: string;
+  readonly clickedAt: number;
+  readonly joined: boolean;
+  readonly list: 'held' | 'asked' | 'fresh';
+  readonly onOpened: (() => void) | undefined;
 }
 
 interface OverlayBox {
@@ -285,6 +302,7 @@ export function WindowAgentPanel({
   readonly settling: boolean;
   readonly children: ReactNode;
 }) {
+  const { t } = useLingui();
   const [panel] = useState(createPanelElement);
   const router = useRouter();
   const [parking, setParking] = useState<HTMLElement | null>(null);
@@ -354,6 +372,7 @@ export function WindowAgentPanel({
         host: slot.host,
         pin: slot.pin,
         label: slot.label,
+        picked: null,
         sessions: slot.sessions,
         bridged: slot.bridged,
       });
@@ -404,6 +423,7 @@ export function WindowAgentPanel({
           host: place.host,
           pin: place.pin,
           label: place.label,
+          picked: place.picked,
           sessions: slot.sessions,
           bridged: NO_BRIDGED_CONTEXTS,
         });
@@ -514,7 +534,12 @@ export function WindowAgentPanel({
       record: {
         order: reportOrder,
         guest: restoredOrder !== null ? restoredOrder.guest : guestOwner === null ? null : guest,
-        places: [...groups.values()].map(({ host, pin, label }) => ({ host, pin, label })),
+        places: [...groups.values()].map(({ host, pin, label, picked }) => ({
+          host,
+          pin,
+          label,
+          picked: picked !== null,
+        })),
       },
     };
     const text = JSON.stringify(tabs);
@@ -631,6 +656,150 @@ export function WindowAgentPanel({
     if (!sameOrder(windowOrder, order)) setOrder(windowOrder);
   });
 
+  const [letGo] = useState(() => (hosts: readonly AgentChatHost[]) => {
+    setGroups((current) => {
+      const next = new Map(current);
+      for (const host of hosts) {
+        next.delete(host);
+        focusRecordsRef.current.delete(host);
+      }
+      return next;
+    });
+    setPublished((current) => {
+      const next = new Map(current);
+      for (const host of hosts) {
+        next.delete(host);
+        publishers.delete(host);
+      }
+      return next;
+    });
+    for (const host of hosts) bindingHost(host, 'bound');
+  });
+
+  const [opening, setOpening] = useState<OpeningChat | null>(null);
+  const refuseOpening = (refused: OpeningChat, reason: unknown) => {
+    console.warn('[agent-panel] a chat of another brain could not be opened:', reason);
+    setOpening(null);
+    if (
+      refused.joined &&
+      refused.host !== shownHost &&
+      refused.host !== liveHost &&
+      (published.get(refused.host)?.tabs.length ?? 0) === 0
+    )
+      letGo([refused.host]);
+    toast.show({ title: t`Couldn't open the chat. Try again.`, tone: 'error' });
+  };
+  const joinPlace = useEffectEvent((asked: OpeningChat, place: ReachedChatPlace) => {
+    if (opening !== asked) return;
+    const sessions = slot?.sessions ?? groups.values().next().value?.sessions;
+    if (sessions === undefined) return;
+    const { pin, name, threadUrl } = place;
+    const client = getAgentThreadClient(pin.shown, pin.view);
+    const held = groups.has(asked.host);
+    bindingHost(asked.host, 'bound');
+    setOpening({ ...asked, joined: true });
+    if (asked.host === liveHost) return;
+    if (!held) client.showOnlyPickedChats([]);
+    client.showAt(threadUrl);
+    client.stepAside();
+    if (held) return;
+    const placeName = placeKey(place.place);
+    setGroups(
+      new Map(groups).set(asked.host, {
+        host: asked.host,
+        pin,
+        label: {
+          brain: name ?? t`Home`,
+          place: placeName,
+          workspace:
+            slot?.label.place === placeName
+              ? slot.label.workspace
+              : place.place.host === 'device'
+                ? thisComputerLabel(globalThis.window?.okDesktop?.platform, t)
+                : knownWorkspaceName(place.place),
+        },
+        picked: [],
+        sessions,
+        bridged: NO_BRIDGED_CONTEXTS,
+      }),
+    );
+  });
+  const cannotJoin = useEffectEvent((asked: OpeningChat, reason: unknown) => {
+    if (opening === asked) refuseOpening(asked, reason);
+  });
+  useEffect(() => {
+    if (opening === null || opening.joined) return;
+    let cancelled = false;
+    reachChatPlace(opening.host).then(
+      (place) => {
+        if (!cancelled) joinPlace(opening, place);
+      },
+      (error: unknown) => {
+        if (!cancelled) cannotJoin(opening, error);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [opening]);
+  const askForFreshList = useEffectEvent((asked: OpeningChat) => {
+    const group = groups.get(asked.host);
+    if (group === undefined) return;
+    getAgentThreadClient(group.pin.shown, group.pin.view)
+      .refreshThreads()
+      .then(
+        () => setOpening((current) => (current === asked ? { ...asked, list: 'fresh' } : current)),
+        (error: unknown) => cannotJoin(asked, error),
+      );
+  });
+  useEffect(() => {
+    if (opening?.list === 'asked') askForFreshList(opening);
+  }, [opening]);
+  const openChat = (host: AgentChatHost, threadId: string, onOpened?: () => void) => {
+    setOpening({
+      host,
+      threadId,
+      clickedAt: clickStamp(),
+      joined: groups.has(host) && !unresolved.has(host),
+      list: 'held',
+      onOpened,
+    });
+  };
+  const followOpening = useEffectEvent(() => {
+    if (opening === null) return;
+    const { host, threadId, clickedAt, list } = opening;
+    const key = tabKey(host, threadId);
+    if (windowOrder.includes(key)) {
+      setOpening(null);
+      opening.onOpened?.();
+      activateKey(key);
+      setChatToFocus(key);
+      return;
+    }
+    const group = groups.get(host);
+    if (group === undefined || !opening.joined) return;
+    const client = getAgentThreadClient(group.pin.shown, group.pin.view);
+    const status = client.getListStatus();
+    if (unresolved.has(host) || status === 'unreachable') refuseOpening(opening, status);
+    else if (status !== 'loaded' || list === 'asked') return;
+    else if (client.getThread(threadId) !== null) client.openChat(threadId, clickedAt);
+    else if (list === 'held') setOpening({ ...opening, list: 'asked' });
+    else refuseOpening(opening, 'the chat is gone');
+  });
+  useEffect(() => {
+    if (opening === null) return;
+    followOpening();
+    const group = groups.get(opening.host);
+    if (group === undefined) return;
+    const client = getAgentThreadClient(group.pin.shown, group.pin.view);
+    const release = holdAgentThreadClient(client);
+    const unsubscribe = client.subscribe(() => followOpening());
+    return () => {
+      unsubscribe();
+      release();
+    };
+  });
+
   const [chatToOpen, setChatToOpen] = useState<OkHeldChat | null>(null);
   const openHeldChat = useEffectEvent((chat: OkHeldChat) => {
     setChatToOpen(null);
@@ -651,6 +820,11 @@ export function WindowAgentPanel({
       tabsPending(group.host)
     ) {
       setChatToOpen(chat);
+      return;
+    }
+    if (group !== undefined && group.picked !== null && slot !== null) {
+      if (!slot.sessions.visible) slot.sessions.onVisibleChange(true);
+      openChat(group.host, chat.threadId);
       return;
     }
     const target = chatTargetOf(group, chat.threadId);
@@ -752,6 +926,11 @@ export function WindowAgentPanel({
     };
   };
 
+  const windowThreadIds = new Set(
+    [...published].flatMap(([host, { tabs }]) =>
+      groups.has(host) ? tabs.map((tab) => tab.threadId) : [],
+    ),
+  );
   const bindingFor = (host: AgentChatHost): WindowTabsBinding => ({
     publish: publisherFor(host),
     brain: brains.get(host),
@@ -775,7 +954,10 @@ export function WindowAgentPanel({
       });
     },
     isGuest: (id) => guestKeys.has(id),
-    selectGuest: (id) => activateKey(guestKeys.get(id) ?? null),
+    selectGuest: (id) => {
+      setOpening(null);
+      activateKey(guestKeys.get(id) ?? null);
+    },
     focusChat: (id) => setChatToFocus(guestKeys.get(id) ?? null),
     closeGuest: (id) => {
       const key = guestKeys.get(id);
@@ -802,6 +984,7 @@ export function WindowAgentPanel({
       }
     },
     selectOwn: (id) => {
+      setOpening(null);
       setChatToFocus(null);
       if (host !== shownHost) {
         setAwaitedGuest(tabKey(host, id));
@@ -816,6 +999,14 @@ export function WindowAgentPanel({
       setTabToFocus(neighbour);
     },
     setOutlet,
+    pickedThreadIds: groups.get(host)?.picked ?? null,
+    openThreadIds: windowThreadIds,
+    guestThreadId:
+      guestOwner === null || guest === null
+        ? null
+        : (published.get(guestOwner)?.tabs.find((tab) => tab.id === tabKeyParts(guest).id)
+            ?.threadId ?? null),
+    openChat,
     historyOpen: historyOpen && host === shownHost,
     setHistoryOpen,
   });
@@ -879,7 +1070,10 @@ export function WindowAgentPanel({
     const held = [...groups.values()]
       .filter(
         (group) =>
-          group.host !== shownHost && group.host !== liveHost && !unsettled.has(group.host),
+          group.host !== shownHost &&
+          group.host !== liveHost &&
+          group.host !== opening?.host &&
+          !unsettled.has(group.host),
       )
       .map((group) => ({
         host: group.host,
@@ -892,30 +1086,14 @@ export function WindowAgentPanel({
           published.get(host)?.tabs.length === 0 &&
           client.getOpenTabs().length === 0,
       );
-      if (released.length === 0) return;
-      setGroups((current) => {
-        const next = new Map(current);
-        for (const { host } of released) {
-          next.delete(host);
-          focusRecordsRef.current.delete(host);
-        }
-        return next;
-      });
-      setPublished((current) => {
-        const next = new Map(current);
-        for (const { host } of released) {
-          next.delete(host);
-          publishers.delete(host);
-        }
-        return next;
-      });
+      if (released.length > 0) letGo(released.map(({ host }) => host));
     };
     releaseClosed();
     const unsubscribes = held.map(({ client }) => client.subscribe(releaseClosed));
     return () => {
       for (const unsubscribe of unsubscribes) unsubscribe();
     };
-  }, [groups, shownHost, liveHost, published, publishers, unsettled]);
+  }, [groups, shownHost, liveHost, published, letGo, unsettled, opening]);
 
   const parkedBox = parkedRect === null ? null : parkedBoxOf(parkedRect, placement?.edge);
   const parkedShown =
@@ -1057,6 +1235,7 @@ interface RestoredPlace {
   readonly host: AgentChatHost;
   readonly pin: PlacePin;
   readonly label: PlaceLabel;
+  readonly picked: readonly string[] | null;
 }
 
 interface RestoredTabs {
@@ -1073,8 +1252,11 @@ function restoredTabsOf(record: unknown): RestoredTabs {
   const guest: unknown = Reflect.get(record, 'guest');
   const places: unknown = Reflect.get(record, 'places');
   if (!Array.isArray(order) || !Array.isArray(places)) return NOTHING_TO_RESTORE;
+  const keys = order.filter((key): key is TabKey => typeof key === 'string');
+  const chatsOf = (host: string) =>
+    keys.map(tabKeyParts).flatMap((parts) => (parts.host === host ? [parts.id] : []));
   return {
-    order: order.filter((key): key is TabKey => typeof key === 'string'),
+    order: keys,
     guest: typeof guest === 'string' ? (guest as TabKey) : null,
     places: places.flatMap((place: unknown) => {
       if (typeof place !== 'object' || place === null) return [];
@@ -1083,7 +1265,14 @@ function restoredTabsOf(record: unknown): RestoredTabs {
       const label: unknown = Reflect.get(place, 'label');
       if (typeof host !== 'string' || typeof pin !== 'object' || pin === null) return [];
       if (typeof label !== 'object' || label === null) return [];
-      return [{ host: host as AgentChatHost, pin: pin as PlacePin, label: label as PlaceLabel }];
+      return [
+        {
+          host: host as AgentChatHost,
+          pin: pin as PlacePin,
+          label: label as PlaceLabel,
+          picked: Reflect.get(place, 'picked') === true ? chatsOf(host) : null,
+        },
+      ];
     }),
   };
 }
@@ -1213,6 +1402,10 @@ function PanelGroupHost({
 }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const client = getAgentThreadClient(group.pin.shown, group.pin.view);
+  const { picked } = group;
+  useEffect(() => {
+    if (picked !== null) client.showOnlyPickedChats(picked);
+  }, [client, picked]);
   useEffect(() => holdAgentThreadClient(client), [client]);
   useHeldPlaceAddress(group, client, live, binding, onBinding);
   useHeldPlaceBanners(group.host, client, live);
@@ -1400,6 +1593,12 @@ function LentAgentsPanelSlot({
   return null;
 }
 
+function knownWorkspaceName({ account, workspaceId }: CloudPlaceRef): string | null {
+  const read = queryClient.getQueryData(shellQueries(account.accountId).workspaces().queryKey);
+  if (read === undefined) return null;
+  return shellWorkspaces(read).find((listed) => listed.workspaceId === workspaceId)?.name ?? null;
+}
+
 function usePlaceLabel(): PlaceLabel {
   const { t } = useLingui();
   const shown = useShownBrain();
@@ -1417,6 +1616,8 @@ function usePlaceLabel(): PlaceLabel {
   return {
     brain: shown === null ? t`Home` : (brainName ?? ''),
     place: place === undefined ? '' : placeKey(place),
-    workspace: thisComputer ? t`This computer` : workspaceName,
+    workspace: thisComputer
+      ? thisComputerLabel(globalThis.window?.okDesktop?.platform, t)
+      : workspaceName,
   };
 }

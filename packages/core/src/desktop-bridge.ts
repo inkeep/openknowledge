@@ -11,6 +11,7 @@ export {
 export { folderSyncAction } from './folder-sync-advice.ts';
 
 import type { ResolvedNewChatSettings } from './acp/new-chat-settings/document.ts';
+import type { ThreadAgentInfo, ThreadStatus } from './acp/thread-protocol.ts';
 import type { ApplyReport } from './agent-registry/apply.ts';
 import type { HandoffHostPlatform } from './agent-registry/schema.ts';
 import type { HostSnapshot } from './agent-registry/snapshot.ts';
@@ -94,6 +95,7 @@ import type {
   WindowReport,
   WindowTarget,
   WindowTargetDelivery,
+  WindowView,
 } from './shell-bridge/index.ts';
 import type {
   LocalSlidePreviewResult,
@@ -250,6 +252,16 @@ export interface OkTerminalDockState extends OkTerminalLayout {
 export interface OkHeldChat {
   readonly host: string;
   readonly threadId: string;
+}
+
+export interface OkAgentChat {
+  readonly threadId: string;
+  readonly title: string;
+  readonly agent: ThreadAgentInfo;
+  readonly status: ThreadStatus;
+  readonly archived?: boolean;
+  readonly lastActivityAt: number;
+  readonly brain: AppChat['brain'];
 }
 
 export interface OkAgentPanelTabs {
@@ -3668,6 +3680,12 @@ export interface OkAgentHostAnswer {
   readonly endpoint: OkAgentHostEndpoint | null;
 }
 
+export interface OkAgentPlace {
+  readonly view: Extract<WindowView, { readonly kind: 'brain' | 'home' }>;
+  readonly folder: string | null;
+  readonly endpoint: OkAgentHostEndpoint;
+}
+
 export interface CopyImageRequest {
   readonly src: string;
 }
@@ -3949,8 +3967,13 @@ export interface OkDesktopBridge {
   agents?: {
     onStopped?(listener: () => void): () => void;
     endpoint(host?: string): Promise<OkAgentHostAnswer>;
+    openPlace?(host: string): Promise<OkAgentPlace | null>;
     catalog(): Promise<AcpCatalogSuccess | null>;
     onOpenHeldChat?(listener: (chat: OkHeldChat) => void): () => void;
+    chatList?: {
+      read(): Promise<readonly OkAgentChat[] | null>;
+      onChange(listener: (chats: readonly OkAgentChat[] | null) => void): () => void;
+    };
   };
 
   slides: {

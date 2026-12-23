@@ -1,7 +1,8 @@
-import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { threadTabState } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
+import { plural } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
-import { ChevronLeft, History, Pencil, Search, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, History, Pencil, Search, Trash2, X } from 'lucide-react';
 import {
   createContext,
   type ReactNode,
@@ -16,15 +17,26 @@ import {
   useState,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { RegisteredAgentIcon } from '@/components/acp/RegisteredAgentIcon';
+import type { AgentChatHost } from '@/comments/open-agent-chat';
+import { ChatHistoryFilterMenu } from '@/components/acp/ChatHistoryFilterMenu';
+import {
+  ThreadTabIcon,
+  ThreadTabPeek,
+  ThreadTabScreenReaderStatus,
+} from '@/components/acp/ThreadTabStatus';
+import { THREAD_STATE_DOT_CLASSES } from '@/components/acp/thread-state';
 import { ConfirmationDialog } from '@/components/confirmation/confirmation';
 import { Button } from '@/components/ui/base-button';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/base-collapsible';
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from '@/components/ui/base-empty';
 import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
-  SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
@@ -42,23 +54,55 @@ import {
   InputGroupInput,
 } from '@/components/ui/input-group';
 import { SECONDARY_PANEL_SURFACE_CLASS } from '@/components/ui/pane-card';
+import { PanelError } from '@/components/ui/panel';
 import {
   agentHostUnavailable,
   retryAgentHost,
   useAgentHostUnavailable,
 } from '@/lib/acp/agent-host';
-import { type ThreadListStatus, useAgentThreadClient } from '@/lib/acp/thread-client';
+import {
+  type ChatHistoryGroup,
+  type ChatHistorySection,
+  chatHistoryGroups,
+  type HistoryChat,
+  type OtherBrainsList,
+} from '@/lib/acp/chat-history';
+import {
+  type ChatScope,
+  chooseChatActivity,
+  DEFAULT_CHAT_SCOPE,
+  useChatActivity,
+} from '@/lib/acp/chat-history-filter';
+import { changeChatOfPlace } from '@/lib/acp/chat-places';
+import { setChatBrainCollapsed, useCollapsedChatBrains } from '@/lib/acp/collapsed-chat-brains';
+import {
+  type AgentThreadClient,
+  type RenameOutcome,
+  type ThreadListStatus,
+  useAgentChatHost,
+  useAgentThreadClient,
+} from '@/lib/acp/thread-client';
 import { threadChannelUnavailableCopy } from '@/lib/acp/thread-refusal-copy';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { timeAgo } from '@/lib/time-display';
+import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 
 interface ThreadHistoryContentProps {
-  readonly threads: readonly ThreadInfo[];
+  readonly sections: readonly ChatHistorySection[];
+  readonly otherBrains?: OtherBrainsList;
+  readonly scope?: ChatScope;
+  readonly scopes?: readonly ChatScope[];
   readonly listStatus: ThreadListStatus;
   readonly openThreadIds: ReadonlySet<string>;
   readonly activeThreadId: string | null;
-  readonly onSelectThread: (threadId: string) => void;
+  readonly onSelectChat: SelectChat;
+}
+
+type SelectChat = (threadId: string, otherPlace: AgentChatHost | undefined) => void;
+
+function useOtherPlace(host: AgentChatHost | undefined): AgentChatHost | undefined {
+  return host === useAgentChatHost() ? undefined : host;
 }
 
 export type ThreadHistoryMode = 'cover' | 'docked';
@@ -69,11 +113,12 @@ interface ThreadHistorySearchState {
 }
 
 const RELATIVE_TIME_TICK_MS = 30_000;
+const NO_SCOPES: readonly ChatScope[] = [];
 
 const ThreadHistorySearchContext = createContext<ThreadHistorySearchState | null>(null);
 
 interface ThreadDeleteDialogController {
-  readonly open: (thread: ThreadInfo) => void;
+  readonly open: (thread: HistoryChat, otherPlace: AgentChatHost | undefined) => void;
 }
 
 export function ThreadHistorySearchProvider({
@@ -138,41 +183,61 @@ function ThreadDeleteDialog({
   readonly controllerRef: RefObject<ThreadDeleteDialogController | null>;
 }): ReactNode {
   const { t } = useLingui();
-  const [thread, setThread] = useState<ThreadInfo | null>(null);
+  const [target, setTarget] = useState<{
+    readonly thread: HistoryChat;
+    readonly otherPlace: AgentChatHost | undefined;
+  } | null>(null);
   const client = useAgentThreadClient();
+  const [pending, setPending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   useImperativeHandle(
     controllerRef,
     () => ({
-      open: (selected) => {
+      open: (thread, otherPlace) => {
         setRefusal(null);
-        setThread(selected);
+        setTarget({ thread, otherPlace });
       },
     }),
     [],
   );
 
-  if (thread === null) return null;
+  if (target === null) return null;
 
+  const { thread, otherPlace } = target;
+  const refuse = (): void => {
+    if (refusal !== null) flushSync(() => setRefusal(null));
+    setRefusal(
+      agentHostUnavailable()
+        ? t`Couldn't delete the chat because the agent service didn't start. Choose Cancel, then Retry in Chat history, and delete it again.`
+        : t`Couldn't delete the chat. Try again.`,
+    );
+  };
   const itemName = escapeNameForDisplay(thread.title);
   return (
     <ConfirmationDialog
       open
       onOpenChange={(open) => {
-        if (!open) setThread(null);
+        if (!open) setTarget(null);
       }}
       onConfirm={() => {
-        if (client.deleteThread(thread.threadId)) {
-          setThread(null);
+        if (otherPlace === undefined) {
+          if (client.deleteThread(thread.threadId)) setTarget(null);
+          else refuse();
           return;
         }
-        if (refusal !== null) flushSync(() => setRefusal(null));
-        setRefusal(
-          agentHostUnavailable()
-            ? t`Couldn't delete the chat because the agent service didn't start. Choose Cancel, then Retry in Chat history, and delete it again.`
-            : t`Couldn't delete the chat. Try again.`,
-        );
+        setPending(true);
+        changeChatOfPlace(otherPlace, (owner) => owner.deleteThreadAndConfirm(thread.threadId))
+          .then(
+            () => setTarget(null),
+            (error: unknown) => {
+              console.warn('[agent-panel] deleting a chat of another brain failed:', error);
+              refuse();
+            },
+          )
+          .finally(() => setPending(false));
       }}
+      pending={pending}
+      pendingAction={t`Deleting`}
       failure={refusal}
       destructive
       scrollableHeader
@@ -184,39 +249,68 @@ function ThreadDeleteDialog({
 }
 
 function ThreadHistoryRow({
-  thread,
+  thread: listed,
+  host,
+  brainName,
   openAsTab,
   active,
-  mode,
   now,
   reasonId,
   openTabReason,
   deleteDialogRef,
-  onSelectThread,
-  onDismiss,
+  onSelectChat,
 }: {
-  readonly thread: ThreadInfo;
+  readonly thread: HistoryChat;
+  readonly host: AgentChatHost | undefined;
+  readonly brainName: string | null;
   readonly openAsTab: boolean;
   readonly active: boolean;
-  readonly mode: ThreadHistoryMode;
   readonly now: number;
   readonly reasonId: string;
   readonly openTabReason: string;
   readonly deleteDialogRef: RefObject<ThreadDeleteDialogController | null>;
-  readonly onSelectThread: (threadId: string) => void;
-  readonly onDismiss: (reason: 'explicit' | 'selection') => void;
+  readonly onSelectChat: SelectChat;
 }): ReactNode {
   const { t, i18n } = useLingui();
   const client = useAgentThreadClient();
+  const otherPlace = useOtherPlace(host);
+  const [renamed, setRenamed] = useState<{ readonly from: string; readonly to: string } | null>(
+    null,
+  );
+  if (renamed !== null && renamed.from !== listed.title) setRenamed(null);
+  const thread = renamed?.from === listed.title ? { ...listed, title: renamed.to } : listed;
   const [draftTitle, setDraftTitle] = useState<string | null>(null);
   const cancelRenameRef = useRef(false);
+  const [peekedAt, setPeekedAt] = useState(now);
+  const needsYou = threadTabState(thread) === 'needs-you';
+  const tabHost = openAsTab ? otherPlace : undefined;
+
+  const rename = (title: string): void => {
+    const asked = { from: listed.title, to: title };
+    setRenamed(asked);
+    const change = (owner: AgentThreadClient) =>
+      owner.renameThreadAndConfirm(listed.threadId, title);
+    (otherPlace === undefined ? change(client) : changeChatOfPlace(otherPlace, change))
+      .catch((error: unknown): RenameOutcome => ({ kind: 'refused', reason: String(error) }))
+      .then((outcome) => {
+        const shown = outcome.kind === 'confirmed' ? { ...asked, to: outcome.title } : null;
+        setRenamed((current) => (current === asked ? shown : current));
+        if (outcome.kind === 'confirmed') return;
+        console.warn('[agent-panel] renaming a chat was not confirmed:', outcome);
+        toast.show({
+          title:
+            outcome.kind === 'refused'
+              ? t`Couldn't rename the chat. Try again.`
+              : t`There was a problem renaming the chat.`,
+          tone: 'error',
+        });
+      });
+  };
 
   if (draftTitle !== null) {
     const endRename = (): void => {
       const title = draftTitle.trim();
-      if (!cancelRenameRef.current && title !== '' && title !== thread.title) {
-        client.renameThread(thread.threadId, title);
-      }
+      if (!cancelRenameRef.current && title !== '' && title !== thread.title) rename(title);
       cancelRenameRef.current = false;
       setDraftTitle(null);
     };
@@ -251,6 +345,7 @@ function ThreadHistoryRow({
 
   const rowReasonId = `${reasonId}-${thread.threadId}`;
   const deleteBlocked = openAsTab || thread.archived !== true;
+  const lastActivity = timeAgo(thread.lastActivityAt, i18n.locale, peekedAt) ?? '';
   return (
     <SidebarMenuItem
       className={cn(
@@ -260,28 +355,62 @@ function ThreadHistoryRow({
           : 'hover:bg-[var(--thread-row-bg)] focus-within:bg-[var(--thread-row-bg)] [--thread-row-bg:var(--sidebar-hover)]',
       )}
     >
-      <SidebarMenuButton
-        type="button"
-        size="default"
-        isActive={active}
-        aria-current={active ? 'true' : undefined}
-        className="h-9 bg-transparent pr-2! text-sidebar-foreground hover:bg-transparent hover:text-[var(--thread-row-foreground)] active:bg-transparent data-active:bg-transparent data-active:text-[var(--thread-row-foreground)] data-active:hover:bg-transparent group-focus-within/menu-item:text-[var(--thread-row-foreground)] group-hover/menu-item:text-[var(--thread-row-foreground)]"
-        onClick={() => {
-          onSelectThread(thread.threadId);
-          if (mode === 'cover') onDismiss('selection');
+      <Tooltip
+        onOpenChange={(open) => {
+          if (open) setPeekedAt(Date.now());
         }}
-        data-testid={`agent-thread-history-open-${thread.threadId}`}
       >
-        <RegisteredAgentIcon
-          agentId={thread.agent.id}
-          iconUrl={thread.agent.iconUrl}
-          className="size-4 shrink-0"
-        />
-        <span className="min-w-0 flex-1 truncate text-start">{thread.title}</span>
-        <span className="shrink-0 text-2xs text-[var(--thread-row-muted-foreground)] motion-safe:transition-opacity group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0">
-          {timeAgo(thread.lastActivityAt, i18n.locale, now)}
-        </span>
-      </SidebarMenuButton>
+        <TooltipTrigger
+          render={
+            <SidebarMenuButton
+              type="button"
+              size="default"
+              isActive={active}
+              aria-current={active ? 'true' : undefined}
+              className="h-9 bg-transparent pr-2! text-sidebar-foreground hover:bg-transparent hover:text-[var(--thread-row-foreground)] active:bg-transparent data-active:bg-transparent data-active:text-[var(--thread-row-foreground)] data-active:hover:bg-transparent group-focus-within/menu-item:text-[var(--thread-row-foreground)] group-hover/menu-item:text-[var(--thread-row-foreground)]"
+              onClick={() => onSelectChat(thread.threadId, otherPlace)}
+              data-testid={`agent-thread-history-open-${thread.threadId}`}
+            />
+          }
+        >
+          <ThreadTabIcon
+            info={thread}
+            threadId={thread.threadId}
+            tabHost={tabHost}
+            surface="history"
+          />
+          <span className="min-w-0 flex-1 truncate text-start">{thread.title}</span>
+          <span className="sr-only">
+            <ThreadTabScreenReaderStatus
+              info={thread}
+              threadId={thread.threadId}
+              tabHost={tabHost}
+            />
+          </span>
+          <span className="shrink-0 text-2xs text-[var(--thread-row-muted-foreground)] motion-safe:transition-opacity group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0">
+            {needsYou ? (
+              <span className="text-sidebar-foreground" aria-hidden="true">
+                {t`Needs you`}
+              </span>
+            ) : (
+              timeAgo(thread.lastActivityAt, i18n.locale, now)
+            )}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent
+          side="inline-start"
+          sideOffset={8}
+          aria-label={t`Last activity ${lastActivity}`}
+        >
+          <ThreadTabPeek
+            info={thread}
+            threadId={thread.threadId}
+            label={thread.title}
+            tabHost={tabHost}
+            {...(brainName === null ? {} : { brain: brainName })}
+          />
+        </TooltipContent>
+      </Tooltip>
       <SidebarMenuAction
         render={<div />}
         showOnHover
@@ -329,7 +458,7 @@ function ThreadHistoryRow({
                 )}
                 onClick={() => {
                   if (deleteBlocked) return;
-                  deleteDialogRef.current?.open(thread);
+                  deleteDialogRef.current?.open(thread, otherPlace);
                 }}
                 data-testid={`agent-thread-history-delete-${thread.threadId}`}
               >
@@ -351,10 +480,65 @@ function ThreadHistoryRow({
   );
 }
 
+function ChatBrainHeading({
+  group,
+  labelId,
+  collapsible,
+  open,
+}: {
+  readonly group: ChatHistoryGroup;
+  readonly labelId: string;
+  readonly collapsible: boolean;
+  readonly open: boolean;
+}): ReactNode {
+  const { needYou } = group;
+  const name = (
+    <span id={labelId} className="flex min-w-0 flex-1">
+      <span className={cn('truncate', group.workspace !== undefined && 'text-sidebar-foreground')}>
+        {group.name}
+      </span>
+      {group.workspace === undefined ? null : (
+        <span className="max-w-1/2 shrink-0 overflow-hidden text-ellipsis whitespace-pre">
+          {` · ${group.workspace}`}
+        </span>
+      )}
+    </span>
+  );
+  const content = collapsible ? (
+    <CollapsibleTrigger className="group/brain flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 text-start outline-hidden hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring">
+      <ChevronRight
+        className="size-3 shrink-0 motion-safe:transition-transform group-data-panel-open/brain:rotate-90 rtl:rotate-180 rtl:group-data-panel-open/brain:rotate-90"
+        aria-hidden="true"
+      />
+      {name}
+      {open || needYou === 0 ? null : (
+        <span className="ms-auto flex shrink-0 items-center gap-1 text-2xs tabular-nums">
+          <span
+            className={cn('size-1.5 rounded-full', THREAD_STATE_DOT_CLASSES['needs-you'])}
+            aria-hidden="true"
+          />
+          <span aria-hidden="true">{needYou}</span>
+          <span className="sr-only">
+            {plural(needYou, { one: ', # chat needs you', other: ', # chats need you' })}
+          </span>
+        </span>
+      )}
+    </CollapsibleTrigger>
+  ) : (
+    name
+  );
+  return (
+    <SidebarGroupLabel
+      render={<h2>{content}</h2>}
+      className="px-1 font-normal text-muted-foreground text-xs"
+    />
+  );
+}
+
 type ThreadHistoryPanelProps = ThreadHistoryContentProps & {
   readonly mode: ThreadHistoryMode;
   readonly panelId: string;
-  readonly onDismiss: (reason: 'explicit' | 'selection') => void;
+  readonly onDismiss: () => void;
   readonly newChatControl?: ReactNode;
 };
 
@@ -367,17 +551,20 @@ export function ThreadHistoryPanel(props: ThreadHistoryPanelProps): ReactNode {
 }
 
 function ThreadHistoryAside({
-  threads,
+  sections,
+  otherBrains = { state: 'listed' },
+  scope = DEFAULT_CHAT_SCOPE,
+  scopes = NO_SCOPES,
   listStatus,
   openThreadIds,
   activeThreadId,
-  onSelectThread,
+  onSelectChat,
   mode,
   panelId,
   onDismiss,
   newChatControl,
 }: ThreadHistoryPanelProps): ReactNode {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const agentHostUnavailable = useAgentHostUnavailable();
   const search = use(ThreadHistorySearchContext);
   if (search === null) throw new Error('ThreadHistoryPanel requires ThreadHistorySearchProvider');
@@ -388,22 +575,19 @@ function ThreadHistoryAside({
   const openedInModeRef = useRef(mode);
   const reasonId = useId();
   const openTabReason = t`Close this chat's tab to delete it`;
+  const noTabReason = t`Open this chat, then close its tab to delete it`;
   const unavailable = agentHostUnavailable || listStatus === 'unreachable';
   const loading = listStatus === 'loading' && !unavailable;
-  const normalizedQuery = query.trim().toLowerCase();
-  const visibleThreads = threads
-    .filter((thread) => thread.title.toLowerCase().includes(normalizedQuery))
-    .sort(compareHistoryThreads);
-  const todayThreads = visibleThreads.filter((thread) =>
-    isSameLocalDate(thread.lastActivityAt, now),
-  );
-  const olderThreads = visibleThreads.filter(
-    (thread) => !isSameLocalDate(thread.lastActivityAt, now),
-  );
-  const groups = [
-    { key: 'today', label: t`Today`, threads: todayThreads },
-    { key: 'older', label: t`Older`, threads: olderThreads },
-  ].filter((group) => group.threads.length > 0);
+  const collapsedBrains = useCollapsedChatBrains();
+  const searching = query.trim() !== '';
+  const activity = useChatActivity();
+  const empty = sections.every((section) => section.chats.length === 0);
+  const groups = chatHistoryGroups(sections, {
+    query,
+    locale: i18n.locale,
+    order: scope === 'all' ? 'recent' : 'name',
+    activity,
+  });
   const clearQuery = (): void => {
     setQuery('');
     searchInputRef.current?.focus();
@@ -434,7 +618,7 @@ function ThreadHistoryAside({
         )
           return;
         event.preventDefault();
-        onDismiss('explicit');
+        onDismiss();
       }}
     >
       <SidebarHeader className="shrink-0 gap-0">
@@ -449,7 +633,7 @@ function ThreadHistoryAside({
                     size="icon-sm"
                     aria-label={t`Back`}
                     data-testid="agent-thread-history-back"
-                    onClick={() => onDismiss('explicit')}
+                    onClick={() => onDismiss()}
                   />
                 }
               >
@@ -464,43 +648,46 @@ function ThreadHistoryAside({
             </h2>
           </div>
         ) : null}
-        <InputGroup className="border-none bg-muted-foreground/5">
-          <InputGroupAddon>
-            <Search aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput
-            ref={searchInputRef}
-            type="search"
-            className="[&::-webkit-search-cancel-button]:hidden"
-            name="chat-history-search"
-            autoComplete="off"
-            spellCheck={false}
-            value={query}
-            aria-label={t`Search chat history`}
-            placeholder={t`Search chats`}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          {query !== '' ? (
-            <InputGroupAddon align="inline-end">
-              <InputGroupButton
-                size="icon-xs"
-                aria-label={t`Clear history search`}
-                onClick={clearQuery}
-              >
-                <X aria-hidden="true" />
-              </InputGroupButton>
+        <div className="flex items-center gap-1">
+          <InputGroup className="min-w-0 flex-1 border-none bg-muted-foreground/5">
+            <InputGroupAddon>
+              <Search aria-hidden="true" />
             </InputGroupAddon>
-          ) : null}
-        </InputGroup>
+            <InputGroupInput
+              ref={searchInputRef}
+              type="search"
+              className="[&::-webkit-search-cancel-button]:hidden"
+              name="chat-history-search"
+              autoComplete="off"
+              spellCheck={false}
+              value={query}
+              aria-label={t`Search chat history`}
+              placeholder={t`Search chats`}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            {query !== '' ? (
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
+                  size="icon-xs"
+                  aria-label={t`Clear history search`}
+                  onClick={clearQuery}
+                >
+                  <X aria-hidden="true" />
+                </InputGroupButton>
+              </InputGroupAddon>
+            ) : null}
+          </InputGroup>
+          <ChatHistoryFilterMenu scope={scope} scopes={scopes} activity={activity} />
+        </div>
       </SidebarHeader>
       <SidebarContent className="px-1 pb-1 scroll-fade-mask">
         <div
           role="status"
           aria-atomic="true"
           aria-busy={loading}
-          className={threads.length === 0 ? 'flex min-h-0 flex-1 flex-col' : undefined}
+          className={empty ? 'flex min-h-0 flex-1 flex-col' : undefined}
         >
-          {agentHostUnavailable || (threads.length === 0 && !loading) ? (
+          {agentHostUnavailable || (empty && !loading && otherBrains.state === 'listed') ? (
             <Empty className="min-h-32 p-4">
               <EmptyHeader>
                 <EmptyTitle
@@ -516,39 +703,87 @@ function ThreadHistoryAside({
                 </EmptyContent>
               ) : null}
             </Empty>
-          ) : threads.length > 0 && visibleThreads.length === 0 ? (
-            <h2 className="px-4 py-6 text-center text-sm font-normal text-muted-foreground">
-              {t`No chats match your search`}
-            </h2>
+          ) : !empty && groups.length === 0 ? (
+            <Empty className="min-h-32 p-4">
+              <EmptyHeader>
+                <EmptyTitle
+                  render={<h2>{searching ? t`No chats match your search` : t`No active chats`}</h2>}
+                  className="font-normal text-muted-foreground"
+                />
+              </EmptyHeader>
+              {activity === 'active' ? (
+                <EmptyContent>
+                  <ShowAllChats onLeave={() => searchInputRef.current?.focus()} />
+                </EmptyContent>
+              ) : null}
+            </Empty>
+          ) : null}
+          {agentHostUnavailable ? null : otherBrains.state === 'loading' ? (
+            <p className="px-2 py-1.5 text-muted-foreground text-xs">
+              {t`Loading chats from other brains…`}
+            </p>
+          ) : otherBrains.state === 'failed' ? (
+            <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+              <PanelError>{t`Some brains' chats couldn't be loaded.`}</PanelError>
+              <RetryButton
+                label={t`Try again`}
+                onRetry={otherBrains.retry}
+                onLeave={() => searchInputRef.current?.focus()}
+              />
+            </div>
           ) : null}
         </div>
-        {groups.map((group) => (
-          <SidebarGroup key={group.key} className="mt-1 p-0 first:mt-0">
-            <SidebarGroupLabel
-              render={<h2 id={`${reasonId}-${group.key}`}>{group.label}</h2>}
-              className="text-xs text-muted-foreground font-normal uppercase tracking-wide font-mono"
-            />
-            <SidebarGroupContent>
-              <SidebarMenu aria-labelledby={`${reasonId}-${group.key}`}>
-                {group.threads.map((thread) => (
-                  <ThreadHistoryRow
-                    key={thread.threadId}
-                    thread={thread}
-                    openAsTab={openThreadIds.has(thread.threadId)}
-                    active={activeThreadId === thread.threadId}
-                    mode={mode}
-                    now={now}
-                    reasonId={reasonId}
-                    openTabReason={openTabReason}
-                    deleteDialogRef={deleteDialogRef}
-                    onSelectThread={onSelectThread}
-                    onDismiss={onDismiss}
-                  />
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        ))}
+        {groups.map((group) => {
+          const labelId = `${reasonId}-${group.key}`;
+          const named = group.name !== null;
+          const collapsible = named && !searching;
+          const open = !collapsible || !collapsedBrains.has(group.key);
+          return (
+            <Collapsible
+              key={group.key}
+              open={open}
+              onOpenChange={(next) => setChatBrainCollapsed(group.key, !next)}
+              render={<SidebarGroup className="mt-1 p-0 first:mt-0" />}
+            >
+              {named ? (
+                <ChatBrainHeading
+                  group={group}
+                  labelId={labelId}
+                  collapsible={collapsible}
+                  open={open}
+                />
+              ) : null}
+              <CollapsibleContent>
+                <SidebarMenu
+                  aria-labelledby={named ? labelId : undefined}
+                  aria-label={named ? undefined : t`Chat history`}
+                >
+                  {group.chats.map((thread) => (
+                    <ThreadHistoryRow
+                      key={thread.threadId}
+                      thread={thread}
+                      host={group.host}
+                      brainName={
+                        group.workspace === undefined
+                          ? group.name
+                          : `${group.workspace} · ${group.name}`
+                      }
+                      openAsTab={openThreadIds.has(thread.threadId)}
+                      active={activeThreadId === thread.threadId}
+                      now={now}
+                      reasonId={reasonId}
+                      openTabReason={
+                        openThreadIds.has(thread.threadId) ? openTabReason : noTabReason
+                      }
+                      deleteDialogRef={deleteDialogRef}
+                      onSelectChat={onSelectChat}
+                    />
+                  ))}
+                </SidebarMenu>
+              </CollapsibleContent>
+            </Collapsible>
+          );
+        })}
       </SidebarContent>
       {newChatControl != null ? (
         <SidebarFooter className="shrink-0 gap-0">{newChatControl}</SidebarFooter>
@@ -558,25 +793,31 @@ function ThreadHistoryAside({
   );
 }
 
-function compareHistoryThreads(a: ThreadInfo, b: ThreadInfo): number {
-  if (a.lastActivityAt !== b.lastActivityAt) return b.lastActivityAt - a.lastActivityAt;
-  if (a.threadId < b.threadId) return -1;
-  if (a.threadId > b.threadId) return 1;
-  return 0;
+export function AgentHostRetry({ onLeave }: { onLeave: () => void }) {
+  const { t } = useLingui();
+  return <RetryButton label={t`Retry`} onRetry={retryAgentHost} onLeave={onLeave} />;
 }
 
-function isSameLocalDate(a: number, b: number): boolean {
-  const first = new Date(a);
-  const second = new Date(b);
+function ShowAllChats({ onLeave }: { onLeave: () => void }) {
+  const { t } = useLingui();
   return (
-    first.getFullYear() === second.getFullYear() &&
-    first.getMonth() === second.getMonth() &&
-    first.getDate() === second.getDate()
+    <RetryButton
+      label={t`Show inactive chats`}
+      onRetry={() => chooseChatActivity('all')}
+      onLeave={onLeave}
+    />
   );
 }
 
-export function AgentHostRetry({ onLeave }: { onLeave: () => void }) {
-  const { t } = useLingui();
+function RetryButton({
+  label,
+  onRetry,
+  onLeave,
+}: {
+  label: string;
+  onRetry: () => void;
+  onLeave: () => void;
+}) {
   const retryRef = useRef<HTMLButtonElement>(null);
   const leave = useEffectEvent(onLeave);
   useLayoutEffect(() => {
@@ -586,8 +827,8 @@ export function AgentHostRetry({ onLeave }: { onLeave: () => void }) {
     };
   }, []);
   return (
-    <Button ref={retryRef} type="button" variant="outline" size="sm" onClick={retryAgentHost}>
-      {t`Retry`}
+    <Button ref={retryRef} type="button" variant="outline" size="sm" onClick={onRetry}>
+      {label}
     </Button>
   );
 }

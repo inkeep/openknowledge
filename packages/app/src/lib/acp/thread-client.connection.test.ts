@@ -2622,3 +2622,199 @@ describe('refusals for the client of a Home', () => {
     expect(shown).toHaveBeenCalledTimes(toasts);
   });
 });
+
+describe('a change another brain asks for', () => {
+  const closed: ThreadInfo = {
+    ...info,
+    threadId: 'closed',
+    status: 'exited',
+    archived: true,
+  };
+  const live: ThreadInfo = { ...info, status: 'ready', lastSeq: 0 };
+
+  function clientWith(thread: ThreadInfo) {
+    const { client, socket } = connectedClient();
+    socket.receive({ op: 'threads', threads: [thread] });
+    return { client, socket };
+  }
+
+  const subscribedTo = (thread: ThreadInfo): ThreadServerFrame => ({
+    op: 'subscribed',
+    threadId: thread.threadId,
+    fromSeq: 0,
+    info: thread,
+  });
+
+  const refusalOf = (code: 'unknown-thread' | 'not-ready' | 'internal'): ThreadServerFrame => ({
+    op: 'error',
+    code,
+    message: 'refused',
+    threadId: closed.threadId,
+  });
+
+  const sentOps = (socket: FakeSocket, op: ThreadClientFrame['op']) =>
+    socket.sent.filter((frame) => frame.op === op);
+
+  test('is confirmed when the brain answers a name that changes nothing', async () => {
+    const { client, socket } = clientWith(closed);
+    const renamed = client.renameThreadAndConfirm(closed.threadId, `${closed.title} `);
+    await flush();
+    expect(socket.sent.at(-1)).toEqual({
+      op: 'rename',
+      threadId: closed.threadId,
+      title: closed.title,
+    });
+    socket.receive({ op: 'info', info: closed });
+    expect(await renamed).toEqual({ kind: 'confirmed', title: closed.title });
+  });
+
+  test('is refused as soon as the brain refuses the name, and not known after an internal error', async () => {
+    vi.useFakeTimers();
+    const answeredAt = Date.now();
+    const { client, socket } = clientWith(closed);
+    const refused = client.renameThreadAndConfirm(closed.threadId, 'New name');
+    await flush();
+    socket.receive(refusalOf('not-ready'));
+    expect(await refused).toMatchObject({ kind: 'refused' });
+    const broken = client.renameThreadAndConfirm(closed.threadId, 'New name');
+    await flush();
+    socket.receive(refusalOf('internal'));
+    expect(await broken).toEqual({ kind: 'unknown' });
+    expect(Date.now()).toBe(answeredAt);
+  });
+
+  test('answers two names for one chat each with its own', async () => {
+    const { client, socket } = clientWith(closed);
+    const first = client.renameThreadAndConfirm(closed.threadId, 'B');
+    const second = client.renameThreadAndConfirm(closed.threadId, 'A');
+    await flush();
+    expect(sentOps(socket, 'rename')).toHaveLength(1);
+    socket.receive({ op: 'info', info: { ...closed, title: 'B' } });
+    expect(await first).toEqual({ kind: 'confirmed', title: 'B' });
+    await flush();
+    socket.receive({ op: 'info', info: { ...closed, title: 'A' } });
+    expect(await second).toEqual({ kind: 'confirmed', title: 'A' });
+  });
+
+  test('asks for a fresh list before it renames a chat another window started, and refuses one the fresh list lacks', async () => {
+    const { client, socket } = clientWith(info);
+    const elsewhere: ThreadInfo = { ...closed, threadId: 'elsewhere' };
+    const lists = sentOps(socket, 'list').length;
+    const renamed = client.renameThreadAndConfirm(elsewhere.threadId, 'New name');
+    await flush();
+    expect(sentOps(socket, 'list')).toHaveLength(lists + 1);
+    socket.receive({ op: 'threads', threads: [info, elsewhere] });
+    await flush();
+    socket.receive({ op: 'info', info: { ...elsewhere, title: 'New name' } });
+    expect(await renamed).toEqual({ kind: 'confirmed', title: 'New name' });
+
+    const gone = client.renameThreadAndConfirm('gone', 'New name');
+    await flush();
+    socket.receive({ op: 'threads', threads: [info, elsewhere] });
+    expect(await gone).toMatchObject({ kind: 'refused' });
+    expect(sentOps(socket, 'rename')).toHaveLength(1);
+  });
+
+  test('takes no name from an answer to a question asked before the rename', async () => {
+    const { client, socket } = clientWith(live);
+    const renamed = client.renameThreadAndConfirm(live.threadId, 'New name');
+    await flush();
+    expect(sentOps(socket, 'rename')).toEqual([]);
+    socket.receive(subscribedTo(live));
+    await flush();
+    expect(sentOps(socket, 'rename')).toHaveLength(1);
+    socket.receive(subscribedTo({ ...live, title: 'New name' }));
+    expect(await renamed).toEqual({ kind: 'confirmed', title: 'New name' });
+  });
+
+  test('is sent once the brain says it could not open the chat, without waiting for the connection to reset', async () => {
+    const { client, socket } = clientWith(live);
+    const renamed = client.renameThreadAndConfirm(live.threadId, 'New name');
+    await flush();
+    expect(sentOps(socket, 'rename')).toEqual([]);
+    socket.receive({ ...refusalOf('internal'), threadId: live.threadId } as ThreadServerFrame);
+    await flush();
+    expect(sentOps(socket, 'rename')).toHaveLength(1);
+    socket.receive(subscribedTo({ ...live, title: 'New name' }));
+    expect(await renamed).toEqual({ kind: 'confirmed', title: 'New name' });
+  });
+
+  test('a refused name leaves a deletion sent after it to its own answer', async () => {
+    const { client, socket } = clientWith(closed);
+    const renamed = client.renameThreadAndConfirm(closed.threadId, 'New name');
+    await flush();
+    const deleted = client.deleteThreadAndConfirm(closed.threadId);
+    await flush();
+    expect(sentOps(socket, 'delete')).toHaveLength(1);
+    socket.receive(refusalOf('not-ready'));
+    expect(await renamed).toMatchObject({ kind: 'refused' });
+    expect([...client.getDeletedThreadIds()]).toEqual([closed.threadId]);
+    socket.receive({ op: 'threads', threads: [] });
+    await deleted;
+  });
+
+  test('is not known when the connection drops after the name was sent', async () => {
+    vi.useFakeTimers();
+    const { client, socket } = clientWith(live);
+    socket.receive(subscribedTo(live));
+    const renamed = client.renameThreadAndConfirm(live.threadId, 'New name');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sentOps(socket, 'rename')).toHaveLength(1);
+    socket.drop();
+    await vi.advanceTimersByTimeAsync(5_000);
+    const back = latestSocket();
+    expect(back).not.toBe(socket);
+    back.open();
+    back.receive({ op: 'threads', threads: [live] });
+    back.receive(subscribedTo(live));
+    expect(await renamed).toEqual({ kind: 'unknown' });
+  });
+
+  test('is not known when no answer to the name comes', async () => {
+    vi.useFakeTimers();
+    const { client } = clientWith(closed);
+    const renamed = client.renameThreadAndConfirm(closed.threadId, 'New name');
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await renamed).toEqual({ kind: 'unknown' });
+  });
+
+  test('deletes a chat another window started without needing it in the list first', async () => {
+    const { client, socket } = clientWith(info);
+    const deleted = client.deleteThreadAndConfirm('elsewhere');
+    await flush();
+    expect(socket.sent.at(-1)).toEqual({ op: 'delete', threadId: 'elsewhere' });
+    socket.receive({ op: 'threads', threads: [info] });
+    await deleted;
+  });
+
+  test('brings a chat back when the brain refuses to delete it', async () => {
+    const { client, socket } = clientWith(closed);
+    const deleted = client.deleteThreadAndConfirm(closed.threadId);
+    const outcome = expect(deleted).rejects.toThrow('refused');
+    await flush();
+    expect(client.getThreads()).toEqual([]);
+    expect([...client.getDeletedThreadIds()]).toEqual([closed.threadId]);
+    socket.receive(refusalOf('not-ready'));
+    await outcome;
+    expect(client.getThreads()).toEqual([closed]);
+    expect(client.getOpenTabs()).toEqual([]);
+    expect([...client.getDeletedThreadIds()]).toEqual([]);
+  });
+
+  test('waits for the list of the agent host that replaces the one being asked', async () => {
+    const { client } = clientWith(closed);
+    client.retireEndpoint();
+    const deleted = client.deleteThreadAndConfirm(closed.threadId);
+    await flush();
+    client.showAt('ws://replacement/collab/thread');
+    const socket = latestSocket();
+    socket.open();
+    await flush();
+    expect(socket.sent.filter(({ op }) => op === 'delete')).toEqual([]);
+    socket.receive({ op: 'threads', threads: [closed] });
+    await flush();
+    expect(socket.sent.at(-1)).toEqual({ op: 'delete', threadId: closed.threadId });
+    socket.receive({ op: 'threads', threads: [] });
+    await deleted;
+  });
+});

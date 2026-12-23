@@ -590,11 +590,11 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
       renderWithI18n(
         <ThreadHistorySearchProvider scope="retained">
           <ThreadHistoryPanel
-            threads={client.getThreads()}
+            sections={[{ brain: null, name: null, chats: client.getThreads() }]}
             listStatus="loaded"
             openThreadIds={new Set()}
             activeThreadId={null}
-            onSelectThread={() => {}}
+            onSelectChat={() => {}}
             mode="docked"
             panelId="retained-history"
             onDismiss={() => {}}
@@ -916,11 +916,11 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
         <BaseToaster />
         <ThreadHistorySearchProvider scope="unavailable-history">
           <ThreadHistoryPanel
-            threads={client.getThreads()}
+            sections={[{ brain: null, name: null, chats: client.getThreads() }]}
             listStatus="loaded"
             openThreadIds={new Set()}
             activeThreadId={null}
-            onSelectThread={() => {}}
+            onSelectChat={() => {}}
             mode="docked"
             panelId="unavailable-history"
             onDismiss={() => {}}

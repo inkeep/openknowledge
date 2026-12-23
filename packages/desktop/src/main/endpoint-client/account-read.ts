@@ -1,4 +1,5 @@
 import type { LocalEndpointClient } from '@inkeep/openknowledge-core/local-api';
+import { type CloudAccountRef, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import { CLOUD_PROBE_DELAYS_MS } from '@inkeep/openknowledge-daemon/bindings';
 import { getLogger } from '../desktop-logger.ts';
@@ -36,6 +37,12 @@ export function accountIdFor(account: SignedInAccount, brainUrl: string): string
   return account.status === 'signed-in' && URL.parse(brainUrl)?.origin === account.cloudOrigin
     ? account.accountId
     : null;
+}
+
+export function cloudAccountOf(account: SignedInAccount): CloudAccountRef | null {
+  if (account.status !== 'signed-in') return null;
+  const server = parseCloudServer(account.cloudOrigin);
+  return server === undefined ? null : { server, accountId: account.accountId };
 }
 
 function sameAccount(a: SignedInAccount, b: SignedInAccount): boolean {

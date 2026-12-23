@@ -84,7 +84,9 @@ import type {
   CopyImageRequest,
   CopyImageResult,
   NoteWindowEntryPoint,
+  OkAgentChat,
   OkAgentHostAnswer,
+  OkAgentPlace,
   OkAssetMenuRendererAction,
   OkAssetOpenOptions,
   OkAssetOpenResult,
@@ -185,7 +187,9 @@ export type {
 
 export type CloudDispatchRequest =
   | { readonly kind: 'agents-endpoint'; readonly host?: string }
+  | { readonly kind: 'agents-open-place'; readonly host: string }
   | { readonly kind: 'agents-catalog' }
+  | { readonly kind: 'agents-chat-list' }
   | { readonly kind: 'account-state' }
   | { readonly kind: 'account-sign-out'; readonly pending?: CloudSignOutPendingChoice }
   | { readonly kind: 'account-sign-out-pending' }
@@ -334,7 +338,9 @@ export interface CloudAssetWriteRequest {
 
 export type CloudDispatchResult =
   | { readonly kind: 'agents-endpoint'; readonly result: OkAgentHostAnswer }
+  | { readonly kind: 'agents-open-place'; readonly result: OkAgentPlace | null }
   | { readonly kind: 'agents-catalog'; readonly result: AcpCatalogSuccess | null }
+  | { readonly kind: 'agents-chat-list'; readonly result: readonly OkAgentChat[] | null }
   | { readonly kind: 'account-state'; readonly result: CloudAccountState }
   | { readonly kind: 'account-sign-out'; readonly result: CloudAccountSignOut }
   | { readonly kind: 'account-sign-out-pending'; readonly result: CloudSignOutPending }

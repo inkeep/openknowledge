@@ -65,6 +65,7 @@ import {
   backgroundStateOf,
   type OkAgentHostAnswer,
   type OkAgentHostEndpoint,
+  type OkAgentPlace,
   type OkServerRestartOutcome,
   type OkTerminalDockStateWriteResult,
   parseAgentsPlacement,
@@ -216,12 +217,19 @@ import {
   agentLaunchFailureStateFile,
   terminalCommandFolders,
 } from './agents/agent-brain.ts';
+import { createAgentChatList } from './agents/agent-chat-list.ts';
 import {
   type AgentHostChild,
   broadcastAgentHostStopped,
   createAgentHost,
   forwardAgentHostOutput,
 } from './agents/agent-host.ts';
+import {
+  type AgentPlaceDeps,
+  cloudPlaceReads,
+  PLACE_READ_TIMEOUT_MS,
+  resolveAgentPlace,
+} from './agents/agent-place.ts';
 import { brainWindowAgentOwner, homeAgentWindowBrain } from './agents/home-agent-brain.ts';
 import { localAgentBrainIdentity } from './agents/local-agent-brain.ts';
 import {
@@ -484,6 +492,7 @@ import {
 import {
   type AccountRead,
   accountIdFor,
+  cloudAccountOf,
   createAccountRead,
   type SignedInAccount,
 } from './endpoint-client/account-read.ts';
@@ -547,6 +556,7 @@ import {
   type Landing,
 } from './landing/install.ts';
 import type { SavedLoneFile, WindowPlacementRequest } from './landing/landing.ts';
+import { placementOfView } from './landing/targets.ts';
 import { decideRelaunch, followWindowlessApp } from './last-window-policy.ts';
 import { createLinkDestinationPrompt } from './link-destination-dialog.ts';
 import { getBootAmbientCapsFacts, logAmbientCapsPosture } from './linux-ambient-caps.ts';
@@ -675,6 +685,7 @@ import { isTerminalAvailable, withTerminalCapabilityArg } from './terminal-capab
 import {
   createDockMemories,
   type DockShown,
+  type HeldPlaceTabs,
   persistedDockKeyFor,
   type TerminalScope,
   windowDockKeyFor,
@@ -1077,8 +1088,13 @@ const agentHost = createAgentHost({
   },
   onThreadStarted: (key) => agentSignIn?.threadStarted(key),
   onChats: (chats) => cloudBackgroundHost?.reportChats(chats),
+  onChatList: (chats) => agentChatList.report(chats),
   onStopped: () => broadcastAgentHostStopped(BrowserWindow.getAllWindows()),
   log: getLogger('agent-host'),
+});
+const agentChatList = createAgentChatList({
+  windows: () => BrowserWindow.getAllWindows(),
+  startHost: () => agentHost.warm(),
 });
 pinBundledSkillsDir(process.resourcesPath, app.isPackaged);
 
@@ -1175,6 +1191,7 @@ interface HeldAgentPlace {
   readonly notification: ShellNotificationSource | null;
   readonly brainId: string | null;
   readonly homePlace?: PlaceKey;
+  readonly tabs: HeldPlaceTabs;
 }
 
 const agentPanelHeldPlaces = createAgentPanelHeldPlaces<HeldAgentPlace>();
@@ -2706,7 +2723,12 @@ function shellNotificationSourceFor(sender: WebContents): ShellNotificationSourc
       brainName: shown.name ?? reportedBrainName(shown.brain) ?? '',
     };
   const view = shellWindowMain?.states.window(appWindow.id)?.view;
-  if (view?.kind !== 'home') return null;
+  return view?.kind === 'home' ? homeNotificationSource(view) : null;
+}
+
+function homeNotificationSource(
+  view: Extract<WindowView, { readonly kind: 'home' }>,
+): ShellNotificationSource {
   return {
     kind: 'home',
     place: view.place,
@@ -4301,7 +4323,7 @@ async function registerIpcHandlers() {
         );
         return shown === null
           ? null
-          : { shown, holds: (host) => agentPanelHeldPlaces.held(win.id, host) !== null };
+          : { shown, holds: (host) => agentPanelHeldPlaces.reached(win.id, host) };
       }
       const ctx =
         win && wm ? wm.getContextForBrowserWindow(win as unknown as BrowserWindowLike) : undefined;
@@ -4587,7 +4609,9 @@ async function registerIpcHandlers() {
     closeGuard,
     refreshAgentBrain,
     agentsEndpoint: agentsEndpointFor,
+    agentsOpenPlace: openAgentPlaceFor,
     agentsCatalog: () => agentHost.catalog(),
+    agentsChatList: agentChatList.read,
     account: createDesktopLauncherAccount(frontDoor, signOutUploads),
   });
 
@@ -4868,11 +4892,11 @@ async function registerIpcHandlers() {
         ...appState.terminalLayout,
       };
     if (host !== undefined) {
-      const held = agentPanelHeldPlaces.held(win.id, host) !== null;
+      const held = agentPanelHeldPlaces.held(win.id, host);
       return {
         terminalVisible: false,
         agentPanelVisible: false,
-        agents: held ? dockMemories.ofPlace(win.id, host).orders?.agents : undefined,
+        agents: held === null ? undefined : dockMemories.orderOfPlace(win.id, host, held.tabs),
         ...appState.terminalLayout,
       };
     }
@@ -4990,9 +5014,12 @@ async function registerIpcHandlers() {
         return rememberAgentsOrder(
           { order: validOrder, activeKey, split: Reflect.get(req, 'split') },
           {
-            remember: (agentsOrder) => dockMemories.rememberPlaceOrder(win.id, host, agentsOrder),
+            remember: (agentsOrder) =>
+              dockMemories.rememberPlaceOrder(win.id, host, held.tabs, agentsOrder),
             persist: (update) =>
-              held.brainId === null ? { ok: true } : persistTerminalDockForKey(host, update),
+              held.brainId === null || held.tabs === 'picked'
+                ? { ok: true }
+                : persistTerminalDockForKey(host, update),
           },
         );
       }
@@ -5902,6 +5929,7 @@ async function agentsEndpointFor(
       resolved,
       notification: shellNotificationSourceFor(event.sender),
       ...place,
+      tabs: 'own',
     });
   return {
     ...place,
@@ -5972,6 +6000,66 @@ async function heldAgentsEndpoint(
     brainId: held.brainId,
     ...(held.homePlace === undefined ? {} : { homePlace: held.homePlace }),
     endpoint: await agentHostEndpointOf(held.resolved, 'held'),
+  };
+}
+
+const agentPlaceDeps: AgentPlaceDeps = {
+  localBrain: (brainId) =>
+    createMainEndpointClient(() => installedShellWindowMain().mainEndpoint.current()).brains.get(
+      { brainId },
+      { signal: AbortSignal.timeout(PLACE_READ_TIMEOUT_MS) },
+    ),
+  brainFolder: (brain) => installedShellWindowMain().locateBrainFolder(brain),
+  signedInAccount: () => cloudAccountOf(accountRead?.current() ?? { status: 'unknown' }),
+  cloud: cloudPlaceReads({
+    account: () => cloudFrontDoor,
+    fetch: (url, init) => fetch(url, init),
+    unreadable: (reason) =>
+      getLogger('agent-host').warn(
+        { event: 'agent-place.cloud-unreadable', reason },
+        'Cloud could not be asked about a brain whose chat was opened',
+      ),
+  }),
+};
+
+async function openAgentPlaceFor(
+  event: IpcMainInvokeEvent,
+  host: string,
+): Promise<OkAgentPlace | null> {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const appWindow = brainWindowOf(win);
+  if (win === null || appWindow?.kind !== 'main') return null;
+  const windowView = windowViewOf(appWindow);
+  const windowPlace = windowView === undefined ? null : placementOfView(windowView).place;
+  if (windowPlace === null) return null;
+  const place = await resolveAgentPlace(host, windowPlace, agentPlaceDeps);
+  if (place === null) {
+    getLogger('agent-host').warn(
+      { event: 'agent-place.refused', host },
+      'A window asked for the chats of a brain it cannot reach',
+    );
+    return null;
+  }
+  const { resolved, view } = place;
+  const endpoint = await agentHostEndpointOf(resolved, 'held');
+  if (win.isDestroyed()) return null;
+  agentPanelHeldPlaces.shown(win.id, host, {
+    resolved,
+    notification:
+      view.kind === 'home'
+        ? homeNotificationSource(view)
+        : { kind: 'brain', brain: identityOf(view.brain), brainName: view.name ?? '' },
+    brainId: view.kind === 'home' ? null : view.brain.brainId,
+    ...(view.kind === 'home' ? { homePlace: placeKey(view.place) } : {}),
+    tabs:
+      host === shownChatHostOf(win)
+        ? 'own'
+        : (agentPanelHeldPlaces.held(win.id, host)?.tabs ?? 'picked'),
+  });
+  return {
+    view,
+    folder: resolved.identity.kind === 'folder' ? resolved.folder : null,
+    endpoint,
   };
 }
 

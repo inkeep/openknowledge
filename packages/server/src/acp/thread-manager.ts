@@ -6721,36 +6721,39 @@ function rehydratedGrant(meta: PersistedThreadMeta, globalDir: string | null): s
   return stored.includes(current) ? stored : [...stored, current];
 }
 
-function rehydratedRecord(meta: PersistedThreadMeta, globalDir: string | null): ThreadRecord {
-  const status = meta.info.status === 'error' ? 'error' : 'exited';
+export function savedThreadInfo(meta: PersistedThreadMeta): ThreadInfo {
   const { agent } = meta.info;
+  const heldAfterUpdate = restoredAfterUpdate(meta.afterUpdate).restored.length;
+  return {
+    ...meta.info,
+    ...(agent?.source === 'registry'
+      ? { agent: { ...agent, name: acpRegistryAgentName(agent.id, agent.name) } }
+      : {}),
+    status: meta.info.status === 'error' ? 'error' : 'exited',
+    archived: true,
+    resumable: meta.info.resumable === false ? false : meta.sessionId !== null,
+    queue: undefined,
+    steer: undefined,
+    signInOutput: undefined,
+    newChatSettingsStale: undefined,
+    heldForUpdate: undefined,
+    heldAfterUpdate: heldAfterUpdate > 0 ? heldAfterUpdate : undefined,
+    savedLog:
+      meta.savedLogFailure === undefined
+        ? undefined
+        : {
+            state: 'incomplete',
+            reason: meta.savedLogFailure.reason,
+            since: meta.savedLogFailure.since,
+          },
+  };
+}
+
+function rehydratedRecord(meta: PersistedThreadMeta, globalDir: string | null): ThreadRecord {
   const afterUpdate = restoredAfterUpdate(meta.afterUpdate);
-  const heldAfterUpdate = afterUpdate.restored.length;
   return {
     unclaimed: false,
-    info: {
-      ...meta.info,
-      ...(agent?.source === 'registry'
-        ? { agent: { ...agent, name: acpRegistryAgentName(agent.id, agent.name) } }
-        : {}),
-      status,
-      archived: true,
-      resumable: meta.info.resumable === false ? false : meta.sessionId !== null,
-      queue: undefined,
-      steer: undefined,
-      signInOutput: undefined,
-      newChatSettingsStale: undefined,
-      heldForUpdate: undefined,
-      heldAfterUpdate: heldAfterUpdate > 0 ? heldAfterUpdate : undefined,
-      savedLog:
-        meta.savedLogFailure === undefined
-          ? undefined
-          : {
-              state: 'incomplete',
-              reason: meta.savedLogFailure.reason,
-              since: meta.savedLogFailure.since,
-            },
-    },
+    info: savedThreadInfo(meta),
     documentPath: meta.documentPath,
     agentRef: meta.agentRef,
     attachmentDraftId: meta.info.attachmentDraftId,
@@ -6812,7 +6815,8 @@ function rehydratedRecord(meta: PersistedThreadMeta, globalDir: string | null): 
     closed: false,
     statusSince: meta.info.lastActivityAt,
     hadUserMessage: true,
-    untitledTitle: typeof meta.untitledTitle === 'string' ? meta.untitledTitle : agent?.name,
+    untitledTitle:
+      typeof meta.untitledTitle === 'string' ? meta.untitledTitle : meta.info.agent?.name,
     hostedMarker: 'none',
     envNotePending: false,
     envFingerprint: typeof meta.envFingerprint === 'string' ? meta.envFingerprint : null,

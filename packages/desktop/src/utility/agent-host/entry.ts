@@ -11,6 +11,7 @@ import {
 } from '@inkeep/openknowledge-server';
 import type { AgentHostIncoming, AgentHostOutgoing } from '../../shared/agent-host.ts';
 import { type AgentBrains, createAgentBrains } from './brains.ts';
+import { createChatReports } from './chat-reports.ts';
 import { receiveAgentHostMessages } from './host-messages.ts';
 
 interface ParentPort {
@@ -18,20 +19,7 @@ interface ParentPort {
   postMessage(message: AgentHostOutgoing): void;
 }
 
-export const CHATS_REPORT_SETTLE_MS = 500;
-
 export async function runAgentHost(parentPort: ParentPort, globalDir = openKnowledgeUserHomeDir()) {
-  let reported = '[]';
-  let reportDue = false;
-  const reportChats = () => {
-    reportDue = false;
-    void brains.chats().then((chats) => {
-      const next = JSON.stringify(chats);
-      if (next === reported) return;
-      reported = next;
-      parentPort.postMessage({ type: 'chats', chats });
-    });
-  };
   const brains = createAgentBrains(
     globalDir,
     (key) => parentPort.postMessage({ type: 'thread-started', key }),
@@ -40,12 +28,10 @@ export async function runAgentHost(parentPort: ParentPort, globalDir = openKnowl
     testAgentsFileFromEnv(process.env, (message) =>
       getLogger('agent-host').warn({ reason: 'outside-test-sandbox' }, message),
     ),
-    () => {
-      if (reportDue) return;
-      reportDue = true;
-      setTimeout(reportChats, CHATS_REPORT_SETTLE_MS);
-    },
+    () => reports.soon(),
   );
+  const reports = createChatReports(brains, (message) => parentPort.postMessage(message));
+  reports.now();
   const acpHarnessAvailability = createAcpHarnessAvailabilityProbe();
   const token = randomBytes(24).toString('base64url');
   const starting = startAgentHostServer({

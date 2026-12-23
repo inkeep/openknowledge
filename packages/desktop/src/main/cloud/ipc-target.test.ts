@@ -102,6 +102,8 @@ function registerWindows({ keptChatHost }: { readonly keptChatHost?: string } = 
       },
     } as CloudIpcDeps['convert'],
     agentsCatalog: async () => null,
+    agentsOpenPlace: async () => null,
+    agentsChatList: () => null,
   });
   const teardown = registerCloudIpc({ cloudWindowSpec: shown.spec }, deps);
   const dispatch = async (request: CloudDispatchRequest) => {

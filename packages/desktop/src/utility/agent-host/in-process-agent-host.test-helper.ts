@@ -4,7 +4,10 @@ import type { AgentHostIncoming, AgentHostOutgoing } from '../../shared/agent-ho
 import type { AgentBrains } from './brains.ts';
 import { agentHostLifecycle } from './entry.ts';
 
-export function inProcessAgentHost(projects: AgentBrains): AgentHostChild {
+export function inProcessAgentHost(
+  projects: AgentBrains,
+  startReports: (send: (message: AgentHostOutgoing) => void) => void = () => {},
+): AgentHostChild {
   const events = new EventEmitter();
   const send = (message: AgentHostOutgoing) => {
     events.emit('message', structuredClone(message));
@@ -15,6 +18,7 @@ export function inProcessAgentHost(projects: AgentBrains): AgentHostChild {
     async () => {},
     () => events.emit('exit', 0),
   );
+  startReports(send);
   queueMicrotask(() => {
     events.emit('spawn');
     send({ type: 'ready', url: 'http://127.0.0.1:9', token: 'unused' });

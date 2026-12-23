@@ -8,6 +8,7 @@ import type { TerminalPlacement } from '@inkeep/openknowledge-core/terminal-layo
 import { useLingui } from '@lingui/react/macro';
 import { SquareTerminalIcon } from 'lucide-react';
 import {
+  type ComponentProps,
   type CSSProperties,
   type ReactNode,
   type RefObject,
@@ -36,6 +37,7 @@ import {
   ThreadTabPeek,
   ThreadTabScreenReaderStatus,
 } from '@/components/acp/ThreadTabStatus';
+import { useShownChatBrain, useWorkspaceChats } from '@/components/acp/use-workspace-chats';
 import { publishReusableSession } from '@/components/reusable-session-store';
 import { useAgentSettingsOpener } from '@/components/settings/use-cloud-settings-surface';
 import { Button } from '@/components/ui/base-button';
@@ -49,6 +51,11 @@ import { agentDisplayName } from '@/lib/acp/agent-display';
 import { useAgentHostUnavailable } from '@/lib/acp/agent-host';
 import { isInAppAgentEnabled } from '@/lib/acp/agent-visibility';
 import { detectedHarnessAgents, useAgentCatalogQuery } from '@/lib/acp/catalog';
+import {
+  type ChatHistorySection,
+  onlyShownBrain,
+  withShownBrainChats,
+} from '@/lib/acp/chat-history';
 import {
   type ChatLaunches,
   chatAgentKey,
@@ -83,6 +90,7 @@ import {
   useAgentThreadListStatus,
   useAgentThreadScope,
   useAgentThreads,
+  useDeletedAgentThreadIds,
   useHeldChatHost,
   useInitialRosterThreadIds,
   useOpenAgentThreadTabs,
@@ -149,7 +157,7 @@ const TERMINAL_HOST_MENU_ACTIONS = [
   'close-active-tab-or-window',
 ] as const;
 
-import { subscribeToOpenAgentChatRequests } from '@/comments/open-agent-chat';
+import { type AgentChatHost, subscribeToOpenAgentChatRequests } from '@/comments/open-agent-chat';
 import { AgentSplitPaneHeader } from './AgentSplitPaneHeader';
 import {
   agentsSplitLayout,
@@ -563,6 +571,34 @@ function closeHistory(
 
 const MAX_HOST_STATE_REPORTS = 20;
 
+function ShownBrainHistoryPanel({ chats, ...panel }: ShownBrainHistoryProps): ReactNode {
+  return <ThreadHistoryPanel {...panel} sections={[{ ...useShownChatBrain(), chats }]} />;
+}
+
+type ShownBrainHistoryProps = Omit<ComponentProps<typeof ThreadHistoryPanel>, 'sections'> &
+  Pick<ChatHistorySection, 'chats'>;
+
+function WorkspaceHistoryPanel({ chats, ...panel }: ShownBrainHistoryProps): ReactNode {
+  const shown = { ...useShownChatBrain(), chats };
+  const workspace = useWorkspaceChats();
+  const deletedThreadIds = useDeletedAgentThreadIds();
+  const sections = withShownBrainChats(workspace?.sections ?? null, shown, {
+    loaded: panel.listStatus === 'loaded',
+    openThreadIds: panel.openThreadIds,
+    deletedThreadIds,
+  });
+  const oneBrain = workspace?.scope === 'brain';
+  return (
+    <ThreadHistoryPanel
+      {...panel}
+      sections={oneBrain ? onlyShownBrain(sections, shown) : sections}
+      otherBrains={oneBrain ? undefined : workspace?.otherBrains}
+      scope={workspace?.scope}
+      scopes={workspace?.scopes}
+    />
+  );
+}
+
 export function SessionsHost({
   bridge,
   terminalCapable = false,
@@ -606,9 +642,25 @@ export function SessionsHost({
   const edge: SessionPanelEdge = hostThreads ? 'right' : terminalPlacement;
   const persistSurface: DockSurface = hostThreads ? 'agents' : 'terminal';
   const heldChatHost = useHeldChatHost();
-  const readOwnDockRestoreState = useEffectEvent(() =>
-    readDockRestoreState(bridge, persistSurface, heldChatHost),
-  );
+  const pickedThreadIds = windowTabs?.pickedThreadIds ?? null;
+  const tabsOf = pickedThreadIds === null ? 'place' : 'picked-chats';
+  const readOwnDockRestoreState = useEffectEvent(async () => {
+    const read = await readDockRestoreState(bridge, persistSurface, heldChatHost);
+    const { sessionOrder } = read;
+    if (sessionOrder === null || pickedThreadIds === null) return read;
+    const { order, activeKey, split } = sessionOrder;
+    const isPicked = (key: string) => pickedThreadIds.includes(key);
+    return {
+      ...read,
+      sessionOrder: {
+        order: order.filter(isPicked),
+        activeKey: activeKey !== null && isPicked(activeKey) ? activeKey : null,
+        ...(split !== undefined && isPicked(split.first) && isPicked(split.second)
+          ? { split }
+          : {}),
+      },
+    };
+  });
   const persistedPanelLevel = hostThreads && wideVisible;
   const persistsOrder = !isWindow;
   const shortcutPlatform: ShortcutPlatform | undefined =
@@ -732,9 +784,10 @@ export function SessionsHost({
     }
   }
   if (nextSplitPair !== splitPair) setSplitPair(nextSplitPair);
-  const [rehydrationSettled, setRehydrationSettled] = useState(
-    !canRehydrate && !restoresDesktopDockOrder,
+  const [restoredTabsOf, setRestoredTabsOf] = useState<typeof tabsOf | null>(() =>
+    !canRehydrate && !restoresDesktopDockOrder ? tabsOf : null,
   );
+  const rehydrationSettled = restoredTabsOf === tabsOf;
   const rehydratedRef = useRef(false);
   const activeSessionIdRef = useRef(activeSessionId);
   const sessionsRef = useRef(sessions);
@@ -845,7 +898,7 @@ export function SessionsHost({
   };
   const agentCatalogFailed = agentCatalog.isError;
   const agentOptionsSettled = !agentCatalog.isLoading && !detectedAgentRegistrationPending;
-  const liveThreadCount = openThreadTabs.filter((info) => info.archived !== true).length;
+  const liveThreadCount = agentThreads.filter((info) => info.archived !== true).length;
   const threadInfoById = new Map(openThreadTabs.map((info) => [info.threadId, info]));
   const openThreadIds = new Set(threadInfoById.keys());
   const windowTabsRef = useRef(windowTabs);
@@ -885,6 +938,17 @@ export function SessionsHost({
     threadClient.openArchivedThread(threadId, clickStamp());
   }
 
+  function selectChatInHistory(threadId: string, otherPlace: AgentChatHost | undefined) {
+    const place =
+      otherPlace ?? (agentThreads.some((info) => info.threadId === threadId) ? null : chatHost);
+    if (place !== null && windowTabs !== undefined) {
+      windowTabs.openChat(place, threadId, dismissCoveringHistory);
+      return;
+    }
+    dismissCoveringHistory();
+    selectHistoryThread(threadId);
+  }
+
   function openRequestedChat(threadId: string) {
     dismissCoveringHistory();
     requestHostPaneReveal();
@@ -898,15 +962,6 @@ export function SessionsHost({
       () => {
         if (requestedThreadIdRef.current === threadId) requestedThreadIdRef.current = null;
       },
-    );
-  }
-
-  function dismissHistory(reason: 'explicit' | 'selection') {
-    closeHistory(
-      setHistoryOpen,
-      reason === 'explicit' ? 'always' : 'never',
-      historyPanelId,
-      historyToggleRef,
     );
   }
 
@@ -1716,7 +1771,10 @@ export function SessionsHost({
       if (!known.has(waitingSplit.first) || !known.has(waitingSplit.second))
         pendingSplitRef.current = null;
     }
-    const restoring = reloadOrderRef.current.filter((key) => archivedThreadIds.has(key));
+    const openIds = new Set(openThreadTabs.map((info) => info.threadId));
+    const restoring = reloadOrderRef.current.filter(
+      (key) => archivedThreadIds.has(key) && !openIds.has(key),
+    );
     const savedActiveKey = savedActiveKeyRef.current;
     const listed =
       savedActiveKey !== null && agentThreads.some((info) => info.threadId === savedActiveKey);
@@ -1741,6 +1799,7 @@ export function SessionsHost({
     rehydrationSettled,
     initialRosterThreadIds,
     agentThreads,
+    openThreadTabs,
     threadClient,
     threadScope,
   ]);
@@ -1759,9 +1818,8 @@ export function SessionsHost({
     if (
       hostThreads &&
       (initialRosterThreadIds === null ||
-        (sessions.length === 0 &&
-          !rosterPopulatedRef.current &&
-          (initialRosterThreadIds.size > 0 || awaitingRestoredChatsRef.current)))
+        awaitingRestoredChatsRef.current ||
+        (sessions.length === 0 && !rosterPopulatedRef.current && initialRosterThreadIds.size > 0))
     ) {
       writeLevel();
       return;
@@ -1889,6 +1947,7 @@ export function SessionsHost({
         (info) =>
           !previous.includes(info.threadId) &&
           info.recoveredFrom === undefined &&
+          (info.cameWithItsPlace !== true || info.threadId === requested) &&
           (!reopened.has(info.threadId) || info.threadId === requested) &&
           (info.commentThreadId === undefined || info.threadId === requested),
       )
@@ -2232,7 +2291,7 @@ export function SessionsHost({
     let settled = false;
     const settle = () => {
       settled = true;
-      if (!cancelled) setRehydrationSettled(true);
+      if (!cancelled) setRestoredTabsOf('place');
     };
     const restoreDeadline = window.setTimeout(() => {
       abandoned = true;
@@ -2375,13 +2434,24 @@ export function SessionsHost({
     };
   }, [bridge, hostTerminals]);
 
+  const keepPickedChatsBesideSavedTabs = useEffectEvent(() => {
+    if (restoredTabsOf === null || restoredTabsOf === tabsOf) return;
+    savedChatsRestoredForRef.current = null;
+    lastSavedTabsRef.current = null;
+    reloadOrderRef.current = [];
+    savedActiveKeyRef.current = null;
+    pendingActiveKeyRef.current = null;
+    pendingSplitRef.current = null;
+    engagedSessionIdRef.current = activeSessionId;
+  });
   useEffect(() => {
     if (canRehydrate || !persistsOrder) return;
     if (typeof bridge?.terminal?.getDockState !== 'function') return;
     let cancelled = false;
     let abandoned = false;
+    keepPickedChatsBesideSavedTabs();
     const settle = () => {
-      if (!cancelled) setRehydrationSettled(true);
+      if (!cancelled) setRestoredTabsOf(tabsOf);
     };
     const restoreDeadline = window.setTimeout(() => {
       abandoned = true;
@@ -2428,7 +2498,7 @@ export function SessionsHost({
       engagedSessionIdRef.current = null;
       persistDeclineLoggedRef.current = false;
     };
-  }, [bridge, canRehydrate, persistsOrder]);
+  }, [bridge, canRehydrate, persistsOrder, tabsOf]);
 
   useEffect(() => {
     if (canRehydrate) return;
@@ -2687,6 +2757,10 @@ export function SessionsHost({
     const retryFocus = () => {
       retryFrame = null;
       if (revealFocusRef.current !== revealFocus) return;
+      if (windowTabsRef.current?.guestActiveId != null) {
+        finishReveal();
+        return;
+      }
       const targetId = revealFocus.pendingThreadId ?? activeSessionIdRef.current;
       const active = sessionsRef.current.find((s) => s.id === targetId);
       if (active == null) return;
@@ -3126,16 +3200,19 @@ export function SessionsHost({
     });
   });
 
+  const HistoryPanel = windowTabs === undefined ? ShownBrainHistoryPanel : WorkspaceHistoryPanel;
   const historyPanel = historyOpen ? (
-    <ThreadHistoryPanel
-      threads={agentThreads}
+    <HistoryPanel
+      chats={agentThreads}
       listStatus={listStatus}
-      openThreadIds={openThreadIds}
-      activeThreadId={activeThreadIdForView}
-      onSelectThread={selectHistoryThread}
+      openThreadIds={
+        windowTabs === undefined ? openThreadIds : openThreadIds.union(windowTabs.openThreadIds)
+      }
+      activeThreadId={windowTabs?.guestThreadId ?? activeThreadIdForView}
+      onSelectChat={selectChatInHistory}
       mode={historyMode}
       panelId={historyPanelId}
-      onDismiss={dismissHistory}
+      onDismiss={() => closeHistory(setHistoryOpen, 'always', historyPanelId, historyToggleRef)}
       newChatControl={historyNewButton}
     />
   ) : null;

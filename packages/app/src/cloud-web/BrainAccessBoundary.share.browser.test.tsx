@@ -16,6 +16,7 @@ import {
   fakeShareApi,
   SARAH,
 } from '@/components/share/share-api.test-helper';
+import { loadBrainListing } from '@/lib/brain-listing-loader';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
@@ -84,8 +85,9 @@ function Page({ access }: { access: Member }) {
   );
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   installShellClients();
+  await loadBrainListing();
 });
 
 beforeEach(() => {

@@ -865,7 +865,7 @@ test.describe('chat history navigation', () => {
     expect(Math.abs(headingCenter - contentCenter)).toBeLessThanOrEqual(2);
   });
 
-  test('chat history searches titles and groups conversations by local date', async ({ page }) => {
+  test('chat history searches titles across live and closed chats', async ({ page }) => {
     await stubAgentCatalog(page);
     await openAppWithRoster(page);
     await page.evaluate(() => {
@@ -940,8 +940,7 @@ test.describe('chat history navigation', () => {
     const panel = page.locator(AGENTS_PANEL_MOUNT);
     await expect(panel.getByRole('tab')).toHaveCount(2);
     await panel.getByRole('button', { name: 'Chat history' }).click();
-    await expect(page.getByRole('list', { name: 'Today' })).toBeVisible();
-    await expect(page.getByRole('list', { name: 'Older' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Chat history' })).toBeVisible();
 
     await page.getByRole('searchbox', { name: 'Search chat history' }).fill('  aRcHi  ');
 
