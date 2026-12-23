@@ -70,6 +70,10 @@ on:
         description: "URL of the run that dispatched this promotion (run-to-run link). Blank for manual runs."
         required: false
         type: string
+      cloud_mismatch_reason:
+        description: "Only to promote a beta the live Cloud check refuses: say why that is safe. Blank keeps the refusal."
+        required: false
+        type: string
   # Codeless external trigger (e.g., a Slack Workflow Builder button) fires
   # this via POST /repos/inkeep/openknowledge/dispatches with body
   # {"event_type": "promote-stable-latest"}. No client_payload is read — the
@@ -98,7 +102,7 @@ concurrency:
 
 jobs:
   read-bumps:
-    name: Read changeset bumps (no release credential)
+    name: Read changeset bumps and check live Cloud (no release credential)
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -157,11 +161,11 @@ jobs:
         with:
           node-version-file: .node-version
 
-      - name: Install root dependencies for the Changesets reader
+      - name: Install what the Changesets reader and the live Cloud check import
         run: |
           set -euo pipefail
           corepack enable
-          pnpm install --frozen-lockfile --filter=. --ignore-scripts
+          pnpm install --frozen-lockfile --filter=. --filter='@inkeep/openknowledge-server...' --ignore-scripts
 
       - name: Read the bump of every changeset the promotion adds
         id: bumps
@@ -170,6 +174,14 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/compute-stable-version.mjs "$BETA_TAG"
+
+      - name: Refuse a beta whose app live Cloud does not fit
+        if: steps.bumps.outputs.skip != 'true'
+        env:
+          BETA_TAG: ${{ steps.resolve.outputs.beta_tag }}
+          BETA_SHA: ${{ steps.bumps.outputs.beta_sha }}
+          CLOUD_MISMATCH_REASON: ${{ inputs.cloud_mismatch_reason }}
+        run: node --import tsx --conditions=development packages/server/scripts/beta-fits-cloud.ts "$BETA_TAG" "$BETA_SHA"
 
       - name: Read the release-note level of every changeset the stable ships
         id: levels
