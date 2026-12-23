@@ -1464,6 +1464,7 @@ export class AcpThreadManager {
   private updateHoldReleased(): void {
     this.updateStopping = null;
     for (const t of this.threads.values()) {
+      this.firstMessages.statusChanged(t, t.info.status);
       this.keepUpdateCancelPending(t);
       if (t.info.queue !== undefined) t.afterUpdate.owed = true;
     }
@@ -1680,10 +1681,12 @@ export class AcpThreadManager {
   private afterUpdateOf(t: ThreadRecord): AfterUpdate | undefined {
     const debt = t.afterUpdate;
     if (!this.heldForUpdate && !debt.owed) return undefined;
+    const unsentFirst = this.heldForUpdate ? this.firstMessages.unsent(t) : null;
     const messages = [
       ...debt.taken.flatMap((take) => take.messages),
       ...debt.restored,
       ...debt.saved,
+      ...(unsentFirst === null ? [] : [queuedFromSteer(steerMessage(unsentFirst))]),
       ...(t.info.queue ?? []),
     ];
     const { cutOff } = debt;
@@ -4245,6 +4248,7 @@ export class AcpThreadManager {
       this.transition(t, 'resume-failed', 'resume failed', failure);
       return;
     }
+    this.firstMessages.forget(t);
     t.closed = true;
     t.suppressUpdates = false;
     this.failPendingPermissions(t, 'exited');
@@ -5660,6 +5664,7 @@ export class AcpThreadManager {
   ): Promise<void> {
     const threadId = t.info.threadId;
     if (byUser) this.userClosedDuringUpdate(t);
+    else if (this.heldForUpdate) this.firstMessages.send(t);
     t.launchTicket = null;
     this.failPendingPermissions(t, 'closed');
     this.failPendingConsents(t);
@@ -5776,10 +5781,15 @@ export class AcpThreadManager {
       this.early.shutdown(),
       ...this.closes.values(),
       ...[...this.threads.keys()].map((id) =>
-        this.closeThread(id, { killGraceMs: DESTROY_KILL_GRACE_MS }),
+        this.closeThread(id, { killGraceMs: this.killGraceAtShutdown(id) }),
       ),
       this.launchWarmupStopped(),
     ]);
+  }
+
+  private killGraceAtShutdown(threadId: string): number {
+    const ignoredCancel = this.threads.get(threadId)?.updateStop.kind === 'cancel-unanswered';
+    return ignoredCancel ? 0 : DESTROY_KILL_GRACE_MS;
   }
 
   private async launchWarmupStopped(): Promise<void> {
@@ -6324,7 +6334,7 @@ export class AcpThreadManager {
         this.endAbandonedTurn(t);
       }
     }
-    this.firstMessages.statusChanged(t, status);
+    if (this.updateStopping === null) this.firstMessages.statusChanged(t, status);
     t.info.status = status;
     t.info.lastActivityAt = Date.now();
     if (status === 'error' || status === 'auth_required') {

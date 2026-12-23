@@ -1699,7 +1699,7 @@ describe('holding the relaunch for working agents', () => {
     title = `Chat ${threadId}`,
   ): OkUpdateWaitingChat => ({ threadId, title, why, brain: { kind: 'folder', projectId: 'p1' } });
 
-  function armed() {
+  function attached() {
     const bridge = makeFakeBridge();
     const added: UpdateNotice[] = [];
     const dismissed: string[] = [];
@@ -1708,8 +1708,13 @@ describe('holding the relaunch for working agents', () => {
       (notice) => added.push(notice),
       (id) => dismissed.push(id),
     );
-    bridge._downloaded?.({ version: '0.1.1' });
     return { bridge, added, dismissed };
+  }
+
+  function armed() {
+    const rig = attached();
+    rig.bridge._downloaded?.({ version: '0.1.1' });
+    return rig;
   }
 
   async function relaunchIntoWaiting(rig: ReturnType<typeof armed>) {
@@ -1785,6 +1790,57 @@ describe('holding the relaunch for working agents', () => {
     expect(rig.added.slice(before).map((n) => n.id)).toEqual(['update-downloaded']);
     expect(labelText(rig.added.at(-1)?.action?.label)).toBe('Relaunch');
   });
+
+  test('closing the waiting notice leaves a card that still says the update installs and can cancel it', async () => {
+    const rig = armed();
+    await relaunchIntoWaiting(rig);
+    rig.bridge._waiting?.({ version: '0.1.1', phase: 'waiting', chats: [chat('a', 'working')] });
+    lastWaiting(rig)?.onDismiss?.();
+
+    const card = rig.added.at(-1);
+    expect(card?.id).toBe('update-downloaded');
+    expect(bodyText(card)).toBe('Version 0.1.1 is ready');
+    expect(labelText(card?.description)).toBe('Installs when your agents finish.');
+    expect(labelText(card?.action?.label)).toBe('Cancel update');
+    card?.action?.onClick?.();
+    expect(rig.bridge.update.cancelRelaunch).toHaveBeenCalledTimes(1);
+
+    rig.bridge._waiting?.({ version: '0.1.1', phase: 'ended', chats: [] });
+    expect(labelText(rig.added.at(-1)?.description)).toBe('Relaunch to finish.');
+    expect(labelText(rig.added.at(-1)?.action?.label)).toBe('Relaunch');
+  });
+
+  test.each([
+    ['was opened during the wait', () => {}],
+    [
+      'had its ready card dismissed earlier',
+      (rig: ReturnType<typeof attached>) => {
+        rig.bridge._downloaded?.({ version: '0.1.1' });
+        rig.bridge._downloaded?.({ version: null });
+      },
+    ],
+  ])(
+    'closing the waiting notice leaves the card in a window that %s, and the card goes when the wait ends',
+    (_how, before) => {
+      const rig = attached();
+      before(rig);
+      rig.bridge._waiting?.({ version: '0.1.1', phase: 'waiting', chats: [chat('a', 'working')] });
+      lastWaiting(rig)?.onDismiss?.();
+
+      const card = rig.added.at(-1);
+      expect(card?.id).toBe('update-downloaded');
+      expect(bodyText(card)).toBe('Version 0.1.1 is ready');
+      expect(labelText(card?.description)).toBe('Installs when your agents finish.');
+      card?.action?.onClick?.();
+      expect(rig.bridge.update.cancelRelaunch).toHaveBeenCalledTimes(1);
+
+      const shown = rig.added.length;
+      rig.dismissed.length = 0;
+      rig.bridge._waiting?.({ version: '0.1.1', phase: 'ended', chats: [] });
+      expect(rig.added).toHaveLength(shown);
+      expect(rig.dismissed).toContain('update-downloaded');
+    },
+  );
 
   test('a dismissed waiting notice stays closed until the phase changes', () => {
     const rig = armed();

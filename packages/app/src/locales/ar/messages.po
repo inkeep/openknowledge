@@ -3546,6 +3546,9 @@ msgstr "إلغاء التسجيل"
 msgid "Cancel the invitation for {email}?"
 msgstr "هل تريد إلغاء الدعوة الموجّهة إلى {email}؟"
 
+msgid "Cancel update"
+msgstr "إلغاء التحديث"
+
 msgid "Cancel upload"
 msgstr "إلغاء الرفع"
 
@@ -8169,6 +8172,9 @@ msgstr "يجري تثبيت {agentName}…"
 
 msgid "Installs the OpenKnowledge Skill for this agent."
 msgstr "يثبّت مهارة OpenKnowledge لهذا الوكيل."
+
+msgid "Installs when your agents finish."
+msgstr "يُثبَّت عند انتهاء وكلائك."
 
 msgid "installs:"
 msgstr "التثبيتات:"

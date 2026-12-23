@@ -3546,6 +3546,9 @@ msgstr "取消錄製"
 msgid "Cancel the invitation for {email}?"
 msgstr "要取消寄給 {email} 的邀請嗎？"
 
+msgid "Cancel update"
+msgstr "取消更新"
+
 msgid "Cancel upload"
 msgstr "取消上傳"
 
@@ -8169,6 +8172,9 @@ msgstr "正在安裝 {agentName}…"
 
 msgid "Installs the OpenKnowledge Skill for this agent."
 msgstr "為此智慧代理安裝 OpenKnowledge 技能。"
+
+msgid "Installs when your agents finish."
+msgstr "智慧代理完成後將安裝。"
 
 msgid "installs:"
 msgstr "安裝次數："

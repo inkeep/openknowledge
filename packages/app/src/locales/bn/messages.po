@@ -3546,6 +3546,9 @@ msgstr "রেকর্ডিং বাতিল করুন"
 msgid "Cancel the invitation for {email}?"
 msgstr "{email}-এর আমন্ত্রণ বাতিল করবেন?"
 
+msgid "Cancel update"
+msgstr "হালনাগাদ বাতিল করুন"
+
 msgid "Cancel upload"
 msgstr "আপলোড বাতিল করুন"
 
@@ -8169,6 +8172,9 @@ msgstr "{agentName} ইনস্টল করা হচ্ছে…"
 
 msgid "Installs the OpenKnowledge Skill for this agent."
 msgstr "এই এজেন্টের জন্য OpenKnowledge স্কিল ইনস্টল করে।"
+
+msgid "Installs when your agents finish."
+msgstr "আপনার এজেন্টের কাজ শেষ হলে ইনস্টল হবে।"
 
 msgid "installs:"
 msgstr "ইনস্টল:"

@@ -162,7 +162,7 @@ export function attachUpdateSubscribers(
   const downloadedNoticeId = 'update-downloaded';
   const noLongerPendingNoticeId = 'update-no-longer-pending';
   const waitingNoticeId = 'update-waiting-for-agents';
-  let waitingDismissed = false;
+  let closedWaitVersion: string | null = null;
   const manualCheckNoticeId = UPDATE_CHECKING_NOTICE_ID;
   const relaunchingNotice: UpdateNotice = {
     id: downloadedNoticeId,
@@ -197,9 +197,43 @@ export function attachUpdateSubscribers(
     manualRecovery = undefined;
   };
 
+  const cancelRelaunch = (): void => {
+    bridge.update.cancelRelaunch().catch((err: unknown) => {
+      console.warn('[update-notice] cancelling the relaunch rejected', err);
+    });
+  };
+
+  const forgetClosedWait = (): void => {
+    if (closedWaitVersion === null) return;
+    closedWaitVersion = null;
+    if (typeof downloadedVersion !== 'string') dismissNotice(downloadedNoticeId);
+  };
+
   const armReadyNotice = (): void => {
-    if (relaunchPending || typeof downloadedVersion !== 'string') return;
-    const version = downloadedVersion;
+    const version = downloadedVersion ?? closedWaitVersion;
+    if (relaunchPending || typeof version !== 'string') return;
+    const onDismiss = (): void => {
+      bridge.update.dismissDownloaded(version).catch((err: unknown) => {
+        console.warn('[update-notice] dismissing the ready-to-install card failed', err);
+      });
+    };
+    if (closedWaitVersion !== null) {
+      addNotice({
+        persistent: true,
+        id: downloadedNoticeId,
+        body: toastABody(version),
+        description: msg`Installs when your agents finish.`,
+        priority: PRIORITY_UPDATE_DOWNLOADED,
+        onDismiss,
+        action: {
+          kind: 'act',
+          label: msg`Cancel update`,
+          keepOpen: true,
+          onClick: cancelRelaunch,
+        },
+      });
+      return;
+    }
     addNotice({
       persistent: true,
       id: downloadedNoticeId,
@@ -208,11 +242,7 @@ export function attachUpdateSubscribers(
       mood: 'hop',
       priority: PRIORITY_UPDATE_DOWNLOADED,
       offerStep: 'ready',
-      onDismiss: () => {
-        bridge.update.dismissDownloaded(version).catch((err: unknown) => {
-          console.warn('[update-notice] dismissing the ready-to-install card failed', err);
-        });
-      },
+      onDismiss,
       action: {
         kind: 'act',
         label: msg`Relaunch`,
@@ -254,16 +284,16 @@ export function attachUpdateSubscribers(
     });
   };
 
-  const showWaitingNotice = ({ phase, chats }: OkUpdateWaitingForAgentsInfo): void => {
+  const showWaitingNotice = ({ version, phase, chats }: OkUpdateWaitingForAgentsInfo): void => {
     if (phase === 'ended') {
-      waitingDismissed = false;
+      forgetClosedWait();
       relaunchPending = null;
       dismissNotice(waitingNoticeId);
       armReadyNotice();
       return;
     }
     if (phase === 'stopping') {
-      waitingDismissed = false;
+      forgetClosedWait();
       addNotice({
         id: waitingNoticeId,
         body: msg`Stopping agents…`,
@@ -272,7 +302,7 @@ export function attachUpdateSubscribers(
       });
       return;
     }
-    if (waitingDismissed) return;
+    if (closedWaitVersion !== null) return;
     addNotice({
       persistent: true,
       id: waitingNoticeId,
@@ -286,7 +316,8 @@ export function attachUpdateSubscribers(
         brain: chat.brain,
       })),
       onDismiss: () => {
-        waitingDismissed = true;
+        closedWaitVersion = version;
+        armReadyNotice();
       },
       action: {
         kind: 'act',
@@ -301,18 +332,14 @@ export function attachUpdateSubscribers(
       secondaryAction: {
         kind: 'act',
         label: msg`Cancel`,
-        onClick: () => {
-          bridge.update.cancelRelaunch().catch((err: unknown) => {
-            console.warn('[update-notice] cancelling the relaunch rejected', err);
-          });
-        },
+        onClick: cancelRelaunch,
       },
     });
   };
 
   const requestRelaunch = (version: string, recovery?: InstallFailureRecovery): void => {
     if (relaunchPending) return;
-    waitingDismissed = false;
+    forgetClosedWait();
     const attempt = { recovery: eligibleRecovery(recovery) };
     relaunchPending = attempt;
     dismissNotice(`relaunch-error-${version}`);
@@ -394,7 +421,7 @@ export function attachUpdateSubscribers(
 
   unsubscribers.push(
     bridge.onUpdateRelaunching(() => {
-      waitingDismissed = false;
+      forgetClosedWait();
       dismissNotice(waitingNoticeId);
       gettingLatest = false;
       downloadingVersion = null;
@@ -450,7 +477,7 @@ export function attachUpdateSubscribers(
       }
       const recovery = eligibleRecovery();
       relaunchPending = null;
-      waitingDismissed = false;
+      forgetClosedWait();
       dismissNotice(waitingNoticeId);
       dismissProgressNotice();
       armReadyNotice();

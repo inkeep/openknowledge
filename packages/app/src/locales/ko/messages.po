@@ -3546,6 +3546,9 @@ msgstr "녹화 취소"
 msgid "Cancel the invitation for {email}?"
 msgstr "{email}에게 보낸 초대를 취소할까요?"
 
+msgid "Cancel update"
+msgstr "업데이트 취소"
+
 msgid "Cancel upload"
 msgstr "업로드 취소"
 
@@ -8169,6 +8172,9 @@ msgstr "{agentName} 설치 중…"
 
 msgid "Installs the OpenKnowledge Skill for this agent."
 msgstr "이 에이전트에 OpenKnowledge 스킬을 설치합니다."
+
+msgid "Installs when your agents finish."
+msgstr "에이전트 작업이 끝나면 설치됩니다."
 
 msgid "installs:"
 msgstr "설치 항목:"

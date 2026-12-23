@@ -24,6 +24,7 @@ import {
   threadAgentSessionId,
 } from '@inkeep/openknowledge-core';
 import type {
+  AttachmentPart,
   ThreadEvent,
   ThreadInfo,
   ThreadServerFrame,
@@ -18228,6 +18229,7 @@ describe('AcpThreadManager update hold', () => {
 
   interface HeldRig {
     relaunched: (holding?: 'holding') => Promise<HeldRig>;
+    relaunchedAfterKill: () => Promise<HeldRig>;
     manager: AcpThreadManager;
     hold: ReturnType<typeof fakeUpdateHold>;
     files: HoldFiles;
@@ -18257,6 +18259,7 @@ describe('AcpThreadManager update hold', () => {
         await manager.destroy();
         return heldRig(extra, 'as-written', dirs, holdingAtStart);
       },
+      relaunchedAfterKill: () => heldRig(extra, 'as-written', dirs),
       manager,
       hold,
       files,
@@ -19159,6 +19162,156 @@ describe('AcpThreadManager update hold', () => {
       expect(
         afterRelaunch.manager.takeHeldAfterUpdate(threadId, {}, 'take').map((m) => m.content),
       ).toEqual(['typed during the wait']);
+    }, 60_000);
+
+    test('quitting force-quits at once an agent that never answered the cancel', async () => {
+      const clock = manualClock();
+      const rig = await heldRig({ updateHoldClock: clock });
+      const script = join(rig.localDir, `${HOLD_AGENT}.mjs`);
+      writeFileSync(
+        script,
+        `process.on('SIGTERM', () => setTimeout(() => process.exit(0), 1_500));\n${readFileSync(script, 'utf8')}`,
+      );
+      const threadId = await rig.readyChat();
+      await toolRunning(rig, threadId, 'TOOL go');
+      rig.hold.start();
+      const stopped = rig.manager.stopForUpdate(0);
+      clock.advance(0);
+      clock.advance(5_000);
+      await stopped;
+      const agent = internals(rig.manager).child(threadId);
+
+      await rig.manager.destroy();
+
+      expect(agent?.signalCode).toBe('SIGKILL');
+      expect(savedMeta(rig.localDir, threadId).afterUpdate).toBeDefined();
+    }, 30_000);
+
+    test.each([
+      ['quits', (rig: HeldRig) => rig.relaunched()],
+      ['is killed', (rig: HeldRig) => rig.relaunchedAfterKill()],
+    ])(
+      'a new chat whose agent is still starting when Relaunch now stops the chats keeps its first message when the app %s',
+      async (_how, relaunch) => {
+        const rig = await heldRig();
+        writeFileSync(
+          join(rig.localDir, `${HOLD_AGENT}.mjs`),
+          "process.stdin.on('end', () => process.exit(0)).resume();",
+        );
+        const attachments: AttachmentPart[] = [
+          { kind: 'project-file', path: 'notes.md', name: 'notes.md' },
+        ];
+        const { threadId } = await rig.manager.createThread({
+          agent: { source: 'custom', id: HOLD_AGENT },
+          prompt: 'the first message',
+          attachments,
+        });
+        rig.hold.start();
+        await rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+
+        const afterRelaunch = await relaunch(rig);
+        await internals(afterRelaunch.manager).afterUpdateSettled();
+
+        expect(afterRelaunch.manager.getInfo(threadId)?.heldAfterUpdate).toBe(1);
+        expect(afterRelaunch.manager.takeHeldAfterUpdate(threadId, {}, 'take')).toMatchObject([
+          { content: 'the first message', attachments },
+        ]);
+        await internals(afterRelaunch.manager).persisted(threadId);
+      },
+      60_000,
+    );
+
+    test('a new chat whose agent fails to start after Relaunch now stopped the chats keeps its first message', async () => {
+      const rig = await heldRig();
+      const fail = join(rig.localDir, 'fail-start');
+      writeFileSync(
+        join(rig.localDir, `${HOLD_AGENT}.mjs`),
+        `import { existsSync } from 'node:fs';\nsetInterval(() => { if (existsSync(${JSON.stringify(fail)})) process.exit(1); }, 20);`,
+      );
+      const { threadId } = await rig.manager.createThread({
+        agent: { source: 'custom', id: HOLD_AGENT },
+        prompt: 'the first message',
+      });
+      rig.hold.start();
+      await rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+      writeFileSync(fail, '');
+      await waitUntil(
+        () => ['error', 'exited'].includes(rig.manager.getInfo(threadId)?.status ?? ''),
+        15_000,
+        'the start to fail',
+      );
+
+      const afterRelaunch = await rig.relaunched();
+      await internals(afterRelaunch.manager).afterUpdateSettled();
+
+      expect(
+        afterRelaunch.manager.takeHeldAfterUpdate(threadId, {}, 'take').map((m) => m.content),
+      ).toEqual(['the first message']);
+      await internals(afterRelaunch.manager).persisted(threadId);
+    }, 60_000);
+
+    test('a first message dropped at sign-in while the chats are being stopped stays unsent when the relaunch is called off', async () => {
+      const rig = await heldRig();
+      const start = join(rig.localDir, 'start');
+      const journal = join(rig.localDir, 'signed-in-prompts.jsonl');
+      writeAuthenticatingAgentEntry(rig.localDir, HOLD_AGENT, journal);
+      const agentPath = join(rig.localDir, `${HOLD_AGENT}.mjs`);
+      writeFileSync(
+        agentPath,
+        `import { existsSync } from 'node:fs';\nwhile (!existsSync(${JSON.stringify(start)})) await new Promise((r) => setTimeout(r, 20));\n${readFileSync(agentPath, 'utf8')}`,
+      );
+      const { threadId } = await rig.manager.createThread({
+        agent: { source: 'custom', id: HOLD_AGENT },
+        prompt: 'the first message',
+      });
+      rig.hold.start();
+      await rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+      writeFileSync(start, '');
+      await waitUntil(
+        () => rig.manager.getInfo(threadId)?.status === 'auth_required',
+        15_000,
+        'the sign-in request',
+      );
+
+      rig.hold.release();
+      await internals(rig.manager).afterUpdateSettled();
+      await rig.manager.authenticateThread(threadId, 'test_login');
+      rig.manager.sendPrompt(threadId, 'typed after signing in');
+      await waitUntil(
+        () =>
+          existsSync(journal) &&
+          readFileSync(journal, 'utf8').includes('typed after signing in') &&
+          idleAndReady(rig.manager, threadId),
+        15_000,
+        'the message typed after signing in to be answered',
+      );
+
+      expect(
+        readFileSync(journal, 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line) as string),
+      ).toEqual(['typed after signing in']);
+    }, 60_000);
+
+    test('a message whose reopen failed in front of the user during the wait does not come back after the relaunch', async () => {
+      const rig = await heldRig(undefined, 'never-again');
+      const threadId = await rig.readyChat();
+      rig.manager.sendPrompt(threadId, 'before the update');
+      await waitUntil(
+        () => promptsSeen(rig.files).length === 1 && idleAndReady(rig.manager, threadId),
+        10_000,
+        'the first turn',
+      );
+      await rig.manager.closeThread(threadId);
+      rig.hold.start();
+      await expect(rig.manager.resumeThread(threadId, 'typed on reopening')).rejects.toMatchObject({
+        code: 'resume-unsupported',
+      });
+
+      const afterRelaunch = await rig.relaunched();
+      await internals(afterRelaunch.manager).afterUpdateSettled();
+      expect(afterRelaunch.manager.getInfo(threadId)?.heldAfterUpdate).toBeUndefined();
     }, 60_000);
 
     test('the first message sent after a relaunch that cut a tool off mid-run asks the agent to check that tool first', async () => {

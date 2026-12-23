@@ -382,7 +382,7 @@ function savedAfterUpdate(globalDir: string, threadId: string): unknown {
 }
 
 describe('the agent host update hold', () => {
-  async function reportsOnceSettled(stopForUpdate: () => Promise<void>): Promise<string[]> {
+  async function stoppedHold(stopForUpdate: () => Promise<void>) {
     const wakeUpFile = join(await tempDir('ok-hold-settle-'), 'after-update.json');
     const brainKey = 'folder:settle-brain';
     const hold = createUpdateHold({
@@ -392,26 +392,35 @@ describe('the agent host update hold', () => {
       log: { warn: () => {} },
     });
     const reports: string[] = [];
-    hold.request(1, 'stop', (message) => {
-      if (message.type === 'update-hold') reports.push(message.hold.kind);
-    });
+    const request = (epoch: number, kind: 'stop' | 'release') =>
+      hold.request(epoch, kind, (message) => {
+        if (message.type === 'update-hold') reports.push(message.hold.kind);
+      });
+    request(1, 'stop');
     await vi.waitFor(
       () => expect(existsSync(wakeUpFile) && readFileSync(wakeUpFile, 'utf8')).toContain(brainKey),
       { timeout: 10_000 },
     );
-    hold.wokeUp(brainKey);
-    await vi.waitFor(() => expect(existsSync(wakeUpFile)).toBe(false), { timeout: 10_000 });
-    return reports;
+    return { hold, brainKey, wakeUpFile, reports, request };
   }
 
-  test('Relaunch now reports ready once the chats are stopped and saved', async () => {
-    expect(await reportsOnceSettled(() => Promise.resolve())).toEqual(['stopping', 'ready']);
+  test('Relaunch now reports ready once the chats are stopped and saved, and a brain that starts after the release is no longer owed a start', async () => {
+    const { hold, brainKey, wakeUpFile, reports, request } = await stoppedHold(() =>
+      Promise.resolve(),
+    );
+    await vi.waitFor(() => expect(reports).toEqual(['stopping', 'ready']), { timeout: 10_000 });
+
+    request(2, 'release');
+    hold.wokeUp(brainKey);
+    await vi.waitFor(() => expect(existsSync(wakeUpFile)).toBe(false), { timeout: 10_000 });
   });
 
   test('Relaunch now does not report ready when the chats could not be saved', async () => {
-    expect(
-      await reportsOnceSettled(() => Promise.reject(new Error('the chats were not saved'))),
-    ).toEqual(['stopping']);
+    const { reports, request } = await stoppedHold(() =>
+      Promise.reject(new Error('the chats were not saved')),
+    );
+    request(2, 'stop');
+    expect(reports).toEqual(['stopping', 'stopping']);
   });
 
   test('Relaunch waits on a working chat and answers ready once its turn ends', async () => {
@@ -522,38 +531,49 @@ describe('the agent host update hold', () => {
     );
   }, 60_000);
 
-  test('Relaunch now cuts off a working chat, and the next host continues it once main registers its brain', async () => {
-    const world = await holdWorld();
-    const brain = await world.brainFor('relaunch-brain');
-    const before = world.startHost();
-    await before.main.endpointFor(brain);
-    const { manager, threadId } = await runningChat(
-      before.brains,
-      brain,
-      world.promptsSeen,
-      'WAIT long',
-    );
-    const reports: UpdateHoldReply[] = [];
+  test.each([
+    { how: 'once main registers its brain', registeredAgain: false },
+    { how: 'even when main registered its brain again before the quit', registeredAgain: true },
+  ])(
+    'Relaunch now cuts off a working chat, and the next host continues it $how',
+    async ({ registeredAgain }) => {
+      const world = await holdWorld();
+      const brain = await world.brainFor('relaunch-brain');
+      const before = world.startHost();
+      await before.main.endpointFor(brain);
+      const { manager, threadId } = await runningChat(
+        before.brains,
+        brain,
+        world.promptsSeen,
+        'WAIT long',
+      );
+      const reports: UpdateHoldReply[] = [];
 
-    before.main.update('stop', (reply) => reports.push(reply));
+      before.main.update('stop', (reply) => reports.push(reply));
 
-    await vi.waitFor(() => expect(lastReport(reports)).toEqual({ kind: 'ready' }), {
-      timeout: 30_000,
-    });
-    expect(reports.map((reply) => reply.kind)).toEqual(['stopping', 'ready']);
-    expect(savedAfterUpdate(world.globalDir, threadId)).toEqual({
-      cutOffAtSeq: expect.any(Number),
-    });
-    expect(manager.getInfo(threadId)?.heldForUpdate).toBe(true);
-    await before.close();
+      await vi.waitFor(() => expect(lastReport(reports)).toEqual({ kind: 'ready' }), {
+        timeout: 30_000,
+      });
+      expect(reports.map((reply) => reply.kind)).toEqual(['stopping', 'ready']);
+      expect(savedAfterUpdate(world.globalDir, threadId)).toEqual({
+        cutOffAtSeq: expect.any(Number),
+      });
+      expect(manager.getInfo(threadId)?.heldForUpdate).toBe(true);
+      if (registeredAgain) await before.main.endpointFor(brain);
+      await before.close();
 
-    const after = world.startHost();
-    await after.main.endpointFor(brain);
+      const after = world.startHost();
+      await after.main.endpointFor(brain);
 
-    await vi.waitFor(() => expect(world.promptsSeen()).toEqual(['WAIT long', AFTER_UPDATE_NOTE]), {
-      timeout: 30_000,
-    });
-  }, 90_000);
+      await vi.waitFor(
+        () => expect(world.promptsSeen()).toEqual(['WAIT long', AFTER_UPDATE_NOTE]),
+        {
+          timeout: 30_000,
+        },
+      );
+    },
+    90_000,
+  );
 
   test('a brain whose first start after Relaunch now fails continues its cut-off chat when main registers it again', async () => {
     const world = await holdWorld();

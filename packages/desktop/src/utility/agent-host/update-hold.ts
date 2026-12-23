@@ -285,7 +285,7 @@ export function createUpdateHold({
       return wakeUps.has(brainKey);
     },
     wokeUp(brainKey) {
-      if (wakeUps.delete(brainKey)) void saveWakeUps();
+      if (state.kind === 'open' && wakeUps.delete(brainKey)) void saveWakeUps();
     },
   };
 }

@@ -3454,9 +3454,9 @@ function ThreadDivider(): ReactNode {
       className="flex items-center gap-3 py-1 text-xs text-muted-foreground"
       data-testid="agent-thread-divider"
     >
-      <span aria-hidden="true" className="h-px flex-1 bg-border" />
-      <span>{t`Stopped for an update, then continued`}</span>
-      <span aria-hidden="true" className="h-px flex-1 bg-border" />
+      <span aria-hidden="true" className="h-px min-w-6 flex-1 bg-border" />
+      <span className="text-center">{t`Stopped for an update, then continued`}</span>
+      <span aria-hidden="true" className="h-px min-w-6 flex-1 bg-border" />
     </div>
   );
 }

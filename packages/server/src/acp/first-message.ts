@@ -53,6 +53,15 @@ export class FirstMessages<T extends FirstMessageThread> {
     return this.waiting.has(t);
   }
 
+  unsent(t: T): (LaunchFirstMessage & { readonly resendOfSeq: number }) | null {
+    const waiting = this.waiting.get(t);
+    return waiting === undefined ? null : { ...waiting.message, resendOfSeq: waiting.seq };
+  }
+
+  forget(t: T): void {
+    this.waiting.delete(t);
+  }
+
   send(t: T): void {
     const waiting = this.waiting.get(t);
     if (waiting === undefined) return;

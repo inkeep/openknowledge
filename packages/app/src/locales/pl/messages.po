@@ -3546,6 +3546,9 @@ msgstr "Anuluj nagrywanie"
 msgid "Cancel the invitation for {email}?"
 msgstr "Anulować zaproszenie dla {email}?"
 
+msgid "Cancel update"
+msgstr "Anuluj aktualizację"
+
 msgid "Cancel upload"
 msgstr "Anuluj przesyłanie"
 
@@ -8169,6 +8172,9 @@ msgstr "Instalowanie {agentName}…"
 
 msgid "Installs the OpenKnowledge Skill for this agent."
 msgstr "Instaluje umiejętność OpenKnowledge dla tego agenta."
+
+msgid "Installs when your agents finish."
+msgstr "Zainstaluje się, gdy agenci skończą."
 
 msgid "installs:"
 msgstr "instalacje:"
