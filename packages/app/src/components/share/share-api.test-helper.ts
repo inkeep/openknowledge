@@ -155,7 +155,7 @@ function sentInvitation(invitation: FakeInvitation) {
   };
 }
 
-type InvitationEmailDelivery = InvitationEmailAnswer['emailDelivery'];
+type InvitationEmailDelivery = NonNullable<InvitationEmailAnswer['emailDelivery']>;
 
 export function fakeShareApi({
   role,

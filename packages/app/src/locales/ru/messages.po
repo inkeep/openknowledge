@@ -934,8 +934,11 @@ msgstr "Пользователя {invitedEmail} пригласили в {workspa
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "{inviter} приглашает пользователя {invitedEmail} в {workspace}. Переключитесь на этот аккаунт, чтобы принять приглашение."
 
-msgid "{inviter} invited you as a guest {role} in {workspace}."
-msgstr "{inviter} приглашает вас в {workspace} как гостя с ролью «{role}»."
+msgid "{inviter} invited you to {brain} as a viewer."
+msgstr "{inviter} приглашает вас в {brain} в качестве читателя."
+
+msgid "{inviter} invited you to {brain} as an editor."
+msgstr "{inviter} приглашает вас в {brain} в качестве редактора."
 
 msgid "{inviter} invited you to join {workspace}."
 msgstr "{inviter} приглашает вас в {workspace}."
@@ -1107,9 +1110,6 @@ msgstr "Рабочее пространство {lostName} больше не м�
 
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "{mcpTool} с MCP-сервера {server}"
-
-msgid "{mins, plural, one {# min ago} other {# min ago}}"
-msgstr "{mins, plural, one {# мин назад} few {# мин назад} many {# мин назад} other {# мин назад}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName} (не найдено)"
@@ -3775,6 +3775,9 @@ msgstr "Проверьте подключение и повторите попы
 
 msgid "Check your email"
 msgstr "Проверьте почту"
+
+msgid "Check your email for a newer invitation. If you don't have one, ask the person who invited you."
+msgstr "Проверьте почту, возможно, вам пришло более новое приглашение. Если его нет, обратитесь к тому, кто вас пригласил."
 
 msgid "Check your workspaces"
 msgstr "Проверить рабочие пространства"
@@ -8382,8 +8385,8 @@ msgstr "Неясно, сохранено ли изменение. Проверь
 msgid "It isn't clear whether the invitation for {email} was canceled. Reload the page to check."
 msgstr "Неясно, отменено ли приглашение для {email}. Обновите страницу, чтобы проверить."
 
-msgid "It isn't clear whether the invite to {email} was resent. Its row shows when it was last resent."
-msgstr "Неясно, отправлено ли повторно приглашение на адрес {email}. В его строке видно, когда его в последний раз отправляли повторно."
+msgid "It isn't clear whether the invite to {email} was resent."
+msgstr "Неясно, отправлено ли повторно приглашение на адрес {email}."
 
 msgid "It isn't clear whether the invite to {email} was sent. Send it again: if it went through, it shows as already invited."
 msgstr "Неясно, отправлено ли приглашение на адрес {email}. Отправьте его ещё раз: если оно было отправлено, вы увидите, что приглашение уже есть."
@@ -8566,9 +8569,6 @@ msgstr "Переходить к полю поиска (только в этом 
 
 msgid "Jump to the search field, on this device"
 msgstr "Переходить к полю поиска на этом устройстве"
-
-msgid "just now"
-msgstr "только что"
 
 msgid "Keep {plan}"
 msgstr "Оставить тариф {plan}"
@@ -12909,9 +12909,6 @@ msgstr "Изучить причины вымирания нелетающих п
 msgid "Resend invite"
 msgstr "Отправить приглашение повторно"
 
-msgid "Resent {resent}"
-msgstr "Отправлено повторно {resent}"
-
 msgid "Reset"
 msgstr "Сбросить"
 
@@ -13163,9 +13160,6 @@ msgstr "Проверьте отчёт"
 
 msgid "Role"
 msgstr "Роль"
-
-msgid "Role for {email}"
-msgstr "Роль для {email}"
 
 msgid "Role for {name}"
 msgstr "Роль пользователя {name}"
@@ -17372,9 +17366,6 @@ msgstr "Чтобы использовать другие настройки, н�
 msgid "Today"
 msgstr "Сегодня"
 
-msgid "today at {time}"
-msgstr "сегодня в {time}"
-
 msgid "Toggle a bullet list."
 msgstr "Включить или выключить маркированный список."
 
@@ -17531,6 +17522,9 @@ msgstr "Перенести в другое рабочее пространств
 
 msgid "Transferring"
 msgstr "Перенос"
+
+msgid "Transferring this brain cancels pending guest and workspace invitations that include it, even if they also cover other brains."
+msgstr "При переносе этого мозга все ожидающие ответа приглашения для гостей и приглашения в рабочее пространство, которые дают к нему доступ, будут отменены, даже если они также дают доступ к другим мозгам."
 
 msgid "Trash"
 msgstr "Корзина"
@@ -19447,12 +19441,6 @@ msgstr "Ваша подписка заканчивается сегодня и �
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "Ваш текст хранится в копии для восстановления на этом устройстве."
-
-msgid "Your tools and agents can edit this brain."
-msgstr "Ваши инструменты и агенты тоже смогут редактировать этот мозг."
-
-msgid "Your tools and agents can view this brain."
-msgstr "Ваши инструменты и агенты тоже смогут просматривать этот мозг."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "Не удалось сохранить ваш незавершённый комментарий на этом устройстве. Останьтесь, чтобы сохранить его здесь, повторите попытку или уйдите без него."

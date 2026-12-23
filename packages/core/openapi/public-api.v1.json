@@ -34,7 +34,7 @@
     },
     {
       "name": "Rate limits",
-      "description": "Even if you send requests one at a time, you can reach an account limit. Requests from other sessions or to other brains can count toward the same limit.\n\n- For `429 TOO_MANY_REQUESTS` with `Retry-After`, wait for the specified delay.\n- If a direct MCP POST returns HTTP `429` with `error.data.code` set to `rate-limited`, read `Retry-After` from the response headers. No tool ran.\n- If an MCP tool returns `rate-limited` with `error.data.retryAfterSeconds`, wait that many seconds before retrying.\n- Invitation limits return `INVITATION_LIMIT` with `Retry-After`. `data.limit` names the limit and `data.retryAt` says when it resets.\n\n| Action | Limit | Response |\n| --- | --- | --- |\n| Management and brain operations per account | Separate limits set by the service | `429` with `Retry-After` |\n| Concurrent Cloud requests per account across brains | Up to 32 HTTP requests and 32 MCP requests on the same server | `429` with `Retry-After` |\n| Concurrent requests per brain and per account within a brain | Set by the service | `429` with `Retry-After` |\n| Skill registry reads across all four operations | 60 credits per 60 seconds per account. A get with `includeContent` costs 10 credits. Other reads cost 1 each. | `429` with `Retry-After` |\n| Bug reports (`me_bugReports_create`) | 10 every 60 minutes per account | `429` with `Retry-After` |\n| Invitations from one workspace | 100 in any 24 hours | `409` `INVITATION_LIMIT` |\n| Invitations to one email address from one workspace | 10 in any 24 hours | `409` `INVITATION_LIMIT` |\n| Invitations you send across all workspaces | 100 in any 24 hours | `409` `INVITATION_LIMIT` |\n| Document invitations from one workspace | 100 in any 24 hours | `409` `INVITATION_LIMIT` |\n| Document invitations to one email address from one workspace | 10 in any 24 hours | `409` `INVITATION_LIMIT` |\n| Document invitations you send across all workspaces | 100 in any 24 hours | `409` `INVITATION_LIMIT` |\n| Invitation resends per email address in one workspace | 10 per hour | `409` `INVITATION_LIMIT` |\n| Invitation resends across all workspaces | 100 per hour per sender | `409` `INVITATION_LIMIT` |\n\n- Document and workspace invitations count separately. Revoking an invitation does not reset the count. The first resend starts the one-hour window.\n- The first skill registry read starts a 60-second window. If a read would exceed the limit, `Retry-After` gives the remaining seconds. The request does not extend the window.\n- Successful bug reports count toward the limit. A `WRITE_OUTCOME_UNKNOWN` also counts because the report may have been filed. A `503` does not count.\n\nSee [Errors and limits](#tag/errors-and-limits) for request sizes and timeouts. For file size limits, see [Uploading files](#tag/uploading-files)."
+      "description": "Even if you send requests one at a time, you can reach an account limit. Requests from other sessions or to other brains can count toward the same limit.\n\n- For `429 TOO_MANY_REQUESTS` with `Retry-After`, wait for the specified delay.\n- If a direct MCP POST returns HTTP `429` with `error.data.code` set to `rate-limited`, read `Retry-After` from the response headers. No tool ran.\n- If an MCP tool returns `rate-limited` with `error.data.retryAfterSeconds`, wait that many seconds before retrying.\n- Invitation limits return `INVITATION_LIMIT` with `Retry-After`. `data.limit` names the limit and `data.retryAt` says when it resets.\n\n| Action | Limit | Response |\n| --- | --- | --- |\n| Management and brain operations per account | Separate limits set by the service | `429` with `Retry-After` |\n| Concurrent Cloud requests per account across brains | Up to 32 HTTP requests and 32 MCP requests on the same server | `429` with `Retry-After` |\n| Concurrent requests per brain and per account within a brain | Set by the service | `429` with `Retry-After` |\n| Skill registry reads across all four operations | 60 credits per 60 seconds per account. A get with `includeContent` costs 10 credits. Other reads cost 1 each. | `429` with `Retry-After` |\n| Bug reports (`me_bugReports_create`) | 10 every 60 minutes per account | `429` with `Retry-After` |\n| Invitations from one workspace | 100 in any 24 hours | `409` `INVITATION_LIMIT` |\n| Invitations to one email address from one workspace | 10 in any 24 hours | `409` `INVITATION_LIMIT` |\n| Invitations you send across all workspaces | 100 in any 24 hours | `409` `INVITATION_LIMIT` |\n| Document invitations from one workspace | 100 in any 24 hours | `409` `INVITATION_LIMIT` |\n| Document invitations to one email address from one workspace | 10 in any 24 hours | `409` `INVITATION_LIMIT` |\n| Document invitations you send across all workspaces | 100 in any 24 hours | `409` `INVITATION_LIMIT` |\n| Invitation resends per email address in one workspace | 10 per hour | `409` `INVITATION_LIMIT` |\n| Invitation resends across all workspaces | 100 per hour per sender | `409` `INVITATION_LIMIT` |\n\n- Daily limits count each invitation type separately and include replacements, even after cancellation. Resends share hourly limits across invitation types. The first resend starts the hour.\n- The first skill registry read starts a 60-second window. If a read would exceed the limit, `Retry-After` gives the remaining seconds. The request does not extend the window.\n- Successful bug reports count toward the limit. A `WRITE_OUTCOME_UNKNOWN` also counts because the report may have been filed. A `503` does not count.\n\nSee [Errors and limits](#tag/errors-and-limits) for request sizes and timeouts. For file size limits, see [Uploading files](#tag/uploading-files)."
     },
     {
       "name": "Pagination",
@@ -1252,7 +1252,7 @@
             "examples": ["pending", "accepted", "declined", "canceled", "expired"]
           },
           "invitedBy": {
-            "description": "The person who most recently sent, resent or changed the invitation.",
+            "description": "The recorded sender. Older invitations may name the last person who edited access. While the invitation is pending, the verified recipient can see the recorded sender’s email.",
             "$ref": "#/components/schemas/VisibleUser"
           },
           "createdAt": {
@@ -1369,7 +1369,7 @@
             "examples": ["pending", "accepted", "declined", "canceled", "expired"]
           },
           "invitedBy": {
-            "description": "The person who most recently sent, resent or changed the invitation.",
+            "description": "The recorded sender. Older invitations may name the last person who edited access. While the invitation is pending, the verified recipient can see the recorded sender’s email.",
             "$ref": "#/components/schemas/VisibleUser"
           },
           "createdAt": {
@@ -1487,7 +1487,7 @@
             "examples": ["pending", "accepted", "canceled", "expired"]
           },
           "invitedBy": {
-            "description": "The person who most recently sent, resent or changed the invitation.",
+            "description": "The recorded sender. Older invitations may name the last person who edited access. While the invitation is pending, the verified recipient can see the recorded sender’s email.",
             "$ref": "#/components/schemas/VisibleUser"
           },
           "createdAt": {
@@ -1621,7 +1621,7 @@
             "examples": ["pending", "accepted", "canceled", "expired"]
           },
           "invitedBy": {
-            "description": "The person who most recently sent, resent or changed the invitation.",
+            "description": "The recorded sender. Older invitations may name the last person who edited access. While the invitation is pending, the verified recipient can see the recorded sender’s email.",
             "$ref": "#/components/schemas/VisibleUser"
           },
           "createdAt": {
@@ -4736,7 +4736,7 @@
             "maxItems": 50,
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/InvitationUpdateBrain"
+              "$ref": "#/components/schemas/InvitationCreationBrain"
             }
           }
         },
@@ -4744,7 +4744,7 @@
         "additionalProperties": false,
         "description": "An invitation to join the workspace, with the role and brains it offers."
       },
-      "InvitationUpdateBrain": {
+      "InvitationCreationBrain": {
         "type": "object",
         "properties": {
           "brainId": {
@@ -4852,7 +4852,7 @@
             "examples": ["pending", "accepted", "declined", "canceled", "expired"]
           },
           "invitedBy": {
-            "description": "The person who most recently sent, resent or changed the invitation.",
+            "description": "The person who issued this invitation.",
             "$ref": "#/components/schemas/VisibleUser"
           },
           "createdAt": {
@@ -4990,13 +4990,13 @@
             "description": "When the invitation last changed, or when it was created if unchanged."
           },
           "invitedBy": {
-            "description": "The person who most recently sent, resent or changed the invitation.",
+            "description": "The person who issued this invitation.",
             "$ref": "#/components/schemas/VisibleUser"
           },
           "invitationUrl": {
             "type": "string",
             "format": "uri",
-            "description": "Recipient-bound link containing a secret token. Resending replaces the previous token. Do not log or publish it."
+            "description": "Recipient-bound link containing a secret token. Resending issues a new link and invalidates the old one. Do not log or publish it."
           },
           "emailDelivery": {
             "type": "string",
@@ -5062,7 +5062,7 @@
             "examples": ["pending", "accepted", "declined", "canceled", "expired"]
           },
           "invitedBy": {
-            "description": "The person who most recently sent, resent or changed the invitation.",
+            "description": "The person who issued this invitation.",
             "$ref": "#/components/schemas/VisibleUser"
           },
           "createdAt": {
@@ -5094,7 +5094,7 @@
           "invitationUrl": {
             "type": "string",
             "format": "uri",
-            "description": "Recipient-bound link containing a secret token. Resending replaces the previous token. Do not log or publish it."
+            "description": "Recipient-bound link containing a secret token. Resending issues a new link and invalidates the old one. Do not log or publish it."
           },
           "emailDelivery": {
             "type": "string",
@@ -5269,7 +5269,7 @@
             "type": "object",
             "properties": {
               "invitationId": {
-                "description": "ID of the invitation you can resend. Only people who can manage members receive it.",
+                "description": "ID of the pending invitation. For a workspace invitation, only people who can manage members receive it.",
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200
@@ -5279,7 +5279,7 @@
           }
         },
         "required": ["code", "message"],
-        "description": "This address already has a pending invitation to the workspace. No new invitation was sent. Retrying the same request does not help.",
+        "description": "This address already has a pending invitation to the same workspace, brain or document. No new invitation was sent. Retrying the same request does not help.",
         "additionalProperties": false
       },
       "InvitationLimit": {
@@ -5394,7 +5394,7 @@
             "examples": ["pending", "accepted", "declined", "canceled", "expired"]
           },
           "invitedBy": {
-            "description": "The person who most recently sent, resent or changed the invitation.",
+            "description": "The person who issued this invitation.",
             "$ref": "#/components/schemas/VisibleUser"
           },
           "createdAt": {
@@ -5474,7 +5474,7 @@
             "examples": ["pending", "accepted", "declined", "canceled", "expired"]
           },
           "invitedBy": {
-            "description": "The person who most recently sent, resent or changed the invitation.",
+            "description": "The person who issued this invitation.",
             "$ref": "#/components/schemas/VisibleUser"
           },
           "createdAt": {
@@ -5584,7 +5584,7 @@
             "description": "When the invitation last changed, or when it was created if unchanged."
           },
           "invitedBy": {
-            "description": "The person who most recently sent, resent or changed the invitation.",
+            "description": "The person who issued this invitation.",
             "$ref": "#/components/schemas/VisibleUser"
           }
         },
@@ -5604,108 +5604,6 @@
         ],
         "description": "A document invitation, as the workspace that sent it sees it."
       },
-      "SentWorkspaceInvitationUpdate": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "workspace",
-            "description": "Always `workspace`: update a workspace invitation."
-          },
-          "role": {
-            "description": "New workspace role to grant on acceptance. Omit to keep the current offer.",
-            "type": "string",
-            "enum": ["admin", "member"]
-          },
-          "brains": {
-            "description": "Replaces all brain selections. Omit to keep them, send `[]` to clear them or use `brainChanges` for individual changes.",
-            "maxItems": 50,
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/InvitationUpdateBrain"
-            }
-          },
-          "brainChanges": {
-            "$ref": "#/components/schemas/InvitationUpdateBrainChanges"
-          }
-        },
-        "required": ["kind"],
-        "additionalProperties": false,
-        "description": "Replacement terms for a pending workspace invitation."
-      },
-      "InvitationUpdateBrainChanges": {
-        "type": "object",
-        "properties": {
-          "set": {
-            "description": "Set roles for individual brains. New selections go at the end. Existing selections keep their positions.",
-            "maxItems": 50,
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "brainId": {
-                  "type": "string",
-                  "description": "Brain ID only, not an alias. Opaque; new IDs start with `brn_`."
-                },
-                "role": {
-                  "type": "string",
-                  "enum": ["editor", "viewer"],
-                  "description": "Invitations can offer Viewer or Editor access only."
-                }
-              },
-              "required": ["brainId", "role"],
-              "additionalProperties": false
-            }
-          },
-          "remove": {
-            "description": "Remove these brains from the offer. Missing selections are ignored.",
-            "maxItems": 50,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "description": "Brain ID only, not an alias. Opaque; new IDs start with `brn_`."
-            }
-          }
-        },
-        "additionalProperties": false,
-        "description": "Updates selected roles and preserves the rest. If the result exceeds 50 brains, the request returns `409` without changing the invitation."
-      },
-      "SentBrainInvitationUpdate": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "brain",
-            "description": "Update a pending brain invitation."
-          },
-          "role": {
-            "type": "string",
-            "enum": ["viewer", "editor"],
-            "description": "Guest access to read or edit this brain."
-          }
-        },
-        "required": ["kind", "role"],
-        "additionalProperties": false,
-        "description": "Replace the role offered for a brain."
-      },
-      "SentDocumentInvitationUpdate": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "document",
-            "description": "Always `document`: update a document invitation."
-          },
-          "role": {
-            "type": "string",
-            "enum": ["viewer"],
-            "description": "Document role granted on acceptance."
-          }
-        },
-        "required": ["kind", "role"],
-        "additionalProperties": false,
-        "description": "Replacement terms for a pending document invitation."
-      },
       "InvitationResend": {
         "oneOf": [
           {
@@ -5721,7 +5619,7 @@
             "$ref": "#/components/schemas/UnknownInvitationResend"
           }
         ],
-        "description": "The resent invitation and its email outcome. Save the invitation link if present. Later reads omit it.",
+        "description": "The replacement invitation and its email outcome. Save the new ID and link. Later reads omit the link.",
         "x-openknowledge-open-union": true
       },
       "CloudBrain": {
@@ -7138,11 +7036,11 @@
                 "loses_documents"
               ]
             },
-            "description": "Each applicable change appears once, in enum order. Check `audience` for inherited access. Transfer closes workspace-wide document shares, cancels pending Guest invitations and removes this brain from pending workspace invitations, even when `affected` is empty."
+            "description": "Each applicable change appears once, in enum order. Check `audience` for inherited access. Transfer closes workspace-wide document shares, cancels all pending Guest and workspace invitations that include this brain, even when `affected` is empty."
           }
         },
         "required": ["brainId", "workspaceId", "audience", "preview", "guestImpacts", "affected"],
-        "description": "You remain Owner. Only destination members keep brain roles. They and Guests with accepted document invitations here keep direct shares. Workspace-wide document shares close; pending Guest invitations cancel; pending workspace invitations lose this brain, even with empty `affected`."
+        "description": "You remain Owner. Only destination members keep brain roles. They and Guests with accepted document invitations here keep direct shares. Workspace-wide document shares close; pending Guest and workspace invitations that include this brain are canceled, even with empty `affected`."
       },
       "BrainTransferGuestImpact": {
         "type": "object",
@@ -21444,7 +21342,7 @@
             "examples": ["pending", "accepted", "declined", "canceled", "expired"]
           },
           "invitedBy": {
-            "description": "The person who most recently sent, resent or changed the invitation.",
+            "description": "The person who issued this invitation.",
             "$ref": "#/components/schemas/VisibleUser"
           },
           "createdAt": {
@@ -21671,7 +21569,7 @@
             "examples": ["pending", "accepted", "declined", "canceled", "expired"]
           },
           "invitedBy": {
-            "description": "The person who most recently sent, resent or changed the invitation.",
+            "description": "The recorded sender. Older invitations may name the last person who edited access. While the invitation is pending, the verified recipient can see the recorded sender’s email.",
             "$ref": "#/components/schemas/VisibleUser"
           },
           "createdAt": {
@@ -21734,7 +21632,7 @@
             "examples": ["pending", "accepted", "declined", "canceled", "expired"]
           },
           "invitedBy": {
-            "description": "The person who most recently sent, resent or changed the invitation.",
+            "description": "The person who issued this invitation.",
             "$ref": "#/components/schemas/VisibleUser"
           },
           "createdAt": {
@@ -21894,7 +21792,7 @@
             "examples": ["pending", "accepted", "declined", "canceled", "expired"]
           },
           "invitedBy": {
-            "description": "The person who most recently sent, resent or changed the invitation.",
+            "description": "The person who issued this invitation.",
             "$ref": "#/components/schemas/VisibleUser"
           },
           "createdAt": {
@@ -22131,7 +22029,7 @@
             "examples": ["pending", "accepted", "declined", "canceled", "expired"]
           },
           "invitedBy": {
-            "description": "The person who most recently sent, resent or changed the invitation.",
+            "description": "The recorded sender. Older invitations may name the last person who edited access. While the invitation is pending, the verified recipient can see the recorded sender’s email.",
             "$ref": "#/components/schemas/VisibleUser"
           },
           "createdAt": {
@@ -30795,7 +30693,7 @@
           }
         }
       },
-      "WorkspacesInvitationsDeleteAndGetForbiddenResponse": {
+      "WorkspacesInvitationsForbiddenResponse": {
         "description": "Forbidden",
         "content": {
           "application/json": {
@@ -30929,83 +30827,6 @@
                 }
               ]
             }
-          }
-        }
-      },
-      "WorkspacesInvitationsResendAndUpdateForbiddenResponse": {
-        "description": "Forbidden",
-        "content": {
-          "application/json": {
-            "schema": {
-              "anyOf": [
-                {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorBody"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "enum": [
-                            "FORBIDDEN",
-                            "ACCOUNT_DEACTIVATED",
-                            "COMPANY_DOMAIN_GUEST_BLOCKED"
-                          ],
-                          "x-enumDescriptions": {
-                            "FORBIDDEN": "You don’t have permission to perform this operation.",
-                            "ACCOUNT_DEACTIVATED": "This account was deleted. Reactivate it or sign out. The `openknowledge-auth-error` header is `account_deactivated`. Retrying the same request does not help.",
-                            "COMPANY_DOMAIN_GUEST_BLOCKED": "This email matches a company domain. Invite the person as a paid Team member. Retrying the same request does not help."
-                          }
-                        }
-                      }
-                    }
-                  ],
-                  "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
-                },
-                {
-                  "$ref": "#/components/schemas/DocumentShareOnly"
-                },
-                {
-                  "$ref": "#/components/schemas/InsufficientRole"
-                },
-                {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorBody"
-                    },
-                    {
-                      "not": {
-                        "required": ["code"],
-                        "properties": {
-                          "code": {
-                            "enum": [
-                              "FORBIDDEN",
-                              "ACCOUNT_DEACTIVATED",
-                              "COMPANY_DOMAIN_GUEST_BLOCKED",
-                              "DOCUMENT_SHARE_ONLY",
-                              "INSUFFICIENT_ROLE"
-                            ]
-                          }
-                        }
-                      }
-                    }
-                  ],
-                  "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
-                }
-              ]
-            }
-          }
-        },
-        "headers": {
-          "WWW-Authenticate": {
-            "description": "Bearer challenge when the credential has insufficient scope.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          "openknowledge-auth-error": {
-            "$ref": "#/components/headers/OpenknowledgeAuthError"
           }
         }
       },
@@ -39695,7 +39516,7 @@
             "in": "query",
             "name": "sender",
             "schema": {
-              "description": "Set to `me` for invitations you sent or were the last to resend or update. Any member can use this filter. Owners, Admins and people who can share the specified brain can omit it.",
+              "description": "Set to `me` for invitations you issued, including replacements. Any member can use this filter. Owners, Admins and people who can share the specified brain can omit it.",
               "type": "string",
               "enum": ["me"]
             },
@@ -39858,7 +39679,7 @@
       "get": {
         "operationId": "workspaces_invitations_get",
         "summary": "Get an invitation the workspace sent",
-        "description": "Returns one invitation sent by the workspace, without its invitation link. Unanswered invitations past `expiresAt` report `expired`.\n\n### Required permissions\n\n**Workspace invitations**\n\nRequires `can_manage_members` on the invitation’s workspace (capability `manageMembers`). The sender only needs `can_discover`. Specifically, whoever sent an invitation, or last resent or changed it, can read it, as `workspaces_invitations_list` with `sender=me` lists it. Refuses with `TEAM_WORKSPACE_REQUIRED`. Owners and Admins can read any workspace invitation.\n\n**Document invitations**\n\nRequires `can_discover` on the workspace and `can_share` on the document. Inaccessible documents or brains return `404`. If you can view the document but cannot share it, the API returns `403` (`INSUFFICIENT_ROLE`). Once its document is deleted, the invitation returns `404` to those who can share.\n\n**Brain invitations**\n\nRequires can_invite_brain_guests on the workspace and can_share on the brain.\n\n**All types**\n\nUnknown invitations return `404`.\n\nReturns `404` (`data.resource` = `invitation`) if the invitation does not exist or you’re not a member of its workspace. If your role lacks permission, the API returns `403`. Check `data.reasons`.",
+        "description": "Returns one invitation sent by the workspace, without its invitation link. Unanswered invitations past `expiresAt` report `expired`.\n\n### Required permissions\n\n**Workspace invitations**\n\nRequires `can_manage_members` on the invitation’s workspace (capability `manageMembers`). The sender only needs `can_discover`. Specifically, the person who issued an invitation can read it, as `workspaces_invitations_list` with `sender=me` lists it. Refuses with `TEAM_WORKSPACE_REQUIRED`. Owners and Admins can read any workspace invitation.\n\n**Document invitations**\n\nRequires `can_discover` on the workspace and `can_share` on the document. Inaccessible documents or brains return `404`. If you can view the document but cannot share it, the API returns `403` (`INSUFFICIENT_ROLE`). Once its document is deleted, the invitation returns `404` to those who can share.\n\n**Brain invitations**\n\nRequires can_invite_brain_guests on the workspace and can_share on the brain.\n\n**All types**\n\nUnknown invitations return `404`.\n\nReturns `404` (`data.resource` = `invitation`) if the invitation does not exist or you’re not a member of its workspace. If your role lacks permission, the API returns `403`. Check `data.reasons`.",
         "tags": ["invitations"],
         "parameters": [
           {
@@ -39901,7 +39722,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/WorkspacesInvitationsDeleteAndGetForbiddenResponse"
+            "$ref": "#/components/responses/WorkspacesInvitationsForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/WorkspacesInvitationsNotFound"
@@ -40011,7 +39832,7 @@
                     "relation": "can_discover"
                   },
                   "identity": "invitation.inviterId",
-                  "because": "whoever sent an invitation, or last resent or changed it, can read it, as `workspaces_invitations_list` with `sender=me` lists it."
+                  "because": "the person who issued an invitation can read it, as `workspaces_invitations_list` with `sender=me` lists it."
                 }
               },
               "document": {
@@ -40035,272 +39856,14 @@
                 }
               }
             },
-            "text": "**Workspace invitations**\n\nRequires `can_manage_members` on the invitation’s workspace (capability `manageMembers`). The sender only needs `can_discover`. Specifically, whoever sent an invitation, or last resent or changed it, can read it, as `workspaces_invitations_list` with `sender=me` lists it. Refuses with `TEAM_WORKSPACE_REQUIRED`. Owners and Admins can read any workspace invitation.\n\n**Document invitations**\n\nRequires `can_discover` on the workspace and `can_share` on the document. Inaccessible documents or brains return `404`. If you can view the document but cannot share it, the API returns `403` (`INSUFFICIENT_ROLE`). Once its document is deleted, the invitation returns `404` to those who can share.\n\n**Brain invitations**\n\nRequires can_invite_brain_guests on the workspace and can_share on the brain.\n\n**All types**\n\nUnknown invitations return `404`."
-          }
-        }
-      },
-      "patch": {
-        "operationId": "workspaces_invitations_update",
-        "summary": "Update a pending invitation the workspace sent",
-        "description": "Updates the role or brain selections offered by a pending invitation and sets you as the sender. Does not resend email or extend expiry.\n\n### Required permissions\n\n**Workspace invitations**\n\nRequires `can_manage_members` on the invitation’s workspace (capability `manageMembers`). You also need `can_share` on each selected brain. Refuses with `TEAM_WORKSPACE_REQUIRED`. You must be able to share each selected brain. A missing or unavailable brain returns `400`. A visible brain you cannot share returns `403`.\n\n**Document invitations**\n\nRequires `can_share` on the document. If you can’t see the document, the API returns `404`. If you can see it but can’t share it, the API returns `403`.\n\n**Brain invitations**\n\nRequires can_invite_brain_guests on the workspace and can_share on the brain.\n\n**All types**\n\nUnknown invitations or a mismatched `kind` return `404`. An invitation that is no longer pending returns `INVITATION_UNUSABLE`.\n\nReturns `404` (`data.resource` = `invitation`) if the invitation does not exist or you’re not a member of its workspace. If your role lacks permission, the API returns `403`. Check `data.reasons`.",
-        "tags": ["invitations"],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/WorkspaceId"
-          },
-          {
-            "$ref": "#/components/parameters/InvitationId"
-          },
-          {
-            "$ref": "#/components/parameters/OpenknowledgeConnectionType"
-          },
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          },
-          {
-            "$ref": "#/components/parameters/OpenknowledgeExpectedPrincipalId"
-          },
-          {
-            "$ref": "#/components/parameters/OpenknowledgeCloudAppVersion"
-          },
-          {
-            "$ref": "#/components/parameters/OpenknowledgeClientRuntime"
-          },
-          {
-            "$ref": "#/components/parameters/XRequestId"
-          },
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SentInvitation"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequestOrAgentHeaderInvalid"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/WorkspacesInvitationsResendAndUpdateForbiddenResponse"
-          },
-          "404": {
-            "$ref": "#/components/responses/WorkspacesInvitationsNotFound"
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ConcurrentOperation"
-                    },
-                    {
-                      "allOf": [
-                        {
-                          "$ref": "#/components/schemas/ErrorBody"
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "enum": ["INVITATION_UNUSABLE", "PRINCIPAL_MISMATCH"],
-                              "x-enumDescriptions": {
-                                "INVITATION_UNUSABLE": "The invitation expired, was canceled or was already answered, or the sender lost permission to invite people. Ask for a new invitation. Retrying the same request does not help.",
-                                "PRINCIPAL_MISMATCH": "The request expected a different account than the one its credential signs in. Sign in again as the expected account, or drop the expected-account header. Retrying the same request does not help."
-                              }
-                            }
-                          }
-                        }
-                      ],
-                      "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
-                    },
-                    {
-                      "$ref": "#/components/schemas/MemberLimit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/TeamWorkspaceRequired"
-                    },
-                    {
-                      "$ref": "#/components/schemas/WorkspaceReadOnly"
-                    },
-                    {
-                      "allOf": [
-                        {
-                          "$ref": "#/components/schemas/ErrorBody"
-                        },
-                        {
-                          "not": {
-                            "required": ["code"],
-                            "properties": {
-                              "code": {
-                                "enum": [
-                                  "CONFLICT",
-                                  "CONCURRENT_OPERATION",
-                                  "INVITATION_UNUSABLE",
-                                  "MEMBER_LIMIT",
-                                  "PRINCIPAL_MISMATCH",
-                                  "TEAM_WORKSPACE_REQUIRED",
-                                  "WORKSPACE_READ_ONLY"
-                                ]
-                              }
-                            }
-                          }
-                        }
-                      ],
-                      "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
-                    }
-                  ]
-                }
-              }
-            },
-            "headers": {
-              "openknowledge-min-app-version": {
-                "description": "Minimum app version required to make changes. Included with `client-outdated`.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "openknowledge-auth-error": {
-                "$ref": "#/components/headers/OpenknowledgeAuthError"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            }
-          },
-          "412": {
-            "$ref": "#/components/responses/PreconditionFailed"
-          },
-          "413": {
-            "$ref": "#/components/responses/PayloadTooLarge"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailableOrMembershipPending"
-          },
-          "504": {
-            "$ref": "#/components/responses/WriteOutcomeUnknown"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/UnlistedStatus"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/UnlistedStatus"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/SentWorkspaceInvitationUpdate"
-                  },
-                  {
-                    "$ref": "#/components/schemas/SentBrainInvitationUpdate"
-                  },
-                  {
-                    "$ref": "#/components/schemas/SentDocumentInvitationUpdate"
-                  }
-                ]
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "OkOAuth": []
-          }
-        ],
-        "x-stability-level": "beta",
-        "x-openknowledge": {
-          "effect": "update",
-          "permission": {
-            "requires": {
-              "kind": "invitation-kinds",
-              "workspace": {
-                "kind": "action",
-                "resource": "workspace",
-                "action": "manageMembers",
-                "permission": {
-                  "object": "workspace",
-                  "relation": "can_manage_members"
-                },
-                "workspaceFrom": "invitation.workspaceId",
-                "eachSelectedBrain": {
-                  "object": "brain",
-                  "relation": "can_share"
-                }
-              },
-              "document": {
-                "workspace": {
-                  "object": "workspace",
-                  "relation": "can_discover"
-                },
-                "document": {
-                  "object": "document",
-                  "relation": "can_share"
-                }
-              },
-              "brain": {
-                "workspace": {
-                  "object": "workspace",
-                  "relation": "can_invite_brain_guests"
-                },
-                "brain": {
-                  "object": "brain",
-                  "relation": "can_share"
-                }
-              }
-            },
-            "text": "**Workspace invitations**\n\nRequires `can_manage_members` on the invitation’s workspace (capability `manageMembers`). You also need `can_share` on each selected brain. Refuses with `TEAM_WORKSPACE_REQUIRED`. You must be able to share each selected brain. A missing or unavailable brain returns `400`. A visible brain you cannot share returns `403`.\n\n**Document invitations**\n\nRequires `can_share` on the document. If you can’t see the document, the API returns `404`. If you can see it but can’t share it, the API returns `403`.\n\n**Brain invitations**\n\nRequires can_invite_brain_guests on the workspace and can_share on the brain.\n\n**All types**\n\nUnknown invitations or a mismatched `kind` return `404`. An invitation that is no longer pending returns `INVITATION_UNUSABLE`."
-          },
-          "idempotent": true,
-          "mcp": {
-            "summary": "Change the membership and brain access a pending workspace invitation offers on acceptance. Sends no email and does not renew expiry; resend separately. Acceptance can charge a seat on a per-seat subscription, except during trial or when already paid this period. You become the inviter; recipient and target stay the same.",
-            "fixed": {
-              "kind": "workspace"
-            },
-            "variants": [
-              {
-                "op": "update_brain",
-                "fixed": {
-                  "kind": "brain"
-                },
-                "summary": "Change the role offered by a pending brain invitation. This requires the recipient to review the new terms."
-              }
-            ]
+            "text": "**Workspace invitations**\n\nRequires `can_manage_members` on the invitation’s workspace (capability `manageMembers`). The sender only needs `can_discover`. Specifically, the person who issued an invitation can read it, as `workspaces_invitations_list` with `sender=me` lists it. Refuses with `TEAM_WORKSPACE_REQUIRED`. Owners and Admins can read any workspace invitation.\n\n**Document invitations**\n\nRequires `can_discover` on the workspace and `can_share` on the document. Inaccessible documents or brains return `404`. If you can view the document but cannot share it, the API returns `403` (`INSUFFICIENT_ROLE`). Once its document is deleted, the invitation returns `404` to those who can share.\n\n**Brain invitations**\n\nRequires can_invite_brain_guests on the workspace and can_share on the brain.\n\n**All types**\n\nUnknown invitations return `404`."
           }
         }
       },
       "delete": {
         "operationId": "workspaces_invitations_delete",
         "summary": "Cancel an invitation the workspace sent",
-        "description": "Cancels a pending invitation, invalidating its link and returning it with status `canceled`; repeating returns it again. Delivered email cannot be recalled, and already-accepted access is unchanged. Send no request body.\n\n### Required permissions\n\n**Workspace invitations**\n\nRequires `can_manage_members` on the invitation’s workspace (capability `manageMembers`). The sender only needs `can_discover`. Specifically, whoever sent an invitation, or last resent or changed it, can cancel it, which the workspace capability does not report because it depends on the invitation. Refuses with `TEAM_WORKSPACE_REQUIRED`. Owners and Admins can cancel any workspace invitation.\n\n**Document invitations**\n\nRequires `can_discover` on the workspace and `can_share` on the document. You do not need permission to manage workspace invitations. Inaccessible documents or brains return `404`. If you can view the document but cannot share it, or the workspace is read-only until an Owner subscribes, the API returns `INSUFFICIENT_ROLE` or `WORKSPACE_READ_ONLY`. Check `data.reasons`. An accepted document invitation returns `INVITATION_UNUSABLE`. Remove the access through document sharing instead.\n\n**Brain invitations**\n\nRequires can_invite_brain_guests on the workspace and can_share on the brain.\n\n**All types**\n\nUnknown invitations return `404`. Accepted or declined workspace invitations return `INVITATION_ANSWERED`.\n\nReturns `404` (`data.resource` = `invitation`) if the invitation does not exist or you’re not a member of its workspace. If your role lacks permission, the API returns `403`. Check `data.reasons`.",
+        "description": "Cancels a pending invitation, invalidating its link and returning it with status `canceled`; repeating returns it again. Delivered email cannot be recalled, and already-accepted access is unchanged. Send no request body.\n\n### Required permissions\n\n**Workspace invitations**\n\nRequires `can_manage_members` on the invitation’s workspace (capability `manageMembers`). The sender only needs `can_discover`. Specifically, the person who issued an invitation can cancel it, which the workspace capability does not report because it depends on the invitation. Refuses with `TEAM_WORKSPACE_REQUIRED`. Owners and Admins can cancel any workspace invitation.\n\n**Document invitations**\n\nRequires `can_discover` on the workspace and `can_share` on the document. You do not need permission to manage workspace invitations. Inaccessible documents or brains return `404`. If you can view the document but cannot share it, or the workspace is read-only until an Owner subscribes, the API returns `INSUFFICIENT_ROLE` or `WORKSPACE_READ_ONLY`. Check `data.reasons`. An accepted document invitation returns `INVITATION_UNUSABLE`. Remove the access through document sharing instead.\n\n**Brain invitations**\n\nRequires can_invite_brain_guests on the workspace and can_share on the brain.\n\n**All types**\n\nUnknown invitations return `404`. Accepted or declined workspace invitations return `INVITATION_ANSWERED`.\n\nReturns `404` (`data.resource` = `invitation`) if the invitation does not exist or you’re not a member of its workspace. If your role lacks permission, the API returns `403`. Check `data.reasons`.",
         "tags": ["invitations"],
         "parameters": [
           {
@@ -40349,7 +39912,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/WorkspacesInvitationsDeleteAndGetForbiddenResponse"
+            "$ref": "#/components/responses/WorkspacesInvitationsForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/WorkspacesInvitationsNotFound"
@@ -40502,7 +40065,7 @@
                     "relation": "can_discover"
                   },
                   "identity": "invitation.inviterId",
-                  "because": "whoever sent an invitation, or last resent or changed it, can cancel it, which the workspace capability does not report because it depends on the invitation."
+                  "because": "the person who issued an invitation can cancel it, which the workspace capability does not report because it depends on the invitation."
                 }
               },
               "document": {
@@ -40526,7 +40089,7 @@
                 }
               }
             },
-            "text": "**Workspace invitations**\n\nRequires `can_manage_members` on the invitation’s workspace (capability `manageMembers`). The sender only needs `can_discover`. Specifically, whoever sent an invitation, or last resent or changed it, can cancel it, which the workspace capability does not report because it depends on the invitation. Refuses with `TEAM_WORKSPACE_REQUIRED`. Owners and Admins can cancel any workspace invitation.\n\n**Document invitations**\n\nRequires `can_discover` on the workspace and `can_share` on the document. You do not need permission to manage workspace invitations. Inaccessible documents or brains return `404`. If you can view the document but cannot share it, or the workspace is read-only until an Owner subscribes, the API returns `INSUFFICIENT_ROLE` or `WORKSPACE_READ_ONLY`. Check `data.reasons`. An accepted document invitation returns `INVITATION_UNUSABLE`. Remove the access through document sharing instead.\n\n**Brain invitations**\n\nRequires can_invite_brain_guests on the workspace and can_share on the brain.\n\n**All types**\n\nUnknown invitations return `404`. Accepted or declined workspace invitations return `INVITATION_ANSWERED`."
+            "text": "**Workspace invitations**\n\nRequires `can_manage_members` on the invitation’s workspace (capability `manageMembers`). The sender only needs `can_discover`. Specifically, the person who issued an invitation can cancel it, which the workspace capability does not report because it depends on the invitation. Refuses with `TEAM_WORKSPACE_REQUIRED`. Owners and Admins can cancel any workspace invitation.\n\n**Document invitations**\n\nRequires `can_discover` on the workspace and `can_share` on the document. You do not need permission to manage workspace invitations. Inaccessible documents or brains return `404`. If you can view the document but cannot share it, or the workspace is read-only until an Owner subscribes, the API returns `INSUFFICIENT_ROLE` or `WORKSPACE_READ_ONLY`. Check `data.reasons`. An accepted document invitation returns `INVITATION_UNUSABLE`. Remove the access through document sharing instead.\n\n**Brain invitations**\n\nRequires can_invite_brain_guests on the workspace and can_share on the brain.\n\n**All types**\n\nUnknown invitations return `404`. Accepted or declined workspace invitations return `INVITATION_ANSWERED`."
           },
           "mcp": {
             "summary": "Cancel a pending invitation and disable its link. Delivered email cannot be recalled and accepted access is not removed. Repeating the cancellation succeeds. Workspace invitations cannot be canceled in a Personal workspace."
@@ -40538,8 +40101,8 @@
     "/v1/workspaces/{workspaceId}/invitations/{invitationId}/resend": {
       "post": {
         "operationId": "workspaces_invitations_resend",
-        "summary": "Resend a pending invitation the workspace sent",
-        "description": "Resends a pending or expired invitation email, resets expiry to 30 days, and sets you as the sender. Workspace links stay the same; brain and document links rotate. Renewing an expired workspace invitation notifies Owners.\n\n### Required permissions\n\n**Workspace invitations**\n\nRequires `can_manage_members` on the invitation’s workspace (capability `manageMembers`). You also need `can_share` on each selected brain. Refuses with `TEAM_WORKSPACE_REQUIRED`. You must be able to view and share each selected brain.\n\n**Document invitations**\n\nRequires `can_discover` on the workspace and `can_share` on the document. Inaccessible documents return `404`. Missing share permissions return `403`. Read-only workspaces return `403` until an Owner subscribes.\n\n**Brain invitations**\n\nRequires can_invite_brain_guests on the workspace and can_share on the brain.\n\n**All types**\n\nUnknown invitations return `404`. `INVITATION_UNUSABLE` means the invitation is no longer pending or a selected brain is unavailable. Each workspace can resend up to 10 invitations per hour to one address. You can resend up to 100 per hour across workspaces. Exceeding either limit returns `INVITATION_LIMIT` with `retryAt`.\n\nReturns `404` (`data.resource` = `invitation`) if the invitation does not exist or you’re not a member of its workspace. If your role lacks permission, the API returns `403`. Check `data.reasons`.",
+        "summary": "Replace and resend a pending or expired invitation",
+        "description": "Cancels a pending or expired invitation and sends a new one from you with the same access. The new invitation expires after 30 days. Use its ID and link. The old link no longer works. Replacing an expired workspace invitation notifies Owners.\n\n### Required permissions\n\n**Workspace invitations**\n\nRequires `can_manage_members` on the invitation’s workspace (capability `manageMembers`). You also need `can_share` on each selected brain. Refuses with `TEAM_WORKSPACE_REQUIRED`. You must be able to view and share each selected brain.\n\n**Document invitations**\n\nRequires `can_discover` on the workspace and `can_share` on the document. Inaccessible documents return `404`. Missing share permissions return `403`. Read-only workspaces return `403` until an Owner subscribes.\n\n**Brain invitations**\n\nRequires can_invite_brain_guests on the workspace and can_share on the brain.\n\n**All types**\n\nUnknown invitations return `404`. `INVITATION_UNUSABLE` means the invitation is no longer pending or a selected brain is unavailable. Each workspace can resend up to 10 invitations per hour to one address. You can resend up to 100 per hour across workspaces. Exceeding either limit returns `INVITATION_LIMIT` with `retryAt`.\n\nReturns `404` (`data.resource` = `invitation`) if the invitation does not exist or you’re not a member of its workspace. If your role lacks permission, the API returns `403`. Check `data.reasons`.",
         "tags": ["invitations"],
         "parameters": [
           {
@@ -40588,7 +40151,81 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/WorkspacesInvitationsResendAndUpdateForbiddenResponse"
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorBody"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "enum": [
+                                "FORBIDDEN",
+                                "ACCOUNT_DEACTIVATED",
+                                "COMPANY_DOMAIN_GUEST_BLOCKED"
+                              ],
+                              "x-enumDescriptions": {
+                                "FORBIDDEN": "You don’t have permission to perform this operation.",
+                                "ACCOUNT_DEACTIVATED": "This account was deleted. Reactivate it or sign out. The `openknowledge-auth-error` header is `account_deactivated`. Retrying the same request does not help.",
+                                "COMPANY_DOMAIN_GUEST_BLOCKED": "This email matches a company domain. Invite the person as a paid Team member. Retrying the same request does not help."
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
+                    },
+                    {
+                      "$ref": "#/components/schemas/DocumentShareOnly"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRole"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorBody"
+                        },
+                        {
+                          "not": {
+                            "required": ["code"],
+                            "properties": {
+                              "code": {
+                                "enum": [
+                                  "FORBIDDEN",
+                                  "ACCOUNT_DEACTIVATED",
+                                  "COMPANY_DOMAIN_GUEST_BLOCKED",
+                                  "DOCUMENT_SHARE_ONLY",
+                                  "INSUFFICIENT_ROLE"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge when the credential has insufficient scope.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "openknowledge-auth-error": {
+                "$ref": "#/components/headers/OpenknowledgeAuthError"
+              }
+            }
           },
           "404": {
             "$ref": "#/components/responses/WorkspacesInvitationsNotFound"
@@ -40759,8 +40396,9 @@
             },
             "text": "**Workspace invitations**\n\nRequires `can_manage_members` on the invitation’s workspace (capability `manageMembers`). You also need `can_share` on each selected brain. Refuses with `TEAM_WORKSPACE_REQUIRED`. You must be able to view and share each selected brain.\n\n**Document invitations**\n\nRequires `can_discover` on the workspace and `can_share` on the document. Inaccessible documents return `404`. Missing share permissions return `403`. Read-only workspaces return `403` until an Owner subscribes.\n\n**Brain invitations**\n\nRequires can_invite_brain_guests on the workspace and can_share on the brain.\n\n**All types**\n\nUnknown invitations return `404`. `INVITATION_UNUSABLE` means the invitation is no longer pending or a selected brain is unavailable. Each workspace can resend up to 10 invitations per hour to one address. You can resend up to 100 per hour across workspaces. Exceeding either limit returns `INVITATION_LIMIT` with `retryAt`."
           },
+          "idempotent": true,
           "mcp": {
-            "summary": "Email an invitation again and renew expiry; you become sender. Renewing an expired workspace invitation notifies other Owners. Workspace acceptance can charge a seat on a per-seat subscription, except during trial or when already paid this period. Workspace links stay; document links replace old ones. On INVITATION_LIMIT report retryAt; for another conflict check list."
+            "summary": "Cancel the old invitation and email a new one from you with the same access. Use its new ID and link. Replacing an expired workspace invitation notifies other Owners. Workspace acceptance can charge a seat on a per-seat subscription, except during trial or when already paid this period. On INVITATION_LIMIT report retryAt."
           }
         }
       }
@@ -45029,7 +44667,7 @@
       "post": {
         "operationId": "brains_transfer",
         "summary": "Transfer a brain to another workspace",
-        "description": "Moves the brain, files and site to another workspace, keeping its ID; old aliases stop working. Requires the matching `preview` from `brains_previewTransfer`. Only destination members keep roles. Workspace-wide shares close, pending Guest invitations cancel and pending workspace invitations drop this brain. Moving back does not restore access.\n\n### Required permissions\n\nRequires `can_delete` on the brain (Owners only), `can_discover` on its workspace and `can_create_brains` on the target workspace.\n\nRefusals name their cause: `PREVIEW_CHANGED`, `ALIAS_TAKEN`, `PLAN_LIMIT`, `WORKSPACE_READ_ONLY` or `SAME_WORKSPACE`. For `BILLING_UNAVAILABLE`, follow `Retry-After`. A pending access change returns `503` (`MEMBERSHIP_PENDING`). Follow `Retry-After`. `BRAIN_ACCESS_BLOCKED` requires resolving an earlier access error first. If access changes during the request, review the latest access before retrying (`412`).\n\nReturns `404` (`data.resource` = `workspace`) if the target workspace does not exist or you’re not a member. If your role lacks permission, the API returns `403`. Check `data.reasons`.",
+        "description": "Moves the brain, files and site to another workspace, keeping its ID; old aliases stop working. Requires the matching `preview` from `brains_previewTransfer`. Only destination members keep roles. Workspace-wide shares close and all pending Guest and workspace invitations that include this brain are canceled. Moving back does not restore access.\n\n### Required permissions\n\nRequires `can_delete` on the brain (Owners only), `can_discover` on its workspace and `can_create_brains` on the target workspace.\n\nRefusals name their cause: `PREVIEW_CHANGED`, `ALIAS_TAKEN`, `PLAN_LIMIT`, `WORKSPACE_READ_ONLY` or `SAME_WORKSPACE`. For `BILLING_UNAVAILABLE`, follow `Retry-After`. A pending access change returns `503` (`MEMBERSHIP_PENDING`). Follow `Retry-After`. `BRAIN_ACCESS_BLOCKED` requires resolving an earlier access error first. If access changes during the request, review the latest access before retrying (`412`).\n\nReturns `404` (`data.resource` = `workspace`) if the target workspace does not exist or you’re not a member. If your role lacks permission, the API returns `403`. Check `data.reasons`.",
         "tags": ["brains"],
         "parameters": [
           {
@@ -45270,7 +44908,7 @@
             "text": "Requires `can_delete` on the brain (Owners only), `can_discover` on its workspace and `can_create_brains` on the target workspace.\n\nRefusals name their cause: `PREVIEW_CHANGED`, `ALIAS_TAKEN`, `PLAN_LIMIT`, `WORKSPACE_READ_ONLY` or `SAME_WORKSPACE`. For `BILLING_UNAVAILABLE`, follow `Retry-After`. A pending access change returns `503` (`MEMBERSHIP_PENDING`). Follow `Retry-After`. `BRAIN_ACCESS_BLOCKED` requires resolving an earlier access error first. If access changes during the request, review the latest access before retrying (`412`)."
           },
           "mcp": {
-            "summary": "Move; ID stays, old aliases break. Match preview_transfer destination and audience. You stay Owner; only destination members keep roles; they and Guests with accepted document invites keep direct shares. Workspace-wide shares close, pending Guest invitations cancel, pending workspace invitations lose this brain, even with empty affected. No invitations sent. No undo: moving back restores none.",
+            "summary": "Move; ID stays, old aliases break. Match preview_transfer destination and audience. You stay Owner; only destination members keep roles; they and Guests with accepted document invites keep direct shares. Workspace-wide shares close and pending Guest and workspace invitations that include this brain are canceled, even with empty affected. No invitations sent. No undo: moving back restores none.",
             "retired": ["operationId"]
           }
         }
@@ -45280,7 +44918,7 @@
       "get": {
         "operationId": "brains_previewTransfer",
         "summary": "Preview brain transfer access changes",
-        "description": "Previews access changes without moving the brain and returns a `preview` token for `brains_transfer`. Review guestImpacts for each Guest. Only destination workspace members keep brain roles; workspace-wide document shares close, pending Guest invitations cancel, and pending workspace invitations lose this brain.\n\n### Required permissions\n\nLike `brains_transfer`, requires `can_delete` on the brain (Owners only), `can_discover` on its workspace and `can_create_brains` on the target workspace.\n\nReturns `404` (`data.resource` = `workspace`) if the target workspace does not exist or you’re not a member. If your role lacks permission, the API returns `403`. Check `data.reasons`.",
+        "description": "Previews access changes without moving the brain and returns a `preview` token for `brains_transfer`. Review guestImpacts for each Guest. Only destination workspace members keep brain roles; workspace-wide document shares close and all pending Guest and workspace invitations that include this brain are canceled.\n\n### Required permissions\n\nLike `brains_transfer`, requires `can_delete` on the brain (Owners only), `can_discover` on its workspace and `can_create_brains` on the target workspace.\n\nReturns `404` (`data.resource` = `workspace`) if the target workspace does not exist or you’re not a member. If your role lacks permission, the API returns `403`. Check `data.reasons`.",
         "tags": ["brains"],
         "parameters": [
           {
@@ -45456,7 +45094,7 @@
             "text": "Like `brains_transfer`, requires `can_delete` on the brain (Owners only), `can_discover` on its workspace and `can_create_brains` on the target workspace."
           },
           "mcp": {
-            "summary": "Preview without moving the brain. Match preview to transfer destination and audience. Moving can end access. Even with empty affected, transfer closes workspace-wide document shares, cancels pending Guest invitations and removes this brain from pending workspace invitations. The preview checks changed access, not human approval."
+            "summary": "Preview without moving the brain. Match preview to transfer destination and audience. Moving can end access. Even with empty affected, transfer closes workspace-wide document shares, cancels all pending Guest and workspace invitations that include this brain. The preview checks changed access, not human approval."
           }
         }
       }

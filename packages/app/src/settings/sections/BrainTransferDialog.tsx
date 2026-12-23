@@ -725,7 +725,10 @@ function TransferGuests({ guests }: { guests: TransferPreview['guestImpacts'] })
         </ul>
       )}
       <p className="text-sm text-muted-foreground">
-        <Trans>Pending guest invitations will be canceled.</Trans>
+        <Trans>
+          Transferring this brain cancels pending guest and workspace invitations that include it,
+          even if they also cover other brains.
+        </Trans>
       </p>
     </>
   );

@@ -1608,6 +1608,11 @@ describe('sharing from the dialog', () => {
   });
 
   test('after a not-emailed invitation is cancelled, a new invitation to the same person whose email went offers no old link', async () => {
+    render(
+      <I18nProvider i18n={i18n}>
+        <BaseToaster />
+      </I18nProvider>,
+    );
     let sends = 0;
     await renderShare(
       fakeShareApi({
@@ -1626,12 +1631,17 @@ describe('sharing from the dialog', () => {
     await userEvent.type(field, 'lee@northwind.com{Enter}');
     await userEvent.click(within(dialog).getByTestId('share-send'));
     await within(dialog).findByRole('button', { name: 'Copy link for lee@northwind.com' });
+    const copyLink = page
+      .getByRole('region', { name: 'Notifications' })
+      .getByRole('button', { name: 'Copy link' });
+    await expect.element(copyLink).toBeVisible();
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'lee@northwind.com: Viewer' }),
     );
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Cancel invitation' }));
     await confirmIn('Cancel the invitation for lee@northwind.com?', 'Cancel invitation');
     await waitFor(() => expect(within(dialog).queryByText('lee@northwind.com')).toBeNull());
+    await expect.element(copyLink).not.toBeInTheDocument();
     await userEvent.type(field, 'lee@northwind.com{Enter}');
     await userEvent.click(within(dialog).getByTestId('share-send'));
     await waitFor(() => expect(titles('success')).toContain('Invite sent to lee@northwind.com'));
@@ -1793,6 +1803,23 @@ describe('sharing from the dialog', () => {
     expect(within(dialog).getByText('dana@example.test')).toBeTruthy();
     expect(notices('success')).toEqual([]);
     expect(accessWrites()).toEqual([]);
+  });
+
+  test('an email invite refused because someone else already invited the person says so', async () => {
+    const fake = ownerWithMembers();
+    await renderShare(fake);
+    const dialog = await openDialog();
+    await within(dialog).findByText('Sarah');
+    fake.refuseNextWrite(publicApiError(409, 'ALREADY_INVITED', 'Already invited'));
+    await userEvent.type(
+      within(dialog).getByRole('combobox', { name: ADD_PEOPLE }),
+      'lee@northwind.com{Enter}',
+    );
+    await userEvent.click(within(dialog).getByTestId('share-send'));
+    await waitFor(() =>
+      expect(within(dialog).getByRole('alert').textContent).toBe('Already invited.'),
+    );
+    expect(notices('success')).toEqual([]);
   });
 
   test('adding a viewer succeeds once when general access changed elsewhere', async () => {

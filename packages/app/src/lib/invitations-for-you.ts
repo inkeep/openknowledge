@@ -8,6 +8,11 @@ type ReceivedInvitation = PublicApiOutputs['me']['invitations']['list']['items']
 
 export type InvitationForYou = Extract<ReceivedInvitation, { readonly kind: 'workspace' }>;
 
+export function inviterLabel({ name, email }: InvitationForYou['invitedBy']): string {
+  if (!email) return name;
+  return name && !name.normalize('NFKC').includes('@') ? `${name} (${email})` : email;
+}
+
 type DocumentInvitationForYou = Extract<ReceivedInvitation, { readonly kind: 'document' }>;
 
 export type FileInvitationForYou = DocumentInvitationForYou & {

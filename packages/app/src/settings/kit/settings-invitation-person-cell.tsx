@@ -1,6 +1,4 @@
 import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
-import { INVITATION_LIFETIME_DAYS } from '@inkeep/openknowledge-core/public-api-values';
-import { plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { PendingPersonAvatar } from '@/components/PersonRow';
@@ -19,10 +17,6 @@ export interface InvitedPerson {
   readonly image: string | null;
 }
 
-const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
-const DAY_MS = 24 * HOUR_MS;
-
 interface InvitationPersonProps {
   readonly invitation: Pick<WorkspaceInvitation, 'email' | 'status' | 'createdAt' | 'expiresAt'>;
   readonly person: InvitedPerson | undefined;
@@ -39,30 +33,14 @@ function useInvitationPresentation({ invitation, person, name, now }: Invitation
       day: 'numeric',
       year: new Date(at).getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric',
     }).format(at);
-  const resentWhen = (at: number) => {
-    const elapsed = now - at;
-    if (elapsed < MINUTE_MS) return t`just now`;
-    if (elapsed < HOUR_MS) {
-      const mins = Math.floor(elapsed / MINUTE_MS);
-      return t`${plural(mins, { one: '# min ago', other: '# min ago' })}`;
-    }
-    if (new Date(at).toDateString() === new Date(now).toDateString()) {
-      const time = new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(at);
-      return t`today at ${time}`;
-    }
-    return day(at);
-  };
   const createdAtMs = toDate(invitation.createdAt)?.getTime() ?? Number.NaN;
   const expiresAtMs = toDate(invitation.expiresAt)?.getTime() ?? Number.NaN;
-  const resentAtMs = expiresAtMs - INVITATION_LIFETIME_DAYS * DAY_MS;
   const expired = invitation.status === 'expired';
   const invited = day(createdAtMs);
-  const resent = resentWhen(resentAtMs);
   const ends = day(expiresAtMs);
-  const dates = [
-    resentAtMs > createdAtMs ? t`Resent ${resent}` : t`Invited ${invited}`,
-    expired ? t`Expired ${ends}` : t`Expires ${ends}`,
-  ].join(' · ');
+  const dates = [t`Invited ${invited}`, expired ? t`Expired ${ends}` : t`Expires ${ends}`].join(
+    ' · ',
+  );
   const email = hasDistinctPersonDetail(name, invitation.email) ? invitation.email : null;
   const avatar =
     person === undefined ? (

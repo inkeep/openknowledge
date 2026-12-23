@@ -49,7 +49,6 @@ import {
 } from './WorkspaceMembersSection';
 
 const SWITCH_LABEL = 'Let members add other members';
-const DAY_MS = 86_400_000;
 const NOV_9_3PM = new Date(2026, 10, 9, 15).getTime();
 
 const ACME: SettingsApiWorkspaceSeed = {
@@ -833,13 +832,11 @@ describe('WorkspaceMembersSection: the members list', () => {
     expect(rows.join('\n')).not.toContain('joined@acme.test');
   });
 
-  test('an invite row says when it was sent, when it was last resent and when it expires', async () => {
+  test('an invite row says when it was sent and when it expires', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'], now: NOV_9_3PM });
     onTestFinished(() => {
       vi.useRealTimers();
     });
-    const now = NOV_9_3PM;
-    const resentAt = (at: number) => new Date(at + 30 * DAY_MS).toISOString();
     const invite = (email: string, createdAt: string, expiresAt: string, expired = false) => ({
       kind: 'workspace' as const,
       id: `inv_${email}`,
@@ -854,49 +851,20 @@ describe('WorkspaceMembersSection: the members list', () => {
       ...ACME,
       memberSentInvitationIds: [],
       invitations: [
-        invite(
-          'fresh@acme.test',
-          '2026-11-03T12:00:00.000Z',
-          resentAt(Date.parse('2026-11-03T12:00:00.000Z')),
-        ),
-        invite('seconds@acme.test', new Date(now - 10_000).toISOString(), resentAt(now - 5_000)),
-        invite('minutes@acme.test', '2026-11-03T12:00:00.000Z', resentAt(now - 2 * 60_000)),
-        invite('today@acme.test', '2026-11-02T12:00:00.000Z', resentAt(now - 2 * 3_600_000)),
-        invite('days@acme.test', '2026-11-01T12:00:00.000Z', resentAt(now - 4 * DAY_MS)),
+        invite('fresh@acme.test', '2026-11-03T12:00:00.000Z', '2026-12-03T12:00:00.000Z'),
         invite('older-lifetime@acme.test', '2026-10-31T12:00:00.000Z', '2026-11-14T12:00:00.000Z'),
         invite('lapsed@acme.test', '2025-12-20T12:00:00.000Z', '2026-01-19T12:00:00.000Z', true),
-        invite(
-          'lapsed-resent@acme.test',
-          '2026-10-01T12:00:00.000Z',
-          resentAt(Date.parse('2026-10-05T12:00:00.000Z')),
-          true,
-        ),
       ],
     });
 
     await screen.findByRole('table', { name: 'Members' });
     const detail = (email: string) => {
       const text = memberRow(email).textContent ?? '';
-      return text.slice(text.search(/(Invited|Resent) /));
+      return text.slice(text.search(/Invited /));
     };
     expect(detail('fresh@acme.test')).toMatch(/^Invited Nov 3 · Expires Dec 3/);
-    expect(memberRow('fresh@acme.test').textContent).not.toContain('Resent');
-    expect(detail('seconds@acme.test')).toMatch(/^Resent just now · Expires Dec 9/);
-    expect(detail('minutes@acme.test')).toMatch(/^Resent 2 min ago · Expires Dec 9/);
-    expect(detail('today@acme.test')).toMatch(
-      /^Resent today at \d{1,2}:\d{2}\s?[AP]M · Expires Dec 9/,
-    );
-    expect(detail('days@acme.test')).toMatch(/^Resent Nov 5 · Expires Dec 5/);
     expect(detail('older-lifetime@acme.test')).toMatch(/^Invited Oct 31 · Expires Nov 14/);
     expect(detail('lapsed@acme.test')).toMatch(/^Invited Dec 20, 2025 · Expired Jan 19/);
-    expect(detail('lapsed-resent@acme.test')).toMatch(/^Resent Oct 5 · Expired Nov 4/);
-    for (const email of [
-      'minutes@acme.test',
-      'today@acme.test',
-      'days@acme.test',
-      'lapsed-resent@acme.test',
-    ])
-      expect(memberRow(email).textContent).not.toContain('Invited ');
   });
 
   test('search narrows members and invites by name or email together', async () => {
@@ -1525,7 +1493,7 @@ describe('WorkspaceMembersSection: inviting someone', () => {
     );
   });
 
-  test('a new invite shows no resend, and resending it seconds later shows it was just resent', async () => {
+  test('resending a new invitation leaves a single pending row with a new link', async () => {
     const h = mountMembers();
     await screen.findByRole('table', { name: 'Members' });
 
@@ -1540,17 +1508,18 @@ describe('WorkspaceMembersSection: inviting someone', () => {
       expect(screen.queryByRole('dialog', { name: 'Invite people to Acme' })).toBeNull(),
     );
     await vi.waitFor(() => expect(memberRow('sam@acme.test').textContent).toContain('Invited '));
-    expect(memberRow('sam@acme.test').textContent).not.toContain('Resent');
 
     await openRowAction(h, 'sam@acme.test', 'Resend invite');
 
     expect(
       await screen.findByRole('dialog', { name: 'Invite resent to sam@acme.test' }),
     ).toBeTruthy();
+    const written = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    onTestFinished(() => written.mockRestore());
+    await openRowAction(h, 'sam@acme.test', 'Copy link');
     await vi.waitFor(() =>
-      expect(memberRow('sam@acme.test').textContent).toContain('Resent just now'),
+      expect(written.mock.calls).toEqual([[`${location.origin}/invitations/inv_fake_5`]]),
     );
-    expect(memberRow('sam@acme.test').textContent).not.toContain('Invited ');
   });
 
   test('an invite or resend whose email did not send says so and offers its link to copy, instead of saying it was sent', async () => {
@@ -1584,11 +1553,13 @@ describe('WorkspaceMembersSection: inviting someone', () => {
 
     h.fake.invitationEmail = 'off';
     await openRowAction(h, 'sam@acme.test', 'Resend invite');
-    expect(
-      await screen.findByText(
-        "Invitation renewed, but the email didn't send. Copy the link to share it.",
-      ),
-    ).toBeTruthy();
+    const warning = await screen.findByRole('dialog', {
+      name: "Invitation renewed, but the email didn't send. Copy the link to share it.",
+    });
+    await h.user.click(within(warning).getByRole('button', { name: 'Copy link' }));
+    await vi.waitFor(() =>
+      expect(written).toHaveBeenLastCalledWith('https://cloud.test/invitations/inv_fake_5'),
+    );
     expect(screen.queryByRole('dialog', { name: 'Invite resent to sam@acme.test' })).toBeNull();
   });
 
@@ -1855,12 +1826,59 @@ describe('WorkspaceMembersSection: inviting with a role', () => {
 });
 
 describe("WorkspaceMembersSection: a pending invitation's menu", () => {
-  test('resending sends that invite again, confirms it, and the row then says it was just resent', async () => {
+  test('a second resend dismisses the failed delivery notice with the previous link', async () => {
     const h = mountMembers();
-    await screen.findByRole('table', { name: 'Members' });
-    expect(memberRow('lee@acme.test').textContent).not.toContain('Resent');
+    h.fake.invitationEmail = 'failed';
+    await openRowAction(h, 'lee@acme.test', 'Resend invite');
+    const previousLink = await screen.findByRole('button', { name: 'Copy link' });
+
+    h.fake.invitationEmail = 'sent';
+    await openRowAction(h, 'lee@acme.test', 'Resend invite');
+    await screen.findByRole('dialog', { name: 'Invite resent to lee@acme.test' });
+    await vi.waitFor(() => expect(previousLink).not.toBeInTheDocument());
+  });
+
+  test('a pending resend disables only the old invitation’s actions until the new link arrives', async () => {
+    const h = mountMembers();
+    const actions = await screen.findByRole('button', { name: 'More actions for lee@acme.test' });
+    const delivery = h.fake.hold('workspaces.invitations.resend', { phase: 'answer' });
+    onTestFinished(() => delivery.release());
 
     await openRowAction(h, 'lee@acme.test', 'Resend invite');
+    await delivery.reached;
+    await vi.waitFor(() => expect(actions).toBeDisabled());
+    expect(screen.getByRole('button', { name: 'More actions for kai@acme.test' })).toBeEnabled();
+    delivery.release();
+    await vi.waitFor(() => expect(actions).not.toBeInTheDocument());
+    expect(
+      await screen.findByRole('button', { name: 'More actions for lee@acme.test' }),
+    ).toBeEnabled();
+  });
+
+  test('canceling from the menu keeps keyboard focus in the confirmation', async () => {
+    const h = mountMembers();
+    await openRowAction(h, 'lee@acme.test', 'Cancel invitation');
+    const confirmation = await screen.findByRole('alertdialog');
+    await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+    expect(confirmation.contains(document.activeElement)).toBe(true);
+  });
+
+  test('a resend removes the previous invitation before the replacement list arrives', async () => {
+    const h = mountMembers();
+    await screen.findByRole('table', { name: 'Members' });
+    const reread = h.fake.hold('workspaces.invitations.list', { phase: 'request' });
+    onTestFinished(() => reread.release());
+
+    screen.getByRole('button', { name: 'More actions for lee@acme.test' }).focus();
+    await h.user.keyboard('{Enter}');
+    await vi.waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: 'Copy link' })).toHaveFocus(),
+    );
+    await h.user.keyboard('{ArrowDown}');
+    await vi.waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: 'Resend invite' })).toHaveFocus(),
+    );
+    await h.user.keyboard('{Enter}');
 
     expect(
       await screen.findByRole('dialog', { name: 'Invite resent to lee@acme.test' }),
@@ -1868,10 +1886,14 @@ describe("WorkspaceMembersSection: a pending invitation's menu", () => {
     expect(
       requestsFor(h.fake, 'workspaces.invitations.resend').map((r) => r.params.invitationId),
     ).toEqual(['inv_from_owner']);
+    await reread.reached;
+    expect(shownRows().some((row) => row.includes('lee@acme.test'))).toBe(false);
     await vi.waitFor(() =>
-      expect(memberRow('lee@acme.test').textContent).toContain('Resent just now'),
+      expect(screen.getByRole('searchbox', { name: 'Find a member' })).toHaveFocus(),
     );
-    expect(memberRow('lee@acme.test').textContent).not.toContain('Invited ');
+    reread.release();
+    await screen.findByRole('button', { name: 'More actions for lee@acme.test' });
+    expect(memberRow('lee@acme.test').textContent).toContain('Invited ');
   });
 
   test('an unfamiliar resend reply leaves delivery unconfirmed without offering a link or retrying', async () => {
@@ -1882,7 +1904,7 @@ describe("WorkspaceMembersSection: a pending invitation's menu", () => {
     await openRowAction(h, 'lee@acme.test', 'Resend invite');
 
     const warning = await screen.findByRole('dialog', {
-      name: "It isn't clear whether the invite to lee@acme.test was resent. Its row shows when it was last resent.",
+      name: "It isn't clear whether the invite to lee@acme.test was resent.",
     });
     expect(within(warning).queryByRole('button', { name: 'Copy link' })).toBeNull();
     expect(requestsFor(h.fake, 'workspaces.invitations.resend')).toHaveLength(1);

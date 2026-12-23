@@ -23,6 +23,7 @@ import type { z } from 'zod';
 import { shellBrainPath } from '@/lib/cloud-brain-path';
 import type { KnownWorkspace as WorkspaceEntry } from '@/lib/data/settings-reads';
 import { classifyInvitationEmail, type InvitationEmail } from '@/lib/invitation-email-state';
+import { clearInvitationLinkToast } from '@/lib/invitation-email-toast';
 import { answeredUnknownServerFault } from '@/lib/public-api-failure';
 import { classifyActionFailure } from './action-failure';
 import {
@@ -357,6 +358,7 @@ export const invitationResend: WorkspaceActionDefinition<
     });
     return resent.kind === 'unknown' ? { kind: 'unknown' } : classifyInvitationEmail(resent);
   },
+  storeLanded: unlistSentInvitation,
 };
 
 type ListedPages<TList extends { readonly items: readonly unknown[] }> = Awaited<
@@ -378,6 +380,15 @@ function unlistInvitation<TList extends { readonly items: readonly InvitationLis
   }));
 }
 
+async function unlistSentInvitation(
+  client: QueryClient,
+  scope: WorkspaceScope,
+  { invitationId }: SentInvitationTarget,
+): Promise<void> {
+  clearInvitationLinkToast(invitationId);
+  for (const list of invitationLists(scope)) await list.unlist(client, invitationId);
+}
+
 export const invitationRevocation: WorkspaceActionDefinition<
   SentInvitationTarget,
   'workspaces.invitations.delete'
@@ -389,9 +400,7 @@ export const invitationRevocation: WorkspaceActionDefinition<
       workspaceId: scope.workspaceId,
       invitationId,
     }),
-  storeLanded: async (client, scope, { invitationId }) => {
-    for (const list of invitationLists(scope)) await list.unlist(client, invitationId);
-  },
+  storeLanded: unlistSentInvitation,
 };
 
 export interface MemberTarget {

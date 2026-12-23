@@ -137,6 +137,8 @@ function useFailureMessage(): (failure: ShareActionFailure, tryAgain: string) =>
         return t`Access to this page can't change until we fix a problem with its brain.`;
       case 'already-member':
         return t`This person is already a member of this workspace and can't be invited by email. Try again once the member list loads.`;
+      case 'already-invited':
+        return t`Already invited.`;
       case 'known-guest':
         return tryAgain;
       case 'client-outdated':
@@ -270,14 +272,8 @@ function ShareDialogViews({
     ];
     const notEmailed = delivery.invited.flatMap((recipient, index) => {
       const result = emailResults[index];
-      return result?.status === 'fulfilled' && result.value.delivery.kind !== 'sent'
-        ? [
-            {
-              recipient,
-              invitationId: result.value.invitationId,
-              delivery: result.value.delivery,
-            },
-          ]
+      return result?.status === 'fulfilled' && result.value.kind !== 'sent'
+        ? [{ recipient, delivery: result.value }]
         : [];
     });
     if (notEmailed.length > 0)
@@ -285,8 +281,8 @@ function ShareDialogViews({
         (current) =>
           new Map([
             ...current,
-            ...notEmailed.flatMap(({ invitationId, delivery }) =>
-              invitationId === null ? [] : [[invitationId, delivery] as const],
+            ...notEmailed.flatMap(({ delivery }) =>
+              delivery.invitationId === null ? [] : [[delivery.invitationId, delivery] as const],
             ),
           ]),
       );

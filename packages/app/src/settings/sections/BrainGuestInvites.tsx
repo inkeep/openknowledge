@@ -24,7 +24,6 @@ import {
   type GuestRole,
   inviteBrainGuest,
   type PendingBrainInvitation,
-  updateBrainInvitation,
 } from '@/lib/data/brain-actions';
 import { workspaceSettingsAccess } from '@/lib/data/settings-access';
 import type { SettingsLayerScope } from '@/lib/data/settings-keys';
@@ -161,34 +160,22 @@ function PendingGuest({
   afterCancel,
 }: GuestScope & { invite: PendingBrainInvitation; afterCancel: () => void }) {
   const { t } = useLingui();
-  const update = useMutation(brainActionOptions(host, updateBrainInvitation, scope));
+  const roleName = useBrainRoleLabel();
   const cancel = useMutation(brainActionOptions(host, cancelBrainInvitation, scope));
-  const busy = update.isPending || cancel.isPending;
   const { id, email, role } = invite;
-  const error = update.error ?? cancel.error;
   return (
     <TableRow noHover>
       <TableCell>
         {renderEntityName(email)}
-        {error && (
+        {cancel.error && (
           <p role="alert" className="text-sm whitespace-normal">
-            <GuestFailure error={error} />
+            <GuestFailure error={cancel.error} />
           </p>
         )}
       </TableCell>
       <TableCell>
         {role === 'viewer' || role === 'editor' ? (
-          <GuestRoleSelect
-            label={t`Role for ${email}`}
-            value={
-              update.isPending ? update.variables.role : role === 'editor' ? 'editor' : 'viewer'
-            }
-            disabled={busy}
-            onChange={(next) => {
-              cancel.reset();
-              update.mutate({ invitationId: id, role: next });
-            }}
-          />
+          roleName(role)
         ) : (
           <span>
             <Trans>Unknown role</Trans>
@@ -199,12 +186,9 @@ function PendingGuest({
         <Button
           variant="ghost"
           size="sm"
-          disabled={busy}
+          disabled={cancel.isPending}
           aria-label={t`Cancel invitation for ${email}`}
-          onClick={() => {
-            update.reset();
-            cancel.mutate(id, { onSuccess: afterCancel });
-          }}
+          onClick={() => cancel.mutate(id, { onSuccess: afterCancel })}
         >
           <Trans>Cancel invitation</Trans>
         </Button>

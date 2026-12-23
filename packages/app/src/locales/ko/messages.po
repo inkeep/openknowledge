@@ -932,8 +932,11 @@ msgstr "{invitedEmail}님이 {workspace}에 초대되었습니다. 초대를 수
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "{inviter}님이 {invitedEmail}님을 {workspace}에 초대했습니다. 초대를 수락하려면 해당 계정으로 전환하세요."
 
-msgid "{inviter} invited you as a guest {role} in {workspace}."
-msgstr "{inviter} 님이 {workspace}에 {role} 역할의 게스트로 초대했습니다."
+msgid "{inviter} invited you to {brain} as a viewer."
+msgstr "{inviter}님이 {brain}에 뷰어로 초대했습니다."
+
+msgid "{inviter} invited you to {brain} as an editor."
+msgstr "{inviter}님이 {brain}에 편집자로 초대했습니다."
 
 msgid "{inviter} invited you to join {workspace}."
 msgstr "{inviter}님이 {workspace}에 초대했습니다."
@@ -1105,9 +1108,6 @@ msgstr "{lostName}에서는 더 이상 이 브레인을 받을 수 없습니다.
 
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "{server} MCP 서버의 {mcpTool}"
-
-msgid "{mins, plural, one {# min ago} other {# min ago}}"
-msgstr "{mins, plural, other {#분 전}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName} (찾을 수 없음)"
@@ -3773,6 +3773,9 @@ msgstr "연결을 확인한 후 다시 시도하세요."
 
 msgid "Check your email"
 msgstr "이메일을 확인하세요"
+
+msgid "Check your email for a newer invitation. If you don't have one, ask the person who invited you."
+msgstr "이메일로 더 최근에 받은 초대가 있는지 확인하세요. 없다면 초대한 사람에게 문의하세요."
 
 msgid "Check your workspaces"
 msgstr "워크스페이스 확인"
@@ -8380,8 +8383,8 @@ msgstr "변경 사항이 저장되었는지 확실하지 않습니다. 다시 �
 msgid "It isn't clear whether the invitation for {email} was canceled. Reload the page to check."
 msgstr "{email}에게 보낸 초대가 취소되었는지 확실하지 않습니다. 페이지를 새로고침하여 확인하세요."
 
-msgid "It isn't clear whether the invite to {email} was resent. Its row shows when it was last resent."
-msgstr "{email}님에게 초대가 다시 전송되었는지 확실하지 않습니다. 해당 행에 마지막으로 다시 보낸 시간이 표시됩니다."
+msgid "It isn't clear whether the invite to {email} was resent."
+msgstr "{email}님에게 초대가 다시 전송되었는지 확실하지 않습니다."
 
 msgid "It isn't clear whether the invite to {email} was sent. Send it again: if it went through, it shows as already invited."
 msgstr "{email}님에게 초대가 전송되었는지 확실하지 않습니다. 다시 보내세요. 이미 전송되었다면 이미 초대됨으로 표시됩니다."
@@ -8564,9 +8567,6 @@ msgstr "이 브라우저에서만 검색 필드로 이동합니다"
 
 msgid "Jump to the search field, on this device"
 msgstr "이 기기에서 검색 필드로 이동합니다"
-
-msgid "just now"
-msgstr "방금"
 
 msgid "Keep {plan}"
 msgstr "{plan} 유지"
@@ -12907,9 +12907,6 @@ msgstr "날지 못하는 새의 멸종 연구"
 msgid "Resend invite"
 msgstr "초대 다시 보내기"
 
-msgid "Resent {resent}"
-msgstr "{resent} 다시 보냄"
-
 msgid "Reset"
 msgstr "초기화"
 
@@ -13161,9 +13158,6 @@ msgstr "보고서 검토"
 
 msgid "Role"
 msgstr "역할"
-
-msgid "Role for {email}"
-msgstr "{email}의 역할"
 
 msgid "Role for {name}"
 msgstr "{name}의 역할"
@@ -17370,9 +17364,6 @@ msgstr "다른 설정을 사용하려면 워크스페이스에 여유가 생겼�
 msgid "Today"
 msgstr "오늘"
 
-msgid "today at {time}"
-msgstr "오늘 {time}"
-
 msgid "Toggle a bullet list."
 msgstr "글머리 기호 목록을 전환합니다."
 
@@ -17529,6 +17520,9 @@ msgstr "다른 워크스페이스로 이전"
 
 msgid "Transferring"
 msgstr "이전 중"
+
+msgid "Transferring this brain cancels pending guest and workspace invitations that include it, even if they also cover other brains."
+msgstr "이 브레인을 이전하면 이 브레인이 포함된 대기 중인 게스트 초대와 워크스페이스 초대가 취소됩니다. 다른 브레인도 포함된 초대 역시 전부 취소됩니다."
 
 msgid "Trash"
 msgstr "휴지통"
@@ -19445,12 +19439,6 @@ msgstr "구독이 오늘 종료되며 갱신되지 않습니다. 환불은 <0>Se
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "텍스트는 이 기기의 복구 사본에 보관되어 있습니다."
-
-msgid "Your tools and agents can edit this brain."
-msgstr "내 도구와 에이전트도 이 브레인을 편집할 수 있습니다."
-
-msgid "Your tools and agents can view this brain."
-msgstr "내 도구와 에이전트도 이 브레인을 볼 수 있습니다."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "이 기기에서 작성 중인 댓글을 저장하지 못했습니다. 머무르면 댓글이 그대로 남고, 다시 시도하거나 저장하지 않고 나갈 수도 있습니다."

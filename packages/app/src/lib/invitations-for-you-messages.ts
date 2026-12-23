@@ -1,6 +1,10 @@
 import { msg, t } from '@lingui/core/macro';
 import { invitationHoldUpMessage } from '@/lib/invitation-hold-up';
-import type { FileInvitationForYou, InvitationForYou } from '@/lib/invitations-for-you';
+import {
+  type FileInvitationForYou,
+  type InvitationForYou,
+  inviterLabel,
+} from '@/lib/invitations-for-you';
 import type {
   FileInvitationOpenFailure,
   InvitationAnswerFailure,
@@ -14,7 +18,7 @@ export function invitationAnswerMessage(
   cause: InvitationAnswerFailure,
 ): ProseMessage | null {
   const name = invitation.workspaceName;
-  const inviter = invitation.invitedBy.name || t`Someone`;
+  const inviter = inviterLabel(invitation.invitedBy) || t`Someone`;
   switch (cause) {
     case 'unusable':
       return action === 'join'
@@ -103,7 +107,7 @@ export function fileInvitationOpenMessage(
   cause: FileInvitationOpenFailure,
 ): ProseMessage | null {
   const file = invitation.documentTitle;
-  const inviter = invitation.invitedBy.name || t`Someone`;
+  const inviter = inviterLabel(invitation.invitedBy) || t`Someone`;
   switch (cause) {
     case 'signed-out':
       return null;

@@ -255,9 +255,6 @@ import {
   DescriptionSchema,
   detailedInputHeaders,
   FileInvitationPreviewSchema,
-  GuestBrainRoleInput,
-  InvitationBrainChangesSchema,
-  InvitationCreationInputShape,
   InvitationForYouPageSchema,
   InvitationForYouSchema,
   InvitationIdSchema,
@@ -284,7 +281,6 @@ import {
   OpenedBrainSchema,
   PublicBrainMembershipChangeSchema,
   PAGE_PAGINATION as page,
-  SentBrainInvitationSchema,
   SentInvitationSchema,
   UserIdSchema,
   WorkspaceCompanyDomainPageSchema,
@@ -320,7 +316,6 @@ import {
   getWorkspaceTrial,
   INVITATION_RESEND_ERRORS,
   INVITATION_REVOCATION_ERRORS,
-  invitationAccessCauses,
   invitationResendPermission,
   invitationRevocationPermission,
   leaveWorkspace,
@@ -2407,7 +2402,7 @@ const getWorkspaceMember = procedure(
 
 const invitationSenderFilter = z.enum(['me']).optional().meta({
   description:
-    'Set to `me` for invitations you sent or were the last to resend or update. Any member can use this filter. Owners, Admins and people who can share the specified brain can omit it.',
+    'Set to `me` for invitations you issued, including replacements. Any member can use this filter. Owners, Admins and people who can share the specified brain can omit it.',
 });
 
 const invitationListInput = workspaceScopedListInput
@@ -2483,83 +2478,6 @@ const listInvitations = procedure(
   .input(invitationListInput)
   .output(InvitationPageSchema);
 
-const invitationUpdateTerms = {
-  workspace: {
-    kind: z.literal('workspace').meta({
-      description: 'Always `workspace`: update a workspace invitation.',
-    }),
-    role: InvitationCreationInputShape.role.unwrap().optional().meta({
-      description: 'New workspace role to grant on acceptance. Omit to keep the current offer.',
-    }),
-    brains: InvitationCreationInputShape.brains.unwrap().optional().meta({
-      description:
-        'Replaces all brain selections. Omit to keep them, send `[]` to clear them or use `brainChanges` for individual changes.',
-    }),
-    brainChanges: InvitationBrainChangesSchema.optional().meta({
-      id: 'InvitationUpdateBrainChanges',
-    }),
-  },
-  brain: {
-    kind: z.literal('brain').meta({ description: 'Update a pending brain invitation.' }),
-    role: GuestBrainRoleInput,
-  },
-  document: {
-    kind: z.literal('document').meta({
-      description: 'Always `document`: update a document invitation.',
-    }),
-    role: z.enum(['viewer']).meta({ description: 'Document role granted on acceptance.' }),
-  },
-};
-
-function refineWorkspaceInvitationUpdate(
-  input: {
-    readonly role?: unknown;
-    readonly brains?: unknown;
-    readonly brainChanges?: unknown;
-  },
-  context: z.RefinementCtx,
-) {
-  if (input.role === undefined && input.brains === undefined && input.brainChanges === undefined)
-    context.addIssue({
-      code: 'custom',
-      message: 'Provide a workspace role, brains or brainChanges',
-    });
-  if (input.brains !== undefined && input.brainChanges !== undefined)
-    context.addIssue({
-      code: 'custom',
-      path: ['brainChanges'],
-      message: 'Send brains or brainChanges, not both',
-    });
-}
-
-function invitationUpdatePermission(unknownInvitation: string) {
-  return invitationKinds(
-    workspaceAction(
-      manageMembers,
-      'You must be able to share each selected brain. A missing or unavailable brain returns `400`. A visible brain you cannot share returns `403`.',
-      { workspaceFrom: 'invitation.workspaceId', eachSelectedBrain: true },
-    ),
-    {
-      requires: fileInvitationMutation,
-      text: 'Requires `can_share` on the document. If you can’t see the document, the API returns `404`. If you can see it but can’t share it, the API returns `403`.',
-    },
-    unknownInvitation,
-  );
-}
-
-const invitationUpdateErrors = {
-  FORBIDDEN: {},
-  ...causes('COMPANY_DOMAIN_GUEST_BLOCKED'),
-  ...invitationAccessCauses,
-  SERVICE_UNAVAILABLE: {},
-  ...causes(
-    'TEAM_WORKSPACE_REQUIRED',
-    'INVITATION_UNUSABLE',
-    'MEMBER_LIMIT',
-    'CONCURRENT_OPERATION',
-  ),
-};
-
 const sentInvitationInput = z.strictObject({
   workspaceId: WorkspaceRefSchema,
   invitationId: InvitationIdSchema,
@@ -2580,7 +2498,7 @@ const getSentInvitation = procedure(
       workspaceAction(manageMembers, 'Owners and Admins can read any workspace invitation.', {
         workspaceFrom: 'invitation.workspaceId',
         senderAdmittedBecause:
-          'whoever sent an invitation, or last resent or changed it, can read it, as `workspaces_invitations_list` with `sender=me` lists it.',
+          'the person who issued an invitation can read it, as `workspaces_invitations_list` with `sender=me` lists it.',
       }),
       {
         requires: fileInvitationMutation,
@@ -2628,68 +2546,13 @@ const deleteSentInvitation = procedure(
   .input(sentInvitationInput)
   .output(SentInvitationSchema);
 
-const updateSentInvitation = procedure(
-  {
-    method: 'PATCH',
-    path: '/v1/workspaces/{workspaceId}/invitations/{invitationId}',
-    operationId: 'workspaces_invitations_update',
-    summary: 'Update a pending invitation the workspace sent',
-    description:
-      'Updates the role or brain selections offered by a pending invitation and sets you as the sender. Does not resend email or extend expiry.',
-  },
-  {
-    credentials: 'api-client',
-    permission: invitationUpdatePermission(
-      'Unknown invitations or a mismatched `kind` return `404`. An invitation that is no longer pending returns `INVITATION_UNUSABLE`.',
-    ),
-    stability: 'beta',
-    effect: 'update',
-    idempotent: true,
-    mcp: {
-      summary:
-        'Change the membership and brain access a pending workspace invitation offers on acceptance. Sends no email and does not renew expiry; resend separately. Acceptance can charge a seat on a per-seat subscription, except during trial or when already paid this period. You become the inviter; recipient and target stay the same.',
-      fixed: { kind: 'workspace' },
-      variants: [
-        {
-          op: 'update_brain',
-          fixed: { kind: 'brain' },
-          output: SentBrainInvitationSchema,
-          summary:
-            'Change the role offered by a pending brain invitation. This requires the recipient to review the new terms.',
-        },
-      ],
-    },
-  },
-)
-  .errors(invitationUpdateErrors)
-  .input(
-    z.discriminatedUnion('kind', [
-      sentInvitationInput
-        .extend(invitationUpdateTerms.workspace)
-        .superRefine(refineWorkspaceInvitationUpdate)
-        .meta({
-          id: 'SentWorkspaceInvitationUpdate',
-          description: 'Replacement terms for a pending workspace invitation.',
-        }),
-      sentInvitationInput.extend(invitationUpdateTerms.brain).meta({
-        id: 'SentBrainInvitationUpdate',
-        description: 'Replace the role offered for a brain.',
-      }),
-      sentInvitationInput.extend(invitationUpdateTerms.document).meta({
-        id: 'SentDocumentInvitationUpdate',
-        description: 'Replacement terms for a pending document invitation.',
-      }),
-    ]),
-  )
-  .output(SentInvitationSchema);
-
 const resendSentInvitation = procedure(
   {
     method: 'POST',
     path: '/v1/workspaces/{workspaceId}/invitations/{invitationId}/resend',
     operationId: 'workspaces_invitations_resend',
-    summary: 'Resend a pending invitation the workspace sent',
-    description: `Resends a pending or expired invitation email, resets expiry to ${INVITATION_LIFETIME_DAYS} days, and sets you as the sender. Workspace links stay the same; brain and document links rotate. Renewing an expired workspace invitation notifies Owners.`,
+    summary: 'Replace and resend a pending or expired invitation',
+    description: `Cancels a pending or expired invitation and sends a new one from you with the same access. The new invitation expires after ${INVITATION_LIFETIME_DAYS} days. Use its ID and link. The old link no longer works. Replacing an expired workspace invitation notifies Owners.`,
   },
   {
     credentials: 'api-client',
@@ -2698,16 +2561,14 @@ const resendSentInvitation = procedure(
     ),
     stability: 'beta',
     effect: 'action',
+    idempotent: true,
     mcp: {
       summary:
-        'Email an invitation again and renew expiry; you become sender. Renewing an expired workspace invitation notifies other Owners. Workspace acceptance can charge a seat on a per-seat subscription, except during trial or when already paid this period. Workspace links stay; document links replace old ones. On INVITATION_LIMIT report retryAt; for another conflict check list.',
+        'Cancel the old invitation and email a new one from you with the same access. Use its new ID and link. Replacing an expired workspace invitation notifies other Owners. Workspace acceptance can charge a seat on a per-seat subscription, except during trial or when already paid this period. On INVITATION_LIMIT report retryAt.',
     },
   },
 )
-  .errors({
-    ...INVITATION_RESEND_ERRORS,
-    SERVICE_UNAVAILABLE: {},
-  })
+  .errors({ ...INVITATION_RESEND_ERRORS, SERVICE_UNAVAILABLE: {} })
   .input(sentInvitationInput)
   .output(InvitationResendSchema);
 
@@ -3255,7 +3116,6 @@ const workspacesContract = {
     create: createInvitation,
     list: listInvitations,
     get: getSentInvitation,
-    update: updateSentInvitation,
     delete: deleteSentInvitation,
     resend: resendSentInvitation,
   },

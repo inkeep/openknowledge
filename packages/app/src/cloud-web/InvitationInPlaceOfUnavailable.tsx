@@ -25,7 +25,11 @@ import { routeOfBrainAddress } from '@/lib/app-route';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import type { ClassifiedAnswerFailure } from '@/lib/invitation-answer-failure';
-import type { FileInvitationForYou, InvitationForYou } from '@/lib/invitations-for-you';
+import {
+  type FileInvitationForYou,
+  type InvitationForYou,
+  inviterLabel,
+} from '@/lib/invitations-for-you';
 import {
   acceptFileInvitationForYou,
   declineInvitationForYou,
@@ -303,7 +307,7 @@ function FileInvitationScreen({
     setRound((value) => value + 1);
     setAcceptance(next);
   };
-  const inviter = invitation.invitedBy.name || t`Someone`;
+  const inviter = inviterLabel(invitation.invitedBy) || t`Someone`;
   const documentTitle = invitation.documentTitle;
 
   const open = (address: string, order: NavigationOrder) => {

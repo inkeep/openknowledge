@@ -106,6 +106,19 @@ function acceptsOf(fake: ReturnType<typeof openRefusedPage>['fake']) {
   return fake.requests.filter((request) => request.operation === 'me.invitations.accept');
 }
 
+test('the workspace switcher names the sender and email before opening a shared file', async () => {
+  renderCloudWebAt('/acme', {
+    workspaces: [ACME],
+    brains: [],
+    fileInvitationsForYou: [FILE_INVITATION],
+  });
+  await userEvent.click(await screen.findByRole('button', { name: /Switch workspace/ }));
+  const file = await screen.findByRole('menuitem', {
+    name: 'Open Q4 roadmap, shared by Ada Park (inviter@example.test)',
+  });
+  expect(file.textContent).toContain('Shared by Ada Park (inviter@example.test) · Northwind');
+});
+
 test('a refused page accepts only the invitation to the page the link names, once, and opens it without showing the unavailable page', async () => {
   const sameNamesElsewhere = {
     ...FILE_INVITATION,
@@ -283,7 +296,9 @@ test('a file invitation that can no longer be used shows the invitation error ca
   fake.failNext('me.invitations.accept', { status: 404 });
 
   await screen.findByRole('heading', { level: 1, name: 'This invitation is no longer valid' });
-  expect(screen.getByText('Ask Ada Park for a new invitation.')).toBeTruthy();
+  expect(
+    screen.getByText('Ask Ada Park (inviter@example.test) for a new invitation.'),
+  ).toBeTruthy();
   expect(unavailableHeading()).toBeNull();
   expect(router.state.location.pathname).toBe('/northwind/handbook/');
   expect(acceptsOf(fake)).toHaveLength(1);
@@ -298,7 +313,10 @@ test('a file invitation that fails to accept for another reason says why and Try
 
   await screen.findByText('OpenKnowledge is temporarily unavailable. Try again in a few minutes.');
   expect(
-    screen.getByRole('heading', { level: 1, name: 'Ada Park shared Q4 roadmap with you' }),
+    screen.getByRole('heading', {
+      level: 1,
+      name: 'Ada Park (inviter@example.test) shared Q4 roadmap with you',
+    }),
   ).toBeTruthy();
   expect(unavailableHeading()).toBeNull();
 
@@ -387,7 +405,9 @@ test.each([
     await joinRefusedWith(failure);
 
     const refusal = await screen.findByTestId('invitation-refused');
-    expect(refusal.textContent).toContain('Ask Ada Park for a new invitation.');
+    expect(refusal.textContent).toContain(
+      'Ask Ada Park (inviter@example.test) for a new invitation.',
+    );
     expect(refusal.textContent).not.toContain('contact support');
   },
 );
@@ -536,7 +556,9 @@ test('a Join the server refuses settles the card: the refusal shows and Join and
   await userEvent.click(screen.getByRole('button', { name: 'Join Northwind' }));
 
   const refusal = await screen.findByTestId('invitation-refused');
-  expect(refusal.textContent).toContain('Ask Ada Park for a new invitation.');
+  expect(refusal.textContent).toContain(
+    'Ask Ada Park (inviter@example.test) for a new invitation.',
+  );
   await settleAfterAnswer(fake, readsBefore);
   expect(screen.getAllByText(/cannot be accepted right now/)).toHaveLength(1);
   expect(screen.getAllByRole('main')).toHaveLength(1);
@@ -595,11 +617,13 @@ test('a Join refused because the invitation was answered in another tab keeps th
   await userEvent.click(screen.getByRole('button', { name: 'Join Northwind' }));
 
   const refusal = await screen.findByTestId('invitation-refused');
-  expect(refusal.textContent).toContain('Ask Ada Park for a new invitation.');
+  expect(refusal.textContent).toContain(
+    'Ask Ada Park (inviter@example.test) for a new invitation.',
+  );
   await settleAfterAnswer(fake, readsBefore);
   await screen.findByRole('heading', { level: 1, name: 'Join Northwind' });
   expect((await screen.findByTestId('invitation-refused')).textContent).toContain(
-    'Ask Ada Park for a new invitation.',
+    'Ask Ada Park (inviter@example.test) for a new invitation.',
   );
   expect(seen).toEqual([]);
 });
@@ -624,12 +648,14 @@ test('a Decline refused because the invitation was answered in another tab keeps
   await userEvent.click(within(dialog).getByRole('button', { name: 'Decline' }));
 
   const refusal = await screen.findByTestId('invitation-refused');
-  expect(refusal.textContent).toContain('Ask Ada Park for a new invitation.');
+  expect(refusal.textContent).toContain(
+    'Ask Ada Park (inviter@example.test) for a new invitation.',
+  );
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   await settleAfterAnswer(fake, readsBefore);
   await screen.findByRole('heading', { level: 1, name: 'Join Northwind' });
   expect((await screen.findByTestId('invitation-refused')).textContent).toContain(
-    'Ask Ada Park for a new invitation.',
+    'Ask Ada Park (inviter@example.test) for a new invitation.',
   );
   expect(seen).toEqual([]);
 });

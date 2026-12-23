@@ -243,12 +243,12 @@ export const REFUSAL_CAUSES = {
       id: 'AlreadyInvited',
       description: 'An invitation is already pending.',
       meaning:
-        'This address has a pending invitation to the workspace. No new invitation was sent.',
+        'This address has a pending invitation to the same workspace, brain or document. No new invitation was sent.',
     },
     {
       invitationId: InvitationIdSchema.optional().meta({
         description:
-          'ID of the invitation you can resend. Only users who can manage members receive it.',
+          'ID of the pending invitation. For a workspace invitation, only users who can manage members receive it.',
       }),
     },
   ),

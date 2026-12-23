@@ -217,7 +217,6 @@ export type SettingsApiOperation =
   | 'workspaces.members.remove'
   | 'workspaces.leave'
   | 'workspaces.invitations.list'
-  | 'workspaces.invitations.update'
   | 'workspaces.invitations.create'
   | 'workspaces.invitations.resend'
   | 'workspaces.invitations.delete'
@@ -780,11 +779,6 @@ const ROUTES = {
     procedure: publicApiContract.workspaces.invitations.resend,
     method: 'POST',
     path: /^(?<at>.*)\/v1\/workspaces\/(?<workspaceId>[^/]+)\/invitations\/(?<invitationId>[^/]+)\/resend$/,
-  },
-  'workspaces.invitations.update': {
-    procedure: publicApiContract.workspaces.invitations.update,
-    method: 'PATCH',
-    path: /^(?<at>.*)\/v1\/workspaces\/(?<workspaceId>[^/]+)\/invitations\/(?<invitationId>[^/]+)$/,
   },
   'workspaces.invitations.delete': {
     procedure: publicApiContract.workspaces.invitations.delete,
@@ -1961,10 +1955,29 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
     { kind: 'brain' }
   >;
   const brainInvites = new Map<string, BrainInvite>();
-  const invitationSender = () => {
-    const { id, name, email, image } = signedIn();
-    return { id, name, email, image: image ?? null };
+  const newInvitation = (id: string) => {
+    const sender = signedIn();
+    const now = fake.serverNow();
+    const createdAt = new Date(now).toISOString();
+    return {
+      id,
+      invitedBy: {
+        id: sender.id,
+        name: sender.name,
+        email: sender.email,
+        image: sender.image ?? null,
+      },
+      status: 'pending' as const,
+      createdAt,
+      updatedAt: createdAt,
+      expiresAt: new Date(now + INVITATION_LIFETIME_DAYS * 86_400_000).toISOString(),
+    };
   };
+  const issuedInvitation = (invitation: BrainInvite | WorkspaceInvitation) => ({
+    ...invitation,
+    invitationUrl: `https://cloud.test/invitations/${invitation.id}`,
+    emailDelivery: fake.invitationEmail,
+  });
 
   const brainRoster = (state: SettingsApiBrainState) => {
     const account = signedIn();
@@ -3425,26 +3438,13 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
           `${operation} input`,
         )) as PublicApiInputs['workspaces']['invitations']['create'];
         if (input.kind === 'brain') {
-          const id = `inv_brain_${brainInvites.size + 1}`;
-          const createdAt = new Date(fake.serverNow()).toISOString();
           const invite: BrainInvite = {
             ...input,
-            id,
-            invitedBy: invitationSender(),
-            status: 'pending',
-            createdAt,
-            updatedAt: createdAt,
-            expiresAt: new Date(
-              fake.serverNow() + INVITATION_LIFETIME_DAYS * 86400000,
-            ).toISOString(),
+            ...newInvitation(`inv_brain_${brainInvites.size + 1}`),
             etag: '"invite1"',
           };
-          brainInvites.set(id, invite);
-          return ok({
-            ...invite,
-            invitationUrl: `https://cloud.test/invitations/${id}`,
-            emailDelivery: fake.invitationEmail,
-          });
+          brainInvites.set(invite.id, invite);
+          return ok(issuedInvitation(invite));
         }
         if (input.kind !== 'workspace') throw new Error('unexpected document invite');
         const [leading, ...rest] = whyNot(
@@ -3492,50 +3492,24 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
               ? undefined
               : { invitationId: pending.id },
           );
-        const invitationId = `inv_fake_${invitations.length + 1}`;
-        const createdAt = new Date(fake.serverNow()).toISOString();
-        const expiresAt = new Date(
-          Date.parse(createdAt) + INVITATION_LIFETIME_DAYS * 86_400_000,
-        ).toISOString();
         const invitation: WorkspaceInvitation = {
+          ...newInvitation(`inv_fake_${invitations.length + 1}`),
           kind: 'workspace',
-          id: invitationId,
           workspaceId: workspace.id,
           email: input.email,
           role: input.role ?? 'member',
-          invitedBy: invitationSender(),
-          status: 'pending',
-          createdAt,
-          updatedAt: createdAt,
-          expiresAt,
           brains: [...(input.brains ?? [])],
         };
         fake.invitations.set(workspace.id, [...invitations, invitation]);
-        return ok({
-          ...invitation,
-          invitationUrl: `https://cloud.test/invitations/${invitationId}`,
-          emailDelivery: fake.invitationEmail,
-        });
-      }
-      case 'workspaces.invitations.update': {
-        const input = (await validated(
-          inputSchemaOf(operation),
-          { ...(body as object), ...params },
-          operation,
-        )) as PublicApiInputs['workspaces']['invitations']['update'];
-        const invite = brainInvites.get(input.invitationId);
-        if (!invite || input.kind !== 'brain')
-          return refusal(operation, 'NOT_FOUND', 'Invitation not found');
-        const next = { ...invite, role: input.role, etag: '"invite2"' };
-        brainInvites.set(invite.id, next);
-        return ok(next);
+        return ok(issuedInvitation(invitation));
       }
       case 'workspaces.invitations.resend':
       case 'workspaces.invitations.delete': {
         const brainInvite = brainInvites.get(params.invitationId ?? '');
         if (brainInvite && operation === 'workspaces.invitations.delete') {
-          brainInvites.delete(brainInvite.id);
-          return ok({ ...brainInvite, status: 'canceled' });
+          const canceled: BrainInvite = { ...brainInvite, status: 'canceled' };
+          brainInvites.set(brainInvite.id, canceled);
+          return ok(canceled);
         }
         const [workspaceId, invitations] = [...fake.invitations].find(([, stored]) =>
           stored.some(
@@ -3570,37 +3544,21 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
             'Invitation was already accepted or declined; list the invitations again to see its current state',
           );
         if (settled) return refusal(operation, 'INVITATION_UNUSABLE', 'Invitation is not pending');
+        const canceled: WorkspaceInvitation = {
+          ...found,
+          status: 'canceled',
+          updatedAt: new Date(fake.serverNow()).toISOString(),
+        };
+        const updated = invitations.map((candidate) =>
+          candidate === found ? canceled : candidate,
+        );
         if (operation === 'workspaces.invitations.delete') {
-          const canceled = {
-            ...found,
-            status: 'canceled',
-            updatedAt: new Date(fake.serverNow()).toISOString(),
-          };
-          fake.invitations.set(
-            workspace.id,
-            invitations.map((candidate) => (candidate === found ? canceled : candidate)),
-          );
+          fake.invitations.set(workspace.id, updated);
           return ok(canceled);
         }
-        const expiresAt = new Date(
-          fake.serverNow() + INVITATION_LIFETIME_DAYS * 86_400_000,
-        ).toISOString();
-        const resent = {
-          ...found,
-          status: 'pending',
-          updatedAt: new Date(fake.serverNow()).toISOString(),
-          expiresAt,
-          invitedBy: invitationSender(),
-        };
-        fake.invitations.set(
-          workspace.id,
-          invitations.map((candidate) => (candidate === found ? resent : candidate)),
-        );
-        return ok({
-          ...resent,
-          invitationUrl: `https://cloud.test/invitations/${found.id}`,
-          emailDelivery: fake.invitationEmail,
-        });
+        const resent = { ...found, ...newInvitation(`inv_fake_${invitations.length + 1}`) };
+        fake.invitations.set(workspace.id, [...updated, resent]);
+        return ok(issuedInvitation(resent));
       }
       case 'workspaces.companyDomains.list': {
         const found = companyAccessWorkspace(operation, params.workspaceId);

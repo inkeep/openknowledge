@@ -37,7 +37,7 @@ export function FailureAlert({
       variant="destructive"
       data-testid={testId}
     >
-      <AlertDescription>{children}</AlertDescription>
+      <AlertDescription className="wrap-anywhere">{children}</AlertDescription>
     </Alert>
   );
 }

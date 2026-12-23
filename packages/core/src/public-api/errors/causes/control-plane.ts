@@ -214,11 +214,11 @@ export const CONTROL_PLANE_CAUSES = {
     status: 409,
     retryable: false,
     summary:
-      'This address already has a pending invitation to the workspace. No new invitation was sent.',
+      'This address already has a pending invitation to the same workspace, brain or document. No new invitation was sent.',
     data: {
       invitationId: InvitationIdSchema.optional().meta({
         description:
-          'ID of the invitation you can resend. Only people who can manage members receive it.',
+          'ID of the pending invitation. For a workspace invitation, only people who can manage members receive it.',
       }),
     },
     legacyReason: 'already_invited',

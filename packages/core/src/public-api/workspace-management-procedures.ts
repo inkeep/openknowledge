@@ -429,7 +429,7 @@ export const invitationRevocationPermission = invitationKinds(
   workspaceAction(manageMembers, 'Owners and Admins can cancel any workspace invitation.', {
     workspaceFrom: 'invitation.workspaceId',
     senderAdmittedBecause:
-      'whoever sent an invitation, or last resent or changed it, can cancel it, which the workspace capability does not report because it depends on the invitation.',
+      'the person who issued an invitation can cancel it, which the workspace capability does not report because it depends on the invitation.',
   }),
   {
     requires: fileInvitationMutation,
@@ -438,7 +438,7 @@ export const invitationRevocationPermission = invitationKinds(
   'Unknown invitations return `404`. Accepted or declined workspace invitations return `INVITATION_ANSWERED`.',
 );
 
-export const invitationAccessCauses = causes(
+const invitationAccessCauses = causes(
   'INSUFFICIENT_ROLE',
   'DOCUMENT_SHARE_ONLY',
   'WORKSPACE_READ_ONLY',
@@ -616,7 +616,7 @@ export const previewBrainTransfer = procedure(
     operationId: 'brains_previewTransfer',
     summary: 'Preview brain transfer access changes',
     description:
-      'Previews access changes without moving the brain and returns a `preview` token for `brains_transfer`. Review guestImpacts for each Guest. Only destination workspace members keep brain roles; workspace-wide document shares close, pending Guest invitations cancel, and pending workspace invitations lose this brain.',
+      'Previews access changes without moving the brain and returns a `preview` token for `brains_transfer`. Review guestImpacts for each Guest. Only destination workspace members keep brain roles; workspace-wide document shares close and all pending Guest and workspace invitations that include this brain are canceled.',
   },
   {
     credentials: 'api-client',
@@ -627,7 +627,7 @@ export const previewBrainTransfer = procedure(
     stability: 'beta',
     effect: 'read',
     mcp: {
-      summary: `Preview without moving the brain. Match preview to transfer destination and audience. Moving can end access. Even with empty affected, transfer closes workspace-wide document shares, cancels pending Guest invitations and removes this brain from pending workspace invitations. The preview checks changed access, not human approval.`,
+      summary: `Preview without moving the brain. Match preview to transfer destination and audience. Moving can end access. Even with empty affected, transfer closes workspace-wide document shares, cancels all pending Guest and workspace invitations that include this brain. The preview checks changed access, not human approval.`,
     },
   },
 )
@@ -656,7 +656,7 @@ export const transferBrain = procedure(
     operationId: 'brains_transfer',
     summary: 'Transfer a brain to another workspace',
     description:
-      'Moves the brain, files and site to another workspace, keeping its ID; old aliases stop working. Requires the matching `preview` from `brains_previewTransfer`. Only destination members keep roles. Workspace-wide shares close, pending Guest invitations cancel and pending workspace invitations drop this brain. Moving back does not restore access.',
+      'Moves the brain, files and site to another workspace, keeping its ID; old aliases stop working. Requires the matching `preview` from `brains_previewTransfer`. Only destination members keep roles. Workspace-wide shares close and all pending Guest and workspace invitations that include this brain are canceled. Moving back does not restore access.',
   },
   {
     credentials: 'api-client',
@@ -668,7 +668,7 @@ export const transferBrain = procedure(
     effect: 'action',
     mcp: {
       summary:
-        'Move; ID stays, old aliases break. Match preview_transfer destination and audience. You stay Owner; only destination members keep roles; they and Guests with accepted document invites keep direct shares. Workspace-wide shares close, pending Guest invitations cancel, pending workspace invitations lose this brain, even with empty affected. No invitations sent. No undo: moving back restores none.',
+        'Move; ID stays, old aliases break. Match preview_transfer destination and audience. You stay Owner; only destination members keep roles; they and Guests with accepted document invites keep direct shares. Workspace-wide shares close and pending Guest and workspace invitations that include this brain are canceled, even with empty affected. No invitations sent. No undo: moving back restores none.',
       retired: RETIRED_OPERATION_ID,
     },
   },

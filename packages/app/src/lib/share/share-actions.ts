@@ -15,6 +15,7 @@ import { queryClient, queryReadInFlight } from '@/lib/data/query-client';
 import { invalidateResource, loadResource, resourceFamilyKey } from '@/lib/data/resource';
 import { ResourceError } from '@/lib/data/resource-error';
 import { classifyInvitationEmail, type InvitationEmail } from '@/lib/invitation-email-state';
+import { clearInvitationLinkToast } from '@/lib/invitation-email-toast';
 import { connectPublicApi } from '@/lib/public-api-client';
 import { documentAccess, documentInvitations, type GeneralAccess } from './share-reads';
 
@@ -27,6 +28,7 @@ export type ShareActionFailure =
   | { readonly kind: 'sharing-conflict' }
   | { readonly kind: 'brain-access-blocked' }
   | { readonly kind: 'already-member' }
+  | { readonly kind: 'already-invited' }
   | { readonly kind: 'known-guest'; readonly userId: string }
   | { readonly kind: 'client-outdated' }
   | { readonly kind: 'limit'; readonly retryAt: string }
@@ -67,6 +69,7 @@ export function shareFailureOf(error: unknown): ShareActionFailure {
       const known = decodeRefusal(classified.data);
       if (known.reason === 'invitation_limit') return { kind: 'limit', retryAt: known.retryAt };
       if (known.reason === 'recipient_is_member') return { kind: 'already-member' };
+      if (known.reason === 'already_invited') return { kind: 'already-invited' };
       if (known.reason === 'recipient_is_guest')
         return { kind: 'known-guest', userId: known.userId };
       if (known.reason === REASON.brain_access_blocked) return { kind: 'brain-access-blocked' };
@@ -190,12 +193,7 @@ export function addViewers(target: ShareTarget, userIds: readonly string[]): Pro
   );
 }
 
-export interface CreatedFileInvitation {
-  readonly invitationId: string | null;
-  readonly delivery: InvitationEmail;
-}
-
-export function inviteByEmail(target: ShareTarget, email: string): Promise<CreatedFileInvitation> {
+export function inviteByEmail(target: ShareTarget, email: string): Promise<InvitationEmail> {
   return runFor('account', target.documentId, 'write-response', async (api) => {
     const invitation = await api.workspaces.invitations.create({
       workspaceId: target.workspaceId,
@@ -206,11 +204,7 @@ export function inviteByEmail(target: ShareTarget, email: string): Promise<Creat
       role: 'viewer',
     });
     if (invitation.kind === 'workspace') throw new ShareActionError({ kind: 'unanswered' }, null);
-    const id = invitation.kind === 'unknown' ? invitation.raw.id : invitation.id;
-    return {
-      invitationId: typeof id === 'string' ? id : null,
-      delivery: classifyInvitationEmail(invitation),
-    };
+    return classifyInvitationEmail(invitation);
   });
 }
 
@@ -246,4 +240,5 @@ export async function revokeInvitation(target: ShareTarget, invitationId: string
   await runFor('account', target.documentId, 'write-response', (api) =>
     api.workspaces.invitations.delete({ workspaceId: target.workspaceId, invitationId }),
   );
+  clearInvitationLinkToast(invitationId);
 }

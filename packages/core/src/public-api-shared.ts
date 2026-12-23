@@ -696,7 +696,6 @@ export {
   CREATION_DEADLINE_EXCEEDED,
   CurrentRevisionSchema,
   InvitationAcceptanceRefusalSchema,
-  type InvitationBrainChanges,
   type InvitationCreationBody,
   InvitationCreationRefusalSchema,
   InvitationForYouPageSchema,

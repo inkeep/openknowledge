@@ -4,7 +4,7 @@ import { renderEntityName } from '@/components/entity-name';
 import { copyLinkWithToast } from '@/lib/copy-text-with-toast';
 import type { InvitationEmail, InvitationLinkNeeded } from '@/lib/invitation-email-state';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
-import { toast } from '@/lib/toast';
+import { toast, toastId } from '@/lib/toast';
 
 export type InvitationChange = 'created' | 'renewed';
 
@@ -37,13 +37,22 @@ export function invitationLinkMessage(
   return delivery.kind === 'not-sent' ? notEmailedMessage(change) : unconfirmedEmailMessage(change);
 }
 
+function invitationLinkToastId(invitationId: string) {
+  return toastId(`invitation-link:${invitationId}`);
+}
+
+export function clearInvitationLinkToast(invitationId: string): void {
+  toast.clear(invitationLinkToastId(invitationId));
+}
+
 function showInvitationLinkToast(
   change: InvitationChange,
   email: string,
   delivery: InvitationLinkNeeded,
 ): void {
-  const { invitationUrl } = delivery;
+  const { invitationId, invitationUrl } = delivery;
   toast.show({
+    id: invitationId === null ? undefined : invitationLinkToastId(invitationId),
     title: t(invitationLinkMessage(change, delivery)),
     tone: 'warning',
     description: renderEntityName(email),

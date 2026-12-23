@@ -512,16 +512,17 @@ function invitationRows(): string[] {
 }
 
 describe('invitations for you in the web shell inbox', () => {
-  test('a pending brain invitation names the role and agent access separately from joining the workspace', async () => {
+  test('a pending brain invitation names the brain and the role separately from joining the workspace', async () => {
     renderBellAt('/acme', [], { brainInvitationsForYou: [brainInvitationForYou()] });
     await userEvent.click(await screen.findByRole('button', { name: 'Inbox (1 unread)' }));
     const panel = screen.getByTestId('inbox-popover');
-    await within(panel).findByText('Your tools and agents can view this brain.');
-    expect(panel.textContent).toContain('Design');
-    expect(panel.textContent).toContain('guest Viewer in Studio');
+    await within(panel).findByRole('button', { name: 'Accept' });
+    expect(panel.textContent).toContain(
+      'Ada Park (inviter@example.test) invited you to Design as a viewer.',
+    );
     expect(within(panel).queryByRole('button', { name: 'Join Studio' })).toBeNull();
     expect(within(panel).getByRole('button', { name: 'Accept' })).toHaveAccessibleDescription(
-      'Design',
+      'Ada Park (inviter@example.test) invited you to Design as a viewer.',
     );
     await userEvent.click(within(panel).getByRole('button', { name: 'Decline' }));
     await waitFor(() => expect(panel.textContent).not.toContain('Design'));
@@ -608,7 +609,7 @@ describe('invitations for you in the web shell inbox', () => {
     installed?.failNext('me.invitations.accept', { status: 409, code: 'INVITATION_UNUSABLE' });
     await userEvent.click(accept);
     expect((await panel.findByTestId('brain-invitation-refused')).textContent).toBe(
-      'This invitation cannot be accepted right now. Ask Ada Park for a new invitation.',
+      'This invitation cannot be accepted right now. Ask Ada Park (inviter@example.test) for a new invitation.',
     );
     await waitFor(() => expect(panel.getByRole('button', { name: 'Decline' })).toBeEnabled());
     expect(panel.getByText('Design')).toBeTruthy();
@@ -686,7 +687,7 @@ describe('invitations for you in the web shell inbox', () => {
     await userEvent.click(await screen.findByTestId('notification-bell'));
     await waitFor(() =>
       expect(invitationRows()).toEqual([
-        'Ada Park invited you to the Northwind workspace as an admin',
+        'Ada Park (inviter@example.test) invited you to the Northwind workspace as an admin',
         'Someone invited you to the Acme workspace',
       ]),
     );
@@ -697,7 +698,7 @@ describe('invitations for you in the web shell inbox', () => {
     );
     await waitFor(() =>
       expect(invitationRows()).toEqual([
-        'Ada Park invited you to the Northwind workspace as an admin',
+        'Ada Park (inviter@example.test) invited you to the Northwind workspace as an admin',
       ]),
     );
     expect(within(popover).getByRole('heading', { name: 'Invitations' })).toHaveFocus();
@@ -728,7 +729,9 @@ describe('invitations for you in the web shell inbox', () => {
     await waitFor(() => expect(bellLabel()).toBe('Inbox (3 unread)'));
     await userEvent.click(await screen.findByTestId('notification-bell'));
     await waitFor(() =>
-      expect(invitationRows()).toEqual(['Ada Park invited you to the Northwind workspace']),
+      expect(invitationRows()).toEqual([
+        'Ada Park (inviter@example.test) invited you to the Northwind workspace',
+      ]),
     );
   });
 

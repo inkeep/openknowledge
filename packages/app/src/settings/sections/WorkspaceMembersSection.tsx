@@ -249,6 +249,7 @@ export function WorkspaceMembersSection({
               scope={scope}
               invitation={{ invitationId: invitation.id, email: invitation.email }}
               name={name}
+              afterResend={searchBox}
               choices={{
                 copy: invitation.status !== 'expired',
                 resend:

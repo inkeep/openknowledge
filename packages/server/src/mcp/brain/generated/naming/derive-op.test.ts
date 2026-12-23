@@ -80,7 +80,6 @@ const TABLE: ReadonlyArray<readonly [keyof typeof TOOLS, string, string]> = [
   ['invitations', 'workspaces_invitations_list', 'list'],
   ['invitations', 'workspaces_invitations_create', 'create'],
   ['invitations', 'workspaces_invitations_get', 'get'],
-  ['invitations', 'workspaces_invitations_update', 'update'],
   ['invitations', 'workspaces_invitations_resend', 'resend'],
   ['invitations', 'workspaces_invitations_delete', 'delete'],
   ['invitations', 'me_invitations_get', 'get_my'],

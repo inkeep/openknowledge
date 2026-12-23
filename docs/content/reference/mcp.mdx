@@ -547,7 +547,7 @@ To list a workspace's brains, pass `workspaceId` to `list`. Use `sortBy` to sort
 
 Call `preview_transfer` with `targetWorkspaceId` and `audience`. Check who will lose access. Call `transfer` with the same values and the returned `preview` token.
 
-The content and public site move with the brain. Workspace-wide file access clears.
+The content and public site move with the brain. Workspace-wide file access clears. Pending invitations that include the brain are canceled, even if they also offer other brains.
 
 To leave a brain, use `leave` with the brain ID. The last Owner can't leave. Leaving cancels any pending invitation you have that includes that brain, even if it also offers the workspace or other brains. A Guest also leaves the workspace when nothing else there is shared with them. If you lose the reply, check your own access with `get_my_access`. Don't repeat the call automatically. You could remove a new role. To prevent that, read the `etag` from `get_my_access` before you first leave, and pass it as `ifMatch` on every call.
 
@@ -583,12 +583,13 @@ If you get `precondition-failed` or `brain-action-stale`, review the latest acce
 The `invitations` tool can send workspace invitations and invite Guests to one brain. For `invitation-required` on a page share, [invite the person from the app](/docs/teams/share-a-page). You can share directly with workspace members, existing direct recipients and Guests who accepted an invitation in this brain at their current verified address.
 
 - Use `list` with `sender: "me"` to check invitations you sent. For `already-invited`, check the pending invitation before resending. For `recipient-is-member`, grant access through `members` or `share`. For `recipient-is-guest`, change the person's role with `members`. For `company-domain-guest-blocked`, the person has your company's email domain, so invite them to the workspace with `create`.
-- Use `update` to change a pending workspace invitation. Removing or downgrading a selected named role cancels the entire pending invitation.
-- Use `update_brain` to change the role a pending brain invitation offers. The recipient has to review the new terms.
-- Use `resend` to email the invitation again and restart its 30-day expiry. A workspace link stays the same. A brain or page invitation gets a new link, and the earlier one stops working. If `emailDelivery` is `failed` or `off`, share `invitationUrl` directly with the recipient. Use `delete` to cancel a pending invitation.
-- Use `list_my` to find invitations sent to you. Answer only at the user's request. Use `accept_my` for any invitation and `decline_my` for a workspace or brain. To accept a brain invitation, read it with `get_my` and pass its `etag` as `ifMatch`. If the terms changed, review them again first.
+- To change a pending invitation, cancel it with `delete` and create a new one. Removing or downgrading a role the invited person already has on a selected brain cancels the entire pending invitation.
+- Use `resend` to send the same offer again, even after it expires. Use `delete` to cancel a pending invitation.
+- Use `list_my` to find invitations sent to you. Answer only at the user's request. Use `accept_my` for any invitation and `decline_my` for a workspace or brain. To accept a brain invitation, read it with `get_my` and pass its `etag` as `ifMatch`. If the invitation was replaced, review the new one first.
 
-Workspace invitations have a 24-hour limit of 100 per workspace, 10 per recipient in that workspace and 100 per sender across workspaces. Resends have separate hourly limits of 10 per recipient per workspace and 100 per sender. For `invitation-limit`, wait until `error.data.retryAt`.
+Resending cancels the original invitation and emails the same offer from your account. Only the new link works. Save the returned ID for future actions. The recipient sees your name and email and has 30 days to accept. If `emailDelivery` is `failed` or `off`, share the new `invitationUrl` directly with the recipient.
+
+Workspace invitation creation counts all invitations issued, including replacements, against a 24-hour limit of 100 per workspace, 10 per recipient in that workspace and 100 per sender across workspaces. Resends have hourly limits of 10 per recipient per workspace and 100 per sender. For `invitation-limit`, wait until `error.data.retryAt`.
 
 ### Open a shared page
 

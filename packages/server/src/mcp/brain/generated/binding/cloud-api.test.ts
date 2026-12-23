@@ -189,8 +189,6 @@ describe('federated API tools', () => {
       'list',
       'list_my',
       'resend',
-      'update',
-      'update_brain',
     ]);
     expect(kinds('shared_with_me')).toEqual([
       'find_replace_content',
@@ -754,7 +752,7 @@ describe('federated API tools', () => {
   );
 
   test.each(invitationClients)(
-    'on $label MCP, read and resend document invitations and update workspace offers',
+    'on $label MCP, read and resend document invitations',
     async ({ options }) => {
       const sent = { workspaceId: 'acme', invitationId: 'inv_1' };
       const document = {
@@ -767,21 +765,11 @@ describe('federated API tools', () => {
       };
       const resent = {
         ...document,
-        invitationUrl: 'https://example.com/invite/inv_1',
+        id: 'inv_3',
+        invitationUrl: 'https://example.com/invite/inv_3',
         emailDelivery: 'sent',
       };
-      const updated = {
-        ...sentInvitation,
-        id: 'inv_2',
-        kind: 'workspace',
-        role: 'admin',
-        brains: [],
-      };
-      const hosted = answering(({ path }) => {
-        if (path.at(-1) === 'resend') return resent;
-        if (path.at(-1) === 'update') return updated;
-        return document;
-      });
+      const hosted = answering(({ path }) => (path.at(-1) === 'resend' ? resent : document));
       const client = await connect(hosted.projects, 'modern', options);
       await client.listTools();
       const get = await client.callTool({
@@ -792,18 +780,11 @@ describe('federated API tools', () => {
         name: 'invitations',
         arguments: { op: { kind: 'resend', ...sent } },
       });
-      const change = { workspaceId: 'acme', invitationId: 'inv_2', role: 'admin' };
-      const update = await client.callTool({
-        name: 'invitations',
-        arguments: { op: { kind: 'update', ...change } },
-      });
       expect(get.structuredContent).toEqual(document);
       expect(resend.structuredContent).toEqual(resent);
-      expect(update.structuredContent).toEqual(updated);
       expect(hosted.calls.map(({ path, input }) => ({ path, input }))).toEqual([
         { path: ['workspaces', 'invitations', 'get'], input: sent },
         { path: ['workspaces', 'invitations', 'resend'], input: sent },
-        { path: ['workspaces', 'invitations', 'update'], input: { ...change, kind: 'workspace' } },
       ]);
     },
   );

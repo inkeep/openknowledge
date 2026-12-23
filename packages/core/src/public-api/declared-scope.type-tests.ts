@@ -112,8 +112,8 @@ expectTypeOf<Extract<DeleteNotFound, { readonly resource: string }>>().toHavePro
 expectTypeOf<Extract<DeleteNotFound, { readonly resource: string }>>().toHaveProperty('type');
 
 expectTypeOf<
-  ErrorData<typeof publicApiContract.workspaces.invitations.update, 'FORBIDDEN'>
+  ErrorData<typeof publicApiContract.workspaces.invitations.resend, 'FORBIDDEN'>
 >().toBeNever();
 expectTypeOf<
-  ErrorData<typeof publicApiContract.workspaces.invitations.update, 'INSUFFICIENT_ROLE'>
+  ErrorData<typeof publicApiContract.workspaces.invitations.resend, 'INSUFFICIENT_ROLE'>
 >().toHaveProperty('reasons');

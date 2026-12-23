@@ -288,10 +288,17 @@ describe('brain invitations', () => {
       return acceptRefusal(412, 'PRECONDITION_FAILED', { etag: '"offer-2"' });
     });
     renderInvitation();
-    await screen.findByText('Your tools and agents can edit this brain.');
+    const card = await screen.findByTestId('brain-invitation');
+    expect(card.textContent).toContain(
+      'Grace (inviter@example.test) invited you to Spring launch as an editor.',
+    );
     expect((await axe.run(screen.getByTestId('brain-invitation'))).violations).toEqual([]);
     await userEvent.click(screen.getByRole('button', { name: 'Accept' }));
-    await screen.findByText('Your tools and agents can view this brain.');
+    await waitFor(() =>
+      expect(screen.getByTestId('brain-invitation').textContent).toContain(
+        'invited you to Spring launch as a viewer.',
+      ),
+    );
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByTestId('brain-invitation-changed')),
     );
@@ -301,7 +308,7 @@ describe('brain invitations', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/acme/launch/'));
     expect(accept.mock.calls[1]).toEqual([{ invitationId: ID, ifMatch: '"offer-2"' }]);
   });
-  test('the signed-out link passes its private token and names the brain, workspace and role before sign-in', async () => {
+  test('the signed-out link passes its private token and names the brain and role before sign-in', async () => {
     const token = 'q'.repeat(43);
     const inspect = vi.fn(async () => preview({ ...offer, viewer: 'signed_out' }));
     api.preview = inspect;
@@ -317,7 +324,9 @@ describe('brain invitations', () => {
     );
     await screen.findByRole('heading', { name: 'Spring launch' });
     expect(inspect).toHaveBeenCalledWith({ invitationId: ID, token });
-    expect(screen.getByRole('main').textContent).toMatch(/guest Editor in Acme/);
+    expect(screen.getByRole('main').textContent).toContain(
+      'invited you to Spring launch as an editor.',
+    );
     const signIn = await screen.findByRole<HTMLAnchorElement>('link', { name: /Sign in/ });
     expect(new URL(signIn.href).searchParams.get('next')).toBe(`/invitations/${ID}?token=${token}`);
     expect(endAccountSession).toHaveBeenCalledTimes(1);
@@ -554,7 +563,7 @@ describe('brain invitations', () => {
         'This invitation to ada@example.test was already accepted. Sign in with that email address to open a brain.',
       );
       expect(card.textContent).not.toContain('to accept.');
-      expect(card.textContent).not.toContain('Your tools and agents can');
+      expect(card.textContent).not.toContain('invited you to');
       expect(screen.getByRole(action.role, { name: action.name })).toBeTruthy();
     },
   );
@@ -813,7 +822,9 @@ describe('a pending invitation for the signed-in recipient', () => {
     renderInvitation();
     const card = await screen.findByTestId('invitation-pending');
     expect(card.textContent).toContain(`Join ${LONG_WORKSPACE}`);
-    expect(card.textContent).toContain('Grace invited you to join as a member.');
+    expect(card.textContent).toContain(
+      'Grace (inviter@example.test) invited you to join as a member.',
+    );
     expect(card.textContent).toContain('ada@example.test');
     expect(card.textContent).not.toContain('Handbook');
     expect(card.textContent).toMatch(/This invitation expires on .+\./);
@@ -891,12 +902,26 @@ describe('a pending invitation for the signed-in recipient', () => {
     );
   });
 
+  test.each(['', 'other@example.test', 'Ada (other＠example.test)', 'other﹫example.test'])(
+    'shows only the sender address for the name "%s"',
+    async (name) => {
+      api.get = async () =>
+        detail({
+          invitedBy: { id: 'user-inviter', name, email: 'inviter@example.test', image: null },
+        });
+      renderInvitation();
+      const card = await screen.findByTestId('invitation-pending');
+      expect(card.textContent).toContain('inviter@example.test invited you to join as a member.');
+      expect(card.textContent).not.toContain('other');
+    },
+  );
+
   test('names no role when the invitation carries a workspace role this version does not know', async () => {
     api.get = async () => detail({ role: 'billing' });
     renderInvitation();
     const card = await screen.findByTestId('invitation-pending');
     expect(card.textContent).toContain('Join Acme');
-    expect(card.textContent).toContain('Grace invited you to join.');
+    expect(card.textContent).toContain('Grace (inviter@example.test) invited you to join.');
   });
 
   test('declines only after confirmation, then returns to the projects of a person with a workspace', async () => {
@@ -905,7 +930,7 @@ describe('a pending invitation for the signed-in recipient', () => {
     expect(calls).not.toContain('decline');
     const confirm = await screen.findByTestId('invitation-confirm-decline');
     expect(screen.getByRole('alertdialog').textContent).toContain(
-      'This link will stop working. To join later, you need a new invitation from Grace, unless Acme lets people from your company join.',
+      'This link will stop working. To join later, you need a new invitation from Grace (inviter@example.test), unless Acme lets people from your company join.',
     );
     await userEvent.click(confirm);
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
@@ -1024,6 +1049,7 @@ describe('a pending invitation for the signed-in recipient', () => {
     api.get = async () => refusal('NOT_FOUND');
     await userEvent.click(accept);
     const card = await screen.findByTestId('invitation-wrong-account');
+    expect(card.textContent).not.toContain('inviter@example.test');
     await waitFor(() => expect(document.activeElement).toBe(card.querySelector('h1')));
   });
 
@@ -1032,7 +1058,7 @@ describe('a pending invitation for the signed-in recipient', () => {
     renderInvitation();
     await userEvent.click(await screen.findByTestId('invitation-accept'));
     expect((await screen.findByTestId('invitation-refused')).textContent).toContain(
-      'This invitation cannot be accepted right now. Ask Grace for a new invitation.',
+      'This invitation cannot be accepted right now. Ask Grace (inviter@example.test) for a new invitation.',
     );
     await waitFor(() =>
       expect(document.activeElement).toBe(
@@ -1158,7 +1184,7 @@ describe('a pending invitation for the signed-in recipient', () => {
       renderInvitation();
       await userEvent.click(await screen.findByTestId('invitation-accept'));
       expect((await screen.findByTestId('invitation-refused')).textContent).toContain(
-        'This invitation cannot be accepted right now. Ask Grace for a new invitation.',
+        'This invitation cannot be accepted right now. Ask Grace (inviter@example.test) for a new invitation.',
       );
     },
   );
@@ -1296,7 +1322,12 @@ describe('an invitation that has ended', () => {
       'This invite has expired',
       'Ask Grace to invite you to Acme again.',
     ],
-    ['canceled', { status: 'canceled' }, 'This invitation was canceled', 'was canceled'],
+    [
+      'canceled',
+      { status: 'canceled' },
+      'This invitation was canceled',
+      "Check your email for a newer invitation. If you don't have one, ask the person who invited you.",
+    ],
     [
       'declined',
       { status: 'declined' },
@@ -1309,7 +1340,9 @@ describe('an invitation that has ended', () => {
     const card = await screen.findByTestId(`invitation-ended-${ending}`);
     expect(screen.getByRole('heading').textContent).toBe(title);
     expect(card.textContent).toContain(text);
-    if (ending !== 'expired') expect(card.textContent).toContain('Ask Grace for a new invitation.');
+    if (ending === 'declined')
+      expect(card.textContent).toContain('Ask Grace for a new invitation.');
+    if (ending === 'canceled') expect(card.textContent).not.toContain('Ask Grace');
     const home = screen.getByTestId('invitation-go-home');
     expect(home.tagName).toBe('A');
     expect(home.getAttribute('href')).toBe('/');
@@ -1392,9 +1425,9 @@ describe('an invitation that has ended', () => {
   });
 
   test('names a generic inviter when the inviter is no longer known', async () => {
-    api.preview = async () => preview({ status: 'canceled', inviterName: null });
+    api.preview = async () => preview({ status: 'declined', inviterName: null });
     renderInvitation();
-    expect((await screen.findByTestId('invitation-ended-canceled')).textContent).toContain(
+    expect((await screen.findByTestId('invitation-ended-declined')).textContent).toContain(
       'Ask the person who sent this invitation for a new one.',
     );
   });

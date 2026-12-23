@@ -11,7 +11,7 @@ import type { InvitationReload } from '@/components/invitation/InvitationApp';
 import type { BrainOffer } from '@/components/invitation/invitation-data';
 import { Button } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
-import type { InvitationForYou } from '@/lib/invitations-for-you';
+import { type InvitationForYou, inviterLabel } from '@/lib/invitations-for-you';
 import {
   declineInvitationForYou,
   type InvitationAnswerFailure,
@@ -38,7 +38,7 @@ import { shellAccountApi, shellQueries } from './shell-data';
 
 function InvitationSentence({ invitation }: { readonly invitation: InvitationForYou }) {
   const { t } = useLingui();
-  const inviter = invitation.invitedBy.name || t`Someone`;
+  const inviter = inviterLabel(invitation.invitedBy) || t`Someone`;
   const workspace = invitation.workspaceName;
   return invitation.role === 'admin' ? (
     <Trans>
@@ -243,7 +243,7 @@ export function ShellInboxInvitations({
               <span className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <span
                   data-testid="inbox-invitation-sentence"
-                  className="break-words text-muted-foreground text-sm leading-snug"
+                  className="text-muted-foreground text-sm leading-snug wrap-anywhere"
                 >
                   <InvitationSentence invitation={invitation} />
                 </span>
@@ -288,7 +288,7 @@ export function ShellInboxInvitations({
           : t`Joining ${{ joiningName: escapeNameForDisplay(joiningName) }}…`}
       </div>
       {failure === null ? null : (
-        <p role="alert" className="px-2 pb-2 text-destructive text-xs">
+        <p role="alert" className="wrap-anywhere px-2 pb-2 text-destructive text-xs">
           {messageContent(failure)}
         </p>
       )}

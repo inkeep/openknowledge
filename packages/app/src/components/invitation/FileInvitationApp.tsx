@@ -260,7 +260,12 @@ function EndedFileInvitation({
       }
       description={
         <p>
-          {inviter === null ? (
+          {preview.status === 'canceled' ? (
+            <Trans>
+              Check your email for a newer invitation. If you don't have one, ask the person who
+              invited you.
+            </Trans>
+          ) : inviter === null ? (
             <Trans>Ask the person who sent this invitation for a new one.</Trans>
           ) : (
             <Trans>Ask {inviter} for a new invitation.</Trans>

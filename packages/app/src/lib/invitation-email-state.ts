@@ -3,20 +3,22 @@ import { INVITATION_EMAIL_DELIVERIES } from '@inkeep/openknowledge-core/public-a
 
 export type InvitationEmailAnswer = Pick<
   Exclude<PublicApiOutputs['workspaces']['invitations']['create'], { kind: 'unknown' }>,
-  'emailDelivery' | 'invitationUrl'
+  'id' | 'emailDelivery' | 'invitationUrl'
 >;
 
-export type InvitationEmail =
-  | { readonly kind: 'sent' }
-  | { readonly kind: 'not-sent'; readonly invitationUrl: string | null }
-  | { readonly kind: 'unconfirmed'; readonly invitationUrl: string | null };
+export interface InvitationLinkNeeded {
+  readonly kind: 'not-sent' | 'unconfirmed';
+  readonly invitationId: string | null;
+  readonly invitationUrl: string | null;
+}
 
-export type InvitationLinkNeeded = Exclude<InvitationEmail, { kind: 'sent' }>;
+export type InvitationEmail = { readonly kind: 'sent' } | InvitationLinkNeeded;
 
 export function classifyInvitationEmail(
   answer: InvitationEmailAnswer | UnknownVariant,
 ): InvitationEmail {
-  const { invitationUrl, emailDelivery } = 'raw' in answer ? answer.raw : answer;
+  const { id, invitationUrl, emailDelivery } = 'raw' in answer ? answer.raw : answer;
+  const invitationId = typeof id === 'string' ? id : null;
   const protocol = typeof invitationUrl === 'string' ? URL.parse(invitationUrl)?.protocol : null;
   const link =
     typeof invitationUrl === 'string' && (protocol === 'https:' || protocol === 'http:')
@@ -27,8 +29,8 @@ export function classifyInvitationEmail(
       return { kind: 'sent' };
     case 'failed':
     case 'off':
-      return { kind: 'not-sent', invitationUrl: link };
+      return { kind: 'not-sent', invitationId, invitationUrl: link };
     case undefined:
-      return { kind: 'unconfirmed', invitationUrl: link };
+      return { kind: 'unconfirmed', invitationId, invitationUrl: link };
   }
 }

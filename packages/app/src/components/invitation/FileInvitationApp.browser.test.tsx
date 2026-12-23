@@ -291,14 +291,16 @@ describe('FileInvitationApp', () => {
     expect(api.accept).not.toHaveBeenCalled();
   });
 
-  test('a canceled invitation asks the sharer for a new one', async () => {
+  test('a canceled invitation points to a newer email before asking for a new one', async () => {
     api.preview = vi.fn(async () => preview({ status: 'canceled', documentTitle: null }));
     const rendered = renderPage();
     const heading = await screen.findByRole('heading', {
       name: 'This invitation is no longer valid',
     });
     expect(heading).toBeTruthy();
-    expect(rendered.container.textContent).toContain('Ask Priya Shah for a new invitation.');
+    expect(rendered.container.textContent).toContain(
+      "Check your email for a newer invitation. If you don't have one, ask the person who invited you.",
+    );
     expect(api.accept).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
   });

@@ -38,7 +38,9 @@ Workspace settings include **General**, **Members**, **Guests**, **Storage** and
 3. Optionally, include private brains in the same invitation. Click **Add to brains** under the person's email and pick a role for each brain.
 4. Send the invitations.
 
-Each person gets an email and has 30 days to accept. If it doesn't arrive, open the pending invite's menu and choose **Copy link** to send the link yourself, or **Resend invite**. **Cancel invitation** stops the link from working.
+Each person sees your name and email and has 30 days to accept. If the email doesn't arrive, open the pending invite's menu and choose **Copy link** to share the existing link yourself.
+
+You can't edit an invitation. To change one, choose **Cancel invitation**, which stops its link from working, and invite the person again. **Resend invite** cancels the original and sends the same invitation from your account. Only the new link works.
 
 To change someone's role, open **Members** in workspace settings and use the role menu next to their name. To remove them, open the **⋯** menu and choose **Remove from workspace**.
 
@@ -80,7 +82,7 @@ This is what each brain role can do:
 
 To add people to a brain, use **Add members** in **People and access**. You can invite someone who isn't in the workspace yet, if you're allowed to invite workspace members. They join the workspace as a Member and get the brain role you choose. For access to just one page, [share the page](/docs/teams/share-a-page) with them as a **Guest**.
 
-To give someone outside the workspace a whole brain without a seat, invite them as a Guest. Under **Invite a guest to** the brain in **People and access**, enter their email address, choose **Viewer** or **Editor** and click **Invite**. You can also invite them from [a connected AI tool](/docs/reference/mcp#invite-someone) or [the CLI](/docs/reference/cli#accounts-members-and-invitations). They accept from the email or from **Inbox** in OpenKnowledge.
+To give someone outside the workspace a whole brain without a seat, invite them as a Guest. Under **Invite a guest to** the brain in **People and access**, enter their email address, choose **Viewer** or **Editor** and click **Invite**. You can also invite them from [a connected AI tool](/docs/reference/mcp#invite-someone) or [the CLI](/docs/reference/cli#accounts-members-and-invitations). The invitation shows them your name and email address. They accept from the email or from **Inbox** in OpenKnowledge.
 
 Guests see only what was shared with them. A Guest Editor can edit and comment, but can't share, change settings, permanently delete files or delete a published page. In a Team workspace, invite people at your company's email domain as members instead.
 
@@ -96,7 +98,7 @@ Before you confirm, choose who can open the brain and check who keeps access:
 
 - Members of the new workspace keep their direct roles and file shares, and Guests of the new workspace keep shares they accepted from this brain.
 - Guest Viewers and Editors who aren't members of the new workspace lose their role in the brain.
-- Shares with the old workspace and pending invitations end.
+- Shares with the old workspace end. Moving the brain cancels any pending invitation that includes it, even if it also offered access to other brains.
 
 Anyone who isn't in the new workspace loses access, including other Owners. If you choose **Only people added**, so does anyone who wasn't added to the brain directly. Transferring the brain back doesn't restore access that people lost.
 

@@ -932,8 +932,11 @@ msgstr "{invitedEmail}-কে {workspace}-এ যোগ দেওয়ার �
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "{inviter}, {invitedEmail}-কে {workspace}-এ যোগ দেওয়ার আমন্ত্রণ জানিয়েছেন। গ্রহণ করতে সেই অ্যাকাউন্টে বদলান।"
 
-msgid "{inviter} invited you as a guest {role} in {workspace}."
-msgstr "{inviter} আপনাকে {workspace}-এ {role} ভূমিকায় অতিথি হিসেবে আমন্ত্রণ জানিয়েছেন।"
+msgid "{inviter} invited you to {brain} as a viewer."
+msgstr "{inviter} আপনাকে {brain}-এ দর্শক হিসেবে আমন্ত্রণ জানিয়েছেন।"
+
+msgid "{inviter} invited you to {brain} as an editor."
+msgstr "{inviter} আপনাকে {brain}-এ সম্পাদক হিসেবে আমন্ত্রণ জানিয়েছেন।"
 
 msgid "{inviter} invited you to join {workspace}."
 msgstr "{inviter} আপনাকে {workspace}-এ যোগ দেওয়ার আমন্ত্রণ জানিয়েছেন।"
@@ -1105,9 +1108,6 @@ msgstr "{lostName} আর এই ব্রেইনটি নিতে পার
 
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "{server} MCP সার্ভারের {mcpTool}"
-
-msgid "{mins, plural, one {# min ago} other {# min ago}}"
-msgstr "{mins, plural, one {# মিনিট আগে} other {# মিনিট আগে}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName} (পাওয়া যায়নি)"
@@ -3773,6 +3773,9 @@ msgstr "আপনার সংযোগ পরীক্ষা করে আব�
 
 msgid "Check your email"
 msgstr "আপনার ইমেল দেখুন"
+
+msgid "Check your email for a newer invitation. If you don't have one, ask the person who invited you."
+msgstr "আরও নতুন কোনো আমন্ত্রণ এসেছে কি না ইমেলে দেখুন। না এসে থাকলে, যিনি আপনাকে আমন্ত্রণ জানিয়েছেন তাঁকে জিজ্ঞাসা করুন।"
 
 msgid "Check your workspaces"
 msgstr "আপনার ওয়ার্কস্পেস দেখুন"
@@ -8380,8 +8383,8 @@ msgstr "পরিবর্তনটি সংরক্ষিত হয়েছ�
 msgid "It isn't clear whether the invitation for {email} was canceled. Reload the page to check."
 msgstr "{email}-এর আমন্ত্রণ বাতিল হয়েছে কি না তা স্পষ্ট নয়। যাচাই করতে পৃষ্ঠাটি রিলোড করুন।"
 
-msgid "It isn't clear whether the invite to {email} was resent. Its row shows when it was last resent."
-msgstr "{email}-এ আমন্ত্রণটি আবার পাঠানো হয়েছে কি না স্পষ্ট নয়। এর সারিতে দেখা যায় শেষবার কখন আবার পাঠানো হয়েছিল।"
+msgid "It isn't clear whether the invite to {email} was resent."
+msgstr "{email}-এ আমন্ত্রণটি আবার পাঠানো হয়েছে কি না স্পষ্ট নয়।"
 
 msgid "It isn't clear whether the invite to {email} was sent. Send it again: if it went through, it shows as already invited."
 msgstr "{email}-এ আমন্ত্রণটি পাঠানো হয়েছে কি না স্পষ্ট নয়। আবার পাঠান: আগে পাঠানো হয়ে থাকলে এটি ইতিমধ্যে আমন্ত্রিত হিসেবে দেখাবে।"
@@ -8564,9 +8567,6 @@ msgstr "খোঁজার ঘরে নিয়ে যায়, শুধু 
 
 msgid "Jump to the search field, on this device"
 msgstr "খোঁজার ঘরে নিয়ে যায়, এই ডিভাইসে"
-
-msgid "just now"
-msgstr "এইমাত্র"
 
 msgid "Keep {plan}"
 msgstr "{plan} রাখুন"
@@ -12907,9 +12907,6 @@ msgstr "উড়তে না পারা পাখিদের বিলু�
 msgid "Resend invite"
 msgstr "আমন্ত্রণ আবার পাঠান"
 
-msgid "Resent {resent}"
-msgstr "আবার পাঠানো হয়েছে {resent}"
-
 msgid "Reset"
 msgstr "রিসেট করুন"
 
@@ -13161,9 +13158,6 @@ msgstr "আপনার রিপোর্ট পর্যালোচনা ক
 
 msgid "Role"
 msgstr "ভূমিকা"
-
-msgid "Role for {email}"
-msgstr "{email}-এর ভূমিকা"
 
 msgid "Role for {name}"
 msgstr "{name}-এর ভূমিকা"
@@ -17370,9 +17364,6 @@ msgstr "অন্য সেটিংস ব্যবহার করতে ও�
 msgid "Today"
 msgstr "আজ"
 
-msgid "today at {time}"
-msgstr "আজ {time}-এ"
-
 msgid "Toggle a bullet list."
 msgstr "বুলেট তালিকা চালু বা বন্ধ করুন।"
 
@@ -17529,6 +17520,9 @@ msgstr "অন্য ওয়ার্কস্পেসে ট্রান্�
 
 msgid "Transferring"
 msgstr "ট্রান্সফার করা হচ্ছে"
+
+msgid "Transferring this brain cancels pending guest and workspace invitations that include it, even if they also cover other brains."
+msgstr "এই ব্রেইনটি ট্রান্সফার করলে যেসব অপেক্ষমাণ অতিথি ও ওয়ার্কস্পেস আমন্ত্রণে এটি অন্তর্ভুক্ত আছে, সেগুলো বাতিল হয়ে যাবে। একই আমন্ত্রণে অন্য ব্রেইনও থাকলে পুরো আমন্ত্রণটিই বাতিল হবে।"
 
 msgid "Trash"
 msgstr "ট্র্যাশ"
@@ -19445,12 +19439,6 @@ msgstr "আপনার সাবস্ক্রিপশন আজ শেষ �
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "আপনার লেখা এই ডিভাইসে একটি পুনরুদ্ধার কপিতে রাখা আছে।"
-
-msgid "Your tools and agents can edit this brain."
-msgstr "আপনার টুল ও এজেন্টরাও এই ব্রেইনটি সম্পাদনা করতে পারবে।"
-
-msgid "Your tools and agents can view this brain."
-msgstr "আপনার টুল ও এজেন্টরাও এই ব্রেইনটি দেখতে পারবে।"
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "এই ডিভাইসে আপনার অসমাপ্ত মন্তব্য সংরক্ষণ করা যায়নি। এটি এখানে রাখতে থাকুন, আবার চেষ্টা করুন, অথবা এটি ছাড়াই চলে যান।"

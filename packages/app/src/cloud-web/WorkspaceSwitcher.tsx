@@ -24,7 +24,7 @@ import {
 } from '@/components/ui/shell-sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
-import type { FileInvitationForYou } from '@/lib/invitations-for-you';
+import { type FileInvitationForYou, inviterLabel } from '@/lib/invitations-for-you';
 import {
   acceptFileInvitationForYou,
   type JoinedInvitation,
@@ -729,7 +729,7 @@ function WorkspaceOptions({
           })}
           {pendingFiles.map((invitation) => {
             const file = invitation.documentTitle;
-            const inviter = invitation.invitedBy.name || t`Someone`;
+            const inviter = inviterLabel(invitation.invitedBy) || t`Someone`;
             const workspace = invitation.workspaceName;
             const openingThis = openingFile === invitation.id;
             return (
@@ -752,7 +752,7 @@ function WorkspaceOptions({
                 />
                 <span className="flex min-w-0 flex-col leading-tight">
                   <span className="truncate font-medium">{file}</span>
-                  <span className="truncate text-muted-foreground text-xs">
+                  <span className="text-muted-foreground text-xs wrap-anywhere">
                     {renderLocalizedMessage(msg({ message: 'Shared by {inviter} · {workspace}' }), {
                       inviter: renderEntityName(inviter),
                       workspace: renderEntityName(workspace),

@@ -18,11 +18,11 @@ import { catalogBrainPath } from '@/lib/cloud-brain-catalog';
 import { queryClient, refreshReads } from '@/lib/data/query-client';
 import { endAccountSession } from '@/lib/data/resource';
 import { brainOffersReadOptions, discoveredBrainsReadOptions } from '@/lib/data/settings-reads';
+import { inviterLabel } from '@/lib/invitations-for-you';
 import { messageContent, namedMessage } from '@/lib/named-message';
 import { REASON_COPY } from '@/lib/reason-copy';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
-import { useBrainRoleLabel } from '@/settings/kit/use-brain-role-label';
 import type { InvitationNavigation, InvitationReload } from './InvitationApp';
 import type {
   BrainOffer,
@@ -128,13 +128,10 @@ export function SharedBrainSummary({
 
 function BrainTerms({ offer }: { offer: BrainPreview | BrainOffer }) {
   const { t } = useLingui();
-  const role = useBrainRoleLabel()(offer.role);
-  const name = 'inviterName' in offer ? offer.inviterName : offer.invitedBy.name;
+  const name = 'inviterName' in offer ? offer.inviterName : inviterLabel(offer.invitedBy);
   const inviter = name ? renderEntityName(name) : t`Someone`;
-  const workspace = offer.workspaceName
-    ? renderEntityName(offer.workspaceName)
-    : t`an OpenKnowledge workspace`;
-  if (!role)
+  const brain = offer.brainName ? renderEntityName(offer.brainName) : t`a brain`;
+  if (offer.role !== 'editor' && offer.role !== 'viewer')
     return (
       <Trans>
         This version of OpenKnowledge can't open this invitation. Reload the page to get the latest
@@ -142,20 +139,17 @@ function BrainTerms({ offer }: { offer: BrainPreview | BrainOffer }) {
       </Trans>
     );
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-foreground">
+    <p className="text-foreground wrap-anywhere">
+      {offer.role === 'editor' ? (
         <Trans>
-          {inviter} invited you as a guest {role} in {workspace}.
+          {inviter} invited you to {brain} as an editor.
         </Trans>
-      </p>
-      <p>
-        {offer.role === 'editor' ? (
-          <Trans>Your tools and agents can edit this brain.</Trans>
-        ) : (
-          <Trans>Your tools and agents can view this brain.</Trans>
-        )}
-      </p>
-    </div>
+      ) : (
+        <Trans>
+          {inviter} invited you to {brain} as a viewer.
+        </Trans>
+      )}
+    </p>
   );
 }
 
@@ -311,8 +305,8 @@ export function BrainInvitation({
 }: BrainInvitationProps) {
   const { t } = useLingui();
   const title = offer.brainName ? renderEntityName(offer.brainName) : t`a brain`;
-  const titleId = useId();
-  const describedBy = surface.inbox ? titleId : undefined;
+  const termsId = useId();
+  const describedBy = surface.inbox ? termsId : undefined;
   const pending = useRef(false);
   const answered = useRef(false);
   const [problem, setProblem] = useState<
@@ -399,7 +393,7 @@ export function BrainInvitation({
     });
   };
 
-  const refusalCopy = useBrainRefusalCopy(reload?.advice ?? null, offer.invitedBy.name);
+  const refusalCopy = useBrainRefusalCopy(reload?.advice ?? null, inviterLabel(offer.invitedBy));
   const changed = reload?.previousRole !== undefined;
   const roleChanged = changed && reload.previousRole !== offer.role;
   const alertTakesFocus = changed || refusalCopy !== null;
@@ -451,10 +445,9 @@ export function BrainInvitation({
   if (surface.inbox)
     return (
       <div className="flex flex-col gap-2 px-2 py-2 text-sm">
-        <span id={titleId} className="font-medium">
-          {title}
-        </span>
-        <BrainTerms offer={offer} />
+        <div id={termsId}>
+          <BrainTerms offer={offer} />
+        </div>
         {feedback}
         <div className="flex gap-2">{actions}</div>
       </div>

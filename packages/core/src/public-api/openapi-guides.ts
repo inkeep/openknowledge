@@ -256,7 +256,7 @@ export const GUIDES = {
           `| Invitation resends across all workspaces | ${INVITATION_RESENDS_PER_INVITER_PER_HOUR} per hour per sender | ${oneLine('`409` `INVITATION_LIMIT`')} |`,
         ].join('\n'),
         [
-          '- Document and workspace invitations count separately. Revoking an invitation does not reset the count. The first resend starts the one-hour window.',
+          '- Daily limits count each invitation type separately and include replacements, even after cancellation. Resends share hourly limits across invitation types. The first resend starts the hour.',
           `- The first skill registry read starts a ${SKILL_REGISTRY_WINDOW_SECONDS}-second window. If a read would exceed the limit, \`Retry-After\` gives the remaining seconds. The request does not extend the window.`,
           '- Successful bug reports count toward the limit. A `WRITE_OUTCOME_UNKNOWN` also counts because the report may have been filed. A `503` does not count.',
         ].join('\n'),

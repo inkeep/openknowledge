@@ -10,7 +10,7 @@ export type InvitationAction = Extract<
 >;
 
 export function unconfirmedResendMessage(email: string) {
-  return msg`It isn't clear whether the invite to ${email} was resent. Its row shows when it was last resent.`;
+  return msg`It isn't clear whether the invite to ${email} was resent.`;
 }
 
 export function useInvitationFailure() {

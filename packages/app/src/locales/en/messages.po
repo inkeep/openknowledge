@@ -932,8 +932,11 @@ msgstr "{invitedEmail} was invited to join {workspace}. Switch to that account t
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 
-msgid "{inviter} invited you as a guest {role} in {workspace}."
-msgstr "{inviter} invited you as a guest {role} in {workspace}."
+msgid "{inviter} invited you to {brain} as a viewer."
+msgstr "{inviter} invited you to {brain} as a viewer."
+
+msgid "{inviter} invited you to {brain} as an editor."
+msgstr "{inviter} invited you to {brain} as an editor."
 
 msgid "{inviter} invited you to join {workspace}."
 msgstr "{inviter} invited you to join {workspace}."
@@ -1105,9 +1108,6 @@ msgstr "{lostName} can no longer take this brain."
 
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "{mcpTool} from the {server} MCP server"
-
-msgid "{mins, plural, one {# min ago} other {# min ago}}"
-msgstr "{mins, plural, one {# min ago} other {# min ago}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName} (not found)"
@@ -3773,6 +3773,9 @@ msgstr "Check your connection and try again."
 
 msgid "Check your email"
 msgstr "Check your email"
+
+msgid "Check your email for a newer invitation. If you don't have one, ask the person who invited you."
+msgstr "Check your email for a newer invitation. If you don't have one, ask the person who invited you."
 
 msgid "Check your workspaces"
 msgstr "Check your workspaces"
@@ -8380,8 +8383,8 @@ msgstr "It isn't clear whether the change was saved. Check the list before tryin
 msgid "It isn't clear whether the invitation for {email} was canceled. Reload the page to check."
 msgstr "It isn't clear whether the invitation for {email} was canceled. Reload the page to check."
 
-msgid "It isn't clear whether the invite to {email} was resent. Its row shows when it was last resent."
-msgstr "It isn't clear whether the invite to {email} was resent. Its row shows when it was last resent."
+msgid "It isn't clear whether the invite to {email} was resent."
+msgstr "It isn't clear whether the invite to {email} was resent."
 
 msgid "It isn't clear whether the invite to {email} was sent. Send it again: if it went through, it shows as already invited."
 msgstr "It isn't clear whether the invite to {email} was sent. Send it again: if it went through, it shows as already invited."
@@ -8564,9 +8567,6 @@ msgstr "Jump to the search field, in this browser only"
 
 msgid "Jump to the search field, on this device"
 msgstr "Jump to the search field, on this device"
-
-msgid "just now"
-msgstr "just now"
 
 msgid "Keep {plan}"
 msgstr "Keep {plan}"
@@ -12907,9 +12907,6 @@ msgstr "Research the extinction of flightless birds"
 msgid "Resend invite"
 msgstr "Resend invite"
 
-msgid "Resent {resent}"
-msgstr "Resent {resent}"
-
 msgid "Reset"
 msgstr "Reset"
 
@@ -13161,9 +13158,6 @@ msgstr "Review your report"
 
 msgid "Role"
 msgstr "Role"
-
-msgid "Role for {email}"
-msgstr "Role for {email}"
 
 msgid "Role for {name}"
 msgstr "Role for {name}"
@@ -17370,9 +17364,6 @@ msgstr "To use different settings, start a new move when the workspace has room.
 msgid "Today"
 msgstr "Today"
 
-msgid "today at {time}"
-msgstr "today at {time}"
-
 msgid "Toggle a bullet list."
 msgstr "Toggle a bullet list."
 
@@ -17529,6 +17520,9 @@ msgstr "Transfer to another workspace"
 
 msgid "Transferring"
 msgstr "Transferring"
+
+msgid "Transferring this brain cancels pending guest and workspace invitations that include it, even if they also cover other brains."
+msgstr "Transferring this brain cancels pending guest and workspace invitations that include it, even if they also cover other brains."
 
 msgid "Trash"
 msgstr "Trash"
@@ -19445,12 +19439,6 @@ msgstr "Your subscription ends today and won't renew. Any refund follows §7 of 
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "Your text is kept in a recovery copy on this device."
-
-msgid "Your tools and agents can edit this brain."
-msgstr "Your tools and agents can edit this brain."
-
-msgid "Your tools and agents can view this brain."
-msgstr "Your tools and agents can view this brain."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."

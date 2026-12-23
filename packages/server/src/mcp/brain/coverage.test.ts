@@ -284,8 +284,6 @@ test('keeps MCP-exposed procedures representable, unique and free of binary inpu
     'invitations.workspaces_invitations_get',
     'invitations.workspaces_invitations_list',
     'invitations.workspaces_invitations_resend',
-    'invitations.workspaces_invitations_update',
-    'invitations.workspaces_invitations_update',
     'links.brains_links_backlinks_list',
     'links.brains_links_dead_list',
     'links.brains_links_forward_list',

@@ -34,6 +34,7 @@ import { Button, buttonVariants } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
 import { welcomeHref } from '@/components/welcome/welcome';
 import { invitationHoldUpMessage } from '@/lib/invitation-hold-up';
+import { inviterLabel } from '@/lib/invitations-for-you';
 import { messageContent, namedMessage, type ProseMessage } from '@/lib/named-message';
 import { connectPublicApi } from '@/lib/public-api-client';
 import { useThemeColorTransitions } from '@/lib/theme-color-transitions';
@@ -434,7 +435,12 @@ function EndedInvitation({
         <p>
           {ending === 'unknown' || ending === 'expired' ? null : <span>{reasons[ending]} </span>}
           <span>
-            {inviter === null ? (
+            {ending === 'canceled' ? (
+              <Trans>
+                Check your email for a newer invitation. If you don't have one, ask the person who
+                invited you.
+              </Trans>
+            ) : inviter === null ? (
               <Trans>Ask the person who sent this invitation for a new one.</Trans>
             ) : ending === 'expired' ? (
               <Trans>
@@ -690,7 +696,7 @@ export function PendingInvitation({
   const [newsletter, setNewsletter] = useState(false);
   const saveName = useSavePersonName(api, person === null ? null : person.name);
   const offersNewsletter = !useSubscribedToMarketing(api, asksAboutPerson) && asksAboutPerson;
-  const inviterName = detail.invitedBy.name || t`Someone`;
+  const inviterName = inviterLabel(detail.invitedBy) || t`Someone`;
   const inviter = renderEntityName(inviterName);
   const workspace = renderEntityName(detail.workspaceName);
   const failureText = useActionFailureText(failure, detail.workspaceName);
@@ -760,7 +766,7 @@ export function PendingInvitation({
       focusTitle={reload !== null}
       description={
         <InvitationDetails
-          inviterName={detail.invitedBy.name}
+          inviterName={inviterName}
           role={detail.role}
           expiresAt={detail.expiresAt}
         />
@@ -808,7 +814,9 @@ export function PendingInvitation({
             ) : null}
             {refusalText === null ? null : (
               <Alert variant="destructive" data-testid="invitation-refused">
-                <AlertDescription>{messageContent(refusalText)}</AlertDescription>
+                <AlertDescription className="wrap-anywhere">
+                  {messageContent(refusalText)}
+                </AlertDescription>
               </Alert>
             )}
             {failure === null || failureText === null ? null : (

@@ -8,7 +8,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/base-badge';
 import { Button } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
-import type { FileInvitationForYou } from '@/lib/invitations-for-you';
+import { type FileInvitationForYou, inviterLabel } from '@/lib/invitations-for-you';
 import { acceptFileInvitationForYou } from '@/lib/invitations-for-you-actions';
 import { fileInvitationOpenMessage } from '@/lib/invitations-for-you-messages';
 import { messageContent, type ProseMessage } from '@/lib/named-message';
@@ -97,7 +97,7 @@ export function FileInvitationsForYou({
       <ul className="flex flex-col gap-2">
         {invitations.map((invitation) => {
           const file = invitation.documentTitle;
-          const inviter = renderEntityName(invitation.invitedBy.name || t`Someone`);
+          const inviter = renderEntityName(inviterLabel(invitation.invitedBy) || t`Someone`);
           const workspace = renderEntityName(invitation.workspaceName);
           const openingThis = opening === invitation.id;
           return (
@@ -121,7 +121,7 @@ export function FileInvitationsForYou({
                 <div className="flex min-w-0 flex-col">
                   <span className="truncate font-medium text-sm">{file}</span>
                   <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
-                    <span className="truncate">
+                    <span className="wrap-anywhere">
                       <Trans>
                         Shared by {inviter} · {workspace}
                       </Trans>
@@ -172,7 +172,7 @@ export function FileInvitationsForYou({
           className="outline-none"
           data-testid="file-invitation-for-you-error"
         >
-          <AlertDescription>{messageContent(failure)}</AlertDescription>
+          <AlertDescription className="wrap-anywhere">{messageContent(failure)}</AlertDescription>
         </Alert>
       ) : null}
     </section>

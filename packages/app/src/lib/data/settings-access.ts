@@ -79,7 +79,6 @@ const BRAIN_ACTION_DECISIONS = {
   'brains.audience.switch': { decision: 'manageOwners' },
   'brains.members.add': { decision: 'share', ownerDecision: 'manageOwners' },
   'workspaces.invitations.create': { decision: 'share' },
-  'workspaces.invitations.update': { decision: 'share' },
   'workspaces.invitations.delete': { decision: 'share' },
   'brains.myAccess.update': { decision: null },
   'brains.leave': { decision: null },

@@ -12,9 +12,6 @@ import {
   UnifiedInvitationCreationInputSchema,
 } from './schemas.ts';
 
-const InvitationUpdateInputSchema =
-  publicApiContract.workspaces.invitations.update['~orpc'].inputSchemas[0];
-
 const invitationId = '00000000-0000-4000-8000-000000000001';
 const BRAIN_ID = '00000000-0000-4000-8000-000000000002';
 const documentId = '00000000-0000-4000-8000-000000000003';
@@ -81,103 +78,6 @@ it('preserves workspace creation defaults and rejects cross-kind offers', () => 
       kind: 'workspace',
       email: 'ada@example.com',
       documentId,
-    }).success,
-  ).toBe(false);
-});
-
-it('updates only offered access and requires a nonempty workspace patch', () => {
-  const target = { workspaceId: 'workspace', invitationId };
-  expect(
-    InvitationUpdateInputSchema.safeParse({ ...target, kind: 'workspace', brains: [] }).success,
-  ).toBe(true);
-  expect(
-    InvitationUpdateInputSchema.safeParse({ ...target, kind: 'workspace', role: 'admin' }).success,
-  ).toBe(true);
-  expect(InvitationUpdateInputSchema.safeParse({ ...target, kind: 'workspace' }).success).toBe(
-    false,
-  );
-  const input = { ...target, kind: 'document', role: 'viewer' };
-  expect(InvitationUpdateInputSchema.safeParse(input).success).toBe(true);
-  expect(InvitationUpdateInputSchema.safeParse({ ...input, role: 'editor' }).success).toBe(false);
-  for (const extra of [
-    { documentId },
-    { brainId: BRAIN_ID },
-    { email: 'other@example.com' },
-    { brains: [] },
-  ])
-    expect(InvitationUpdateInputSchema.safeParse({ ...input, ...extra }).success).toBe(false);
-});
-
-it('selects sender edits by kind and accepts exactly one form of brain changes', () => {
-  const patch = publicApiContract.workspaces.invitations.update['~orpc'].inputSchemas[0];
-  const target = { workspaceId: 'workspace', invitationId };
-  const workspace = { ...target, kind: 'workspace' };
-  const document = { ...target, kind: 'document' };
-  const brainChanges = { remove: [BRAIN_ID] };
-  for (const change of [{ role: 'admin' }, { brains: [] }, { brainChanges }])
-    expect(patch.safeParse({ ...workspace, ...change }).success).toBe(true);
-  for (const change of [
-    {},
-    { workspaceRole: 'admin' },
-    { role: 'viewer' },
-    { brains: [], brainChanges },
-  ])
-    expect(patch.safeParse({ ...workspace, ...change }).success).toBe(false);
-  expect(patch.safeParse({ ...document, role: 'viewer' }).success).toBe(true);
-  expect(patch.safeParse({ ...document, role: 'editor' }).success).toBe(false);
-});
-
-it('changes named offered brains with set and remove, each brain once', () => {
-  const other = '00000000-0000-4000-8000-000000000004';
-  const issues = (fields: object) =>
-    InvitationUpdateInputSchema.safeParse({
-      workspaceId: 'workspace',
-      invitationId,
-      kind: 'workspace',
-      ...fields,
-    }).error?.issues.map(({ path, message }) => ({ path, message })) ?? [];
-  for (const changes of [
-    { set: [{ brainId: BRAIN_ID, role: 'editor' }] },
-    { remove: [BRAIN_ID] },
-    { set: [{ brainId: BRAIN_ID, role: 'viewer' }], remove: [other] },
-  ])
-    expect(issues({ brainChanges: changes }), JSON.stringify(changes)).toEqual([]);
-  expect(issues({ role: 'admin', brainChanges: { remove: [BRAIN_ID] } })).toEqual([]);
-  expect(issues({ brainChanges: {} })).toEqual([
-    { path: ['brainChanges'], message: 'Name at least one brain to set or remove' },
-  ]);
-  expect(issues({ brainChanges: { set: [], remove: [] } })).toEqual([
-    { path: ['brainChanges'], message: 'Name at least one brain to set or remove' },
-  ]);
-  expect(
-    issues({
-      brainChanges: {
-        set: [
-          { brainId: BRAIN_ID, role: 'viewer' },
-          { brainId: BRAIN_ID, role: 'viewer' },
-        ],
-      },
-    }),
-  ).toEqual([{ path: ['brainChanges', 'set'], message: 'Each brain can appear once in set' }]);
-  expect(issues({ brainChanges: { remove: [BRAIN_ID, BRAIN_ID] } })).toEqual([
-    { path: ['brainChanges', 'remove'], message: 'Each brain can appear once in remove' },
-  ]);
-  expect(
-    issues({
-      brainChanges: { set: [{ brainId: BRAIN_ID, role: 'editor' }], remove: [BRAIN_ID] },
-    }),
-  ).toEqual([{ path: ['brainChanges'], message: 'A brain cannot be in both set and remove' }]);
-  expect(issues({ brains: [], brainChanges: { remove: [BRAIN_ID] } })).toEqual([
-    { path: ['brainChanges'], message: 'Send brains or brainChanges, not both' },
-  ]);
-  expect(issues({ brainChanges: { set: [{ brainId: BRAIN_ID, role: 'owner' }] } })).not.toEqual([]);
-  expect(
-    InvitationUpdateInputSchema.safeParse({
-      workspaceId: 'workspace',
-      invitationId,
-      kind: 'document',
-      role: 'viewer',
-      brainChanges: { remove: [BRAIN_ID] },
     }).success,
   ).toBe(false);
 });
@@ -292,7 +192,6 @@ it('declares kind-aware invitation authority rather than workspace discovery alo
       },
     ],
     [publicApiContract.workspaces.invitations.resend, management],
-    [publicApiContract.workspaces.invitations.update, management],
   ] as const;
   for (const [operation, workspace] of cases)
     expect(getPublicApiMeta(operation)?.permission.requires).toEqual({

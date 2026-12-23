@@ -932,8 +932,11 @@ msgstr "{invitedEmail} diundang untuk bergabung dengan {workspace}. Beralihlah k
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "{inviter} mengundang {invitedEmail} untuk bergabung dengan {workspace}. Beralihlah ke akun tersebut untuk menerimanya."
 
-msgid "{inviter} invited you as a guest {role} in {workspace}."
-msgstr "{inviter} mengundang Anda sebagai tamu dengan peran {role} di {workspace}."
+msgid "{inviter} invited you to {brain} as a viewer."
+msgstr "{inviter} mengundang Anda ke {brain} sebagai pembaca."
+
+msgid "{inviter} invited you to {brain} as an editor."
+msgstr "{inviter} mengundang Anda ke {brain} sebagai penyunting."
 
 msgid "{inviter} invited you to join {workspace}."
 msgstr "{inviter} mengundang Anda untuk bergabung dengan {workspace}."
@@ -1105,9 +1108,6 @@ msgstr "{lostName} tidak dapat lagi menerima otak ini."
 
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "{mcpTool} dari server MCP {server}"
-
-msgid "{mins, plural, one {# min ago} other {# min ago}}"
-msgstr "{mins, plural, other {# mnt lalu}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName} (tidak ditemukan)"
@@ -3773,6 +3773,9 @@ msgstr "Periksa koneksi Anda lalu coba lagi."
 
 msgid "Check your email"
 msgstr "Periksa email Anda"
+
+msgid "Check your email for a newer invitation. If you don't have one, ask the person who invited you."
+msgstr "Periksa email Anda untuk melihat apakah ada undangan yang lebih baru. Jika tidak ada, tanyakan kepada orang yang mengundang Anda."
 
 msgid "Check your workspaces"
 msgstr "Periksa ruang kerja Anda"
@@ -8380,8 +8383,8 @@ msgstr "Belum jelas apakah perubahan sudah disimpan. Periksa daftar sebelum menc
 msgid "It isn't clear whether the invitation for {email} was canceled. Reload the page to check."
 msgstr "Tidak jelas apakah undangan untuk {email} sudah dibatalkan. Muat ulang halaman untuk memeriksa."
 
-msgid "It isn't clear whether the invite to {email} was resent. Its row shows when it was last resent."
-msgstr "Belum jelas apakah undangan ke {email} sudah dikirim ulang. Barisnya menunjukkan kapan terakhir kali dikirim ulang."
+msgid "It isn't clear whether the invite to {email} was resent."
+msgstr "Belum jelas apakah undangan ke {email} sudah dikirim ulang."
 
 msgid "It isn't clear whether the invite to {email} was sent. Send it again: if it went through, it shows as already invited."
 msgstr "Belum jelas apakah undangan ke {email} sudah terkirim. Kirim lagi: jika sudah terkirim, alamat ini akan tampil sebagai sudah diundang."
@@ -8564,9 +8567,6 @@ msgstr "Langsung ke kolom pencarian, hanya di browser ini"
 
 msgid "Jump to the search field, on this device"
 msgstr "Langsung ke kolom pencarian, di perangkat ini"
-
-msgid "just now"
-msgstr "baru saja"
 
 msgid "Keep {plan}"
 msgstr "Pertahankan {plan}"
@@ -12907,9 +12907,6 @@ msgstr "Teliti kepunahan burung yang tidak bisa terbang"
 msgid "Resend invite"
 msgstr "Kirim ulang undangan"
 
-msgid "Resent {resent}"
-msgstr "Dikirim ulang {resent}"
-
 msgid "Reset"
 msgstr "Setel ulang"
 
@@ -13161,9 +13158,6 @@ msgstr "Tinjau laporan Anda"
 
 msgid "Role"
 msgstr "Peran"
-
-msgid "Role for {email}"
-msgstr "Peran untuk {email}"
 
 msgid "Role for {name}"
 msgstr "Peran {name}"
@@ -17370,9 +17364,6 @@ msgstr "Untuk menggunakan pengaturan lain, mulai pemindahan baru saat ruang kerj
 msgid "Today"
 msgstr "Hari ini"
 
-msgid "today at {time}"
-msgstr "hari ini pukul {time}"
-
 msgid "Toggle a bullet list."
 msgstr "Menyalakan atau mematikan daftar berpoin."
 
@@ -17529,6 +17520,9 @@ msgstr "Transfer ke ruang kerja lain"
 
 msgid "Transferring"
 msgstr "Mentransfer"
+
+msgid "Transferring this brain cancels pending guest and workspace invitations that include it, even if they also cover other brains."
+msgstr "Mentransfer otak ini akan membatalkan undangan tamu dan ruang kerja yang masih tertunda dan menyertakan otak ini, meskipun undangan tersebut juga mencakup otak lain."
 
 msgid "Trash"
 msgstr "Tempat Sampah"
@@ -19445,12 +19439,6 @@ msgstr "Langganan Anda berakhir hari ini dan tidak akan diperpanjang. Setiap pen
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "Teks Anda disimpan dalam salinan pemulihan di perangkat ini."
-
-msgid "Your tools and agents can edit this brain."
-msgstr "Alat dan agen Anda dapat menyunting otak ini."
-
-msgid "Your tools and agents can view this brain."
-msgstr "Alat dan agen Anda dapat melihat otak ini."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "Komentar Anda yang belum selesai tidak dapat disimpan di perangkat ini. Tetap di sini untuk menyimpannya, coba lagi, atau keluar tanpa komentar ini."

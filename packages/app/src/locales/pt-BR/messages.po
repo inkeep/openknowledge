@@ -932,8 +932,11 @@ msgstr "{invitedEmail} recebeu um convite para participar de {workspace}. Mude p
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "{inviter} convidou {invitedEmail} para participar de {workspace}. Mude para essa conta para aceitar."
 
-msgid "{inviter} invited you as a guest {role} in {workspace}."
-msgstr "{inviter} convidou você para {workspace} como convidado com a função de {role}."
+msgid "{inviter} invited you to {brain} as a viewer."
+msgstr "{inviter} convidou você para {brain} como leitor."
+
+msgid "{inviter} invited you to {brain} as an editor."
+msgstr "{inviter} convidou você para {brain} como editor."
 
 msgid "{inviter} invited you to join {workspace}."
 msgstr "{inviter} convidou você para participar de {workspace}."
@@ -1105,9 +1108,6 @@ msgstr "{lostName} não pode mais receber este cérebro."
 
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "{mcpTool} do servidor MCP {server}"
-
-msgid "{mins, plural, one {# min ago} other {# min ago}}"
-msgstr "{mins, plural, one {há # min} many {há # min} other {há # min}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName} (não encontrado)"
@@ -3773,6 +3773,9 @@ msgstr "Verifique sua conexão e tente novamente."
 
 msgid "Check your email"
 msgstr "Confira seu e-mail"
+
+msgid "Check your email for a newer invitation. If you don't have one, ask the person who invited you."
+msgstr "Confira seu e-mail para ver se há um convite mais recente. Se não houver, fale com a pessoa que convidou você."
 
 msgid "Check your workspaces"
 msgstr "Verificar seus espaços de trabalho"
@@ -8380,8 +8383,8 @@ msgstr "Não está claro se a alteração foi salva. Confira a lista antes de te
 msgid "It isn't clear whether the invitation for {email} was canceled. Reload the page to check."
 msgstr "Não está claro se o convite para {email} foi cancelado. Recarregue a página para verificar."
 
-msgid "It isn't clear whether the invite to {email} was resent. Its row shows when it was last resent."
-msgstr "Não está claro se o convite para {email} foi reenviado. A linha dele mostra quando foi reenviado pela última vez."
+msgid "It isn't clear whether the invite to {email} was resent."
+msgstr "Não está claro se o convite para {email} foi reenviado."
 
 msgid "It isn't clear whether the invite to {email} was sent. Send it again: if it went through, it shows as already invited."
 msgstr "Não está claro se o convite para {email} foi enviado. Envie de novo: se ele tiver sido enviado, vai aparecer que já tem um convite."
@@ -8564,9 +8567,6 @@ msgstr "Vai para o campo de pesquisa, só neste navegador"
 
 msgid "Jump to the search field, on this device"
 msgstr "Vai para o campo de pesquisa, neste dispositivo"
-
-msgid "just now"
-msgstr "agora mesmo"
 
 msgid "Keep {plan}"
 msgstr "Manter o {plan}"
@@ -12907,9 +12907,6 @@ msgstr "Pesquisar a extinção das aves que não voam"
 msgid "Resend invite"
 msgstr "Reenviar convite"
 
-msgid "Resent {resent}"
-msgstr "Reenviado {resent}"
-
 msgid "Reset"
 msgstr "Redefinir"
 
@@ -13161,9 +13158,6 @@ msgstr "Revise seu relatório"
 
 msgid "Role"
 msgstr "Função"
-
-msgid "Role for {email}"
-msgstr "Função de {email}"
 
 msgid "Role for {name}"
 msgstr "Função de {name}"
@@ -17370,9 +17364,6 @@ msgstr "Para usar outras configurações, inicie uma nova transferência quando 
 msgid "Today"
 msgstr "Hoje"
 
-msgid "today at {time}"
-msgstr "hoje às {time}"
-
 msgid "Toggle a bullet list."
 msgstr "Liga ou desliga uma lista com marcadores."
 
@@ -17529,6 +17520,9 @@ msgstr "Transferir para outro espaço de trabalho"
 
 msgid "Transferring"
 msgstr "Transferindo"
+
+msgid "Transferring this brain cancels pending guest and workspace invitations that include it, even if they also cover other brains."
+msgstr "Ao transferir este cérebro, os convites pendentes para convidados e para entrar no espaço de trabalho que incluam este cérebro serão cancelados, mesmo que também incluam outros cérebros."
 
 msgid "Trash"
 msgstr "Lixo"
@@ -19445,12 +19439,6 @@ msgstr "Sua assinatura termina hoje e não será renovada. Qualquer reembolso se
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "Seu texto está guardado em uma cópia de recuperação neste dispositivo."
-
-msgid "Your tools and agents can edit this brain."
-msgstr "Suas ferramentas e seus agentes podem editar este cérebro."
-
-msgid "Your tools and agents can view this brain."
-msgstr "Suas ferramentas e seus agentes podem ver este cérebro."
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "Não foi possível salvar seu comentário inacabado neste dispositivo. Fique para mantê-lo aqui, tente de novo ou saia sem ele."

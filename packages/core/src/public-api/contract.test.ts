@@ -148,8 +148,6 @@ const writesNotIdempotent: Readonly<Record<string, string>> = {
     'A repeat finds the old name gone and answers 404. Read the skills list to see whether the new name exists before retrying.',
   workspaces_invitations_create:
     'A repeat while the first invitation is pending and unexpired answers 409 with `ALREADY_INVITED` instead of the first answer, and creates nothing. After a lost response, workspaces_invitations_list with sender=me shows whether the invitation exists.',
-  workspaces_invitations_resend:
-    'Each call emails the invitation again and restarts its expiry, and a document invitation gets a new link each time, so a repeat sends another email. The hourly limits are ten resends per address in a workspace and one hundred per caller across workspaces.',
   workspaces_create:
     'Each call creates another workspace owned by the caller. A refusal creates nothing, and once the creating transaction commits the call answers 201 even when the owner grant is still being applied, so only a lost response leaves the outcome unknown. A repeat then creates another workspace. There is no per-account workspace creation limit.',
   me_settings_themes_delete: themeChangeRetry,
@@ -445,7 +443,6 @@ describe('public API contract', () => {
       'workspaces_invitations_get',
       'workspaces_invitations_list',
       'workspaces_invitations_resend',
-      'workspaces_invitations_update',
       'workspaces_join',
       'workspaces_leave',
       'workspaces_list',

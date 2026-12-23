@@ -219,6 +219,7 @@ export function BrainInvitedSection({
                               scope={workspaceScope}
                               invitation={{ invitationId: invitation.id, email: invitation.email }}
                               name={invitation.email}
+                              afterResend={afterLastCancel}
                               choices={choices}
                             />
                           ) : null}

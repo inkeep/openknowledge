@@ -932,8 +932,11 @@ msgstr "{invitedEmail} کو {workspace} میں شامل ہونے کی دعوت �
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "{inviter} نے {invitedEmail} کو {workspace} میں شامل ہونے کی دعوت دی ہے۔ اسے قبول کرنے کے لیے اس اکاؤنٹ پر سوئچ کریں۔"
 
-msgid "{inviter} invited you as a guest {role} in {workspace}."
-msgstr "{inviter} نے آپ کو {workspace} میں {role} کے کردار کے ساتھ بطور مہمان مدعو کیا ہے۔"
+msgid "{inviter} invited you to {brain} as a viewer."
+msgstr "{inviter} نے آپ کو {brain} میں بطور ناظر مدعو کیا ہے۔"
+
+msgid "{inviter} invited you to {brain} as an editor."
+msgstr "{inviter} نے آپ کو {brain} میں بطور ایڈیٹر مدعو کیا ہے۔"
 
 msgid "{inviter} invited you to join {workspace}."
 msgstr "{inviter} نے آپ کو {workspace} میں شامل ہونے کی دعوت دی ہے۔"
@@ -1105,9 +1108,6 @@ msgstr "{lostName} اب یہ دماغ نہیں لے سکتی۔"
 
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "{server} MCP سرور کا {mcpTool}"
-
-msgid "{mins, plural, one {# min ago} other {# min ago}}"
-msgstr "{mins, plural, one {# منٹ پہلے} other {# منٹ پہلے}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName} (نہیں ملا)"
@@ -3773,6 +3773,9 @@ msgstr "اپنا کنکشن چیک کریں اور دوبارہ کوشش کری�
 
 msgid "Check your email"
 msgstr "اپنی ای میل دیکھیں"
+
+msgid "Check your email for a newer invitation. If you don't have one, ask the person who invited you."
+msgstr "اپنی ای میل میں دیکھیں کہ کوئی نئی دعوت تو نہیں آئی۔ اگر نہیں آئی تو اس شخص سے پوچھیں جس نے آپ کو دعوت دی تھی۔"
 
 msgid "Check your workspaces"
 msgstr "اپنی ورک اسپیسز دیکھیں"
@@ -8380,8 +8383,8 @@ msgstr "واضح نہیں کہ تبدیلی محفوظ ہوئی یا نہیں۔ 
 msgid "It isn't clear whether the invitation for {email} was canceled. Reload the page to check."
 msgstr "واضح نہیں کہ {email} کا دعوت نامہ منسوخ ہوا یا نہیں۔ جانچنے کے لیے صفحہ دوبارہ لوڈ کریں۔"
 
-msgid "It isn't clear whether the invite to {email} was resent. Its row shows when it was last resent."
-msgstr "واضح نہیں کہ {email} کو دعوت نامہ دوبارہ بھیجا گیا یا نہیں۔ اس کی قطار دکھاتی ہے کہ اسے آخری بار کب دوبارہ بھیجا گیا۔"
+msgid "It isn't clear whether the invite to {email} was resent."
+msgstr "واضح نہیں کہ {email} کو دعوت نامہ دوبارہ بھیجا گیا یا نہیں۔"
 
 msgid "It isn't clear whether the invite to {email} was sent. Send it again: if it went through, it shows as already invited."
 msgstr "واضح نہیں کہ {email} کو دعوت نامہ بھیجا گیا یا نہیں۔ اسے دوبارہ بھیجیں: اگر یہ پہلے بھیجا جا چکا ہے تو یہ پہلے سے مدعو کے طور پر دکھائی دے گا۔"
@@ -8564,9 +8567,6 @@ msgstr "تلاش کے خانے پر لے جاتا ہے، صرف اس براؤز�
 
 msgid "Jump to the search field, on this device"
 msgstr "تلاش کے خانے پر لے جاتا ہے، اس ڈیوائس پر"
-
-msgid "just now"
-msgstr "ابھی ابھی"
 
 msgid "Keep {plan}"
 msgstr "{plan} برقرار رکھیں"
@@ -12907,9 +12907,6 @@ msgstr "اڑنے سے قاصر پرندوں کے خاتمے پر تحقیق کر
 msgid "Resend invite"
 msgstr "دعوت نامہ دوبارہ بھیجیں"
 
-msgid "Resent {resent}"
-msgstr "دوبارہ بھیجا گیا {resent}"
-
 msgid "Reset"
 msgstr "دوبارہ ترتیب دیں"
 
@@ -13161,9 +13158,6 @@ msgstr "اپنی رپورٹ کا جائزہ لیں"
 
 msgid "Role"
 msgstr "کردار"
-
-msgid "Role for {email}"
-msgstr "{email} کا کردار"
 
 msgid "Role for {name}"
 msgstr "{name} کا کردار"
@@ -17370,9 +17364,6 @@ msgstr "مختلف ترتیبات استعمال کرنے کے لیے ورک ا�
 msgid "Today"
 msgstr "آج"
 
-msgid "today at {time}"
-msgstr "آج {time} بجے"
-
 msgid "Toggle a bullet list."
 msgstr "بلٹ فہرست بدلیں۔"
 
@@ -17529,6 +17520,9 @@ msgstr "کسی دوسری ورک اسپیس میں منتقل کریں"
 
 msgid "Transferring"
 msgstr "منتقل کیا جا رہا ہے"
+
+msgid "Transferring this brain cancels pending guest and workspace invitations that include it, even if they also cover other brains."
+msgstr "اس دماغ کو منتقل کرنے سے مہمانوں اور ورک اسپیس کی وہ تمام زیر التوا دعوتیں منسوخ ہو جائیں گی جن میں یہ دماغ شامل ہے، چاہے ان میں دوسرے دماغ بھی شامل ہوں۔"
 
 msgid "Trash"
 msgstr "ردی"
@@ -19445,12 +19439,6 @@ msgstr "آپ کی سبسکرپشن آج ختم ہو جائے گی اور تجد�
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "آپ کا متن اس آلے پر بحالی کی کاپی میں رکھا گیا ہے۔"
-
-msgid "Your tools and agents can edit this brain."
-msgstr "آپ کے ٹولز اور ایجنٹ بھی اس دماغ میں ترمیم کر سکتے ہیں۔"
-
-msgid "Your tools and agents can view this brain."
-msgstr "آپ کے ٹولز اور ایجنٹ بھی یہ دماغ دیکھ سکتے ہیں۔"
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "اس ڈیوائس پر آپ کا نامکمل تبصرہ محفوظ نہیں کیا جا سکا۔ اسے یہاں رکھنے کے لیے رکیں، دوبارہ کوشش کریں، یا اس کے بغیر جائیں۔"

@@ -3,7 +3,7 @@ import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useMutation } from '@tanstack/react-query';
 import { MoreHorizontalIcon } from 'lucide-react';
-import { type ReactNode, useRef } from 'react';
+import { type ReactNode, type RefObject, useRef } from 'react';
 import { ConfirmationDialog } from '@/components/confirmation/confirmation';
 import {
   type ConfirmationRequest,
@@ -51,12 +51,14 @@ export function InvitationRowActions({
   invitation,
   name,
   choices,
+  afterResend,
 }: {
   readonly host: SettingsWriteHost;
   readonly scope: SettingsLayerScope<'workspace'>;
   readonly invitation: SentInvitationTarget;
   readonly name: string;
   readonly choices: InvitationRowChoices;
+  readonly afterResend: RefObject<HTMLElement | null>;
 }) {
   const { t } = useLingui();
   const failureMessage = useInvitationFailure();
@@ -80,6 +82,7 @@ export function InvitationRowActions({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
+        disabled={resend.isPending}
         render={
           <Button
             ref={trigger}
@@ -91,7 +94,11 @@ export function InvitationRowActions({
       >
         <MoreHorizontalIcon aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-44">
+      <DropdownMenuContent
+        align="end"
+        className="min-w-44"
+        finalFocus={resend.isPending ? afterResend : undefined}
+      >
         <DropdownMenuGroup>
           {choices.copy ? (
             <DropdownMenuItem
@@ -105,10 +112,7 @@ export function InvitationRowActions({
             </DropdownMenuItem>
           ) : null}
           {choices.resend ? (
-            <DropdownMenuItem
-              disabled={resend.isPending}
-              onClick={() => resend.mutate({ invitationId, email })}
-            >
+            <DropdownMenuItem onClick={() => resend.mutate({ invitationId, email })}>
               <Trans>Resend invite</Trans>
             </DropdownMenuItem>
           ) : null}

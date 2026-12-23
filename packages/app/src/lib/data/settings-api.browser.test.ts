@@ -507,6 +507,8 @@ describe('the settings API fake', () => {
         emailDelivery: 'sent',
       });
     }
+    expect(resent.id).not.toBe('inv_olu');
+    expect(resent.invitationUrl).toBe(`https://cloud.test/invitations/${resent.id}`);
     const afterResending = await sent();
     await api.workspaces.invitations.delete({ workspaceId: 'ws_acme', invitationId });
     const afterCanceling = await sent();
@@ -516,8 +518,8 @@ describe('the settings API fake', () => {
     expect([beforeSending, afterSending, afterResending, afterCanceling, onceExpired]).toEqual([
       [],
       [invitationId],
-      [invitationId, 'inv_olu'],
-      ['inv_olu'],
+      [invitationId, resent.id],
+      [resent.id],
       [],
     ]);
   });

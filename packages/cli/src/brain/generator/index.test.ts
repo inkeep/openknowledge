@@ -1004,8 +1004,6 @@ test('invitations exposes workspace, brain and recipient commands', () => {
     'list',
     'list_my',
     'resend',
-    'update',
-    'update_brain',
   ]);
 });
 
@@ -1033,26 +1031,20 @@ test('invitations create uses role on workspace offers', async () => {
   });
 });
 
-test('invitations update addresses the workspace and invitation and takes role', async () => {
-  const help = await helpText(['invitations', 'update']);
-  expect(help).not.toContain('--op.workspaceRole');
-  expect(help).toContain('--op.workspaceId');
-  expect(help).toContain('--op.role');
+test('invitations resend addresses the workspace and invitation', async () => {
   const h = harness();
   expect(
     await h.run([
       'invitations',
-      'update',
+      'resend',
       '--op.invitationId',
       'inv_1',
       '--op.workspaceId',
       'ws_1',
-      '--op.role',
-      'admin',
     ]),
   ).toBe(0);
   expect(h.dispatch.mock.calls[0]?.[0]?.arguments).toEqual({
-    op: { kind: 'update', workspaceId: 'ws_1', invitationId: 'inv_1', role: 'admin' },
+    op: { kind: 'resend', workspaceId: 'ws_1', invitationId: 'inv_1' },
   });
 });
 

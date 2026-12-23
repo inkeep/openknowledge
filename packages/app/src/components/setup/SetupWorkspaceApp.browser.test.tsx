@@ -1060,7 +1060,9 @@ describe('SetupWorkspaceApp', () => {
 
       await waitFor(() => expect(document.activeElement).toBe(pageHeading()));
       const page = screen.getByTestId('setup-workspace');
-      expect(page.textContent).toContain('Ada Park invited you to join as a member.');
+      expect(page.textContent).toContain(
+        'Ada Park (inviter@example.test) invited you to join as a member.',
+      );
       expect(page.textContent).toMatch(/This invitation expires on .+\./);
       expect(nameField().value).toBe('Sarah Lee');
       expect(screen.getByRole('checkbox', { name: NEWSLETTER }).getAttribute('aria-checked')).toBe(
@@ -1327,7 +1329,7 @@ describe('SetupWorkspaceApp', () => {
       await joinFromList('Beta');
       await screen.findByRole('heading', { level: 1, name: 'Workspaces you can join' });
       expect((await screen.findByTestId('join-workspace-error')).textContent).toBe(
-        'This invitation to Beta can no longer be used. Ask Ada Park to send you a new one.',
+        'This invitation to Beta can no longer be used. Ask Ada Park (inviter@example.test) to send you a new one.',
       );
       expect(screen.queryByRole('button', { name: 'Join Beta' })).toBeNull();
     });
@@ -1715,8 +1717,8 @@ describe('SetupWorkspaceApp', () => {
         .getAllByTestId('join-workspace')
         .map((row) => row.textContent),
     ).toEqual([
-      'BBetaInvited by Ada Park · as an adminDeclineJoin',
-      'AAcmeInvited by Grace HopperDeclineJoin',
+      'BBetaInvited by Ada Park (inviter@example.test) · as an adminDeclineJoin',
+      'AAcmeInvited by Grace Hopper (grace@example.test)DeclineJoin',
       'GGammaInvited by SomeoneDeclineJoin',
       'DDocs Teamdocs-team · Anyone at inkeep.testJoin',
     ]);
@@ -1770,7 +1772,7 @@ describe('SetupWorkspaceApp', () => {
   test.each([
     [
       'INVITATION_UNUSABLE',
-      'This invitation to Q4 roadmap can no longer be used. Ask Ada Park to share it again.',
+      'This invitation to Q4 roadmap can no longer be used. Ask Ada Park (inviter@example.test) to share it again.',
     ],
     ['MEMBER_LIMIT', 'Ask a workspace Owner to free up a spot for you.'],
     ['GUEST_WORKSPACE_LIMIT', "Leave a workspace where you're a Guest, then try again."],
@@ -1932,7 +1934,7 @@ describe('SetupWorkspaceApp', () => {
     reachable = true;
     await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
     expect((await screen.findAllByTestId('join-workspace')).map((row) => row.textContent)).toEqual([
-      'BBetaInvited by Ada ParkDeclineJoin',
+      'BBetaInvited by Ada Park (inviter@example.test)DeclineJoin',
     ]);
     expect(screen.queryByTestId('invitations-for-you-unavailable')).toBeNull();
     expect(createFormShown()).toBe(false);
@@ -2018,7 +2020,7 @@ describe('SetupWorkspaceApp', () => {
     await userEvent.click(wayToJoin);
 
     expect((await screen.findAllByTestId('join-workspace')).map((row) => row.textContent)).toEqual([
-      'BBetaInvited by Ada ParkDeclineJoin',
+      'BBetaInvited by Ada Park (inviter@example.test)DeclineJoin',
     ]);
     expect(createFormShown()).toBe(false);
   });
@@ -2109,7 +2111,7 @@ describe('SetupWorkspaceApp', () => {
     await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
     expect(
       (await screen.findAllByTestId('file-invitation-for-you')).map((row) => row.textContent),
-    ).toEqual(['Q4 roadmapShared by Ada Park · NorthwindGuestOpen']);
+    ).toEqual(['Q4 roadmapShared by Ada Park (inviter@example.test) · NorthwindGuestOpen']);
     expect(screen.queryByTestId('file-invitations-for-you-unavailable')).toBeNull();
   });
 
@@ -2126,7 +2128,7 @@ describe('SetupWorkspaceApp', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Decline the invitation to Beta' }));
     await waitFor(() =>
       expect(screen.getAllByTestId('join-workspace').map((row) => row.textContent)).toEqual([
-        'GGammaInvited by Ada ParkDeclineJoin',
+        'GGammaInvited by Ada Park (inviter@example.test)DeclineJoin',
       ]),
     );
     expect(calls.decline).toHaveBeenCalledWith({ invitationId: 'i-w-beta' });
@@ -2186,10 +2188,34 @@ describe('SetupWorkspaceApp', () => {
     renderSetup();
     await joinFromList('Beta');
     expect((await screen.findByTestId('join-workspace-error')).textContent).toBe(
-      'This invitation to Beta can no longer be used. Ask Grace Hopper to send you a new one.',
+      'This invitation to Beta can no longer be used. Ask Grace Hopper (grace@example.test) to send you a new one.',
     );
     expect(screen.queryByRole('button', { name: 'Join Beta' })).toBeNull();
     expect(navigations.urls()).toEqual([]);
+  });
+
+  test('offers the new invitation when the one on screen was resent', async () => {
+    const accepted: unknown[] = [];
+    let listed = [invitationForYou('w-beta', { workspaceName: 'Beta' })];
+    signedIn({
+      workspaces: [{ id: 'w-mine' }],
+      invitationsList: (input) => servedInvitations(listed)(input),
+      accept: async (input) => {
+        accepted.push(input.invitationId);
+        if (input.invitationId === 'i-resent') return { kind: 'workspace', workspaceId: 'w-beta' };
+        listed = [invitationForYou('w-beta', { id: 'i-resent', workspaceName: 'Beta' })];
+        throw await caught(
+          realClient(async () =>
+            publicApiError(409, 'INVITATION_UNUSABLE', 'CONFLICT'),
+          ).me.invitations.accept({ invitationId: String(input.invitationId) }),
+        );
+      },
+    });
+    renderSetup();
+    await userEvent.click(await screen.findByRole('button', { name: 'Join Beta' }));
+    await screen.findByTestId('join-workspace-error');
+    await userEvent.click(await screen.findByRole('button', { name: 'Join Beta' }));
+    await waitFor(() => expect(accepted).toEqual(['i-w-beta', 'i-resent']));
   });
 
   test('says it is joining while an invitation is accepted, then lands in the invited workspace', async () => {

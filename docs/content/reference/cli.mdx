@@ -213,8 +213,10 @@ To move a brain to another workspace, run `brains --op.kind preview_transfer` wi
 | Your profile and preferences | `account get_my`, `update_my`, `get_my_settings` and `update_my_settings` |
 | Join or edit a workspace | `workspaces join` or `workspaces update`. Only Owners and Admins can rename a workspace. |
 | Answer an invitation | `invitations list_my`, `get_my`, `accept_my` and, for workspace and brain invitations, `decline_my`. To accept a brain invitation, pass the `etag` from `get_my` as `--op.ifMatch`. |
-| Invite a Guest to one brain | `invitations create_brain` with `--brain`, `--op.workspaceId`, `--op.email` and `--op.role viewer` or `editor`. Change a pending offer with `update_brain`. A Team workspace refuses people at its company's email domain, so invite them to the workspace. |
-| Manage invitations | `invitations get`, `update`, `resend` or `delete` with `--op.workspaceId` and `--op.invitationId` |
+| Invite a Guest to one brain | `invitations create_brain` with `--brain`, `--op.workspaceId`, `--op.email` and `--op.role viewer` or `editor`. A Team workspace refuses people at its company's email domain, so invite them to the workspace. |
+| Manage invitations | `invitations get`, `resend` or `delete` with `--op.workspaceId` and `--op.invitationId` |
+
+You can't edit an invitation. To change one, cancel it with `delete` and create a new one. `resend` cancels the old invitation and emails the same offer from your account. Use the returned ID for later commands. Only the new link works.
 
 `members list_workspace --op.workspaceId <id>` lists a workspace's members. For a brain, use `members list` or `members get`. To change or remove someone, pass their `user.id` as `--op.userId` and the membership's `etag`, double quotes included, as `--op.ifMatch`.
 

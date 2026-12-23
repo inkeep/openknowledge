@@ -577,7 +577,6 @@ describe('public API OpenAPI snapshot', () => {
       expect.arrayContaining(['TEAM_WORKSPACE_REQUIRED', 'COMPANY_DOMAIN_REQUIRED']),
     );
     for (const operationId of [
-      'workspaces_invitations_update',
       'workspaces_invitations_delete',
       'workspaces_invitations_resend',
       'workspaces_companyDomains_approve',
@@ -1097,7 +1096,6 @@ describe('public API OpenAPI snapshot', () => {
     const document = await freshPublicApiDocument();
     const management = document.paths?.['/v1/workspaces/{workspaceId}/invitations/{invitationId}'];
     expect(management?.delete).toBeDefined();
-    expect(management?.patch?.operationId).toBe('workspaces_invitations_update');
     expect(management?.delete?.parameters).not.toEqual(
       expect.arrayContaining([expect.objectContaining({ in: 'query', name: 'documentId' })]),
     );
@@ -1164,10 +1162,6 @@ describe('public API OpenAPI snapshot', () => {
     const create = compile(
       document.paths?.[base]?.post?.requestBody?.content?.['application/json']?.schema,
     );
-    const update = compile(
-      document.paths?.['/v1/workspaces/{workspaceId}/invitations/{invitationId}']?.patch
-        ?.requestBody?.content?.['application/json']?.schema,
-    );
     const documentId = '00000000-0000-4000-8000-000000000001';
     const file = {
       kind: 'document',
@@ -1185,9 +1179,6 @@ describe('public API OpenAPI snapshot', () => {
     expect(create({ kind: 'workspace', email: 'ada@example.com', workspaceRole: 'admin' })).toBe(
       false,
     );
-    expect(update({ kind: 'workspace', role: 'admin' })).toBe(true);
-    expect(update({ kind: 'workspace', workspaceRole: 'admin' })).toBe(false);
-    expect(update({ kind: 'workspace', brains: [] })).toBe(true);
     expect(create({ ...file, role: 'editor' })).toBe(false);
     expect(
       create({
@@ -1196,10 +1187,6 @@ describe('public API OpenAPI snapshot', () => {
         brains: [{ brainId: '00000000-0000-4000-8000-000000000002', role: 'editor' }],
       }),
     ).toBe(true);
-    expect(update({ kind: 'document', role: 'viewer' })).toBe(true);
-    expect(update({ kind: 'document', role: 'editor' })).toBe(false);
-    expect(update({ kind: 'document', role: 'viewer', workspaceRole: 'admin' })).toBe(false);
-    expect(update({ kind: 'workspace', role: 'editor' })).toBe(false);
   });
 
   it('describes every parameter and every top-level request and response field', async () => {

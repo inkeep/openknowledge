@@ -1,9 +1,11 @@
 import { screen, within } from '@testing-library/react';
 import axe from 'axe-core';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { BaseToaster } from '@/components/ui/base-toast';
 import { readMentionPeople } from '@/lib/data/resources/mention-people';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { ACME, HANDBOOK_ID, handbook } from './settings-search.test-helper';
@@ -48,10 +50,11 @@ async function openPeople(
   return { fake: shell.fake, form, input, submit, dialog };
 }
 test.each(['personal', 'team'] as const)(
-  '%s invites a guest to one brain, updates and cancels only that pending invitation',
+  '%s invites a guest to one brain, and changes the role by canceling and inviting again',
   async (kind) => {
     const { fake, form, input, submit, dialog } = await openPeople(kind);
     const email = 'guest@outside.test';
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
     expect((await axe.run(form)).violations).toEqual([]);
     await userEvent.fill(input, email);
     await userEvent.click(submit);
@@ -61,18 +64,35 @@ test.each(['personal', 'team'] as const)(
         .filter((r) => r.operation === 'workspaces.invitations.create')
         .map((r) => r.body),
     ).toEqual([{ email, kind: 'brain', role: 'viewer', brainId: HANDBOOK_ID }]);
-    const select = within(pending).getByRole('combobox', { name: /guest@outside.test/ });
-    await userEvent.click(select);
-    await userEvent.click(await screen.findByRole('option', { name: 'Editor' }));
-    await expect
-      .poll(() => fake.requests.find((r) => r.operation === 'workspaces.invitations.update')?.body)
-      .toEqual({ kind: 'brain', role: 'editor' });
-    await within(pending).findByText('Editor');
+    within(pending).getByText('Viewer');
+    expect(within(pending).queryByRole('combobox')).toBeNull();
     await userEvent.click(within(pending).getByRole('button', { name: /Cancel invitation/ }));
     await expect.poll(() => within(dialog).queryByText(email)).toBeNull();
+
+    renderWithI18n(<BaseToaster />);
+    fake.invitationEmail = 'failed';
+    const written = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    onTestFinished(() => written.mockRestore());
+    await userEvent.fill(input, email);
+    await userEvent.click(within(form).getByRole('combobox', { name: 'Guest role' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Editor' }));
+    await userEvent.click(submit);
+    const warning = await screen.findByRole('dialog', {
+      name: "Invitation created, but the email didn't send. Copy the link to share it.",
+    });
+    await userEvent.click(within(warning).getByRole('button', { name: 'Copy link' }));
+    await expect
+      .poll(() => written.mock.calls)
+      .toEqual([['https://cloud.test/invitations/inv_brain_2']]);
+    const replaced = await within(dialog).findByRole('table', {
+      name: 'Pending guest invitations',
+    });
+    await within(replaced).findByText('Editor');
     expect(
-      fake.requests.filter((r) => r.operation === 'workspaces.invitations.delete'),
-    ).toHaveLength(1);
+      fake.requests
+        .filter((r) => r.operation === 'workspaces.invitations.delete')
+        .map((r) => r.params.invitationId),
+    ).toEqual(['inv_brain_1']);
     expect(
       fake.requests
         .filter((r) => r.operation === 'workspaces.invitations.list')
@@ -80,6 +100,19 @@ test.each(['personal', 'team'] as const)(
     ).toBe(true);
   },
 );
+test('a lost invite response finds the new invitation without claiming delivery or sending again', async () => {
+  const { fake, input, submit, dialog } = await openPeople('team');
+  renderWithI18n(<BaseToaster />);
+  fake.failNext('workspaces.invitations.create', { answer: 'none', applied: true });
+  await userEvent.fill(input, 'guest@outside.test');
+  await userEvent.click(submit);
+  await screen.findByText("Invitation created, but OpenKnowledge couldn't confirm the email sent.");
+  await within(dialog).findByRole('table', { name: 'Pending guest invitations' });
+  expect(fake.requests.filter((r) => r.operation === 'workspaces.invitations.create')).toHaveLength(
+    1,
+  );
+});
+
 test.each([
   [409, 'MEMBER_LIMIT', {}, 'This workspace has reached its guest limit.'],
   [

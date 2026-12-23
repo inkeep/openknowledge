@@ -19,7 +19,6 @@ import {
 } from '../public-api-values.ts';
 import { InvitationIdSchema, ResourceIdSchemas, WorkspaceIdSchema } from '../resource-ids.ts';
 import { StrongEtagSchema } from '../schemas/api/etag.ts';
-import { refuseRepeatedEntries } from '../schemas/collection-changes.ts';
 import { accessEtagSchema } from './access-etag.ts';
 import { isPublicApiAnswerObject } from './answer.ts';
 import {
@@ -843,7 +842,7 @@ export const InvitationCreationInputShape = {
           }),
         })
         .meta({
-          id: 'InvitationUpdateBrain',
+          id: 'InvitationCreationBrain',
           description: 'A brain and role to include in a workspace invitation.',
         }),
     )
@@ -860,39 +859,6 @@ export const InvitationCreationInputShape = {
 };
 
 export type InvitationCreationBody = z.output<z.ZodObject<typeof InvitationCreationInputShape>>;
-
-export const InvitationBrainChangesSchema = z
-  .strictObject({
-    set: z
-      .array(
-        z.strictObject({
-          brainId: DescribedBrainIdSchema,
-          role: BrainShareRoleSchema.meta({
-            description: 'Invitations can offer Viewer or Editor access only.',
-          }),
-        }),
-      )
-      .max(INVITATION_BRAINS_MAX)
-      .optional()
-      .meta({
-        description:
-          'Set roles for individual brains. New selections go at the end. Existing selections keep their positions.',
-      }),
-    remove: z.array(DescribedBrainIdSchema).max(INVITATION_BRAINS_MAX).optional().meta({
-      description: 'Remove these brains from the offer. Missing selections are ignored.',
-    }),
-  })
-  .superRefine((changes, context) => {
-    const set = changes.set?.map((entry) => entry.brainId) ?? [];
-    const remove = changes.remove ?? [];
-    if (set.length + remove.length === 0)
-      context.addIssue({ code: 'custom', message: 'Name at least one brain to set or remove' });
-    refuseRepeatedEntries(context, 'brain', ['set', set], ['remove', remove]);
-  })
-  .meta({
-    description: `Updates selected roles and preserves the rest. If the result exceeds ${INVITATION_BRAINS_MAX} brains, the request returns \`409\` without changing the invitation.`,
-  });
-export type InvitationBrainChanges = z.output<typeof InvitationBrainChangesSchema>;
 
 export const InvitationCreationRefusalSchema = refusalDataSchema({
   id: 'InvitationCreationRefusal',
@@ -940,13 +906,13 @@ export type MemberInvitationRefusal = z.infer<typeof MemberInvitationRefusalSche
 export const InvitationResendLimitSchema = z
   .object({
     reason: z.literal('invitation_limit').meta({
-      description: 'The hourly resend limit was reached.',
+      description: 'The shared hourly limit for invitation resends was reached.',
     }),
     limit: z.enum(['email_resends', 'inviter_resends']).meta({
       description:
-        '`email_resends` applies to this address in the current workspace. `inviter_resends` applies to your resends across all workspaces. The hour begins with the first counted resend.',
+        '`email_resends` applies to this address in the current workspace. `inviter_resends` applies to your resends across all workspaces. The first resend starts the hour.',
     }),
-    maximum: z.number().int().meta({ description: 'Resends allowed in one hour.' }),
+    maximum: z.number().int().meta({ description: 'Total resends allowed in one hour.' }),
     retryAt: z.iso.datetime().meta({
       description: 'When the hourly limit resets.',
     }),
@@ -954,7 +920,8 @@ export const InvitationResendLimitSchema = z
   })
   .meta({
     id: 'InvitationResendLimit',
-    description: 'The hourly resend limit was reached. Wait until `retryAt`.',
+    description:
+      'The shared hourly limit for invitation resends was reached. Wait until `retryAt`.',
   });
 
 export type InvitationResendLimit = z.output<typeof InvitationResendLimitSchema>;
@@ -1034,7 +1001,7 @@ const brainInvitationKind = z
 const guestBrainRole = responseEnum(['viewer', 'editor'], {
   description: 'The direct brain role offered on acceptance.',
 });
-export const GuestBrainRoleInput = z
+const GuestBrainRoleInput = z
   .enum(['viewer', 'editor'])
   .meta({ description: 'Guest access to read or edit this brain.' });
 const invitationTermsEtag = accessEtagSchema(
@@ -1061,7 +1028,7 @@ const FileInvitationManagementSchema = z
   });
 
 const InvitedBySchema = VisibleUserSchema.meta({
-  description: 'The person who most recently sent, resent or changed the invitation.',
+  description: 'The person who issued this invitation.',
 });
 
 const InvitationUpdatedAtSchema = z.iso.datetime().meta({
@@ -1134,7 +1101,7 @@ export const WorkspaceInvitationCreationSchema = SentWorkspaceInvitationSchema.e
 const DocumentInvitationCreationSchema = SentDocumentInvitationSchema.extend({
   invitationUrl: z.url().meta({
     description:
-      'Recipient-bound link containing a secret token. Resending replaces the previous token. Do not log or publish it.',
+      'Recipient-bound link containing a secret token. Resending issues a new link and invalidates the old one. Do not log or publish it.',
   }),
   emailDelivery: InvitationEmailDeliverySchema,
 }).meta({ id: 'DocumentInvitationCreation', description: 'A new or resent document invitation.' });
@@ -1161,7 +1128,7 @@ export const InvitationCreationSchema = responseUnion(IssuedInvitationSchema, {
 export const InvitationResendSchema = responseUnion(IssuedInvitationSchema, {
   id: 'InvitationResend',
   description:
-    'The resent invitation and its email outcome. Save the invitation link if present. Later reads omit it.',
+    'The replacement invitation and its email outcome. Save the new ID and link. Later reads omit the link.',
 });
 
 export const InvitationKindSchema = z.enum(['workspace', 'brain', 'document', 'all']).meta({
@@ -1348,6 +1315,11 @@ const invitationAcceptedByYou = z.boolean().meta({
     'Whether your account accepted this invitation. Joining another way also sets it to `true` without applying the invitation’s role or brain selections.',
 });
 
+const ReceivedInvitationSenderSchema = VisibleUserSchema.meta({
+  description:
+    'The recorded sender. Older invitations may name the last person who edited access. While the invitation is pending, the verified recipient can see the recorded sender’s email.',
+});
+
 export const WorkspaceInvitationForYouSchema = z
   .strictObject({
     kind: z.literal('workspace').meta({ description: workspaceInvitationKindDescription }),
@@ -1358,7 +1330,7 @@ export const WorkspaceInvitationForYouSchema = z
     email: emailSchema('Invited email address, lowercased.'),
     role: InvitationWorkspaceRoleSchema,
     status: WorkspaceInvitationStatusSchema,
-    invitedBy: InvitedBySchema,
+    invitedBy: ReceivedInvitationSenderSchema,
     createdAt: z.iso.datetime().meta({ description: 'When the invitation was created.' }),
     expiresAt: InvitationExpirySchema,
     brains: z
@@ -1401,7 +1373,7 @@ const DocumentInvitationForYouSchema = z
     email: emailSchema('Invited email address, lowercased.'),
     role: responseEnum(['viewer'], { description: 'Document role granted on acceptance.' }),
     status: DocumentInvitationStatusSchema,
-    invitedBy: InvitedBySchema,
+    invitedBy: ReceivedInvitationSenderSchema,
     createdAt: z.iso.datetime().meta({ description: 'When the invitation was created.' }),
     expiresAt: InvitationExpirySchema,
     documentTitle: z.string().nullable().meta({
@@ -1571,13 +1543,13 @@ export const BrainTransferPreviewSchema = z
       .meta({ description: 'One entry per current Guest with a direct brain role.' }),
     affected: z.array(BrainTransferEffectSchema).max(BRAIN_TRANSFER_EFFECTS.length).meta({
       description:
-        'Each applicable change appears once, in enum order. Check `audience` for inherited access. Transfer closes workspace-wide document shares, cancels pending Guest invitations and removes this brain from pending workspace invitations, even when `affected` is empty.',
+        'Each applicable change appears once, in enum order. Check `audience` for inherited access. Transfer closes workspace-wide document shares, cancels all pending Guest and workspace invitations that include this brain, even when `affected` is empty.',
     }),
   })
   .meta({
     id: 'BrainTransferPreview',
     description:
-      'You remain Owner. Only destination members keep brain roles. They and Guests with accepted document invitations here keep direct shares. Workspace-wide document shares close; pending Guest invitations cancel; pending workspace invitations lose this brain, even with empty `affected`.',
+      'You remain Owner. Only destination members keep brain roles. They and Guests with accepted document invitations here keep direct shares. Workspace-wide document shares close; pending Guest and workspace invitations that include this brain are canceled, even with empty `affected`.',
   });
 
 export const BrainLifecycleSchema = PublicBrainMembershipChangeSchema.meta({

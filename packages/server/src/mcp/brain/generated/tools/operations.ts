@@ -6,7 +6,6 @@ import {
   type PrefixTool,
   type PublicApiProcedure,
   publicApiContract,
-  SentWorkspaceInvitationSchema,
   SKILL_UPDATE_FIELDS,
   SkillUpdateInputSchema,
   toolOfOperation,
@@ -37,7 +36,6 @@ type OperationVariant = NonNullable<
 
 const FIXED_OUTPUTS: Readonly<Record<string, z.ZodType>> = {
   'workspaces.invitations.create': WorkspaceInvitationCreationSchema,
-  'workspaces.invitations.update': SentWorkspaceInvitationSchema,
   'workspaces.invitations.list': InvitationPageSchema,
   'me.invitations.list': InvitationForYouPageSchema,
   'brains.skills.list': BrainSkillsWithoutContentListSchema,

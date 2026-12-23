@@ -605,23 +605,6 @@ describe('forward-compatible output schemas', () => {
     });
   });
 
-  it('preserves an unfamiliar invitation returned by a sender update', async () => {
-    const client = createContractClient(publicApiContract, {
-      connection: { connectionType: 'cli' },
-      validation: 'full',
-      origin: 'https://api.example',
-      fetch: async () => Response.json({ kind: 'collection' }),
-    });
-    await expect(
-      client.workspaces.invitations.update({
-        workspaceId: 'workspace',
-        invitationId: 'inv-1',
-        kind: 'workspace',
-        role: 'admin',
-      }),
-    ).resolves.toEqual({ kind: 'unknown', raw: { kind: 'collection' } });
-  });
-
   it.each(['full', 'except-outputs'] as const)(
     'keeps unfamiliar invitation and asset rows in %s',
     async (validation) => {

@@ -932,8 +932,11 @@ msgstr "{invitedEmail} 已获邀加入 {workspace}。请切换到该账号以接
 msgid "{inviter} invited {invitedEmail} to join {workspace}. Switch to that account to accept it."
 msgstr "{inviter} 邀请 {invitedEmail} 加入 {workspace}。请切换到该账号以接受邀请。"
 
-msgid "{inviter} invited you as a guest {role} in {workspace}."
-msgstr "{inviter}邀请你以访客身份加入{workspace}，角色为{role}。"
+msgid "{inviter} invited you to {brain} as a viewer."
+msgstr "{inviter} 邀请你以查看者身份加入 {brain}。"
+
+msgid "{inviter} invited you to {brain} as an editor."
+msgstr "{inviter} 邀请你以编辑者身份加入 {brain}。"
 
 msgid "{inviter} invited you to join {workspace}."
 msgstr "{inviter} 邀请你加入 {workspace}。"
@@ -1105,9 +1108,6 @@ msgstr "{lostName} 已无法再接收此大脑。"
 
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "来自 {server} MCP 服务器的 {mcpTool}"
-
-msgid "{mins, plural, one {# min ago} other {# min ago}}"
-msgstr "{mins, plural, other {# 分钟前}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName}（未找到）"
@@ -3773,6 +3773,9 @@ msgstr "请检查网络连接后重试。"
 
 msgid "Check your email"
 msgstr "查看你的电子邮件"
+
+msgid "Check your email for a newer invitation. If you don't have one, ask the person who invited you."
+msgstr "请查看邮箱中是否有更新的邀请。如果没有，请联系邀请你的人。"
 
 msgid "Check your workspaces"
 msgstr "查看你的工作区"
@@ -8380,8 +8383,8 @@ msgstr "无法确定更改是否已保存。请先检查列表再重试。"
 msgid "It isn't clear whether the invitation for {email} was canceled. Reload the page to check."
 msgstr "不确定发给 {email} 的邀请是否已取消。请重新加载页面查看。"
 
-msgid "It isn't clear whether the invite to {email} was resent. Its row shows when it was last resent."
-msgstr "无法确定发给 {email} 的邀请是否已重新发送。它所在的行会显示上次重新发送的时间。"
+msgid "It isn't clear whether the invite to {email} was resent."
+msgstr "无法确定发给 {email} 的邀请是否已重新发送。"
 
 msgid "It isn't clear whether the invite to {email} was sent. Send it again: if it went through, it shows as already invited."
 msgstr "无法确定发给 {email} 的邀请是否已发送。请再发送一次：如果之前已发送，它会显示为已邀请。"
@@ -8564,9 +8567,6 @@ msgstr "仅在此浏览器中跳转到搜索框"
 
 msgid "Jump to the search field, on this device"
 msgstr "在此设备上跳转到搜索框"
-
-msgid "just now"
-msgstr "刚刚"
 
 msgid "Keep {plan}"
 msgstr "保留 {plan}"
@@ -12907,9 +12907,6 @@ msgstr "研究不会飞的鸟类的灭绝"
 msgid "Resend invite"
 msgstr "重新发送邀请"
 
-msgid "Resent {resent}"
-msgstr "{resent}重新发送"
-
 msgid "Reset"
 msgstr "重置"
 
@@ -13161,9 +13158,6 @@ msgstr "检查你的报告"
 
 msgid "Role"
 msgstr "角色"
-
-msgid "Role for {email}"
-msgstr "{email} 的角色"
 
 msgid "Role for {name}"
 msgstr "{name} 的角色"
@@ -17370,9 +17364,6 @@ msgstr "如需使用其他设置，请在工作区有空余名额时重新发起
 msgid "Today"
 msgstr "今天"
 
-msgid "today at {time}"
-msgstr "今天 {time}"
-
 msgid "Toggle a bullet list."
 msgstr "切换无序列表。"
 
@@ -17529,6 +17520,9 @@ msgstr "转移到另一个工作区"
 
 msgid "Transferring"
 msgstr "正在转移"
+
+msgid "Transferring this brain cancels pending guest and workspace invitations that include it, even if they also cover other brains."
+msgstr "转移此大脑后，所有包含此大脑的待处理访客邀请和工作区邀请都会被取消，即使邀请还包含其他大脑。"
 
 msgid "Trash"
 msgstr "废纸篓"
@@ -19445,12 +19439,6 @@ msgstr "你的订阅今天结束，不会续订。任何退款均按照 <0>Self-
 
 msgid "Your text is kept in a recovery copy on this device."
 msgstr "你的文本保存在此设备上的恢复副本中。"
-
-msgid "Your tools and agents can edit this brain."
-msgstr "你的工具和智能体也能编辑此大脑。"
-
-msgid "Your tools and agents can view this brain."
-msgstr "你的工具和智能体也能查看此大脑。"
 
 msgid "Your unfinished comment could not be saved on this device. Stay to keep it here, try again, or leave without it."
 msgstr "无法在此设备上保存你未完成的评论。留下以保留它，重试，或不保存并离开。"

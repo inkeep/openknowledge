@@ -246,7 +246,11 @@ test('preview distinguishes Guest roles kept as members, pages kept, and access 
     'Ravi Menon Loses brain access.',
     'Jordan Lee Editor',
   ]);
-  expect(within(dialog).getByText('Pending guest invitations will be canceled.')).toBeVisible();
+  expect(
+    within(dialog).getByText(
+      'Transferring this brain cancels pending guest and workspace invitations that include it, even if they also cover other brains.',
+    ),
+  ).toBeVisible();
 });
 
 describe('Transfer to another workspace: the four cases', () => {

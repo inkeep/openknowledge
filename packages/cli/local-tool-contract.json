@@ -3569,15 +3569,6 @@
           "--op": {
             "type": "string"
           },
-          "--op.brainChanges": {
-            "type": "string"
-          },
-          "--op.brainChanges.remove": {
-            "type": "string"
-          },
-          "--op.brainChanges.set": {
-            "type": "string"
-          },
           "--op.brains": {
             "type": "string"
           },
@@ -4049,106 +4040,6 @@
             "type": "string"
           },
           "--op.invitationId": {
-            "type": "string"
-          },
-          "--op.workspaceId": {
-            "type": "string"
-          },
-          "--output-schema": {
-            "type": "boolean"
-          },
-          "--schema": {
-            "type": "boolean"
-          }
-        },
-        "required": [],
-        "type": "object"
-      },
-      "outputSchema": null,
-      "annotations": {}
-    },
-    "cli invitations update": {
-      "inputSchema": {
-        "properties": {
-          "--args": {
-            "type": "string"
-          },
-          "--brain": {
-            "type": "string"
-          },
-          "--format": {
-            "enum": [
-              "text",
-              "json"
-            ],
-            "type": "string"
-          },
-          "--json": {
-            "type": "boolean"
-          },
-          "--op": {
-            "type": "string"
-          },
-          "--op.brainChanges": {
-            "type": "string"
-          },
-          "--op.brainChanges.remove": {
-            "type": "string"
-          },
-          "--op.brainChanges.set": {
-            "type": "string"
-          },
-          "--op.brains": {
-            "type": "string"
-          },
-          "--op.invitationId": {
-            "type": "string"
-          },
-          "--op.role": {
-            "type": "string"
-          },
-          "--op.workspaceId": {
-            "type": "string"
-          },
-          "--output-schema": {
-            "type": "boolean"
-          },
-          "--schema": {
-            "type": "boolean"
-          }
-        },
-        "required": [],
-        "type": "object"
-      },
-      "outputSchema": null,
-      "annotations": {}
-    },
-    "cli invitations update_brain": {
-      "inputSchema": {
-        "properties": {
-          "--args": {
-            "type": "string"
-          },
-          "--brain": {
-            "type": "string"
-          },
-          "--format": {
-            "enum": [
-              "text",
-              "json"
-            ],
-            "type": "string"
-          },
-          "--json": {
-            "type": "boolean"
-          },
-          "--op": {
-            "type": "string"
-          },
-          "--op.invitationId": {
-            "type": "string"
-          },
-          "--op.role": {
             "type": "string"
           },
           "--op.workspaceId": {
@@ -31358,132 +31249,6 @@
               {
                 "additionalProperties": false,
                 "properties": {
-                  "brainChanges": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "remove": {
-                        "items": {
-                          "type": "string"
-                        },
-                        "maxItems": 50,
-                        "type": "array"
-                      },
-                      "set": {
-                        "items": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "brainId": {
-                              "type": "string"
-                            },
-                            "role": {
-                              "enum": [
-                                "editor",
-                                "viewer"
-                              ],
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "brainId",
-                            "role"
-                          ],
-                          "type": "object"
-                        },
-                        "maxItems": 50,
-                        "type": "array"
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "brains": {
-                    "items": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "brainId": {
-                          "type": "string"
-                        },
-                        "role": {
-                          "enum": [
-                            "editor",
-                            "viewer"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "brainId",
-                        "role"
-                      ],
-                      "type": "object"
-                    },
-                    "maxItems": 50,
-                    "type": "array"
-                  },
-                  "invitationId": {
-                    "maxLength": 200,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "kind": {
-                    "const": "update",
-                    "type": "string"
-                  },
-                  "role": {
-                    "enum": [
-                      "admin",
-                      "member"
-                    ],
-                    "type": "string"
-                  },
-                  "workspaceId": {
-                    "maxLength": 200,
-                    "minLength": 1,
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "workspaceId",
-                  "invitationId"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "invitationId": {
-                    "maxLength": 200,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "kind": {
-                    "const": "update_brain",
-                    "type": "string"
-                  },
-                  "role": {
-                    "enum": [
-                      "viewer",
-                      "editor"
-                    ],
-                    "type": "string"
-                  },
-                  "workspaceId": {
-                    "maxLength": 200,
-                    "minLength": 1,
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "workspaceId",
-                  "invitationId",
-                  "role"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
                   "invitationId": {
                     "maxLength": 200,
                     "minLength": 1,
@@ -34786,290 +34551,6 @@
               }
             ],
             "x-openknowledge-open-union": true
-          },
-          {
-            "properties": {
-              "brains": {
-                "items": {
-                  "properties": {
-                    "brainId": {
-                      "maxLength": 200,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "role": {
-                      "examples": [
-                        "editor",
-                        "viewer"
-                      ],
-                      "type": "string",
-                      "x-extensible-enum": [
-                        "editor",
-                        "viewer"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "brainId",
-                    "role"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "createdAt": {
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                "type": "string"
-              },
-              "email": {
-                "examples": [
-                  "jordan@acme.com"
-                ],
-                "format": "email",
-                "type": "string"
-              },
-              "expiresAt": {
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                "type": "string"
-              },
-              "id": {
-                "maxLength": 200,
-                "minLength": 1,
-                "type": "string"
-              },
-              "invitedBy": {
-                "properties": {
-                  "email": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "id": {
-                    "maxLength": 200,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "image": {
-                    "anyOf": [
-                      {
-                        "format": "uri",
-                        "maxLength": 2048,
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name",
-                  "image",
-                  "email"
-                ],
-                "type": "object"
-              },
-              "kind": {
-                "const": "workspace",
-                "type": "string"
-              },
-              "role": {
-                "examples": [
-                  "admin",
-                  "member"
-                ],
-                "type": "string",
-                "x-extensible-enum": [
-                  "admin",
-                  "member"
-                ]
-              },
-              "status": {
-                "examples": [
-                  "pending",
-                  "accepted",
-                  "declined",
-                  "canceled",
-                  "expired"
-                ],
-                "type": "string",
-                "x-extensible-enum": [
-                  "pending",
-                  "accepted",
-                  "declined",
-                  "canceled",
-                  "expired"
-                ]
-              },
-              "updatedAt": {
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                "type": "string"
-              },
-              "workspaceId": {
-                "maxLength": 200,
-                "minLength": 1,
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind",
-              "id",
-              "workspaceId",
-              "email",
-              "role",
-              "status",
-              "invitedBy",
-              "createdAt",
-              "updatedAt",
-              "expiresAt",
-              "brains"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "brainId": {
-                "maxLength": 200,
-                "minLength": 1,
-                "type": "string"
-              },
-              "createdAt": {
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                "type": "string"
-              },
-              "email": {
-                "examples": [
-                  "jordan@acme.com"
-                ],
-                "format": "email",
-                "type": "string"
-              },
-              "etag": {
-                "pattern": "^\"[\\x21\\x23-\\x7E\\x80-\\xFF]*\"$",
-                "type": "string"
-              },
-              "expiresAt": {
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                "type": "string"
-              },
-              "id": {
-                "maxLength": 200,
-                "minLength": 1,
-                "type": "string"
-              },
-              "invitedBy": {
-                "properties": {
-                  "email": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "id": {
-                    "maxLength": 200,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "image": {
-                    "anyOf": [
-                      {
-                        "format": "uri",
-                        "maxLength": 2048,
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name",
-                  "image",
-                  "email"
-                ],
-                "type": "object"
-              },
-              "kind": {
-                "const": "brain",
-                "type": "string"
-              },
-              "role": {
-                "examples": [
-                  "viewer",
-                  "editor"
-                ],
-                "type": "string",
-                "x-extensible-enum": [
-                  "viewer",
-                  "editor"
-                ]
-              },
-              "status": {
-                "examples": [
-                  "pending",
-                  "accepted",
-                  "declined",
-                  "canceled",
-                  "expired"
-                ],
-                "type": "string",
-                "x-extensible-enum": [
-                  "pending",
-                  "accepted",
-                  "declined",
-                  "canceled",
-                  "expired"
-                ]
-              },
-              "updatedAt": {
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                "type": "string"
-              },
-              "workspaceId": {
-                "maxLength": 200,
-                "minLength": 1,
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind",
-              "id",
-              "workspaceId",
-              "email",
-              "role",
-              "status",
-              "invitedBy",
-              "createdAt",
-              "updatedAt",
-              "expiresAt",
-              "brainId",
-              "etag"
-            ],
-            "type": "object"
           },
           {
             "oneOf": [
@@ -39289,290 +38770,6 @@
             }
           ],
           "x-openknowledge-open-union": true
-        },
-        "update": {
-          "properties": {
-            "brains": {
-              "items": {
-                "properties": {
-                  "brainId": {
-                    "maxLength": 200,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "role": {
-                    "examples": [
-                      "editor",
-                      "viewer"
-                    ],
-                    "type": "string",
-                    "x-extensible-enum": [
-                      "editor",
-                      "viewer"
-                    ]
-                  }
-                },
-                "required": [
-                  "brainId",
-                  "role"
-                ],
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "createdAt": {
-              "format": "date-time",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-              "type": "string"
-            },
-            "email": {
-              "examples": [
-                "jordan@acme.com"
-              ],
-              "format": "email",
-              "type": "string"
-            },
-            "expiresAt": {
-              "format": "date-time",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-              "type": "string"
-            },
-            "id": {
-              "maxLength": 200,
-              "minLength": 1,
-              "type": "string"
-            },
-            "invitedBy": {
-              "properties": {
-                "email": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "id": {
-                  "maxLength": 200,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "image": {
-                  "anyOf": [
-                    {
-                      "format": "uri",
-                      "maxLength": 2048,
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "name",
-                "image",
-                "email"
-              ],
-              "type": "object"
-            },
-            "kind": {
-              "const": "workspace",
-              "type": "string"
-            },
-            "role": {
-              "examples": [
-                "admin",
-                "member"
-              ],
-              "type": "string",
-              "x-extensible-enum": [
-                "admin",
-                "member"
-              ]
-            },
-            "status": {
-              "examples": [
-                "pending",
-                "accepted",
-                "declined",
-                "canceled",
-                "expired"
-              ],
-              "type": "string",
-              "x-extensible-enum": [
-                "pending",
-                "accepted",
-                "declined",
-                "canceled",
-                "expired"
-              ]
-            },
-            "updatedAt": {
-              "format": "date-time",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-              "type": "string"
-            },
-            "workspaceId": {
-              "maxLength": 200,
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "id",
-            "workspaceId",
-            "email",
-            "role",
-            "status",
-            "invitedBy",
-            "createdAt",
-            "updatedAt",
-            "expiresAt",
-            "brains"
-          ],
-          "type": "object"
-        },
-        "update_brain": {
-          "properties": {
-            "brainId": {
-              "maxLength": 200,
-              "minLength": 1,
-              "type": "string"
-            },
-            "createdAt": {
-              "format": "date-time",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-              "type": "string"
-            },
-            "email": {
-              "examples": [
-                "jordan@acme.com"
-              ],
-              "format": "email",
-              "type": "string"
-            },
-            "etag": {
-              "pattern": "^\"[\\x21\\x23-\\x7E\\x80-\\xFF]*\"$",
-              "type": "string"
-            },
-            "expiresAt": {
-              "format": "date-time",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-              "type": "string"
-            },
-            "id": {
-              "maxLength": 200,
-              "minLength": 1,
-              "type": "string"
-            },
-            "invitedBy": {
-              "properties": {
-                "email": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "id": {
-                  "maxLength": 200,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "image": {
-                  "anyOf": [
-                    {
-                      "format": "uri",
-                      "maxLength": 2048,
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "name",
-                "image",
-                "email"
-              ],
-              "type": "object"
-            },
-            "kind": {
-              "const": "brain",
-              "type": "string"
-            },
-            "role": {
-              "examples": [
-                "viewer",
-                "editor"
-              ],
-              "type": "string",
-              "x-extensible-enum": [
-                "viewer",
-                "editor"
-              ]
-            },
-            "status": {
-              "examples": [
-                "pending",
-                "accepted",
-                "declined",
-                "canceled",
-                "expired"
-              ],
-              "type": "string",
-              "x-extensible-enum": [
-                "pending",
-                "accepted",
-                "declined",
-                "canceled",
-                "expired"
-              ]
-            },
-            "updatedAt": {
-              "format": "date-time",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-              "type": "string"
-            },
-            "workspaceId": {
-              "maxLength": 200,
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "id",
-            "workspaceId",
-            "email",
-            "role",
-            "status",
-            "invitedBy",
-            "createdAt",
-            "updatedAt",
-            "expiresAt",
-            "brainId",
-            "etag"
-          ],
-          "type": "object"
         },
         "delete": {
           "oneOf": [
@@ -93542,7 +92739,7 @@
     "cli account replace_my_theme": "9bd07742a493c992",
     "cli account update_my": "eaa55eac2f39199c",
     "cli account update_my_settings": "5cad418a4c71075f",
-    "cli brains": "58024ba1885968ae",
+    "cli brains": "85d0cd70f027f508",
     "cli brains bind_folder": "b429a60de7825411",
     "cli brains create": "d9c5c3530e97be6e",
     "cli brains create_from_folder": "f5821cdeee208a51",
@@ -93552,9 +92749,9 @@
     "cli brains get_my_access": "db180ade056c2e61",
     "cli brains leave": "555add877b99f1ce",
     "cli brains list": "d45560b15696f070",
-    "cli brains preview_transfer": "0d15550b86addb1d",
+    "cli brains preview_transfer": "0f20eb306ec8b4e0",
     "cli brains sync_folder": "369a9e0f6464405a",
-    "cli brains transfer": "08b3275706a6f973",
+    "cli brains transfer": "5c9ac2b98b9c6e33",
     "cli brains update": "9ffd03f356d09cb8",
     "cli brains update_my_access": "ff37ca7d4575bab6",
     "cli bug_report": "2f266f4326433d6e",
@@ -93590,7 +92787,7 @@
     "cli folder-sync review show": "00370416ff9306f8",
     "cli folder-sync review status": "bdc539414c8c603d",
     "cli folder-sync status": "4d0d9d742c08d354",
-    "cli invitations": "3555194e90756ad9",
+    "cli invitations": "8c1fcb792f040ffe",
     "cli invitations accept_my": "c452ed5ede4a4708",
     "cli invitations create": "8c9f4375f552f2a0",
     "cli invitations create_brain": "c0742e8547bde11f",
@@ -93598,11 +92795,9 @@
     "cli invitations delete": "1512e103a58c7bed",
     "cli invitations get": "3d400c47a6104f1c",
     "cli invitations get_my": "c81c2e8b4bc10d59",
-    "cli invitations list": "abcd62621e7ddf92",
+    "cli invitations list": "cddf71d7812a4ee3",
     "cli invitations list_my": "88dc897befc51a53",
-    "cli invitations resend": "ebf7a149b93eb6ec",
-    "cli invitations update": "77d63ddaece311b1",
-    "cli invitations update_brain": "ca7fca78b2abc2f3",
+    "cli invitations resend": "e2244cb56ce932e9",
     "cli links": "03e6dcd659a347b6",
     "cli links list_backlinks": "c242bd8845517c30",
     "cli links list_dead": "fb27df1df1568259",
@@ -93705,11 +92900,11 @@
     "cli workspaces list_trial_offers": "3fe61818bbd5e565",
     "cli workspaces update": "9bf2315855490d24",
     "mcp account": "e9dc745d0b8e96bd",
-    "mcp brains": "6789ad04e693e739",
+    "mcp brains": "1036dfe38d1082a4",
     "mcp bug_report": "9d3f17e9d1f1078b",
     "mcp comments": "0daaab1557659fe5",
     "mcp exec": "01b719ba62e6ae44",
-    "mcp invitations": "e84d9ce823d1926f",
+    "mcp invitations": "52125cff8c56c7cb",
     "mcp links": "891be3e55fe0fcda",
     "mcp members": "03e8d6d57ef82126",
     "mcp properties": "bf206e42e1105f1c",
@@ -93877,56 +93072,48 @@
       "output": "a05861cc444801a6"
     },
     "cli invitations": {
-      "input": "f5616d1d231cec4d",
-      "output": "9f5db20e1e565c89"
+      "input": "4a0d3160750ac79b",
+      "output": "03f1ca7b8db7efb0"
     },
     "cli invitations accept_my": {
       "input": "00302032943234be",
-      "output": "9f5db20e1e565c89"
+      "output": "03f1ca7b8db7efb0"
     },
     "cli invitations create": {
       "input": "ea48b855a69f94c2",
-      "output": "9f5db20e1e565c89"
+      "output": "03f1ca7b8db7efb0"
     },
     "cli invitations create_brain": {
       "input": "406e56147cde401e",
-      "output": "9f5db20e1e565c89"
+      "output": "03f1ca7b8db7efb0"
     },
     "cli invitations decline_my": {
       "input": "210f53244ee1557d",
-      "output": "9f5db20e1e565c89"
+      "output": "03f1ca7b8db7efb0"
     },
     "cli invitations delete": {
       "input": "02c94240455f737b",
-      "output": "9f5db20e1e565c89"
+      "output": "03f1ca7b8db7efb0"
     },
     "cli invitations get": {
       "input": "8ce43d52aa61ab60",
-      "output": "9f5db20e1e565c89"
+      "output": "03f1ca7b8db7efb0"
     },
     "cli invitations get_my": {
       "input": "16235d64b366330e",
-      "output": "9f5db20e1e565c89"
+      "output": "03f1ca7b8db7efb0"
     },
     "cli invitations list": {
       "input": "ad685e3a7b822ff2",
-      "output": "9f5db20e1e565c89"
+      "output": "03f1ca7b8db7efb0"
     },
     "cli invitations list_my": {
       "input": "2faf88dc46e0872c",
-      "output": "9f5db20e1e565c89"
+      "output": "03f1ca7b8db7efb0"
     },
     "cli invitations resend": {
       "input": "ac0bc6a874e8c812",
-      "output": "9f5db20e1e565c89"
-    },
-    "cli invitations update": {
-      "input": "8e0ac238842235a5",
-      "output": "9f5db20e1e565c89"
-    },
-    "cli invitations update_brain": {
-      "input": "6ba2a36c44bb17b8",
-      "output": "9f5db20e1e565c89"
+      "output": "03f1ca7b8db7efb0"
     },
     "cli links": {
       "input": "d662cde9e0984fbc",

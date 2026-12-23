@@ -44,6 +44,7 @@ import {
   invitationsForYouReadOptions,
 } from '@/lib/data/settings-reads';
 import {
+  inviterLabel,
   type JoinRow,
   rowName,
   rowWorkspaceId,
@@ -386,6 +387,7 @@ function SetupSteps({
   ).joinRows.filter(
     (row) =>
       !gone.has(rowWorkspaceId(row)) &&
+      !(row.kind === 'invitation' && gone.has(row.invitation.id)) &&
       (rowWorkspaceId(row) === joiningHere ||
         !joinsInFlight.some((join) => join.workspaceId === rowWorkspaceId(row))),
   );
@@ -454,8 +456,8 @@ function SetupSteps({
     onAction: dispatchAction,
   });
 
-  const removeRow = (workspaceId: string) =>
-    setGone((previous) => new Set(previous).add(workspaceId));
+  const removeRow = (invitationOrWorkspaceId: string) =>
+    setGone((previous) => new Set(previous).add(invitationOrWorkspaceId));
   const showListFailure = (failure: JoinWorkspacesFailure | null) => {
     setJoinFailure(failure);
     if (failure !== null && (lastView.current === 'create' || lastView.current === 'details'))
@@ -488,7 +490,7 @@ function SetupSteps({
       return;
     }
     if (result.rowGone) {
-      removeRow(rowWorkspaceId(row));
+      removeRow(row.kind === 'invitation' ? row.invitation.id : row.workspace.id);
       setChosenRow(null);
     }
     if (lastView.current === 'join-details' && !result.rowGone) setChosenRowFailure(result.failure);
@@ -548,7 +550,7 @@ function SetupSteps({
       description={
         shownRow?.kind === 'invitation' ? (
           <InvitationDetails
-            inviterName={shownRow.invitation.invitedBy.name}
+            inviterName={inviterLabel(shownRow.invitation.invitedBy)}
             role={shownRow.invitation.role}
             expiresAt={shownRow.invitation.expiresAt}
           />

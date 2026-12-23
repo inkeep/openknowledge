@@ -775,6 +775,19 @@ describe('Invited, on People and access', () => {
     );
   });
 
+  test('resending an invitation moves focus to People, since its row is replaced', async () => {
+    const h = mountPeople(docs(), { ...OWNER_OF_ACME, invitations: [pending()] }, [PLAYBOOK]);
+    const previous = await screen.findByRole('button', {
+      name: 'More actions for dana@northwind.test',
+    });
+    await h.user.click(previous);
+    await h.user.click(await screen.findByRole('menuitem', { name: 'Resend invite' }));
+
+    await vi.waitFor(() => expect(previous).not.toBeInTheDocument());
+    await screen.findByRole('button', { name: 'More actions for dana@northwind.test' });
+    expect(screen.getByRole('heading', { name: 'People with access' })).toHaveFocus();
+  });
+
   test('Resend is offered only when you can share every brain the invitation gives', async () => {
     const h = mountPeople(docs(), { ...OWNER_OF_ACME, invitations: [pending(), onlyDocs()] }, [
       { ...PLAYBOOK, role: 'viewer' },

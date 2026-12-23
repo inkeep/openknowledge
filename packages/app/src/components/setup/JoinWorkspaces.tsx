@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
 import {
   type InvitationForYou,
+  inviterLabel,
   type JoinRow,
   rowName,
   rowWorkspaceId,
@@ -51,7 +52,7 @@ export function JoinWorkspaces({
   showHeading: boolean;
   failure: JoinWorkspacesFailure | null;
   onFailure: (failure: JoinWorkspacesFailure | null) => void;
-  onRowRemoved: (workspaceId: string) => void;
+  onRowRemoved: (invitationOrWorkspaceId: string) => void;
   truncated: boolean;
   invitationsUnavailable: boolean;
   onRetryInvitations: () => void;
@@ -104,7 +105,7 @@ export function JoinWorkspaces({
       return;
     }
     if (cause === 'unusable') {
-      onRowRemoved(workspaceId);
+      onRowRemoved(invitation.id);
       focusAfterRemoving(workspaceId);
       return;
     }
@@ -165,7 +166,7 @@ export function JoinWorkspaces({
                   </span>
                   <div className="flex min-w-0 flex-col">
                     <span className="truncate font-medium text-sm">{name}</span>
-                    <span className="truncate text-muted-foreground text-xs">
+                    <span className="text-muted-foreground text-xs wrap-anywhere">
                       <RowDetail row={row} />
                     </span>
                   </div>
@@ -239,7 +240,9 @@ export function JoinWorkspaces({
           className="outline-none"
           data-testid="join-workspace-error"
         >
-          <AlertDescription>{messageContent(failureText)}</AlertDescription>
+          <AlertDescription className="wrap-anywhere">
+            {messageContent(failureText)}
+          </AlertDescription>
         </Alert>
       ) : null}
     </section>
@@ -256,7 +259,7 @@ function RowDetail({ row }: { row: JoinRow }) {
       </Trans>
     );
   }
-  const inviter = renderEntityName(row.invitation.invitedBy.name || t`Someone`);
+  const inviter = renderEntityName(inviterLabel(row.invitation.invitedBy) || t`Someone`);
   return row.invitation.role === 'admin' ? (
     <Trans>Invited by {inviter} · as an admin</Trans>
   ) : (
