@@ -185,8 +185,19 @@ describe('smokePackagedDmg', () => {
     expect(v.verdict).toBe(VERDICT.pass);
   });
 
+  test('a CI Mac that gets a laptop-size screen goes on to judge the app', async () => {
+    const v = await smokePackagedDmg('/tmp/OpenKnowledge.dmg', {
+      ...deps({}),
+      env: { CI: 'true' },
+      runBounded: async () => ({ code: 0, stdout: '1024x768 before, 1600x900 now\n', stderr: '' }),
+      log: () => {},
+    });
+    expect(v.verdict).toBe(VERDICT.pass);
+  });
+
   test('a CI Mac that cannot get a laptop-size screen is an error, and the app is not judged on it', async () => {
     let appRan = false;
+    const lines = [];
     const v = await smokePackagedDmg('/tmp/OpenKnowledge.dmg', {
       ...deps({
         run: async () => {
@@ -199,11 +210,14 @@ describe('smokePackagedDmg', () => {
       runBounded: async () => ({
         code: 1,
         stdout: '',
-        stderr: 'the largest mode offered is smaller',
+        stderr: `error: no such module\n${'more compiler output\n'.repeat(500)}`,
       }),
+      log: (line) => lines.push(line),
     });
     expect(v.verdict).toBe(VERDICT.error);
-    expect(v.reason).toContain('the largest mode offered is smaller');
+    expect(v.reason).toContain('error: no such module');
+    expect(v.reason).not.toContain('more compiler output');
+    expect(lines.join('\n')).toContain('more compiler output');
     expect(appRan).toBe(false);
   });
 

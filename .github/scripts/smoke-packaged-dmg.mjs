@@ -57,21 +57,28 @@ let display = CGMainDisplayID()
 func large(_ mode: CGDisplayMode) -> Bool {
   mode.width >= ${LAPTOP_SCREEN.width} && mode.height >= ${LAPTOP_SCREEN.height}
 }
+func size(_ mode: CGDisplayMode) -> String { "\\(mode.width)x\\(mode.height)" }
 func stop(_ why: String) -> Never { FileHandle.standardError.write(Data(why.utf8)); exit(1) }
 guard let before = CGDisplayCopyDisplayMode(display) else { stop("no display is attached") }
+var answers: [Int32] = []
 if !large(before) {
   let modes = CGDisplayCopyAllDisplayModes(display, nil) as? [CGDisplayMode] ?? []
-  let choices = modes.filter { $0.isUsableForDesktopGUI() && large($0) }
+  let usable = modes.filter { $0.isUsableForDesktopGUI() }
+  let choices = usable.filter(large)
   guard let mode = choices.min(by: { ($0.width, $0.height) < ($1.width, $1.height) }) else {
-    stop("the largest mode offered is smaller")
+    stop("it is \\(size(before)) and offers \\(usable.map(size))")
   }
   var change: CGDisplayConfigRef?
-  CGBeginDisplayConfiguration(&change)
-  CGConfigureDisplayWithDisplayMode(change, display, mode, nil)
-  CGCompleteDisplayConfiguration(change, .forSession)
+  answers = [
+    CGBeginDisplayConfiguration(&change),
+    CGConfigureDisplayWithDisplayMode(change, display, mode, nil),
+    CGCompleteDisplayConfiguration(change, .forSession),
+  ].map(\\.rawValue)
 }
-guard let after = CGDisplayCopyDisplayMode(display), large(after) else { stop("the mode did not change") }
-print("\\(before.width)x\\(before.height) before, \\(after.width)x\\(after.height) now")`;
+guard let after = CGDisplayCopyDisplayMode(display), large(after) else {
+  stop("it is still \\(size(before)) after macOS answered \\(answers)")
+}
+print("\\(size(before)) before, \\(size(after)) now")`;
 
 const ON_SCREEN_WINDOWS_JXA = `ObjC.import('CoreGraphics');
 const list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, $.kCGNullWindowID));
@@ -690,16 +697,14 @@ export async function runWatchedPlaywright({
 
 async function giveCiMacALaptopScreen(deps) {
   const { env = process.env, runBounded = runBoundedCommand } = deps;
-  if (!env.CI) return;
+  if (!env.CI) return null;
   const outcome = await runBounded('swift', ['-e', LAPTOP_SCREEN_SWIFT], SCREEN_SWITCH_BOUND_MS);
   const log = deps.log ?? ((line) => process.stdout.write(`${line}\n`));
   log(`DMG smoke screen: ${(outcome.stdout + outcome.stderr).trim()}`);
   const problem = describeCommandOutcome(outcome, SCREEN_SWITCH_BOUND_MS);
-  if (problem) {
-    throw new Error(
-      `the runner's screen is not at least ${LAPTOP_SCREEN.width}x${LAPTOP_SCREEN.height}, and switching it ${problem}`,
-    );
-  }
+  if (problem === null) return null;
+  const [firstLine] = problem.split('\n');
+  return `switching the runner to a screen of at least ${LAPTOP_SCREEN.width}x${LAPTOP_SCREEN.height} ${clipLine(firstLine)}`;
 }
 
 async function defaultRunPlaywright(appPath, deps = {}) {
@@ -731,8 +736,10 @@ export async function smokePackagedDmg(dmgPath, deps = {}) {
   const runPlaywright = deps.runPlaywright ?? ((appPath) => defaultRunPlaywright(appPath, deps));
   const readReport = deps.readReport ?? (() => defaultReadReport(deps));
 
+  const screenProblem = await giveCiMacALaptopScreen(deps);
+  if (screenProblem !== null) return { verdict: VERDICT.error, reason: screenProblem };
+
   try {
-    await giveCiMacALaptopScreen(deps);
     return await withMount(
       dmgPath,
       async (appPath) => {
