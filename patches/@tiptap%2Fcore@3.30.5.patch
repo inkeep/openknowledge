@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 76e34aed83b1da924e34f1e598b741387a984fc1..e21170c754b996c114e32af91ea1a4a361675df2 100644
+index 76e34aed83b1da924e34f1e598b741387a984fc1..25d46294d0ac45e7c4bc4d974409bdbd92142d4d 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -4774,7 +4774,12 @@ function run$1(config) {
@@ -16,8 +16,18 @@ index 76e34aed83b1da924e34f1e598b741387a984fc1..e21170c754b996c114e32af91ea1a4a3
  		}
  		const tr = view.state.tr;
  		const state = createChainableState({
+@@ -7738,7 +7743,8 @@ var NodeView = class {
+ 		if (this.node.isLeaf || this.node.isAtom) return true;
+ 		if (mutation.type === "selection") return false;
+ 		if (this.dom.contains(mutation.target) && mutation.type === "childList" && (isiOS() || isAndroid()) && this.editor.isFocused) {
+-			if ([...Array.from(mutation.addedNodes), ...Array.from(mutation.removedNodes)].every((node) => node.isContentEditable)) return false;
++			const contentShell = this.contentDOM.cloneNode(false);
++			if (Array.from(mutation.addedNodes).some((node) => node !== this.contentDOM && node.cloneNode(false).isEqualNode(contentShell))) return false;
+ 		}
+ 		if (this.contentDOM === mutation.target && mutation.type === "attributes") return true;
+ 		if (this.contentDOM.contains(mutation.target)) return false;
 diff --git a/dist/index.js b/dist/index.js
-index 8329cc761a10603dde4a4714a8b681ff940d939b..23ef9b5b78fc3c9921a0295bac3aa37fcfea8850 100644
+index 8329cc761a10603dde4a4714a8b681ff940d939b..20f2b483d889a7188c80e5af77f07fa63b0caa08 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -4762,7 +4762,12 @@ function run$1(config) {
@@ -34,3 +44,13 @@ index 8329cc761a10603dde4a4714a8b681ff940d939b..23ef9b5b78fc3c9921a0295bac3aa37f
  		}
  		const tr = view.state.tr;
  		const state = createChainableState({
+@@ -7726,7 +7731,8 @@ var NodeView = class {
+ 		if (this.node.isLeaf || this.node.isAtom) return true;
+ 		if (mutation.type === "selection") return false;
+ 		if (this.dom.contains(mutation.target) && mutation.type === "childList" && (isiOS() || isAndroid()) && this.editor.isFocused) {
+-			if ([...Array.from(mutation.addedNodes), ...Array.from(mutation.removedNodes)].every((node) => node.isContentEditable)) return false;
++			const contentShell = this.contentDOM.cloneNode(false);
++			if (Array.from(mutation.addedNodes).some((node) => node !== this.contentDOM && node.cloneNode(false).isEqualNode(contentShell))) return false;
+ 		}
+ 		if (this.contentDOM === mutation.target && mutation.type === "attributes") return true;
+ 		if (this.contentDOM.contains(mutation.target)) return false;
