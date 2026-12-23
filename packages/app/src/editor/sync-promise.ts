@@ -1,6 +1,10 @@
 import type { HocuspocusProvider, onCloseParameters } from '@hocuspocus/provider';
 import { COLLABORATION_REJECTION } from '@inkeep/openknowledge-core/cloud-request-headers';
 import {
+  appUpdateRequiredForShownBrain,
+  subscribeAppUpdateRequired,
+} from '@/lib/app-update-required';
+import {
   type CloudConnection,
   cloudConnection,
   subscribeCloudConnection,
@@ -132,7 +136,7 @@ interface CacheEntry {
   resolved: boolean;
   detached: boolean;
   failWithoutServer?: () => void;
-  stopWatchingConnection?: () => void;
+  stopWatchingServer?: () => void;
   refusalWatchers?: Set<(opened: boolean) => void>;
 }
 
@@ -382,19 +386,25 @@ function failIfOffline(entry: CacheEntry): void {
   if (cloudConnection() === 'offline') entry.failWithoutServer?.();
 }
 
+function failIfNoServerWillAnswer(documentPath: string, entry: CacheEntry): void {
+  if (appUpdateRequiredForShownBrain())
+    rejectSyncPromise(documentPath, new ClientOutdatedError(documentPath));
+  else failIfOffline(entry);
+}
+
 function openFromLocalCopy(documentPath: string): void {
   const entry = cache.get(documentPath);
   if (!entry || entry.settled || !isCloudBrain()) return;
   const copy = localCopies.get(documentPath);
   if (copy?.provider !== entry.provider) {
-    failIfOffline(entry);
+    failIfNoServerWillAnswer(documentPath, entry);
     return;
   }
   void copy.ready.then(
     (available) => {
       if (cache.get(documentPath) !== entry || entry.settled) return;
       if (available) resolveFromLocalCopy(documentPath);
-      else failIfOffline(entry);
+      else failIfNoServerWillAnswer(documentPath, entry);
     },
     () => {},
   );
@@ -544,7 +554,7 @@ function detach(entry: CacheEntry): void {
   entry.detached = true;
   if (entry.timeoutHandle !== null) clearTimeout(entry.timeoutHandle);
   entry.timeoutHandle = null;
-  entry.stopWatchingConnection?.();
+  entry.stopWatchingServer?.();
   entry.provider.off('synced', entry.onSynced);
   entry.provider.off('close', entry.onClose);
   entry.provider.off('authenticationFailed', entry.onAuthenticationFailed);
@@ -815,8 +825,15 @@ function activeSyncPromise(documentPath: string, provider: HocuspocusProvider): 
       null,
     );
 
-  if (isCloudBrain())
-    entry.stopWatchingConnection = subscribeCloudConnection(() => openFromLocalCopy(documentPath));
+  if (isCloudBrain()) {
+    const recheck = () => openFromLocalCopy(documentPath);
+    const stopWatchingConnection = subscribeCloudConnection(recheck);
+    const stopWatchingUpdate = subscribeAppUpdateRequired(recheck);
+    entry.stopWatchingServer = () => {
+      stopWatchingConnection();
+      stopWatchingUpdate();
+    };
+  }
 
   cache.set(documentPath, entry);
   provider.on('synced', onSynced);

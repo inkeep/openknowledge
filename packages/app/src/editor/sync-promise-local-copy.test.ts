@@ -2,10 +2,11 @@ import { HocuspocusProvider, WebSocketStatus } from '@hocuspocus/provider';
 import { COLLABORATION_REJECTION } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
+import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import type { CloudConnection } from '@/lib/cloud-connection';
 import { CollaborationLifecycle } from '../lib/collaboration-lifecycle';
 import { CollaborationSession } from '../lib/collaboration-session';
-import { SyncPageSizeError } from './document-refusals';
+import { ClientOutdatedError, SyncPageSizeError } from './document-refusals';
 import {
   __resetSyncPromiseCache,
   forgetLocalCopy,
@@ -411,6 +412,84 @@ describe('opening a document with no saved copy', () => {
 
     expect(state.settled).toBe(false);
   });
+});
+
+describe('opening a document in an app too old for the cloud', () => {
+  const findTooOld = () =>
+    reportAppUpdateRequired({ source: 'client-outdated', appVersion: '1.3.0' });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(resetAppUpdateRequiredForTests);
+
+  test.for([
+    { found: 'before it opens', copy: 'no saved copy', foundFirst: true },
+    { found: 'while it waits for its server', copy: 'no saved copy', foundFirst: false },
+    { found: 'before it opens', copy: 'an unusable saved copy', foundFirst: true },
+  ])(
+    'a document with $copy is refused as too old at once when that is found $found',
+    async ({ copy, foundFirst }) => {
+      const provider = makeProvider('too-old');
+      if (copy === 'an unusable saved copy')
+        registerLocalCopy('too-old', provider, Promise.resolve(false));
+      if (foundFirst) findTooOld();
+      const outcome = settledOutcome(syncPromise('too-old', provider));
+      if (!foundFirst) {
+        await vi.advanceTimersByTimeAsync(0);
+        expect(outcome.settled).toBe(false);
+        findTooOld();
+      }
+
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(outcome.error).toBeInstanceOf(ClientOutdatedError);
+    },
+  );
+
+  test.for([
+    { found: 'before it opens', foundFirst: true },
+    { found: 'while it waits for its server', foundFirst: false },
+  ])(
+    'a saved copy that is still loading opens once it loads when that is found $found',
+    async ({ foundFirst }) => {
+      const provider = makeProvider('too-old-saved');
+      const ready = Promise.withResolvers<boolean>();
+      registerLocalCopy('too-old-saved', provider, ready.promise);
+      if (foundFirst) findTooOld();
+      const opened = syncPromise('too-old-saved', provider);
+      await vi.advanceTimersByTimeAsync(0);
+      if (!foundFirst) findTooOld();
+
+      ready.resolve(true);
+
+      await expect(opened).resolves.toBeUndefined();
+    },
+  );
+
+  test.for([
+    { closed: 'before the document opens', closedFirst: true },
+    { closed: 'while the document waits', closedFirst: false },
+  ])(
+    'a saved copy that loads slowly still opens after the server closes $closed',
+    async ({ closedFirst }) => {
+      const provider = makeProvider('too-old-slow-copy');
+      const ready = Promise.withResolvers<boolean>();
+      trackSyncFailure('too-old-slow-copy', provider);
+      registerLocalCopy('too-old-slow-copy', provider, ready.promise);
+      findTooOld();
+      if (closedFirst) closeBeforeSync(provider, 1000);
+      const outcome = settledOutcome(syncPromise('too-old-slow-copy', provider));
+      if (!closedFirst) closeBeforeSync(provider, 1000);
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      ready.resolve(true);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(outcome).toEqual({ settled: true, error: undefined });
+    },
+  );
 });
 
 test.each(['offline', 'slow-server'] as const)(
