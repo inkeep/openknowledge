@@ -1,6 +1,6 @@
 import type { ThreadEvent, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { threadAgentSessionId } from '@inkeep/openknowledge-core/types/awareness';
-import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { beforeEach, expect, onTestFinished, type TestContext, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { requestPreferredSession } from '@/components/handoff/preferred-session-events';
 import { requestActiveTerminalInput } from '@/components/handoff/terminal-input-events';
@@ -443,18 +443,166 @@ function animationsMovingAgentsPane() {
   });
 }
 
-async function expectAgentsPaneFillsBottomRow(where: string) {
-  await expect
-    .poll(() => {
-      const { pane, dock } = agentsPaneRects();
-      return {
-        moving: animationsMovingAgentsPane(),
-        fillsDockWidth: Math.abs(pane.width - dock.width) <= 1,
-        atDockBottom: Math.abs(pane.bottom - dock.bottom) <= 1,
-        height: Math.round(pane.height),
-      };
-    }, `the agent pane fills the bottom row ${where}`)
-    .toEqual({ moving: [], fillsDockWidth: true, atDockBottom: true, height: 260 });
+function activeAgentsRow() {
+  const pane = document.querySelector(
+    '[data-dock-unit="agents"]:not([data-dock-unit-off]):has([data-window-agent-panel])',
+  );
+  const dock = pane?.closest('[data-dock-workspace]');
+  return pane && dock ? { pane, dock } : undefined;
+}
+
+function agentsRowGeometry(pane: DOMRectReadOnly, dock: DOMRectReadOnly) {
+  return {
+    paneWidth: pane.width,
+    dockWidth: dock.width,
+    paneBottom: pane.bottom,
+    dockBottom: dock.bottom,
+    fillsDockWidth: Math.abs(pane.width - dock.width) <= 1,
+    atDockBottom: Math.abs(pane.bottom - dock.bottom) <= 1,
+    height: Math.round(pane.height),
+  };
+}
+
+function observeAgentsBottomRow({ signal, onTestFailed }: TestContext) {
+  let targets: ReturnType<typeof activeAgentsRow>;
+  let latest: { pane: Element; dock: Element; time: number } | undefined;
+  let firstBadRow: ReturnType<typeof agentsRowGeometry> | undefined;
+  let incompleteBatch = false;
+  let checking = 'before the first check';
+  let moving: string[] = [];
+  let delivery = Promise.withResolvers<void>();
+  const expected = { fillsDockWidth: true, atDockBottom: true, height: 260 };
+
+  function record(entries: IntersectionObserverEntry[]) {
+    const rowTargets = targets;
+    if (entries.length === 0 || rowTargets === undefined) return;
+    const pane = entries.find((entry) => entry.target === rowTargets.pane);
+    const dock = entries.find((entry) => entry.target === rowTargets.dock);
+    if (!pane || !dock || pane.time !== dock.time) {
+      incompleteBatch = true;
+      return;
+    }
+    const row = agentsRowGeometry(pane.boundingClientRect, dock.boundingClientRect);
+    if (!row.fillsDockWidth || !row.atDockBottom || row.height !== expected.height) {
+      firstBadRow ??= row;
+    }
+    latest = { pane: pane.target, dock: dock.target, time: dock.time };
+    delivery.resolve();
+    delivery = Promise.withResolvers<void>();
+  }
+
+  const intersection = new IntersectionObserver(record);
+  function observeCurrentRow(refresh: boolean) {
+    const row = activeAgentsRow();
+    if (!refresh && row?.pane === targets?.pane && row?.dock === targets?.dock) return;
+    record(intersection.takeRecords());
+    intersection.disconnect();
+    targets = row;
+    if (row) {
+      intersection.observe(row.pane);
+      intersection.observe(row.dock);
+    }
+  }
+
+  const adoption = new MutationObserver(() => observeCurrentRow(false));
+  let frame = requestAnimationFrame(function refresh() {
+    observeCurrentRow(true);
+    frame = requestAnimationFrame(refresh);
+  });
+  onTestFinished(() => {
+    cancelAnimationFrame(frame);
+    adoption.disconnect();
+    record(intersection.takeRecords());
+    intersection.disconnect();
+    delivery.resolve();
+  });
+  adoption.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['data-dock-unit-off'],
+  });
+  observeCurrentRow(false);
+  signal.addEventListener('abort', () => {
+    const row = activeAgentsRow();
+    const lastState = {
+      firstBadRow,
+      incompleteBatch,
+      row: row
+        ? {
+            ...agentsRowGeometry(
+              row.pane.getBoundingClientRect(),
+              row.dock.getBoundingClientRect(),
+            ),
+            moving,
+          }
+        : 'no active row',
+    };
+    const stalled = new Error(
+      `The agent pane row at the test timeout, last checked ${checking}: ${JSON.stringify(lastState)}`,
+    );
+    onTestFailed(() => {
+      throw stalled;
+    });
+  });
+
+  return async (where: string) => {
+    checking = where;
+    let motionEndedOn: Element | undefined;
+    for (;;) {
+      const requestedAt = performance.now();
+      do {
+        await delivery.promise;
+        signal.throwIfAborted();
+      } while (latest === undefined || latest.time <= requestedAt);
+
+      const row = activeAgentsRow();
+      if (!row || row.pane !== latest.pane || row.dock !== latest.dock) {
+        motionEndedOn = undefined;
+        continue;
+      }
+      const gap = row.dock
+        .closest('[data-slot="shell-sidebar-wrapper"]')
+        ?.querySelector('[data-slot="shell-sidebar-slot"] [data-slot="sidebar-gap"]');
+      if (!gap) throw new Error(`No sidebar gap for the agent pane ${where}`);
+      const sidebarMotion = gap
+        .getAnimations()
+        .filter(
+          (animation) =>
+            animation instanceof CSSTransition &&
+            animation.transitionProperty === 'width' &&
+            (animation.pending || animation.playState === 'running'),
+        )
+        .map((animation) => animationLabel(animation, gap));
+      moving = [...sidebarMotion, ...animationsMovingAgentsPane()];
+      if (moving.length > 0) {
+        motionEndedOn = undefined;
+        continue;
+      }
+      if (motionEndedOn !== row.dock) {
+        motionEndedOn = row.dock;
+        continue;
+      }
+
+      record(intersection.takeRecords());
+      const final = agentsRowGeometry(
+        row.pane.getBoundingClientRect(),
+        row.dock.getBoundingClientRect(),
+      );
+      expect(incompleteBatch, `paired layout observations for the agent pane ${where}`).toBe(false);
+      expect(
+        firstBadRow,
+        `the agent pane fills the bottom row during the switch ${where}. Observed ${JSON.stringify(firstBadRow)}. Settled ${JSON.stringify(final)}`,
+      ).toBeUndefined();
+      expect(final, `the settled agent pane fills the bottom row ${where}`).toMatchObject(expected);
+      const terminal = row.dock.querySelector('[data-dock-unit="terminal"]');
+      expect(
+        terminal?.checkVisibility({ visibilityProperty: true }),
+        `the terminal is closed ${where}`,
+      ).toBe(false);
+      return;
+    }
+  };
 }
 
 async function settledAgentsPaneBox() {
@@ -494,7 +642,7 @@ test('the agent panel moved to the left on brain P keeps that side and pixel wid
   expect(Math.abs(backOnP.width - onP.width)).toBeLessThanOrEqual(1);
 });
 
-test("the agent panel docked beside brain P's closed terminal keeps its row on Q, on Home and back on P", async () => {
+test("the agent panel docked beside brain P's closed terminal keeps its row on Q, on Home and back on P", async (context) => {
   registerAgent(CHAT_AGENT);
   const window = await openTwoBrainsAndHome(
     { p: placeChats('p'), q: placeChats('q'), home: placeChats('home') },
@@ -506,6 +654,7 @@ test("the agent panel docked beside brain P's closed terminal keeps its row on Q
       },
     },
   );
+  const expectAgentsPaneFillsBottomRow = observeAgentsBottomRow(context);
   await paneButton('Agents').click();
   await expect.element(chatTab('p')).toBeVisible();
   await expectAgentsPaneFillsBottomRow('on P');
