@@ -40,7 +40,7 @@ function mountThread(events: ThreadEvent[]): void {
     threadId: THREAD_ID,
     agent: { id: 'echo', source: 'custom', name: 'Echo' },
     title: 'Chat',
-    status: 'ready',
+    status: 'running',
     createdAt: 1,
     lastActivityAt: 1,
     lastSeq: events.length - 1,
@@ -77,10 +77,10 @@ test('math in an opened Thinking block keeps its own sizing', async () => {
       },
       ts: 3,
     },
-    { kind: 'turn_ended', stopReason: 'end_turn', ts: 4 },
   ]);
-  await userEvent.click(await screen.findByTestId('agent-thread-turn-end'));
-  await userEvent.click(await screen.findByTestId('agent-thread-thought-toggle'));
+  const toggle = await screen.findByTestId('agent-thread-thought-toggle');
+  await userEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
 
   const thought = screen.getByTestId('agent-thread-thought');
   const katex = await vi.waitFor(

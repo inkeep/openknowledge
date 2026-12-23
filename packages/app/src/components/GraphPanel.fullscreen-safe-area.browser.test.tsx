@@ -5,11 +5,14 @@ import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vites
 import { userEvent } from 'vitest/browser';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
+import { readLinkGraph } from '@/lib/link-graph-client';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { GraphPanel } from './GraphPanel';
 import { PageListProvider } from './PageListContext';
+
+vi.mock('@/lib/link-graph-client', { spy: true });
 
 withAppStylesheet();
 
@@ -26,7 +29,8 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await Promise.allSettled(vi.mocked(readLinkGraph).mock.results.map(({ value }) => value));
   cleanup();
   switchBrainScope({ brainPath: null });
   queryClient.clear();

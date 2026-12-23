@@ -443,14 +443,18 @@ function animationsMovingAgentsPane() {
   });
 }
 
-async function settledAgentsPaneRow() {
-  await expect.poll(animationsMovingAgentsPane).toEqual([]);
-  const { pane, dock } = agentsPaneRects();
-  return {
-    fillsDockWidth: Math.abs(pane.width - dock.width) <= 1,
-    atDockBottom: Math.abs(pane.bottom - dock.bottom) <= 1,
-    height: Math.round(pane.height),
-  };
+async function expectAgentsPaneFillsBottomRow(where: string) {
+  await expect
+    .poll(() => {
+      const { pane, dock } = agentsPaneRects();
+      return {
+        moving: animationsMovingAgentsPane(),
+        fillsDockWidth: Math.abs(pane.width - dock.width) <= 1,
+        atDockBottom: Math.abs(pane.bottom - dock.bottom) <= 1,
+        height: Math.round(pane.height),
+      };
+    }, `the agent pane fills the bottom row ${where}`)
+    .toEqual({ moving: [], fillsDockWidth: true, atDockBottom: true, height: 260 });
 }
 
 async function settledAgentsPaneBox() {
@@ -504,25 +508,17 @@ test("the agent panel docked beside brain P's closed terminal keeps its row on Q
   );
   await paneButton('Agents').click();
   await expect.element(chatTab('p')).toBeVisible();
-  const onP = await settledAgentsPaneRow();
+  await expectAgentsPaneFillsBottomRow('on P');
 
   await window.goTo('q');
   await expect.element(chatTab('q')).toBeVisible();
-  const onQ = await settledAgentsPaneRow();
+  await expectAgentsPaneFillsBottomRow('on Q');
   await window.goTo('home');
   await expect.element(chatTab('home')).toBeVisible();
-  const onHome = await settledAgentsPaneRow();
+  await expectAgentsPaneFillsBottomRow('on Home');
   await window.goTo('p');
   await expect.element(chatTab('p')).toBeVisible();
-  const backOnP = await settledAgentsPaneRow();
-
-  const bottomRow = { fillsDockWidth: true, atDockBottom: true, height: 260 };
-  expect({ onP, onQ, onHome, backOnP }).toEqual({
-    onP: bottomRow,
-    onQ: bottomRow,
-    onHome: bottomRow,
-    backOnP: bottomRow,
-  });
+  await expectAgentsPaneFillsBottomRow('back on P');
 });
 
 test("Ask AI's Send into brain P's open chat sends it once after the window went to Q and back", async () => {
