@@ -390,7 +390,7 @@ export const updateWorkspaceMemberRole = procedure(
     operationId: 'workspaces_members_update',
     summary: "Change a workspace member's role",
     description:
-      'Sets an active member’s workspace role (`owner`, `admin`, or `member`); brain roles stay unchanged. Demoting an Owner or Admin to Member cancels pending invitations a Member could not send. To transfer ownership, promote the new Owner first.',
+      'Sets an active member’s workspace role (`owner`, `admin`, or `member`); brain roles stay unchanged. Demoting an Owner or Admin to Member cancels pending workspace invitations sent to them, and any they sent that a Member could not send. To transfer ownership, promote the new Owner first.',
   },
   {
     credentials: 'api-client',

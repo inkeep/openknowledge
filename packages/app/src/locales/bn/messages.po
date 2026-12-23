@@ -2714,6 +2714,9 @@ msgstr "সব ব্যক্তি"
 msgid "All tags"
 msgstr "সব ট্যাগ"
 
+msgid "All their pending invitations will be canceled."
+msgstr "এই ব্যক্তির সব অপেক্ষমাণ আমন্ত্রণ বাতিল করা হবে।"
+
 msgid "All third-party notices"
 msgstr "তৃতীয় পক্ষের সব নোটিশ"
 
@@ -11779,9 +11782,6 @@ msgstr "অপেক্ষমাণ"
 
 msgid "Pending guest invitations"
 msgstr "অতিথিদের অপেক্ষমাণ আমন্ত্রণ"
-
-msgid "Pending guest invitations will be canceled."
-msgstr "অতিথিদের অপেক্ষমাণ আমন্ত্রণ বাতিল করা হবে।"
 
 msgid "Pending invite"
 msgstr "আমন্ত্রণ অপেক্ষমাণ"

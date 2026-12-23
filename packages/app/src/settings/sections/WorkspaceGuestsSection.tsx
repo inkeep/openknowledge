@@ -262,7 +262,7 @@ export function WorkspaceGuestsSection({
             <>
               <Counts guest={target.guest} />
               <br />
-              <Trans>Pending guest invitations will be canceled.</Trans>
+              <Trans>All their pending invitations will be canceled.</Trans>
             </>
           )
         }

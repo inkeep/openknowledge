@@ -2340,7 +2340,7 @@ const removeWorkspaceGuest = procedure(
     operationId: 'workspaces_guests_remove',
     summary: 'Remove a workspace Guest',
     description:
-      'Revokes all of the Guest’s brain and document grants, even those hidden from you. Cancels their pending Guest invitations in this workspace. If access changed, read the Guest again before retrying.',
+      'Revokes all of the Guest’s brain and document grants, even those hidden from you. Cancels their pending workspace and Guest invitations in this workspace. If access changed, read the Guest again before retrying.',
   },
   {
     credentials: 'api-client',

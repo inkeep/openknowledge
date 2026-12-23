@@ -2716,6 +2716,9 @@ msgstr "Все люди"
 msgid "All tags"
 msgstr "Все теги"
 
+msgid "All their pending invitations will be canceled."
+msgstr "Все ожидающие приглашения для этого человека будут отменены."
+
 msgid "All third-party notices"
 msgstr "Все уведомления о стороннем ПО"
 
@@ -11781,9 +11784,6 @@ msgstr "ожидает"
 
 msgid "Pending guest invitations"
 msgstr "Ожидающие ответа приглашения для гостей"
-
-msgid "Pending guest invitations will be canceled."
-msgstr "Приглашения для гостей, ожидающие ответа, будут отменены."
 
 msgid "Pending invite"
 msgstr "Приглашение ожидает ответа"

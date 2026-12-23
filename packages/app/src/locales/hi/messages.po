@@ -2714,6 +2714,9 @@ msgstr "सभी लोग"
 msgid "All tags"
 msgstr "सभी टैग"
 
+msgid "All their pending invitations will be canceled."
+msgstr "इस व्यक्ति के सभी लंबित आमंत्रण रद्द कर दिए जाएँगे।"
+
 msgid "All third-party notices"
 msgstr "सभी तृतीय-पक्ष सूचनाएँ"
 
@@ -11779,9 +11782,6 @@ msgstr "लंबित"
 
 msgid "Pending guest invitations"
 msgstr "अतिथियों के लंबित निमंत्रण"
-
-msgid "Pending guest invitations will be canceled."
-msgstr "अतिथियों के लंबित निमंत्रण रद्द हो जाएँगे।"
 
 msgid "Pending invite"
 msgstr "आमंत्रण लंबित"

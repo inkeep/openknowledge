@@ -2714,6 +2714,9 @@ msgstr "모든 사람"
 msgid "All tags"
 msgstr "모든 태그"
 
+msgid "All their pending invitations will be canceled."
+msgstr "이 사람의 대기 중인 초대가 모두 취소됩니다."
+
 msgid "All third-party notices"
 msgstr "모든 타사 고지"
 
@@ -11779,9 +11782,6 @@ msgstr "대기 중"
 
 msgid "Pending guest invitations"
 msgstr "대기 중인 게스트 초대"
-
-msgid "Pending guest invitations will be canceled."
-msgstr "대기 중인 게스트 초대가 취소됩니다."
 
 msgid "Pending invite"
 msgstr "대기 중인 초대"

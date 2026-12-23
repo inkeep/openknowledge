@@ -2714,6 +2714,9 @@ msgstr "كل الأشخاص"
 msgid "All tags"
 msgstr "كل الوسوم"
 
+msgid "All their pending invitations will be canceled."
+msgstr "ستُلغى جميع الدعوات المعلّقة المرسلة إلى هذا الشخص."
+
 msgid "All third-party notices"
 msgstr "جميع إشعارات الجهات الخارجية"
 
@@ -11779,9 +11782,6 @@ msgstr "معلّق"
 
 msgid "Pending guest invitations"
 msgstr "دعوات الضيوف المعلّقة"
-
-msgid "Pending guest invitations will be canceled."
-msgstr "ستُلغى دعوات الضيوف المعلّقة."
 
 msgid "Pending invite"
 msgstr "دعوة معلّقة"

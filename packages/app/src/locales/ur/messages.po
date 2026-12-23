@@ -2714,6 +2714,9 @@ msgstr "تمام لوگ"
 msgid "All tags"
 msgstr "تمام ٹیگز"
 
+msgid "All their pending invitations will be canceled."
+msgstr "اس شخص کی تمام زیرِ التوا دعوتیں منسوخ کر دی جائیں گی۔"
+
 msgid "All third-party notices"
 msgstr "تیسرے فریق کے تمام نوٹس"
 
@@ -11779,9 +11782,6 @@ msgstr "زیرِ التوا"
 
 msgid "Pending guest invitations"
 msgstr "مہمانوں کی زیر التوا دعوتیں"
-
-msgid "Pending guest invitations will be canceled."
-msgstr "مہمانوں کی زیر التوا دعوتیں منسوخ ہو جائیں گی۔"
 
 msgid "Pending invite"
 msgstr "دعوت زیرِ التوا"

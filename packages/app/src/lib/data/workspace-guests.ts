@@ -62,6 +62,9 @@ export const guestRemoval: WorkspaceActionDefinition<WorkspaceGuest, 'workspaces
       keys.workspaceGuests(workspaceId),
       keys.guestDetails(workspaceId),
       keys.pendingGuestInvitations(workspaceId),
+      keys.workspaceInvitations(workspaceId),
+      keys.workspaceSentInvitations(workspaceId),
+      keys.brainInvitationLists(),
       keys.brainMemberLists(),
       keys.brainTransferPreviews(),
     ];

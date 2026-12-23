@@ -2714,6 +2714,9 @@ msgstr "所有人员"
 msgid "All tags"
 msgstr "所有标签"
 
+msgid "All their pending invitations will be canceled."
+msgstr "此人的所有待处理邀请都将被取消。"
+
 msgid "All third-party notices"
 msgstr "全部第三方声明"
 
@@ -11779,9 +11782,6 @@ msgstr "待处理"
 
 msgid "Pending guest invitations"
 msgstr "待处理的访客邀请"
-
-msgid "Pending guest invitations will be canceled."
-msgstr "待处理的访客邀请将被取消。"
 
 msgid "Pending invite"
 msgstr "邀请待处理"

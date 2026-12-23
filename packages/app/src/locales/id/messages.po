@@ -2714,6 +2714,9 @@ msgstr "Semua orang"
 msgid "All tags"
 msgstr "Semua tag"
 
+msgid "All their pending invitations will be canceled."
+msgstr "Semua undangan tertunda untuk orang ini akan dibatalkan."
+
 msgid "All third-party notices"
 msgstr "Semua pemberitahuan pihak ketiga"
 
@@ -11779,9 +11782,6 @@ msgstr "tertunda"
 
 msgid "Pending guest invitations"
 msgstr "Undangan tamu tertunda"
-
-msgid "Pending guest invitations will be canceled."
-msgstr "Undangan tamu yang tertunda akan dibatalkan."
 
 msgid "Pending invite"
 msgstr "Undangan tertunda"

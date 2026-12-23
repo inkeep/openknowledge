@@ -81,7 +81,7 @@ test.each(['team', 'personal'] as const)(
     await userEvent.keyboard('{Enter}');
     const dialog = await screen.findByRole('alertdialog', { name: /Leo Park.*Acme/ });
     expect(dialog.textContent).toContain('2 brains · 2 pages');
-    expect(dialog.textContent).toContain('Pending guest invitations will be canceled.');
+    expect(dialog.textContent).toContain('All their pending invitations will be canceled.');
     await Promise.all(
       dialog.getAnimations({ subtree: true }).map((animation) => animation.finished),
     );

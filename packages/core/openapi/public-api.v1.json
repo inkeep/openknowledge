@@ -38317,7 +38317,7 @@
       "patch": {
         "operationId": "workspaces_members_update",
         "summary": "Change a workspace member's role",
-        "description": "Sets an active member’s workspace role (`owner`, `admin`, or `member`); brain roles stay unchanged. Demoting an Owner or Admin to Member cancels pending invitations a Member could not send. To transfer ownership, promote the new Owner first.\n\n### Required permissions\n\nRequires `can_manage_members` (Owners and Admins). Changes involving an Owner also require `can_remove_owners` (Owners only). You may change your own role under the same rules. After a `500`, read the member with `workspaces_members_get`: the change may have been saved.\n\nCheck `changeRole` in the member’s `capabilities` from `workspaces_members_list`. Choose a role from `assignableRoles`. Reassigning the current role has no effect. If the role change fails, `data.reasons` lists the corresponding capability reasons.\n\n- `403` (`INSUFFICIENT_ROLE`)\n- `409` (`MEMBER_REMOVED`)\n- `409` (`LAST_OWNER`)\n- `404` if no membership record exists.\n\nReturns `404` (`data.resource` = `workspace`) if the workspace does not exist or you’re not a member. If your role lacks permission, the API returns `403`. Check `data.reasons`.",
+        "description": "Sets an active member’s workspace role (`owner`, `admin`, or `member`); brain roles stay unchanged. Demoting an Owner or Admin to Member cancels pending workspace invitations sent to them, and any they sent that a Member could not send. To transfer ownership, promote the new Owner first.\n\n### Required permissions\n\nRequires `can_manage_members` (Owners and Admins). Changes involving an Owner also require `can_remove_owners` (Owners only). You may change your own role under the same rules. After a `500`, read the member with `workspaces_members_get`: the change may have been saved.\n\nCheck `changeRole` in the member’s `capabilities` from `workspaces_members_list`. Choose a role from `assignableRoles`. Reassigning the current role has no effect. If the role change fails, `data.reasons` lists the corresponding capability reasons.\n\n- `403` (`INSUFFICIENT_ROLE`)\n- `409` (`MEMBER_REMOVED`)\n- `409` (`LAST_OWNER`)\n- `404` if no membership record exists.\n\nReturns `404` (`data.resource` = `workspace`) if the workspace does not exist or you’re not a member. If your role lacks permission, the API returns `403`. Check `data.reasons`.",
         "tags": ["members"],
         "parameters": [
           {
@@ -38785,7 +38785,7 @@
       "delete": {
         "operationId": "workspaces_guests_remove",
         "summary": "Remove a workspace Guest",
-        "description": "Revokes all of the Guest’s brain and document grants, even those hidden from you. Cancels their pending Guest invitations in this workspace. If access changed, read the Guest again before retrying.\n\n### Required permissions\n\nRequires `can_manage_workspace_guests` on the specified workspace (capability `manageWorkspaceGuests`). Workspace Owners and Admins can manage all Guests, including those with access only to Restricted brains.\n\nReturns `404` (`data.resource` = `workspace`) if the workspace does not exist or you’re not a member. If your role lacks permission, the API returns `403`. Check `data.reasons`.",
+        "description": "Revokes all of the Guest’s brain and document grants, even those hidden from you. Cancels their pending workspace and Guest invitations in this workspace. If access changed, read the Guest again before retrying.\n\n### Required permissions\n\nRequires `can_manage_workspace_guests` on the specified workspace (capability `manageWorkspaceGuests`). Workspace Owners and Admins can manage all Guests, including those with access only to Restricted brains.\n\nReturns `404` (`data.resource` = `workspace`) if the workspace does not exist or you’re not a member. If your role lacks permission, the API returns `403`. Check `data.reasons`.",
         "tags": ["workspaces"],
         "parameters": [
           {
@@ -48764,7 +48764,7 @@
       "delete": {
         "operationId": "brains_documents_access_remove",
         "summary": "Remove a direct document role",
-        "description": "Removes one direct role; other shares remain. Returns the person’s access before removal: unless `accessFrom` is `document`, they keep that `role`. Guests leave the workspace guest list when their last direct role ends.\n\nSend `direct.etag` from `brains_documents_access_list` as `ifMatch`. List deleted files with `includeDeleted=true`. To leave, use your `id` from `me_get` and the `etag` from `me_sharedDocuments_list`. A stale `ifMatch` returns `412` with the current `etag` in `data`. A successful response confirms the change. Permissions may take a moment to update.\n\n### Required permissions\n\nRemoving someone else requires `can_share` on the document (brain Owners and members with Editor access). Removing yourself requires only `can_view` and returns `404` if you have no direct role. A `409` `BRAIN_ACCESS_BLOCKED` means an earlier access update failed. Nothing changed. Resolve that error before retrying.",
+        "description": "Removes a person’s direct role and pending invitation; other shares remain. Returns their prior access: unless `accessFrom` is `document`, they keep that `role`. Guests leave the workspace when their last direct role ends.\n\nSend `direct.etag` from `brains_documents_access_list` as `ifMatch`. List deleted files with `includeDeleted=true`. To leave, use your `id` from `me_get` and the `etag` from `me_sharedDocuments_list`. A stale `ifMatch` returns `412` with the current `etag` in `data`. A successful response confirms the change. Permissions may take a moment to update.\n\n### Required permissions\n\nRemoving someone else requires `can_share` on the document (brain Owners and members with Editor access). Removing yourself requires only `can_view` and returns `404` if you have no direct role. A `409` `BRAIN_ACCESS_BLOCKED` means an earlier access update failed. Nothing changed. Resolve that error before retrying.",
         "tags": ["share"],
         "parameters": [
           {
@@ -48915,7 +48915,7 @@
           },
           "idempotent": false,
           "mcp": {
-            "summary": "Remove one direct document role, or your own to leave a document shared with you; inherited brain access and other grants stay, and the change can take a moment to apply"
+            "summary": "Remove one direct document role, or your own to leave a document shared with you. Cancels the recipient’s pending invitation to the document. Inherited brain access and other grants stay, and the change can take a moment to apply"
           }
         }
       }

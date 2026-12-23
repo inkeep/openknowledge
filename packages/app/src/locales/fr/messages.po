@@ -2714,6 +2714,9 @@ msgstr "Toutes les personnes"
 msgid "All tags"
 msgstr "Toutes les étiquettes"
 
+msgid "All their pending invitations will be canceled."
+msgstr "Toutes les invitations en attente de cette personne seront annulées."
+
 msgid "All third-party notices"
 msgstr "Toutes les mentions tierces"
 
@@ -11779,9 +11782,6 @@ msgstr "en attente"
 
 msgid "Pending guest invitations"
 msgstr "Invitations en attente pour les invités"
-
-msgid "Pending guest invitations will be canceled."
-msgstr "Les invitations en attente pour les invités seront annulées."
 
 msgid "Pending invite"
 msgstr "Invitation en attente"
