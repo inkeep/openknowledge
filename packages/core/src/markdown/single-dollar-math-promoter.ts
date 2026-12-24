@@ -12,7 +12,7 @@ import {
   valueOffsetAtSourceOffset,
 } from './promoter-position.ts';
 
-const SINGLE_DOLLAR_MATH_RE = /(?<!\\)\$(?=\S)([^$\n]*?[^\s$])\$(?!\d)/g;
+export const SINGLE_DOLLAR_MATH_RE = /(?<!\\)\$(?=\S)([^$\n]*?[^\s$])\$(?!\d)/g;
 
 type RunNode = Text | MdxTextExpression;
 

@@ -1,5 +1,6 @@
 import { bindFrontmatterDoc, type FrontmatterDocProvider } from '@inkeep/openknowledge-core/bridge';
 import { isUserMentionId } from '@inkeep/openknowledge-core/comments-api';
+import { maskMarkdownCode } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
 import { restoreParserDocument } from '@inkeep/openknowledge-core/markdown/parser-reservations';
 import {
   holdsWikiLabel,
@@ -19,13 +20,11 @@ const HTML_COMMENT = /<!--[\s\S]*?(?:-->|--!>)/g;
 const MENTION_TOKEN = /<@(usr_[a-z0-9]{12})>/g;
 const MENTION_RESIDUE = /@usr_[a-z0-9]{12}/;
 const COMMENT_OPENER = /<!--|%%/;
+const PERCENT_MARKER = /(?<!%)%%(?!%)/;
+const PERCENT_PAIR = new RegExp(`${PERCENT_MARKER.source}[\\s\\S]*?${PERCENT_MARKER.source}`, 'g');
 const LITERAL = '\uFFFC';
-const SKIPPED_BLOCKS: ReadonlySet<string> = new Set([
-  'commentBlock',
-  'rawMdxFallback',
-  'codeBlock',
-]);
-const REPLACED_COMPONENTS: ReadonlySet<string> = new Set([
+const SKIPPED_BLOCKS: ReadonlySet<string> = new Set(['commentBlock', 'codeBlock']);
+const UNSHOWN_BODY_COMPONENTS: ReadonlySet<string> = new Set([
   'Mirror',
   'Excalidraw',
   'img',
@@ -39,6 +38,10 @@ const REPLACED_COMPONENTS: ReadonlySet<string> = new Set([
   'WikiEmbedFile',
   'Pdf',
   'Embed',
+  'Math',
+  'DollarMath',
+  'MathFence',
+  'MermaidFence',
 ]);
 
 export interface PageSummary {
@@ -57,8 +60,25 @@ function collapse(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
+function positionsLeftBy(text: string, patterns: readonly RegExp[]): number[] {
+  let left = Array.from({ length: text.length }, (_, at) => at);
+  for (const pattern of patterns) {
+    const joined = left.map((at) => text[at]).join('');
+    const removed = new Set<number>();
+    for (const { 0: comment, index } of joined.matchAll(pattern)) {
+      for (let at = index; at < index + comment.length; at += 1) removed.add(at);
+    }
+    left = left.filter((_, index) => !removed.has(index));
+  }
+  return left;
+}
+
 function withoutComments(text: string): string {
-  return text.replace(PERCENT_COMMENT, '').replace(HTML_COMMENT, '');
+  const htmlFirst = new Set(positionsLeftBy(text, [HTML_COMMENT, PERCENT_COMMENT]));
+  return positionsLeftBy(text, [PERCENT_COMMENT, HTML_COMMENT])
+    .filter((at) => htmlFirst.has(at))
+    .map((at) => text[at])
+    .join('');
 }
 
 function withNames(text: string, nameOf: NameOf, prefix = ''): string {
@@ -158,10 +178,25 @@ function opensComment(node: JSONContent): boolean {
   return COMMENT_OPENER.test((node.content ?? []).map(detectionPiece).join(''));
 }
 
-function isReplacedComponent(node: JSONContent): boolean {
+function holdsOpener(text: string): boolean {
+  return text.includes('<!--') || PERCENT_MARKER.test(text);
+}
+
+function leavesCommentOpen(source: string): boolean {
+  const prose = maskMarkdownCode(source);
+  const percentFirst = prose.replace(PERCENT_PAIR, '').replace(HTML_COMMENT, LITERAL);
+  const htmlFirst = prose.replace(HTML_COMMENT, LITERAL);
+  return (
+    holdsOpener(percentFirst) ||
+    htmlFirst.includes('<!--') ||
+    holdsOpener(htmlFirst.replace(PERCENT_PAIR, ''))
+  );
+}
+
+function hidesBody(node: JSONContent): boolean {
   return (
     attrText(node, 'kind') === 'expression' ||
-    REPLACED_COMPONENTS.has(attrText(node, 'componentName'))
+    UNSHOWN_BODY_COMPONENTS.has(attrText(node, 'componentName'))
   );
 }
 
@@ -169,25 +204,29 @@ function leadOf(doc: JSONContent, nameOf: NameOf): Lead {
   let heading: string | undefined;
   let paragraph: string | undefined;
   let hidden = false;
-  const visit = (node: JSONContent): void => {
+  const visit = (node: JSONContent, shown: boolean): void => {
     if (hidden || (heading !== undefined && paragraph !== undefined)) return;
     if (node.type !== undefined && SKIPPED_BLOCKS.has(node.type)) return;
-    if (node.type === 'jsxComponent' && isReplacedComponent(node)) return;
+    if (node.type === 'rawMdxFallback') {
+      hidden = leavesCommentOpen(rawText(node));
+      return;
+    }
     if (node.type !== 'heading' && node.type !== 'paragraph') {
-      for (const child of node.content ?? []) visit(child);
+      const showsBody = shown && !(node.type === 'jsxComponent' && hidesBody(node));
+      for (const child of node.content ?? []) visit(child, showsBody);
       return;
     }
     if (opensComment(node)) {
       hidden = true;
       return;
     }
-    if (node.type === 'paragraph' && isRawHtmlBlock(node.content)) return;
+    if (!shown || (node.type === 'paragraph' && isRawHtmlBlock(node.content))) return;
     const text = inlineText(node, nameOf);
     if (text === '' || MENTION_RESIDUE.test(text)) return;
     if (node.type === 'paragraph') paragraph ??= text;
     else if (node.attrs?.level === 1) heading ??= text;
   };
-  visit(doc);
+  visit(doc, true);
   return { heading, paragraph };
 }
 

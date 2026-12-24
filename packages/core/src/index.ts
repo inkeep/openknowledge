@@ -1218,6 +1218,7 @@ export {
   inlineCodeEndScanner,
   isNonRenderingRange,
   type MaskableLine,
+  maskMarkdownCode,
   maskNonRenderingContextLines,
   maskNonRenderingContexts,
 } from './markdown/non-rendering-contexts.ts';

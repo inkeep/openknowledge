@@ -156,7 +156,8 @@ export const WARNING_CODE_MEANINGS = {
   site_og_image_fallback: 'The default preview image was used',
   site_diagram_unavailable: 'A diagram could not be rendered',
   site_comment_hidden: 'A comment was hidden from the published page',
-  site_comment_marker_kept: 'A comment marker was kept as text on the published page',
+  site_comment_marker_kept:
+    'A comment marker had no clear match, so the published page may show the marker or comment text, or leave out text near it',
   site_html_hidden: 'Raw HTML was hidden from the published page',
   site_callout_color_dropped: "A callout's color was dropped",
 } as const satisfies Record<WarningCode, string>;

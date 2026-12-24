@@ -480,6 +480,7 @@ export type {
   inlineCodeEndScanner,
   isNonRenderingRange,
   MaskableLine,
+  maskMarkdownCode,
   maskNonRenderingContextLines,
   maskNonRenderingContexts,
 } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';

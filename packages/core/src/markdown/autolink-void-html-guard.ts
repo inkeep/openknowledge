@@ -593,17 +593,18 @@ export function scanBraceSpans(
 function unmatchedBraceOpeners(source: string, escapeAware: boolean): number[] {
   const unmatched: number[] = [];
   const stack: number[] = [];
+  const flush = () => {
+    for (const index of stack) unmatched.push(index);
+    stack.length = 0;
+  };
   forEachBrace(source, escapeAware, {
-    onFlush: () => {
-      unmatched.push(...stack);
-      stack.length = 0;
-    },
+    onFlush: flush,
     onBrace: (i, char) => {
       if (char === '{') stack.push(i);
       else if (stack.length > 0) stack.pop();
     },
   });
-  unmatched.push(...stack);
+  flush();
   return unmatched;
 }
 

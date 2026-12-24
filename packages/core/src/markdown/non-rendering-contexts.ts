@@ -1,4 +1,14 @@
+import { fromMarkdown } from 'mdast-util-from-markdown';
+import { mdx } from 'micromark-extension-mdx';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import { unified } from 'unified';
 import { createCodeFenceTracker } from '../utils/code-fence-tracker.ts';
+import { forgivingSyntax } from './forgiving-mdx-syntax.ts';
+import { protectParserSource } from './parser-reservations.ts';
+import { SINGLE_DOLLAR_MATH_RE } from './single-dollar-math-promoter.ts';
+import { singlePassSyntax } from './single-pass-text-syntax.ts';
+import { remarkWikiLink } from './wiki-link-micromark.ts';
 
 export interface MaskableLine {
   text: string;
@@ -95,6 +105,224 @@ function forwardSearch(find: (from: number) => number): (from: number) => number
     }
     return found;
   };
+}
+
+const CODE_PLACEHOLDER = '\uFFFC';
+const HTML_COMMENT_CLOSER = /--!?>/g;
+const HTML_COMMENT_OPENER = '<!--';
+const OPENER_READ_AS_TEXT = ';!--';
+const SPAN_OPENER = /[`$<[{\\]/g;
+
+const FENCE_TOKENS: ReadonlySet<string> = new Set(['codeFencedFence', 'mathFlowFence']);
+const CODE_FENCE = 'codeFenced';
+const ESCAPE = 'characterEscape';
+const LINK = 'link';
+const TEXT_EXPRESSION = 'mdxTextExpression';
+const CODE_TOKENS: ReadonlySet<string> = new Set([
+  CODE_FENCE,
+  ESCAPE,
+  TEXT_EXPRESSION,
+  'codeText',
+  'definition',
+  'gfmFootnoteCall',
+  'gfmFootnoteDefinitionLabel',
+  'image',
+  'mathFlow',
+  'mathText',
+  'mdxFlowExpression',
+  'mdxJsxFlowTag',
+  'mdxJsxTextTag',
+  'reference',
+  'resource',
+  'wikiLink',
+  'wikiLinkEmbed',
+]);
+const TEXT_BREAK_TOKENS: ReadonlySet<string> = new Set([
+  LINK,
+  'literalAutolink',
+  'tableCellDivider',
+]);
+const MAY_SPLIT_TEXT = /<(?:br|@)|(?<!\s)\*|\*(?!\s)|(?<!~)~{1,2}(?!~)|(?<!\w)_|_(?!\w)/;
+
+const { micromarkExtensions: PAGE_SYNTAX = [] } = unified()
+  .use(remarkGfm)
+  .use(remarkMath, { singleDollarTextMath: false })
+  .use(remarkWikiLink)
+  .freeze()
+  .data();
+
+interface TokenSpan {
+  readonly type: string;
+  readonly start: { readonly offset: number };
+  readonly end: { readonly offset: number };
+}
+
+interface TextRange {
+  readonly start: number;
+  readonly end: number;
+}
+
+interface CodeRange extends TextRange {
+  readonly fenced: boolean;
+  readonly runsOut: boolean;
+}
+
+interface TypedRange extends TextRange {
+  readonly type: string;
+}
+
+function inlineRange(start: number, end: number): CodeRange {
+  return { start, end, fenced: false, runsOut: false };
+}
+
+function byStart(left: TextRange, right: TextRange): number {
+  return left.start - right.start;
+}
+
+function replaceRanges<Range extends TextRange>(
+  source: string,
+  ranges: readonly Range[],
+  replace: (text: string, range: Range, before: string) => string,
+): string {
+  let out = '';
+  let at = 0;
+  for (const range of ranges) {
+    if (range.end <= at) continue;
+    out += source.slice(at, range.start);
+    out += replace(source.slice(Math.max(at, range.start), range.end), range, out);
+    at = range.end;
+  }
+  return out + source.slice(at);
+}
+
+function backtickSpans(text: string, offset: number): CodeRange[] {
+  const runEndsByLength = backtickRunEndsByLength(text);
+  const spans: CodeRange[] = [];
+  let at = 0;
+  for (const { 0: run, index } of text.matchAll(/`+/g)) {
+    if (index < at) continue;
+    const end = firstAfter(runEndsByLength.get(run.length) ?? [], index + run.length);
+    if (end === null) continue;
+    spans.push(inlineRange(offset + index, offset + end));
+    at = end;
+  }
+  return spans;
+}
+
+const LINK_PARTS_READ_WITHOUT_A_LINK = {
+  reference() {},
+  referenceString() {},
+  resourceDestinationString() {},
+  resourceTitleString() {},
+};
+
+function textBreaksOf(range: TypedRange): TypedRange[] {
+  if (range.type !== LINK) return [range];
+  return [
+    { ...range, end: range.start + 1 },
+    { ...range, start: range.end - 1 },
+  ];
+}
+
+function singleDollarMathIn(source: string, tokens: readonly TypedRange[]): CodeRange[] {
+  if (!source.includes('$')) return [];
+  const text = replaceRanges(
+    source,
+    tokens.flatMap(textBreaksOf).sort(byStart),
+    (covered, { type }) =>
+      type === ESCAPE || type === TEXT_EXPRESSION
+        ? covered.replaceAll('$', '\n')
+        : '\n'.repeat(covered.length),
+  );
+  const ranges: CodeRange[] = [];
+  let lineStart = 0;
+  for (const line of text.split('\n')) {
+    const firstDollar = line.indexOf('$');
+    const mayEndAt = firstDollar === -1 ? -1 : line.slice(firstDollar).search(MAY_SPLIT_TEXT);
+    const certainTo = mayEndAt === -1 ? line.length : firstDollar + mayEndAt;
+    for (const { 0: math, index } of line.matchAll(SINGLE_DOLLAR_MATH_RE)) {
+      if (index + math.length > certainTo) break;
+      ranges.push(inlineRange(lineStart + index, lineStart + index + math.length));
+    }
+    lineStart += line.length + 1;
+  }
+  return ranges;
+}
+
+function codeRangesIn(source: string): CodeRange[] {
+  const tokens: TypedRange[] = [];
+  let lastFence = -1;
+  fromMarkdown(protectParserSource(source.replaceAll(HTML_COMMENT_OPENER, OPENER_READ_AS_TEXT)), {
+    extensions: singlePassSyntax([...PAGE_SYNTAX.flat(), mdx()]).map(forgivingSyntax),
+    mdastExtensions: [
+      {
+        beforeEnter(token: TokenSpan) {
+          if (FENCE_TOKENS.has(token.type)) lastFence = token.start.offset;
+          if (CODE_TOKENS.has(token.type) || TEXT_BREAK_TOKENS.has(token.type))
+            tokens.push({ type: token.type, start: token.start.offset, end: token.end.offset });
+        },
+        enter: LINK_PARTS_READ_WITHOUT_A_LINK,
+        exit: LINK_PARTS_READ_WITHOUT_A_LINK,
+      },
+    ],
+  });
+  const code = tokens.flatMap(({ type, start, end }): CodeRange[] => {
+    if (TEXT_BREAK_TOKENS.has(type)) return [];
+    if (type === TEXT_EXPRESSION) return backtickSpans(source.slice(start, end), start);
+    const runsOut = start === lastFence && source.slice(end).trim() === '';
+    return [{ start, end, fenced: type === CODE_FENCE, runsOut }];
+  });
+  return [...code, ...singleDollarMathIn(source, tokens)].sort(byStart);
+}
+
+function htmlCommentEnd(text: string, from: number): number {
+  HTML_COMMENT_CLOSER.lastIndex = from;
+  const closer = HTML_COMMENT_CLOSER.exec(text);
+  return closer === null ? -1 : closer.index + closer[0].length;
+}
+
+function leavesHtmlCommentOpen(text: string, openBefore: boolean): boolean {
+  let open = openBefore;
+  let at = 0;
+  while (true) {
+    if (open) {
+      at = htmlCommentEnd(text, at);
+      if (at === -1) return true;
+      open = false;
+    }
+    const opener = text.indexOf(HTML_COMMENT_OPENER, at);
+    if (opener === -1) return false;
+    at = opener + HTML_COMMENT_OPENER.length;
+    open = true;
+  }
+}
+
+function hidden(text: string): string {
+  return text.replace(/[^\n]/g, CODE_PLACEHOLDER);
+}
+
+function withoutCode(source: string, ranges: readonly CodeRange[], inComment: boolean): string {
+  return replaceRanges(source, ranges, (code, { runsOut }, before) => {
+    if (!runsOut) return hidden(code);
+    return leavesHtmlCommentOpen(before, inComment)
+      ? code.replace(HTML_COMMENT_CLOSER, hidden)
+      : code;
+  });
+}
+
+export function maskMarkdownCode(source: string, startsInHtmlComment = false): string {
+  const code = codeRangesIn(source);
+  if (!startsInHtmlComment) return withoutCode(source, code, false);
+  const withoutFences = withoutCode(
+    source,
+    code.filter(({ fenced }) => fenced),
+    true,
+  );
+  const commentEnd = htmlCommentEnd(withoutFences, 0);
+  if (commentEnd === -1) return withoutFences;
+  const comment = withoutFences.slice(0, commentEnd).replace(SPAN_OPENER, CODE_PLACEHOLDER);
+  const afterComment = comment + source.slice(commentEnd);
+  return withoutCode(afterComment, codeRangesIn(afterComment), true);
 }
 
 function firstRawTagFrom(text: string, from: number): number {
