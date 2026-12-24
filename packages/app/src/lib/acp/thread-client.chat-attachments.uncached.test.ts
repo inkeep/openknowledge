@@ -1,11 +1,18 @@
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import {
   parseThreadClientFrame,
   type ThreadClientFrame,
   type ThreadInfo,
+  type ThreadServerFrame,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import type {
+  ChatAttachmentRefusal,
+  ChatAttachmentRequest,
+  ChatAttachmentResult,
+} from '@inkeep/openknowledge-core/desktop-bridge';
+import { brainKey, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { registerChatAttachmentIpc } from '../../../../desktop/src/main/chat-attachment-ipc.ts';
@@ -15,7 +22,12 @@ import { createChatAttachmentBridge } from '../../../../desktop/src/preload/chat
 import { createInvoker } from '../../../../desktop/src/shared/ipc-invoke.ts';
 import { launchAgentThread } from './launch-agent-thread';
 import { unsentFilesOwner } from './restage-attachments';
-import { AgentThreadClient, getAgentThreadClient } from './thread-client';
+import {
+  AgentThreadClient,
+  bindAgentThreadAddress,
+  getAgentThreadClient,
+  holdAgentThreadClient,
+} from './thread-client';
 
 type IpcMain = Parameters<typeof registerChatAttachmentIpc>[0]['ipc'];
 type IpcMainInvokeEvent = Parameters<
@@ -23,8 +35,15 @@ type IpcMainInvokeEvent = Parameters<
 >[0];
 type IpcRenderer = Parameters<typeof createInvoker>[0];
 
+type FileWorkKind = ChatAttachmentRequest['kind'] | 'sweep';
+
 let home: string;
 let client: AgentThreadClient;
+let shownBrain: string;
+const clients = new Set<AgentThreadClient>();
+let fileWork: { kind: FileWorkKind; done: Promise<ChatAttachmentResult | undefined> }[];
+let expectedRefusals: { kind: FileWorkKind; reason: ChatAttachmentRefusal }[];
+
 class Socket {
   static OPEN = 1;
   static current: Socket;
@@ -45,13 +64,46 @@ class Socket {
 beforeEach(() => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'ok-thread-chat-')));
   vi.stubGlobal('WebSocket', Socket);
+  shownBrain = 'local:project';
+  fileWork = [];
+  expectedRefusals = [];
   client = new AgentThreadClient();
 });
-afterEach(() => {
-  client.setUrl(null);
-  vi.unstubAllGlobals();
-  rmSync(home, { recursive: true, force: true });
+
+async function settleFileWork(): Promise<void> {
+  await Promise.allSettled(fileWork.map(({ done }) => done));
+  const refusals: typeof expectedRefusals = [];
+  for (const { kind, done } of fileWork) {
+    const result = await done;
+    if (result?.ok === false) refusals.push({ kind, reason: result.reason });
+  }
+  expect(refusals).toEqual(expectedRefusals);
+}
+
+afterEach(async () => {
+  for (const openClient of clients.add(client)) openClient.setUrl(null);
+  clients.clear();
+  try {
+    await settleFileWork();
+  } finally {
+    vi.unstubAllGlobals();
+    rmSync(home, { recursive: true, force: true });
+  }
 });
+
+function showBrain(name: string): AgentThreadClient {
+  const brainId = parseDeviceBrainId(`${basename(home)}-${name}`);
+  if (brainId === undefined) throw new Error('invalid fixture brain id');
+  const brain = { host: 'device', brainId } as const;
+  const brainClient = getAgentThreadClient(
+    { kind: 'local', brain, server: `http://${name}` },
+    null,
+  );
+  clients.add(brainClient);
+  shownBrain = brainKey(brain);
+  bindAgentThreadAddress(brainClient, `ws://${name}/collab/thread`);
+  return brainClient;
+}
 
 const info: ThreadInfo = {
   threadId: 't1',
@@ -64,6 +116,7 @@ const info: ThreadInfo = {
 };
 
 function desktopChannel(now: () => number = Date.now) {
+  const ownerBrain = shownBrain;
   const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
   const event = {} as IpcMainInvokeEvent;
   const ipc = {
@@ -73,7 +126,7 @@ function desktopChannel(now: () => number = Date.now) {
   registerChatAttachmentIpc({
     ipc,
     attachments: createChatAttachments({ home, now, sources: attachmentSourcesHere }),
-    placeOfSender: () => ({ shown: 'local:project', holds: () => false }),
+    placeOfSender: () => ({ shown: shownBrain, holds: (host) => host === ownerBrain }),
   });
   const renderer = {
     invoke: async (key: string, ...args: unknown[]) => {
@@ -83,8 +136,23 @@ function desktopChannel(now: () => number = Date.now) {
     },
   } as unknown as IpcRenderer;
   const bridge = createChatAttachmentBridge(createInvoker(renderer));
-  vi.stubGlobal('window', { okDesktop: { chatAttachments: bridge } });
-  return bridge;
+  const chatAttachments: typeof bridge = {
+    dispatch(request, host) {
+      const done = bridge.dispatch(request, host);
+      fileWork.push({ kind: request.kind, done });
+      return done;
+    },
+  };
+  vi.stubGlobal('window', { okDesktop: { chatAttachments } });
+  return chatAttachments;
+}
+
+function sweepAttachments(now: () => number): Promise<undefined> {
+  const done = createChatAttachments({ home, now, sources: attachmentSourcesHere })
+    .sweep()
+    .then(() => undefined);
+  fileWork.push({ kind: 'sweep', done });
+  return done;
 }
 
 async function stagedFile(
@@ -128,18 +196,43 @@ test.each([
     });
     expect(existsSync(file.path)).toBe(true);
     client.receiveServerFrame(JSON.stringify({ op: 'threads', threads: [] }));
-    await expect.poll(() => existsSync(file.path)).toBe(false);
+    await settleFileWork();
+    expect(existsSync(file.path)).toBe(false);
   },
 );
 
-test('a refused deletion or a brain retarget cannot erase another live thread attachment', async () => {
+test('a refused deletion keeps a still-listed thread attachment', async () => {
   const file = await stagedThread();
   client.deleteThread('t1');
   client.receiveServerFrame(JSON.stringify({ op: 'threads', threads: [file.info] }));
+  const refusal: ThreadServerFrame = {
+    op: 'error',
+    code: 'not-ready',
+    message: 'refused',
+    threadId: 't1',
+  };
+  client.receiveServerFrame(JSON.stringify(refusal));
+  expect([...client.getDeletedThreadIds()]).toEqual([]);
+  await settleFileWork();
   expect(existsSync(file.path)).toBe(true);
-  client.setUrl('ws://another-project/collab/thread');
-  client.receiveServerFrame(JSON.stringify({ op: 'threads', threads: [] }));
+});
+
+test('another brain cannot confirm deletion of a held thread attachment', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => null, removeItem: () => {} });
+  client = showBrain('project');
+  onTestFinished(holdAgentThreadClient(client));
+  const file = await stagedThread();
+  client.deleteThread('t1');
+
+  const otherClient = showBrain('another-project');
+  const emptyRoster = JSON.stringify({ op: 'threads', threads: [] });
+  otherClient.receiveServerFrame(emptyRoster);
+  await settleFileWork();
   expect(existsSync(file.path)).toBe(true);
+
+  showBrain('project').receiveServerFrame(emptyRoster);
+  await settleFileWork();
+  expect(existsSync(file.path)).toBe(false);
 });
 
 describe('starting a chat on Desktop', () => {
@@ -207,6 +300,7 @@ describe('starting a chat on Desktop', () => {
   });
 
   test('a listed chat whose folder has expired does not hold up a new chat', async () => {
+    expectedRefusals = [{ kind: 'associate', reason: 'cancelled' }];
     const bridge = desktopChannel();
     connect();
     const first = client.createThread({ agent, prompt: 'first' });
@@ -227,6 +321,7 @@ describe('starting a chat on Desktop', () => {
   });
 
   test('a home whose OpenKnowledge folder is a link still starts a chat, and the log names no path', async () => {
+    expectedRefusals = [{ kind: 'create', reason: 'unsafe-path' }];
     const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'ok-relocated-home-')));
     onTestFinished(() => rmSync(elsewhere, { recursive: true, force: true }));
     symlinkSync(elsewhere, openKnowledgeUserHomeDir(home));
@@ -247,6 +342,7 @@ describe('starting a chat on Desktop', () => {
   });
 
   test('a message whose staged folder vanished is not sent, and the person is told the draft was kept', async () => {
+    expectedRefusals = [{ kind: 'retain', reason: 'cancelled' }];
     client = getAgentThreadClient();
     const swept = await stagedFile(desktopChannel(), { name: 'swept.pdf', bytes: [1, 2, 3] });
     connect();
@@ -289,7 +385,7 @@ describe('starting a chat on Desktop', () => {
 
     expect(creates()).toEqual([]);
     clock += DAY_AND_A_BIT_MS;
-    await createChatAttachments({ home, now, sources: attachmentSourcesHere }).sweep();
+    await sweepAttachments(now);
     expect(existsSync(file.path)).toBe(false);
   });
 
@@ -299,6 +395,7 @@ describe('starting a chat on Desktop', () => {
   ])(
     'a retry refused before it leaves keeps the files of an earlier message that may have arrived, held $saved',
     async ({ deliveryId }) => {
+      expectedRefusals = [{ kind: 'discard', reason: 'not-allowed' }];
       let clock = Date.UTC(2026, 0, 1);
       const now = () => clock;
       const bridge = desktopChannel(now);
@@ -323,7 +420,7 @@ describe('starting a chat on Desktop', () => {
         reason: 'not-allowed',
       });
       clock += DAY_AND_A_BIT_MS;
-      await createChatAttachments({ home, now, sources: attachmentSourcesHere }).sweep();
+      await sweepAttachments(now);
       expect([...readFileSync(file.path)]).toEqual([4, 5]);
     },
   );
