@@ -93,7 +93,7 @@ afterEach(async () => {
   app = undefined;
   if (host && typeof host !== 'string') await host.stop('stop');
   host = undefined;
-  await cloud.down();
+  await cloud.close();
   hostHome.remove();
 });
 

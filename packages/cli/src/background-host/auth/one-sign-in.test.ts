@@ -96,7 +96,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await stopHost();
-  await cloud.down();
+  await cloud.close();
   browser.visit = undefined;
   vi.unstubAllEnvs();
   hostHome.remove();

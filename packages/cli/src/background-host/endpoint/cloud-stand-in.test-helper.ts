@@ -12,6 +12,10 @@ import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type WebSocket from 'ws';
 import { WebSocketServer } from 'ws';
+import {
+  type HeldPort,
+  stopListeningAndHoldPort,
+} from '../../../../../test-support/held-port.test-helper.ts';
 
 export interface StandInAccount {
   readonly accountId: string;
@@ -102,6 +106,7 @@ export interface CloudStandIn {
   failRevocations(): void;
   up(): Promise<void>;
   down(): Promise<void>;
+  close(): Promise<void>;
 }
 
 const JSON_HEADERS = { 'content-type': 'application/json' };
@@ -355,6 +360,7 @@ export async function startCloudStandIn(
     );
   };
 
+  let heldPort: HeldPort | undefined;
   const listen = async () => {
     const listening = createServer((request, response) => {
       const path = new URL(request.url ?? '/', origin()).pathname;
@@ -376,7 +382,11 @@ export async function startCloudStandIn(
       upgradeHandler(upgrade);
       for (const check of upgradeWaiters) check();
     });
-    await new Promise<void>((resolve) => listening.listen(port, '127.0.0.1', resolve));
+    heldPort?.release();
+    await new Promise<void>((resolve, reject) => {
+      listening.once('error', reject);
+      listening.listen(port, '127.0.0.1', resolve);
+    });
     const address = listening.address();
     if (address && typeof address !== 'string') port = address.port;
     server = listening;
@@ -457,6 +467,13 @@ export async function startCloudStandIn(
       if (server === undefined) await listen();
     },
     down: async () => {
+      if (server === undefined) return;
+      heldPort = await stopListeningAndHoldPort(server);
+      server = undefined;
+      for (const socket of sockets) socket.destroy();
+    },
+    close: async () => {
+      heldPort?.release();
       const listening = server;
       server = undefined;
       if (listening === undefined) return;

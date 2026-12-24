@@ -30,7 +30,7 @@ afterEach(async () => {
   session = undefined;
   await endpoint?.close();
   endpoint = undefined;
-  await cloud.down();
+  await cloud.close();
 });
 
 const account: EndpointAccount = {

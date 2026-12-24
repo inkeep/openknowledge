@@ -47,7 +47,7 @@ afterEach(async () => {
   for (const session of sessions.splice(0)) await session.close();
   for (const endpoint of endpoints.splice(0)) await endpoint.close();
   endpointCloud = undefined;
-  await cloud.down();
+  await cloud.close();
 });
 
 async function pageOf(appVersion: string | undefined): Promise<PageSession> {

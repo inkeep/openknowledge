@@ -110,7 +110,7 @@ afterEach(async () => {
   poll = undefined;
   await control?.close();
   control = undefined;
-  await cloud.down();
+  await cloud.close();
   hostHome.remove();
 });
 

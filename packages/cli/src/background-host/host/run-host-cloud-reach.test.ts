@@ -3,6 +3,10 @@ import type { Socket } from 'node:net';
 import type { MenuBarReply } from '@inkeep/openknowledge-core/server';
 import { SYNC_GRAY_AFTER_MS, SYNC_RED_AFTER_MS } from '@inkeep/openknowledge-core/sync-tone';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import {
+  type HeldPort,
+  stopListeningAndHoldPort,
+} from '../../../../../test-support/held-port.test-helper.ts';
 import { inProcessHost } from '../../brain-checks/brain-checks.test-helper.ts';
 import { createHostHome, freePort, type HostHome } from '../testing/host-process.test-helper.ts';
 
@@ -22,16 +26,20 @@ interface FakeIssuer {
   readonly discoveries: () => number;
   up(): Promise<void>;
   down(): Promise<void>;
+  close(): Promise<void>;
 }
 
 async function fakeIssuer(): Promise<FakeIssuer> {
-  const port = await freePort();
-  const base = `http://127.0.0.1:${port}`;
+  let port = 0;
+  let base = '';
   let discoveries = 0;
   let server: Server | undefined;
+  let heldPort: HeldPort | undefined;
   const sockets = new Set<Socket>();
   const issuer = {
-    base,
+    get base() {
+      return base;
+    },
     discoveries: () => discoveries,
     async up() {
       server = createServer((request, response) => {
@@ -54,9 +62,25 @@ async function fakeIssuer(): Promise<FakeIssuer> {
         socket.once('close', () => sockets.delete(socket));
       });
       const listening = server;
-      await new Promise<void>((resolve) => listening.listen(port, '127.0.0.1', resolve));
+      heldPort?.release();
+      await new Promise<void>((resolve, reject) => {
+        listening.once('error', reject);
+        listening.listen(port, '127.0.0.1', resolve);
+      });
+      const address = listening.address();
+      if (address === null || typeof address === 'string')
+        throw new Error('The issuer has no TCP address');
+      port = address.port;
+      base = `http://127.0.0.1:${port}`;
     },
     async down() {
+      if (!server) return;
+      heldPort = await stopListeningAndHoldPort(server);
+      server = undefined;
+      for (const socket of sockets) socket.destroy();
+    },
+    async close() {
+      heldPort?.release();
       const listening = server;
       server = undefined;
       if (!listening) return;
@@ -83,7 +107,7 @@ afterEach(async () => {
   for (const client of clients.splice(0)) client.close();
   if (host) await host.stop('stop');
   host = undefined;
-  await issuer?.down();
+  await issuer?.close();
   issuer = undefined;
   hostHome.remove();
 });

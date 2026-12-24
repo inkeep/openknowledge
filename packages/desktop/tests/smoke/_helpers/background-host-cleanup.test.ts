@@ -2,6 +2,7 @@ import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import fs, { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import type { Socket } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
@@ -510,6 +511,90 @@ test('waits for a host that is stopping to exit, then accepts the home', async (
   stopping.kill('SIGKILL');
   await exited;
   await expect(cleanup).resolves.toBeUndefined();
+});
+
+test.skipIf(process.platform === 'win32').for([
+  {
+    name: 'accepts a host that was already ending when asked, once it has exited',
+    removesRecord: true,
+    exits: true,
+    stopWaitMs: 20_000,
+    failure: null,
+  },
+  {
+    name: 'fails when a host drops the stop request and keeps running',
+    removesRecord: true,
+    exits: false,
+    stopWaitMs: 300,
+    failure: 'was still running',
+  },
+  {
+    name: 'fails when a host drops the stop request and dies without a clean stop',
+    removesRecord: false,
+    exits: true,
+    stopWaitMs: 20_000,
+    failure: 'ended without removing',
+  },
+])('$name', async ({ removesRecord, exits, stopWaitMs, failure }) => {
+  const host = spawn(
+    process.execPath,
+    ['-e', "process.stdin.resume(); process.stdout.write('1');"],
+    { env: {}, stdio: ['pipe', 'pipe', 'ignore'] },
+  );
+  spawned.push(host);
+  await once(host.stdout, 'data');
+  const pid = host.pid;
+  if (pid === undefined) throw new Error('The test host has no PID');
+  const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
+  ensurePrivateRunDir(paths);
+  let dropped = false;
+  const connected = Promise.withResolvers<Socket>();
+  server = await serveControlSocket(paths, {
+    hello: () => {
+      void connected.promise.then((connection) => {
+        connection.destroy();
+        dropped = true;
+        if (removesRecord) rmSync(paths.discoveryPath);
+      });
+      return { pid, port: 24819, version: 'test', host: 'app' };
+    },
+    handlers: {},
+  });
+  server.server.on('connection', connected.resolve);
+  writeFileSync(
+    paths.discoveryPath,
+    JSON.stringify({
+      discoveryVersion: GATEWAY_DISCOVERY_VERSION,
+      pid,
+      port: 24819,
+      url: 'http://127.0.0.1:24819',
+      startedAt: new Date().toISOString(),
+      host: 'app',
+      tokenPath: paths.tokenPath,
+      controlSocket: paths.controlSocketPath,
+    }),
+    { mode: 0o600 },
+  );
+  const kill = process.kill.bind(process);
+  const probes = vi.spyOn(process, 'kill').mockImplementation((probed, signal) => {
+    if (exits && dropped && probed === pid) host.stdin.end();
+    return kill(probed, signal);
+  });
+  try {
+    const cleanup = stopBackgroundHostForHome(home, stopWaitMs);
+    if (failure === null) {
+      await expect(cleanup).resolves.toBeUndefined();
+      expect(isProcessAlive(pid)).toBe(false);
+    } else {
+      await expect(cleanup).rejects.toMatchObject({
+        message: expect.stringContaining(failure),
+        cause: expect.objectContaining({ message: 'write EPIPE' }),
+      });
+      expect(isProcessAlive(pid)).toBe(!exits);
+    }
+  } finally {
+    probes.mockRestore();
+  }
 });
 
 test('accepts an isolated home with no background host', async () => {

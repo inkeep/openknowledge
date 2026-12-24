@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { mcpClientOutdated } from '../packages/server/src/mcp/brain/shared/transport-error.ts';
+import { type HeldPort, stopListeningAndHoldPort } from './held-port.test-helper.ts';
 
 type CloudRigMode = 'up' | 'down' | 'stall';
 
@@ -84,14 +85,14 @@ export async function startCloudRig(
     return server;
   };
 
-  const drop = async (target: Server) => {
+  const dropConnections = () => {
     for (const response of stalled) response.destroy();
     stalled.clear();
     for (const socket of sockets) socket.destroy();
-    await new Promise<void>((resolve) => target.close(() => resolve()));
   };
 
   let server: Server | null = await listen();
+  let heldPort: HeldPort | undefined;
 
   return {
     get origin() {
@@ -102,9 +103,11 @@ export async function startCloudRig(
     async set(next) {
       if (next === mode) return;
       if (next === 'down') {
-        if (server) await drop(server);
+        if (server) heldPort = await stopListeningAndHoldPort(server);
         server = null;
+        dropConnections();
       } else if (server === null) {
+        heldPort?.release();
         server = await listen();
       }
       if (next !== 'stall') {
@@ -117,8 +120,11 @@ export async function startCloudRig(
       floor = next;
     },
     async close() {
-      if (server) await drop(server);
+      heldPort?.release();
+      const closing = server;
       server = null;
+      dropConnections();
+      if (closing) await new Promise<void>((resolve) => closing.close(() => resolve()));
     },
   };
 }

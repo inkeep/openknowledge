@@ -89,8 +89,8 @@ afterEach(async () => {
   await endpoint?.close();
   endpoint = undefined;
   endpointCloud = undefined;
-  await cloud.down();
-  await recorder.down();
+  await cloud.close();
+  await recorder.close();
 });
 
 async function pageThroughTheEndpoint(

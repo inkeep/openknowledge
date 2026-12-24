@@ -9,8 +9,10 @@ import {
   backgroundHostPaths,
   HOST_STOP_WAIT_MS,
   inspectGatewayOwner,
+  inspectGatewayRecord,
   isProcessAlive,
   LAUNCH_REQUEST_MAX_AGE_MS,
+  LostControlCall,
   QUIT_REQUEST,
   REGISTERED_KILL_WAIT_MS,
   REGISTERED_TERM_GRACE_MS,
@@ -429,6 +431,27 @@ export async function quitHostIfStartedBy(
 
 type HostOwner = Extract<Awaited<ReturnType<typeof inspectGatewayOwner>>, { kind: 'owner' }>;
 
+async function requireOrderlyExit(
+  home: string,
+  paths: BackgroundHostPaths,
+  pid: number,
+  deadline: number,
+  lost: LostControlCall,
+): Promise<void> {
+  const exited = await exitedBy(pid, deadline);
+  const record = inspectGatewayRecord(paths);
+  const failure = !exited
+    ? 'was still running at the stop deadline'
+    : record.kind === 'host' && record.discovery.pid === pid
+      ? `ended without removing ${paths.discoveryPath}`
+      : null;
+  if (failure === null) return;
+  throw new Error(
+    `Background host ${pid} in ${home} dropped the stop request (${lost.message}) and ${failure}`,
+    { cause: lost },
+  );
+}
+
 async function stopOwner(
   home: string,
   paths: BackgroundHostPaths,
@@ -454,14 +477,17 @@ async function stopOwner(
   let reply: HostReply | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await Promise.race([
+    const [lost] = await Promise.race([
       Promise.all([
         owner.control.request(kind, params, { timeoutMs: stopWaitMs }).then(
           (answer: unknown) => {
             reply = { answer, afterMs: Date.now() - requestedAt };
+            return null;
           },
           (error: unknown) => {
-            if (!hostClosed) throw error;
+            if (hostClosed) return null;
+            if (error instanceof LostControlCall) return error;
+            throw error;
           },
         ),
         closed,
@@ -504,6 +530,7 @@ async function stopOwner(
       }
       await delay(Math.min(50, remainingMs));
     }
+    if (lost !== null) await requireOrderlyExit(home, paths, owner.discovery.pid, deadline, lost);
   } finally {
     clearTimeout(timer);
     owner.control.close();

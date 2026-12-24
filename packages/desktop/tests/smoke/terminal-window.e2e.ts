@@ -276,6 +276,22 @@ async function expectShortcutClosesOneTab(
   await expect(tabs.filter({ hasText: closedTab })).toHaveCount(0);
 }
 
+async function closeWindowWithItsLastTab(
+  term: Page,
+  closeLastTab: () => Promise<void>,
+): Promise<void> {
+  const closeError = await closeLastTab().then(
+    () => 'none',
+    (error: unknown) => String(error),
+  );
+  await expect
+    .poll(() => term.isClosed(), {
+      timeout: 15_000,
+      message: `the window outlived its last tab; error from closing the tab: ${closeError}`,
+    })
+    .toBe(true);
+}
+
 const cleanup = new Set<string>();
 function track(...paths: string[]): void {
   for (const path of paths) cleanup.add(path);
@@ -372,19 +388,12 @@ test.describe('Standalone terminal window — live Electron', () => {
       await clickAppMenuItemFor(app, term, CLOSE_TAB);
       await expectRunningShells(term, 1);
       expect(await terminalWindowCount(app)).toBe(2);
-      const clickError = await clickAppMenuItemFor(app, term, CLOSE_TAB).then(
-        () => 'none',
-        (error: unknown) => String(error),
-      );
-      await expect
-        .poll(() => term.isClosed(), {
-          timeout: 15_000,
-          message: `the window outlived its last tab; error from the menu click: ${clickError}`,
-        })
-        .toBe(true);
+      await closeWindowWithItsLastTab(term, () => clickAppMenuItemFor(app, term, CLOSE_TAB));
       await expect.poll(() => terminalWindowCount(app), { timeout: 15_000 }).toBe(1);
 
-      await other.getByRole('button', { name: /^Close / }).click();
+      await closeWindowWithItsLastTab(other, () =>
+        other.getByRole('button', { name: /^Close / }).click(),
+      );
       await expect.poll(() => terminalWindowCount(app), { timeout: 15_000 }).toBe(0);
       expect(app.windows()).toContain(editor);
     });

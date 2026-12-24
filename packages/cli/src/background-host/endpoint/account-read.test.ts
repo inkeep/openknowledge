@@ -129,7 +129,7 @@ beforeEach(async () => {
 afterEach(async () => {
   keychain.answer();
   await stopHost();
-  await cloud.down();
+  await cloud.close();
   browser.visit = undefined;
   vi.unstubAllEnvs();
   hostHome.remove();
