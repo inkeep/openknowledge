@@ -136,23 +136,10 @@ const removeFile = (path: string) => `Remove ${basename(path)}`;
 
 async function attachOnHome(page: Page, files: readonly string[]): Promise<void> {
   const composer = page.getByTestId('home-composer');
-  await page.evaluate(() => {
-    const pendingFileInputs = new Set<HTMLInputElement>();
-    const click = HTMLInputElement.prototype.click;
-    HTMLInputElement.prototype.click = function (this: HTMLInputElement) {
-      if (this.type === 'file') pendingFileInputs.add(this);
-      click.call(this);
-    };
-  });
-  try {
-    const chooser = page.waitForEvent('filechooser');
-    await composer.getByTestId('create-add-to-prompt').press('Enter');
-    await page.getByRole('menuitem', { name: 'Attach files', exact: true }).click();
-    const picker = await chooser;
-    await picker.setFiles([...files]).finally(() => picker.element().dispose());
-  } finally {
-    await page.evaluate(() => Reflect.deleteProperty(HTMLInputElement.prototype, 'click'));
-  }
+  const chooser = page.waitForEvent('filechooser');
+  await composer.getByTestId('create-add-to-prompt').press('Enter');
+  await page.getByRole('menuitem', { name: 'Attach files', exact: true }).click();
+  await (await chooser).setFiles([...files]);
   for (const file of files)
     await expect(composer.getByRole('button', { name: removeFile(file) })).toBeVisible({
       timeout: ATTACHMENT_STAGED_MS,

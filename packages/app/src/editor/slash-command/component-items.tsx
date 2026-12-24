@@ -5,6 +5,7 @@ import type { Editor } from '@tiptap/react';
 import { CopyPlus, ExternalLink, FileUp, Hash, Link2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { getFileOpsCapabilities } from '@/lib/file-ops-capability-store';
+import { openFilePicker } from '@/lib/file-picker';
 import { setPendingLinkEdit } from '../extensions/link-edit-autoopen';
 import { findMarkIdAt } from '../extensions/mark-identity';
 import { admitAssetUpload, uploadAndInsert } from '../image-upload/index.ts';
@@ -492,25 +493,13 @@ export function getComponentItems(): SlashCommandItem[] {
 
 function openFilePickerAndUpload({ editor }: SlashCommandContext): void {
   if (!admitAssetUpload(editor)) return;
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = '*/*';
-  input.style.display = 'none';
-  input.addEventListener(
-    'change',
-    () => {
-      const file = input.files?.[0];
-      if (file) {
-        const insertPos = editor.state.selection.from;
-        void uploadAndInsert(file, editor, insertPos, { entry: 'slash' });
-      }
-      input.remove();
+  openFilePicker({
+    multiple: false,
+    onFiles: ([file]) => {
+      if (file === undefined) return;
+      void uploadAndInsert(file, editor, editor.state.selection.from, { entry: 'slash' });
     },
-    { once: true },
-  );
-  input.addEventListener('cancel', () => input.remove(), { once: true });
-  document.body.appendChild(input);
-  input.click();
+  });
 }
 
 export function getInlineComponentItems(): SlashCommandItem[] {
