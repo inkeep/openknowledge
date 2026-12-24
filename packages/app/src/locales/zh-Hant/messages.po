@@ -3191,9 +3191,6 @@ msgstr "大頭貼"
 msgid "Back"
 msgstr "返回"
 
-msgid "Back in a few seconds."
-msgstr "幾秒後回來。"
-
 msgid "Back on the {offeredName} trial until {trialEnd}."
 msgstr "已回到 {offeredName} 試用，有效期至 {trialEnd}。"
 
@@ -16382,6 +16379,9 @@ msgstr "這個瀏覽器在帳戶刪除前就已登入。請登出，然後重新
 #. Toast after first-launch setup ends without connecting AI tools; agentConnectionsLabel is the Settings sidebar pane name
 msgid "This can be configured in Settings > {agentConnectionsLabel}"
 msgstr "這可以在「設定 > {agentConnectionsLabel}」中設定"
+
+msgid "This can take a minute or two."
+msgstr "這可能要花一兩分鐘。"
 
 msgid "This change cannot be checked here. Copy what you typed, then make the change in source mode."
 msgstr "無法在此檢查這項變更。請先複製你輸入的內容，然後在原始碼模式中進行變更。"

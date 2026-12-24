@@ -3191,9 +3191,6 @@ msgstr "头像"
 msgid "Back"
 msgstr "返回"
 
-msgid "Back in a few seconds."
-msgstr "几秒钟后回来。"
-
 msgid "Back on the {offeredName} trial until {trialEnd}."
 msgstr "已回到 {offeredName} 试用，有效期至 {trialEnd}。"
 
@@ -16382,6 +16379,9 @@ msgstr "此浏览器在账户删除前就已登录。请退出登录，然后重
 #. Toast after first-launch setup ends without connecting AI tools; agentConnectionsLabel is the Settings sidebar pane name
 msgid "This can be configured in Settings > {agentConnectionsLabel}"
 msgstr "这可以在「设置 > {agentConnectionsLabel}」中配置"
+
+msgid "This can take a minute or two."
+msgstr "这可能需要一两分钟。"
 
 msgid "This change cannot be checked here. Copy what you typed, then make the change in source mode."
 msgstr "无法在此检查此更改。请先复制你输入的内容，然后在源码模式中进行更改。"

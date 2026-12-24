@@ -293,6 +293,7 @@ function rig(
 ) {
   const electron = new FakeElectron();
   const onQuitCancelled = vi.fn();
+  const onCloseDeclined = vi.fn();
   const signals: Array<{ readonly window: number; readonly trigger: CloudCloseTrigger }> = [];
   const questions: CloudCloseBlocked[] = [];
   const broughtForward: number[] = [];
@@ -314,9 +315,18 @@ function rig(
     },
     quit: () => electron.quit(),
     onQuitCancelled,
+    onCloseDeclined,
     defer: (fn) => electron.later(fn),
   });
-  return { electron, guard, signals, questions, broughtForward, onQuitCancelled };
+  return {
+    electron,
+    guard,
+    signals,
+    questions,
+    broughtForward,
+    onQuitCancelled,
+    onCloseDeclined,
+  };
 }
 
 describe('a window whose page refuses to unload', () => {
@@ -334,7 +344,7 @@ describe('a window whose page refuses to unload', () => {
   });
 
   test('leaving anyway closes the window without asking again', () => {
-    const { electron, guard, signals } = rig();
+    const { electron, guard, signals, onCloseDeclined } = rig();
     const window = electron.open(true);
     window.close();
     electron.run();
@@ -344,10 +354,11 @@ describe('a window whose page refuses to unload', () => {
 
     expect(window.destroyed).toBe(true);
     expect(signals).toHaveLength(1);
+    expect(onCloseDeclined).not.toHaveBeenCalled();
   });
 
-  test('staying keeps the window, and closing it later asks again', () => {
-    const { electron, guard, signals } = rig();
+  test('staying keeps the window and reports the declined close, and closing it later asks again', () => {
+    const { electron, guard, signals, onCloseDeclined } = rig();
     const window = electron.open(true);
     window.close();
     electron.run();
@@ -355,6 +366,7 @@ describe('a window whose page refuses to unload', () => {
     expect(guard.decide(window.id, 'stay')).toEqual({ ok: true });
     electron.run();
     expect(window.destroyed).toBe(false);
+    expect(onCloseDeclined).toHaveBeenCalledOnce();
 
     window.close();
     electron.run();
@@ -464,7 +476,7 @@ describe('a page that refuses to unload for a navigation', () => {
   });
 
   test('staying keeps the page, and the next held navigation asks again', () => {
-    const { electron, guard, signals } = rig();
+    const { electron, guard, signals, onCloseDeclined } = rig();
     const window = electron.open(true);
     window.reload();
     electron.run();
@@ -474,6 +486,7 @@ describe('a page that refuses to unload for a navigation', () => {
     electron.run();
 
     expect(window.reloaded).toBe(false);
+    expect(onCloseDeclined).not.toHaveBeenCalled();
     expect(signals).toEqual([
       { window: window.id, trigger: 'navigate' },
       { window: window.id, trigger: 'navigate' },

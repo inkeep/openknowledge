@@ -85,7 +85,7 @@ export const gettingLatestBody = msg`Getting the latest version…`;
 
 export const relaunchingBody = msg`Relaunching to update…`;
 
-export const relaunchingDescription = msg`Back in a few seconds.`;
+export const relaunchingDescription = msg`This can take a minute or two.`;
 
 export function toastEBody(currentBuild: string): MessageDescriptor {
   return msg`Your settings and recent brains were saved by a newer build than this one (v${currentBuild}). Reset to defaults to continue.`;
@@ -425,8 +425,8 @@ export function attachUpdateSubscribers(
         if (relaunchPending !== attempt) return;
         const recovery = eligibleRecovery(attempt.recovery);
         if (result.ok) {
-          dismissProgressNotice();
           if (result.status === 'installing') return;
+          dismissProgressNotice();
           if (result.status === 'waiting-for-agents') {
             relaunchPending = null;
             armReadyNotice();

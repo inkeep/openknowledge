@@ -3191,9 +3191,6 @@ msgstr "الصورة الرمزية"
 msgid "Back"
 msgstr "رجوع"
 
-msgid "Back in a few seconds."
-msgstr "سنعود خلال ثوانٍ قليلة."
-
 msgid "Back on the {offeredName} trial until {trialEnd}."
 msgstr "عدت إلى الفترة التجريبية من {offeredName} حتى {trialEnd}."
 
@@ -16382,6 +16379,9 @@ msgstr "سجّل هذا المتصفح الدخول قبل حذف الحساب. 
 #. Toast after first-launch setup ends without connecting AI tools; agentConnectionsLabel is the Settings sidebar pane name
 msgid "This can be configured in Settings > {agentConnectionsLabel}"
 msgstr "يمكن ضبط هذا في الإعدادات > {agentConnectionsLabel}"
+
+msgid "This can take a minute or two."
+msgstr "قد يستغرق هذا دقيقة أو دقيقتين."
 
 msgid "This change cannot be checked here. Copy what you typed, then make the change in source mode."
 msgstr "لا يمكن التحقق من هذا التغيير هنا. انسخ ما كتبته، ثم أجرِ التغيير في وضع المصدر."

@@ -95,7 +95,7 @@ test('a downloaded update waits for the person to choose Relaunch, and stays off
     bridge.updateEvents.fetchingLatest({ version: '1.4.0' });
     bridge.updateEvents.relaunching({ version: '1.4.0' });
   });
-  expect(step).toHaveTextContent('Relaunching to update… Back in a few seconds.');
+  expect(step).toHaveTextContent('Relaunching to update… This can take a minute or two.');
   expect(within(notice).queryByRole('button')).toBeNull();
   act(() => bridge.updateEvents.relaunchFailed({ version: '1.4.0', message: 'timed out' }));
   expect(step).toHaveTextContent('Version 1.4.0 is ready');
@@ -166,7 +166,7 @@ test('a relaunch shows where it is, whichever window or dialog started it, and o
   expect(within(notice).queryByRole('button')).toBeNull();
 
   act(() => bridge.updateEvents.relaunching({ version: '1.5.0' }));
-  expect(step).toHaveTextContent('Relaunching to update… Back in a few seconds.');
+  expect(step).toHaveTextContent('Relaunching to update… This can take a minute or two.');
   expect(progress()).toBeNull();
 
   act(() => bridge.updateEvents.relaunchFailed({ version: '1.5.0', message: 'timed out' }));

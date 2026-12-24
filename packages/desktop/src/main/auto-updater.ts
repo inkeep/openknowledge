@@ -114,6 +114,7 @@ export type DispatchKind =
   | 'relaunch-failed-rearm'
   | 'relaunch-error-event'
   | 'relaunch-watchdog-fired'
+  | 'relaunch-withdrawn'
   | 'skipped-dev-mode'
   | 'stale-pending-cleared'
   | 'attempted-install-reconciled'
@@ -268,6 +269,7 @@ export interface StartAutoUpdaterHandle {
   suppressAutoInstallOnQuit(reason?: 'uninstall' | OkUpdateRelaunchBlockedReason): void;
   pauseRelaunchWatchdog(): void;
   resumeRelaunchWatchdog(): void;
+  withdrawRelaunch(): void;
   recordInstallHandoffOnQuit(): void;
 }
 
@@ -1273,11 +1275,15 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         { version, kind, armedVersion: handedToSquirrel },
       );
     }
-    broadcastToAllWindows('ok:update:relaunch-failed', {
-      version,
-      message,
-      ...(restored ? {} : { dismissPending: true }),
-    });
+    if (restored && kind === 'relaunch-withdrawn') {
+      broadcastToAllWindows('ok:update:waiting-for-agents', { version, phase: 'ended', chats: [] });
+    } else {
+      broadcastToAllWindows('ok:update:relaunch-failed', {
+        version,
+        message,
+        ...(restored ? {} : { dismissPending: true }),
+      });
+    }
     logger.warn(
       restored
         ? 'relaunch failed — restored pending install and re-armed windows'
@@ -2637,9 +2643,14 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       if (relaunchInFlight) clock.clearTimeout(relaunchInFlight.watchdog);
     },
     resumeRelaunchWatchdog(): void {
-      if (platform !== 'win32' || !relaunchInFlight) return;
+      if (!relaunchInFlight) return;
       clock.clearTimeout(relaunchInFlight.watchdog);
       relaunchInFlight.watchdog = armRelaunchWatchdog(relaunchInFlight.version);
+    },
+    withdrawRelaunch(): void {
+      if (relaunchInFlight) {
+        failRelaunch(relaunchInFlight.version, undefined, 'relaunch-withdrawn');
+      }
     },
     suppressAutoInstallOnQuit(
       reason: 'uninstall' | OkUpdateRelaunchBlockedReason = 'uninstall',

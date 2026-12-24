@@ -3191,9 +3191,6 @@ msgstr "অবতার"
 msgid "Back"
 msgstr "ফিরে যান"
 
-msgid "Back in a few seconds."
-msgstr "কয়েক সেকেন্ডের মধ্যে ফিরে আসছে।"
-
 msgid "Back on the {offeredName} trial until {trialEnd}."
 msgstr "{trialEnd} পর্যন্ত আবার {offeredName} ট্রায়ালে আছেন।"
 
@@ -16382,6 +16379,9 @@ msgstr "অ্যাকাউন্টটি মুছে ফেলার আগ
 #. Toast after first-launch setup ends without connecting AI tools; agentConnectionsLabel is the Settings sidebar pane name
 msgid "This can be configured in Settings > {agentConnectionsLabel}"
 msgstr "এটি সেটিং > {agentConnectionsLabel}-এ কনফিগার করা যায়"
+
+msgid "This can take a minute or two."
+msgstr "এতে এক-দুই মিনিট সময় লাগতে পারে।"
 
 msgid "This change cannot be checked here. Copy what you typed, then make the change in source mode."
 msgstr "এই পরিবর্তন এখানে যাচাই করা যায় না। আপনি যা লিখেছেন তা কপি করুন, তারপর সোর্স মোডে পরিবর্তনটি করুন।"

@@ -1,5 +1,6 @@
 import type {
   OkUpdateRelaunchFailedInfo,
+  OkUpdateRelaunchResult,
   OkUpdateWaitingChat,
   OkUpdateWaitingForAgentsInfo,
 } from '@inkeep/openknowledge-core/desktop-bridge';
@@ -864,21 +865,6 @@ describe('Notice A — ok:update:downloaded', () => {
     expect(variants).not.toContain('error');
   });
 
-  test('relaunchNow success → dismissNotice fires with the Toast A id (dev-mode feedback)', async () => {
-    const bridge = makeFakeBridge();
-    const addNotice = vi.fn<(notice: UpdateNotice) => void>(() => {});
-    const dismissNotice = vi.fn<(id: string) => void>(() => {});
-    attachUpdateSubscribers(castBridge(bridge), addNotice, dismissNotice);
-    bridge._downloaded?.({ version: '0.1.1' });
-    dismissNotice.mockClear();
-    const notice = addNotice.mock.calls[0]?.[0] as UpdateNotice;
-    notice.action?.onClick?.();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(dismissNotice.mock.calls.filter(([id]) => id === 'update-downloaded')).toHaveLength(1);
-    expect(dismissNotice).toHaveBeenCalledWith('update-downloaded');
-  });
-
   test('relaunchNow rejection clears progress before restoring the ready card', async () => {
     const bridge = makeFakeBridge();
     bridge.update.relaunchNow = vi.fn(() => Promise.reject(new Error('quitAndInstall failed')));
@@ -1211,6 +1197,61 @@ describe('Notice A dismissal and stand-down', () => {
   });
 });
 
+test('the window that asked for a relaunch shows the same as another window through a declined close and a failure', async () => {
+  const openWindow = () => {
+    const bridge = makeFakeBridge();
+    const notices = new Map<string, UpdateNotice>();
+    const detach = attachUpdateSubscribers(
+      castBridge(bridge),
+      (notice) => notices.set(notice.id, notice),
+      (id) => notices.delete(id),
+    );
+    return { bridge, notices, detach, active: () => pickActiveNotice([...notices.values()]) };
+  };
+  const asking = openWindow();
+  const other = openWindow();
+  const windows = [asking, other];
+  const shown = () => windows.map(({ active }) => bodyText(active()));
+  const reply = Promise.withResolvers<OkUpdateRelaunchResult>();
+  asking.bridge.update.relaunchNow.mockReturnValueOnce(reply.promise);
+  const update = { version: '0.3.2' };
+  try {
+    for (const { bridge } of windows) bridge._downloaded?.(update);
+    asking.active()?.action?.onClick?.();
+    for (const { bridge } of windows) bridge._fetchingLatest?.(update);
+    expect(shown()).toEqual(['Getting the latest version…', 'Getting the latest version…']);
+    for (const { bridge } of windows) bridge._relaunching?.(update);
+    reply.resolve({ ok: true, status: 'installing' });
+    await reply.promise;
+    expect(shown()).toEqual(['Relaunching to update…', 'Relaunching to update…']);
+    expect(windows.map(({ active }) => active()?.dismissible)).toEqual([false, false]);
+
+    for (const { bridge } of windows) {
+      bridge._downloaded?.(update);
+      bridge._waiting?.({ ...update, phase: 'ended', chats: [] });
+    }
+    const ready = t(toastABody('0.3.2'));
+    expect(shown()).toEqual([ready, ready]);
+    asking.active()?.action?.onClick?.();
+    expect(asking.bridge.update.relaunchNow).toHaveBeenCalledTimes(2);
+    for (const { bridge } of windows) bridge._relaunching?.(update);
+    expect(shown()).toEqual(['Relaunching to update…', 'Relaunching to update…']);
+
+    for (const { bridge } of windows) {
+      bridge._downloaded?.(update);
+      bridge._relaunchFailed?.({ ...update, message: 'the update timed out' });
+    }
+    const failure = 'Relaunch failed — please restart manually: the update timed out';
+    expect(shown()).toEqual([failure, failure]);
+    const offer = asking.notices.get('update-downloaded');
+    expect(bodyText(offer)).toBe(ready);
+    offer?.action?.onClick?.();
+    expect(asking.bridge.update.relaunchNow).toHaveBeenCalledTimes(3);
+  } finally {
+    for (const { detach } of windows) detach();
+  }
+});
+
 test('a postponed update retry shows active progress and ignores retained duplicate activation', async () => {
   const bridge = makeFakeBridge();
   const notices = new Map<string, UpdateNotice>();
@@ -1313,7 +1354,7 @@ test.each(['refusal', 'rejection'] as const)(
       expect(JSON.stringify([...notices.values()])).not.toContain('SYNTHETIC-PRIVATE');
       ready?.action?.onClick?.();
       expect(bridge.update.relaunchNow).toHaveBeenCalledTimes(3);
-      await vi.waitFor(() => expect(notices.has('update-downloaded')).toBe(false));
+      expect(bodyText(pickActiveNotice([...notices.values()]))).toBe('Relaunching to update…');
     } finally {
       pending.resolve({ ok: true, status: 'installing' });
       detach();
@@ -1617,6 +1658,8 @@ test.each(['refusal', 'rejection'] as const)(
 
 test('an installing acknowledgment retains manual recovery for a later generic watchdog failure', async () => {
   const bridge = makeFakeBridge();
+  const reply = Promise.withResolvers<OkUpdateRelaunchResult>();
+  bridge.update.relaunchNow.mockReturnValueOnce(reply.promise);
   const notices = new Map<string, UpdateNotice>();
   const detach = attachUpdateSubscribers(
     castBridge(bridge),
@@ -1627,7 +1670,8 @@ test('an installing acknowledgment retains manual recovery for a later generic w
   try {
     bridge._relaunchFailed?.({ version: '0.3.2', downloadUrl });
     notices.get('install-failed-0.3.2')?.action?.onClick?.();
-    await vi.waitFor(() => expect(notices.has('update-downloaded')).toBe(false));
+    reply.resolve({ ok: true, status: 'installing' });
+    await reply.promise;
     bridge._downloaded?.({ version: '0.3.2' });
     bridge._relaunchFailed?.({ version: '0.3.2', message: 'the update timed out' });
     expect(notices.get('install-failed-0.3.2')?.secondaryAction).toMatchObject({

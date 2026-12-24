@@ -3191,9 +3191,6 @@ msgstr "avatar"
 msgid "Back"
 msgstr "Kembali"
 
-msgid "Back in a few seconds."
-msgstr "Kembali dalam beberapa detik."
-
 msgid "Back on the {offeredName} trial until {trialEnd}."
 msgstr "Kembali menggunakan uji coba {offeredName} hingga {trialEnd}."
 
@@ -16382,6 +16379,9 @@ msgstr "Browser ini masuk sebelum akun dihapus. Keluar, lalu masuk lagi untuk me
 #. Toast after first-launch setup ends without connecting AI tools; agentConnectionsLabel is the Settings sidebar pane name
 msgid "This can be configured in Settings > {agentConnectionsLabel}"
 msgstr "Ini bisa diatur di Pengaturan > {agentConnectionsLabel}"
+
+msgid "This can take a minute or two."
+msgstr "Ini mungkin makan waktu satu atau dua menit."
 
 msgid "This change cannot be checked here. Copy what you typed, then make the change in source mode."
 msgstr "Perubahan ini tidak dapat diperiksa di sini. Salin apa yang Anda ketik, lalu lakukan perubahan di mode sumber."

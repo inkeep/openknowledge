@@ -3191,9 +3191,6 @@ msgstr "اوتار"
 msgid "Back"
 msgstr "واپس"
 
-msgid "Back in a few seconds."
-msgstr "چند سیکنڈ میں واپس۔"
-
 msgid "Back on the {offeredName} trial until {trialEnd}."
 msgstr "{trialEnd} تک دوبارہ {offeredName} ٹرائل پر۔"
 
@@ -16382,6 +16379,9 @@ msgstr "اس براؤزر میں اکاؤنٹ حذف ہونے سے پہلے سا
 #. Toast after first-launch setup ends without connecting AI tools; agentConnectionsLabel is the Settings sidebar pane name
 msgid "This can be configured in Settings > {agentConnectionsLabel}"
 msgstr "یہ ترتیبات > {agentConnectionsLabel} میں مقرر کیا جا سکتا ہے"
+
+msgid "This can take a minute or two."
+msgstr "اس میں ایک دو منٹ لگ سکتے ہیں۔"
 
 msgid "This change cannot be checked here. Copy what you typed, then make the change in source mode."
 msgstr "اس تبدیلی کی جانچ یہاں نہیں ہو سکتی۔ جو آپ نے لکھا ہے اسے کاپی کریں، پھر سورس موڈ میں تبدیلی کریں۔"

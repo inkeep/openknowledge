@@ -3193,9 +3193,6 @@ msgstr "аватар"
 msgid "Back"
 msgstr "Назад"
 
-msgid "Back in a few seconds."
-msgstr "Вернётся через несколько секунд."
-
 msgid "Back on the {offeredName} trial until {trialEnd}."
 msgstr "Пробный период тарифа {offeredName} снова действует до {trialEnd}."
 
@@ -16384,6 +16381,9 @@ msgstr "В этом браузере вход выполнен до удален
 #. Toast after first-launch setup ends without connecting AI tools; agentConnectionsLabel is the Settings sidebar pane name
 msgid "This can be configured in Settings > {agentConnectionsLabel}"
 msgstr "Это можно настроить в разделе «Настройки > {agentConnectionsLabel}»"
+
+msgid "This can take a minute or two."
+msgstr "Это может занять одну-две минуты."
 
 msgid "This change cannot be checked here. Copy what you typed, then make the change in source mode."
 msgstr "Это изменение нельзя проверить здесь. Скопируйте введённый текст, затем внесите изменение в режиме исходного кода."

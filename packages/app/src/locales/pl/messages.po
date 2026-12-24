@@ -3191,9 +3191,6 @@ msgstr "awatar"
 msgid "Back"
 msgstr "Wstecz"
 
-msgid "Back in a few seconds."
-msgstr "Wróci za kilka sekund."
-
 msgid "Back on the {offeredName} trial until {trialEnd}."
 msgstr "Znowu korzystasz z wersji próbnej {offeredName} do {trialEnd}."
 
@@ -16382,6 +16379,9 @@ msgstr "Ta przeglądarka zalogowała się przed usunięciem konta. Wyloguj się,
 #. Toast after first-launch setup ends without connecting AI tools; agentConnectionsLabel is the Settings sidebar pane name
 msgid "This can be configured in Settings > {agentConnectionsLabel}"
 msgstr "Można to skonfigurować w Ustawieniach > {agentConnectionsLabel}"
+
+msgid "This can take a minute or two."
+msgstr "To może potrwać minutę lub dwie."
 
 msgid "This change cannot be checked here. Copy what you typed, then make the change in source mode."
 msgstr "Nie można tu sprawdzić tej zmiany. Skopiuj to, co wpisano, a potem wprowadź zmianę w trybie źródłowym."

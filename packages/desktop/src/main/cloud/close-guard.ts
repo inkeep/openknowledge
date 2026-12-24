@@ -58,6 +58,7 @@ export interface CloudCloseGuardDeps<W extends CloseGuardWindow> {
   readonly bringForward: (window: W) => void;
   readonly quit: (source: 'app' | 'icon') => void;
   readonly onQuitCancelled?: (source: QuitCancelSource) => void;
+  readonly onCloseDeclined?: () => void;
   readonly defer?: (fn: () => void) => void;
 }
 
@@ -272,7 +273,9 @@ export function installCloudCloseGuard<W extends CloseGuardWindow>(
         return { ok: false, reason: 'not-blocked' };
       }
       if (decision === 'stay') {
+        const declined = guarded.blockedFor;
         withdrawQuestion(webContentsId, guarded, 'person-stayed');
+        if (declined === 'close') deps.onCloseDeclined?.();
         return { ok: true };
       }
       const trigger = guarded.blockedFor;

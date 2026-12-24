@@ -3191,9 +3191,6 @@ msgstr "avatar"
 msgid "Back"
 msgstr "Back"
 
-msgid "Back in a few seconds."
-msgstr "Back in a few seconds."
-
 msgid "Back on the {offeredName} trial until {trialEnd}."
 msgstr "Back on the {offeredName} trial until {trialEnd}."
 
@@ -16382,6 +16379,9 @@ msgstr "This browser signed in before the account was deleted. Sign out, then si
 #. Toast after first-launch setup ends without connecting AI tools; agentConnectionsLabel is the Settings sidebar pane name
 msgid "This can be configured in Settings > {agentConnectionsLabel}"
 msgstr "This can be configured in Settings > {agentConnectionsLabel}"
+
+msgid "This can take a minute or two."
+msgstr "This can take a minute or two."
 
 msgid "This change cannot be checked here. Copy what you typed, then make the change in source mode."
 msgstr "This change cannot be checked here. Copy what you typed, then make the change in source mode."

@@ -1504,7 +1504,8 @@ const updatePreparation = createUpdatePreparation({
 
 function handleQuitCancelled(source: QuitCancelSource): void {
   updatePreparation.cancel();
-  autoUpdaterHandle?.resumeRelaunchWatchdog();
+  if (nativeUpdateQuitPending) autoUpdaterHandle?.withdrawRelaunch();
+  else autoUpdaterHandle?.resumeRelaunchWatchdog();
   terminalReaper?.withdrawAppShutdown();
   shutdownLatches.release(source);
 }
@@ -4242,6 +4243,9 @@ async function registerIpcHandlers() {
     bringForward: bringBrowserWindowToFront,
     quit: updatePreparation.requestQuit,
     onQuitCancelled: handleQuitCancelled,
+    onCloseDeclined: () => {
+      if (nativeUpdateQuitPending) handleQuitCancelled('person-stayed');
+    },
   });
   cloudCloseGuard = closeGuard;
   iconQuitGuard.resolve(closeGuard);

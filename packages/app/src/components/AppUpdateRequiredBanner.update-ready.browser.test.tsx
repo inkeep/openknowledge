@@ -22,6 +22,7 @@ import {
 } from './header-banner-toast.test-helper';
 import { SyncStatusIndicator } from './SyncStatusDot';
 import { UpdateNoticeToasts } from './UpdateNoticeToasts';
+import { shownNoticeCards } from './ui/base-toast.test-helper';
 
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({
@@ -100,8 +101,12 @@ test('the required-update notice offers Update until an update is downloaded, th
   expect(within(banner).getByRole('button', { name: 'Relaunch' })).toBeVisible();
   expect(within(banner).queryByRole('button', { name: 'Update' })).toBeNull();
 
+  act(() => bridge.updateEvents.relaunching({ version: '9.9.9' }));
   await act(async () => relaunch.resolve({ ok: true, status: 'installing' }));
   await settleBannerToasts();
+  expect(shownNoticeCards().map((card) => card.textContent)).toContainEqual(
+    expect.stringContaining('Relaunching to update…'),
+  );
   expect(within(banner).getByRole('button', { name: 'Relaunch' })).toBeVisible();
 });
 
