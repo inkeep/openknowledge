@@ -1,10 +1,11 @@
+import { EventEmitter } from 'node:events';
 import type {
   CloudCloseBlocked,
   CloudCloseTrigger,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { describe, expect, test, vi } from 'vitest';
 import { createUpdatePreparation } from '../update-preparation.ts';
-import { type CloseGuardWindow, installCloudCloseGuard } from './close-guard.ts';
+import { type CloseGuardWindow, installCloudCloseGuard, pageHoldsUnload } from './close-guard.ts';
 
 type Listener = () => void;
 type QuitEvent = { defaultPrevented: boolean; preventDefault(): void };
@@ -262,6 +263,25 @@ class FakeElectron {
 
   windowClosed(): void {
     if (this.quitting && this.windows.every((window) => window.destroyed)) this.exited = true;
+  }
+}
+
+class SilentPage extends EventEmitter {
+  processId = 1;
+  readonly asked = Promise.withResolvers<void>();
+  readonly mainFrame = {
+    executeJavaScript: () => {
+      this.asked.resolve();
+      return new Promise(() => {});
+    },
+  };
+
+  getOSProcessId(): number {
+    return this.processId;
+  }
+
+  isDestroyed(): boolean {
+    return false;
   }
 }
 
@@ -1338,6 +1358,30 @@ describe('a Quit chosen in the menu bar or tray, which asks the windows before a
     await expect(answer).resolves.toBe('stayed');
     expect(electron.quitRequests).toBe(0);
   });
+
+  test('a window whose page process is gone holds nothing back', async () => {
+    const page = new SilentPage();
+    page.processId = 0;
+    const { electron, guard } = rig({ holdsUnload: () => pageHoldsUnload(page) });
+    electron.open(false);
+
+    await expect(guard.askForQuit()).resolves.toBe('agreed');
+  });
+
+  test.each(['render-process-gone', 'destroyed'])(
+    'a page that never answers holds the Quit only until %s',
+    async (end) => {
+      const page = new SilentPage();
+      const { electron, guard } = rig({ holdsUnload: () => pageHoldsUnload(page) });
+      electron.open(false);
+
+      const answer = guard.askForQuit();
+      await page.asked.promise;
+      page.emit(end);
+
+      await expect(answer).resolves.toBe('agreed');
+    },
+  );
 
   test('a second Quit chosen while the windows are asked waits for the same answer and asks no window twice', async () => {
     const { electron, guard, signals } = rig();

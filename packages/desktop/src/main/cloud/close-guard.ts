@@ -92,14 +92,27 @@ const ERR_ABORTED = -3;
 const UNLOAD_HELD_PROBE = "!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))";
 
 export async function pageHoldsUnload(contents: {
+  readonly mainFrame: { executeJavaScript(code: string): Promise<unknown> };
   isDestroyed(): boolean;
-  executeJavaScript(code: string): Promise<unknown>;
+  getOSProcessId(): number;
+  once(event: 'render-process-gone', listener: () => void): unknown;
+  once(event: 'destroyed', listener: () => void): unknown;
+  off(event: 'render-process-gone', listener: () => void): unknown;
+  off(event: 'destroyed', listener: () => void): unknown;
 }): Promise<boolean> {
-  if (contents.isDestroyed()) return false;
+  if (contents.isDestroyed() || contents.getOSProcessId() === 0) return false;
+  const gone = Promise.withResolvers<boolean>();
+  const pageGone = () => gone.resolve(false);
+  contents.once('render-process-gone', pageGone);
+  contents.once('destroyed', pageGone);
   try {
-    return (await contents.executeJavaScript(UNLOAD_HELD_PROBE)) === true;
+    const held = contents.mainFrame.executeJavaScript(UNLOAD_HELD_PROBE);
+    return (await Promise.race([held, gone.promise])) === true;
   } catch {
     return false;
+  } finally {
+    contents.off('render-process-gone', pageGone);
+    contents.off('destroyed', pageGone);
   }
 }
 
