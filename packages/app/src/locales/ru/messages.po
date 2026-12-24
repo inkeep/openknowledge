@@ -3124,9 +3124,6 @@ msgstr "Ссылка на ресурс"
 msgid "Asset suggestions"
 msgstr "Предлагаемые ресурсы"
 
-msgid "Asset: {title}"
-msgstr "Ресурс: {title}"
-
 msgid "Assets"
 msgstr "Ресурсы"
 
@@ -5072,6 +5069,9 @@ msgstr "Не удалось загрузить документы — введи
 msgid "Couldn't load document"
 msgstr "Не удалось загрузить документ"
 
+msgid "Couldn't load every mention. Type @ again to retry."
+msgstr "Не удалось загрузить все упоминания. Введите @ ещё раз, чтобы повторить попытку."
+
 msgid "Couldn't load Global skills."
 msgstr "Не удалось загрузить глобальные навыки."
 
@@ -5116,6 +5116,9 @@ msgstr "Не удалось загрузить страницы навыков. 
 
 msgid "Couldn't load skills."
 msgstr "Не удалось загрузить навыки."
+
+msgid "Couldn't load tags. Type # again to retry, or keep typing to create a tag."
+msgstr "Не удалось загрузить теги. Введите # ещё раз, чтобы повторить попытку, или продолжайте вводить, чтобы создать тег."
 
 msgid "Couldn't load the approved company domains."
 msgstr "Не удалось загрузить одобренные домены компании."
@@ -5682,9 +5685,6 @@ msgstr "Создать заново с этим текстом"
 
 msgid "Create new brain"
 msgstr "Создать новый мозг"
-
-msgid "Create new tag #{tagValue}"
-msgstr "Создать тег #{tagValue}"
 
 msgid "Create new theme"
 msgstr "Создать новую тему"
@@ -7808,9 +7808,6 @@ msgstr "Заголовок 5"
 msgid "Heading 6"
 msgstr "Заголовок 6"
 
-msgid "Heading H{level}: {text}"
-msgstr "Заголовок H{level}: {text}"
-
 msgid "Heading levels"
 msgstr "Уровни заголовков"
 
@@ -9347,17 +9344,11 @@ msgstr "Участник"
 msgid "Members"
 msgstr "Участники"
 
-msgid "Mention {0}"
-msgstr "Упомянуть: {0}"
-
 msgid "Mention a page"
 msgstr "Упомянуть страницу"
 
 msgid "Mention suggestions"
 msgstr "Предлагаемые упоминания"
-
-msgid "Mention your agent {agentName}"
-msgstr "Упомянуть вашего агента {agentName}"
 
 msgid "Menu bar only"
 msgstr "Только строка меню"
@@ -10422,11 +10413,11 @@ msgstr "Нет доступных языков проверки орфограф
 msgid "No subscription"
 msgstr "Нет подписки"
 
+msgid "No tags match \"{query}\". Continue typing to create one."
+msgstr "Нет тегов, соответствующих запросу «{query}». Продолжайте вводить, чтобы создать новый."
+
 msgid "No tags match \"{tagListQuery}\"."
 msgstr "Нет тегов, соответствующих запросу «{tagListQuery}»."
-
-msgid "No tags match \"{trimmed}\". Continue typing to create one."
-msgstr "Нет тегов, соответствующих запросу «{trimmed}». Продолжайте вводить, чтобы создать новый."
 
 msgid "No tags yet — author `#tagname` in any doc to populate the index."
 msgstr "Тегов пока нет — добавьте `#tagname` в любой документ, чтобы заполнить индекс."
@@ -11646,6 +11637,9 @@ msgstr "Страница <0>*</0>"
 
 msgid "Page address"
 msgstr "Адрес страницы"
+
+msgid "Page content"
+msgstr "Содержимое страницы"
 
 msgid "Page created"
 msgstr "Страница создана"
@@ -15026,9 +15020,6 @@ msgstr "Таблица"
 msgid "Tag"
 msgstr "Тег"
 
-msgid "Tag #{tagValue}, {uses}"
-msgstr "Тег #{tagValue}, {uses}"
-
 msgid "Tag suggestions"
 msgstr "Предлагаемые теги"
 
@@ -17732,9 +17723,6 @@ msgstr "Введите текст, чтобы найти больше."
 
 msgid "Type to search."
 msgstr "Введите текст для поиска."
-
-msgid "Unable to load mentions"
-msgstr "Не удалось загрузить упоминания"
 
 msgid "Unable to load people"
 msgstr "Не удалось загрузить список людей"

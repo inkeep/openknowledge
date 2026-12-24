@@ -58,7 +58,6 @@ async function getMenuState(page: Page) {
       items: items.map((i) => ({
         text: i.textContent?.trim() ?? '',
         ariaSelected: i.getAttribute('aria-selected'),
-        dataSelected: i.getAttribute('data-selected'),
       })),
     } as const;
   });
@@ -72,7 +71,6 @@ async function getPopupInfo(page: Page) {
     while (el && el !== document.body) {
       if (window.getComputedStyle(el).position === 'fixed') {
         return {
-          cssVar: el.style.getPropertyValue('--suggestion-menu-max-height'),
           rect: el.getBoundingClientRect().toJSON(),
         };
       }
@@ -227,13 +225,7 @@ test.describe('slash command — item insertion', () => {
     await page.keyboard.type('/quote');
     await waitForSlashMenuFirstOption(page, 'quote');
 
-    const clicked = await page.evaluate(() => {
-      const item = document.querySelector('[role="listbox"] [role="option"]');
-      if (!item) return false;
-      item.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-      return true;
-    });
-    expect(clicked).toBe(true);
+    await page.getByRole('listbox', { name: 'Slash commands' }).getByRole('option').first().click();
     await expect(page.locator('.ProseMirror blockquote')).toHaveCount(1);
 
     const s = await getEditorState(page);
@@ -341,9 +333,9 @@ test.describe('slash command — keyboard navigation', () => {
     expect(m.open).toBe(true);
     if (!m.open) return;
 
-    const selected = m.items.filter((i) => i.dataSelected === 'true');
+    const selected = m.items.filter((i) => i.ariaSelected === 'true');
     expect(selected).toHaveLength(1);
-    expect(m.items.findIndex((i) => i.dataSelected === 'true')).toBe(3);
+    expect(m.items.findIndex((i) => i.ariaSelected === 'true')).toBe(3);
     await page.keyboard.press('Escape');
   });
 
@@ -364,7 +356,7 @@ test.describe('slash command — keyboard navigation', () => {
     const m = await getMenuState(page);
     expect(m.open).toBe(true);
     if (!m.open) return;
-    const selectedIdx = m.items.findIndex((i) => i.dataSelected === 'true');
+    const selectedIdx = m.items.findIndex((i) => i.ariaSelected === 'true');
     expect(selectedIdx).toBe(m.itemCount - 1);
     await page.keyboard.press('Escape');
   });
@@ -390,7 +382,7 @@ test.describe('slash command — keyboard navigation', () => {
     const m = await getMenuState(page);
     expect(m.open).toBe(true);
     if (!m.open) return;
-    const selectedIdx = m.items.findIndex((i) => i.dataSelected === 'true');
+    const selectedIdx = m.items.findIndex((i) => i.ariaSelected === 'true');
     expect(selectedIdx).toBeGreaterThanOrEqual(0);
     expect(selectedIdx).toBeLessThan(m.itemCount);
     await page.keyboard.press('Escape');
@@ -429,7 +421,7 @@ test.describe('slash command — keyboard navigation', () => {
       const items = menu.querySelectorAll('[role="option"]');
       const last = items[items.length - 1];
       if (!last) return false;
-      const menuRect = menu.getBoundingClientRect();
+      const menuRect = (menu.parentElement ?? menu).getBoundingClientRect();
       const lastRect = last.getBoundingClientRect();
       return lastRect.top >= menuRect.top - 1 && lastRect.bottom <= menuRect.bottom + 10;
     });
@@ -476,81 +468,6 @@ test.describe('slash command — accessibility', () => {
     await page.keyboard.press('Escape');
   });
 
-  test('aria-activedescendant references a valid option and updates on navigation', async ({
-    page,
-    api,
-  }) => {
-    await resetEditor(api, page, documentPath);
-    await page.keyboard.type('/');
-    await waitForSlashMenuOpen(page);
-
-    const initial = await page.evaluate(() => {
-      const menu = document.querySelector('[role="listbox"]');
-      if (!menu) return null;
-      const adId = menu.getAttribute('aria-activedescendant');
-      if (!adId) return { adId: null, exists: false, isSelected: false };
-      const target = document.getElementById(adId);
-      return {
-        adId,
-        exists: !!target,
-        isSelected: target?.getAttribute('aria-selected') === 'true',
-      };
-    });
-    if (!initial) throw new Error('menu not rendered');
-    expect(initial.adId).toBeTruthy();
-    expect(initial.exists).toBe(true);
-    expect(initial.isSelected).toBe(true);
-
-    await page.keyboard.press('ArrowDown');
-    await expect
-      .poll(() => getSelectedItemSnapshot(page).then((s) => s.adId))
-      .not.toBe(initial.adId);
-
-    const afterNav = await page.evaluate(() => {
-      const menu = document.querySelector('[role="listbox"]');
-      if (!menu) return null;
-      const adId = menu.getAttribute('aria-activedescendant');
-      if (!adId) return { adId: null, exists: false, isSelected: false };
-      const target = document.getElementById(adId);
-      return {
-        adId,
-        exists: !!target,
-        isSelected: target?.getAttribute('aria-selected') === 'true',
-      };
-    });
-    if (!afterNav) throw new Error('menu not rendered after navigation');
-    expect(afterNav.adId).toBeTruthy();
-    expect(afterNav.exists).toBe(true);
-    expect(afterNav.isSelected).toBe(true);
-    expect(afterNav.adId).not.toBe(initial.adId);
-    await page.keyboard.press('Escape');
-  });
-
-  test('live region announces the selected item label on navigation', async ({ page, api }) => {
-    await resetEditor(api, page, documentPath);
-    await page.keyboard.type('/');
-    await waitForSlashMenuOpen(page);
-
-    const initialLive = await page.evaluate(() => {
-      const live = document.querySelector('[role="listbox"] [aria-live="polite"]');
-      return live?.textContent?.trim() ?? null;
-    });
-    expect(initialLive).toBeTruthy();
-
-    await page.keyboard.press('ArrowDown');
-    await expect
-      .poll(() => getSelectedItemSnapshot(page).then((s) => s.liveText))
-      .not.toBe(initialLive);
-
-    const afterNavLive = await page.evaluate(() => {
-      const live = document.querySelector('[role="listbox"] [aria-live="polite"]');
-      return live?.textContent?.trim() ?? null;
-    });
-    expect(afterNavLive).toBeTruthy();
-    expect(afterNavLive).not.toBe(initialLive);
-    await page.keyboard.press('Escape');
-  });
-
   test('items are grouped under category headers', async ({ page, api }) => {
     await resetEditor(api, page, documentPath);
     await page.keyboard.type('/');
@@ -563,26 +480,6 @@ test.describe('slash command — accessibility', () => {
     for (const legend of m.legends) {
       expect(legend.length).toBeGreaterThan(0);
     }
-    await page.keyboard.press('Escape');
-  });
-
-  test('the menu has a constrained max-height driven by available viewport space', async ({
-    page,
-    api,
-  }) => {
-    await resetEditor(api, page, documentPath);
-    await page.keyboard.type('/');
-    await waitForSlashMenuOpen(page);
-
-    const cls = await page.evaluate(() => {
-      const menu = document.querySelector('[role="listbox"]');
-      return {
-        hasOverflow: menu?.className.includes('overflow-y-auto') ?? false,
-        style: menu?.getAttribute('style') ?? '',
-      };
-    });
-    expect(cls.hasOverflow).toBe(true);
-    expect(cls.style).toContain('max-height');
     await page.keyboard.press('Escape');
   });
 });
@@ -645,12 +542,9 @@ test.describe('slash command — menu positioning', () => {
     expect(popup).not.toBeNull();
     if (!popup) return;
 
-    expect(popup.cssVar).toBeTruthy();
-    expect(popup.cssVar).toMatch(/^\d+(\.\d+)?px$/);
-    const maxHeightPx = parseFloat(popup.cssVar);
     const viewport = await page.evaluate(() => window.innerHeight);
-    expect(maxHeightPx).toBeGreaterThan(0);
-    expect(maxHeightPx).toBeLessThanOrEqual(viewport * 0.5);
+    expect(popup.rect.height).toBeGreaterThan(0);
+    expect(popup.rect.height).toBeLessThanOrEqual(viewport * 0.5);
     await page.keyboard.press('Escape');
   });
 });

@@ -134,8 +134,8 @@ async function typeWikiQuery(query: string): Promise<void> {
   await userEvent.keyboard(`[[[[${query}`);
 }
 
-function announcement(listbox: HTMLElement): string | null {
-  return listbox.querySelector('[aria-live="polite"]')?.textContent ?? null;
+function announced(note: Editor): string | null {
+  return note.view.dom.getAttribute('aria-activedescendant');
 }
 
 function wikiLinksIn(content: JSONContent): JSONContent['attrs'][] {
@@ -145,10 +145,10 @@ function wikiLinksIn(content: JSONContent): JSONContent['attrs'][] {
 
 describe('the [[ fallback row in a local single-file window', () => {
   test.each(['desktop-single-file', 'browser-single-file'] as const)(
-    '%s: the row offers to insert a link, names no file, and its announcement says the same',
+    '%s: the row offers to insert a link, names no file, and is the one announced',
     async (host) => {
       listOnlyTheNote();
-      await openNote(host);
+      const note = await openNote(host);
 
       await typeWikiQuery('pack');
 
@@ -157,7 +157,7 @@ describe('the [[ fallback row in a local single-file window', () => {
       expect(row).toHaveAccessibleName('Insert link to “pack”');
       expect(listbox.textContent).not.toContain('pack.md');
       expect(listbox.textContent).not.toContain('Insert unresolved link');
-      expect(announcement(listbox)).toBe('Insert link to “pack”');
+      expect(announced(note)).toBe(row.id);
     },
   );
 
@@ -199,13 +199,14 @@ describe('a failed page load in a local single-file window', () => {
 
       await typeWikiQuery('pack');
 
-      const listbox = await screen.findByRole('listbox');
+      await screen.findByRole('option');
+      const status = screen.getByRole('status');
       await vi.waitFor(() =>
-        expect(listbox.textContent).toContain(
+        expect(status.textContent).toContain(
           'Failed to load pages. Press Escape and type [[ again to retry, or continue typing to insert a link.',
         ),
       );
-      expect(listbox.textContent).not.toContain('unresolved');
+      expect(status.textContent).not.toContain('unresolved');
     },
   );
 });
@@ -215,14 +216,14 @@ describe('the [[ fallback row outside a local single-file window', () => {
     '%s: the row keeps its unresolved-link wording and the file it would name',
     async (host) => {
       listOnlyTheNote();
-      await openNote(host);
+      const note = await openNote(host);
 
       await typeWikiQuery('pack');
 
       const listbox = await screen.findByRole('listbox');
       const row = within(listbox).getByRole('option');
       expect(row).toHaveAccessibleName('Insert unresolved link "pack" pack.md');
-      expect(announcement(listbox)).toBe('Insert unresolved link "pack"');
+      expect(announced(note)).toBe(row.id);
     },
   );
 
@@ -233,8 +234,8 @@ describe('the [[ fallback row outside a local single-file window', () => {
 
     await typeWikiQuery('pack');
 
-    const listbox = await screen.findByRole('listbox');
-    expect(listbox.textContent).toContain(
+    await screen.findByRole('option');
+    expect(screen.getByRole('status').textContent).toContain(
       'Failed to load pages. Press Escape and type [[ again to retry, or continue typing to insert an unresolved link.',
     );
   });
@@ -253,9 +254,10 @@ describe('the [[ menu under a non-English locale', () => {
     const row = within(listbox).getByRole('option');
     expect(row.textContent).toContain('pack');
     expect(row.textContent).not.toContain('Insert link to');
-    expect(listbox.textContent).toContain('[[');
-    expect(listbox.textContent).not.toContain('Failed to load pages');
-    expect(listbox.textContent).not.toContain('Press Escape');
+    const status = screen.getByRole('status');
+    expect(status.textContent).toContain('[[');
+    expect(status.textContent).not.toContain('Failed to load pages');
+    expect(status.textContent).not.toContain('Press Escape');
   });
 
   test('the unresolved-link row in a brain window is not shown in English', async () => {

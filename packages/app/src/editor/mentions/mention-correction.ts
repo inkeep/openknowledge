@@ -1,8 +1,11 @@
+import { autoUpdate, computePosition, offset } from '@floating-ui/dom';
 import type { Editor } from '@tiptap/core';
 import { ReactRenderer } from '@tiptap/react';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
-import { createSuggestionPopup } from '../extensions/suggestion-floating-ui';
+import { insidePane } from '../suggestion-menu/suggestion-menu';
 import { MentionCorrectionMenu } from './MentionCorrectionMenu';
+
+const ANCHOR_GAP_PX = 4;
 
 export interface MentionCorrection {
   readonly close: () => void;
@@ -46,11 +49,24 @@ export function openMentionCorrection({
 }): MentionCorrection {
   current?.close();
   const fragment = lineFragmentAt(anchor, openedAt);
-  const { popup, startAutoUpdate, reveal } = createSuggestionPopup(
-    () => ({ editor, clientRect: () => lineFragmentRect(anchor, fragment) }),
-    'mention-correction',
-    { clipToEditorPane: true },
-  );
+  const popup = document.createElement('div');
+  popup.className = 'fixed top-0 left-0 z-70 w-max';
+  popup.dataset.suggestionPopup = 'mention-correction';
+  popup.dataset.suggestionClipped = '';
+  document.body.append(popup);
+  const reference = {
+    getBoundingClientRect: () => lineFragmentRect(anchor, fragment),
+    contextElement: anchor,
+  };
+  const middleware = [offset(ANCHOR_GAP_PX), ...insidePane(editor)];
+  const place = async () => {
+    const { x, y } = await computePosition(reference, popup, {
+      placement: 'bottom-start',
+      strategy: 'fixed',
+      middleware,
+    });
+    Object.assign(popup.style, { left: `${x}px`, top: `${y}px` });
+  };
   let open = true;
   const finish = (refocus: boolean) => {
     if (!open) return;
@@ -82,8 +98,7 @@ export function openMentionCorrection({
     props: { onChoose: choose, onClose: () => finish(true) },
   });
   popup.append(renderer.element);
-  const stopPositioning = startAutoUpdate();
-  reveal();
+  const stopPositioning = autoUpdate(reference, popup, () => void place());
   requestAnimationFrame(() => {
     if (open) popup.querySelector<HTMLElement>('[role="combobox"]')?.focus();
   });

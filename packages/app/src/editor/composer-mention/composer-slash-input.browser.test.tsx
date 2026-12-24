@@ -331,9 +331,9 @@ describe('picker lifecycle', () => {
     const menu = screen.getByTestId('composer-slash-menu');
     expect(menu.textContent).toContain('/review');
     expect(menu.textContent).toContain('/create_plan');
-    expect(
-      screen.getByTestId('composer-slash-option-create_plan').getAttribute('aria-selected'),
-    ).toBe('true');
+    expect(screen.getByRole('option', { name: /create_plan/ }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
   });
 
   test('Enter while the picker is open never submits the prompt', async () => {

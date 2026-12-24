@@ -21,7 +21,7 @@ test('destroying the editor cancels its pending tag request', async () => {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const editor = new Editor({ element: host, extensions: [StarterKit] });
-  editor.registerPlugin(configureTagSuggestion(editor));
+  for (const plugin of configureTagSuggestion(editor)) editor.registerPlugin(plugin);
   try {
     editor.commands.insertContent('#pending');
     const signal = await started.promise;

@@ -1,17 +1,12 @@
 import { type Editor, Extension } from '@tiptap/core';
 import { type EditorState, PluginKey } from '@tiptap/pm/state';
-import { ReactRenderer } from '@tiptap/react';
-import Suggestion, { type SuggestionKeyDownProps, type SuggestionProps } from '@tiptap/suggestion';
+import { createElement } from 'react';
 import { applySlashCommandItem } from '../slash-command/apply-item';
 import { filterItems, getSlashCommandItems, type SlashCommandItem } from '../slash-command/items';
 import { SlashCommandMenu } from '../slash-command/SlashCommandMenu';
+import { suggestionMenu } from '../suggestion-menu/suggestion-menu';
 import { isSelectionInTableCell } from '../table-cell-context';
 import { suggestionAllow } from './suggestion-allow';
-import {
-  createSuggestionPopup,
-  destroySuggestionPopup,
-  type SuggestionPositionState,
-} from './suggestion-floating-ui';
 import {
   createTriggerMatcher,
   SLASH_TRIGGER_CHARS,
@@ -47,7 +42,7 @@ export function buildSlashMenuItems(options: {
     for (const item of allItems) {
       if (seen.has(item.name)) {
         console.warn(
-          `[slash-command] duplicate item name "${item.name}" — both will appear in the menu; ensure names are unique across sources`,
+          `[slash-command] duplicate item name "${item.name}" — only the first will appear in the menu; ensure names are unique across sources`,
         );
       }
       seen.add(item.name);
@@ -85,130 +80,34 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
   },
 
   addProseMirrorPlugins() {
-    const extension = this;
+    const { editor } = this;
+    const { itemsSources: sources, categoryLabels } = this.options;
+    const categoryOrder = [
+      ...new Set(['skills', 'basic', 'insert', ...Object.keys(categoryLabels)]),
+    ];
 
-    return [
-      Suggestion<SlashCommandItem>({
-        editor: this.editor,
-        pluginKey: slashCommandKey,
-        char: '/',
-        startOfLine: false,
-        allowedPrefixes: [...SUGGESTION_TRIGGER_PREFIXES],
-        findSuggestionMatch: createTriggerMatcher(SLASH_TRIGGER_CHARS),
-        allow: suggestionAllow,
-
-        items: ({ query, editor }) =>
-          buildSlashMenuItems({
-            sources: extension.options.itemsSources,
-            categoryOrder: [
-              ...new Set([
-                'skills',
-                'basic',
-                'insert',
-                ...Object.keys(extension.options.categoryLabels),
-              ]),
-            ],
+    return suggestionMenu<SlashCommandItem>({
+      editor,
+      pluginKey: slashCommandKey,
+      label: 'slash-command',
+      insideEditorPane: true,
+      allowedPrefixes: [...SUGGESTION_TRIGGER_PREFIXES],
+      match: createTriggerMatcher(SLASH_TRIGGER_CHARS),
+      allow: suggestionAllow,
+      menu: (props) => createElement(SlashCommandMenu, { ...props, categoryLabels }),
+      itemKey: ({ name }) => name,
+      open: () => ({
+        lookup: (query) => ({
+          items: buildSlashMenuItems({
+            sources,
+            categoryOrder,
             query,
             state: editor.state,
             editor,
           }),
-
-        command: ({ editor, range, props: item }) => applySlashCommandItem({ editor, item, range }),
-
-        render: () => {
-          let renderer: ReactRenderer<typeof SlashCommandMenu> | null = null;
-          let currentProps: SuggestionProps<SlashCommandItem> | null = null;
-          let selectedIndex = 0;
-          const posState: SuggestionPositionState = { popup: null, stopAutoUpdate: null };
-
-          let doPosition: (() => void) | null = null;
-
-          const onHoverIndex = (idx: number) => {
-            if (idx === selectedIndex) return;
-            selectedIndex = idx;
-            rerender();
-          };
-
-          const rerender = () => {
-            if (!renderer || !currentProps) return;
-            renderer.updateProps({
-              items: currentProps.items,
-              selectedIndex,
-              categoryLabels: extension.options.categoryLabels,
-              onSelect: currentProps.command,
-              onHoverIndex,
-            });
-          };
-
-          return {
-            onStart(props: SuggestionProps<SlashCommandItem>) {
-              currentProps = props;
-              selectedIndex = 0;
-
-              const result = createSuggestionPopup(() => currentProps, 'slash-command', {
-                clipToEditorPane: true,
-              });
-              posState.popup = result.popup;
-              doPosition = result.doPosition;
-
-              renderer = new ReactRenderer(SlashCommandMenu, {
-                props: {
-                  items: props.items,
-                  selectedIndex,
-                  categoryLabels: extension.options.categoryLabels,
-                  onSelect: props.command,
-                  onHoverIndex,
-                },
-                editor: props.editor,
-              });
-              result.popup.appendChild(renderer.element);
-              posState.stopAutoUpdate = result.startAutoUpdate();
-              result.reveal();
-            },
-
-            onUpdate(props: SuggestionProps<SlashCommandItem>) {
-              currentProps = props;
-              selectedIndex = Math.min(selectedIndex, Math.max(0, props.items.length - 1));
-              rerender();
-              doPosition?.();
-            },
-
-            onKeyDown({ event }: SuggestionKeyDownProps) {
-              if (!currentProps || currentProps.items.length === 0) return false;
-              const items = currentProps.items;
-
-              if (event.key === 'ArrowDown') {
-                selectedIndex = (selectedIndex + 1) % items.length;
-                rerender();
-                return true;
-              }
-              if (event.key === 'ArrowUp') {
-                selectedIndex = (selectedIndex - 1 + items.length) % items.length;
-                rerender();
-                return true;
-              }
-              if (event.key === 'Enter' || event.key === 'Tab') {
-                const item = items[selectedIndex];
-                if (item) currentProps.command(item);
-                return true;
-              }
-              if (event.key === 'Escape') {
-                return false;
-              }
-              return false;
-            },
-
-            onExit() {
-              destroySuggestionPopup(posState);
-              doPosition = null;
-              renderer?.destroy();
-              renderer = null;
-              currentProps = null;
-              selectedIndex = 0;
-            },
-          };
-        },
+        }),
       }),
-    ];
+      command: ({ range, props: item }) => applySlashCommandItem({ editor, item, range }),
+    });
   },
 });

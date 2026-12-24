@@ -3122,9 +3122,6 @@ msgstr "সম্পদ রেফারেন্স"
 msgid "Asset suggestions"
 msgstr "অ্যাসেট পরামর্শ"
 
-msgid "Asset: {title}"
-msgstr "সম্পদ: {title}"
-
 msgid "Assets"
 msgstr "সম্পদ"
 
@@ -5070,6 +5067,9 @@ msgstr "নথি লোড করা যায়নি — আবার চে
 msgid "Couldn't load document"
 msgstr "নথি লোড করা যায়নি"
 
+msgid "Couldn't load every mention. Type @ again to retry."
+msgstr "সব উল্লেখ লোড করা যায়নি। আবার চেষ্টা করতে @ আবার লিখুন।"
+
 msgid "Couldn't load Global skills."
 msgstr "বৈশ্বিক স্কিল লোড করা যায়নি।"
 
@@ -5114,6 +5114,9 @@ msgstr "স্কিলের পৃষ্ঠাগুলো লোড করা
 
 msgid "Couldn't load skills."
 msgstr "স্কিল লোড করা যায়নি।"
+
+msgid "Couldn't load tags. Type # again to retry, or keep typing to create a tag."
+msgstr "ট্যাগ লোড করা যায়নি। আবার চেষ্টা করতে # আবার লিখুন, অথবা একটি ট্যাগ তৈরি করতে লিখতে থাকুন।"
 
 msgid "Couldn't load the approved company domains."
 msgstr "অনুমোদিত কোম্পানির ডোমেনগুলো লোড করা যায়নি।"
@@ -5680,9 +5683,6 @@ msgstr "এই লেখা দিয়ে আবার তৈরি করু�
 
 msgid "Create new brain"
 msgstr "নতুন ব্রেইন তৈরি করুন"
-
-msgid "Create new tag #{tagValue}"
-msgstr "নতুন ট্যাগ #{tagValue} তৈরি করুন"
 
 msgid "Create new theme"
 msgstr "নতুন থিম তৈরি করুন"
@@ -7806,9 +7806,6 @@ msgstr "শিরোনাম ৫"
 msgid "Heading 6"
 msgstr "শিরোনাম ৬"
 
-msgid "Heading H{level}: {text}"
-msgstr "শিরোনাম H{level}: {text}"
-
 msgid "Heading levels"
 msgstr "শিরোনামের স্তর"
 
@@ -9345,17 +9342,11 @@ msgstr "সদস্য"
 msgid "Members"
 msgstr "সদস্যরা"
 
-msgid "Mention {0}"
-msgstr "{0}-কে উল্লেখ করুন"
-
 msgid "Mention a page"
 msgstr "একটি পাতা উল্লেখ করুন"
 
 msgid "Mention suggestions"
 msgstr "উল্লেখের পরামর্শ"
-
-msgid "Mention your agent {agentName}"
-msgstr "আপনার এজেন্ট {agentName}-কে উল্লেখ করুন"
 
 msgid "Menu bar only"
 msgstr "শুধু মেনু বার"
@@ -10420,11 +10411,11 @@ msgstr "বানান পরীক্ষার জন্য কোনো ভ�
 msgid "No subscription"
 msgstr "কোনো সাবস্ক্রিপশন নেই"
 
+msgid "No tags match \"{query}\". Continue typing to create one."
+msgstr "\"{query}\"-এর সঙ্গে কোনো ট্যাগ মেলে না। একটি তৈরি করতে লিখতে থাকুন।"
+
 msgid "No tags match \"{tagListQuery}\"."
 msgstr "\"{tagListQuery}\"-এর সঙ্গে কোনো ট্যাগ মেলে না।"
-
-msgid "No tags match \"{trimmed}\". Continue typing to create one."
-msgstr "\"{trimmed}\"-এর সঙ্গে কোনো ট্যাগ মেলে না। একটি তৈরি করতে লিখতে থাকুন।"
 
 msgid "No tags yet — author `#tagname` in any doc to populate the index."
 msgstr "এখনও কোনো ট্যাগ নেই — সূচি ভরাতে যেকোনো নথিতে `#tagname` লিখুন।"
@@ -11644,6 +11635,9 @@ msgstr "পাতা <0>*</0>"
 
 msgid "Page address"
 msgstr "পৃষ্ঠার ঠিকানা"
+
+msgid "Page content"
+msgstr "পাতার বিষয়বস্তু"
 
 msgid "Page created"
 msgstr "পৃষ্ঠা তৈরি হয়েছে"
@@ -15024,9 +15018,6 @@ msgstr "টেবিল"
 msgid "Tag"
 msgstr "ট্যাগ"
 
-msgid "Tag #{tagValue}, {uses}"
-msgstr "ট্যাগ #{tagValue}, {uses}"
-
 msgid "Tag suggestions"
 msgstr "ট্যাগের পরামর্শ"
 
@@ -17730,9 +17721,6 @@ msgstr "আরও খুঁজতে লিখুন।"
 
 msgid "Type to search."
 msgstr "খুঁজতে টাইপ করুন।"
-
-msgid "Unable to load mentions"
-msgstr "উল্লেখগুলো লোড করা যায়নি"
 
 msgid "Unable to load people"
 msgstr "লোকদের লোড করা যায়নি"

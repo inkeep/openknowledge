@@ -3122,9 +3122,6 @@ msgstr "资源引用"
 msgid "Asset suggestions"
 msgstr "资源建议"
 
-msgid "Asset: {title}"
-msgstr "资源：{title}"
-
 msgid "Assets"
 msgstr "资源"
 
@@ -5070,6 +5067,9 @@ msgstr "无法加载文档——再输入一次 @ 重试"
 msgid "Couldn't load document"
 msgstr "无法加载文档"
 
+msgid "Couldn't load every mention. Type @ again to retry."
+msgstr "未能加载全部提及。再输入一次 @ 重试。"
+
 msgid "Couldn't load Global skills."
 msgstr "无法加载全局技能。"
 
@@ -5114,6 +5114,9 @@ msgstr "无法加载技能页面。请重试或隐藏技能节点。"
 
 msgid "Couldn't load skills."
 msgstr "无法加载技能。"
+
+msgid "Couldn't load tags. Type # again to retry, or keep typing to create a tag."
+msgstr "无法加载标签。再输入一次 # 重试，或继续输入以新建标签。"
 
 msgid "Couldn't load the approved company domains."
 msgstr "无法加载已批准的公司域名。"
@@ -5680,9 +5683,6 @@ msgstr "用这些内容重新创建"
 
 msgid "Create new brain"
 msgstr "新建大脑"
-
-msgid "Create new tag #{tagValue}"
-msgstr "新建标签 #{tagValue}"
 
 msgid "Create new theme"
 msgstr "创建新主题"
@@ -7806,9 +7806,6 @@ msgstr "五级标题"
 msgid "Heading 6"
 msgstr "六级标题"
 
-msgid "Heading H{level}: {text}"
-msgstr "{level} 级标题：{text}"
-
 msgid "Heading levels"
 msgstr "标题层级"
 
@@ -9345,17 +9342,11 @@ msgstr "成员"
 msgid "Members"
 msgstr "成员"
 
-msgid "Mention {0}"
-msgstr "提及 {0}"
-
 msgid "Mention a page"
 msgstr "提及页面"
 
 msgid "Mention suggestions"
 msgstr "提及建议"
-
-msgid "Mention your agent {agentName}"
-msgstr "提及你的智能体 {agentName}"
 
 msgid "Menu bar only"
 msgstr "仅菜单栏"
@@ -10420,11 +10411,11 @@ msgstr "没有可用于拼写检查的语言。"
 msgid "No subscription"
 msgstr "无订阅"
 
+msgid "No tags match \"{query}\". Continue typing to create one."
+msgstr "没有标签匹配 \"{query}\"。继续输入即可新建一个。"
+
 msgid "No tags match \"{tagListQuery}\"."
 msgstr "没有标签匹配 \"{tagListQuery}\"。"
-
-msgid "No tags match \"{trimmed}\". Continue typing to create one."
-msgstr "没有标签匹配 \"{trimmed}\"。继续输入即可新建一个。"
 
 msgid "No tags yet — author `#tagname` in any doc to populate the index."
 msgstr "还没有标签——在任意文档中写下 `#tagname` 即可填充索引。"
@@ -11644,6 +11635,9 @@ msgstr "页面 <0>*</0>"
 
 msgid "Page address"
 msgstr "页面地址"
+
+msgid "Page content"
+msgstr "页面内容"
 
 msgid "Page created"
 msgstr "已创建页面"
@@ -15024,9 +15018,6 @@ msgstr "表格"
 msgid "Tag"
 msgstr "标签"
 
-msgid "Tag #{tagValue}, {uses}"
-msgstr "标签 #{tagValue}，{uses}"
-
 msgid "Tag suggestions"
 msgstr "标签建议"
 
@@ -17730,9 +17721,6 @@ msgstr "输入文字以查找更多。"
 
 msgid "Type to search."
 msgstr "输入内容以搜索。"
-
-msgid "Unable to load mentions"
-msgstr "无法加载提及"
 
 msgid "Unable to load people"
 msgstr "无法加载人员"

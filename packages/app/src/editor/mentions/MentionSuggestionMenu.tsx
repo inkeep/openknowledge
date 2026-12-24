@@ -1,112 +1,110 @@
 import { useLingui } from '@lingui/react/macro';
 import { Calendar, FileText, UserRound } from 'lucide-react';
-import { useEffect, useRef } from 'react';
-import { Button } from '@/components/ui/base-button';
-import { LIST_ITEM_HIGHLIGHT_CLASSES } from '@/components/ui/list-item-states';
+import type { MentionableAgent } from '@/comments/use-mentionable-agents';
+import { RegisteredAgentIcon } from '@/components/acp/RegisteredAgentIcon';
 import { hasDistinctPersonDetail } from '@/lib/person-detail';
-import { cn } from '@/lib/utils';
+import { SuggestionList } from '../suggestion-menu/SuggestionList';
+import type { SuggestionMenuProps } from '../suggestion-menu/suggestion-menu';
 import type { EditorMentionSuggestion } from './today-mention';
 
-function suggestionText(item: EditorMentionSuggestion) {
+export type MentionMenuItem =
+  | EditorMentionSuggestion
+  | { readonly kind: 'agent'; readonly agent: MentionableAgent };
+
+export function mentionItemKey(item: MentionMenuItem): string {
   switch (item.kind) {
+    case 'agent':
+      return `agent:${item.agent.id}`;
     case 'person':
-      return {
-        key: item.candidate.userId,
-        title: item.candidate.displayName,
-        detail: item.candidate.email,
-      };
+      return `person:${item.candidate.userId}`;
     case 'file':
-      return {
-        key: item.page.documentPath,
-        title: item.page.title,
-        detail: item.page.documentPath,
-      };
+      return `file:${item.page.documentPath}`;
     case 'date':
-      return { key: `date:${item.text}`, title: item.label, detail: item.text };
+      return `date:${item.text}`;
   }
 }
 
-export function MentionSuggestionMenu({
-  items,
-  selectedIndex,
-  onSelect,
-  loading,
-  error,
-}: {
-  items: EditorMentionSuggestion[];
-  selectedIndex: number;
-  onSelect: (item: EditorMentionSuggestion) => void;
-  loading: boolean;
-  error: boolean;
-}) {
+function MentionRow({ item }: { item: MentionMenuItem }) {
   const { t } = useLingui();
-  const container = useRef<HTMLDivElement>(null);
-  const selected = items[selectedIndex];
-  useEffect(() => {
-    container.current
-      ?.querySelectorAll('[role="option"]')
-      .item(selectedIndex)
-      ?.scrollIntoView({ block: 'nearest' });
-  }, [selectedIndex]);
+  const iconClass = 'mt-0.5 size-4 shrink-0 text-muted-foreground';
+
+  function parts() {
+    switch (item.kind) {
+      case 'agent':
+        return {
+          icon: (
+            <RegisteredAgentIcon
+              agentId={item.agent.id}
+              iconUrl={item.agent.iconUrl}
+              className={iconClass}
+            />
+          ),
+          title: item.agent.name,
+          detail: t`Your agent`,
+        };
+      case 'person': {
+        const { displayName, email } = item.candidate;
+        return {
+          icon: <UserRound className={iconClass} />,
+          title: displayName,
+          detail: hasDistinctPersonDetail(displayName, email) ? email : null,
+          kind: t`People`,
+        };
+      }
+      case 'file':
+        return {
+          icon: <FileText className={iconClass} />,
+          title: item.page.title,
+          detail: item.page.documentPath,
+          kind: t`Files`,
+        };
+      case 'date':
+        return {
+          icon: <Calendar className={iconClass} />,
+          title: item.label,
+          detail: item.text,
+          kind: t`Date`,
+        };
+    }
+  }
+
+  const { icon, title, detail, kind } = parts();
   return (
-    <div
-      ref={container}
-      className="w-80 max-w-[90vw] rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
-    >
-      {loading ? (
-        <p role="status" className="px-2 py-1.5 text-sm">{t`Loading...`}</p>
-      ) : error ? (
-        <p role="status" className="px-2 py-1.5 text-sm">{t`Unable to load mentions`}</p>
-      ) : null}
-      <div
-        role="listbox"
-        aria-label={t`Mention suggestions`}
-        className="subtle-scrollbar max-h-64 overflow-y-auto"
-      >
-        {items.map((item, index) => {
-          const { key, title, detail } = suggestionText(item);
-          return (
-            <Button
-              key={key}
-              variant="ghost"
-              role="option"
-              aria-selected={index === selectedIndex}
-              data-selected={index === selectedIndex}
-              data-mention-kind={item.kind}
-              className={cn(
-                'h-auto w-full justify-start gap-2 px-2 py-1.5 text-left',
-                index === selectedIndex && 'bg-accent',
-                LIST_ITEM_HIGHLIGHT_CLASSES,
-              )}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => onSelect(item)}
-            >
-              {item.kind === 'person' ? (
-                <UserRound data-icon="inline-start" />
-              ) : item.kind === 'file' ? (
-                <FileText data-icon="inline-start" />
-              ) : (
-                <Calendar data-icon="inline-start" />
-              )}
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">{title}</span>
-                {item.kind !== 'person' || hasDistinctPersonDetail(title, detail) ? (
-                  <span className="truncate text-xs text-muted-foreground">{detail}</span>
-                ) : null}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {item.kind === 'person' ? t`People` : item.kind === 'file' ? t`Files` : t`Date`}
-              </span>
-            </Button>
-          );
-        })}
-      </div>
-      {!loading && !error && items.length === 0 ? (
-        <p role="status" className="px-2 py-1.5 text-sm">{t`No matches`}</p>
-      ) : null}
-      <span className="sr-only" aria-live="polite">
-        {selected === undefined ? null : suggestionText(selected).title}
+    <>
+      <span aria-hidden="true" className="contents">
+        {icon}
       </span>
-    </div>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate font-medium">{title}</span>
+        {detail && <span className="truncate text-xs text-muted-foreground">{detail}</span>}
+      </span>
+      {kind && <span className="text-xs/5 text-muted-foreground">{kind}</span>}
+    </>
+  );
+}
+
+export function MentionSuggestionMenu<Item extends MentionMenuItem>({
+  items,
+  query: _query,
+  loading,
+  notice,
+  ...list
+}: SuggestionMenuProps<Item>) {
+  const { t } = useLingui();
+
+  function status() {
+    if (notice !== undefined) return notice;
+    if (loading) return t`Loading...`;
+    return items.length > 0 ? null : t`No matches`;
+  }
+
+  return (
+    <SuggestionList
+      {...list}
+      items={items}
+      label={t`Mention suggestions`}
+      status={status()}
+      renderItem={(item) => <MentionRow item={item} />}
+    />
   );
 }

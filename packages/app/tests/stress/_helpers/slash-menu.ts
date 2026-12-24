@@ -70,23 +70,17 @@ export async function waitForSlashMenuFilteredBy(
 export interface SelectedItemSnapshot {
   index: number;
   itemCount: number;
-  adId: string | null;
-  liveText: string | null;
 }
 
 export async function getSelectedItemSnapshot(page: Page): Promise<SelectedItemSnapshot> {
   return page.evaluate(() => {
     const menu = document.querySelector('[role="listbox"][aria-label="Slash commands"]');
-    if (!menu) return { index: -1, itemCount: 0, adId: null, liveText: null };
+    if (!menu) return { index: -1, itemCount: 0 };
     const items = Array.from(menu.querySelectorAll('[role="option"]'));
-    const index = items.findIndex((i) => i.getAttribute('data-selected') === 'true');
-    const adId = menu.getAttribute('aria-activedescendant');
-    const live = menu.querySelector('[aria-live="polite"]');
+    const index = items.findIndex((i) => i.getAttribute('aria-selected') === 'true');
     return {
       index,
       itemCount: items.length,
-      adId,
-      liveText: live?.textContent?.trim() ?? null,
     };
   });
 }

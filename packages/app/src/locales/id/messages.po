@@ -3122,9 +3122,6 @@ msgstr "Referensi aset"
 msgid "Asset suggestions"
 msgstr "Saran aset"
 
-msgid "Asset: {title}"
-msgstr "Aset: {title}"
-
 msgid "Assets"
 msgstr "Aset"
 
@@ -5070,6 +5067,9 @@ msgstr "Dokumen tidak bisa dimuat — ketik @ lagi untuk mencoba ulang"
 msgid "Couldn't load document"
 msgstr "Dokumen tidak bisa dimuat"
 
+msgid "Couldn't load every mention. Type @ again to retry."
+msgstr "Tidak semua sebutan bisa dimuat. Ketik @ lagi untuk mencoba ulang."
+
 msgid "Couldn't load Global skills."
 msgstr "Tidak dapat memuat keterampilan Global."
 
@@ -5114,6 +5114,9 @@ msgstr "Halaman keterampilan tidak dapat dimuat. Coba lagi atau sembunyikan simp
 
 msgid "Couldn't load skills."
 msgstr "Tidak dapat memuat keterampilan."
+
+msgid "Couldn't load tags. Type # again to retry, or keep typing to create a tag."
+msgstr "Tag tidak bisa dimuat. Ketik # lagi untuk mencoba ulang, atau lanjutkan mengetik untuk membuat tag."
 
 msgid "Couldn't load the approved company domains."
 msgstr "Tidak dapat memuat domain perusahaan yang disetujui."
@@ -5680,9 +5683,6 @@ msgstr "Buat lagi dengan tulisan ini"
 
 msgid "Create new brain"
 msgstr "Buat otak baru"
-
-msgid "Create new tag #{tagValue}"
-msgstr "Buat tag baru #{tagValue}"
 
 msgid "Create new theme"
 msgstr "Buat tema baru"
@@ -7806,9 +7806,6 @@ msgstr "Judul 5"
 msgid "Heading 6"
 msgstr "Judul 6"
 
-msgid "Heading H{level}: {text}"
-msgstr "Judul H{level}: {text}"
-
 msgid "Heading levels"
 msgstr "Tingkat judul"
 
@@ -9345,17 +9342,11 @@ msgstr "Anggota"
 msgid "Members"
 msgstr "Anggota"
 
-msgid "Mention {0}"
-msgstr "Sebut {0}"
-
 msgid "Mention a page"
 msgstr "Sebut halaman"
 
 msgid "Mention suggestions"
 msgstr "Saran sebutan"
-
-msgid "Mention your agent {agentName}"
-msgstr "Sebut agen Anda {agentName}"
 
 msgid "Menu bar only"
 msgstr "Hanya bilah menu"
@@ -10420,11 +10411,11 @@ msgstr "Tidak ada bahasa yang tersedia untuk pemeriksaan ejaan."
 msgid "No subscription"
 msgstr "Tidak ada langganan"
 
+msgid "No tags match \"{query}\". Continue typing to create one."
+msgstr "Tidak ada tag yang cocok dengan \"{query}\". Lanjutkan mengetik untuk membuat satu."
+
 msgid "No tags match \"{tagListQuery}\"."
 msgstr "Tidak ada tag yang cocok dengan \"{tagListQuery}\"."
-
-msgid "No tags match \"{trimmed}\". Continue typing to create one."
-msgstr "Tidak ada tag yang cocok dengan \"{trimmed}\". Lanjutkan mengetik untuk membuat satu."
 
 msgid "No tags yet — author `#tagname` in any doc to populate the index."
 msgstr "Belum ada tag — tulis `#namatag` di dokumen mana pun untuk mengisi indeksnya."
@@ -11644,6 +11635,9 @@ msgstr "Halaman <0>*</0>"
 
 msgid "Page address"
 msgstr "Alamat halaman"
+
+msgid "Page content"
+msgstr "Isi halaman"
 
 msgid "Page created"
 msgstr "Halaman dibuat"
@@ -15024,9 +15018,6 @@ msgstr "Tabel"
 msgid "Tag"
 msgstr "Tag"
 
-msgid "Tag #{tagValue}, {uses}"
-msgstr "Tag #{tagValue}, {uses}"
-
 msgid "Tag suggestions"
 msgstr "Saran tag"
 
@@ -17730,9 +17721,6 @@ msgstr "Ketik untuk menemukan lebih banyak."
 
 msgid "Type to search."
 msgstr "Ketik untuk mencari."
-
-msgid "Unable to load mentions"
-msgstr "Tidak dapat memuat sebutan"
 
 msgid "Unable to load people"
 msgstr "Tidak dapat memuat orang"

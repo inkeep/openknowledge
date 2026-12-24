@@ -35,7 +35,6 @@ import { noRawUuidValidator } from './rules/no-raw-uuid-validator.mjs';
 import { noRedundantJsxElementBraces } from './rules/no-redundant-jsx-element-braces.ts';
 import { noRuntimeProfileCapabilityProxy } from './rules/no-runtime-profile-capability-proxy.mjs';
 import { noSentinelSignalTarget } from './rules/no-sentinel-signal-target.mjs';
-import { noSplitSuggestionDispatch } from './rules/no-split-suggestion-dispatch.mjs';
 import { noThemelessPierreDiff } from './rules/no-themeless-pierre-diff.mjs';
 import { noUncheckedExecutableBitWrite } from './rules/no-unchecked-executable-bit-write.mjs';
 import { noUncheckedPageListDouble } from './rules/no-unchecked-page-list-double.mjs';
@@ -91,7 +90,6 @@ const declared = {
   'no-redundant-jsx-element-braces': noRedundantJsxElementBraces,
   'no-runtime-profile-capability-proxy': noRuntimeProfileCapabilityProxy,
   'no-sentinel-signal-target': noSentinelSignalTarget,
-  'no-split-suggestion-dispatch': noSplitSuggestionDispatch,
   'no-themeless-pierre-diff': noThemelessPierreDiff,
   'no-unchecked-executable-bit-write': noUncheckedExecutableBitWrite,
   'no-unchecked-page-list-double': noUncheckedPageListDouble,

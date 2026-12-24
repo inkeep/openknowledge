@@ -1,5 +1,6 @@
 import type { HeadingEntry } from '@inkeep/openknowledge-core';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { Schema } from '@tiptap/pm/model';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { documentIndexOf } from '@/editor/document-index';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
@@ -10,6 +11,7 @@ import {
   __resetServerCapabilitiesStoreForTests,
   setAdvertisedServerCapabilities,
 } from '@/lib/server-capabilities-store';
+import { parseQuery } from '../wiki-link-suggestion/wiki-link-query';
 import {
   autocompleteBoost,
   buildAnchorItems,
@@ -20,7 +22,6 @@ import {
   isSkillFolderDoc,
   loadWikiLinkContext,
   type PageItem,
-  parseQuery,
   type WikiLinkContext,
   wikiLinkMatcher,
 } from './wiki-link-suggestion';
@@ -308,6 +309,26 @@ describe('wikiLinkMatcher', () => {
       query: '',
       text: '[[',
     });
+  });
+
+  test('a line break ends the link being typed', () => {
+    const schema = new Schema({
+      nodes: {
+        doc: { content: 'inline*' },
+        text: { group: 'inline' },
+        hardBreak: { inline: true, group: 'inline' },
+      },
+    });
+    const matchAtEnd = (second: string) => {
+      const doc = schema.node('doc', null, [
+        schema.text('[[plan'),
+        schema.node('hardBreak'),
+        schema.text(second),
+      ]);
+      return wikiLinkMatcher({ $position: doc.resolve(doc.content.size) });
+    };
+    expect(matchAtEnd('more notes')).toBeNull();
+    expect(matchAtEnd('[[al')?.query).toBe('al');
   });
 
   test('matches [[ with query text', () => {

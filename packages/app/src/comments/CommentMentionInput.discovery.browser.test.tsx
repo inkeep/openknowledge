@@ -127,7 +127,7 @@ test('selecting a person records their ID and editing the tag removes its link',
   renderWithI18n(<Harness />);
   const field = screen.getByRole('textbox', { name: 'Comment' });
   await typeQuery('Hi @She');
-  fireEvent.click(await screen.findByRole('option', { name: 'Mention Shelby' }));
+  fireEvent.click(await screen.findByRole('option', { name: /^Shelby/ }));
 
   expect(field.textContent).toBe('Hi Shelby');
   expect(field.querySelector('[data-comment-person]')?.textContent).toBe('Shelby');
@@ -160,7 +160,7 @@ test('selecting a file keeps a typed reference through edits around its label', 
   renderWithI18n(<Harness />);
   const field = screen.getByRole('textbox', { name: 'Private comment' });
   await userEvent.type(field, 'See @notes/');
-  fireEvent.click(await screen.findByRole('option', { name: 'Mention Plan (notes/plan.md)' }));
+  fireEvent.click(await screen.findByRole('option', { name: /^Plan.*notes\/plan\.md/ }));
 
   expect(current).toEqual({
     body: 'See Plan',
@@ -207,12 +207,12 @@ test('IME Enter does not select a mention or submit', async () => {
   renderWithI18n(<Harness />);
   const field = screen.getByRole('textbox', { name: 'Comment' });
   await typeQuery('@She');
-  await screen.findByRole('option', { name: 'Mention Shelby' });
+  await screen.findByRole('option', { name: /^Shelby/ });
   field.focus();
   fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
   expect(field.textContent).toBe('@She');
   expect(submit).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('option', { name: 'Mention Shelby' }));
+  fireEvent.click(screen.getByRole('option', { name: /^Shelby/ }));
   expect(field.textContent).toBe('Shelby');
   expect(submit).not.toHaveBeenCalled();
 });
@@ -299,6 +299,8 @@ test('pasting plain text with a member token creates a comment mention', async (
   );
 });
 
+const LOAD_FAILED = "Couldn't load every mention. Type @ again to retry.";
+
 function PeopleHarness() {
   const [draft, setDraft] = useState<{ body: string; mentions: readonly CommentMention[] }>({
     body: '',
@@ -330,10 +332,7 @@ function watchPopupHistory(): () => { loading: boolean; shelbyOffered: boolean }
     if (element.getAttribute('role') === 'status' && text.includes('Loading...')) {
       history.loading = true;
     }
-    if (
-      element.getAttribute('role') === 'option' &&
-      element.getAttribute('aria-label') === 'Mention Shelby'
-    ) {
+    if (element.getAttribute('role') === 'option' && text.startsWith('Shelby')) {
       history.shelbyOffered = true;
     }
   };
@@ -376,6 +375,7 @@ function watchPopupHistory(): () => { loading: boolean; shelbyOffered: boolean }
 }
 
 test('opens with the people already known for this project while they revalidate', async () => {
+  knowTheProjectFiles();
   await loadMentionPeople();
   const now = Date.now();
   vi.spyOn(Date, 'now').mockReturnValue(now + MENTION_PEOPLE_REVALIDATE_MS);
@@ -384,12 +384,12 @@ test('opens with the people already known for this project while they revalidate
   const popupHistory = watchPopupHistory();
   await typeQuery('Hi @She');
 
-  await expect.element(page.getByRole('option', { name: 'Mention Shelby' })).toBeInTheDocument();
+  await expect.element(page.getByRole('option', { name: /^Shelby/ })).toBeInTheDocument();
   expect(popupHistory()).toEqual({ loading: false, shelbyOffered: true });
   expect(listCandidates).toHaveBeenCalledTimes(2);
 });
 
-test('explains missing people after a failed load and loads them on Retry', async () => {
+test('explains missing people after a failed load and loads them when @ is typed again', async () => {
   const unavailable = {
     ok: false,
     reason: 'unavailable',
@@ -397,17 +397,17 @@ test('explains missing people after a failed load and loads them on Retry', asyn
     source: 'api',
     retryAfterMs: 0,
   } as const;
-  listCandidates.mockResolvedValueOnce(unavailable).mockResolvedValueOnce(unavailable);
+  listCandidates.mockResolvedValue(unavailable);
   renderWithI18n(<PeopleHarness />);
   await typeQuery('Hi @She');
 
-  expect(await screen.findByText('Unable to load mentions')).toBeTruthy();
-  expect(screen.queryByRole('option', { name: 'Mention Shelby' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText(LOAD_FAILED)).toBeTruthy();
+  expect(screen.queryByRole('option', { name: /^Shelby/ })).toBeNull();
+  listCandidates.mockResolvedValue({ ok: true, value: [shelby] });
+  await userEvent.keyboard(' @She');
 
-  expect(await screen.findByRole('option', { name: 'Mention Shelby' })).toBeTruthy();
-  expect(screen.queryByRole('status')).toBeNull();
-  expect(listCandidates).toHaveBeenCalledTimes(3);
+  expect(await screen.findByRole('option', { name: /^Shelby/ })).toBeTruthy();
+  expect(screen.queryByText(LOAD_FAILED)).toBeNull();
 });
 
 test('keeps showing known people when a revalidation fails', async () => {
@@ -424,11 +424,11 @@ test('keeps showing known people when a revalidation fails', async () => {
   renderWithI18n(<PeopleHarness />);
   await typeQuery('Hi @She');
 
-  expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy();
-  expect(screen.getByRole('option', { name: 'Mention Shelby' })).toBeTruthy();
+  expect(await screen.findByText(LOAD_FAILED)).toBeTruthy();
+  expect(screen.getByRole('option', { name: /^Shelby/ })).toBeTruthy();
 });
 
-test('reads files from the project file list instead of fetching them per keystroke', async () => {
+function knowTheProjectFiles() {
   setPageListCache({
     scope: currentMentionScope(),
     pages: new Set(['notes/plan.md']),
@@ -437,10 +437,14 @@ test('reads files from the project file list instead of fetching them per keystr
     pageTitles: new Map([['notes/plan.md', 'Plan']]),
     pageExtensions: new Map([['notes/plan.md', '.md']]),
   });
+}
+
+test('reads files from the project file list instead of fetching them per keystroke', async () => {
+  knowTheProjectFiles();
   renderWithI18n(<PeopleHarness />);
   for (const text of ['See @', 'See @n', 'See @no', 'See @notes/']) await typeQuery(text);
 
-  expect(await screen.findByRole('option', { name: 'Mention Plan (notes/plan.md)' })).toBeTruthy();
+  expect(await screen.findByRole('option', { name: /^Plan.*notes\/plan\.md/ })).toBeTruthy();
   expect(fetchPages).not.toHaveBeenCalled();
   expect(fileRequests).not.toHaveBeenCalled();
 });
@@ -449,7 +453,7 @@ test('without a cached file list, one @ session loads files once', async () => {
   renderWithI18n(<PeopleHarness />);
   for (const text of ['See @', 'See @n', 'See @no', 'See @notes/']) await typeQuery(text);
 
-  expect(await screen.findByRole('option', { name: 'Mention Plan (notes/plan.md)' })).toBeTruthy();
+  expect(await screen.findByRole('option', { name: /^Plan.*notes\/plan\.md/ })).toBeTruthy();
   expect(fetchPages).toHaveBeenCalledTimes(1);
   expect(fileRequests).toHaveBeenCalledTimes(1);
 });
@@ -498,16 +502,17 @@ test('after a reload the composer shows the persisted people at once and then re
   vi.spyOn(Date, 'now').mockReturnValue(now + 10 * 60_000);
   const pending = Promise.withResolvers<CommentsResult<readonly CommentMentionCandidate[]>>();
   listCandidates.mockReturnValue(pending.promise);
+  knowTheProjectFiles();
   renderWithI18n(<PeopleHarness />);
   const popupHistory = watchPopupHistory();
   await typeQuery('Hi @');
 
-  await expect.element(page.getByRole('option', { name: 'Mention Shelby' })).toBeInTheDocument();
+  await expect.element(page.getByRole('option', { name: /^Shelby/ })).toBeInTheDocument();
   expect(popupHistory()).toEqual({ loading: false, shelbyOffered: true });
   expect(listCandidates).toHaveBeenCalledTimes(2);
 
   await act(async () => pending.resolve({ ok: true, value: [shelby, priya] }));
-  expect(await screen.findByRole('option', { name: 'Mention Priya' })).toBeTruthy();
+  expect(await screen.findByRole('option', { name: /^Priya/ })).toBeTruthy();
   expect(JSON.parse(localStorage.getItem(key) ?? 'null')).toEqual({
     savedAt: now + 10 * 60_000,
     expiresAt: now + 10 * 60_000 + 7 * DAY_MS,
@@ -530,8 +535,8 @@ test('a reload during an outage still offers the persisted people', async () => 
   renderWithI18n(<PeopleHarness />);
   await typeQuery('Hi @She');
 
-  expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy();
-  expect(screen.getByRole('option', { name: 'Mention Shelby' })).toBeTruthy();
+  expect(await screen.findByText(LOAD_FAILED)).toBeTruthy();
+  expect(screen.getByRole('option', { name: /^Shelby/ })).toBeTruthy();
 });
 
 test('a persisted list older than seven days is not shown and is removed', async () => {
@@ -583,8 +588,8 @@ test('a reload within a minute of the last save still revalidates the persisted 
   renderWithI18n(<PeopleHarness />);
   await typeQuery('Hi @');
 
-  await waitFor(() => expect(screen.queryByRole('option', { name: 'Mention Shelby' })).toBeNull());
-  expect(screen.getByRole('option', { name: 'Mention Priya' })).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole('option', { name: /^Shelby/ })).toBeNull());
+  expect(screen.getByRole('option', { name: /^Priya/ })).toBeTruthy();
   expect(listCandidates).toHaveBeenCalledTimes(2);
 });
 
@@ -641,6 +646,18 @@ test('ordinary pastes join the current paragraph rather than creating new blocks
   pasteHtml(field, '', 'world');
   expect(field.querySelectorAll('p')).toHaveLength(1);
   expect(field.textContent).toBe('Hello world');
+});
+
+test('pasted text keeps its characters and opens no menu', async () => {
+  const { field } = await renderCommentInput();
+
+  pasteHtml(field, '', '2 * 3 * 4');
+  expect(field.textContent).toBe('2 * 3 * 4');
+
+  pasteHtml(field, '', ' @She');
+  expect(field.textContent).toBe('2 * 3 * 4 @She');
+  expect(field.hasAttribute('aria-activedescendant')).toBe(false);
+  expect(screen.queryByRole('option')).toBeNull();
 });
 
 test('Mod+Enter submits from a list without inserting another item', async () => {

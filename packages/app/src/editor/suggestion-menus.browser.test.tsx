@@ -18,9 +18,13 @@ import { CommentMentionInput } from '../comments/CommentMentionInput';
 import { SuggestionInput } from './components/SuggestionInput';
 import { ComposerMentionMenu } from './composer-mention/ComposerMentionMenu';
 import { ComposerSlashMenu } from './composer-mention/ComposerSlashMenu';
+import { mentionItemKey as composerMentionItemKey } from './composer-mention/composer-mention';
+import { tagItemKey } from './extensions/tag-suggestion';
+import { wikiLinkItemKey } from './extensions/wiki-link-suggestion';
 import { LinkPathSuggestionInput } from './link-path-suggestions';
-import { MentionSuggestionMenu } from './mentions/MentionSuggestionMenu';
+import { MentionSuggestionMenu, mentionItemKey } from './mentions/MentionSuggestionMenu';
 import { SlashCommandMenu } from './slash-command/SlashCommandMenu';
+import { suggestionMenuProps } from './suggestion-menu/suggestion-menu-props.test-helper';
 import { TagSuggestionMenu } from './tag-suggestion/TagSuggestionMenu';
 import { WikiLinkSuggestionMenu } from './wiki-link-suggestion/WikiLinkSuggestionMenu';
 
@@ -51,13 +55,15 @@ const PICKERS: PickerKind[] = [
     icons: true,
     open: shown(
       <SlashCommandMenu
-        items={[
-          { name: 'plain', label: PLAIN, icon: Pilcrow, category: 'basic', command: noop },
-          { name: 'target', label: TARGET, icon: Heading2, category: 'basic', command: noop },
-        ]}
-        selectedIndex={1}
+        {...suggestionMenuProps(
+          [
+            { name: 'plain', label: PLAIN, icon: Pilcrow, category: 'basic', command: noop },
+            { name: 'target', label: TARGET, icon: Heading2, category: 'basic', command: noop },
+          ],
+          ({ name }) => name,
+          { active: 1 },
+        )}
         categoryLabels={{ basic: 'Basic blocks' }}
-        onSelect={noop}
       />,
     ),
   },
@@ -69,13 +75,14 @@ const PICKERS: PickerKind[] = [
     icons: true,
     open: shown(
       <WikiLinkSuggestionMenu
-        items={[
-          { kind: 'page', documentPath: 'notes/plain-row.md', title: PLAIN },
-          { kind: 'page', documentPath: 'notes/target-row.md', title: TARGET },
-        ]}
-        query=""
-        selectedIndex={1}
-        onSelect={noop}
+        {...suggestionMenuProps(
+          [
+            { kind: 'page', documentPath: 'notes/plain-row.md', title: PLAIN },
+            { kind: 'page', documentPath: 'notes/target-row.md', title: TARGET },
+          ],
+          wikiLinkItemKey,
+          { active: 1 },
+        )}
       />,
     ),
   },
@@ -87,15 +94,14 @@ const PICKERS: PickerKind[] = [
     icons: false,
     open: shown(
       <WikiLinkSuggestionMenu
-        items={[
-          { kind: 'anchor', documentPath: 'notes', level: 3, text: PLAIN, slug: 'plain-row' },
-          { kind: 'anchor', documentPath: 'notes', level: 2, text: TARGET, slug: 'target-row' },
-        ]}
-        query=""
-        selectedIndex={1}
-        onSelect={noop}
-        mode="anchor"
-        pageTarget="notes"
+        {...suggestionMenuProps(
+          [
+            { kind: 'anchor', documentPath: 'notes', level: 3, text: PLAIN, slug: 'plain-row' },
+            { kind: 'anchor', documentPath: 'notes', level: 2, text: TARGET, slug: 'target-row' },
+          ],
+          wikiLinkItemKey,
+          { active: 1, query: 'notes#' },
+        )}
       />,
     ),
   },
@@ -107,13 +113,14 @@ const PICKERS: PickerKind[] = [
     icons: false,
     open: shown(
       <TagSuggestionMenu
-        items={[
-          { kind: 'tag', value: PLAIN, count: 3, isLeaf: true },
-          { kind: 'tag', value: TARGET, count: 12, isLeaf: true },
-        ]}
-        query=""
-        selectedIndex={1}
-        onSelect={noop}
+        {...suggestionMenuProps(
+          [
+            { kind: 'tag', value: PLAIN, count: 3, isLeaf: true },
+            { kind: 'tag', value: TARGET, count: 12, isLeaf: true },
+          ],
+          tagItemKey,
+          { active: 1 },
+        )}
       />,
     ),
   },
@@ -125,13 +132,14 @@ const PICKERS: PickerKind[] = [
     icons: false,
     open: shown(
       <TagSuggestionMenu
-        items={[
-          { kind: 'tag', value: PLAIN, count: 3, isLeaf: true },
-          { kind: 'create', value: TARGET },
-        ]}
-        query=""
-        selectedIndex={1}
-        onSelect={noop}
+        {...suggestionMenuProps(
+          [
+            { kind: 'tag', value: PLAIN, count: 3, isLeaf: true },
+            { kind: 'create', value: TARGET },
+          ],
+          tagItemKey,
+          { active: 1 },
+        )}
       />,
     ),
   },
@@ -143,14 +151,14 @@ const PICKERS: PickerKind[] = [
     icons: true,
     open: shown(
       <MentionSuggestionMenu
-        items={[
-          { kind: 'file', page: { documentPath: 'notes/plain-row.md', title: PLAIN } },
-          { kind: 'file', page: { documentPath: 'notes/target-row.md', title: TARGET } },
-        ]}
-        selectedIndex={1}
-        onSelect={noop}
-        loading={false}
-        error={false}
+        {...suggestionMenuProps(
+          [
+            { kind: 'file', page: { documentPath: 'notes/plain-row.md', title: PLAIN } },
+            { kind: 'file', page: { documentPath: 'notes/target-row.md', title: TARGET } },
+          ],
+          mentionItemKey,
+          { active: 1 },
+        )}
       />,
     ),
   },
@@ -158,8 +166,8 @@ const PICKERS: PickerKind[] = [
     name: 'comment composer mention row',
     plain: PLAIN,
     target: TARGET,
-    details: [],
-    icons: false,
+    details: ['Your agent'],
+    icons: true,
     open: async () => {
       renderWithI18n(
         <CommentMentionInput
@@ -189,14 +197,14 @@ const PICKERS: PickerKind[] = [
     icons: false,
     open: shown(
       <ComposerSlashMenu
-        items={[
-          { name: 'plain-row', description: 'Runs the plain command' },
-          { name: 'target-row', description: 'Runs the target command' },
-        ]}
-        query=""
-        selectedIndex={1}
-        onSelect={noop}
-        commandsKnown
+        {...suggestionMenuProps(
+          [
+            { name: 'plain-row', description: 'Runs the plain command' },
+            { name: 'target-row', description: 'Runs the target command' },
+          ],
+          ({ name }) => name,
+          { active: 1 },
+        )}
       />,
     ),
   },
@@ -208,23 +216,24 @@ const PICKERS: PickerKind[] = [
     icons: true,
     open: shown(
       <ComposerMentionMenu
-        items={[
-          {
-            documentPath: 'notes/plain-row.md',
-            title: PLAIN,
-            path: 'notes/plain-row.md',
-            kind: 'file',
-          },
-          {
-            documentPath: 'notes/target-row.md',
-            title: TARGET,
-            path: 'notes/target-row.md',
-            kind: 'file',
-          },
-        ]}
-        query=""
-        selectedIndex={1}
-        onSelect={noop}
+        {...suggestionMenuProps(
+          [
+            {
+              documentPath: 'notes/plain-row.md',
+              title: PLAIN,
+              path: 'notes/plain-row.md',
+              kind: 'file',
+            },
+            {
+              documentPath: 'notes/target-row.md',
+              title: TARGET,
+              path: 'notes/target-row.md',
+              kind: 'file',
+            },
+          ],
+          composerMentionItemKey,
+          { active: 1 },
+        )}
       />,
     ),
   },

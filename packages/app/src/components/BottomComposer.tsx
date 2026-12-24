@@ -47,7 +47,6 @@ import {
   SLASH_COMMANDS_OFF,
 } from '@/editor/composer-mention/composer-slash-command';
 import { documentScrollports, isPinnedToEnd } from '@/editor/document-scrollports';
-import type { SuggestionPopupLabel } from '@/editor/extensions/suggestion-floating-ui';
 import { isScrollRestoreSuppressed } from '@/editor/scroll-restore-coordination';
 import {
   lightRenderMarkdownPreview,
@@ -56,6 +55,7 @@ import {
   selectionSnapshotToCompose,
 } from '@/editor/selection-context';
 import type { EditorSurface } from '@/editor/selection-stats';
+import type { SuggestionPopupLabel } from '@/editor/suggestion-menu/suggestion-menu';
 import { useComposerAttachments } from '@/editor/use-composer-attachments';
 import { useConflictComposerPrefill } from '@/hooks/use-conflict-composer-prefill';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';

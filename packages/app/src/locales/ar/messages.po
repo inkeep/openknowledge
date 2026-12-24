@@ -3122,9 +3122,6 @@ msgstr "مرجع الأصل"
 msgid "Asset suggestions"
 msgstr "اقتراحات الأصول"
 
-msgid "Asset: {title}"
-msgstr "الأصل: {title}"
-
 msgid "Assets"
 msgstr "الأصول"
 
@@ -5070,6 +5067,9 @@ msgstr "تعذّر تحميل المستندات — اكتب @ مرة أخرى 
 msgid "Couldn't load document"
 msgstr "تعذّر تحميل المستند"
 
+msgid "Couldn't load every mention. Type @ again to retry."
+msgstr "تعذّر تحميل كل الإشارات. اكتب @ مرة أخرى لإعادة المحاولة."
+
 msgid "Couldn't load Global skills."
 msgstr "تعذر تحميل المهارات العامة."
 
@@ -5114,6 +5114,9 @@ msgstr "تعذّر تحميل صفحات المهارات. أعد المحاول
 
 msgid "Couldn't load skills."
 msgstr "تعذر تحميل المهارات."
+
+msgid "Couldn't load tags. Type # again to retry, or keep typing to create a tag."
+msgstr "تعذّر تحميل الوسوم. اكتب # مرة أخرى لإعادة المحاولة، أو تابع الكتابة لإنشاء وسم."
 
 msgid "Couldn't load the approved company domains."
 msgstr "تعذّر تحميل نطاقات الشركة المعتمدة."
@@ -5680,9 +5683,6 @@ msgstr "أنشئه مجددًا بهذه الكتابة"
 
 msgid "Create new brain"
 msgstr "إنشاء دماغ جديد"
-
-msgid "Create new tag #{tagValue}"
-msgstr "إنشاء وسم جديد #{tagValue}"
 
 msgid "Create new theme"
 msgstr "إنشاء سمة جديدة"
@@ -7806,9 +7806,6 @@ msgstr "عنوان 5"
 msgid "Heading 6"
 msgstr "عنوان 6"
 
-msgid "Heading H{level}: {text}"
-msgstr "العنوان H{level}: {text}"
-
 msgid "Heading levels"
 msgstr "مستويات العناوين"
 
@@ -9345,17 +9342,11 @@ msgstr "عضو"
 msgid "Members"
 msgstr "الأعضاء"
 
-msgid "Mention {0}"
-msgstr "اذكر {0}"
-
 msgid "Mention a page"
 msgstr "الإشارة إلى صفحة"
 
 msgid "Mention suggestions"
 msgstr "اقتراحات الإشارة"
-
-msgid "Mention your agent {agentName}"
-msgstr "اذكر وكيلك {agentName}"
 
 msgid "Menu bar only"
 msgstr "شريط القوائم فقط"
@@ -10420,11 +10411,11 @@ msgstr "لا تتوفر أي لغة للتدقيق الإملائي."
 msgid "No subscription"
 msgstr "لا يوجد اشتراك"
 
+msgid "No tags match \"{query}\". Continue typing to create one."
+msgstr "لا توجد وسوم تطابق «{query}». تابع الكتابة لإنشاء واحد."
+
 msgid "No tags match \"{tagListQuery}\"."
 msgstr "لا توجد وسوم تطابق «{tagListQuery}»."
-
-msgid "No tags match \"{trimmed}\". Continue typing to create one."
-msgstr "لا توجد وسوم تطابق «{trimmed}». تابع الكتابة لإنشاء واحد."
 
 msgid "No tags yet — author `#tagname` in any doc to populate the index."
 msgstr "لا توجد وسوم بعد — اكتب `#tagname` في أي مستند لملء الفهرس."
@@ -11644,6 +11635,9 @@ msgstr "الصفحة <0>*</0>"
 
 msgid "Page address"
 msgstr "عنوان الصفحة"
+
+msgid "Page content"
+msgstr "محتوى الصفحة"
 
 msgid "Page created"
 msgstr "تم إنشاء الصفحة"
@@ -15024,9 +15018,6 @@ msgstr "جدول"
 msgid "Tag"
 msgstr "وسم"
 
-msgid "Tag #{tagValue}, {uses}"
-msgstr "الوسم #{tagValue}، {uses}"
-
 msgid "Tag suggestions"
 msgstr "اقتراحات الوسوم"
 
@@ -17730,9 +17721,6 @@ msgstr "اكتب للعثور على المزيد."
 
 msgid "Type to search."
 msgstr "اكتب للبحث."
-
-msgid "Unable to load mentions"
-msgstr "تعذر تحميل الإشارات"
 
 msgid "Unable to load people"
 msgstr "تعذر تحميل الأشخاص"

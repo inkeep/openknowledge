@@ -12,6 +12,7 @@ import { I18nProvider } from '@lingui/react';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { render as renderComponent } from '@/test-utils/render-with-queries.test-helper';
@@ -518,12 +519,14 @@ describe('agent mentions', () => {
 
   test('in the Cloud desktop app, a reply can ask one of your agents, stored by its id', async () => {
     hostAgentsInTheCloudDesktopApp();
-    renderCard({ active: true });
+    const onSelect = vi.fn();
+    renderCard({ active: true, onSelect });
     const field = screen.getByRole('textbox', { name: 'Reply' });
 
     await replaceEditorText(field, '@Co');
-    fireEvent.click(await screen.findByRole('option', { name: 'Mention your agent Codex' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Codex.*Your agent/ }));
     expect(field.querySelector('[data-comment-agent]')?.textContent).toBe('Codex');
+    expect(onSelect, 'a pick is not a click on the card').not.toHaveBeenCalled();
     await replaceEditorText(field, 'Codex tighten this');
     fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
 
@@ -621,14 +624,11 @@ describe('agent mentions', () => {
     );
   });
 
-  async function offeredAgents(): Promise<string[]> {
+  async function offeredAgents(): Promise<HTMLElement[]> {
     const field = screen.getByRole('textbox', { name: 'Reply' });
     await replaceEditorText(field, '@');
-    await screen.findByRole('option', { name: 'Mention Plan (notes/plan.md)' });
-    return screen
-      .queryAllByRole('option')
-      .map((option) => option.getAttribute('aria-label') ?? '')
-      .filter((label) => label.startsWith('Mention your agent'));
+    await screen.findByRole('option', { name: /^Plan.*notes\/plan\.md/ });
+    return screen.queryAllByRole('option', { name: /Your agent$/ });
   }
 
   test('only your registry agents are offered, never a custom agent', async () => {
@@ -636,7 +636,9 @@ describe('agent mentions', () => {
     registerAgent({ source: 'custom', id: 'my-script', name: 'My script' });
     renderCard({ active: true, thread: thread({ visibility: 'shared' }) });
 
-    expect(await offeredAgents()).toEqual(['Mention your agent Codex']);
+    expect(await offeredAgents()).toEqual([
+      screen.getByRole('option', { name: /^Codex\s*Your agent$/ }),
+    ]);
   });
 
   test('the browser offers no agents', async () => {

@@ -17,6 +17,7 @@ import {
 import { Button } from '@/components/ui/base-button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/base-dialog';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
+import { brainMemberPage } from '@/lib/data/brain-member-page.test-helper';
 import { paintsOnTop } from '../../tests/foundation/paints-on-top.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -303,6 +304,8 @@ test.each([
 );
 
 test('in the Cloud desktop app, a new private comment can ask one of your agents', async () => {
+  vi.stubGlobal('fetch', async () => Response.json(brainMemberPage([])));
+  onTestFinished(() => vi.unstubAllGlobals());
   const { registerAgent, reloadRegisteredAgentsFromStorage } = await import(
     '@/lib/acp/registered-agents'
   );
@@ -352,7 +355,7 @@ test('in the Cloud desktop app, a new private comment can ask one of your agents
       fireEvent.input(field);
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    fireEvent.click(await screen.findByRole('option', { name: 'Mention your agent Codex' }));
+    fireEvent.click(await screen.findByRole('option', { name: /^Codex.*Your agent/ }));
     await enterComment('Codex tighten this');
     fireEvent.click(screen.getByRole('radio', { name: 'Only me' }));
     expect(field.querySelector('[data-comment-agent]')?.textContent).toBe('Codex');

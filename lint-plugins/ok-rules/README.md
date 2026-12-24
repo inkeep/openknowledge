@@ -231,25 +231,6 @@ Included: `packages/app/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-th
 
 Rule: [`lint-plugins/ok-rules/rules/no-themeless-pierre-diff.mjs`](rules/no-themeless-pierre-diff.mjs). Fixture: [`lint-plugins/ok-rules/__fixtures__/no-themeless-pierre-diff.fixture.tsx`](__fixtures__/no-themeless-pierre-diff.fixture.tsx). Test: [`lint-plugins/ok-rules/tests/no-themeless-pierre-diff.uncached.test.mjs`](tests/no-themeless-pierre-diff.uncached.test.mjs).
 
-### `no-split-suggestion-dispatch`
-
-One-transaction suggestion insertion ([PRECEDENTS.md #one-transaction-menu-insert](../../PRECEDENTS.md#one-transaction-menu-insertions)). Inside a `@tiptap/suggestion` `Suggestion({ ... })` config, a trigger-range delete dispatched on its own (separate from the content insert) opens a re-entrant-dispatch window: anything fired synchronously during the delete's own `updateState` (a plugin `appendTransaction`, a view/NodeView update, the y-prosemirror binding reacting to the delete) can remap the selection onto an adjacent `selectable: true` node, and the follow-up insert then silently REPLACES that node. The fix is one chain (`.deleteRange(range).insertContent(...).run()`) or an `applySlashCommandItem`-style boundary (`packages/app/src/editor/slash-command/apply-item.ts`) for items needing post-commit work.
-
-Detection patterns (scoped to `Suggestion($config)` call sites, so delete-only surfaces outside suggestion configs — e.g. a mention chip's remove button — never fire):
-- a chain whose `.run()` receiver is the `deleteRange(...)` call itself (`....deleteRange(range).run()` — a compliant atomic chain always continues past the delete before `.run()`)
-- `$editor.commands.deleteRange($range)` — the `commands.*` form dispatches immediately, always a standalone delete transaction
-
-**Unscoped** (workspace-wide, like `microcopy-ellipsis` — it carries no `RULE_SCOPES` entry and sits in `UNSCOPED_RULES`): the pattern self-scopes to `Suggestion(...)` calls, and a future suggestion surface in any package must be covered without a scope-table edit.
-
-The rule does NOT catch:
-- a split whose delete chain carries a non-content step after `deleteRange` and before `.run()` (e.g. `.deleteRange(r).focus().run()`) — the `.run()` receiver is then not the `deleteRange` call
-- a second dispatch made inside a delegated item body (`item.command(editor)` running its own `editor.chain().run()`) — lint can't see through delegation
-- raw `view.dispatch(tr.delete(...))` inside a Suggestion config — no occurrence today
-
-Runtime complement: `packages/app/src/editor/extensions/suggestion-atomicity.browser.test.tsx` + `slash-command-atomicity.browser.test.tsx` drive every registered suggestion surface through a real Enter and assert exactly one doc-changing transaction — they catch the delegated-dispatch shapes the lint can't.
-
-Rule: [`lint-plugins/ok-rules/rules/no-split-suggestion-dispatch.mjs`](rules/no-split-suggestion-dispatch.mjs). Fixture: [`lint-plugins/ok-rules/__fixtures__/no-split-suggestion-dispatch.fixture.tsx`](__fixtures__/no-split-suggestion-dispatch.fixture.tsx). Test: [`lint-plugins/ok-rules/tests/no-split-suggestion-dispatch.uncached.test.mjs`](tests/no-split-suggestion-dispatch.uncached.test.mjs).
-
 ### `no-app-core-barrel-import`
 
 OpenKnowledge app production source imports core through package subpaths, never through the bare `@inkeep/openknowledge-core` barrel. The barrel re-exports every core facility, so one bare import puts all of it into the editor's first-page module graph and into the graph each app test loads. Core exports one subpath per module the app uses (`@inkeep/openknowledge-core/<module>`, the module path relative to `packages/core/src` without its extension or a terminal `/index`, declared in [`packages/core/package.json`](../../packages/core/package.json) `exports`), and every entry builds into the same emitted runtime, so a subpath and the barrel hand out identical bindings. The fix for a diagnostic is to import each binding from the subpath of the module that exports it; `packages/core/src/index.ts` shows which module that is.

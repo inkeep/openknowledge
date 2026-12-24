@@ -2,20 +2,16 @@ import {
   INLINE_TAG_VALUE_PATTERN_SOURCE,
   INLINE_TAG_VALUE_RE,
 } from '@inkeep/openknowledge-core/markdown/tag-promotion';
-import type { Editor } from '@tiptap/core';
+import { t } from '@lingui/core/macro';
+import type { Editor, Range } from '@tiptap/core';
 import type { ResolvedPos } from '@tiptap/pm/model';
-import { PluginKey } from '@tiptap/pm/state';
-import { ReactRenderer } from '@tiptap/react';
-import Suggestion, { type SuggestionKeyDownProps, type SuggestionProps } from '@tiptap/suggestion';
+import { type Plugin, PluginKey } from '@tiptap/pm/state';
 import { hasLinkGraph } from '@/lib/brain-capabilities';
 import { listTags } from '@/lib/link-graph-client';
+import { MAX_SUGGESTIONS } from '../suggestion-menu/SuggestionList';
+import { suggestionMenu } from '../suggestion-menu/suggestion-menu';
 import { TagSuggestionMenu } from '../tag-suggestion/TagSuggestionMenu';
 import { suggestionAllow } from './suggestion-allow';
-import {
-  createSuggestionPopup,
-  destroySuggestionPopup,
-  type SuggestionPositionState,
-} from './suggestion-floating-ui';
 
 export const tagSuggestionKey = new PluginKey('tagSuggestion');
 
@@ -29,13 +25,34 @@ export type TagSuggestionItem =
   | { kind: 'tag'; value: string; count: number; isLeaf: boolean }
   | { kind: 'create'; value: string };
 
-const MAX_ITEMS = 8;
+export function tagItemKey(item: TagSuggestionItem): string {
+  return `${item.kind}:${item.value}`;
+}
 
 const TAG_TRIGGER_RE = new RegExp(`(^|[\\s￼])#(${INLINE_TAG_VALUE_PATTERN_SOURCE})?$`, 'u');
 
 export async function fetchTags(signal?: AbortSignal): Promise<TagSummaryEntry[]> {
   const { items } = await listTags(signal);
   return items;
+}
+
+interface LoadedTags {
+  readonly tags: readonly TagSummaryEntry[];
+  readonly notice?: string;
+}
+
+async function loadTags(signal: AbortSignal): Promise<LoadedTags> {
+  if (!hasLinkGraph()) return { tags: [] };
+  try {
+    return { tags: await fetchTags(signal) };
+  } catch (err) {
+    if (signal.aborted) return { tags: [] };
+    console.error('[tag-suggestion] Failed to fetch tags:', err);
+    return {
+      tags: [],
+      notice: t`Couldn't load tags. Type # again to retry, or keep typing to create a tag.`,
+    };
+  }
 }
 
 export function rankTagsByQuery(
@@ -60,8 +77,11 @@ export function buildTagSuggestionItems(
   tags: readonly TagSummaryEntry[],
   query: string,
 ): TagSuggestionItem[] {
-  const ranked = rankTagsByQuery(tags, query);
-  const items: TagSuggestionItem[] = ranked.slice(0, MAX_ITEMS).map((t) => ({
+  const ranked = rankTagsByQuery(
+    tags.filter(({ name }) => INLINE_TAG_VALUE_RE.test(name)),
+    query,
+  );
+  const items: TagSuggestionItem[] = ranked.slice(0, MAX_SUGGESTIONS).map((t) => ({
     kind: 'tag',
     value: t.name,
     count: t.count,
@@ -98,188 +118,39 @@ export function tagMatcher(config: {
   };
 }
 
-export function configureTagSuggestion(editor: Editor) {
-  const lifetime = new AbortController();
-  editor.on('destroy', () => lifetime.abort());
-  let cachedTags: TagSummaryEntry[] = [];
-  let tagsLoaded = false;
-  let tagsPromise: Promise<TagSummaryEntry[]> | null = null;
-  let fetchError: string | null = null;
+function insertTag(editor: Editor, range: Range, value: string): boolean {
+  return editor
+    .chain()
+    .focus()
+    .deleteRange(range)
+    .insertContent({ type: 'tag', attrs: { value } })
+    .insertContent(' ')
+    .run();
+}
 
-  return Suggestion<TagSuggestionItem>({
+export function configureTagSuggestion(editor: Editor): Plugin[] {
+  return suggestionMenu<TagSuggestionItem>({
     editor,
     pluginKey: tagSuggestionKey,
-    char: '#',
+    label: 'tag-suggestion',
+    insideEditorPane: true,
     allowedPrefixes: null,
-    findSuggestionMatch: tagMatcher,
+    match: tagMatcher,
     allow: suggestionAllow,
-
-    items: async ({ query }) => {
-      if (lifetime.signal.aborted) return [];
-      if (!hasLinkGraph()) {
-        fetchError = null;
-        return buildTagSuggestionItems([], query);
-      }
-      if (!tagsLoaded) {
-        tagsPromise ||= fetchTags(lifetime.signal);
-        try {
-          cachedTags = await tagsPromise;
-          fetchError = null;
-        } catch (err) {
-          if (lifetime.signal.aborted) return [];
-          console.error('[tag-suggestion] Failed to fetch tags:', err);
-          fetchError =
-            'Failed to load tags. Press Escape and type # again to retry, or continue typing to create a new tag.';
-          cachedTags = [];
-        } finally {
-          tagsLoaded = true;
-          tagsPromise = null;
-        }
-      }
-      return buildTagSuggestionItems(cachedTags, query);
-    },
-
-    command: ({ editor, range, props: item }) => {
-      try {
-        const value = item.value;
-        if (!value || !INLINE_TAG_VALUE_RE.test(value)) return;
-        editor
-          .chain()
-          .focus()
-          .deleteRange(range)
-          .insertContent({ type: 'tag', attrs: { value } })
-          .insertContent(' ')
-          .run();
-      } catch (err) {
-        console.error('[tag-suggestion] command failed', { item, range }, err);
-      }
-    },
-
-    render: () => {
-      let renderer: ReactRenderer<typeof TagSuggestionMenu> | null = null;
-      let currentProps: SuggestionProps<TagSuggestionItem> | null = null;
-      let selectedIndex = 0;
-      const posState: SuggestionPositionState = { popup: null, stopAutoUpdate: null };
-
-      let doPosition: (() => void) | null = null;
-      let reveal: (() => void) | null = null;
-
-      const onSelect = (item: TagSuggestionItem) => {
-        currentProps?.command(item);
-      };
-
-      const onHover = (index: number) => {
-        if (selectedIndex === index) return;
-        selectedIndex = index;
-        rerender(null);
-      };
-
-      function computeMenuProps(
-        props: SuggestionProps<TagSuggestionItem>,
-        loadingOverride: boolean | null,
-        onSelectCb: (item: TagSuggestionItem) => void,
-      ) {
-        const loading =
-          hasLinkGraph() && (loadingOverride !== null ? loadingOverride : !tagsLoaded);
-        return {
-          items: props.items,
-          query: props.query ?? '',
-          selectedIndex,
-          onSelect: onSelectCb,
-          onHover,
-          loading,
-          error: fetchError,
-        };
-      }
-
-      const rerender = (loadingOverride: boolean | null) => {
-        if (!renderer || !currentProps) return;
-        renderer.updateProps(computeMenuProps(currentProps, loadingOverride, onSelect));
-      };
-
+    menu: TagSuggestionMenu,
+    itemKey: tagItemKey,
+    open() {
+      const request = new AbortController();
+      const loading = loadTags(request.signal);
       return {
-        onBeforeStart(props: SuggestionProps<TagSuggestionItem>) {
-          currentProps = props;
-          selectedIndex = 0;
-
-          const result = createSuggestionPopup(() => currentProps, 'tag-suggestion', {
-            clipToEditorPane: true,
-          });
-          posState.popup = result.popup;
-          doPosition = result.doPosition;
-          reveal = result.reveal;
-
-          renderer = new ReactRenderer(TagSuggestionMenu, {
-            props: computeMenuProps(props, true, onSelect),
-            editor: props.editor,
-          });
-          result.popup.appendChild(renderer.element);
-          posState.stopAutoUpdate = result.startAutoUpdate();
+        async lookup(query) {
+          const { tags, notice } = await loading;
+          return { items: buildTagSuggestionItems(tags, query), notice };
         },
-
-        onStart(props: SuggestionProps<TagSuggestionItem>) {
-          currentProps = props;
-          selectedIndex = 0;
-          rerender(null);
-          reveal?.();
-        },
-
-        onUpdate(props: SuggestionProps<TagSuggestionItem>) {
-          currentProps = props;
-          selectedIndex = Math.min(selectedIndex, Math.max(0, props.items.length - 1));
-          rerender(null);
-          doPosition?.();
-        },
-
-        onKeyDown({ event }: SuggestionKeyDownProps) {
-          if (!currentProps) return false;
-          const items = currentProps.items;
-
-          if (event.key === 'ArrowDown') {
-            if (items.length === 0) return false;
-            selectedIndex = (selectedIndex + 1) % items.length;
-            rerender(null);
-            return true;
-          }
-          if (event.key === 'ArrowUp') {
-            if (items.length === 0) return false;
-            selectedIndex = (selectedIndex - 1 + items.length) % items.length;
-            rerender(null);
-            return true;
-          }
-          if (event.key === 'Enter' || event.key === 'Tab') {
-            const item = items[selectedIndex];
-            if (item) {
-              currentProps.command(item);
-              return true;
-            }
-            const trimmed = (currentProps.query ?? '').trim();
-            if (trimmed && INLINE_TAG_VALUE_RE.test(trimmed)) {
-              currentProps.command({ kind: 'create', value: trimmed });
-              return true;
-            }
-            return false;
-          }
-          if (event.key === 'Escape') {
-            return false;
-          }
-          return false;
-        },
-
-        onExit() {
-          destroySuggestionPopup(posState);
-          doPosition = null;
-          reveal = null;
-          renderer?.destroy();
-          renderer = null;
-          currentProps = null;
-          selectedIndex = 0;
-          cachedTags = [];
-          fetchError = null;
-          tagsLoaded = false;
-          tagsPromise = null;
-        },
+        close: () => request.abort(),
       };
     },
+    command: ({ range, props: { value } }) => insertTag(editor, range, value),
+    commitQuery: ({ range, query }) => query !== '' && insertTag(editor, range, query),
   });
 }

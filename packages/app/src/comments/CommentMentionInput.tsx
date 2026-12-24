@@ -1,29 +1,32 @@
-import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom';
 import type { CommentMention, CommentThread } from '@inkeep/openknowledge-core/comments-api';
 import { Trans, useLingui } from '@lingui/react/macro';
 import Placeholder from '@tiptap/extension-placeholder';
-import { type Editor, EditorContent, useEditor } from '@tiptap/react';
-import { FileText, Smile } from 'lucide-react';
 import {
-  type KeyboardEvent as ReactKeyboardEvent,
+  type Editor,
+  EditorContent,
+  type JSONContent,
+  useEditor,
+  useEditorState,
+} from '@tiptap/react';
+import { Smile } from 'lucide-react';
+import {
   type ReactNode,
   type Ref,
   type RefObject,
   useEffect,
   useId,
   useImperativeHandle,
-  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { RegisteredAgentIcon } from '@/components/acp/RegisteredAgentIcon';
 import { FrimousseEmojiPicker } from '@/components/emoji-picker';
 import { focusComposerInputOnCardPointer } from '@/components/focus-composer-on-card-pointer';
 import { Button } from '@/components/ui/base-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
-import { LIST_ITEM_HIGHLIGHT_CLASSES } from '@/components/ui/list-item-states';
 import { insertEmojiAtCaret } from '@/editor/components/EmojiInsertPopover';
+import { SuggestionCompositionEnd } from '@/editor/extensions/suggestion-ime';
+import { ARRIVED_WHOLE_META } from '@/editor/suggestion-menu/suggestion-trigger';
 import { readResource, useResourceQuery } from '@/lib/data/resource';
 import {
   currentMentionPeople,
@@ -32,22 +35,19 @@ import {
   useCurrentMentionPeople,
   workspaceMentionIds,
 } from '@/lib/data/resources/mention-people';
-import { hasDistinctPersonDetail } from '@/lib/person-detail';
 import { cn } from '@/lib/utils';
-import type { PageItem } from '../editor/extensions/wiki-link-suggestion';
-import {
-  currentMentionScope,
-  filterMentionSuggestions,
-  getCachedMentionPages,
-  loadMentionPages,
-  type MentionSuggestion,
-} from '../editor/mentions/mention-discovery';
-import { subscribePageListCache } from '../editor/page-list-cache';
 import { commentAudience } from './comment-audience';
 import {
   commentContentFromClipboardHtml,
   commentContentFromPlainText,
 } from './comment-clipboard-paste';
+import {
+  CommentMentionMenu,
+  isCommentMentionMenuOpen,
+  markMentionsPlaced,
+  setCommentMentionScope,
+  takeMentionsPlaced,
+} from './comment-mention-menu';
 import {
   CommentAgentMark,
   CommentFileMark,
@@ -59,15 +59,7 @@ import {
 } from './comment-rich-text';
 import type { MentionableAgent } from './use-mentionable-agents';
 
-type CommentSuggestion = MentionSuggestion | { kind: 'agent'; agent: MentionableAgent };
-
 const NO_AGENTS: readonly MentionableAgent[] = [];
-
-function suggestionKey(suggestion: CommentSuggestion): string {
-  if (suggestion.kind === 'agent') return `agent:${suggestion.agent.id}`;
-  if (suggestion.kind === 'person') return `person:${suggestion.candidate.userId}`;
-  return `file:${suggestion.page.documentPath}`;
-}
 
 interface MentionDraft {
   readonly body: string;
@@ -93,26 +85,6 @@ function inputHandle(editor: Editor | null): CommentMentionInputHandle {
 type CommentMentionInputLayout =
   | { variant?: 'standalone' | 'bare'; actions?: never }
   | { variant: 'reply'; actions: ReactNode };
-
-const MENTION_POPUP_GAP_PX = 4;
-
-interface MentionQuery {
-  readonly start: number;
-  readonly end: number;
-  readonly query: string;
-}
-
-function queryAt(body: string, caret: number): MentionQuery | null {
-  const before = body.slice(0, caret);
-  const match = /(?:^|\s)@([\p{L}\p{N}._/-]*)$/u.exec(before);
-  if (!match) return null;
-  const start = caret - match[1].length - 1;
-  return { start, end: caret, query: match[1].toLocaleLowerCase() };
-}
-
-function documentPages(items: readonly PageItem[]): PageItem[] {
-  return items.filter((item) => item.kind === undefined || item.kind === 'page');
-}
 
 function commentMentionNames() {
   const candidates = knownMentionCandidates(
@@ -272,34 +244,17 @@ export function CommentMentionInput({
   focusOnMount?: 'start' | 'end';
   minHeight?: number;
 }) {
-  const { t } = useLingui();
   const allowMentions = audience === 'shared';
-  const mentionAgentLabel = (agentName: string) => t`Mention your agent ${agentName}`;
   const latestDraft = useRef<MentionDraft>({ body: value, mentions });
   const onChangeRef = useRef(onChange);
   const onSubmitRef = useRef(onSubmit);
   const onAltEnterRef = useRef(onAltEnter);
   const onEscapeRef = useRef(onEscape);
-  const choosing = useRef(false);
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
-  const queryRef = useRef<MentionQuery | null>(null);
-  const matchesRef = useRef<CommentSuggestion[]>([]);
-  const selectedRef = useRef(0);
-  const chooseRef = useRef<(suggestion: CommentSuggestion) => void>(() => {});
-  const updateQueryRef = useRef<(editor: NonNullable<ReturnType<typeof useEditor>>) => void>(
-    () => {},
-  );
   const people = useResourceQuery(useCurrentMentionPeople(), { enabled: allowMentions });
-  const needsWorkspace = allowMentions && needsWorkspaceCandidates(people.data);
-  const workspace = useResourceQuery(workspaceMentionIds, { enabled: needsWorkspace });
-  const listId = useId();
-  const scope = currentMentionScope();
-  const [files, setFiles] = useState<readonly PageItem[] | null>(null);
-  const [query, setQuery] = useState<MentionQuery | null>(null);
-  const [popup, setPopup] = useState<HTMLDivElement | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const [privateHint, setPrivateHint] = useState(false);
-  const [selected, setSelected] = useState(0);
+  useResourceQuery(workspaceMentionIds, {
+    enabled: allowMentions && needsWorkspaceCandidates(people.data),
+  });
   const portalSlotRef = useRef<HTMLDivElement | null>(null);
   const [portalTarget, setPortalTarget] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -324,6 +279,8 @@ export function CommentMentionInput({
       CommentFileMark,
       CommentPersonMark,
       CommentAgentMark,
+      CommentMentionMenu,
+      SuggestionCompositionEnd,
     ],
     content: contentFromCommentDraft({ body: value, mentions }),
     editable: !disabled,
@@ -353,26 +310,11 @@ export function CommentMentionInput({
           return true;
         }
         if (event.key === 'Escape') {
-          if (queryRef.current !== null) setQuery(null);
-          else onEscapeRef.current?.();
+          if (isCommentMentionMenuOpen(view.state)) return false;
+          onEscapeRef.current?.();
           return true;
         }
-        if (queryRef.current !== null && matchesRef.current.length > 0) {
-          if (event.key === 'ArrowDown') {
-            setSelected((current) => (current + 1) % matchesRef.current.length);
-            return true;
-          }
-          if (event.key === 'ArrowUp') {
-            setSelected(
-              (current) => (current - 1 + matchesRef.current.length) % matchesRef.current.length,
-            );
-            return true;
-          }
-          if (event.key === 'Enter' && !event.shiftKey) {
-            chooseRef.current(matchesRef.current[selectedRef.current] ?? matchesRef.current[0]);
-            return true;
-          }
-        }
+        if (view.dom.hasAttribute('aria-activedescendant')) return false;
         if (event.key === 'Enter' && !event.shiftKey) {
           const { $from } = view.state.selection;
           for (let depth = $from.depth; depth > 0; depth -= 1) {
@@ -385,21 +327,23 @@ export function CommentMentionInput({
         return false;
       },
       handlePaste: (_, event) => {
+        const paste = (content: JSONContent | JSONContent[]) =>
+          editorRef.current?.chain().setMeta(ARRIVED_WHOLE_META, true).insertContent(content).run();
         const names = allowMentions ? commentMentionNames() : null;
         const rich =
           commentContentFromClipboardHtml(event.clipboardData?.getData('text/html') ?? '', names) ??
           commentContentFromPlainText(event.clipboardData?.getData('text/plain') ?? '', names);
         if (rich) {
           event.preventDefault();
-          choosing.current = true;
-          editorRef.current?.commands.insertContent(rich);
+          if (editorRef.current) markMentionsPlaced(editorRef.current);
+          paste(rich);
           return true;
         }
         const pasted = event.clipboardData?.getData('text/plain');
         if (pasted === undefined) return false;
         event.preventDefault();
         if (/^[ \t]+$/.test(pasted)) {
-          editorRef.current?.commands.insertContent({ type: 'text', text: pasted });
+          paste({ type: 'text', text: pasted });
           return true;
         }
         const pastedContent = contentFromCommentDraft({ body: pasted, mentions: [] });
@@ -423,8 +367,8 @@ export function CommentMentionInput({
               if (before) inline.unshift({ type: 'text', text: before });
               if (after) inline.push({ type: 'text', text: after });
             }
-            editorRef.current?.commands.insertContent(inline);
-          } else editorRef.current?.commands.insertContent(blocks);
+            paste(inline);
+          } else paste(blocks);
         }
         return true;
       },
@@ -432,8 +376,9 @@ export function CommentMentionInput({
     onUpdate: ({ editor: updated }) => {
       const next = commentDraftFromEditor(updated);
       const previous = latestDraft.current;
-      const rebased = choosing.current ? next.mentions : retainUneditedMentions(previous, next);
-      choosing.current = false;
+      const rebased = takeMentionsPlaced(updated)
+        ? next.mentions
+        : retainUneditedMentions(previous, next);
       if (
         next.body === previous.body &&
         JSON.stringify(rebased) === JSON.stringify(previous.mentions)
@@ -448,10 +393,6 @@ export function CommentMentionInput({
       }
       latestDraft.current = { body: next.body, mentions: rebased };
       onChangeRef.current(latestDraft.current);
-      updateQueryRef.current(updated);
-    },
-    onSelectionUpdate: ({ editor: updated }) => {
-      updateQueryRef.current(updated);
     },
   });
   useEffect(() => {
@@ -460,41 +401,14 @@ export function CommentMentionInput({
 
   useImperativeHandle(inputRef, () => inputHandle(editor), [editor]);
 
-  const anchorStart = query?.start;
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    if (!editor || !popup || !root || anchorStart === undefined) return;
-    const { view } = editor;
-    const { node } = view.domAtPos(anchorStart);
-    const reference = {
-      getBoundingClientRect: () => {
-        try {
-          const at = view.coordsAtPos(anchorStart);
-          return new DOMRect(at.left, at.top, at.right - at.left, at.bottom - at.top);
-        } catch {
-          return new DOMRect();
-        }
-      },
-      contextElement: node instanceof Element ? node : (node.parentElement ?? view.dom),
-    };
-    const update = () => {
-      void computePosition(reference, popup, {
-        placement: 'bottom-start',
-        strategy: 'absolute',
-        middleware: [offset(MENTION_POPUP_GAP_PX), flip(), shift({ boundary: root })],
-      }).then(({ x, y }) => {
-        if (!popup.isConnected) return;
-        popup.style.left = `${x}px`;
-        popup.style.top = `${y}px`;
-      });
-    };
-    return autoUpdate(reference, popup, update);
-  }, [editor, popup, anchorStart]);
-
   useEffect(() => {
-    if (query === null) return;
-    popup?.querySelectorAll('[role="option"]').item(selected)?.scrollIntoView({ block: 'nearest' });
-  }, [popup, query, selected]);
+    if (editor) setCommentMentionScope(editor, { audience, agents });
+  }, [agents, audience, editor]);
+
+  const mentioning = useEditorState({
+    editor,
+    selector: ({ editor: current }) => current !== null && isCommentMentionMenuOpen(current.state),
+  });
 
   useEffect(() => {
     if (!editor) return;
@@ -513,242 +427,10 @@ export function CommentMentionInput({
     editor.commands.focus(focusOnMount);
   }, [editor, focusOnMount]);
 
-  const choosingMention = query !== null;
-  useEffect(() => {
-    setFiles(null);
-    if (!choosingMention) return;
-    let active = true;
-    const unsubscribe = subscribePageListCache(() => {
-      const cached = getCachedMentionPages();
-      if (active && cached !== null) setFiles(documentPages(cached));
-    });
-    if (getCachedMentionPages() === null)
-      void loadMentionPages().then(
-        (items) => {
-          if (active && scope === currentMentionScope() && getCachedMentionPages() === null)
-            setFiles(documentPages(items));
-        },
-        () => {
-          if (active && getCachedMentionPages() === null) setFiles([]);
-        },
-      );
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, [choosingMention, scope]);
-
-  const matches: CommentSuggestion[] =
-    query === null
-      ? []
-      : [
-          ...agents
-            .filter((agent) =>
-              `${agent.name} ${agent.id}`.toLocaleLowerCase().includes(query.query),
-            )
-            .map((agent): CommentSuggestion => ({ kind: 'agent', agent })),
-          ...filterMentionSuggestions(
-            files === null ? [] : [...files],
-            allowMentions ? knownMentionCandidates(people.data, workspace.data) : [],
-            query.query,
-          ),
-        ];
-  const failedQuery = people.isError
-    ? people
-    : needsWorkspace && workspace.isError
-      ? workspace
-      : null;
-  const peopleNotice =
-    allowMentions &&
-    (failedQuery !== null || people.isLoading || (needsWorkspace && workspace.isLoading));
-  useEffect(() => {
-    queryRef.current = query;
-    matchesRef.current = matches;
-    selectedRef.current = selected;
-  }, [matches, query, selected]);
-
-  useEffect(() => {
-    const dom = editor?.view.dom;
-    if (!dom) return;
-    if (query !== null && matches.length > 0) {
-      dom.setAttribute('aria-controls', listId);
-      dom.setAttribute(
-        'aria-activedescendant',
-        `${listId}-${Math.min(selected, matches.length - 1)}`,
-      );
-    } else {
-      dom.removeAttribute('aria-controls');
-      dom.removeAttribute('aria-activedescendant');
-    }
-  }, [editor, listId, matches.length, query, selected]);
-
-  const updateQuery = (current: NonNullable<ReturnType<typeof useEditor>>) => {
-    const { $from, empty } = current.state.selection;
-    const literal = current.isActive('code') || current.isActive('codeBlock');
-    const text = $from.parent.textBetween(0, $from.parentOffset, '\n', '\n');
-    const local = empty && !literal ? queryAt(text, text.length) : null;
-    const atQuery = local ? { ...local, start: $from.start() + local.start, end: $from.pos } : null;
-    setPrivateHint(audience === 'private' && atQuery !== null);
-    const insideMention = $from.marks().some((mark) => mark.type.name.startsWith('comment'));
-    setQuery(!insideMention ? atQuery : null);
-    setSelected(0);
-  };
-
-  const choose = (suggestion: CommentSuggestion) => {
-    if (query === null || !editor) return;
-    const label =
-      suggestion.kind === 'agent'
-        ? suggestion.agent.name
-        : suggestion.kind === 'person'
-          ? suggestion.candidate.displayName
-          : suggestion.page.title;
-    choosing.current = true;
-    editor
-      .chain()
-      .focus()
-      .insertContentAt(
-        { from: query.start, to: query.end },
-        {
-          type: 'text',
-          text: label,
-          marks: [
-            ...editor.state.selection.$from
-              .marks()
-              .filter((mark) => !mark.type.name.startsWith('comment'))
-              .map((mark) => mark.toJSON()),
-            suggestion.kind === 'agent'
-              ? { type: 'commentAgent', attrs: { agentId: suggestion.agent.id } }
-              : suggestion.kind === 'person'
-                ? { type: 'commentPerson', attrs: { userId: suggestion.candidate.userId } }
-                : { type: 'commentFile', attrs: { target: suggestion.page.documentPath } },
-          ],
-        },
-      )
-      .run();
-    setQuery(null);
-  };
-  useEffect(() => {
-    updateQueryRef.current = updateQuery;
-    chooseRef.current = choose;
-  });
-
-  useEffect(() => {
-    if (audience !== 'shared' && editor) updateQueryRef.current(editor);
-    else setPrivateHint(false);
-  }, [audience, editor]);
-
-  const closeSuggestionsOnEscape = (event: ReactKeyboardEvent): void => {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    setQuery(null);
-    editor?.commands.focus();
-  };
-
   const field = (
     <>
       <div ref={portalSlotRef} className="min-w-0" />
       {portalTarget && createPortal(<EditorContent editor={editor} />, portalTarget)}
-      {query !== null && (matches.length > 0 || peopleNotice) && (
-        <div
-          ref={setPopup}
-          data-comment-mention-popup=""
-          className="absolute z-[70] w-72 max-w-full rounded-md border bg-popover p-1 shadow-md"
-        >
-          {peopleNotice && (
-            <div className="flex items-center justify-between gap-2 px-2 py-1">
-              <p role="status" className="text-xs text-muted-foreground">
-                {failedQuery ? t`Unable to load mentions` : t`Loading...`}
-              </p>
-              {failedQuery && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onPointerDown={(event) => event.preventDefault()}
-                  onKeyDown={closeSuggestionsOnEscape}
-                  onClick={() => void failedQuery.refetch()}
-                >
-                  {t`Retry`}
-                </Button>
-              )}
-            </div>
-          )}
-          {matches.length > 0 && (
-            <div
-              id={listId}
-              role="listbox"
-              aria-label={ariaLabel}
-              className="subtle-scrollbar max-h-52 overflow-auto overscroll-contain"
-              onKeyDown={closeSuggestionsOnEscape}
-            >
-              {matches.map((suggestion, index) => (
-                <Button
-                  key={suggestionKey(suggestion)}
-                  id={`${listId}-${index}`}
-                  role="option"
-                  aria-selected={index === selected}
-                  data-selected={index === selected}
-                  type="button"
-                  variant={index === selected ? 'secondary' : 'ghost'}
-                  size="sm"
-                  className={cn(
-                    'h-auto w-full justify-start px-2 py-1 text-start',
-                    LIST_ITEM_HIGHLIGHT_CLASSES,
-                  )}
-                  aria-label={
-                    suggestion.kind === 'agent'
-                      ? mentionAgentLabel(suggestion.agent.name)
-                      : suggestion.kind === 'person'
-                        ? t`Mention ${suggestion.candidate.displayName}`
-                        : t`Mention ${`${suggestion.page.title} (${suggestion.page.documentPath})`}`
-                  }
-                  onPointerDown={(event) => event.preventDefault()}
-                  onClick={() => choose(suggestion)}
-                >
-                  {suggestion.kind === 'file' && (
-                    <FileText className="me-2 size-3.5 shrink-0" aria-hidden="true" />
-                  )}
-                  {suggestion.kind === 'agent' && (
-                    <RegisteredAgentIcon
-                      agentId={suggestion.agent.id}
-                      iconUrl={suggestion.agent.iconUrl}
-                      className="me-2 size-3.5 shrink-0"
-                    />
-                  )}
-                  <span className="min-w-0 flex-1 truncate">
-                    <span className="block truncate">
-                      {suggestion.kind === 'agent'
-                        ? suggestion.agent.name
-                        : suggestion.kind === 'person'
-                          ? suggestion.candidate.displayName
-                          : suggestion.page.title}
-                    </span>
-                    {suggestion.kind === 'agent' && (
-                      <span className="block truncate text-xs text-muted-foreground">
-                        <Trans>Your agent</Trans>
-                      </span>
-                    )}
-                    {suggestion.kind === 'person' &&
-                      hasDistinctPersonDetail(
-                        suggestion.candidate.displayName,
-                        suggestion.candidate.email,
-                      ) && (
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {suggestion.candidate.email}
-                        </span>
-                      )}
-                    {suggestion.kind === 'file' && (
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {suggestion.page.documentPath}
-                      </span>
-                    )}
-                  </span>
-                </Button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
       {variant === 'reply' && (
         <div className="flex items-center justify-end gap-0.5 px-1 pb-1">{actions}</div>
       )}
@@ -757,22 +439,10 @@ export function CommentMentionInput({
 
   return (
     <div // oxlint-disable-line jsx-a11y/no-static-element-interactions -- pointer clicks only delegate focus to the comment's editable; keyboard users focus it directly with Tab.
-      ref={rootRef}
       data-comment-composer=""
-      onBlur={(event) => {
-        const next = event.relatedTarget;
-        if (!(next instanceof Node) || popup?.contains(next) || editor?.view.dom.contains(next))
-          return;
-        setQuery(null);
-      }}
-      onMouseDown={(event) => {
-        const target = event.target instanceof Element ? event.target : null;
-        if (target?.closest('[data-comment-mention-popup]')) {
-          if (!target.closest('[role="listbox"]')) event.preventDefault();
-          return;
-        }
-        focusComposerInputOnCardPointer(event, { current: inputHandle(editor) });
-      }}
+      onMouseDown={(event) =>
+        focusComposerInputOnCardPointer(event, { current: inputHandle(editor) })
+      }
       className={cn(
         'relative min-w-0',
         variant === 'reply' &&
@@ -786,7 +456,7 @@ export function CommentMentionInput({
           {field}
         </div>
       )}
-      {privateHint && commentAudience().canChoose && (
+      {audience === 'private' && mentioning && commentAudience().canChoose && (
         <p
           role="status"
           className={cn(

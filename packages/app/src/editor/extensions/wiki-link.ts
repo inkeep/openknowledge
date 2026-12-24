@@ -435,6 +435,6 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
   },
 
   addProseMirrorPlugins() {
-    return [configureWikiLinkSuggestion(this.editor)];
+    return configureWikiLinkSuggestion(this.editor);
   },
 });

@@ -2,7 +2,8 @@ import { screen, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
-import type { WikiLinkSuggestionItem } from '../extensions/wiki-link-suggestion';
+import { type WikiLinkSuggestionItem, wikiLinkItemKey } from '../extensions/wiki-link-suggestion';
+import { suggestionMenuProps } from '../suggestion-menu/suggestion-menu-props.test-helper';
 import { WikiLinkSuggestionMenu } from './WikiLinkSuggestionMenu';
 
 withAppStylesheet();
@@ -24,14 +25,9 @@ const ANCHOR: WikiLinkSuggestionItem = {
   slug: 'a-heading',
 };
 
-function renderMenu(items: WikiLinkSuggestionItem[], selectedIndex = 0) {
+function renderMenu(items: WikiLinkSuggestionItem[], active = 0) {
   return renderWithI18n(
-    <WikiLinkSuggestionMenu
-      items={items}
-      query=""
-      selectedIndex={selectedIndex}
-      onSelect={() => {}}
-    />,
+    <WikiLinkSuggestionMenu {...suggestionMenuProps(items, wikiLinkItemKey, { active })} />,
   );
 }
 
@@ -91,20 +87,18 @@ describe('WikiLinkSuggestionMenu — same-stem pages', () => {
     expect(within(second as HTMLElement).getByText('plan.mdx', { exact: true })).toBeVisible();
   });
 
-  test('selecting one of them announces its file name', () => {
+  test('the option a screen reader reads names its file', () => {
     renderMenu([PLAN_MD, PLAN_MDX], 1);
-    const live = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
-    expect(live?.textContent).toBe('plan.mdx');
+    expect(screen.getByRole('option', { selected: true })).toHaveAccessibleName(/plan\.mdx/);
   });
 });
 
 describe('WikiLinkSuggestionMenu — existing behavior preserved', () => {
-  test('the selected option is aria-selected and data-selected', () => {
+  test('the active option is the selected one', () => {
     renderMenu([PAGE, ASSET], 1);
     const options = screen.getAllByRole('option');
     expect(options[0]?.getAttribute('aria-selected')).toBe('false');
     expect(options[1]?.getAttribute('aria-selected')).toBe('true');
-    expect(options[1]?.getAttribute('data-selected')).toBe('true');
   });
 
   test('non-anchor rows render an icon glyph', () => {
@@ -122,9 +116,7 @@ describe('WikiLinkSuggestionMenu — existing behavior preserved', () => {
   });
 
   test('the empty state surfaces the no-pages copy', () => {
-    renderWithI18n(
-      <WikiLinkSuggestionMenu items={[]} query="" selectedIndex={0} onSelect={() => {}} />,
-    );
+    renderMenu([]);
     expect(screen.getByText('No pages found')).toBeDefined();
   });
 });

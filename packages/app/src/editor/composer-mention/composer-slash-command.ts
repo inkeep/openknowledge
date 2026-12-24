@@ -1,23 +1,16 @@
+import { t } from '@lingui/core/macro';
 import { type Editor, Extension, mergeAttributes, Node } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { PluginKey, Plugin as PmPlugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { ReactRenderer } from '@tiptap/react';
-import Suggestion, { type SuggestionKeyDownProps, type SuggestionProps } from '@tiptap/suggestion';
 import { getEditorView } from '@/editor/utils/get-editor-view';
-import {
-  clearSuggestionSelectableCount,
-  createSuggestionPopup,
-  destroySuggestionPopup,
-  type SuggestionPositionState,
-  setSuggestionSelectableCount,
-} from '../extensions/suggestion-floating-ui';
 import {
   allowOutsideComposition,
   createTriggerMatcher,
   IDEOGRAPHIC_SPACE,
   SLASH_TRIGGER_CHARS,
 } from '../extensions/suggestion-ime';
+import { suggestionMenu } from '../suggestion-menu/suggestion-menu';
 import { ComposerSlashMenu } from './ComposerSlashMenu';
 
 export interface SlashCommandItem {
@@ -295,20 +288,23 @@ export const ComposerSlashCommand = Extension.create<SlashCommandOptions, SlashC
       },
     });
 
-    const suggestion = Suggestion<SlashCommandItem>({
+    const menu = suggestionMenu<SlashCommandItem>({
       editor: this.editor,
       pluginKey: composerSlashSuggestionKey,
-      char: '/',
+      label: 'composer-slash',
       allowedPrefixes: [...SLASH_TRIGGER_PREFIXES],
-      findSuggestionMatch: createTriggerMatcher(SLASH_TRIGGER_CHARS),
+      match: createTriggerMatcher(SLASH_TRIGGER_CHARS),
       allow: (props) => storage.commands !== SLASH_COMMANDS_OFF && allowOutsideComposition(props),
-
-      items: ({ query }) => {
-        const commands = liveCommands();
-        if (commands === null || commands.length === 0) return [];
-        return filterSlashCommands(commands, query);
-      },
-
+      menu: ComposerSlashMenu,
+      itemKey: ({ name }) => name,
+      open: () => ({
+        lookup(query) {
+          const commands = liveCommands();
+          return commands === null
+            ? { items: [], notice: t`This agent hasn't announced its commands yet` }
+            : { items: filterSlashCommands(commands, query) };
+        },
+      }),
       command: ({ editor, range, props: item }) => {
         const $to = editor.state.doc.resolve(range.to);
         const following = editor.state.doc.textBetween(range.to, $to.end());
@@ -340,109 +336,8 @@ export const ComposerSlashCommand = Extension.create<SlashCommandOptions, SlashC
           console.error('[composer-slash-command] insert failed', { item, range }, err);
         }
       },
-
-      render: () => {
-        let renderer: ReactRenderer<typeof ComposerSlashMenu> | null = null;
-        let currentProps: SuggestionProps<SlashCommandItem> | null = null;
-        let selectedIndex = 0;
-        const posState: SuggestionPositionState = { popup: null, stopAutoUpdate: null };
-        let doPosition: (() => void) | null = null;
-        let publishedView: object | null = null;
-
-        const onSelect = (item: SlashCommandItem) => {
-          currentProps?.command(item);
-        };
-
-        const publishSelectableCount = (props: SuggestionProps<SlashCommandItem>) => {
-          publishedView = props.editor.view;
-          setSuggestionSelectableCount(publishedView, (props.items ?? []).length);
-        };
-
-        const computeMenuProps = (props: SuggestionProps<SlashCommandItem>) => ({
-          items: props.items ?? [],
-          query: props.query ?? '',
-          selectedIndex,
-          onSelect,
-          commandsKnown: liveCommands() !== null,
-        });
-
-        const rerender = () => {
-          if (!renderer || !currentProps) return;
-          renderer.updateProps(computeMenuProps(currentProps));
-        };
-
-        return {
-          onBeforeStart(props: SuggestionProps<SlashCommandItem>) {
-            currentProps = props;
-            selectedIndex = 0;
-            publishSelectableCount(props);
-            const result = createSuggestionPopup(() => currentProps, 'composer-slash');
-            posState.popup = result.popup;
-            doPosition = result.doPosition;
-            renderer = new ReactRenderer(ComposerSlashMenu, {
-              props: computeMenuProps(props),
-              editor: props.editor,
-            });
-            result.popup.appendChild(renderer.element);
-            posState.stopAutoUpdate = result.startAutoUpdate();
-            result.reveal();
-          },
-
-          onStart(props: SuggestionProps<SlashCommandItem>) {
-            currentProps = props;
-            selectedIndex = 0;
-            publishSelectableCount(props);
-            rerender();
-          },
-
-          onUpdate(props: SuggestionProps<SlashCommandItem>) {
-            currentProps = props;
-            selectedIndex = Math.min(selectedIndex, Math.max(0, props.items.length - 1));
-            publishSelectableCount(props);
-            rerender();
-            doPosition?.();
-          },
-
-          onKeyDown({ event }: SuggestionKeyDownProps) {
-            if (!currentProps) return false;
-            const items = currentProps.items;
-            if (event.key === 'ArrowDown') {
-              if (items.length === 0) return false;
-              selectedIndex = (selectedIndex + 1) % items.length;
-              rerender();
-              return true;
-            }
-            if (event.key === 'ArrowUp') {
-              if (items.length === 0) return false;
-              selectedIndex = (selectedIndex - 1 + items.length) % items.length;
-              rerender();
-              return true;
-            }
-            if (event.key === 'Enter' || event.key === 'Tab') {
-              const item = items[selectedIndex];
-              if (!item) return false;
-              currentProps.command(item);
-              return true;
-            }
-            return false;
-          },
-
-          onExit() {
-            destroySuggestionPopup(posState);
-            doPosition = null;
-            renderer?.destroy();
-            renderer = null;
-            currentProps = null;
-            selectedIndex = 0;
-            if (publishedView !== null) {
-              clearSuggestionSelectableCount(publishedView);
-              publishedView = null;
-            }
-          },
-        };
-      },
     });
 
-    return [tokenPlugin, suggestion];
+    return [tokenPlugin, ...menu];
   },
 });

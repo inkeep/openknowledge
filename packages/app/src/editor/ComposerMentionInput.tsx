@@ -30,7 +30,6 @@ import {
   type SlashTokenHint,
   setSlashCommands,
 } from '@/editor/composer-mention/composer-slash-command';
-import { suggestionHasSelectableItem } from '@/editor/extensions/suggestion-floating-ui';
 import { collectAllFiles } from '@/lib/acp/image-attachment';
 import { cn } from '@/lib/utils';
 
@@ -179,10 +178,7 @@ export function ComposerMentionInput({
           return true;
         }
         if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !view.composing) {
-          const suggestionActive =
-            composerMentionSuggestionKey.getState(view.state)?.active ||
-            composerSlashSuggestionKey.getState(view.state)?.active;
-          if (suggestionActive && suggestionHasSelectableItem(view)) return false;
+          if (view.dom.hasAttribute('aria-activedescendant')) return false;
           onSubmitRef.current();
           return true;
         }

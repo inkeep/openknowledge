@@ -1,7 +1,8 @@
 import { screen, within } from '@testing-library/react';
 import { FileText, Sparkles } from 'lucide-react';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { suggestionMenuProps } from '../suggestion-menu/suggestion-menu-props.test-helper';
 import { getComponentItems } from './component-items';
 import type { SlashCommandItem } from './items';
 import { SlashCommandMenu } from './SlashCommandMenu';
@@ -19,10 +20,7 @@ function item(overrides: Partial<SlashCommandItem> & { name: string }): SlashCom
 function show(items: SlashCommandItem[]) {
   renderWithI18n(
     <SlashCommandMenu
-      items={items}
-      selectedIndex={0}
-      onSelect={vi.fn()}
-      onHoverIndex={vi.fn()}
+      {...suggestionMenuProps(items, ({ name }) => name)}
       categoryLabels={{ skills: 'Skills', components: 'Components', basic: 'Basic blocks' }}
     />,
   );
@@ -67,11 +65,20 @@ describe('SlashCommandMenu second line', () => {
     expect(rows).toEqual(labels);
   });
 
-  test('the blurb on screen is the blurb announced', () => {
-    show([item({ name: 'bug-triage', description: 'Triage an Open Knowledge ticket.' })]);
+  test('the highlighted item is described by the sentence under its preview', () => {
+    show([
+      item({
+        name: 'Table',
+        category: 'basic',
+        preview: { description: 'Rows and columns.', render: () => null },
+      }),
+      item({ name: 'Quote', category: 'basic' }),
+    ]);
 
-    const live = document.querySelector('[aria-live="polite"]');
-    expect(live?.textContent).toBe('bug-triage. Triage an Open Knowledge ticket.');
+    expect(screen.getByRole('option', { name: 'Table' })).toHaveAccessibleDescription(
+      'Rows and columns.',
+    );
+    expect(screen.getByRole('option', { name: 'Quote' })).toHaveAccessibleDescription('');
   });
 
   test('an item with no description of its own stays a single line', () => {

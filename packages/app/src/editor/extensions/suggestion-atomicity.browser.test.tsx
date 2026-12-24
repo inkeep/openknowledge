@@ -1,9 +1,11 @@
 import { cleanup, waitFor } from '@testing-library/react';
 import type { Extensions } from '@tiptap/core';
 import { Editor } from '@tiptap/core';
-import type { PluginKey } from '@tiptap/pm/state';
 import { EditorContent } from '@tiptap/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { CommentMentionMenu } from '@/comments/comment-mention-menu';
+import { CommentFileMark, commentMarkdownExtensions } from '@/comments/comment-rich-text';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
 import { listingOf } from '@/lib/brain-listing.test-helper';
 import { __resetDocumentListInflightForTests } from '@/lib/documents-fetch';
@@ -13,13 +15,8 @@ import {
 } from '@/lib/server-capabilities-store';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
-import {
-  composerMentionExtensions,
-  composerMentionSuggestionKey,
-} from '../composer-mention/composer-mention';
+import { composerMentionExtensions } from '../composer-mention/composer-mention';
 import { sharedExtensions } from './shared';
-import { tagSuggestionKey } from './tag-suggestion';
-import { wikiLinkSuggestionKey } from './wiki-link-suggestion';
 
 const listBrainEntries = vi.hoisted(() =>
   vi.fn<(query: BrainListingQuery, signal?: AbortSignal) => Promise<BrainListing>>(),
@@ -72,57 +69,57 @@ function teardown(editor: Editor, unmount: () => void): void {
   editor.destroy();
 }
 
-function pressEnterOnSuggestion(editor: Editor, pluginKey: PluginKey): boolean {
-  const plugin = pluginKey.get(editor.state);
-  const handleKeyDown = plugin?.props.handleKeyDown;
-  if (!plugin || !handleKeyDown) return false;
-  const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true });
-  return handleKeyDown.call(plugin, editor.view, event) === true;
-}
-
-async function pressEnterOnceItemsLoad(editor: Editor, pluginKey: PluginKey): Promise<boolean> {
+async function pressEnterOnceItemsLoad(): Promise<void> {
   await waitFor(() =>
     expect(document.querySelector('[role="option"][aria-selected="true"]')).not.toBeNull(),
   );
-  return pressEnterOnSuggestion(editor, pluginKey);
+  await userEvent.keyboard('{Enter}');
 }
 
 interface SurfaceCase {
   name: string;
   extensions: () => Extensions;
-  pluginKey: PluginKey;
   trigger: string;
-  insertedNodeType: string;
+  inserted: string;
 }
 
 const SURFACES: SurfaceCase[] = [
   {
     name: 'tag suggestion (#)',
     extensions: () => sharedExtensions,
-    pluginKey: tagSuggestionKey,
     trigger: '#alp',
-    insertedNodeType: 'tag',
+    inserted: 'tag',
   },
   {
     name: 'wiki-link suggestion ([[)',
     extensions: () => sharedExtensions,
-    pluginKey: wikiLinkSuggestionKey,
     trigger: '[[alp',
-    insertedNodeType: 'wikiLink',
+    inserted: 'wikiLink',
+  },
+  {
+    name: 'page mention (@)',
+    extensions: () => sharedExtensions,
+    trigger: '@alp',
+    inserted: 'link',
+  },
+  {
+    name: 'comment mention (@)',
+    extensions: () => [...commentMarkdownExtensions, CommentFileMark, CommentMentionMenu],
+    trigger: '@alp',
+    inserted: 'commentFile',
   },
   {
     name: 'composer mention (@)',
     extensions: () => composerMentionExtensions(),
-    pluginKey: composerMentionSuggestionKey,
     trigger: '@alp',
-    insertedNodeType: 'composerMention',
+    inserted: 'composerMention',
   },
 ];
 
-function countNodesOfType(editor: Editor, typeName: string): number {
+function countInserted(editor: Editor, typeName: string): number {
   let count = 0;
   editor.state.doc.descendants((node) => {
-    if (node.type.name === typeName) count += 1;
+    if ([node, ...node.marks].some(({ type }) => type.name === typeName)) count += 1;
   });
   return count;
 }
@@ -144,8 +141,8 @@ describe('Suggestion-surface insertion is a single transaction', () => {
     try {
       editor.view.focus();
       editor.commands.insertContent('#pilot');
-      expect(await pressEnterOnceItemsLoad(editor, tagSuggestionKey)).toBe(true);
-      expect(countNodesOfType(editor, 'tag')).toBe(1);
+      await pressEnterOnceItemsLoad();
+      expect(countInserted(editor, 'tag')).toBe(1);
       expect(editor.state.doc.firstChild?.firstChild?.attrs.value).toBe('pilot');
       expect(fetch.mock.calls).toEqual([]);
       expect(document.body.textContent).not.toContain('Failed to load tags');
@@ -167,10 +164,9 @@ describe('Suggestion-surface insertion is a single transaction', () => {
           if (transaction.docChanged) docChangingCount += 1;
         });
 
-        expect(await pressEnterOnceItemsLoad(editor, surface.pluginKey)).toBe(true);
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await pressEnterOnceItemsLoad();
 
-        expect(countNodesOfType(editor, surface.insertedNodeType)).toBe(1);
+        expect(countInserted(editor, surface.inserted)).toBe(1);
         expect(editor.state.doc.textContent).not.toContain(surface.trigger);
 
         expect(docChangingCount).toBe(1);

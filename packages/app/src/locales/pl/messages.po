@@ -3122,9 +3122,6 @@ msgstr "Odniesienie do zasobu"
 msgid "Asset suggestions"
 msgstr "Podpowiedzi zasobów"
 
-msgid "Asset: {title}"
-msgstr "Zasób: {title}"
-
 msgid "Assets"
 msgstr "Zasoby"
 
@@ -5070,6 +5067,9 @@ msgstr "Nie udało się wczytać dokumentów — wpisz @ jeszcze raz, aby sprób
 msgid "Couldn't load document"
 msgstr "Nie udało się wczytać dokumentu"
 
+msgid "Couldn't load every mention. Type @ again to retry."
+msgstr "Nie udało się wczytać wszystkich wzmianek. Wpisz @ jeszcze raz, aby spróbować ponownie."
+
 msgid "Couldn't load Global skills."
 msgstr "Nie udało się wczytać globalnych umiejętności."
 
@@ -5114,6 +5114,9 @@ msgstr "Nie udało się wczytać stron umiejętności. Spróbuj ponownie lub ukr
 
 msgid "Couldn't load skills."
 msgstr "Nie udało się wczytać umiejętności."
+
+msgid "Couldn't load tags. Type # again to retry, or keep typing to create a tag."
+msgstr "Nie udało się wczytać tagów. Wpisz # jeszcze raz, aby spróbować ponownie, lub kontynuuj pisanie, aby utworzyć tag."
 
 msgid "Couldn't load the approved company domains."
 msgstr "Nie udało się wczytać zatwierdzonych domen firmy."
@@ -5680,9 +5683,6 @@ msgstr "Utwórz go ponownie z tymi tekstami"
 
 msgid "Create new brain"
 msgstr "Utwórz nowy mózg"
-
-msgid "Create new tag #{tagValue}"
-msgstr "Utwórz nowy tag #{tagValue}"
 
 msgid "Create new theme"
 msgstr "Utwórz nowy motyw"
@@ -7806,9 +7806,6 @@ msgstr "Nagłówek 5"
 msgid "Heading 6"
 msgstr "Nagłówek 6"
 
-msgid "Heading H{level}: {text}"
-msgstr "Nagłówek H{level}: {text}"
-
 msgid "Heading levels"
 msgstr "Poziomy nagłówków"
 
@@ -9345,17 +9342,11 @@ msgstr "Członek"
 msgid "Members"
 msgstr "Członkowie"
 
-msgid "Mention {0}"
-msgstr "Wspomnij o {0}"
-
 msgid "Mention a page"
 msgstr "Wzmiankuj stronę"
 
 msgid "Mention suggestions"
 msgstr "Sugestie wzmianek"
-
-msgid "Mention your agent {agentName}"
-msgstr "Wspomnij o swoim agencie {agentName}"
 
 msgid "Menu bar only"
 msgstr "Tylko pasek menu"
@@ -10420,11 +10411,11 @@ msgstr "Brak dostępnych języków do sprawdzania pisowni."
 msgid "No subscription"
 msgstr "Brak subskrypcji"
 
+msgid "No tags match \"{query}\". Continue typing to create one."
+msgstr "Żaden tag nie pasuje do \"{query}\". Kontynuuj pisanie, aby utworzyć tag."
+
 msgid "No tags match \"{tagListQuery}\"."
 msgstr "Żaden tag nie pasuje do \"{tagListQuery}\"."
-
-msgid "No tags match \"{trimmed}\". Continue typing to create one."
-msgstr "Żaden tag nie pasuje do \"{trimmed}\". Kontynuuj pisanie, aby utworzyć tag."
 
 msgid "No tags yet — author `#tagname` in any doc to populate the index."
 msgstr "Brak tagów — wpisz `#tagname` w dowolnym dokumencie, aby zapełnić indeks."
@@ -11644,6 +11635,9 @@ msgstr "Strona <0>*</0>"
 
 msgid "Page address"
 msgstr "Adres strony"
+
+msgid "Page content"
+msgstr "Treść strony"
 
 msgid "Page created"
 msgstr "Utworzono stronę"
@@ -15024,9 +15018,6 @@ msgstr "Tabela"
 msgid "Tag"
 msgstr "Tag"
 
-msgid "Tag #{tagValue}, {uses}"
-msgstr "Tag #{tagValue}, {uses}"
-
 msgid "Tag suggestions"
 msgstr "Podpowiedzi tagów"
 
@@ -17730,9 +17721,6 @@ msgstr "Wpisz tekst, aby znaleźć więcej."
 
 msgid "Type to search."
 msgstr "Wpisz tekst, aby wyszukać."
-
-msgid "Unable to load mentions"
-msgstr "Nie udało się wczytać wzmianek"
 
 msgid "Unable to load people"
 msgstr "Nie udało się wczytać osób"

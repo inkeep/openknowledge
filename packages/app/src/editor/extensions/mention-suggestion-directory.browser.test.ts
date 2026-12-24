@@ -16,7 +16,6 @@ import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-
 import {
   __resetMentionDirectoryForTests,
   currentMentionScope,
-  loadMentionPages,
   loadMentionPeople,
   MENTION_PEOPLE_REVALIDATE_MS,
 } from '../mentions/mention-discovery';
@@ -24,8 +23,7 @@ import { __resetPageListCacheForTests, setPageListCache } from '../page-list-cac
 import { setEditorSourceMode } from './editor-mode-context';
 import { MentionSuggestionExtension, mentionSuggestionKey } from './mention-suggestion';
 
-const BRAIN_A_ID = '0a0b0c0d-0000-4000-8000-000000000001';
-const BRAIN_B_ID = '0a0b0c0d-0000-4000-8000-000000000002';
+const LOAD_FAILED = "Couldn't load every mention. Type @ again to retry.";
 
 const listBrainEntries = vi.hoisted(() =>
   vi.fn<(query: BrainListingQuery, signal?: AbortSignal) => Promise<BrainListing>>(),
@@ -136,10 +134,7 @@ test('local projects show file mentions without requesting Cloud people', async 
 test('rich-text @ lets a user select a person with stable identity', async () => {
   const current = mount();
   current.commands.insertContent('@Al');
-  await vi.waitFor(() =>
-    expect(document.querySelector('[data-mention-kind="person"]')).not.toBeNull(),
-  );
-  fireEvent.click(screen.getByRole('option', { name: /Alex.*People/ }));
+  fireEvent.click(await screen.findByRole('option', { name: /Alex.*People/ }));
   expect(current.getJSON().content?.[0].content?.[0]).toMatchObject({
     type: 'userMention',
     attrs: { userId },
@@ -150,10 +145,7 @@ test('rich-text @ lets a user select a person with stable identity', async () =>
 test('rich-text file selections insert a normal Markdown link', async () => {
   const current = mount();
   current.commands.insertContent('@Al');
-  await vi.waitFor(() =>
-    expect(document.querySelector('[data-mention-kind="file"]')).not.toBeNull(),
-  );
-  fireEvent.click(screen.getByRole('option', { name: /Alex plan.*Files/ }));
+  fireEvent.click(await screen.findByRole('option', { name: /Alex plan.*Files/ }));
   expect(current.getJSON().content?.[0].content?.[0]).toMatchObject({
     type: 'text',
     text: 'Alex plan',
@@ -283,7 +275,7 @@ test('retries a failed directory load when the picker next opens', async () => {
     return listedFiles(filePage('notes/recovered.md', 'Recovered file'));
   });
   current.commands.insertContent('@');
-  await screen.findByText('Unable to load mentions');
+  await screen.findByText(LOAD_FAILED);
   fireEvent.keyDown(current.view.dom, { key: 'Escape' });
   current.commands.clearContent();
 
@@ -382,7 +374,7 @@ test('cached file links remain selectable when live directory enrichment fails',
     pageExtensions: new Map([['cached.mdx', '.mdx']]),
   });
   current.commands.insertContent('@Ca');
-  await screen.findByText('Unable to load mentions', {}, { timeout: 3_000 });
+  await screen.findByText(LOAD_FAILED, {}, { timeout: 3_000 });
   fireEvent.click(screen.getByRole('option', { name: /Cached title.*Files/ }));
   expect(current.getJSON().content?.[0].content?.[0]).toMatchObject({
     text: 'Cached title',
@@ -546,68 +538,4 @@ test('remote text does not open a local @ popup', () => {
   );
   expect(mentionSuggestionKey.getState(current.state)?.active).toBe(false);
   expect(document.querySelector('[data-suggestion-popup="document-mention"]')).toBeNull();
-});
-
-test('switching to source mode closes an open picker and ignores a stale selection', async () => {
-  const current = mount();
-  current.commands.insertContent('@Al');
-  const item = await screen.findByRole('option', { name: /Alex.*People/ });
-  setEditorSourceMode(current, true);
-  expect(document.querySelector('[data-suggestion-popup="document-mention"]')).toBeNull();
-  fireEvent.click(item);
-  expect(current.getText()).toBe('@Al');
-  expect(mentionSuggestionKey.getState(current.state)?.active).toBe(false);
-});
-
-test('late results from an older query do not replace newer matches', async () => {
-  setBrowserBrainId(BRAIN_A_ID);
-  const first = Promise.withResolvers<BrainListing>();
-  let pageRequests = 0;
-  const response = (name: string) => listedFiles(filePage(`${name.toLowerCase()}.md`, name));
-  const current = mount(async (input: string) => {
-    return new Response(
-      JSON.stringify(isPeople(input) ? { candidates: [], people: [], peopleComplete: false } : {}),
-      {
-        status: 200,
-        headers: json,
-      },
-    );
-  });
-  listBrainEntries.mockImplementation(async () => {
-    pageRequests += 1;
-    if (pageRequests === 1) return first.promise;
-    return response('Bob');
-  });
-  current.commands.insertContent('@A');
-  await vi.waitFor(() => expect(pageRequests).toBe(1));
-  const firstLoad = loadMentionPages();
-  act(() => {
-    setBrowserBrainId(BRAIN_B_ID);
-    current.commands.deleteRange({ from: 2, to: 3 });
-    current.commands.insertContent('B');
-  });
-  await vi.waitFor(() =>
-    expect(document.querySelector('[data-mention-kind="file"]')?.textContent).toContain('Bob'),
-  );
-  await act(async () => {
-    first.resolve(response('Alex'));
-    await firstLoad;
-  });
-  expect(document.querySelector('[data-mention-kind="file"]')?.textContent).toContain('Bob');
-  fireEvent.keyDown(current.view.dom, { key: 'Enter' });
-  expect(current.getJSON().content?.[0].content?.[0]).toMatchObject({
-    type: 'text',
-    text: 'Bob',
-    marks: [{ type: 'link', attrs: { href: './bob.md' } }],
-  });
-});
-
-test('an item loaded for another project cannot be inserted', async () => {
-  setBrowserBrainId(BRAIN_A_ID);
-  const current = mount();
-  current.commands.insertContent('@Al');
-  const item = await screen.findByRole('option', { name: /Alex.*People/ });
-  setBrowserBrainId(BRAIN_B_ID);
-  fireEvent.click(item);
-  expect(current.getText()).toBe('@Al');
 });

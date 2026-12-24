@@ -60,6 +60,7 @@ export function AskAiBox({
       const target = event.target;
       if (form === null || !(target instanceof Node) || form.contains(target)) return;
       if (isCommentComposerPopup(target, form)) return;
+      if (target instanceof Element && target.closest('[data-suggestion-popup]') !== null) return;
       onClose();
     };
     document.addEventListener('pointerdown', onPointerDown, true);

@@ -9,13 +9,13 @@ export type EditorMentionSuggestion =
 const TODAY_KEYWORD = 'today';
 
 export function withTodaySuggestion(
-  suggestions: MentionSuggestion[],
+  suggestions: readonly MentionSuggestion[],
   query: string,
 ): EditorMentionSuggestion[] {
   const label = t`Today`;
   const typed = query.toLocaleLowerCase();
   const named = TODAY_KEYWORD.startsWith(typed) || label.toLocaleLowerCase().startsWith(typed);
-  if (typed === '' || !named) return suggestions;
+  if (typed === '' || !named) return [...suggestions];
   const firstFile = suggestions.findIndex((suggestion) => suggestion.kind === 'file');
   const at = firstFile === -1 ? suggestions.length : firstFile;
   return [

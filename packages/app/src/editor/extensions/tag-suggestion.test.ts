@@ -82,6 +82,18 @@ describe('buildTagSuggestionItems — filter + rank', () => {
     expect(out).toEqual([]);
   });
 
+  test('tags that text cannot hold are not offered', () => {
+    const out = buildTagSuggestionItems(
+      tags([
+        ['2024', 9],
+        ['-bad', 4],
+        ['plan-2024', 1],
+      ]),
+      '',
+    );
+    expect(out.map(({ value }) => value)).toEqual(['plan-2024']);
+  });
+
   test('non-ASCII tag names offer a Create row', () => {
     const out = buildTagSuggestionItems(tags([['日本', 2]]), '日本語');
     expect(out[out.length - 1]).toEqual({ kind: 'create', value: '日本語' });

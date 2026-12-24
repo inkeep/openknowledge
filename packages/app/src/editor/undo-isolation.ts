@@ -8,10 +8,13 @@ export function dispatchAsOwnUndoStep(view: EditorView, tr: Transaction): void {
   runAsOwnUndoStep(undoState?.undoManager, () => view.dispatch(tr));
 }
 
-export function runAsOwnUndoStep(undoManager: UndoManager | undefined, change: () => void): void {
+export function runAsOwnUndoStep<Result>(
+  undoManager: UndoManager | undefined,
+  change: () => Result,
+): Result {
   undoManager?.stopCapturing();
   try {
-    change();
+    return change();
   } finally {
     undoManager?.stopCapturing();
   }

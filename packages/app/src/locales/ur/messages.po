@@ -3122,9 +3122,6 @@ msgstr "اثاثے کا حوالہ"
 msgid "Asset suggestions"
 msgstr "اثاثوں کی تجاویز"
 
-msgid "Asset: {title}"
-msgstr "اثاثہ: {title}"
-
 msgid "Assets"
 msgstr "اثاثے"
 
@@ -5070,6 +5067,9 @@ msgstr "دستاویزات لوڈ نہیں ہو سکیں — دوبارہ کوش
 msgid "Couldn't load document"
 msgstr "دستاویز لوڈ نہیں ہو سکی"
 
+msgid "Couldn't load every mention. Type @ again to retry."
+msgstr "تمام تذکرے لوڈ نہیں ہو سکے۔ دوبارہ کوشش کے لیے @ دوبارہ لکھیں۔"
+
 msgid "Couldn't load Global skills."
 msgstr "عالمی مہارتیں لوڈ نہیں ہو سکیں۔"
 
@@ -5114,6 +5114,9 @@ msgstr "مہارت کے صفحات لوڈ نہیں ہو سکے۔ دوبارہ ک
 
 msgid "Couldn't load skills."
 msgstr "مہارتیں لوڈ نہیں ہو سکیں۔"
+
+msgid "Couldn't load tags. Type # again to retry, or keep typing to create a tag."
+msgstr "ٹیگ لوڈ نہیں ہو سکے۔ دوبارہ کوشش کے لیے # دوبارہ لکھیں، یا ٹیگ بنانے کے لیے لکھتے رہیں۔"
 
 msgid "Couldn't load the approved company domains."
 msgstr "منظور شدہ کمپنی ڈومینز لوڈ نہیں ہو سکے۔"
@@ -5680,9 +5683,6 @@ msgstr "اس تحریر کے ساتھ اسے دوبارہ بنائیں"
 
 msgid "Create new brain"
 msgstr "نیا دماغ بنائیں"
-
-msgid "Create new tag #{tagValue}"
-msgstr "نیا ٹیگ #{tagValue} بنائیں"
 
 msgid "Create new theme"
 msgstr "نئی تھیم بنائیں"
@@ -7806,9 +7806,6 @@ msgstr "عنوان 5"
 msgid "Heading 6"
 msgstr "عنوان 6"
 
-msgid "Heading H{level}: {text}"
-msgstr "عنوان H{level}: {text}"
-
 msgid "Heading levels"
 msgstr "عنوانات کی سطحیں"
 
@@ -9345,17 +9342,11 @@ msgstr "رکن"
 msgid "Members"
 msgstr "اراکین"
 
-msgid "Mention {0}"
-msgstr "{0} کا ذکر کریں"
-
 msgid "Mention a page"
 msgstr "کسی صفحہ کا حوالہ دیں"
 
 msgid "Mention suggestions"
 msgstr "تذکرے کی تجاویز"
-
-msgid "Mention your agent {agentName}"
-msgstr "اپنے ایجنٹ {agentName} کا ذکر کریں"
 
 msgid "Menu bar only"
 msgstr "صرف مینو بار"
@@ -10420,11 +10411,11 @@ msgstr "املا کی جانچ کے لیے کوئی زبان دستیاب نہی
 msgid "No subscription"
 msgstr "کوئی سبسکرپشن نہیں"
 
+msgid "No tags match \"{query}\". Continue typing to create one."
+msgstr "«{query}» سے کوئی ٹیگ مماثل نہیں۔ ایک بنانے کے لیے لکھتے رہیں۔"
+
 msgid "No tags match \"{tagListQuery}\"."
 msgstr "«{tagListQuery}» سے کوئی ٹیگ مماثل نہیں۔"
-
-msgid "No tags match \"{trimmed}\". Continue typing to create one."
-msgstr "«{trimmed}» سے کوئی ٹیگ مماثل نہیں۔ ایک بنانے کے لیے لکھتے رہیں۔"
 
 msgid "No tags yet — author `#tagname` in any doc to populate the index."
 msgstr "ابھی کوئی ٹیگ نہیں — اشاریہ بھرنے کے لیے کسی بھی دستاویز میں `#tagname` لکھیں۔"
@@ -11644,6 +11635,9 @@ msgstr "صفحہ <0>*</0>"
 
 msgid "Page address"
 msgstr "صفحے کا پتہ"
+
+msgid "Page content"
+msgstr "صفحے کا مواد"
 
 msgid "Page created"
 msgstr "صفحہ بن گیا"
@@ -15024,9 +15018,6 @@ msgstr "ٹیبل"
 msgid "Tag"
 msgstr "ٹیگ"
 
-msgid "Tag #{tagValue}, {uses}"
-msgstr "ٹیگ #{tagValue}، {uses}"
-
 msgid "Tag suggestions"
 msgstr "ٹیگ کی تجاویز"
 
@@ -17730,9 +17721,6 @@ msgstr "مزید تلاش کرنے کے لیے لکھیں۔"
 
 msgid "Type to search."
 msgstr "تلاش کے لیے ٹائپ کریں۔"
-
-msgid "Unable to load mentions"
-msgstr "تذکرے لوڈ نہیں ہو سکے"
 
 msgid "Unable to load people"
 msgstr "لوگ لوڈ نہیں ہو سکے"

@@ -3122,9 +3122,6 @@ msgstr "資產參照"
 msgid "Asset suggestions"
 msgstr "資源建議"
 
-msgid "Asset: {title}"
-msgstr "資產：{title}"
-
 msgid "Assets"
 msgstr "資產"
 
@@ -5070,6 +5067,9 @@ msgstr "無法載入文件——再輸入一次 @ 重試"
 msgid "Couldn't load document"
 msgstr "無法載入文件"
 
+msgid "Couldn't load every mention. Type @ again to retry."
+msgstr "未能載入全部提及。再輸入一次 @ 重試。"
+
 msgid "Couldn't load Global skills."
 msgstr "無法載入全域技能。"
 
@@ -5114,6 +5114,9 @@ msgstr "無法載入技能頁面。再試一次或隱藏技能節點。"
 
 msgid "Couldn't load skills."
 msgstr "無法載入技能。"
+
+msgid "Couldn't load tags. Type # again to retry, or keep typing to create a tag."
+msgstr "無法載入標籤。再輸入一次 # 重試，或繼續輸入以建立標籤。"
 
 msgid "Couldn't load the approved company domains."
 msgstr "無法載入已核准的公司網域。"
@@ -5680,9 +5683,6 @@ msgstr "用這些內容重新建立"
 
 msgid "Create new brain"
 msgstr "建立新大腦"
-
-msgid "Create new tag #{tagValue}"
-msgstr "建立新標籤 #{tagValue}"
 
 msgid "Create new theme"
 msgstr "建立新主題"
@@ -7806,9 +7806,6 @@ msgstr "標題 5"
 msgid "Heading 6"
 msgstr "標題 6"
 
-msgid "Heading H{level}: {text}"
-msgstr "第 {level} 級標題：{text}"
-
 msgid "Heading levels"
 msgstr "標題層級"
 
@@ -9345,17 +9342,11 @@ msgstr "成員"
 msgid "Members"
 msgstr "成員"
 
-msgid "Mention {0}"
-msgstr "提及 {0}"
-
 msgid "Mention a page"
 msgstr "提及頁面"
 
 msgid "Mention suggestions"
 msgstr "提及建議"
-
-msgid "Mention your agent {agentName}"
-msgstr "提及你的智慧代理 {agentName}"
 
 msgid "Menu bar only"
 msgstr "僅選單列"
@@ -10420,11 +10411,11 @@ msgstr "沒有可用於拼字檢查的語言。"
 msgid "No subscription"
 msgstr "沒有訂閱"
 
+msgid "No tags match \"{query}\". Continue typing to create one."
+msgstr "沒有標籤符合「{query}」。繼續輸入就能建立一個。"
+
 msgid "No tags match \"{tagListQuery}\"."
 msgstr "沒有標籤符合「{tagListQuery}」。"
-
-msgid "No tags match \"{trimmed}\". Continue typing to create one."
-msgstr "沒有標籤符合「{trimmed}」。繼續輸入就能建立一個。"
 
 msgid "No tags yet — author `#tagname` in any doc to populate the index."
 msgstr "還沒有標籤——在任何文件中寫下 `#tagname` 就能填入索引。"
@@ -11644,6 +11635,9 @@ msgstr "頁面 <0>*</0>"
 
 msgid "Page address"
 msgstr "頁面網址"
+
+msgid "Page content"
+msgstr "頁面內容"
 
 msgid "Page created"
 msgstr "已建立頁面"
@@ -15024,9 +15018,6 @@ msgstr "表格"
 msgid "Tag"
 msgstr "標籤"
 
-msgid "Tag #{tagValue}, {uses}"
-msgstr "標籤 #{tagValue}，{uses}"
-
 msgid "Tag suggestions"
 msgstr "標籤建議"
 
@@ -17730,9 +17721,6 @@ msgstr "輸入文字以尋找更多。"
 
 msgid "Type to search."
 msgstr "輸入內容以搜尋。"
-
-msgid "Unable to load mentions"
-msgstr "無法載入提及"
 
 msgid "Unable to load people"
 msgstr "無法載入人員"

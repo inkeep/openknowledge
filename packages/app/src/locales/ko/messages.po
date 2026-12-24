@@ -3122,9 +3122,6 @@ msgstr "에셋 참조"
 msgid "Asset suggestions"
 msgstr "에셋 제안"
 
-msgid "Asset: {title}"
-msgstr "에셋: {title}"
-
 msgid "Assets"
 msgstr "에셋"
 
@@ -5070,6 +5067,9 @@ msgstr "문서를 불러오지 못했습니다. 다시 시도하려면 @를 입�
 msgid "Couldn't load document"
 msgstr "문서를 불러오지 못했습니다"
 
+msgid "Couldn't load every mention. Type @ again to retry."
+msgstr "일부 멘션을 불러오지 못했습니다. 다시 시도하려면 @를 다시 입력하세요."
+
 msgid "Couldn't load Global skills."
 msgstr "전역 스킬을 불러올 수 없습니다."
 
@@ -5114,6 +5114,9 @@ msgstr "스킬 페이지를 불러오지 못했습니다. 다시 시도하거나
 
 msgid "Couldn't load skills."
 msgstr "스킬을 불러올 수 없습니다."
+
+msgid "Couldn't load tags. Type # again to retry, or keep typing to create a tag."
+msgstr "태그를 불러오지 못했습니다. 다시 시도하려면 #를 다시 입력하거나, 계속 입력하여 태그를 만드세요."
 
 msgid "Couldn't load the approved company domains."
 msgstr "승인된 회사 도메인을 불러오지 못했습니다."
@@ -5680,9 +5683,6 @@ msgstr "이 내용으로 다시 만들기"
 
 msgid "Create new brain"
 msgstr "새 브레인 만들기"
-
-msgid "Create new tag #{tagValue}"
-msgstr "새 태그 #{tagValue} 만들기"
 
 msgid "Create new theme"
 msgstr "새 테마 만들기"
@@ -7806,9 +7806,6 @@ msgstr "제목 5"
 msgid "Heading 6"
 msgstr "제목 6"
 
-msgid "Heading H{level}: {text}"
-msgstr "제목 H{level}: {text}"
-
 msgid "Heading levels"
 msgstr "제목 수준"
 
@@ -9345,17 +9342,11 @@ msgstr "멤버"
 msgid "Members"
 msgstr "멤버"
 
-msgid "Mention {0}"
-msgstr "{0} 멘션하기"
-
 msgid "Mention a page"
 msgstr "페이지 언급"
 
 msgid "Mention suggestions"
 msgstr "멘션 추천"
-
-msgid "Mention your agent {agentName}"
-msgstr "내 에이전트 {agentName} 멘션하기"
 
 msgid "Menu bar only"
 msgstr "메뉴 막대만"
@@ -10420,11 +10411,11 @@ msgstr "맞춤법 검사에 사용할 수 있는 언어가 없습니다."
 msgid "No subscription"
 msgstr "구독 없음"
 
+msgid "No tags match \"{query}\". Continue typing to create one."
+msgstr "\"{query}\"과 일치하는 태그가 없습니다. 계속 입력하여 태그를 만드세요."
+
 msgid "No tags match \"{tagListQuery}\"."
 msgstr "“{tagListQuery}”와 일치하는 태그가 없습니다."
-
-msgid "No tags match \"{trimmed}\". Continue typing to create one."
-msgstr "\"{trimmed}\"과 일치하는 태그가 없습니다. 계속 입력하여 태그를 만드세요."
 
 msgid "No tags yet — author `#tagname` in any doc to populate the index."
 msgstr "아직 태그가 없습니다. 문서에서 `#tagname`을 작성하면 색인에 추가됩니다."
@@ -11644,6 +11635,9 @@ msgstr "페이지 <0>*</0>"
 
 msgid "Page address"
 msgstr "페이지 주소"
+
+msgid "Page content"
+msgstr "페이지 내용"
 
 msgid "Page created"
 msgstr "페이지를 만들었습니다"
@@ -15024,9 +15018,6 @@ msgstr "표"
 msgid "Tag"
 msgstr "태그"
 
-msgid "Tag #{tagValue}, {uses}"
-msgstr "태그 #{tagValue}, {uses}"
-
 msgid "Tag suggestions"
 msgstr "태그 제안"
 
@@ -17730,9 +17721,6 @@ msgstr "더 찾으려면 입력하세요."
 
 msgid "Type to search."
 msgstr "검색어를 입력하세요."
-
-msgid "Unable to load mentions"
-msgstr "멘션을 불러올 수 없습니다"
 
 msgid "Unable to load people"
 msgstr "사람을 불러올 수 없습니다"

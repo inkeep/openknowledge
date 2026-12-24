@@ -498,9 +498,11 @@ function caretBlockIsVisible(view: PMEditorView): boolean {
 
 function buildEditorOptions(args: BuildEditorOptionsArgs): Partial<EditorOptions> {
   const { provider, placeholder, clipboard, ctorStart } = args;
+  let created: Editor | undefined;
   return {
     editable: canEditDocument(provider),
     onBeforeCreate: ({ editor }) => {
+      created = editor;
       editorCtorStartTimes.set(editor, ctorStart);
     },
     onCreate: ({ editor }) => {
@@ -519,10 +521,14 @@ function buildEditorOptions(args: BuildEditorOptionsArgs): Partial<EditorOptions
       );
     },
     editorProps: {
-      attributes: {
+      attributes: () => ({
+        role: 'textbox',
+        'aria-multiline': 'true',
+        'aria-label': t`Page content`,
+        'aria-readonly': String(!created?.options.editable),
         class: 'pt-4 pb-4 h-full',
         ...(placeholder === undefined ? {} : { 'data-empty-placeholder': placeholder }),
-      },
+      }),
       ...clipboard.editorProps,
       handleScrollToSelection: caretBlockIsVisible,
       handleDOMEvents: {

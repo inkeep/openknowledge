@@ -3122,9 +3122,6 @@ msgstr "Asset reference"
 msgid "Asset suggestions"
 msgstr "Asset suggestions"
 
-msgid "Asset: {title}"
-msgstr "Asset: {title}"
-
 msgid "Assets"
 msgstr "Assets"
 
@@ -5070,6 +5067,9 @@ msgstr "Couldn't load docs — type @ again to retry"
 msgid "Couldn't load document"
 msgstr "Couldn't load document"
 
+msgid "Couldn't load every mention. Type @ again to retry."
+msgstr "Couldn't load every mention. Type @ again to retry."
+
 msgid "Couldn't load Global skills."
 msgstr "Couldn't load Global skills."
 
@@ -5114,6 +5114,9 @@ msgstr "Couldn't load skill pages. Try again or hide skill nodes."
 
 msgid "Couldn't load skills."
 msgstr "Couldn't load skills."
+
+msgid "Couldn't load tags. Type # again to retry, or keep typing to create a tag."
+msgstr "Couldn't load tags. Type # again to retry, or keep typing to create a tag."
 
 msgid "Couldn't load the approved company domains."
 msgstr "Couldn't load the approved company domains."
@@ -5680,9 +5683,6 @@ msgstr "Create it again with this writing"
 
 msgid "Create new brain"
 msgstr "Create new brain"
-
-msgid "Create new tag #{tagValue}"
-msgstr "Create new tag #{tagValue}"
 
 msgid "Create new theme"
 msgstr "Create new theme"
@@ -7806,9 +7806,6 @@ msgstr "Heading 5"
 msgid "Heading 6"
 msgstr "Heading 6"
 
-msgid "Heading H{level}: {text}"
-msgstr "Heading H{level}: {text}"
-
 msgid "Heading levels"
 msgstr "Heading levels"
 
@@ -9345,17 +9342,11 @@ msgstr "Member"
 msgid "Members"
 msgstr "Members"
 
-msgid "Mention {0}"
-msgstr "Mention {0}"
-
 msgid "Mention a page"
 msgstr "Mention a page"
 
 msgid "Mention suggestions"
 msgstr "Mention suggestions"
-
-msgid "Mention your agent {agentName}"
-msgstr "Mention your agent {agentName}"
 
 msgid "Menu bar only"
 msgstr "Menu bar only"
@@ -10420,11 +10411,11 @@ msgstr "No spelling languages are available."
 msgid "No subscription"
 msgstr "No subscription"
 
+msgid "No tags match \"{query}\". Continue typing to create one."
+msgstr "No tags match \"{query}\". Continue typing to create one."
+
 msgid "No tags match \"{tagListQuery}\"."
 msgstr "No tags match \"{tagListQuery}\"."
-
-msgid "No tags match \"{trimmed}\". Continue typing to create one."
-msgstr "No tags match \"{trimmed}\". Continue typing to create one."
 
 msgid "No tags yet — author `#tagname` in any doc to populate the index."
 msgstr "No tags yet — author `#tagname` in any doc to populate the index."
@@ -11644,6 +11635,9 @@ msgstr "Page <0>*</0>"
 
 msgid "Page address"
 msgstr "Page address"
+
+msgid "Page content"
+msgstr "Page content"
 
 msgid "Page created"
 msgstr "Page created"
@@ -15024,9 +15018,6 @@ msgstr "Table"
 msgid "Tag"
 msgstr "Tag"
 
-msgid "Tag #{tagValue}, {uses}"
-msgstr "Tag #{tagValue}, {uses}"
-
 msgid "Tag suggestions"
 msgstr "Tag suggestions"
 
@@ -17730,9 +17721,6 @@ msgstr "Type to find more."
 
 msgid "Type to search."
 msgstr "Type to search."
-
-msgid "Unable to load mentions"
-msgstr "Unable to load mentions"
 
 msgid "Unable to load people"
 msgstr "Unable to load people"

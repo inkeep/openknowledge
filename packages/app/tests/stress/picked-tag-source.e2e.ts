@@ -42,7 +42,7 @@ test.describe('a tag picked from the suggestion list after its word was typed', 
     await page.keyboard.type('#this');
     await expect.poll(() => readSource(page)).toBe(`${FIRST_LINE}\n\n\\#this\n`);
 
-    const createOption = page.getByTestId('tag-suggestion-create');
+    const createOption = page.getByRole('option', { name: /^this\s*New$/ });
     await expect(createOption).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Enter');
     await expect(createOption).toBeHidden();

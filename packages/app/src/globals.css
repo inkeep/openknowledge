@@ -6075,7 +6075,7 @@ html:not([data-color-theme]) .cm-editor .cm-selectionBackground {
 
 /* One-column suggestion picker.
 
-   `suggestion-floating-ui.ts` sets `data-suggestion-narrow` on the popup when
+   `suggestion-menu.ts` sets `data-suggestion-narrow` on the popup when
    the editor's visible region cannot hold the list AND the preview beside it.
    Squeezing both columns into a pane that fits neither reads worse than the
    list alone, and the preview is `aria-hidden` decoration, so it is the column

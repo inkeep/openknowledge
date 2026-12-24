@@ -3122,9 +3122,6 @@ msgstr "Referência de recurso"
 msgid "Asset suggestions"
 msgstr "Sugestões de recursos"
 
-msgid "Asset: {title}"
-msgstr "Recurso: {title}"
-
 msgid "Assets"
 msgstr "Recursos"
 
@@ -5070,6 +5067,9 @@ msgstr "Não deu para carregar os documentos — digite @ de novo para tentar ou
 msgid "Couldn't load document"
 msgstr "Não deu para carregar o documento"
 
+msgid "Couldn't load every mention. Type @ again to retry."
+msgstr "Não foi possível carregar todas as menções. Digite @ de novo para tentar outra vez."
+
 msgid "Couldn't load Global skills."
 msgstr "Não foi possível carregar as habilidades globais."
 
@@ -5114,6 +5114,9 @@ msgstr "Não foi possível carregar as páginas de habilidades. Tente de novo ou
 
 msgid "Couldn't load skills."
 msgstr "Não foi possível carregar as habilidades."
+
+msgid "Couldn't load tags. Type # again to retry, or keep typing to create a tag."
+msgstr "Não foi possível carregar as tags. Digite # de novo para tentar outra vez ou continue digitando para criar uma tag."
 
 msgid "Couldn't load the approved company domains."
 msgstr "Não foi possível carregar os domínios da empresa aprovados."
@@ -5680,9 +5683,6 @@ msgstr "Criar de novo com o que foi escrito"
 
 msgid "Create new brain"
 msgstr "Criar novo cérebro"
-
-msgid "Create new tag #{tagValue}"
-msgstr "Criar a nova tag #{tagValue}"
 
 msgid "Create new theme"
 msgstr "Criar novo tema"
@@ -7806,9 +7806,6 @@ msgstr "Título 5"
 msgid "Heading 6"
 msgstr "Título 6"
 
-msgid "Heading H{level}: {text}"
-msgstr "Título H{level}: {text}"
-
 msgid "Heading levels"
 msgstr "Níveis de título"
 
@@ -9345,17 +9342,11 @@ msgstr "Membro"
 msgid "Members"
 msgstr "Membros"
 
-msgid "Mention {0}"
-msgstr "Mencionar {0}"
-
 msgid "Mention a page"
 msgstr "Mencionar uma página"
 
 msgid "Mention suggestions"
 msgstr "Sugestões de menções"
-
-msgid "Mention your agent {agentName}"
-msgstr "Mencionar seu agente {agentName}"
 
 msgid "Menu bar only"
 msgstr "Apenas a barra de menus"
@@ -10420,11 +10411,11 @@ msgstr "Nenhum idioma está disponível para a verificação ortográfica."
 msgid "No subscription"
 msgstr "Sem assinatura"
 
+msgid "No tags match \"{query}\". Continue typing to create one."
+msgstr "Nenhuma tag corresponde a \"{query}\". Continue digitando para criar uma."
+
 msgid "No tags match \"{tagListQuery}\"."
 msgstr "Nenhuma tag corresponde a \"{tagListQuery}\"."
-
-msgid "No tags match \"{trimmed}\". Continue typing to create one."
-msgstr "Nenhuma tag corresponde a \"{trimmed}\". Continue digitando para criar uma."
 
 msgid "No tags yet — author `#tagname` in any doc to populate the index."
 msgstr "Ainda não há tags — escreva `#nomedatag` em qualquer documento para preencher o índice."
@@ -11644,6 +11635,9 @@ msgstr "Página <0>*</0>"
 
 msgid "Page address"
 msgstr "Endereço da página"
+
+msgid "Page content"
+msgstr "Conteúdo da página"
 
 msgid "Page created"
 msgstr "Página criada"
@@ -15024,9 +15018,6 @@ msgstr "Tabela"
 msgid "Tag"
 msgstr "Tag"
 
-msgid "Tag #{tagValue}, {uses}"
-msgstr "Tag #{tagValue}, {uses}"
-
 msgid "Tag suggestions"
 msgstr "Sugestões de tags"
 
@@ -17730,9 +17721,6 @@ msgstr "Digite para encontrar mais."
 
 msgid "Type to search."
 msgstr "Digite para buscar."
-
-msgid "Unable to load mentions"
-msgstr "Não foi possível carregar as menções"
 
 msgid "Unable to load people"
 msgstr "Não foi possível carregar as pessoas"

@@ -254,6 +254,7 @@ describe.each(STATES)('a page opened in the $state', ({ state, edits }) => {
     stubConflicts();
     const { document, editor } = await openPage(state);
     expect(editor.getAttribute('contenteditable')).toBe(String(edits));
+    expect(editor.getAttribute('aria-readonly')).toBe(String(!edits));
     await userEvent.click(editor);
     await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta} typed here');
     if (edits) await waitFor(() => expect(pageText(document)).toContain('typed here'));
@@ -633,6 +634,7 @@ test('an open page follows brain permission changes without remounting or focusi
   expect(mounted).not.toBeNull();
   act(() => workspaceBecomesReadOnly());
   await waitFor(() => expect(editor.getAttribute('contenteditable')).toBe('false'));
+  expect(editor.getAttribute('aria-readonly')).toBe('true');
   expect(getEditorForDoc(PAGE)).toBe(mounted);
   await userEvent.click(editor);
   await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta} refused');

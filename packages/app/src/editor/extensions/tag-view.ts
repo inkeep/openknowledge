@@ -55,6 +55,6 @@ export const Tag = BaseTag.extend({
   },
 
   addProseMirrorPlugins() {
-    return [configureTagSuggestion(this.editor)];
+    return configureTagSuggestion(this.editor);
   },
 });

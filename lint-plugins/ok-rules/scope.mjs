@@ -23,7 +23,6 @@ export const UNSCOPED_RULES = new Set([
   'no-hand-rolled-spinner',
   'no-redundant-jsx-element-braces',
   'no-sentinel-signal-target',
-  'no-split-suggestion-dispatch',
 ]);
 
 export const CLOUD_WEB_UI_FOLDERS = [

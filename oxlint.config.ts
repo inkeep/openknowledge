@@ -503,7 +503,6 @@ export default defineConfig({
     'ok/no-redundant-jsx-element-braces': 'error',
     'ok/no-runtime-profile-capability-proxy': 'error',
     'ok/no-sentinel-signal-target': 'error',
-    'ok/no-split-suggestion-dispatch': 'error',
     'ok/no-themeless-pierre-diff': 'error',
     'ok/no-unchecked-executable-bit-write': 'error',
     'ok/no-unchecked-page-list-double': 'error',

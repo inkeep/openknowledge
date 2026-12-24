@@ -18,7 +18,6 @@ import {
   isComposerEmpty,
   serializeComposerContent,
 } from './composer-mention/composer-mention';
-import { suggestionHasSelectableItem } from './extensions/suggestion-floating-ui';
 
 withAppStylesheet();
 
@@ -60,7 +59,7 @@ function getComposerEditor(box: HTMLElement): Editor {
 }
 
 async function waitForSelectableItem(editor: Editor): Promise<void> {
-  await expect.poll(() => suggestionHasSelectableItem(editor.view)).toBe(true);
+  await expect.poll(() => editor.view.dom.hasAttribute('aria-activedescendant')).toBe(true);
 }
 
 afterEach(() => {
@@ -564,7 +563,7 @@ describe('ComposerMentionInput — Enter defers to the @-mention popup', () => {
     editor.commands.insertContent('@zzz');
     expect(isSuggestionActive(editor)).toBe(true);
     await screen.findByText('No matching docs');
-    expect(suggestionHasSelectableItem(editor.view)).toBe(false);
+    expect(editor.view.dom.hasAttribute('aria-activedescendant')).toBe(false);
 
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(onSubmit).toHaveBeenCalledTimes(1);
