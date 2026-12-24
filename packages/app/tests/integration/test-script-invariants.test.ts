@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { appVitestConfig } from '../../vitest.config.ts';
 import { appDomVitestConfig } from '../../vitest.dom.config.ts';
 
-const PACKAGE_APP_ROOT = resolve(import.meta.dir, '../..');
+const PACKAGE_APP_ROOT = resolve(import.meta.dirname, '../..');
 const PACKAGE_JSON_PATH = resolve(PACKAGE_APP_ROOT, 'package.json');
 
 interface PackageJson {

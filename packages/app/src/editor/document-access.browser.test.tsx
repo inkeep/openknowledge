@@ -676,7 +676,7 @@ test("an open page's Embed resize handles and block controls follow brain permis
 test('Inline Math Properties closes when a brain permission change makes the page read-only', async () => {
   await openPageWithBlocks('Euler wrote $x^2$ once.');
   const formula = await waitFor(() => {
-    const element = window.document.querySelector<HTMLElement>('.math-inline-trigger .katex-html');
+    const element = window.document.querySelector<HTMLElement>('.math-inline-trigger');
     expect(element).not.toBeNull();
     return element as HTMLElement;
   });

@@ -204,7 +204,7 @@ function withWaitDiagnostics(
 
 async function capture(subject: Subject, wait: Wait, phase: string, evidence?: CaptureEvidence[]) {
   const { target, surface } = subject;
-  // UPSTREAM(ariakit/ariakit#8331, playwright@1.65.0): Remove forced-color routing after https://issues.chromium.org/issues/583003027 is fixed.
+  // UPSTREAM(ariakit/ariakit#8331, playwright@1.66.1): Remove forced-color routing after https://issues.chromium.org/issues/583003027 is fixed.
   const captureBeyondViewport =
     !matchMedia('(forced-colors: active)').matches && subject.captureBeyondViewport !== false;
   const frame = window.frameElement;

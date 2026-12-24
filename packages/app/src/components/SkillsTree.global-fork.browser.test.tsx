@@ -221,3 +221,19 @@ test('a second copy is left out of a drag and of a delete of several skills', as
   await expect.element(dialog).toMatchTextContent('shared');
   await expect.element(dialog).not.toMatchTextContent('2 skills');
 });
+
+test.for([
+  { how: 'Tab', keys: '{Tab}' },
+  { how: 'Shift+Tab', keys: '{Shift>}{Tab}{/Shift}' },
+])("$how closes a row's menu and returns focus to the row", async ({ keys }) => {
+  show();
+  await menuOf(/^shared \(codex\)/);
+  const menu = page.getByRole('menu');
+  await expect.poll(() => menu.element().contains(document.activeElement)).toBe(true);
+
+  await userEvent.keyboard(keys);
+
+  await expect.element(menu).not.toBeInTheDocument();
+  const row = page.getByRole('treeitem', { name: /^shared \(codex\)/ });
+  await expect.poll(() => row.element().matches(':focus')).toBe(true);
+});

@@ -342,6 +342,7 @@ function rightClick(element: Element): MouseEvent {
 
 async function chooseMenuItem(name: RegExp): Promise<void> {
   const menu = await screen.findByRole('menu', undefined, { timeout: 2_000 });
+  await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
   fireEvent.click(within(menu).getByRole('menuitem', { name }));
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 }

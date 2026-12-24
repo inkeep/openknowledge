@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -130,8 +131,7 @@ function spawnNode(
   args: string[],
   env: NodeJS.ProcessEnv = {},
 ): { exitCode: number | null; stdout: string; stderr: string } {
-  const result = Bun.spawnSync({
-    cmd: [process.execPath, ...args],
+  const result = spawnSync(process.execPath, args, {
     cwd: CLI_PACKAGE_ROOT,
     env: {
       ...process.env,
@@ -140,14 +140,11 @@ function spawnNode(
       ...env,
       NO_COLOR: '1',
     },
-    stdin: 'ignore',
+    stdio: ['ignore', 'pipe', 'pipe'],
     timeout: 25_000,
+    encoding: 'utf8',
   });
-  return {
-    exitCode: result.exitCode,
-    stdout: result.stdout.toString(),
-    stderr: result.stderr.toString(),
-  };
+  return { exitCode: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
 function spawnCli(args: string[], env?: NodeJS.ProcessEnv) {
@@ -250,9 +247,9 @@ describe('CLI preAction brain anchoring (cold spawn)', () => {
       const file = join(notes, 'note.md');
       const bytes = '# Owned single-file bytes\n';
       writeFileSync(file, bytes);
-      const result = Bun.spawnSync({
-        cmd: [
-          process.execPath,
+      const result = spawnSync(
+        process.execPath,
+        [
           '--input-type=module',
           '-e',
           `
@@ -281,22 +278,24 @@ describe('CLI preAction brain anchoring (cold spawn)', () => {
         }
       `,
         ],
-        cwd: CLI_PACKAGE_ROOT,
-        env: {
-          ...process.env,
-          HOME: home,
-          USERPROFILE: home,
-          NO_COLOR: '1',
-          OPENKNOWLEDGE_CHANNEL: 'stable',
+        {
+          cwd: CLI_PACKAGE_ROOT,
+          env: {
+            ...process.env,
+            HOME: home,
+            USERPROFILE: home,
+            NO_COLOR: '1',
+            OPENKNOWLEDGE_CHANNEL: 'stable',
+          },
+          stdio: ['ignore', 'pipe', 'pipe'],
+          timeout: 25_000,
+          encoding: 'utf8',
         },
-        stdin: 'ignore',
-        timeout: 25_000,
-      });
-      const stderr = result.stderr.toString();
-      const stdout = result.stdout.toString();
-      const diagnostics = `exitedDueToTimeout=${result.exitedDueToTimeout} signal=${result.signalCode}\nstdout:\n${stdout}\nstderr:\n${stderr}`;
-      expect(result.exitedDueToTimeout, diagnostics).toBe(false);
-      expect(result.exitCode, diagnostics).toBe(0);
+      );
+      const { stderr, stdout } = result;
+      const diagnostics = `error=${result.error} signal=${result.signal}\nstdout:\n${stdout}\nstderr:\n${stderr}`;
+      expect(result.error, diagnostics).toBeUndefined();
+      expect(result.status, diagnostics).toBe(0);
       const line = stdout.split('\n').find((line) => line.startsWith('single-file-witness:'));
       expect(line).toBeDefined();
       expect(JSON.parse(line?.slice('single-file-witness:'.length) ?? 'null')).toEqual({

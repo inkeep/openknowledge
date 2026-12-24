@@ -7,12 +7,12 @@ import fs, {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, matchesGlob, relative, sep } from 'node:path';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import { isTestOnlySourceFile } from '../../../../test-support/test-only-source-file.mjs';
 import { MOCK_SCAN_GLOB, MOCK_SCAN_SOURCE_DIR } from './mock-module-completeness.reads';
 
-const APP_ROOT = join(import.meta.dir, '..', '..');
+const APP_ROOT = join(import.meta.dirname, '..', '..');
 
 const ALLOWLIST: Record<string, string> = {
   'src/cloud-web/posthog.test.ts::posthog-js/dist/module.no-external':
@@ -72,14 +72,14 @@ interface FactoryScan {
   violations: string[];
 }
 
-async function scanPlainTestFactories(
+function scanPlainTestFactories(
   packageRoot: string,
   allowlist: Record<string, string>,
-): Promise<FactoryScan> {
+): FactoryScan {
   const sourceRoot = join(packageRoot, MOCK_SCAN_SOURCE_DIR);
-  const glob = new Bun.Glob(MOCK_SCAN_GLOB);
   const scan: FactoryScan = { scanned: [], factories: 0, exempted: [], violations: [] };
-  for await (const file of glob.scan(sourceRoot)) {
+  for (const file of fs.readdirSync(sourceRoot, { recursive: true, encoding: 'utf8' })) {
+    if (!matchesGlob(file, MOCK_SCAN_GLOB)) continue;
     if (/\.(?:browser|dom)\.test\.tsx?$/.test(file)) continue;
     const abs = join(sourceRoot, file);
     const rel = posixRelative(packageRoot, abs);
@@ -127,13 +127,13 @@ function plainTestFilesUnder(packageRoot: string): string[] {
 const violatingFile = (violation: string) => violation.split(' ')[0];
 
 describe('vi.doMock factory completeness', () => {
-  test('every plain-test factory spreads the real module or is allowlisted', async () => {
-    const scan = await scanPlainTestFactories(APP_ROOT, ALLOWLIST);
+  test('every plain-test factory spreads the real module or is allowlisted', () => {
+    const scan = scanPlainTestFactories(APP_ROOT, ALLOWLIST);
     expect(scan.violations).toEqual([]);
   });
 
-  test('the walk reads every plain source test file and checks real factories', async () => {
-    const scan = await scanPlainTestFactories(APP_ROOT, ALLOWLIST);
+  test('the walk reads every plain source test file and checks real factories', () => {
+    const scan = scanPlainTestFactories(APP_ROOT, ALLOWLIST);
     const expected = plainTestFilesUnder(APP_ROOT);
     expect(
       expected,
@@ -151,8 +151,8 @@ describe('vi.doMock factory completeness', () => {
     ).toBeGreaterThan(0);
   });
 
-  test('every ALLOWLIST entry still exempts a partial factory', async () => {
-    const scan = await scanPlainTestFactories(APP_ROOT, ALLOWLIST);
+  test('every ALLOWLIST entry still exempts a partial factory', () => {
+    const scan = scanPlainTestFactories(APP_ROOT, ALLOWLIST);
     const stale = Object.keys(ALLOWLIST).filter((key) => !scan.exempted.includes(key));
     expect(
       stale,
@@ -197,8 +197,8 @@ describe('the walk, on a fixture package', () => {
     for (const root of fixtureRoots) rmSync(root, { recursive: true, force: true });
   });
 
-  test('fires on a partial factory at the source root and nested below it, and nowhere else', async () => {
-    const scan = await scanPlainTestFactories(fixturePackage(), {});
+  test('fires on a partial factory at the source root and nested below it, and nowhere else', () => {
+    const scan = scanPlainTestFactories(fixturePackage(), {});
     expect(scan.violations.map(violatingFile).sort()).toEqual([
       'src/nested/deep/inner.test.tsx',
       'src/root.test.ts',
@@ -212,12 +212,12 @@ describe('the walk, on a fixture package', () => {
     expect(scan.factories).toBe(3);
   });
 
-  test('reads no directory outside the source root', async () => {
+  test('reads no directory outside the source root', () => {
     const root = fixturePackage();
     const readdir = vi.spyOn(fs, 'readdirSync');
     let read: string[] = [];
     try {
-      await scanPlainTestFactories(root, {});
+      scanPlainTestFactories(root, {});
       read = readdir.mock.calls
         .map(([dir]) => posixRelative(root, String(dir)))
         .filter((dir) => !dir.startsWith('..'));
@@ -228,14 +228,14 @@ describe('the walk, on a fixture package', () => {
     expect(read.filter((dir) => dir !== 'src' && !dir.startsWith('src/'))).toEqual([]);
   });
 
-  test('an ALLOWLIST entry exempts only its own file and specifier', async () => {
-    const exact = await scanPlainTestFactories(fixturePackage(), {
+  test('an ALLOWLIST entry exempts only its own file and specifier', () => {
+    const exact = scanPlainTestFactories(fixturePackage(), {
       'src/root.test.ts::sonner': 'fixture',
     });
     expect(exact.violations.map(violatingFile)).toEqual(['src/nested/deep/inner.test.tsx']);
     expect(exact.exempted).toEqual(['src/root.test.ts::sonner']);
 
-    const otherSpecifier = await scanPlainTestFactories(fixturePackage(), {
+    const otherSpecifier = scanPlainTestFactories(fixturePackage(), {
       'src/root.test.ts::next-themes': 'fixture',
     });
     expect(otherSpecifier.violations.map(violatingFile).sort()).toEqual([
@@ -245,11 +245,11 @@ describe('the walk, on a fixture package', () => {
     expect(otherSpecifier.exempted).toEqual([]);
   });
 
-  test('fails on a vi.doMock specifier it cannot read, and leaves an automock alone', async () => {
+  test('fails on a vi.doMock specifier it cannot read, and leaves an automock alone', () => {
     const root = makeFixture({
       'src/forms.test.ts': "vi.doMock('@/lib/auto');\nvi.doMock(MODULE, () => ({}));\n",
     });
-    const scan = await scanPlainTestFactories(root, {});
+    const scan = scanPlainTestFactories(root, {});
     expect(scan.factories).toBe(0);
     expect(scan.violations.map(violatingFile)).toEqual(['src/forms.test.ts']);
     expect(scan.violations[0]).toContain('cannot read');

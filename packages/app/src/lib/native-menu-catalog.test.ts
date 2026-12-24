@@ -51,7 +51,7 @@ const SELF_VALUES = {
 beforeAll(() => {
   i18n.activate('en');
   const compiled = JSON.parse(
-    readFileSync(join(import.meta.dir, '..', 'locales', 'en', 'messages.json'), 'utf8'),
+    readFileSync(join(import.meta.dirname, '..', 'locales', 'en', 'messages.json'), 'utf8'),
   ) as { messages: Record<string, unknown> };
   for (const entry of Object.values(compiled.messages)) {
     const source = sourceFormOf(entry);

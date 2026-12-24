@@ -1635,7 +1635,7 @@
     "tsdown": "catalog:",
     "tsrs": "0.20.1-ts7.1.0-beta",
     "typescript": "~7.0.2",
-    "vitest": "^5.1.0",
+    "vitest": "^5.1.2",
     "y-protocols": "^1.0.7"
   }
 }

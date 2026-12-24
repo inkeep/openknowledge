@@ -79,13 +79,13 @@ describe('the page cover seen by a collaborator', () => {
       origin: 'https://example.com',
       pathname: '/a.png',
       contentType: 'image/svg+xml',
-      body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>',
     });
     await renderUploading('example.com/a.png', 'https://example.com/a.png');
     const image = coverImage();
     if (!image) throw new Error('missing external cover');
     expect(image.getAttribute('src')).toBe('https://example.com/a.png');
-    await image.decode();
+    await vi.waitFor(() => expect(image.naturalWidth).toBeGreaterThan(0));
   });
 });
 

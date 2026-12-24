@@ -14,7 +14,8 @@ import {
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type {
   ThreadEvent,
   ThreadServerFrame,
@@ -49,9 +50,8 @@ import { pinRuntimeFixture } from './runtime-pins.test-helper.ts';
 import { AcpThreadManager } from './thread-manager.ts';
 
 const log = getLogger('managed-runtime-flow-test');
-const EXAMPLE_AGENT = join(
-  dirname(Bun.resolveSync('@agentclientprotocol/sdk', import.meta.dirname)),
-  'examples/agent.js',
+const EXAMPLE_AGENT = fileURLToPath(
+  new URL('examples/agent.js', import.meta.resolve('@agentclientprotocol/sdk')),
 );
 const MANAGED_NODE_VERSION = describeRuntime('node').version;
 

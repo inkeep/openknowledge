@@ -2,7 +2,6 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Plugin } from 'vite';
 import { configDefaults, type ViteUserConfig } from 'vitest/config';
 import { testsTheReadCheckMayCheck } from './read-declarations-lookup.ts';
 import { UNCACHED_TEST_GLOBS } from './uncached-tier.ts';
@@ -11,21 +10,6 @@ import { vitestRunEvidence } from './vitest-run-evidence.ts';
 const cpuCount = availableParallelism();
 const boundedMaxForks =
   !process.env.CI && cpuCount >= 8 ? Math.max(1, Math.floor(cpuCount / 4)) : undefined;
-
-const IMPORT_META_DIR = /import\.meta\.dir(?![\w$])/g;
-
-export const importMetaDirPlugin: Plugin = {
-  name: 'ok-bun-import-meta-dir',
-  enforce: 'pre',
-  transform(code: string) {
-    if (!code.includes('import.meta')) return null;
-    IMPORT_META_DIR.lastIndex = 0;
-    const out = code.replace(IMPORT_META_DIR, 'import.meta.dirname');
-    return out === code ? null : { code: out, map: null };
-  },
-};
-
-const bunGlobalShimPath = fileURLToPath(new URL('./bun-global-shim.ts', import.meta.url));
 
 const noNetConnectPath = fileURLToPath(new URL('./no-net-connect.ts', import.meta.url));
 
@@ -36,7 +20,7 @@ const testHomeSetup = fileURLToPath(new URL('./test-home.setup.ts', import.meta.
 export const okVitestBase = {
   // WARN: Vite compiles every module a test loads with this root tsconfig.json, so emit options in a package's own tsconfig.json (jsx, decorators, class fields) do not reach those modules; code a test bundles with esbuild still reads the nearest tsconfig.json, and a package that needs its own emit options in Vite names its own tsconfig in its Vitest config.
   tsconfig: fileURLToPath(new URL('../tsconfig.json', import.meta.url)),
-  plugins: [importMetaDirPlugin, vitestRunEvidence()],
+  plugins: [vitestRunEvidence()],
   resolve: {
     conditions: ['development'],
   },
@@ -69,7 +53,7 @@ export const okVitestBase = {
       },
     ],
     globalSetup: [testHomeGlobalSetup],
-    setupFiles: [testHomeSetup, bunGlobalShimPath, noNetConnectPath, readDeclarationsPath],
+    setupFiles: [testHomeSetup, noNetConnectPath, readDeclarationsPath],
     include: ['**/*.test.ts?(x)'],
     exclude: [
       ...configDefaults.exclude,

@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { currentDesktopProduct } from '@inkeep/openknowledge-core';
@@ -69,8 +70,7 @@ describe('buildPiExtensionSource', () => {
   });
 
   it('generates syntactically valid TypeScript (the file Pi loads via jiti)', () => {
-    const transpiler = new Bun.Transpiler({ loader: 'ts' });
-    expect(() => transpiler.transformSync(buildPiExtensionSource())).not.toThrow();
+    expect(() => stripTypeScriptTypes(buildPiExtensionSource())).not.toThrow();
   });
 
   it('registers under the ok_ prefix so OK tools never shadow Pi built-ins', () => {

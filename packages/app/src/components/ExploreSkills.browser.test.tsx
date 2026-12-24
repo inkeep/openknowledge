@@ -78,7 +78,9 @@ async function loadedGrid() {
   const rows = screen.getAllByRole('listitem');
   const avatars = rows.flatMap((row) => [...row.querySelectorAll('img')]);
   expect(avatars).toHaveLength(2);
-  await Promise.all(avatars.map((avatar) => avatar.decode()));
+  await waitFor(() => {
+    for (const avatar of avatars) expect(avatar.naturalWidth).toBeGreaterThan(0);
+  });
   return rows.map((row) => row.textContent);
 }
 

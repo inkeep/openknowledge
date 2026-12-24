@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { HocuspocusProvider } from '@hocuspocus/provider';
-import { Server, type ServerConfiguration } from '@hocuspocus/server';
+import { Server } from '@hocuspocus/server';
 import { afterEach, expect, test } from 'vitest';
 import WebSocket from 'ws';
 import { Awareness } from 'y-protocols/awareness';
@@ -20,20 +20,10 @@ afterEach(async () => {
   server = undefined;
 });
 
-function createNodeServer(configuration: Partial<ServerConfiguration>): Server {
-  const bunShim = Object.getOwnPropertyDescriptor(globalThis, 'Bun');
-  Reflect.deleteProperty(globalThis, 'Bun');
-  try {
-    return new Server(configuration);
-  } finally {
-    if (bunShim) Object.defineProperty(globalThis, 'Bun', bunShim);
-  }
-}
-
 async function connect(initialState?: Record<string, unknown>) {
   if (!server) {
     incoming = 0;
-    server = createNodeServer({
+    server = new Server({
       port: 0,
       address: '127.0.0.1',
       quiet: true,

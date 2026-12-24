@@ -116,7 +116,7 @@ describe('AcpRegistry', () => {
       { source: expect.stringMatching(/^https:\/\//), skipped: ['broken', 'string-args'] },
       expect.stringContaining('skipped registry agents'),
     );
-    const cached = await Bun.file(join(localDir, 'acp-registry-cache.json')).text();
+    const cached = readFileSync(join(localDir, 'acp-registry-cache.json'), 'utf8');
     expect(cached).toBe(CATALOG);
   });
 

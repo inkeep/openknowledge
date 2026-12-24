@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Hocuspocus } from '@hocuspocus/server';
 import {
   ACP_LAUNCH_FAILURE_LOG,
@@ -120,9 +120,8 @@ import {
 const log = getLogger('acp-thread-test');
 const BLOCKING_CONSENT_BUDGET_MS = Math.floor(THREAD_REOPEN_OP_TIMEOUT_MS / 2);
 
-const EXAMPLE_AGENT = join(
-  dirname(Bun.resolveSync('@agentclientprotocol/sdk', import.meta.dirname)),
-  'examples/agent.js',
+const EXAMPLE_AGENT = fileURLToPath(
+  new URL('examples/agent.js', import.meta.resolve('@agentclientprotocol/sdk')),
 );
 
 const fakeSessionManager = {

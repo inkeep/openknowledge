@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import {
   type Expression,
@@ -28,8 +28,8 @@ function isExcludedPath(absPath: string): boolean {
 }
 
 function* enumerateMainSourceFiles(): Generator<string> {
-  const glob = new Bun.Glob('**/*.ts');
-  for (const rel of glob.scanSync({ cwd: MAIN_ROOT })) {
+  for (const rel of readdirSync(MAIN_ROOT, { recursive: true, encoding: 'utf8' })) {
+    if (!rel.endsWith('.ts')) continue;
     const abs = join(MAIN_ROOT, rel);
     if (isExcludedPath(abs)) continue;
     yield abs;

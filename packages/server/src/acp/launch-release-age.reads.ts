@@ -13,6 +13,6 @@ export const ROUND_READS = {
     'packages/server/vitest.network.config.ts',
     'packages/server/tests/support/zod-compile.test-helper.ts',
     'packages/core/src/{index,server,brain-discovery}.ts',
-    'test-support/{bun-global-shim,no-net-connect,read-declarations,test-home,test-home.setup}.ts',
+    'test-support/{no-net-connect,read-declarations,test-home,test-home.setup}.ts',
   ],
 };

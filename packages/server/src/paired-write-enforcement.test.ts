@@ -1,7 +1,7 @@
 import { isTestOnlySourceFile } from '../../../test-support/test-only-source-file.mjs';
 /** Structural enforcement of the paired-write contract (precedent #ytext-is-truth). */
 
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import {
   type CallExpression,
@@ -102,7 +102,7 @@ function enclosingCaptureSurface(node: Node): string | undefined {
   return node.getFirstAncestorByKind(SyntaxKind.MethodDeclaration)?.getName();
 }
 
-const OK_ROOT = join(import.meta.dir, '..', '..', '..');
+const OK_ROOT = join(import.meta.dirname, '..', '..', '..');
 const SERVER_SRC_DIR = join(OK_ROOT, SERVER_SCAN_ROOT);
 
 function loadServerSourceFiles(): ReadonlyArray<readonly [string, SourceFile]> {
@@ -116,9 +116,8 @@ function loadServerSourceFiles(): ReadonlyArray<readonly [string, SourceFile]> {
     },
   });
   const out: Array<readonly [string, SourceFile]> = [];
-  const glob = new Bun.Glob('**/*.ts');
-  for (const rel of glob.scanSync({ cwd: SERVER_SRC_DIR, absolute: false, onlyFiles: true })) {
-    if (isTestOnlySourceFile(rel) || rel.endsWith('.d.ts')) continue;
+  for (const rel of readdirSync(SERVER_SRC_DIR, { recursive: true, encoding: 'utf8' })) {
+    if (!rel.endsWith('.ts') || isTestOnlySourceFile(rel) || rel.endsWith('.d.ts')) continue;
     const abs = join(SERVER_SRC_DIR, rel);
     const sf = project.addSourceFileAtPath(abs);
     out.push([abs, sf] as const);

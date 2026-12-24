@@ -591,6 +591,18 @@ const CLOSE_PATHS: readonly ClosePath[] = [
   SYNC_TURNED_OFF,
   ESCAPE,
   {
+    how: 'Tab is pressed',
+    close: async () => {
+      await userEvent.keyboard('{Tab}');
+    },
+  },
+  {
+    how: 'Shift+Tab is pressed',
+    close: async () => {
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    },
+  },
+  {
     how: 'Reveal in Finder is chosen by keys',
     close: async (host, menu) => {
       await chooseWithKeys(menu, 'Reveal in Finder');

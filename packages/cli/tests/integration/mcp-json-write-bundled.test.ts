@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-const distIndex = join(import.meta.dir, '..', '..', 'dist', 'index.mjs');
+const distIndex = join(import.meta.dirname, '..', '..', 'dist', 'index.mjs');
 const built = existsSync(distIndex);
 if (!built) {
   console.warn(

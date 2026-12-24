@@ -5,7 +5,7 @@ import {
   type onMessageParameters,
   WebSocketStatus,
 } from '@hocuspocus/provider';
-import { Server, type ServerConfiguration } from '@hocuspocus/server';
+import { Server } from '@hocuspocus/server';
 import {
   CollaborationLiveness,
   LIVENESS_TICK_MS,
@@ -32,17 +32,6 @@ function presenceFrom(receiver: HocuspocusProvider, peer: HocuspocusProvider): u
   return receiver.awareness.getStates().get(peer.document.clientID);
 }
 
-function createNodeServer<Context>(configuration: Partial<ServerConfiguration<Context>>) {
-  assert.equal(process.versions.bun, undefined);
-  const bunShim = Object.getOwnPropertyDescriptor(globalThis, 'Bun');
-  Reflect.deleteProperty(globalThis, 'Bun');
-  try {
-    return new Server(configuration);
-  } finally {
-    if (bunShim) Object.defineProperty(globalThis, 'Bun', bunShim);
-  }
-}
-
 async function startPresenceFixture() {
   onTestFinished(noteServerLost);
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
@@ -51,7 +40,7 @@ async function startPresenceFixture() {
   });
 
   const identities = new Map<string, AuthenticatedAwarenessIdentity>();
-  const server = createNodeServer<AuthenticatedAwarenessIdentity>({
+  const server = new Server<AuthenticatedAwarenessIdentity>({
     address: '127.0.0.1',
     port: 0,
     quiet: true,

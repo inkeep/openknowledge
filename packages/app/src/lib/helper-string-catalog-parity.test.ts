@@ -10,8 +10,8 @@ import { formatContainerAriaLabel } from '@/editor/utils/editor-strings';
 import { extractedMessages } from '../../scripts/lingui-message-origins.mjs';
 import { MIGRATED_MODULES } from './helper-string-catalog-parity.reads';
 
-const APP_ROOT = join(import.meta.dir, '..', '..');
-const LOCALES_DIR = join(import.meta.dir, '..', 'locales', 'en');
+const APP_ROOT = join(import.meta.dirname, '..', '..');
+const LOCALES_DIR = join(import.meta.dirname, '..', 'locales', 'en');
 
 const messageIds = new Set<string>();
 const originCounts = new Map<string, number>();

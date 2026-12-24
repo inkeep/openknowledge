@@ -10403,12 +10403,12 @@ Homepage: https://babel.dev/docs/en/next/babel-types
 
 Copyright (c) 2014-present Sebastian McKenzie and other contributors
 
-### `@base-ui/react@1.9.0`
+### `@base-ui/react@1.10.0`
 Homepage: https://base-ui.com
 
 Copyright (c) 2019 Material-UI SAS
 
-### `@base-ui/utils@0.5.0`
+### `@base-ui/utils@0.6.0`
 Homepage: https://github.com/mui/base-ui
 
 Copyright (c) 2019 Material-UI SAS
@@ -17909,7 +17909,7 @@ The following packages are patched in this repository, through pnpm's `patchedDe
 | `@tiptap/extension-drag-handle@3.30.5` | `patches/@tiptap%2Fextension-drag-handle@3.30.5.patch` |
 | `@tiptap/react@3.30.5` | `patches/@tiptap%2Freact@3.30.5.patch` |
 | `@tiptap/y-tiptap@3.0.7` | `patches/@tiptap%2Fy-tiptap@3.0.7.patch` |
-| `@vitest/browser@5.1.0` | `patches/@vitest__browser@5.1.0.patch` |
+| `@vitest/browser@5.1.2` | `patches/@vitest__browser@5.1.2.patch` |
 | `@xterm/xterm@6.0.0` | `patches/@xterm%2Fxterm@6.0.0.patch` |
 | `chokidar@5.0.0` | `patches/chokidar@5.0.0.patch` |
 | `cmdk@1.1.1` | `patches/cmdk@1.1.1.patch` |

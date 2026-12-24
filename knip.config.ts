@@ -58,7 +58,6 @@ export default {
   ],
   ignoreIssues: {
     ...unreachedBackgroundHostModules,
-    'test-support/vitest.base.ts': ['exports'],
     'packages/app/src/locales/**': ['files'],
     'packages/app/src/components/ui/*': ['exports'],
     'docs/src/components/ui/*': ['exports'],

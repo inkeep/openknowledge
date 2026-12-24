@@ -11,7 +11,7 @@ type PmNodeJson = {
   content?: PmNodeJson[];
 };
 
-const CONTENT_DIR = resolve(import.meta.dir, '../../../../docs/content');
+const CONTENT_DIR = resolve(import.meta.dirname, '../../../../docs/content');
 
 function corpusFiles(): string[] {
   return readdirSync(CONTENT_DIR, { recursive: true, encoding: 'utf8' })

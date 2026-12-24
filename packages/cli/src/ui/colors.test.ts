@@ -1,9 +1,18 @@
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional ANSI escape code detection
 const ANSI_RE = /\x1b\[[0-9;]*m/;
 const CLI_PACKAGE_ROOT = join(import.meta.dirname, '..', '..');
+
+function runScript(script: string, env: NodeJS.ProcessEnv): string {
+  return spawnSync(process.execPath, ['--import', 'tsx', '-e', script], {
+    cwd: CLI_PACKAGE_ROOT,
+    env: { ...process.env, ...env },
+    encoding: 'utf8',
+  }).stdout;
+}
 
 describe('color helpers', () => {
   test('all semantic helpers return strings', async () => {
@@ -31,13 +40,8 @@ describe('color helpers', () => {
 
 describe('NO_COLOR env var suppresses ANSI codes', () => {
   test('NO_COLOR=1 produces zero ANSI escape codes', async () => {
-    const result = Bun.spawnSync({
-      cmd: [
-        'node',
-        '--import',
-        'tsx',
-        '-e',
-        `
+    const output = runScript(
+      `
         process.env.NO_COLOR = '1';
         delete process.env.FORCE_COLOR;
         const { error, warning, success, info, dim, accent, isColorEnabled } = require('./src/ui/colors.ts');
@@ -49,11 +53,8 @@ describe('NO_COLOR env var suppresses ANSI codes', () => {
         console.log(accent('BOLD'));
         console.log('enabled=' + isColorEnabled());
         `,
-      ],
-      cwd: CLI_PACKAGE_ROOT,
-      env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: undefined },
-    });
-    const output = result.stdout.toString();
+      { NO_COLOR: '1', FORCE_COLOR: undefined },
+    );
     expect(output).not.toMatch(ANSI_RE);
     expect(output).toContain('ERR');
     expect(output).toContain('enabled=false');
@@ -62,24 +63,16 @@ describe('NO_COLOR env var suppresses ANSI codes', () => {
 
 describe('FORCE_COLOR env var enables colors', () => {
   test('FORCE_COLOR=1 produces ANSI escape codes', async () => {
-    const result = Bun.spawnSync({
-      cmd: [
-        'node',
-        '--import',
-        'tsx',
-        '-e',
-        `
+    const output = runScript(
+      `
         process.env.FORCE_COLOR = '1';
         delete process.env.NO_COLOR;
         const { error, isColorEnabled } = require('./src/ui/colors.ts');
         console.log(error('ERR'));
         console.log('enabled=' + isColorEnabled());
         `,
-      ],
-      cwd: CLI_PACKAGE_ROOT,
-      env: { ...process.env, FORCE_COLOR: '1', NO_COLOR: undefined },
-    });
-    const output = result.stdout.toString();
+      { FORCE_COLOR: '1', NO_COLOR: undefined },
+    );
     expect(output).toMatch(ANSI_RE);
     expect(output).toContain('enabled=true');
   });
@@ -87,13 +80,8 @@ describe('FORCE_COLOR env var enables colors', () => {
 
 describe('--no-color argv detection', () => {
   test('--no-color sets NO_COLOR and deletes FORCE_COLOR', async () => {
-    const result = Bun.spawnSync({
-      cmd: [
-        'node',
-        '--import',
-        'tsx',
-        '-e',
-        `
+    const output = runScript(
+      `
         // Simulate --no-color in argv
         process.argv.push('--no-color');
         process.env.FORCE_COLOR = '1';
@@ -110,11 +98,8 @@ describe('--no-color argv detection', () => {
         console.log('NO_COLOR=' + process.env.NO_COLOR);
         console.log('FORCE_COLOR=' + (process.env.FORCE_COLOR ?? 'undefined'));
         `,
-      ],
-      cwd: CLI_PACKAGE_ROOT,
-      env: { ...process.env, FORCE_COLOR: '1', NO_COLOR: undefined },
-    });
-    const output = result.stdout.toString();
+      { FORCE_COLOR: '1', NO_COLOR: undefined },
+    );
     expect(output).not.toMatch(ANSI_RE);
     expect(output).toContain('enabled=false');
     expect(output).toContain('NO_COLOR=1');
@@ -122,13 +107,8 @@ describe('--no-color argv detection', () => {
   });
 
   test('--color sets FORCE_COLOR and deletes NO_COLOR', async () => {
-    const result = Bun.spawnSync({
-      cmd: [
-        'node',
-        '--import',
-        'tsx',
-        '-e',
-        `
+    const output = runScript(
+      `
         process.argv.push('--color');
         process.env.NO_COLOR = '1';
 
@@ -143,11 +123,8 @@ describe('--no-color argv detection', () => {
         console.log('NO_COLOR=' + (process.env.NO_COLOR ?? 'undefined'));
         console.log('FORCE_COLOR=' + process.env.FORCE_COLOR);
         `,
-      ],
-      cwd: CLI_PACKAGE_ROOT,
-      env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: undefined },
-    });
-    const output = result.stdout.toString();
+      { NO_COLOR: '1', FORCE_COLOR: undefined },
+    );
     expect(output).toMatch(ANSI_RE);
     expect(output).toContain('enabled=true');
     expect(output).toContain('NO_COLOR=undefined');
@@ -155,13 +132,8 @@ describe('--no-color argv detection', () => {
   });
 
   test('--no-color overrides FORCE_COLOR in env', async () => {
-    const result = Bun.spawnSync({
-      cmd: [
-        'node',
-        '--import',
-        'tsx',
-        '-e',
-        `
+    const output = runScript(
+      `
         process.argv.push('--no-color');
 
         // Same detection as cli.ts
@@ -177,23 +149,15 @@ describe('--no-color argv detection', () => {
         console.log(error('ERR'));
         console.log('enabled=' + isColorEnabled());
         `,
-      ],
-      cwd: CLI_PACKAGE_ROOT,
-      env: { ...process.env, FORCE_COLOR: '1', NO_COLOR: undefined },
-    });
-    const output = result.stdout.toString();
+      { FORCE_COLOR: '1', NO_COLOR: undefined },
+    );
     expect(output).not.toMatch(ANSI_RE);
     expect(output).toContain('enabled=false');
   });
 
   test('--no-color wins when both --no-color and --color are present', async () => {
-    const result = Bun.spawnSync({
-      cmd: [
-        'node',
-        '--import',
-        'tsx',
-        '-e',
-        `
+    const output = runScript(
+      `
         process.argv.push('--no-color', '--color');
 
         // Same detection as cli.ts — --no-color always wins
@@ -211,11 +175,8 @@ describe('--no-color argv detection', () => {
         console.log('NO_COLOR=' + process.env.NO_COLOR);
         console.log('FORCE_COLOR=' + (process.env.FORCE_COLOR ?? 'undefined'));
         `,
-      ],
-      cwd: CLI_PACKAGE_ROOT,
-      env: { ...process.env, NO_COLOR: undefined, FORCE_COLOR: undefined },
-    });
-    const output = result.stdout.toString();
+      { NO_COLOR: undefined, FORCE_COLOR: undefined },
+    );
     expect(output).not.toMatch(ANSI_RE);
     expect(output).toContain('enabled=false');
     expect(output).toContain('NO_COLOR=1');
@@ -225,48 +186,32 @@ describe('--no-color argv detection', () => {
 
 describe('link() OSC 8 hyperlinks', () => {
   test('link() produces OSC 8 escape sequence when colors enabled', () => {
-    const result = Bun.spawnSync({
-      cmd: [
-        'node',
-        '--import',
-        'tsx',
-        '-e',
-        `
+    const output = runScript(
+      `
         process.env.FORCE_COLOR = '1';
         delete process.env.NO_COLOR;
         const { link } = require('./src/ui/colors.ts');
         const output = link('click me', 'https://example.com');
         process.stdout.write(output);
         `,
-      ],
-      cwd: CLI_PACKAGE_ROOT,
-      env: { ...process.env, FORCE_COLOR: '1', NO_COLOR: undefined },
-    });
-    const output = result.stdout.toString();
+      { FORCE_COLOR: '1', NO_COLOR: undefined },
+    );
     expect(output).toContain('\x1b]8;;https://example.com\x07');
     expect(output).toContain('click me');
     expect(output).toContain('\x1b]8;;\x07');
   });
 
   test('link() returns plain text when NO_COLOR is set', () => {
-    const result = Bun.spawnSync({
-      cmd: [
-        'node',
-        '--import',
-        'tsx',
-        '-e',
-        `
+    const output = runScript(
+      `
         process.env.NO_COLOR = '1';
         delete process.env.FORCE_COLOR;
         const { link } = require('./src/ui/colors.ts');
         const output = link('click me', 'https://example.com');
         process.stdout.write(output);
         `,
-      ],
-      cwd: CLI_PACKAGE_ROOT,
-      env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: undefined },
-    });
-    const output = result.stdout.toString();
+      { NO_COLOR: '1', FORCE_COLOR: undefined },
+    );
     expect(output).toBe('click me');
     expect(output).not.toContain('\x1b]8;;');
   });

@@ -5,7 +5,6 @@ export const ROUND_READS = {
     'test-support/fixtures/shared-worker-timers/**',
     'packages/app/tests/foundation/animation-frame.setup.ts',
     'test-support/owner-lifeline.ts',
-    'test-support/bun-global-shim.ts',
     'test-support/no-net-connect.ts',
     'test-support/read-declarations.ts',
     'test-support/test-home.ts',

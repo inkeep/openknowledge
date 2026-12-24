@@ -39,7 +39,7 @@ function readOnlyDirectory(name: string): string {
 }
 
 describe('file logger', () => {
-  test('pino.destination writes NDJSON to file', async () => {
+  test('pino.destination writes NDJSON to file', () => {
     mkdirSync(TEST_DIR, { recursive: true });
     const filePath = join(TEST_DIR, 'test.log');
     const dest = pino.destination({ dest: filePath, sync: true });
@@ -49,11 +49,10 @@ describe('file logger', () => {
     );
     logger.info({ foo: 'bar' }, 'hello');
     dest.flushSync();
-    const content = Bun.file(filePath).text();
-    await expect(content).resolves.toContain('"msg":"hello"');
+    expect(readFileSync(filePath, 'utf8')).toContain('"msg":"hello"');
   });
 
-  test('brain field is included in records', async () => {
+  test('brain field is included in records', () => {
     mkdirSync(TEST_DIR, { recursive: true });
     const filePath = join(TEST_DIR, 'test-project.log');
     const dest = pino.destination({ dest: filePath, sync: true });
@@ -63,11 +62,10 @@ describe('file logger', () => {
     );
     logger.info({}, 'check');
     dest.flushSync();
-    const content = Bun.file(filePath).text();
-    await expect(content).resolves.toContain('"project":"test-slug"');
+    expect(readFileSync(filePath, 'utf8')).toContain('"project":"test-slug"');
   });
 
-  test('redact config censors sensitive top-level fields', async () => {
+  test('redact config censors sensitive top-level fields', () => {
     mkdirSync(TEST_DIR, { recursive: true });
     const filePath = join(TEST_DIR, 'test-redact.log');
     const dest = pino.destination({ dest: filePath, sync: true });
@@ -80,8 +78,7 @@ describe('file logger', () => {
     );
     logger.info({ authorization: 'Bearer sk-secret123' }, 'auth check');
     dest.flushSync();
-    const content = Bun.file(filePath).text();
-    await expect(content).resolves.toContain('[REDACTED]');
+    expect(readFileSync(filePath, 'utf8')).toContain('[REDACTED]');
   });
 
   test('rotation renames when file exceeds 5MB', () => {

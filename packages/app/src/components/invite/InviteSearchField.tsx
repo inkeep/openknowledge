@@ -1,5 +1,4 @@
-import type { ComboboxRootActions } from '@base-ui/react/combobox';
-import { type ReactNode, type Ref, useLayoutEffect, useRef } from 'react';
+import { type ReactNode, type Ref, useRef } from 'react';
 import { handleChipsInputKey, handleChipsInputPaste } from '@/components/chips-input-keys';
 import {
   Combobox,
@@ -67,13 +66,6 @@ export function InviteSearchField<Item>({
 }) {
   const anchor = useComboboxAnchor();
   const highlighted = useRef<Item | undefined>(undefined);
-  const comboboxActions = useRef<ComboboxRootActions>(null);
-
-  useLayoutEffect(() => {
-    if (!open) {
-      comboboxActions.current?.unmount();
-    }
-  }, [open]);
 
   return (
     <Combobox<Item, true>
@@ -97,7 +89,6 @@ export function InviteSearchField<Item>({
       }}
       open={open}
       onOpenChange={onOpenChange}
-      actionsRef={comboboxActions}
       disabled={disabled}
     >
       <ComboboxChipsFrame ref={anchor} className="flex h-9 items-center px-2.5">

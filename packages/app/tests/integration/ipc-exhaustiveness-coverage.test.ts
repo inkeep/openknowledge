@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, matchesGlob, relative, resolve } from 'node:path';
 import {
   type Expression,
   type Node,
@@ -58,8 +58,8 @@ function isExcludedPath(absPath: string): boolean {
 
 function* enumerateSourceFiles(): Generator<string> {
   for (const root of SCAN_ROOTS) {
-    const glob = new Bun.Glob(IPC_SCAN_GLOB);
-    for (const rel of glob.scanSync({ cwd: root })) {
+    for (const rel of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+      if (!matchesGlob(rel, IPC_SCAN_GLOB)) continue;
       const abs = join(root, rel);
       if (isExcludedPath(abs)) continue;
       yield abs;

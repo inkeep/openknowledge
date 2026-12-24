@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { isTestOnlySourceFile } from '../../../../test-support/test-only-source-file.mjs';
 import { SYNC_SCAN_EXTENSIONS, SYNC_SCAN_ROOT } from './no-sync-set-enabled-references.reads';
 
-const APP_SRC = join(import.meta.dir, '..', '..', '..', '..', SYNC_SCAN_ROOT);
+const APP_SRC = join(import.meta.dirname, '..', '..', '..', '..', SYNC_SCAN_ROOT);
 
 function* walkSourceFiles(dir: string): Generator<string> {
   for (const entry of readdirSync(dir)) {

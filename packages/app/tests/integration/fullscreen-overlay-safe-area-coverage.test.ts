@@ -7,7 +7,7 @@ import {
   OVERLAY_SCAN_ROOT,
 } from './fullscreen-overlay-safe-area-coverage.reads';
 
-const OK_ROOT = join(import.meta.dir, '..', '..', '..', '..');
+const OK_ROOT = join(import.meta.dirname, '..', '..', '..', '..');
 const APP_SRC = join(OK_ROOT, OVERLAY_SCAN_ROOT);
 const REPO_RELATIVE_PREFIX = OVERLAY_SCAN_ROOT;
 

@@ -7,8 +7,8 @@ import { appVitestConfig } from './vitest.config.ts';
 // vitest project with the jsdom environment and per-file isolation, replacing
 // the invocation-scoped `bun test --isolate --preload ./tests/dom/jsdom-preload.ts`
 // chain the retired scripts/run-test-dom.sh carried. Everything else (lingui
-// macro shim, single-instance dedupe, development-conditions pin, Bun global
-// facade, per-test IDB reset) is inherited from the app base config.
+// macro shim, single-instance dedupe, development-conditions pin, per-test IDB
+// reset) is inherited from the app base config.
 //
 // `environment: 'jsdom'` installs the DOM globals declaratively per project, so
 // the unit / conversion / fidelity / integration projects stay node-env with no

@@ -112,8 +112,8 @@ interface WorkerInternals {
   TimeoutManagerError: new (...args: never[]) => Error;
 }
 
-// UPSTREAM(@playwright/test@1.65.0): a worker fixture's setup and teardown draw down one shared slot object
-const PLAYWRIGHT_WORKER_INTERNALS_VERIFIED_AT = '1.65.0';
+// UPSTREAM(@playwright/test@1.66.1): a worker fixture's setup and teardown draw down one shared slot object
+const PLAYWRIGHT_WORKER_INTERNALS_VERIFIED_AT = '1.66.1';
 
 const WORKER_BUNDLE_PATH = 'lib/worker/workerProcessEntry.js';
 const WORKER_BUNDLE_MODULE = `playwright/${WORKER_BUNDLE_PATH}`;

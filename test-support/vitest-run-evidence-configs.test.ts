@@ -69,7 +69,7 @@ function plantConfigs(configs: Record<string, string>): string {
     writeFileSync(
       join(root, name),
       [
-        `import { importMetaDirPlugin, okVitestBase } from ${JSON.stringify(BASE_MODULE)};`,
+        `import { okVitestBase } from ${JSON.stringify(BASE_MODULE)};`,
         "const extra = { name: 'ok-fixture:extra' };",
         body,
         '',
@@ -86,26 +86,18 @@ describe('every Vitest config hands each of its projects the run-evidence plugin
       'vitest.adds-plugin.config.mjs':
         'export default { ...okVitestBase, plugins: [...okVitestBase.plugins, extra] };',
       'vitest.drops-base.config.mjs': 'export default { ...okVitestBase, plugins: [extra] };',
-      'vitest.lists-by-hand.config.mjs':
-        'export default { ...okVitestBase, plugins: [importMetaDirPlugin, extra] };',
     });
     expect(
       await readRunEvidenceContract(root, [
         'vitest.keeps-base.config.mjs',
         'vitest.adds-plugin.config.mjs',
         'vitest.drops-base.config.mjs',
-        'vitest.lists-by-hand.config.mjs',
       ]),
     ).toEqual({
-      configs: 4,
-      projects: 4,
+      configs: 3,
+      projects: 3,
       findings: [
         { kind: 'resolved', project: 'vitest.drops-base.config.mjs', values: ['ok-fixture:extra'] },
-        {
-          kind: 'resolved',
-          project: 'vitest.lists-by-hand.config.mjs',
-          values: ['ok-bun-import-meta-dir', 'ok-fixture:extra'],
-        },
       ],
     });
   });

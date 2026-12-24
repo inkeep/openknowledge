@@ -23,11 +23,7 @@ const KNOWN_BUILD_CONFIGS = [
   'packages/desktop/electron.vite.config.ts',
 ];
 
-const REQUIRED_BASE_SETUP_FILES = [
-  'bun-global-shim.ts',
-  'no-net-connect.ts',
-  'read-declarations.ts',
-];
+const REQUIRED_BASE_SETUP_FILES = ['no-net-connect.ts', 'read-declarations.ts'];
 
 const BROWSER_PROJECT_SETUP_FILES: Readonly<Record<string, readonly string[]>> = {
   'packages/app/tests/foundation/fixtures/vitest.browser-fixture.config.ts': ['browser-setup.ts'],

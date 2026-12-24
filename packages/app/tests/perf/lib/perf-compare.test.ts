@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
-const SCRIPT = resolve(import.meta.dir, '..', '..', '..', 'scripts', 'perf-compare.sh');
+const SCRIPT = resolve(import.meta.dirname, '..', '..', '..', 'scripts', 'perf-compare.sh');
 
 let tmp: string;
 

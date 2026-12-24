@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { renderBanner } from './banner.ts';
@@ -90,9 +91,9 @@ describe('renderBanner', () => {
 
 describe('banner NO_COLOR behavior', () => {
   test('NO_COLOR=1 produces banner without ANSI codes', () => {
-    const result = Bun.spawnSync({
-      cmd: [
-        'node',
+    const output = spawnSync(
+      process.execPath,
+      [
         '--import',
         'tsx',
         '-e',
@@ -107,10 +108,12 @@ describe('banner NO_COLOR behavior', () => {
         }));
         `,
       ],
-      cwd: join(import.meta.dirname, '..', '..'),
-      env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: undefined },
-    });
-    const output = result.stdout.toString();
+      {
+        cwd: join(import.meta.dirname, '..', '..'),
+        env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: undefined },
+        encoding: 'utf8',
+      },
+    ).stdout;
     expect(output).not.toMatch(ANSI_RE);
     expect(output).toContain('╭');
     expect(output).toContain('open-knowledge');

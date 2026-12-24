@@ -7,7 +7,7 @@ import {
   RESOLVER_SCAN_ROOT,
 } from './conflict-resolver-deletion-coverage.reads';
 
-const APP_SRC = join(import.meta.dir, '..', '..', '..', '..', RESOLVER_SCAN_ROOT);
+const APP_SRC = join(import.meta.dirname, '..', '..', '..', '..', RESOLVER_SCAN_ROOT);
 const RESOLVER_PATH = join(APP_SRC, 'components', 'ConflictResolver.tsx');
 
 function* walkTsx(dir: string): Generator<string> {

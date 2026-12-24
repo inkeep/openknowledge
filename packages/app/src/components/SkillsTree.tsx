@@ -1588,7 +1588,7 @@ export function SkillsTree({
           }
           return (
             <FileTreeRowMenu
-              onClose={() => context.close({ restoreFocus: false })}
+              onClose={(reason) => context.close({ restoreFocus: reason === 'focus-out' })}
               className="w-(--anchor-width) min-w-52"
             >
               {menuItems}

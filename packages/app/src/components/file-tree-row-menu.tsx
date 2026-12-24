@@ -1,3 +1,4 @@
+import type { Menu } from '@base-ui/react/menu';
 import { type ReactNode, useEffect, useEffectEvent } from 'react';
 import {
   DropdownMenu,
@@ -18,12 +19,12 @@ export function FileTreeRowMenu({
   className,
   children,
 }: {
-  readonly onClose: () => void;
+  readonly onClose: (reason: Menu.Root.ChangeEventReason) => void;
   readonly className?: string;
   readonly children: ReactNode;
 }) {
   const closeOnOutsidePress = useEffectEvent((event: PointerEvent) => {
-    if (!pressedInRowMenu(event)) onClose();
+    if (!pressedInRowMenu(event)) onClose('outside-press');
   });
   useEffect(() => {
     const listener = (event: PointerEvent) => closeOnOutsidePress(event);
@@ -35,7 +36,9 @@ export function FileTreeRowMenu({
       open
       modal={false}
       onOpenChange={(open, details) => {
-        if (!open && details.reason !== 'outside-press') onClose();
+        if (open || details.reason === 'outside-press') return;
+        if (details.reason === 'focus-out') details.cancel();
+        onClose(details.reason);
       }}
     >
       <DropdownMenuTrigger

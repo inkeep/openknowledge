@@ -22,7 +22,7 @@
     "postinstall": "node --conditions=@inkeep/source --import tsx scripts/generate-code-pages.ts"
   },
   "dependencies": {
-    "@base-ui/react": "^1.9.0",
+    "@base-ui/react": "^1.10.0",
     "@inkeep/cxkit-react": "^0.5.117",
     "@inkeep/openknowledge-core": "workspace:*",
     "@types/mdx": "^2.0.13",

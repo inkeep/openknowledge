@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,8 +22,8 @@ function brainWithSettingsFile(text: string): { folder: string; file: string } {
 }
 
 function runCli(folder: string, args: readonly string[], { home = HOME }: { home?: string } = {}) {
-  const result = Bun.spawnSync({
-    cmd: [process.execPath, join(CLI_PACKAGE_ROOT, 'dist', 'cli.mjs'), '--cwd', folder, ...args],
+  const cli = join(CLI_PACKAGE_ROOT, 'dist', 'cli.mjs');
+  const result = spawnSync(process.execPath, [cli, '--cwd', folder, ...args], {
     cwd: CLI_PACKAGE_ROOT,
     env: {
       ...process.env,
@@ -31,14 +32,11 @@ function runCli(folder: string, args: readonly string[], { home = HOME }: { home
       NO_COLOR: '1',
       OPENKNOWLEDGE_CHANNEL: 'stable',
     },
-    stdin: 'ignore',
+    stdio: ['ignore', 'pipe', 'pipe'],
     timeout: 25_000,
+    encoding: 'utf8',
   });
-  return {
-    exitCode: result.exitCode,
-    stdout: result.stdout.toString(),
-    stderr: result.stderr.toString(),
-  };
+  return { exitCode: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
 function linesWith(text: string, needle: string): string[] {

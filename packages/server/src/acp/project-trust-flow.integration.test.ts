@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type {
   ThreadEvent,
   ThreadServerFrame,
@@ -18,9 +19,8 @@ import {
 
 const log = getLogger('project-trust-flow-test');
 
-const EXAMPLE_AGENT = join(
-  dirname(Bun.resolveSync('@agentclientprotocol/sdk', import.meta.dirname)),
-  'examples/agent.js',
+const EXAMPLE_AGENT = fileURLToPath(
+  new URL('examples/agent.js', import.meta.resolve('@agentclientprotocol/sdk')),
 );
 
 const fakeSessionManager = {

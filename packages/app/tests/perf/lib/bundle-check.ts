@@ -110,5 +110,5 @@ export function assertBundleHealth(opts: AssertBundleHealthOpts = {}): BundleHea
 }
 
 function defaultDistAssetsDir(): string {
-  return join(import.meta.dir, '..', '..', '..', 'dist', 'assets');
+  return join(import.meta.dirname, '..', '..', '..', 'dist', 'assets');
 }

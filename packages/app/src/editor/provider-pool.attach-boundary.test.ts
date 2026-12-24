@@ -8,7 +8,9 @@ const SANCTIONED_CALLERS = ['attachValidatedPersistence', 'open'] as const;
 describe('persistence-attach boundary (buildPersistence callers)', () => {
   test('buildPersistence has exactly the two sanctioned callers', () => {
     const project = new Project({ skipAddingFilesFromTsConfig: true });
-    const sourceFile = project.addSourceFileAtPath(join(import.meta.dir, ATTACH_BOUNDARY_MODULE));
+    const sourceFile = project.addSourceFileAtPath(
+      join(import.meta.dirname, ATTACH_BOUNDARY_MODULE),
+    );
 
     const callerMethods = sourceFile
       .getDescendantsOfKind(SyntaxKind.CallExpression)

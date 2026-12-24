@@ -123,10 +123,10 @@ export function AssetContextMenu({ request, onClose }: AssetContextMenuProps) {
       modal={false}
       onOpenChange={(open, details) => {
         if (open) return;
-        if (details.reason === 'escape-key') restoreFocusOnClose.current = true;
-        if (details.reason === 'outside-press' || details.reason === 'focus-out') {
-          restoreFocusOnClose.current = false;
+        if (details.reason === 'escape-key' || details.reason === 'focus-out') {
+          restoreFocusOnClose.current = true;
         }
+        if (details.reason === 'outside-press') restoreFocusOnClose.current = false;
         onClose(id);
       }}
     >

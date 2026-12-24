@@ -19,7 +19,7 @@ const WINDOWS_HAS_NO_PROCESS_GROUP_SIGNALS = process.platform === 'win32';
 const makeTempDir = createTempDirFactory(afterAll);
 const launcherScratch = makeTempDir('ok-wrapper-launcher-');
 
-const WRAPPER = join(import.meta.dir, '..', '..', 'resources', 'cli', 'bin', 'ok.sh');
+const WRAPPER = join(import.meta.dirname, '..', '..', 'resources', 'cli', 'bin', 'ok.sh');
 
 describe('ok.sh wrapper', () => {
   test('missing bundle emits two-line stderr and exits 69', () => {
@@ -218,7 +218,15 @@ describe('ok.sh wrapper', () => {
 });
 
 describe('ok-linux.sh wrapper', () => {
-  const LINUX_WRAPPER = join(import.meta.dir, '..', '..', 'resources', 'cli', 'bin', 'ok-linux.sh');
+  const LINUX_WRAPPER = join(
+    import.meta.dirname,
+    '..',
+    '..',
+    'resources',
+    'cli',
+    'bin',
+    'ok-linux.sh',
+  );
 
   test('missing install emits two-line stderr and exits 69', () => {
     const result = spawnSync(...posixFixtureCommand(LINUX_WRAPPER, []), {
@@ -291,7 +299,7 @@ describe.each(['oss-mac.sh', 'oss-linux.sh'])('%s wrapper', (name) => {
     const root = makeTempDir('oss-wrapper-');
     const wrapper = join(root, 'Contents', 'Resources', 'cli', 'bin', name);
     mkdirSync(dirname(wrapper), { recursive: true });
-    copyFileSync(join(import.meta.dir, '..', '..', 'resources', 'cli', 'bin', name), wrapper);
+    copyFileSync(join(import.meta.dirname, '..', '..', 'resources', 'cli', 'bin', name), wrapper);
 
     const result = spawnSync(...posixFixtureCommand(wrapper, []), {
       env: posixFixtureEnv(process.env, launcherScratch),

@@ -70,7 +70,7 @@ export function uncachedTierProjects(
       root: fileURLToPath(new URL(`./${dir}/`, import.meta.url)),
       test: {
         ...config.test,
-        // UPSTREAM(vitest@5.1.0): a run refuses projects that share a sequence.groupOrder but carry different maxWorkers, so every tier project takes the base count whatever its source sets
+        // UPSTREAM(vitest@5.1.2): a run refuses projects that share a sequence.groupOrder but carry different maxWorkers, so every tier project takes the base count whatever its source sets
         maxWorkers: okVitestBase.test.maxWorkers,
         projects: undefined,
         name,
