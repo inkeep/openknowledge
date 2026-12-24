@@ -20,6 +20,7 @@ import {
   accessFromCapabilities,
   type BrainAccess,
   fileViewAccess,
+  isDesktopPage,
   VIEW_ONLY_ACCESS,
 } from '@/lib/brain-capabilities';
 import type { CloudBrainRef } from '@/lib/data/clients/clients';
@@ -142,7 +143,7 @@ export function brainAccessFailure(
   const { source, code, status, kind } = classifyPublicApiError(error);
   if (source === 'api' && code === 'UNAUTHORIZED') return 'signed-out';
   if (status === 403 || status === 404) return 'none';
-  if (status === undefined && navigator.onLine === false) return 'offline';
+  if (status === undefined && navigator.onLine === false && !isDesktopPage()) return 'offline';
   warnPublicApiFailure('project-access-unavailable', error, { read });
   if (kind === 'malformed-response') {
     warnUnreadablePublicApiResponse(

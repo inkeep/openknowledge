@@ -5046,6 +5046,9 @@ msgstr "Não deu para carregar o documento"
 msgid "Couldn't load every mention. Type @ again to retry."
 msgstr "Não foi possível carregar todas as menções. Digite @ de novo para tentar outra vez."
 
+msgid "Couldn't load files. Retrying automatically."
+msgstr "Não foi possível carregar os arquivos. Tentando de novo automaticamente."
+
 msgid "Couldn't load Global skills."
 msgstr "Não foi possível carregar as habilidades globais."
 

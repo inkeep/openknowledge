@@ -55,7 +55,7 @@ function enteredBrain(
     case 'setting-up':
       return null;
     case 'offline':
-      return isDesktopPage() ? null : offlineRouteEntry(brainPath, configuredClients().cloudServer);
+      return offlineRouteEntry(brainPath, configuredClients().cloudServer);
     default:
       return answeredCloudBrain(access, configuredClients().cloudServer);
   }

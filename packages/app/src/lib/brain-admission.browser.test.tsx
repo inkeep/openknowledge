@@ -235,10 +235,32 @@ test('a failed recheck over an admitted brain neither pauses sync nor schedules 
   cleanup.push(() => vi.useRealTimers());
   const recheck = vi.fn(async () => {});
   fixture(recheck);
+  noteBrainAccessChecked('/team/project', 'confirmed');
   noteBrainAccessChecked('/team/project', 'failed', RETRY_WITH_BACKOFF);
   expect(brainSyncPausedForAccess()).toBe(false);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(recheck).not.toHaveBeenCalled();
+});
+
+test('a brain left and chosen again whose check then fails is checked again on its own until it answers', async () => {
+  vi.useFakeTimers();
+  cleanup.push(() => vi.useRealTimers());
+  const recheck = vi.fn(async () => {
+    noteBrainAccessChecked('/team/project', 'failed', RETRY_WITH_BACKOFF);
+  });
+  fixture(recheck);
+  noteBrainAccessChecked('/team/project', 'confirmed');
+  switchBrainScope({ brainPath: null });
+  noteBrainAccessChecked('/team/project', 'failed', RETRY_WITH_BACKOFF);
+  switchBrainScope({ brainPath: '/team/project' });
+  expect(brainSyncPausedForAccess()).toBe(false);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(recheck).toHaveBeenCalledOnce();
+  recheck.mockImplementation(async () => noteBrainAccessChecked('/team/project', 'confirmed'));
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(recheck).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(recheck).toHaveBeenCalledTimes(2);
 });
 
 test('leaving the brain stops the automatic recheck', async () => {
@@ -301,20 +323,22 @@ test('a failed recheck while the brain syncs does not make a later hold look pau
   expect(brainSyncPausedForAccess()).toBe(false);
 });
 
-test('the automatic recheck waits exactly the delay the server asked for', async () => {
+test('the automatic recheck waits at least the delay the server asked for, and longer as failures add up', async () => {
   vi.useFakeTimers();
   cleanup.push(() => vi.useRealTimers());
   const recheck = vi.fn(async () => {
-    noteBrainAccessChecked('/team/project', 'failed', { kind: 'after', ms: 10_000 });
+    noteBrainAccessChecked('/team/project', 'failed', { kind: 'after', ms: 3_000 });
   });
   fixture(recheck);
   holdBrainAdmission();
   await vi.advanceTimersByTimeAsync(0);
   expect(recheck).toHaveBeenCalledOnce();
-  await vi.advanceTimersByTimeAsync(9_999);
-  expect(recheck).toHaveBeenCalledOnce();
-  await vi.advanceTimersByTimeAsync(1);
-  expect(recheck).toHaveBeenCalledTimes(2);
+  for (const [round, delay] of [3_000, 4_000, 8_000].entries()) {
+    await vi.advanceTimersByTimeAsync(delay - 1);
+    expect(recheck).toHaveBeenCalledTimes(round + 1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(recheck).toHaveBeenCalledTimes(round + 2);
+  }
 });
 
 test('a refusal that names no retry stays paused without rechecking on its own', async () => {

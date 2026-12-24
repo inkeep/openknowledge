@@ -1,3 +1,5 @@
+import { retryDelayMs } from './connectivity-retry';
+
 export type AccessRetry =
   | { readonly kind: 'after'; readonly ms: number }
   | { readonly kind: 'backoff' }
@@ -6,8 +8,6 @@ export type AccessRetry =
 export const RETRY_WITH_BACKOFF: AccessRetry = { kind: 'backoff' };
 
 export const NO_AUTOMATIC_RETRY: AccessRetry = { kind: 'none' };
-
-const LONGEST_TIMER_MS = 2_147_483_647;
 
 export interface BrainAdmission {
   readonly collaboration: 'admitted' | 'held';
@@ -22,9 +22,9 @@ export type AccessCheckOutcome = 'confirmed' | 'awaiting' | 'failed';
 export function automaticRecheckDelayMs(retry: AccessRetry, failedChecks: number): number | null {
   switch (retry.kind) {
     case 'after':
-      return Math.min(Math.max(retry.ms, 0), LONGEST_TIMER_MS);
+      return retryDelayMs(failedChecks - 1, retry.ms);
     case 'backoff':
-      return accessRecheckDelayMs(failedChecks);
+      return retryDelayMs(failedChecks - 1);
     case 'none':
       return null;
   }
@@ -39,7 +39,7 @@ export type BrainAdmissionEvent =
       readonly outcome: AccessCheckOutcome;
       readonly retry?: AccessRetry;
     }
-  | { readonly kind: 'scope-reset' };
+  | { readonly kind: 'scope-reset'; readonly brainPath: string | null };
 
 export const INITIAL_BRAIN_ADMISSION: BrainAdmission = {
   collaboration: 'admitted',
@@ -87,10 +87,13 @@ export function transitionBrainAdmission(
             failedChecks: 0,
             failedRetry: RETRY_WITH_BACKOFF,
           };
-    case 'scope-reset':
-      return admission.collaboration === 'admitted'
+    case 'scope-reset': {
+      const confirmedBrain =
+        admission.confirmedBrain === event.brainPath ? admission.confirmedBrain : null;
+      return admission.collaboration === 'admitted' && admission.confirmedBrain === confirmedBrain
         ? admission
-        : { ...admission, collaboration: 'admitted' };
+        : { ...admission, collaboration: 'admitted', confirmedBrain };
+    }
     case 'entry-checked':
       if (
         event.outcome === 'failed' &&
@@ -111,16 +114,15 @@ export function transitionBrainAdmission(
   }
 }
 
-export function pausedForAccess(admission: BrainAdmission, scopeBrainPath: string | null): boolean {
-  return (
-    admission.collaboration === 'held' &&
-    admission.failedBrain !== null &&
-    admission.failedBrain === scopeBrainPath
-  );
+export function accessCheckFailed(
+  admission: BrainAdmission,
+  scopeBrainPath: string | null,
+): boolean {
+  return admission.failedBrain !== null && admission.failedBrain === scopeBrainPath;
 }
 
-export function accessRecheckDelayMs(failedChecks: number): number {
-  return Math.min(2_000 * 2 ** Math.min(Math.max(failedChecks - 1, 0), 4), 30_000);
+export function pausedForAccess(admission: BrainAdmission, scopeBrainPath: string | null): boolean {
+  return admission.collaboration === 'held' && accessCheckFailed(admission, scopeBrainPath);
 }
 
 export function passiveRecheckIsQuiet(

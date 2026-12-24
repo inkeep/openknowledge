@@ -1,6 +1,7 @@
 import { ResourceError } from './data/resource-error';
 
 const RECOVERED_EVENT = 'openknowledge:connection-recovered';
+const LONGEST_TIMER_MS = 2_147_483_647;
 const generations = new WeakMap<Window, { value: number }>();
 
 function connectivityGeneration(): number {
@@ -46,6 +47,11 @@ export function isNetworkFailure(error: unknown): boolean {
   );
 }
 
+export function retryDelayMs(attempts: number, namedWaitMs = 0): number {
+  const backoff = Math.min(2_000 * 2 ** Math.min(attempts, 4), 30_000);
+  return Math.min(Math.max(backoff, namedWaitMs), LONGEST_TIMER_MS);
+}
+
 export function createConnectivityRetry(retry: () => void, backoff = newConnectivityBackoff()) {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let waiting = false;
@@ -85,8 +91,7 @@ export function createConnectivityRetry(retry: () => void, backoff = newConnecti
       if (disposed) return;
       waiting = true;
       clearTimer();
-      const delay = Math.min(2_000 * 2 ** Math.min(backoff.attempts++, 4), 30_000);
-      timer = setTimeout(attempt, delay);
+      timer = setTimeout(attempt, retryDelayMs(backoff.attempts++));
       if (!backoff.reconciledRecovery && backoff.generation !== connectivityGeneration())
         recovered();
     },

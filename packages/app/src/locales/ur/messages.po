@@ -5046,6 +5046,9 @@ msgstr "دستاویز لوڈ نہیں ہو سکی"
 msgid "Couldn't load every mention. Type @ again to retry."
 msgstr "تمام تذکرے لوڈ نہیں ہو سکے۔ دوبارہ کوشش کے لیے @ دوبارہ لکھیں۔"
 
+msgid "Couldn't load files. Retrying automatically."
+msgstr "فائلیں لوڈ نہیں ہو سکیں۔ خودکار طور پر دوبارہ کوشش کی جا رہی ہے۔"
+
 msgid "Couldn't load Global skills."
 msgstr "عالمی مہارتیں لوڈ نہیں ہو سکیں۔"
 

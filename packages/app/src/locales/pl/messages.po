@@ -5046,6 +5046,9 @@ msgstr "Nie udało się wczytać dokumentu"
 msgid "Couldn't load every mention. Type @ again to retry."
 msgstr "Nie udało się wczytać wszystkich wzmianek. Wpisz @ jeszcze raz, aby spróbować ponownie."
 
+msgid "Couldn't load files. Retrying automatically."
+msgstr "Nie udało się wczytać plików. Ponawianie automatycznie."
+
 msgid "Couldn't load Global skills."
 msgstr "Nie udało się wczytać globalnych umiejętności."
 

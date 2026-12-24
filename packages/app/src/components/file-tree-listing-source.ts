@@ -24,18 +24,25 @@ export interface DirectoryPage {
   truncatedShownCount?: number;
 }
 
+export interface DirectoryRefusal {
+  readonly kind: 'http-error';
+  readonly title: string;
+  readonly cause?: unknown;
+  readonly retryAfterMs?: number;
+}
+
 export type DirectoryPageResult =
   | { kind: 'page'; page: DirectoryPage }
   | { kind: 'stale' }
   | { kind: 'missing' }
   | { kind: 'unsupported' }
-  | { kind: 'http-error'; title: string; cause?: unknown }
+  | DirectoryRefusal
   | { kind: 'network-error'; cause: unknown };
 
 type DirectoryRevisionsResult =
   | { kind: 'revisions'; revisions: ReadonlyMap<string, string | null> }
   | { kind: 'unsupported' }
-  | { kind: 'http-error'; title: string; cause?: unknown }
+  | DirectoryRefusal
   | { kind: 'network-error'; cause: unknown };
 
 export interface DirectoryListingSource {

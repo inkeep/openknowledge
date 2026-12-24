@@ -5046,6 +5046,9 @@ msgstr "Couldn't load document"
 msgid "Couldn't load every mention. Type @ again to retry."
 msgstr "Couldn't load every mention. Type @ again to retry."
 
+msgid "Couldn't load files. Retrying automatically."
+msgstr "Couldn't load files. Retrying automatically."
+
 msgid "Couldn't load Global skills."
 msgstr "Couldn't load Global skills."
 

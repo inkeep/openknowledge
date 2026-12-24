@@ -5046,6 +5046,9 @@ msgstr "दस्तावेज़ लोड नहीं हो सका"
 msgid "Couldn't load every mention. Type @ again to retry."
 msgstr "सभी उल्लेख लोड नहीं हो सके। फिर कोशिश करने के लिए @ दोबारा टाइप करें।"
 
+msgid "Couldn't load files. Retrying automatically."
+msgstr "फ़ाइलें लोड नहीं हो सकीं। अपने आप फिर कोशिश की जा रही है।"
+
 msgid "Couldn't load Global skills."
 msgstr "वैश्विक स्किल लोड नहीं हो सकीं।"
 

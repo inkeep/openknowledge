@@ -582,7 +582,7 @@ export async function checkBrainEntry(entry: BrainEntry): Promise<BrainEntryChec
   if (access === null || signal.aborted) return NO_ENTRY_CHECK;
   noteBrainAccessChecked(
     brainPath,
-    accessPresentation(access).answer === 'definitive'
+    accessPresentation(access).answer === 'definitive' && access.kind !== 'setting-up'
       ? 'confirmed'
       : access.kind === 'unavailable'
         ? 'failed'

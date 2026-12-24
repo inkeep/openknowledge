@@ -5280,8 +5280,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     }
     if (error) {
       return (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 py-8">
-          <span role="alert" className="text-destructive text-sm">
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-8">
+          <span role="alert" className="text-center text-destructive text-sm">
             {error}
           </span>
           {serverUnreachable ? <RestartServerButton /> : null}

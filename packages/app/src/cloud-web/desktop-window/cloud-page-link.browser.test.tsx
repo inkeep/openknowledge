@@ -10,7 +10,7 @@ import type {
   WindowView,
 } from '@inkeep/openknowledge-core/shell-bridge';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { REPEAT_ANCHOR_NAV_EVENT } from '@/editor/anchor-navigation-event';
@@ -797,14 +797,14 @@ test('Try again on a page link announces the failure of the new attempt once, in
   window.endpoint.answerCloud('workspaces.brains.get', answer);
   window.endpoint.answerCloud('brains.documents.lookup', answer);
   window.bridge.sendTarget(pageAt(LAUNCH));
-  await screen.findByText(exactTextContent("Couldn't open team-plans"));
+  const notice = await screen.findByRole('dialog', { name: "Couldn't open team-plans" });
   const noteRetry = () => {
     retried = true;
   };
   document.addEventListener('click', noteRetry, { capture: true, once: true });
   onTestFinished(() => document.removeEventListener('click', noteRetry, { capture: true }));
 
-  const retry = await screen.findByRole('button', { name: 'Try again' });
+  const retry = within(notice).getByRole('button', { name: 'Try again' });
   act(() => retry.focus());
   await userEvent.click(retry);
 

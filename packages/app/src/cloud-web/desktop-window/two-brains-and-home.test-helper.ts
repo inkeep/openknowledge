@@ -15,6 +15,7 @@ import {
 } from '@inkeep/openknowledge-core/names';
 import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import type { AcpCatalogSuccess } from '@inkeep/openknowledge-core/schemas/api';
+import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { act } from '@testing-library/react';
 import { afterEach, onTestFinished } from 'vitest';
 import { page } from 'vitest/browser';
@@ -88,7 +89,7 @@ export interface TwoBrainsAndHome {
   readonly createPageInP: (path: string) => void;
   readonly createPageInPAfterNextListing: (path: string) => void;
   readonly refusePListings: () => void;
-  readonly cutOffCloudP: () => () => void;
+  readonly cutOffCloudP: (cutOff?: { readonly retryAfter: string }) => () => void;
   readonly reportedTabs: () => readonly OkAgentPanelTabs[];
   readonly chatAddressRequests: () => readonly string[];
   readonly openedPlaces: () => readonly string[];
@@ -165,7 +166,15 @@ function cloudPHost(): string {
 
 function answerForCloudP(
   endpoint: LocalEndpointStandIn,
-  { documents, reachable }: { documents: readonly string[]; reachable: () => boolean },
+  {
+    documents,
+    reachable,
+    retryAfter,
+  }: {
+    documents: readonly string[];
+    reachable: () => boolean;
+    retryAfter: () => string | undefined;
+  },
 ): void {
   answerDesktopAccount(endpoint, () => true);
   answerAsAnEmptyCloudBrain(endpoint);
@@ -195,10 +204,16 @@ function answerForCloudP(
     lastOpenedAt: null,
     owners: [],
   };
-  endpoint.answerCloud('brains.get', () =>
-    reachable() ? record : endpoint.stateAnswer('cloud_unreachable'),
-  );
-  endpoint.answerCloud('workspaces.brains.get', () => record);
+  for (const operation of ['brains.get', 'workspaces.brains.get'] as const)
+    endpoint.answerCloud(operation, () => {
+      if (reachable()) return record;
+      const wait = retryAfter();
+      if (wait === undefined) return endpoint.stateAnswer('cloud_unreachable');
+      const { body, status, headers } = publicApiErrorEnvelope('SERVICE_UNAVAILABLE', 'Busy', {
+        headers: { 'retry-after': wait },
+      });
+      return new Response(body, { status, headers });
+    });
   endpoint.answerCloud('brains.files.list', (request) =>
     filesAnswer(listedDocuments(documents))(request),
   );
@@ -340,6 +355,7 @@ export async function openTwoBrainsAndHome(
   const pDocuments = ['P doc.md'];
   const pDocumentsAfterNextListing: string[] = [];
   let cloudPReachable = true;
+  let cloudPRetryAfter: string | undefined;
   const serverFor = (place: ChatPlace) =>
     brainThreadServer({
       threads: chats[place].threads,
@@ -676,7 +692,11 @@ export async function openTwoBrainsAndHome(
     prepare: (endpoint) => {
       signedOutThisComputer(endpoint, brain);
       if (options.pInCloud)
-        answerForCloudP(endpoint, { documents: pDocuments, reachable: () => cloudPReachable });
+        answerForCloudP(endpoint, {
+          documents: pDocuments,
+          reachable: () => cloudPReachable,
+          retryAfter: () => cloudPRetryAfter,
+        });
       endpoint.answerLocal('brains.list', () => ({
         items: [...(options.pInCloud ? [] : [brainRecord(P, 'P')]), brainRecord(Q, 'Q')],
         nextCursor: null,
@@ -780,7 +800,8 @@ export async function openTwoBrainsAndHome(
     refusePListings: () => {
       pListingRefusals = Number.POSITIVE_INFINITY;
     },
-    cutOffCloudP: () => {
+    cutOffCloudP: (cutOff) => {
+      cloudPRetryAfter = cutOff?.retryAfter;
       cloudPReachable = false;
       return () => {
         cloudPReachable = true;

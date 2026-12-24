@@ -5046,6 +5046,9 @@ msgstr "문서를 불러오지 못했습니다"
 msgid "Couldn't load every mention. Type @ again to retry."
 msgstr "일부 멘션을 불러오지 못했습니다. 다시 시도하려면 @를 다시 입력하세요."
 
+msgid "Couldn't load files. Retrying automatically."
+msgstr "파일을 불러오지 못했습니다. 자동으로 다시 시도하는 중입니다."
+
 msgid "Couldn't load Global skills."
 msgstr "전역 스킬을 불러올 수 없습니다."
 

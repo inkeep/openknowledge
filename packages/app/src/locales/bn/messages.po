@@ -5046,6 +5046,9 @@ msgstr "নথি লোড করা যায়নি"
 msgid "Couldn't load every mention. Type @ again to retry."
 msgstr "সব উল্লেখ লোড করা যায়নি। আবার চেষ্টা করতে @ আবার লিখুন।"
 
+msgid "Couldn't load files. Retrying automatically."
+msgstr "ফাইল লোড করা যায়নি। স্বয়ংক্রিয়ভাবে আবার চেষ্টা করা হচ্ছে।"
+
 msgid "Couldn't load Global skills."
 msgstr "বৈশ্বিক স্কিল লোড করা যায়নি।"
 

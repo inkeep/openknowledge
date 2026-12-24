@@ -249,6 +249,38 @@ test('when the Cloud cannot be reached the window says it could not open the bra
   expect(report.textContent).toBe('Report a bug');
 });
 
+test('a window opened for a Cloud brain while the Cloud cannot be reached keeps looking for the brain by itself until the Cloud answers', async () => {
+  retryReadsAtOnce();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => void vi.useRealTimers());
+  const info = vi.spyOn(console, 'info');
+  onTestFinished(() => info.mockRestore());
+  const failedArrivals = () =>
+    info.mock.calls.filter(([line]) => String(line).startsWith('[cloud-arrival] unreachable'))
+      .length;
+  const window = await openDesktopWindow({
+    windowKind: 'main',
+    startTarget: { kind: 'brain', brain: TEAM_PLANS },
+    prepare: (endpoint) => {
+      signedInThisComputer(endpoint);
+      frameReadsUnanswered(endpoint);
+      endpoint.answerCloud('brains.get', () => endpoint.stateAnswer('cloud_unreachable'));
+    },
+  });
+  await expect
+    .element(page.getByRole('heading', { name: "Couldn't open this brain" }))
+    .toBeVisible();
+  await vi.advanceTimersByTimeAsync(2_000);
+  await expect.poll(failedArrivals).toBe(2);
+
+  window.endpoint.answerCloud('brains.get', refused);
+  await vi.advanceTimersByTimeAsync(4_000);
+
+  await expect
+    .element(page.getByRole('heading', { name: "This brain isn't available" }))
+    .toBeVisible();
+});
+
 test.each(['main', 'note'] as const)(
   'when the first brain read is unreadable and this build is under the release floor, a %s window offers the update once',
   async (windowKind) => {

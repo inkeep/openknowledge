@@ -1,6 +1,7 @@
 import {
   type AccessCheckOutcome,
   type AccessRetry,
+  accessCheckFailed,
   automaticRecheckDelayMs,
   type BrainAdmissionEvent,
   INITIAL_BRAIN_ADMISSION,
@@ -15,6 +16,7 @@ import {
   getBrainScopeGeneration,
   getShownBrain,
   registerBrainScopeReset,
+  subscribeBrainScope,
 } from './brain-scope';
 import { brainSessionCollaborationAllowed } from './brain-session-ended';
 import {
@@ -36,8 +38,8 @@ let following: Promise<void> | null = null;
 let automaticRecheck: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 
-function pausedHere(): boolean {
-  return pausedForAccess(admission, getBrainScope().brainPath);
+function failedHere(): boolean {
+  return accessCheckFailed(admission, getBrainScope().brainPath);
 }
 
 function armAutomaticRecheck(): void {
@@ -50,7 +52,7 @@ function armAutomaticRecheck(): void {
     void recheckBrainAccess().finally(() => {
       if (
         automaticRecheck === null &&
-        pausedHere() &&
+        failedHere() &&
         recheck !== null &&
         brainSessionCollaborationAllowed()
       )
@@ -60,7 +62,7 @@ function armAutomaticRecheck(): void {
 }
 
 function scheduleAutomaticRecheck(previousFailures: number): void {
-  if (!pausedHere()) {
+  if (!failedHere()) {
     if (automaticRecheck !== null) clearTimeout(automaticRecheck);
     automaticRecheck = null;
     return;
@@ -88,7 +90,7 @@ export function brainAdmissionAllowed(): boolean {
 }
 
 export function brainSyncPausedForAccess(): boolean {
-  return pausedHere();
+  return pausedForAccess(admission, getBrainScope().brainPath);
 }
 
 export function releaseBrainAdmission(): void {
@@ -188,5 +190,10 @@ export function watchBrainCollaborationRefusals(websocket: SocketEvents): () => 
 registerBrainScopeReset(() => {
   checking = null;
   following = null;
-  admit({ kind: 'scope-reset' }, 'always');
+  if (automaticRecheck !== null) clearTimeout(automaticRecheck);
+  automaticRecheck = null;
+});
+
+subscribeBrainScope(() => {
+  admit({ kind: 'scope-reset', brainPath: getBrainScope().brainPath }, 'always');
 });

@@ -3,7 +3,7 @@ import {
   type DirectorySortSpec,
 } from '@inkeep/openknowledge-core/namespace/order';
 import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { BrainApiUnavailableError } from '@/lib/brain-api-support';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { fileEntryToTreePath } from './file-tree-adapter';
@@ -19,6 +19,7 @@ const BRAIN_ID = '0195ca00-0000-7000-8000-000000000001';
 const UPDATED_AT = '2026-10-01T00:00:00.000Z';
 const reloadGuidance =
   "This version of OpenKnowledge cannot read the server's answer. Reload the page to get the latest version.";
+const filesRetrying = "Couldn't load files. Retrying automatically.";
 
 function request(
   path: string,
@@ -35,10 +36,16 @@ function request(
   };
 }
 
-function apiError(status: number, code: string, message = 'Refused', data?: unknown): Response {
+function apiError(
+  status: number,
+  code: string,
+  message = 'Refused',
+  data?: unknown,
+  headers?: Record<string, string>,
+): Response {
   return Response.json(
     { defined: data !== undefined, code, message, ...(data === undefined ? {} : { data }) },
-    { status },
+    { status, headers },
   );
 }
 
@@ -994,6 +1001,475 @@ describe('the tree over the files listing', () => {
     const shown = () => controller.getSnapshot().entries.map(fileEntryToTreePath).sort();
     return { asked, controller, shown };
   }
+
+  test.each([
+    { refusal: 'a request limit', status: 429, code: 'TOO_MANY_REQUESTS' },
+    { refusal: 'a busy server', status: 503, code: 'SERVICE_UNAVAILABLE' },
+  ])(
+    '$refusal on the first listing says files are being retried, and the tree comes back once the wait it named is over',
+    async ({ status, code }) => {
+      vi.useFakeTimers();
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      let refusing = true;
+      const { asked, controller, shown } = tree(() =>
+        refusing
+          ? apiError(status, code, 'SERVER-WORDS', undefined, { 'retry-after': '10' })
+          : page([documentItem('plan.md')]),
+      );
+      onTestFinished(() => {
+        controller.dispose();
+        vi.useRealTimers();
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(controller.getSnapshot()).toMatchObject({ loading: false, error: filesRetrying });
+
+      refusing = false;
+      await vi.advanceTimersByTimeAsync(9_900);
+      expect(asked).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(shown()).toEqual(['plan.md']);
+      expect(controller.getSnapshot().error).toBeNull();
+    },
+  );
+
+  function limitedTree(
+    answer: (asked: Asked) => Response,
+    { limited, retryAfter = '10', pageSize }: Limit & { retryAfter?: string; pageSize?: number },
+  ) {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const limit: Limit = { limited };
+    const sentAt: { readonly request: string; readonly at: number }[] = [];
+    const startedAt = Date.now();
+    const opened = tree((asked) => {
+      const request = requestName(asked);
+      sentAt.push({ request, at: Date.now() - startedAt });
+      const refused = limit.limited(request);
+      if (refused === false) return answer(asked);
+      return apiError(429, 'TOO_MANY_REQUESTS', 'SERVER-WORDS', undefined, {
+        'retry-after': refused === true ? retryAfter : refused,
+      });
+    }, pageSize);
+    onTestFinished(() => {
+      opened.controller.dispose();
+      vi.useRealTimers();
+    });
+    return {
+      ...opened,
+      limit,
+      sent: () => sentAt.splice(0).map(({ request }) => request),
+      timesOf: (request: string) =>
+        sentAt.filter((sent) => sent.request === request).map(({ at }) => at),
+      notice: () => opened.controller.getSnapshot().error,
+    };
+  }
+
+  interface Limit {
+    limited: (request: string) => boolean | string;
+  }
+
+  function requestName({ route, query, ifNoneMatch }: Asked): string {
+    if (route === 'revisions' || ifNoneMatch !== null) return 'check';
+    const folder =
+      query.get('folderPath') ??
+      ['docs', 'notes'].find((path) => fixtureId('folder', path) === query.get('folderId')) ??
+      'root';
+    return query.has('cursor') ? `${folder} from ${query.get('cursor')}` : folder;
+  }
+
+  const docsAndNotes = (asked: Asked): Response => {
+    switch (requestName(asked)) {
+      case 'check':
+        return revisions(asked.folderIds.map((folderId) => ({ folderId, revision: 'r1' })));
+      case 'docs':
+        return page([documentItem('docs/plan.md')]);
+      case 'notes':
+        return page([documentItem('notes/today.md')]);
+      default:
+        return page([folderItem('docs'), folderItem('notes')]);
+    }
+  };
+
+  const backedOff = [0, 2_000, 6_000, 14_000, 30_000, 60_000, 90_000];
+
+  test.each([
+    { named: 'a wait shorter than the back-off', retryAfter: '2', asked: backedOff },
+    { named: 'a wait of zero', retryAfter: '0', asked: backedOff },
+    { named: 'a date in the past', retryAfter: 'Thu, 01 Jan 2026 00:00:00 GMT', asked: backedOff },
+    { named: 'a wait longer than the back-off', retryAfter: '40', asked: [0, 40_000, 80_000] },
+  ])(
+    'a server that keeps refusing with $named is asked again after the longer of the two',
+    async ({ retryAfter, asked }) => {
+      const { timesOf } = limitedTree(docsAndNotes, { limited: () => true, retryAfter });
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(timesOf('root')).toEqual(asked);
+    },
+  );
+
+  test('files refused at the top while the folders of the open page load are listed once the wait is over', async () => {
+    const { controller, shown, limit, sent, notice } = limitedTree(docsAndNotes, {
+      limited: (request) => request === 'root',
+    });
+    controller.ensureDirectoriesLoaded(['docs']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown()).toEqual(['docs/', 'docs/plan.md']);
+    expect(notice()).toBe(filesRetrying);
+
+    limit.limited = () => false;
+    sent();
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(sent()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(sent()).toEqual(['root']);
+    expect(shown()).toEqual(['docs/', 'docs/plan.md', 'notes/']);
+    expect(notice()).toBeNull();
+  });
+
+  test('a refused next page of a long folder is asked for again, and the folder is not read from its start', async () => {
+    const { controller, shown, limit, sent, notice } = limitedTree(
+      ({ query }) =>
+        query.has('cursor')
+          ? page([documentItem('b.md')])
+          : page([documentItem('a.md')], { nextCursor: 'page-2' }),
+      { limited: (request) => request === 'root from page-2', pageSize: 1 },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    controller.loadMore('');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notice()).toBe(filesRetrying);
+
+    limit.limited = () => false;
+    sent();
+    controller.loadMore('');
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(sent()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(sent()).toEqual(['root from page-2']);
+    expect(shown()).toEqual(['a.md', 'b.md']);
+    expect(notice()).toBeNull();
+  });
+
+  test('a long folder whose next page and then re-read are refused keeps the notice until both are there', async () => {
+    let first = 'a.md';
+    const { controller, shown, limit, sent, notice } = limitedTree(
+      ({ query }) =>
+        query.has('cursor')
+          ? page([documentItem('c.md')])
+          : page([documentItem(first)], { nextCursor: 'page-2' }),
+      { limited: (request) => request === 'root from page-2', pageSize: 1 },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    controller.loadMore('');
+    await vi.advanceTimersByTimeAsync(0);
+    sent();
+    first = 'b.md';
+    controller.handleFilesChanged(['']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent()).toEqual(['root']);
+    expect(shown()).toEqual(['b.md']);
+    expect(notice()).toBe(filesRetrying);
+
+    limit.limited = () => true;
+    controller.handleFilesChanged(['']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent()).toEqual(['root']);
+
+    limit.limited = () => false;
+    controller.handleFilesChanged(['']);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(sent()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent()).toEqual(['root']);
+    expect(notice()).toBe(filesRetrying);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(sent()).toEqual(['root from page-2']);
+    expect(shown()).toEqual(['b.md', 'c.md']);
+    expect(notice()).toBeNull();
+  });
+
+  test('a tree whose check for changes is refused keeps its files, and catches up once the wait is over', async () => {
+    let files = ['a.md'];
+    const { controller, shown, limit, sent, notice, timesOf } = limitedTree(
+      () =>
+        page(
+          files.map((path) => documentItem(path)),
+          { etag: '"e1"' },
+        ),
+      { limited: () => false, retryAfter: '3' },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    limit.limited = () => true;
+    files = ['a.md', 'b.md'];
+    sent();
+    await controller.recover();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(sent()).toEqual(['check', 'root', 'root']);
+    expect(shown()).toEqual(['a.md']);
+    expect(notice()).toBe(filesRetrying);
+
+    limit.limited = () => false;
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(sent()).toEqual(['root']);
+    expect(shown()).toEqual(['a.md', 'b.md']);
+    expect(notice()).toBeNull();
+
+    limit.limited = () => true;
+    await controller.recover();
+    await vi.advanceTimersByTimeAsync(3_000);
+    const [refused, again] = timesOf('root');
+    expect((again ?? 0) - (refused ?? 0)).toBe(3_000);
+  });
+
+  test('a folder refused for a long time is asked for less and less often, though another folder answers and files keep changing', async () => {
+    const { controller, shown, limit, notice, timesOf } = limitedTree(docsAndNotes, {
+      limited: (request) => request === 'docs',
+      retryAfter: '2',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    controller.observeExpandedFolderPaths(['docs/', 'notes/']);
+    for (let second = 0; second < 90; second += 1) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      controller.handleFilesChanged(['notes']);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(notice()).toBe(filesRetrying);
+    }
+    expect(timesOf('docs')).toEqual(backedOff);
+    expect(timesOf('notes')).toHaveLength(91);
+
+    limit.limited = () => false;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(shown()).toContain('docs/plan.md');
+    expect(notice()).toBeNull();
+  });
+
+  test('folders refused with different waits are both asked for after the longest', async () => {
+    const waits = new Map([
+      ['docs', '10'],
+      ['notes', '2'],
+    ]);
+    const { controller, limit, sent, notice } = limitedTree(docsAndNotes, {
+      limited: (request) => waits.get(request) ?? false,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    controller.observeExpandedFolderPaths(['docs/', 'notes/']);
+    await vi.advanceTimersByTimeAsync(0);
+    limit.limited = () => false;
+    sent();
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(sent()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent()).toEqual(['docs', 'notes']);
+    expect(notice()).toBeNull();
+  });
+
+  test('refused files are still asked for when the network drops on the next try', async () => {
+    let connected = true;
+    const { controller, shown, limit, notice } = limitedTree(
+      (asked) => {
+        if (!connected) throw new TypeError('Failed to fetch');
+        return docsAndNotes(asked);
+      },
+      { limited: (request) => request === 'root' },
+    );
+    controller.ensureDirectoriesLoaded(['docs']);
+    await vi.advanceTimersByTimeAsync(0);
+    limit.limited = () => false;
+    connected = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(notice()).toBe(messages.couldNotReachServerTitle);
+
+    connected = true;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(shown()).toContain('notes/');
+    expect(notice()).toBeNull();
+  });
+
+  test('the notice for refused files is back once a dropped connection is, while they are still refused', async () => {
+    let connected = true;
+    const { controller, notice } = limitedTree(
+      (asked) => {
+        if (!connected) throw new TypeError('Failed to fetch');
+        return docsAndNotes(asked);
+      },
+      { limited: (request) => request === 'docs', retryAfter: '60' },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    controller.observeExpandedFolderPaths(['docs/', 'notes/']);
+    await vi.advanceTimersByTimeAsync(0);
+    connected = false;
+    controller.handleFilesChanged(['notes']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notice()).toBe(messages.couldNotReachServerTitle);
+
+    connected = true;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(notice()).toBe(filesRetrying);
+  });
+
+  test('a refused folder that is closed is not asked for again, and takes the notice with it', async () => {
+    const { controller, sent, notice } = limitedTree(docsAndNotes, {
+      limited: (request) => request === 'docs',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    controller.observeExpandedFolderPaths(['docs/', 'notes/']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notice()).toBe(filesRetrying);
+
+    controller.observeExpandedFolderPaths(['notes/']);
+    expect(notice()).toBeNull();
+    sent();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent()).toEqual([]);
+  });
+
+  test('a listed folder closed while its re-read is refused answers whoever waits, and is read again when opened', async () => {
+    let docs = 'docs/old.md';
+    const { controller, shown, limit, sent, notice } = limitedTree(
+      (asked) => (requestName(asked) === 'docs' ? page([documentItem(docs)]) : docsAndNotes(asked)),
+      { limited: () => false },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    controller.observeExpandedFolderPaths(['docs/']);
+    await vi.advanceTimersByTimeAsync(0);
+    docs = 'docs/new.md';
+    limit.limited = () => true;
+    const answered = vi.fn();
+    void controller.reread('docs').then(answered);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notice()).toBe(filesRetrying);
+    expect(answered).not.toHaveBeenCalled();
+
+    controller.observeExpandedFolderPaths([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notice()).toBeNull();
+    expect(answered).toHaveBeenCalledOnce();
+
+    limit.limited = () => false;
+    sent();
+    controller.observeExpandedFolderPaths(['docs/']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent()).toEqual(['docs']);
+    expect(shown()).toEqual(['docs/', 'docs/new.md', 'notes/']);
+  });
+
+  test.each<{
+    how: string;
+    answer?: () => Response;
+    end?: (controller: FileTreeListingController) => void;
+  }>([
+    { how: 'its files arriving', answer: () => page([documentItem('docs/plan.md')]) },
+    { how: 'an error that names no wait', answer: () => apiError(500, 'INTERNAL') },
+    { how: 'the folder being gone', answer: () => apiError(404, 'NOT_FOUND') },
+    {
+      how: 'the folder being closed',
+      end: (controller) => controller.observeExpandedFolderPaths([]),
+    },
+    {
+      how: 'the tree being closed',
+      end: (controller) => {
+        controller.dispose();
+        controller.start();
+      },
+    },
+  ])(
+    'a long refusal that ends with $how is over, and the next one starts from the short wait',
+    async ({ answer, end }) => {
+      const { controller, limit, notice, sent, timesOf } = limitedTree(
+        (asked) =>
+          requestName(asked) === 'docs' && answer !== undefined ? answer() : docsAndNotes(asked),
+        { limited: (request) => request === 'docs', retryAfter: '2' },
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      controller.observeExpandedFolderPaths(['docs/']);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(timesOf('docs')).toEqual([0, 2_000, 6_000, 14_000, 30_000]);
+      expect(notice()).toBe(filesRetrying);
+
+      limit.limited = () => false;
+      end?.(controller);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(notice()).not.toBe(filesRetrying);
+      sent();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(sent()).toEqual([]);
+
+      limit.limited = (request) => request === 'notes';
+      controller.observeExpandedFolderPaths(['notes/']);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(sent()).toEqual(['notes', 'notes']);
+    },
+  );
+
+  test('a tree closed while its files are refused asks nothing more, and opens without the notice', async () => {
+    const { controller, limit, sent, notice } = limitedTree(docsAndNotes, {
+      limited: () => true,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    controller.dispose();
+    sent();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent()).toEqual([]);
+
+    limit.limited = () => false;
+    controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent()).toEqual(['root']);
+    expect(notice()).toBeNull();
+  });
+
+  test('a refused folder that is gone by the next try takes the notice with it', async () => {
+    let gone = false;
+    const { controller, shown, limit, notice } = limitedTree(
+      (asked) => {
+        if (!gone) return docsAndNotes(asked);
+        return requestName(asked) === 'docs'
+          ? apiError(404, 'NOT_FOUND')
+          : page([folderItem('notes')]);
+      },
+      { limited: (request) => request === 'docs' },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    controller.observeExpandedFolderPaths(['docs/']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notice()).toBe(filesRetrying);
+
+    limit.limited = () => false;
+    gone = true;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(shown()).toEqual(['notes/']);
+    expect(notice()).toBeNull();
+  });
+
+  test('a search refused midway pauses for the wait, then reads the folders it still misses', async () => {
+    const { controller, shown, limit, sent, notice } = limitedTree(
+      (asked) => {
+        if (requestName(asked) === 'docs')
+          return page([documentItem('docs/a.md')], { nextCursor: 'page-2' });
+        if (requestName(asked) === 'docs from page-2') return page([documentItem('docs/b.md')]);
+        return docsAndNotes(asked);
+      },
+      { limited: () => false },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    limit.limited = (request) => request === 'docs';
+    controller.setSearchActive(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notice()).toBe(filesRetrying);
+    expect(controller.getSnapshot().searchCoverage).toBe('loading');
+
+    limit.limited = () => false;
+    sent();
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(sent()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(shown()).toEqual(['docs/', 'docs/a.md', 'docs/b.md', 'notes/', 'notes/today.md']);
+    expect(controller.getSnapshot().searchCoverage).toBe('complete');
+    expect(notice()).toBeNull();
+  });
 
   test('Markdown siblings on different cursor pages keep distinct names and IDs through refresh', async () => {
     const md = documentItem('plan.md');

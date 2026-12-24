@@ -5046,6 +5046,9 @@ msgstr "تعذّر تحميل المستند"
 msgid "Couldn't load every mention. Type @ again to retry."
 msgstr "تعذّر تحميل كل الإشارات. اكتب @ مرة أخرى لإعادة المحاولة."
 
+msgid "Couldn't load files. Retrying automatically."
+msgstr "تعذر تحميل الملفات. تجري إعادة المحاولة تلقائيًا."
+
 msgid "Couldn't load Global skills."
 msgstr "تعذر تحميل المهارات العامة."
 

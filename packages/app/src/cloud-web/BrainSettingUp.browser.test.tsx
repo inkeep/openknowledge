@@ -14,9 +14,11 @@ import {
 } from '@tanstack/react-router';
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { resetPageActivity } from '@/lib/input-modality';
 import { endPageAccountChange, resetPageAccountForTests } from '@/lib/page-account';
 import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
@@ -90,6 +92,7 @@ const OWNER_RIGHTS = {
 
 let brain: 'pending' | 'ready' | 'gone';
 let listRefused: boolean;
+let cloudBusy: boolean;
 let brainReads: number;
 let listReads: number;
 
@@ -97,6 +100,11 @@ function answer(url: URL): Response {
   if (url.pathname === '/v1/me') return Response.json(ACCOUNT);
   if (url.pathname === '/v1/workspaces')
     return Response.json({ items: [WORKSPACE], nextCursor: null });
+  if (cloudBusy)
+    return Response.json(
+      { code: 'SERVICE_UNAVAILABLE', message: 'Busy' },
+      { status: 503, headers: { 'retry-after': '1' } },
+    );
   if (url.pathname === `/v1/workspaces/${WORKSPACE.id}/brains`) {
     listReads++;
     if (listRefused)
@@ -161,6 +169,7 @@ beforeAll(() => {
 beforeEach(() => {
   brain = 'pending';
   listRefused = false;
+  cloudBusy = false;
   brainReads = 0;
   listReads = 0;
   queryClient.clear();
@@ -259,6 +268,21 @@ test('a brain that stops being set up without becoming ready leaves the page for
   expect(unavailable.getAttribute('data-slot')).toBe('arrival-heading');
   expect(screen.queryByText('Brain content')).toBeNull();
   expect(brainReads).toBe(2);
+});
+
+test('a brain still being set up when Cloud stops answering opens by itself once Cloud answers', async () => {
+  retryReadsAtOnce();
+  openBrainAddress();
+  await screen.findByRole('heading', { name: 'Setting up Roadmap' });
+
+  cloudBusy = true;
+  await advanceUntil(() =>
+    expect(screen.getByRole('heading', { name: "Couldn't open this brain" })).toBeTruthy(),
+  );
+  cloudBusy = false;
+  brain = 'ready';
+
+  await expect.element(page.getByText('Brain content')).toBeVisible();
 });
 
 test('a list read before the brain existed does not keep the page from moving into the brain once it is ready', async () => {

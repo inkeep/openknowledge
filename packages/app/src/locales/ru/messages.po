@@ -5048,6 +5048,9 @@ msgstr "Не удалось загрузить документ"
 msgid "Couldn't load every mention. Type @ again to retry."
 msgstr "Не удалось загрузить все упоминания. Введите @ ещё раз, чтобы повторить попытку."
 
+msgid "Couldn't load files. Retrying automatically."
+msgstr "Не удалось загрузить файлы. Повторные попытки выполняются автоматически."
+
 msgid "Couldn't load Global skills."
 msgstr "Не удалось загрузить глобальные навыки."
 

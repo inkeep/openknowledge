@@ -58,6 +58,10 @@ export function gatewayFailureGuidance(): string {
   return t`Something other than the OpenKnowledge server answered. A proxy, firewall or sign-in page may be in the way. Check your network and try again.`;
 }
 
+export function filesRetryingGuidance(): string {
+  return t`Couldn't load files. Retrying automatically.`;
+}
+
 export function unconfirmedFileChangeGuidance(): string {
   return t`Could not confirm the change. Check Files before trying again.`;
 }

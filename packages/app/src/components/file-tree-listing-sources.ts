@@ -6,6 +6,7 @@ import {
   type PublicApiClient,
   type PublicApiErrorClassification,
   type PublicApiInputs,
+  publicApiRefusalRetryAfterMs,
   publicApiResponseIssueFields,
 } from '@inkeep/openknowledge-core/public-api';
 import { knownAssetMediaKind, type ListedFile } from '@inkeep/openknowledge-core/schemas/api';
@@ -20,11 +21,16 @@ import {
 import { presentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { connectBrainPublicApi } from '@/lib/public-api-client';
 import { warnUnreadablePublicApiResponse } from '@/lib/public-api-failure';
-import { gatewayFailureGuidance, unreadableAnswerGuidance } from '@/lib/public-api-guidance';
+import {
+  filesRetryingGuidance,
+  gatewayFailureGuidance,
+  unreadableAnswerGuidance,
+} from '@/lib/public-api-guidance';
 import type {
   DirectoryListingSource,
   DirectoryPageRequest,
   DirectoryPageResult,
+  DirectoryRefusal,
 } from './file-tree-listing-source';
 import { filesOrderOf } from './file-tree-order';
 import { type FileEntry, isDocumentEntry, toFileEntries, uploadStateOf } from './file-tree-utils';
@@ -151,6 +157,13 @@ function errorMessage(error: unknown): string | undefined {
   return typeof error.message === 'string' && error.message.trim() !== ''
     ? error.message
     : undefined;
+}
+
+function refusedForNow(error: unknown): DirectoryRefusal | null {
+  const retryAfterMs = publicApiRefusalRetryAfterMs(error, Date.now());
+  return retryAfterMs === undefined
+    ? null
+    : { kind: 'http-error', title: filesRetryingGuidance(), cause: error, retryAfterMs };
 }
 
 function isAbort(error: unknown, signal: AbortSignal): boolean {
@@ -358,6 +371,8 @@ export function createNamespaceListingSource(
           return { kind: 'stale' };
         if (answeredMissing(failure) && request.path !== '') return missing();
         if (answeredNothing(failure)) return { kind: 'network-error', cause: error };
+        const wait = refusedForNow(error);
+        if (wait !== null) return wait;
         return {
           kind: 'http-error',
           title:
@@ -427,6 +442,8 @@ export function createNamespaceListingSource(
         const failure = classifiedFailure(error, procedure);
         if (answeredMissing(failure)) return { kind: 'unsupported' };
         if (answeredNothing(failure)) return { kind: 'network-error', cause: error };
+        const wait = refusedForNow(error);
+        if (wait !== null) return wait;
         return {
           kind: 'http-error',
           title:

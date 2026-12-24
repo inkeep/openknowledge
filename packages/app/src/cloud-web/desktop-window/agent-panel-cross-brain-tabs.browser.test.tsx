@@ -981,7 +981,7 @@ test("a link to a heading in a Cloud brain P's chat opens its page at that headi
     pInCloud: true,
   });
   await paneButton('Agents').click();
-  const reconnect = window.cutOffCloudP();
+  const reconnect = window.cutOffCloudP({ retryAfter: '3600' });
 
   await chatPanel('p').getByRole('link', { name: 'P page' }).click();
   await expect

@@ -5046,6 +5046,9 @@ msgstr "Dokumen tidak bisa dimuat"
 msgid "Couldn't load every mention. Type @ again to retry."
 msgstr "Tidak semua sebutan bisa dimuat. Ketik @ lagi untuk mencoba ulang."
 
+msgid "Couldn't load files. Retrying automatically."
+msgstr "Tidak dapat memuat berkas. Mencoba lagi secara otomatis."
+
 msgid "Couldn't load Global skills."
 msgstr "Tidak dapat memuat keterampilan Global."
 

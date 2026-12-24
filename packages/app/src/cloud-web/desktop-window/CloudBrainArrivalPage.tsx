@@ -1,9 +1,10 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useRouter } from '@tanstack/react-router';
 import { CloudOffIcon, LockIcon } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { AppUpdateRequiredBannerWhenRequired } from '@/components/AppUpdateRequiredBanner';
 import { useInsideHeaderBannerArea } from '@/components/HeaderBanner';
+import { automaticRecheckDelayMs } from '@/lib/brain-admission-state';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { requestArrivalFocus } from '../brain-switch';
 import { ShellUnavailablePage } from '../ShellUnavailablePage';
@@ -92,6 +93,15 @@ export function CloudBrainArrivalPage({
       stopSignals();
     };
   }, [arrival.kind, router]);
+  const failedArrivals = useRef(0);
+  useEffect(() => {
+    if (arrival.kind !== 'unreachable') return;
+    failedArrivals.current += 1;
+    const delay = automaticRecheckDelayMs(arrival.retry, failedArrivals.current);
+    if (delay === null) return;
+    const retry = setTimeout(() => void router.invalidate(), delay);
+    return () => clearTimeout(retry);
+  }, [arrival, router]);
   switch (arrival.kind) {
     case 'signed-out':
       return <SignedOutPage arrivalPath={arrivalPath} />;
