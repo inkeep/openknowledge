@@ -57,7 +57,7 @@ interface CreateInteractionLayerParams {
 }
 
 const HOVER_OPEN_DELAY = 300;
-const HOVER_CLOSE_DELAY = 150;
+export const HOVER_CLOSE_DELAY = 150;
 const LONG_PRESS_DELAY = 500;
 
 interface LayerSnapshot {

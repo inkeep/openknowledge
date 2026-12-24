@@ -22,9 +22,13 @@ import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { toast } from '@/lib/toast';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
+import {
+  advanceTime,
+  makeTimeSkippable,
+} from '../../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { recordPressCounts } from '../gesture-recorder.test-helper';
-import { InteractionLayerView } from '../interaction-layer';
+import { HOVER_CLOSE_DELAY, InteractionLayerView } from '../interaction-layer';
 import { getInteractionLayer } from '../interaction-layer-host';
 import { recordLinkActivations } from '../link-activation-recorder.test-helper';
 import {
@@ -462,6 +466,48 @@ test.each([
         expect(renderedExcerpt, previewMessage).toBeVisible();
         return true;
       });
+    }
+  },
+);
+
+test.each([
+  { form: 'Markdown', markdown: markdownLink('packing-list.md'), kind: 'Page link' },
+  { form: 'wiki', markdown: wikiLink('packing-list'), kind: 'Wiki link' },
+])(
+  'the toolbar of a $form link stays open while a tooltip opens over the pointer on its icon, name or a button',
+  async ({ markdown, kind }) => {
+    makeTimeSkippable();
+    desktopSingleFileWindow();
+    const { host } = mountNote(markdown, true);
+    const link = host.querySelector('[data-node-id], [data-link]');
+    if (link === null) throw new Error('setup: the page shows no link');
+    await commands.parkPointerOutsideViewport();
+    await userEvent.hover(link);
+    const toolbar = page.getByRole('dialog', { name: `${kind}: packing-list` });
+    await expect.element(toolbar).toBeVisible();
+    const shown = toolbar.element();
+    const part = (slot: string) =>
+      shown.querySelector(`[data-slot$="-prop-panel-${slot}"]`) ?? expect.unreachable(slot);
+
+    for (const { control, reads } of [
+      { control: part('icon-trigger'), reads: kind },
+      { control: part('text'), reads: 'packing-list' },
+      { control: toolbar.getByRole('button', { name: 'Copy link' }), reads: 'Copy link' },
+      { control: part('remove'), reads: 'Remove' },
+    ]) {
+      await userEvent.hover(control, { position: { x: 4, y: 1 } });
+      const tooltip = await vi.waitFor(() => {
+        const open = [...document.querySelectorAll('[data-slot="tooltip-content"][data-open]')];
+        expect(open.map((popup) => popup.textContent)).toEqual([reads]);
+        return open[0] ?? expect.unreachable(reads);
+      });
+      await Promise.allSettled(tooltip.getAnimations().map(({ finished }) => finished));
+      const { left, top, width, height } = tooltip.getBoundingClientRect();
+      const under = document.elementFromPoint(left + width / 2, top + height / 2);
+      expect(tooltip.contains(under), `the tooltip "${reads}" takes the pointer`).toBe(false);
+
+      await advanceTime(HOVER_CLOSE_DELAY * 2);
+      expect(shown.isConnected, `the toolbar is open under "${reads}"`).toBe(true);
     }
   },
 );

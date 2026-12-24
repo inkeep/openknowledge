@@ -7,6 +7,7 @@ import type { VirtualElement } from '@floating-ui/dom';
 import type { FC, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Popover, PopoverContent } from './ui/base-popover';
+import { TooltipProvider } from './ui/base-tooltip';
 
 type InteractionPropPanelKind =
   | 'internal-link'
@@ -83,7 +84,7 @@ export const InteractionPropPanel: FC<InteractionPropPanelProps> = ({
           className,
         )}
       >
-        {children}
+        <TooltipProvider disableHoverablePopup>{children}</TooltipProvider>
       </PopoverContent>
     </Popover>
   );

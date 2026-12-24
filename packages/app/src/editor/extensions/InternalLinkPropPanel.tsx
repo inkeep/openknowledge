@@ -727,7 +727,7 @@ export function InternalLinkPropPanel({
               </Button>
             ) : null}
             {canEditDestination && !readOnly ? (
-              <Tooltip disableHoverablePopup>
+              <Tooltip>
                 <TooltipTrigger
                   render={
                     <Button
@@ -755,7 +755,7 @@ export function InternalLinkPropPanel({
             ) : null}
             <CopyButton text={href} label={t`Copy link`} size="icon-sm" />
             {readOnly ? null : (
-              <Tooltip disableHoverablePopup>
+              <Tooltip>
                 <TooltipTrigger
                   render={
                     <Button

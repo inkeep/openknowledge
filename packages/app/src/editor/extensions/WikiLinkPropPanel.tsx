@@ -632,7 +632,7 @@ export function WikiLinkPropPanel({
               </Button>
             ) : null}
             {readOnly ? null : (
-              <Tooltip disableHoverablePopup>
+              <Tooltip>
                 <TooltipTrigger
                   render={
                     <Button
@@ -660,7 +660,7 @@ export function WikiLinkPropPanel({
             )}
             <CopyButton text={copyContent} label={t`Copy link`} size="icon-sm" />
             {readOnly ? null : (
-              <Tooltip disableHoverablePopup>
+              <Tooltip>
                 <TooltipTrigger
                   render={
                     <Button
