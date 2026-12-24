@@ -4020,6 +4020,9 @@ msgstr "বিন্যাস মুছুন"
 msgid "Clear history search"
 msgstr "ইতিহাসের খোঁজ মুছুন"
 
+msgid "Clear icon"
+msgstr "আইকন সরান"
+
 msgid "Clear menu"
 msgstr "মেনু মুছুন"
 

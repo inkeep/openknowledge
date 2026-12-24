@@ -3,9 +3,9 @@ import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
-import type { ReactNode } from 'react';
+import { type ComponentType, Fragment, type ReactNode, useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { FileAccessContext } from '@/cloud-web/file-access';
 import { InteractionPropPanel } from '@/components/InteractionPropPanel';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/base-select';
+import { ParkingActivity } from '@/lib/activity-park';
 import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
 import {
@@ -54,10 +55,10 @@ afterEach(() => {
 function mountLinkInEditor(
   beside?: ReactNode,
   markdown = 'Old link: [[Roadmap 2024]]',
+  Page: ComponentType<{ children: ReactNode }> = Fragment,
 ): { opened: Editor; link: HTMLElement } {
   listed.pageList = pageListDouble({ pages: createTargetNamespace('document', ['notes']) });
   const host = document.createElement('div');
-  document.body.append(host);
   const extensions = scopeExtensionsToDocument(sharedExtensions, 'notes');
   const opened = new Editor({ element: host, extensions });
   editor = opened;
@@ -67,7 +68,10 @@ function mountLinkInEditor(
   renderWithI18n(
     <FileAccessContext value={null}>
       <SingleFileModeProvider>
-        <InteractionLayerView store={getInteractionLayer(opened).store} />
+        <Page>
+          <div ref={(slot) => void slot?.append(host)} />
+          <InteractionLayerView store={getInteractionLayer(opened).store} />
+        </Page>
         {beside}
       </SingleFileModeProvider>
     </FileAccessContext>,
@@ -121,7 +125,7 @@ async function useAndCloseLevelSelect(): Promise<void> {
   );
 }
 
-function useControlledClock(): void {
+function controlClock(): void {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 }
 
@@ -218,11 +222,9 @@ test('a link reached with Shift+Tab shows its toolbar, and Tab moves into the to
   await waitFor(() => expect(linkToolbar()?.contains(document.activeElement)).toBe(true));
 });
 
-test('a link toolbar opened by hover closes when the pointer leaves, after a select elsewhere was used and closed', async () => {
-  const { link } = mountLinkInEditor(<LevelSelect />);
+async function expectHoveredToolbarToCloseOnLeave(link: HTMLElement): Promise<void> {
   const elsewhere = pinnedElement('p', 'right:8px;bottom:8px', 'Outside the editor');
-  await useAndCloseLevelSelect();
-  useControlledClock();
+  controlClock();
 
   await movePointerOnto(link);
   expect(vi.getTimerCount()).toBe(1);
@@ -235,6 +237,33 @@ test('a link toolbar opened by hover closes when the pointer leaves, after a sel
   runPendingTimers();
 
   await expect.poll(linkToolbar).toBeNull();
+}
+
+test('a link toolbar opened by hover closes when the pointer leaves, after a select elsewhere was used and closed', async () => {
+  const { link } = mountLinkInEditor(<LevelSelect />);
+  await useAndCloseLevelSelect();
+
+  await expectHoveredToolbarToCloseOnLeave(link);
+});
+
+test('a link toolbar opened by hover closes when the pointer leaves, while a list is still open on a page that is no longer shown', async () => {
+  let leaveOtherPage = () => {};
+  function OtherPage() {
+    const [shown, setShown] = useState(true);
+    leaveOtherPage = () => act(() => setShown(false));
+    return (
+      <ParkingActivity visible={shown}>
+        <LevelSelect />
+      </ParkingActivity>
+    );
+  }
+  const { link } = mountLinkInEditor(<OtherPage />);
+  await userEvent.click(screen.getByRole('combobox', { name: 'Level' }));
+  await screen.findByRole('option', { name: 'Full' });
+  leaveOtherPage();
+  expect(document.querySelector('[data-slot="select-content"]')).toHaveAttribute('data-open');
+
+  await expectHoveredToolbarToCloseOnLeave(link);
 });
 
 test('a link toolbar opened by focus closes when focus leaves, after a select elsewhere was used and closed', async () => {
@@ -245,7 +274,7 @@ test('a link toolbar opened by focus closes when focus leaves, after a select el
 
   link.focus();
   await waitFor(() => expect(linkToolbar()).not.toBeNull());
-  useControlledClock();
+  controlClock();
 
   after.focus();
   expect(linkToolbar()).not.toBeNull();
@@ -285,7 +314,7 @@ test('a prop panel stays open while the pointer is in its open enum list', async
   await waitFor(() => expect(linkToolbar()).not.toBeNull());
   await userEvent.click(screen.getByRole('combobox', { name: 'Align' }));
   const option = await screen.findByRole('option', { name: 'left' });
-  useControlledClock();
+  controlClock();
 
   await movePointerOnto(option);
   expect(vi.getTimerCount()).toBeGreaterThan(0);
@@ -293,6 +322,43 @@ test('a prop panel stays open while the pointer is in its open enum list', async
 
   expect(linkToolbar()).not.toBeNull();
   expect(screen.getByRole('listbox')).toBeVisible();
+});
+
+test('what was typed into the edit dialog of a link is still there when its page is shown again', async ({
+  signal,
+}) => {
+  let showPage = (_shown: boolean) => {};
+  function EditedPage({ children }: { children: ReactNode }) {
+    const [shown, setShown] = useState(true);
+    showPage = (next) => act(() => setShown(next));
+    return <ParkingActivity visible={shown}>{children}</ParkingActivity>;
+  }
+  const markdown = 'Old link: [Plans](https://example.com/plans)';
+  const { link } = mountLinkInEditor(<button type="button">Files</button>, markdown, EditedPage);
+  await userEvent.hover(link);
+  await waitFor(() => expect(linkToolbar()).not.toBeNull());
+  controlClock();
+  await clickWithPointer(screen.getByRole('button', { name: 'Edit' }));
+  while (screen.queryByRole('dialog') === null) {
+    signal.throwIfAborted();
+    await new Promise(requestAnimationFrame);
+  }
+  const label = screen.getByRole<HTMLInputElement>('textbox', { name: /^Label/ });
+  label.focus();
+  label.select();
+  await cdp().send('Input.insertText', { text: 'Spring plans' });
+  runPendingTimers();
+
+  showPage(false);
+  const files = screen.getByRole('button', { name: 'Files', hidden: true });
+  files.focus();
+  files.blur();
+  expect(vi.getTimerCount()).toBeGreaterThan(0);
+  runPendingTimers();
+  vi.useRealTimers();
+  showPage(true);
+
+  expect(await screen.findByRole('textbox', { name: /^Label/ })).toHaveValue('Spring plans');
 });
 
 test('an open edit dialog keeps its link toolbar open, and once it closes a hovered toolbar closes on leave again', async ({
@@ -303,7 +369,7 @@ test('an open edit dialog keeps its link toolbar open, and once it closes a hove
 
   await userEvent.hover(link);
   await waitFor(() => expect(linkToolbar()).not.toBeNull());
-  useControlledClock();
+  controlClock();
   await clickWithPointer(screen.getByRole('button', { name: 'Edit' }));
   while (screen.queryByRole('dialog') === null) {
     signal.throwIfAborted();
@@ -322,7 +388,7 @@ test('an open edit dialog keeps its link toolbar open, and once it closes a hove
 
   await userEvent.hover(link);
   await waitFor(() => expect(linkToolbar()).not.toBeNull());
-  useControlledClock();
+  controlClock();
   await movePointerOnto(elsewhere);
   expect(vi.getTimerCount()).toBe(1);
   runPendingTimers();

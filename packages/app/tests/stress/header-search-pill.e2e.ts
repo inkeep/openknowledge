@@ -11,8 +11,8 @@ const SEARCH_NAME = /^Search(\s|$)/;
 const appHeader = (page: Page) => page.locator('header[data-app-header]');
 const pill = (page: Page) =>
   appHeader(page).locator(`[data-telemetry-event="${SEARCH_TELEMETRY_EVENT}"]`);
-const cmdkRoot = (page: Page) => page.locator('[cmdk-root]');
-const cmdkInput = (page: Page) => page.locator('[data-slot="command-input"]');
+const paletteRoot = (page: Page) => page.locator('[data-slot="command"]');
+const paletteInput = (page: Page) => page.locator('[data-slot="command-input"]');
 const fileList = (page: Page) => page.locator('[data-slot="sidebar-container"]');
 const brainActionsToolbar = (page: Page) =>
   page
@@ -108,11 +108,11 @@ test.describe('header-search-pill — discovery, click, keyboard, semantics', ()
     await page.goto('/#/q002.md');
     await page.waitForSelector('[role="treeitem"]', { timeout: 15_000 });
 
-    await expect(cmdkRoot(page)).toHaveCount(0);
+    await expect(paletteRoot(page)).toHaveCount(0);
 
     await pill(page).click();
-    await expect(cmdkRoot(page)).toBeVisible({ timeout: 2_000 });
-    await expect(cmdkInput(page)).toBeFocused();
+    await expect(paletteRoot(page)).toBeVisible({ timeout: 2_000 });
+    await expect(paletteInput(page)).toBeFocused();
   });
 
   test('⌘K / Ctrl+K (platform-aware) opens CommandPalette (regression guard for the global keydown listener)', async ({
@@ -125,7 +125,7 @@ test.describe('header-search-pill — discovery, click, keyboard, semantics', ()
     await page.waitForSelector('[role="treeitem"]', { timeout: 15_000 });
 
     await page.keyboard.press('ControlOrMeta+k');
-    await expect(cmdkRoot(page)).toBeVisible({ timeout: 2_000 });
+    await expect(paletteRoot(page)).toBeVisible({ timeout: 2_000 });
   });
 
   test('clicking pill while CommandPalette is OPEN is a no-op (mirrors the legacy icon, NOT a toggle)', async ({
@@ -138,7 +138,7 @@ test.describe('header-search-pill — discovery, click, keyboard, semantics', ()
     await page.waitForSelector('[role="treeitem"]', { timeout: 15_000 });
 
     await pill(page).click();
-    await expect(cmdkRoot(page)).toBeVisible({ timeout: 2_000 });
+    await expect(paletteRoot(page)).toBeVisible({ timeout: 2_000 });
 
     await page.evaluate((telemetryEvent) => {
       const btn = document.querySelector(
@@ -153,8 +153,8 @@ test.describe('header-search-pill — discovery, click, keyboard, semantics', ()
     await expect
       .poll(
         async () => ({
-          visible: await cmdkRoot(page).isVisible(),
-          focused: await cmdkInput(page).evaluate((el) => el === document.activeElement),
+          visible: await paletteRoot(page).isVisible(),
+          focused: await paletteInput(page).evaluate((el) => el === document.activeElement),
         }),
         { intervals: [50, 50, 50, 50], timeout: 500 },
       )
@@ -171,10 +171,10 @@ test.describe('header-search-pill — discovery, click, keyboard, semantics', ()
     await page.waitForSelector('[role="treeitem"]', { timeout: 15_000 });
 
     await page.keyboard.press('ControlOrMeta+k');
-    await expect(cmdkRoot(page)).toBeVisible({ timeout: 2_000 });
+    await expect(paletteRoot(page)).toBeVisible({ timeout: 2_000 });
 
     await page.keyboard.press('ControlOrMeta+k');
-    await expect(cmdkRoot(page)).toBeHidden({ timeout: 2_000 });
+    await expect(paletteRoot(page)).toBeHidden({ timeout: 2_000 });
   });
 
   test('brain actions live under the brain-root row and Search sits in the app header, not the file list', async ({
@@ -254,8 +254,8 @@ test.describe('header-search-pill — discovery, click, keyboard, semantics', ()
     await page.waitForSelector('[role="treeitem"]', { timeout: 15_000 });
 
     await pill(page).click();
-    await expect(cmdkRoot(page)).toBeVisible({ timeout: 2_000 });
-    await expect(cmdkInput(page)).toBeFocused();
+    await expect(paletteRoot(page)).toBeVisible({ timeout: 2_000 });
+    await expect(paletteInput(page)).toBeFocused();
 
     await page.keyboard.type('queue');
 
@@ -273,7 +273,7 @@ test.describe('header-search-pill — discovery, click, keyboard, semantics', ()
       .toBeGreaterThanOrEqual(1);
 
     await page.keyboard.press('Enter');
-    await expect(cmdkRoot(page)).toBeHidden({ timeout: 2_000 });
+    await expect(paletteRoot(page)).toBeHidden({ timeout: 2_000 });
 
     await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/aa.md');
   });
@@ -483,7 +483,7 @@ test.describe('header-search-pill — Electron host & sidebar-state', () => {
     await page.waitForSelector('[role="treeitem"]', { timeout: 15_000 });
 
     await pill(page).click();
-    await expect(cmdkRoot(page)).toBeVisible({ timeout: 2_000 });
+    await expect(paletteRoot(page)).toBeVisible({ timeout: 2_000 });
   });
 
   test('the pill stays put, and stays the only search button, while the file list collapses and reopens', async ({
@@ -604,7 +604,7 @@ test.describe('header-search-pill — Electron host & sidebar-state', () => {
     await page.waitForSelector('[role="treeitem"]', { timeout: 15_000 });
 
     await pill(page).click();
-    await expect(cmdkRoot(page)).toBeVisible({ timeout: 2_000 });
+    await expect(paletteRoot(page)).toBeVisible({ timeout: 2_000 });
     await page.keyboard.type('guide');
 
     await expect

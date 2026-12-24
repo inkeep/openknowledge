@@ -292,7 +292,7 @@ test.each(['unopened', 'no bridge', 'another search scope', 'ready'])(
       getParentRoute: () => root,
       path: '/this-device/$brainId',
       component: () => (
-        <Command shouldFilter={false}>
+        <Command label="Search" query="" onQueryChange={() => {}} resetHighlightKey="">
           <CommandList>
             <PaletteSettings
               query="e"

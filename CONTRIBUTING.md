@@ -136,7 +136,7 @@ Patched dependencies (listed under `patchedDependencies` in `pnpm-workspace.yaml
 
 ### Spelling-language combobox
 
-The spelling-language picker uses [shadcn Combobox multiple-selection chips](https://ui.shadcn.com/docs/components/radix/combobox#multiple-selection), backed by Base UI because [Radix Primitives does not provide a Combobox primitive](https://github.com/radix-ui/primitives/issues/3549#issuecomment-2895211522). Keep the popup portal inside the focus boundary of a dialog that holds it and scope Escape interception to the open spelling combobox, not cmdk Settings search. The combobox inherits reduced-motion styling at the primitive level.
+The spelling-language picker uses [shadcn Combobox multiple-selection chips](https://ui.shadcn.com/docs/components/radix/combobox#multiple-selection), backed by Base UI because [Radix Primitives does not provide a Combobox primitive](https://github.com/radix-ui/primitives/issues/3549#issuecomment-2895211522). Keep the popup portal inside the focus boundary of a dialog that holds it and scope Escape interception to the open spelling combobox, not Settings search. The combobox inherits reduced-motion styling at the primitive level.
 
 With the installed Base UI version, ArrowLeft from the empty search input moves focus onto a chip and closes the popup. Escape then dismisses Settings because no popup remains open. Keep this distinct from Escape in the expanded input, which closes only the popup first.
 

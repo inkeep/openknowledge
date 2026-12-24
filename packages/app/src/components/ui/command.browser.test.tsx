@@ -1,7 +1,8 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { act, cleanup, screen } from '@testing-library/react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { cdp, userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { captureBugReport } from '@/lib/bug-report-capture';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -19,9 +20,18 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandNote,
   CommandShortcut,
-  useSelectFirstItemOn,
 } from './command';
+
+const PALETTE = {
+  title: 'Palette',
+  description: 'Search for a command to run',
+  label: 'Search',
+  query: '',
+  onQueryChange: () => {},
+  resetHighlightKey: '',
+};
 
 type Visibility = { content: string; overlay: string };
 
@@ -49,7 +59,7 @@ function recordVisibilityAtCapture(content: HTMLElement): { seen: Visibility | n
 
 function renderLauncherDialog(): HTMLElement {
   renderWithI18n(
-    <CommandDialog open title="Palette" contentAttributes={{ 'data-bug-report-launcher': '' }}>
+    <CommandDialog {...PALETTE} open contentAttributes={{ 'data-bug-report-launcher': '' }}>
       <p>palette body</p>
     </CommandDialog>,
   );
@@ -131,10 +141,11 @@ function PaletteBesideShadowRow({
     <>
       <Button>Search</Button>
       <div ref={hostRef} data-testid="tree-host" />
-      <CommandDialog open={open} onOpenChange={setOpen} title="Palette">
+      <CommandDialog {...PALETTE} open={open} onOpenChange={setOpen}>
         <CommandInput placeholder="Type a command" />
         <CommandList>
           <CommandItem
+            value="show-hidden-files"
             onSelect={() => {
               if (commandRerendersTree) showHiddenRows(hostRef.current);
               setOpen(false);
@@ -157,7 +168,7 @@ function shadowRow(path = 'visible.ts'): HTMLElement {
 
 async function openPalette(): Promise<void> {
   await userEvent.keyboard('{Control>}k{/Control}');
-  await vi.waitFor(() => expect(screen.getByRole('dialog', { name: 'Palette' })).toBeTruthy());
+  await vi.waitFor(() => expect(screen.getByPlaceholderText('Type a command')).toHaveFocus());
 }
 
 async function paletteClosed(): Promise<void> {
@@ -235,6 +246,38 @@ describe('CommandDialog returns focus to where the keyboard was', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(search));
   });
 
+  test('Enter pressed again while the palette closes runs nothing', async () => {
+    const ran: string[] = [];
+    function ClosingPalette() {
+      const [open, setOpen] = useState(true);
+      return (
+        <CommandDialog {...PALETTE} open={open} onOpenChange={setOpen}>
+          <CommandInput placeholder="Type a command" />
+          <CommandList>
+            <CommandItem
+              value="settings"
+              onSelect={() => {
+                ran.push('Settings');
+                setOpen(false);
+              }}
+            >
+              Settings
+            </CommandItem>
+          </CommandList>
+        </CommandDialog>
+      );
+    }
+    renderWithI18n(<ClosingPalette />);
+    const field = screen.getByPlaceholderText('Type a command');
+    await vi.waitFor(() => expect(field).toHaveFocus());
+    holdClosingDialogs();
+
+    await userEvent.keyboard('{Enter}{Enter}');
+
+    expect(field).toHaveFocus();
+    expect(ran).toEqual(['Settings']);
+  });
+
   test('Back still closes a palette reopened during its exit', async () => {
     const requests = recordCloseWatchers();
     renderWithI18n(<PaletteBesideShadowRow />);
@@ -272,9 +315,9 @@ describe('the highlighted command row', () => {
     test(`keeps its label readable and above its secondary text in ${theme.id} ${theme.kind}`, async () => {
       applyTheme(theme);
       renderWithI18n(
-        <Command>
+        <Command {...PALETTE}>
           <CommandList>
-            <CommandItem value="open-plan">
+            <CommandItem value="open-plan" onSelect={() => {}}>
               <span>
                 Open <span className="font-semibold text-foreground">plan</span>
               </span>
@@ -285,10 +328,9 @@ describe('the highlighted command row', () => {
         </Command>,
       );
       await vi.waitFor(() =>
-        expect(
-          screen.getByText('Ctrl O').closest<HTMLElement>('[data-slot="command-item"]')?.dataset
-            .selected,
-        ).toBe('true'),
+        expect(screen.getByRole('option', { selected: true })).toContainElement(
+          screen.getByText('Ctrl O'),
+        ),
       );
       const ratios = (texts: string[]) =>
         texts.map((text) => {
@@ -306,196 +348,490 @@ describe('the highlighted command row', () => {
   }
 });
 
-describe('CommandDialog runtime contracts', () => {
-  withAppStylesheet();
+interface PaletteRow {
+  name: string;
+  disabled?: boolean;
+}
 
-  test('exports the full Command API surface', async () => {
-    const mod = await import('./command');
-    for (const name of [
-      'Command',
-      'CommandDialog',
-      'CommandEmpty',
-      'CommandGroup',
-      'CommandInput',
-      'CommandItem',
-      'CommandList',
-      'CommandSeparator',
-      'CommandShortcut',
-    ] as const) {
-      expect(typeof mod[name]).toBe('function');
-    }
+function renderPalette({
+  rowsFor,
+  query: firstQuery = '',
+  children,
+}: {
+  rowsFor: (query: string) => readonly PaletteRow[];
+  query?: string;
+  children?: ReactNode;
+}) {
+  const ran: string[] = [];
+  const app = {
+    ran,
+    show: (_rows: readonly PaletteRow[]) => {},
+    showInNextFrame: async (_rows: readonly PaletteRow[]): Promise<string | null> => null,
+    sendHighlightBack: () => {},
+  };
+  function Palette() {
+    const [query, setQuery] = useState(firstQuery);
+    const [shown, setShown] = useState<readonly PaletteRow[] | null>(null);
+    const [sentBack, setSentBack] = useState(0);
+    app.show = (rows) => act(() => setShown(rows));
+    app.showInNextFrame = (rows) => {
+      requestAnimationFrame(() => flushSync(() => setShown(rows)));
+      return new Promise((resolve) => {
+        requestAnimationFrame(() =>
+          resolve(screen.getByRole('option', { selected: true }).textContent),
+        );
+      });
+    };
+    app.sendHighlightBack = () => act(() => setSentBack((times) => times + 1));
+    return (
+      <Command
+        label="Search"
+        query={query}
+        onQueryChange={(next) => {
+          setQuery(next);
+          setShown(null);
+        }}
+        resetHighlightKey={`${sentBack} ${query}`}
+      >
+        <CommandInput />
+        <CommandList>
+          <CommandGroup heading="Commands">
+            {(shown ?? rowsFor(query)).map(({ name, disabled }) => (
+              <CommandItem
+                key={name}
+                value={name}
+                disabled={disabled}
+                onSelect={() => ran.push(name)}
+              >
+                {name}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+          {children}
+        </CommandList>
+      </Command>
+    );
+  }
+  renderWithI18n(<Palette />);
+  field().focus();
+  return app;
+}
+
+const named = (...names: string[]): PaletteRow[] => names.map((name) => ({ name }));
+const matching = (names: readonly string[]) => (query: string) =>
+  named(...names.filter((name) => name.toLowerCase().includes(query.toLowerCase())));
+const field = () => screen.getByRole<HTMLInputElement>('combobox', { name: 'Search' });
+
+async function expectHighlight(name: string) {
+  await vi.waitFor(() => {
+    const row = screen.getByRole('option', { selected: true });
+    expect(row).toHaveTextContent(name);
+    expect(field()).toHaveAttribute('aria-activedescendant', row.id);
+  });
+}
+
+describe('a palette under real keys', () => {
+  test.each([
+    { when: 'after the old rows left', waiting: [] },
+    { when: 'in place of the old rows', waiting: named('New file', 'New folder', 'Open graph') },
+  ])(
+    'results that arrive after one letter, $when, put the highlight on the best row',
+    async ({ waiting }) => {
+      const palette = renderPalette({
+        rowsFor: (query) =>
+          query === '' ? named('New file', 'New folder', 'Open graph') : waiting,
+      });
+      await expectHighlight('New file');
+      await userEvent.keyboard('{ArrowDown}s');
+      await vi.waitFor(() => expect(field()).toHaveValue('s'));
+
+      palette.show(named('Show hidden files', 'Settings'));
+
+      await expectHighlight('Show hidden files');
+      await userEvent.keyboard('{Enter}');
+      expect(palette.ran).toEqual(['Show hidden files']);
+    },
+  );
+
+  test('typing goes back to the first row while the highlighted row still matches', async () => {
+    const palette = renderPalette({
+      rowsFor: matching(['New file', 'Report a bug', 'Report history']),
+    });
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+    await expectHighlight('Report history');
+
+    await userEvent.keyboard('r');
+
+    await expectHighlight('Report a bug');
+    await userEvent.keyboard('{Enter}');
+    expect(palette.ran).toEqual(['Report a bug']);
   });
 
-  test('top-anchors the dialog content at runtime', async () => {
+  test.each(['arrow keys', 'a pointer that then left the list'])(
+    'rows that arrive or leave above a row reached with %s leave it highlighted in every frame',
+    async (reachedWith) => {
+      const palette = renderPalette({ rowsFor: () => named('Theme', 'Language', 'Hotkeys') });
+      await expectHighlight('Theme');
+      if (reachedWith === 'arrow keys') {
+        await userEvent.keyboard('{ArrowDown}');
+      } else {
+        await userEvent.hover(screen.getByText('Language'));
+        await userEvent.hover(field());
+      }
+      await expectHighlight('Language');
+
+      const painted = await palette.showInNextFrame(
+        named('Plan', 'Notes', 'Theme', 'Language', 'Hotkeys'),
+      );
+
+      expect(painted).toBe('Language');
+      expect(await palette.showInNextFrame(named('Notes', 'Language', 'Hotkeys'))).toBe('Language');
+      await expectHighlight('Language');
+      await userEvent.keyboard('{Enter}');
+      expect(palette.ran).toEqual(['Language']);
+    },
+  );
+
+  test('the first row to arrive in an empty list keeps the highlight when others arrive above it', async () => {
+    const palette = renderPalette({ rowsFor: () => [] });
+    palette.show(named('Orchard budget'));
+    await expectHighlight('Orchard budget');
+
+    expect(await palette.showInNextFrame(named('Harvest plans', 'Orchard budget'))).toBe(
+      'Orchard budget',
+    );
+
+    await userEvent.keyboard('{Enter}');
+    expect(palette.ran).toEqual(['Orchard budget']);
+  });
+
+  test('Enter runs a match that comes back after nothing was found', async () => {
+    const palette = renderPalette({ rowsFor: matching(['Harvest plans', 'Orchard manual']) });
+    await expectHighlight('Harvest plans');
+    await userEvent.keyboard('orchx');
+    await vi.waitFor(() => expect(screen.queryByRole('option')).toBeNull());
+
+    await userEvent.keyboard('{Backspace}');
+    await expectHighlight('Orchard manual');
+    await userEvent.keyboard('{Enter}');
+
+    expect(palette.ran).toEqual(['Orchard manual']);
+  });
+
+  test('a highlighted row that goes away gives the highlight to the first row and leaves the caret', async () => {
+    const palette = renderPalette({
+      query: 'abc',
+      rowsFor: () => named('One', 'Two', 'Three', 'Four'),
+    });
+    field().setSelectionRange(1, 1);
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+    await expectHighlight('Three');
+
+    palette.show(named('One', 'Two', 'Four'));
+
+    await expectHighlight('One');
+    expect(field().selectionStart).toBe(1);
+  });
+
+  test('a space types into an empty field, and Home and End move the caret, not the highlight', async () => {
+    const palette = renderPalette({ rowsFor: () => named('Delete brain', 'Settings', 'New file') });
+    await expectHighlight('Delete brain');
+
+    await userEvent.keyboard(' ');
+
+    await vi.waitFor(() => expect(field()).toHaveValue(' '));
+    expect(palette.ran).toEqual([]);
+
+    await userEvent.keyboard('ab{ArrowDown}');
+    await expectHighlight('Settings');
+    await userEvent.keyboard('{Shift>}{Home}{/Shift}');
+    expect([field().selectionStart, field().selectionEnd]).toEqual([0, 3]);
+    await userEvent.keyboard('{End}');
+    expect(field().selectionStart).toBe(3);
+    await userEvent.keyboard('{Enter}');
+    expect(palette.ran).toEqual(['Settings']);
+  });
+
+  test('a disabled row is passed over, says so and does not run, also when it was highlighted before', async () => {
+    const palette = renderPalette({
+      rowsFor: () => [
+        { name: 'Duplicate', disabled: true },
+        { name: 'Rename' },
+        { name: 'Move', disabled: true },
+        { name: 'Delete' },
+      ],
+    });
+    await expectHighlight('Rename');
+    await userEvent.keyboard('{ArrowDown}');
+    await expectHighlight('Delete');
+
+    const duplicate = screen.getByRole('option', { name: 'Duplicate' });
+    expect(duplicate).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(duplicate, { force: true });
+    expect(palette.ran).toEqual([]);
+
+    palette.show([{ name: 'Rename' }, { name: 'Delete', disabled: true }]);
+    await expectHighlight('Delete');
+    await userEvent.keyboard('{Enter}');
+    expect(palette.ran).toEqual([]);
+
+    await userEvent.keyboard('{ArrowUp}{Enter}');
+    expect(palette.ran).toEqual(['Rename']);
+  });
+
+  test('a row that was dim while its search ran takes the highlight once it can run', async () => {
+    let finishSearch = () => {};
+    const opened: string[] = [];
+    function PageResult() {
+      const [isSearching, setIsSearching] = useState(true);
+      finishSearch = () => act(() => setIsSearching(false));
+      return (
+        <CommandItem
+          value="Orchard manual"
+          disabled={isSearching}
+          onSelect={() => opened.push('Orchard manual')}
+        >
+          Orchard manual
+        </CommandItem>
+      );
+    }
+    renderPalette({ rowsFor: () => [], children: <PageResult /> });
+    await userEvent.keyboard('{Enter}');
+    expect(opened).toEqual([]);
+
+    finishSearch();
+    await expectHighlight('Orchard manual');
+    await userEvent.keyboard('{Enter}');
+
+    expect(opened).toEqual(['Orchard manual']);
+  });
+
+  test('a highlighted row that goes away by itself gives the highlight to a row that is left', async () => {
+    let dropComment = () => {};
+    function CommentResult() {
+      const [isThere, setIsThere] = useState(true);
+      dropComment = () => act(() => setIsThere(false));
+      if (!isThere) return null;
+      return (
+        <CommandItem value="A comment" onSelect={() => {}}>
+          A comment
+        </CommandItem>
+      );
+    }
+    const palette = renderPalette({
+      rowsFor: () => named('New file'),
+      children: <CommentResult />,
+    });
+    await userEvent.keyboard('{ArrowDown}');
+    await expectHighlight('A comment');
+
+    dropComment();
+    await expectHighlight('New file');
+    await userEvent.keyboard('{Enter}');
+
+    expect(palette.ran).toEqual(['New file']);
+  });
+
+  test('a half-typed word is gone once a tap on a row has emptied the search', async () => {
+    const picked: string[] = [];
+    function BrainPicker() {
+      const [query, setQuery] = useState('');
+      return (
+        <Command label="Search" query={query} onQueryChange={setQuery} resetHighlightKey={query}>
+          <CommandInput />
+          <CommandList>
+            <CommandItem
+              value="orchard"
+              onSelect={() => {
+                picked.push('Orchard manual');
+                setQuery('');
+              }}
+            >
+              Orchard manual
+            </CommandItem>
+          </CommandList>
+        </Command>
+      );
+    }
+    renderWithI18n(<BrainPicker />);
+    field().focus();
+    await cdp().send('Input.imeSetComposition', {
+      text: 'orch',
+      selectionStart: 4,
+      selectionEnd: 4,
+    });
+    await vi.waitFor(() => expect(field()).toHaveValue('orch'));
+
+    act(() =>
+      screen
+        .getByRole('option')
+        .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })),
+    );
+    act(() => screen.getByRole('option').click());
+
+    expect(picked).toEqual(['Orchard manual']);
+    expect(field()).toHaveValue('');
+  });
+
+  test('a click on a heading leaves typing in the field', async () => {
+    renderPalette({ rowsFor: matching(['New file', 'Settings']) });
+
+    await userEvent.click(screen.getByText('Commands'));
+    await userEvent.keyboard('set');
+
+    await expectHighlight('Settings');
+    expect(field()).toHaveValue('set');
+  });
+
+  test('messages show while there are no rows, and a status stays beside rows', async () => {
+    const palette = renderPalette({
+      rowsFor: () => [],
+      children: (
+        <>
+          <CommandGroup heading="Comments">
+            <CommandNote>No comments match</CommandNote>
+          </CommandGroup>
+          <CommandGroup>
+            <div role="status">Some brains could not be searched</div>
+          </CommandGroup>
+        </>
+      ),
+    });
+    await vi.waitFor(() => expect(screen.getByText('No comments match')).toBeVisible());
+
+    palette.show(named('New file'));
+
+    await expectHighlight('New file');
+    expect(screen.queryByText('No comments match')).toBeNull();
+    expect(screen.getByText('Some brains could not be searched')).toBeVisible();
+  });
+});
+
+describe('a long palette list', () => {
+  withAppStylesheet();
+  const LONG_LIST = Array.from({ length: 20 }, (_, index) => `Command ${index + 1}`);
+
+  function expectInView(text: string) {
+    const list = screen.getByRole('listbox').getBoundingClientRect();
+    const shown = screen.getByText(text).getBoundingClientRect();
+    expect(shown.top).toBeGreaterThanOrEqual(list.top);
+    expect(shown.bottom).toBeLessThanOrEqual(list.bottom);
+  }
+
+  test('an arrow moves one row, Command with an arrow goes to the end of the list, and Enter runs the row with Shift held too', async () => {
+    const palette = renderPalette({
+      rowsFor: () => named('New file', 'New folder', 'Settings', 'Theme', 'Delete brain'),
+    });
+
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}');
+    await expectHighlight('Settings');
+    await userEvent.keyboard('{Meta>}{ArrowDown}{/Meta}');
+    await expectHighlight('Delete brain');
+    await userEvent.keyboard('{Meta>}{ArrowUp}{/Meta}');
+    await expectHighlight('New file');
+
+    await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+    expect(palette.ran).toEqual(['New file']);
+  });
+
+  test('the arrows stop at both ends, bring the last row into view, and show the heading again at the top', async () => {
+    renderPalette({ rowsFor: () => named(...LONG_LIST) });
+    await expectHighlight('Command 1');
+
+    await userEvent.keyboard('{ArrowUp}');
+    await expectHighlight('Command 1');
+    await userEvent.keyboard(`{ArrowDown>${LONG_LIST.length + 2}/}`);
+    await expectHighlight('Command 20');
+    expectInView('Command 20');
+
+    await userEvent.keyboard(`{ArrowUp>${LONG_LIST.length + 2}/}`);
+    await expectHighlight('Command 1');
+    expectInView('Commands');
+  });
+
+  test('when the app asks, the highlight and the scroll go back to the first row', async () => {
+    const palette = renderPalette({ rowsFor: () => named(...LONG_LIST) });
+    await userEvent.keyboard(`{ArrowDown>${LONG_LIST.length}/}`);
+    await expectHighlight('Command 20');
+
+    palette.sendHighlightBack();
+
+    await expectHighlight('Command 1');
+    expectInView('Commands');
+    screen.getByRole('listbox').scrollTop = 200;
+    palette.sendHighlightBack();
+    await vi.waitFor(() => expectInView('Commands'));
+
+    await userEvent.keyboard('{Enter}');
+    expect(palette.ran).toEqual(['Command 1']);
+  });
+});
+
+describe('half-typed Japanese and Korean', () => {
+  const compose = (text: string) =>
+    cdp().send('Input.imeSetComposition', {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+  const enterDuringComposition = () =>
+    cdp().send('Input.dispatchKeyEvent', {
+      type: 'rawKeyDown',
+      key: 'Enter',
+      code: 'Enter',
+      windowsVirtualKeyCode: 229,
+      nativeVirtualKeyCode: 229,
+    });
+
+  test.each([
+    {
+      language: 'Japanese',
+      names: ['Alpha', '日曜日', '日本語メモ'],
+      halfTyped: '日',
+      rowsWhileHalfTyped: ['日曜日', '日本語メモ'],
+      word: '日本',
+      result: '日本語メモ',
+    },
+    {
+      language: 'Korean',
+      names: ['Alpha', '하루 계획', '한글 노트'],
+      halfTyped: '하',
+      rowsWhileHalfTyped: ['하루 계획'],
+      word: '한',
+      result: '한글 노트',
+    },
+  ])(
+    '$language filters before the word is finished, and Enter belongs to the word until then',
+    async ({ names, halfTyped, rowsWhileHalfTyped, word, result }) => {
+      const palette = renderPalette({ rowsFor: matching(names) });
+      await expectHighlight('Alpha');
+
+      await compose(halfTyped);
+      await vi.waitFor(() =>
+        expect(screen.getAllByRole('option').map((row) => row.textContent)).toEqual(
+          rowsWhileHalfTyped,
+        ),
+      );
+      await compose(word);
+      await expectHighlight(result);
+      await enterDuringComposition();
+      expect(palette.ran).toEqual([]);
+
+      await cdp().send('Input.insertText', { text: word });
+      await vi.waitFor(() => expect(field()).toHaveValue(word));
+      await expectHighlight(result);
+      await userEvent.keyboard('{Enter}');
+      expect(palette.ran).toEqual([result]);
+    },
+  );
+});
+
+describe('where the palette opens', () => {
+  withAppStylesheet();
+
+  test('stays near the top of the window whatever its height', async () => {
     const content = renderLauncherDialog();
     await Promise.allSettled(content.getAnimations().map((animation) => animation.finished));
     expect(content.getBoundingClientRect().top).toBeCloseTo(innerHeight * 0.12, 0);
-    const style = getComputedStyle(content);
-    expect(style.overflow).toBe('hidden');
-    expect(style.padding).toBe('0px');
-  });
-
-  test('the dialog and command avoid a second scale transition and placement state', () => {
-    const content = renderLauncherDialog();
-    const command = content.querySelector('[data-slot="command"]');
-    if (!command) throw new Error('missing command');
-    for (const surface of [content, command]) {
-      expect(getComputedStyle(surface).transitionProperty).not.toContain('scale');
-      expect(surface.hasAttribute('data-placement')).toBe(false);
-    }
-  });
-
-  function renderTwoItemCommand(vimBindings?: boolean) {
-    renderWithI18n(
-      <Command {...(vimBindings === undefined ? {} : { vimBindings })}>
-        <CommandInput placeholder="Search" />
-        <CommandList>
-          <CommandItem value="alpha">alpha</CommandItem>
-          <CommandItem value="beta">beta</CommandItem>
-        </CommandList>
-      </Command>,
-    );
-    const input = screen.getByRole('combobox');
-    input.focus();
-    return userEvent.keyboard('{ArrowDown}');
-  }
-
-  const selectedValue = () =>
-    document.querySelector('[data-slot="command-item"][data-selected="true"]')?.textContent;
-  const selectedItemId = () =>
-    document.querySelector('[data-slot="command-item"][data-selected="true"]')?.id;
-
-  test('cmdk moves the selection on Ctrl+P when vim bindings are left at their default', async () => {
-    await renderTwoItemCommand();
-    expect(selectedValue()).toBe('beta');
-
-    await userEvent.keyboard('{Control>}p{/Control}');
-
-    expect(selectedValue()).toBe('alpha');
-  });
-
-  test('opting out of vim bindings leaves the selection untouched on Ctrl+P', async () => {
-    await renderTwoItemCommand(false);
-    expect(selectedValue()).toBe('beta');
-
-    await userEvent.keyboard('{Control>}p{/Control}');
-
-    expect(selectedValue()).toBe('beta');
-  });
-
-  function renderDeferredFilterCommand(rows: readonly string[], onRun: (row: string) => void) {
-    function DeferredFilterCommand() {
-      const [query, setQuery] = useState('');
-      const deferredQuery = useDeferredValue(query).toLowerCase();
-      return (
-        <Command shouldFilter={false}>
-          <CommandInput value={query} onValueChange={setQuery} placeholder="Search" />
-          <CommandList>
-            <CommandGroup heading="Commands">
-              {rows
-                .filter((row) => row.toLowerCase().includes(deferredQuery))
-                .map((row) => (
-                  <CommandItem key={row} value={row} onSelect={() => onRun(row)}>
-                    {row}
-                  </CommandItem>
-                ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      );
-    }
-    renderWithI18n(<DeferredFilterCommand />);
-    return screen.getByRole('combobox');
-  }
-
-  test('a query that hides the selected row and its neighbours selects the first remaining row, and Enter runs it', async () => {
-    const onRun = vi.fn();
-    const input = renderDeferredFilterCommand(
-      ['New file', 'New folder', 'Report a bug', 'Settings', 'Report history'],
-      onRun,
-    );
-    expect(selectedValue()).toBe('New file');
-
-    await act(async () => {
-      fireEvent.change(input, { target: { value: 'report' } });
-    });
-
-    expect(selectedValue()).toBe('Report a bug');
-    expect(input.getAttribute('aria-activedescendant')).toBe(selectedItemId());
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(onRun).toHaveBeenCalledExactlyOnceWith('Report a bug');
-  });
-
-  test('a query that moves a better row above the surviving selection selects the new top row, and Enter runs it', async () => {
-    const onRun = vi.fn();
-    const rows = [
-      { label: 'Open graph', keywords: 'show' },
-      { label: 'Show hidden files', keywords: '' },
-    ];
-    function RankedCommand() {
-      const [query, setQuery] = useState('');
-      const deferredQuery = useDeferredValue(query).toLowerCase();
-      const ranked = rows
-        .filter((row) => `${row.label} ${row.keywords}`.toLowerCase().includes(deferredQuery))
-        .map((row) => ({ row, rank: row.label.toLowerCase().includes(deferredQuery) ? 0 : 1 }))
-        .sort((a, b) => a.rank - b.rank);
-      const listRef = useRef<HTMLDivElement>(null);
-      useSelectFirstItemOn(listRef, deferredQuery);
-      return (
-        <Command shouldFilter={false}>
-          <CommandInput value={query} onValueChange={setQuery} placeholder="Search" />
-          <CommandList ref={listRef}>
-            {ranked.map(({ row }) => (
-              <CommandItem key={row.label} value={row.label} onSelect={() => onRun(row.label)}>
-                {row.label}
-              </CommandItem>
-            ))}
-          </CommandList>
-        </Command>
-      );
-    }
-    renderWithI18n(<RankedCommand />);
-    const input = screen.getByRole('combobox');
-    expect(selectedValue()).toBe('Open graph');
-
-    await act(async () => {
-      fireEvent.change(input, { target: { value: 'show' } });
-    });
-
-    expect(selectedValue()).toBe('Show hidden files');
-    expect(input.getAttribute('aria-activedescendant')).toBe(selectedItemId());
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(onRun).toHaveBeenCalledExactlyOnceWith('Show hidden files');
-
-    fireEvent.keyDown(input, { key: 'ArrowDown' });
-    expect(selectedValue()).toBe('Open graph');
-  });
-
-  test('removing rows around a selected row that survives leaves the selection where it was', async () => {
-    function RowList({ rows }: { rows: readonly string[] }) {
-      return (
-        <Command shouldFilter={false}>
-          <CommandInput placeholder="Search" />
-          <CommandList>
-            {rows.map((row) => (
-              <CommandItem key={row} value={row}>
-                {row}
-              </CommandItem>
-            ))}
-          </CommandList>
-        </Command>
-      );
-    }
-    const { rerender } = renderWithI18n(<RowList rows={['alpha', 'beta', 'gamma', 'delta']} />);
-    const input = screen.getByRole('combobox');
-    fireEvent.keyDown(input, { key: 'ArrowDown' });
-    expect(selectedValue()).toBe('beta');
-
-    await act(async () => {
-      rerender(<RowList rows={['alpha', 'beta']} />);
-    });
-
-    expect(selectedValue()).toBe('beta');
-    expect(input.getAttribute('aria-activedescendant')).toBe(selectedItemId());
   });
 });

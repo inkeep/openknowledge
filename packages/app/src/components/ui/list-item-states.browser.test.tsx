@@ -77,32 +77,12 @@ import {
   ComboboxList,
   useComboboxAnchor,
 } from './combobox';
-import { Command, CommandGroup, CommandItem, CommandList, CommandSeparator } from './command';
+import { Command, CommandItem, CommandList } from './command';
 import { LIST_ITEM_HIGHLIGHT_CLASSES } from './list-item-states';
 
 const PERCEPTIBLE_FILL_STEP = 1.05;
 
 const ROW_KINDS = [
-  {
-    name: 'command list row',
-    render: () =>
-      renderWithI18n(
-        <Command>
-          <CommandList>
-            <CommandItem value="other">
-              <span className="rounded-sm border bg-muted px-1">O</span>
-              <span>Other</span>
-              <span className="text-muted-foreground">other note</span>
-            </CommandItem>
-            <CommandItem value="current" isCurrent>
-              <span className="rounded-sm border bg-muted px-1">C</span>
-              <span>Current</span>
-              <span className="text-muted-foreground">current note</span>
-            </CommandItem>
-          </CommandList>
-        </Command>,
-      ),
-  },
   {
     name: 'dropdown menu row',
     render: () =>
@@ -272,33 +252,29 @@ describe('under forced colors, where fills are replaced', () => {
   }
 
   for (const scheme of ['light', 'dark'] as const) {
-    test(`a command row that holds focus but not the list's selection shows no highlight, ${scheme}`, async () => {
+    test(`the highlighted palette row shows the system highlight, with its text readable on it, ${scheme}`, async () => {
       await emulateForcedColors(scheme);
       renderWithI18n(
-        <Command>
+        <Command label="Search" query="" onQueryChange={() => {}} resetHighlightKey="">
           <CommandList>
-            {['Selected', 'Focused', 'Plain'].map((label) => (
-              <CommandItem key={label} value={label} asChild>
-                <a href={`#${label}`} tabIndex={-1}>
-                  {label}
-                </a>
+            {['Rename', 'Duplicate'].map((label) => (
+              <CommandItem key={label} value={label} onSelect={() => {}}>
+                <span>{label}</span>
+                <span className="text-muted-foreground">{`${label} note`}</span>
               </CommandItem>
             ))}
           </CommandList>
         </Command>,
       );
-      await vi.waitFor(() => expect(row('Selected').getAttribute('data-selected')).toBe('true'));
 
-      row('Focused').focus();
-      expect(document.activeElement).toBe(row('Focused'));
-      expect(row('Focused').getAttribute('data-selected')).toBe('false');
+      await highlight('Duplicate');
+
+      const label = `palette row forced colors ${scheme}`;
       expect(
-        fillContrast(fill('Selected'), fill('Plain')),
-        `forced colors ${scheme}: selected row`,
+        fillContrast(fill('Duplicate'), fill('Rename')),
+        `${label}: highlight`,
       ).toBeGreaterThanOrEqual(3);
-      expect(fillContrast(fill('Focused'), fill('Plain')), `forced colors ${scheme}`).toBeLessThan(
-        PERCEPTIBLE_FILL_STEP,
-      );
+      expectReadable(['Duplicate', 'Duplicate note'], label);
     });
   }
 });
@@ -707,22 +683,6 @@ const SEPARATOR_KINDS = [
           <BaseSelectItem value="target">{TARGET}</BaseSelectItem>
         </BaseSelectContent>
       </BaseSelect>,
-    ),
-  },
-  {
-    name: 'command list',
-    open: opens(
-      <Command>
-        <CommandList>
-          <CommandGroup>
-            <CommandItem value="plain">{PLAIN}</CommandItem>
-          </CommandGroup>
-          <CommandSeparator />
-          <CommandGroup>
-            <CommandItem value="target">{TARGET}</CommandItem>
-          </CommandGroup>
-        </CommandList>
-      </Command>,
     ),
   },
   {

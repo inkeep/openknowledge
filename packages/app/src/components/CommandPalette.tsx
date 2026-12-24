@@ -32,6 +32,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { useCommentsAvailable } from '@/comments/provider';
 import { ChunkFailureFallback } from '@/components/ChunkFailureFallback';
 import {
@@ -61,16 +62,13 @@ import {
 import {
   brainsInScope,
   COMMENT_QUERY_PREFIX,
+  encodeBrainsSearchInput,
   type PaletteBrainScope,
   parseCommentPaletteQuery,
   splitPaletteQuery,
   typedTagPick,
 } from '@/components/command-palette-filters';
-import {
-  activateFocusedControlOnEnter,
-  backspaceAtInputStart,
-  keepCaretKeysInInput,
-} from '@/components/command-palette-keyboard';
+import { backspaceAtInputStart } from '@/components/command-palette-keyboard';
 import {
   MENTION_QUERY_PREFIX,
   parseMentionPaletteQuery,
@@ -133,8 +131,8 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandNote,
   CommandShortcut,
-  useSelectFirstItemOn,
 } from '@/components/ui/command';
 import { Kbd } from '@/components/ui/kbd';
 import { Spinner } from '@/components/ui/spinner';
@@ -557,6 +555,8 @@ interface CommandPaletteBodyProps {
   openFeedbackDialog: () => void;
 }
 
+const KEYS_THAT_NEED_CURRENT_ROWS: ReadonlySet<string> = new Set(['Enter', 'ArrowDown', 'ArrowUp']);
+
 function CommandPaletteBody({
   bridge,
   open,
@@ -585,7 +585,9 @@ function CommandPaletteBody({
   const [tagDocsOfflineError, setTagDocsOfflineError] = useState<unknown>(null);
   const [retryGeneration, setRetryGeneration] = useState(0);
 
-  const deferredQuery = useDeferredValue(query);
+  const [caughtUpQuery, setCaughtUpQuery] = useState(query);
+  const laggingQuery = useDeferredValue(query);
+  const deferredQuery = caughtUpQuery === query ? query : laggingQuery;
   const paletteBrainSwitch = use(PaletteBrainSwitchContext);
   const shellBrainSearch = paletteBrainSwitch?.brainSearch ?? null;
   const currentBrain = shellBrainSearch?.current ?? null;
@@ -630,8 +632,6 @@ function CommandPaletteBody({
     'idle',
   );
   const tagsListFetchedRef = useRef(false);
-  const listRef = useRef<HTMLDivElement>(null);
-  useSelectFirstItemOn(listRef, deferredQuery);
   const inputRef = useRef<HTMLInputElement>(null);
   const { activePath, activeTarget } = useDocumentContext();
   const {
@@ -700,11 +700,6 @@ function CommandPaletteBody({
     setTagsListOfflineError(null);
     setTagDocsOfflineError(null);
   }, [open, bridge, refreshInstallStates, t]);
-
-  useEffect(() => {
-    void query;
-    if (listRef.current) listRef.current.scrollTop = 0;
-  }, [query]);
 
   const brainFilters = searchesShownBrain ? null : (brainSearch?.filters ?? null);
   const filtersReadShownBrain = brainFilters === null;
@@ -1484,22 +1479,18 @@ function CommandPaletteBody({
       title={t`Workspace Command Palette`}
       description={t`Search files, folders, and commands for the current workspace.`}
       className="sm:max-w-2xl"
-      commandProps={{
-        label: t`Search files, folders, or commands`,
-        shouldFilter: false,
-        vimBindings: false,
-        onKeyDown: activateFocusedControlOnEnter,
-        className:
-          '[&_[cmdk-input-wrapper]_svg]:h-4 [&_[cmdk-input-wrapper]_svg]:w-4 [&_[cmdk-item]_svg]:h-4 [&_[cmdk-item]_svg]:w-4',
-      }}
+      label={t`Search files, folders, or commands`}
+      query={queryParts.text}
+      onQueryChange={changeQueryText}
+      resetHighlightKey={encodeBrainsSearchInput(brainScope, deferredQuery)}
       contentAttributes={{ 'data-bug-report-launcher': '' }}
     >
       <CommandInput
         ref={inputRef}
-        value={queryParts.text}
-        onValueChange={changeQueryText}
         onKeyDown={(event) => {
-          keepCaretKeysInInput(event);
+          if (KEYS_THAT_NEED_CURRENT_ROWS.has(event.key) && deferredQuery !== query) {
+            flushSync(() => setCaughtUpQuery(query));
+          }
           badges.undoRemoval(event);
           if (backspaceAtInputStart(event) && removeLastBadge()) event.preventDefault();
         }}
@@ -1588,13 +1579,14 @@ function CommandPaletteBody({
         className="border-b px-4 py-1.5 text-muted-foreground text-xs empty:sr-only empty:border-0 empty:p-0"
         data-testid="command-palette-brains-cap"
       />
-      <CommandList ref={listRef}>
+      <CommandEmpty>
         {!hasAnyResults && !readsUnavailable && !SEARCH_HINT_REPLACES_EMPTY_ROW[searchHintMode] ? (
-          <CommandEmpty>
+          <span>
             <Trans>No matching commands.</Trans>
-          </CommandEmpty>
+          </span>
         ) : null}
-
+      </CommandEmpty>
+      <CommandList>
         {pickingBrain ? (
           <CommandPaletteBrainPickGroup
             brains={brainSearch.brains}
@@ -1616,7 +1608,6 @@ function CommandPaletteBody({
             incomplete={brainFilters !== null && brainTags.incomplete}
             truncated={brainFilters !== null && brainTags.truncated}
             noBrain={brainFilters !== null && searchedBrains?.length === 0 && scopeName !== null}
-            inactive={query !== deferredQuery}
             onPick={navigateToTagDocs}
           />
         ) : null}
@@ -1628,7 +1619,6 @@ function CommandPaletteBody({
             scopeName={scopeName}
             stale={false}
             closing={!open}
-            inactive={query !== deferredQuery}
             capNoticeSlot={capNoticeSlot}
             brainSearch={brainSearch}
             filter={{ kind: 'tag', name: paletteMode.tagName, text: paletteMode.filter }}
@@ -1639,25 +1629,25 @@ function CommandPaletteBody({
         {paletteMode.kind === 'tag-docs' && brainFilters === null ? (
           <CommandGroup heading={t`Docs tagged #${tagDocsName}`}>
             {tagDocsStatus === 'loading' && !readsUnavailable ? (
-              <CommandEmpty>
+              <CommandNote>
                 <Trans>Loading docs</Trans>
-              </CommandEmpty>
+              </CommandNote>
             ) : null}
             {tagDocsStatus === 'error' && !readsUnavailable ? (
-              <CommandEmpty>
+              <CommandNote>
                 <Trans>
                   Failed to load docs. Press <Kbd aria-label={t`Escape`}>Esc</Kbd> and re-open to
                   retry.
                 </Trans>
-              </CommandEmpty>
+              </CommandNote>
             ) : null}
             {showTagDocsEmpty ? (
-              <CommandEmpty>{t`No docs registered under #${tagDocsName}.`}</CommandEmpty>
+              <CommandNote>{t`No docs registered under #${tagDocsName}.`}</CommandNote>
             ) : null}
             {showTagDocsNarrowedEmpty ? (
-              <CommandEmpty>
+              <CommandNote>
                 <Trans>No matches.</Trans>
-              </CommandEmpty>
+              </CommandNote>
             ) : null}
             {shownTagDocs.map((doc) => {
               const title = doc.title || doc.documentPath.split('/').pop() || doc.documentPath;
@@ -1701,7 +1691,6 @@ function CommandPaletteBody({
             brains={searchedBrains ?? []}
             scopeName={scopeName}
             closing={!open}
-            inactive={query !== deferredQuery}
             capNoticeSlot={capNoticeSlot}
             brainSearch={brainSearch}
             filters={brainFilters}
@@ -1715,7 +1704,6 @@ function CommandPaletteBody({
           <CommandPaletteMentionResults
             query={mentionQuery}
             picked={badges.pickedPerson}
-            inactive={query !== deferredQuery}
             onPickPerson={pickPerson}
             onOpenDoc={navigateToEntry}
           />
@@ -1725,7 +1713,6 @@ function CommandPaletteBody({
           <CommandPaletteCommentResults
             query={commentQuery}
             unavailable={readsUnavailable}
-            inactive={query !== deferredQuery}
             onOpenThread={(thread) => {
               onOpenChange(false);
               openFromPalette(hashFromThreadId(thread.id));
@@ -1820,9 +1807,9 @@ function CommandPaletteBody({
         </div>
       ) : null}
       {showSearchLoading && !showNavigation ? (
-        <CommandEmpty>
+        <CommandNote>
           <Trans>Searching</Trans>
-        </CommandEmpty>
+        </CommandNote>
       ) : null}
 
       <SearchHint

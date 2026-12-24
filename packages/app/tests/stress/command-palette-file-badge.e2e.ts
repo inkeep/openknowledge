@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './_helpers';
 
-test.describe('command-palette — file rows (real cmdk)', () => {
+test.describe('command-palette — file rows', () => {
   test.afterEach(({ workerServer }) => {
     rmSync(join(workerServer.contentDir, 'boards'), { recursive: true, force: true });
   });

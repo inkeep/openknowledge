@@ -4020,6 +4020,9 @@ msgstr "مسح التنسيق"
 msgid "Clear history search"
 msgstr "مسح البحث في السجل"
 
+msgid "Clear icon"
+msgstr "إزالة الأيقونة"
+
 msgid "Clear menu"
 msgstr "مسح القائمة"
 

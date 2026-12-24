@@ -24,7 +24,7 @@ import {
   test,
   vi,
 } from 'vitest';
-import { userEvent as browserUser, page } from 'vitest/browser';
+import { userEvent as browserUser, cdp, page } from 'vitest/browser';
 import * as Y from 'yjs';
 import { FileAccessContext } from '@/cloud-web/file-access';
 import { ManagePeopleLink } from '@/cloud-web/ManagePeopleLink';
@@ -1286,6 +1286,67 @@ describe('sharing from the dialog', () => {
 
     await waitFor(() => expect(screen.queryByTestId('share-dialog')).toBeNull());
     expect(accessWrites()).toHaveLength(0);
+  });
+
+  test('with nothing typed, a click into the field opens no list, so Escape closes Share', async () => {
+    await renderShare(ownerWithMembers());
+    const dialog = await openDialog();
+    await within(dialog).findByText('Sarah');
+    const field = within(dialog).getByRole('combobox', { name: ADD_PEOPLE });
+
+    await browserUser.click(field);
+    expect(field.getAttribute('aria-expanded')).toBe('false');
+    await browserUser.keyboard('{Escape}');
+
+    await waitFor(() => expect(dialog).not.toHaveAttribute('data-open'));
+  });
+
+  test('a name confirmed from an input method lists that person, Enter adds them, and cancelling the next word keeps them', async () => {
+    const tanaka = { ...DANA, userId: 'user_tanaka', name: '田中', email: 'tanaka@example.test' };
+    await renderShare(
+      fakeShareApi({
+        role: 'owner',
+        audience: 'restricted',
+        workspaceRole: 'admin',
+        members: [SARAH, tanaka],
+        access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
+      }),
+    );
+    const dialog = await openDialog();
+    await within(dialog).findByText('Sarah');
+    await browserUser.click(within(dialog).getByRole('combobox', { name: ADD_PEOPLE }));
+
+    await cdp().send('Input.imeSetComposition', {
+      text: 'たなか',
+      selectionStart: 3,
+      selectionEnd: 3,
+    });
+    await cdp().send('Input.insertText', { text: '田中' });
+    await screen.findByRole('option', { name: /田中/ });
+    await browserUser.keyboard('{Enter}');
+
+    expect(await within(dialog).findByRole('button', { name: 'Remove 田中' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('listbox', { hidden: true })).toBeNull());
+
+    const cancelKey = {
+      type: 'rawKeyDown',
+      key: 'Escape',
+      code: 'Escape',
+      windowsVirtualKeyCode: 229,
+    } as const;
+    const tanakaChip = { name: 'Remove 田中', hidden: true };
+    await cdp().send('Input.imeSetComposition', {
+      text: 'さ',
+      selectionStart: 1,
+      selectionEnd: 1,
+    });
+    await cdp().send('Input.dispatchKeyEvent', cancelKey);
+    expect(within(dialog).getByRole('button', tanakaChip)).toBeTruthy();
+
+    await cdp().send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+    await waitFor(() => expect(screen.queryByRole('listbox', { hidden: true })).toBeNull());
+    await cdp().send('Input.dispatchKeyEvent', cancelKey);
+    expect(within(dialog).getByRole('button', tanakaChip)).toBeTruthy();
   });
 
   test('Escape while searching closes the Share list before the dialog', async () => {

@@ -80,7 +80,7 @@ function threadBy(actor: CommentThread['actor']): CommentThread {
 
 function renderResults(query = '') {
   renderWithI18n(
-    <Command>
+    <Command label="Search" query="" onQueryChange={() => {}} resetHighlightKey="">
       <CommandPaletteCommentResults query={query} unavailable={false} onOpenThread={() => {}} />
     </Command>,
   );

@@ -10,11 +10,11 @@ export function handleChipsInputKey(
   commitTyped: ((text: string) => boolean) | undefined,
   enter: () => void,
 ): void {
-  if (isImeCompositionKey(event)) return;
   if (event.key === 'Escape' && event.currentTarget.getAttribute('aria-expanded') === 'false') {
     event.preventBaseUIHandler();
     return;
   }
+  if (isImeCompositionKey(event)) return;
   if (event.key === 'Enter') {
     event.preventDefault();
     enter();

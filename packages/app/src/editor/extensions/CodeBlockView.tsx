@@ -3,11 +3,11 @@
  * other rich blocks.
  */
 
+import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { NodeViewProps } from '@tiptap/core';
 import { NodeViewContent, NodeViewWrapper } from '@tiptap/react';
 import {
-  Check,
   ChevronDown,
   Eye,
   EyeOff,
@@ -26,13 +26,13 @@ import { CopyFailureLine } from '@/components/copy/CopyFailureLine';
 import { useCopyAction } from '@/components/copy/use-copy';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
 import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command';
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxPopupSearch,
+} from '@/components/ui/combobox';
 import { Input } from '@/components/ui/input';
 import { useIsEmbedded } from '@/hooks/use-is-embedded';
 import { localPageServer, useShownBrain } from '@/lib/brain-scope';
@@ -127,7 +127,6 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
   const { t } = useLingui();
   const commentReachesAgents = canStartCommentAgents();
   const CommentIcon = commentReachesAgents ? Sparkles : MessageSquare;
-  const [open, setOpen] = useState(false);
   const previewWrapperRef = useRef<HTMLDivElement | null>(null);
   const { frameRef: previewFrameRef, reset, bar } = usePreviewLinks();
   const [autoHeight, setAutoHeight] = useState<number | null>(null);
@@ -184,7 +183,8 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
   const normalized = normalizeCodeLanguage(rawLanguage);
   const displayLabel = (lang: (typeof CODE_BLOCK_LANGUAGES)[number]) =>
     lang.labelMessage ? t(lang.labelMessage) : lang.label;
-  const currentEntry = CODE_BLOCK_LANGUAGES.find((l) => l.value === normalized);
+  const currentEntry =
+    CODE_BLOCK_LANGUAGES.find((l) => l.value === (normalized ?? PLAIN_TEXT)) ?? null;
   const currentLabel = !rawLanguage
     ? t`Plain`
     : (currentEntry && displayLabel(currentEntry)) || rawLanguage;
@@ -398,9 +398,26 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
         onMouseDown={(e) => e.stopPropagation()}
         {...{ [OPT_OUT_ATTR]: 'true' }}
       >
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger
-            disabled={!editable}
+        <Combobox
+          items={CODE_BLOCK_LANGUAGES}
+          value={currentEntry}
+          onValueChange={(lang) => {
+            if (lang === null) return;
+            if (lang !== currentEntry) {
+              updateFenceInfo({ language: lang.value === PLAIN_TEXT ? null : lang.value });
+            }
+            editor.commands.focus();
+          }}
+          filter={(lang, query) =>
+            [displayLabel(lang), lang.label, lang.value, ...(lang.aliases ?? [])]
+              .join(' ')
+              .toLowerCase()
+              .includes(query.toLowerCase())
+          }
+          autoHighlight
+          disabled={!editable}
+        >
+          <ComboboxPrimitive.Trigger
             render={
               <button
                 type="button"
@@ -411,49 +428,22 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
           >
             <span>{currentLabel}</span>
             {editable ? <ChevronDown className="size-3 opacity-60" aria-hidden="true" /> : null}
-          </PopoverTrigger>
-          <PopoverContent
-            align="end"
-            sideOffset={6}
-            className="w-56 p-0"
-            aria-label={t`Code block language`}
-          >
-            <Command
-              filter={(value, search) => {
-                if (!search) return 1;
-                return value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0;
-              }}
-            >
-              <CommandInput placeholder={t`Filter languages`} />
-              <CommandList>
-                <CommandEmpty>{t`No language match.`}</CommandEmpty>
-                <CommandGroup>
-                  {CODE_BLOCK_LANGUAGES.map((lang) => {
-                    const isActive =
-                      lang.value === PLAIN_TEXT
-                        ? !rawLanguage || normalized === PLAIN_TEXT
-                        : normalized === lang.value;
-                    return (
-                      <CommandItem
-                        key={lang.value}
-                        value={`${displayLabel(lang)} ${lang.label} ${lang.value} ${lang.aliases?.join(' ') ?? ''}`}
-                        onSelect={() => {
-                          const next = lang.value === PLAIN_TEXT ? null : lang.value;
-                          updateFenceInfo({ language: next });
-                          setOpen(false);
-                          editor.commands.focus();
-                        }}
-                      >
-                        <span className="flex-1">{displayLabel(lang)}</span>
-                        {isActive ? <Check className="size-3.5" aria-hidden="true" /> : null}
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
-              </CommandList>
-            </Command>
-          </PopoverContent>
-        </Popover>
+          </ComboboxPrimitive.Trigger>
+          <ComboboxContent align="end" className="w-56" aria-label={t`Code block language`}>
+            <ComboboxPopupSearch
+              aria-label={t`Filter languages`}
+              placeholder={t`Filter languages`}
+            />
+            <ComboboxEmpty>{t`No language match.`}</ComboboxEmpty>
+            <ComboboxList aria-label={t`Code block language`}>
+              {(lang: (typeof CODE_BLOCK_LANGUAGES)[number]) => (
+                <ComboboxItem key={lang.value} value={lang}>
+                  {displayLabel(lang)}
+                </ComboboxItem>
+              )}
+            </ComboboxList>
+          </ComboboxContent>
+        </Combobox>
 
         {editable && previewActive ? (
           <button

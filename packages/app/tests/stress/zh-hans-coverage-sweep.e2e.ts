@@ -133,7 +133,7 @@ test.describe('zh-Hans coverage sweep', () => {
       expect(shell.latin).toEqual([]);
 
       await page.keyboard.press('ControlOrMeta+k');
-      await expect(page.locator('[cmdk-root]')).toBeVisible({ timeout: 10_000 });
+      await expect(page.locator('[data-slot="command"]')).toBeVisible({ timeout: 10_000 });
 
       const palette = await sweepChrome(page);
       expect(palette.hanNodes).toBeGreaterThan(shell.hanNodes);

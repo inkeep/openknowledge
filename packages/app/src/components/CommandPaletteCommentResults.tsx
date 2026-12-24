@@ -7,7 +7,7 @@ import { type CommentSearchHit, searchCommentThreads } from '@/comments/comment-
 import { useCommentThreads } from '@/comments/v1-store';
 import { HighlightedText } from '@/components/CommandPaletteHighlightedText';
 import { UserText } from '@/components/UserText';
-import { CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
+import { CommandGroup, CommandItem, CommandNote } from '@/components/ui/command';
 import { Kbd } from '@/components/ui/kbd';
 import { useOptionalDocumentContext } from '@/editor/DocumentContext';
 
@@ -22,12 +22,10 @@ function snippetOf({ text, matchStart }: CommentSearchHit): string {
 export function CommandPaletteCommentResults({
   query,
   unavailable,
-  inactive = false,
   onOpenThread,
 }: {
   query: string;
   unavailable: boolean;
-  inactive?: boolean;
   onOpenThread: (thread: CommentThread) => void;
 }) {
   const { t } = useLingui();
@@ -53,7 +51,7 @@ export function CommandPaletteCommentResults({
 
   return (
     <CommandGroup heading={query ? t`Comments matching "${query}"` : t`Recent comments`}>
-      {status === null ? null : <CommandEmpty>{status}</CommandEmpty>}
+      {status === null ? null : <CommandNote>{status}</CommandNote>}
       {hits.map((hit) => {
         const { thread, message } = hit;
         const documentPath = commentPath(thread) ?? '';
@@ -64,7 +62,6 @@ export function CommandPaletteCommentResults({
           <CommandItem
             key={`comment:${thread.id}`}
             value={`comment ${thread.id}`}
-            disabled={inactive}
             onSelect={() => onOpenThread(thread)}
             data-testid={`command-palette-comment-${thread.id}`}
             className="items-start"

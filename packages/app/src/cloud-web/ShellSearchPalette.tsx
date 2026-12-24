@@ -22,16 +22,13 @@ import {
 } from '@/components/CommandPaletteScopeGroups';
 import {
   brainsInScope,
+  encodeBrainsSearchInput,
   type PaletteBrainScope,
   settingsInBrainScope,
   splitPaletteQuery,
   typedTagPick,
 } from '@/components/command-palette-filters';
-import {
-  activateFocusedControlOnEnter,
-  backspaceAtInputStart,
-  keepCaretKeysInInput,
-} from '@/components/command-palette-keyboard';
+import { backspaceAtInputStart } from '@/components/command-palette-keyboard';
 import {
   MENTION_QUERY_PREFIX,
   parseMentionPaletteQuery,
@@ -52,7 +49,6 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  useSelectFirstItemOn,
 } from '@/components/ui/command';
 import { usePaletteBadges } from '@/components/use-palette-badges';
 import { useSettledBrainsSearch } from '@/components/use-settled-brains-search';
@@ -127,8 +123,6 @@ function ShellSearchDialog({
   }
   const [capNoticeSlot, setCapNoticeSlot] = useState<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  useSelectFirstItemOn(listRef, query);
 
   const picking = brainSearch !== null && scope.kind === 'picking';
   const openableBrains =
@@ -220,21 +214,14 @@ function ShellSearchDialog({
       title={t`Search`}
       description={t`Search brains, pages, and settings.`}
       className="sm:max-w-2xl"
-      commandProps={{
-        label: t`Search`,
-        shouldFilter: false,
-        vimBindings: false,
-        onKeyDown: activateFocusedControlOnEnter,
-        className:
-          '[&_[cmdk-input-wrapper]_svg]:h-4 [&_[cmdk-input-wrapper]_svg]:w-4 [&_[cmdk-item]_svg]:h-4 [&_[cmdk-item]_svg]:w-4',
-      }}
+      label={t`Search`}
+      query={queryParts.text}
+      onQueryChange={changeText}
+      resetHighlightKey={encodeBrainsSearchInput(scope, query)}
     >
       <CommandInput
         ref={inputRef}
-        value={queryParts.text}
-        onValueChange={changeText}
         onKeyDown={(event) => {
-          keepCaretKeysInInput(event);
           if (workspaceConfirmed) badges.undoRemoval(event);
           if (backspaceAtInputStart(event) && removeLastBadge()) event.preventDefault();
         }}
@@ -310,15 +297,14 @@ function ShellSearchDialog({
         className="border-b px-4 py-1.5 text-muted-foreground text-xs empty:sr-only empty:border-0 empty:p-0"
         data-testid="command-palette-brains-cap"
       />
-      <p role="status" className="sr-only">
-        {hasRows || trimmedQuery === '' ? null : t`No matches.`}
-      </p>
-      <CommandList ref={listRef}>
+      <CommandEmpty>
         {hasRows ? null : (
-          <CommandEmpty>
+          <span>
             {trimmedQuery === '' ? <Trans>Type to search.</Trans> : <Trans>No matches.</Trans>}
-          </CommandEmpty>
+          </span>
         )}
+      </CommandEmpty>
+      <CommandList>
         {picking ? (
           <CommandPaletteBrainPickGroup
             brains={brainSearch.brains}

@@ -4022,6 +4022,9 @@ msgstr "Очистить форматирование"
 msgid "Clear history search"
 msgstr "Очистить поиск по истории"
 
+msgid "Clear icon"
+msgstr "Убрать значок"
+
 msgid "Clear menu"
 msgstr "Очистить меню"
 

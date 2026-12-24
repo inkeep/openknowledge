@@ -4020,6 +4020,9 @@ msgstr "फ़ॉर्मैटिंग साफ़ करें"
 msgid "Clear history search"
 msgstr "इतिहास खोज मिटाएँ"
 
+msgid "Clear icon"
+msgstr "आइकन हटाएँ"
+
 msgid "Clear menu"
 msgstr "मेन्यू साफ़ करें"
 

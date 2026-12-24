@@ -28,7 +28,7 @@ afterEach(() => {
 
 function renderPeople() {
   renderWithI18n(
-    <Command shouldFilter={false}>
+    <Command label="Search" query="" onQueryChange={() => {}} resetHighlightKey="">
       <CommandList>
         <CommandPaletteMentionResults
           query=""

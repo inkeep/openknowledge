@@ -1,5 +1,6 @@
 import type { CommentMentionCandidate } from '@inkeep/openknowledge-core/comments-api';
 import { useState } from 'react';
+import { MENTION_TRIGGER_CHARS } from '@/editor/mentions/mention-trigger-chars';
 import {
   brainPickQuery,
   type PaletteBrainScope,
@@ -103,7 +104,10 @@ export function usePaletteBadges(
           return;
         }
         if (text === '') setPlainText(false);
-        setQuery(`${queryParts.prefix}${text}`);
+        const repeatsTrigger =
+          MENTION_TRIGGER_CHARS.includes(queryParts.prefix) &&
+          MENTION_TRIGGER_CHARS.some((char) => text.startsWith(char));
+        setQuery(repeatsTrigger ? text : `${queryParts.prefix}${text}`);
       },
       removeQueryBadge,
       searchEveryBrain,

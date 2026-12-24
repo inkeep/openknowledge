@@ -4020,6 +4020,9 @@ msgstr "Hapus format"
 msgid "Clear history search"
 msgstr "Hapus pencarian riwayat"
 
+msgid "Clear icon"
+msgstr "Hapus ikon"
+
 msgid "Clear menu"
 msgstr "Kosongkan menu"
 

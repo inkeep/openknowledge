@@ -532,7 +532,7 @@ describe('CommandPalette DOM behavior', () => {
     expect(screen.queryByTestId('command-palette-search-hint-empty')).toBeNull();
     expect(document.body.textContent).not.toContain('No matches.');
     expect(screen.queryByText('Try again later.')).toBeNull();
-    expect(screen.queryByText('No matching commands.')).toBeNull();
+    expect(screen.queryByText(/^No matching commands\./)).toBeNull();
   });
 
   test('the outdated-server hint stays while the next query searches and leaves once a search succeeds', async () => {

@@ -4020,6 +4020,9 @@ msgstr "清除格式"
 msgid "Clear history search"
 msgstr "清除历史记录搜索"
 
+msgid "Clear icon"
+msgstr "清除图标"
+
 msgid "Clear menu"
 msgstr "清空菜单"
 

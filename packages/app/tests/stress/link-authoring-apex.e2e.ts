@@ -5,7 +5,7 @@ import { expect, focusEditor, selectText, test, waitForActiveProviderSynced } fr
 
 const EDITOR = '.ProseMirror:not(.composer-prosemirror)';
 const LINK_CHIP = `${EDITOR} span[data-link]`;
-const PALETTE = '[cmdk-root]';
+const PALETTE = '[data-slot="command"]';
 
 async function pmHasLink(page: Page): Promise<boolean> {
   return page.evaluate(() =>
@@ -146,7 +146,7 @@ test.describe('apex — ⌘K dual-role routing', () => {
   let documentPath: string;
 
   test.beforeEach(async ({ page, api }) => {
-    documentPath = `test-link-apex-cmdk-${randomUUID().slice(0, 8)}`;
+    documentPath = `test-link-apex-palette-${randomUUID().slice(0, 8)}`;
     await api.createPage(`${documentPath}.md`);
     await page.goto(`/#/${documentPath}.md`);
     await waitForActiveProviderSynced(page);

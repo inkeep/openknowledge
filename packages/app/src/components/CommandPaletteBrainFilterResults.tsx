@@ -20,7 +20,7 @@ import type {
   PaletteBrainTag,
 } from '@/components/palette-brain-switch';
 import { UserText } from '@/components/UserText';
-import { CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
+import { CommandGroup, CommandItem, CommandNote } from '@/components/ui/command';
 import { Kbd } from '@/components/ui/kbd';
 import { useCancelIdleReads } from '@/components/use-cancel-idle-reads';
 import { mentionPersonMatches } from '@/editor/mentions/mention-discovery';
@@ -113,7 +113,6 @@ export function CommandPaletteTagList({
   incomplete = false,
   truncated = false,
   noBrain = false,
-  inactive = false,
   onPick,
 }: {
   query: string;
@@ -123,7 +122,6 @@ export function CommandPaletteTagList({
   incomplete?: boolean;
   truncated?: boolean;
   noBrain?: boolean;
-  inactive?: boolean;
   onPick: (tagName: string) => void;
 }) {
   const { t } = useLingui();
@@ -146,12 +144,11 @@ export function CommandPaletteTagList({
 
   return (
     <CommandGroup heading={query ? t`Tags matching "${tagListQuery}"` : t`All tags`}>
-      {note === null ? null : <CommandEmpty>{note}</CommandEmpty>}
+      {note === null ? null : <CommandNote>{note}</CommandNote>}
       {shown.map((tag) => (
         <CommandItem
           key={`tag:${tag.name}`}
           value={`tag ${tag.name}`}
-          disabled={inactive}
           onSelect={() => onPick(tag.name)}
           data-testid={`command-palette-tag-${tag.name}`}
         >
@@ -186,7 +183,6 @@ export function CommandPaletteBrainMentionResults({
   brains,
   scopeName,
   closing,
-  inactive = false,
   capNoticeSlot,
   brainSearch,
   filters,
@@ -198,7 +194,6 @@ export function CommandPaletteBrainMentionResults({
   brains: readonly PaletteSearchBrain[];
   scopeName: string | null;
   closing: boolean;
-  inactive?: boolean;
   capNoticeSlot: HTMLElement | null;
   brainSearch: PaletteBrainSearch;
   filters: PaletteBrainFilters;
@@ -226,7 +221,6 @@ export function CommandPaletteBrainMentionResults({
         scopeName={scopeName}
         stale={false}
         closing={closing}
-        inactive={inactive}
         capNoticeSlot={capNoticeSlot}
         brainSearch={brainSearch}
         filter={{ kind: 'mention', userId: picked.userId, name: picked.displayName, text }}
@@ -252,12 +246,11 @@ export function CommandPaletteBrainMentionResults({
 
   return (
     <CommandGroup heading={query ? t`People matching "${query}"` : t`All people`}>
-      {note === null ? null : <CommandEmpty>{note}</CommandEmpty>}
+      {note === null ? null : <CommandNote>{note}</CommandNote>}
       {matching.map((person) => (
         <CommandItem
           key={`mention:${person.userId}`}
           value={`mention ${person.userId}`}
-          disabled={inactive}
           onSelect={() => onPickPerson(person)}
           data-testid={`command-palette-mention-${person.userId}`}
         >

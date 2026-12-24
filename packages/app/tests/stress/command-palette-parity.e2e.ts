@@ -10,7 +10,7 @@ async function openPalette(page: import('@playwright/test').Page) {
   return list;
 }
 
-test.describe('command-palette — menu-parity backfill (real cmdk)', () => {
+test.describe('command-palette — menu-parity backfill', () => {
   test('a backfilled toggle is search-only, renders in the real list, and dispatches to its handler', async ({
     page,
     api,
@@ -68,7 +68,7 @@ test.describe('command-palette — menu-parity backfill (real cmdk)', () => {
   });
 });
 
-test.describe('command-palette — selection follows the query (real cmdk)', () => {
+test.describe('command-palette — selection follows the query', () => {
   test('a query that ranks a better row above the still-matching selection moves the selection to the top', async ({
     page,
     api,
@@ -82,7 +82,7 @@ test.describe('command-palette — selection follows the query (real cmdk)', () 
     const sidebarRow = page.getByTestId('command-palette-toggle-sidebar');
 
     await input.fill('sidebar');
-    await expect(list.locator('[cmdk-item]').first()).toHaveAttribute(
+    await expect(list.locator('[data-slot="command-item"]').first()).toHaveAttribute(
       'data-testid',
       'command-palette-toggle-sidebar',
     );
@@ -90,7 +90,7 @@ test.describe('command-palette — selection follows the query (real cmdk)', () 
 
     await input.fill('show');
     await expect(sidebarRow).toBeVisible({ timeout: 5_000 });
-    const topRow = list.locator('[cmdk-item]').first();
+    const topRow = list.locator('[data-slot="command-item"]').first();
     await expect(topRow).not.toHaveAttribute('data-testid', 'command-palette-toggle-sidebar');
     await expect(topRow).toHaveAttribute('aria-selected', 'true');
     await expect(sidebarRow).toHaveAttribute('aria-selected', 'false');
@@ -109,7 +109,7 @@ test.describe('command-palette — selection follows the query (real cmdk)', () 
     await page.waitForSelector('[role="treeitem"]', { timeout: 15_000 });
 
     const list = await openPalette(page);
-    const firstRow = list.locator('[cmdk-item]').first();
+    const firstRow = list.locator('[data-slot="command-item"]').first();
     await expect(firstRow).toHaveAttribute('aria-selected', 'true');
     const firstRowTestId = await firstRow.getAttribute('data-testid');
     expect(firstRowTestId).not.toBe('command-palette-toggle-sidebar');
@@ -118,7 +118,7 @@ test.describe('command-palette — selection follows the query (real cmdk)', () 
     const row = page.getByTestId('command-palette-toggle-sidebar');
     await expect(row).toContainText('Hide sidebar', { timeout: 5_000 });
     await expect(list.locator(`[data-testid="${firstRowTestId}"]`)).toHaveCount(0);
-    await expect(list.locator('[cmdk-item]').first()).toHaveAttribute(
+    await expect(list.locator('[data-slot="command-item"]').first()).toHaveAttribute(
       'data-testid',
       'command-palette-toggle-sidebar',
     );

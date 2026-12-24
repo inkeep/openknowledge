@@ -12862,11 +12862,6 @@ Homepage: https://github.com/lukeed/clsx
 
 Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)
 
-### `cmdk@1.1.1`
-Homepage: https://github.com/pacocoursey/cmdk#readme
-
-Copyright (c) 2022 Paco Coursey
-
 ### `cn@0.2.6`
 Homepage: https://github.com/shadcn-ui/cn
 
@@ -17912,7 +17907,6 @@ The following packages are patched in this repository, through pnpm's `patchedDe
 | `@vitest/browser@5.1.2` | `patches/@vitest__browser@5.1.2.patch` |
 | `@xterm/xterm@6.0.0` | `patches/@xterm%2Fxterm@6.0.0.patch` |
 | `chokidar@5.0.0` | `patches/chokidar@5.0.0.patch` |
-| `cmdk@1.1.1` | `patches/cmdk@1.1.1.patch` |
 | `electron-updater@6.8.4` | `patches/electron-updater@6.8.4.patch` |
 | `force-graph@1.51.4` | `patches/force-graph@1.51.4.patch` |
 | `just-bash@3.6.5+098df8f5cc33` | `patches/just-bash/patches/0001-pipeline-streaming-foundation-pr453.patch` |

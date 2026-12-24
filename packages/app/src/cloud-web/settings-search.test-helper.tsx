@@ -166,7 +166,7 @@ async function routedPages(
 
 function paletteEntries(palette: Element): ReadonlySet<string> {
   return new Set(
-    [...palette.querySelectorAll('[cmdk-item][data-value^="settings:"]')].map(
+    [...palette.querySelectorAll('[data-slot="command-item"][data-value^="settings:"]')].map(
       (item) => item.getAttribute('data-value')?.split(':')[2] ?? '',
     ),
   );

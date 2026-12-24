@@ -4020,6 +4020,9 @@ msgstr "Borrar formato"
 msgid "Clear history search"
 msgstr "Borrar búsqueda del historial"
 
+msgid "Clear icon"
+msgstr "Quitar icono"
+
 msgid "Clear menu"
 msgstr "Vaciar menú"
 

@@ -4020,6 +4020,9 @@ msgstr "فارمیٹنگ صاف کریں"
 msgid "Clear history search"
 msgstr "ہسٹری کی تلاش صاف کریں"
 
+msgid "Clear icon"
+msgstr "آئیکن ہٹائیں"
+
 msgid "Clear menu"
 msgstr "مینو صاف کریں"
 

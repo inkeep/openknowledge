@@ -12,6 +12,7 @@ import {
 } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { Command, CommandList } from '@/components/ui/command';
 import { resetBrainApiReportsForTests } from '@/lib/brain-api-support';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { type BugReportCapture, createBugReportController } from '@/lib/bug-report-capture';
@@ -73,26 +74,6 @@ function setDesktopWindow(okDesktop: unknown): void {
 
 const OUTDATED_RESTART_LABEL = "Restart with this app's version";
 
-type CommandDialogProps = {
-  children?: ReactNode;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  title?: string;
-  description?: string;
-  className?: string;
-  commandProps?: Record<string, unknown>;
-  contentAttributes?: Record<string, string>;
-  transition?: unknown;
-  placement?: unknown;
-};
-type CommandItemProps = {
-  children?: ReactNode;
-  disabled?: boolean;
-  onSelect?: () => void;
-  value?: string;
-  [key: string]: unknown;
-};
-
 let activePath: string | null = 'docs/active';
 let activeTarget: { kind: string; [key: string]: unknown } | null = {
   kind: 'doc',
@@ -103,7 +84,6 @@ let newItemDialogProps: Array<{ open: boolean; kind: string; initialDir: string 
 let createBrainDialogProps: Array<{ open: boolean; bridge: unknown }> = [];
 let reportBugDialogProps: Array<{ capture: BugReportCapture | null }> = [];
 let feedbackDialogProps: Array<{ open: boolean; source?: string }> = [];
-let commandDialogProps: CommandDialogProps[] = [];
 const refreshInstallStates = () => {};
 const installedAgentStates = {
   codex: { installed: false },
@@ -130,60 +110,6 @@ vi.doMock('@lingui/react/macro', () => ({
     <>{(value === 1 ? one : other).replace('#', String(value))}</>
   ),
   useLingui: () => ({ t: renderLinguiTemplate }),
-}));
-
-vi.doMock('@/components/ui/command', () => ({
-  CommandDialog: (props: CommandDialogProps) => {
-    commandDialogProps.push(props);
-    return props.open ? (
-      <div
-        aria-describedby="command-palette-description"
-        aria-label={props.title}
-        className={props.className}
-        role="dialog"
-      >
-        <p id="command-palette-description">{props.description}</p>
-        {props.children}
-      </div>
-    ) : null;
-  },
-  CommandEmpty: ({ children }: { children?: ReactNode }) => <div role="status">{children}</div>,
-  CommandGroup: ({ children, heading }: { children?: ReactNode; heading?: ReactNode }) => (
-    <section aria-label={typeof heading === 'string' ? heading : undefined}>
-      {heading ? <h2>{heading}</h2> : null}
-      {children}
-    </section>
-  ),
-  CommandInput: ({
-    onValueChange,
-    value,
-    ...props
-  }: {
-    onValueChange?: (value: string) => void;
-    value?: string;
-    [key: string]: unknown;
-  }) => (
-    <input
-      {...props}
-      aria-label="Command search"
-      value={value}
-      onChange={(event) => onValueChange?.(event.currentTarget.value)}
-    />
-  ),
-  CommandItem: ({ children, disabled, onSelect, ...props }: CommandItemProps) => (
-    <button type="button" role="option" disabled={disabled} onClick={() => onSelect?.()} {...props}>
-      {children}
-    </button>
-  ),
-  CommandList: ({ children, ...props }: { children?: ReactNode; [key: string]: unknown }) => (
-    <div role="listbox" {...props}>
-      {children}
-    </div>
-  ),
-  CommandShortcut: ({ children }: { children?: ReactNode }) => (
-    <span data-testid="command-shortcut">{children}</span>
-  ),
-  useSelectFirstItemOn: () => {},
 }));
 
 vi.doMock('@/components/doc-panel-events', () => ({
@@ -476,9 +402,9 @@ function stubBrainSearch(answer: (call: number) => Response): () => number {
 }
 
 async function setQuery(value: string) {
-  fireEvent.change(screen.getByLabelText('Command search'), { target: { value } });
+  fireEvent.change(screen.getByRole('combobox'), { target: { value } });
   await waitFor(() => {
-    expect((screen.getByLabelText('Command search') as HTMLInputElement).value).toBe(value);
+    expect((screen.getByRole('combobox') as HTMLInputElement).value).toBe(value);
   });
 }
 
@@ -532,7 +458,6 @@ describe('CommandPalette DOM behavior', () => {
     reportBugDialogProps = [];
     clearCaptureBridge();
     feedbackDialogProps = [];
-    commandDialogProps = [];
     setDesktopWindow(undefined);
     resetBrainApiReportsForTests();
 
@@ -706,18 +631,16 @@ describe('CommandPalette DOM behavior', () => {
 
     const stopPointerTracking = installPointerPositionTracker();
     window.dispatchEvent(new PointerEvent('pointermove', { clientX: 40, clientY: 50 }));
+    const palette = screen.getByRole('dialog', { name: 'Workspace Command Palette' });
     let paletteAtCapture: {
       inDocument: boolean;
-      hiddenAsLauncher: boolean;
+      leftOutOfTheShot: boolean;
       closeRequested: boolean;
     } | null = null;
     installCaptureBridge(() => {
-      const palette = screen.queryByRole('dialog', { name: 'Workspace Command Palette' });
       paletteAtCapture = {
-        inDocument: palette !== null,
-        hiddenAsLauncher:
-          document.documentElement.hasAttribute('data-bug-report-capturing') &&
-          commandDialogProps.at(-1)?.contentAttributes?.['data-bug-report-launcher'] === '',
+        inDocument: palette.isConnected,
+        leftOutOfTheShot: getComputedStyle(palette).visibility === 'hidden',
         closeRequested: onOpenChange.mock.calls.length > 0,
       };
     });
@@ -735,7 +658,7 @@ describe('CommandPalette DOM behavior', () => {
     expect(competing.start({ launcherBorne: false })).toBe(false);
     expect(paletteAtCapture).toEqual({
       inDocument: true,
-      hiddenAsLauncher: true,
+      leftOutOfTheShot: true,
       closeRequested: false,
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -797,19 +720,6 @@ describe('CommandPalette DOM behavior', () => {
     expect(screen.getByTestId('command-palette-send-feedback')).not.toBeNull();
   });
 
-  test('CommandDialog receives no transition or placement prop from CommandPalette', async () => {
-    await renderPalette();
-
-    expect(commandDialogProps.at(-1)?.transition).toBeUndefined();
-    expect(commandDialogProps.at(-1)?.placement).toBeUndefined();
-  });
-
-  test('CommandPalette opts out of cmdk vim bindings', async () => {
-    await renderPalette();
-
-    expect(commandDialogProps.at(-1)?.commandProps?.vimBindings).toBe(false);
-  });
-
   test('during cold load, a typed query shows a preparing state and never fires the body search', async () => {
     pageListLoading = true;
     await renderPalette({ bridge: null });
@@ -820,7 +730,7 @@ describe('CommandPalette DOM behavior', () => {
       expect(screen.getByTestId('command-palette-search-preparing')).not.toBeNull(),
     );
     expect(screen.queryByText('Try again later.')).toBeNull();
-    expect(screen.queryByText('No matching commands.')).toBeNull();
+    expect(screen.queryByText(/^No matching commands\./)).toBeNull();
 
     const fetchMock = globalThis.fetch as unknown as { mock: { calls: unknown[][] } };
     expect(fetchMock.mock.calls.some((call) => isBrainSearch(call[0]))).toBe(false);
@@ -881,7 +791,7 @@ describe('CommandPalette DOM behavior', () => {
     const fetchMock = globalThis.fetch as unknown as { mock: { calls: unknown[][] } };
     const searchCalls = () => fetchMock.mock.calls.filter((call) => isBrainSearch(call[0])).length;
 
-    fireEvent.change(screen.getByLabelText('Command search'), { target: { value: 'arch' } });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'arch' } });
     await vi.waitFor(() =>
       expect(screen.getByTestId('command-palette-search-preparing')).not.toBeNull(),
     );
@@ -984,7 +894,7 @@ describe('CommandPalette DOM behavior', () => {
       expect(screen.getAllByText(says)).toHaveLength(1);
       expect(screen.queryByTestId('command-palette-search-hint-empty')).toBeNull();
       expect(document.body.textContent).not.toContain('No matches.');
-      expect(screen.queryByText('No matching commands.')).toBeNull();
+      expect(screen.queryByText(/^No matching commands\./)).toBeNull();
       expect(screen.queryByTestId('command-palette-search-preparing')).toBeNull();
       await advance(5000);
       expect(searchCalls()).toBe(1);
@@ -1088,13 +998,15 @@ describe('CommandPalette DOM behavior', () => {
     stubBrainSearch(() => jsonResponse(JSON.stringify({ items: [] }), { status: 200 }));
 
     await renderPalette({ bridge: null });
+    const waiting = screen.getAllByRole('status');
     await setQuery('qzxv');
 
     const hint = await screen.findByTestId('command-palette-search-hint-empty');
     expect(hint.textContent).toBe(
       'No matches. Some files are excluded from search (hidden or ignored files).',
     );
-    expect(screen.getByText('No matching commands.')).not.toBeNull();
+    const message = screen.getByText(/^No matching commands\./);
+    expect(waiting).toContain(message.closest('[role="status"]'));
   });
 
   test('a paused search index says to try again later and does not ask again', async () => {
@@ -1111,7 +1023,7 @@ describe('CommandPalette DOM behavior', () => {
     expect(screen.getAllByText('Try again later.')).toHaveLength(1);
     expect(screen.queryByTestId('command-palette-search-hint-empty')).toBeNull();
     expect(document.body.textContent).not.toContain('No matches.');
-    expect(screen.queryByText('No matching commands.')).toBeNull();
+    expect(screen.queryByText(/^No matching commands\./)).toBeNull();
     expect(screen.queryByTestId('command-palette-search-preparing')).toBeNull();
     await advance(5000);
     expect(searchCalls()).toBe(1);
@@ -1141,7 +1053,7 @@ describe('CommandPalette DOM behavior', () => {
       expect(footer.textContent).toBe(says);
       expect(screen.getAllByText(says)).toHaveLength(1);
       expect(document.body.textContent).not.toContain('No matches.');
-      expect(screen.queryByText('No matching commands.')).toBeNull();
+      expect(screen.queryByText(/^No matching commands\./)).toBeNull();
       expect(screen.queryByTestId('command-palette-search-preparing')).toBeNull();
       await advance(10_000);
       expect(searchCalls()).toBe(2);
@@ -1170,7 +1082,7 @@ describe('CommandPalette DOM behavior', () => {
     expect(screen.queryByTestId('command-palette-search-preparing')).toBeNull();
     expect(screen.queryByTestId('command-palette-search-hint-empty')).toBeNull();
     expect(document.body.textContent).not.toContain('No matches.');
-    expect(screen.queryByText('No matching commands.')).toBeNull();
+    expect(screen.queryByText(/^No matching commands\./)).toBeNull();
     expect(screen.queryByText('Try again later.')).toBeNull();
     const callsAtExhaustion = searchCalls();
     expect(callsAtExhaustion).toBeGreaterThan(50);
@@ -1452,7 +1364,7 @@ describe('CommandPalette DOM behavior', () => {
 
     function typeQueryWithFakeTimers(value: string): void {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      fireEvent.change(screen.getByLabelText('Command search'), { target: { value } });
+      fireEvent.change(screen.getByRole('combobox'), { target: { value } });
     }
 
     async function advance(ms: number): Promise<void> {
@@ -1665,6 +1577,14 @@ describe('CommandPalette DOM behavior', () => {
   });
 });
 
+function renderRows(rows: ReactNode) {
+  render(
+    <Command label="Search" query="" onQueryChange={() => {}} resetHighlightKey="">
+      <CommandList>{rows}</CommandList>
+    </Command>,
+  );
+}
+
 describe('NavigationItem path subtitle', () => {
   beforeEach(() => {
     cleanup();
@@ -1684,7 +1604,7 @@ describe('NavigationItem path subtitle', () => {
       name: 'data.csv',
       title: 'data.csv',
     };
-    render(
+    renderRows(
       <>
         <NavigationItem entry={fileA as never} query="data.csv" onSelect={() => {}} />
         <NavigationItem entry={fileB as never} query="data.csv" onSelect={() => {}} />
@@ -1702,7 +1622,7 @@ describe('NavigationItem path subtitle', () => {
     const rlo = String.fromCodePoint(0x202e);
     const shown = `${String.fromCharCode(92)}u202e`;
     const path = `bills/inv${rlo}fdp.exe`;
-    render(
+    renderRows(
       <>
         <NavigationItem
           entry={{
@@ -1732,7 +1652,7 @@ describe('NavigationItem path subtitle', () => {
 
   test('file and folder rows render sidebar-aligned icons and extension badges', async () => {
     const { NavigationItem } = await import('./CommandPalette');
-    render(
+    renderRows(
       <>
         <NavigationItem
           entry={{ kind: 'file' as const, path: 'notes/readme.md', name: 'readme.md' }}
@@ -1877,7 +1797,7 @@ describe('Cmd+K menu-parity backfill', () => {
     await setQuery('duplicate');
 
     const row = (await screen.findByTestId('command-palette-duplicate')) as HTMLButtonElement;
-    expect(row.disabled).toBe(true);
+    expect(row).toHaveAttribute('aria-disabled', 'true');
     expect(row.getAttribute('aria-label')).toBe(duplicateUnavailableMessage());
     expect(row.textContent).toContain(duplicateUnavailableHint());
 
@@ -1892,7 +1812,7 @@ describe('Cmd+K menu-parity backfill', () => {
     await setQuery('rename');
 
     const row = (await screen.findByTestId('command-palette-rename')) as HTMLButtonElement;
-    expect(row.disabled).toBe(true);
+    expect(row).toHaveAttribute('aria-disabled', 'true');
     expect(row.getAttribute('aria-label')).toBe('Rename is unavailable on this server');
     expect(row.getAttribute('aria-label')).not.toBe(duplicateUnavailableMessage());
     expect(row.textContent).toContain(duplicateUnavailableHint());
@@ -1905,7 +1825,7 @@ describe('Cmd+K menu-parity backfill', () => {
     await setQuery('duplicate');
 
     const row = (await screen.findByTestId('command-palette-duplicate')) as HTMLButtonElement;
-    expect(row.disabled).toBe(true);
+    expect(row).toHaveAttribute('aria-disabled', 'true');
     expect(row.getAttribute('aria-label')).toBe(duplicateUnavailableMessage());
     expect(row.textContent).toContain(duplicateUnavailableHint());
 
@@ -1920,7 +1840,7 @@ describe('Cmd+K menu-parity backfill', () => {
     await setQuery('duplicate');
 
     const row = (await screen.findByTestId('command-palette-duplicate')) as HTMLButtonElement;
-    expect(row.disabled).toBe(false);
+    expect(row).not.toHaveAttribute('aria-disabled');
     expect(row.getAttribute('aria-label')).toBeNull();
 
     fireEvent.click(row);
@@ -1933,7 +1853,7 @@ describe('Cmd+K menu-parity backfill', () => {
     await setQuery('duplicate');
 
     const row = (await screen.findByTestId('command-palette-duplicate')) as HTMLButtonElement;
-    expect(row.disabled).toBe(false);
+    expect(row).not.toHaveAttribute('aria-disabled');
     expect(row.getAttribute('aria-label')).toBeNull();
   });
 
@@ -1942,7 +1862,7 @@ describe('Cmd+K menu-parity backfill', () => {
     await setQuery('duplicate');
 
     const row = (await screen.findByTestId('command-palette-duplicate')) as HTMLButtonElement;
-    expect(row.disabled).toBe(false);
+    expect(row).not.toHaveAttribute('aria-disabled');
     expect(row.getAttribute('aria-label')).toBeNull();
     expect(row.textContent).not.toContain(duplicateUnavailableHint());
 
@@ -2282,7 +2202,6 @@ describe('CommandPalette ⌘K — overlay gate', () => {
     activePath = 'docs/active';
     activeTarget = { kind: 'doc', documentPath: 'docs/active' };
     pageListLoading = false;
-    commandDialogProps = [];
     window.location.hash = '';
     globalThis.fetch = vi.fn(() =>
       Promise.resolve(jsonResponse(JSON.stringify({ items: [] }), { status: 200 })),
@@ -2428,7 +2347,7 @@ describe('CommandPalette Open with AI on the host OS', () => {
     try {
       await renderPalette({ bridge: { ...createBridge(), platform: 'linux' } });
       const item = screen.getByTestId('command-palette-open-in-codex') as HTMLButtonElement;
-      expect(item.disabled).toBe(false);
+      expect(item).not.toHaveAttribute('aria-disabled');
     } finally {
       installedAgentStates.codex = { installed: false };
     }
@@ -2441,8 +2360,7 @@ describe('CommandPalette Open with AI on the host OS', () => {
       cursor: ['darwin', 'win32'],
     });
     await renderPalette({ bridge: { ...createBridge(), platform: 'darwin' } });
-    const agentGroup = screen.getByRole('region', { name: 'Open with AI' });
-    expect(within(agentGroup).getByRole('heading', { name: 'Open with AI' })).toBeTruthy();
+    const agentGroup = screen.getByRole('group', { name: 'Open with AI' });
     expect(within(agentGroup).getByTestId('command-palette-open-in-codex')).toBeTruthy();
   });
 
@@ -2453,8 +2371,7 @@ describe('CommandPalette Open with AI on the host OS', () => {
       cursor: ['darwin', 'win32'],
     });
     await renderPalette({ bridge: { ...createBridge(), platform: 'linux' } });
-    expect(screen.queryByRole('region', { name: 'Open with AI' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Open with AI' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Open with AI' })).toBeNull();
   });
 });
 

@@ -1,52 +1,157 @@
-import { Command as CommandPrimitive } from 'cmdk';
 import { SearchIcon } from 'lucide-react';
 import {
   type ComponentProps,
+  createContext,
+  type KeyboardEvent,
   type ReactNode,
-  type RefObject,
+  use,
+  useId,
   useLayoutEffect,
+  useReducer,
   useRef,
+  useState,
 } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/base-dialog';
 import { useDialogFocusReturn } from '@/lib/focus-return';
+import { isImeCompositionKey } from '@/lib/ime-composition';
 import { cn } from '@/lib/utils';
-import { LIST_ITEM_CURRENT_CLASSES, LIST_ITEM_HIGHLIGHT_CLASSES } from './list-item-states';
-import { SEPARATOR_LINE_CLASSES } from './separator-line';
+import { LIST_ITEM_HIGHLIGHT_CLASSES } from './list-item-states';
 
-function Command({ className, ...props }: ComponentProps<typeof CommandPrimitive>) {
-  return (
-    <CommandPrimitive
-      data-slot="command"
-      className={cn(
-        'flex h-full w-full flex-col overflow-hidden rounded-md bg-popover text-popover-foreground',
-        className,
-      )}
-      {...props}
-    />
-  );
+interface Highlight {
+  value?: string;
+  rowId?: string;
+  isEmpty: boolean;
 }
 
-interface CommandDialogProps extends Omit<ComponentProps<typeof Dialog>, 'children'> {
-  title?: string;
-  description?: string;
-  className?: string;
-  showCloseButton?: boolean;
-  commandProps?: ComponentProps<typeof CommandPrimitive>;
-  contentAttributes?: Record<`data-${string}`, string>;
+interface CommandContextValue {
+  label: string;
+  query: string;
+  onQueryChange: (query: string) => void;
+  composing: string | undefined;
+  setComposing: (text: string | undefined) => void;
+  listId: string;
+  highlight: Highlight;
+  highlightRow: (row: HTMLElement) => void;
+  onRowsChange: () => void;
+}
+
+const CommandContext = createContext<CommandContextValue | null>(null);
+
+function useCommand(): CommandContextValue {
+  const command = use(CommandContext);
+  if (command === null) throw new Error('Command parts must be inside Command');
+  return command;
+}
+
+const canRun = (row: HTMLElement) => row.ariaDisabled !== 'true';
+
+interface CommandProps {
+  label: string;
+  query: string;
+  onQueryChange: (query: string) => void;
+  resetHighlightKey: string;
   children?: ReactNode;
 }
 
+function Command({ label, query, onQueryChange, resetHighlightKey, children }: CommandProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const settledKeyRef = useRef<string>(undefined);
+  const [highlight, setHighlight] = useState<Highlight>({ isEmpty: false });
+  const [composing, setComposing] = useState<string>();
+  const [, onRowsChange] = useReducer((changes: number) => changes + 1, 0);
+
+  const readRows = () => [
+    ...(rootRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []),
+  ];
+
+  function highlightRow(row: HTMLElement | undefined, isEmpty = false) {
+    const next = { value: row?.dataset.value, rowId: row?.id, isEmpty };
+    setHighlight((shown) =>
+      shown.value === next.value && shown.rowId === next.rowId && shown.isEmpty === isEmpty
+        ? shown
+        : next,
+    );
+  }
+
+  useLayoutEffect(() => {
+    const rows = readRows();
+    const startOver = settledKeyRef.current !== resetHighlightKey;
+    settledKeyRef.current = resetHighlightKey;
+    const kept = startOver ? undefined : rows.find((row) => row.dataset.value === highlight.value);
+    if (kept === undefined) document.getElementById(listId)?.scrollTo({ top: 0 });
+    highlightRow(kept ?? rows.find(canRun), rows.length === 0);
+  });
+
+  function onKeyDown(event: KeyboardEvent) {
+    const isClosing = event.currentTarget.closest('[role="dialog"][data-closed]') !== null;
+    if (isClosing || isImeCompositionKey(event)) return;
+    const rows = readRows();
+    const at = rows.findIndex((row) => row.ariaSelected === 'true');
+    if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+      event.preventDefault();
+      rows[at]?.click();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const ahead = event.key === 'ArrowDown' ? rows.slice(at + 1) : rows.slice(0, at).reverse();
+      const row = event.metaKey ? ahead.findLast(canRun) : ahead.find(canRun);
+      if (row === undefined) return;
+      highlightRow(row);
+      row.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  return (
+    <CommandContext
+      value={{
+        label,
+        query,
+        onQueryChange,
+        composing,
+        setComposing,
+        listId,
+        highlight,
+        highlightRow,
+        onRowsChange,
+      }}
+    >
+      <div
+        ref={rootRef}
+        role="presentation"
+        data-slot="command"
+        className="flex h-full w-full flex-col overflow-hidden rounded-md"
+        onKeyDown={onKeyDown}
+        onMouseDown={(event) => {
+          if (event.target instanceof HTMLInputElement) return;
+          event.preventDefault();
+          setComposing(undefined);
+        }}
+      >
+        {children}
+      </div>
+    </CommandContext>
+  );
+}
+
+interface CommandDialogProps extends Omit<ComponentProps<typeof Dialog>, 'children'>, CommandProps {
+  title: string;
+  description: string;
+  className?: string;
+  contentAttributes?: Record<`data-${string}`, string>;
+}
+
 function CommandDialog({
-  title = 'Command Palette',
-  description = 'Search for a command to run',
+  title,
+  description,
+  label,
+  query,
+  onQueryChange,
+  resetHighlightKey,
   children,
   className,
-  showCloseButton = true,
-  commandProps,
   contentAttributes,
   ...props
 }: CommandDialogProps) {
-  const { className: commandClassName, ...restCommandProps } = commandProps ?? {};
   const popupRef = useRef<HTMLDivElement | null>(null);
   const focusReturn = useDialogFocusReturn(props.open, popupRef);
   return (
@@ -54,11 +159,12 @@ function CommandDialog({
       <DialogContent
         ref={popupRef}
         className={cn('top-[12vh] translate-y-0 overflow-hidden p-0', className)}
-        showCloseButton={showCloseButton}
         initialFocus={(openType) => {
           focusReturn.remember();
           if (openType === 'touch') return true;
-          return popupRef.current?.querySelector<HTMLElement>('[cmdk-input]') ?? true;
+          return (
+            popupRef.current?.querySelector<HTMLElement>('[data-slot="command-input"]') ?? true
+          );
         }}
         finalFocus={() => focusReturn.restore()}
         {...contentAttributes}
@@ -66,12 +172,10 @@ function CommandDialog({
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <DialogDescription className="sr-only">{description}</DialogDescription>
         <Command
-          className={cn(
-            showCloseButton && '[&_[data-slot=command-input-wrapper]]:pr-11',
-            '[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5',
-            commandClassName,
-          )}
-          {...restCommandProps}
+          label={label}
+          query={query}
+          onQueryChange={onQueryChange}
+          resetHighlightKey={resetHighlightKey}
         >
           {children}
         </Command>
@@ -84,18 +188,36 @@ function CommandInput({
   className,
   leading,
   ...props
-}: ComponentProps<typeof CommandPrimitive.Input> & { leading?: ReactNode }) {
+}: ComponentProps<'input'> & { leading?: ReactNode }) {
+  const { label, query, onQueryChange, composing, setComposing, listId, highlight } = useCommand();
   return (
     <div
       data-slot="command-input-wrapper"
-      className="flex flex-wrap items-center gap-x-2 border-b px-3"
+      className="flex flex-wrap items-center gap-x-2 border-b ps-3 pe-11"
     >
       <SearchIcon className="size-4 shrink-0 opacity-50" />
       {leading}
-      <CommandPrimitive.Input
+      <input
+        type="text"
+        role="combobox"
+        aria-label={label}
+        aria-autocomplete="list"
+        aria-expanded
+        aria-controls={listId}
+        aria-activedescendant={highlight.rowId}
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
         data-slot="command-input"
+        value={composing ?? query}
+        onChange={({ nativeEvent, target }) => {
+          const isComposing = nativeEvent instanceof InputEvent && nativeEvent.isComposing;
+          setComposing(isComposing ? target.value : undefined);
+          onQueryChange(target.value);
+        }}
+        onCompositionEnd={() => setComposing(undefined)}
         className={cn(
-          'flex w-full min-w-32 flex-1 rounded-md bg-transparent py-3 text-sm pointer-coarse:text-base outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50',
+          'flex h-12 w-full min-w-32 flex-1 rounded-md bg-transparent py-3 text-sm pointer-coarse:text-base outline-none placeholder:text-muted-foreground',
           className,
         )}
         {...props}
@@ -104,12 +226,17 @@ function CommandInput({
   );
 }
 
-function CommandList({ className, ...props }: ComponentProps<typeof CommandPrimitive.List>) {
+function CommandList({ className, ...props }: ComponentProps<'div'>) {
+  const { label, listId } = useCommand();
   return (
-    <CommandPrimitive.List
+    <div
+      id={listId}
+      role="listbox"
+      aria-label={label}
+      tabIndex={-1}
       data-slot="command-list"
       className={cn(
-        'subtle-scrollbar max-h-[300px] scroll-py-1 overflow-y-auto overflow-x-hidden',
+        'subtle-scrollbar max-h-[300px] scroll-py-1 overflow-y-auto overflow-x-hidden [&>[data-slot=command-group]~[data-slot=command-group]]:pt-0',
         className,
       )}
       {...props}
@@ -117,57 +244,94 @@ function CommandList({ className, ...props }: ComponentProps<typeof CommandPrimi
   );
 }
 
-function CommandEmpty(props: ComponentProps<typeof CommandPrimitive.Empty>) {
+function CommandNote({ className, children, ...props }: ComponentProps<'div'>) {
+  const { highlight } = useCommand();
   return (
-    <CommandPrimitive.Empty
-      data-slot="command-empty"
-      className="py-6 text-center text-sm"
+    <div
+      data-slot="command-note"
+      className={cn('py-6 text-center text-sm empty:p-0', className)}
       {...props}
-    />
+    >
+      {highlight.isEmpty ? children : null}
+    </div>
   );
 }
 
-function CommandGroup({ className, ...props }: ComponentProps<typeof CommandPrimitive.Group>) {
-  return (
-    <CommandPrimitive.Group
-      data-slot="command-group"
-      className={cn(
-        'overflow-hidden p-1 text-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:uppercase **:[[cmdk-group-heading]]:tracking-wider',
-        className,
-      )}
-      {...props}
-    />
-  );
+function CommandEmpty(props: ComponentProps<'div'>) {
+  return <CommandNote role="status" data-slot="command-empty" {...props} />;
 }
 
-function CommandSeparator({
+function CommandGroup({
   className,
+  heading,
+  children,
   ...props
-}: ComponentProps<typeof CommandPrimitive.Separator>) {
+}: ComponentProps<'div'> & { heading?: ReactNode }) {
+  const headingId = useId();
   return (
-    <CommandPrimitive.Separator
-      data-slot="command-separator"
-      className={cn('-mx-1 h-px bg-border', SEPARATOR_LINE_CLASSES, className)}
+    // biome-ignore lint/a11y/useSemanticElements: a listbox may hold groups of options, not a fieldset
+    <div
+      role="group"
+      aria-labelledby={heading === undefined ? undefined : headingId}
+      data-slot="command-group"
+      className={cn('overflow-hidden px-2 py-1 text-foreground', className)}
       {...props}
-    />
+    >
+      {heading === undefined ? null : (
+        <div
+          id={headingId}
+          role="presentation"
+          data-slot="command-group-heading"
+          className="px-2 py-1.5 font-medium font-mono text-muted-foreground text-xs uppercase tracking-wider"
+        >
+          {heading}
+        </div>
+      )}
+      {children}
+    </div>
   );
 }
+
+const COMMAND_ITEM_CLASSES = cn(
+  "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-3 text-sm outline-none pointer-coarse:min-h-11 data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-accent data-highlighted:text-sidebar-hover-foreground data-highlighted:[--foreground:var(--sidebar-hover-foreground)] data-highlighted:[--muted-foreground:var(--sidebar-hover-muted-foreground)] [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 [&_svg:not([class*='text-'])]:text-muted-foreground",
+  '[[data-slot=command-group-heading]+&]:scroll-mt-8 [[data-slot=command-group-heading]+*_&]:scroll-mt-8',
+  LIST_ITEM_HIGHLIGHT_CLASSES,
+);
 
 function CommandItem({
+  value,
+  disabled = false,
+  onSelect,
   className,
-  isCurrent = false,
   ...props
-}: ComponentProps<typeof CommandPrimitive.Item> & { isCurrent?: boolean }) {
+}: Omit<ComponentProps<'div'>, 'onSelect'> & {
+  value: string;
+  disabled?: boolean;
+  onSelect: () => void;
+}) {
+  const { highlight, highlightRow, onRowsChange } = useCommand();
+  const id = useId();
+  const highlighted = highlight.value === value;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a row that turns runnable can become the first one
+  useLayoutEffect(() => {
+    onRowsChange();
+    return onRowsChange;
+  }, [onRowsChange, value, disabled]);
   return (
-    <CommandPrimitive.Item
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- focus stays in the search field, which names the highlighted row through aria-activedescendant
+    <div
+      id={id}
+      role="option"
+      tabIndex={-1}
+      aria-selected={highlighted}
+      aria-disabled={disabled || undefined}
       data-slot="command-item"
-      data-current={isCurrent ? 'true' : undefined}
-      className={cn(
-        "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none pointer-coarse:min-h-11 data-disabled:pointer-events-none data-disabled:opacity-50 data-[selected=true]:bg-accent data-[selected=true]:text-sidebar-hover-foreground data-[selected=true]:[--foreground:var(--sidebar-hover-foreground)] data-[selected=true]:[--muted-foreground:var(--sidebar-hover-muted-foreground)] [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 [&_svg:not([class*='text-'])]:text-muted-foreground",
-        isCurrent && LIST_ITEM_CURRENT_CLASSES,
-        LIST_ITEM_HIGHLIGHT_CLASSES,
-        className,
-      )}
+      data-value={value}
+      data-highlighted={highlighted ? '' : undefined}
+      data-disabled={disabled ? '' : undefined}
+      onPointerMove={disabled ? undefined : (event) => highlightRow(event.currentTarget)}
+      onClick={disabled ? undefined : () => onSelect()}
+      className={cn(COMMAND_ITEM_CLASSES, className)}
       {...props}
     />
   );
@@ -186,17 +350,6 @@ function CommandShortcut({ className, ...props }: ComponentProps<'span'>) {
   );
 }
 
-function useSelectFirstItemOn(listRef: RefObject<HTMLElement | null>, key: unknown) {
-  const handledKeyRef = useRef<{ key: unknown } | null>(null);
-  useLayoutEffect(() => {
-    const previous = handledKeyRef.current;
-    if (previous && Object.is(previous.key, key)) return;
-    handledKeyRef.current = { key };
-    if (previous === null) return;
-    listRef.current?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
-  });
-}
-
 export {
   Command,
   CommandDialog,
@@ -205,7 +358,6 @@ export {
   CommandInput,
   CommandItem,
   CommandList,
-  CommandSeparator,
+  CommandNote,
   CommandShortcut,
-  useSelectFirstItemOn,
 };

@@ -105,7 +105,6 @@ export function CommandPaletteBrainResults({
   scopeName,
   stale,
   closing,
-  inactive = false,
   capNoticeSlot,
   brainSearch,
   filter,
@@ -116,7 +115,6 @@ export function CommandPaletteBrainResults({
   scopeName: string | null;
   stale: boolean;
   closing: boolean;
-  inactive?: boolean;
   capNoticeSlot: HTMLElement | null;
   brainSearch: PaletteBrainSearch;
   filter?: PaletteBrainPagesFilter;
@@ -222,7 +220,7 @@ export function CommandPaletteBrainResults({
       <CommandItem
         key={key}
         value={`brain-result ${key}`}
-        disabled={superseded || inactive}
+        disabled={superseded}
         onSelect={() => onOpen(brain.key, entry)}
         data-testid={`command-palette-brain-result-${entry.path}`}
         className="items-start"

@@ -2,7 +2,7 @@ export const MIGRATED_MODULES: ReadonlyArray<readonly [path: string, messages: n
   ['src/lib/install-onboarding-toast.ts', 2],
   ['src/components/handoff/useHandoffDispatch.ts', 6],
   ['src/editor/utils/editor-strings.ts', 2],
-  ['src/editor/components/IconPickerInput.tsx', 4],
+  ['src/editor/components/IconPickerInput.tsx', 5],
   ['src/editor/components/ColorPickerInput.tsx', 2],
   ['src/editor/components/SrcAutocomplete.tsx', 3],
 ];

@@ -1,6 +1,5 @@
 import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { Search } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { PeopleOption } from '@/components/PeopleChipsField';
@@ -14,9 +13,9 @@ import {
   ComboboxInput,
   ComboboxItem,
   ComboboxList,
+  ComboboxPopupSearch,
   ComboboxTrigger,
 } from '@/components/ui/combobox';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { useRowChoice } from '@/hooks/use-row-choice';
 
 export interface OwnerCandidate {
@@ -183,21 +182,14 @@ export function OwnerPicker(props: OwnerPickerProps) {
       <ComboboxContent
         align="end"
         aria-label={label}
-        data-ok-layer-spawned=""
         className={props.inline ? 'flex min-w-0 flex-col' : 'flex w-90 min-w-0 flex-col'}
       >
         {props.inline ? null : (
-          <InputGroup variant="popup-search">
-            <ComboboxPrimitive.Input
-              render={<InputGroupInput />}
-              aria-label={t`Search by name or email`}
-              placeholder={t`Search by name or email`}
-              onKeyDown={rowChoice.onInputKeyDown}
-            />
-            <InputGroupAddon>
-              <Search aria-hidden="true" className="size-4" />
-            </InputGroupAddon>
-          </InputGroup>
+          <ComboboxPopupSearch
+            aria-label={t`Search by name or email`}
+            placeholder={t`Search by name or email`}
+            onKeyDown={rowChoice.onInputKeyDown}
+          />
         )}
         <div
           role="status"

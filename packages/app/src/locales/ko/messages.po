@@ -4020,6 +4020,9 @@ msgstr "서식 지우기"
 msgid "Clear history search"
 msgstr "기록 검색 지우기"
 
+msgid "Clear icon"
+msgstr "아이콘 지우기"
+
 msgid "Clear menu"
 msgstr "메뉴 지우기"
 

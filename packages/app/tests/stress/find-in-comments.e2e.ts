@@ -494,7 +494,6 @@ test('the In comments filter of Cmd+K finds a comment by its text and opens its 
   const row = palette.getByTestId(`command-palette-comment-${threadId}`);
   await expect(row).toContainText(`${word} budget`);
   await expect(row).toContainText(documentPath);
-  await expect(row).toHaveAttribute('aria-disabled', 'false');
   await expect(palette.locator('[data-testid^="command-palette-comment-"]')).toHaveCount(1);
 
   await page.keyboard.press('Enter');

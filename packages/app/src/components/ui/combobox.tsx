@@ -1,11 +1,13 @@
 'use client';
 
 import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox';
-import { CheckIcon, ChevronDown, XIcon } from 'lucide-react';
+import { CheckIcon, ChevronDown, Search, XIcon } from 'lucide-react';
 import * as React from 'react';
 import { Button } from '@/components/ui/base-button';
 import { selectTriggerVariants } from '@/components/ui/base-select';
 import { Input } from '@/components/ui/input';
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
+import { useParkedOverlayContainer } from '@/lib/activity-park';
 import { cn } from '@/lib/utils';
 import { LIST_ITEM_HIGHLIGHT_CLASSES } from './list-item-states';
 import { SURFACE_EDGE_CLASSES } from './surface-edge';
@@ -45,25 +47,28 @@ function ComboboxContent({
   alignOffset = 0,
   anchor,
   container,
+  positionerClassName,
   ...props
 }: ComboboxStyleProps<ComboboxPrimitive.Popup.Props> &
   Pick<ComboboxPrimitive.Portal.Props, 'container'> &
   Pick<
     ComboboxPrimitive.Positioner.Props,
     'side' | 'align' | 'sideOffset' | 'alignOffset' | 'anchor'
-  >) {
+  > & { positionerClassName?: string }) {
+  const parkedOverlayContainer = useParkedOverlayContainer();
   return (
-    <ComboboxPrimitive.Portal container={container}>
+    <ComboboxPrimitive.Portal container={container ?? parkedOverlayContainer}>
       <ComboboxPrimitive.Positioner
         side={side}
         sideOffset={sideOffset}
         align={align}
         alignOffset={alignOffset}
         anchor={anchor}
-        className="isolate z-50"
+        className={cn('isolate z-50', positionerClassName)}
       >
         <ComboboxPrimitive.Popup
           data-slot="combobox-content"
+          data-ok-layer-spawned=""
           data-chips={!!anchor}
           className={cn(
             'group/combobox-content relative max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) min-w-[calc(var(--anchor-width)+--spacing(7))] origin-(--transform-origin) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[chips=true]:min-w-(--anchor-width) data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
@@ -243,6 +248,17 @@ function ComboboxInput({ className, ...props }: ComboboxStyleProps<ComboboxPrimi
   );
 }
 
+function ComboboxPopupSearch(props: ComboboxStyleProps<ComboboxPrimitive.Input.Props>) {
+  return (
+    <InputGroup variant="popup-search">
+      <ComboboxPrimitive.Input render={<InputGroupInput />} {...props} />
+      <InputGroupAddon>
+        <Search aria-hidden="true" className="size-4" />
+      </InputGroupAddon>
+    </InputGroup>
+  );
+}
+
 function useComboboxAnchor() {
   return React.useRef<HTMLDivElement | null>(null);
 }
@@ -261,6 +277,7 @@ export {
   ComboboxInput,
   ComboboxItem,
   ComboboxList,
+  ComboboxPopupSearch,
   ComboboxStatus,
   ComboboxTrigger,
   ComboboxValue,

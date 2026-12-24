@@ -60,7 +60,6 @@ export function PeopleChipsField<Person>({
   role,
   roleMenu,
   action,
-  listOnFocus = false,
   commitTyped,
   disabled,
   inputRef,
@@ -80,7 +79,6 @@ export function PeopleChipsField<Person>({
   readonly renderOption: (person: Person) => ReactNode;
   readonly noMatches: ReactNode;
   readonly action?: ReactNode;
-  readonly listOnFocus?: boolean;
   readonly commitTyped?: (text: string) => boolean;
   readonly disabled: boolean;
   readonly inputRef: Ref<HTMLInputElement>;
@@ -97,7 +95,6 @@ export function PeopleChipsField<Person>({
   const errorId = useId();
   const [restoredError, setRestoredError] = useState(error);
   if (restoredError !== null && restoredError !== error) setRestoredError(null);
-  const [listOpen, setListOpen] = useState(false);
   const fieldLabel = t`Add people by name or email`;
   return (
     <div className="flex flex-col gap-1.5">
@@ -113,11 +110,10 @@ export function PeopleChipsField<Person>({
         onValueChange={(next: Person[]) => {
           onQueryChange('');
           onChosenChange(next);
-          setListOpen(false);
         }}
         onInputValueChange={(next) => onQueryChange(next)}
         disabled={disabled}
-        {...(listOnFocus ? { open: listOpen, onOpenChange: setListOpen } : {})}
+        openOnInputClick={false}
       >
         <div className="flex items-start gap-2">
           <ComboboxChipsFrame
@@ -149,11 +145,9 @@ export function PeopleChipsField<Person>({
                   aria-invalid={error === null ? undefined : true}
                   placeholder={chosen.length > 0 ? t`Add more` : fieldLabel}
                   className="h-6.5 min-w-20 bg-transparent"
-                  onFocus={listOnFocus ? () => setListOpen(true) : undefined}
                   onKeyDown={(event) =>
                     handleChipsInputKey(event, query, commitTyped, () => {
-                      if (query.trim() === '' && chosen.length > 0 && !(listOnFocus && listOpen))
-                        onSubmit();
+                      if (query.trim() === '' && chosen.length > 0) onSubmit();
                     })
                   }
                   onPaste={(event) => handleChipsInputPaste(event, query, commitTyped)}
@@ -169,10 +163,7 @@ export function PeopleChipsField<Person>({
           </ComboboxChipsFrame>
           {action}
         </div>
-        <ComboboxContent
-          anchor={anchor}
-          className={cn(!listOnFocus && query.trim() === '' && 'hidden')}
-        >
+        <ComboboxContent anchor={anchor} className={cn(query.trim() === '' && 'hidden')}>
           <ComboboxEmpty>{noMatches}</ComboboxEmpty>
           <ComboboxList>
             {(person: Person) => (

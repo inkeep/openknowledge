@@ -6355,6 +6355,7 @@ html:not([data-color-theme]) .cm-editor .cm-selectionBackground {
       [data-slot="context-menu-content"][data-open]:not([data-ok-parked] *),
       [data-slot="context-menu-sub-content"][data-open]:not([data-ok-parked] *),
       [data-slot="select-content"][data-open]:not([data-ok-parked] *),
+      [data-slot="combobox-content"][data-open]:not([data-ok-parked] *),
       [data-slot="menubar-content"][data-open]:not([data-ok-parked] *),
       [data-slot="menubar-sub-content"][data-open]:not([data-ok-parked] *),
       [data-slot="tooltip-content"][data-open]:not([data-ok-parked] *)

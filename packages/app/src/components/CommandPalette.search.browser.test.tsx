@@ -312,7 +312,9 @@ function ThemeSetting({ query, onCount }: PaletteSettingsProps) {
   if (!shown) return null;
   return (
     <CommandGroup heading="Settings">
-      <CommandItem value="settings:theme">Theme</CommandItem>
+      <CommandItem value="settings:theme" onSelect={() => {}}>
+        Theme
+      </CommandItem>
     </CommandGroup>
   );
 }
@@ -365,6 +367,89 @@ test('turning the tag filter on and off reads no settings, and a typed query the
 
   await expect.poll(() => engaged.at(-1)).toBe('theme');
   expect(engaged.filter((query) => query !== 'theme')).toEqual([]);
+});
+
+function typeThenPressBeforeTheRowsCatchUp(text: string, key: 'Enter' | 'ArrowDown'): string[] {
+  const field = page.getByRole('combobox').element();
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, text);
+  field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+  const rows = page.getByRole('option').elements();
+  const rowNames = rows.map((row) => row.textContent ?? '');
+  field.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  return rowNames;
+}
+
+test.each([
+  { behind: 'the full list', typedBefore: '' },
+  { behind: 'an empty list', typedBefore: 'qzxv' },
+])(
+  'Enter runs the row for the whole text while the palette still shows $behind',
+  async ({ typedBefore }) => {
+    stubBrainSearch(() => Response.json({ items: [] }));
+    const onToggle = vi.fn();
+    onTestFinished(subscribeLocalMenuAction(['toggle-show-hidden-files'], onToggle));
+    renderWithI18n(<CommandPalette open onOpenChange={() => {}} />);
+    const rows = page.getByRole('option');
+    await expect.element(page.getByRole('combobox')).toHaveFocus();
+    await expect.element(rows.first()).toHaveAttribute('aria-selected', 'true');
+    if (typedBefore !== '') {
+      await userEvent.fill(page.getByRole('combobox'), typedBefore);
+      await expect.poll(() => rows.elements().length).toBe(0);
+    }
+
+    const rowsAtEnter = typeThenPressBeforeTheRowsCatchUp('hidden files', 'Enter');
+
+    expect(rowsAtEnter.filter((name) => name.includes(COMMAND))).toEqual([]);
+    expect(rowsAtEnter.length > 0).toBe(typedBefore === '');
+    await vi.waitFor(() => expect(onToggle).toHaveBeenCalledOnce());
+  },
+);
+
+test('Down right behind the last letter reaches the second row for the whole text', async () => {
+  setAdvertisedServerCapabilities({ linkGraph: true });
+  stubBrainSearch(() => Response.json({ items: [] }));
+  renderWithI18n(<CommandPalette open onOpenChange={() => {}} />);
+  const rows = page.getByRole('option');
+  await expect.element(page.getByRole('combobox')).toHaveFocus();
+  await expect.element(rows.first()).toHaveAttribute('aria-selected', 'true');
+
+  const rowsAtDown = typeThenPressBeforeTheRowsCatchUp('show', 'ArrowDown');
+
+  await expect.element(page.getByText(COMMAND)).toBeVisible();
+  expect(rowsAtDown.some((name) => name.includes(COMMAND))).toBe(false);
+  await expect.element(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
+});
+
+test('removing the brain filter sends the highlight back to the first row', async () => {
+  stubBrainSearch(() => Response.json({ items: [] }));
+  const orchard = { key: 'orchard', name: 'Orchard Manual' };
+  renderWithI18n(
+    <PaletteBrainSwitchContext
+      value={{
+        brains: [],
+        brainSearch: {
+          current: orchard,
+          brains: [{ ...orchard, icon: null }],
+          queryKey: (brainKey, query) => ['orchard search', brainKey, query],
+          search: () => Promise.reject(new Error('nothing was typed')),
+          open: () => {},
+        },
+      }}
+    >
+      <CommandPalette open onOpenChange={() => {}} />
+    </PaletteBrainSwitchContext>,
+  );
+  const rows = page.getByRole('option');
+  await expect.element(page.getByTestId('command-palette-badge-brain')).toBeVisible();
+  await expect.element(page.getByRole('combobox')).toHaveFocus();
+  await expect.element(rows.first()).toHaveAttribute('aria-selected', 'true');
+  await userEvent.keyboard('{ArrowDown}');
+  await expect.element(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
+
+  await userEvent.keyboard('{Backspace}');
+
+  await expect.element(page.getByTestId('command-palette-badge-brain')).not.toBeInTheDocument();
+  await expect.element(rows.first()).toHaveAttribute('aria-selected', 'true');
 });
 
 test('a label match in View leads a keyword-only match in an earlier group', async () => {
@@ -453,7 +538,7 @@ test('a search index still building at every wait it names stops asking at the w
   await expect.element(stillPreparing).toBeVisible();
   await expect.element(preparing).not.toBeInTheDocument();
   expect(dialog.getByText(EMPTY_FOOTER).query()).toBeNull();
-  expect(dialog.getByText('No matching commands.', { exact: true }).query()).toBeNull();
+  expect(dialog.getByText(/^No matching commands\./).query()).toBeNull();
   const callsAtLimit = searches();
   expect(callsAtLimit).toBeLessThanOrEqual(
     COMMAND_PALETTE_SEARCH_WARMING_BUDGET_MS / (waitSeconds * 1000) + 1,
@@ -562,5 +647,5 @@ test('a search answer without an items list shows "Try again later.", not an emp
 
   await expect.element(dialog.getByText('Try again later.', { exact: true })).toBeVisible();
   expect(dialog.getByText(EMPTY_FOOTER).query()).toBeNull();
-  expect(dialog.getByText('No matching commands.', { exact: true }).query()).toBeNull();
+  expect(dialog.getByText(/^No matching commands\./).query()).toBeNull();
 });

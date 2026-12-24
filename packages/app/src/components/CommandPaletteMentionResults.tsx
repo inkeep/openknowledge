@@ -14,7 +14,7 @@ import {
 } from '@/components/command-palette-mention-search';
 import type { BrainSearchEntry } from '@/components/command-palette-search';
 import { UserText } from '@/components/UserText';
-import { CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
+import { CommandGroup, CommandItem, CommandNote } from '@/components/ui/command';
 import { Kbd } from '@/components/ui/kbd';
 import { mentionPersonMatches } from '@/editor/mentions/mention-discovery';
 import { brainDirectoryScope, subscribeBrainDirectoryScope } from '@/lib/brain-directory-scope';
@@ -33,13 +33,11 @@ import { hasDistinctPersonDetail } from '@/lib/person-detail';
 export function CommandPaletteMentionResults({
   query,
   picked,
-  inactive = false,
   onPickPerson,
   onOpenDoc,
 }: {
   query: string;
   picked: CommentMentionCandidate | null;
-  inactive?: boolean;
   onPickPerson: (person: CommentMentionCandidate) => void;
   onOpenDoc: (entry: BrainSearchEntry) => void;
 }) {
@@ -72,12 +70,11 @@ export function CommandPaletteMentionResults({
 
   return (
     <CommandGroup heading={query ? t`People matching "${query}"` : t`All people`}>
-      {status === null ? null : <CommandEmpty>{status}</CommandEmpty>}
+      {status === null ? null : <CommandNote>{status}</CommandNote>}
       {matching.map((person) => (
         <CommandItem
           key={`mention:${person.userId}`}
           value={`mention ${person.userId}`}
-          disabled={inactive}
           onSelect={() => onPickPerson(person)}
           data-testid={`command-palette-mention-${person.userId}`}
         >
@@ -142,7 +139,7 @@ function MentionDocs({
 
   return (
     <CommandGroup heading={t`Docs mentioning ${name}`}>
-      {status === null ? null : <CommandEmpty>{status}</CommandEmpty>}
+      {status === null ? null : <CommandNote>{status}</CommandNote>}
       {shownDocs.map((doc) => (
         <CommandItem
           key={`mention-doc:${doc.path}`}

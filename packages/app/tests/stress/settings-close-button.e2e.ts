@@ -13,7 +13,7 @@ for (const gesture of ['header gear', 'keyboard shortcut', 'command palette']) {
     else if (gesture === 'keyboard shortcut') await page.locator('body').press('ControlOrMeta+,');
     else {
       await page.keyboard.press('ControlOrMeta+k');
-      await page.locator('[cmdk-input]').fill('Settings');
+      await page.locator('[data-slot="command-input"]').fill('Settings');
       await page.getByTestId('command-palette-settings').click();
     }
     const panel = page.getByRole('dialog', { name: 'Brain settings' });

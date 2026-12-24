@@ -151,6 +151,25 @@ test('removing a recent brain forgets it in main and removes its row', async () 
   await expect.poll(recentRows).toEqual(['Team plans']);
 });
 
+test('keys in the menu of a recent brain stay there: Enter removes the brain and does not open it', async () => {
+  const bridge = openPalette();
+  const fieldNotes = await screen.findByText('Field notes');
+  await userEvent.click(fieldNotes, { button: 'right' });
+  const remove = await screen.findByRole('menuitem', { name: 'Remove from recent brains' });
+
+  await expect
+    .poll(() => remove.closest('[role="menu"]')?.contains(document.activeElement))
+    .toBe(true);
+  await userEvent.keyboard('{ArrowDown}');
+  await expect.poll(() => document.activeElement).toBe(remove);
+  expect(screen.getByRole('option', { selected: true, hidden: true })).toContainElement(fieldNotes);
+  await userEvent.keyboard('{Enter}');
+
+  await expect.poll(recentRows).toEqual(['Team plans']);
+  expect(bridge.requests.forgetRecent).toEqual([{ brain: FIELD_NOTES }]);
+  expect(bridge.requests.land).toEqual([]);
+});
+
 test("a query spanning a recent brain's name and folder finds it", async () => {
   openPalette();
   await screen.findByText('Field notes');

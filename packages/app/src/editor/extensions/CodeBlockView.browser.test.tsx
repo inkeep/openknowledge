@@ -281,20 +281,22 @@ describe('CodeBlockView on an indented block', () => {
   );
   const markdown = new MarkdownManager({ extensions });
 
-  async function mountIndentedCodeBlock() {
-    const editor = new Editor({ extensions, content: markdown.parse(INDENTED_SOURCE) });
+  async function mountCodeBlock(source = INDENTED_SOURCE) {
+    const editor = new Editor({ extensions, content: markdown.parse(source) });
     onTestFinished(() => editor.destroy());
     renderWithI18n(<EditorContent editor={editor} />);
-    await vi.waitFor(() => screen.getByRole('button', { name: /^Code block language:/ }));
-    expect(markdown.serialize(editor.getJSON())).toBe(INDENTED_SOURCE);
+    await vi.waitFor(() => screen.getByRole('combobox', { name: /^Code block language:/ }));
+    expect(markdown.serialize(editor.getJSON())).toBe(source);
     return editor;
   }
 
-  test('choosing a language keeps it by writing the block with fences', async () => {
-    const editor = await mountIndentedCodeBlock();
+  test('choosing a language keeps it by writing the block with fences, and the list opens on it next time', async () => {
+    const editor = await mountCodeBlock();
     await pointAtCodeBlock();
-    await userEvent.click(screen.getByRole('button', { name: /^Code block language:/ }));
-    await screen.findByRole('dialog', { name: 'Code block language' });
+    await userEvent.click(screen.getByRole('combobox', { name: /^Code block language:/ }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Filter languages' })).toHaveFocus(),
+    );
     await userEvent.keyboard('javascript');
     await userEvent.keyboard('{Enter}');
 
@@ -303,10 +305,43 @@ describe('CodeBlockView on an indented block', () => {
         '```javascript\nconsole.log(greeting);\n```',
       ),
     );
+
+    await vi.waitFor(() => expect(editor.isFocused).toBe(true));
+    await pointAtCodeBlock();
+    await userEvent.click(screen.getByRole('combobox', { name: /^Code block language:/ }));
+    await vi.waitFor(() => {
+      const current = screen.getByRole('option', { selected: true });
+      expect(current).toHaveTextContent('JavaScript');
+      expect(document.activeElement).toHaveAttribute('aria-activedescendant', current.id);
+    });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await vi.waitFor(() => expect(markdown.serialize(editor.getJSON())).toContain('```json\n'));
   });
 
+  test.each([
+    { block: 'an indented block', source: INDENTED_SOURCE },
+    { block: 'a js block', source: '```js\nconsole.log(greeting);\n```\n' },
+    { block: 'a text block', source: '```text\nconsole.log(greeting);\n```\n' },
+  ])(
+    'Enter with nothing typed in the language list leaves $block as written',
+    async ({ source }) => {
+      const editor = await mountCodeBlock(source);
+      await pointAtCodeBlock();
+      await userEvent.click(screen.getByRole('combobox', { name: /^Code block language:/ }));
+      await vi.waitFor(() => {
+        const current = screen.getByRole('option', { selected: true });
+        expect(document.activeElement).toHaveAttribute('aria-activedescendant', current.id);
+      });
+
+      await userEvent.keyboard('{Enter}');
+
+      await vi.waitFor(() => expect(editor.isFocused).toBe(true));
+      expect(markdown.serialize(editor.getJSON())).toBe(source);
+    },
+  );
+
   test('giving it a title keeps the title by writing the block with fences, and reading it back', async () => {
-    const editor = await mountIndentedCodeBlock();
+    const editor = await mountCodeBlock();
     await pointAtCodeBlock();
     await userEvent.click(screen.getByRole('button', { name: 'Code block settings' }));
     const settings = await screen.findByRole('dialog', { name: 'Code block settings' });

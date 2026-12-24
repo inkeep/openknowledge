@@ -4020,6 +4020,9 @@ msgstr "Effacer la mise en forme"
 msgid "Clear history search"
 msgstr "Effacer la recherche dans l’historique"
 
+msgid "Clear icon"
+msgstr "Effacer l'icône"
+
 msgid "Clear menu"
 msgstr "Effacer le menu"
 

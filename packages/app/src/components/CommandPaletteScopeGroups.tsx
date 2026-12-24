@@ -6,7 +6,7 @@ import type {
   PaletteSettingsEntry,
 } from '@/components/palette-brain-switch';
 import { UserText } from '@/components/UserText';
-import { CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
+import { CommandGroup, CommandItem, CommandNote } from '@/components/ui/command';
 
 const SETTINGS_ROWS_SHOWN = 8;
 
@@ -61,9 +61,9 @@ export function CommandPaletteBrainPickGroup({
   return (
     <CommandGroup heading={t`Brains`}>
       {ranked.length === 0 ? (
-        <CommandEmpty>
+        <CommandNote>
           <Trans>No brains match</Trans>
-        </CommandEmpty>
+        </CommandNote>
       ) : null}
       {ranked.map(({ row }) => (
         <CommandItem

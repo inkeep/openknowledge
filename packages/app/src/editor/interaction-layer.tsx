@@ -180,9 +180,10 @@ export function resolveClickTargetNodeId(
   return null;
 }
 
-function isLayerSpawnedDialogOpen(): boolean {
+function isLayerSpawnedDialogOpen(isPageShown: boolean): boolean {
   if (typeof document === 'undefined') return false;
-  return document.querySelector('[data-ok-layer-spawned]:not([data-closed])') !== null;
+  const open = '[data-ok-layer-spawned]:not([data-closed])';
+  return document.querySelector(isPageShown ? `${open}:not([data-ok-parked] *)` : open) !== null;
 }
 
 interface InteractionLayerRootProps {
@@ -289,7 +290,7 @@ export function createInteractionLayer(
     if (hoverCloseTimer !== null) return;
     hoverCloseTimer = setTimeout(() => {
       hoverCloseTimer = null;
-      if (isLayerSpawnedDialogOpen()) return;
+      if (isLayerSpawnedDialogOpen(editorDom?.checkVisibility() ?? true)) return;
       store.setActiveNode(null);
     }, HOVER_CLOSE_DELAY);
   };

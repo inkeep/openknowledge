@@ -14,6 +14,13 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/base-tooltip';
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxTrigger,
+} from '@/components/ui/combobox';
 import { ParkingActivity } from '@/lib/activity-park';
 
 afterEach(cleanup);
@@ -60,6 +67,30 @@ const rowOptions = (
     </DropdownMenuContent>
   </DropdownMenu>
 );
+
+const languagePicker = (
+  <Combobox items={['Bash']} open>
+    <ComboboxTrigger aria-label="Language" />
+    <ComboboxContent aria-label="Languages">
+      <ComboboxList>
+        {(name: string) => (
+          <ComboboxItem key={name} value={name}>
+            {name}
+          </ComboboxItem>
+        )}
+      </ComboboxList>
+    </ComboboxContent>
+  </Combobox>
+);
+
+test('a picker open in the shown document stops the title bar dragging, and one left in a hidden document does not', async () => {
+  const view = render(<Documents shown="first">{languagePicker}</Documents>);
+  await screen.findByRole('option', { name: 'Bash' });
+  expect(titleBarRegion()).toBe('no-drag');
+
+  view.rerender(<Documents shown="notes">{languagePicker}</Documents>);
+  expect(titleBarRegion()).toBe('drag');
+});
 
 test('a popover open in the shown document stops the title bar dragging, and one left in a hidden document does not', async () => {
   const view = render(<Documents shown="first">{formulaProperties}</Documents>);
