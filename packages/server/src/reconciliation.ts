@@ -1,4 +1,9 @@
-import { type LineEnding, spellLineEndings } from '@inkeep/openknowledge-core';
+import {
+  detectFmRegion,
+  type LineEnding,
+  spellLineEndings,
+} from '@inkeep/openknowledge-core/bridge';
+import type { Nodes, Root } from 'mdast';
 import { isSystemDoc, isTextOnlyDoc } from './cc1-broadcast.ts';
 import { getLogger } from './logger.ts';
 import { mdManager } from './md-manager.ts';
@@ -225,15 +230,21 @@ export function reconcile(input: ReconcileInput, options: ReconcileOptions = {})
     return { kind: 'refused', reason: 'too-large' };
   }
 
-  const merge = mergeBlocks(baseDoc, ourDoc, theirDoc, mergeOutputLineEnding(base, ours, theirs));
-
-  const verdict = verifyMergeOutput({
-    base,
-    ours,
-    theirs,
-    newContent: merge.newContent,
-    dedupSkipped: merge.dedupSkipped,
-  });
+  const mergeAndVerify = (firstJoinable: number) => {
+    const lineEnding = mergeOutputLineEnding(base, ours, theirs);
+    const merge = mergeBlocks(baseDoc, ourDoc, theirDoc, lineEnding, firstJoinable);
+    const { newContent, dedupSkipped, joined } = merge;
+    const input = { base, ours, theirs, newContent, dedupSkipped };
+    return { merge, verdict: verifyMergeOutput(input, joined) };
+  };
+  let { merge, verdict } = mergeAndVerify(splitMarkdownBlocks(detectFmRegion(base).fenced).length);
+  if (verdict.failure && merge.joined.length > 0) {
+    getLogger('reconcile').info(
+      { documentPath: input.documentPath, failure: verdict.failure },
+      `[reconcile] ${input.documentPath} joined blocks failed the merge check; merging without joins`,
+    );
+    ({ merge, verdict } = mergeAndVerify(baseDoc.blocks.length));
+  }
   if (verdict.failure) return { kind: 'refused', reason: 'check-failed', failure: verdict.failure };
   if (verdict.constructCheck !== 'ran') {
     reportConstructCheckSkipped(input.documentPath, verdict.constructCheck);
@@ -260,10 +271,17 @@ interface EmittedBlock {
   readonly separator: string | null;
 }
 
+interface JoinedBlock {
+  readonly ours: number;
+  readonly theirs: number;
+  readonly text: string;
+}
+
 interface BlockMerge {
   readonly newContent: string;
   readonly mergedBlocks: number;
   readonly kept: KeptBlockPair[];
+  readonly joined: readonly JoinedBlock[];
   readonly dedupSkipped: boolean;
 }
 
@@ -297,17 +315,83 @@ function firstInterBlockSeparator(docs: readonly BlockDocument[], fallback: stri
   return fallback;
 }
 
+function sharedLineEnding(texts: readonly string[]): LineEnding | null {
+  const conventions = new Set(texts.map(lineEndingConvention));
+  conventions.delete('none');
+  const [convention, ...others] = conventions;
+  return convention === undefined || others.length > 0 ? null : uniformLineEnding(convention);
+}
+
+function joinLines(
+  base: readonly string[],
+  ours: readonly string[],
+  theirs: readonly string[],
+): string[] | null {
+  const [steady, resized] = ours.length === base.length ? [ours, theirs] : [theirs, ours];
+  const known = new Set(base);
+  const moved = (line: string, i: number) => line !== base[i] && known.has(line);
+  if (steady.length !== base.length || steady.some(moved)) return null;
+  if (resized.length === base.length) {
+    const clash = (line: string, i: number) => new Set([line, steady[i], resized[i]]).size === 3;
+    if (resized.some(moved) || base.some(clash)) return null;
+    return base.map((line, i) => (steady[i] === line ? resized[i] : steady[i]));
+  }
+  const growth = resized.length - base.length;
+  const settled = (i: number, shift: number) => [base[i], steady[i]].includes(resized[i + shift]);
+  let start = 0;
+  while (start < Math.min(base.length, resized.length) && settled(start, 0)) start++;
+  let end = base.length;
+  while (end > start && end + growth > start && settled(end - 1, growth)) end--;
+  if (base.some((line, i) => i >= start - 1 && i <= end && steady[i] !== line)) return null;
+  const elsewhere = new Set([...base.slice(0, start), ...base.slice(end)]);
+  if (resized.slice(start, end + growth).some((line) => elsewhere.has(line))) return null;
+  return [...steady.slice(0, start), ...resized.slice(start, end + growth), ...steady.slice(end)];
+}
+
+function keepsLineCounts(
+  joined: readonly string[],
+  ours: readonly string[],
+  theirs: readonly string[],
+): boolean {
+  const copies = [joined, ours, theirs].map((lines) => Map.groupBy(lines, (line) => line));
+  return [...ours, ...theirs].every((line) => {
+    const [count, ...sides] = copies.map((lines) => lines.get(line)?.length ?? 0);
+    return count >= Math.min(...sides) && count <= Math.max(...sides);
+  });
+}
+
+function joinBlockEdits(
+  base: string,
+  ours: string,
+  theirs: string,
+  outputLineEnding: LineEnding | null,
+): string | null {
+  const lineEnding = outputLineEnding ?? sharedLineEnding([base, ours, theirs]);
+  if (lineEnding === null) return null;
+  const [baseLines, ourLines, theirLines] = [base, ours, theirs].map((text) =>
+    blockIdentity(text).split('\n'),
+  );
+  const lines = joinLines(baseLines, ourLines, theirLines);
+  if (!lines || !keepsLineCounts(lines, ourLines, theirLines)) return null;
+  const joined = lines.join('\n');
+  return keepsLineConstructs(joined, blockIdentity(ours), blockIdentity(theirs))
+    ? spellLineEndings(joined, lineEnding)
+    : null;
+}
+
 function mergeBlocks(
   base: BlockDocument,
   ours: BlockDocument,
   theirs: BlockDocument,
   outputLineEnding: LineEnding | null,
+  firstJoinable: number,
 ): BlockMerge {
   const ourEdits = computeEditOps(base.keys, ours.keys);
   const theirEdits = computeEditOps(base.keys, theirs.keys);
 
   const emitted: EmittedBlock[] = [];
   const kept: KeptBlockPair[] = [];
+  const joined: JoinedBlock[] = [];
   let dedupSkipped = false;
 
   for (let i = 0; i < base.blocks.length; i++) {
@@ -339,6 +423,26 @@ function mergeBlocks(
     } else {
       const ourKey = ourText === null ? null : blockIdentity(ourText);
       const theirKey = theirText === null ? null : blockIdentity(theirText);
+      if (
+        i >= firstJoinable &&
+        ourKey !== theirKey &&
+        ourOp.action === 'modify' &&
+        theirOp.action === 'modify' &&
+        isOnlyChangeHere(base.keys, ours.keys, i, ourOp.editIndex) &&
+        isOnlyChangeHere(base.keys, theirs.keys, i, theirOp.editIndex)
+      ) {
+        const text = joinBlockEdits(
+          base.blocks[i].text,
+          ours.blocks[ourOp.editIndex].text,
+          theirs.blocks[theirOp.editIndex].text,
+          outputLineEnding,
+        );
+        if (text !== null) {
+          anchored(text);
+          joined.push({ ours: ourOp.editIndex, theirs: theirOp.editIndex, text });
+          continue;
+        }
+      }
       if (ourText !== null) anchored(ourText);
       if (ourKey !== theirKey) {
         let landed: KeptBlockPair['landed'] = 'ours';
@@ -397,6 +501,7 @@ function mergeBlocks(
     newContent: outputLineEnding ? spellLineEndings(assembled, outputLineEnding) : assembled,
     mergedBlocks: emitted.length,
     kept,
+    joined,
     dedupSkipped,
   };
 }
@@ -494,6 +599,20 @@ function computeEditOps(baseKeys: readonly string[], editedKeys: readonly string
     if (!matchedEdit[ei]) trailingInserts.push(ei);
   }
   return { blockOps, trailingInserts };
+}
+
+function isOnlyChangeHere(
+  baseKeys: readonly string[],
+  editedKeys: readonly string[],
+  index: number,
+  editIndex: number,
+): boolean {
+  const once = (key: string) =>
+    [baseKeys, editedKeys].every((keys) => keys.indexOf(key) === keys.lastIndexOf(key));
+  const besideSameBlock = (step: number) =>
+    editedKeys[editIndex + step] === baseKeys[index + step] && once(baseKeys[index + step]);
+  const isMoved = editedKeys.includes(baseKeys[index]) || baseKeys.includes(editedKeys[editIndex]);
+  return !isMoved && besideSameBlock(-1) && besideSameBlock(1);
 }
 
 function longestCommonSubsequence(a: readonly string[], b: readonly string[]): [number, number][] {
@@ -673,13 +792,29 @@ function failed(failure: MergeCheckFailure): MergeVerdict {
   return { failure, constructCheck: 'ran' };
 }
 
-function verifyMergeOutput(input: MergeCheckInput): MergeVerdict {
+function withJoinedBlocks(
+  doc: BlockDocument,
+  joined: readonly JoinedBlock[],
+  side: MergeSide,
+): BlockDocument {
+  const textAt = new Map(joined.map((block) => [block[side], block.text]));
+  const blocks = doc.blocks.map((block, index) => ({
+    ...block,
+    text: textAt.get(index) ?? block.text,
+  }));
+  return { ...doc, blocks, keys: blocks.map((block) => blockIdentity(block.text)) };
+}
+
+function verifyMergeOutput(
+  input: MergeCheckInput,
+  joined: readonly JoinedBlock[] = [],
+): MergeVerdict {
   const outputLineEnding = mergeOutputLineEnding(input.base, input.ours, input.theirs);
   const expectBytes = (raw: string): string =>
     outputLineEnding ? spellLineEndings(raw, outputLineEnding) : raw;
   const base = readBlockDocument(input.base);
-  const ours = readBlockDocument(input.ours);
-  const theirs = readBlockDocument(input.theirs);
+  const ours = withJoinedBlocks(readBlockDocument(input.ours), joined, 'ours');
+  const theirs = withJoinedBlocks(readBlockDocument(input.theirs), joined, 'theirs');
   const output = readBlockDocument(input.newContent);
   const ourAlignment = alignToBase(base.keys, ours.keys);
   const theirAlignment = alignToBase(base.keys, theirs.keys);
@@ -775,13 +910,17 @@ interface ParsedDocument {
   readonly blockLines: readonly (readonly [number, number])[];
 }
 
-function parseDocument(md: string): ParsedDocument | null {
-  let root: ReturnType<typeof mdManager.parseToMdast>;
+function parseRoot(md: string): Root | null {
   try {
-    root = mdManager.parseToMdast(md);
+    return mdManager.parseToMdast(md);
   } catch {
     return null;
   }
+}
+
+function parseDocument(md: string): ParsedDocument | null {
+  const root = parseRoot(md);
+  if (!root) return null;
   const spans: RootSpan[] = [];
   for (const child of root.children) {
     if (!child.position) continue;
@@ -795,6 +934,50 @@ function parseDocument(md: string): ParsedDocument | null {
 }
 
 const LINE_ENDING_RE = /\r\n|\r|\n/g;
+
+interface LineConstructs {
+  readonly rootTypes: string;
+  readonly tableHeads: string;
+  readonly lines: ReadonlySet<string>;
+}
+
+function readLineConstructs(md: string): LineConstructs | null {
+  if (Buffer.byteLength(md) > MAX_CONSTRUCT_CHECK_BYTES) return null;
+  const root = parseRoot(md);
+  if (!root) return null;
+  const lines = md.split(LINE_ENDING_RE);
+  const paths = lines.map(() => '');
+  const tableHeads: string[] = [];
+  const visit = (node: Nodes): void => {
+    if (node.type !== 'root' && node.position) {
+      const first = node.position.start.line - 1;
+      if (node.type === 'table') tableHeads.push(...lines.slice(first, first + 2));
+      const construct = node.type === 'listItem' ? `item ${lines[first]}\n` : `${node.type} `;
+      for (let line = first; line < node.position.end.line; line++) paths[line] += construct;
+    }
+    if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'table') return;
+    if ('children' in node) for (const child of node.children) visit(child);
+  };
+  visit(root);
+  return {
+    rootTypes: root.children.map((child) => child.type).join(' '),
+    tableHeads: tableHeads.join('\n'),
+    lines: new Set(lines.map((line, index) => `${paths[index]}\n${line}`)),
+  };
+}
+
+function keepsLineConstructs(joined: string, ours: string, theirs: string): boolean {
+  const merged = readLineConstructs(joined);
+  const ourConstructs = readLineConstructs(ours);
+  const theirConstructs = readLineConstructs(theirs);
+  if (!merged || !ourConstructs || !theirConstructs) return false;
+  if (ourConstructs.tableHeads !== theirConstructs.tableHeads) return false;
+  if (![ourConstructs.rootTypes, theirConstructs.rootTypes].includes(merged.rootTypes))
+    return false;
+  return [...merged.lines].every(
+    (line) => ourConstructs.lines.has(line) || theirConstructs.lines.has(line),
+  );
+}
 
 function blockLineRanges(md: string): (readonly [number, number])[] {
   const lineStarts = [0];

@@ -1,4 +1,5 @@
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
+import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import { getMetrics } from './metrics';
 import {
@@ -474,6 +475,549 @@ describe('a block both sides changed keeps both versions, ours first', () => {
       side: 'theirs',
       sideBlockIndex: 1,
     });
+  });
+});
+
+describe('edits to different lines of one block', () => {
+  const rows = '| Item | Count |\n| --- | --- |\n| Pears | 1 |\n| Plums | 2 |';
+
+  test.each([
+    {
+      name: 'the first and last line of a nested quote',
+      base: '> ### Oven\n>\n> > ### Rack\n',
+      ours: '> ### Oven\n>\n> > ### Rack, middle\n',
+      theirs: '> ### Oven, hot\n>\n> > ### Rack\n',
+      merged: '> ### Oven, hot\n>\n> > ### Rack, middle\n',
+    },
+    {
+      name: 'two neighbouring table rows',
+      base: `Stock.\n\n${rows}\n\nEnd.\n`,
+      ours: `Stock.\n\n${rows.replace('| 1 |', '| 10 |')}\n\nEnd.\n`,
+      theirs: `Stock.\n\n${rows.replace('| 2 |', '| 20 |')}\n\nEnd.\n`,
+      merged: `Stock.\n\n${rows.replace('| 1 |', '| 10 |').replace('| 2 |', '| 20 |')}\n\nEnd.\n`,
+    },
+    {
+      name: 'a row edited here and a later row removed outside',
+      base: `${rows}\n| Figs | 3 |\n`,
+      ours: `${rows.replace('| 1 |', '| 10 |')}\n| Figs | 3 |\n`,
+      theirs: `${rows}\n`,
+      merged: `${rows.replace('| 1 |', '| 10 |')}\n`,
+    },
+    {
+      name: 'a task ticked here and a nested task added outside',
+      base: '- [ ] Wash\n- [ ] Peel\n  - [ ] Core\n- [ ] Bake\n',
+      ours: '- [x] Wash\n- [ ] Peel\n  - [ ] Core\n- [ ] Bake\n',
+      theirs: '- [ ] Wash\n- [ ] Peel\n  - [ ] Core\n  - [ ] Slice\n- [ ] Bake\n',
+      merged: '- [x] Wash\n- [ ] Peel\n  - [ ] Core\n  - [ ] Slice\n- [ ] Bake\n',
+    },
+    {
+      name: 'two lines of a code block with a blank line inside',
+      base: '```js\nheat();\n\nbake();\n```\n',
+      ours: '```js\nheat(180);\n\nbake();\n```\n',
+      theirs: '```js\nheat();\n\nbake(40);\n```\n',
+      merged: '```js\nheat(180);\n\nbake(40);\n```\n',
+    },
+    {
+      name: 'two lines of a paragraph in a CRLF file',
+      base: 'Wash.\r\nPeel.\r\nBake.\r\n',
+      ours: 'Wash well.\r\nPeel.\r\nBake.\r\n',
+      theirs: 'Wash.\r\nPeel.\r\nBake slowly.\r\n',
+      merged: 'Wash well.\r\nPeel.\r\nBake slowly.\r\n',
+    },
+    {
+      name: 'a line edited here in a file the outside edit converted to LF',
+      base: 'Wash.\r\nPeel.\r\nBake.\r\n',
+      ours: 'Wash well.\r\nPeel.\r\nBake.\r\n',
+      theirs: 'Wash.\nPeel.\nBake slowly.\n',
+      merged: 'Wash well.\nPeel.\nBake slowly.\n',
+    },
+    {
+      name: 'a row added here and an earlier row edited outside',
+      base: `${rows}\n`,
+      ours: `${rows}\n| Figs | 3 |\n`,
+      theirs: `${rows.replace('| 1 |', '| 10 |')}\n`,
+      merged: `${rows.replace('| 1 |', '| 10 |')}\n| Figs | 3 |\n`,
+    },
+    {
+      name: 'a row removed here and an earlier row edited outside',
+      base: `${rows}\n| Figs | 3 |\n`,
+      ours: `${rows}\n`,
+      theirs: `${rows.replace('| 1 |', '| 10 |')}\n| Figs | 3 |\n`,
+      merged: `${rows.replace('| 1 |', '| 10 |')}\n`,
+    },
+    {
+      name: 'a task ticked on both sides and another ticked outside',
+      base: '- [ ] Wash\n- [ ] Peel\n- [ ] Bake\n',
+      ours: '- [x] Wash\n- [ ] Peel\n- [ ] Bake\n',
+      theirs: '- [x] Wash\n- [ ] Peel\n- [x] Bake\n',
+      merged: '- [x] Wash\n- [ ] Peel\n- [x] Bake\n',
+    },
+    {
+      name: 'a task ticked on both sides, one ticked here and one added outside',
+      base: '- [ ] Wash\n- [ ] Peel\n- [ ] Core\n- [ ] Bake\n',
+      ours: '- [x] Wash\n- [x] Peel\n- [ ] Core\n- [ ] Bake\n',
+      theirs: '- [x] Wash\n- [ ] Peel\n- [ ] Core\n- [ ] Bake\n- [ ] Cool\n',
+      merged: '- [x] Wash\n- [x] Peel\n- [ ] Core\n- [ ] Bake\n- [ ] Cool\n',
+    },
+    {
+      name: 'a task ticked on both sides, one ticked outside and one added at the top here',
+      base: '- [ ] Wash\n- [ ] Peel\n- [ ] Core\n- [ ] Bake\n',
+      ours: '- [ ] Rinse\n- [ ] Wash\n- [ ] Peel\n- [ ] Core\n- [x] Bake\n',
+      theirs: '- [ ] Wash\n- [ ] Peel\n- [x] Core\n- [x] Bake\n',
+      merged: '- [ ] Rinse\n- [ ] Wash\n- [ ] Peel\n- [x] Core\n- [x] Bake\n',
+    },
+    {
+      name: 'two steps below the properties of a skill file',
+      base: '---\nname: baking\n---\n\n1. Wash\n2. Peel\n3. Bake\n',
+      ours: '---\nname: baking\n---\n\n1. Wash well\n2. Peel\n3. Bake\n',
+      theirs: '---\nname: baking\n---\n\n1. Wash\n2. Peel\n3. Bake slowly\n',
+      merged: '---\nname: baking\n---\n\n1. Wash well\n2. Peel\n3. Bake slowly\n',
+    },
+    {
+      name: 'two items of a list that a paragraph added outside moved down the page',
+      base: 'Top.\n\n- Wash\n- Peel\n- Bake\n',
+      ours: 'Top.\n\n- Wash well\n- Peel\n- Bake\n',
+      theirs: 'New.\n\nTop.\n\n- Wash\n- Peel\n- Bake slowly\n',
+      merged: 'New.\n\nTop.\n\n- Wash well\n- Peel\n- Bake slowly\n',
+    },
+  ])('land together in one block: $name', ({ base, ours, theirs, merged }) => {
+    expect(reconcile({ documentPath, base, ours, theirs })).toMatchObject({
+      kind: 'merged',
+      newContent: merged,
+    });
+  });
+
+  test.each([
+    {
+      name: 'both sides changed one of its lines',
+      base: 'Wash.\nPeel.\nBake.',
+      ours: 'Wash well.\nPeel here.\nBake.',
+      theirs: 'Wash.\nPeel there.\nBake.',
+    },
+    {
+      name: 'a line added outside would close the longer code block made here',
+      base: '```\nheat\nbake\n```',
+      ours: '~~~\nheat\nbake\n~~~',
+      theirs: '```\nheat\n~~~\nbake\n```',
+    },
+    {
+      name: 'both sides added a table row',
+      base: rows,
+      ours: `${rows}\n| Figs | 3 |`,
+      theirs: `${rows}\n| Dates | 4 |`,
+    },
+    {
+      name: 'both sides added the same item and one added another',
+      base: '- Wash',
+      ours: '- Wash\n- Peel',
+      theirs: '- Wash\n- Peel\n- Bake',
+    },
+    {
+      name: 'both sides added the same item and another came after it here',
+      base: '- Wash\n- Peel',
+      ours: '- Wash\n- Peel\n- Figs\n- Dates',
+      theirs: '- Wash\n- Peel\n- Figs',
+    },
+    {
+      name: 'an item was added under a parent deleted outside',
+      base: '- Veg\n  - Kale\n- Fruit\n  - Pear\n- Bread',
+      ours: '- Veg\n  - Kale\n- Fruit\n  - Pear\n  - Figs\n- Bread',
+      theirs: '- Veg\n  - Kale\n- Bread',
+    },
+    {
+      name: 'an item was added outside under a parent deleted here',
+      base: '- Wash\n- Peel\n- Bake',
+      ours: '- Wash\n- Bake',
+      theirs: '- Wash\n- Peel\n  - Thinly\n- Bake',
+    },
+    {
+      name: 'an item was added outside under a parent renamed here',
+      base: '- Veg\n  - Kale\n  - Leek\n- Fruit',
+      ours: '- Greens\n  - Kale\n  - Leek\n- Fruit',
+      theirs: '- Veg\n  - Kale\n  - Leek\n  - Peas\n- Fruit',
+    },
+    {
+      name: 'the columns were swapped here and a row was added outside',
+      base: rows,
+      ours: '| Count | Item |\n| --- | --- |\n| 1 | Pears |\n| 2 | Plums |',
+      theirs: `${rows}\n| Figs | 3 |`,
+    },
+    {
+      name: 'the table header changed here and a row was removed outside',
+      base: rows,
+      ours: rows.replace('Count', 'Boxes'),
+      theirs: rows.replace('\n| Plums | 2 |', ''),
+    },
+    {
+      name: 'a line was added outside right after one changed here',
+      base: '- Wash\n- Peel\n- Bake',
+      ours: '- Wash\n- Peel thinly\n- Bake',
+      theirs: '- Wash\n- Peel\n- Core\n- Bake',
+    },
+    {
+      name: 'a line was added outside right before one changed here',
+      base: '- Wash\n- Peel\n- Bake',
+      ours: '- Wash\n- Peel thinly\n- Bake',
+      theirs: '- Wash\n- Core\n- Peel\n- Bake',
+    },
+    {
+      name: 'the only copies left of a repeated line are different ones',
+      base: '- Wash\n- Peel\n- Core\n- Wash',
+      ours: '- Rinse\n- Peel\n- Core\n- Wash',
+      theirs: '- Wash\n- Peel\n- Core',
+    },
+    {
+      name: 'an item renamed here was also added outside',
+      base: '- Wash\n- Peel\n- Bake',
+      ours: '- Figs\n- Peel\n- Bake',
+      theirs: '- Wash\n- Peel\n- Bake\n- Figs',
+    },
+    {
+      name: 'the joined lines would make three lists of two',
+      base: '- Wash\n- Peel\n- Bake',
+      ours: '* Wash\n- Peel\n- Bake',
+      theirs: '- Wash\n- Peel\n* Bake',
+    },
+    {
+      name: 'each side deleted another item and both added the same one',
+      base: '- Wash\n- Peel\n- Bake',
+      ours: '- Peel\n- Bake\n- Serve',
+      theirs: '- Wash\n- Bake\n- Serve',
+    },
+    {
+      name: 'each side deleted another item, both added the same one and one fell away outside',
+      base: '- Wash\n- Peel\n- Bake\n- Cool\n- Serve',
+      ours: '- Peel\n- Bake\n- Rest\n- Cool\n- Serve',
+      theirs: '- Wash\n- Bake\n- Rest\n- Cool',
+    },
+    {
+      name: 'both sides renamed an item and the old name was added again outside',
+      base: '- Wash\n- Peel\n- Bake\n- Cool',
+      ours: '- Rinse\n- Peel\n- Bake\n- Cool',
+      theirs: '- Rinse\n- Peel\n- Wash\n- Bake\n- Cool',
+    },
+    {
+      name: 'two functions with the same line changed places outside and that line changed here',
+      base: '```\nwash {\n  wait 1\n}\npeel {\n  wait 1\n}\n```',
+      ours: '```\nwash {\n  wait 9\n}\npeel {\n  wait 1\n}\n```',
+      theirs: '```\npeel {\n  wait 1\n}\nwash {\n  wait 1\n}\n```',
+    },
+    {
+      name: 'two functions changed places outside, one with a new line, and the last line changed here',
+      base: '```\nwash:\n  rest\n  wait 1\npeel:\n  rest\n  wait 1\n```',
+      ours: '```\nwash:\n  rest\n  wait 1\npeel:\n  rest\n  wait 9\n```',
+      theirs: '```\npeel:\n  core\n  rest\n  wait 1\nwash:\n  rest\n  wait 1\n```',
+    },
+    {
+      name: 'its line endings are mixed',
+      base: 'Wash.\r\nPeel.\nBake.',
+      ours: 'Wash well.\r\nPeel.\nBake.',
+      theirs: 'Wash.\r\nPeel.\nBake slowly.',
+    },
+  ])('keep both versions of the block when $name', ({ base, ours, theirs }) => {
+    expect(
+      reconcile({
+        documentPath,
+        base: `Top.\n\n${base}\n`,
+        ours: `Top.\n\n${ours}\n`,
+        theirs: `Top.\n\n${theirs}\n`,
+      }),
+    ).toMatchObject({
+      kind: 'both-kept',
+      newContent: `Top.\n\n${ours}\n\n${theirs}\n`,
+      kept: [{ ours, theirs, landed: 'both' }],
+    });
+  });
+
+  test.each([
+    {
+      name: 'the block was deleted here and the next one changed',
+      base: '- Apples\n\n- Bread\n',
+      ours: '- Bread rye\n',
+      theirs: '- Apples\n  - green\n\n- Bread\n',
+      expected: '- Bread rye\n\n- Apples\n  - green\n',
+    },
+    {
+      name: 'the block was deleted here and the next one, which shares a line, changed',
+      base: '- Wash\n- Apples\n\n- Wash\n- Bread\n',
+      ours: '- Wash\n- Bread rye\n',
+      theirs: '- Wash well\n- Apples\n\n- Wash\n- Bread\n',
+      expected: '- Wash\n- Bread rye\n\n- Wash well\n- Apples\n',
+    },
+    {
+      name: 'a block that shares a line was added here before the changed one',
+      base: '- Wash\n- Bread\n',
+      ours: '- Wash\n- Apples\n\n- Wash\n- Bread rye\n',
+      theirs: '- Wash well\n- Bread\n',
+      expected: '- Wash\n- Apples\n\n- Wash well\n- Bread\n\n- Wash\n- Bread rye\n',
+    },
+    {
+      name: 'a block that shares a line was added here before an unchanged one',
+      base: '- Wash\n- Bread\n\nEnd.\n',
+      ours: '- Wash\n- Apples\n\n- Wash\n- Bread rye\n\nEnd.\n',
+      theirs: '- Wash well\n- Bread\n\nEnd.\n',
+      expected: '- Wash\n- Apples\n\n- Wash well\n- Bread\n\n- Wash\n- Bread rye\n\nEnd.\n',
+    },
+    {
+      name: 'the block was deleted outside, the next one changed and another added',
+      base: '- Wash\n- Apples\n\n- Wash\n- Bread\n',
+      ours: '- Wash well\n- Apples\n\n- Wash\n- Bread\n',
+      theirs: '- Wash\n- Bread rye\n\nNew para\n',
+      expected: '- Wash well\n- Apples\n\n- Wash\n- Bread rye\n\nNew para\n',
+    },
+    {
+      name: 'the block was deleted here, the next one changed and another added',
+      base: '- Wash\n- Apples\n\n- Wash\n- Bread\n',
+      ours: '- Wash\n- Bread rye\n\nNew para\n',
+      theirs: '- Wash well\n- Apples\n\n- Wash\n- Bread\n',
+      expected: '- Wash\n- Bread rye\n\n- Wash well\n- Apples\n\nNew para\n',
+    },
+    {
+      name: 'the block before it was deleted outside and another added after it',
+      base: '- Wash\n- Apples\n\n- Wash\n- Bread\n',
+      ours: '- Wash\n- Apples\n\n- Wash well\n- Bread\n',
+      theirs: '- Wash\n- Bread rye\n\n- Wash\n- Cocoa\n',
+      expected: '- Wash\n- Bread rye\n\n- Wash well\n- Bread\n\n- Wash\n- Cocoa\n',
+    },
+    {
+      name: 'each side deleted one of two dividers, outside with the block before it',
+      base: '- Wash\n- Apples\n\n***\n\n- Wash\n- Bread\n\n***\n\nEnd.\n',
+      ours: '- Wash well\n- Apples\n\n***\n\n- Wash\n- Bread\n\nEnd.\n',
+      theirs: '- Wash\n- Bread rye\n\n***\n\nThe end.\n',
+      expected: '- Wash well\n- Apples\n\n- Wash\n- Bread rye\n\n***\n\nThe end.\n',
+    },
+    {
+      name: 'the blocks around it were repeated outside around another list',
+      base: 'Buy:\n\n- Wash\n- Apples\n\nEnd.\n',
+      ours: 'Buy:\n\n- Wash well\n- Apples\n\nEnd.\n',
+      theirs: 'Buy:\n\n- Wash\n- Pears\n\nEnd.\n\nBuy:\n\n- Wash\n- Bread\n\nEnd.\n',
+      expected:
+        'Buy:\n\n- Wash\n- Pears\n\nEnd.\n\nBuy:\n\n- Wash well\n- Apples\n\n- Wash\n- Bread\n\nEnd.\n',
+    },
+    {
+      name: 'the block before it was repeated outside before another list',
+      base: '***\n\n- Wash\n- Apples\n\nEnd.\n',
+      ours: '***\n\n- Wash well\n- Apples\n\nEnd.\n',
+      theirs: '***\n\n- Wash\n- Pears\n\n***\n\n- Wash\n- Bread\n\nEnd.\n',
+      expected:
+        '***\n\n- Wash\n- Pears\n\n***\n\n- Wash well\n- Apples\n\n- Wash\n- Bread\n\nEnd.\n',
+    },
+    {
+      name: 'two lists changed places outside',
+      base: 'Monday\n\n- [ ] Wash\n- [ ] Peel\n- [ ] Apples\n\nTuesday\n\nMarket.\n\n- [x] Wash\n- [ ] Peel\n- [ ] Bread\n\nEnd.\n',
+      ours: 'Monday\n\n- [x] Wash\n- [x] Peel\n- [ ] Apples\n\nTuesday\n\nMarket.\n\n- [x] Wash\n- [ ] Peel\n- [ ] Bread\n\nEnd.\n',
+      theirs:
+        'Monday\n\n- [x] Wash\n- [ ] Peel\n- [ ] Bread\n\nTuesday\n\nMarket.\n\n- [ ] Wash\n- [ ] Peel\n- [ ] Apples\n\nEnd.\n',
+      expected:
+        'Monday\n\n- [x] Wash\n- [x] Peel\n- [ ] Apples\n\n- [x] Wash\n- [ ] Peel\n- [ ] Bread\n\nTuesday\n\nMarket.\n\n- [ ] Wash\n- [ ] Peel\n- [ ] Apples\n\nEnd.\n',
+    },
+    {
+      name: 'two lists changed places outside and the one moved away was edited there',
+      base: 'Monday\n\n- Wash\n- Apples\n\nTuesday\n\n- Wash\n- Bread\n\nEnd.\n',
+      ours: 'Monday\n\n- Wash well\n- Apples\n\nTuesday\n\n- Wash\n- Bread\n\nEnd.\n',
+      theirs: 'Monday\n\n- Wash\n- Bread\n\nTuesday\n\n- Wash\n- Pears\n\nEnd.\n',
+      expected:
+        'Monday\n\n- Wash well\n- Apples\n\n- Wash\n- Bread\n\nTuesday\n\n- Wash\n- Pears\n\nEnd.\n',
+    },
+    {
+      name: 'the block moved down outside and a new list took its place',
+      base: 'Monday\n\n- Wash\n- Apples\n\nTuesday\n\nMarket.\n\nEnd.\n',
+      ours: 'Monday\n\n- Wash well\n- Apples\n\nTuesday\n\nMarket.\n\nEnd.\n',
+      theirs: 'Monday\n\n- Wash\n- Bread\n\nTuesday\n\nMarket.\n\n- Wash\n- Apples\n\nEnd.\n',
+      expected:
+        'Monday\n\n- Wash well\n- Apples\n\n- Wash\n- Bread\n\nTuesday\n\nMarket.\n\n- Wash\n- Apples\n\nEnd.\n',
+    },
+    {
+      name: 'the block was split in three here',
+      base: '- a\n- b\n- c\n',
+      ours: '- a\n\nb\n\n- c\n',
+      theirs: '- a\n- b\n- c\n- d\n',
+      expected: '- a\n\n- a\n- b\n- c\n- d\n\nb\n\n- c\n',
+    },
+    {
+      name: 'the joined block would read like an untouched one',
+      base: '- [x] Wash\n- [x] Peel\n\nAgain.\n\n- [ ] Wash\n- [ ] Peel\n\nEnd.\n',
+      ours: '- [x] Wash\n- [x] Peel\n\nAgain.\n\n- [x] Wash\n- [ ] Peel\n\nEnd.\n',
+      theirs: 'Again.\n\n- [ ] Wash\n- [x] Peel\n\nEnd.\n',
+      expected: 'Again.\n\n- [x] Wash\n- [ ] Peel\n\n- [ ] Wash\n- [x] Peel\n\nEnd.\n',
+    },
+  ])('keep both versions when $name', ({ base, ours, theirs, expected }) => {
+    expect(reconcile({ documentPath, base, ours, theirs })).toMatchObject({
+      kind: 'both-kept',
+      newContent: expected,
+    });
+  });
+
+  test('lines that would make three lists of two are not joined on a page too large to parse', () => {
+    const padding = 'word '.repeat(Math.ceil((MAX_CONSTRUCT_CHECK_BYTES + 1024) / 5));
+    const page = (list: string) => `${padding}\n\n${list}\n`;
+    expect(
+      reconcile({
+        documentPath,
+        base: page('- Wash\n- Peel\n- Bake'),
+        ours: page('* Wash\n- Peel\n- Bake'),
+        theirs: page('- Wash\n- Peel\n* Bake'),
+      }),
+    ).toMatchObject({
+      kind: 'both-kept',
+      newContent: page('* Wash\n- Peel\n- Bake\n\n- Wash\n- Peel\n* Bake'),
+    });
+  });
+
+  test.each([
+    {
+      name: 'on different lines',
+      ours: ['name: baking', 'name: bread'],
+      theirs: ['Bakes', 'Bakes bread'],
+    },
+    {
+      name: 'on different lines after a blank line',
+      ours: ['tools: Read', 'tools: Bash'],
+      theirs: ['license: MIT', 'license: ISC'],
+    },
+    {
+      name: 'by adding the same property',
+      ours: ['baking\n', 'baking\nmodel: small\n'],
+      theirs: ['baking\n', 'baking\nmodel: large\n'],
+    },
+  ])('properties both sides changed $name are not joined', ({ ours, theirs }) => {
+    const base =
+      '---\nname: baking\ndescription: |\n  Bakes\n\n  Slowly\ntools: Read\nlicense: MIT\n---\n\nSteps.\n';
+    expect(
+      reconcile({
+        documentPath,
+        base,
+        ours: base.replace(ours[0], ours[1]),
+        theirs: base.replace(theirs[0], theirs[1]),
+      }),
+    ).toMatchObject({ kind: 'both-kept' });
+  });
+
+  const LINES = {
+    quote: (n: number, depth: number) => `${'> '.repeat(depth + 1)}step ${n}`,
+    list: (n: number, depth: number) => `${'  '.repeat(depth)}- step ${n}`,
+    table: (n: number) => `| step ${n} | ${n} |`,
+    code: (n: number, depth: number) => `${'  '.repeat(depth)}step(${n});`,
+    paragraph: (n: number) => `step ${n},`,
+  } as const;
+  const WRAP: Record<keyof typeof LINES, readonly [string[], string[]]> = {
+    quote: [[], []],
+    list: [[], []],
+    table: [['| Step | No |', '| --- | --- |'], []],
+    code: [['```js'], ['```']],
+    paragraph: [[], []],
+  };
+  const edits = (size: number) =>
+    fc.uniqueArray(
+      fc.record({
+        at: fc.nat(size - 1),
+        kind: fc.constantFrom('change', 'insert', 'delete'),
+        depth: fc.nat(1),
+        shared: fc.boolean(),
+      }),
+      { minLength: 1, maxLength: 3, selector: ({ at }) => at },
+    );
+  const scenario = fc
+    .record({
+      type: fc.constantFrom('quote', 'list', 'table', 'code', 'paragraph'),
+      depths: fc.array(fc.nat(1), { minLength: 2, maxLength: 5 }),
+    })
+    .chain(({ type, depths }) =>
+      fc.record({
+        type: fc.constant(type),
+        depths: fc.constant(depths),
+        ours: edits(depths.length),
+        theirs: edits(depths.length),
+      }),
+    );
+  type Scenario = typeof scenario extends fc.Arbitrary<infer S> ? S : never;
+
+  function sidesOf({ type, depths, ours, theirs }: Scenario) {
+    const line = LINES[type];
+    const [open, close] = WRAP[type];
+    const baseLines = depths.map((depth, n) => line(n, n === 0 ? 0 : depth));
+    const documentOf = (lines: readonly string[]) =>
+      `# Top\n\n${[...open, ...lines, ...close].join('\n')}\n\nEnd.\n`;
+    const edited = (side: Scenario['ours'], first: number) => {
+      const slots = baseLines.map((text) => [text]);
+      side.forEach(({ at, kind, depth, shared }, index) => {
+        const fresh = shared ? line(300 + at, 0) : line(first + index, depth);
+        if (kind === 'insert') slots[at].push(fresh);
+        else slots[at].splice(0, 1, ...(kind === 'change' ? [fresh] : []));
+      });
+      return slots.flat();
+    };
+    return {
+      base: documentOf(baseLines),
+      ours: documentOf(edited(ours, 100)),
+      theirs: documentOf(edited(theirs, 200)),
+    };
+  }
+
+  const contentLines = (md: string): string[] => md.split('\n').filter((line) => line !== '');
+  const linesUnderParents = (md: string): string[] => {
+    let parent = '';
+    return contentLines(md).map((line) => {
+      if (!line.startsWith(' ')) parent = line;
+      return `${parent} > ${line}`;
+    });
+  };
+
+  test('any two edits keep every line owed, and a joined line stays single and under its parent', () => {
+    let joined = 0;
+    fc.assert(
+      fc.property(scenario, (generated) => {
+        const { base, ours, theirs } = sidesOf(generated);
+        fc.pre(ours !== base && theirs !== base && ours !== theirs);
+        const outcome = reconcile({ documentPath, base, ours, theirs });
+        if (outcome.kind !== 'merged' && outcome.kind !== 'both-kept')
+          throw new Error(`unexpected ${outcome.kind}`);
+        const { newContent } = outcome;
+        const baseLines = contentLines(base);
+        const ourLines = contentLines(ours);
+        const theirLines = contentLines(theirs);
+        const result = contentLines(newContent);
+        const ourAdded = ourLines.filter((line) => !baseLines.includes(line));
+        const theirAdded = theirLines.filter((line) => !baseLines.includes(line));
+        const owed = [
+          ...ourAdded,
+          ...theirAdded,
+          ...baseLines.filter((line) => ourLines.includes(line) && theirLines.includes(line)),
+        ];
+        expect(result).toEqual(expect.arrayContaining(owed));
+        if (outcome.kind === 'merged') {
+          if (ourAdded.length > 0 && theirAdded.length > 0) joined++;
+          expect([...result].sort()).toEqual([...new Set(owed)].sort());
+          expect(rootTypes(newContent)).toEqual(rootTypes(base));
+          if (generated.type === 'list') {
+            const sides = [...linesUnderParents(ours), ...linesUnderParents(theirs)];
+            expect(sides).toEqual(expect.arrayContaining(linesUnderParents(newContent)));
+          }
+        }
+        if (newContent !== theirs) {
+          expect(
+            reconcile({ documentPath, base: theirs, ours: newContent, theirs: newContent }),
+          ).toMatchObject({ kind: 'merged', newContent });
+        }
+      }),
+      { numRuns: 300, seed: 3 },
+    );
+    expect(joined).toBeGreaterThan(0);
+  });
+
+  test('repeated rounds of edits to different rows never add a second table', () => {
+    let saved = `${rows}\n`;
+    for (let round = 1; round <= 6; round++) {
+      const outcome = reconcile({
+        documentPath,
+        base: saved,
+        ours: saved.replace(/\| Pears \| \d+ \|/, `| Pears | ${round}0 |`),
+        theirs: saved.replace(/\| Plums \| \d+ \|/, `| Plums | ${round}5 |`),
+      });
+      if (outcome.kind !== 'merged') throw new Error(`expected merged, got ${outcome.kind}`);
+      saved = outcome.newContent;
+    }
+    expect(saved).toBe(`${rows.replace('| 1 |', '| 60 |').replace('| 2 |', '| 65 |')}\n`);
   });
 });
 
