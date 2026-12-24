@@ -2,7 +2,7 @@ import './browser-lazy-preload';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
 import 'katex/dist/katex.min.css';
-import '@/globals.css';
+import './browser-setup.css';
 import '@/lib/i18n';
 import './browser-storage-lifecycle';
 import './browser-network-check';
