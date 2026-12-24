@@ -5,6 +5,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
+import { dragPointer } from '../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import type { CommentsResult } from './v1-client';
 
@@ -34,7 +35,7 @@ vi.mock('./v1-client', async (importOriginal) => ({
   listCommentThreads: fixture.listThreads,
 }));
 
-import { emitOpenThread } from './thread-bus';
+import { emitOpenThread, getOpenThread } from './thread-bus';
 import { V1CommentsPanel } from './V1CommentsPanel';
 import { V1CommentAnchorLayer } from './v1-anchor-decorations';
 import { refreshCommentThreads } from './v1-store';
@@ -132,6 +133,69 @@ function highlightStyle(editor: Editor, threadId: string): string {
 function card(threadId: string): HTMLElement {
   return screen.getByTestId(`comment-thread-${threadId}`);
 }
+
+function lettersBox(element: HTMLElement, start: number, count: number): DOMRect {
+  const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+  if (text === null) throw new Error('the highlight holds no text');
+  const range = document.createRange();
+  range.setStart(text, start);
+  range.setEnd(text, start + count);
+  return range.getBoundingClientRect();
+}
+
+function selectedText(editor: Editor): string {
+  const { from, to } = editor.state.selection;
+  return editor.state.doc.textBetween(from, to);
+}
+
+async function letterPInPassage() {
+  const editor = await mountDocument();
+  const passage = highlight(editor, 'alpha');
+  if (passage === null) throw new Error('no highlight for alpha');
+  const box = lettersBox(passage, 2, 1);
+  const middle = box.left + box.width / 2;
+  const at = (clientX: number) => ({ clientX, clientY: box.top + box.height / 2 });
+  return { editor, passage, middle, at };
+}
+
+test('a click that slips 2 px over the middle of a letter still opens the comment', async () => {
+  const { editor, middle, at } = await letterPInPassage();
+
+  await dragPointer(at(middle - 1), at(middle + 1));
+
+  await waitFor(() => expect(getOpenThread()).toBe('alpha'));
+  expect(selectedText(editor)).toBe('');
+});
+
+test('dragging 3 px over the middle of a letter selects it and opens nothing', async () => {
+  const { editor, middle, at } = await letterPInPassage();
+
+  await dragPointer(at(middle - 1.5), at(middle + 1.5));
+
+  await waitFor(() => expect(selectedText(editor)).toBe('p'));
+  expect(getOpenThread()).toBeNull();
+});
+
+test('dragging over several letters selects them and opens nothing', async () => {
+  const { editor, passage, at } = await letterPInPassage();
+  const letters = lettersBox(passage, 2, 5);
+
+  await dragPointer(at(letters.left + 0.5), at(letters.right - 0.5));
+
+  await waitFor(() => expect(selectedText(editor)).toBe('pha p'));
+  expect(getOpenThread()).toBeNull();
+});
+
+test('dragging out and back to the press selects nothing and opens nothing', async () => {
+  const { editor, passage, middle, at } = await letterPInPassage();
+  const letters = lettersBox(passage, 2, 5);
+
+  await dragPointer(at(middle - 1), at(letters.right - 0.5), at(middle - 2));
+
+  await waitFor(() => expect(editor.state.selection.head).toBe(3));
+  expect(selectedText(editor)).toBe('');
+  expect(getOpenThread()).toBeNull();
+});
 
 test('deleting the thread under the pointer gives the open thread its highlight back', async () => {
   const editor = await mountDocument();

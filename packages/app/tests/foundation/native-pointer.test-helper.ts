@@ -30,3 +30,39 @@ export async function clickWithPointer(target: Element, offset?: Offset): Promis
   await cdp().send('Input.dispatchMouseEvent', { type: 'mousePressed', ...left, buttons: 1 });
   await cdp().send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...left, buttons: 0 });
 }
+
+interface ViewportPoint {
+  readonly clientX: number;
+  readonly clientY: number;
+}
+
+export async function dragPointer(
+  press: ViewportPoint,
+  ...moves: readonly [ViewportPoint, ...ViewportPoint[]]
+): Promise<void> {
+  const left = { button: 'left', clickCount: 1 } as const;
+  const start = browserPoint(press.clientX, press.clientY);
+  await cdp().send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...start });
+  await cdp().send('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    ...start,
+    ...left,
+    buttons: 1,
+  });
+  let end = start;
+  for (const move of moves) {
+    end = browserPoint(move.clientX, move.clientY);
+    await cdp().send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      ...end,
+      ...left,
+      buttons: 1,
+    });
+  }
+  await cdp().send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    ...end,
+    ...left,
+    buttons: 0,
+  });
+}
