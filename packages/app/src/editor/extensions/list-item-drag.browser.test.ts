@@ -6,6 +6,9 @@ import { EditorState, TextSelection } from '@tiptap/pm/state';
 import { dropPoint } from '@tiptap/pm/transform';
 import { EditorView } from '@tiptap/pm/view';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
+import { imageRequestsDuring } from '../../../tests/foundation/image-requests.test-helper';
+import { mountClipboardEditor } from '../clipboard/clipboard-editor.test-helper';
 import { createClipboardHtmlSerializer } from '../clipboard/serialize.ts';
 import { createListItemDragController } from './list-item-drag';
 
@@ -14,7 +17,7 @@ const markdown = new MarkdownManager({ extensions: sharedExtensions });
 const disposers: (() => void)[] = [];
 
 function setup(text: string) {
-  const controller = createListItemDragController();
+  const controller = createListItemDragController(() => null);
   const mount = document.createElement('div');
   document.body.appendChild(mount);
   const view = new EditorView(mount, {
@@ -77,6 +80,25 @@ afterEach(() => {
 });
 
 describe('list item dragging', () => {
+  test('dragging an item by its handle asks only for the shown address of its image and exports the written one', async () => {
+    const written = './assets/dragged.svg';
+    const shown = '/journal/assets/dragged.svg';
+    const dataTransfer = new DataTransfer();
+
+    const requested = await imageRequestsDuring({ written, shown }, async () => {
+      await mountClipboardEditor(`- Alpha ![Plan](${written})\n`, 'journal/today');
+      const image = page.getByRole('img', { name: 'Plan' });
+      await expect.element(image).toHaveProperty('naturalWidth', 8);
+      await image.hover();
+      const grip = page.getByRole('button', { name: 'Select list item' });
+      await expect.element(grip).toBeVisible();
+      grip.element().dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }));
+    });
+
+    expect(requested).toEqual([shown]);
+    expect(dataTransfer.getData('text/html')).toContain(`src="${written}"`);
+  });
+
   test('exports whole selected items with slice boundaries for a different editor', () => {
     const source = setup('- Alpha\n- Bravo %%private note%%\n- Charlie\n- Delta\n');
     const destination = setup('Before\n\nAfter\n');

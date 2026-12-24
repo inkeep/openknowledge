@@ -4,6 +4,7 @@ import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import { useState } from 'react';
 import { expect, onTestFinished } from 'vitest';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
+import { setEditorPath } from '../extensions/doc-context';
 import { sharedExtensions } from '../extensions/shared';
 import { createEditorClipboard } from './editor-clipboard';
 
@@ -11,9 +12,11 @@ export const markdown = new MarkdownManager({ extensions: coreExtensions });
 
 function ClipboardEditor({
   source,
+  documentPath,
   onReady,
 }: {
   source: string;
+  documentPath: string | null;
   onReady: (editor: Editor) => void;
 }) {
   const [clipboard] = useState(() => createEditorClipboard({}));
@@ -22,6 +25,7 @@ function ClipboardEditor({
     immediatelyRender: true,
     content: markdown.parse(source),
     editorProps: clipboard.editorProps,
+    onBeforeCreate: ({ editor }) => setEditorPath(editor, documentPath),
     onCreate: ({ editor }) => {
       clipboard.attach(editor.view);
       onReady(editor);
@@ -30,11 +34,12 @@ function ClipboardEditor({
   return <EditorContent editor={editor} />;
 }
 
-export async function mountClipboardEditor(source: string) {
+export async function mountClipboardEditor(source: string, documentPath: string | null = null) {
   let mounted: Editor | undefined;
   const render = renderWithPersonalSettings(
     <ClipboardEditor
       source={source}
+      documentPath={documentPath}
       onReady={(editor) => {
         mounted = editor;
       }}

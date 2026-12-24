@@ -152,6 +152,7 @@ import {
 import { retiredProviderPromise } from './sync-promise';
 import { TableCellHandles } from './table-controls/TableCellHandles';
 import { attachTypingBurstDetector } from './typing-burst-detector';
+import { replaceNodeViewsWithPlaceholders } from './utils/draw-placeholders';
 import { editorVisibleBand } from './utils/editor-visible-region';
 import { getEditorView } from './utils/get-editor-view';
 import { walkCurrencyExtension } from './walk-currency-extension';
@@ -253,9 +254,8 @@ function repairDetachedEditorContent(editor: Editor, portalTarget: HTMLElement):
   if (editorWithContent.contentComponent == null) return false;
 
   try {
-    view.setProps({ nodeViews: {} });
+    replaceNodeViewsWithPlaceholders(editorWithContent);
   } catch {}
-  editorWithContent.contentComponent = null;
   editorWithContent.isEditorContentInitialized = false;
   return true;
 }

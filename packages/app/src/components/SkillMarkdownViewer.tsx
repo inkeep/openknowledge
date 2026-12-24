@@ -1,8 +1,10 @@
 import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
-import { EditorContent, useEditor } from '@tiptap/react';
+import { useEditor } from '@tiptap/react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ReadonlyPropertyPanel } from '@/components/ReadonlyPropertyPanel';
+import { EditorContent } from '@/editor/EditorContent';
+import { setEditorPath } from '@/editor/extensions/doc-context';
 import type { InternalLink } from '@/editor/extensions/internal-link';
 import { sharedExtensions } from '@/editor/extensions/shared.ts';
 import { SkillPathLinks } from '@/editor/extensions/skill-path-links';
@@ -43,6 +45,7 @@ export function SkillMarkdownViewer({
       extensions,
       editable: false,
       content: getEditorContentMarkdownManager().parseWithFallback(body),
+      onBeforeCreate: ({ editor }) => setEditorPath(editor, linkBasePath ?? null),
       editorProps: {
         attributes: {
           class: 'pt-4',

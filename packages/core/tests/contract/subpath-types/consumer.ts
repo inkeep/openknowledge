@@ -495,7 +495,10 @@ export type {
 } from '@inkeep/openknowledge-core/markdown/raw-html';
 export type { normalizeReferenceLabel } from '@inkeep/openknowledge-core/markdown/reference-label';
 export type { isRepresentationAttribute } from '@inkeep/openknowledge-core/markdown/representation-attributes';
-export type { normalizeDocRelativeAssetUrl } from '@inkeep/openknowledge-core/markdown/resolve-image-url';
+export type {
+  climbsAboveTopFolder,
+  normalizeDocRelativeAssetUrl,
+} from '@inkeep/openknowledge-core/markdown/resolve-image-url';
 export type {
   isRelativeUrl,
   isSafeUrl,

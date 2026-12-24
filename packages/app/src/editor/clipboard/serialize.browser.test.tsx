@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/react';
 import { describe, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { imageRequestsDuring } from '../../../tests/foundation/image-requests.test-helper';
 import { textPosition } from '../editor-rig.test-helper';
 import {
   dispatchClipboardEvent,
@@ -912,4 +913,26 @@ five
     expect(page.querySelectorAll('a')).toHaveLength(0);
     expect(page.textContent).toBe('See the plan today.');
   });
+});
+
+test('pasting a copied sentence as plain text asks for its image only by the shown address', async () => {
+  const written = './assets/pasted.svg';
+  const shown = '/journal/assets/pasted.svg';
+
+  const requested = await imageRequestsDuring({ written, shown }, async () => {
+    const editor = await mountClipboardEditor(
+      `Before ![Plan](${written}) after.\n`,
+      'journal/today',
+    );
+    const image = page.getByRole('img', { name: 'Plan' });
+    await expect.element(image).toHaveProperty('naturalWidth', 8);
+    expect(editor.commands.selectAll()).toBe(true);
+    const copied = performClipboardAction(editor, 'copy');
+    await userEvent.keyboard('{Shift>}');
+    pasteClipboard(editor, copied, 'after.');
+    await userEvent.keyboard('{/Shift}');
+    expect(editor.getText()).toContain('Before  after.');
+  });
+
+  expect(requested).toEqual([shown]);
 });

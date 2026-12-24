@@ -73,7 +73,7 @@ export function WarmContentFallback({ html, isActive }: { html: string; isActive
         <div aria-hidden="true">
           <div
             className="tiptap ProseMirror tiptap-editor-portal-content"
-            // oxlint-disable-next-line react/no-danger -- editor.getHTML() routes through DOMSerializer.serializeFragment — attribute values via setAttribute(), text via createTextNode(); both escape correctly
+            // oxlint-disable-next-line react/no-danger -- pageHtml() routes through DOMSerializer.serializeFragment — attribute values via setAttribute(), text via createTextNode(); both escape correctly
             dangerouslySetInnerHTML={{ __html: html }}
           />
         </div>

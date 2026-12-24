@@ -39,6 +39,7 @@ import {
   rememberDocScrollState,
   scrollSuppressionHolder,
 } from './scroll-restore-coordination';
+import { pageHtml } from './utils/page-serializer';
 
 export function readEditorUndoManager(editor: Editor): { restore?: unknown } | null {
   try {
@@ -275,7 +276,7 @@ export function captureRenameSnapshots(renamed: readonly RenamedDocMapping[]): v
           continue;
         }
         storeRenameSnapshot(renamedDoc.toPath, {
-          html: cachedEntry.editor.getHTML(),
+          html: pageHtml(cachedEntry.editor, renamedDoc.fromPath),
           scrollTop: readActiveScrollTop(),
           selection: captureSelection(cachedEntry.editor),
         });

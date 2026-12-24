@@ -14,7 +14,7 @@ const disposers: (() => void)[] = [];
 
 function setup(input: string) {
   const docs = [new Y.Doc(), new Y.Doc()];
-  const controller = createListItemDragController();
+  const controller = createListItemDragController(() => null);
   const editors = docs.map((doc, index) => {
     const element = document.createElement('div');
     document.body.appendChild(element);

@@ -2,10 +2,11 @@ import { EditorView } from '@codemirror/view';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { enterBrain } from '@/lib/brain-scope';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
 import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
+import { imageRequestsDuring } from '../../tests/foundation/image-requests.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { SkillMarkdownViewer } from './SkillMarkdownViewer';
 
@@ -35,6 +36,25 @@ test('an unknown component in a skill file shows its whole source read-only', as
   expect(content.textContent).toContain('Widget body.');
   expect(content.textContent).toContain('</Widget>');
   expect(content.getAttribute('contenteditable')).toBe('false');
+});
+
+test('an inline image in a skill file is asked for only at its address beside that file', async () => {
+  const written = './skill-plan.svg';
+  const shown = '/skills/plan/skill-plan.svg';
+
+  const requested = await imageRequestsDuring({ written, shown }, async () => {
+    renderWithI18n(
+      <SkillMarkdownViewer
+        fileName="SKILL.md"
+        text={`Before ![Plan](${written}) after.\n`}
+        linkBasePath="skills/plan/SKILL.md"
+      />,
+    );
+    await expect.element(page.getByRole('img', { name: 'Plan' })).toHaveProperty('naturalWidth', 8);
+    cleanup();
+  });
+
+  expect(requested).toEqual([shown]);
 });
 
 describe('a file: link in a skill preview in a desktop window showing a brain on this computer', () => {

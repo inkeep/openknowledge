@@ -1,19 +1,29 @@
+import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { isMarkdownDocFile } from '@inkeep/openknowledge-core';
 import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { Editor } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
 import { Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
+import * as Y from 'yjs';
 import { BaseToaster } from '@/components/ui/base-toast';
 import {
   __consumeRenameSnapshot,
+  __resetCacheForTests,
   __resetRenameSnapshotStore,
   captureRenameSnapshots,
   clearRenameSnapshot,
+  mountTiptapEditor,
   peekRenameSnapshot,
   type RenameSnapshot,
   storeRenameSnapshot,
 } from '@/editor/editor-cache';
+import { setEditorPath } from '@/editor/extensions/doc-context';
+import { ImageInlineZoom } from '@/editor/extensions/image-inline-zoom';
 import { toast } from '@/lib/toast';
 import { expectVisualClassTokens } from '@/test-utils/visual-contract';
+import { imageRequestsDuring } from '../../tests/foundation/image-requests.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { WarmContentFallback } from './WarmContentFallback';
 
@@ -491,5 +501,67 @@ describe('captureRenameSnapshots — scrollTop capture (DOM)', () => {
     scrollContainer.scrollTop = 100;
     expect(() => captureRenameSnapshots([])).not.toThrow();
     expect(__consumeRenameSnapshot('whatever')).toBeNull();
+  });
+});
+
+describe('captureRenameSnapshots — inline images', () => {
+  afterEach(() => {
+    cleanup();
+    __resetCacheForTests();
+    __resetRenameSnapshotStore();
+  });
+
+  test.each([
+    {
+      image: 'written relative to its page is asked for by the resolved address',
+      written: './assets/renamed.svg',
+      shown: '/journal/assets/renamed.svg',
+      requested: ['/journal/assets/renamed.svg'],
+    },
+    {
+      image: 'whose path climbs above the top folder is not asked for',
+      written: '../../renamed-above.svg',
+      shown: '/renamed-above.svg',
+      requested: [],
+    },
+  ])('while a renamed page opens, an image $image', async ({ written, shown, requested }) => {
+    const fromPath = 'journal/today.md';
+    const toPath = 'archive/today.md';
+    const ydoc = new Y.Doc();
+    ydoc.getText('source').insert(0, `Before ![Plan](${written}) after`);
+    mountTiptapEditor({
+      documentPath: fromPath,
+      container: document.createElement('div'),
+      factory: () => ({
+        editor: new Editor({
+          extensions: [StarterKit, ImageInlineZoom.configure({ inline: true })],
+          content: {
+            type: 'doc',
+            content: [
+              {
+                type: 'paragraph',
+                content: [
+                  { type: 'text', text: 'Before ' },
+                  { type: 'image', attrs: { src: written, alt: 'Plan' } },
+                ],
+              },
+            ],
+          },
+          onBeforeCreate: ({ editor }) => setEditorPath(editor, fromPath),
+        }),
+        ydoc,
+        ytext: ydoc.getText('source'),
+        provider: { document: ydoc } as unknown as HocuspocusProvider,
+      }),
+    });
+
+    const asked = await imageRequestsDuring({ written, shown }, async () => {
+      captureRenameSnapshots([{ fromPath, toPath }]);
+      render(<WarmFallbackHost documentPath={toPath} />);
+      const image = page.getByAltText('Plan');
+      await expect.element(image).toHaveProperty('naturalWidth', requested.length === 0 ? 0 : 8);
+    });
+
+    expect(asked).toEqual(requested);
   });
 });

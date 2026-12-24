@@ -1,23 +1,28 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { DecorationSet } from '@tiptap/pm/view';
-import { EditorContent, useEditor } from '@tiptap/react';
+import { useEditor } from '@tiptap/react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { EditorContent } from '@/editor/EditorContent';
 import { setEditorPath } from '@/editor/extensions/doc-context';
 import { scopeExtensionsToDocument } from '@/editor/extensions/shared';
+import { pageSerializer } from '@/editor/utils/page-serializer';
 import type { RenderedDiff } from '@/lib/rendered-diff/build-rendered-diff';
 import { buildDiffDecorations } from '@/lib/rendered-diff/diff-decorations';
 import { diffExtensions, diffSchema } from '@/lib/rendered-diff/diff-extensions';
 import { renderDeletedJsxBlock } from '@/lib/rendered-diff/diff-jsx-block';
 
-const DiffDecorations = Extension.create<{ diff: RenderedDiff | null }>({
+const DiffDecorations = Extension.create<{
+  diff: RenderedDiff | null;
+  documentPath: string | null;
+}>({
   name: 'renderedDiffDecorations',
   addOptions() {
-    return { diff: null };
+    return { diff: null, documentPath: null };
   },
   addProseMirrorPlugins() {
-    const { diff } = this.options;
+    const { diff, documentPath } = this.options;
     const editor = this.editor;
     const decorations = diff
       ? buildDiffDecorations(
@@ -25,7 +30,7 @@ const DiffDecorations = Extension.create<{ diff: RenderedDiff | null }>({
           diff.beforeDoc,
           diff.changes,
           diff.markChanges,
-          diffSchema,
+          pageSerializer(diffSchema, documentPath),
           (node) => renderDeletedJsxBlock(editor, node),
         )
       : DecorationSet.empty;
@@ -50,7 +55,7 @@ export function RenderedDiffView({
       editable: false,
       extensions: [
         ...scopeExtensionsToDocument(diffExtensions, documentPath),
-        DiffDecorations.configure({ diff }),
+        DiffDecorations.configure({ diff, documentPath }),
       ],
       content: diff.afterDoc.toJSON(),
       onBeforeCreate: ({ editor }) => setEditorPath(editor, documentPath),

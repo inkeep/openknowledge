@@ -372,7 +372,7 @@ describe('page content dragged onto a self-closing block lands beside it', () =>
   test('a list item dragged by its handle onto an image moves out of its list and beside the image', async () => {
     const editor = mount(`- Moved item\n- Kept item\n\n<img src="${SHOT}" />\n\nParagraph below\n`);
     const image = await laidOut(editor, (dom) => dom.querySelector('img'));
-    const listItemDrag = createListItemDragController();
+    const listItemDrag = createListItemDragController(() => null);
     onTestFinished(listItemDrag.destroy);
     editor.registerPlugin(listItemDrag.plugin);
     let itemPos = -1;

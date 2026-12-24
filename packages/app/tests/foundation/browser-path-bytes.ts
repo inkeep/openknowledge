@@ -17,6 +17,7 @@ type PathResponses = [PathBytes, ...PathBytes[]];
 declare module 'vitest/browser' {
   interface BrowserCommands {
     servePathBytes: (...answers: PathResponses) => Promise<void>;
+    servedPathsRequested: () => Promise<string[]>;
     stopServingPathBytes: () => Promise<void>;
   }
 }
@@ -28,6 +29,7 @@ interface Served {
 }
 
 const servedBySession = new Map<string, Served[]>();
+const requestedBySession = new Map<string, string[]>();
 
 const INTERCEPTION_PROBE: PathBytes & { readonly body: string } = {
   pathname: '/__ok_interception_probe__',
@@ -65,6 +67,8 @@ export const servePathBytes: BrowserCommand<PathResponses> = async (
   await stopServing(sessionId);
   const served: Served[] = [];
   servedBySession.set(sessionId, served);
+  const requested: string[] = [];
+  requestedBySession.set(sessionId, requested);
   for (const answer of [INTERCEPTION_PROBE, ...answers]) {
     const matches = (url: URL) =>
       url.pathname === answer.pathname &&
@@ -73,17 +77,22 @@ export const servePathBytes: BrowserCommand<PathResponses> = async (
         : url.origin === answer.origin);
     const body =
       typeof answer.body === 'string' ? answer.body : Buffer.from(answer.body.base64, 'base64');
-    const handler = (route: Route) =>
-      route.fulfill({
+    const handler = (route: Route) => {
+      requested.push(answer.pathname);
+      return route.fulfill({
         status: answer.status ?? 200,
         contentType: answer.contentType,
         ...(answer.headers === undefined ? {} : { headers: { ...answer.headers } }),
         body,
       });
+    };
     served.push({ page, matches, handler });
     await page.route(matches, handler);
     if (answer === INTERCEPTION_PROBE) await waitUntilIntercepted(page);
   }
 };
+
+export const servedPathsRequested: BrowserCommand<[]> = ({ sessionId }) =>
+  requestedBySession.get(sessionId) ?? [];
 
 export const stopServingPathBytes: BrowserCommand<[]> = ({ sessionId }) => stopServing(sessionId);

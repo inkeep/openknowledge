@@ -5,6 +5,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import { RelativePosition } from 'yjs';
 import { stripClipboardOmitted } from '../clipboard/comment-scrub.ts';
 import { dispatchAsOwnUndoStep } from '../undo-isolation.ts';
+import { offPageDocument, pageSerializer } from '../utils/page-serializer.ts';
 import {
   isYSyncTransaction,
   toAbsolutePosition,
@@ -266,7 +267,7 @@ function stylePreview(preview: HTMLElement, view: EditorView, source: Element | 
   }
 }
 
-export function createListItemDragController() {
+export function createListItemDragController(documentPath: () => string | null) {
   const key = new PluginKey<DragState>('listItemDrag');
   let dragView: EditorView | null = null;
   let preview: HTMLElement | null = null;
@@ -425,11 +426,12 @@ export function createListItemDragController() {
       const list = range.listPos === null ? null : doc.nodeAt(range.listPos);
       const slice = list ? new Slice(Fragment.from(list.copy(content.content)), 1, 1) : content;
       const ownerDocument = view.dom.ownerDocument;
-      const serializer = DOMSerializer.fromSchema(view.state.schema);
-      const exported = stripClipboardOmitted(slice, view.state.schema);
-      const outbound = ownerDocument.createElement('div');
+      const { schema } = view.state;
+      const exported = stripClipboardOmitted(slice, schema);
+      const offPage = offPageDocument();
+      const outbound = offPage.createElement('div');
       outbound.appendChild(
-        serializer.serializeFragment(exported.content, { document: ownerDocument }),
+        DOMSerializer.fromSchema(schema).serializeFragment(exported.content, { document: offPage }),
       );
       outbound.firstElementChild?.setAttribute(
         'data-pm-slice',
@@ -443,7 +445,11 @@ export function createListItemDragController() {
       );
       event.dataTransfer.effectAllowed = 'move';
       preview = ownerDocument.createElement('div');
-      preview.appendChild(serializer.serializeFragment(slice.content, { document: ownerDocument }));
+      preview.appendChild(
+        pageSerializer(schema, documentPath()).serializeFragment(slice.content, {
+          document: ownerDocument,
+        }),
+      );
       preview.setAttribute('inert', '');
       preview.setAttribute('aria-hidden', 'true');
       const sourceDom = view.nodeDOM(range.listPos ?? range.from);

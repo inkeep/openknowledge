@@ -9,6 +9,7 @@ import { createDragMenuLifecycle } from '../bubble-menu/drag-menu-lifecycle.ts';
 import { OPT_OUT_ATTR } from '../clipboard/index.ts';
 import { getDescriptor } from '../registry/index.ts';
 import { createChildNode, focusInsertedComponent } from '../slash-command/component-items.tsx';
+import { getEditorPath } from './doc-context.ts';
 import { GUTTER_PLUS_SVG } from './gutter-plus-icon.ts';
 import { createListItemDragController } from './list-item-drag.ts';
 
@@ -121,7 +122,7 @@ export const BlockDragHandle = Extension.create({
     let currentNodePos = -1;
 
     const { container, addBtn, grip } = createBlockControlsElement();
-    const listItemDrag = createListItemDragController();
+    const listItemDrag = createListItemDragController(() => getEditorPath(editor));
     const dragMenu = createDragMenuLifecycle(editor);
     editor.on('destroy', listItemDrag.destroy);
     editor.on('destroy', dragMenu.destroy);

@@ -1,3 +1,4 @@
+import { climbsAboveTopFolder } from '@inkeep/openknowledge-core/markdown/resolve-image-url';
 import {
   formatSrcset,
   parseSrcset,
@@ -59,7 +60,9 @@ interface ExpandableImage {
   readonly onExpand: (image: HTMLImageElement) => void;
 }
 
-export function BareImg(props: BareImgProps) {
+export function BareImg({ src, ...rest }: BareImgProps) {
+  const hasAddress = src !== undefined && !climbsAboveTopFolder(src);
+  const props = { ...rest, src: hasAddress ? src : undefined };
   const { local, frame } = useFramedAssetRender(props.src);
   const fileName = useAssetFileName(props.src);
   const assetPath = useAssetRenderPath(props.src);

@@ -1,9 +1,11 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { loadBrainListing } from '@/lib/brain-listing-loader';
 import { RENDERED_DIFF_CHANGE_SELECTOR } from '@/lib/rendered-diff/diff-decorations';
 import { computeRenderedDiff } from '@/test-utils/rendered-diff.test-helper';
+import { imageRequestsDuring } from '../../tests/foundation/image-requests.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { RenderedDiffView } from './RenderedDiffView';
 
@@ -139,6 +141,36 @@ describe('RenderedDiffView', () => {
         '/projects/atlas/diagram.png',
       ),
     );
+  });
+
+  test('a deleted inline image resolves against the changed document folder', async () => {
+    const pane = await mountDiff(
+      'Before ![diagram](diagram.png) after.',
+      'Before after.',
+      'projects/atlas/log',
+    );
+
+    await waitFor(() =>
+      expect(pane.querySelector('[data-diff-deleted] img')?.getAttribute('src')).toBe(
+        '/projects/atlas/diagram.png',
+      ),
+    );
+  });
+
+  test('a closed diff has asked for its inline image only by the resolved address', async () => {
+    const written = './closed-diff.svg';
+    const shown = '/projects/atlas/closed-diff.svg';
+    const body = `Before ![diagram](${written}) after.`;
+
+    const requested = await imageRequestsDuring({ written, shown }, async () => {
+      await mountDiff(body, `${body}\n\nMore.`, 'projects/atlas/log');
+      await expect
+        .element(page.getByRole('img', { name: 'diagram' }))
+        .toHaveProperty('naturalWidth', 8);
+      cleanup();
+    });
+
+    expect(requested).toEqual([shown]);
   });
 
   test('an inserted Callout renders its callout box around the changed text', async () => {

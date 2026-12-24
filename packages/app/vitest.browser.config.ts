@@ -15,7 +15,11 @@ import {
   LOOPBACK_ONLY_LAUNCH_ARGS,
   takeBlockedNetworkRequests,
 } from './tests/foundation/browser-network-guard.ts';
-import { servePathBytes, stopServingPathBytes } from './tests/foundation/browser-path-bytes.ts';
+import {
+  servedPathsRequested,
+  servePathBytes,
+  stopServingPathBytes,
+} from './tests/foundation/browser-path-bytes.ts';
 import {
   cacheSourceModulesForRun,
   KEEP_MODULES_IN_MEMORY_LAUNCH_ARG,
@@ -208,6 +212,7 @@ const browserOptions = {
         installNetworkGuard,
         takeBlockedNetworkRequests,
         servePathBytes,
+        servedPathsRequested,
         stopServingPathBytes,
         buildAppStylesheet,
         agentThreadHosts,

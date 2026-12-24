@@ -1,8 +1,10 @@
-import { EditorContent, useEditor } from '@tiptap/react';
+import { useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { commands, page } from 'vitest/browser';
+import { imageRequestsDuring } from '../../../tests/foundation/image-requests.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { EditorContent } from '../EditorContent';
 import { setEditorPath } from './doc-context';
 import { ImageInlineZoom } from './image-inline-zoom';
 
@@ -13,9 +15,11 @@ const extensions = [StarterKit, ImageInlineZoom.configure({ inline: true })];
 function InlineImageEditor({
   attrs,
   documentPath,
+  pane = 'first',
 }: {
   attrs: { src: string; alt?: string; title?: string };
   documentPath?: string;
+  pane?: string;
 }) {
   const editor = useEditor({
     extensions,
@@ -37,7 +41,7 @@ function InlineImageEditor({
       });
     },
   });
-  return <EditorContent editor={editor} />;
+  return <EditorContent key={pane} editor={editor} />;
 }
 
 async function renderImage(
@@ -108,10 +112,45 @@ describe('ImageInlineZoomView — inline-image lightbox wrap', () => {
     await expect.element(decorativeImage).toHaveAttribute('src', resolved);
   });
 
+  test('asks only for the resolved address when another pane takes the editor over', async () => {
+    const written = './assets/taken-over.svg';
+    const shown = '/journal/assets/taken-over.svg';
+    const editorIn = (pane: string) => (
+      <InlineImageEditor
+        attrs={{ src: written, alt: 'Plan' }}
+        documentPath="journal/today"
+        pane={pane}
+      />
+    );
+    const image = page.getByRole('img', { name: 'Plan' });
+
+    const requested = await imageRequestsDuring({ written, shown }, async () => {
+      const { rerender } = renderWithI18n(editorIn('first'));
+      await expect.element(image).toHaveProperty('naturalWidth', 8);
+      rerender(editorIn('second'));
+      await expect.element(image).toHaveProperty('naturalWidth', 8);
+    });
+
+    expect(requested).toEqual([shown]);
+  });
+
   test('resolves a `../`-relative inline src against the document folder', async () => {
     const resolved = '/journal/assets/cat.svg';
     await renderImage('../../assets/cat.svg', { documentPath: 'journal/2026/12/today', resolved });
     await expect.element(decorativeImage).toHaveAttribute('src', resolved);
+  });
+
+  test('asks for nothing and says the image is not found when its path climbs above the top folder', async () => {
+    const written = '../../above.svg';
+
+    const requested = await imageRequestsDuring({ written, shown: '/above.svg' }, async () => {
+      renderWithI18n(
+        <InlineImageEditor attrs={{ src: written, alt: 'Plan' }} documentPath="journal/today" />,
+      );
+      await expect.element(page.getByRole('img', { name: 'Image not found: Plan' })).toBeVisible();
+    });
+
+    expect(requested).toEqual([]);
   });
 
   test('leaves a server-absolute src untouched even with a documentPath (idempotent)', async () => {

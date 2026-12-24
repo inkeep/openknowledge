@@ -1,5 +1,6 @@
 import type { Editor } from '@tiptap/core';
 import { type EditorContentProps, PureEditorContent } from '@tiptap/react';
+import { replaceNodeViewsWithPlaceholders } from './utils/draw-placeholders';
 import { getEditorView } from './utils/get-editor-view';
 
 type ContentBoundEditor = Editor & {
@@ -22,10 +23,7 @@ class ActivityEditorContent extends PureEditorContent {
       this.reattach(editor);
       return;
     }
-    if (editor.contentComponent) {
-      getEditorView(editor)?.setProps({ nodeViews: {} });
-      editor.contentComponent = null;
-    }
+    if (editor.contentComponent) replaceNodeViewsWithPlaceholders(editor);
     super.init();
     this.boundContent = editor.contentComponent ?? null;
   }

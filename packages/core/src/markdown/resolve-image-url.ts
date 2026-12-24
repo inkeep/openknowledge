@@ -34,13 +34,21 @@ export function authoredImageUrl<Url>(src: Url, sourceUrl: Url | null | undefine
   return sourceUrl ?? src;
 }
 
+function startsAboveTopFolder(path: string): boolean {
+  return path === '..' || path.startsWith('../');
+}
+
+export function climbsAboveTopFolder(url: string): boolean {
+  return isRelativeUrl(url) && startsAboveTopFolder(posixNormalizeJoin('', url));
+}
+
 export function normalizeDocRelativeAssetUrl(rawUrl: string, sourcePath?: string): string {
   if (typeof rawUrl !== 'string' || rawUrl === '') return rawUrl;
   if (!sourcePath) return rawUrl;
   if (rawUrl.startsWith('/')) return rawUrl;
   if (!isRelativeUrl(rawUrl)) return rawUrl;
   const rel = posixNormalizeJoin(posixDirname(sourcePath), rawUrl);
-  if (rel === '' || rel === '..' || rel.startsWith('../')) {
+  if (rel === '' || startsAboveTopFolder(rel)) {
     if (isDevDiagnosticContext()) {
       console.warn(
         `[resolve-image-url] doc-relative path escapes contentDir; emitting raw URL: ${rawUrl} (from sourcePath ${sourcePath})`,

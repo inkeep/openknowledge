@@ -49,6 +49,10 @@ import {
   rememberDocScrollState,
 } from './scroll-restore-coordination';
 
+vi.mock('./utils/page-serializer', () => ({
+  pageHtml: (editor: { getHTML(): string }) => editor.getHTML(),
+}));
+
 interface FakeNode {
   parentElement: FakeNode | null;
   scrollTop: number;

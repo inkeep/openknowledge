@@ -1,4 +1,4 @@
-import { DOMSerializer, type Fragment, type Node as PMNode, type Schema } from '@tiptap/pm/model';
+import { DOMSerializer, type Fragment, type Node as PMNode } from '@tiptap/pm/model';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { MarkChange, SpanChange } from './build-rendered-diff';
 import type { RenderedJsxBlock } from './diff-jsx-block';
@@ -47,11 +47,10 @@ function buildDeletedWidget(
 const widgetCleanups = new WeakMap<Node, Array<() => void>>();
 
 function widgetSerializer(
-  schema: Schema,
+  base: DOMSerializer,
   renderJsxBlock: JsxBlockRenderer,
   cleanups: Array<() => void>,
 ): DOMSerializer {
-  const base = DOMSerializer.fromSchema(schema);
   return new DOMSerializer(
     {
       ...base.nodes,
@@ -68,7 +67,7 @@ function widgetSerializer(
 function deletedWidget(
   pos: number,
   content: Fragment,
-  schema: Schema,
+  serializer: DOMSerializer,
   renderJsxBlock: JsxBlockRenderer,
 ): Decoration {
   const isBlock = fragmentHasBlock(content);
@@ -77,7 +76,7 @@ function deletedWidget(
     () => {
       const cleanups: Array<() => void> = [];
       const dom = buildDeletedWidget(
-        widgetSerializer(schema, renderJsxBlock, cleanups),
+        widgetSerializer(serializer, renderJsxBlock, cleanups),
         content,
         isBlock,
       );
@@ -101,14 +100,14 @@ export function buildDiffDecorations(
   beforeDoc: PMNode,
   changes: readonly SpanChange[],
   markChanges: readonly MarkChange[],
-  schema: Schema,
+  serializer: DOMSerializer,
   renderJsxBlock: JsxBlockRenderer,
 ): DecorationSet {
   const decorations: Decoration[] = [];
 
   for (const mark of markChanges) {
     const slice = beforeDoc.slice(mark.fromA, mark.toA);
-    decorations.push(deletedWidget(mark.fromB, slice.content, schema, renderJsxBlock));
+    decorations.push(deletedWidget(mark.fromB, slice.content, serializer, renderJsxBlock));
     decorations.push(
       Decoration.inline(mark.fromB, mark.toB, { class: 'ok-diff-ins' }, { inclusiveEnd: true }),
     );
@@ -120,7 +119,7 @@ export function buildDiffDecorations(
     }
     if (change.toA > change.fromA) {
       const slice = beforeDoc.slice(change.fromA, change.toA);
-      decorations.push(deletedWidget(change.fromB, slice.content, schema, renderJsxBlock));
+      decorations.push(deletedWidget(change.fromB, slice.content, serializer, renderJsxBlock));
     }
   }
 

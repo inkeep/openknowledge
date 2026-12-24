@@ -13,6 +13,7 @@ import { type EditorState, TextSelection, type Transaction } from '@tiptap/pm/st
 import type { EditorView } from '@tiptap/pm/view';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
 import { placeCaretAfterPastedImage } from '../selection/place-caret.ts';
+import { offPageDocument } from '../utils/page-serializer.ts';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
 import { delimiterOf } from './inline-math-clipboard.ts';
@@ -303,14 +304,18 @@ function visibleTextOf(
   }
   try {
     const { schema } = view.state;
-    return renderedText(schema.nodeFromJSON(json), DOMSerializer.fromSchema(schema));
+    const serializer = DOMSerializer.fromSchema(schema);
+    const offPage = { document: offPageDocument() };
+    return renderedText(schema.nodeFromJSON(json), (leaf) =>
+      serializer.serializeNode(leaf, offPage),
+    );
   } catch (err) {
     logVisibleTextFail('applyJsonSlice', err, source);
     return markdown;
   }
 }
 
-function renderedText(doc: ProseMirrorNode, dom: DOMSerializer): string {
+function renderedText(doc: ProseMirrorNode, draw: (leaf: ProseMirrorNode) => Node): string {
   const blocks: string[] = [];
   doc.descendants((node) => {
     const sourceForm = sourceFallbackFormFor(node);
@@ -319,11 +324,11 @@ function renderedText(doc: ProseMirrorNode, dom: DOMSerializer): string {
       return false;
     }
     if (node.isTextblock) {
-      blocks.push(node.textBetween(0, node.content.size, '', (leaf) => leafText(leaf, dom)));
+      blocks.push(node.textBetween(0, node.content.size, '', (leaf) => leafText(leaf, draw)));
       return false;
     }
     if (node.isBlock && node.isLeaf) {
-      const text = leafText(node, dom);
+      const text = leafText(node, draw);
       if (text) blocks.push(text);
     }
     return true;
@@ -331,13 +336,13 @@ function renderedText(doc: ProseMirrorNode, dom: DOMSerializer): string {
   return blocks.join('\n\n');
 }
 
-function leafText(leaf: ProseMirrorNode, dom: DOMSerializer): string {
+function leafText(leaf: ProseMirrorNode, draw: (leaf: ProseMirrorNode) => Node): string {
   if (leaf.type.name === 'hardBreak') return '\n';
   if (leaf.type.name === 'mathInline') {
     const delimiter = delimiterOf(leaf.attrs.sourceDelimiter);
     return `${delimiter}${String(leaf.attrs.formula ?? '')}${delimiter}`;
   }
-  return dom.serializeNode(leaf).textContent ?? '';
+  return draw(leaf).textContent ?? '';
 }
 
 function logVisibleTextFail(
