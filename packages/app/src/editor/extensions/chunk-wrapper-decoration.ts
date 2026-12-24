@@ -142,6 +142,8 @@ function findFreshBlockPositions(
         typeof HTMLElement !== 'undefined' &&
         oldDom instanceof HTMLElement &&
         !oldDom.classList.contains('node-codeBlock') &&
+        (typeof oldDom.checkVisibility !== 'function' ||
+          oldDom.checkVisibility({ contentVisibilityAuto: true })) &&
         getComputedStyle(oldDom).contentVisibility === 'visible';
       if (!isVisibleTransitioningBlock) {
         return fresh;
