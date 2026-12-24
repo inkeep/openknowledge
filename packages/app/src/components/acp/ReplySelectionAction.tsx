@@ -8,18 +8,91 @@ const REPLY_BODY = '[data-agent-reply-body]';
 
 type ReplySelection = {
   readonly text: string;
+  readonly range: Range;
   readonly anchor: { contextElement: Element; getBoundingClientRect: () => DOMRect };
 };
 
-function selectionBounds(range: Range): DOMRect {
-  const bounds = range.getBoundingClientRect();
+type Area = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
+
+const UNCLIPPED: Area = {
+  left: Number.NEGATIVE_INFINITY,
+  top: Number.NEGATIVE_INFINITY,
+  right: Number.POSITIVE_INFINITY,
+  bottom: Number.POSITIVE_INFINITY,
+};
+
+function clamp(value: number, low: number, high: number): number {
+  return Math.min(Math.max(value, low), high);
+}
+
+function clip(inner: Area, outer: Area): Area {
+  return {
+    left: clamp(inner.left, outer.left, outer.right),
+    top: clamp(inner.top, outer.top, outer.bottom),
+    right: clamp(inner.right, outer.left, outer.right),
+    bottom: clamp(inner.bottom, outer.top, outer.bottom),
+  };
+}
+
+function visibleAreaIn(element: Element | null, known: Map<Element, Area>): Area {
+  if (!element) return UNCLIPPED;
+  const seen = known.get(element);
+  if (seen) return seen;
+  let area = visibleAreaIn(element.parentElement, known);
+  const { display, overflowX, overflowY } = getComputedStyle(element);
+  if (display !== 'inline' && (overflowX !== 'visible' || overflowY !== 'visible')) {
+    const box = element.getBoundingClientRect();
+    const left = box.left + element.clientLeft;
+    const top = box.top + element.clientTop;
+    const right = left + element.clientWidth;
+    const bottom = top + element.clientHeight;
+    area = clip({ left, top, right, bottom }, area);
+  }
+  known.set(element, area);
+  return area;
+}
+
+function isTextShown(node: Node, range: Range, areas: Map<Element, Area>): boolean {
+  const parent = node.parentElement;
+  if (!parent || !(node instanceof Text) || !range.intersectsNode(node)) return false;
+  const selected = document.createRange();
+  selected.selectNodeContents(node);
+  if (node === range.startContainer) selected.setStart(node, range.startOffset);
+  if (node === range.endContainer) selected.setEnd(node, range.endOffset);
+  const area = visibleAreaIn(parent, areas);
+  const inSight = Array.from(selected.getClientRects()).some((rect) => {
+    const shown = clip(rect, area);
+    return shown.left < shown.right && shown.top < shown.bottom;
+  });
+  return inSight && getComputedStyle(parent).userSelect !== 'none';
+}
+
+function trackShownText(range: Range, root: Element): () => boolean {
+  const start = range.commonAncestorContainer;
+  const walker = document.createTreeWalker(start, NodeFilter.SHOW_TEXT);
+  return () => {
+    const areas = new Map([[root, UNCLIPPED]]);
+    for (const from of [walker.currentNode, start]) {
+      walker.currentNode = from;
+      do {
+        if (isTextShown(walker.currentNode, range, areas)) return true;
+      } while (walker.nextNode());
+    }
+    return false;
+  };
+}
+
+function selectionBounds(range: Range, root: Element): DOMRect {
   const rects = range.getClientRects();
   const first = rects[0];
   const last = rects[rects.length - 1];
-  if (!first || !last) return bounds;
-  const left = Math.min(first.left, last.left);
-  const right = Math.max(first.right, last.right);
-  return new DOMRect(left, bounds.top, right - left, bounds.height);
+  if (!first || !last) return range.getBoundingClientRect();
+  const areas = new Map([[root, UNCLIPPED]]);
+  const start = clip(first, visibleAreaIn(range.startContainer.parentElement, areas));
+  const end = clip(last, visibleAreaIn(range.endContainer.parentElement, areas));
+  const left = Math.min(start.left, end.left);
+  const right = Math.max(start.right, end.right);
+  return new DOMRect(left, start.top, right - left, end.bottom - start.top);
 }
 
 function readReplySelection(root: HTMLElement): ReplySelection | null {
@@ -35,7 +108,11 @@ function readReplySelection(root: HTMLElement): ReplySelection | null {
   if (!text.trim()) return null;
   return {
     text,
-    anchor: { contextElement: element, getBoundingClientRect: () => selectionBounds(range) },
+    range,
+    anchor: {
+      contextElement: element,
+      getBoundingClientRect: () => selectionBounds(range, root),
+    },
   };
 }
 
@@ -85,20 +162,10 @@ export function ReplySelectionAction({
   useEffect(() => {
     const root = rootRef.current;
     if (!selection || !root) return;
-    const { anchor } = selection;
-    const onScroll = (event: Event) => {
-      const viewport = event.target;
-      if (!(viewport instanceof Element) || !viewport.contains(anchor.contextElement)) return;
-      const clip = viewport.getBoundingClientRect();
-      const box = anchor.getBoundingClientRect();
-      if (
-        box.bottom <= clip.top ||
-        box.top >= clip.bottom ||
-        box.right <= clip.left ||
-        box.left >= clip.right
-      ) {
-        setSelection(null);
-      }
+    const { anchor, range } = selection;
+    const isShown = trackShownText(range, root);
+    const dismissOutOfSight = () => {
+      if (!isShown()) setSelection(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
@@ -113,10 +180,24 @@ export function ReplySelectionAction({
       if (event.key === 'Escape') setSelection(null);
       else button.focus({ preventScroll: true });
     };
-    root.addEventListener('scroll', onScroll, true);
+    let nextFrame = 0;
+    const resized = new ResizeObserver(() => {
+      cancelAnimationFrame(nextFrame);
+      nextFrame = requestAnimationFrame(dismissOutOfSight);
+    });
+    for (
+      let element: Element | null = anchor.contextElement;
+      element && root.contains(element);
+      element = element.parentElement
+    ) {
+      resized.observe(element);
+    }
+    root.addEventListener('scroll', dismissOutOfSight, true);
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
-      root.removeEventListener('scroll', onScroll, true);
+      resized.disconnect();
+      cancelAnimationFrame(nextFrame);
+      root.removeEventListener('scroll', dismissOutOfSight, true);
       window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [rootRef, selection]);

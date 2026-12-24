@@ -1,7 +1,11 @@
 import { useSyncExternalStore } from 'react';
+import { subscribeToReturn } from '@/lib/return-refresh';
+import { sameCalendarDay } from '@/lib/time';
 
 let calendarDayNow = Date.now();
-let midnightTimer: ReturnType<typeof setTimeout> | null = null;
+let midnightTimer: ReturnType<typeof setTimeout> | undefined;
+// precedent #project-scope-as-one-unit app-wide: the calendar day comes from the clock, not from brain data.
+let stopReturnChecks: (() => void) | null = null;
 const dayListeners = new Set<() => void>();
 
 function msUntilNextLocalMidnight(from: number): number {
@@ -11,26 +15,34 @@ function msUntilNextLocalMidnight(from: number): number {
 }
 
 function armMidnightTimer(): void {
-  calendarDayNow = Date.now();
-  midnightTimer = setTimeout(() => {
-    armMidnightTimer();
-    for (const listener of dayListeners) listener();
-  }, msUntilNextLocalMidnight(Date.now()));
+  clearTimeout(midnightTimer);
+  midnightTimer = setTimeout(checkCalendarDay, msUntilNextLocalMidnight(Date.now()));
+}
+
+function checkCalendarDay(): void {
+  armMidnightTimer();
+  for (const listener of dayListeners) listener();
 }
 
 function subscribeCalendarDay(listener: () => void): () => void {
   dayListeners.add(listener);
-  if (midnightTimer === null) armMidnightTimer();
+  if (stopReturnChecks === null) {
+    calendarDayNow = Date.now();
+    armMidnightTimer();
+    stopReturnChecks = subscribeToReturn(checkCalendarDay);
+  }
   return () => {
     dayListeners.delete(listener);
-    if (dayListeners.size === 0 && midnightTimer !== null) {
-      clearTimeout(midnightTimer);
-      midnightTimer = null;
-    }
+    if (dayListeners.size > 0 || stopReturnChecks === null) return;
+    clearTimeout(midnightTimer);
+    stopReturnChecks();
+    stopReturnChecks = null;
   };
 }
 
 function getCalendarDayNow(): number {
+  const now = Date.now();
+  if (!sameCalendarDay(calendarDayNow, now)) calendarDayNow = now;
   return calendarDayNow;
 }
 

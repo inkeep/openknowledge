@@ -34,6 +34,19 @@ function reply(text: string): ThreadEvent {
 
 const action = { name: 'Add to chat' };
 
+async function scrollFromEndToStart(transcript: HTMLElement): Promise<void> {
+  await waitFor(() => {
+    expect(transcript.scrollTop).toBeGreaterThan(100);
+    expect(transcript).not.toHaveAttribute('data-autoscrolling');
+  });
+  transcript.focus();
+  await userEvent.keyboard('{Home}');
+  await waitFor(() => {
+    expect(transcript.scrollTop).toBe(0);
+    expect(transcript).toHaveAttribute('data-scrollable', 'end');
+  });
+}
+
 test('a highlighted excerpt joins the draft and leaves the follow-up outside the quote', async () => {
   const info = echoThread({ lastSeq: 1 });
   mountThread(info, [
@@ -162,10 +175,7 @@ test('scrolling the transcript keeps the action while the selection is in view',
   renderThread(info.threadId, true, undefined, { height: 480, width: 400 });
   const transcript = screen.getByTestId('agent-thread-transcript');
   const target = await screen.findByText('Highlight');
-  await waitFor(() => expect(transcript.scrollTop).toBeGreaterThan(100));
-  transcript.focus();
-  await userEvent.keyboard('{Home}');
-  await waitFor(() => expect(transcript.scrollTop).toBe(0));
+  await scrollFromEndToStart(transcript);
   target.scrollIntoView({ block: 'center' });
   await waitFor(() => expect(transcript.scrollTop).toBeGreaterThan(30));
   window.getSelection()?.selectAllChildren(target);
@@ -195,6 +205,164 @@ test('the action tracks a selection in a scrollable code block and closes when i
   scroller.scrollTop = scroller.scrollHeight;
   await waitFor(() => expect(add).not.toBeInTheDocument());
 });
+
+const codeReply = (lines: readonly string[], after = '') =>
+  reply(`Start here.\n\n\`\`\`js\n${lines.join('\n')}\n\`\`\`\n\n${after}`);
+
+const numberedLines = Array.from({ length: 36 }, (_, index) => `const line${index} = ${index};`);
+
+function codeScrollerOf(element: Element): Element {
+  const scroller = element.closest('[data-streamdown="code-block-body"]');
+  if (!scroller) throw new Error('missing code scroller');
+  return scroller;
+}
+
+function transcriptTop(): number {
+  return screen.getByTestId('agent-thread-transcript').getBoundingClientRect().top;
+}
+
+async function showCodeAt(offset: number): Promise<{ line: HTMLElement; scroller: Element }> {
+  const info = echoThread({ lastSeq: 0 });
+  connectThreads([info]);
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: 0,
+    events: [codeReply(numberedLines, 'More follows.\n\n'.repeat(30))],
+  });
+  renderThread(info.threadId, true, undefined, { height: 480, width: 400 });
+  const line = await screen.findByText('line9');
+  const scroller = codeScrollerOf(line);
+  const transcript = screen.getByTestId('agent-thread-transcript');
+  await scrollFromEndToStart(transcript);
+  transcript.scrollTop = scroller.getBoundingClientRect().top - transcriptTop() - offset;
+  await waitFor(() =>
+    expect(scroller.getBoundingClientRect().top).toBeCloseTo(transcriptTop() + offset, 0),
+  );
+  return { line, scroller };
+}
+
+test('the action closes when scrolling inside a code block takes the selection above the transcript', async () => {
+  const { line, scroller } = await showCodeAt(-80);
+  window.getSelection()?.selectAllChildren(line);
+  const add = await screen.findByRole('button', action);
+  expect(line.getBoundingClientRect().top).toBeGreaterThan(transcriptTop());
+
+  scroller.scrollTop += line.getBoundingClientRect().bottom - transcriptTop() + 20;
+
+  await waitFor(() => expect(add).not.toBeInTheDocument());
+  expect(line.getBoundingClientRect().bottom).toBeLessThan(transcriptTop());
+  expect(line.getBoundingClientRect().top).toBeGreaterThan(scroller.getBoundingClientRect().top);
+  expect(window.getSelection()?.toString()).toBe('line9');
+});
+
+test('the action closes when a shorter window hides the selection', async () => {
+  const { innerWidth, innerHeight } = window;
+  onTestFinished(() => page.viewport(innerWidth, innerHeight));
+  await page.viewport(900, 700);
+  mountThread(
+    echoThread({ lastSeq: 0 }),
+    [reply(`${'First paragraph.\n\n'.repeat(8)}**Highlight**${'\n\nMore follows.'.repeat(30)}`)],
+    true,
+    (chat) => <div className="h-dvh *:h-full!">{chat}</div>,
+  );
+  const target = await screen.findByText('Highlight');
+  const transcript = screen.getByTestId('agent-thread-transcript');
+  await scrollFromEndToStart(transcript);
+  window.getSelection()?.selectAllChildren(target);
+  const add = await screen.findByRole('button', action);
+
+  await page.viewport(900, 320);
+
+  await waitFor(() => expect(add).not.toBeInTheDocument());
+  expect(target.getBoundingClientRect().top).toBeGreaterThan(
+    transcript.getBoundingClientRect().bottom,
+  );
+});
+
+test('the action stays while a chat at its end gets shorter and keeps the selection in view', async () => {
+  mountThread(echoThread({ lastSeq: 0 }), [
+    reply(`${'First paragraph.\n\n'.repeat(8)}**Highlight**`),
+  ]);
+  const target = await screen.findByText('Highlight');
+  const transcript = screen.getByTestId('agent-thread-transcript');
+  window.getSelection()?.selectAllChildren(target);
+  const add = await screen.findByRole('button', action);
+
+  for (let frame = 0; frame < 4; frame += 1) {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
+
+  screen.getByTestId('agent-thread-frame').style.height = '340px';
+
+  await waitFor(() => {
+    expect(transcript.scrollTop).toBeGreaterThan(100);
+    expect(target.getBoundingClientRect().bottom).toBeLessThan(
+      transcript.getBoundingClientRect().bottom,
+    );
+  });
+  await userEvent.tab();
+  expect(add).toHaveFocus();
+});
+
+test('the action stays while a long line between two short ones is in view', async () => {
+  const long = `const long = '${'wide '.repeat(60)}';`;
+  mountThread(echoThread({ lastSeq: 0 }), [codeReply(['first();', long, 'last();'])]);
+  const first = await screen.findByText('first');
+  const last = screen.getByText('last');
+  const scroller = codeScrollerOf(first);
+  window.getSelection()?.setBaseAndExtent(first, 0, last, last.childNodes.length);
+  const add = await screen.findByRole('button', action);
+  const before = add.getBoundingClientRect().left;
+
+  scroller.scrollLeft = 200;
+
+  await waitFor(() => expect(add.getBoundingClientRect().left).not.toBe(before));
+  expect(add.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
+  expect(first.getBoundingClientRect().right).toBeLessThan(scroller.getBoundingClientRect().left);
+  await userEvent.tab();
+  expect(add).toHaveFocus();
+  window.getSelection()?.setBaseAndExtent(first, 0, first, first.childNodes.length);
+  await waitFor(() => expect(screen.queryByRole('button', action)).toBeNull());
+});
+
+test('the action sits by the selected code in view when its first line has scrolled out of the block', async () => {
+  const { line, scroller } = await showCodeAt(100);
+  const after = screen.getAllByText('More follows.')[0];
+  if (!after) throw new Error('missing prose after the code');
+  window.getSelection()?.setBaseAndExtent(line, 0, after, after.childNodes.length);
+  const add = await screen.findByRole('button', action);
+
+  scroller.scrollTop = scroller.scrollHeight;
+
+  await waitFor(() => {
+    const gap = scroller.getBoundingClientRect().top - add.getBoundingClientRect().bottom;
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(20);
+  });
+  expect(line.getBoundingClientRect().bottom).toBeLessThan(scroller.getBoundingClientRect().top);
+});
+
+test.each([
+  ['above the transcript', -80],
+  ['in view', 40],
+])(
+  'the action closes when the selection is out of sight and its code header is %s',
+  async (_, offset) => {
+    const { scroller } = await showCodeAt(offset);
+    const prose = screen.getByText('Start here.');
+    const early = screen.getByText('line3');
+    window.getSelection()?.setBaseAndExtent(prose, 0, early, early.childNodes.length);
+    await screen.findByRole('button', action);
+
+    expect(prose.getBoundingClientRect().bottom).toBeLessThan(transcriptTop());
+    expect(early.getBoundingClientRect().bottom).toBeGreaterThan(transcriptTop());
+
+    scroller.scrollTop = scroller.scrollHeight;
+
+    await waitFor(() => expect(screen.queryByRole('button', action)).toBeNull());
+  },
+);
 
 test('a draft waiting to send must be kept as a draft before adding a quote', async () => {
   const info = echoThread({ status: 'spawning', lastSeq: 0 });

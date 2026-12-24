@@ -25,6 +25,7 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
+  cameFromPortal,
 } from '@/components/ui/base-context-menu';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/base-tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
@@ -177,13 +178,12 @@ function StripRowMenu({
       <ContextMenuTrigger
         render={children}
         onKeyDown={(event) => {
-          if (disabled || !shouldOpenTabContextMenu(event)) return;
+          if (disabled || cameFromPortal(event) || !shouldOpenTabContextMenu(event)) return;
           event.preventDefault();
           keyboardTriggerRef.current =
             document.activeElement instanceof HTMLElement ? document.activeElement : null;
           const rect = event.currentTarget.getBoundingClientRect();
-          const origin = event.target instanceof Element ? event.target : event.currentTarget;
-          origin.dispatchEvent(
+          event.target.dispatchEvent(
             new MouseEvent('contextmenu', {
               bubbles: true,
               cancelable: true,

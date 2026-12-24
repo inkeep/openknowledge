@@ -50,9 +50,14 @@ function ContextMenuPortal({ ...props }: ContextMenuPrimitive.Portal.Props) {
   return <ContextMenuPrimitive.Portal data-slot="context-menu-portal" {...props} />;
 }
 
+export function cameFromPortal(event: React.SyntheticEvent): boolean {
+  return !(event.target instanceof Node && event.currentTarget.contains(event.target));
+}
+
 function ContextMenuTrigger({
   className,
   onContextMenu,
+  onTouchStart,
   onKeyDownCapture,
   onPointerDownCapture,
   ...props
@@ -72,7 +77,11 @@ function ContextMenuTrigger({
       }}
       onContextMenu={(event) => {
         onContextMenu?.(event);
-        if (event.defaultPrevented) event.preventBaseUIHandler();
+        if (event.defaultPrevented || cameFromPortal(event)) event.preventBaseUIHandler();
+      }}
+      onTouchStart={(event) => {
+        onTouchStart?.(event);
+        if (cameFromPortal(event)) event.preventBaseUIHandler();
       }}
       {...props}
     />
