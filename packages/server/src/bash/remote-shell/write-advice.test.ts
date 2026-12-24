@@ -53,6 +53,8 @@ async function onRunner(command: string, adviseWrites: boolean) {
   );
 }
 
+const loadShellOnTheRealClock = () => onRunner('true', false);
+
 function trackDeadlineTimers() {
   vi.useFakeTimers();
   const timeouts = vi.spyOn(AbortSignal, 'timeout').mockImplementation((delay) => {
@@ -68,6 +70,7 @@ function trackDeadlineTimers() {
 
 describe('an exec runner asked to advise the pages it wrote', () => {
   test('a finished command report leaves no deadline timer', async () => {
+    await loadShellOnTheRealClock();
     trackDeadlineTimers();
     const store = memoryStore({});
     const shell = createRemoteShell(
