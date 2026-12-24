@@ -1,20 +1,24 @@
 /** Error-path pins for `applySlashCommandItem` (precedent #one-transaction-menu-insert boundary). */
 
-import { Editor } from '@tiptap/core';
+import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import { type Content, Editor } from '@tiptap/core';
 import { Zap } from 'lucide-react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { sharedExtensions } from '../extensions/shared';
 import { applySlashCommandItem } from './apply-item';
-import type { SlashCommandItem } from './items';
+import { getSlashCommandItems, type SlashCommandItem } from './items';
 
-function mountEditor(): { editor: Editor; container: HTMLDivElement } {
+function mountEditor(content: Content = { type: 'doc', content: [{ type: 'paragraph' }] }): {
+  editor: Editor;
+  container: HTMLDivElement;
+} {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const editor = new Editor({
     element: container,
     extensions: sharedExtensions,
     editable: true,
-    content: { type: 'doc', content: [{ type: 'paragraph' }] },
+    content,
   });
   return { editor, container };
 }
@@ -181,4 +185,32 @@ describe('applySlashCommandItem error paths', () => {
       teardown(editor, container);
     }
   });
+});
+
+describe('Footnote item', () => {
+  test.for([
+    ['a quote', '> A quote.', 'blockquote'],
+    ['a list', '- An item', 'list'],
+  ] as const)(
+    'puts the note after the last one when %s below it holds the caret',
+    ([, block, type]) => {
+      const { editor, container } = mountEditor(
+        new MarkdownManager({ extensions: sharedExtensions }).parse(
+          `Intro.[^1]\n\n[^1]: First note.\n\n${block}\n`,
+        ),
+      );
+      onTestFinished(() => teardown(editor, container));
+      const item = getSlashCommandItems().find(({ name }) => name === 'footnote');
+      if (item === undefined) throw new Error('the slash menu has no footnote item');
+
+      applySlashCommandItem({ editor, item, range: typeTrigger(editor, '/footnote') });
+
+      expect(editor.state.doc.children.map((node) => node.type.name)).toEqual([
+        'paragraph',
+        'footnoteDefinition',
+        'footnoteDefinition',
+        type,
+      ]);
+    },
+  );
 });

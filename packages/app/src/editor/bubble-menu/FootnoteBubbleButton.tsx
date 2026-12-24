@@ -1,3 +1,4 @@
+import { commentQuoteText } from '@inkeep/openknowledge-core/comments/leaf-text';
 import {
   collectFootnoteIdentifiers,
   findFootnoteDefinitionInsertPos,
@@ -39,9 +40,10 @@ function selectionIsTextInOneBlock(editor: Editor): boolean {
   );
 }
 
-function selectedText(editor: Editor): string {
-  const { from, to } = editor.state.selection;
-  return editor.state.doc.textBetween(from, to, ' ');
+function selectionShowsText(editor: Editor): boolean {
+  const { doc, selection } = editor.state;
+  const { from, to } = selection;
+  return commentQuoteText(doc, from, to, ' ', { inlineOnly: true }).trim() !== '';
 }
 
 function cannotMakeFootnote(editor: Editor): boolean {
@@ -49,7 +51,7 @@ function cannotMakeFootnote(editor: Editor): boolean {
     !hasFootnoteSchema(editor) ||
     !selectionIsTextInOneBlock(editor) ||
     selectionContainsFootnoteRef(editor) ||
-    !selectedText(editor).trim()
+    !selectionShowsText(editor)
   );
 }
 
@@ -65,22 +67,21 @@ export function FootnoteBubbleButton({ editor }: { editor: Editor }): ReactNode 
     if (disabled || cannotMakeFootnote(editor)) return;
 
     const { from, to } = editor.state.selection;
-    const text = selectedText(editor);
+    const selected = editor.state.doc.slice(from, to).content.toJSON();
     const id = nextFootnoteIdentifier(collectFootnoteIdentifiers(editor.state.doc));
-
-    const preChainInsertPos = findFootnoteDefinitionInsertPos(editor.state.doc);
-    const insertAt = preChainInsertPos + 1 - (to - from);
 
     editor
       .chain()
       .focus()
       .deleteSelection()
       .insertFootnoteReference(id)
-      .insertContentAt(insertAt, {
-        type: 'footnoteDefinition',
-        attrs: { identifier: id, label: id },
-        content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
-      })
+      .command(({ tr, commands }) =>
+        commands.insertContentAt(findFootnoteDefinitionInsertPos(tr.doc), {
+          type: 'footnoteDefinition',
+          attrs: { identifier: id, label: id },
+          content: [{ type: 'paragraph', content: selected }],
+        }),
+      )
       .run();
   };
 

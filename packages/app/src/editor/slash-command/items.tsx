@@ -325,14 +325,15 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       category: 'insert',
       command: ({ chain, state }) => {
         const next = nextFootnoteIdentifier(collectFootnoteIdentifiers(state.doc));
-        const insertAt = findFootnoteDefinitionInsertPos(state.doc) + 1;
         chain()
           .insertFootnoteReference(next)
-          .insertContentAt(insertAt, {
-            type: 'footnoteDefinition',
-            attrs: { identifier: next, label: next },
-            content: [{ type: 'paragraph' }],
-          })
+          .command(({ tr, commands }) =>
+            commands.insertContentAt(findFootnoteDefinitionInsertPos(tr.doc), {
+              type: 'footnoteDefinition',
+              attrs: { identifier: next, label: next },
+              content: [{ type: 'paragraph' }],
+            }),
+          )
           .run();
       },
       aliases: ['fn', 'ref', '[^'],
