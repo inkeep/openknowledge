@@ -1,6 +1,3 @@
-import { queryClient } from '@/lib/data/query-client';
-import { toast } from '@/lib/toast';
-import 'fake-indexeddb/auto';
 import type {
   AttachmentPart,
   ThreadErrorCode,
@@ -12,6 +9,8 @@ import {
   commentAgentMentionToken,
 } from '@inkeep/openknowledge-core/comments-api';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { queryClient } from '@/lib/data/query-client';
+import { toast } from '@/lib/toast';
 
 interface CreatedChat {
   readonly agent: { readonly source: string; readonly id: string };
@@ -27,7 +26,7 @@ const host = vi.hoisted(() => ({
   prompted: [] as { threadId: string; text: string; attachments?: readonly AttachmentPart[] }[],
   resumed: [] as { threadId: string; text?: string }[],
   createFailure: null as ThreadErrorCode | null,
-  createGate: null as Promise<void> | null,
+  createGate: null as (() => Promise<void>) | null,
   resumeFailure: null as ThreadErrorCode | null,
   listFailure: false,
   archived: [] as string[],
@@ -73,7 +72,7 @@ vi.mock('@/lib/acp/thread-client', async (importOriginal) => {
     },
     getThread: () => null,
     createThread: async (params: CreatedChat) => {
-      await (host.createGate ?? Promise.resolve());
+      await host.createGate?.();
       if (host.createFailure !== null)
         throw new actual.ThreadCreateError(host.createFailure, 'refused');
       host.created.push(params);
@@ -139,10 +138,11 @@ import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { TEST_LOCAL_BRAIN_ID } from '@/editor/stored-names.test-helper';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
-import { listCommentAgentLaunches } from './comment-agent-launches';
+import { listCommentAgentLaunches, subscribeCommentAgentLaunches } from './comment-agent-launches';
 import { startRequestedCommentAgents } from './comment-agent-requests';
 
 let threadSequence = 0;
+let waitForLaunchWrites: () => Promise<void>;
 
 function message(
   threadId: string,
@@ -216,10 +216,6 @@ function chat(threadId: string, extra: Partial<ThreadInfo>): ThreadInfo {
   };
 }
 
-async function settled(): Promise<void> {
-  for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-}
-
 function enterLocalBrain(): void {
   const brainId = parseDeviceBrainId(TEST_LOCAL_BRAIN_ID);
   if (brainId === undefined) throw new Error('the test brain id is not a brain id');
@@ -229,13 +225,29 @@ function enterLocalBrain(): void {
   });
 }
 
-beforeEach(() => {
+beforeEach(({ onTestFinished }) => {
   enterLocalBrain();
   registerAgent({ source: 'registry', id: 'codex-acp', name: 'Codex' });
   registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
+
+  let launchWrites = 0;
+  let nextWrite = Promise.withResolvers<void>();
+  onTestFinished(
+    subscribeCommentAgentLaunches(() => {
+      launchWrites += 1;
+      nextWrite.resolve();
+      nextWrite = Promise.withResolvers<void>();
+    }),
+  );
+  waitForLaunchWrites = async () => {
+    const claims = await listCommentAgentLaunches();
+    const claimAndOutcomeWrites = claims.length * 2;
+    while (launchWrites < claimAndOutcomeWrites) await nextWrite.promise;
+  };
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await waitForLaunchWrites();
   host.chats = [];
   host.created = [];
   host.prompted = [];
@@ -279,6 +291,7 @@ describe('starting the agents a comment asks for', () => {
         expect.objectContaining({ agent: { source: 'registry', id: 'codex-acp' } }),
       ]),
     );
+    await waitForLaunchWrites();
   });
 
   test('a request that goes to the chat its thread already has starts no early agent', async () => {
@@ -289,6 +302,7 @@ describe('starting the agents a comment asks for', () => {
     await vi.waitFor(() =>
       expect(host.prompted).toEqual([expect.objectContaining({ threadId: 'chat-existing' })]),
     );
+    await waitForLaunchWrites();
     expect(host.intents).toEqual([]);
   });
 
@@ -301,6 +315,7 @@ describe('starting the agents a comment asks for', () => {
 
     await startRequestedCommentAgents(thread, requestMessageId);
     await vi.waitFor(() => expect(host.created).toHaveLength(1));
+    await waitForLaunchWrites();
     expect(host.intents).toEqual(['codex-acp']);
     expect(host.prompted).toEqual([]);
   });
@@ -321,6 +336,7 @@ describe('starting the agents a comment asks for', () => {
     await vi.waitFor(() =>
       expect(host.resumed).toEqual([expect.objectContaining({ threadId: 'chat-existing' })]),
     );
+    await waitForLaunchWrites();
     expect(host.prompted).toEqual([]);
     expect(host.created).toEqual([]);
   });
@@ -331,6 +347,7 @@ describe('starting the agents a comment asks for', () => {
 
     await startRequestedCommentAgents(thread, requestMessageId);
     await vi.waitFor(() => expect(host.created).toHaveLength(1));
+    await waitForLaunchWrites();
     expect(host.intents).toEqual([]);
     expect(await failedLaunches(thread.id)).toEqual([]);
   });
@@ -344,6 +361,7 @@ describe('starting the agents a comment asks for', () => {
     await vi.waitFor(() =>
       expect(host.resumed).toEqual([expect.objectContaining({ threadId: 'chat-closed' })]),
     );
+    await waitForLaunchWrites();
     expect(host.created).toEqual([]);
   });
 
@@ -361,6 +379,7 @@ describe('starting the agents a comment asks for', () => {
       read.resolve();
     }
     await vi.waitFor(() => expect(host.withdrawn).toEqual(['codex-acp']));
+    await waitForLaunchWrites();
     expect(host.resumed).toEqual([expect.objectContaining({ threadId: 'chat-stopped' })]);
     expect(host.created).toEqual([]);
   });
@@ -371,6 +390,7 @@ describe('starting the agents a comment asks for', () => {
 
     await startRequestedCommentAgents(thread, requestMessageId);
     await vi.waitFor(() => expect(host.created).toHaveLength(1));
+    await waitForLaunchWrites();
     expect(host.intents).toEqual([]);
   });
 
@@ -393,7 +413,7 @@ describe('starting the agents a comment asks for', () => {
         requestMessageId,
       );
     }
-    await settled();
+    await waitForLaunchWrites();
 
     expect(host.created.map((created) => created.prompt?.split('\n')[2])).toEqual([
       '> ask Dana Lee about this',
@@ -413,7 +433,7 @@ describe('starting the agents a comment asks for', () => {
       { ...thread, messages: [...thread.messages, later] },
       requestMessageId,
     );
-    await settled();
+    await waitForLaunchWrites();
 
     expect(host.created[0]?.prompt).toContain(
       'Earlier in the thread:\n\n> Dana: This is out of date.\n\n',
@@ -429,7 +449,7 @@ describe('starting the agents a comment asks for', () => {
       { ...thread, messages: [request as CommentMessage] },
       requestMessageId,
     );
-    await settled();
+    await waitForLaunchWrites();
 
     expect(host.created[0]?.prompt).toContain('> tighten this');
     expect(host.created[0]?.prompt).not.toContain('Earlier in the thread');
@@ -443,7 +463,7 @@ describe('starting the agents a comment asks for', () => {
       startRequestedCommentAgents(thread, requestMessageId),
     ]);
     await startRequestedCommentAgents(thread, requestMessageId);
-    await settled();
+    await waitForLaunchWrites();
 
     expect(host.created).toHaveLength(1);
     expect(host.prompted).toEqual([]);
@@ -458,7 +478,7 @@ describe('starting the agents a comment asks for', () => {
       startRequestedCommentAgents(first.thread, first.requestMessageId),
       startRequestedCommentAgents(second.thread, second.requestMessageId),
     ]);
-    await settled();
+    await waitForLaunchWrites();
 
     expect(host.created.map((created) => created.commentThreadId)).toEqual([
       first.thread.id,
@@ -484,13 +504,22 @@ describe('starting the agents a comment asks for', () => {
     };
 
     const { promise, resolve: startFirstChat } = Promise.withResolvers<void>();
-    host.createGate = promise;
+    const firstChatRequested = Promise.withResolvers<void>();
+    host.createGate = () => {
+      firstChatRequested.resolve();
+      return promise;
+    };
 
-    await startRequestedCommentAgents(first.thread, first.requestMessageId);
-    await startRequestedCommentAgents(followUpThread, followUpId);
-    await settled();
-    startFirstChat();
-    await settled();
+    try {
+      await startRequestedCommentAgents(first.thread, first.requestMessageId);
+      await startRequestedCommentAgents(followUpThread, followUpId);
+      await firstChatRequested.promise;
+      expect(await listCommentAgentLaunches()).toHaveLength(2);
+      expect(host.listCalls).toBe(1);
+    } finally {
+      startFirstChat();
+    }
+    await waitForLaunchWrites();
 
     expect(host.created).toHaveLength(1);
     expect(host.prompted).toEqual([
@@ -520,13 +549,13 @@ describe('starting the agents a comment asks for', () => {
 
     await startRequestedCommentAgents(resumable.thread, resumable.requestMessageId);
     await startRequestedCommentAgents(unresumable.thread, unresumable.requestMessageId);
-    await settled();
+    await waitForLaunchWrites();
     host.chats.push(
       chat('unsupported-chat', { archived: true, commentThreadId: unsupported.thread.id }),
     );
     host.resumeFailure = 'resume-unsupported';
     await startRequestedCommentAgents(unsupported.thread, unsupported.requestMessageId);
-    await settled();
+    await waitForLaunchWrites();
 
     expect(host.resumed.map((resume) => resume.threadId)).toEqual(['archived-chat']);
     expect(host.resumed[0]?.text).toContain('tighten this');
@@ -543,7 +572,7 @@ describe('starting the agents a comment asks for', () => {
     host.chats = [chat('exited-chat', { status: 'exited', commentThreadId: thread.id })];
 
     await startRequestedCommentAgents(thread, requestMessageId);
-    await settled();
+    await waitForLaunchWrites();
 
     expect(host.prompted).toEqual([]);
     expect(host.created.map((created) => created.commentThreadId)).toEqual([thread.id]);
@@ -554,7 +583,7 @@ describe('starting the agents a comment asks for', () => {
     host.createFailure = 'capacity';
 
     await startRequestedCommentAgents(thread, requestMessageId);
-    await settled();
+    await waitForLaunchWrites();
 
     expect(await failedLaunches(thread.id)).toEqual(['codex-acp']);
     expect(host.toasts).toEqual(['Too many agents running']);
@@ -567,7 +596,7 @@ describe('starting the agents a comment asks for', () => {
     host.listFailure = true;
 
     await startRequestedCommentAgents(thread, requestMessageId);
-    await settled();
+    await waitForLaunchWrites();
 
     expect(await failedLaunches(thread.id)).toEqual(['codex-acp']);
     expect(host.toasts).toEqual(['Too many agents running']);
@@ -578,7 +607,7 @@ describe('starting the agents a comment asks for', () => {
     const { thread, requestMessageId } = agentRequest(['gemini-cli']);
 
     await startRequestedCommentAgents(thread, requestMessageId);
-    await settled();
+    await waitForLaunchWrites();
 
     expect(host.created).toEqual([]);
     expect(await failedLaunches(thread.id)).toEqual(['gemini-cli']);
@@ -590,7 +619,7 @@ describe('starting the agents a comment asks for', () => {
     host.createFailure = 'spawn-failed';
 
     await startRequestedCommentAgents(thread, requestMessageId);
-    await settled();
+    await waitForLaunchWrites();
 
     expect(await failedLaunches(thread.id)).toEqual(['codex-acp']);
     expect(host.toasts).not.toContain('Too many agents running');
@@ -608,7 +637,7 @@ describe('starting the agents a comment asks for', () => {
 
     for (const request of [lost, wholeDocument, unread])
       await startRequestedCommentAgents(request.thread, request.requestMessageId);
-    await settled();
+    await waitForLaunchWrites();
 
     expect(host.created.map((created) => created.attachments)).toEqual([
       undefined,
@@ -646,7 +675,7 @@ describe('following up on a thread’s agent chat', () => {
   async function askedOnce(agentIds: readonly string[]): Promise<CommentThread> {
     const { thread, requestMessageId } = agentRequest(agentIds);
     await startRequestedCommentAgents(thread, requestMessageId);
-    await settled();
+    await waitForLaunchWrites();
     return thread;
   }
 
@@ -661,11 +690,11 @@ describe('following up on a thread’s agent chat', () => {
       ],
     };
     await startRequestedCommentAgents(thread, laterId);
-    await settled();
+    await waitForLaunchWrites();
     const { thread: replied, replyId } = withReply(thread, 'Annual, please.');
 
     await startRequestedCommentAgents(replied, replyId);
-    await settled();
+    await waitForLaunchWrites();
 
     expect(host.created).toHaveLength(2);
     expect(host.prompted).toEqual([
@@ -686,7 +715,7 @@ describe('following up on a thread’s agent chat', () => {
     ];
 
     for (const reply of replies) await startRequestedCommentAgents(reply.thread, reply.replyId);
-    await settled();
+    await waitForLaunchWrites();
 
     expect(host.created).toHaveLength(1);
     expect(host.prompted).toEqual([]);
@@ -697,7 +726,7 @@ describe('following up on a thread’s agent chat', () => {
     const { thread: replied, replyId } = withReply(thread, 'Annual, please.');
 
     await startRequestedCommentAgents(replied, replyId);
-    await settled();
+    await waitForLaunchWrites();
 
     expect(host.created).toEqual([]);
     expect(host.prompted).toEqual([]);
