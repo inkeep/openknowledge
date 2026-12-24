@@ -11,7 +11,10 @@ import type {
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { _resetCloudFolderState } from '@/lib/cloud-folder-state';
+import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { CloudFolderBranchesDialog, CloudFolderBranchRequestHost } from './CloudFolderBranchDialog';
 
@@ -429,8 +432,10 @@ describe('rechecking branch coverage', () => {
     expect(bridge.folderGitCoverage).toHaveBeenCalledTimes(2);
   });
 
-  test('a refused confirmation retains its problems and offers confirmation, without a misleading coverage retry', async () => {
+  test('a refused confirmation retains its problems, shows a toast and offers confirmation, without a misleading coverage retry', async () => {
     const bridge = installCoverageBridge();
+    toast.clearAll();
+    renderWithI18n(<BaseToaster />);
     renderWithI18n(
       <CloudFolderBranchesDialog projectUrl={BRAIN_URL} open={true} onOpenChange={() => {}} />,
     );
@@ -438,6 +443,15 @@ describe('rechecking branch coverage', () => {
     await waitFor(() => expect(confirm.hasAttribute('disabled')).toBe(false));
     await userEvent.click(confirm);
     await screen.findByTestId('cloud-folder-branch-problems');
+    await waitFor(() =>
+      expect(shownNotices()).toEqual([
+        {
+          type: 'error',
+          title: "Those branches can't be confirmed. Review the problems below.",
+          description: null,
+        },
+      ]),
+    );
     expect(document.activeElement).toBe(confirm);
     expect(screen.queryByRole('button', { name: 'Recheck Git repositories' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();

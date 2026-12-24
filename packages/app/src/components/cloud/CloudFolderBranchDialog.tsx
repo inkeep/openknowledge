@@ -234,7 +234,7 @@ function BranchesDialogSession({
   const [session, send] = useReducer(transitionBranchDialog, LOADING_BRANCHES);
   const refusal = branchDialogRefusal(session);
   const error = refusal === null ? null : safetyRefusalCopy(refusal);
-  useFailureToast(error);
+  useFailureToast(session.kind === 'load-failed' ? null : error);
   const loadRound = session.kind === 'loading' ? session : null;
 
   useEffect(() => {

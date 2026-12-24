@@ -11,6 +11,7 @@ import { userEvent as browserUser, page } from 'vitest/browser';
 import * as Y from 'yjs';
 import { installShellClients } from '@/cloud-web/shell-data';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { getBrainScope, initializeBrainScope, switchBrainScope } from '@/lib/brain-scope';
@@ -86,6 +87,8 @@ const ACCEPTED: SiteSnapshot = {
 const GAVE_UP: SiteResult<SiteSnapshot> = { ok: false, reason: 'unreachable', status: null };
 const UNCONFIRMED =
   "Could not confirm the change. Check the page's publish status before trying again.";
+const UNPUBLISH_UNCONFIRMED =
+  "It isn't clear whether the page was unpublished. Reload the page to check.";
 const MANUAL_COPY_INSTRUCTION = /^Couldn't copy\. Select the text and press .+ to copy it\.$/;
 const EMPTY_SOURCE_HASH = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 const LINK_WARNING =
@@ -137,13 +140,11 @@ vi.mock(import('@/lib/toast'), async (load) => {
 function receipts(tone: NoticeTone) {
   return published.mock.calls.flatMap(([notice]) => {
     if (notice.tone !== tone) return [];
+    const title = renderedMessageText(notice.title);
     return [
       notice.description === undefined
-        ? notice
-        : {
-            ...notice,
-            description: renderedMessageText(notice.description),
-          },
+        ? { ...notice, title }
+        : { ...notice, title, description: renderedMessageText(notice.description) },
     ];
   });
 }
@@ -598,7 +599,7 @@ describe('the Publish tab of a live page', () => {
     await userEvent.click(within(dialog).getByTestId('unpublish-confirm'));
 
     await vi.waitFor(() =>
-      expect(receipts('success')).toContainEqual({ title: 'Page unpublished', tone: 'success' }),
+      expect(receipts('success')).toContainEqual({ title: 'roadmap unpublished', tone: 'success' }),
     );
     expect(writes.unpublishPage).toHaveBeenCalledWith({ brainId: BRAIN_ID, pageId: PAGE_ID });
     expect(within(dialog).getByRole('tab', { name: 'Publish' })).toHaveAttribute(
@@ -662,12 +663,18 @@ describe('the Publish tab of a live page', () => {
         if (order === 'refresh failed') {
           await waitFor(() => expect(screen.queryByTestId('unpublish-confirm')).toBeNull());
           await waitFor(() => expect(screen.getByTestId('publish-unpublish')).toHaveFocus());
-          expect(receipts('warning')).toContainEqual({ title: UNCONFIRMED, tone: 'warning' });
+          expect(receipts('warning')).toContainEqual({
+            title: UNPUBLISH_UNCONFIRMED,
+            tone: 'warning',
+          });
           expect(receipts('success')).toEqual([]);
           return;
         }
         await screen.findByRole('button', { name: 'Publish page' });
-        expect(receipts('success')).toContainEqual({ title: 'Page unpublished', tone: 'success' });
+        expect(receipts('success')).toContainEqual({
+          title: 'roadmap unpublished',
+          tone: 'success',
+        });
         expect(receipts('warning')).toEqual([]);
       } else {
         unpublish.resolve({ ok: true, value: UNPUBLISHED_PAGE });
@@ -730,11 +737,17 @@ describe('the Publish tab of a live page', () => {
       await waitFor(() => expect(screen.queryByTestId('unpublish-confirm')).toBeNull());
       expect(writes.unpublishPage).toHaveBeenCalledTimes(1);
       if (state === 'unpublished') {
-        expect(receipts('success')).toContainEqual({ title: 'Page unpublished', tone: 'success' });
+        expect(receipts('success')).toContainEqual({
+          title: 'roadmap unpublished',
+          tone: 'success',
+        });
         expect(receipts('warning')).toEqual([]);
         expect(screen.getByRole('button', { name: 'Publish page' })).toBeVisible();
       } else {
-        expect(receipts('warning')).toContainEqual({ title: UNCONFIRMED, tone: 'warning' });
+        expect(receipts('warning')).toContainEqual({
+          title: UNPUBLISH_UNCONFIRMED,
+          tone: 'warning',
+        });
         expect(receipts('success')).toEqual([]);
       }
     },
@@ -759,7 +772,7 @@ describe('the Publish tab of a live page', () => {
       await waitFor(() => expect(screen.queryByTestId('unpublish-confirm')).toBeNull());
       expect(receipts(liveSnapshotId === null ? 'success' : 'warning')).toContainEqual(
         liveSnapshotId === null
-          ? { title: 'Page unpublished', tone: 'success' }
+          ? { title: 'roadmap unpublished', tone: 'success' }
           : {
               title: 'The page was published again in the meantime, so it stays live.',
               tone: 'warning',
@@ -778,7 +791,7 @@ describe('the Publish tab of a live page', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
     await userEvent.click(screen.getByTestId('unpublish-confirm'));
     await screen.findByRole('button', { name: 'Publish page' });
-    expect(receipts('success')).toContainEqual({ title: 'Page unpublished', tone: 'success' });
+    expect(receipts('success')).toContainEqual({ title: 'roadmap unpublished', tone: 'success' });
     expect(writes.unpublishPage).toHaveBeenCalledTimes(1);
   });
 
@@ -795,9 +808,8 @@ describe('the Publish tab of a live page', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
     await userEvent.click(screen.getByTestId('unpublish-confirm'));
 
-    await vi.waitFor(() =>
-      expect(receipts('warning')).toContainEqual({ title: UNCONFIRMED, tone: 'warning' }),
-    );
+    const dialog = screen.getByTestId('share-dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(UNPUBLISH_UNCONFIRMED);
     expect(receipts('success')).toEqual([]);
     expect(screen.getByTestId('unpublish-confirm')).toBeVisible();
   });
@@ -812,11 +824,70 @@ describe('the Publish tab of a live page', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
     await userEvent.click(screen.getByTestId('unpublish-confirm'));
 
-    await vi.waitFor(() =>
-      expect(receipts('warning')).toContainEqual({ title: UNCONFIRMED, tone: 'warning' }),
-    );
+    const dialog = screen.getByTestId('share-dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(UNPUBLISH_UNCONFIRMED);
     expect(screen.getByTestId('unpublish-confirm')).toBeVisible();
     expect(receipts('success')).toEqual([]);
+  });
+
+  test('a refused unpublish of a page in a folder says why inside the confirmation, which a retry clears', async () => {
+    renderNotices();
+    writes.unpublishPage.mockResolvedValueOnce({
+      ok: false,
+      reason: 'request-failed',
+      status: 500,
+    });
+    renderShare('owner', 'notes/roadmap');
+    await openPublishTab();
+    await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
+    const dialog = screen.getByTestId('share-dialog');
+    await userEvent.click(within(dialog).getByTestId('unpublish-confirm'));
+
+    const failure = "Couldn't unpublish roadmap. Try again.";
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(failure);
+    expect(within(dialog).getByRole('heading', { name: 'Unpublish roadmap?' })).toBeVisible();
+    await vi.waitFor(() => expect(shownNotices().map(({ title }) => title)).toEqual([failure]));
+
+    const retry = Promise.withResolvers<SiteResult<SitePage>>();
+    writes.unpublishPage.mockReturnValue(retry.promise);
+    await userEvent.click(within(dialog).getByTestId('unpublish-confirm'));
+    await waitFor(() => expect(within(dialog).queryByRole('alert')).toBeNull());
+    retry.resolve({ ok: true, value: UNPUBLISHED_PAGE });
+    await screen.findByRole('button', { name: 'Publish page' });
+    expect(receipts('success')).toContainEqual({ title: 'roadmap unpublished', tone: 'success' });
+  });
+
+  test('a refusal after the dialog was closed is told by a toast', async () => {
+    const refusal = Promise.withResolvers<SiteResult<SitePage>>();
+    writes.unpublishPage.mockReturnValue(refusal.promise);
+    renderShare();
+    await openPublishTab();
+    await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
+    await userEvent.click(screen.getByTestId('unpublish-confirm'));
+    await closeDialog();
+    refusal.resolve({ ok: false, reason: 'forbidden', status: 403 });
+
+    await vi.waitFor(() =>
+      expect(receipts('error')).toEqual([
+        { title: "You can't unpublish this page.", tone: 'error' },
+      ]),
+    );
+  });
+
+  test('an unclear outcome after the dialog was closed is told as a warning, not as a failure', async () => {
+    const lost = Promise.withResolvers<SiteResult<SitePage>>();
+    writes.unpublishPage.mockReturnValue(lost.promise);
+    renderShare();
+    await openPublishTab();
+    await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
+    await userEvent.click(screen.getByTestId('unpublish-confirm'));
+    await closeDialog();
+    lost.resolve({ ok: false, reason: 'unconfirmed', status: null });
+
+    await vi.waitFor(() =>
+      expect(receipts('warning')).toEqual([{ title: UNPUBLISH_UNCONFIRMED, tone: 'warning' }]),
+    );
+    expect(receipts('error')).toEqual([]);
   });
 
   test.each(['unpublished', 'taken_down', 'failed'])(
@@ -833,7 +904,10 @@ describe('the Publish tab of a live page', () => {
       await userEvent.click(screen.getByTestId('unpublish-confirm'));
 
       await vi.waitFor(() =>
-        expect(receipts('success')).toContainEqual({ title: 'Page unpublished', tone: 'success' }),
+        expect(receipts('success')).toContainEqual({
+          title: 'roadmap unpublished',
+          tone: 'success',
+        }),
       );
       expect(receipts('warning')).toEqual([]);
     },
@@ -1160,7 +1234,39 @@ describe('a member who is not a brain Owner', () => {
     const publish = await screen.findByRole('button', { name: 'Publish page' });
     expect(publish).toHaveAttribute('aria-disabled', 'true');
     expect(publish).toHaveFocus();
-    expect(receipts('success')).toContainEqual({ title: 'Page unpublished', tone: 'success' });
+    expect(receipts('success')).toContainEqual({ title: 'roadmap unpublished', tone: 'success' });
+  });
+
+  test('an Owner demoted while the unpublish is refused is told why before the confirmation closes', async () => {
+    const refusal = Promise.withResolvers<SiteResult<SitePage>>();
+    writes.unpublishPage.mockReturnValue(refusal.promise);
+    renderShare();
+    await openPublishTab();
+    await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
+    await userEvent.click(await screen.findByTestId('unpublish-confirm'));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(fakeShareApi({ role: 'editor', audience: 'restricted', access: [] }).fetch),
+    );
+    await act(async () => {
+      await invalidateResource(shareBrain);
+    });
+    expect(await loadShareBrain()).toMatchObject({
+      capabilities: expect.objectContaining({
+        delete: { allowed: false, reasons: ['insufficient_role'] },
+      }),
+    });
+    refusal.resolve({ ok: false, reason: 'forbidden', status: 403 });
+
+    const dialog = screen.getByTestId('share-dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      "You can't unpublish this page.",
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep published' }));
+    expect(await screen.findByRole('button', { name: 'Unpublish' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   test('gains publish actions when an Editor becomes an Owner while Publish stays open', async () => {

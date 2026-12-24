@@ -4700,9 +4700,6 @@ msgstr "Pembuatan item baru tidak dapat dimulai"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "Tidak dapat menyinkronkan, dan percobaan ulang otomatis berhenti"
 
-msgid "Could not unpublish the page. Try again."
-msgstr "Tidak dapat membatalkan penerbitan halaman. Coba lagi."
-
 msgid "Couldn't add {skillName}."
 msgstr "Tidak bisa menambahkan {skillName}."
 
@@ -11648,9 +11645,6 @@ msgstr "Gambar mini halaman"
 msgid "Page too large to sync"
 msgstr "Halaman terlalu besar untuk disinkronkan"
 
-msgid "Page unpublished"
-msgstr "Halaman tidak lagi diterbitkan"
-
 msgid "Page updated"
 msgstr "Halaman diperbarui"
 
@@ -11684,8 +11678,8 @@ msgstr "Halaman yang menunggu karena alasan yang tidak dapat disebutkan OpenKnow
 msgid "Pages waiting for their files"
 msgstr "Halaman yang menunggu file-nya"
 
-msgid "Pages you publish from the editor show up here."
-msgstr "Halaman yang Anda terbitkan dari penyunting muncul di sini."
+msgid "Pages you publish from the Share dialog show up here."
+msgstr "Halaman yang Anda terbitkan dari dialog Bagikan muncul di sini."
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "Halaman yang Anda tulis sekarang disimpan di perangkat ini dan dipindahkan ke otak setelah penyiapan selesai."

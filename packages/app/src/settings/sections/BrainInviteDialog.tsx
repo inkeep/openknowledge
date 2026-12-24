@@ -761,7 +761,7 @@ export function BrainInviteForm({
                       workspaceName: renderEntityName(workspaceName),
                     })
               }
-              disabled={sending}
+              readOnly={sending}
             />
           </div>
         )}
@@ -821,6 +821,7 @@ export function BrainInviteForm({
             pendingLabel={t`Inviting`}
             variant="default"
             available={accessReady && sendable > 0}
+            focusableWhenUnavailable={listed.length > 0}
           />
         </DialogFooter>
       </form>

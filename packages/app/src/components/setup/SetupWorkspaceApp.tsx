@@ -16,7 +16,6 @@ import {
 } from 'react';
 import { useShellSignOut } from '@/cloud-web/use-shell-sign-out';
 import { renderEntityName } from '@/components/entity-name';
-import { useFailureToast } from '@/components/failure-toast';
 import { useSignOut } from '@/components/launcher/use-sign-out';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/base-button';
@@ -787,9 +786,6 @@ function SwitchAccountMenu({ email }: { email: string }) {
     failed: signOutFailed,
     signOut: switchAccount,
   } = useSignOut(() => navigate(welcomeHref({ mode: 'login' }, { switchAccount: true })));
-  useFailureToast(
-    signOutFailed ? t`You could not be signed out. Check your connection and try again.` : null,
-  );
 
   return (
     <AccountMenuFrame

@@ -4700,9 +4700,6 @@ msgstr "無法開始建立新項目"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "無法同步，已停止自動重試"
 
-msgid "Could not unpublish the page. Try again."
-msgstr "無法取消發布頁面。請再試一次。"
-
 msgid "Couldn't add {skillName}."
 msgstr "無法新增{skillName}。"
 
@@ -11648,9 +11645,6 @@ msgstr "頁面縮圖"
 msgid "Page too large to sync"
 msgstr "頁面過大，無法同步"
 
-msgid "Page unpublished"
-msgstr "頁面已取消發布"
-
 msgid "Page updated"
 msgstr "頁面已更新"
 
@@ -11684,8 +11678,8 @@ msgstr "因 OpenKnowledge 無法確定的原因而等待的頁面"
 msgid "Pages waiting for their files"
 msgstr "等待其檔案的頁面"
 
-msgid "Pages you publish from the editor show up here."
-msgstr "你從編輯器發布的頁面會顯示在這裡。"
+msgid "Pages you publish from the Share dialog show up here."
+msgstr "你從「分享」對話框發布的頁面會顯示在這裡。"
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "你現在寫的頁面會儲存到此裝置，設定完成後移入大腦。"

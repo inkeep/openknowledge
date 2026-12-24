@@ -372,7 +372,7 @@ export function WorkspaceInviteForm({
             autoComplete="off"
             spellCheck={false}
             autoCapitalize="off"
-            disabled={sending}
+            readOnly={sending}
             onKeyDown={(event) => {
               if (event.key !== 'Enter') return;
               event.preventDefault();
@@ -384,6 +384,7 @@ export function WorkspaceInviteForm({
               void send();
             }}
             onPaste={(event) => {
+              if (sending) return;
               const pasted = event.clipboardData.getData('text');
               if (!hasEmailListSeparator(pasted)) return;
               event.preventDefault();
@@ -444,6 +445,7 @@ export function WorkspaceInviteForm({
           <Button
             type="submit"
             disabled={sending || invitable.length === 0 || !offered}
+            focusableWhenDisabled={listed.length > 0}
             aria-describedby={offered ? undefined : goneId}
           >
             {sending ? (

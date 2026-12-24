@@ -103,6 +103,7 @@ export function ConfirmationAction({
   available = true,
   icon,
   describedBy,
+  focusableWhenUnavailable = false,
   truncateLabel = false,
   ...activation
 }: {
@@ -113,6 +114,7 @@ export function ConfirmationAction({
   readonly available?: boolean;
   readonly icon?: ReactNode;
   readonly describedBy?: string;
+  readonly focusableWhenUnavailable?: boolean;
   readonly truncateLabel?: boolean;
 } & (
   | { readonly type: 'submit'; readonly onConfirm?: never }
@@ -124,7 +126,7 @@ export function ConfirmationAction({
       type={activation.type ?? 'button'}
       variant={variant}
       disabled={pending || !available}
-      focusableWhenDisabled={pending || describedBy !== undefined}
+      focusableWhenDisabled={pending || focusableWhenUnavailable || describedBy !== undefined}
       aria-busy={pending || undefined}
       aria-describedby={describedBy}
       onClick={activation.onConfirm}

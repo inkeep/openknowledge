@@ -4702,9 +4702,6 @@ msgstr "Не удалось начать создание нового элем�
 msgid "Could not sync, and automatic retries stopped"
 msgstr "Не удалось синхронизировать, автоматические повторные попытки остановлены"
 
-msgid "Could not unpublish the page. Try again."
-msgstr "Не удалось снять страницу с публикации. Повторите попытку."
-
 msgid "Couldn't add {skillName}."
 msgstr "Не удалось добавить {skillName}."
 
@@ -11650,9 +11647,6 @@ msgstr "Миниатюры страниц"
 msgid "Page too large to sync"
 msgstr "Страница слишком велика для синхронизации"
 
-msgid "Page unpublished"
-msgstr "Страница снята с публикации"
-
 msgid "Page updated"
 msgstr "Страница обновлена"
 
@@ -11686,8 +11680,8 @@ msgstr "Страницы, ожидающие по причине, которую
 msgid "Pages waiting for their files"
 msgstr "Страницы, ожидающие своих файлов"
 
-msgid "Pages you publish from the editor show up here."
-msgstr "Здесь появятся страницы, опубликованные из редактора."
+msgid "Pages you publish from the Share dialog show up here."
+msgstr "Здесь появятся страницы, опубликованные в окне «Поделиться»."
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "Страницы, которые вы пишете сейчас, сохраняются на этом устройстве и перейдут в мозг, когда настройка завершится."

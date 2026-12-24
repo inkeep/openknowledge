@@ -4700,9 +4700,6 @@ msgstr "नया आइटम बनाना शुरू नहीं कि�
 msgid "Could not sync, and automatic retries stopped"
 msgstr "सिंक नहीं हो सका, और अपने आप दोबारा कोशिश बंद हो गई"
 
-msgid "Could not unpublish the page. Try again."
-msgstr "पेज अप्रकाशित नहीं हो सका। फिर से कोशिश करें।"
-
 msgid "Couldn't add {skillName}."
 msgstr "{skillName} नहीं जोड़ी जा सकी।"
 
@@ -11648,9 +11645,6 @@ msgstr "पेज थंबनेल"
 msgid "Page too large to sync"
 msgstr "पेज सिंक करने के लिए बहुत बड़ा है"
 
-msgid "Page unpublished"
-msgstr "पेज अप्रकाशित हुआ"
-
 msgid "Page updated"
 msgstr "पेज अपडेट हुआ"
 
@@ -11684,8 +11678,8 @@ msgstr "ऐसे पेज जो किसी ऐसे कारण से �
 msgid "Pages waiting for their files"
 msgstr "अपनी फ़ाइलों का इंतज़ार कर रहे पेज"
 
-msgid "Pages you publish from the editor show up here."
-msgstr "संपादक से आप जो पेज प्रकाशित करते हैं, वे यहाँ दिखते हैं।"
+msgid "Pages you publish from the Share dialog show up here."
+msgstr "“साझा करें” डायलॉग से आप जो पेज प्रकाशित करते हैं, वे यहाँ दिखते हैं।"
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "अभी लिखे गए पेज इस डिवाइस पर सहेजे जाते हैं और सेटअप पूरा होने पर ब्रेन में चले जाते हैं।"

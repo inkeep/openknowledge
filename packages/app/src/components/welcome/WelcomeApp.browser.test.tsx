@@ -1,6 +1,8 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { noticeTitlesUntilNow } from '@/components/ui/base-toast.test-helper';
 import {
   installSettingsApi,
   SETTINGS_API_ACCOUNT,
@@ -8,6 +10,7 @@ import {
 } from '@/lib/data/settings-api.test-helper';
 import { readLastWorkspace, rememberLastWorkspace } from '@/lib/last-open-brain';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
+import { toast } from '@/lib/toast';
 import { translateTextLikeChrome } from '@/test-utils/browser-translation.test-helper';
 import {
   type DocumentNavigations,
@@ -493,10 +496,13 @@ describe('WelcomeApp', () => {
     failed.searchParams.append('error', 'access_denied');
     cleanup();
     visit(failed.search, failed.hash);
+    toast.clearAll();
+    renderWithI18n(<BaseToaster />);
     renderWelcome();
     expect((await screen.findByTestId('welcome-error')).textContent).toContain(
       'Sign-in was cancelled.',
     );
+    expect(await noticeTitlesUntilNow()).toEqual([]);
     await userEvent.click(await screen.findByTestId('welcome-google'));
     await waitFor(() => expect(starts).toHaveLength(2));
     expect(starts[1]?.callbackURL).toBe(`${origin}/acme/wiki/#/notes/plan`);
@@ -1588,6 +1594,8 @@ describe('WelcomeApp email code', () => {
       send: () => Response.json({ message: 'Too many requests.' }, { status: 429 }),
     });
     visit('?method=email');
+    toast.clearAll();
+    renderWithI18n(<BaseToaster />);
     renderWelcome();
     await userEvent.fill(await screen.findByTestId('welcome-email-address'), 'not-an-email');
     await userEvent.click(screen.getByTestId('welcome-send-code'));
@@ -1609,6 +1617,7 @@ describe('WelcomeApp email code', () => {
         'Too many requests. Wait a minute before asking for another code.',
       ),
     );
+    expect(await noticeTitlesUntilNow()).toEqual([]);
     expect(calls).toEqual([
       {
         path: '/auth/email-otp/send-verification-otp',

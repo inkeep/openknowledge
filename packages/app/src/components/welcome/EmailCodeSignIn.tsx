@@ -13,7 +13,6 @@ import {
   useReducer,
   useRef,
 } from 'react';
-import { useFailureToast } from '@/components/failure-toast';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/base-button';
 import { Label } from '@/components/ui/base-label';
@@ -217,11 +216,6 @@ export function EmailCodeSignIn({
   const digits =
     state.kind === 'entering-email' || state.kind === 'sending-code' ? EMPTY_DIGITS : state.digits;
 
-  useFailureToast(
-    problem === null || problem.kind === 'invalid-email' || problem.kind === 'wrong-code'
-      ? null
-      : errorMessage(problem),
-  );
   const alert =
     problem === null ? null : (
       <Alert

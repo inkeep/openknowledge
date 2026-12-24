@@ -4700,9 +4700,6 @@ msgstr "নতুন আইটেম তৈরি শুরু করা যা�
 msgid "Could not sync, and automatic retries stopped"
 msgstr "সিঙ্ক করা যায়নি, এবং স্বয়ংক্রিয় পুনঃচেষ্টা বন্ধ হয়েছে"
 
-msgid "Could not unpublish the page. Try again."
-msgstr "পৃষ্ঠার প্রকাশ বাতিল করা যায়নি। আবার চেষ্টা করুন।"
-
 msgid "Couldn't add {skillName}."
 msgstr "{skillName} যোগ করা যায়নি।"
 
@@ -11648,9 +11645,6 @@ msgstr "পাতার থাম্বনেইল"
 msgid "Page too large to sync"
 msgstr "পৃষ্ঠাটি সিঙ্ক করার জন্য খুব বড়"
 
-msgid "Page unpublished"
-msgstr "পৃষ্ঠার প্রকাশ বাতিল হয়েছে"
-
 msgid "Page updated"
 msgstr "পৃষ্ঠা আপডেট হয়েছে"
 
@@ -11684,8 +11678,8 @@ msgstr "যে পাতাগুলো এমন কারণে অপেক�
 msgid "Pages waiting for their files"
 msgstr "নিজেদের ফাইলের অপেক্ষায় থাকা পাতা"
 
-msgid "Pages you publish from the editor show up here."
-msgstr "সম্পাদক থেকে আপনি যে পৃষ্ঠাগুলো প্রকাশ করেন সেগুলো এখানে দেখা যায়।"
+msgid "Pages you publish from the Share dialog show up here."
+msgstr "“শেয়ার করুন” ডায়ালগ থেকে আপনি যে পৃষ্ঠাগুলো প্রকাশ করেন সেগুলো এখানে দেখা যায়।"
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "এখন আপনি যে পৃষ্ঠা লিখবেন তা এই ডিভাইসে সংরক্ষিত হয় এবং সেটআপ শেষ হলে ব্রেইনে চলে যায়।"

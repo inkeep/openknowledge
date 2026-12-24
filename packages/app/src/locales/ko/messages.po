@@ -4700,9 +4700,6 @@ msgstr "새 항목 만들기를 시작하지 못했습니다"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "동기화할 수 없어 자동 재시도를 중단했습니다"
 
-msgid "Could not unpublish the page. Try again."
-msgstr "페이지 게시를 취소할 수 없습니다. 다시 시도하세요."
-
 msgid "Couldn't add {skillName}."
 msgstr "{skillName}을(를) 추가하지 못했습니다."
 
@@ -11648,9 +11645,6 @@ msgstr "페이지 썸네일"
 msgid "Page too large to sync"
 msgstr "페이지가 너무 커서 동기화할 수 없음"
 
-msgid "Page unpublished"
-msgstr "페이지 게시가 취소되었습니다"
-
 msgid "Page updated"
 msgstr "페이지가 업데이트되었습니다"
 
@@ -11684,8 +11678,8 @@ msgstr "OpenKnowledge가 특정할 수 없는 이유로 대기 중인 페이지"
 msgid "Pages waiting for their files"
 msgstr "파일을 기다리는 페이지"
 
-msgid "Pages you publish from the editor show up here."
-msgstr "편집기에서 게시한 페이지가 여기에 표시됩니다."
+msgid "Pages you publish from the Share dialog show up here."
+msgstr "공유 대화 상자에서 게시한 페이지가 여기에 표시됩니다."
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "지금 작성하는 페이지는 이 기기에 저장되며 설정이 끝나면 브레인으로 옮겨집니다."

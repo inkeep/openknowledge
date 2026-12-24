@@ -22,6 +22,8 @@ import { page, userEvent } from 'vitest/browser';
 import { DESKTOP_CLOUD_SERVER } from '@/cloud-web/desktop-window/desktop-window.test-helper';
 import { installShellClients } from '@/cloud-web/shell-data';
 import { BRAIN_INVITATION, NORTHWIND_SHARED_FILE } from '@/cloud-web/workspace-join.test-helper';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { noticeTitlesUntilNow } from '@/components/ui/base-toast.test-helper';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
@@ -38,6 +40,7 @@ import {
   TEAMS_PRO_PLAN,
 } from '@/lib/plan-offers.test-helper';
 import { readSetupFollowUps } from '@/lib/setup-follow-ups';
+import { toast } from '@/lib/toast';
 import { LANGUAGE_CACHE_STORAGE_KEY } from '@/lib/use-apply-config-language';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import {
@@ -3654,6 +3657,8 @@ describe('SetupWorkspaceApp', () => {
     onTestFinished(() => vi.unstubAllGlobals());
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     onTestFinished(() => warn.mockRestore());
+    toast.clearAll();
+    renderWithI18n(<BaseToaster />);
     renderSetup();
     await userEvent.click(await screen.findByTestId('setup-account'));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Switch account' }));
@@ -3661,6 +3666,7 @@ describe('SetupWorkspaceApp', () => {
     expect((await screen.findByTestId('setup-sign-out-failed')).textContent).toBe(
       'You could not be signed out. Check your connection and try again.',
     );
+    expect(await noticeTitlesUntilNow()).toEqual([]);
     expect(navigations.urls()).toEqual([]);
     expect(screen.getByTestId('setup-account').hasAttribute('disabled')).toBe(false);
   });

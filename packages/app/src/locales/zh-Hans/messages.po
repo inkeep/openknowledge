@@ -4700,9 +4700,6 @@ msgstr "无法开始创建新项目"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "无法同步，已停止自动重试"
 
-msgid "Could not unpublish the page. Try again."
-msgstr "无法取消发布页面。请重试。"
-
 msgid "Couldn't add {skillName}."
 msgstr "无法添加{skillName}。"
 
@@ -11648,9 +11645,6 @@ msgstr "页面缩略图"
 msgid "Page too large to sync"
 msgstr "页面太大，无法同步"
 
-msgid "Page unpublished"
-msgstr "页面已取消发布"
-
 msgid "Page updated"
 msgstr "页面已更新"
 
@@ -11684,8 +11678,8 @@ msgstr "因 OpenKnowledge 无法确定的原因而等待的页面"
 msgid "Pages waiting for their files"
 msgstr "等待其文件的页面"
 
-msgid "Pages you publish from the editor show up here."
-msgstr "你从编辑器发布的页面会显示在这里。"
+msgid "Pages you publish from the Share dialog show up here."
+msgstr "你从“共享”对话框发布的页面会显示在这里。"
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "你现在写的页面会保存到此设备，设置完成后移入大脑。"

@@ -4700,9 +4700,6 @@ msgstr "Impossible de commencer la création d'un nouvel élément"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "Synchronisation impossible, et les nouvelles tentatives automatiques se sont arrêtées"
 
-msgid "Could not unpublish the page. Try again."
-msgstr "Impossible de dépublier la page. Réessayez."
-
 msgid "Couldn't add {skillName}."
 msgstr "Impossible d'ajouter {skillName}."
 
@@ -11648,9 +11645,6 @@ msgstr "Miniatures des pages"
 msgid "Page too large to sync"
 msgstr "Page trop volumineuse pour être synchronisée"
 
-msgid "Page unpublished"
-msgstr "Page dépubliée"
-
 msgid "Page updated"
 msgstr "Page mise à jour"
 
@@ -11684,8 +11678,8 @@ msgstr "Pages en attente pour une raison qu’OpenKnowledge ne peut pas identifi
 msgid "Pages waiting for their files"
 msgstr "Pages en attente de leurs fichiers"
 
-msgid "Pages you publish from the editor show up here."
-msgstr "Les pages que vous publiez depuis l’éditeur apparaissent ici."
+msgid "Pages you publish from the Share dialog show up here."
+msgstr "Les pages que vous publiez depuis la boîte de dialogue Partager apparaissent ici."
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "Les pages que vous écrivez maintenant sont enregistrées sur cet appareil et passeront dans le cerveau à la fin de la configuration."

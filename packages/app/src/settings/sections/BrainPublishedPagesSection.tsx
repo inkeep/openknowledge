@@ -106,7 +106,7 @@ export function BrainPublishedPagesSection({
           title={<Trans>No published pages yet</Trans>}
           description={
             access.allowsAction('brains.site.pages.unpublish') ? (
-              <Trans>Pages you publish from the editor show up here.</Trans>
+              <Trans>Pages you publish from the Share dialog show up here.</Trans>
             ) : (
               <Trans>Pages published from this brain show up here.</Trans>
             )

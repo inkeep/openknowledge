@@ -42,7 +42,7 @@ export function InviteSearchField<Item>({
   topNote,
   footer,
   empty,
-  disabled,
+  readOnly,
 }: {
   readonly id: string;
   readonly inputRef: Ref<HTMLInputElement>;
@@ -63,11 +63,14 @@ export function InviteSearchField<Item>({
   readonly topNote: ReactNode;
   readonly footer: ReactNode;
   readonly empty: ReactNode;
-  readonly disabled: boolean;
+  readonly readOnly: boolean;
 }) {
   const anchor = useComboboxAnchor();
   const highlighted = useRef<Item | undefined>(undefined);
   const rowChoice = useRowChoice();
+  const changeOpen = (next: boolean) => {
+    if (!next || !readOnly) onOpenChange(next);
+  };
 
   return (
     <Combobox<Item, true>
@@ -95,8 +98,8 @@ export function InviteSearchField<Item>({
         highlighted.current = item;
       }}
       open={open}
-      onOpenChange={onOpenChange}
-      disabled={disabled}
+      onOpenChange={changeOpen}
+      readOnly={readOnly}
     >
       <ComboboxChipsFrame ref={anchor} className="flex h-9 items-center px-2.5">
         <ComboboxChipsInput
@@ -105,7 +108,7 @@ export function InviteSearchField<Item>({
           id={id}
           placeholder={placeholder}
           className="h-full bg-transparent text-sm"
-          onFocus={() => onOpenChange(true)}
+          onFocus={() => changeOpen(true)}
           onKeyDown={(event) => {
             rowChoice.onInputKeyDown(event);
             handleChipsInputKey(event, query, commitTyped, () => {
@@ -117,7 +120,9 @@ export function InviteSearchField<Item>({
               if (query.trim() === '' && !open) submit();
             });
           }}
-          onPaste={(event) => handleChipsInputPaste(event, query, commitTyped)}
+          onPaste={(event) => {
+            if (!readOnly) handleChipsInputPaste(event, query, commitTyped);
+          }}
         />
       </ComboboxChipsFrame>
       <ComboboxContent anchor={anchor} hidden={!open}>

@@ -15,6 +15,7 @@ import {
 } from '@/lib/data/settings-section-harness.test-helper';
 import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
 import { pasteText } from '@/test-utils/chip-fields.test-helper';
+import { framesPassed } from '../../../tests/foundation/controlled-time.test-helper';
 import {
   WorkspaceMemberDirectorySection,
   WorkspaceMembersSection,
@@ -652,6 +653,55 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     await vi.waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Invite people to Acme' })).toBeNull(),
     );
+    expect(created(h.fake)).toHaveLength(1);
+  });
+
+  test('Send keeps the keyboard focus while invitations are sending, and when nobody listed can be invited any more', async ({
+    signal,
+  }) => {
+    const h = mountManaged();
+    const dialog = await openInvite(h);
+    await addPeople(h, dialog, 'dana@northwind.test');
+    const waiting = h.fake.hold('workspaces.invitations.create');
+    h.fake.failNext('workspaces.invitations.create', {
+      status: 409,
+      data: { reason: 'already_invited', retryable: false },
+    });
+    within(dialog).getByRole('button', { name: 'Send 1 invite' }).focus();
+    await h.user.keyboard('{Enter}');
+    await waiting.reached;
+    await framesPassed(signal);
+    expect(within(dialog).getByRole('button', { name: 'Sending' })).toHaveFocus();
+    await h.user.keyboard('{Enter}');
+    waiting.release();
+    await within(dialog).findByText('Already invited.');
+    const send = within(dialog).getByRole('button', { name: 'Send invites' });
+    expect(send).toBeDisabled();
+    await framesPassed(signal);
+    expect(send).toHaveFocus();
+    expect(created(h.fake)).toHaveLength(1);
+  });
+
+  test('sending with Enter from the email field keeps the focus there, and the list cannot change until it ends', async ({
+    signal,
+  }) => {
+    const h = mountManaged();
+    const dialog = await openInvite(h);
+    await addPeople(h, dialog, 'dana@northwind.test');
+    const waiting = h.fake.hold('workspaces.invitations.create');
+    h.fake.failNext('workspaces.invitations.create', { status: 503 });
+    await h.user.keyboard('{Enter}');
+    await waiting.reached;
+    await framesPassed(signal);
+    expect(emailField(dialog)).toHaveFocus();
+    await h.user.keyboard('lee@harbor.test{Enter}');
+    pasteText(emailField(dialog), 'kim@harbor.test, sam@harbor.test');
+    waiting.release();
+    await within(inviteeRow(dialog, 'dana@northwind.test')).findByRole('alert');
+    await framesPassed(signal);
+    expect(inviteeRows(dialog)).toHaveLength(1);
+    expect(emailField(dialog)).toHaveFocus();
+    expect(emailField(dialog)).toHaveValue('');
     expect(created(h.fake)).toHaveLength(1);
   });
 

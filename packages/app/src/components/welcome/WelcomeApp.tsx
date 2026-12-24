@@ -20,7 +20,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useFailureToast } from '@/components/failure-toast';
 import GithubIcon from '@/components/icons/github.svg?react';
 import GoogleIcon from '@/components/icons/google.svg?react';
 import MicrosoftIcon from '@/components/icons/microsoft.svg?react';
@@ -395,7 +394,6 @@ export function WelcomeApp() {
     }
   };
   const { failure } = state;
-  useFailureToast(failure === null ? null : failureMessage(failure.error, failure.provider));
 
   const email = query.email;
   const emailCodeStep = emailCodeRequested && methods?.emailCode === true;

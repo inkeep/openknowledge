@@ -4,6 +4,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { ExternalLink } from 'lucide-react';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
+import { ConfirmationFailure } from '@/components/confirmation/confirmation';
 import { CopyButton } from '@/components/copy/CopyButton';
 import { CopyFailureLine } from '@/components/copy/CopyFailureLine';
 import { useCopyAction } from '@/components/copy/use-copy';
@@ -23,9 +24,11 @@ import { Spinner } from '@/components/ui/spinner';
 import { TextLinkButton } from '@/components/ui/text-link';
 import { useMentionName } from '@/hooks/use-mention-name';
 import { pageTitleOf } from '@/lib/listed-entry';
+import { messageContent, type ProseMessage } from '@/lib/named-message';
 import type { PageSummary } from '@/lib/publish/page-summary';
 import type { SitePage } from '@/lib/publish/site-api';
 import { timeAgo } from '@/lib/time-display';
+import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { type PublishDocument, usePublishCopy } from './PublishSite';
 import type { BuildWarnings, PublishAttempt } from './publish-attempt-state';
@@ -505,19 +508,24 @@ export function UnpublishConfirm({
   const docTitle = renderEntityName(name);
   const { t } = useLingui();
   const [submitting, setSubmitting] = useState(false);
+  const [failure, setFailure] = useState<ProseMessage | null>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   const descriptionId = useId();
   useEffect(() => {
     keepRef.current?.focus();
   }, []);
   useLayoutEffect(() => {
-    if (!submitting && publish.access.kind !== 'ready') onDone(false);
-  }, [submitting, publish.access.kind, onDone]);
+    if (!submitting && failure === null && publish.access.kind !== 'ready') onDone(false);
+  }, [submitting, failure, publish.access.kind, onDone]);
   const confirm = async () => {
     if (submitting) return;
     setSubmitting(true);
-    const outcome = await publish.unpublish().finally(() => setSubmitting(false));
-    if (outcome !== 'not-done') onDone(outcome === 'unpublished');
+    setFailure(null);
+    const result = await publish.unpublish(name).finally(() => setSubmitting(false));
+    if (result.kind !== 'not-done') onDone(result.kind === 'unpublished');
+    else if (keepRef.current === null)
+      toast.show({ title: messageContent(result.failure), tone: result.tone });
+    else setFailure(result.failure);
   };
   return (
     <>
@@ -537,6 +545,7 @@ export function UnpublishConfirm({
           {submitting ? t`Unpublishing` : ''}
         </p>
       </DialogBody>
+      <ConfirmationFailure failure={failure} />
       <DialogFooter>
         <Button
           ref={keepRef}

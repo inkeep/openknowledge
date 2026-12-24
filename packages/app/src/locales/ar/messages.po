@@ -4700,9 +4700,6 @@ msgstr "تعذّر بدء إنشاء عنصر جديد"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "تعذّرت المزامنة، وتوقفت إعادة المحاولة التلقائية"
 
-msgid "Could not unpublish the page. Try again."
-msgstr "تعذّر إلغاء نشر الصفحة. حاول مرة أخرى."
-
 msgid "Couldn't add {skillName}."
 msgstr "تعذّرت إضافة {skillName}."
 
@@ -11648,9 +11645,6 @@ msgstr "الصور المصغّرة للصفحات"
 msgid "Page too large to sync"
 msgstr "الصفحة كبيرة جدًا ولا يمكن مزامنتها"
 
-msgid "Page unpublished"
-msgstr "تم إلغاء نشر الصفحة"
-
 msgid "Page updated"
 msgstr "تم تحديث الصفحة"
 
@@ -11684,8 +11678,8 @@ msgstr "صفحات تنتظر لسبب لا تستطيع OpenKnowledge تحدي�
 msgid "Pages waiting for their files"
 msgstr "صفحات تنتظر ملفاتها"
 
-msgid "Pages you publish from the editor show up here."
-msgstr "تظهر هنا الصفحات التي تنشرها من المحرر."
+msgid "Pages you publish from the Share dialog show up here."
+msgstr "تظهر هنا الصفحات التي تنشرها من مربع حوار «مشاركة»."
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "تُحفظ الصفحات التي تكتبها الآن على هذا الجهاز وتنتقل إلى الدماغ عند انتهاء الإعداد."

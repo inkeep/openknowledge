@@ -12,8 +12,11 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { noticeTitlesUntilNow } from '@/components/ui/base-toast.test-helper';
 import { holdCopy, holdDetailLines } from '@/lib/cloud-folder-safety';
 import { _resetCloudFolderState } from '@/lib/cloud-folder-state';
+import { toast } from '@/lib/toast';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { CloudFolderSafetyPanel } from './CloudFolderSafetyPanel';
 
@@ -592,9 +595,12 @@ describe('actions carry the binding id and generation', () => {
       message: 'unavailable',
       status: shown,
     });
+    toast.clearAll();
+    render(<BaseToaster />);
     renderPanel(shown);
     fireEvent.click(screen.getByTestId('cloud-folder-hold-action-choose-branches'));
     await screen.findByTestId('cloud-folder-branch-error');
+    expect(await noticeTitlesUntilNow()).toEqual([]);
     expect(screen.queryByText('Checking the Git repositories in this folder')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Recheck Git repositories' }));
     await screen.findByTestId('cloud-folder-branch-synced-from');

@@ -4700,9 +4700,6 @@ msgstr "Could not start creating a new item"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "Could not sync, and automatic retries stopped"
 
-msgid "Could not unpublish the page. Try again."
-msgstr "Could not unpublish the page. Try again."
-
 msgid "Couldn't add {skillName}."
 msgstr "Couldn't add {skillName}."
 
@@ -11648,9 +11645,6 @@ msgstr "Page thumbnails"
 msgid "Page too large to sync"
 msgstr "Page too large to sync"
 
-msgid "Page unpublished"
-msgstr "Page unpublished"
-
 msgid "Page updated"
 msgstr "Page updated"
 
@@ -11684,8 +11678,8 @@ msgstr "Pages waiting for a reason OpenKnowledge can't name"
 msgid "Pages waiting for their files"
 msgstr "Pages waiting for their files"
 
-msgid "Pages you publish from the editor show up here."
-msgstr "Pages you publish from the editor show up here."
+msgid "Pages you publish from the Share dialog show up here."
+msgstr "Pages you publish from the Share dialog show up here."
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "Pages you write now are saved on this device and move to the brain when setup finishes."

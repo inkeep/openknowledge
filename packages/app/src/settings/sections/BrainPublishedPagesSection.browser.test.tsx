@@ -539,7 +539,7 @@ describe('a brain with no published pages', () => {
     mountPublishedPages('owner', []);
 
     expect(
-      await screen.findByText('Pages you publish from the editor show up here.'),
+      await screen.findByText('Pages you publish from the Share dialog show up here.'),
     ).toBeVisible();
   });
 
@@ -547,6 +547,6 @@ describe('a brain with no published pages', () => {
     mountPublishedPages('viewer', []);
 
     expect(await screen.findByText('Pages published from this brain show up here.')).toBeVisible();
-    expect(screen.queryByText('Pages you publish from the editor show up here.')).toBeNull();
+    expect(screen.queryByText('Pages you publish from the Share dialog show up here.')).toBeNull();
   });
 });

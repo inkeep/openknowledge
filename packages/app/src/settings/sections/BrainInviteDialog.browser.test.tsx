@@ -16,6 +16,7 @@ import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-h
 import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
 import { pasteText } from '@/test-utils/chip-fields.test-helper';
 import { exactTextContent } from '@/test-utils/exact-text.test-helper';
+import { framesPassed } from '../../../tests/foundation/controlled-time.test-helper';
 import { BrainPeopleSection } from './BrainPeopleSection';
 
 function FileAnchor({ children, ...props }: ComponentProps<'a'>) {
@@ -434,6 +435,48 @@ describe('Invite people to a brain', () => {
     expect(await screen.findByRole('dialog', { name: 'Invited Bea' })).toBeTruthy();
   });
 
+  test('inviting with Enter from the field keeps the focus there, and the list cannot change until it ends', async ({
+    signal,
+  }) => {
+    const h = mountPeople();
+    const dialog = await openInvite(h);
+    await typeEmail(h, dialog, 'dana@northwind.test{Enter}');
+    await vi.waitFor(() => expect(field(dialog)).toHaveAttribute('aria-expanded', 'false'));
+    const waiting = h.fake.hold('workspaces.invitations.create');
+    h.fake.failNext('workspaces.invitations.create', { status: 503 });
+    await h.user.keyboard('{Enter}');
+    await waiting.reached;
+    await framesPassed(signal);
+    expect(field(dialog)).toHaveFocus();
+    await h.user.keyboard('lee@harbor.test{Enter}');
+    pasteText(field(dialog), 'kim@harbor.test, sam@harbor.test');
+    waiting.release();
+    await within(row(dialog, 'dana@northwind.test')).findByRole('alert');
+    await framesPassed(signal);
+    expect(rows(dialog)).toHaveLength(1);
+    expect(field(dialog)).toHaveFocus();
+    expect(field(dialog)).toHaveValue('');
+    expect(sent(h.fake, 'workspaces.invitations.create')).toHaveLength(1);
+  });
+
+  test('going back to the field while invitations are sending leaves the suggestions closed over a refused row', async () => {
+    const h = mountPeople();
+    const dialog = await openInvite(h);
+    await typeEmail(h, dialog, 'dana@northwind.test{Enter}');
+    const waiting = h.fake.hold('workspaces.invitations.create');
+    h.fake.failNext('workspaces.invitations.create', { status: 503 });
+    await h.user.click(within(dialog).getByRole('button', { name: 'Invite 1 person' }));
+    await waiting.reached;
+    await h.user.click(field(dialog));
+    waiting.release();
+    expect(
+      await within(dialog).findByText(
+        "Couldn't send the invitation to dana@northwind.test. Try again.",
+      ),
+    ).toBeVisible();
+    expect(field(dialog)).toHaveAttribute('aria-expanded', 'false');
+  });
+
   test('an email typed but not yet added is counted and invited with the rest', async () => {
     const h = mountPeople();
     const dialog = await openInvite(h);
@@ -516,7 +559,9 @@ describe('Invite people to a brain', () => {
     expect(within(dialog).getByRole('button', { name: 'Invite', hidden: true })).toBeDisabled();
   });
 
-  test('a Member under company access told after sending that someone else invited the address is told only that, and it is no longer counted', async () => {
+  test('a Member under company access told after sending that someone else invited the address is told only that, and it is no longer counted', async ({
+    signal,
+  }) => {
     const h = mountPeople(docs({ role: 'editor' }), {
       ...MEMBER_OF_ACME,
       canInviteMembers: true,
@@ -533,7 +578,10 @@ describe('Invite people to a brain', () => {
         ),
       ).toBeVisible(),
     );
-    expect(within(dialog).getByRole('button', { name: 'Invite' })).toBeDisabled();
+    const invite = within(dialog).getByRole('button', { name: 'Invite' });
+    expect(invite).toBeDisabled();
+    await framesPassed(signal);
+    expect(invite).toHaveFocus();
     expect(sent(h.fake, 'workspaces.invitations.create')).toHaveLength(1);
   });
 

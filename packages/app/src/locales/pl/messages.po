@@ -4700,9 +4700,6 @@ msgstr "Nie udało się rozpocząć tworzenia nowego elementu"
 msgid "Could not sync, and automatic retries stopped"
 msgstr "Nie udało się zsynchronizować, a automatyczne ponowne próby zostały przerwane"
 
-msgid "Could not unpublish the page. Try again."
-msgstr "Nie udało się cofnąć publikacji strony. Spróbuj ponownie."
-
 msgid "Couldn't add {skillName}."
 msgstr "Nie udało się dodać {skillName}."
 
@@ -11648,9 +11645,6 @@ msgstr "Miniatury stron"
 msgid "Page too large to sync"
 msgstr "Strona jest zbyt duża do synchronizacji"
 
-msgid "Page unpublished"
-msgstr "Publikacja strony cofnięta"
-
 msgid "Page updated"
 msgstr "Strona zaktualizowana"
 
@@ -11684,8 +11678,8 @@ msgstr "Strony czekające z powodu, którego OpenKnowledge nie potrafi określi�
 msgid "Pages waiting for their files"
 msgstr "Strony czekające na swoje pliki"
 
-msgid "Pages you publish from the editor show up here."
-msgstr "Tutaj pojawiają się strony opublikowane z edytora."
+msgid "Pages you publish from the Share dialog show up here."
+msgstr "Tutaj pojawiają się strony opublikowane w oknie Udostępnij."
 
 msgid "Pages you write now are saved on this device and move to the brain when setup finishes."
 msgstr "Strony, które teraz piszesz, są zapisywane na tym urządzeniu i trafią do mózgu po zakończeniu konfiguracji."

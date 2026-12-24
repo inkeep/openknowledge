@@ -1,6 +1,7 @@
 import { act } from '@testing-library/react';
 import { assert, expect, onTestFinished, vi } from 'vitest';
 import type { Locator } from 'vitest/browser';
+import { toast } from '@/lib/toast';
 
 export async function dismissWithPausedExit(card: HTMLElement, dismiss: () => Promise<void>) {
   let exit: Animation | undefined;
@@ -65,6 +66,18 @@ export function shownNotices() {
     title: card.querySelector('[data-slot="notice-title"]')?.textContent,
     description: card.querySelector('[data-slot="notice-description"]')?.textContent ?? null,
   }));
+}
+
+export async function noticeTitlesUntilNow(): Promise<string[]> {
+  const marker = 'Published after the rest';
+  const id = await act(async () =>
+    toast.show({ title: marker, lifetime: { kind: 'until-closed' } }),
+  );
+  const titles = () => shownNotices().map(({ title }) => title ?? '');
+  await vi.waitFor(() => expect(titles()).toContain(marker));
+  const earlier = titles().filter((title) => title !== marker);
+  act(() => toast.clear(id));
+  return earlier;
 }
 
 export function recordNoticeAttachments(): () => readonly string[] {

@@ -1,4 +1,5 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
+import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import {
   createContext,
@@ -10,13 +11,14 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { EntityName } from '@/components/entity-name';
+import { EntityName, renderEntityName } from '@/components/entity-name';
 import { getEditorForDoc } from '@/editor/active-editor';
 import { publicApiBrainId } from '@/lib/brain-capabilities';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { chunkLoadCopy } from '@/lib/chunk-load-copy';
 import { isChunkLoadError } from '@/lib/chunk-load-error';
 import { hashFromDocOrArtifactName, navigateToHash } from '@/lib/doc-hash';
+import { namedMessage, type ProseMessage } from '@/lib/named-message';
 import {
   clientOutdatedGuidance,
   gatewayFailureGuidance,
@@ -38,6 +40,7 @@ import {
   waitForSnapshot,
 } from '@/lib/publish/site-api';
 import { unpublishOutcomeOf } from '@/lib/publish/unpublish-outcome';
+import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toDate } from '@/lib/time';
 import { type ToastId, toast } from '@/lib/toast';
 import {
@@ -80,7 +83,13 @@ interface ObservedPage {
   appliedRead: SiteReadState | undefined;
 }
 
-export type UnpublishOutcome = 'unpublished' | 'still-live' | 'unconfirmed' | 'not-done';
+export type UnpublishResult =
+  | { readonly kind: 'unpublished' | 'still-live' | 'unconfirmed' }
+  | {
+      readonly kind: 'not-done';
+      readonly failure: ProseMessage;
+      readonly tone: 'error' | 'warning';
+    };
 
 type RewaitPause =
   | { readonly kind: 'running' }
@@ -333,7 +342,7 @@ export function usePublishCopy() {
     }
   };
 
-  const messageForUnpublish = (reason: SiteFailureReason): string => {
+  const messageForUnpublish = (reason: SiteFailureReason, title: string): ProseMessage => {
     switch (reason) {
       case 'forbidden':
         return t`You can't unpublish this page.`;
@@ -344,7 +353,7 @@ export function usePublishCopy() {
         return t`Unpublishing is unavailable right now. Try again in a moment.`;
       case 'not-found':
       case 'request-failed':
-        return t`Could not unpublish the page. Try again.`;
+        return namedMessage(msg({ message: "Couldn't unpublish {title}. Try again." }), { title });
       default:
         return messageForReason(reason);
     }
@@ -369,6 +378,7 @@ export function usePublishCopy() {
     ownersOnly,
     ownersOnlyUnpublish: t`Only brain owners can unpublish this page.`,
     unconfirmed: messageForReason('unconfirmed'),
+    unpublishUnconfirmed: t`It isn't clear whether the page was unpublished. Reload the page to check.`,
     messageForReason,
     messageForUnpublish,
     messageForRead,
@@ -635,15 +645,22 @@ function usePublishSiteState() {
     }
   };
 
-  const unpublish = async (id: string): Promise<UnpublishOutcome> => {
-    const read = pageReadOf(store.getSnapshot(), id);
-    if (brainId === null || read.kind !== 'read' || read.page === null) return 'not-done';
+  const unpublish = async (id: string | null, title: string): Promise<UnpublishResult> => {
+    const read = id === null ? UNREAD_SITE : pageReadOf(store.getSnapshot(), id);
+    if (brainId === null || id === null || read.kind !== 'read' || read.page === null)
+      return {
+        kind: 'not-done',
+        failure: copy.messageForUnpublish('not-found', title),
+        tone: 'error',
+      };
     const page = read.page;
     const result = await unpublishPage({ brainId, pageId: page.id });
-    if (!result.ok && result.reason !== 'unconfirmed' && result.status !== 503) {
-      toast.show({ title: copy.messageForUnpublish(result.reason), tone: 'error' });
-      return 'not-done';
-    }
+    if (!result.ok && result.reason !== 'unconfirmed' && result.status !== 503)
+      return {
+        kind: 'not-done',
+        failure: copy.messageForUnpublish(result.reason, title),
+        tone: 'error',
+      };
 
     const answer = result.ok ? result.value : undefined;
     const answeredOutcome = unpublishOutcomeOf(answer);
@@ -667,20 +684,27 @@ function usePublishSiteState() {
       if (answeredOutcome === 'unknown' && outcome === 'still-live') outcome = 'unknown';
     }
     if (outcome === 'unknown') {
-      toast.show({ title: copy.unconfirmed, tone: 'warning' });
-      return answeredOutcome === 'unknown' ? 'not-done' : 'unconfirmed';
+      if (answeredOutcome === 'unknown')
+        return { kind: 'not-done', failure: copy.unpublishUnconfirmed, tone: 'warning' };
+      toast.show({ title: copy.unpublishUnconfirmed, tone: 'warning' });
+      return { kind: 'unconfirmed' };
     }
     if (outcome === 'still-live') {
       toast.show({
         title: t`The page was published again in the meantime, so it stays live.`,
         tone: 'warning',
       });
-      return 'still-live';
+      return { kind: 'still-live' };
     }
-    toast.show({ title: t`Page unpublished`, tone: 'success' });
+    toast.show({
+      title: renderLocalizedMessage(msg({ message: '{title} unpublished' }), {
+        title: renderEntityName(title),
+      }),
+      tone: 'success',
+    });
     dismissDetailsToast(id);
     sendAttempt(id, { kind: 'unpublished' });
-    return 'unpublished';
+    return { kind: 'unpublished' };
   };
 
   const rearm = (id: string) => {
@@ -782,8 +806,7 @@ export function usePublishDocument(
       if (isPublishing(attempt)) return;
       void model.runPublish(docId, documentPath, provider, mode, nameOf);
     },
-    unpublish: (): Promise<UnpublishOutcome> =>
-      docId === null ? Promise.resolve('not-done') : model.unpublish(docId),
+    unpublish: (title: string) => model.unpublish(docId, title),
     reread: () => {
       if (known) void model.refresh(docId);
     },
