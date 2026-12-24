@@ -471,8 +471,9 @@ For `asset-not-ready`, wait if the upload is active. Restart an incomplete uploa
 | --- | --- |
 | One MCP request | 8 MiB. Larger requests fail with `request-too-large` before any tool runs. |
 | One tool argument | 10,000 entries, counting those in nested lists and maps |
-| One JSON-RPC batch sent to Cloud | 32 messages. Larger batches fail with `invalid-request` before any tool runs. |
+| One JSON-RPC batch sent to Cloud | 32 messages, with at most one `tools/list`. Other batches fail with `invalid-request` before any tool runs. |
 | Answers from cloud brains to one MCP request | 16 MiB in total, including every call in a batch. An answer that goes over fails with `output-too-large`. |
+| Answers from cloud brains in progress | 32 MiB per account and 48 MiB across all accounts on the same server. An answer that goes over fails with `brain-unavailable` or `api-overloaded` and the time to wait. The message says whether your account reached its limit or Cloud is overloaded. |
 | Concurrent Cloud requests | Up to 32 MCP requests per account across brains on the same server. Each message in a batch counts as one request. HTTP API requests have a separate limit. |
 | Buffered request bodies in one cloud brain | Active MCP calls, HTTP requests and JSON imports share 28 MiB per user and 32 MiB across all users. Streamed file data is excluded. |
 | Sending the request body to Cloud | 90 seconds. An incomplete request returns HTTP `408` with `request-timeout` before any tool runs. |
@@ -656,7 +657,7 @@ The table covers connection failures. Read operations include listing and gettin
 | `api-unreadable` | `false` | `false` | Tell the user the response was unreadable. |
 | `output-too-large` | `false` | `false` | Ask for less at once, such as a smaller page or batch. |
 | `api-blocked` | `false` | `false` | Ask the user to check the proxy, firewall or sign-in page. |
-| `api-overloaded` | `true` | `false` | Wait the specified time or at least 10 seconds before reading. Double each subsequent wait. Tell the user after a minute. |
+| `api-overloaded` | `true` | `false` | Wait the specified time or at least 10 seconds before reading. If the message names your account's concurrent-answer limit, make fewer parallel calls or ask for less in each; otherwise double each subsequent wait and tell the user after a minute. |
 | `internal` | `false` | `false` | Report the failure to the user. |
 | `api-not-sent` | `false` | `false` | Nothing ran. Address the problem in the message. |
 | `connection-unauthorized` | `false` | `false` | Reconnect. Nothing ran. |

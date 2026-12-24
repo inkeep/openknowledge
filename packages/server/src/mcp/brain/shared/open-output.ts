@@ -184,18 +184,42 @@ export function advertisedOutputJsonSchema(schema: z.ZodObject): Json {
   return schema['~standard'].jsonSchema.output({ target: 'draft-2020-12' }) as Json;
 }
 
+type JsonSchemaOptions = Parameters<z.ZodObject['~standard']['jsonSchema']['input']>[0];
+
+function deepFrozen<T>(value: T): T {
+  if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  for (const child of Object.values(value)) deepFrozen(child);
+  return value;
+}
+
+function convertedOnce(
+  convert: (options: JsonSchemaOptions) => Json,
+): (options: JsonSchemaOptions) => Json {
+  const converted = new Map<string, Json>();
+  return (options) => {
+    if (options.libraryOptions !== undefined) return convert(options);
+    const known = converted.get(options.target);
+    if (known !== undefined) return known;
+    const json = deepFrozen(convert(options));
+    converted.set(options.target, json);
+    return json;
+  };
+}
+
 function advertising<T extends z.ZodObject>(schema: T, output: (json: Json) => Json): T {
   const standard = schema['~standard'];
-  type Options = Parameters<typeof standard.jsonSchema.input>[0];
   return Object.create(schema, {
     '~standard': {
       value: {
         ...standard,
         jsonSchema: {
-          input: (options: Options) =>
+          input: convertedOnce((options) =>
             portableJsonSchema(standard.jsonSchema.input(options) as Json),
-          output: (options: Options) =>
+          ),
+          output: convertedOnce((options) =>
             portableJsonSchema(output(standard.jsonSchema.output(options) as Json)),
+          ),
         },
       },
     },

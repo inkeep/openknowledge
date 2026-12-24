@@ -105,11 +105,20 @@ function waitThenRetry(count: number): string {
 const BACK_OFF =
   'If it is still overloaded, wait twice as long before each further try, and tell the user if it lasts more than a minute.';
 
+const ASK_FOR_LESS = 'Make fewer calls at once, or ask for less in each.';
+
 const OVERLOAD_WINDOW = 'at least 10 seconds';
 
-function overloadReadFirstWait(count: number | undefined): string {
-  return `Wait ${count === undefined ? OVERLOAD_WINDOW : seconds(count)} before that read. ${BACK_OFF}`;
+function overloadWaits(advice: string) {
+  return {
+    next: `Wait ${OVERLOAD_WINDOW}, then try again. ${advice}`,
+    nextAfter: (count: number) => `${waitThenRetry(count)} ${advice}`,
+    readFirstWait: (count: number | undefined) =>
+      `Wait ${count === undefined ? OVERLOAD_WINDOW : seconds(count)} before that read. ${advice}`,
+  };
 }
+
+const ACCOUNT_LIMIT_REACHED = 'Your account reached its limit for answers in progress';
 
 const OUTCOMES: Readonly<Record<Outcome, Relayed>> = {
   refused: {
@@ -177,9 +186,13 @@ const OUTCOMES: Readonly<Record<Outcome, Relayed>> = {
     code: 'api-overloaded',
     retryable: true,
     what: ({ service }) => `${capitalized(service)} is overloaded.`,
-    next: `Wait ${OVERLOAD_WINDOW}, then try again. ${BACK_OFF}`,
-    nextAfter: (count) => `${waitThenRetry(count)} ${BACK_OFF}`,
-    readFirstWait: overloadReadFirstWait,
+    ...overloadWaits(BACK_OFF),
+  },
+  'account-overloaded': {
+    code: 'api-overloaded',
+    retryable: true,
+    what: () => `${ACCOUNT_LIMIT_REACHED}.`,
+    ...overloadWaits(ASK_FOR_LESS),
   },
   failed: {
     code: 'internal',
@@ -198,12 +211,13 @@ const OUTCOMES: Readonly<Record<Outcome, Relayed>> = {
   },
 };
 
-export const RELAYED_ERROR_CODES: readonly ErrorName[] = Object.values(OUTCOMES).map(
-  (relayed) => relayed.code,
-);
+export const RELAYED_ERROR_CODES: readonly ErrorName[] = [
+  ...new Set(Object.values(OUTCOMES).map((relayed) => relayed.code)),
+];
 
 const HOST_MAY_HAVE_APPLIED: ReadonlySet<FederatedHostFailure> = new Set([
   'overloaded',
+  'account-overloaded',
   'failed',
   'unreadable',
   'oversized',
@@ -459,9 +473,12 @@ const INTERRUPTED: BrainCallOutcome = {
 const BRAIN_CALL_OUTCOMES: Readonly<Partial<Record<FederatedHostFailure, BrainCallOutcome>>> = {
   overloaded: {
     what: `${CLOUD} is overloaded, so the call to the brain did not finish.`,
-    next: OUTCOMES.overloaded.next,
-    nextAfter: OUTCOMES.overloaded.nextAfter,
-    readFirstWait: overloadReadFirstWait,
+    ...overloadWaits(BACK_OFF),
+    retryable: true,
+  },
+  'account-overloaded': {
+    what: `${ACCOUNT_LIMIT_REACHED}, so the call to the brain did not finish.`,
+    ...overloadWaits(ASK_FOR_LESS),
     retryable: true,
   },
   failed: {

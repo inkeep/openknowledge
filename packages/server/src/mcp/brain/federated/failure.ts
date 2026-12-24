@@ -5,6 +5,7 @@ export type FederatedHostFailure =
   | 'unavailable'
   | 'rate-limited'
   | 'overloaded'
+  | 'account-overloaded'
   | 'unreadable'
   | 'oversized'
   | 'failed';

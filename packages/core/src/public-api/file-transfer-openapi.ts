@@ -365,6 +365,7 @@ const TRANSFER_ERRORS: Readonly<
       'IMPORT_BATCHES_INCOMPLETE',
       'IMPORT_RECEIPT_MISMATCH',
       'IMPORT_DOCUMENT_TOO_LARGE',
+      'STORAGE_ERROR',
       'STORAGE_FULL',
     ),
   ],
@@ -784,7 +785,7 @@ export const fileTransferOpenApi: {
         'brains_imports_seal',
         'Verify and seal an import',
         [
-          'Verifies the imported data, registers the assets and makes the brain available. Send all batches before sealing. Repeating a successful request returns the saved receipt.\n\nFor `IMPORT_RECEIPT_MISMATCH`, the server returns its receipt in `data.receipt` and leaves the import open. For `STORAGE_FULL`, cancel the import and start a smaller one in the same brain.',
+          'Verifies the imported data, registers the assets and makes the brain available. Send all batches before sealing. Repeating a successful request returns the saved receipt.\n\nFor `IMPORT_RECEIPT_MISMATCH`, the server returns its receipt in `data.receipt` and leaves the import open. For `STORAGE_FULL`, cancel the import and start a smaller one in the same brain. For `STORAGE_ERROR`, the import stays open; seal again after `Retry-After`.',
           'Calculate `expectedDigest` independently from the source.',
         ].join('\n\n'),
         importPermission,

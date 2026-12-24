@@ -43,6 +43,8 @@ const beer = { id: 'id-beer', scope: 'acme', name: 'beer' };
 
 const BACK_OFF =
   'If it is still overloaded, wait twice as long before each further try, and tell the user if it lasts more than a minute.';
+const ACCOUNT_LIMIT = 'Your account reached its limit for answers in progress';
+const ASK_FOR_LESS = 'Make fewer calls at once, or ask for less in each.';
 const OVERLOADED_WAIT = `Wait at least 10 seconds, then try again. ${BACK_OFF}`;
 const READ_THEN_WAIT = `so read the current state before trying again. Wait at least 10 seconds before that read. ${BACK_OFF}`;
 
@@ -537,6 +539,25 @@ describe('federated MCP', () => {
       ['search', { query: 'notes', brain: 'beer' }],
       {
         message: `OpenKnowledge Cloud is overloaded, so the call to the brain did not finish. Wait 14 seconds, then try again. ${BACK_OFF}`,
+        retryable: true,
+      },
+    ],
+    [
+      'an account over its answer limit on a change, with the wait and the read first',
+      federatedFailure({ host: 'account-overloaded', retryAfterSeconds: 14 }),
+      ['exec', { command: 'rm notes.md', brain: 'beer' }],
+      {
+        message: `${ACCOUNT_LIMIT}, so the call to the brain did not finish. The tool may already have run, so read the current state before trying again. Wait 14 seconds before that read. ${ASK_FOR_LESS}`,
+        retryable: false,
+        data: { appliedNothing: false },
+      },
+    ],
+    [
+      'an account over its answer limit on a read-only search, waiting the seconds its host gave',
+      federatedFailure({ host: 'account-overloaded', retryAfterSeconds: 14 }),
+      ['search', { query: 'notes', brain: 'beer' }],
+      {
+        message: `${ACCOUNT_LIMIT}, so the call to the brain did not finish. Wait 14 seconds, then try again. ${ASK_FOR_LESS}`,
         retryable: true,
       },
     ],
@@ -2193,6 +2214,15 @@ describe('federated MCP API tools', () => {
         retryable: true,
       },
     ],
+    [
+      'an account over its answer limit',
+      federatedFailure({ host: 'account-overloaded', retryAfterSeconds: 12 }),
+      {
+        code: 'api-overloaded',
+        message: `${ACCOUNT_LIMIT}. Wait 12 seconds, then try again. ${ASK_FOR_LESS}`,
+        retryable: true,
+      },
+    ],
     ['a fault inside the host', federatedFailure({ host: 'failed' }), failedInside],
     [
       'a fault the client marked as before sending',
@@ -2291,6 +2321,15 @@ describe('federated MCP API tools', () => {
       {
         code: 'api-overloaded',
         message: `OpenKnowledge Cloud is overloaded. The change may already have been applied, ${READ_THEN_WAIT}`,
+        retryable: false,
+      },
+    ],
+    [
+      'a change answered over the account limit, with the remedy and the read first',
+      federatedFailure({ host: 'account-overloaded' }),
+      {
+        code: 'api-overloaded',
+        message: `${ACCOUNT_LIMIT}. The change may already have been applied, so read the current state before trying again. Wait at least 10 seconds before that read. ${ASK_FOR_LESS}`,
         retryable: false,
       },
     ],

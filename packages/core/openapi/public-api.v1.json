@@ -68491,7 +68491,7 @@
             "$ref": "#/components/responses/InternalServerError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceUnavailableOrBrainActionStale"
+            "$ref": "#/components/responses/ServiceUnavailableOrBrainActionStaleOrStorageError"
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
@@ -68506,7 +68506,7 @@
             "$ref": "#/components/responses/UnlistedStatus"
           }
         },
-        "description": "Verifies the imported data, registers the assets and makes the brain available. Send all batches before sealing. Repeating a successful request returns the saved receipt.\n\nFor `IMPORT_RECEIPT_MISMATCH`, the server returns its receipt in `data.receipt` and leaves the import open. For `STORAGE_FULL`, cancel the import and start a smaller one in the same brain.\n\nCalculate `expectedDigest` independently from the source.\n\n### Required permissions\n\nRequires `can_edit` on the brain. Only the original Owner who created the brain for this import can perform this operation.",
+        "description": "Verifies the imported data, registers the assets and makes the brain available. Send all batches before sealing. Repeating a successful request returns the saved receipt.\n\nFor `IMPORT_RECEIPT_MISMATCH`, the server returns its receipt in `data.receipt` and leaves the import open. For `STORAGE_FULL`, cancel the import and start a smaller one in the same brain. For `STORAGE_ERROR`, the import stays open; seal again after `Retry-After`.\n\nCalculate `expectedDigest` independently from the source.\n\n### Required permissions\n\nRequires `can_edit` on the brain. Only the original Owner who created the brain for this import can perform this operation.",
         "x-openknowledge": {
           "permission": {
             "requires": {
