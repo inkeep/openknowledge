@@ -398,8 +398,6 @@ describe('CLI preAction brain anchoring (cold spawn)', () => {
     mkdirSync(sub, { recursive: true });
 
     const { exitCode, stdout, stderr } = spawnNode([
-      '--import',
-      'tsx',
       '--conditions=development',
       'src/cli.ts',
       '--cwd',

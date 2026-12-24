@@ -224,7 +224,7 @@ async function observeRead(command: string, context: TestContext, launch?: Fixtu
     phase = 'checker startup';
     checker = startOwned(
       process.execPath,
-      launch?.args ?? ['--import', 'tsx', '--conditions=development', CHECKER, ...args],
+      launch?.args ?? ['--conditions=development', CHECKER, ...args],
       {
         ...environment,
         GIT_DIR: repo,

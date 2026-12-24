@@ -118,7 +118,7 @@ async function startRestartWorker(
   const { contentDir, port } = launch;
   const child = spawn(
     process.execPath,
-    ['--import', 'tsx', fileURLToPath(new URL(RESTART_WORKER, import.meta.url))],
+    [fileURLToPath(new URL(RESTART_WORKER, import.meta.url))],
     withHiddenWindowsConsole({
       cwd: fileURLToPath(new URL('../..', import.meta.url)),
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],

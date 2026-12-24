@@ -187,8 +187,6 @@ afterAll(() => {
 function cliParserCommand(args: readonly string[]) {
   return [
     'node',
-    '--import',
-    'tsx',
     '--conditions=development',
     '-e',
     `

@@ -7,7 +7,7 @@ export const READ_SCOPE = {
     'vite-worker-cachedir-isolation.test.ts',
   ],
   reads:
-    'the app package.json and tsconfig, which tsx reads to load the worker modules of the servers these tests restart, those worker modules, the fixture one test compares against, and the frozen document copies under tests/integration/_fixtures that the corpus and quickstart tests load; nothing else of the app package, since the tests drive those servers over the network and keep their documents in temporary directories',
+    'the app package.json, which Node reads to load the worker modules of the servers these tests restart, the app tsconfig, those worker modules, the fixture one test compares against, and the frozen document copies under tests/integration/_fixtures that the corpus and quickstart tests load; nothing else of the app package, since the tests drive those servers over the network and keep their documents in temporary directories',
   include: [
     'packages/app/package.json',
     'packages/app/tsconfig.json',

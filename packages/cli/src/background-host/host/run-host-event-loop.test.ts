@@ -11,6 +11,7 @@ import {
 import {
   connectControlSocket,
   ensurePrivateRunDir,
+  HOLD_REQUEST,
   HOST_STOP_WAIT_MS,
   QUIT_REQUEST,
   readGatewayDiscovery,
@@ -384,6 +385,7 @@ test.skipIf(process.platform !== 'linux')(
     });
     let serverPid: number | null = null;
     try {
+      await control.request(HOLD_REQUEST, {});
       const started = readStartBrainServerReply(
         await control.request(START_BRAIN_SERVER_REQUEST, {
           mode: 'start-or-reuse',

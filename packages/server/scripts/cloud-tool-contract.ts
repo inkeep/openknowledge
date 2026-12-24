@@ -35,7 +35,7 @@ import {
   unreleasedChangesets,
 } from '../../../scripts/app-majors.mjs';
 import { preMovePath } from '../../../scripts/pre-move-path.mjs';
-import { pathspecArgs } from '../../core/src/git-pathspec';
+import { pathspecArgs } from '../../core/src/git-pathspec.ts';
 import { inlineSharedComponents } from '../../core/src/openapi-components.ts';
 import { brainsTool, localBrainsTool } from '../src/mcp/brain/definitions/brains.ts';
 import { brainToolDefinitions, cloudMcpToolJsonSchemas } from '../src/mcp/brain/definitions.ts';

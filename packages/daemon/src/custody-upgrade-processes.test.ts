@@ -38,7 +38,7 @@ afterEach(() => {
 async function startOpener(waitBefore = '', release = ''): Promise<Opener> {
   const opener = spawn(
     process.execPath,
-    ['--import', 'tsx', '--conditions=development', OPENER, path, waitBefore, release],
+    ['--conditions=development', OPENER, path, waitBefore, release],
     { stdio: ['pipe', 'pipe', 'inherit'] },
   );
   openers.push(opener);
