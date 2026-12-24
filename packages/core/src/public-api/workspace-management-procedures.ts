@@ -310,13 +310,13 @@ export const removeWorkspaceMember = procedure(
     operationId: 'workspaces_members_remove',
     summary: 'Remove a workspace member',
     description:
-      'Removes a member and cancels invitations they sent or received. Their account and contributions remain. You take over brains they alone owned (`takenOverBrains`). Access can take a moment to end. Signed file links work until expiry, up to 60 minutes. Use `workspaces_leave` for yourself.',
+      'Removes a member, cancels invitations they sent or received, and cancels brains they are still setting up. Their account and contributions remain. You take over brains they alone owned (`takenOverBrains`). Access can take a moment to end. Signed file links work until expiry, up to 60 minutes. Use `workspaces_leave` for yourself.',
   },
   {
     credentials: 'api-client',
     permission: workspaceMemberAction(
       'remove',
-      'Ask a workspace Owner for help with `SOLE_BRAIN_OWNER`. For `CONCURRENT_OPERATION`, wait for brain creation or another pending change to finish. For `BRAIN_ACCESS_BLOCKED`, resolve the earlier access error first. A `503` leaves access unchanged and is safe to retry. After a `500`, read the member with `workspaces_members_get`: the removal may have taken effect, and brains you took over list you in `owners` in `workspaces_brains_list`.',
+      'Ask a workspace Owner for help with `SOLE_BRAIN_OWNER`. For `CONCURRENT_OPERATION`, wait for another pending change to finish. For `BRAIN_ACCESS_BLOCKED`, resolve the earlier access error first. A `503` leaves access unchanged and is safe to retry. After a `500`, read the member with `workspaces_members_get`: the removal may have taken effect, and brains you took over list you in `owners` in `workspaces_brains_list`.',
       {
         replayAdmittedBecause:
           'a repeat request succeeds without changing access. It returns the removed member again with an empty `takenOverBrains` list.',
