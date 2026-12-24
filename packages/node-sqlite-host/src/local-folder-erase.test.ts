@@ -11,6 +11,7 @@ import {
   erasedPage,
   leftoversNaming,
 } from '@inkeep/openknowledge-sqlite-storage/doclog/erase-leftovers.test-helper';
+import { linkTablesReadiness } from '@inkeep/openknowledge-sqlite-storage/link-tables/readiness';
 import { openNodeSqliteDb } from '@inkeep/openknowledge-sqlite-storage/node-storage';
 import { afterEach, expect, test } from 'vitest';
 import {
@@ -153,6 +154,21 @@ async function settled(host: LocalFolderHost): Promise<void> {
   expect(await host.settleProjection(SETTLE_MS)).toBe(true);
 }
 
+async function indexed(host: LocalFolderHost): Promise<void> {
+  const { db } = host.localBrain.project;
+  await waitWithinTestBudget(
+    'the link and search index to take in every page',
+    () =>
+      db.transaction(
+        (tx) =>
+          linkTablesReadiness(tx, db.now()).kind === 'ready' &&
+          tx.query('SELECT 1 FROM search_jobs LIMIT 1').rows.length === 0,
+        { mode: 'deferred' },
+      ),
+    WAIT,
+  );
+}
+
 async function census(
   rig: FolderHostSandbox,
   host: LocalFolderHost,
@@ -196,12 +212,14 @@ test.each([
     const waitingEntry = await deleteFile(rig.host, 'waiting.md');
     await settled(rig.host);
     await rig.host.localBrain.eraser.idle();
+    await indexed(rig.host);
     const before = await census(rig, rig.host, others);
     expect(before[1]).toMatchObject({ docs: 1, 'removed-docs.json': 1 });
 
     await end(rig.host, endedEntry);
     await erasedOnWake(rig, rig.host, [ended]);
     await settled(rig.host);
+    await indexed(rig.host);
 
     expect(await leftovers(rig, rig.host, ended)).toEqual({});
     expect(await census(rig, rig.host, others)).toEqual(before);
