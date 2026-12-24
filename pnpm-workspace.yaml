@@ -129,6 +129,7 @@ overrides:
   '@babel/core@7': ~7.29.6
   '@hono/node-server@2': ~2.1.13
   '@opentelemetry/core@2': ~2.9.0
+  'axios@1': ~1.22.0
   'body-parser@2': ~2.4.0
   'brace-expansion@2': ~2.1.8
   'builder-util-runtime@9': ~9.7.0
