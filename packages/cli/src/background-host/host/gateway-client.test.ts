@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { type AddressInfo, createServer as createNetServer } from 'node:net';
 import { dirname, join } from 'node:path';
+import { json } from 'node:stream/consumers';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import {
   connectControlSocket,
@@ -416,23 +418,25 @@ function startFromInstalledApp(app: { readonly cliEntry: string }, launcher: str
   return client(() => launchFromInstalledApp(app, launcher)).start();
 }
 
-function appLauncherStandIn() {
+async function appLauncherStandIn() {
   const dir = join(hostHome.home, 'launcher');
   mkdirSync(dir);
-  const asked = join(dir, 'asked.json');
   const launcher = join(dir, 'open');
+  const asked = createNetServer();
+  onTestFinished(() => asked[Symbol.asyncDispose]());
+  await once(asked.listen(0, '127.0.0.1'), 'listening');
+  const { port } = asked.address() as AddressInfo;
+  const run = once(asked, 'connection');
   writeFileSync(
     launcher,
-    `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(asked)}, JSON.stringify(process.argv.slice(2)));\n`,
+    `#!/usr/bin/env node\nrequire('node:net').connect(${port}, '127.0.0.1').end(JSON.stringify(process.argv.slice(2)));\n`,
     { mode: 0o755 },
   );
   return {
     launcher,
     async startWhatItWasAskedFor() {
-      const args = await vi.waitFor(
-        () => z.array(z.string()).parse(JSON.parse(readFileSync(asked, 'utf8'))),
-        { timeout: GATEWAY_START_WAIT_MS },
-      );
+      const [socket] = await run;
+      const args = z.array(z.string()).parse(await json(socket));
       const hostArgs = args.slice(args.indexOf('--host-kind'));
       const host = startHostProcess(hostHome, hostArgs);
       hosts.push(host);
@@ -491,7 +495,7 @@ test.skipIf(process.platform === 'win32')(
     const app = installedApp(hostHome.home);
     ensurePrivateRunDir(hostHome.paths);
     mkdirSync(join(hostHome.paths.tokenPath, 'in-the-way'), { recursive: true });
-    const stand = appLauncherStandIn();
+    const stand = await appLauncherStandIn();
     const answer = startFromInstalledApp(app, stand.launcher);
     const { host, startId } = await stand.startWhatItWasAskedFor();
     expect(await host.exited).not.toBe(0);
@@ -516,7 +520,7 @@ test.skipIf(process.platform === 'win32')(
     const { discovery, control } = await winner.confirmed();
     control.close();
     try {
-      const stand = appLauncherStandIn();
+      const stand = await appLauncherStandIn();
       const launched = launchFromInstalledApp(installedApp(hostHome.home), stand.launcher);
       const { host: loser, startId } = await stand.startWhatItWasAskedFor();
       expect(await loser.exited).toBe(0);
@@ -539,7 +543,7 @@ test.skipIf(process.platform === 'win32')(
   async () => {
     const other = randomUUID();
     writeStartFailure(hostHome.paths, other, 'another start failed');
-    const stand = appLauncherStandIn();
+    const stand = await appLauncherStandIn();
     try {
       const answer = startFromInstalledApp(installedApp(hostHome.home), stand.launcher);
       await stand.startWhatItWasAskedFor();

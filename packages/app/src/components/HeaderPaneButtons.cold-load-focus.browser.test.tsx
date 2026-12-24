@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
+import { LazySessionsHost } from './AgentsPanel';
 import { openPaneDocument, openPaneWindow, paneButton, paneUnit } from './pane-window.test-helper';
 
 const sessionsHostCode = vi.hoisted(() => {
@@ -43,5 +44,6 @@ test('opening Agents by keyboard after a resize round trip focuses the panel onc
   expect(button).toHaveFocus();
 
   sessionsHostCode.release();
+  await LazySessionsHost.preload();
   await expect.poll(() => paneUnit('agents').contains(document.activeElement)).toBe(true);
 });

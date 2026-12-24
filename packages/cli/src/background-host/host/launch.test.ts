@@ -1,3 +1,6 @@
+import type { ChildProcess } from 'node:child_process';
+import { channel } from 'node:diagnostics_channel';
+import { once } from 'node:events';
 import {
   existsSync,
   mkdirSync,
@@ -16,7 +19,7 @@ import {
   type HostTrigger,
   readAndClearLaunchRequest,
 } from '@inkeep/openknowledge-core/server';
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { z } from 'zod';
 import { hostKindFor, serverBundleFor } from './launch.ts';
 
@@ -27,6 +30,26 @@ afterEach(() => {
   if (root) rmSync(root, { recursive: true, force: true });
   root = undefined;
 });
+
+let programs: { readonly closed: Promise<unknown> }[] = [];
+
+beforeEach(() => {
+  programs = [];
+  const spawns = channel('child_process');
+  const remember = (message: unknown) => {
+    const { process: program } = message as { readonly process: ChildProcess };
+    programs.push({ closed: once(program, 'close') });
+  };
+  spawns.subscribe(remember);
+  return () => {
+    spawns.unsubscribe(remember);
+  };
+});
+
+async function launchedProgramClosed(): Promise<void> {
+  expect(programs).toHaveLength(1);
+  await Promise.all(programs.map((program) => program.closed));
+}
 
 const BUNDLED_CLI = ['cli', 'dist', 'cli.mjs'];
 const ASAR_CLI = [
@@ -154,7 +177,8 @@ test('a host started directly writes its stderr to the host log, so a crash on b
     process.chdir(callerCwd);
   }
   if (launched.refused !== undefined) throw new Error(launched.refused);
-  await vi.waitFor(() => expect(launched.failure()).toContain('exit 3'), { timeout: 10_000 });
+  await launchedProgramClosed();
+  expect(launched.failure()).toContain('exit 3');
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, root);
   const log = readFileSync(paths.logPath, 'utf8');
   expect(log).toContain('boot failed: missing module');
@@ -204,7 +228,8 @@ test('a directly started host records timed checkpoints before it can answer', a
   });
   clock = 25;
   if (launched.refused !== undefined) throw new Error(launched.refused);
-  await vi.waitFor(() => expect(launched.failure()).toContain('exit 3'));
+  await launchedProgramClosed();
+  expect(launched.failure()).toContain('exit 3');
   const logPath = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home).logPath;
   expect(readFileSync(logPath, 'utf8')).toContain('startup probe reached');
   const stamps = launchCheckpoints(logPath);
@@ -232,7 +257,6 @@ function standInLauncher(dir: string, exitCode: number) {
       .map((line) => JSON.parse(line) as string[]);
   return {
     launcher,
-    requests,
     args: () => {
       const [only, ...more] = requests();
       expect(more).toEqual([]);
@@ -265,11 +289,7 @@ test.skipIf(process.platform === 'win32')(
     });
     if (launched.refused !== undefined) throw new Error(launched.refused);
     const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
-    await vi.waitFor(() =>
-      expect(launchCheckpoints(paths.logPath).map((stamp) => stamp.phase)).toContain(
-        'host-open-finish',
-      ),
-    );
+    await launchedProgramClosed();
     expect(stand.args()).toEqual([
       '-g',
       '-n',
@@ -300,7 +320,12 @@ test.skipIf(process.platform === 'win32')(
     expect(sessions).toEqual([501]);
     expect(launched.failure()).toBeUndefined();
     expect(launchCheckpoints(paths.logPath).map((stamp) => stamp.phase)).toEqual(
-      expect.arrayContaining(['launcher-enter', 'host-open-start', 'host-open-spawned']),
+      expect.arrayContaining([
+        'launcher-enter',
+        'host-open-start',
+        'host-open-spawned',
+        'host-open-finish',
+      ]),
     );
     expect(existsSync(paths.launchRequestPath)).toBe(false);
   },
@@ -331,12 +356,9 @@ test.skipIf(process.platform === 'win32')(
     });
     if (launched.refused !== undefined) throw new Error(launched.refused);
     const paths = backgroundHostPaths(DESKTOP_PRODUCTS.oss, home);
-    await vi.waitFor(
-      () =>
-        expect(launchCheckpoints(paths.logPath).map((stamp) => stamp.phase)).toContain(
-          'host-open-finish',
-        ),
-      { timeout: 10_000 },
+    await launchedProgramClosed();
+    expect(launchCheckpoints(paths.logPath).map((stamp) => stamp.phase)).toContain(
+      'host-open-finish',
     );
     expect(stand.args()).toEqual(
       expect.arrayContaining(['OK_DESKTOP_HOST_DEVICE=1', 'OK_CLOUD_ORIGIN=']),
@@ -365,7 +387,7 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
       launcher: stand.launcher,
     });
     if (launched.refused !== undefined) throw new Error(launched.refused);
-    await vi.waitFor(() => expect(stand.requests()).toHaveLength(1));
+    await launchedProgramClosed();
     expect(stand.args()).not.toContain('--stderr');
     expect(stand.args().slice(-4)).toEqual(['--trigger', 'cli', '--start-id', expect.any(String)]);
     expect(launched.logWriteError()).toMatch(/EACCES/);
@@ -497,7 +519,8 @@ test('on a Mac without the app, a start goes directly and never reads the deskto
     updateInstalling: () => false,
   });
   if (launched.refused !== undefined) throw new Error(launched.refused);
-  await vi.waitFor(() => expect(launched.failure()).toContain('exit 3'));
+  await launchedProgramClosed();
+  expect(launched.failure()).toContain('exit 3');
   expect(read).toEqual([]);
 });
 
@@ -566,7 +589,7 @@ test.runIf(process.platform !== 'win32')(
     );
     const { launched, stand } = await launchedFor({ callerHome, accountHome });
     expect(launched.refused).toBeUndefined();
-    await vi.waitFor(() => expect(stand.requests()).toHaveLength(1));
+    await launchedProgramClosed();
     expect(stand.args().slice(-4)).toEqual(['--trigger', 'pipe', '--start-id', expect.any(String)]);
   },
 );
@@ -583,7 +606,8 @@ test.runIf(process.platform !== 'win32')(
       env: { OK_LOCAL_DEV_PROFILE: callerHome },
     });
     expect(launched.refused).toBeUndefined();
-    await vi.waitFor(() => expect(existsSync(join(home, 'launcher-args.json'))).toBe(true));
+    await launchedProgramClosed();
+    expect(existsSync(join(home, 'launcher-args.json'))).toBe(true);
   },
 );
 
@@ -600,6 +624,7 @@ test.runIf(process.platform !== 'win32')(
       accountHome,
     });
     expect(launched.refused).toBeUndefined();
-    await vi.waitFor(() => expect(existsSync(join(home, 'launcher-args.json'))).toBe(true));
+    await launchedProgramClosed();
+    expect(existsSync(join(home, 'launcher-args.json'))).toBe(true);
   },
 );

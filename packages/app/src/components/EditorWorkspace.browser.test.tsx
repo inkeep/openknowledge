@@ -19,6 +19,7 @@ import { SidebarProvider } from '@/components/ui/base-sidebar';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import type { EditorPaneState } from '@/editor/editor-panes';
 import { ConflictsProvider } from '@/hooks/use-conflicts';
+import { switchBrainScope } from '@/lib/brain-scope';
 import {
   forgetSidebarDragPayload,
   OK_SIDEBAR_DRAG_MIME,
@@ -260,6 +261,7 @@ describe('EditorWorkspace', () => {
       return originalFetch(input, init);
     });
     return () => {
+      switchBrainScope({ brainPath: null });
       vi.stubGlobal('fetch', originalFetch);
     };
   });

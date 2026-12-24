@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { expect, test, waitForActiveProviderSynced as waitForProvider } from './_helpers';
+import {
+  expect,
+  focusEditor,
+  test,
+  waitForPmCaretAt,
+  waitForActiveProviderSynced as waitForProvider,
+} from './_helpers';
 
 const sourceToggle = (page: Page) =>
   page.getByRole('button', { name: 'Markdown editor', pressed: false });
@@ -26,20 +32,14 @@ async function waitForSourceQuiescence(page: Page): Promise<void> {
     .toBe(true);
 }
 
-async function caretAtEndOf(page: Page, locatorText: string): Promise<void> {
-  const paragraph = page
-    .locator('.ProseMirror:not(.composer-prosemirror) > p')
-    .filter({ hasText: locatorText })
-    .last();
-  await paragraph.evaluate((el) => {
-    el.closest<HTMLElement>('.ProseMirror')?.focus();
-    const selection = window.getSelection();
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    range.collapse(false);
-    selection?.removeAllRanges();
-    selection?.addRange(range);
+async function caretAtPageEnd(page: Page, lastLine: string): Promise<void> {
+  await page.evaluate(() => {
+    const editor = window.__activeEditor;
+    if (!editor) throw new Error('window.__activeEditor not set');
+    editor.commands.focus('end');
   });
+  await focusEditor(page);
+  await waitForPmCaretAt(page, { text: lastLine, edge: 'end' });
 }
 
 async function openDocInSourceMode(
@@ -74,7 +74,7 @@ test.describe('source undo after a mode flip (live app)', () => {
     await expect(pm).toBeVisible({ timeout: 10_000 });
     await expect(pm).toContainText('hello bug');
 
-    await caretAtEndOf(page, 'hello bug');
+    await caretAtPageEnd(page, 'hello bug');
     await page.keyboard.insertText(' oops');
     await expect.poll(() => readSource(page), { timeout: 10_000 }).toContain('hello bug oops');
 

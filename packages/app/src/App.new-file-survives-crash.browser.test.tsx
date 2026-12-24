@@ -13,7 +13,7 @@ import {
   removeRecoveredEdit,
   saveRecoveredEdit,
 } from '@/editor/recovered-edits';
-import { recoveryCopyOffers } from '@/editor/recovery-copy-offers';
+import { hostSyncStatus, recoveryCopyOffers } from '@/editor/recovery-copy-offers';
 import { localBrainScope, TEST_LOCAL_BRAIN_ID } from '@/editor/stored-names.test-helper';
 import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
 import { rememberBrowserLocalBrainId } from '@/lib/brain-scope';
@@ -318,6 +318,9 @@ async function copiesOfHeldPage(): Promise<RecoveredEdit[]> {
 beforeEach(async () => {
   for (const edit of await readRecoveredEdits(RECOVERY_SCOPE))
     await removeRecoveredEdit(RECOVERY_SCOPE, edit.id);
+  const unhostSyncStatus = hostSyncStatus(RECOVERY_SCOPE.namespace);
+  for (const offer of recoveryCopyOffers()) await offer.onDiscard();
+  unhostSyncStatus();
   creates = [];
   answerEveryCreate = null;
   listing = listingOf([OPEN_PAGE]);

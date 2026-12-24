@@ -10,11 +10,12 @@ import {
   trackedTerminalPaneAnswers,
 } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
 import { saveStickyAgent, terminalCliId } from '@/lib/unified-agent-store';
+import { LazySessionsHost } from './AgentsPanel';
 import { dispatchNoteWindowMainAction } from './NoteWindowMainActionReceiver';
 import { openPaneDocument, openPaneWindow, paneButton } from './pane-window.test-helper';
 
 beforeAll(async () => {
-  await import('./TerminalPanel');
+  await Promise.all([LazySessionsHost.preload(), import('./TerminalPanel')]);
 });
 
 const SCRATCH_NOTE: TerminalScratchNote = {

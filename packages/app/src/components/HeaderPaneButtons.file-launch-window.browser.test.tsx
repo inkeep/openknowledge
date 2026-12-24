@@ -1,10 +1,11 @@
 import { beforeAll, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { trackedTerminalPaneAnswers } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
+import { LazySessionsHost } from './AgentsPanel';
 import { openPaneDocument, openPaneWindow, paneButton, paneUnit } from './pane-window.test-helper';
 
 beforeAll(async () => {
-  await import('./TerminalPanel');
+  await Promise.all([LazySessionsHost.preload(), import('./TerminalPanel')]);
 });
 
 test('Open with AI reveals Terminal and a narrow launch preserves the wide layout', async () => {

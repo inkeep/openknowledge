@@ -1729,17 +1729,12 @@ test('an OSS pipe that first reached a Cloud server launches a replacement with 
   firstClosed = true;
   await firstHost.close();
   rmSync(paths.discoveryPath, { force: true });
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now());
   await created.relay.call(call('brains'));
-  await vi.waitFor(
-    () => {
-      expect(existsSync(capturedPath)).toBe(true);
-      expect(JSON.parse(readFileSync(capturedPath, 'utf8'))).toEqual({
-        origin: 'https://cloud.example',
-        device: null,
-      });
-    },
-    { timeout: 5_000 },
-  );
+  expect(JSON.parse(readFileSync(capturedPath, 'utf8'))).toEqual({
+    origin: 'https://cloud.example',
+    device: null,
+  });
 });
 
 test('an OSS call cancelled before its background process starts launches nothing and says nothing ran', async () => {

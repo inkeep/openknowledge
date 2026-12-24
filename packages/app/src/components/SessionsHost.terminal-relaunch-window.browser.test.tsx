@@ -1,11 +1,16 @@
 import type { OkTerminalDockState } from '@inkeep/openknowledge-core/desktop-bridge';
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import {
   liveTerminalPaneAnswers,
   trackedTerminalPaneAnswers,
 } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
+import { LazySessionsHost } from './AgentsPanel';
 import { openPaneDocument, openPaneWindow } from './pane-window.test-helper';
+
+beforeAll(async () => {
+  await Promise.all([LazySessionsHost.preload(), import('./TerminalPanel')]);
+});
 
 const SAVED_AT_QUIT: OkTerminalDockState = {
   terminalVisible: true,
