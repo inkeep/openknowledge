@@ -4,7 +4,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { Editor } from '@tiptap/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import {
@@ -461,6 +461,24 @@ describe('the formatting toolbar across a brain write hold', () => {
     expect(toolbarShown(toolbar)).toBe(true);
     expect(within(toolbar).getByRole('button', { name: 'Comment' })).toBeTruthy();
   });
+});
+
+test('the first press on Add Comment sends a comment that was being written as the brain finished opening', async () => {
+  act(() => setBrainOpenState(CHECKING));
+  const toolbar = await selectBody(await openPage('editor'));
+  await waitFor(() =>
+    expect(toolbar.getBoundingClientRect().top).toBeGreaterThanOrEqual(selectionRect().bottom),
+  );
+  await userEvent.click(within(toolbar).getByRole('button', { name: 'Comment' }));
+  await expect.element(page.getByRole('textbox', { name: 'Add a comment' })).toHaveFocus();
+  await userEvent.keyboard('Worth a second look');
+
+  act(() => setBrainOpenState(BRAIN_OPEN));
+  const add = page.getByRole('button', { name: 'Add Comment (Enter)' });
+  await expect.element(add).not.toHaveAttribute('aria-disabled');
+  await userEvent.click(add);
+
+  await waitFor(async () => expect(await queuedBodies()).toEqual(['Worth a second look']));
 });
 
 describe('composers opened from the formatting toolbar', () => {

@@ -473,7 +473,9 @@ export function editsSameMessage(candidate: CommentOperation, edit: CommentOpera
   );
 }
 
-export function compareQueuedOperations(left: CommentOperation, right: CommentOperation): number {
+type WrittenOperation = Pick<CommentOperation, 'operationId' | 'clientCreatedAt'>;
+
+export function compareQueuedOperations(left: WrittenOperation, right: WrittenOperation): number {
   return (
     (left.clientCreatedAt ?? 0) - (right.clientCreatedAt ?? 0) ||
     left.operationId.localeCompare(right.operationId)

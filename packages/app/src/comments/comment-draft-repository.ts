@@ -25,6 +25,7 @@ import {
   normalizeCommentDraftAudience,
 } from './comment-audience';
 import {
+  compareQueuedOperations,
   editsSameMessage,
   stepOutboxRecord,
   supersedesEdit,
@@ -785,7 +786,12 @@ export async function enqueueCommentOperation(
 export function listCommentOutbox(session: CommentDraftSession): Promise<CommentOutboxRecord[]> {
   return withSession(session, 'readonly', (tx, finish) => {
     const request = tx.objectStore(OUTBOX).index('scope').getAll(scopeKey(session.scope));
-    request.onsuccess = () => finish(readableOutboxRecords(request.result));
+    request.onsuccess = () =>
+      finish(
+        readableOutboxRecords(request.result).sort((left, right) =>
+          compareQueuedOperations(left.operation, right.operation),
+        ),
+      );
   });
 }
 
@@ -897,12 +903,14 @@ export function listCommentsAwaitingDocument(
     const request = tx.objectStore(OUTBOX).index('scope').getAll(awaitingScopeKey(session.scope));
     request.onsuccess = () =>
       finish(
-        request.result.flatMap((value: unknown) => {
-          const waiting = awaitingDocument(value);
-          return waiting === null || !awaitingCommentFitsScope(waiting, session.scope)
-            ? []
-            : [waiting];
-        }),
+        request.result
+          .flatMap((value: unknown) => {
+            const waiting = awaitingDocument(value);
+            return waiting === null || !awaitingCommentFitsScope(waiting, session.scope)
+              ? []
+              : [waiting];
+          })
+          .sort(compareQueuedOperations),
       );
   });
 }

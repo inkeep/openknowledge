@@ -203,6 +203,10 @@ function focusAndSelect(input: HTMLInputElement | null): void {
   input?.select();
 }
 
+function controlsOf(bar: HTMLElement | null): HTMLElement[] {
+  return bar === null ? [] : [...bar.querySelectorAll<HTMLElement>('input, button')];
+}
+
 function activeMatchIsInComment(editor: Editor): boolean {
   const { matches, activeIndex } = getFindReplaceState(editor.state);
   return matches[activeIndex]?.target === 'comment';
@@ -250,6 +254,8 @@ export function FindReplaceController({
 }: FindReplaceControllerProps) {
   const coverHost = cover?.host ?? null;
   const editor = useActiveEditor(activePath);
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const focusedControlRef = useRef(-1);
   const findInputRef = useRef<HTMLInputElement | null>(null);
   const previousEditorRef = useRef<Editor | null>(null);
   const previousPathRef = useRef<string | null>(activePath);
@@ -286,9 +292,14 @@ export function FindReplaceController({
 
   useLayoutEffect(() => {
     void coverHost;
-    if (!findState.open) return;
+    if (!findState.open) {
+      focusedControlRef.current = -1;
+      return;
+    }
     const focused = document.activeElement;
-    if (focused === null || focused === document.body) findInputRef.current?.focus();
+    if (focused !== null && focused !== document.body) return;
+    const control = controlsOf(barRef.current)[focusedControlRef.current];
+    (control?.matches(':enabled') ? control : findInputRef.current)?.focus();
   }, [coverHost, findState.open]);
 
   useEffect(() => {
@@ -494,7 +505,15 @@ export function FindReplaceController({
 
   const overlay = (
     <div
+      ref={barRef}
+      role="presentation"
       data-find-overlay=""
+      onFocus={(event) => {
+        focusedControlRef.current = controlsOf(event.currentTarget).indexOf(event.target);
+      }}
+      onBlur={() => {
+        focusedControlRef.current = -1;
+      }}
       className={
         coverHost === null ? 'editor-content-aligned z-30 shrink-0 px-2 pt-2' : 'shrink-0 px-2 pb-2'
       }

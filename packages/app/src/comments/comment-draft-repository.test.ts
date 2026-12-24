@@ -4,14 +4,17 @@ import { switchBrainScope } from '@/lib/brain-scope';
 import {
   type CommentDraftInput,
   type CommentDraftScope,
+  type CommentDraftSession,
   clearCommentDraft,
   enqueueCommentOperation,
   listCommentDrafts,
   listCommentOutbox,
   listCommentOutboxEntries,
+  listCommentsAwaitingDocument,
   loadCommentDraft,
   loadCommentDraftState,
   openCommentDraftSession,
+  queueCommentAwaitingDocument,
   removeUnreadableCommentOutbox,
   restoreCommentOutbox,
   saveCommentDraft,
@@ -551,6 +554,53 @@ describe('comment draft repository', () => {
 
     expect(await removeUnreadableCommentOutbox(session, key)).toBe(false);
     expect(await listCommentOutbox(session)).toHaveLength(1);
+  });
+
+  describe('the order comments are sent in', () => {
+    function idsAgainstTheOrderOfWriting(count: number): string[] {
+      return Array.from({ length: count }, () => crypto.randomUUID())
+        .sort()
+        .reverse();
+    }
+
+    async function queueReply(
+      session: CommentDraftSession,
+      operationId: string,
+      clientCreatedAt: number,
+    ): Promise<void> {
+      const input = draft(`Written at ${clientCreatedAt}`);
+      const saved = await saveCommentDraft(session, input, null);
+      await enqueueCommentOperation(session, input.id, saved.record.revision, {
+        kind: 'reply',
+        operationId,
+        clientCreatedAt,
+        threadId: 'thread',
+        payload: { body: input.value.body },
+      });
+    }
+
+    test('is the order they were written in, for queued ones and for ones still waiting for their page', async () => {
+      const session = await openCommentDraftSession(scope());
+      const queued = idsAgainstTheOrderOfWriting(3);
+      const waiting = idsAgainstTheOrderOfWriting(3);
+      for (const index of queued.keys()) {
+        await queueReply(session, queued[index], index + 1);
+        await queueCommentAwaitingDocument(session, {
+          documentPath: 'notes/plan',
+          draftId: crypto.randomUUID(),
+          operationId: waiting[index],
+          clientCreatedAt: index + 1,
+          displayDraft: { body: `Waiting ${index}`, mentions: [], visibility: 'shared' },
+        });
+      }
+
+      expect(
+        (await listCommentOutbox(session)).map((record) => record.operation.operationId),
+      ).toEqual(queued);
+      expect(
+        (await listCommentsAwaitingDocument(session)).map((comment) => comment.operationId),
+      ).toEqual(waiting);
+    });
   });
 
   describe('one live edit per message', () => {

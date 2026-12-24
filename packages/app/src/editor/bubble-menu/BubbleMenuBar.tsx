@@ -4,7 +4,7 @@ import { posToDOMRect } from '@tiptap/core';
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CommentBubbleButton } from '@/comments/CommentBubbleButton';
 import { useCommentsAvailable } from '@/comments/provider';
 import { Separator } from '@/components/ui/base-separator';
@@ -32,6 +32,13 @@ import { ImageAlignButtons, isImageNodeSelected } from './ImageAlignButtons';
 import { InlineFormatButtons } from './InlineFormatButtons';
 import { LinkEditPopover } from './LinkEditPopover';
 import { ViewInSourceBubbleButton } from './ViewInSourceBubbleButton';
+
+function closeWhenFocusIsElsewhere(editor: Editor, bar: HTMLElement) {
+  const { view } = editor;
+  const { activeElement, body } = view.dom.ownerDocument;
+  if (activeElement === body || editorOrMenuHasFocus(view, bar)) return;
+  view.dispatch(view.state.tr.setMeta(EDITOR_BUBBLE_MENU_KEY, 'hide'));
+}
 
 export function BubbleMenuBar({
   editor,
@@ -71,6 +78,12 @@ export function BubbleMenuBar({
     const bar = menuRef.current;
     if (commentOnly || !bar) return;
     return attachBubbleMenu(editor, bar);
+  }, [editor, commentOnly]);
+
+  useEffect(() => {
+    const bar = menuRef.current;
+    if (commentOnly || !bar?.isConnected) return;
+    closeWhenFocusIsElsewhere(editor, bar);
   }, [editor, commentOnly]);
 
   const virtualEl = {
@@ -124,12 +137,9 @@ export function BubbleMenuBar({
         });
     });
 
-    const view = editor.view;
-    const ownerDocument = view.dom.ownerDocument;
+    const { ownerDocument } = editor.view.dom;
     const onFocusIn = () => {
-      if (editor.isEditable && !editorOrMenuHasFocus(view, popup)) {
-        view.dispatch(view.state.tr.setMeta(EDITOR_BUBBLE_MENU_KEY, 'hide'));
-      }
+      if (editor.isEditable) closeWhenFocusIsElsewhere(editor, popup);
     };
     ownerDocument.addEventListener('focusin', onFocusIn, true);
     cleanupVisibleMenuRef.current = () => {
