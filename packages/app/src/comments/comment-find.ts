@@ -21,6 +21,7 @@ import { commentTextContent, contentFromCommentDraft } from './comment-rich-text
 const MATCH_HIGHLIGHT = 'ok-find-comment-match';
 const ACTIVE_HIGHLIGHT = 'ok-find-comment-match-active';
 const TEXT_BLOCKS = 'p, li, blockquote, pre, h1, h2, h3, h4, h5, h6';
+const READER_INPUTS = ['pointerdown', 'keydown', 'wheel'] as const;
 
 let plainTextByMessage = new WeakMap<CommentMessage, string>();
 let findTextsByThreads = new WeakMap<readonly CommentThread[], readonly FindCommentText[]>();
@@ -179,41 +180,102 @@ function activeCommentMatchKey(
   return JSON.stringify([query, options, active.messageId, active.occurrence, scrollRequest]);
 }
 
-export function useCommentFindHighlights(rootRef: RefObject<HTMLElement | null>): void {
+function scrolls(element: HTMLElement): boolean {
+  const { overflowX, overflowY } = getComputedStyle(element);
+  return [overflowX, overflowY].some((overflow) => overflow === 'auto' || overflow === 'scroll');
+}
+
+function centerClippedRange(scroller: HTMLElement, range: Range): void {
+  const rect = range.getBoundingClientRect();
+  const box = scroller.getBoundingClientRect();
+  const left = box.left + scroller.clientLeft;
+  const right = left + scroller.clientWidth;
+  const top = box.top + scroller.clientTop;
+  const bottom = top + scroller.clientHeight;
+  if (rect.left < left || rect.right > right) {
+    scroller.scrollLeft += (rect.left + rect.right - left - right) / 2;
+  }
+  if (rect.top < top || rect.bottom > bottom) {
+    scroller.scrollTop += (rect.top + rect.bottom - top - bottom) / 2;
+  }
+}
+
+function revealMatch(panelBody: HTMLElement, match: StaticRange): void {
+  const range = new Range();
+  range.setStart(match.startContainer, match.startOffset);
+  range.setEnd(match.endContainer, match.endOffset);
+  for (
+    let element = match.startContainer.parentElement;
+    element !== null && element !== panelBody;
+    element = element.parentElement
+  ) {
+    if (scrolls(element)) centerClippedRange(element, range);
+  }
+  const rect = range.getBoundingClientRect();
+  const box = panelBody.getBoundingClientRect();
+  panelBody.scrollTop += (rect.top + rect.bottom - box.top - box.bottom) / 2;
+}
+
+export function useCommentFindHighlights(
+  rootRef: RefObject<HTMLElement | null>,
+  onScreen: boolean,
+): () => void {
   const state = useSyncExternalStore(subscribeShownFind, getShownFind, getShownFind);
   const scrollRequest = useSyncExternalStore(
     subscribeShownFind,
     getScrollRequests,
     getScrollRequests,
   );
-  const scrolledMatchKey = useRef<string | null>(null);
+  const revealedKey = useRef<string | null>(null);
+  const heldInView = useRef(false);
   useEffect(() => {
     const activeKey = activeCommentMatchKey(state, scrollRequest);
-    if (activeKey === null) scrolledMatchKey.current = null;
+    if (activeKey === null) revealedKey.current = null;
     const root = rootRef.current;
     if (root === null || typeof CSS === 'undefined' || !('highlights' in CSS)) return;
     if (!state.matches.some(isCommentMatch)) return;
+    let active: StaticRange | null = null;
     let clear = () => {};
-    const paint = () => {
-      clear();
-      const painted = paintCommentFindHighlights(root, state);
-      clear = painted.clear;
-      if (painted.active === null || activeKey === scrolledMatchKey.current) return;
-      scrolledMatchKey.current = activeKey;
-      painted.active.startContainer.parentElement?.scrollIntoView({
+    const reveal = () => {
+      if (!onScreen || active === null || activeKey === null) return;
+      if (revealedKey.current === activeKey && !heldInView.current) return;
+      active.startContainer.parentElement?.scrollIntoView({
         block: 'center',
         inline: 'nearest',
         behavior: 'auto',
       });
+      revealMatch(root, active);
+      revealedKey.current = activeKey;
+      heldInView.current = true;
+    };
+    const resizes = new ResizeObserver(reveal);
+    const paint = () => {
+      clear();
+      ({ active, clear } = paintCommentFindHighlights(root, state));
+      for (const element of [root, ...root.children]) resizes.observe(element);
+      reveal();
+    };
+    const release = () => {
+      heldInView.current = false;
     };
     paint();
-    const observer = new MutationObserver(paint);
-    observer.observe(root, { childList: true, characterData: true, subtree: true });
+    const mutations = new MutationObserver(paint);
+    mutations.observe(root, { childList: true, characterData: true, subtree: true });
+    for (const input of READER_INPUTS) {
+      window.addEventListener(input, release, { capture: true, passive: true });
+    }
     return () => {
-      observer.disconnect();
+      mutations.disconnect();
+      resizes.disconnect();
+      for (const input of READER_INPUTS) {
+        window.removeEventListener(input, release, { capture: true });
+      }
       clear();
     };
-  }, [rootRef, state, scrollRequest]);
+  }, [rootRef, state, scrollRequest, onScreen]);
+  return () => {
+    heldInView.current = false;
+  };
 }
 
 export interface CommentSearchHit {

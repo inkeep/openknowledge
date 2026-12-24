@@ -237,7 +237,8 @@ export function V1CommentsPanel({
   const [, setEditorRevision] = useState(0);
   const cardRefs = useRef(new Map<string, HTMLElement>());
   const panelRef = useRef<HTMLElement>(null);
-  useCommentFindHighlights(panelRef);
+  const panelBodyRef = useRef<HTMLDivElement>(null);
+  const releaseFindMatch = useCommentFindHighlights(panelBodyRef, onScreen);
   const retryRef = useRef<HTMLButtonElement>(null);
   const focusedInBody = useRef<Element | null>(null);
   const shownStatus = useRef(snapshot.status);
@@ -365,6 +366,7 @@ export function V1CommentsPanel({
 
   const showInPanel = useEffectEvent(
     (card: HTMLElement, threadId: string, link: ThreadCardFocusRequest | null): HTMLElement => {
+      releaseFindMatch();
       const { id, element } = linkedPart(card, threadId, link);
       const listHeight = element.closest('[data-slot="panel-body"]')?.clientHeight ?? 0;
       element.scrollIntoView({
@@ -745,6 +747,7 @@ export function V1CommentsPanel({
       </PanelHeader>
       {scopeSwitch}
       <PanelBody
+        ref={panelBodyRef}
         className="relative flex flex-col gap-3"
         onFocus={(event) => {
           focusedInBody.current = event.target;

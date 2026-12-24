@@ -1,6 +1,15 @@
+import { sharedExtensions } from '@inkeep/openknowledge-core';
+import { getSchema } from '@tiptap/core';
 import { Schema } from '@tiptap/pm/model';
 import { describe, expect, test } from 'vitest';
-import { findLiteralMatchesInDoc, findLiteralMatchesInText } from './literal-matcher';
+import { findRenderedNodeText } from './find-node-text';
+import {
+  findLiteralMatchesInComments,
+  findLiteralMatchesInDoc,
+  findLiteralMatchesInText,
+} from './literal-matcher';
+
+const insensitive = { caseSensitive: false, wholeWord: false };
 
 const schema = new Schema({
   nodes: {
@@ -26,6 +35,43 @@ function paragraphDoc(textRuns: ReadonlyArray<{ text: string; strong?: boolean }
 }
 
 describe('findLiteralMatchesInText', () => {
+  test('returns the original span at the end of a text node', () => {
+    expect(findLiteralMatchesInText('İstanbul needle', 'needle', insensitive)).toEqual([
+      { start: 9, end: 15, text: 'needle' },
+    ]);
+  });
+
+  test('keeps the next character out of a match that expands in lowercase', () => {
+    expect(findLiteralMatchesInText('İstanbul!', 'İSTANBUL', insensitive)).toEqual([
+      { start: 0, end: 8, text: 'İstanbul' },
+    ]);
+  });
+
+  test('finds each lowercase i even when the first starts an expanded character', () => {
+    expect(findLiteralMatchesInText('İi', 'i', insensitive)).toEqual([
+      { start: 0, end: 1, text: 'İ' },
+      { start: 1, end: 2, text: 'i' },
+    ]);
+  });
+
+  test('keeps a following combining mark out of a match that ends at an expanded letter', () => {
+    expect(findLiteralMatchesInText('İ\u0301x', 'İ', insensitive)).toEqual([
+      { start: 0, end: 1, text: 'İ' },
+    ]);
+  });
+
+  test('keeps an expanded letter out of a match that starts at its combining mark', () => {
+    expect(findLiteralMatchesInText('İ\u0301x', '\u0301X', insensitive)).toEqual([
+      { start: 1, end: 3, text: '\u0301x' },
+    ]);
+  });
+
+  test('keeps contextual lowercase matching after an expanding prefix', () => {
+    expect(findLiteralMatchesInText('İ ΟΣ!', 'ος', insensitive)).toEqual([
+      { start: 2, end: 4, text: 'ΟΣ' },
+    ]);
+  });
+
   test('empty query returns no matches', () => {
     expect(
       findLiteralMatchesInText('alpha beta', '', {
@@ -75,7 +121,43 @@ describe('findLiteralMatchesInText', () => {
   });
 });
 
+test('Whole word counts only standalone occurrences in the original comment', () => {
+  const comment = {
+    threadId: 'thread',
+    messageId: 'message',
+    text: 'İstanbul Needle! needles _needle',
+  };
+  expect(
+    findLiteralMatchesInComments([comment], 'needle', { ...insensitive, wholeWord: true }),
+  ).toEqual([
+    { target: 'comment', threadId: 'thread', messageId: 'message', occurrence: 0, text: 'Needle' },
+  ]);
+});
+
 describe('findLiteralMatchesInDoc', () => {
+  test('selects the original word without the following punctuation', () => {
+    const doc = paragraphDoc([{ text: 'İstanbul Needle!' }]);
+    expect(findLiteralMatchesInDoc(doc, 'needle', insensitive)).toEqual([
+      { target: 'text', from: 10, to: 16, text: 'Needle' },
+    ]);
+  });
+
+  test('locates the original letters in a displayed callout title', () => {
+    const editor = getSchema(sharedExtensions);
+    const callout = editor.node(
+      'jsxComponent',
+      {
+        componentName: 'Callout',
+        props: { title: 'İstanbul Needle!' },
+      },
+      editor.node('paragraph'),
+    );
+    const doc = editor.node('doc', null, [callout]);
+    expect(findLiteralMatchesInDoc(doc, 'needle', insensitive, findRenderedNodeText)).toMatchObject(
+      [{ target: 'prop', prop: 'title', start: 9, end: 15, text: 'Needle' }],
+    );
+  });
+
   test('maps text-node offsets back to ProseMirror positions', () => {
     const doc = paragraphDoc([{ text: 'hello ' }, { text: 'hello', strong: true }]);
     expect(

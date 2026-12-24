@@ -4,7 +4,7 @@ interface ScrollOffset {
 }
 
 const trackedOffsets = new WeakMap<HTMLElement, Map<Element, ScrollOffset>>();
-const restoring = new WeakSet<Element>();
+const restoring = new WeakMap<Element, ScrollOffset>();
 const retrying = new WeakSet<HTMLElement>();
 const RESTORE_RETRY_FRAMES = 30;
 
@@ -69,9 +69,9 @@ function reapplyHostScroll(host: HTMLElement, framesLeft = RESTORE_RETRY_FRAMES)
     }
     if (!hasLayout(element)) continue;
     if (element.scrollTop === offset.top && element.scrollLeft === offset.left) continue;
-    restoring.add(element);
     element.scrollTop = offset.top;
     element.scrollLeft = offset.left;
+    restoring.set(element, { top: element.scrollTop, left: element.scrollLeft });
     if (element.scrollTop !== offset.top || element.scrollLeft !== offset.left) clamped = true;
   }
   if (!clamped || framesLeft <= 0 || retrying.has(host)) return;
@@ -101,7 +101,9 @@ export function observeHostScrollRestore(host: HTMLElement, observed: Element): 
   const onScroll = (event: Event) => {
     const element = event.target;
     if (!(element instanceof Element) || !hasLayout(element)) return;
-    if (restoring.delete(element)) return;
+    const restored = restoring.get(element);
+    restoring.delete(element);
+    if (restored?.top === element.scrollTop && restored.left === element.scrollLeft) return;
     offsetsFor(host).set(element, { top: element.scrollTop, left: element.scrollLeft });
   };
   const roots = scrollRoots(host);
