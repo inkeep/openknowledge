@@ -697,6 +697,11 @@ function StaleChunkNotice() {
   );
 }
 
+function commitLabelBeingEdited() {
+  const focused = document.activeElement;
+  if (focused instanceof HTMLElement && focused.isContentEditable) focused.blur();
+}
+
 export function MermaidLightbox({
   chart,
   open,
@@ -710,7 +715,13 @@ export function MermaidLightbox({
   const host = useJsxComponentHost();
   const canEdit = useEditorTakesEdits(host?.editor);
   return (
-    <Dialog open={open} onOpenChange={(next) => onOpenChange(next)}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) commitLabelBeingEdited();
+        onOpenChange(next);
+      }}
+    >
       <DialogContent
         className="h-[calc(100dvh-5rem)] w-[calc(100dvw-5rem)] max-sm:h-[calc(100dvh-2rem)] max-sm:w-[calc(100dvw-1rem)] max-w-none gap-0 p-2 pt-10 duration-200 sm:max-w-none"
         style={{ '--tw-enter-scale': '0.92', '--tw-exit-scale': '0.92' } as React.CSSProperties}

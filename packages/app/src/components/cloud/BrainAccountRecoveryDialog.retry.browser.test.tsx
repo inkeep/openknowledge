@@ -12,6 +12,7 @@ import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { BaseToaster } from '../ui/base-toast';
 import { shownNoticeCards } from '../ui/base-toast.test-helper';
+import { pressBeside } from '../ui/press-beside.test-helper';
 import { BrainAccountRecoveryDialog } from './BrainAccountRecoveryDialog';
 
 const savingDescription = 'Keep this tab open while your edits are saved on this device.';
@@ -76,8 +77,13 @@ test('a failed recovery save on a page with no sync dot keeps a dialog with Try 
   expect(failureToast()).toBeUndefined();
   await userEvent.keyboard('{Escape}');
   expect(screen.getByRole('dialog', { name: "Couldn't save your edits" })).toBeDefined();
+  const retry = within(failed).getByRole('button', { name: 'Try again' });
+  expect(retry).toHaveFocus();
+  await pressBeside('dialog-overlay');
+  expect(failed).toBeVisible();
+  expect(retry).toHaveFocus();
 
-  await userEvent.click(within(failed).getByRole('button', { name: 'Try again' }));
+  await userEvent.click(retry);
   await screen.findByRole('dialog', { name: 'Saving your edits', description: savingDescription });
 
   await act(async () => retrySave.resolve());

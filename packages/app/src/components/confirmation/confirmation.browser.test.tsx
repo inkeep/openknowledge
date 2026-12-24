@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/base-alert-dialog';
 import { Button } from '@/components/ui/base-button';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { pressBeside } from '@/components/ui/press-beside.test-helper';
 import { swipeNotice } from '@/components/ui/toast-swipe.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { ConfirmationDialog } from './confirmation';
@@ -61,6 +62,24 @@ async function openFromKeyboard() {
   await userEvent.click(screen.getByRole('button', { name: 'Remove Ada' }));
   return screen.findByRole('alertdialog', { name: 'Remove Ada from Acme?' });
 }
+
+test('a press beside a confirmation leaves focus on Cancel, so Enter cancels', async () => {
+  const held = heldAction();
+  onTestFinished(held.finish);
+  renderWithI18n(<Harness run={held.run} />);
+  await openFromKeyboard();
+  const dialog = page.getByRole('alertdialog', { name: 'Remove Ada from Acme?' });
+  const cancel = dialog.getByRole('button', { name: 'Cancel' });
+  await expect.element(cancel).toHaveFocus();
+
+  await pressBeside('alert-dialog-overlay');
+  await expect.element(dialog).toBeVisible();
+  expect(cancel.element()).toHaveFocus();
+
+  await userEvent.keyboard('{Enter}');
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(held.sent()).toBe(0);
+});
 
 describe('a confirmation while its action is pending', () => {
   let finishHeld: (() => void) | null = null;

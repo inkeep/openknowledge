@@ -31,6 +31,8 @@ function AlertDialogContent({
       <AlertDialogPrimitive.Backdrop
         data-slot="alert-dialog-overlay"
         forceRender
+        // UPSTREAM(mui/base-ui#6585): a press on the backdrop drops focus to the page while the dialog stays open
+        onMouseDown={(event) => event.preventDefault()}
         className="fixed inset-0 isolate z-50 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs [-webkit-app-region:no-drag] data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none motion-reduce:duration-0"
       />
       <ElectronDragStrip testId="alert-dialog-drag-strip" />

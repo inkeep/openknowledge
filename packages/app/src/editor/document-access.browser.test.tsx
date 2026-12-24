@@ -4,12 +4,13 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { getSchema, type NodeViewProps } from '@tiptap/core';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { type FileAccess, FileAccessContext } from '@/cloud-web/file-access';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { pressBeside } from '@/components/ui/press-beside.test-helper';
 import {
   bindBrowserBrainPrincipal,
   getBrowserBrainAccess,
@@ -459,9 +460,9 @@ function editByAnotherPerson(document: Y.Doc, from: string, to: string) {
   Y.applyUpdate(document, Y.encodeStateAsUpdate(remote), { savedCopy: true });
 }
 
-async function openPageWithDiagram(state: ClientState): Promise<Y.Doc> {
+async function openPageWithDiagram(state: ClientState, source: string): Promise<Y.Doc> {
   enter(state);
-  const document = pageWithBlocksDocument(`${BODY}\n\n\`\`\`mermaid\n${DIAGRAM_SOURCE}\`\`\`\n`);
+  const document = pageWithBlocksDocument(`${BODY}\n\n\`\`\`mermaid\n${source}\`\`\`\n`);
   openEntry(state, PAGE, document);
   await mount(state, PAGE);
   return document;
@@ -480,9 +481,9 @@ function inFullscreen(selector: string): Element[] {
   return [...window.document.querySelectorAll(`[role="dialog"] ${selector}`)];
 }
 
-async function openFullScreenNode(state: ClientState, label: string) {
-  const document = await openPageWithDiagram(state);
-  expect(diagramChart(document)).toBe(DIAGRAM_SOURCE.trimEnd());
+async function openFullScreenNode(state: ClientState, label: string, source = DIAGRAM_SOURCE) {
+  const document = await openPageWithDiagram(state, source);
+  expect(diagramChart(document)).toBe(source.trimEnd());
   const controls = await screen.findByRole(
     'toolbar',
     { name: 'Mermaid diagram controls' },
@@ -501,6 +502,33 @@ async function openFullScreenNode(state: ClientState, label: string) {
   );
   return { document, node, fullscreen: screen.getByRole('dialog', { name: 'Mermaid diagram' }) };
 }
+
+function removeFocusedElementsWithoutBlurAsFirefoxDoes(dialog: Element) {
+  const listeners = new AbortController();
+  onTestFinished(() => listeners.abort());
+  window.addEventListener(
+    'blur',
+    (event) => {
+      if (!dialog.hasAttribute('data-open')) event.stopImmediatePropagation();
+    },
+    { capture: true, signal: listeners.signal },
+  );
+}
+
+test('a press beside the fullscreen view of a Mermaid block saves the label being edited', async () => {
+  const { document, node, fullscreen } = await openFullScreenNode(
+    'Project Editor',
+    'Ada',
+    'sequenceDiagram\n  participant Ada\n  participant Bo\n  Ada->>Bo: Hello\n',
+  );
+  removeFocusedElementsWithoutBlurAsFirefoxDoes(fullscreen);
+  await userEvent.dblClick(node);
+  await waitFor(() => expect(inFullscreen('[contenteditable="true"]')).not.toHaveLength(0));
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Grace');
+  await pressBeside('dialog-overlay');
+  await waitFor(() => expect(fullscreen.isConnected).toBe(false));
+  expect(diagramChart(document)).toContain('Grace');
+});
 
 describe.each(STATES)('a Mermaid block on a page opened in the $state', ({ state, edits }) => {
   test(

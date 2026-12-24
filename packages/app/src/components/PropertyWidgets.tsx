@@ -15,7 +15,7 @@ import { localIsoDate } from '@inkeep/openknowledge-core/utils/local-iso-date';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { format, parse, parseISO } from 'date-fns';
+import { format, parse, parseISO, setYear } from 'date-fns';
 import {
   Braces,
   Calendar as CalendarIcon,
@@ -333,7 +333,7 @@ export function DateWidget({
   invalid,
   describedBy,
 }: CommonWidgetProps<string> & ClearableWidgetProps) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const date = parseDate(value);
   const [inputValue, setInputValue] = useState(formatDateForInput(date));
   const editedRef = useRef(false);
@@ -452,6 +452,23 @@ export function DateWidget({
             <Suspense fallback={<div className="h-[19rem] w-[17rem]" />}>
               <Calendar
                 mode="single"
+                locale={{ code: i18n.locale }}
+                formatters={{
+                  formatCaption: (shown) => monthAndYear(shown, i18n.locale),
+                  formatWeekdayName: (day) => weekdayHeading(day, i18n.locale),
+                }}
+                labels={{
+                  labelGrid: (shown) => monthAndYear(shown, i18n.locale),
+                  labelDayButton: (day, { today, selected }) =>
+                    [
+                      today && t`Today`,
+                      day.toLocaleDateString(i18n.locale, { dateStyle: 'full' }),
+                      selected && t`Selected`,
+                    ]
+                      .filter(Boolean)
+                      .join(', '),
+                }}
+                {...calendarRange(month)}
                 selected={date}
                 month={month}
                 onMonthChange={setMonth}
@@ -464,6 +481,30 @@ export function DateWidget({
       )}
     </div>
   );
+}
+
+function monthAndYear(shown: Date, locale: string): string {
+  return shown.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+}
+
+function weekdayHeading(day: Date, locale: string): string {
+  if (locale === 'en') return format(day, 'EEEEEE');
+  return day.toLocaleDateString(locale, { weekday: locale === 'ur' ? 'short' : 'narrow' });
+}
+
+const CALENDAR_YEARS_EACH_WAY = 100;
+const FIRST_FOUR_DIGIT_YEAR = 1;
+const LAST_FOUR_DIGIT_YEAR = 9999;
+
+function calendarRange(shown: Date | undefined): { startMonth: Date; endMonth: Date } {
+  const thisYear = new Date().getFullYear();
+  const shownYear = shown?.getFullYear() ?? thisYear;
+  const firstYear = Math.min(thisYear, shownYear) - CALENDAR_YEARS_EACH_WAY;
+  const lastYear = Math.max(thisYear, shownYear) + CALENDAR_YEARS_EACH_WAY;
+  return {
+    startMonth: setYear(new Date(2000, 0, 1), Math.max(firstYear, FIRST_FOUR_DIGIT_YEAR)),
+    endMonth: setYear(new Date(2000, 11, 1), Math.min(lastYear, LAST_FOUR_DIGIT_YEAR)),
+  };
 }
 
 const INPUT_DATE_FORMAT = 'MMM d, yyyy';

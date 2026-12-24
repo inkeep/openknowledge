@@ -1,9 +1,10 @@
-import { cleanup, fireEvent } from '@testing-library/react';
+import { act, cleanup, fireEvent } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { DateWidget, ListWidget, NumberWidget, TextWidget } from './PropertyWidgets';
 
@@ -426,5 +427,82 @@ describe('a property field that you change', () => {
 
     await expect.element(input).toHaveFocus();
     expect(commits).toEqual([]);
+  });
+});
+
+describe('the calendar of a date field', () => {
+  async function openCalendar(value: string) {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 23) });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const commits: string[] = [];
+    renderWithI18n(
+      <DateWidget keyName="due" value={value} onCommit={(next) => commits.push(next)} />,
+    );
+    await page.getByTestId('date-widget').getByRole('textbox').click();
+    await userEvent.keyboard('{ArrowDown}');
+    await expect.element(page.getByRole('grid')).toBeVisible();
+    return commits;
+  }
+
+  test('in December, the next month opens and its dates can be picked', async () => {
+    const commits = await openCalendar('2026-12-23');
+    await expect
+      .element(
+        page.getByRole('button', {
+          name: 'Today, Wednesday, December 23, 2026, Selected',
+          exact: true,
+        }),
+      )
+      .toBeVisible();
+    await page.getByRole('button', { name: 'Go to the Next Month' }).click();
+    await page.getByRole('button', { name: /January 7, 2027/ }).click();
+    expect(commits).toEqual(['2027-01-07']);
+  });
+
+  test.each([
+    { value: '1850-06-15', shown: 'June 1850', before: 'May 1850', after: 'July 1850' },
+    { value: '2300-06-15', shown: 'June 2300', before: 'May 2300', after: 'July 2300' },
+    { value: '0001-06-15', shown: 'June 1', before: 'May 1', after: 'July 1' },
+  ])(
+    'a date stored as $value is shown, and can be moved a month either way or back to this year',
+    async ({ value, shown, before, after }) => {
+      const commits = await openCalendar(value);
+      const grid = (name: string) => page.getByRole('grid', { name, exact: true });
+      await expect.element(grid(shown)).toBeVisible();
+      await page.getByRole('button', { name: 'Go to the Previous Month' }).click();
+      await expect.element(grid(before)).toBeVisible();
+      await page.getByRole('button', { name: 'Go to the Next Month' }).click();
+      await page.getByRole('button', { name: 'Go to the Next Month' }).click();
+      await expect.element(grid(after)).toBeVisible();
+      await page.getByRole('combobox', { name: 'Choose the Year' }).selectOptions('2026');
+      await expect.element(grid('July 2026')).toBeVisible();
+      expect(commits).toEqual([]);
+    },
+  );
+
+  test.each([
+    { value: '0001-01-15', button: 'Go to the Previous Month' },
+    { value: '9999-12-15', button: 'Go to the Next Month' },
+  ])('it stops at $value, past which a date cannot be stored', async ({ value, button }) => {
+    await openCalendar(value);
+    await expect
+      .element(page.getByRole('button', { name: button }))
+      .toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('its month and weekday names are in the app language', async () => {
+    onTestFinished(() => act(() => dynamicActivate('en')));
+    await act(() => dynamicActivate('fr'));
+    await openCalendar('2027-01-07');
+    const grid = page.getByRole('grid', { name: 'janvier 2027', exact: true });
+    await expect.element(grid).toBeVisible();
+    await expect.element(page.getByRole('status')).toHaveTextContent('janvier 2027');
+    await expect.element(grid.getByText('J', { exact: true })).toBeVisible();
+    await expect.element(grid.getByRole('button', { name: /^jeudi 7 janvier 2027/ })).toBeVisible();
+    await expect
+      .element(page.getByRole('option', { name: 'janv.', exact: true }))
+      .toBeInTheDocument();
   });
 });
