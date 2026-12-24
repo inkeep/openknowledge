@@ -10,9 +10,11 @@ import { useBrowserBrainName } from '@/lib/brain-capabilities';
 import { useShownBrain } from '@/lib/brain-scope';
 import type { CloudBrainRef } from '@/lib/data/clients/clients';
 import { queryClient } from '@/lib/data/query-client';
-import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
+import { useShownBrainName } from '@/lib/shown-brain-listing';
 import { cn } from '@/lib/utils';
+import { folderBrainSettingsPlace } from '@/settings/root/folder-brain-settings-place';
+import { localBrainRecordReadOptions } from '@/settings/root/local-brain-record';
 
 type HeadingContent = 'ask' | 'brain-name';
 
@@ -78,17 +80,14 @@ function LocalBrainHeading({
   content: HeadingContent;
   brainId: DeviceBrainId;
 }) {
-  const { data: name, isFetchedAfterMount } = useQuery(
-    {
-      ...thisComputerBrainsReadOptions(),
-      refetchOnMount: ({ state }) =>
-        state.data?.some((brain) => brain.id === brainId) ? false : 'always',
-      select: (brains) => brains.find((brain) => brain.id === brainId)?.name,
-    },
+  const listedName = useShownBrainName();
+  const { data: record, isFetchedAfterMount } = useQuery(
+    localBrainRecordReadOptions(folderBrainSettingsPlace({ host: 'device', brainId })),
     queryClient,
   );
-  if (name === undefined && !isFetchedAfterMount) return <HeadingSpace />;
-  return <BrainHeading content={content} brainName={name ?? null} />;
+  const brainName = listedName ?? record?.name ?? null;
+  if (brainName === null && !isFetchedAfterMount) return <HeadingSpace />;
+  return <BrainHeading content={content} brainName={brainName} />;
 }
 
 function HeadingSpace() {

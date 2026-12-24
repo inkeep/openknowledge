@@ -9,11 +9,13 @@ import {
 } from '@tanstack/react-router';
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
+import { NewTabLayout } from '@/components/empty-state/NewTabLayout';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
 import { useShownBrainName, useShownLocalBrainFolder } from '@/lib/shown-brain-listing';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -30,6 +32,7 @@ vi.mock('@/App', () => ({
 
 const ATLAS = parseDeviceBrainId('5f3b2a1c-0d9e-4c8b-a7f6-1e2d3c4b5a69');
 if (ATLAS === undefined) throw new Error('the fixture brain id was refused');
+const BRAIN_SERVER = 'http://127.0.0.1:47001';
 
 afterEach(() => {
   cleanup();
@@ -37,7 +40,7 @@ afterEach(() => {
   switchBrainScope({ brainPath: null });
 });
 
-test('a brain whose This Computer listing answers after it opened shows its name and folder once the listing arrives', async () => {
+function openBrainBeforeItIsListed() {
   const open = Promise.withResolvers<void>();
   const listing = Promise.withResolvers<void>();
   installDesktopBridgeStandIn({
@@ -45,7 +48,7 @@ test('a brain whose This Computer listing answers after it opened shows its name
     answers: {
       open: async () => {
         await open.promise;
-        return { kind: 'ready', origin: 'http://127.0.0.1:47001' };
+        return { kind: 'ready', origin: BRAIN_SERVER };
       },
     },
   });
@@ -54,6 +57,17 @@ test('a brain whose This Computer listing answers after it opened shows its name
     createDesktopClients({
       cloudServer: 'https://cloud.example' as CloudServer,
       ...endpoint.inputs,
+      fetch: async (url, init) =>
+        url === `${BRAIN_SERVER}/v1/brains/${ATLAS}`
+          ? Response.json({
+              kind: 'local',
+              id: ATLAS,
+              name: 'Atlas',
+              alias: null,
+              description: '',
+              folder: '/Users/ana/Atlas',
+            })
+          : endpoint.inputs.fetch(url, init),
     }),
   );
   endpoint.answerLocal('brains.list', async () => {
@@ -79,6 +93,11 @@ test('a brain whose This Computer listing answers after it opened shows its name
       />
     </QueryClientProvider>,
   );
+  return { open, listing };
+}
+
+test('a brain whose This Computer listing answers after it opened shows its name and folder once the listing arrives', async () => {
+  const { open, listing } = openBrainBeforeItIsListed();
 
   await act(async () => open.resolve());
   expect(await screen.findByRole('status')).toHaveProperty('textContent', 'no name in no folder');
@@ -86,4 +105,17 @@ test('a brain whose This Computer listing answers after it opened shows its name
   await act(async () => listing.resolve());
 
   await expect.poll(() => screen.getByRole('status').textContent).toBe('Atlas in /Users/ana/Atlas');
+});
+
+test('a new tab names an opened brain in its first frame while the listing is still out', async () => {
+  const { open } = openBrainBeforeItIsListed();
+  await act(async () => open.resolve());
+  await screen.findByRole('status');
+  const list = { queryKey: thisComputerBrainsReadOptions().queryKey };
+  await expect.poll(() => queryClient.isFetching() - queryClient.isFetching(list)).toBe(0);
+
+  renderWithI18n(<NewTabLayout>{null}</NewTabLayout>);
+
+  expect(screen.getByRole('heading').textContent).toBe('What would you like to build in Atlas?');
+  expect(queryClient.isFetching(list)).toBe(1);
 });

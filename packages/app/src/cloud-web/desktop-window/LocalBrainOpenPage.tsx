@@ -7,8 +7,11 @@ import { BrainProviders } from '@/App';
 import { MoveStartAcceptedContext } from '@/components/cloud/move-failure-arrival';
 import { enterBrain } from '@/lib/brain-scope';
 import { useRecordFirstOpen } from '@/lib/data/opened-brains';
+import { queryClient } from '@/lib/data/query-client';
 import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
 import { DeviceBrainSettingsHost } from '@/settings/root/DeviceBrainSettingsHost';
+import { folderBrainSettingsPlace } from '@/settings/root/folder-brain-settings-place';
+import { localBrainRecordReadOptions } from '@/settings/root/local-brain-record';
 import { BrainConnecting } from '../BrainConnecting';
 import { BrainSkeleton } from '../BrainSkeleton';
 import { EditorActivityRoute } from '../EditorActivityRoute';
@@ -37,7 +40,11 @@ export function LocalBrainOpenPage({ brainId }: { brainId: DeviceBrainId }) {
   const brainName = listed?.name ?? t`this brain`;
   const goHome = () => void goToThisComputerHome(router);
   const open = useLocalBrainOpen(brainId, (server) => {
-    enterBrain({ brain: { host: 'device', brainId }, server });
+    const brain = { host: 'device', brainId } as const;
+    enterBrain({ brain, server });
+    queryClient
+      .query(localBrainRecordReadOptions(folderBrainSettingsPlace(brain)))
+      .catch(() => undefined);
   });
   const { state } = open;
   useRecordFirstOpen(state.kind === 'ready' ? { host: 'device', brainId } : undefined);

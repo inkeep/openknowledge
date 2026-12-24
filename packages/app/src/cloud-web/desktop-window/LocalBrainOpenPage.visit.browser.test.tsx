@@ -114,7 +114,7 @@ function openDesktopWindow(open: OpenAnswer): DesktopWindow {
     return Response.json({ brainId: brain.brainId, lastOpenedAt });
   };
   const fetch: LocalEndpointFetch = (url, init) =>
-    BRAINS.some(({ server }) => server === new URL(url).origin)
+    new URL(url).pathname.startsWith('/v1/me/brains/')
       ? brainServer(url, init)
       : endpoint.inputs.fetch(url, init);
   installClients(createDesktopClients({ cloudServer: CLOUD_SERVER, ...endpoint.inputs, fetch }));

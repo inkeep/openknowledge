@@ -1,8 +1,8 @@
-import type { LocalListedBrain } from '@inkeep/openknowledge-core/local-api';
+import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
 import { parseCloudServer, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
-import { useQuery } from '@tanstack/react-query';
+import { useIsFetching } from '@tanstack/react-query';
 import { act, cleanup, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 import { shellQueries } from '@/cloud-web/shell-data';
 import { localBrain } from '@/cloud-web/this-mac-home.test-helper';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
@@ -15,6 +15,7 @@ import {
 } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
+import { useShownBrainName } from '@/lib/shown-brain-listing';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { NewTabLayout } from './NewTabLayout';
 
@@ -28,7 +29,6 @@ const LOCAL_BRAIN = {
   brain: { host: 'device', brainId: BRAIN_ID },
   server: 'http://127.0.0.1:47001',
 } as const;
-const LISTED = localBrain(BRAIN_ID, 'Field notes');
 const NAMED = 'What would you like to build in Field notes?';
 const UNNAMED = 'What would you like to build?';
 const LIST_KEY = thisComputerBrainsReadOptions().queryKey;
@@ -51,30 +51,56 @@ afterEach(() => {
   switchBrainScope({ brainPath: null });
 });
 
-function holdNextList() {
-  const answer = Promise.withResolvers<readonly LocalListedBrain[]>();
-  endpoint.answerLocal('brains.list', async () => ({
-    items: [...(await answer.promise)],
-    nextCursor: null,
-  }));
+function holdOpenBrain() {
+  window.okDesktop = { platform: 'darwin' } as unknown as OkDesktopBridge;
+  onTestFinished(() => {
+    delete window.okDesktop;
+  });
+  const answer = Promise.withResolvers<Response>();
+  installClients(
+    createDesktopClients({
+      cloudServer: issued(parseCloudServer('https://cloud.example')),
+      ...endpoint.inputs,
+      fetch: async (input, init) => {
+        const { origin, pathname } = new URL(input instanceof Request ? input.url : input);
+        if (origin !== LOCAL_BRAIN.server) return endpoint.inputs.fetch(input, init);
+        if (pathname !== `/v1/brains/${BRAIN_ID}`) throw new Error(`unexpected read ${pathname}`);
+        return answer.promise;
+      },
+    }),
+  );
   return answer;
 }
 
-function ListReadStatus() {
-  const { isFetching } = useQuery(
-    { ...thisComputerBrainsReadOptions(), enabled: false },
-    queryClient,
-  );
-  return <output>{isFetching ? 'reading' : 'idle'}</output>;
+function named(name: string) {
+  return Response.json({
+    kind: 'local',
+    id: BRAIN_ID,
+    name,
+    alias: null,
+    description: '',
+    folder: '/Users/tester/notes',
+  });
 }
 
-function renderNewTab() {
+async function listTheBrainAs(name: string) {
+  queryClient.setQueryData(LIST_KEY, [localBrain(BRAIN_ID, name)]);
+  await expect.poll(() => screen.getByRole('status').textContent).toBe(`listed as ${name}`);
+}
+
+function ReadStatus() {
+  const listedName = useShownBrainName();
+  const reading = useIsFetching({}, queryClient) > 0;
+  return <output>{reading ? 'reading' : `listed as ${listedName}`}</output>;
+}
+
+function renderNewTab(width = 'w-[48rem]') {
   renderWithI18n(
-    <div className="h-[40rem] w-[48rem] pt-24">
+    <div className={`h-[40rem] ${width} pt-24`}>
       <NewTabLayout>
         <div data-testid="composer" className="h-28 rounded-2xl border bg-card" />
       </NewTabLayout>
-      <ListReadStatus />
+      <ReadStatus />
     </div>,
   );
 }
@@ -102,55 +128,57 @@ describe('the heading of a new tab in a Cloud brain', () => {
 });
 
 describe('the heading of a new tab in a brain on this computer', () => {
-  test('names a brain that is already listed without reading the list again', () => {
-    queryClient.setQueryData(LIST_KEY, [LISTED]);
+  test('names a brain that is already listed in its first frame', () => {
+    holdOpenBrain();
+    queryClient.setQueryData(LIST_KEY, [localBrain(BRAIN_ID, 'Field notes')]);
     enterBrain(LOCAL_BRAIN);
     renderNewTab();
     expect(headingText()).toBe(NAMED);
-    expect(queryClient.isFetching({ queryKey: LIST_KEY })).toBe(0);
   });
 
-  test.each([
-    { list: 'has not loaded', known: undefined },
-    { list: 'loaded before the brain was added', known: [] },
-  ])('waits for the name, holding its place, when the list $list', async ({ known }) => {
-    if (known !== undefined) queryClient.setQueryData(LIST_KEY, known);
-    const list = holdNextList();
+  test('waits for the brain to give its name, holding its place, when no list has it', async () => {
+    const openBrain = holdOpenBrain();
     enterBrain(LOCAL_BRAIN);
     renderNewTab();
     expect(headingText()).toBeNull();
     const heldTop = screen.getByTestId('composer').getBoundingClientRect().top;
 
-    list.resolve([LISTED]);
+    openBrain.resolve(named('Field notes'));
 
     await expect.poll(headingText).toBe(NAMED);
     expect(screen.getByTestId('composer').getBoundingClientRect().top).toBe(heldTop);
   });
 
-  test.each([
-    {
-      read: 'does not have the brain yet',
-      settle: (list: PromiseWithResolvers<readonly LocalListedBrain[]>) => list.resolve([]),
-    },
-    {
-      read: 'fails',
-      settle: (list: PromiseWithResolvers<readonly LocalListedBrain[]>) =>
-        list.reject(new Error('the list did not load')),
-    },
-  ])('leaves the name out once a list $read, until one has it', async ({ settle }) => {
-    const first = holdNextList();
+  test('stays put when a late list has the same name, and follows a rename the list brings', async () => {
+    const name = 'Field notes from the northern survey';
+    holdOpenBrain().resolve(named(name));
+    enterBrain(LOCAL_BRAIN);
+    renderNewTab('w-[22rem]');
+    await expect.poll(headingText).toBe(`What would you like to build in ${name}?`);
+    const top = screen.getByTestId('composer').getBoundingClientRect().top;
+
+    await listTheBrainAs(name);
+    expect(headingText()).toBe(`What would you like to build in ${name}?`);
+    expect(screen.getByTestId('composer').getBoundingClientRect().top).toBe(top);
+
+    await listTheBrainAs('Field notes');
+    expect(headingText()).toBe(NAMED);
+  });
+
+  test('leaves the name out when the brain gives no answer, also while it is asked again, until a list has it', async () => {
+    holdOpenBrain().resolve(new Response(null, { status: 503 }));
     enterBrain(LOCAL_BRAIN);
     renderNewTab();
-    settle(first);
     await expect.poll(headingText).toBe(UNNAMED);
 
-    const second = holdNextList();
-    act(() => void queryClient.invalidateQueries({ queryKey: LIST_KEY }));
+    const askedAgain = holdOpenBrain();
+    void queryClient.refetchQueries();
     await expect.poll(() => screen.getByRole('status').textContent).toBe('reading');
     expect(headingText()).toBe(UNNAMED);
+    askedAgain.resolve(new Response(null, { status: 503 }));
 
-    second.resolve([LISTED]);
-    await expect.poll(headingText).toBe(NAMED);
+    await listTheBrainAs('Field notes');
+    expect(headingText()).toBe(NAMED);
   });
 });
 
