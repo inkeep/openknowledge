@@ -17028,6 +17028,9 @@ msgstr "Konfigurasi ini dibagikan dengan {peers} melalui <0>{path}</0>. Menghapu
 msgid "This setup is shared with {peers}. Removing it here removes it for {peers} too."
 msgstr "Konfigurasi ini dibagikan dengan {peers}. Menghapusnya di sini juga menghapusnya untuk {peers}."
 
+msgid "This site has reached its limit of 2,048 published pages. Unpublish a page, then publish again."
+msgstr "Situs ini telah mencapai batas 2.048 halaman yang diterbitkan. Batalkan penerbitan sebuah halaman, lalu terbitkan lagi."
+
 msgid "This skill has a different copy in {folder}. Rename or delete that copy first."
 msgstr "Keterampilan ini memiliki salinan yang berbeda di {folder}. Ganti nama atau hapus salinan itu terlebih dahulu."
 

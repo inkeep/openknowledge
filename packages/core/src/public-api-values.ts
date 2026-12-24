@@ -41,6 +41,7 @@ export const SITE_BUILD_ERROR_CODES = [
   'file_unavailable',
   'page_refused',
   'publish_unavailable',
+  'site_page_limit',
   'build_failed',
 ] as const;
 

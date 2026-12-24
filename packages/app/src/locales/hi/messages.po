@@ -17028,6 +17028,9 @@ msgstr "यह सेटअप <0>{path}</0> के माध्यम से {p
 msgid "This setup is shared with {peers}. Removing it here removes it for {peers} too."
 msgstr "यह सेटअप {peers} के साथ साझा किया गया है। इसे यहाँ हटाने पर यह {peers} के लिए भी हट जाता है।"
 
+msgid "This site has reached its limit of 2,048 published pages. Unpublish a page, then publish again."
+msgstr "इस साइट पर 2,048 प्रकाशित पेज की सीमा पूरी हो गई है। किसी पेज को अप्रकाशित करें, फिर दोबारा प्रकाशित करें।"
+
 msgid "This skill has a different copy in {folder}. Rename or delete that copy first."
 msgstr "इस स्किल की {folder} में एक अलग कॉपी है। पहले उस कॉपी का नाम बदलें या उसे हटाएँ।"
 

@@ -17030,6 +17030,9 @@ msgstr "Эта конфигурация используется совмест�
 msgid "This setup is shared with {peers}. Removing it here removes it for {peers} too."
 msgstr "Эта конфигурация используется совместно с {peers}. Если удалить её здесь, она будет удалена и для {peers}."
 
+msgid "This site has reached its limit of 2,048 published pages. Unpublish a page, then publish again."
+msgstr "Этот сайт достиг предела в 2048 опубликованных страниц. Снимите одну из страниц с публикации, а затем опубликуйте ещё раз."
+
 msgid "This skill has a different copy in {folder}. Rename or delete that copy first."
 msgstr "У этого навыка есть другая копия в {folder}. Сначала переименуйте или удалите эту копию."
 

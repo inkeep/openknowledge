@@ -17028,6 +17028,9 @@ msgstr "Ta konfiguracja jest współdzielona z {peers} przez <0>{path}</0>. Usun
 msgid "This setup is shared with {peers}. Removing it here removes it for {peers} too."
 msgstr "Ta konfiguracja jest współdzielona z {peers}. Usunięcie jej tutaj usuwa ją także dla {peers}."
 
+msgid "This site has reached its limit of 2,048 published pages. Unpublish a page, then publish again."
+msgstr "Ta witryna osiągnęła limit 2048 opublikowanych stron. Cofnij publikację jednej ze stron, a następnie opublikuj ponownie."
+
 msgid "This skill has a different copy in {folder}. Rename or delete that copy first."
 msgstr "Ta umiejętność ma inną kopię w {folder}. Najpierw zmień nazwę tej kopii lub ją usuń."
 

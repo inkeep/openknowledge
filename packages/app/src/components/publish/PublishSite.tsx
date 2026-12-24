@@ -337,6 +337,8 @@ export function usePublishCopy() {
         return t`This page cannot be published as written.`;
       case 'publish_unavailable':
         return t`Publishing is not set up for this brain yet. Contact support@openknowledge.com, then publish again.`;
+      case 'site_page_limit':
+        return t`This site has reached its limit of 2,048 published pages. Unpublish a page, then publish again.`;
       default:
         return t`The publish did not finish. Try again.`;
     }

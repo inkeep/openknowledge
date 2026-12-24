@@ -17028,6 +17028,9 @@ msgstr "此設定透過 <0>{path}</0> 與 {peers} 共用。在此移除也會同
 msgid "This setup is shared with {peers}. Removing it here removes it for {peers} too."
 msgstr "此設定與 {peers} 共用。在此移除也會同時為 {peers} 移除。"
 
+msgid "This site has reached its limit of 2,048 published pages. Unpublish a page, then publish again."
+msgstr "此網站已發布的頁面數已達到 2,048 個的上限。請先取消發布一個頁面，然後重新發布。"
+
 msgid "This skill has a different copy in {folder}. Rename or delete that copy first."
 msgstr "這個技能在 {folder} 中有一個不同的副本。請先重新命名或刪除該副本。"
 

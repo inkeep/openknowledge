@@ -47040,6 +47040,7 @@
                       "file_unavailable",
                       "page_refused",
                       "publish_unavailable",
+                      "site_page_limit",
                       "build_failed"
                     ],
                     "type": "string",
@@ -47048,6 +47049,7 @@
                       "file_unavailable",
                       "page_refused",
                       "publish_unavailable",
+                      "site_page_limit",
                       "build_failed"
                     ]
                   },
@@ -47454,6 +47456,7 @@
                       "file_unavailable",
                       "page_refused",
                       "publish_unavailable",
+                      "site_page_limit",
                       "build_failed"
                     ],
                     "type": "string",
@@ -47462,6 +47465,7 @@
                       "file_unavailable",
                       "page_refused",
                       "publish_unavailable",
+                      "site_page_limit",
                       "build_failed"
                     ]
                   },
@@ -48328,6 +48332,7 @@
                     "file_unavailable",
                     "page_refused",
                     "publish_unavailable",
+                    "site_page_limit",
                     "build_failed"
                   ],
                   "type": "string",
@@ -48336,6 +48341,7 @@
                     "file_unavailable",
                     "page_refused",
                     "publish_unavailable",
+                    "site_page_limit",
                     "build_failed"
                   ]
                 },
@@ -48742,6 +48748,7 @@
                     "file_unavailable",
                     "page_refused",
                     "publish_unavailable",
+                    "site_page_limit",
                     "build_failed"
                   ],
                   "type": "string",
@@ -48750,6 +48757,7 @@
                     "file_unavailable",
                     "page_refused",
                     "publish_unavailable",
+                    "site_page_limit",
                     "build_failed"
                   ]
                 },
@@ -92908,7 +92916,7 @@
     "mcp links": "891be3e55fe0fcda",
     "mcp members": "03e8d6d57ef82126",
     "mcp properties": "bf206e42e1105f1c",
-    "mcp publish": "51135389a7cfe3a6",
+    "mcp publish": "b3ccb57f58b2aec4",
     "mcp read_asset": "e54d353fb05863a8",
     "mcp search": "8fa8a46eb35f7953",
     "mcp settings": "dab09efe907c2fd5",
@@ -93177,35 +93185,35 @@
     },
     "cli publish": {
       "input": "ca990748fbbaa517",
-      "output": "0d6a40e787fd1a0a"
+      "output": "0563757874789284"
     },
     "cli publish get": {
       "input": "9a6c88c1746e4ebd",
-      "output": "0d6a40e787fd1a0a"
+      "output": "0563757874789284"
     },
     "cli publish get_page": {
       "input": "b9c5db4f5f6d6469",
-      "output": "0d6a40e787fd1a0a"
+      "output": "0563757874789284"
     },
     "cli publish get_snapshot": {
       "input": "e219c39087a0dade",
-      "output": "0d6a40e787fd1a0a"
+      "output": "0563757874789284"
     },
     "cli publish list_pages": {
       "input": "fcd26465e0f28548",
-      "output": "0d6a40e787fd1a0a"
+      "output": "0563757874789284"
     },
     "cli publish lookup_document": {
       "input": "4a4ebaa6cbe8d51e",
-      "output": "0d6a40e787fd1a0a"
+      "output": "0563757874789284"
     },
     "cli publish publish_page": {
       "input": "e3ba0cef2abfd5f0",
-      "output": "0d6a40e787fd1a0a"
+      "output": "0563757874789284"
     },
     "cli publish unpublish_page": {
       "input": "9ffd9b8b05bba793",
-      "output": "0d6a40e787fd1a0a"
+      "output": "0563757874789284"
     },
     "cli read_asset": {
       "input": "661307d9f9d5fbbf",

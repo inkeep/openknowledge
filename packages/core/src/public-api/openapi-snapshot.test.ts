@@ -133,6 +133,7 @@ const PROSE_TERMS = new Set([
   'past_due',
   'publish_unavailable',
   'read_only',
+  'site_page_limit',
   'uploadLimits',
   'write_outcome_unknown',
   ...KNOWN_REFUSAL_REASONS,

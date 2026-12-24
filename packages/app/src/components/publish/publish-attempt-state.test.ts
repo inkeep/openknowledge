@@ -233,6 +233,7 @@ describe('how a failed publish recovers', () => {
     [{ kind: 'build-failed', errorCode: null }, 'retry'],
     [{ kind: 'build-failed', errorCode: 'publish_unavailable' }, 'none'],
     [{ kind: 'build-failed', errorCode: 'page_refused' }, 'retry'],
+    [{ kind: 'build-failed', errorCode: 'site_page_limit' }, 'retry'],
   ])('%o recovers by %s', (failure, recovery) => {
     expect(publishRecoveryOf(failure)).toBe(recovery);
   });

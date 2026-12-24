@@ -1105,6 +1105,46 @@ describe('the Publish tab of a page that is not live', () => {
     );
     expect(within(tab).queryByRole('alert')).toBeNull();
   });
+
+  test('says a full site needs an unpublish, and publishes again from Try again', async () => {
+    reads.page = null;
+    writes.publishPage.mockImplementation(async () => {
+      reads.page = REPUBLISHING_PAGE;
+      return { ok: true, value: ACCEPTED };
+    });
+    snapshots.wait
+      .mockImplementationOnce(async () => {
+        reads.page = null;
+        return {
+          ok: true,
+          value: { ...LIVE_SNAPSHOT, status: 'failed', url: null, errorCode: 'site_page_limit' },
+        };
+      })
+      .mockImplementationOnce(async () => {
+        reads.page = REPUBLISHED_PAGE;
+        return { ok: true, value: LIVE_SNAPSHOT };
+      });
+    renderShare();
+    const tab = await openPublishTab();
+    await within(tab).findByTestId('publish-preview');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Publish page' }));
+
+    expect(await within(tab).findByRole('alert')).toHaveTextContent(
+      'This site has reached its limit of 2,048 published pages. Unpublish a page, then publish again.',
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    await waitFor(() =>
+      expect(within(tab).getByTestId('publish-status').textContent).toMatch(/^Live/),
+    );
+    expect(writes.publishPage).toHaveBeenCalledTimes(2);
+    const [firstCall, secondCall] = writes.publishPage.mock.calls;
+    expect(firstCall?.[0].idempotencyKey).toEqual(expect.any(String));
+    expect(secondCall?.[0].idempotencyKey).toEqual(expect.any(String));
+    expect(secondCall?.[0].idempotencyKey).not.toBe(firstCall?.[0].idempotencyKey);
+    expect(within(tab).queryByRole('alert')).toBeNull();
+  });
 });
 
 describe('a member who is not a brain Owner', () => {

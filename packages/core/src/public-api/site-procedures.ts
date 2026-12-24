@@ -147,7 +147,7 @@ const SitePageSnapshotSchema = z
       .meta({ description: 'Public page URL, or `null` unless `status` is `ready`.' }),
     errorCode: responseEnum(SITE_BUILD_ERROR_CODES).nullable().meta({
       description:
-        'Why the build failed, or `null` unless `status` is `failed`. `document_unavailable` or `file_unavailable`: restore the missing page or file. `page_refused`: change the page or the brain’s name. `publish_unavailable`: contact support. `build_failed` or unknown: publish again.',
+        'Why the build failed; `null` unless `status` is `failed`. `document_unavailable`, `file_unavailable`: restore the page or file. `page_refused`: edit the page or rename the brain. `publish_unavailable`: contact support. `site_page_limit`: unpublish a page, then publish again. `build_failed`, unknown: publish again.',
     }),
     warnings: warningsField,
     startedAt: timestampSchema('When the build started.'),
