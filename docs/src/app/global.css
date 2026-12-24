@@ -136,6 +136,11 @@ article#nd-page {
   overflow-wrap: break-word;
 }
 
+#nd-page .prose :is(h1, h2, h3, h4, h5, h6) > a[data-card] {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
 #nd-sidebar-mobile.invisible {
   content-visibility: hidden;
 }
