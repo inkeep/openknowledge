@@ -6,12 +6,14 @@ import { splitListItem } from '@tiptap/pm/schema-list';
 import {
   EditorState,
   NodeSelection,
+  Plugin,
   Selection,
   TextSelection,
   type Transaction,
 } from '@tiptap/pm/state';
 import {
   absolutePositionToRelativePosition,
+  redo,
   relativePositionToAbsolutePosition,
   undo,
   updateYFragment,
@@ -92,7 +94,10 @@ function beforeEitherHearsTheOther(edits: () => void): void {
   for (const deliver of pending) deliver();
 }
 
-function writersOn(markdown: string, { withUndo = false } = {}): [Writer, Writer] {
+function writersOn(
+  markdown: string,
+  { withUndo = false, plugins = [] }: { withUndo?: boolean; plugins?: Plugin[] } = {},
+): [Writer, Writer] {
   const seed = new Y.Doc();
   updateYFragment(
     seed,
@@ -109,7 +114,11 @@ function writersOn(markdown: string, { withUndo = false } = {}): [Writer, Writer
     const editor = new HeadlessEditor(
       EditorState.create({
         schema,
-        plugins: [ySyncPlugin(doc.getXmlFragment('default')), ...(withUndo ? [yUndoPlugin()] : [])],
+        plugins: [
+          ySyncPlugin(doc.getXmlFragment('default')),
+          ...(withUndo ? [yUndoPlugin()] : []),
+          ...plugins,
+        ],
       }),
     );
     opened.push(editor, doc);
@@ -1323,5 +1332,317 @@ describe('a position held on a letter while another writer edits the page', () =
 
     expect(blockTexts(writer.editor.state.doc)).toEqual(['Second paragraph.']);
     expect(resolvedDuringChange).toEqual([null]);
+  });
+});
+
+function shownWithSelection({ editor }: Writer): string {
+  const { from, to, empty } = editor.state.selection;
+  const { doc } = editor.state;
+  const blocks: string[] = [];
+  doc.forEach((block, pos) => {
+    const start = pos + 1;
+    const end = start + block.content.size;
+    const text = (a: number, b: number) => doc.textBetween(a, b, '', '*');
+    const inBlock = (at: number) => at >= start && at <= end;
+    if (inBlock(from) && inBlock(to)) {
+      const selected = empty ? '|' : `[${text(from, to)}]`;
+      blocks.push(`${text(start, from)}${selected}${text(to, end)}`);
+    } else if (inBlock(from)) blocks.push(`${text(start, from)}[${text(from, end)}`);
+    else if (inBlock(to)) blocks.push(`${text(start, to)}]${text(to, end)}`);
+    else blocks.push(text(start, end));
+  });
+  return blocks.join(' / ');
+}
+
+function eachChangeOneUndoStep(writer: Writer): () => void {
+  const { undoManager } = yUndoPluginKey.getState(writer.editor.state) as {
+    undoManager: Y.UndoManager;
+  };
+  undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+  return () => undoManager.stopCapturing();
+}
+
+function select(writer: Writer, from: [block: number, offset: number], to: typeof from): void {
+  const { editor } = writer;
+  const at = ([block, offset]: typeof from) => blockStart(editor.state.doc, block) + 1 + offset;
+  editor.dispatch(
+    editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at(from), at(to))),
+  );
+}
+
+function deleteSelection({ editor }: Writer): void {
+  editor.dispatch(editor.state.tr.deleteSelection());
+}
+
+function paste(writer: Writer, texts: readonly string[], caretAt: [number, number]): void {
+  const { editor } = writer;
+  const below = editor.state.selection.$head.after(1);
+  const tr = editor.state.tr.insert(
+    below,
+    texts.map((text) => schema.node('paragraph', null, schema.text(text))),
+  );
+  const [block, offset] = caretAt;
+  tr.setSelection(TextSelection.create(tr.doc, blockStart(tr.doc, block) + 1 + offset));
+  editor.dispatch(tr);
+}
+
+describe('where Undo and Redo leave the caret', () => {
+  const edits: { name: string; edit: (writer: Writer) => void; before: string; after: string }[] = [
+    {
+      name: 'Enter at the end of a paragraph',
+      edit: (writer) => pressEnterAtEndOfBlock(writer, 1),
+      before: 'North / Alpha| / Bravo / South',
+      after: 'North / Alpha / | / Bravo / South',
+    },
+    {
+      name: 'Enter in the middle of a paragraph',
+      edit: (writer) => {
+        placeCaret(writer, 1, 2);
+        splitBlock(writer.editor.state, (tr) => writer.editor.dispatch(tr));
+      },
+      before: 'North / Al|pha / Bravo / South',
+      after: 'North / Al / |pha / Bravo / South',
+    },
+    {
+      name: 'Enter and a line',
+      edit: (writer) => {
+        pressEnterAtEndOfBlock(writer, 1);
+        for (const letter of 'Zed') type(writer, letter);
+      },
+      before: 'North / Alpha| / Bravo / South',
+      after: 'North / Alpha / Zed| / Bravo / South',
+    },
+    {
+      name: 'letters typed in a word',
+      edit: (writer) => {
+        placeCaret(writer, 1, 2);
+        for (const letter of 'xy') type(writer, letter);
+      },
+      before: 'North / Al|pha / Bravo / South',
+      after: 'North / Alxy|pha / Bravo / South',
+    },
+    {
+      name: 'pasted paragraphs that keep the caret',
+      edit: (writer) => {
+        placeCaret(writer, 1, 5);
+        paste(writer, ['Cedar', 'Birch'], [3, 5]);
+      },
+      before: 'North / Alpha| / Bravo / South',
+      after: 'North / Alpha / Cedar / Birch| / Bravo / South',
+    },
+    {
+      name: 'a pasted paragraph that leaves the caret below it',
+      edit: (writer) => {
+        placeCaret(writer, 1, 5);
+        paste(writer, ['Cedar'], [3, 0]);
+      },
+      before: 'North / Alpha| / Bravo / South',
+      after: 'North / Alpha / Cedar / |Bravo / South',
+    },
+    {
+      name: 'a deleted paragraph',
+      edit: (writer) => {
+        placeCaret(writer, 1, 2);
+        deleteBlock(writer, 1);
+      },
+      before: 'North / Al|pha / Bravo / South',
+      after: 'North / |Bravo / South',
+    },
+    {
+      name: 'deleted words',
+      edit: (writer) => {
+        select(writer, [1, 1], [1, 4]);
+        deleteSelection(writer);
+      },
+      before: 'North / A[lph]a / Bravo / South',
+      after: 'North / A|a / Bravo / South',
+    },
+    {
+      name: 'words deleted across two paragraphs',
+      edit: (writer) => {
+        select(writer, [1, 2], [2, 3]);
+        deleteSelection(writer);
+      },
+      before: 'North / Al[pha / Bra]vo / South',
+      after: 'North / Al|vo / South',
+    },
+    {
+      name: 'a paragraph joined to the one above',
+      edit: (writer) => {
+        placeCaret(writer, 2, 0);
+        const { editor } = writer;
+        editor.dispatch(editor.state.tr.join(blockStart(editor.state.doc, 2)));
+      },
+      before: 'North / Alpha / |Bravo / South',
+      after: 'North / Alpha|Bravo / South',
+    },
+  ];
+
+  test.each(edits)('$name, with nobody else on the page', ({ edit, before, after }) => {
+    const [writer, other] = writersOn('North\n\nAlpha\n\nBravo\n\nSouth\n', { withUndo: true });
+    eachChangeOneUndoStep(writer);
+
+    edit(writer);
+    expect(shownWithSelection(writer)).toBe(after);
+    undo(writer.editor.state);
+    expect(shownWithSelection(writer)).toBe(before);
+    redo(writer.editor.state);
+    expect(shownWithSelection(writer)).toBe(after);
+    undo(writer.editor.state);
+    expect(shownWithSelection(writer)).toBe(before);
+    expect(freshReader(other)).toEqual(blockTexts(writer.editor.state.doc));
+  });
+
+  test.each(edits)('$name, while someone else types above', ({ edit, before, after }) => {
+    const [writer, other] = writersOn('North\n\nAlpha\n\nBravo\n\nSouth\n', { withUndo: true });
+    eachChangeOneUndoStep(writer);
+    const typedAbove = (count: number, shown: string) => 'Q'.repeat(count) + shown;
+
+    edit(writer);
+    typeAtStartOfBlock(other, 0, 'Q');
+    undo(writer.editor.state);
+    expect(shownWithSelection(writer)).toBe(typedAbove(1, before));
+    typeAtStartOfBlock(other, 0, 'Q');
+    expect(shownWithSelection(writer)).toBe(typedAbove(2, before));
+    redo(writer.editor.state);
+    expect(shownWithSelection(writer)).toBe(typedAbove(2, after));
+    typeAtStartOfBlock(other, 0, 'Q');
+    expect(shownWithSelection(writer)).toBe(typedAbove(3, after));
+  });
+
+  test('an edit that another plugin answers with a transaction of its own', () => {
+    const answersEachEdit = new Plugin({
+      appendTransaction: (transactions, _before, state) =>
+        transactions.some(({ docChanged }) => docChanged)
+          ? state.tr.setMeta('answered', true)
+          : null,
+    });
+    const [writer] = writersOn('Alpha\n\nBravo\n', { withUndo: true, plugins: [answersEachEdit] });
+    eachChangeOneUndoStep(writer);
+
+    pressEnterAtEndOfBlock(writer, 0);
+    undo(writer.editor.state);
+    expect(shownWithSelection(writer)).toBe('Alpha| / Bravo');
+    redo(writer.editor.state);
+    expect(shownWithSelection(writer)).toBe('Alpha / | / Bravo');
+  });
+
+  test('a deleted picture is selected again', () => {
+    const [writer] = writersOn('Alpha ![pic](pic.png) end.\n', { withUndo: true });
+    selectImageInFirstBlock(writer);
+    const selected = writer.editor.state.selection.toJSON();
+
+    for (const _again of [1, 2]) {
+      deleteSelection(writer);
+      expect(blockTexts(writer.editor.state.doc)).toEqual(['Alpha  end.']);
+      undo(writer.editor.state);
+      expect(writer.editor.state.selection.toJSON()).toEqual(selected);
+    }
+  });
+
+  test('each step goes back to where it was made, wherever the caret went since', () => {
+    const [writer, other] = writersOn('Alpha\n\nBravo\n\nSouth\n', { withUndo: true });
+    const nextStep = eachChangeOneUndoStep(writer);
+    placeCaret(writer, 0, 5);
+    type(writer, '!');
+    nextStep();
+    placeCaret(writer, 2, 0);
+    type(writer, '?');
+    placeCaret(writer, 1, 3);
+
+    undo(writer.editor.state);
+    expect(shownWithSelection(writer)).toBe('Alpha! / Bravo / |South');
+    undo(writer.editor.state);
+    expect(shownWithSelection(writer)).toBe('Alpha| / Bravo / South');
+    type(writer, 'K');
+    expectSavedAndShown(blockTexts, [writer, other], ['K'], ['AlphaK', 'Bravo', 'South']);
+  });
+
+  test('two steps back past a moved paragraph, the next letter follows the words typed there', () => {
+    const [writer, other] = writersOn('Alpha.\n\nBravo.\n\nCharlie.\n', { withUndo: true });
+    const nextStep = eachChangeOneUndoStep(writer);
+    typeAtEndOfBlock(writer, 1, '!');
+    nextStep();
+    moveBlockToTheEnd(writer, 1);
+
+    undo(writer.editor.state);
+    expect(blockTexts(writer.editor.state.doc)).toEqual(['Alpha.', 'Bravo.!', 'Charlie.']);
+    undo(writer.editor.state);
+
+    type(writer, 'K');
+    expectSavedAndShown(blockTexts, [writer, other], ['K'], ['Alpha.', 'Bravo.K', 'Charlie.']);
+  });
+
+  test('the next letter goes to the gap when someone else deleted the paragraph the step was made in', () => {
+    const [writer, other] = writersOn('Alpha\n\nBravo\n\nSouth\n', { withUndo: true });
+    eachChangeOneUndoStep(writer);
+    pressEnterAtEndOfBlock(writer, 0);
+    type(writer, 'Zed');
+    deleteBlock(other, 0);
+
+    undo(writer.editor.state);
+
+    type(writer, 'K');
+    expectSavedAndShown(blockTexts, [writer, other], ['K'], ['KBravo', 'South']);
+  });
+
+  test.each([
+    { history: 'with nothing deleted in it before', deletedBefore: 0 },
+    { history: 'with letters the writer had deleted from it', deletedBefore: 2 },
+  ])(
+    'the caret stays put when someone else deleted the paragraph the step was made in, $history',
+    ({ deletedBefore }) => {
+      const [writer, other] = writersOn('Alpha\n\nBravo\n\nSouth\n', { withUndo: true });
+      const nextStep = eachChangeOneUndoStep(writer);
+      select(writer, [0, 0], [0, deletedBefore]);
+      deleteSelection(writer);
+      nextStep();
+      pressEnterAtEndOfBlock(writer, 0);
+      type(writer, 'Zed');
+      placeCaret(writer, 3, 2);
+      deleteBlock(other, 0);
+
+      undo(writer.editor.state);
+
+      expect(shownWithSelection(writer)).toBe('Bravo / So|uth');
+    },
+  );
+
+  test('the caret stays put when someone else deleted the paragraph of a picture that was selected', () => {
+    const [writer, other] = writersOn('Alpha ![pic](pic.png) end.\n\nBravo\n\nSouth\n', {
+      withUndo: true,
+    });
+    const nextStep = eachChangeOneUndoStep(writer);
+    selectImageInFirstBlock(writer);
+    deleteBlock(writer, 1);
+    nextStep();
+    deleteSelection(writer);
+    nextStep();
+    undo(writer.editor.state);
+    typeAtEndOfBlock(writer, 1, '!');
+    nextStep();
+    deleteBlock(other, 0);
+
+    undo(writer.editor.state);
+    undo(writer.editor.state);
+
+    expect(shownWithSelection(writer)).toBe('Bravo / South|');
+    type(writer, 'K');
+    expectSavedAndShown(blockTexts, [writer, other], ['K'], ['Bravo', 'SouthK']);
+  });
+
+  test('a change that arrives with the undo leaves the caret where the undo put it', () => {
+    const [writer, other] = writersOn('Alpha\n\nBravo\n\nSouth\n', { withUndo: true });
+    eachChangeOneUndoStep(writer);
+    pressEnterAtEndOfBlock(writer, 0);
+    undelivered = [];
+    typeAtEndOfBlock(other, 3, '!');
+    const [arrives] = undelivered;
+    undelivered = null;
+    writer.doc.once('afterTransaction', () => arrives?.());
+
+    undo(writer.editor.state);
+
+    expect(shownWithSelection(writer)).toBe('Alpha| / Bravo / South!');
   });
 });

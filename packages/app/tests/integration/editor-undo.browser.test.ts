@@ -7,6 +7,7 @@ import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { composeAndWriteRawBody, replaceRawBody } from '../../../server/src/bridge-intake.ts';
 import { pasteChunkedIntoSource } from '../../src/editor/clipboard/source-clipboard';
+import { readUndoManager } from '../../src/editor/editor-rig.test-helper';
 import { getMarkdownSourceViewForDoc } from '../../src/editor/full-page-cm-views';
 import {
   applyRemoteChange,
@@ -40,14 +41,14 @@ interface OpenEditor {
   read(): PageText;
 }
 
-function seededPage(): SeededPatternDProvider {
-  const page = buildSeededPatternDProvider('undo', (doc) => replaceRawBody(doc, START));
+function seededPage(markdown = START): SeededPatternDProvider {
+  const page = buildSeededPatternDProvider('undo', (doc) => replaceRawBody(doc, markdown));
   onTestFinished(page.cleanup);
   return page;
 }
 
-function openVisualEditor(): OpenEditor & { readonly editor: Editor } {
-  const page = seededPage();
+function openVisualEditor(markdown = START): OpenEditor & { readonly editor: Editor } {
+  const page = seededPage(markdown);
   const editor = new Editor(
     buildPatternDConstructorOptions({
       provider: page.provider,
@@ -237,6 +238,30 @@ test.each(EDITORS)(
     expect(opened.read()).toEqual(restored);
   },
 );
+
+test('Undo in the visual editor puts the caret back where the step began, and Redo where it ended', async () => {
+  const visual = openVisualEditor('Meeting notes\n\nAgenda\n');
+  const undoManager = readUndoManager(visual.editor);
+  if (undoManager === null) throw new Error('The visual editor has no Undo');
+  undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+  await userEvent.click(visual.surface);
+  visual.editor.commands.setTextSelection('Meeting notes'.length + 1);
+  await userEvent.keyboard('{Enter}Budget');
+  expect(visual.read().shown).toBe('Meeting notes\nBudget\nAgenda');
+
+  await userEvent.keyboard(UNDO);
+  await userEvent.keyboard(REDO_KEYS[0].press);
+  await userEvent.keyboard('s');
+  expect(visual.read().shown).toBe('Meeting notes\nBudgets\nAgenda');
+
+  await userEvent.keyboard(UNDO);
+  await userEvent.keyboard(UNDO);
+  await userEvent.keyboard('!');
+  expect(visual.read()).toEqual({
+    shown: 'Meeting notes!\nAgenda',
+    shared: 'Meeting notes!\nAgenda',
+  });
+});
 
 test('Undo keeps working in the visual editor after a plugin is added and removed', async () => {
   const opened = openVisualEditor();

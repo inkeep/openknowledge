@@ -1,5 +1,5 @@
 diff --git a/dist/y-tiptap.cjs b/dist/y-tiptap.cjs
-index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d0711c6e8 100644
+index 824431ff7f54b8883442bc063c5addaa781ed5c5..f9694b6432000c04832de4518991ae2d6dd696f5 100644
 --- a/dist/y-tiptap.cjs
 +++ b/dist/y-tiptap.cjs
 @@ -21,6 +21,7 @@ var map = require('lib0/map');
@@ -7,13 +7,32 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
  var buf = require('lib0/buffer');
  var prosemirrorTransform = require('prosemirror-transform');
 +var { GapCursor } = require('prosemirror-gapcursor');
-
+ 
  function _interopNamespace(e) {
    if (e && e.__esModule) return e;
-@@ -315,98 +316,108 @@ const ySyncPlugin = (yXmlFragment, {
+@@ -269,7 +270,7 @@ const ySyncPlugin = (yXmlFragment, {
+       }
+       onFirstRender();
+       return {
+-        update: () => {
++        update: (_, prevState) => {
+           const pluginState = plugin.getState(view.state);
+           if (
+             pluginState.snapshot == null && pluginState.prevSnapshot == null
+@@ -298,6 +299,9 @@ const ySyncPlugin = (yXmlFragment, {
+                 }
+               }
+               binding.mux(() => {
++                if (prevState.doc !== view.state.doc) {
++                  binding.selectionBeforeEdit = getRelativeSelection(binding, prevState);
++                }
+                 /** @type {Y.Doc} */ (pluginState.doc).transact((tr) => {
+                   tr.meta.set('addToHistory', pluginState.addToHistory);
+                   binding._prosemirrorChanged(view.state.doc);
+@@ -315,98 +319,115 @@ const ySyncPlugin = (yXmlFragment, {
    return plugin
  };
-
+ 
 -/**
 - * Resolves one text-selection endpoint after a remote update. Falls back to
 - * content-based matching when the Yjs resolution is missing or lands in the
@@ -31,7 +50,12 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
 +const deletionGap = ({ doc, type, mapping }, removed) => {
 +  while (removed.parent._item?.deleted) {
 +    removed = removed.parent;
-+  }
+   }
+-  const misresolved = resolved === null ||
+-    (oldAbs > 1 && resolved <= 1) ||
+-    isMisresolvedAfterStructuralChange(oldDoc, newDoc, oldAbs, resolved);
+-  if (!misresolved) {
+-    return resolved
 +  const gap = createRelativePosition(removed.parent, removed._item);
 +  return relativePositionToAbsolutePosition(doc, type, gap, mapping)
 +};
@@ -49,26 +73,11 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
 +  while (item !== null && item.deleted) {
 +    item = item.right;
    }
--  const misresolved = resolved === null ||
--    (oldAbs > 1 && resolved <= 1) ||
--    isMisresolvedAfterStructuralChange(oldDoc, newDoc, oldAbs, resolved);
--  if (!misresolved) {
--    return resolved
-+  return item
-+};
-+
-+const selectedNodeItem = (doc, relPos) => {
-+  const { type, index } = Y__namespace.createAbsolutePositionFromRelativePosition(relPos, doc);
-+  if (type instanceof Y__namespace.XmlText) return liveItemFrom(type._item.right)
-+  let item = liveItemFrom(type._start);
-+  for (let i = 0; i < index; i++) {
-+    item = liveItemFrom(item.right);
-   }
 -  const recovered = findAbsolutePositionAfterStructuralChange(oldDoc, newDoc, oldAbs);
 -  return recovered !== null ? recovered : resolved
 +  return item
  };
-
+ 
 -/**
 - * @param {import('prosemirror-state').Transaction} tr
 - * @param {ReturnType<typeof getRelativeSelection>} relSel
@@ -76,7 +85,21 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
 - * @param {import('prosemirror-model').Node} [oldDoc]
 - */
 -const restoreRelativeSelection = (tr, relSel, binding, oldDoc) => {
++const selectedNodeItem = (doc, relPos) => {
++  const { type, index } = Y__namespace.createAbsolutePositionFromRelativePosition(relPos, doc);
++  if (type instanceof Y__namespace.XmlText) return liveItemFrom(type._item.right)
++  let item = liveItemFrom(type._start);
++  for (let i = 0; i < index; i++) {
++    item = liveItemFrom(item.right);
++  }
++  return item
++};
++
 +const resolveSelectedNode = (binding, item, start) => {
++  while (item.redone) {
++    item = Y__namespace.getItem(binding.doc.store, item.redone);
++  }
++  if (!(item instanceof Y__namespace.Item)) return { pos: null, removed: true }
 +  const node = resolveActiveEndpoint(binding, createRelativePosition(item.parent, item));
 +  if (!item.deleted || node.removed) return node
 +  const before = resolveActiveEndpoint(binding, start);
@@ -103,7 +126,9 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
 +  return selected.size === 0
 +};
 +
-+const restoreRelativeSelection = (tr, relSel, binding, beforeState) => {
++const isGone = ({ pos, removed }) => removed || pos === null;
++
++const restoreRelativeSelection = (tr, relSel, binding, beforeState, onlyWhereItRemains = false) => {
    if (relSel !== null && relSel.anchor !== null && relSel.head !== null) {
      if (relSel.type === 'all') {
        tr.setSelection(new prosemirrorState.AllSelection(tr.doc));
@@ -126,6 +151,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
 +    const head = relSel.node || relSel.absAnchor === relSel.absHead
 +      ? anchor
 +      : resolveActiveEndpoint(binding, relSel.head);
++    if (onlyWhereItRemains && isGone(anchor) && isGone(head)) return
 +    const lost = anchor.removed || head.removed;
 +    if (relSel.type === 'node' && !lost) {
 +      if (anchor.pos !== null) {
@@ -198,7 +224,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
      }
    }
  };
-@@ -471,15 +482,17 @@ const createSafeNodeRangeSelection = (tr, anchor, head, depth) => {
+@@ -471,15 +492,17 @@ const createSafeNodeRangeSelection = (tr, anchor, head, depth) => {
   */
  const getRelativeSelection = (pmbinding, state) => {
    const type = /** @type {any} */ (state.selection).jsonID;
@@ -221,15 +247,16 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
      head: absolutePositionToRelativePosition(
        state.selection.head,
        pmbinding.type,
-@@ -525,6 +538,7 @@ class ProsemirrorBinding {
+@@ -525,6 +548,8 @@ class ProsemirrorBinding {
       * current selection as relative positions in the Yjs model
       */
      this.beforeTransactionSelection = null;
++    this.selectionBeforeEdit = null;
 +    this.rangeOrigins = new WeakMap();
      this.beforeAllTransactions = () => {
        if (this.beforeTransactionSelection === null && this.prosemirrorView != null) {
          this.beforeTransactionSelection = getRelativeSelection(
-@@ -811,9 +825,6 @@ class ProsemirrorBinding {
+@@ -811,9 +836,6 @@ class ProsemirrorBinding {
        );
        transaction.changed.forEach(delType);
        transaction.changedParentTypes.forEach(delType);
@@ -239,7 +266,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
        const fragmentContent = this.type.toArray().map((t) =>
          createNodeIfNotExists(
            /** @type {Y.XmlElement | Y.XmlHook} */ (t),
-@@ -821,14 +832,13 @@ class ProsemirrorBinding {
+@@ -821,14 +843,20 @@ class ProsemirrorBinding {
            this
          )
        ).filter((n) => n !== null);
@@ -251,11 +278,18 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
          new PModel__namespace.Slice(PModel__namespace.Fragment.from(fragmentContent), 0, 0)
        );
 -      restoreRelativeSelection(tr, this.beforeTransactionSelection, this, oldDoc);
-+      restoreRelativeSelection(tr, this.beforeTransactionSelection, this, transaction.beforeState);
++      const live = this.beforeTransactionSelection;
++      restoreRelativeSelection(tr, live, this, transaction.beforeState);
++      const undone = transaction.origin instanceof Y__namespace.UndoManager ? transaction.origin.currStackItem?.meta.get(this) : undefined;
++      if (undone) {
++        this.selectionBeforeEdit = live;
++        restoreRelativeSelection(tr, undone, this, transaction.beforeState, true);
++        this.beforeTransactionSelection = getRelativeSelection(this, tr);
++      }
        tr = tr.setMeta(ySyncPluginKey, { isChangeOrigin: true, isUndoRedoOperation: transaction.origin instanceof Y__namespace.UndoManager });
        if (
          this.beforeTransactionSelection !== null && this._isLocalCursorInView()
-@@ -950,11 +960,11 @@ const createNodeFromYElement = (
+@@ -950,11 +978,11 @@ const createNodeFromYElement = (
        // other.
        const nextytext = /** @type {Y.ContentType} */ (type._item.right?.content)?.type;
        if (nextytext instanceof Y__namespace.Text && !nextytext._item.deleted && nextytext._item.id.client === nextytext.doc.clientID) {
@@ -271,7 +305,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
            nextytext._item.delete(tr);
          });
        }
-@@ -983,7 +993,7 @@ const createNodeFromYElement = (
+@@ -983,7 +1011,7 @@ const createNodeFromYElement = (
        .forEach(createChildren);
    }
    try {
@@ -280,7 +314,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
      if (snapshot !== undefined) {
        if (!isVisible(/** @type {Y.Item} */ (el._item), snapshot)) {
          attrs.ychange = computeYChange
-@@ -995,14 +1005,31 @@ const createNodeFromYElement = (
+@@ -995,14 +1023,31 @@ const createNodeFromYElement = (
            : { type: 'added' };
        }
      }
@@ -317,7 +351,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
      meta.mapping.delete(el);
      return null
    }
-@@ -1034,10 +1061,10 @@ const createTextNodesFromYText = (
+@@ -1034,10 +1079,10 @@ const createTextNodesFromYText = (
        nodes.push(schema.text(delta.insert, attributesToMarks(delta.attributes, schema)));
      }
    } catch (e) {
@@ -332,7 +366,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
      return null
    }
    // @ts-ignore
-@@ -1073,9 +1100,18 @@ const createTypeFromElementNode = (node, meta) => {
+@@ -1073,9 +1118,18 @@ const createTypeFromElementNode = (node, meta) => {
    for (const key in node.attrs) {
      const val = node.attrs[key];
      if (val !== null && key !== 'ychange') {
@@ -352,7 +386,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
    type.insert(
      0,
      normalizePNodeContent(node).map((n) =>
-@@ -1107,10 +1143,10 @@ const isObject = (val) => typeof val === 'object' && val !== null;
+@@ -1107,10 +1161,10 @@ const isObject = (val) => typeof val === 'object' && val !== null;
   * @param {any} yattrs
   */
  const equalAttrs = (pattrs, yattrs) => {
@@ -365,10 +399,10 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
    for (let i = 0; i < keys.length && eq; i++) {
      const key = keys[i];
      const l = pattrs[key];
-@@ -1121,6 +1157,248 @@ const equalAttrs = (pattrs, yattrs) => {
+@@ -1121,6 +1175,248 @@ const equalAttrs = (pattrs, yattrs) => {
    return eq
  };
-
+ 
 +/**
 + * @param {any} l
 + * @param {any} r
@@ -614,10 +648,10 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
  /**
   * @typedef {Array<Array<PModel.Node>|PModel.Node>} NormalizedPNodeContent
   */
-@@ -1175,6 +1453,56 @@ const equalYTextPText = (ytext, ptexts) => {
+@@ -1175,6 +1471,56 @@ const equalYTextPText = (ytext, ptexts) => {
      )
  };
-
+ 
 +/**
 + * Marks carried ON an element node are persisted as reserved attributes, so an
 + * element round-trips as faithfully as a marked text run already does. The
@@ -671,7 +705,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
  /**
   * @param {Y.XmlElement|Y.XmlText|Y.XmlHook} ytype
   * @param {any|Array<any>} pnode
-@@ -1185,8 +1513,13 @@ const equalYTypePNode = (ytype, pnode) => {
+@@ -1185,8 +1531,13 @@ const equalYTypePNode = (ytype, pnode) => {
      matchNodeName(ytype, pnode)
    ) {
      const normalizedContent = normalizePNodeContent(pnode);
@@ -686,10 +720,10 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
        ytype.toArray().every((ychild, i) =>
          equalYTypePNode(ychild, normalizedContent[i])
        )
-@@ -1195,6 +1528,25 @@ const equalYTypePNode = (ytype, pnode) => {
+@@ -1195,6 +1546,25 @@ const equalYTypePNode = (ytype, pnode) => {
      equalYTextPText(ytype, pnode)
  };
-
+ 
 +const heldChildNodes = (yChildren, pChildren, meta) => {
 +  const present = new Set(pChildren);
 +  const held = [];
@@ -712,7 +746,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
  /**
   * @param {PModel.Node | Array<PModel.Node> | undefined} mapped
   * @param {PModel.Node | Array<PModel.Node>} pcontent
-@@ -1285,12 +1637,7 @@ const updateYText = (ytext, ptexts, meta) => {
+@@ -1285,12 +1655,7 @@ const updateYText = (ytext, ptexts, meta) => {
      insert: /** @type {any} */ (p).text,
      attributes: Object.assign({}, nAttrs, marksToAttributes(p.marks, meta))
    }));
@@ -726,7 +760,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
    ytext.applyDelta(
      content.map((c) => ({ retain: c.insert.length, attributes: c.attributes }))
    );
-@@ -1329,7 +1676,7 @@ const marksToAttributes = (marks, meta) => {
+@@ -1329,7 +1694,7 @@ const marksToAttributes = (marks, meta) => {
    marks.forEach((mark) => {
      if (mark.type.name !== 'ychange') {
        const isOverlapping = map__namespace.setIfUndefined(meta.isOMark, mark.type, () => !mark.type.excludes(mark.type));
@@ -735,7 +769,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
      }
    });
    return pattrs
-@@ -1362,8 +1709,14 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
+@@ -1362,8 +1727,14 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
      const pAttrs = pNode.attrs;
      for (const key in pAttrs) {
        if (pAttrs[key] !== null) {
@@ -752,7 +786,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
          }
        } else {
          yDomFragment.removeAttribute(key);
-@@ -1371,7 +1724,23 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
+@@ -1371,7 +1742,23 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
      }
      // remove all keys that are no longer in pAttrs
      for (const key in yDomAttrs) {
@@ -777,7 +811,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
          yDomFragment.removeAttribute(key);
        }
      }
-@@ -1382,6 +1751,12 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
+@@ -1382,6 +1769,12 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
    const yChildren = yDomFragment.toArray();
    const yChildCnt = yChildren.length;
    const minCnt = math__namespace.min(pChildCnt, yChildCnt);
@@ -790,7 +824,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
    let left = 0;
    let right = 0;
    // find number of matching elements from left
-@@ -1389,7 +1764,7 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
+@@ -1389,7 +1782,7 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
      const leftY = yChildren[left];
      const leftP = pChildren[left];
      if (!mappedIdentity(meta.mapping.get(leftY), leftP)) {
@@ -799,7 +833,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
          // update mapping
          meta.mapping.set(leftY, leftP);
        } else {
-@@ -1402,7 +1777,7 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
+@@ -1402,7 +1795,7 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
      const rightY = yChildren[yChildCnt - right - 1];
      const rightP = pChildren[pChildCnt - right - 1];
      if (!mappedIdentity(meta.mapping.get(rightY), rightP)) {
@@ -808,7 +842,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
          // update mapping
          meta.mapping.set(rightY, rightP);
        } else {
-@@ -1411,77 +1786,16 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
+@@ -1411,77 +1804,16 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
      }
    }
    y.transact(() => {
@@ -895,7 +929,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
      if (
        yChildCnt === 1 && pChildCnt === 0 && yChildren[0] instanceof Y__namespace.XmlText
      ) {
-@@ -1489,20 +1803,212 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
+@@ -1489,20 +1821,212 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
        // Edge case handling https://github.com/yjs/y-prosemirror/issues/108
        // Only delete the content of the Y.Text to retain remote changes on the same Y.Text object
        yChildren[0].delete(0, yChildren[0].length);
@@ -914,7 +948,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
      }
    }, ySyncPluginKey);
  };
-
+ 
 +const MAX_CHILD_ALIGNMENT_EDITS = 128;
 +
 +const MIN_CHILD_ALIGNMENT_EVALUATIONS = 1024;
@@ -1118,7 +1152,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
  /**
   * @function
   * @param {Y.XmlElement} yElement
-@@ -1754,6 +2260,10 @@ const createRelativePosition = (type, item) => {
+@@ -1754,6 +2278,10 @@ const createRelativePosition = (type, item) => {
   */
  const relativePositionToAbsolutePosition = (y, documentType, relPos, mapping) => {
    const decodedPos = Y__namespace.createAbsolutePositionFromRelativePosition(relPos, y);
@@ -1129,7 +1163,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
    if (decodedPos === null || (decodedPos.type !== documentType && !Y__namespace.isParentOf(documentType, decodedPos.type._item))) {
      return null
    }
-@@ -1811,11 +2321,7 @@ const relativePositionToAbsolutePosition = (y, documentType, relPos, mapping) =>
+@@ -1811,11 +2339,7 @@ const relativePositionToAbsolutePosition = (y, documentType, relPos, mapping) =>
      }
      type = /** @type {Y.AbstractType} */ (parent);
    }
@@ -1140,18 +1174,18 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
 -  return absPos
 +  return pos - 1
  };
-
+ 
  /**
-@@ -2310,7 +2816,7 @@ function yXmlFragmentToProsemirrorJSON (xmlFragment) {
+@@ -2310,7 +2834,7 @@ function yXmlFragmentToProsemirrorJSON (xmlFragment) {
          type: item.nodeName
        };
-
+ 
 -      const attrs = item.getAttributes();
 +      const attrs = plainYAttrs(item.getAttributes());
        if (Object.keys(attrs).length) {
          response.attrs = attrs;
        }
-@@ -2688,45 +3194,17 @@ const yUndoPlugin = ({ protectedNodes = defaultProtectedNodes, trackedOrigins =
+@@ -2688,44 +3212,20 @@ const yUndoPlugin = ({ protectedNodes = defaultProtectedNodes, trackedOrigins =
      /**
       * @returns {any}
       */
@@ -1187,7 +1221,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
    view: view => {
 -    const ystate = ySyncPluginKey.getState(view.state);
      const undoManager = yUndoPluginKey.getState(view.state).undoManager;
--    undoManager.on('stack-item-added', ({ stackItem }) => {
+     undoManager.on('stack-item-added', ({ stackItem }) => {
 -      const binding = ystate.binding;
 -      if (binding) {
 -        stackItem.meta.set(binding, yUndoPluginKey.getState(view.state).prevSel);
@@ -1198,12 +1232,13 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..426aab0d6cca7734c6246efc66998a0d
 -      if (binding) {
 -        binding.beforeTransactionSelection = stackItem.meta.get(binding) || binding.beforeTransactionSelection;
 -      }
--    });
++      const { binding } = ySyncPluginKey.getState(view.state);
++      if (binding) stackItem.meta.set(binding, binding.selectionBeforeEdit);
+     });
      return {
        destroy: () => {
-         undoManager.destroy();
 diff --git a/dist/y-tiptap.js b/dist/y-tiptap.js
-index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc714d42a0 100644
+index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f08528d8ecc530bcc59fdd412b92ae7274646ab7 100644
 --- a/dist/y-tiptap.js
 +++ b/dist/y-tiptap.js
 @@ -19,6 +19,7 @@ import * as map from 'lib0/map';
@@ -1211,13 +1246,32 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
  import * as buf from 'lib0/buffer';
  import { ReplaceStep } from 'prosemirror-transform';
 +import { GapCursor } from 'prosemirror-gapcursor';
-
+ 
  /**
   * The unique prosemirror plugin key for syncPlugin
-@@ -281,98 +282,108 @@ const ySyncPlugin = (yXmlFragment, {
+@@ -235,7 +236,7 @@ const ySyncPlugin = (yXmlFragment, {
+       }
+       onFirstRender();
+       return {
+-        update: () => {
++        update: (_, prevState) => {
+           const pluginState = plugin.getState(view.state);
+           if (
+             pluginState.snapshot == null && pluginState.prevSnapshot == null
+@@ -264,6 +265,9 @@ const ySyncPlugin = (yXmlFragment, {
+                 }
+               }
+               binding.mux(() => {
++                if (prevState.doc !== view.state.doc) {
++                  binding.selectionBeforeEdit = getRelativeSelection(binding, prevState);
++                }
+                 /** @type {Y.Doc} */ (pluginState.doc).transact((tr) => {
+                   tr.meta.set('addToHistory', pluginState.addToHistory);
+                   binding._prosemirrorChanged(view.state.doc);
+@@ -281,98 +285,115 @@ const ySyncPlugin = (yXmlFragment, {
    return plugin
  };
-
+ 
 -/**
 - * Resolves one text-selection endpoint after a remote update. Falls back to
 - * content-based matching when the Yjs resolution is missing or lands in the
@@ -1235,7 +1289,12 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
 +const deletionGap = ({ doc, type, mapping }, removed) => {
 +  while (removed.parent._item?.deleted) {
 +    removed = removed.parent;
-+  }
+   }
+-  const misresolved = resolved === null ||
+-    (oldAbs > 1 && resolved <= 1) ||
+-    isMisresolvedAfterStructuralChange(oldDoc, newDoc, oldAbs, resolved);
+-  if (!misresolved) {
+-    return resolved
 +  const gap = createRelativePosition(removed.parent, removed._item);
 +  return relativePositionToAbsolutePosition(doc, type, gap, mapping)
 +};
@@ -1253,26 +1312,11 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
 +  while (item !== null && item.deleted) {
 +    item = item.right;
    }
--  const misresolved = resolved === null ||
--    (oldAbs > 1 && resolved <= 1) ||
--    isMisresolvedAfterStructuralChange(oldDoc, newDoc, oldAbs, resolved);
--  if (!misresolved) {
--    return resolved
-+  return item
-+};
-+
-+const selectedNodeItem = (doc, relPos) => {
-+  const { type, index } = Y.createAbsolutePositionFromRelativePosition(relPos, doc);
-+  if (type instanceof Y.XmlText) return liveItemFrom(type._item.right)
-+  let item = liveItemFrom(type._start);
-+  for (let i = 0; i < index; i++) {
-+    item = liveItemFrom(item.right);
-   }
 -  const recovered = findAbsolutePositionAfterStructuralChange(oldDoc, newDoc, oldAbs);
 -  return recovered !== null ? recovered : resolved
 +  return item
  };
-
+ 
 -/**
 - * @param {import('prosemirror-state').Transaction} tr
 - * @param {ReturnType<typeof getRelativeSelection>} relSel
@@ -1280,7 +1324,21 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
 - * @param {import('prosemirror-model').Node} [oldDoc]
 - */
 -const restoreRelativeSelection = (tr, relSel, binding, oldDoc) => {
++const selectedNodeItem = (doc, relPos) => {
++  const { type, index } = Y.createAbsolutePositionFromRelativePosition(relPos, doc);
++  if (type instanceof Y.XmlText) return liveItemFrom(type._item.right)
++  let item = liveItemFrom(type._start);
++  for (let i = 0; i < index; i++) {
++    item = liveItemFrom(item.right);
++  }
++  return item
++};
++
 +const resolveSelectedNode = (binding, item, start) => {
++  while (item.redone) {
++    item = Y.getItem(binding.doc.store, item.redone);
++  }
++  if (!(item instanceof Y.Item)) return { pos: null, removed: true }
 +  const node = resolveActiveEndpoint(binding, createRelativePosition(item.parent, item));
 +  if (!item.deleted || node.removed) return node
 +  const before = resolveActiveEndpoint(binding, start);
@@ -1307,7 +1365,9 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
 +  return selected.size === 0
 +};
 +
-+const restoreRelativeSelection = (tr, relSel, binding, beforeState) => {
++const isGone = ({ pos, removed }) => removed || pos === null;
++
++const restoreRelativeSelection = (tr, relSel, binding, beforeState, onlyWhereItRemains = false) => {
    if (relSel !== null && relSel.anchor !== null && relSel.head !== null) {
      if (relSel.type === 'all') {
        tr.setSelection(new AllSelection(tr.doc));
@@ -1330,6 +1390,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
 +    const head = relSel.node || relSel.absAnchor === relSel.absHead
 +      ? anchor
 +      : resolveActiveEndpoint(binding, relSel.head);
++    if (onlyWhereItRemains && isGone(anchor) && isGone(head)) return
 +    const lost = anchor.removed || head.removed;
 +    if (relSel.type === 'node' && !lost) {
 +      if (anchor.pos !== null) {
@@ -1402,7 +1463,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
      }
    }
  };
-@@ -437,15 +448,17 @@ const createSafeNodeRangeSelection = (tr, anchor, head, depth) => {
+@@ -437,15 +458,17 @@ const createSafeNodeRangeSelection = (tr, anchor, head, depth) => {
   */
  const getRelativeSelection = (pmbinding, state) => {
    const type = /** @type {any} */ (state.selection).jsonID;
@@ -1425,15 +1486,16 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
      head: absolutePositionToRelativePosition(
        state.selection.head,
        pmbinding.type,
-@@ -491,6 +504,7 @@ class ProsemirrorBinding {
+@@ -491,6 +514,8 @@ class ProsemirrorBinding {
       * current selection as relative positions in the Yjs model
       */
      this.beforeTransactionSelection = null;
++    this.selectionBeforeEdit = null;
 +    this.rangeOrigins = new WeakMap();
      this.beforeAllTransactions = () => {
        if (this.beforeTransactionSelection === null && this.prosemirrorView != null) {
          this.beforeTransactionSelection = getRelativeSelection(
-@@ -777,9 +791,6 @@ class ProsemirrorBinding {
+@@ -777,9 +802,6 @@ class ProsemirrorBinding {
        );
        transaction.changed.forEach(delType);
        transaction.changedParentTypes.forEach(delType);
@@ -1443,7 +1505,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
        const fragmentContent = this.type.toArray().map((t) =>
          createNodeIfNotExists(
            /** @type {Y.XmlElement | Y.XmlHook} */ (t),
-@@ -787,14 +798,13 @@ class ProsemirrorBinding {
+@@ -787,14 +809,20 @@ class ProsemirrorBinding {
            this
          )
        ).filter((n) => n !== null);
@@ -1455,11 +1517,18 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
          new PModel.Slice(PModel.Fragment.from(fragmentContent), 0, 0)
        );
 -      restoreRelativeSelection(tr, this.beforeTransactionSelection, this, oldDoc);
-+      restoreRelativeSelection(tr, this.beforeTransactionSelection, this, transaction.beforeState);
++      const live = this.beforeTransactionSelection;
++      restoreRelativeSelection(tr, live, this, transaction.beforeState);
++      const undone = transaction.origin instanceof Y.UndoManager ? transaction.origin.currStackItem?.meta.get(this) : undefined;
++      if (undone) {
++        this.selectionBeforeEdit = live;
++        restoreRelativeSelection(tr, undone, this, transaction.beforeState, true);
++        this.beforeTransactionSelection = getRelativeSelection(this, tr);
++      }
        tr = tr.setMeta(ySyncPluginKey, { isChangeOrigin: true, isUndoRedoOperation: transaction.origin instanceof Y.UndoManager });
        if (
          this.beforeTransactionSelection !== null && this._isLocalCursorInView()
-@@ -916,11 +926,11 @@ const createNodeFromYElement = (
+@@ -916,11 +944,11 @@ const createNodeFromYElement = (
        // other.
        const nextytext = /** @type {Y.ContentType} */ (type._item.right?.content)?.type;
        if (nextytext instanceof Y.Text && !nextytext._item.deleted && nextytext._item.id.client === nextytext.doc.clientID) {
@@ -1475,7 +1544,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
            nextytext._item.delete(tr);
          });
        }
-@@ -949,7 +959,7 @@ const createNodeFromYElement = (
+@@ -949,7 +977,7 @@ const createNodeFromYElement = (
        .forEach(createChildren);
    }
    try {
@@ -1484,7 +1553,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
      if (snapshot !== undefined) {
        if (!isVisible(/** @type {Y.Item} */ (el._item), snapshot)) {
          attrs.ychange = computeYChange
-@@ -961,14 +971,31 @@ const createNodeFromYElement = (
+@@ -961,14 +989,31 @@ const createNodeFromYElement = (
            : { type: 'added' };
        }
      }
@@ -1521,7 +1590,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
      meta.mapping.delete(el);
      return null
    }
-@@ -1000,10 +1027,10 @@ const createTextNodesFromYText = (
+@@ -1000,10 +1045,10 @@ const createTextNodesFromYText = (
        nodes.push(schema.text(delta.insert, attributesToMarks(delta.attributes, schema)));
      }
    } catch (e) {
@@ -1536,7 +1605,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
      return null
    }
    // @ts-ignore
-@@ -1039,9 +1066,18 @@ const createTypeFromElementNode = (node, meta) => {
+@@ -1039,9 +1084,18 @@ const createTypeFromElementNode = (node, meta) => {
    for (const key in node.attrs) {
      const val = node.attrs[key];
      if (val !== null && key !== 'ychange') {
@@ -1556,7 +1625,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
    type.insert(
      0,
      normalizePNodeContent(node).map((n) =>
-@@ -1073,10 +1109,10 @@ const isObject = (val) => typeof val === 'object' && val !== null;
+@@ -1073,10 +1127,10 @@ const isObject = (val) => typeof val === 'object' && val !== null;
   * @param {any} yattrs
   */
  const equalAttrs = (pattrs, yattrs) => {
@@ -1569,10 +1638,10 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
    for (let i = 0; i < keys.length && eq; i++) {
      const key = keys[i];
      const l = pattrs[key];
-@@ -1087,6 +1123,248 @@ const equalAttrs = (pattrs, yattrs) => {
+@@ -1087,6 +1141,248 @@ const equalAttrs = (pattrs, yattrs) => {
    return eq
  };
-
+ 
 +/**
 + * @param {any} l
 + * @param {any} r
@@ -1818,10 +1887,10 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
  /**
   * @typedef {Array<Array<PModel.Node>|PModel.Node>} NormalizedPNodeContent
   */
-@@ -1141,6 +1419,56 @@ const equalYTextPText = (ytext, ptexts) => {
+@@ -1141,6 +1437,56 @@ const equalYTextPText = (ytext, ptexts) => {
      )
  };
-
+ 
 +/**
 + * Marks carried ON an element node are persisted as reserved attributes, so an
 + * element round-trips as faithfully as a marked text run already does. The
@@ -1875,7 +1944,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
  /**
   * @param {Y.XmlElement|Y.XmlText|Y.XmlHook} ytype
   * @param {any|Array<any>} pnode
-@@ -1151,8 +1479,13 @@ const equalYTypePNode = (ytype, pnode) => {
+@@ -1151,8 +1497,13 @@ const equalYTypePNode = (ytype, pnode) => {
      matchNodeName(ytype, pnode)
    ) {
      const normalizedContent = normalizePNodeContent(pnode);
@@ -1890,10 +1959,10 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
        ytype.toArray().every((ychild, i) =>
          equalYTypePNode(ychild, normalizedContent[i])
        )
-@@ -1161,6 +1494,25 @@ const equalYTypePNode = (ytype, pnode) => {
+@@ -1161,6 +1512,25 @@ const equalYTypePNode = (ytype, pnode) => {
      equalYTextPText(ytype, pnode)
  };
-
+ 
 +const heldChildNodes = (yChildren, pChildren, meta) => {
 +  const present = new Set(pChildren);
 +  const held = [];
@@ -1916,7 +1985,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
  /**
   * @param {PModel.Node | Array<PModel.Node> | undefined} mapped
   * @param {PModel.Node | Array<PModel.Node>} pcontent
-@@ -1251,12 +1603,7 @@ const updateYText = (ytext, ptexts, meta) => {
+@@ -1251,12 +1621,7 @@ const updateYText = (ytext, ptexts, meta) => {
      insert: /** @type {any} */ (p).text,
      attributes: Object.assign({}, nAttrs, marksToAttributes(p.marks, meta))
    }));
@@ -1930,7 +1999,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
    ytext.applyDelta(
      content.map((c) => ({ retain: c.insert.length, attributes: c.attributes }))
    );
-@@ -1295,7 +1642,7 @@ const marksToAttributes = (marks, meta) => {
+@@ -1295,7 +1660,7 @@ const marksToAttributes = (marks, meta) => {
    marks.forEach((mark) => {
      if (mark.type.name !== 'ychange') {
        const isOverlapping = map.setIfUndefined(meta.isOMark, mark.type, () => !mark.type.excludes(mark.type));
@@ -1939,7 +2008,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
      }
    });
    return pattrs
-@@ -1328,8 +1675,14 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
+@@ -1328,8 +1693,14 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
      const pAttrs = pNode.attrs;
      for (const key in pAttrs) {
        if (pAttrs[key] !== null) {
@@ -1956,7 +2025,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
          }
        } else {
          yDomFragment.removeAttribute(key);
-@@ -1337,7 +1690,23 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
+@@ -1337,7 +1708,23 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
      }
      // remove all keys that are no longer in pAttrs
      for (const key in yDomAttrs) {
@@ -1981,7 +2050,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
          yDomFragment.removeAttribute(key);
        }
      }
-@@ -1348,6 +1717,12 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
+@@ -1348,6 +1735,12 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
    const yChildren = yDomFragment.toArray();
    const yChildCnt = yChildren.length;
    const minCnt = math.min(pChildCnt, yChildCnt);
@@ -1994,7 +2063,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
    let left = 0;
    let right = 0;
    // find number of matching elements from left
-@@ -1355,7 +1730,7 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
+@@ -1355,7 +1748,7 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
      const leftY = yChildren[left];
      const leftP = pChildren[left];
      if (!mappedIdentity(meta.mapping.get(leftY), leftP)) {
@@ -2003,7 +2072,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
          // update mapping
          meta.mapping.set(leftY, leftP);
        } else {
-@@ -1368,7 +1743,7 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
+@@ -1368,7 +1761,7 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
      const rightY = yChildren[yChildCnt - right - 1];
      const rightP = pChildren[pChildCnt - right - 1];
      if (!mappedIdentity(meta.mapping.get(rightY), rightP)) {
@@ -2012,7 +2081,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
          // update mapping
          meta.mapping.set(rightY, rightP);
        } else {
-@@ -1377,77 +1752,16 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
+@@ -1377,77 +1770,16 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
      }
    }
    y.transact(() => {
@@ -2099,7 +2168,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
      if (
        yChildCnt === 1 && pChildCnt === 0 && yChildren[0] instanceof Y.XmlText
      ) {
-@@ -1455,20 +1769,212 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
+@@ -1455,20 +1787,212 @@ const updateYFragment = (y, yDomFragment, pNode, meta) => {
        // Edge case handling https://github.com/yjs/y-prosemirror/issues/108
        // Only delete the content of the Y.Text to retain remote changes on the same Y.Text object
        yChildren[0].delete(0, yChildren[0].length);
@@ -2118,7 +2187,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
      }
    }, ySyncPluginKey);
  };
-
+ 
 +const MAX_CHILD_ALIGNMENT_EDITS = 128;
 +
 +const MIN_CHILD_ALIGNMENT_EVALUATIONS = 1024;
@@ -2322,7 +2391,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
  /**
   * @function
   * @param {Y.XmlElement} yElement
-@@ -1720,6 +2226,10 @@ const createRelativePosition = (type, item) => {
+@@ -1720,6 +2244,10 @@ const createRelativePosition = (type, item) => {
   */
  const relativePositionToAbsolutePosition = (y, documentType, relPos, mapping) => {
    const decodedPos = Y.createAbsolutePositionFromRelativePosition(relPos, y);
@@ -2333,7 +2402,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
    if (decodedPos === null || (decodedPos.type !== documentType && !Y.isParentOf(documentType, decodedPos.type._item))) {
      return null
    }
-@@ -1777,11 +2287,7 @@ const relativePositionToAbsolutePosition = (y, documentType, relPos, mapping) =>
+@@ -1777,11 +2305,7 @@ const relativePositionToAbsolutePosition = (y, documentType, relPos, mapping) =>
      }
      type = /** @type {Y.AbstractType} */ (parent);
    }
@@ -2344,18 +2413,18 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
 -  return absPos
 +  return pos - 1
  };
-
+ 
  /**
-@@ -2276,7 +2782,7 @@ function yXmlFragmentToProsemirrorJSON (xmlFragment) {
+@@ -2276,7 +2800,7 @@ function yXmlFragmentToProsemirrorJSON (xmlFragment) {
          type: item.nodeName
        };
-
+ 
 -      const attrs = item.getAttributes();
 +      const attrs = plainYAttrs(item.getAttributes());
        if (Object.keys(attrs).length) {
          response.attrs = attrs;
        }
-@@ -2654,45 +3160,17 @@ const yUndoPlugin = ({ protectedNodes = defaultProtectedNodes, trackedOrigins =
+@@ -2654,44 +3178,20 @@ const yUndoPlugin = ({ protectedNodes = defaultProtectedNodes, trackedOrigins =
      /**
       * @returns {any}
       */
@@ -2391,7 +2460,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
    view: view => {
 -    const ystate = ySyncPluginKey.getState(view.state);
      const undoManager = yUndoPluginKey.getState(view.state).undoManager;
--    undoManager.on('stack-item-added', ({ stackItem }) => {
+     undoManager.on('stack-item-added', ({ stackItem }) => {
 -      const binding = ystate.binding;
 -      if (binding) {
 -        stackItem.meta.set(binding, yUndoPluginKey.getState(view.state).prevSel);
@@ -2402,7 +2471,8 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..f3ed639c4281585b6ef172ea8aed30cc
 -      if (binding) {
 -        binding.beforeTransactionSelection = stackItem.meta.get(binding) || binding.beforeTransactionSelection;
 -      }
--    });
++      const { binding } = ySyncPluginKey.getState(view.state);
++      if (binding) stackItem.meta.set(binding, binding.selectionBeforeEdit);
+     });
      return {
        destroy: () => {
-         undoManager.destroy();

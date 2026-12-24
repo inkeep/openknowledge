@@ -156,7 +156,7 @@ patchedDependencies:
   '@tiptap/core@3.30.5': c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653
   '@tiptap/extension-drag-handle@3.30.5': b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013
   '@tiptap/react@3.30.5': ba0e781a191fd9bef1878a0e7e68397f1fa9b53348a3001ee6249aa209b21dd6
-  '@tiptap/y-tiptap@3.0.7': 4f639b8298b9d219967d2398368035ac11cfbc009414031e1b347bec70cbd780
+  '@tiptap/y-tiptap@3.0.7': bbfef4877ee1ce882185c9e1bb274b753628d731cc54384ba7f7099e85561a31
   '@vitest/browser@5.1.2': a00ca6215104b391293042c5dc46c15924ac8450f87be95420a6be28b5a4c815
   '@xterm/xterm@6.0.0': eca55493b44dd4ecc8681b7386e02d3c9316a91db8634c2d2a4a9228f6762efa
   chokidar@5.0.0: e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006
@@ -551,10 +551,10 @@ importers:
         version: 3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5)
       '@tiptap/extension-collaboration':
         specifier: 3.30.5
-        version: 3.30.5(@tiptap/core@3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@tiptap/y-tiptap@3.0.7(patch_hash=4f639b8298b9d219967d2398368035ac11cfbc009414031e1b347bec70cbd780)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31))(yjs@13.6.31)
+        version: 3.30.5(@tiptap/core@3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@tiptap/y-tiptap@3.0.7(patch_hash=bbfef4877ee1ce882185c9e1bb274b753628d731cc54384ba7f7099e85561a31)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31))(yjs@13.6.31)
       '@tiptap/extension-drag-handle':
         specifier: 3.30.5
-        version: 3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(eb2693a394de5a95ba49e8ae01f554c9)
+        version: 3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(b1367885008255553ec551302c0b8385)
       '@tiptap/extension-file-handler':
         specifier: 3.30.5
         version: 3.30.5(@tiptap/core@3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5))(@tiptap/extension-text-style@3.30.5(@tiptap/core@3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5)))(@tiptap/pm@3.30.5)
@@ -572,7 +572,7 @@ importers:
         version: 3.30.5(@floating-ui/dom@1.8.0)(@tiptap/core@3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)
       '@tiptap/y-tiptap':
         specifier: 3.0.7
-        version: 3.0.7(patch_hash=4f639b8298b9d219967d2398368035ac11cfbc009414031e1b347bec70cbd780)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
+        version: 3.0.7(patch_hash=bbfef4877ee1ce882185c9e1bb274b753628d731cc54384ba7f7099e85561a31)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
       '@u-wave/react-vimeo':
         specifier: ^0.9.12
         version: 0.9.12(react@19.2.5)
@@ -1179,7 +1179,7 @@ importers:
         version: 3.30.5(@tiptap/core@3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5))
       '@tiptap/y-tiptap':
         specifier: 3.0.7
-        version: 3.0.7(patch_hash=4f639b8298b9d219967d2398368035ac11cfbc009414031e1b347bec70cbd780)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
+        version: 3.0.7(patch_hash=bbfef4877ee1ce882185c9e1bb274b753628d731cc54384ba7f7099e85561a31)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
       '@types/culori':
         specifier: ^4.0.0
         version: 4.0.1
@@ -1645,7 +1645,7 @@ importers:
         version: 3.30.5
       '@tiptap/y-tiptap':
         specifier: 3.0.7
-        version: 3.0.7(patch_hash=4f639b8298b9d219967d2398368035ac11cfbc009414031e1b347bec70cbd780)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
+        version: 3.0.7(patch_hash=bbfef4877ee1ce882185c9e1bb274b753628d731cc54384ba7f7099e85561a31)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
       '@types/busboy':
         specifier: ^1.5.4
         version: 1.5.4
@@ -25404,25 +25404,25 @@ snapshots:
     dependencies:
       '@tiptap/core': 3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5)
 
-  '@tiptap/extension-collaboration@3.30.5(@tiptap/core@3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@tiptap/y-tiptap@3.0.7(patch_hash=4f639b8298b9d219967d2398368035ac11cfbc009414031e1b347bec70cbd780)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31))(yjs@13.6.31)':
+  '@tiptap/extension-collaboration@3.30.5(@tiptap/core@3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@tiptap/y-tiptap@3.0.7(patch_hash=bbfef4877ee1ce882185c9e1bb274b753628d731cc54384ba7f7099e85561a31)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31))(yjs@13.6.31)':
     dependencies:
       '@tiptap/core': 3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5)
       '@tiptap/pm': 3.30.5
-      '@tiptap/y-tiptap': 3.0.7(patch_hash=4f639b8298b9d219967d2398368035ac11cfbc009414031e1b347bec70cbd780)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
+      '@tiptap/y-tiptap': 3.0.7(patch_hash=bbfef4877ee1ce882185c9e1bb274b753628d731cc54384ba7f7099e85561a31)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
       yjs: 13.6.31
 
   '@tiptap/extension-document@3.30.5(@tiptap/core@3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5))':
     dependencies:
       '@tiptap/core': 3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5)
 
-  '@tiptap/extension-drag-handle@3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(eb2693a394de5a95ba49e8ae01f554c9)':
+  '@tiptap/extension-drag-handle@3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(b1367885008255553ec551302c0b8385)':
     dependencies:
       '@floating-ui/dom': 1.8.0
       '@tiptap/core': 3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5)
-      '@tiptap/extension-collaboration': 3.30.5(@tiptap/core@3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@tiptap/y-tiptap@3.0.7(patch_hash=4f639b8298b9d219967d2398368035ac11cfbc009414031e1b347bec70cbd780)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31))(yjs@13.6.31)
+      '@tiptap/extension-collaboration': 3.30.5(@tiptap/core@3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@tiptap/y-tiptap@3.0.7(patch_hash=bbfef4877ee1ce882185c9e1bb274b753628d731cc54384ba7f7099e85561a31)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31))(yjs@13.6.31)
       '@tiptap/extension-node-range': 3.30.5(@tiptap/core@3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)
       '@tiptap/pm': 3.30.5
-      '@tiptap/y-tiptap': 3.0.7(patch_hash=4f639b8298b9d219967d2398368035ac11cfbc009414031e1b347bec70cbd780)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
+      '@tiptap/y-tiptap': 3.0.7(patch_hash=bbfef4877ee1ce882185c9e1bb274b753628d731cc54384ba7f7099e85561a31)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
 
   '@tiptap/extension-dropcursor@3.30.5(@tiptap/extensions@3.30.5(@tiptap/core@3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5))':
     dependencies:
@@ -25605,7 +25605,7 @@ snapshots:
       '@tiptap/core': 3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5)
       '@tiptap/pm': 3.30.5
 
-  '@tiptap/y-tiptap@3.0.7(patch_hash=4f639b8298b9d219967d2398368035ac11cfbc009414031e1b347bec70cbd780)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)':
+  '@tiptap/y-tiptap@3.0.7(patch_hash=bbfef4877ee1ce882185c9e1bb274b753628d731cc54384ba7f7099e85561a31)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=f8348369e6db19e9499ca781133bbc72c6a18c17fac4b061774bf8075bde3766))(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)':
     dependencies:
       lib0: 0.2.119
       prosemirror-gapcursor: 1.4.1

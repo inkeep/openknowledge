@@ -49,21 +49,21 @@ async function expectShared(pages: Page[], paragraphs: string[]) {
 }
 
 const scenarios = [
-  { edit: 'undoing Enter', line: '', before: 15, after: 15, typed: 'KBravo' },
-  { edit: 'undoing a typed line', line: 'Z', before: 16, after: 15, typed: 'KBravo' },
+  { edit: 'undoing Enter', line: '', before: 15, after: 13, typed: 'AlphaK' },
+  { edit: 'undoing a typed line', line: 'Z', before: 16, after: 13, typed: 'AlphaK' },
   {
     edit: 'undoing a paste from inside the inserted paragraphs',
     html: '<p data-pm-slice="0 1 []">Cedar</p><p>Birch</p>',
     before: 27,
-    after: 15,
-    typed: 'KBravo',
+    after: 13,
+    typed: 'AlphaK',
   },
   {
     edit: 'undoing a paste with the caret in the surviving paragraph',
     html: '<p>Cedar</p><p>Birch</p>',
     before: 29,
-    after: 15,
-    typed: 'KBravo',
+    after: 13,
+    typed: 'AlphaK',
   },
   {
     edit: 'a peer deletes the current paragraph',
@@ -148,7 +148,7 @@ for (const scenario of scenarios) {
       const caret = await selection(page);
       await page.keyboard.type('K');
       expect(caret).toEqual([after, after, after]);
-      remaining[2] = typed;
+      remaining['peerEdit' in scenario ? 2 : 1] = typed;
       await expectShared(pages, remaining);
     } finally {
       await context.close();
