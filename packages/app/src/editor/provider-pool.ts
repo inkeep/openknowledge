@@ -304,12 +304,15 @@ interface PoolEntryBase {
   bridgeSetupFailed: boolean;
   lastServerSyncedSV: Uint8Array | null;
   lastDiskAckedSV: Uint8Array | null;
+  serverHeldClocks?: Map<number, number>;
+  deletionReceipts?: DocumentDeletionReceipts;
   lineageEpochRecordAtOpen: string | null;
   pendingBrainCopy: boolean;
   persistenceBranch: string;
   localLoadedSnapshot?: Y.Snapshot | null;
   editorKind?: DocumentEditorKind;
   editorKindScope?: string;
+  closedSaved?: true;
 }
 
 interface ClockRange {
@@ -326,8 +329,6 @@ interface ActivePoolEntry extends PoolEntryBase {
   serverSnapshotWrite?: Promise<void>;
   serverContentHash?: Promise<string>;
   replacedLineage?: ReplacedLineage;
-  serverHeldClocks?: Map<number, number>;
-  deletionReceipts?: DocumentDeletionReceipts;
   persistence: ClientPersistenceProvider | null;
   observerCleanup: (() => void) | null;
   observerFireCounterCleanup: (() => void) | null;
@@ -501,7 +502,7 @@ function snapshotReaching(snapshot: Y.Snapshot, clocks: ReadonlyMap<number, numb
 }
 
 function hasUnacknowledgedDiskEdits(
-  entry: ActivePoolEntry,
+  entry: PoolEntry,
   doc: Y.Doc = entry.provider.document,
 ): boolean {
   return (
@@ -3690,6 +3691,39 @@ export class ProviderPool {
     );
   }
 
+  private isSavedLocalPageWithoutCopy(entry: PoolEntry): boolean {
+    const scope = this.storage?.scope;
+    const { documentPath, provider } = entry;
+    const doc = provider.document;
+    return (
+      scope?.per === 'brain' &&
+      scope.brain?.host === 'device' &&
+      this.readOnlyDocument === undefined &&
+      !entry.backgroundOnly &&
+      !isManagedArtifactRoom(documentPath) &&
+      this._entries.get(documentPath) === entry &&
+      entry.kind === 'active' &&
+      entry.persistence === null &&
+      !this.pagesAwaitingCreate.has(documentPath) &&
+      !this.copiesOfPagesBeingSaved.has(documentPath) &&
+      !this.pagesMovedAway.has(documentPath) &&
+      entry.replacedLineage === undefined &&
+      !this.pendingClears.has(documentPath) &&
+      !this.pendingRenames.has(documentPath) &&
+      this.mismatchInFlight === null &&
+      !this.bufferedUpdates.has(documentPath) &&
+      !this.replaysThatCanChangeDocument.has(provider) &&
+      entry.retryReplayLookup === undefined &&
+      entry.lastDiskAckedSV !== null &&
+      entry.serverHeldClocks !== undefined &&
+      entry.deletionReceipts?.followedByInsertionIn(Y.decodeStateVector(entry.lastDiskAckedSV)) ===
+        true &&
+      doc.store.pendingStructs === null &&
+      doc.store.pendingDs === null &&
+      this.serverHoldsDocumentContent(entry, doc)
+    );
+  }
+
   private serverHoldsDocumentContent(
     entry: ActivePoolEntry,
     doc: Y.Doc = entry.provider.document,
@@ -5258,10 +5292,7 @@ export class ProviderPool {
     }
   }
 
-  private hasPendingDeviceSaveEdits(
-    entry: ActivePoolEntry,
-    doc = entry.provider.document,
-  ): boolean {
+  private hasPendingDeviceSaveEdits(entry: PoolEntry, doc = entry.provider.document): boolean {
     if (this.readOnlyDocument !== undefined) return false;
     if (
       doc.store.pendingStructs !== null ||
@@ -5326,12 +5357,23 @@ export class ProviderPool {
     }
   }
 
-  private async waitForLocalCopy(entry: ActivePoolEntry): Promise<void> {
+  private hasPendingNavigationEdits(
+    entry: ActivePoolEntry,
+    hold: HeldPageCopies | undefined,
+  ): boolean {
+    if (hold === undefined && this.isSavedLocalPageWithoutCopy(entry)) return false;
+    return this.hasPendingDeviceSaveEdits(entry);
+  }
+
+  private async waitForLocalCopy(
+    entry: ActivePoolEntry,
+    hold: HeldPageCopies | undefined,
+  ): Promise<void> {
     if (
       entry.persistence === null &&
       entry.hasSynced &&
       entry.persistenceAttachTask !== undefined &&
-      this.hasPendingDeviceSaveEdits(entry)
+      this.hasPendingNavigationEdits(entry, hold)
     )
       await entry.persistenceAttachTask;
   }
@@ -5364,7 +5406,7 @@ export class ProviderPool {
       current === undefined &&
       !this.disposed &&
       row === null &&
-      !this.hasPendingDeviceSaveEdits(entry, doc)
+      (entry.closedSaved || !this.hasPendingDeviceSaveEdits(entry, doc))
     ) {
       this.assertNoLiveNavigationReplay(entry);
       return 'closed';
@@ -5412,11 +5454,12 @@ export class ProviderPool {
         await this.keepHeldPageText(entry, held.copies);
         return;
       }
-      if (device && homeDeparture !== undefined) await this.waitForLocalCopy(entry);
+      const originalHold = checkedDeviceEntries.get(entry);
+      if (device && homeDeparture !== undefined) await this.waitForLocalCopy(entry, originalHold);
       const persistence = entry.persistence;
       const pageDoc = entry.provider.document;
       if (persistence === null) {
-        if (this.hasPendingDeviceSaveEdits(entry)) {
+        if (this.hasPendingNavigationEdits(entry, originalHold)) {
           throw new Error('Pending edits do not have local persistence');
         }
         if (!device) leftWithoutLocalSave.add(entry);
@@ -5496,7 +5539,7 @@ export class ProviderPool {
           throw this.pendingNavigationReplay(entry);
         }
         const hold = checkedDeviceEntries.get(entry);
-        if (!this.hasPendingDeviceSaveEdits(entry)) continue;
+        if (!this.hasPendingNavigationEdits(entry, hold)) continue;
         if (hold !== undefined && !this.pagesAwaitingCreate.has(entry.documentPath)) {
           if (
             homeDeparture !== undefined ||
@@ -5998,6 +6041,7 @@ export class ProviderPool {
     const observerCleanup = entry.observerCleanup;
     const observerFireCounterCleanup = entry.observerFireCounterCleanup;
     const persistence = entry.persistence;
+    const pageDoc = entry.provider.document;
     const serverHeld =
       this.serverHoldsDocumentContent(entry) && globalThis.crypto?.subtle !== undefined;
     const serverCopy =
@@ -6020,6 +6064,14 @@ export class ProviderPool {
     clearDocRefusedForStorage(documentPath);
     dismissDocumentSaveNotice(documentPath);
 
+    const leftWithoutLocalSave = held === undefined && this.departuresWithoutLocalSave.has(entry);
+    const savedPage =
+      preserve &&
+      held === undefined &&
+      !leftWithoutLocalSave &&
+      this.isSavedLocalPageWithoutCopy(entry)
+        ? Y.snapshot(pageDoc)
+        : null;
     delete entry.serverDrivenCloseBackoffStartedAt;
     const torn = entry as unknown as TearingDownPoolEntry;
     torn.kind = 'tearing-down';
@@ -6032,8 +6084,8 @@ export class ProviderPool {
 
     if (pendingRecycleTimer) clearTimeout(pendingRecycleTimer);
 
-    retireSyncPromise(documentPath, entry.provider);
-    forgetLocalCopy(documentPath, entry.provider);
+    retireSyncPromise(documentPath, torn.provider);
+    forgetLocalCopy(documentPath, torn.provider);
     this.fireEvict(documentPath);
     try {
       observerCleanup?.();
@@ -6061,9 +6113,8 @@ export class ProviderPool {
         console.warn(`[ProviderPool] Provider destroy failed for ${documentPath}:`, err);
       }
     };
-    const branch = entry.persistenceBranch;
-    const editorKind = entry.editorKind;
-    const pageDoc = entry.provider.document;
+    const branch = torn.persistenceBranch;
+    const editorKind = torn.editorKind;
     const keepAsRecoveredEdit = (reason?: RecoveredEditReason) =>
       preserveDocument(
         this.recoveryScope(),
@@ -6078,13 +6129,15 @@ export class ProviderPool {
         undefined,
         held?.resume === undefined ? undefined : { by: held.copies.lock, resume: held.resume },
       );
-    const leftWithoutLocalSave = held === undefined && this.departuresWithoutLocalSave.has(entry);
     const keepsEdits =
       preserve &&
-      (leftWithoutLocalSave ||
-      (leftForHome && persistence === null && held === undefined && entry.hasSynced)
-        ? this.hasPendingDeviceSaveEdits(entry)
-        : this.hasPendingEdits(entry));
+      (savedPage !== null
+        ? !Y.equalSnapshots(savedPage, Y.snapshot(pageDoc))
+        : leftWithoutLocalSave ||
+            (leftForHome && persistence === null && held === undefined && torn.hasSynced)
+          ? this.hasPendingDeviceSaveEdits(torn, pageDoc)
+          : this.hasPendingEdits(torn, pageDoc));
+    if (savedPage !== null && !keepsEdits) torn.closedSaved = true;
     const keepInLocalCopy = (local: ClientPersistenceProvider): Promise<readonly RecoveredEdit[]> =>
       local.flushFullState().then(
         () => [],
@@ -6096,7 +6149,7 @@ export class ProviderPool {
       );
     const keepAsRecoveredEditOrRefuse = (): Promise<readonly RecoveredEdit[]> =>
       keepAsRecoveredEdit().then((kept) => {
-        if (kept.length === 0 && this.hasPendingDeviceSaveEdits(entry))
+        if (kept.length === 0 && this.hasPendingDeviceSaveEdits(torn, pageDoc))
           throw new Error(
             'Pending edits were kept neither in the local copy nor as a recovered edit',
           );

@@ -183,6 +183,7 @@ function rootOf(struct: Y.Item): Y.AbstractType<unknown> | null {
 export class DocumentDeletionReceipts {
   private confirmed = Y.createDeleteSet();
   private readonly pending = new Map<string, ReturnType<typeof Y.createDeleteSet>>();
+  private latest: { readonly client: number; readonly clock: number } | null = null;
 
   get roots(): ReadonlySet<string> {
     return new Set(this.pending.keys());
@@ -190,6 +191,10 @@ export class DocumentDeletionReceipts {
 
   get confirmedDeletions(): ReturnType<typeof Y.createDeleteSet> {
     return this.confirmed;
+  }
+
+  followedByInsertionIn(clocks: ReadonlyMap<number, number>): boolean {
+    return this.latest === null || (clocks.get(this.latest.client) ?? 0) > this.latest.clock;
   }
 
   record(transaction: Y.Transaction): void {
@@ -208,6 +213,10 @@ export class DocumentDeletionReceipts {
       deleted.clients.set(struct.id.client, ranges);
       changed.set(name, deleted);
     });
+    if (changed.size > 0) {
+      const client = transaction.doc.clientID;
+      this.latest = { client, clock: transaction.beforeState.get(client) ?? 0 };
+    }
     for (const [name, deleted] of changed) {
       this.pending.set(
         name,

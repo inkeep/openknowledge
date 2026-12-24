@@ -3575,6 +3575,185 @@ async function deviceHomeReplayPage(
   };
 }
 
+async function localPageWithoutAttachedCopy(signal: AbortSignal, pendingHandshake = false) {
+  const lookup = Promise.withResolvers<string | null>();
+  const page = await deviceHomeReplayPage('', false, {
+    peekStoredLineageEpoch: () => lookup.promise,
+  });
+  const { opened, server, documentPath, storageScope } = page;
+  const { entry, pool } = opened;
+  const { provider } = entry;
+  pool.setExpectedServerInstanceId('server-one');
+  const attaching = entry.persistenceAttachTask;
+  homeCleanup.push(async () => {
+    lookup.resolve(null);
+    await attaching;
+  });
+  assert.isDefined(attaching);
+  const file = new Y.Doc();
+  onTestFinished(() => file.destroy());
+  file.getText('source').insert(0, 'Page');
+  const paragraph = new Y.XmlElement('paragraph');
+  file.getXmlFragment('default').insert(0, [paragraph]);
+  paragraph.insert(0, [new Y.XmlText('Page')]);
+  Y.applyUpdate(server, Y.encodeStateAsUpdate(file));
+  server.getMap('lifecycle').set('docId', randomUUID());
+  pool.observeDiskAck(documentPath, Y.encodeStateVector(file));
+  receiveServerUpdate(provider, documentPath, Y.encodeStateAsUpdate(server));
+  receiveServerUpdate(provider, documentPath, Y.encodeStateVector(server), messageYjsSyncStep1);
+  if (!pendingHandshake) opened.acknowledgeUpdates();
+  await waitForPageReplay(pool, signal);
+  expect(entry.hasSynced).toBe(true);
+  expect(provider.unsyncedChanges).toBe(pendingHandshake ? 1 : 0);
+  expect(entry.persistence).toBeNull();
+  expect(provider.document.getText('source').toString()).toBe('Page');
+  expect(Y.equalSnapshots(Y.snapshot(provider.document), Y.snapshot(server))).toBe(true);
+  const copies = async () => {
+    await editsBeingKeptSettled();
+    return (await readRecoveredEdits({ namespace: null, storageScope }))
+      .filter((edit) => edit.documentPath === documentPath)
+      .map((edit) => edit.markdown.trim());
+  };
+  return { ...page, lookup, attaching, copies, file };
+}
+
+for (const action of [
+  'close',
+  'dispose',
+  'close before acknowledgement',
+  'close after a remote edit',
+  'close after saving',
+  'close after saving typing that follows a deletion',
+  'switch',
+  'Home',
+  'Home while the browser copy loads',
+  'Home while the page closes',
+]) {
+  test(`local recovery before attachment: ${action} leaves a saved page alone`, async ({
+    signal,
+  }) => {
+    const { opened, documentPath, copies, homeAction, location, lookup, attaching, server, file } =
+      await localPageWithoutAttachedCopy(signal, action === 'close before acknowledgement');
+    if (action === 'close after a remote edit' || action.startsWith('close after saving')) {
+      const source = opened.entry.provider.document.getText('source');
+      if (action === 'close after saving') {
+        source.insert(4, ' updated');
+        opened.acknowledgeUpdates();
+      } else if (action === 'close after saving typing that follows a deletion') {
+        source.delete(3, 1);
+        source.insert(3, 'e updated');
+        opened.acknowledgeUpdates();
+      } else {
+        file.getText('source').insert(4, ' updated');
+        Y.applyUpdate(server, Y.encodeStateAsUpdate(file));
+        receiveServerUpdate(
+          opened.entry.provider,
+          documentPath,
+          Y.encodeStateAsUpdate(server),
+          messageYjsUpdate,
+        );
+      }
+      expect(source.toString()).toBe('Page updated');
+      expect(server.getText('source').toString()).toBe('Page updated');
+      const disk = Y.decodeStateVector(Y.encodeStateVector(server));
+      disk.delete(server.clientID);
+      opened.pool.observeDiskAck(documentPath, Y.encodeStateVector(disk));
+    }
+    if (action === 'Home') {
+      lookup.reject(new Error('Storage unavailable'));
+      await attaching;
+      expect(opened.entry.persistence).toBeNull();
+      await homeAction()();
+      expect(location.pathname).toBe('/this-device/');
+    } else if (action === 'Home while the browser copy loads') {
+      let loading = true;
+      let leftWhileLoading = false;
+      void attaching.finally(() => {
+        loading = false;
+      });
+      await homeAction(() => {
+        leftWhileLoading = loading;
+      })();
+      expect(location.pathname).toBe('/this-device/');
+      expect(leftWhileLoading).toBe(true);
+    } else if (action === 'Home while the page closes') {
+      const read = replayOutbox.readReplayOutboxEntry;
+      const closing = vi
+        .spyOn(replayOutbox, 'readReplayOutboxEntry')
+        .mockImplementationOnce(async (key) => {
+          const row = await read(key);
+          opened.pool.close(documentPath);
+          return row;
+        });
+      onTestFinished(() => closing.mockRestore());
+      await homeAction(() => {})();
+      expect(closing).toHaveBeenCalled();
+      expect(location.pathname).toBe('/this-device/');
+    } else if (action === 'dispose' || action === 'switch') {
+      if (action === 'switch')
+        await expect(opened.pool.prepareForNavigation()).resolves.toBeUndefined();
+      opened.leave();
+    } else opened.pool.close(documentPath);
+    expect(opened.pool.has(documentPath)).toBe(false);
+    expect(await copies()).toEqual([]);
+  });
+}
+
+for (const edit of ['typing', 'deletion', 'undo', 'formatting']) {
+  test(`local recovery before attachment: close keeps unsent ${edit}`, async ({ signal }) => {
+    const { opened, documentPath, copies } = await localPageWithoutAttachedCopy(signal);
+    const { document } = opened.entry.provider;
+    const paragraph = document.getXmlFragment('default').get(0);
+    assert.instanceOf(paragraph, Y.XmlElement);
+    const text = paragraph.get(0);
+    assert.instanceOf(text, Y.XmlText);
+    let expected = 'Page';
+    if (edit === 'deletion') {
+      text.delete(3, 1);
+      expected = 'Pag';
+    } else if (edit === 'formatting') {
+      text.format(0, 4, { strong: { sourceDelimiter: '**' } });
+      expected = '**Page**';
+    } else if (edit === 'undo') {
+      const undo = new Y.UndoManager(text);
+      onTestFinished(() => undo.destroy());
+      text.insert(4, ' draft');
+      undo.undo();
+      expect(text.toString()).toBe('Page');
+    } else {
+      text.insert(4, ' draft');
+      expected = 'Page draft';
+    }
+    await expect(opened.pool.prepareForNavigation()).rejects.toThrow(
+      'Pending edits do not have local persistence',
+    );
+    opened.pool.close(documentPath);
+    expect(await copies()).toContain(expected);
+  });
+}
+
+for (const edit of ['typing', 'deletion']) {
+  test(`local recovery before attachment: close keeps ${edit} received but not yet on disk`, async ({
+    signal,
+  }) => {
+    const { opened, documentPath, copies, server, file } =
+      await localPageWithoutAttachedCopy(signal);
+    const { provider } = opened.entry;
+    const source = provider.document.getText('source');
+    if (edit === 'typing') source.insert(4, ' still unwritten');
+    else source.delete(3, 1);
+    const expected = edit === 'typing' ? 'Page still unwritten' : 'Pag';
+    opened.acknowledgeUpdates();
+    expect(provider.unsyncedChanges).toBe(0);
+    expect(server.getText('source').toString()).toBe(expected);
+    expect(file.getText('source').toString()).toBe('Page');
+    opened.pool.observeDiskAck(documentPath, Y.encodeStateVector(file));
+    expect(opened.entry.persistence).toBeNull();
+    opened.pool.close(documentPath);
+    expect(await copies()).toContain(expected);
+  });
+}
+
 for (const when of [
   'before first sync',
   'after the replay claim',
