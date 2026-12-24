@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events';
+import { setImmediate } from 'node:timers/promises';
 import type { WindowTarget } from '@inkeep/openknowledge-core/shell-bridge';
 import { describe, expect, it } from 'vitest';
 import { windowKindOf } from '../../shared/window-kind-arg.ts';
@@ -50,6 +52,7 @@ function sessionStandIn(): { session: AppSession<Frame>; record: SessionRecord }
 }
 
 interface WindowStandIn extends LoadableAppWindow {
+  readonly webContents: LoadableAppWindow['webContents'] & EventEmitter;
   readonly construction: AppWindowConstruction<AppSession<Frame>>;
   readonly loads: Array<{ url: string; registeredAtLoad: boolean }>;
   readonly emit: (event: 'closed' | 'focus') => void;
@@ -87,12 +90,12 @@ function rig() {
         construction,
         loads: [],
         isDestroyed: () => false,
-        webContents: {
+        webContents: Object.assign(new EventEmitter(), {
           id: id * 10,
           getURL: () => APP_ROOT_URL,
           isDestroyed: () => false,
           send: () => {},
-        },
+        }),
         on: (event, listener) => {
           listeners.set(event, [...(listeners.get(event) ?? []), listener]);
         },
@@ -226,6 +229,8 @@ describe('the app session and the one way to make an app window', () => {
       options: {},
       prepare: (window) => {
         window.loadURL = async () => {
+          window.webContents.emit('did-fail-load', {}, -2, 'ERR_FAILED', APP_ROOT_URL, true);
+          window.webContents.emit('did-finish-load');
           throw new Error('ERR_FAILED');
         };
       },
@@ -235,6 +240,53 @@ describe('the app session and the one way to make an app window', () => {
 
     windows[0]?.emit('focus');
     expect(focused).toEqual([made.id]);
+  });
+
+  function loneFileWindow(loadURL: (window: WindowStandIn) => Promise<void>) {
+    const { appWindows, windows } = rig();
+    const { loaded } = appWindows.createWindow({
+      kind: 'lone-file',
+      options: {},
+      prepare: (window) => {
+        window.loadURL = () => loadURL(window);
+      },
+    });
+    return { loaded, window: windows[0] };
+  }
+
+  it.for([
+    {
+      how: 'its page process ends',
+      loadURL: async () => {
+        throw new Error('ERR_FAILED');
+      },
+    },
+    {
+      how: 'another load replaces the first',
+      loadURL: async ({ webContents }: WindowStandIn) => {
+        webContents.emit('did-fail-load', {}, -3, '', APP_ROOT_URL, true);
+        throw new Error('ERR_ABORTED');
+      },
+    },
+  ])('waits for the page of the next load when $how', async ({ loadURL }) => {
+    const { loaded, window } = loneFileWindow(loadURL);
+    const settled = loaded.then(
+      () => 'arrived',
+      () => 'gave up',
+    );
+    await expect(Promise.race([settled, setImmediate('waiting')])).resolves.toBe('waiting');
+
+    window?.webContents.emit('did-finish-load');
+
+    await expect(settled).resolves.toBe('arrived');
+  });
+
+  it('stops waiting for a page when the window closes', async () => {
+    const { loaded, window } = loneFileWindow(() => new Promise(() => {}));
+
+    window?.emit('closed');
+
+    await expect(loaded).rejects.toThrow('closed before its page arrived');
   });
 
   it('attaches the per-window rule only to web contents on the app session', () => {

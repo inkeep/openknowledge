@@ -6708,6 +6708,7 @@ function bootPrimaryInstance(): void {
     });
     const retryDelivery = () => crashDetection?.notifyRendererReady();
     contents.on('did-finish-load', () => {
+      rendererRecovery?.pageLoaded(contents);
       desktopPolling?.windowLoaded(contents.id);
       retryDelivery();
       desktopProcessObservability?.sampleNow('renderer-ready', {

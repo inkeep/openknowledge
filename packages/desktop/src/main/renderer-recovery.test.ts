@@ -146,9 +146,10 @@ describe('renderer crash recovery', () => {
     ['killed' as const],
     ['abnormal-exit' as const],
     ['memory-eviction' as const],
-  ])('ignores non-crash exit reason %s, but logs it', (reason) => {
+  ])('ignores non-crash exit reason %s once a page has loaded, but logs it', (reason) => {
     const rig = makeRig();
     const contents = makeContents();
+    rig.recovery.pageLoaded(contents);
 
     rig.recovery.handleRenderProcessGone(contents, { reason, exitCode: 0 });
     rig.drainDeferred();
@@ -159,6 +160,21 @@ describe('renderer crash recovery', () => {
     expect(ignored?.obj).toMatchObject({ reason, contentsId: contents.id });
     const routine = reason === 'clean-exit' || reason === 'killed';
     expect(ignored?.level).toBe(routine ? 'info' : 'warn');
+  });
+
+  test.each([
+    ['clean-exit' as const],
+    ['killed' as const],
+    ['abnormal-exit' as const],
+    ['memory-eviction' as const],
+  ])('reloads a window whose first page had not loaded yet when it ended as %s', (reason) => {
+    const rig = makeRig();
+    const contents = makeContents();
+
+    rig.recovery.handleRenderProcessGone(contents, { reason, exitCode: 0 });
+    rig.drainDeferred();
+
+    expect(contents.reload).toHaveBeenCalledTimes(1);
   });
 
   test('an async prompt rejection clears the flag and leaves a log line', async () => {

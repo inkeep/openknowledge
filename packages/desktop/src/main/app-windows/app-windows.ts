@@ -35,6 +35,8 @@ export const APP_SESSION_PARTITION = 'persist:ok-app';
 
 export const APP_ROOT_URL = `${APP_SHELL_ORIGIN}/`;
 
+const ERR_ABORTED = -3;
+
 type RequestHeaders = Record<string, string | string[]>;
 
 export interface AppAddressSession {
@@ -71,6 +73,19 @@ export type AppSession<Frame extends DisplayCaptureFrame> = AppAddressSession &
   DisplayCaptureSession<Frame>;
 
 export interface LoadableAppWindow extends AppWindowHandle {
+  readonly webContents: AppWindowHandle['webContents'] & {
+    once(event: 'did-finish-load', listener: () => void): unknown;
+    on(
+      event: 'did-fail-load',
+      listener: (
+        event: unknown,
+        errorCode: number,
+        errorDescription: string,
+        url: string,
+        isMainFrame: boolean,
+      ) => void,
+    ): unknown;
+  };
   loadURL(url: string): Promise<void>;
   on(event: 'closed' | 'focus', listener: () => void): void;
 }
@@ -127,6 +142,17 @@ export interface AppWindowsDeps<
   readonly runtimeArguments: () => readonly string[];
   readonly showGate: { register(window: W, opts: { kind: OkDesktopWindowKind }): () => void };
   readonly logLoadFailure: (kind: OkDesktopWindowKind, err: unknown) => void;
+}
+
+function firstPage(window: LoadableAppWindow): Promise<void> {
+  const { webContents } = window;
+  return new Promise((arrived, failed) => {
+    webContents.on('did-fail-load', (_event, errorCode, errorDescription, _url, isMainFrame) => {
+      if (isMainFrame && errorCode !== ERR_ABORTED) failed(new Error(errorDescription));
+    });
+    webContents.once('did-finish-load', () => arrived());
+    window.on('closed', () => failed(new Error('The window closed before its page arrived.')));
+  });
 }
 
 function installEmbedRefererRewriter(session: EmbedRefererSession): void {
@@ -189,8 +215,9 @@ export function installAppWindows<
       window.on('closed', () => writer.closed(appWindow.id));
       request.prepare?.(window);
       window.on('closed', deps.showGate.register(window, { kind: request.kind }));
-      const loaded = window.loadURL(APP_ROOT_URL);
-      loaded.catch((err: unknown) => deps.logLoadFailure(request.kind, err));
+      const loaded = firstPage(window);
+      loaded.catch(() => {});
+      window.loadURL(APP_ROOT_URL).catch((err: unknown) => deps.logLoadFailure(request.kind, err));
       return { id: appWindow.id, window, loaded };
     },
   };

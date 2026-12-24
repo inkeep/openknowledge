@@ -43,6 +43,7 @@ interface PromptInfo {
 }
 
 export interface RendererRecovery {
+  pageLoaded(contents: RecoverableWebContents): void;
   handleRenderProcessGone(
     contents: RecoverableWebContents,
     details: RenderProcessGoneDetails,
@@ -73,13 +74,17 @@ interface PerContentsState {
 
 export function createRendererRecovery(deps: RendererRecoveryDeps): RendererRecovery {
   const states = new Map<RecoverableWebContents, PerContentsState>();
+  const haveLoadedAPage = new WeakSet<RecoverableWebContents>();
   const loopWindowMs = deps.loopWindowMs ?? DEFAULT_LOOP_WINDOW_MS;
   const maxAutoReloads = deps.maxAutoReloads ?? DEFAULT_MAX_AUTO_RELOADS;
   const maxLifetimeAutoReloads = deps.maxLifetimeAutoReloads ?? DEFAULT_MAX_LIFETIME_AUTO_RELOADS;
 
   return {
+    pageLoaded(contents) {
+      haveLoadedAPage.add(contents);
+    },
     handleRenderProcessGone(contents, details) {
-      if (!RECOVERABLE_REASONS.has(details.reason)) {
+      if (haveLoadedAPage.has(contents) && !RECOVERABLE_REASONS.has(details.reason)) {
         const leavesBlankWindow = !ROUTINE_TEARDOWN_REASONS.has(details.reason);
         const line = {
           event: 'renderer-recovery.ignored',
