@@ -141,7 +141,7 @@ async function placeBundle(outDir: string) {
 export function brainCliSubprocesses(installation: 'cli' | 'app' = 'cli') {
   let entry: string | undefined;
   aroundAll(async (runSuite) => {
-    const root = await mkdtemp(join(cliRoot, 'test-results-project-cli-'));
+    const root = await mkdtemp(join(cliRoot, '.test-results-project-cli-'));
     const outDir = installation === 'app' ? join(root, 'project') : root;
     try {
       await placeBundle(outDir);
