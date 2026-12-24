@@ -635,7 +635,7 @@ export const duplicateSkill = procedure(
     operationId: 'brains_skills_duplicate',
     summary: 'Duplicate a skill',
     description:
-      'Copies the skill to a new name in `.agents/skills` and returns the new copy. Copies the copy `brains_skills_get` shows, unless `folderId` names another. A taken name returns `409` `DOCUMENT_ALREADY_EXISTS`. After a lost answer, resend with the same `idempotencyKey` to get the original copy; a key used by another request returns `409` `IDEMPOTENCY_KEY_REUSED`.',
+      'Copies the skill to a new name in `.agents/skills` and returns the new copy. Copies the copy `brains_skills_get` shows, unless `folderId` names another. A taken name returns `409` `DOCUMENT_ALREADY_EXISTS`. A skill over 512 files or 16 MiB returns `413` `PAYLOAD_TOO_LARGE`. After a lost answer, resend with the same `idempotencyKey` to get the original copy; a key used by another request returns `409` `IDEMPOTENCY_KEY_REUSED`.',
     successStatus: 201,
   },
   {

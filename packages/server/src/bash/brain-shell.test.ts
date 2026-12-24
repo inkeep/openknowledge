@@ -780,6 +780,37 @@ describe('reading assets never refuses the command', () => {
     expect(result.filesRead).toHaveLength(5);
   });
 
+  test.each(['cat img/*', 'grep -r foo img', 'rg foo img'])(
+    'cancelling %s stops it before it has tried every binary file',
+    async (command) => {
+      const count = 2_000;
+      const assets = Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [`img/${index}.png`, png()]),
+      );
+      const store = memoryStore({}, [], { assets: { 'img/0.unknown': png(), ...assets } });
+      const cancel = new AbortController();
+
+      const result = await runBrainCommand({
+        store: {
+          ...store,
+          assets: {
+            ...store.assets,
+            readHead: async () => {
+              setImmediate(() => cancel.abort());
+              return new Uint8Array([0, 1, 2]);
+            },
+          },
+        },
+        command,
+        signal: cancel.signal,
+      });
+
+      expect(result.refusal).toMatchObject({ code: 'exec-budget-exceeded' });
+      expect(result.assetReads.length).toBeGreaterThan(0);
+      expect(result.assetReads.length).toBeLessThan(count / 10);
+    },
+  );
+
   test('rg over many large binary files does not abort the script', async () => {
     const assets = Object.fromEntries(
       Array.from({ length: 13 }, (_, index) => [`big/${index}.png`, png(20 * 1024 * 1024)]),

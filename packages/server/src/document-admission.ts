@@ -247,6 +247,12 @@ class Owner implements AdmissionOwner {
   }
 }
 
+function isUnderAny(folders: ReadonlySet<string>, path: string): boolean {
+  for (let slash = path.indexOf('/'); slash !== -1; slash = path.indexOf('/', slash + 1))
+    if (folders.has(path.slice(0, slash))) return true;
+  return false;
+}
+
 function sortedKeys(keys: Iterable<AdmissionKey>): AdmissionKey[] {
   return [...new Set(keys)].sort();
 }
@@ -311,12 +317,17 @@ export class DocumentAdmission implements DocumentSettlementSink {
   }
 
   keysForSubtree(folder: string): AdmissionKey[] {
-    const prefix = `${folder}/`;
+    return this.keysForSubtrees([folder]);
+  }
+
+  keysForSubtrees(folders: readonly string[]): AdmissionKey[] {
+    if (folders.length === 0) return [];
+    const roots = new Set(folders);
     return [
-      namespaceAdmissionKey(folder),
+      ...folders.map(namespaceAdmissionKey),
       ...this.options.registry
         .list()
-        .filter((name) => name.startsWith(prefix))
+        .filter((name) => isUnderAny(roots, name))
         .flatMap((name) => this.keysForName(name)),
     ];
   }

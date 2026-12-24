@@ -1401,6 +1401,16 @@ function twoCopyRig({ forked = false } = {}) {
           },
         ],
       }),
+      openServedSkill: async (path: string) => ({
+        kind: 'opened',
+        pages: [
+          {
+            path: `${path}/SKILL.md`,
+            text: `---\nname: writer\ndescription: Writes.\n---\nFrom ${path}.\n`,
+          },
+        ],
+        assets: [],
+      }),
       readServedSkillFile: async () => undefined,
     },
     docRegistry: {

@@ -185,7 +185,7 @@ export const reimportSkill = procedure(
     operationId: 'brains_skills_reimport',
     summary: 'Update an imported skill from its source',
     description:
-      'Updates the listed copy when its source changes, overwriting edits and deleting files removed upstream. It stops with `409` `DOCUMENT_ALREADY_EXISTS`, writing nothing, before deleting a local file or, when installed files were recorded, overwriting one; `data.path` names it. Another copy selected by `folderId` only gets upstream files added or overwritten, stopping likewise on a file/folder path clash. Empty folders never stop an update. Preview with `brains_skills_upstream_get`.',
+      "Updates the listed copy when its source changes, overwriting edits and deleting files removed upstream. Stops with `409` `DOCUMENT_ALREADY_EXISTS` (`data.path`), writing nothing, before deleting a local file or, when installed files were recorded, overwriting one. A `folderId` copy only adds or overwrites upstream files, stopping on path clashes. Returns `413` `PAYLOAD_TOO_LARGE` when the listed copy (or another copy's upstream files) exceeds 512 files or 16 MiB. Empty folders never stop updates. Preview with `brains_skills_upstream_get`.",
   },
   {
     credentials: 'api-client',

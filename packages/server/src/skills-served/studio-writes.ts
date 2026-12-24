@@ -94,6 +94,7 @@ import {
 } from '../skill-install-validity.ts';
 import type { SkillImportRecord, SkillReimportRecord } from '../skill-provenance.ts';
 import {
+  contentHashOf,
   groupReimportNamesBySource,
   planReimportDiff,
   priorUpstreamFiles,
@@ -108,7 +109,13 @@ import {
   type StoredHeadResult,
   type SymlinkCreateRefusal,
 } from '../storage/providers.ts';
-import type { ServedSkill, ServedSkillBundle, SkillCatalog, SkillLinkState } from './catalog.ts';
+import {
+  exceedsServingLimits,
+  type ServedSkill,
+  type ServedSkillBundle,
+  type SkillCatalog,
+  type SkillLinkState,
+} from './catalog.ts';
 import type { SkillCopySync } from './copy-sync.ts';
 import { IMPORT_SCRIPT_MAX_CHARS, importCommand } from './import-command.ts';
 import { importFolder } from './import-folder.ts';
@@ -122,11 +129,7 @@ import {
   UNNAMED_SOURCE_SKILL,
 } from './local-skill-sources.ts';
 import { skillLinkRefusal, skillStoreRefusal } from './skill-store-refusals.ts';
-import {
-  bundleHash,
-  storedSkillBundle,
-  storedSkillContentHash,
-} from './stored-skill-provenance.ts';
+import { bundleHash, storedSkillBundle } from './stored-skill-provenance.ts';
 import type { BrainSkillImportRequest, SkillInlineImportRequest } from './studio-api-contract.ts';
 import { acquireStudioSkill, skillSourceProblem } from './studio-marketplace.ts';
 import type { RecordedSkillSource, StudioSkillProvenance } from './studio-provenance.ts';
@@ -1156,9 +1159,12 @@ function servedHosts(targets: readonly string[]): string[] {
   return targets.filter((target) => SERVED_SKILL_ROOTS.some((entry) => entry.host === target));
 }
 
+function pastServingLimits(): BrainOperationError {
+  return payloadTooLarge('The skill exceeds the serving limits.');
+}
+
 function copyable(skill: ServedSkill): void {
-  if (!skill.servable && (skill.reason === 'too_large' || skill.reason === 'too_many_files'))
-    throw payloadTooLarge('The skill exceeds the serving limits.');
+  if (exceedsServingLimits(skill)) throw pastServingLimits();
 }
 
 function copyCommands(bundle: ServedSkillBundle, folder: string, skillMd?: string): string[] {
@@ -1713,6 +1719,7 @@ export async function duplicateStudioSkill(
     ...(request.host === undefined ? {} : { host: request.host }),
     ...(request.folder === undefined ? {} : { folder: request.folder }),
   });
+  copyable(source);
   const paths = store.paths();
   const folder = `${AGENTS_SKILLS_ROOT}/${request.toName}`;
   if (
@@ -2513,7 +2520,7 @@ async function linkToSameSkill(
   if (first === undefined) return undefined;
   const hashes = new Set([skill, ...sameAs].map((candidate) => bundleHash(candidate.files)));
   for (const other of named) {
-    const stored = await storedSkillContentHash(store, other.path);
+    const stored = contentHashOf(await storedSkillBundle(store, other.path));
     if (stored === undefined || !hashes.has(stored)) continue;
     await createLink(
       store,
@@ -3293,6 +3300,19 @@ async function refreshStudioSkill(
     );
 }
 
+async function storedSkillMd(store: StudioSkillStore, folder: string): Promise<string | undefined> {
+  const head = await store.readStoredHead(skillDocumentPath(folder, 'SKILL.md'));
+  return head.ok ? head.content : undefined;
+}
+
+function listedFiles(store: StudioSkillStore, folder: string): string[] {
+  const folders = new Set(store.folderPaths?.());
+  return store
+    .paths()
+    .filter((path) => path.startsWith(`${folder}/`) && !folders.has(path))
+    .map((path) => path.slice(folder.length + 1));
+}
+
 async function refreshFromUpstream(
   store: ReimportStore,
   update: {
@@ -3320,23 +3340,44 @@ async function refreshFromUpstream(
   const local = fork
     ? await storedSkillBundle(store, installed.path, new Set(upstreamFiles))
     : await store.provenance.storedSkill(installed.path);
-  if (fork && !local)
+  const preview = async (): Promise<SkillReimportSuccess> => {
+    const skillMd =
+      local.kind === 'read' ? local.skillMd : await storedSkillMd(store, installed.path);
+    if (skillMd === undefined) throw changedWhileUpdating();
+    const gitTracked = await store.provenance.gitTracked(installed.path);
+    return {
+      name,
+      updated: true,
+      source,
+      localBody: stripFrontmatter(skillMd).body,
+      upstreamBody: upstream.body,
+      ...(gitTracked === undefined ? {} : { gitTracked }),
+    };
+  };
+  if (local.kind === 'oversized') {
+    if (!fork && upstream.contentHash === entry.contentHash)
+      return { name, updated: false, source };
+    if (update.dryRun === true) return preview();
+    throw pastServingLimits();
+  }
+  if (fork && local.kind === 'unreadable')
     throw operationProblem(
       503,
       'storage-error',
       `Could not read all files in ${installed.path}. Check the files and try again.`,
     );
+  const planned = local.kind === 'read' ? local : { files: listedFiles(store, installed.path) };
   const { upToDate, removedUpstream } = fork
-    ? { upToDate: local?.contentHash === bundleHash(fork.skill.files), removedUpstream: [] }
+    ? { upToDate: contentHashOf(local) === bundleHash(fork.skill.files), removedUpstream: [] }
     : planReimportDiff({
         upstreamHash: upstream.contentHash,
         upstreamFiles,
         entry,
-        local: local ?? null,
+        local: planned,
       });
   if (upToDate) return { name, updated: false, source };
   const composed = fork ?? upstreamBundle(store, name, upstream);
-  const installedFiles = fork ? undefined : priorUpstreamFiles(entry, local ?? null);
+  const installedFiles = fork ? undefined : priorUpstreamFiles(entry, planned);
   const preconditions = assertUpdatePaths(
     store,
     installed.path,
@@ -3345,17 +3386,7 @@ async function refreshFromUpstream(
       ? undefined
       : await updateOwnership(store, installed.path, composed.skill, installedFiles),
   );
-  if (update.dryRun === true) {
-    const gitTracked = await store.provenance.gitTracked(installed.path);
-    return {
-      name,
-      updated: true,
-      source,
-      localBody: stripFrontmatter(local?.skillMd ?? '').body,
-      upstreamBody: upstream.body,
-      ...(gitTracked === undefined ? {} : { gitTracked }),
-    };
-  }
+  if (update.dryRun === true) return preview();
   await refreshStudioSkill(store, {
     installed,
     skill: composed.skill,

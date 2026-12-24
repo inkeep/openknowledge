@@ -218,9 +218,10 @@ function stagedAdmissionKeys(
   ];
   return [
     ...documentPaths.flatMap((name) => documentNameKeys(admission, name)),
-    ...[...catalog.deletedFolders, ...catalog.renamedFolders.map((rename) => rename.from)].flatMap(
-      (folder) => admission.keysForSubtree(folder),
-    ),
+    ...admission.keysForSubtrees([
+      ...catalog.deletedFolders,
+      ...catalog.renamedFolders.map((rename) => rename.from),
+    ]),
     ...paths.map(namespaceAdmissionKey),
   ];
 }
@@ -438,29 +439,62 @@ function parkedBeside(path: DocumentPath): DocumentPath {
   return storedDocumentPath(`${path.slice(0, slash + 1)}${randomUUID()}.${path.slice(slash + 1)}`);
 }
 
-function planRenames(renames: StagedCatalog['renamedDocs']): PlannedRename[] {
-  const pending = new Map<DocumentPath, PlannedRename>();
-  for (const { from, to, expectedId } of renames)
-    pending.set(from, { from, to, ...(expectedId === undefined ? {} : { expectedId }) });
-  const ordered: PlannedRename[] = [];
-  while (pending.size > 0) {
-    const pendingRenames = [...pending.values()];
-    const ready = pendingRenames.find(
-      (rename) => rename.to === rename.from || !pending.has(rename.to),
-    );
-    if (ready) {
-      ordered.push(ready);
-      pending.delete(ready.from);
-      continue;
+interface RenameSlots<Path extends string> {
+  readonly slotOf: (path: Path) => string;
+  readonly parkedPath: (path: Path) => Path;
+}
+
+function orderRenames<
+  Path extends string,
+  Rename extends { readonly from: Path; readonly to: Path },
+>(renames: Iterable<Rename>, { slotOf, parkedPath }: RenameSlots<Path>): Rename[] {
+  const pending = new Map<string, Rename>();
+  for (const rename of renames) pending.set(slotOf(rename.from), rename);
+  const staged = [...pending];
+  const waitingFor = new Map<string, string[]>();
+  const waitFor = (target: string, slot: string) => {
+    const waiting = waitingFor.get(target);
+    if (waiting === undefined) waitingFor.set(target, [slot]);
+    else waiting.push(slot);
+  };
+  const ordered: Rename[] = [];
+  const release = (freed: string) => {
+    const ready = [freed];
+    for (let slot = ready.pop(); slot !== undefined; slot = ready.pop()) {
+      const rename = pending.get(slot);
+      if (rename !== undefined) {
+        ordered.push(rename);
+        pending.delete(slot);
+      }
+      ready.push(...(waitingFor.get(slot) ?? []));
+      waitingFor.delete(slot);
     }
-    const [cycleStart] = pendingRenames;
-    if (!cycleStart) break;
-    const parked = parkedBeside(cycleStart.from);
-    ordered.push({ ...cycleStart, to: parked });
-    pending.delete(cycleStart.from);
-    pending.set(parked, { ...cycleStart, from: parked });
+  };
+  for (const [slot, rename] of staged) {
+    const target = slotOf(rename.to);
+    if (target !== slot && pending.has(target)) waitFor(target, slot);
+    else release(slot);
+  }
+  for (const [slot, rename] of staged) {
+    if (!pending.delete(slot)) continue;
+    const parked = parkedPath(rename.from);
+    ordered.push({ ...rename, to: parked });
+    pending.set(slotOf(parked), { ...rename, from: parked });
+    waitFor(slotOf(rename.to), slotOf(parked));
+    release(slot);
   }
   return ordered;
+}
+
+function planRenames(renames: StagedCatalog['renamedDocs']): PlannedRename[] {
+  return orderRenames<DocumentPath, PlannedRename>(
+    renames.map(({ from, to, expectedId }) => ({
+      from,
+      to,
+      ...(expectedId === undefined ? {} : { expectedId }),
+    })),
+    { slotOf: (path) => path, parkedPath: parkedBeside },
+  );
 }
 
 function assetSlotKey(path: string): string {
@@ -474,29 +508,10 @@ function parkedAssetPath(path: string): string {
 }
 
 function planAssetRenames(renames: StagedCatalog['renamedAssets']): StagedPathRename[] {
-  const pending = new Map<string, StagedPathRename>(
-    renames.map((rename) => [assetSlotKey(rename.from), rename]),
-  );
-  const ordered: StagedPathRename[] = [];
-  while (pending.size > 0) {
-    const pendingRenames = [...pending.entries()];
-    const ready = pendingRenames.find(
-      ([slot, rename]) => assetSlotKey(rename.to) === slot || !pending.has(assetSlotKey(rename.to)),
-    );
-    if (ready) {
-      ordered.push(ready[1]);
-      pending.delete(ready[0]);
-      continue;
-    }
-    const [cycleStart] = pendingRenames;
-    if (!cycleStart) break;
-    const [slot, rename] = cycleStart;
-    const parked = parkedAssetPath(rename.from);
-    ordered.push({ from: rename.from, to: parked });
-    pending.delete(slot);
-    pending.set(assetSlotKey(parked), { from: parked, to: rename.to });
-  }
-  return ordered;
+  return orderRenames<string, StagedPathRename>(renames, {
+    slotOf: assetSlotKey,
+    parkedPath: parkedAssetPath,
+  });
 }
 
 const PLAN_REFUSALS = {

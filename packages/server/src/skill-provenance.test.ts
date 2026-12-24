@@ -35,11 +35,13 @@ const writeLock = (path: string, skills: Record<string, unknown>) => {
 
 const brainLock = () => readSkillsLockFile(skillsLockPath(brainDir)).skills;
 
-const row = (name: string, hash: string | undefined, absDir = join(brainDir, name)) => ({
+const read = (contentHash: string) => ({ kind: 'read' as const, contentHash });
+
+const row = (name: string, hash: string, absDir = join(brainDir, name)) => ({
   scope: 'project' as const,
   name,
   absDir,
-  contentHash: async () => hash,
+  content: async () => read(hash),
 });
 
 beforeEach(() => {
@@ -90,7 +92,7 @@ describe('skill provenance lock writes', () => {
       },
     });
 
-    await provenance().rekey('project', 'foo', 'bar', 'new');
+    await provenance().rekey('project', 'foo', 'bar', read('new'));
 
     expect(brainLock()).toEqual({
       bar: {
@@ -106,7 +108,7 @@ describe('skill provenance lock writes', () => {
   test('renaming a skill with no recorded import records nothing', async () => {
     writeLock(skillsLockPath(brainDir), {});
 
-    await provenance().rekey('project', 'foo', 'bar', 'new');
+    await provenance().rekey('project', 'foo', 'bar', read('new'));
 
     expect(brainLock()).toEqual({});
   });
@@ -114,7 +116,7 @@ describe('skill provenance lock writes', () => {
   test('a skill named like an object property is never taken for a recorded import', async () => {
     writeLock(skillsLockPath(brainDir), {});
 
-    await provenance().rekey('project', 'constructor', 'renamed', 'new');
+    await provenance().rekey('project', 'constructor', 'renamed', read('new'));
     const moved = await transferSkillLockEntry(
       skillsLockRecords(skillsLockPath(brainDir)),
       skillsLockRecords(skillsLockPath(home, 'global')),

@@ -71,6 +71,7 @@ import {
   transferSkillLockEntry,
   updateSkillLockEntry,
 } from '../skill-provenance.ts';
+import { contentHashOf } from '../skill-reimport-plan.ts';
 import { skillFolderWithin } from '../skill-source-folders.ts';
 import type { ServedSkill } from '../skills-served/catalog.ts';
 import {
@@ -912,9 +913,9 @@ function createMachineSkillMove(
       await afterMove('local-hash', 'skill_version_not_refreshed', notRefreshed, async () => {
         const localHash =
           toScope === 'project'
-            ? path === undefined
+            ? path === undefined || store.provenance === undefined
               ? undefined
-              : (await store.provenance?.storedSkill(path))?.contentHash
+              : contentHashOf(await store.provenance.storedSkill(path))
             : operations.find(toName)?.contentHash;
         if (localHash === undefined)
           warnings.push({

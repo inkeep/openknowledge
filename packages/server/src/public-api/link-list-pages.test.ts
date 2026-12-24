@@ -301,6 +301,87 @@ describe('link and tag list pages', () => {
     ).rejects.toMatchObject({ code: 'LISTING_CHANGED' });
   });
 
+  test.each([
+    { label: 'no part of the name', kept: 0, padded: false },
+    { label: 'only spaces in place of the name', kept: 0, padded: true },
+    { label: 'one character of the name', kept: 1, padded: false },
+    { label: 'one character of the name and spaces up to a full cursor', kept: 1, padded: true },
+    { label: 'less of the name than fits', kept: 60, padded: false },
+    {
+      label: 'less of the name than fits and spaces up to a full cursor',
+      kept: 60,
+      padded: true,
+    },
+  ])(
+    'a cursor for a long name that carries $label answers 400 without reading a page',
+    async ({ kept, padded }) => {
+      const long = `notes/${'x'.repeat(400)}`;
+      const names = ['alpha', long, 'zulu'];
+      const links = reads({
+        backlinks: vi.fn(async () => ({ items: names.map(backlink), ...NO_UNINDEXED })),
+        hubs: vi.fn(async () => ({ items: names.map((name) => hub(name, 1)) })),
+      });
+      const { api } = fixture(links);
+      const carrying = (cursor: string | null) => {
+        const [body = '', digest] = (cursor ?? '').slice('l1.'.length).split('.');
+        const [list, scope, rank, name] = JSON.parse(Buffer.from(body, 'base64url').toString());
+        expect(name.length).toBeGreaterThan(kept);
+        const shorter = JSON.stringify([list, scope, rank, name.slice(0, kept)]);
+        const spaced = (spaces: number) =>
+          `l1.${Buffer.from(`${shorter}${' '.repeat(spaces)}`).toString('base64url')}.${digest}`;
+        if (!padded) return spaced(0);
+        let spaces = 0;
+        while (spaced(spaces + 1).length <= PAGE_CURSOR_MAX_LENGTH) spaces += 1;
+        expect(spaced(spaces).length).toBeGreaterThanOrEqual((cursor ?? '').length);
+        return spaced(spaces);
+      };
+      const page = { brainId: 'local', limit: 2 };
+      const backlinks = await api.brains.links.backlinks.list({ ...page, path: 'x.md' });
+      const hubs = await api.brains.links.hubs.list(page);
+      vi.mocked(links.backlinks).mockClear();
+      vi.mocked(links.hubs).mockClear();
+
+      await expect(
+        api.brains.links.backlinks.list({
+          ...page,
+          path: 'x.md',
+          cursor: carrying(backlinks.nextCursor),
+        }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      await expect(
+        api.brains.links.hubs.list({ ...page, cursor: carrying(hubs.nextCursor) }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+      expect(links.backlinks).not.toHaveBeenCalled();
+      expect(links.hubs).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    { label: 'plain letters', letter: 'x' },
+    { label: 'accented letters', letter: 'é' },
+    { label: 'emoji', letter: '😀' },
+    { label: 'quotes', letter: '"' },
+    { label: 'control characters', letter: '\u0001' },
+  ])(
+    'a long name of $label pages on from every length the cursor cuts it at',
+    async ({ letter }) => {
+      for (let lead = 0; lead < 12; lead += 1) {
+        const long = `${'a'.repeat(lead)}${letter.repeat(300)}`;
+        const { api } = fixture(backlinksOf(() => ['zulu', long].sort()));
+        const page = { brainId: 'local', path: 'x.md', limit: 1 };
+        const walked: string[] = [];
+        let cursor: string | undefined;
+        do {
+          const answer = await api.brains.links.backlinks.list({ ...page, cursor });
+          walked.push(...answer.items.map(nameOf));
+          cursor = answer.nextCursor ?? undefined;
+        } while (cursor !== undefined);
+        expect(walked.toSorted()).toEqual(['zulu', long].sort());
+      }
+    },
+  );
+
   test('forward links page documents before external links and send assets with the first page only', async () => {
     const assets = [
       {

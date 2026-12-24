@@ -79,6 +79,7 @@ import type {
   createAssetMoveRewriteContext,
   rewriteAssetLinksForMoves,
 } from '../managed-rename-rewrite.ts';
+import { longerThan, MAX_MOUNTED_PATH_LENGTH } from '../mcp/brain/shared/mount-root.ts';
 import { getLogger } from '../runtime-logger.ts';
 import { isAdmissibleDocumentName } from '../storage/admit-doc-name.ts';
 import { foldAssetName, isStoredAssetPath } from '../storage/asset-naming-policy.ts';
@@ -141,6 +142,7 @@ export interface CrdtFileSystemDeps {
   readonly readBudget?: ReadBudget;
   readonly linkCandidateCap?: number;
   readonly searchClock?: SearchClock;
+  readonly signal?: AbortSignal;
 }
 
 export interface ReadBudget {
@@ -157,6 +159,7 @@ const SEARCH_BUDGET_LIMIT =
 const MOVE_DEADLINE_LIMIT = '60 seconds of running time, including updating links to moved files';
 export const ASSET_LINK_SEARCH_LIMIT = 10;
 const READS_PER_YIELD = 25;
+const RESERVED_APP_FOLDER_DEPTH = 2;
 
 export interface ReadLogEntry {
   readonly path: string;
@@ -306,6 +309,9 @@ interface DirNode {
   readonly kind: 'dir';
   readonly children: Map<string, TreeNode>;
   readonly links: Map<string, LinkNode>;
+  readonly foldedChildren: Map<string, Set<string>>;
+  readonly foldedAssets: Map<string, Set<string>>;
+  readonly foldedLinks: Map<string, Set<string>>;
   touched: number;
 }
 
@@ -357,6 +363,14 @@ type Placement =
     })
   | (PlacedCommon & { readonly kind: 'file'; readonly node: FileNode })
   | (PlacedCommon & { readonly kind: 'asset'; readonly node: AssetNode });
+
+interface FolderDestination {
+  readonly path: string;
+  readonly name: string;
+  readonly parent: DirNode;
+  readonly depth: number;
+  readonly inNew: boolean;
+}
 
 interface Located {
   readonly path: string;
@@ -427,6 +441,10 @@ function storedFileNameRefusal(path: string): RefusalCode | undefined {
 
 function secretRefusal(secret: boolean): RefusalCode | undefined {
   return secret ? 'secret-path' : undefined;
+}
+
+function folderRefusal(path: string, reserved: (path: string) => boolean): RefusalCode | undefined {
+  return nameRefusal(path, reserved) ?? secretRefusal(pathHasSecretBearingDirSegment(path));
 }
 
 const MISSED_PATH_LIMIT = 64;
@@ -565,8 +583,32 @@ function diffShape(base: string, target: string): { deletes: boolean; insertedBy
   return shape;
 }
 
+function addFolded(map: Map<string, Set<string>>, fold: string, name: string): void {
+  let bucket = map.get(fold);
+  if (!bucket) {
+    bucket = new Set();
+    map.set(fold, bucket);
+  }
+  bucket.add(name);
+}
+
+function deleteFolded(map: Map<string, Set<string>>, fold: string, name: string): void {
+  const bucket = map.get(fold);
+  if (!bucket) return;
+  bucket.delete(name);
+  if (bucket.size === 0) map.delete(fold);
+}
+
 function newDir(touched: number): DirNode {
-  return { kind: 'dir', children: new Map(), links: new Map(), touched };
+  return {
+    kind: 'dir',
+    children: new Map(),
+    links: new Map(),
+    foldedChildren: new Map(),
+    foldedAssets: new Map(),
+    foldedLinks: new Map(),
+    touched,
+  };
 }
 
 function sortedChildren(dir: DirNode): [string, TreeNode][] {
@@ -594,6 +636,7 @@ export class CrdtFileSystem implements IFileSystem {
   private readonly originalDirs = new Map<string, DirNode>();
   private readonly originalLinks = new Map<string, LinkNode>();
   private linked = false;
+  private structureVersion = 0;
   private readonly removed = new Set<FileNode>();
   private readonly dirOrigins = new Map<DirNode, string>();
   private readonly stats = new Map<DocumentPath, StoredHeadStat>();
@@ -606,6 +649,7 @@ export class CrdtFileSystem implements IFileSystem {
     { readonly text: string; readonly version: StoredHeadVersion | undefined }
   >();
   private readonly assetNotes: { readonly note: AssetReadNote; readonly order: number }[] = [];
+  private readonly notedAssets = new Set<`${AssetReadOutcome}:${string}`>();
   private readonly assetReadStarts = new Map<string, number>();
   private readonly storedAssets = new Map<string, StoredAssetRef>();
   private readonly noOps: UnchangedEntry[] = [];
@@ -639,9 +683,16 @@ export class CrdtFileSystem implements IFileSystem {
   private noteListed(path: string, tree?: DirNode): void {
     const listed = segmentsOf(path).join('/');
     this.listedDirs.add(listed);
-    if (tree === undefined) return;
-    for (const [name, child] of tree.children)
-      if (child.kind === 'dir') this.noteListed(joinPath(listed, name), child);
+    if (tree !== undefined) this.noteListedWithin(tree, listed);
+  }
+
+  private noteListedWithin(dir: DirNode, path: string): void {
+    for (const [name, child] of dir.children) {
+      if (child.kind !== 'dir') continue;
+      const childPath = joinPath(path, name);
+      this.listedDirs.add(childPath);
+      this.noteListedWithin(child, childPath);
+    }
   }
 
   readLog(): readonly ReadLogEntry[] {
@@ -698,7 +749,7 @@ export class CrdtFileSystem implements IFileSystem {
         let child = dir.children.get(segment);
         if (!child) {
           child = newDir(0);
-          dir.children.set(segment, child);
+          this.setChild(dir, segment, child);
           const path = segments.slice(0, index + 1).join('/');
           this.originalDirs.set(path, child);
           this.dirOrigins.set(child, path);
@@ -726,7 +777,7 @@ export class CrdtFileSystem implements IFileSystem {
       const dir = leaf === undefined ? undefined : dirAt(segments);
       if (leaf === undefined || !dir || dir.children.has(leaf)) continue;
       const node: LinkNode = { target: link.target, origin: link.path };
-      dir.links.set(leaf, node);
+      this.setLink(dir, leaf, node);
       this.originalLinks.set(link.path, node);
       this.linked = true;
     }
@@ -826,7 +877,7 @@ export class CrdtFileSystem implements IFileSystem {
       staged: undefined,
       touched: 0,
     };
-    dir.children.set(leaf, node);
+    this.setChild(dir, leaf, node);
     this.originalAssets.set(joinPath(segments.join('/'), leaf), node);
   }
 
@@ -847,7 +898,7 @@ export class CrdtFileSystem implements IFileSystem {
       staged: undefined,
       touched: 0,
     };
-    dir.children.set(leaf, node);
+    this.setChild(dir, leaf, node);
     this.originalFiles.set(entry.path, node);
   }
 
@@ -956,6 +1007,18 @@ export class CrdtFileSystem implements IFileSystem {
     return this.deps.searchClock;
   }
 
+  private refuseStopped(): void {
+    if (this.deps.signal?.aborted) throw this.refuse('exec-budget-exceeded', 'exec', '');
+  }
+
+  private async takeReadTurn(): Promise<void> {
+    if (++this.readsSinceYield >= READS_PER_YIELD) {
+      this.readsSinceYield = 0;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    this.refuseStopped();
+  }
+
   private refuseSpentSearch(op: string, path: string): void {
     if (this.deps.searchClock?.overLimit())
       throw this.refuse('exec-budget-exceeded', op, path, SEARCH_BUDGET_LIMIT);
@@ -976,6 +1039,45 @@ export class CrdtFileSystem implements IFileSystem {
     }
   }
 
+  private setChild(dir: DirNode, name: string, node: TreeNode): void {
+    const prior = dir.children.get(name);
+    const fold = foldAssetName(name);
+    if (prior === undefined) addFolded(dir.foldedChildren, fold, name);
+    else if (prior.kind === 'asset' && node.kind !== 'asset')
+      deleteFolded(dir.foldedAssets, fold, name);
+    if (node.kind === 'asset' && prior?.kind !== 'asset') addFolded(dir.foldedAssets, fold, name);
+    dir.children.set(name, node);
+    this.structureVersion += 1;
+  }
+
+  private deleteChild(dir: DirNode, name: string): boolean {
+    const prior = dir.children.get(name);
+    if (prior === undefined) return false;
+    const fold = foldAssetName(name);
+    dir.children.delete(name);
+    deleteFolded(dir.foldedChildren, fold, name);
+    if (prior.kind === 'asset') deleteFolded(dir.foldedAssets, fold, name);
+    this.structureVersion += 1;
+    return true;
+  }
+
+  private setLink(dir: DirNode, name: string, link: LinkNode): void {
+    if (!dir.links.has(name)) addFolded(dir.foldedLinks, foldAssetName(name), name);
+    dir.links.set(name, link);
+    this.structureVersion += 1;
+  }
+
+  private deleteLink(dir: DirNode, name: string): boolean {
+    if (!dir.links.delete(name)) return false;
+    deleteFolded(dir.foldedLinks, foldAssetName(name), name);
+    this.structureVersion += 1;
+    return true;
+  }
+
+  private assertDirAttached(dir: DirNode, path: string, op: string, displayPath: string): void {
+    if (this.lookup(path, { quiet: true }) !== dir) throw noEntry(op, displayPath);
+  }
+
   private assertNoCollision(
     parent: DirNode,
     name: string,
@@ -986,16 +1088,20 @@ export class CrdtFileSystem implements IFileSystem {
     folder = segmentsOf(path).slice(0, -1).join('/'),
   ): void {
     const fold = foldAssetName(name);
-    for (const leaf of parent.links.keys()) {
-      if (foldAssetName(leaf) !== fold) continue;
-      throw leaf === name
-        ? this.refuse('name-collision', op, path)
-        : this.refuse('case-clash', op, path, joinPath(folder, leaf));
+    const links = parent.foldedLinks.get(fold);
+    if (links) {
+      for (const leaf of links) {
+        throw leaf === name
+          ? this.refuse('name-collision', op, path)
+          : this.refuse('case-clash', op, path, joinPath(folder, leaf));
+      }
     }
-    for (const [leaf, sibling] of parent.children) {
-      if (leaf === name || sibling === moving) continue;
-      if (subject === 'asset' || sibling.kind === 'asset') {
-        if (foldAssetName(leaf) !== fold) continue;
+    const siblings =
+      subject === 'asset' ? parent.foldedChildren.get(fold) : parent.foldedAssets.get(fold);
+    if (siblings) {
+      for (const leaf of siblings) {
+        if (leaf === name) continue;
+        if (parent.children.get(leaf) === moving) continue;
         throw this.refuse('case-clash', op, path, joinPath(folder, leaf));
       }
     }
@@ -1030,6 +1136,22 @@ export class CrdtFileSystem implements IFileSystem {
     if (pathHasSecretBearingDirSegment(path)) throw this.refuse('secret-path', op, displayPath);
   }
 
+  private checkFolderInNewFolder(op: string, name: string, displayPath: string): void {
+    this.checkIntroducedName(op, name, 'folder', displayPath);
+    if (isReservedBrainStatePath(name)) throw this.refuse('reserved-path', op, displayPath);
+    if (pathHasSecretBearingDirSegment(name)) throw this.refuse('secret-path', op, displayPath);
+  }
+
+  private checkNewFolderLength(op: string, path: string, displayPath: string): void {
+    if (!longerThan(path, MAX_MOUNTED_PATH_LENGTH)) return;
+    throw this.refuse(
+      'invalid-name',
+      op,
+      displayPath,
+      `Shorten the path to ${MAX_MOUNTED_PATH_LENGTH} characters or fewer.`,
+    );
+  }
+
   private fileNameRefusal(node: TreeNode, path: string): RefusalCode | undefined {
     return this.deps.storesFiles !== undefined && node.kind === 'asset'
       ? storedFileNameRefusal(path)
@@ -1054,15 +1176,36 @@ export class CrdtFileSystem implements IFileSystem {
     return refuse(`Invalid path component ${name}. Remove the backslash.`);
   }
 
-  private refusalWithin(node: TreeNode, path: string, fromPath: string): RefusalCode | undefined {
-    if (node.kind !== 'dir')
-      return this.fileNameRefusal(node, path) ?? secretRefusal(movesIntoSecretPath(fromPath, path));
-    const own =
-      nameRefusal(path, isReservedPath) ?? secretRefusal(pathHasSecretBearingDirSegment(path));
-    if (own) return own;
-    for (const [name, child] of node.children) {
-      const nested = this.refusalWithin(child, joinPath(path, name), joinPath(fromPath, name));
-      if (nested) return nested;
+  private movedFileRefusal(
+    node: FileNode | AssetNode,
+    path: string,
+    fromPath: string,
+  ): RefusalCode | undefined {
+    return this.fileNameRefusal(node, path) ?? secretRefusal(movesIntoSecretPath(fromPath, path));
+  }
+
+  private async movedFolderRefusal(
+    dir: DirNode,
+    to: { readonly path: string; readonly depth: number },
+    fromPath: string,
+  ): Promise<RefusalCode | undefined> {
+    await this.takeReadTurn();
+    const depth = to.depth + 1;
+    for (const [name, child] of dir.children) {
+      const path = joinPath(to.path, name);
+      const childFrom = joinPath(fromPath, name);
+      if (child.kind !== 'dir') {
+        const refusal = this.movedFileRefusal(child, path, childFrom);
+        if (refusal) return refusal;
+        continue;
+      }
+      this.checkNewFolderLength('rename', path, path);
+      const refusal =
+        (depth > RESERVED_APP_FOLDER_DEPTH
+          ? folderRefusal(name, isReservedBrainStatePath)
+          : folderRefusal(path, isReservedPath)) ??
+        (await this.movedFolderRefusal(child, { path, depth }, childFrom));
+      if (refusal) return refusal;
     }
     return undefined;
   }
@@ -1098,7 +1241,7 @@ export class CrdtFileSystem implements IFileSystem {
 
   private detach(target: Located, at: number): void {
     if (!target.parent || !target.node) return;
-    target.parent.children.delete(target.name);
+    this.deleteChild(target.parent, target.name);
     target.node.touched = at;
     for (const file of this.filesUnder(target.node)) {
       this.setStaged(file, undefined);
@@ -1118,7 +1261,7 @@ export class CrdtFileSystem implements IFileSystem {
     if (!node || !this.removed.has(node)) return undefined;
     this.assertNoCollision(parent, name, 'file', node, op, display);
     this.removed.delete(node);
-    parent.children.set(name, node);
+    this.setChild(parent, name, node);
     return node;
   }
 
@@ -1215,10 +1358,7 @@ export class CrdtFileSystem implements IFileSystem {
     const documentPath = node.origin.path;
     if (!(await this.writtenRecently(documentPath, op, path))) {
       if (record && (await this.cannotMatch(documentPath))) return '';
-      if (++this.readsSinceYield >= READS_PER_YIELD) {
-        this.readsSinceYield = 0;
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      }
+      await this.takeReadTurn();
       const mirrored = await this.readStore(
         op,
         path,
@@ -1283,7 +1423,8 @@ export class CrdtFileSystem implements IFileSystem {
     const notePath = segmentsOf(path).join('/');
     const order = this.assetReadStart(notePath);
     const { origin, staged } = node;
-    if (!this.assetNotes.some(({ note }) => note.path === notePath && note.outcome === outcome)) {
+    if (!this.notedAssets.has(`${outcome}:${notePath}`)) {
+      this.notedAssets.add(`${outcome}:${notePath}`);
       this.assetNotes.push({
         note: {
           path: notePath,
@@ -1347,6 +1488,7 @@ export class CrdtFileSystem implements IFileSystem {
 
   private async readAsset(node: AssetNode, op: string, path: string): Promise<Uint8Array> {
     this.assetReadStart(segmentsOf(path).join('/'));
+    await this.takeReadTurn();
     const { origin, staged } = node;
     if (staged) {
       if (!isTextKind(staged.bytes)) throw this.noteAsset(node, 'binary', op, path);
@@ -1463,8 +1605,11 @@ export class CrdtFileSystem implements IFileSystem {
         staged: undefined,
         touched: existing.touched,
       };
+      const versionBefore = this.structureVersion;
       await this.stageFileBytes(node, target.name, whole, at, op, path);
-      target.parent.children.set(target.name, node);
+      if (this.structureVersion !== versionBefore)
+        this.assertDirAttached(target.parent, parentOf(target.path), op, path);
+      this.setChild(target.parent, target.name, node);
       return true;
     }
     const parentPath = segmentsOf(target.path).slice(0, -1).join('/');
@@ -1484,8 +1629,11 @@ export class CrdtFileSystem implements IFileSystem {
       staged: undefined,
       touched: at,
     };
+    const versionBefore = this.structureVersion;
     await this.stageFileBytes(node, target.name, bytes, at, op, path);
-    parent.children.set(target.name, node);
+    if (this.structureVersion !== versionBefore)
+      this.assertDirAttached(parent, parentOf(target.path), op, path);
+    this.setChild(parent, target.name, node);
     return true;
   }
 
@@ -1520,7 +1668,7 @@ export class CrdtFileSystem implements IFileSystem {
       op,
       path,
     );
-    parent.children.set(name, node);
+    this.setChild(parent, name, node);
   }
 
   private assertWithinSizeLimits(
@@ -1550,9 +1698,12 @@ export class CrdtFileSystem implements IFileSystem {
     op: string,
     mode: 'edit' | 'append' | 'replace' = 'edit',
   ): Promise<void> {
+    const versionBefore = this.structureVersion;
     const base = node.origin
       ? await this.baseOf(node, node.origin, op, path, mode === 'append')
       : undefined;
+    if (this.structureVersion !== versionBefore && this.lookup(path, { quiet: true }) !== node)
+      throw noEntry(op, path);
     const current = node.staged?.text ?? base?.text ?? '';
     const target = next(current);
     if (target === undefined) return;
@@ -1869,6 +2020,7 @@ export class CrdtFileSystem implements IFileSystem {
   }
 
   async mkdir(linked: string, options?: MkdirOptions): Promise<void> {
+    this.refuseStopped();
     const path = this.linkPath('mkdir', linked);
     const recursive = options?.recursive === true;
     const segments = segmentsOf(path);
@@ -1878,25 +2030,24 @@ export class CrdtFileSystem implements IFileSystem {
     }
     const at = this.tick();
     let dir = this.root();
+    let inNewFolder = false;
     for (const [index, segment] of segments.entries()) {
       const last = index === segments.length - 1;
       const child = dir.children.get(segment);
       if (child?.kind === 'asset') throw this.refuse('name-collision', 'mkdir', path);
       if (!child) {
         if (!recursive && !last) throw noEntry('mkdir', path);
-        const prefix = segments.slice(0, index + 1).join('/');
-        this.checkNewFolder('mkdir', prefix, path);
-        this.assertNoCollision(
-          dir,
-          segment,
-          'dir',
-          undefined,
-          'mkdir',
-          path,
-          segments.slice(0, index).join('/'),
-        );
+        if (!inNewFolder) {
+          const parentPath = segments.slice(0, index).join('/');
+          this.checkNewFolderLength('mkdir', segments.join('/'), path);
+          this.checkNewFolder('mkdir', joinPath(parentPath, segment), path);
+          this.assertNoCollision(dir, segment, 'dir', undefined, 'mkdir', path, parentPath);
+        } else if (index < RESERVED_APP_FOLDER_DEPTH)
+          this.checkNewFolder('mkdir', segments.slice(0, index + 1).join('/'), path);
+        else this.checkFolderInNewFolder('mkdir', segment, path);
+        inNewFolder = true;
         const created = newDir(at);
-        dir.children.set(segment, created);
+        this.setChild(dir, segment, created);
         dir = created;
         continue;
       }
@@ -1913,7 +2064,7 @@ export class CrdtFileSystem implements IFileSystem {
   async rm(linked: string, options?: RmOptions): Promise<void> {
     const path = this.linkPath('rm', linked, 'nofollow');
     const target = this.locate(path);
-    if (!target.node && target.parent?.links.delete(target.name)) return;
+    if (!target.node && target.parent && this.deleteLink(target.parent, target.name)) return;
     if (!target.node) {
       if (options?.force) return;
       throw noEntry('rm', path);
@@ -1933,51 +2084,124 @@ export class CrdtFileSystem implements IFileSystem {
     if (!from.node) throw noEntry('cp', src);
     const to = this.locate(dest);
     const parent = this.parentFor('cp', to, dest);
-    if (from.node.kind === 'dir') {
-      this.noteListed(from.path, from.node);
-      if (!options?.recursive) throw fsError('EISDIR', 'is a directory', 'cp', src);
-      if (isWithin(to.path, from.path)) throw fsError('EINVAL', 'invalid argument', 'cp', dest);
-      if (to.node && to.node.kind !== 'dir') {
-        throw fsError('ENOTDIR', 'not a directory', 'cp', dest);
+    if (from.node.kind !== 'dir') return this.copyFile(from.node, from.path, src, to, parent, dest);
+    this.noteListed(from.path, from.node);
+    if (!options?.recursive) throw fsError('EISDIR', 'is a directory', 'cp', src);
+    if (isWithin(to.path, from.path)) throw fsError('EINVAL', 'invalid argument', 'cp', dest);
+    await this.copyFolder(
+      from.node,
+      from.path,
+      { path: to.path, name: to.name, parent, depth: segmentsOf(to.path).length, inNew: false },
+      dest,
+    );
+  }
+
+  private async copyFolder(
+    source: DirNode,
+    fromPath: string,
+    to: FolderDestination,
+    dest: string,
+  ): Promise<void> {
+    const versionBefore = this.structureVersion;
+    await this.takeReadTurn();
+    if (this.structureVersion !== versionBefore)
+      this.assertDirAttached(to.parent, parentOf(to.path), 'cp', dest);
+    const existing = to.parent.children.get(to.name);
+    if (existing && existing.kind !== 'dir')
+      throw fsError('ENOTDIR', 'not a directory', 'cp', dest);
+    const into = existing ?? this.makeCopiedFolder(to, dest);
+    const inNew = existing === undefined;
+    for (const [name, child] of sortedChildren(source)) {
+      const childVersionBefore = this.structureVersion;
+      await this.takeReadTurn();
+      if (this.structureVersion !== childVersionBefore)
+        this.assertDirAttached(into, to.path, 'cp', dest);
+      const childFrom = joinPath(fromPath, name);
+      if (child.kind === 'asset' && !child.staged && child.origin?.state !== undefined) {
+        this.noteAsset(child, skippedCopy(child.origin), 'cp', childFrom);
+        continue;
       }
-      if (!to.node) {
-        this.checkNewFolder('cp', to.path, dest);
-        this.assertNoCollision(parent, to.name, 'dir', undefined, 'cp', dest);
-        parent.children.set(to.name, newDir(this.tick()));
-      }
-      for (const [name, child] of sortedChildren(from.node)) {
-        const childPath = joinPath(from.path, name);
-        if (child.kind === 'asset' && !child.staged && child.origin?.state !== undefined) {
-          this.noteAsset(child, skippedCopy(child.origin), 'cp', childPath);
-          continue;
-        }
-        await this.cp(childPath, joinPath(to.path, name), options);
-      }
-      for (const [name, link] of [...from.node.links].sort(([a], [b]) => (a < b ? -1 : 1)))
+      const path = joinPath(to.path, name);
+      if (into.links.has(name)) {
+        await this.cp(childFrom, path, { recursive: true });
+        this.assertDirAttached(into, to.path, 'cp', dest);
+      } else if (child.kind === 'dir')
+        await this.copyFolder(
+          child,
+          childFrom,
+          { path, name, parent: into, depth: to.depth + 1, inNew },
+          path,
+        );
+      else
+        await this.copyFile(
+          child,
+          childFrom,
+          childFrom,
+          { path, name, parent: into, node: into.children.get(name) },
+          into,
+          path,
+        );
+    }
+    if (source.links.size > 0) {
+      this.assertDirAttached(into, to.path, 'cp', dest);
+      for (const [name, link] of [...source.links].sort(([a], [b]) => (a < b ? -1 : 1)))
         await this.placeSymlink(link.target, joinPath(to.path, name));
-      return;
     }
+  }
+
+  private makeCopiedFolder(to: FolderDestination, dest: string): DirNode {
+    this.checkNewFolderLength('cp', to.path, dest);
+    if (to.inNew && to.depth > RESERVED_APP_FOLDER_DEPTH)
+      this.checkFolderInNewFolder('cp', to.name, dest);
+    else this.checkNewFolder('cp', to.path, dest);
+    this.assertNoCollision(to.parent, to.name, 'dir', undefined, 'cp', dest, parentOf(to.path));
+    const made = newDir(this.tick());
+    this.setChild(to.parent, to.name, made);
+    return made;
+  }
+
+  private async copyFile(
+    source: FileNode | AssetNode,
+    fromPath: string,
+    src: string,
+    to: Located,
+    parent: DirNode,
+    dest: string,
+  ): Promise<void> {
     if (to.node?.kind === 'dir') throw fsError('EISDIR', 'is a directory', 'cp', dest);
-    const writesFile = this.deps.storesFiles !== undefined && from.node.kind === 'file';
+    const writesFile = this.deps.storesFiles !== undefined && source.kind === 'file';
     if (to.node?.kind === 'asset' && !writesFile) throw this.refuse('name-collision', 'cp', dest);
-    if (from.path === to.path) return;
-    const fileRefusal = this.fileNameRefusal(from.node, to.path);
+    if (fromPath === to.path) return;
+    const fileRefusal = this.fileNameRefusal(source, to.path);
     if (!to.node && fileRefusal !== 'reserved-path') this.checkIntroducedName('cp', to.path);
-    const refusal = fileRefusal ?? secretRefusal(movesIntoSecretPath(from.path, to.path));
-    if (refusal) throw this.refuseDestination(refusal, 'cp', to, from.node);
-    if (from.node.kind === 'asset') {
-      this.copyAsset(from.node, parent, to, src, dest);
+    const refusal = fileRefusal ?? secretRefusal(movesIntoSecretPath(fromPath, to.path));
+    if (refusal) throw this.refuseDestination(refusal, 'cp', to, source);
+    if (source.kind === 'asset') {
+      this.copyAsset(source, parent, to, src, dest);
       return;
     }
-    const text = await this.textOf(from.node, 'cp', src);
-    if (writesFile && (await this.putFile('cp', dest, to, text, undefined, false))) return;
-    if (to.node?.kind === 'asset') throw this.refuse('name-collision', 'cp', dest);
-    if (fileRouteOfName(from.path) === 'file') this.checkIncomingText('cp', to.path, text);
+    const versionBefore = this.structureVersion;
+    const text = await this.textOf(source, 'cp', src);
+    let target = to;
+    if (this.structureVersion !== versionBefore) {
+      this.assertDirAttached(parent, parentOf(to.path), 'cp', dest);
+      const current = parent.children.get(to.name);
+      if (current !== to.node) {
+        if (current?.kind === 'dir') throw fsError('EISDIR', 'is a directory', 'cp', dest);
+        if (current?.kind === 'asset' && !writesFile)
+          throw this.refuse('name-collision', 'cp', dest);
+        target = { ...to, node: current };
+      }
+    }
+    if (writesFile && (await this.putFile('cp', dest, target, text, undefined, false))) return;
+    if (target.node?.kind === 'dir') throw fsError('EISDIR', 'is a directory', 'cp', dest);
+    if (target.node?.kind === 'asset') throw this.refuse('name-collision', 'cp', dest);
+    if (fileRouteOfName(fromPath) === 'file') this.checkIncomingText('cp', target.path, text);
     const at = this.tick();
-    const into = to.node ?? this.revive(parent, to.name, to.path, 'cp', dest);
+    const into = target.node ?? this.revive(parent, target.name, target.path, 'cp', dest);
     if (into) {
-      await this.stage(into, to.path, () => text, at, 'cp', 'replace');
-    } else this.createFile(parent, to.name, text, at, 'cp', dest);
+      await this.stage(into, target.path, () => text, at, 'cp', 'replace');
+    } else this.createFile(parent, target.name, text, at, 'cp', dest);
   }
 
   private copyAsset(
@@ -2003,7 +2227,7 @@ export class CrdtFileSystem implements IFileSystem {
       if (total > MAX_STAGED_BYTES) throw this.refuse('staged-too-large', 'cp', dest);
       this.setFileStaged(copy, source.staged);
     }
-    parent.children.set(to.name, copy);
+    this.setChild(parent, to.name, copy);
   }
 
   async mv(linkedSrc: string, linkedDest: string): Promise<void> {
@@ -2023,8 +2247,19 @@ export class CrdtFileSystem implements IFileSystem {
     }
     if (!to.node)
       this.checkIntroducedName('rename', to.path, from.node.kind === 'dir' ? 'folder' : 'file');
-    const refusal = this.refusalWithin(from.node, to.path, from.path);
-    if (refusal) throw this.refuseDestination(refusal, 'rename', to, from.node);
+    if (from.node.kind === 'dir') {
+      if (!to.node) this.checkNewFolderLength('rename', to.path, dest);
+      const depth = segmentsOf(to.path).length;
+      const versionBefore = this.structureVersion;
+      const refusal =
+        folderRefusal(to.path, isReservedPath) ??
+        (await this.movedFolderRefusal(from.node, { path: to.path, depth }, from.path));
+      if (this.structureVersion !== versionBefore) return this.mv(linkedSrc, linkedDest);
+      if (refusal) throw this.refuseDestination(refusal, 'rename', to, from.node);
+    } else {
+      const refusal = this.movedFileRefusal(from.node, to.path, from.path);
+      if (refusal) throw this.refuseDestination(refusal, 'rename', to, from.node);
+    }
     if (
       this.deps.storesFiles &&
       from.node.kind === 'file' &&
@@ -2079,15 +2314,15 @@ export class CrdtFileSystem implements IFileSystem {
     }
     this.assertNoCollision(parent, to.name, from.node.kind, from.node, 'rename', dest);
     if (to.node) this.detach(to, at);
-    sourceParent.children.delete(from.name);
-    parent.children.set(to.name, from.node);
+    this.deleteChild(sourceParent, from.name);
+    this.setChild(parent, to.name, from.node);
     if (from.node.kind === 'dir' && this.linked) {
       try {
         this.checkMovedLinks(from.node, to.path);
       } catch (error) {
-        sourceParent.children.set(from.name, from.node);
-        if (to.node) parent.children.set(to.name, to.node);
-        else parent.children.delete(to.name);
+        this.setChild(sourceParent, from.name, from.node);
+        if (to.node) this.setChild(parent, to.name, to.node);
+        else this.deleteChild(parent, to.name);
         throw error;
       }
     }
@@ -2113,7 +2348,7 @@ export class CrdtFileSystem implements IFileSystem {
     this.checkSymlink('symlink', at.path, target);
     const parent = this.parentFor('symlink', at, path);
     this.assertNoCollision(parent, at.name, 'file', undefined, 'symlink', at.path);
-    parent.links.set(at.name, { target, origin: undefined });
+    this.setLink(parent, at.name, { target, origin: undefined });
     this.linked = true;
   }
 
@@ -2196,15 +2431,15 @@ export class CrdtFileSystem implements IFileSystem {
     const parent = this.parentFor('rename', to, dest);
     if (to.node || parent.links.has(to.name)) throw this.refuse('name-collision', 'rename', dest);
     this.checkIntroducedName('rename', to.path);
-    from.parent?.links.delete(from.name);
+    if (from.parent) this.deleteLink(from.parent, from.name);
     try {
       this.checkSymlink('rename', to.path, link.target);
       this.assertNoCollision(parent, to.name, 'file', undefined, 'rename', dest);
     } catch (error) {
-      from.parent?.links.set(from.name, link);
+      if (from.parent) this.setLink(from.parent, from.name, link);
       throw error;
     }
-    parent.links.set(to.name, link);
+    this.setLink(parent, to.name, link);
   }
 
   async link(_existingPath: string, newPath: string): Promise<void> {

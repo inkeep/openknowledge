@@ -229,6 +229,8 @@ Moving a link, or a folder that holds links, checks each link's target from its 
 
 Each new name must be valid Unicode and at most 255 UTF-8 bytes. Avoid leading or trailing spaces, trailing dots, control characters, Windows device names and `< > : " \ | ? *`. Names in a folder must differ by more than case or Unicode form.
 
+The full path of a new folder can have at most 4,096 characters, counted from the top of the brain. `mkdir`, `cp -r` and `mv` refuse a longer one with `invalid-name`.
+
 A cloud page or editable text document can hold 512 KiB of UTF-8 source. To recover a larger page, read it in chunks and split it into linked pages. Preserve code and configuration files in their original format. Ask before shortening them or restoring a version.
 
 A rejected live edit can leave a recovery copy in the browser. Ask the user to download it. MCP can't read browser-only copies. See [Page size limits](../cloud/storage-and-limits.mdx#page-size-limits).
@@ -376,7 +378,7 @@ Use `skills` to manage [skills in a brain](../features/skills/cloud-brains.mdx).
 
 For source operations, use Skills Studio or the [CLI](./cli.mdx). Hosted MCP can't reach GitHub or skills.sh. On supported local connections, `import` adds a skill, `get_upstream` checks for changes and `reimport` fetches the latest files.
 
-Reimporting can overwrite local edits and moves files removed upstream to the trash. It keeps files you added yourself: if one is in the way of a file from the source, reimport stops and names it so you can move it. Neither reimporting nor reverting changes links from other agents' skill folders.
+Reimporting can overwrite local edits and moves files removed upstream to the trash. It keeps files you added yourself: if one is in the way of a file from the source, reimport stops and names it so you can move it. It refuses to update the listed copy when it is over [512 files or 16 MiB](../features/skills/cloud-brains.mdx#companion-files), or another copy when its upstream files exceed those limits. Delete files until it fits, or use `revert`. Neither reimporting nor reverting changes links from other agents' skill folders.
 
 ## Brain settings
 

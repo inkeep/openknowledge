@@ -1,16 +1,27 @@
-import type { SkillLockEntry } from '@inkeep/openknowledge-core';
+import { Buffer } from 'node:buffer';
+import { SKILL_SERVE_MAX_BYTES, type SkillLockEntry } from '@inkeep/openknowledge-core';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { skillBundleContentHash } from '@inkeep/openknowledge-core/skills-catalog/bundle-hash';
+import {
+  byRelPath,
+  skillBundleContentHash,
+  startSkillBundleHash,
+} from '@inkeep/openknowledge-core/skills-catalog/bundle-hash';
 import { sourceWithoutCredentials } from '@inkeep/openknowledge-core/skills-catalog/source-fields';
-import { withRecordedFolder } from '../skill-reimport-plan.ts';
+import {
+  contentHashOf,
+  differsFromImport,
+  type SkillContentRead,
+  withRecordedFolder,
+  withStoredHash,
+} from '../skill-reimport-plan.ts';
 import type {
   SkillBaselineHistory,
   SkillImportRecordStore,
   SkillImportRecords,
 } from '../storage/providers.ts';
-import type { SkillCatalog } from './catalog.ts';
+import { exceedsServingLimits, type ServedSkill, type SkillCatalog } from './catalog.ts';
 import type {
-  StoredSkillBundle,
+  StoredSkillRead,
   StudioSkillProvenanceHost,
   StudioSkillReads,
 } from './studio-provenance.ts';
@@ -20,47 +31,53 @@ async function servedSkillBundle(
   folder: string,
   storedText?: (path: DocumentPath) => Promise<string | undefined>,
   companionPaths?: ReadonlySet<string>,
-): Promise<StoredSkillBundle | undefined> {
-  const bundle = await catalog.readServedSkill(folder);
-  const skillMd = bundle?.files.find((file) => file.path === `${folder}/SKILL.md`);
-  if (!bundle || !skillMd) return undefined;
-  const text = async (file: { readonly path: DocumentPath; readonly text: string }) =>
-    (await storedText?.(file.path)) ?? file.text;
+): Promise<StoredSkillRead> {
+  const opening = await catalog.openServedSkill(folder, companionPaths);
+  if (opening.kind === 'oversized') return { kind: 'oversized' };
+  if (opening.kind !== 'opened') return { kind: 'unreadable' };
+  const { pages, assets } = opening;
+  const skillMd = pages.find((page) => page.path === `${folder}/SKILL.md`);
+  if (!skillMd) return { kind: 'unreadable' };
+  const text = async (page: { readonly path: DocumentPath; readonly text: string }) =>
+    (await storedText?.(page.path)) ?? page.text;
   const relPath = (path: string) => path.slice(folder.length + 1);
-  const files: { relPath: string; content: string | null; bytes?: Uint8Array }[] =
-    await Promise.all(
-      bundle.files
-        .filter(
-          (file) => file !== skillMd && (!companionPaths || companionPaths.has(relPath(file.path))),
-        )
-        .map(async (file) => ({ relPath: relPath(file.path), content: await text(file) })),
-    );
-  for (const asset of bundle.assets ?? []) {
-    if (companionPaths && !companionPaths.has(relPath(asset.path))) continue;
-    const bytes = await catalog.readServedSkillBytes?.(asset.path);
-    if (bytes === undefined) return undefined;
-    files.push({ relPath: relPath(asset.path), content: null, bytes });
-  }
+  const companions = [
+    ...pages
+      .filter((page) => page !== skillMd)
+      .map((page) => ({ relPath: relPath(page.path), read: () => text(page) })),
+    ...assets.map((asset) => ({ relPath: relPath(asset.path), read: asset.read })),
+  ];
   const manifest = await text(skillMd);
+  const hash = startSkillBundleHash(manifest);
+  let bytes = Buffer.byteLength(manifest);
+  for (const file of companions.toSorted(byRelPath)) {
+    const content = await file.read();
+    if (content === undefined) return { kind: 'unreadable' };
+    bytes += Buffer.byteLength(content);
+    if (bytes > SKILL_SERVE_MAX_BYTES) return { kind: 'oversized' };
+    hash.add(file.relPath, content);
+  }
   return {
+    kind: 'read',
     skillMd: manifest,
-    files: files.map((file) => file.relPath),
-    contentHash: skillBundleContentHash(manifest, files),
+    files: companions.map((file) => file.relPath),
+    contentHash: hash.digest(),
   };
 }
 
-export async function servedSkillContentHash(
+export async function servedSkillContent(
   catalog: SkillCatalog,
-  folder: string,
-): Promise<string | undefined> {
-  return (await servedSkillBundle(catalog, folder))?.contentHash;
+  skill: ServedSkill,
+): Promise<SkillContentRead> {
+  if (exceedsServingLimits(skill)) return { kind: 'oversized' };
+  return servedSkillBundle(catalog, skill.path);
 }
 
 export function storedSkillBundle(
   store: StudioSkillReads,
   folder: string,
   companionPaths?: ReadonlySet<string>,
-) {
+): Promise<StoredSkillRead> {
   return servedSkillBundle(
     store.catalog,
     folder,
@@ -70,10 +87,6 @@ export function storedSkillBundle(
     },
     companionPaths,
   );
-}
-
-export async function storedSkillContentHash(store: StudioSkillReads, folder: string) {
-  return (await storedSkillBundle(store, folder))?.contentHash;
 }
 
 export function bundleHash(
@@ -92,11 +105,6 @@ function recordOf(records: SkillImportRecords, name: string): SkillLockEntry | u
   return Object.hasOwn(records, name) ? records[name] : undefined;
 }
 
-function withLocalHash(entry: SkillLockEntry, localHash: string | undefined): SkillLockEntry {
-  const { localHash: _stale, ...rest } = entry;
-  return localHash === undefined ? rest : { ...rest, localHash };
-}
-
 export function storedSkillProvenanceHost(options: {
   readonly records: SkillImportRecordStore;
   readonly baselines?: Pick<SkillBaselineHistory, 'revertableSkills'>;
@@ -113,30 +121,30 @@ export function storedSkillProvenanceHost(options: {
             ([, entry]) => entry.contentHash === contentHash,
           )?.[0],
         imported: async (record, folder) => {
-          const entry: SkillLockEntry = withLocalHash(
-            {
-              source: sourceWithoutCredentials(record.source),
-              contentHash: record.contentHash,
-              files: [...record.files],
-              ...(record.ref === undefined ? {} : { ref: record.ref }),
-              ...(record.publisher === undefined ? {} : { publisher: record.publisher }),
-              ...(record.skill === undefined ? {} : { skill: record.skill }),
-              ...(record.subpath === undefined ? {} : { subpath: record.subpath }),
-              ...(record.baselineRef === undefined ? {} : { baselineRef: record.baselineRef }),
-              importedAt: new Date().toISOString(),
-              importedBy: store.importedBy,
-            },
-            record.localHash ?? (await storedSkillContentHash(store, folder)),
-          );
+          const localHash =
+            record.localHash ?? contentHashOf(await storedSkillBundle(store, folder));
+          const entry: SkillLockEntry = {
+            source: sourceWithoutCredentials(record.source),
+            contentHash: record.contentHash,
+            files: [...record.files],
+            ...(record.ref === undefined ? {} : { ref: record.ref }),
+            ...(record.publisher === undefined ? {} : { publisher: record.publisher }),
+            ...(record.skill === undefined ? {} : { skill: record.skill }),
+            ...(record.subpath === undefined ? {} : { subpath: record.subpath }),
+            ...(record.baselineRef === undefined ? {} : { baselineRef: record.baselineRef }),
+            importedAt: new Date().toISOString(),
+            importedBy: store.importedBy,
+            ...(localHash === undefined ? {} : { localHash }),
+          };
           await change((current) => ({ ...current, [record.name]: entry }));
         },
         renamed: async (fromName, toName, folder) => {
-          const localHash = await storedSkillContentHash(store, folder);
+          const stored = await storedSkillBundle(store, folder);
           await change((current) => {
             const entry = recordOf(current, fromName);
             if (entry === undefined) return current;
             const { [fromName]: _moved, ...rest } = current;
-            return { ...rest, [toName]: withLocalHash(entry, localHash) };
+            return { ...rest, [toName]: withStoredHash(entry, stored) };
           });
         },
         recordedSource: async (name) => {
@@ -146,7 +154,7 @@ export function storedSkillProvenanceHost(options: {
         storedSkill: (folder) => storedSkillBundle(store, folder),
         gitTracked: async () => undefined,
         reimported: async (name, entry, record, folder) => {
-          const localHash = await storedSkillContentHash(store, folder);
+          const stored = await storedSkillBundle(store, folder);
           await change((current) => {
             const { ref: _ref, ...kept } = withRecordedFolder(
               recordOf(current, name) ?? entry,
@@ -154,7 +162,7 @@ export function storedSkillProvenanceHost(options: {
             );
             return {
               ...current,
-              [name]: withLocalHash(
+              [name]: withStoredHash(
                 {
                   ...kept,
                   contentHash: record.contentHash,
@@ -164,7 +172,7 @@ export function storedSkillProvenanceHost(options: {
                   importedAt: new Date().toISOString(),
                   importedBy: store.importedBy,
                 },
-                record.localHash ?? localHash,
+                stored,
               ),
             };
           });
@@ -189,11 +197,9 @@ export function storedSkillProvenanceHost(options: {
           const all = await recorded;
           const entry = recordOf(all, skill.name);
           if (entry === undefined) return {};
-          const current =
-            entry.localHash === undefined
-              ? undefined
-              : await servedSkillContentHash(catalog, skill.path);
-          const modified = current !== undefined && current !== entry.localHash;
+          const modified =
+            entry.localHash !== undefined &&
+            differsFromImport(entry, await servedSkillContent(catalog, skill));
           const reverts =
             entry.baselineRef !== undefined && (await revertableOf(all)).has(skill.name);
           return {

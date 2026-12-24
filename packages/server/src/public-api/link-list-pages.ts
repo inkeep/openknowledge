@@ -47,6 +47,7 @@ type LinkListPage<T> = {
 const CURSOR_PREFIX = 'l1.';
 const CURSOR_BODY = /^[\w-]+$/;
 const NAME_DIGEST = /^[\w-]{16}$/;
+const MOST_LENGTH_ONE_CHARACTER_ADDS = 8;
 const NOT_ISSUED =
   'This cursor is not a nextCursor from this listing. List again from the first page.';
 
@@ -123,12 +124,15 @@ function linkListPosition(request: ListRequest<LinkListName>): LinkListPosition 
     !Number.isSafeInteger(value[2]) ||
     value[2] < 0 ||
     typeof value[3] !== 'string' ||
-    (digest === undefined ? value[3] === '' : !NAME_DIGEST.test(digest))
+    value[3] === ''
   )
     throw new InvalidLinkQueryError(NOT_ISSUED);
-  return digest === undefined
-    ? { rank: value[2], name: value[3] }
-    : { rank: value[2], name: value[3], digest };
+  const key: LinkListKey = { rank: value[2], name: value[3] };
+  if (digest === undefined) return key;
+  const cutToFit = cursor.length + MOST_LENGTH_ONE_CHARACTER_ADDS > PAGE_CURSOR_MAX_LENGTH;
+  if (!NAME_DIGEST.test(digest) || !cutToFit || cursor !== encode(request, key, key.name, digest))
+    throw new InvalidLinkQueryError(NOT_ISSUED);
+  return { ...key, digest };
 }
 
 function firstAfter<T>(

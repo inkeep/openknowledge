@@ -4,6 +4,19 @@ export function byRelPath(a: { readonly relPath: string }, b: { readonly relPath
   return a.relPath.localeCompare(b.relPath);
 }
 
+export function startSkillBundleHash(skillMd: string) {
+  const hash = createHash('sha256');
+  hash.update(`SKILL.md\n${skillMd}\n`);
+  return {
+    add(relPath: string, content: string | Uint8Array): void {
+      hash.update(`${relPath}\n`);
+      hash.update(content);
+      hash.update('\n');
+    },
+    digest: (): string => hash.digest('hex'),
+  };
+}
+
 export function skillBundleContentHash(
   skillMd: string,
   files: readonly {
@@ -12,12 +25,7 @@ export function skillBundleContentHash(
     readonly bytes?: Uint8Array;
   }[],
 ): string {
-  const hash = createHash('sha256');
-  hash.update(`SKILL.md\n${skillMd}\n`);
-  for (const f of [...files].sort(byRelPath)) {
-    hash.update(`${f.relPath}\n`);
-    hash.update(f.bytes ?? f.content ?? '');
-    hash.update('\n');
-  }
-  return hash.digest('hex');
+  const hash = startSkillBundleHash(skillMd);
+  for (const f of [...files].sort(byRelPath)) hash.add(f.relPath, f.bytes ?? f.content ?? '');
+  return hash.digest();
 }

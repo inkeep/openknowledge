@@ -15,10 +15,10 @@ import {
   WebsiteSkillPolicyError,
 } from '@inkeep/openknowledge-core';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { isDocumentName } from '@inkeep/openknowledge-core/route-admit';
 import { Bash, InMemoryFs } from 'just-bash/browser';
 import { assert, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { outsideTempDir } from '../../../../test-support/temp-dir.test-helper.ts';
+import { memoryStore } from '../bash/crdt-fs.test-helper.ts';
 import type { ExecCallOutcome } from '../bash/exec-call.ts';
 import {
   BrainOperationError,
@@ -33,7 +33,13 @@ import { createSkillProvenance, skillsLockPath } from '../skill-provenance.ts';
 import { publicSkillFetchTransports } from '../skills-marketplace/fetch-transports.test-helper.ts';
 import { createLocalSkillSources } from '../skills-marketplace/local-sources.ts';
 import { StaleStagedWriteError, type StoredHeadVersion } from '../storage/providers.ts';
-import type { ServedSkill, ServedSkillBundle, SkillCatalog } from './catalog.ts';
+import { catalogOfFiles } from './catalog.test-helper.ts';
+import {
+  createSkillCatalog,
+  type ServedSkill,
+  type ServedSkillBundle,
+  type SkillCatalog,
+} from './catalog.ts';
 import type {
   LocalSkillImports,
   SourceSkill,
@@ -230,6 +236,61 @@ test('a duplicate whose renamed frontmatter would be too large names the cause a
     /^Duplicate failed \(region_too_large \(frontmatter region too large: \d+ > 65536 bytes\)\)\. The source "project:pdf" was not touched\.$/,
   );
   expect(ran).toEqual([]);
+});
+
+describe.each([
+  {
+    action: 'duplicate',
+    act: (store: StudioSkillStore) =>
+      duplicateStudioSkill(store, { scope: 'project', name: 'pdf', toName: 'pdf-copy' }),
+  },
+  {
+    action: 'install',
+    act: (store: StudioSkillStore) =>
+      installStudioSkill(store, { scope: 'project', name: 'pdf', add: ['claude'] }),
+  },
+])('$action of a skill past the serving limits', ({ act }) => {
+  const named = '---\nname: pdf\ndescription: PDF.\n---\n# PDF\n';
+  const manyPages = Array.from({ length: 600 }, (_, index) => `references/${index}.md`);
+
+  test.each([
+    { label: 'too many files', skillMd: named, pages: manyPages, fileBytes: 0 },
+    {
+      label: 'too many files and no name',
+      skillMd: '---\ndescription: PDF.\n---\n',
+      pages: manyPages,
+      fileBytes: 0,
+    },
+    { label: 'too many bytes', skillMd: named, pages: [], fileBytes: 17 * 1024 * 1024 },
+  ])(
+    'with $label is refused before its folder is read and writes nothing',
+    async ({ skillMd, pages, fileBytes }) => {
+      const folder = '.agents/skills/pdf';
+      const { store, ran } = duplicateRig(skillMd);
+      const stored = memoryStore(
+        Object.fromEntries([
+          [`${folder}/SKILL.md`, skillMd],
+          ...pages.map((path) => [`${folder}/${path}`, '# Page\n']),
+        ]),
+        [],
+        { assets: { [`${folder}/logo.png`]: { byteLength: fileBytes } } },
+      );
+      const readServedSkill = vi.fn<SkillCatalog['readServedSkill']>(async () => undefined);
+
+      const refusal = await act({
+        ...store,
+        catalog: { ...createSkillCatalog({ ...stored, assets: undefined }), readServedSkill },
+      }).catch((error: unknown) => error);
+
+      expect(refusal).toBeInstanceOf(BrainOperationError);
+      expect((refusal as BrainOperationError).problem).toMatchObject({
+        status: 413,
+        title: 'The skill exceeds the serving limits.',
+      });
+      expect(readServedSkill).not.toHaveBeenCalled();
+      expect(ran).toEqual([]);
+    },
+  );
 });
 
 test('install refuses a failed bundle write without reporting the copy as installed', async () => {
@@ -3487,17 +3548,16 @@ test.each([
       readStoredHead: async () => ({ ok: false }) as never,
       catalog: {
         ...rig.store.catalog,
-        readServedSkill: async (folder) => {
-          const [skill] = await rig.store.catalog.listServedSkills({ name: 'writer' });
-          if (skill === undefined) return undefined;
-          const files = await Promise.all(
+        openServedSkill: async (folder) => ({
+          kind: 'opened',
+          pages: await Promise.all(
             ['SKILL.md', 'references/notes.md'].map(async (rel) => ({
               path: storedDocumentPath(`${folder}/${rel}`),
               text: await rig.read(`${folder}/${rel}`),
             })),
-          );
-          return { skill, files };
-        },
+          ),
+          assets: [],
+        }),
       },
       links: {
         create: async (path, target) => {
@@ -4336,40 +4396,26 @@ async function reimportRig(
     acquisition,
     ...(beforeRun === undefined ? {} : { beforeRun }),
   });
+  const unreadable = new Set<string>();
+  const stored = async () =>
+    catalogOfFiles(
+      await Promise.all(
+        rig.store
+          .paths()
+          .map(
+            async (path) =>
+              [path, new Uint8Array(await rig.fs.readFileBuffer(`/${path}`))] as const,
+          ),
+      ),
+      unreadable,
+    );
   const served: StudioSkillStore = {
     ...rig.store,
     catalog: {
       ...rig.store.catalog,
-      readServedSkill: async (folder) => {
-        const [skill] = (await rig.store.catalog.listServedSkills()).filter(
-          (candidate) => candidate.path === folder,
-        );
-        if (skill === undefined) return undefined;
-        const inFolder = rig.store.paths().filter((path) => path.startsWith(`${folder}/`));
-        return {
-          skill,
-          files: await Promise.all(
-            inFolder
-              .filter((path) => isDocumentName(path))
-              .map(async (path) => ({
-                path: storedDocumentPath(path),
-                text: await rig.read(path),
-              })),
-          ),
-          assets: await Promise.all(
-            inFolder
-              .filter((path) => !isDocumentName(path))
-              .map(async (path) => {
-                const bytes = await rig.fs.readFileBuffer(`/${path}`);
-                return { path, size: bytes.byteLength, digest: 'rig', kind: 'asset' as const };
-              }),
-          ),
-        };
-      },
-      readServedSkillBytes: async (path) =>
-        rig.store.paths().includes(path)
-          ? new Uint8Array(await rig.fs.readFileBuffer(`/${path}`))
-          : undefined,
+      readServedSkill: async (...read) => (await stored()).readServedSkill(...read),
+      readServedSkillBytes: async (path) => (await stored()).readServedSkillBytes?.(path),
+      openServedSkill: async (...opening) => (await stored()).openServedSkill(...opening),
     },
     readStoredHead: rig.readHead,
   };
@@ -4380,7 +4426,7 @@ async function reimportRig(
       .paths()
       .filter((path) => path.startsWith(`.agents/skills/${name}/`))
       .sort();
-  return { ...rig, store, folderFiles };
+  return { ...rig, store, folderFiles, unreadable };
 }
 
 const writerV1 = (): SourceSkill => ({
@@ -4485,7 +4531,12 @@ async function preferredUpdateRig(
     stores: () => ({
       ...rig.store,
       ...(options.unreadableBundle === true
-        ? { provenance: { ...provenance, storedSkill: async () => undefined } }
+        ? {
+            provenance: {
+              ...provenance,
+              storedSkill: async () => ({ kind: 'unreadable' as const }),
+            },
+          }
         : {}),
       paths,
       folderPaths: () => paths().filter((path) => !rig.store.paths().includes(path)),
@@ -4694,6 +4745,26 @@ test('preferred reimport whose stored bundle cannot be read still protects a loc
     expect(await fs.readFileBuffer(`${folder}/keep.md`)).toEqual(keep);
   }));
 
+test('over the API a skill past the serving limits previews its update and answers 413 to it', () =>
+  inBrain(async (brainDir) => {
+    const { fs, folder, update } = await preferredUpdateRig(brainDir);
+    await fs.writeFile(`${folder}/video.mp4`, new Uint8Array(17 * 1024 * 1024));
+
+    expect(await update('guide.md', true)).toEqual({
+      status: 200,
+      body: {
+        updateAvailable: true,
+        source: 'acme/tools',
+        localBody: writerV1().body,
+        upstreamBody: writerV2().body,
+      },
+    });
+    expect(await update('guide.md')).toMatchObject({
+      status: 413,
+      body: { code: 'PAYLOAD_TOO_LARGE', message: 'The skill exceeds the serving limits.' },
+    });
+  }));
+
 test('preferred reimport keeps a local file saved into a replaced folder before the update commits', () =>
   inBrain(async (brainDir) => {
     let arrive: (() => Promise<void>) | undefined;
@@ -4856,28 +4927,190 @@ test('an unreadable upstream companion in the selected fork is a storage error',
     const { rig, store, fork, folder, upstream } = await forkUpdateRig(brainDir);
     const path = 'assets/logo.png';
     upstream[0] = { ...writerV2(), files: [sourceFile(path, 'Upstream')] };
-    const catalog: SkillCatalog = {
-      ...store.catalog,
-      readServedSkill: async (dir) => {
-        const original = await store.catalog.readServedSkill(dir);
-        if (dir !== folder || !original) return original;
-        return {
-          ...original,
-          assets: [{ path: `${dir}/${path}`, kind: 'asset', size: 1, digest: 'sha256:a' }],
-        };
-      },
-      readServedSkillBytes: async () => undefined,
-    };
+    await rig.fs.mkdir(`/${folder}/assets`, { recursive: true });
+    await rig.fs.writeFile(`/${folder}/${path}`, 'Local');
+    await rig.refresh();
+    rig.unreadable.add(`${folder}/${path}`);
     const before = rig.runs.length;
     for (const dryRun of [true, false]) {
-      await expect(
-        reimportStudioSkill({ ...store, catalog }, { ...fork, dryRun }),
-      ).rejects.toMatchObject({
+      await expect(reimportStudioSkill(store, { ...fork, dryRun })).rejects.toMatchObject({
         problem: { status: 503, type: 'urn:openknowledge:error:storage-error' },
       });
     }
     expect(rig.runs.length).toBe(before);
   }));
+
+describe('updating an imported skill whose brain copy cannot be read whole', () => {
+  const folder = '.agents/skills/writer';
+  const video = `${folder}/assets/video.mp4`;
+  const oversized = {
+    status: 413,
+    title: 'The skill exceeds the serving limits.',
+  };
+
+  async function importedRig(brainDir: string) {
+    const upstream = [writerV1()];
+    const rig = await reimportRig(upstream, brainDir);
+    await importStudioSkill(rig.store, publicSkillFetchTransports(fetch), {
+      scope: 'project',
+      source: 'acme/tools',
+      skill: 'writer',
+    });
+    const addFile = async (path: string, content: string | Uint8Array) => {
+      await rig.fs.mkdir(`/${posix.dirname(path)}`, { recursive: true });
+      await rig.fs.writeFile(`/${path}`, content);
+      await rig.refresh();
+    };
+    return { rig, upstream, addFile };
+  }
+
+  const grow = {
+    'a 17 MiB file': (addFile: (path: string, content: Uint8Array) => Promise<void>) =>
+      addFile(video, new Uint8Array(17 * 1024 * 1024)),
+    'more than 512 files': async (
+      addFile: (path: string, content: string) => Promise<void>,
+      rig: Awaited<ReturnType<typeof importedRig>>['rig'],
+    ) => {
+      await rig.fs.mkdir(`/${folder}/notes`, { recursive: true });
+      for (let index = 0; index < 512; index += 1)
+        await rig.fs.writeFile(`/${folder}/notes/${index}.md`, 'note\n');
+      await addFile(`${folder}/notes/512.md`, 'note\n');
+    },
+  };
+
+  test.each(['a 17 MiB file', 'more than 512 files'] as const)(
+    'with %s added previews its body and is refused, not left holding a file its source deleted',
+    (added) =>
+      inBrain(async (brainDir) => {
+        const { rig, upstream, addFile } = await importedRig(brainDir);
+        await grow[added](addFile, rig);
+        upstream[0] = writerV2();
+        const before = { files: rig.folderFiles('writer'), lock: lockedSkills(brainDir) };
+        const runs = rig.runs.length;
+
+        expect(
+          await reimportStudioSkill(rig.store, { scope: 'project', name: 'writer', dryRun: true }),
+        ).toMatchObject({
+          updated: true,
+          localBody: writerV1().body,
+          upstreamBody: writerV2().body,
+        });
+        await expect(
+          reimportStudioSkill(rig.store, { scope: 'project', name: 'writer' }),
+        ).rejects.toMatchObject({ problem: oversized });
+
+        expect(before.files).toContain(`${folder}/references/old.md`);
+        expect(rig.folderFiles('writer')).toEqual(before.files);
+        expect(lockedSkills(brainDir)).toEqual(before.lock);
+        expect(rig.runs.length).toBe(runs);
+      }),
+  );
+
+  test('updates in full once the added file is removed', () =>
+    inBrain(async (brainDir) => {
+      const { rig, upstream, addFile } = await importedRig(brainDir);
+      await grow['a 17 MiB file'](addFile);
+      upstream[0] = writerV2();
+      await expect(
+        reimportStudioSkill(rig.store, { scope: 'project', name: 'writer' }),
+      ).rejects.toMatchObject({ problem: oversized });
+
+      await rig.fs.rm(`/${video}`);
+      await rig.refresh();
+
+      expect(
+        await reimportStudioSkill(rig.store, { scope: 'project', name: 'writer', dryRun: true }),
+      ).toMatchObject({ updated: true, localBody: writerV1().body });
+      expect(
+        await reimportStudioSkill(rig.store, { scope: 'project', name: 'writer' }),
+      ).toMatchObject({ updated: true });
+      expect(rig.folderFiles('writer')).toEqual([
+        `${folder}/SKILL.md`,
+        `${folder}/references/new.md`,
+        `${folder}/references/notes.md`,
+      ]);
+    }));
+
+  test('with a file storage cannot read still shows its body and drops the files its source deleted', () =>
+    inBrain(async (brainDir) => {
+      const { rig, upstream, addFile } = await importedRig(brainDir);
+      await addFile(video, new Uint8Array(8));
+      rig.unreadable.add(video);
+      upstream[0] = writerV2();
+
+      expect(
+        await reimportStudioSkill(rig.store, { scope: 'project', name: 'writer', dryRun: true }),
+      ).toMatchObject({ updated: true, localBody: writerV1().body });
+      expect(
+        await reimportStudioSkill(rig.store, { scope: 'project', name: 'writer' }),
+      ).toMatchObject({ updated: true });
+
+      expect(rig.folderFiles('writer')).toEqual([
+        `${folder}/SKILL.md`,
+        video,
+        `${folder}/references/new.md`,
+        `${folder}/references/notes.md`,
+      ]);
+    }));
+
+  test.each(['past the limits', 'unreadable'])(
+    'answers that nothing changed while its source is unchanged and the copy is %s',
+    (state) =>
+      inBrain(async (brainDir) => {
+        const { rig, addFile } = await importedRig(brainDir);
+        await addFile(video, new Uint8Array(state === 'unreadable' ? 8 : 17 * 1024 * 1024));
+        if (state === 'unreadable') rig.unreadable.add(video);
+
+        for (const dryRun of [true, false])
+          expect(
+            await reimportStudioSkill(rig.store, { scope: 'project', name: 'writer', dryRun }),
+          ).toEqual({ name: 'writer', updated: false, source: 'acme/tools' });
+      }),
+  );
+
+  test('fails its row of a bulk update with the size as the reason', () =>
+    inBrain(async (brainDir) => {
+      const { rig, upstream, addFile } = await importedRig(brainDir);
+      await grow['a 17 MiB file'](addFile);
+      upstream[0] = writerV2();
+
+      expect(
+        await reimportStudioSkillsBulk(rig.store, { scope: 'project', names: ['writer'] }),
+      ).toMatchObject({
+        updated: 0,
+        failed: 1,
+        results: [{ requested: 'writer', status: 'failed', error: oversized.title }],
+      });
+      expect(rig.folderFiles('writer')).toContain(`${folder}/references/old.md`);
+    }));
+
+  test('is refused for a fork only when a file the source also has is too large', () =>
+    inBrain(async (brainDir) => {
+      const { rig, store, fork, folder: forked, upstream } = await forkUpdateRig(brainDir);
+      const write = async (path: string, content: Uint8Array) => {
+        await rig.fs.mkdir(`/${posix.dirname(path)}`, { recursive: true });
+        await rig.fs.writeFile(`/${path}`, content);
+        await rig.refresh();
+      };
+      const large = new Uint8Array(17 * 1024 * 1024);
+      upstream[0] = { ...writerV2(), files: [sourceFile('assets/video.mp4', 'Upstream')] };
+      await write(`${forked}/assets/video.mp4`, large);
+      const runs = rig.runs.length;
+
+      expect(await reimportStudioSkill(store, { ...fork, dryRun: true })).toMatchObject({
+        updated: true,
+        localBody: writerV1().body,
+      });
+      await expect(reimportStudioSkill(store, fork)).rejects.toMatchObject({ problem: oversized });
+      expect(rig.runs.length).toBe(runs);
+
+      await rig.fs.rm(`/${forked}/assets/video.mp4`);
+      await write(`${forked}/assets/mine.mp4`, large);
+      upstream[0] = writerV2();
+      expect(await reimportStudioSkill(store, fork)).toMatchObject({ updated: true });
+      expect(await rig.read(`${forked}/SKILL.md`)).toBe(writerV2().skillMd);
+    }));
+});
 
 test('a dry run of a brain skill update returns both bodies and changes nothing', () =>
   inBrain(async (brainDir) => {

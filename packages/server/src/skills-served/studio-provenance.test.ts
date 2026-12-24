@@ -1,16 +1,16 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { parseSkillDir } from '@inkeep/openknowledge-core/skills-catalog';
 import { Bash, InMemoryFs } from 'just-bash/browser';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { outsideTempDir } from '../../../../test-support/temp-dir.test-helper.ts';
 import type { ExecCallOutcome } from '../bash/exec-call.ts';
 import { getLogger } from '../logger.ts';
 import { createSkillProvenance, skillsLockPath } from '../skill-provenance.ts';
 import { readSkillsLockFile } from '../skills-lock-store.ts';
 import { publicSkillFetchTransports } from '../skills-marketplace/fetch-transports.test-helper.ts';
+import { catalogOfFiles } from './catalog.test-helper.ts';
 import type { ServedSkill, SkillCatalog } from './catalog.ts';
 import { studioSkillProvenanceHost } from './studio-provenance.ts';
 import { importStudioSkill, type StudioSkillStore } from './studio-writes.ts';
@@ -84,26 +84,22 @@ const pdf: ServedSkill = {
 };
 
 const servedCatalog = (
-  readServedSkill: SkillCatalog['readServedSkill'] = async () => undefined,
+  openServedSkill: SkillCatalog['openServedSkill'] = async () => ({ kind: 'missing' }),
 ): SkillCatalog => ({
   listServedSkills: async () => [],
   listServedSkillsWithRevision: async () => ({ skills: [], revision: undefined }),
+  listServedSkillsWithContent: () => Promise.reject(new Error('unexpected content list')),
   revision: async () => undefined,
-  readServedSkill,
+  readServedSkill: async () => undefined,
   readServedSkillFile: async () => undefined,
+  openServedSkill,
 });
 
 const serving = (texts: Readonly<Record<string, string>>) =>
-  servedCatalog(async (path) =>
-    path === folder
-      ? {
-          skill: pdf,
-          files: Object.entries(texts).map(([rel, text]) => ({
-            path: storedDocumentPath(`${folder}/${rel}`),
-            text,
-          })),
-        }
-      : undefined,
+  catalogOfFiles(
+    Object.entries(texts).map(
+      ([rel, text]) => [`${folder}/${rel}`, new TextEncoder().encode(text)] as const,
+    ),
   );
 
 function importStore(
@@ -321,6 +317,72 @@ test('a rename whose stored copy cannot be hashed drops the old local hash, so t
       importedAt: '2026-10-01T00:00:00.000Z',
       autoUpdate: null,
     },
+  });
+});
+
+describe('an imported skill past the serving limits', () => {
+  const past = {
+    '17 MiB': [[`${folder}/assets/video.mp4`, new Uint8Array(17 * 1024 * 1024)]],
+    '513 files': Array.from({ length: 512 }, (_, index) => [
+      `${folder}/references/${index}.md`,
+      new TextEncoder().encode(guide),
+    ]),
+  } as const satisfies Record<string, readonly (readonly [string, Uint8Array])[]>;
+  const manifest = [`${folder}/SKILL.md`, new TextEncoder().encode(skillMd)] as const;
+  const writer = (catalog: SkillCatalog) =>
+    host().forStore({
+      catalog,
+      readStoredHead: () => Promise.reject(new Error('its pages are not read')),
+      importedBy: 'test-writer',
+      authority: async () => undefined,
+    });
+
+  test.each(['17 MiB', '513 files'] as const)(
+    'of %s lists as Modified, because an import that large is refused',
+    async (size) => {
+      writeLock('as-imported');
+      const catalog = catalogOfFiles([manifest, ...past[size]]);
+      const [listed] = await catalog.listServedSkills();
+      if (listed === undefined) throw new Error('the skill is not listed');
+
+      expect(await host().forList(catalog).fields(listed)).toMatchObject({
+        origin: { source: 'acme/tools' },
+        modified: true,
+      });
+    },
+  );
+
+  test('keeps the hash its import recorded when it is renamed', async () => {
+    writeLock('as-imported');
+
+    await writer(catalogOfFiles([manifest, ...past['17 MiB']])).renamed('pdf', 'pdf-forms', folder);
+
+    expect(lockedSkills()).toEqual({
+      'pdf-forms': {
+        source: 'acme/tools',
+        contentHash: 'upstream',
+        localHash: 'as-imported',
+        importedAt: '2026-10-01T00:00:00.000Z',
+      },
+    });
+  });
+
+  test('keeps the hash its import recorded when an update leaves it past the limits', async () => {
+    writeLock('as-imported');
+    const { pdf: entry } = lockedSkills();
+    if (entry === undefined) throw new Error('the import is not recorded');
+
+    await writer(catalogOfFiles([manifest, ...past['17 MiB']])).reimported(
+      'pdf',
+      entry,
+      { contentHash: 'upstream-2', files: [] },
+      folder,
+    );
+
+    expect(lockedSkills().pdf).toMatchObject({
+      contentHash: 'upstream-2',
+      localHash: 'as-imported',
+    });
   });
 });
 

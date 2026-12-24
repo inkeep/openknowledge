@@ -11,13 +11,9 @@ import type {
   SkillProvenance,
   SkillReimportRecord,
 } from '../skill-provenance.ts';
+import { contentHashOf, type SkillContentRead } from '../skill-reimport-plan.ts';
 import type { ServedSkill, SkillCatalog } from './catalog.ts';
-import {
-  bundleHash,
-  servedSkillContentHash,
-  storedSkillBundle,
-  storedSkillContentHash,
-} from './stored-skill-provenance.ts';
+import { bundleHash, servedSkillContent, storedSkillBundle } from './stored-skill-provenance.ts';
 import type { StudioSkillStore } from './studio-writes.ts';
 
 export interface RecordedSkillSource {
@@ -25,11 +21,14 @@ export interface RecordedSkillSource {
   readonly fetchFrom: string;
 }
 
-export interface StoredSkillBundle {
-  readonly skillMd: string;
-  readonly files: readonly string[];
-  readonly contentHash: string;
-}
+export type StoredSkillRead =
+  | {
+      readonly kind: 'read';
+      readonly skillMd: string;
+      readonly files: readonly string[];
+      readonly contentHash: string;
+    }
+  | Exclude<SkillContentRead, { readonly kind: 'read' }>;
 
 export interface StudioSkillProvenance {
   bundleHash(files: readonly { readonly path: string; readonly bytes: Uint8Array }[]): string;
@@ -37,7 +36,7 @@ export interface StudioSkillProvenance {
   imported(record: SkillImportRecord, folder: string): Promise<void>;
   renamed(fromName: string, toName: string, folder: string): Promise<void>;
   recordedSource(name: string, folder: string): Promise<RecordedSkillSource | null>;
-  storedSkill(folder: string): Promise<StoredSkillBundle | undefined>;
+  storedSkill(folder: string): Promise<StoredSkillRead>;
   gitTracked(folder: string): Promise<boolean | undefined>;
   reimported(
     name: string,
@@ -65,19 +64,19 @@ export interface StudioSkillProvenanceHost {
 }
 
 export function studioSkillProvenanceHost(provenance: SkillProvenance): StudioSkillProvenanceHost {
-  const localHashOf = async (
+  const storedContent = async (
     store: StudioSkillReads,
     folder: string,
     operation: 'import' | 'rename' | 'reimport',
-  ) => {
+  ): Promise<SkillContentRead> => {
     try {
-      return await storedSkillContentHash(store, folder);
+      return await storedSkillBundle(store, folder);
     } catch (err) {
       provenance.log.warn(
         { event: 'skill-provenance.local-hash-failed', operation, folder, err },
         'could not hash the stored skill; its import record goes without a local hash',
       );
-      return undefined;
+      return { kind: 'unreadable' };
     }
   };
   const absDir = (folder: string) => resolve(provenance.contentDir, folder);
@@ -86,7 +85,8 @@ export function studioSkillProvenanceHost(provenance: SkillProvenance): StudioSk
       bundleHash,
       importedByHash: async (contentHash) => provenance.importedByHash('project', contentHash),
       imported: async (record, folder) => {
-        const localHash = record.localHash ?? (await localHashOf(store, folder, 'import'));
+        const localHash =
+          record.localHash ?? contentHashOf(await storedContent(store, folder, 'import'));
         const attributed = { ...record, importedBy: store.importedBy };
         await provenance.recordImport(
           'project',
@@ -99,7 +99,7 @@ export function studioSkillProvenanceHost(provenance: SkillProvenance): StudioSk
           'project',
           fromName,
           toName,
-          await localHashOf(store, folder, 'rename'),
+          await storedContent(store, folder, 'rename'),
           await store.authority(),
         ),
       recordedSource: async (name, folder) => {
@@ -110,16 +110,15 @@ export function studioSkillProvenanceHost(provenance: SkillProvenance): StudioSk
       },
       storedSkill: (folder) => storedSkillBundle(store, folder),
       gitTracked: (folder) => provenance.gitTracked(absDir(folder)),
-      reimported: async (name, entry, record, folder) => {
-        const localHash = await localHashOf(store, folder, 'reimport');
-        await provenance.recordReimport(
+      reimported: async (name, entry, record, folder) =>
+        provenance.recordReimport(
           'project',
           name,
           entry,
-          localHash === undefined ? record : { ...record, localHash },
+          record,
+          await storedContent(store, folder, 'reimport'),
           await store.authority(),
-        );
-      },
+        ),
     }),
     forList: (catalog) => {
       const pass = provenance.listPass();
@@ -129,7 +128,7 @@ export function studioSkillProvenanceHost(provenance: SkillProvenance): StudioSk
             scope: 'project',
             name: skill.name,
             absDir: resolve(provenance.contentDir, skill.path),
-            contentHash: () => servedSkillContentHash(catalog, skill.path),
+            content: () => servedSkillContent(catalog, skill),
           });
           return fields.origin === undefined
             ? fields

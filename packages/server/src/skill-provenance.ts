@@ -25,7 +25,13 @@ import { readBrainGit } from './brain-git.ts';
 import type { PinoLogger } from './logger.ts';
 import { openPluginBaselines } from './plugin-skill-baseline.ts';
 import { createSkillLocations, type SkillScope } from './skill-locations.ts';
-import { type RecordedFolderUpdate, withRecordedFolder } from './skill-reimport-plan.ts';
+import {
+  differsFromImport,
+  type RecordedFolderUpdate,
+  type SkillContentRead,
+  withRecordedFolder,
+  withStoredHash,
+} from './skill-reimport-plan.ts';
 import type { SkillsCatalogCache } from './skills-catalog-cache.ts';
 import { mutateSkillsLock, readSkillsLockFile } from './skills-lock-store.ts';
 import type { SkillImportRecordStore, SkillImportRecords } from './storage/providers.ts';
@@ -74,7 +80,6 @@ export interface SkillImportRecord {
 export interface SkillReimportRecord {
   readonly contentHash: string;
   readonly files: readonly string[];
-  readonly localHash?: string;
   readonly ref?: string;
   readonly folder?: RecordedFolderUpdate;
   readonly baselineRef?: string;
@@ -91,7 +96,7 @@ export interface SkillProvenanceListRow {
   readonly scope: SkillScope;
   readonly name: string;
   readonly absDir: string;
-  readonly contentHash: () => Promise<string | undefined>;
+  readonly content: () => Promise<SkillContentRead>;
 }
 
 export interface SkillProvenanceListPass {
@@ -112,7 +117,7 @@ export interface SkillProvenance {
     scope: SkillScope,
     fromName: string,
     toName: string,
-    localHash: string | undefined,
+    stored: SkillContentRead,
     authority?: BrainActionAuthority,
   ): Promise<void>;
   listPass(): SkillProvenanceListPass;
@@ -122,6 +127,7 @@ export interface SkillProvenance {
     name: string,
     entry: SkillLockEntry,
     record: SkillReimportRecord,
+    stored: SkillContentRead,
     authority?: BrainActionAuthority,
   ): Promise<void>;
   gitTracked(absDir: string): Promise<boolean | undefined>;
@@ -325,14 +331,14 @@ export function createSkillProvenance(options: SkillProvenanceOptions): SkillPro
         target.records.change((records) => ({ ...records, [record.name]: entry }), authority),
       );
     },
-    async rekey(scope, fromName, toName, localHash, authority) {
+    async rekey(scope, fromName, toName, stored, authority) {
       const target = recordsOf(scope);
       if (target === undefined) return;
       await lockWrite('rename', scope, toName, target.where, () =>
         target.records.change((records) => {
           const entry = ownLockEntry(records, fromName);
           if (!entry) return records;
-          return { ...withoutRecord(records, fromName), [toName]: { ...entry, localHash } };
+          return { ...withoutRecord(records, fromName), [toName]: withStoredHash(entry, stored) };
         }, authority),
       );
     },
@@ -403,7 +409,7 @@ export function createSkillProvenance(options: SkillProvenanceOptions): SkillPro
         scope,
         name,
         absDir,
-        contentHash,
+        content,
       }: SkillProvenanceListRow): Promise<SkillListProvenance> => {
         const plugin =
           pluginSelfIdentity(name, identity, absDir) ??
@@ -422,26 +428,27 @@ export function createSkillProvenance(options: SkillProvenanceOptions): SkillPro
           lock !== undefined &&
           own?.baselineRef !== undefined &&
           (await resolvableOf(lock)).has(name);
-        const currentHash = async () => {
+        const currentContent = async (): Promise<SkillContentRead> => {
           try {
-            return await contentHash();
+            return await content();
           } catch (err) {
             log.warn(
               { event: 'skill-provenance.content-hash-failed', scope, path: absDir, err },
               'could not hash a listed skill; it lists without Modified',
             );
-            return undefined;
+            return { kind: 'unreadable' };
           }
         };
         const modified = await (async () => {
-          if (entry.localHash !== undefined) {
-            const hash = await currentHash();
-            return hash !== undefined && hash !== entry.localHash;
-          }
+          if (entry.localHash !== undefined)
+            return differsFromImport(entry, await currentContent());
           const upstream = pluginSkillsByName(identity).get(name)?.contentHash;
           if (upstream === undefined) return false;
-          const hash = await currentHash();
-          return hash !== undefined && baselines.isModified(scope, name, hash, upstream);
+          const current = await currentContent();
+          return (
+            current.kind === 'read' &&
+            baselines.isModified(scope, name, current.contentHash, upstream)
+          );
         })();
         return {
           origin: skillOriginFor(entry),
@@ -515,27 +522,28 @@ export function createSkillProvenance(options: SkillProvenanceOptions): SkillPro
         locations.synthPluginLockEntry(name, brainIdentity(), absDir)
       );
     },
-    async recordReimport(scope, name, entry, record, authority) {
+    async recordReimport(scope, name, entry, record, stored, authority) {
       const target = recordsOf(scope);
       if (target === undefined) return;
       await lockWrite('reimport', scope, name, target.where, () =>
         target.records.change((records) => {
-          const {
-            ref: _ref,
-            localHash: _localHash,
-            ...kept
-          } = withRecordedFolder(ownLockEntry(records, name) ?? entry, record.folder);
+          const { ref: _ref, ...kept } = withRecordedFolder(
+            ownLockEntry(records, name) ?? entry,
+            record.folder,
+          );
           return {
             ...records,
-            [name]: {
-              ...kept,
-              contentHash: record.contentHash,
-              files: [...record.files],
-              ...(record.localHash === undefined ? {} : { localHash: record.localHash }),
-              ...(record.ref === undefined ? {} : { ref: record.ref }),
-              ...(record.baselineRef === undefined ? {} : { baselineRef: record.baselineRef }),
-              importedAt: new Date().toISOString(),
-            },
+            [name]: withStoredHash(
+              {
+                ...kept,
+                contentHash: record.contentHash,
+                files: [...record.files],
+                ...(record.ref === undefined ? {} : { ref: record.ref }),
+                ...(record.baselineRef === undefined ? {} : { baselineRef: record.baselineRef }),
+                importedAt: new Date().toISOString(),
+              },
+              stored,
+            ),
           };
         }, authority),
       );

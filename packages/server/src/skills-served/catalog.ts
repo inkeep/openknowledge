@@ -85,6 +85,7 @@ export type ServedSkill = {
   readonly files: readonly ServedSkillFile[];
   readonly size?: SkillCostTiers;
   readonly managedContentHash?: string;
+  readonly pastServingLimits?: true;
 } & (
   | {
       readonly servable: true;
@@ -97,6 +98,10 @@ export type ServedSkill = {
       readonly description?: string;
     }
 );
+
+export function exceedsServingLimits(skill: ServedSkill): boolean {
+  return skill.pastServingLimits === true;
+}
 
 interface ServedSkillFileRead {
   readonly path: string;
@@ -133,7 +138,19 @@ export type SkillContentListing =
     }
   | { readonly kind: 'too-large' };
 
+export type SkillOpening =
+  | {
+      readonly kind: 'opened';
+      readonly pages: ServedSkillBundle['files'];
+      readonly assets: readonly {
+        readonly path: string;
+        readonly read: () => Promise<Uint8Array | undefined>;
+      }[];
+    }
+  | { readonly kind: 'missing' | 'oversized' };
+
 export interface SkillCatalog {
+  openServedSkill(folderPath: string, companions?: ReadonlySet<string>): Promise<SkillOpening>;
   readServedSkillBytes?(path: string): Promise<Uint8Array<ArrayBuffer> | undefined>;
   listServedSkillsWithContent(options: SkillContentListOptions): Promise<SkillContentListing>;
   listServedSkills(filter?: { readonly name: string }): Promise<readonly ServedSkill[]>;
@@ -319,6 +336,9 @@ async function readSkill(
         files,
         ...(size === undefined ? {} : { size }),
         ...(managedContentHash === undefined ? {} : { managedContentHash }),
+        ...(fileCount > SKILL_SERVE_MAX_FILES || totalBytes > SKILL_SERVE_MAX_BYTES
+          ? { pastServingLimits: true as const }
+          : {}),
         ...(servability.servable ? servability : { ...servability, ...statedDescription(skillMd) }),
       },
       host: folder.host,
@@ -554,6 +574,22 @@ export function createSkillCatalog(store: SkillCatalogStore): SkillCatalog {
     }
     return { read: canonicalSkills(read), fs, stats, allAtFingerprint };
   };
+  const readFolder = async (folderPath: string, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
+    const { readerAt, documents, folders } = open();
+    const folder = folders.find((candidate) => candidate.path === folderPath);
+    if (!folder) return undefined;
+    const stated = await headVersions([folder], documents);
+    const fs = readerAt(stated);
+    const stats = stated ?? unstated;
+    const { read, texts: fresh } = await readUnlessUnchanged(fs, folder, documents, stats, signal);
+    return {
+      folder,
+      skill: read.skill,
+      textAt: async (path: DocumentPath) =>
+        fresh?.get(path) ?? (await textOf(fs, path, documents, stats)).text,
+    };
+  };
   const readCompanionBytes = async (
     asset: SkillFolder['assets'][number],
   ): Promise<Uint8Array<ArrayBuffer> | undefined> => {
@@ -715,36 +751,49 @@ export function createSkillCatalog(store: SkillCatalogStore): SkillCatalog {
       return revisionOf(folders, documents, (await headVersions(folders, documents)) ?? unstated);
     },
     async readServedSkill(folderPath, signal) {
-      signal?.throwIfAborted();
-      const { readerAt, documents, folders } = open();
-      const folder = folders.find((candidate) => candidate.path === folderPath);
-      if (!folder) return undefined;
-      const stated = await headVersions([folder], documents);
-      const fs = readerAt(stated);
-      const stats = stated ?? unstated;
-      const { read, texts: fresh } = await readUnlessUnchanged(
-        fs,
-        folder,
-        documents,
-        stats,
-        signal,
-      );
+      const found = await readFolder(folderPath, signal);
+      if (!found) return undefined;
+      const { folder, skill, textAt } = found;
       const files: { path: DocumentPath; text: string }[] = [];
       for (const path of folder.files) {
         signal?.throwIfAborted();
-        files.push({
-          path,
-          text: fresh?.get(path) ?? (await textOf(fs, path, documents, stats)).text,
-        });
+        files.push({ path, text: await textAt(path) });
       }
       return {
-        skill: read.skill,
+        skill,
         files,
         ...(folder.assets.length === 0
           ? {}
-          : {
-              assets: read.skill.files.filter((file) => file.kind === 'asset'),
-            }),
+          : { assets: skill.files.filter((file) => file.kind === 'asset') }),
+      };
+    },
+    async openServedSkill(folderPath, companions) {
+      const found = await readFolder(folderPath);
+      if (!found) return { kind: 'missing' };
+      const { folder, textAt } = found;
+      const wanted = (path: string) =>
+        companions === undefined ||
+        path === `${folder.path}/SKILL.md` ||
+        companions.has(path.slice(folder.path.length + 1));
+      const paths = folder.files.filter(wanted);
+      const assets = folder.assets.filter((asset) => wanted(asset.path));
+      let bytes = assets.reduce((total, asset) => total + asset.byteLength, 0);
+      if (paths.length + assets.length > SKILL_SERVE_MAX_FILES || bytes > SKILL_SERVE_MAX_BYTES)
+        return { kind: 'oversized' };
+      const pages: { path: DocumentPath; text: string }[] = [];
+      for (const path of paths) {
+        const text = await textAt(path);
+        bytes += Buffer.byteLength(text, 'utf8');
+        if (bytes > SKILL_SERVE_MAX_BYTES) return { kind: 'oversized' };
+        pages.push({ path, text });
+      }
+      return {
+        kind: 'opened',
+        pages,
+        assets: assets.map((asset) => ({
+          path: asset.path,
+          read: () => readCompanionBytes(asset),
+        })),
       };
     },
     async readServedSkillFile(requested) {

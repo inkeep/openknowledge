@@ -306,7 +306,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
             scope: 'global',
             name: row.name,
             absDir,
-            contentHash: async () => row.contentHash,
+            content: async () => ({ kind: 'read', contentHash: row.contentHash }),
           });
       const entry: StudioSkillEntry = {
         name: row.name,
@@ -1154,7 +1154,14 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
               }));
             if (renamed.preferred) {
               try {
-                await provenance.rekey('global', input.name, input.toName, renamed.localHash);
+                await provenance.rekey(
+                  'global',
+                  input.name,
+                  input.toName,
+                  renamed.localHash === undefined
+                    ? { kind: 'unreadable' }
+                    : { kind: 'read', contentHash: renamed.localHash },
+                );
               } catch (error) {
                 failures.push({ code: 'skill_import_record_not_moved', error });
               }
@@ -1446,13 +1453,18 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
             if (!target.preferred || recordCurrent)
               return { ...(await skillNamed(name, host)), updated, source: entry.source };
             try {
-              await provenance.recordReimport('global', name, entry, {
-                contentHash: upstream.contentHash,
-                files: upstream.files.map((file) => file.path),
-                ...(ref === undefined ? {} : { ref }),
-                ...(upstream.folder === undefined ? {} : { folder: upstream.folder }),
-                localHash,
-              });
+              await provenance.recordReimport(
+                'global',
+                name,
+                entry,
+                {
+                  contentHash: upstream.contentHash,
+                  files: upstream.files.map((file) => file.path),
+                  ...(ref === undefined ? {} : { ref }),
+                  ...(upstream.folder === undefined ? {} : { folder: upstream.folder }),
+                },
+                { kind: 'read', contentHash: localHash },
+              );
             } catch (error) {
               return {
                 ...(await skillNamed(name, host)),

@@ -4,7 +4,7 @@ export const BRAIN_ROOT = '/brain';
 export const PREVIOUS_PROJECT_ROOT = '/project';
 
 const MOUNTED_PREFIX = `${BRAIN_ROOT}/`;
-const MAX_MOUNTED_PATH_LENGTH = 4096;
+export const MAX_MOUNTED_PATH_LENGTH = 4096;
 const MOUNTED_PATH_LIMIT = `to at most ${MAX_MOUNTED_PATH_LENGTH} characters after ${MOUNTED_PREFIX}.`;
 
 export const CWD_TOO_LONG = `Keep \`cwd\` ${MOUNTED_PATH_LIMIT}`;

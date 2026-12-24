@@ -963,6 +963,28 @@ describe('CrdtFileSystem over assets', () => {
     ]);
   });
 
+  test('reading one binary file after another lets a stop arrive and then reads no more', async () => {
+    const paths = Array.from({ length: 2_000 }, (_, index) => `img/${index}.png`);
+    const store = memoryStore({}, [], {
+      assets: Object.fromEntries(paths.map((path) => [path, { byteLength: 3 }])),
+    });
+    const stop = new AbortController();
+    const fs = new CrdtFileSystem({ ...store, signal: stop.signal });
+    await fs.readdir('/');
+    setImmediate(() => stop.abort());
+
+    const failures: unknown[] = [];
+    for (const path of paths) {
+      failures.push(await fs.readFile(`/${path}`).catch((error: unknown) => error));
+      if (store.refusals.entries().length > 0) break;
+    }
+
+    expect(failures[0]).toMatchObject({ code: 'EACCES' });
+    expect(failures.at(-1)).toMatchObject({ code: 'EDQUOT' });
+    expect(failures.length).toBeLessThan(paths.length / 10);
+    expect(fs.assetReads()).toHaveLength(failures.length - 1);
+  });
+
   test.each([
     ['whose store read fails', { failingAssetReads: ['bad.csv'] }, true],
     ['on a host with no asset reader', {}, false],
@@ -1280,6 +1302,292 @@ describe('CrdtFileSystem write errors follow POSIX', () => {
     ]);
   });
 
+  test('mkdir -p makes folders below the root under names the app reserves only at the root', async () => {
+    const { result, changes } = await run('mkdir -p new/__system__/__skill__/__file__');
+
+    expect(result.exitCode).toBe(0);
+    expect(changes.catalog.createdFolders).toEqual([
+      'new',
+      'new/__system__',
+      'new/__system__/__skill__',
+      'new/__system__/__skill__/__file__',
+    ]);
+  });
+
+  test('mkdir -p makes a folder at the longest path the brain can name and refuses a longer one', async () => {
+    const longest = `dd/${'d/'.repeat(2_046)}d`;
+    expect(longest).toHaveLength(4_096);
+    const store = memoryStore({ 'a.md': 'a\n' });
+    const fs = new CrdtFileSystem(store);
+
+    await fs.mkdir(`/${longest}`, { recursive: true });
+    expect(fs.stagedChanges().catalog.createdFolders.at(-1)).toBe(longest);
+
+    const longer = `e${longest}`;
+    await expect(fs.mkdir(`/${longer}`, { recursive: true })).rejects.toMatchObject({
+      code: 'EINVAL',
+    });
+    expect(store.refusals.entries()).toEqual([
+      {
+        code: 'invalid-name',
+        op: 'mkdir',
+        path: longer,
+        retryable: false,
+        detail: 'Shorten the path to 4096 characters or fewer.',
+      },
+    ]);
+  });
+
+  test('mkdir -p on a folder already stored past the length limit changes nothing and is not refused', async () => {
+    const stored = `${'d/'.repeat(2_100)}d`;
+    const store = memoryStore({}, [stored]);
+    const fs = new CrdtFileSystem(store);
+
+    await fs.mkdir(`/${stored}`, { recursive: true });
+
+    expect(fs.stagedChanges().wrote).toEqual([]);
+    expect(store.refusals.entries()).toEqual([]);
+  });
+
+  test('mkdir makes nothing once the command has been stopped', async () => {
+    const store = memoryStore({ 'a.md': 'a\n' });
+    const fs = new CrdtFileSystem({ ...store, signal: AbortSignal.abort() });
+
+    await expect(fs.mkdir('/new/deep', { recursive: true })).rejects.toMatchObject({
+      code: 'EDQUOT',
+    });
+
+    expect(store.refusals.entries()).toMatchObject([{ code: 'exec-budget-exceeded' }]);
+    expect(fs.stagedChanges().wrote).toEqual([]);
+  });
+
+  const transfers = [
+    {
+      label: 'cp -r',
+      op: 'cp',
+      transfer: (fs: CrdtFileSystem, from: string, to: string) =>
+        fs.cp(from, to, { recursive: true }),
+    },
+    {
+      label: 'mv',
+      op: 'rename',
+      transfer: (fs: CrdtFileSystem, from: string, to: string) => fs.mv(from, to),
+    },
+  ];
+
+  test.each(transfers)(
+    '$label makes a folder at the longest path the brain can name and refuses a longer one',
+    async ({ op, transfer }) => {
+      const below = `${'d/'.repeat(2_040)}d`;
+      const target = 't'.repeat(14);
+      expect(`${target}/${below}`).toHaveLength(4_096);
+      const store = memoryStore({ 'a.md': 'a\n' }, [`from/${below}`]);
+
+      const fits = new CrdtFileSystem(store);
+      await transfer(fits, '/from', `/${target}`);
+      expect(await fits.exists(`/${target}/${below}`)).toBe(true);
+      expect(store.refusals.entries()).toEqual([]);
+
+      const past = new CrdtFileSystem(store);
+      await expect(transfer(past, '/from', `/${target}t`)).rejects.toMatchObject({
+        code: 'EINVAL',
+      });
+      expect(store.refusals.entries()).toEqual([
+        {
+          code: 'invalid-name',
+          op,
+          path: `${target}t/${below}`,
+          retryable: false,
+          detail: 'Shorten the path to 4096 characters or fewer.',
+        },
+      ]);
+    },
+  );
+
+  test.each(transfers)(
+    '$label refuses a folder whose own new path is too long',
+    async ({ op, transfer }) => {
+      const parent = `${'d/'.repeat(2_045)}dd`;
+      expect(parent).toHaveLength(4_092);
+      const store = memoryStore({}, [parent, 'from']);
+
+      await transfer(new CrdtFileSystem(store), '/from', `/${parent}/abc`);
+      expect(store.refusals.entries()).toEqual([]);
+
+      await expect(
+        transfer(new CrdtFileSystem(store), '/from', `/${parent}/abcd`),
+      ).rejects.toMatchObject({ code: 'EINVAL' });
+      expect(store.refusals.entries()).toMatchObject([
+        { code: 'invalid-name', op, path: `${parent}/abcd` },
+      ]);
+    },
+  );
+
+  test.each(transfers)(
+    '$label of a deep folder tree lets a stop arrive and then goes no further',
+    async ({ label, transfer }) => {
+      const depth = 1_500;
+      const store = memoryStore({}, [`from/${'d/'.repeat(depth - 1)}d`]);
+      const stop = new AbortController();
+      const fs = new CrdtFileSystem({ ...store, signal: stop.signal });
+      await fs.readdir('/');
+      setImmediate(() => stop.abort());
+
+      await expect(transfer(fs, '/from', '/to')).rejects.toMatchObject({ code: 'EDQUOT' });
+
+      expect(store.refusals.entries()).toMatchObject([{ code: 'exec-budget-exceeded' }]);
+      const made = fs.stagedChanges().wrote.length;
+      if (label === 'mv') expect(made).toBe(0);
+      else expect(made).toBeLessThan(depth / 2);
+    },
+  );
+
+  test.each(transfers)(
+    'two folders sent to one free name at once by $label keep the pages of both',
+    async ({ label, transfer }) => {
+      const store = memoryStore({ 'a/one.md': '1\n', 'b/two.md': '2\n' });
+      const fs = new CrdtFileSystem(store);
+      await fs.readdir('/');
+
+      const results = await Promise.allSettled([
+        transfer(fs, '/a', '/c'),
+        transfer(fs, '/b', '/c'),
+      ]);
+
+      const kept = fs.getAllPaths().filter((path) => path.endsWith('.md'));
+      expect(kept).toContain('/c/one.md');
+      if (label === 'cp -r') {
+        expect(results.every((result) => result.status === 'fulfilled')).toBe(true);
+        expect(kept).toContain('/c/two.md');
+      } else {
+        expect(kept.some((path) => path.endsWith('/two.md'))).toBe(true);
+      }
+      expect(fs.stagedChanges().catalog.deletedDocs).toEqual([]);
+    },
+  );
+
+  test('two parallel moves of one folder keep it at only one path', async () => {
+    const store = memoryStore({ 'a/one.md': '1\n' });
+    const fs = new CrdtFileSystem(store);
+    await fs.readdir('/');
+
+    const results = await Promise.allSettled([fs.mv('/a', '/b'), fs.mv('/a', '/c')]);
+
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
+    const kept = fs.getAllPaths().filter((path) => path.endsWith('/one.md'));
+    expect(kept).toHaveLength(1);
+    expect(['/b/one.md', '/c/one.md']).toContain(kept[0]);
+  });
+
+  test('cp -r refuses instead of succeeding when another command replaces its empty destination', async () => {
+    const store = memoryStore({ 'a/one.md': '1\n', 'b/two.md': '2\n' });
+    let replaced = false;
+    const triggerReplace = async (path: string) => {
+      if (path === 'a/one.md' && !replaced) {
+        replaced = true;
+        await fs.mv('/b', '/c');
+      }
+    };
+    const fs = new CrdtFileSystem({
+      ...store,
+      corpus: {
+        ...store.corpus,
+        readMirroredHead: async (path) => {
+          await triggerReplace(path);
+          return store.corpus.readMirroredHead(path);
+        },
+      },
+      ledger: {
+        ...store.ledger,
+        readStoredHead: async (path) => {
+          await triggerReplace(path);
+          return store.ledger.readStoredHead(path);
+        },
+      },
+    });
+    await fs.readdir('/');
+
+    await expect(fs.cp('/a', '/c', { recursive: true })).rejects.toMatchObject({ code: 'ENOENT' });
+
+    expect(replaced).toBe(true);
+    expect(fs.getAllPaths()).toContain('/c/two.md');
+    expect(fs.getAllPaths()).not.toContain('/c/one.md');
+  });
+
+  test('cp -r refuses instead of writing into a destination folder moved to a credentials path', async () => {
+    const store = memoryStore({ 'src/gh/hosts.yml': 'token: value\n' });
+    let moved = false;
+    const triggerMove = async (path: string) => {
+      if (path === 'src/gh/hosts.yml' && !moved) {
+        moved = true;
+        await fs.mv('/work', '/.config');
+      }
+    };
+    const fs = new CrdtFileSystem({
+      ...store,
+      corpus: {
+        ...store.corpus,
+        readMirroredHead: async (path) => {
+          await triggerMove(path);
+          return store.corpus.readMirroredHead(path);
+        },
+      },
+      ledger: {
+        ...store.ledger,
+        readStoredHead: async (path) => {
+          await triggerMove(path);
+          return store.ledger.readStoredHead(path);
+        },
+      },
+    });
+    await fs.readdir('/');
+
+    await expect(fs.cp('/src', '/work', { recursive: true })).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+
+    expect(moved).toBe(true);
+    expect(fs.getAllPaths()).not.toContain('/.config/gh/hosts.yml');
+  });
+
+  test('mv rechecks when another command adds a credentials file inside an already-checked subfolder', async () => {
+    const folders = ['src/gh', ...Array.from({ length: 40 }, (_, index) => `src/z${index}`)];
+    const store = memoryStore({}, folders);
+    const fs = new CrdtFileSystem(store);
+    await fs.readdir('/');
+
+    const moving = fs.mv('/src', '/.config');
+    await fs.writeFile('/src/gh/hosts.yml', 'token: value\n');
+
+    await expect(moving).rejects.toMatchObject({ code: 'EACCES' });
+
+    expect(store.refusals.entries()).toMatchObject([{ code: 'secret-path' }]);
+    expect(fs.getAllPaths()).not.toContain('/.config/gh/hosts.yml');
+  });
+
+  test('cp -r of a wide folder of binary files lets a stop arrive and goes no further', async () => {
+    const count = 1_500;
+    const assets = Object.fromEntries(
+      Array.from({ length: count }, (_, index) => [`from/${index}.png`, { byteLength: 3 }]),
+    );
+    const stop = new AbortController();
+    const store = memoryStore({}, ['from'], { assets });
+    const fs = new CrdtFileSystem({ ...store, signal: stop.signal });
+    await fs.readdir('/');
+    setImmediate(() => stop.abort());
+
+    await expect(fs.cp('/from', '/to', { recursive: true })).rejects.toMatchObject({
+      code: 'EDQUOT',
+    });
+
+    expect(store.refusals.entries()).toMatchObject([{ code: 'exec-budget-exceeded' }]);
+    const copied = fs
+      .getAllPaths()
+      .filter((path) => path.startsWith('/to/') && path.endsWith('.png'));
+    expect(copied.length).toBeLessThan(count / 2);
+  });
+
   test('rm -f on a missing path succeeds and stages nothing', async () => {
     const { result, changes } = await run('rm -f missing.md');
 
@@ -1578,16 +1886,24 @@ describe('CrdtFileSystem refuses writes it cannot honor', () => {
     ['mkdir -p docs/.openknowledge/templates', 'mkdir', 'docs/.openknowledge/templates'],
     ['echo x > __system__', 'open', '__system__'],
     ['mkdir -p .git/hooks', 'mkdir', '.git/hooks'],
+    ['mkdir -p new/deep/.git/hooks', 'mkdir', 'new/deep/.git/hooks'],
+    ['mkdir -p __skill__/global/pdf', 'mkdir', '__skill__/global/pdf'],
+    ['mkdir -p __file__/new', 'mkdir', '__file__/new'],
     ['cp a.md .openknowledge', 'cp', '.openknowledge'],
     ['mv a.md .git', 'rename', '.git'],
     ['mv docs .openknowledge', 'rename', '.openknowledge'],
     ['mv docs __file__', 'rename', '__file__'],
+    ['cp -r tree __skill__', 'cp', '__skill__/deep'],
+    ['mv tree __skill__', 'rename', '__skill__'],
     ['echo x > .ok/state.md', 'open', '.ok/state.md'],
     ['echo x > docs/.ok/templates/t.md', 'open', 'docs/.ok/templates/t.md'],
     ['mv docs .ok', 'rename', '.ok'],
     ["sed -n 'w .openknowledge/config.yml' a.md", 'open', '.openknowledge/config.yml'],
   ])('%s is refused as a reserved path', async (command, op, path) => {
-    const { refusals, changes } = await run({ 'a.md': 'a\n', 'docs/b.md': 'b\n' }, command);
+    const { refusals, changes } = await run(
+      { 'a.md': 'a\n', 'docs/b.md': 'b\n' },
+      `mkdir -p tree/deep && ${command}`,
+    );
 
     expect(refusals).toEqual([refusal('reserved-path', op, path)]);
     expect(changes.documents).toEqual([]);
@@ -1600,6 +1916,7 @@ describe('CrdtFileSystem refuses writes it cannot honor', () => {
     ['echo k > certs/server.key', 'open', 'certs/server.key'],
     ['echo x > infra/.config/gh/hosts.yml', 'open', 'infra/.config/gh/hosts.yml'],
     ['mkdir -p home/.ssh', 'mkdir', 'home/.ssh'],
+    ['mkdir -p new/deep/.ssh/keys', 'mkdir', 'new/deep/.ssh/keys'],
     ['cp a.md .env.md', 'cp', '.env.md'],
     ['mv a.md .env.md', 'rename', '.env.md'],
     ['mv docs .aws', 'rename', '.aws'],
@@ -1609,6 +1926,17 @@ describe('CrdtFileSystem refuses writes it cannot honor', () => {
 
     expect(refusals).toEqual([refusal('secret-path', op, path)]);
     expect(changes.documents).toEqual([]);
+  });
+
+  test.each([
+    ['cp -r stored/kept copy', 'cp', 'copy/one/two/.ssh'],
+    ['mv stored/kept copy', 'rename', 'copy'],
+  ])('%s is refused for a credentials folder deep inside the source', async (command, op, path) => {
+    const store = memoryStore({ 'a.md': 'a\n' }, ['stored/kept/one/two/.ssh/keys']);
+
+    await mountAtWorkspace(new CrdtFileSystem(store)).exec(command);
+
+    expect(store.refusals.entries()).toEqual([refusal('secret-path', op, path)]);
   });
 
   test('a stored .key file moves to another .key name but never onto another credentials name', async () => {

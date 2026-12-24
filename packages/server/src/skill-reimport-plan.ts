@@ -13,12 +13,35 @@ export function withRecordedFolder(
   return folder.kind === 'set' ? { ...rest, subpath: folder.subpath } : rest;
 }
 
+export type SkillContentRead =
+  | { readonly kind: 'read'; readonly contentHash: string }
+  | { readonly kind: 'oversized' }
+  | { readonly kind: 'unreadable' };
+
+export function contentHashOf(stored: SkillContentRead): string | undefined {
+  return stored.kind === 'read' ? stored.contentHash : undefined;
+}
+
+export function withStoredHash(entry: SkillLockEntry, stored: SkillContentRead): SkillLockEntry {
+  if (stored.kind === 'oversized') return entry;
+  const { localHash: _replaced, ...rest } = entry;
+  return stored.kind === 'read' ? { ...rest, localHash: stored.contentHash } : rest;
+}
+
+export function differsFromImport(
+  entry: Pick<SkillLockEntry, 'localHash'>,
+  stored: SkillContentRead,
+): boolean {
+  if (entry.localHash === undefined || stored.kind === 'unreadable') return false;
+  return stored.kind === 'oversized' || stored.contentHash !== entry.localHash;
+}
+
 export function priorUpstreamFiles(
   entry: Pick<SkillLockEntry, 'files' | 'localHash'>,
-  local: { contentHash: string; files: readonly string[] } | null,
+  local: { contentHash?: string; files: readonly string[] },
 ): readonly string[] | undefined {
   if (entry.files !== undefined) return entry.files;
-  return entry.localHash !== undefined && local?.contentHash === entry.localHash
+  return entry.localHash !== undefined && local.contentHash === entry.localHash
     ? [...new Set(local.files)]
     : undefined;
 }
@@ -27,10 +50,10 @@ export function planReimportDiff(input: {
   upstreamHash: string;
   upstreamFiles: readonly string[];
   entry: Pick<SkillLockEntry, 'contentHash' | 'files' | 'localHash'>;
-  local: { contentHash: string; files: readonly string[] } | null;
+  local: { contentHash?: string; files: readonly string[] };
 }): { upToDate: boolean; removedUpstream: string[] } {
   const upstreamPaths = new Set(input.upstreamFiles);
-  const localPaths = new Set(input.local?.files ?? []);
+  const localPaths = new Set(input.local.files);
   const priorUpstreamPaths = priorUpstreamFiles(input.entry, input.local) ?? [];
   const removedUpstream = priorUpstreamPaths
     .filter((path) => !upstreamPaths.has(path))

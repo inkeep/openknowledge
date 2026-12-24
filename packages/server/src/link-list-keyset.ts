@@ -15,6 +15,8 @@ export type NameRows<Row> = (
   count: number,
 ) => readonly Row[];
 
+const LARGEST_SCAN_READ = 1_024;
+
 const utf8 = new TextEncoder();
 
 export function compareNameBytes(a: string, b: string): number {
@@ -40,8 +42,9 @@ export function keysetRows<Row>(
   let from =
     seek?.prefix ?? (position !== undefined && 'after' in position ? position.after : undefined);
   let inclusive = seeking;
+  let count = wanted;
   for (;;) {
-    const rows = read(from, inclusive, wanted);
+    const rows = read(from, inclusive, count);
     for (const row of rows) {
       const name = nameOf(row);
       if (seek !== undefined && seeking) {
@@ -54,12 +57,13 @@ export function keysetRows<Row>(
       if (found.length === wanted) return found;
     }
     const last = rows.at(-1);
-    if (rows.length < wanted || last === undefined) {
+    if (rows.length < count || last === undefined) {
       if (seeking) throw new LinkListChangedError();
       return found;
     }
     from = nameOf(last);
     inclusive = false;
+    count = Math.max(wanted, Math.min(count * 2, LARGEST_SCAN_READ));
   }
 }
 

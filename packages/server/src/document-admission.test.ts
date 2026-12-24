@@ -122,6 +122,44 @@ async function inspectExclusively(
   );
 }
 
+test('the keys for several folders cover the pages in and under them, and no page that only shares a prefix', () => {
+  const pages = [
+    'notes/a.md',
+    'notes/deep/b.md',
+    'notes-old/c.md',
+    'notes.md',
+    'plans/2026/d.md',
+    'plans/e.md',
+  ].map(storedDocumentPath);
+  const docId = (path: string) => parseDocId(`doc-${path}`);
+  const list = vi.fn(() => pages);
+  const admission = new DocumentAdmission({
+    registry: {
+      idForPath: docId,
+      pathForId: () => undefined,
+      list,
+      currentEpochForPath: () => undefined,
+    },
+  });
+  const pageKeys = (path: string) => admission.keysForDocument(docId(path), path);
+
+  expect(new Set(admission.keysForSubtrees(['notes', 'notes/deep', 'plans/2026', 'gone']))).toEqual(
+    new Set([
+      'ns:notes',
+      'ns:notes/deep',
+      'ns:plans/2026',
+      'ns:gone',
+      ...pageKeys('notes/a.md'),
+      ...pageKeys('notes/deep/b.md'),
+      ...pageKeys('plans/2026/d.md'),
+    ]),
+  );
+  list.mockClear();
+  expect(admission.keysForSubtrees([])).toEqual([]);
+  expect(list).not.toHaveBeenCalled();
+  admission.destroy();
+});
+
 describe('document admission', () => {
   test('an owned unload closes agent sessions and connections before retiring the exact resident', async () => {
     const { admission, document } = createHarness();

@@ -505,7 +505,7 @@ export interface BrainCommandInput {
   readonly recalledTexts?: RecalledTexts;
   readonly store: Omit<
     CrdtFileSystemDeps,
-    'refusals' | 'connection' | 'readBudget' | 'base' | 'expectedHeads' | 'searchClock'
+    'refusals' | 'connection' | 'readBudget' | 'base' | 'expectedHeads' | 'searchClock' | 'signal'
   >;
   readonly command: string;
   readonly stdin?: string;
@@ -750,6 +750,7 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
     readBudget,
     expectedHeads,
     searchClock,
+    signal: stop.signal,
     ...(input.refuseUnreadableFrontmatter ? { guardsFrontmatter: true } : {}),
   });
   const bash = await createBrainBash(new RefusingBaseFileSystem(refusals), project, {
