@@ -1,6 +1,6 @@
 diff --git a/dist/hocuspocus-server.cjs b/dist/hocuspocus-server.cjs
-index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf4390b58e90e 100644
---- a/dist/hocuspocus-server.cjs	
+index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aace1e75625 100644
+--- a/dist/hocuspocus-server.cjs
 +++ b/dist/hocuspocus-server.cjs
 @@ -229,16 +229,38 @@ var MessageReceiver = class {
  					source: "connection",
@@ -81,7 +81,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  		this.callbacks = { onClose: [(document, payload) => {}] };
  		this.socketId = node_crypto.default.randomUUID();
  		this.lastMessageReceivedAt = Date.now();
-@@ -859,9 +898,59 @@ var ClientConnection = class {
+@@ -859,9 +898,61 @@ var ClientConnection = class {
  		};
  		this.setUpNewConnection = async (rawKey, documentName, sessionId) => {
  			const hookPayload = this.hookPayloads[rawKey];
@@ -93,7 +93,8 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
 +			if (resident !== void 0) provider.configuration.bindDocument?.({
 +				document: resident,
 +				documentName,
-+				transport: "socket"
++				transport: "socket",
++				context: hookPayload.context
 +			});
 +			let load = this.pendingLoads.get(documentName);
 +			if (load && (load.status === "cleaning" || (load.waiters.size === 0 && (load.status === "loading" || !this.documentProvider.documents.get(documentName)?.getConnectionsCount())))) throw { reason: "temporarily-unavailable" };
@@ -134,7 +135,8 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
 +			provider.configuration.bindDocument?.({
 +				document,
 +				documentName,
-+				transport: "socket"
++				transport: "socket",
++				context: hookPayload.context
 +			});
  			const connection = this.createConnection(this.websocket, document, hookPayload, sessionId, hookPayload.providerVersion);
  			connection.onClose((document, event) => {
@@ -142,7 +144,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  				delete this.hookPayloads[rawKey];
  				delete this.documentConnections[rawKey];
  				delete this.incomingMessageQueue[rawKey];
-@@ -877,6 +966,7 @@ var ClientConnection = class {
+@@ -877,6 +968,7 @@ var ClientConnection = class {
  						connection,
  						documentName
  					}, (contextAdditions) => {
@@ -150,7 +152,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  						hookPayload.context = {
  							...hookPayload.context,
  							...contextAdditions
-@@ -912,6 +1002,8 @@ var ClientConnection = class {
+@@ -912,6 +1004,8 @@ var ClientConnection = class {
  			});
  		};
  		this.handleQueueingMessage = async (data, rawKey, documentName) => {
@@ -159,7 +161,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  			try {
  				const tmpMsg = new IncomingMessage(data);
  				lib0_decoding.readVarString(tmpMsg.decoder);
-@@ -938,33 +1030,41 @@ var ClientConnection = class {
+@@ -938,33 +1032,41 @@ var ClientConnection = class {
  				const sessionId = sepIdx === -1 ? null : rawKey.substring(sepIdx + 1);
  				const responseAddress = rawKey;
  				try {
@@ -202,7 +204,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  					const error = err || _hocuspocus_common.Forbidden;
  					const message = new OutgoingMessage(responseAddress).writePermissionDenied(error.reason ?? "permission-denied");
  					this.websocket.send(message.toUint8Array());
-@@ -972,6 +1072,9 @@ var ClientConnection = class {
+@@ -972,6 +1074,9 @@ var ClientConnection = class {
  					delete this.hookPayloads[rawKey];
  					delete this.incomingMessageQueue[rawKey];
  					delete this.incomingMessageQueueBytes[rawKey];
@@ -212,7 +214,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  				}
  			} catch (error) {
  				console.error(error);
-@@ -986,15 +1089,26 @@ var ClientConnection = class {
+@@ -986,15 +1091,26 @@ var ClientConnection = class {
  				const rawKey = lib0_decoding.readVarString(tmpMsg.decoder);
  				const sepIdx = rawKey.indexOf("\0");
  				const documentName = sepIdx === -1 ? rawKey : rawKey.substring(0, sepIdx);
@@ -243,7 +245,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  						return;
  					}
  					this.incomingMessageQueue[rawKey] = [];
-@@ -1013,6 +1127,8 @@ var ClientConnection = class {
+@@ -1013,6 +1129,8 @@ var ClientConnection = class {
  						providerVersion: null
  					};
  				}
@@ -252,7 +254,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  				this.handleQueueingMessage(data, rawKey, documentName);
  			} catch (closeError) {
  				console.error(closeError);
-@@ -1030,6 +1146,7 @@ var ClientConnection = class {
+@@ -1030,6 +1148,7 @@ var ClientConnection = class {
  	* when the WebSocket connection closes.
  	*/
  	handleClose(event) {
@@ -260,7 +262,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  		this.close(event);
  		clearInterval(this.pingInterval);
  	}
-@@ -1039,7 +1156,10 @@ var ClientConnection = class {
+@@ -1039,7 +1158,10 @@ var ClientConnection = class {
  			delete this.incomingMessageQueue[rawKey];
  			delete this.incomingMessageQueueBytes[rawKey];
  		}
@@ -272,7 +274,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  		this.documentConnectionsEstablished.clear();
  	}
  	/**
-@@ -1268,9 +1388,69 @@ const defaultConfiguration = {
+@@ -1268,9 +1390,69 @@ const defaultConfiguration = {
  	maxUnauthenticatedQueueSize: 5 * 1024 * 1024,
  	maxUnauthenticatedQueueMessages: 1e3,
  	maxPendingDocuments: 100,
@@ -342,7 +344,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  var Hocuspocus = class {
  	constructor(configuration) {
  		this.configuration = {
-@@ -1509,8 +1689,14 @@ var Hocuspocus = class {
+@@ -1509,8 +1691,14 @@ var Hocuspocus = class {
  				else if (loadedDocument instanceof Uint8Array) (0, yjs.applyUpdate)(document, loadedDocument);
  			});
  		} catch (e) {
@@ -359,7 +361,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  			throw e;
  		}
  		document.isLoading = false;
-@@ -1518,7 +1704,19 @@ var Hocuspocus = class {
+@@ -1518,7 +1706,19 @@ var Hocuspocus = class {
  			document.lastChangeTime = Date.now();
  			this.handleDocumentUpdate(document, origin, update);
  		});
@@ -380,7 +382,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  		document.beforeBroadcastStateless((document, stateless) => {
  			const hookPayload = {
  				document,
-@@ -1590,7 +1788,10 @@ var Hocuspocus = class {
+@@ -1590,7 +1790,10 @@ var Hocuspocus = class {
  		const { extensions } = this.configuration;
  		let chain = Promise.resolve();
  		extensions.filter((extension) => typeof extension[name] === "function").forEach((extension) => {
@@ -392,7 +394,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  				if (error?.message) console.error(`[${name}]`, error.message);
  				throw error;
  			});
-@@ -1602,6 +1803,7 @@ var Hocuspocus = class {
+@@ -1602,6 +1805,7 @@ var Hocuspocus = class {
  		return (this.debouncer.isDebounced(`onStoreDocument-${document.name}`) || this.debouncer.isCurrentlyExecuting(`onStoreDocument-${document.name}`) || document.saveMutex.isLocked()) === false && document.getConnectionsCount() === 0;
  	}
  	async unloadDocument(document) {
@@ -400,7 +402,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  		const documentName = document.name;
  		if (!this.shouldUnloadDocument(document)) return;
  		if (!this.documents.has(documentName)) return;
-@@ -1630,10 +1832,20 @@ var Hocuspocus = class {
+@@ -1630,10 +1834,20 @@ var Hocuspocus = class {
  		this.unloadingDocuments.delete(documentName);
  	}
  	async openDirectConnection(documentName, context) {
@@ -423,7 +425,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  	}
  };
  
-@@ -5833,6 +6045,7 @@ exports.MessageReceiver = MessageReceiver;
+@@ -5833,6 +6047,7 @@ exports.MessageReceiver = MessageReceiver;
  exports.MessageType = MessageType;
  exports.OutgoingMessage = OutgoingMessage;
  exports.Server = Server;
@@ -432,8 +434,8 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..c3a52459a9bd43e3e52124b5bc0cf439
  exports.defaultServerConfiguration = defaultServerConfiguration;
  exports.isTransactionOrigin = isTransactionOrigin;
 diff --git a/dist/hocuspocus-server.esm.js b/dist/hocuspocus-server.esm.js
-index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291acf8e3ae 100644
---- a/dist/hocuspocus-server.esm.js	
+index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e37861aec2 100644
+--- a/dist/hocuspocus-server.esm.js
 +++ b/dist/hocuspocus-server.esm.js
 @@ -199,16 +199,38 @@ var MessageReceiver = class {
  					source: "connection",
@@ -514,7 +516,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  		this.callbacks = { onClose: [(document, payload) => {}] };
  		this.socketId = crypto.randomUUID();
  		this.lastMessageReceivedAt = Date.now();
-@@ -829,9 +868,59 @@ var ClientConnection = class {
+@@ -829,9 +868,61 @@ var ClientConnection = class {
  		};
  		this.setUpNewConnection = async (rawKey, documentName, sessionId) => {
  			const hookPayload = this.hookPayloads[rawKey];
@@ -526,7 +528,8 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
 +			if (resident !== void 0) provider.configuration.bindDocument?.({
 +				document: resident,
 +				documentName,
-+				transport: "socket"
++				transport: "socket",
++				context: hookPayload.context
 +			});
 +			let load = this.pendingLoads.get(documentName);
 +			if (load && (load.status === "cleaning" || (load.waiters.size === 0 && (load.status === "loading" || !this.documentProvider.documents.get(documentName)?.getConnectionsCount())))) throw { reason: "temporarily-unavailable" };
@@ -567,7 +570,8 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
 +			provider.configuration.bindDocument?.({
 +				document,
 +				documentName,
-+				transport: "socket"
++				transport: "socket",
++				context: hookPayload.context
 +			});
  			const connection = this.createConnection(this.websocket, document, hookPayload, sessionId, hookPayload.providerVersion);
  			connection.onClose((document, event) => {
@@ -575,7 +579,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  				delete this.hookPayloads[rawKey];
  				delete this.documentConnections[rawKey];
  				delete this.incomingMessageQueue[rawKey];
-@@ -847,6 +936,7 @@ var ClientConnection = class {
+@@ -847,6 +938,7 @@ var ClientConnection = class {
  						connection,
  						documentName
  					}, (contextAdditions) => {
@@ -583,7 +587,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  						hookPayload.context = {
  							...hookPayload.context,
  							...contextAdditions
-@@ -882,6 +972,8 @@ var ClientConnection = class {
+@@ -882,6 +974,8 @@ var ClientConnection = class {
  			});
  		};
  		this.handleQueueingMessage = async (data, rawKey, documentName) => {
@@ -592,7 +596,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  			try {
  				const tmpMsg = new IncomingMessage(data);
  				decoding.readVarString(tmpMsg.decoder);
-@@ -908,33 +1000,41 @@ var ClientConnection = class {
+@@ -908,33 +1002,41 @@ var ClientConnection = class {
  				const sessionId = sepIdx === -1 ? null : rawKey.substring(sepIdx + 1);
  				const responseAddress = rawKey;
  				try {
@@ -635,7 +639,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  					const error = err || Forbidden;
  					const message = new OutgoingMessage(responseAddress).writePermissionDenied(error.reason ?? "permission-denied");
  					this.websocket.send(message.toUint8Array());
-@@ -942,6 +1042,9 @@ var ClientConnection = class {
+@@ -942,6 +1044,9 @@ var ClientConnection = class {
  					delete this.hookPayloads[rawKey];
  					delete this.incomingMessageQueue[rawKey];
  					delete this.incomingMessageQueueBytes[rawKey];
@@ -645,7 +649,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  				}
  			} catch (error) {
  				console.error(error);
-@@ -956,15 +1059,26 @@ var ClientConnection = class {
+@@ -956,15 +1061,26 @@ var ClientConnection = class {
  				const rawKey = decoding.readVarString(tmpMsg.decoder);
  				const sepIdx = rawKey.indexOf("\0");
  				const documentName = sepIdx === -1 ? rawKey : rawKey.substring(0, sepIdx);
@@ -676,7 +680,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  						return;
  					}
  					this.incomingMessageQueue[rawKey] = [];
-@@ -983,6 +1097,8 @@ var ClientConnection = class {
+@@ -983,6 +1099,8 @@ var ClientConnection = class {
  						providerVersion: null
  					};
  				}
@@ -685,7 +689,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  				this.handleQueueingMessage(data, rawKey, documentName);
  			} catch (closeError) {
  				console.error(closeError);
-@@ -1000,6 +1116,7 @@ var ClientConnection = class {
+@@ -1000,6 +1118,7 @@ var ClientConnection = class {
  	* when the WebSocket connection closes.
  	*/
  	handleClose(event) {
@@ -693,7 +697,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  		this.close(event);
  		clearInterval(this.pingInterval);
  	}
-@@ -1009,7 +1126,10 @@ var ClientConnection = class {
+@@ -1009,7 +1128,10 @@ var ClientConnection = class {
  			delete this.incomingMessageQueue[rawKey];
  			delete this.incomingMessageQueueBytes[rawKey];
  		}
@@ -705,7 +709,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  		this.documentConnectionsEstablished.clear();
  	}
  	/**
-@@ -1238,9 +1358,69 @@ const defaultConfiguration = {
+@@ -1238,9 +1360,69 @@ const defaultConfiguration = {
  	maxUnauthenticatedQueueSize: 5 * 1024 * 1024,
  	maxUnauthenticatedQueueMessages: 1e3,
  	maxPendingDocuments: 100,
@@ -775,7 +779,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  var Hocuspocus = class {
  	constructor(configuration) {
  		this.configuration = {
-@@ -1479,8 +1659,14 @@ var Hocuspocus = class {
+@@ -1479,8 +1661,14 @@ var Hocuspocus = class {
  				else if (loadedDocument instanceof Uint8Array) applyUpdate(document, loadedDocument);
  			});
  		} catch (e) {
@@ -792,7 +796,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  			throw e;
  		}
  		document.isLoading = false;
-@@ -1488,7 +1674,19 @@ var Hocuspocus = class {
+@@ -1488,7 +1676,19 @@ var Hocuspocus = class {
  			document.lastChangeTime = Date.now();
  			this.handleDocumentUpdate(document, origin, update);
  		});
@@ -813,7 +817,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  		document.beforeBroadcastStateless((document, stateless) => {
  			const hookPayload = {
  				document,
-@@ -1560,7 +1758,10 @@ var Hocuspocus = class {
+@@ -1560,7 +1760,10 @@ var Hocuspocus = class {
  		const { extensions } = this.configuration;
  		let chain = Promise.resolve();
  		extensions.filter((extension) => typeof extension[name] === "function").forEach((extension) => {
@@ -825,7 +829,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  				if (error?.message) console.error(`[${name}]`, error.message);
  				throw error;
  			});
-@@ -1572,6 +1773,7 @@ var Hocuspocus = class {
+@@ -1572,6 +1775,7 @@ var Hocuspocus = class {
  		return (this.debouncer.isDebounced(`onStoreDocument-${document.name}`) || this.debouncer.isCurrentlyExecuting(`onStoreDocument-${document.name}`) || document.saveMutex.isLocked()) === false && document.getConnectionsCount() === 0;
  	}
  	async unloadDocument(document) {
@@ -833,7 +837,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  		const documentName = document.name;
  		if (!this.shouldUnloadDocument(document)) return;
  		if (!this.documents.has(documentName)) return;
-@@ -1600,10 +1802,20 @@ var Hocuspocus = class {
+@@ -1600,10 +1804,20 @@ var Hocuspocus = class {
  		this.unloadingDocuments.delete(documentName);
  	}
  	async openDirectConnection(documentName, context) {
@@ -856,7 +860,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  	}
  };
  
-@@ -1770,5 +1982,5 @@ var Server = class {
+@@ -1770,5 +1984,5 @@ var Server = class {
  };
  
  //#endregion
@@ -865,8 +869,8 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5d5e726a4f98f5642fcd379906972291
  //# sourceMappingURL=hocuspocus-server.esm.js.map
 \ No newline at end of file
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index a23622934ca8129aa1368447f9302633f19cdc16..1cde074c447393c4905f70c12b24aa9a1100057c 100644
---- a/dist/index.d.ts	
+index a23622934ca8129aa1368447f9302633f19cdc16..a4cab4904014875697625541c3127dfb6ecb8fc2 100644
+--- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -31,6 +31,9 @@ declare class ClientConnection<Context = any> {
    timeout: number;
@@ -902,7 +906,7 @@ index a23622934ca8129aa1368447f9302633f19cdc16..1cde074c447393c4905f70c12b24aa9a
    readOnly: boolean;
    isAuthenticated: boolean;
  }
-@@ -395,6 +405,11 @@ interface FlushOptions {
+@@ -395,6 +405,12 @@ interface FlushOptions {
     */
    flushMaxBytes: number;
  }
@@ -910,11 +914,12 @@ index a23622934ca8129aa1368447f9302633f19cdc16..1cde074c447393c4905f70c12b24aa9a
 +  readonly document: Document;
 +  readonly documentName: string;
 +  readonly transport: "socket" | "direct";
++  readonly context?: unknown;
 +}
  interface Configuration<Context = any> extends Extension<Context>, FlushOptions {
    /**
     * A name for the instance, used for logging.
-@@ -450,12 +465,14 @@ interface Configuration<Context = any> extends Extension<Context>, FlushOptions
+@@ -450,12 +466,14 @@ interface Configuration<Context = any> extends Extension<Context>, FlushOptions
     * Maximum number of distinct documents a single connection may open before any of them is
     * authenticated. Each pending document holds its own queue and hook payload, so an
     * unauthenticated client fanning out across many document names could otherwise exhaust
@@ -931,7 +936,7 @@ index a23622934ca8129aa1368447f9302633f19cdc16..1cde074c447393c4905f70c12b24aa9a
    /**
     * options to pass to the ydoc document
     */
-@@ -1061,4 +1078,4 @@ declare const useDebounce: () => {
+@@ -1061,4 +1079,4 @@ declare const useDebounce: () => {
    executeNow: (id: string) => any;
  };
  //#endregion
@@ -940,8 +945,8 @@ index a23622934ca8129aa1368447f9302633f19cdc16..1cde074c447393c4905f70c12b24aa9a
 +export { AwarenessUpdate, Configuration, Connection, ConnectionConfiguration, ConnectionTransactionOrigin, DirectConnection, DisconnectOptions, Document, DocumentBindingCheck, Extension, FlushOptions, Hocuspocus, HookName, HookPayloadByName, IncomingMessage, LocalTransactionOrigin, MessageReceiver, MessageType, OutgoingMessage, RedisTransactionOrigin, Server, ServerConfiguration, StatesArray, TransactionOrigin, UnreleasedDocumentError, WebSocketLike, afterHandleMessagePayload, afterLoadDocumentPayload, afterStoreDocumentPayload, afterUnloadDocumentPayload, beforeBroadcastStatelessPayload, beforeHandleAwarenessPayload, beforeHandleMessagePayload, beforeSyncPayload, beforeUnloadDocumentPayload, connectedPayload, defaultConfiguration, defaultServerConfiguration, fetchPayload, isTransactionOrigin, onAuthenticatePayload, onAwarenessUpdatePayload, onChangePayload, onConfigurePayload, onConnectPayload, onCreateDocumentPayload, onDestroyPayload, onDisconnectPayload, onListenPayload, onLoadDocumentPayload, onRequestPayload, onStatelessPayload, onStoreDocumentPayload, onTokenSyncPayload, onUpgradePayload, shouldSkipStoreHooks, storePayload, useDebounce };
 \ No newline at end of file
 diff --git a/src/ClientConnection.ts b/src/ClientConnection.ts
-index 9ac688ae4c7038639cfd0ce6044e56cf926d2d7a..d38f355573803c989926e444da9e12a344766155 100644
---- a/src/ClientConnection.ts	
+index 9ac688ae4c7038639cfd0ce6044e56cf926d2d7a..8c6acfd0943450c945ca081646f5094ae93581ce 100644
+--- a/src/ClientConnection.ts
 +++ b/src/ClientConnection.ts
 @@ -30,7 +30,26 @@ import { getParameters } from "./util/getParameters.ts";
   * TODO-refactor:
@@ -1003,7 +1008,7 @@ index 9ac688ae4c7038639cfd0ce6044e56cf926d2d7a..d38f355573803c989926e444da9e12a3
 +		if (!current()) return;
 +		const provider = this.documentProvider as Hocuspocus;
 +		const resident = provider.configuration.bindDocument === undefined ? undefined : provider.documents.get(documentName);
-+		if (resident !== undefined) provider.configuration.bindDocument?.({ document: resident, documentName, transport: "socket" });
++		if (resident !== undefined) provider.configuration.bindDocument?.({ document: resident, documentName, transport: "socket", context: hookPayload.context });
  		// If no hook interrupts, create a document and connection
 -		const document = await this.documentProvider.createDocument(
 -			documentName,
@@ -1048,7 +1053,7 @@ index 9ac688ae4c7038639cfd0ce6044e56cf926d2d7a..d38f355573803c989926e444da9e12a3
 +			
 +			return;
 +		}
-+		provider.configuration.bindDocument?.({ document, documentName, transport: "socket" });
++		provider.configuration.bindDocument?.({ document, documentName, transport: "socket", context: hookPayload.context });
  		const connection = this.createConnection(this.websocket, document, hookPayload, sessionId, hookPayload.providerVersion);
  
  		connection.onClose((document, event) => {
@@ -1184,7 +1189,7 @@ index 9ac688ae4c7038639cfd0ce6044e56cf926d2d7a..d38f355573803c989926e444da9e12a3
  			console.error(closeError);
 diff --git a/src/Hocuspocus.ts b/src/Hocuspocus.ts
 index 9f9087a59a90539bad36c36b218e76c1963a0dac..d470c2d183c9ef8105c834787daba95137e6adec 100644
---- a/src/Hocuspocus.ts	
+--- a/src/Hocuspocus.ts
 +++ b/src/Hocuspocus.ts
 @@ -37,10 +37,69 @@ export const defaultConfiguration = {
  	maxUnauthenticatedQueueSize: 5 * 1024 * 1024,
@@ -1330,7 +1335,7 @@ index 9f9087a59a90539bad36c36b218e76c1963a0dac..d470c2d183c9ef8105c834787daba951
  }
 diff --git a/src/MessageReceiver.ts b/src/MessageReceiver.ts
 index d6b185f516d1efe18f0f67aa6ff3bd1624f88fc1..74a527dc4ff83e93a3b74b66186f835477160743 100644
---- a/src/MessageReceiver.ts	
+--- a/src/MessageReceiver.ts
 +++ b/src/MessageReceiver.ts
 @@ -1,11 +1,8 @@
  import { AuthMessageType } from "@hocuspocus/common";
@@ -1408,8 +1413,8 @@ index d6b185f516d1efe18f0f67aa6ff3bd1624f88fc1..74a527dc4ff83e93a3b74b66186f8354
  				applyAwarenessUpdate(document.awareness, update, origin);
  
 diff --git a/src/types.ts b/src/types.ts
-index 3c4b98c9f32ad5e85f9e9acef8be0fbee1a44b71..1247c342e8b385aa851f5ddac1331bae113aecd7 100644
---- a/src/types.ts	
+index 3c4b98c9f32ad5e85f9e9acef8be0fbee1a44b71..51cbd201c7eb8fb4e0e7f2630efe646c65e058cd 100644
+--- a/src/types.ts
 +++ b/src/types.ts
 @@ -80,6 +80,7 @@ export interface AwarenessUpdate {
  }
@@ -1419,7 +1424,7 @@ index 3c4b98c9f32ad5e85f9e9acef8be0fbee1a44b71..1247c342e8b385aa851f5ddac1331bae
  	readOnly: boolean;
  	isAuthenticated: boolean;
  }
-@@ -236,6 +237,12 @@ export interface FlushOptions {
+@@ -236,6 +237,13 @@ export interface FlushOptions {
  	flushMaxBytes: number;
  }
  
@@ -1427,12 +1432,13 @@ index 3c4b98c9f32ad5e85f9e9acef8be0fbee1a44b71..1247c342e8b385aa851f5ddac1331bae
 +	readonly document: Document;
 +	readonly documentName: string;
 +	readonly transport: "socket" | "direct";
++	readonly context?: unknown;
 +}
 +
  export interface Configuration<Context = any>
  	extends Extension<Context>,
  		FlushOptions {
-@@ -294,12 +301,14 @@ export interface Configuration<Context = any>
+@@ -294,12 +302,14 @@ export interface Configuration<Context = any>
  	 * Maximum number of distinct documents a single connection may open before any of them is
  	 * authenticated. Each pending document holds its own queue and hook payload, so an
  	 * unauthenticated client fanning out across many document names could otherwise exhaust

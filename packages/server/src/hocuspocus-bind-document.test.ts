@@ -9,6 +9,7 @@ import * as encoding from 'lib0/encoding';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
+import { HocuspocusAuthRejection } from './auth-token-schema.ts';
 
 type HocuspocusModule = typeof esm;
 
@@ -263,6 +264,44 @@ describe.each([
     expect(checks[0]?.document).toBe(resident);
     expect(resident.getConnectionsCount()).toBe(0);
   });
+
+  test.each([
+    { page: 'has to be loaded', resident: false },
+    { page: 'is already resident', resident: true },
+  ])(
+    'a subscription redirected for who signed in learns where to go and nothing else when the page $page',
+    async ({ resident }) => {
+      const contexts: unknown[] = [];
+      const attached: string[] = [];
+      const hocuspocus = collaboration(module, {
+        bindDocument: ({ context, documentName }) => {
+          contexts.push(context);
+          const { allowed } = context as { readonly allowed: string };
+          if (documentName !== allowed)
+            throw new HocuspocusAuthRejection('rename-redirect', 'Shared file renamed.', allowed);
+        },
+        async onAuthenticate() {
+          return { allowed: 'moved' };
+        },
+        async connected({ documentName }) {
+          attached.push(documentName);
+        },
+      });
+      if (resident) await load(hocuspocus, 'note');
+      const client = socket(hocuspocus);
+
+      expect(await client.subscribe('note')).toBe('refused rename-redirect:moved');
+      expect(client.answers('note')).toEqual([
+        'authenticated:read-write',
+        'denied:rename-redirect:moved',
+      ]);
+      expect(contexts).toEqual([{ allowed: 'moved' }]);
+      expect(attached).toEqual([]);
+
+      expect(await client.subscribe('moved')).toBe('attached');
+      expect(attached).toEqual(['moved']);
+    },
+  );
 
   test('a direct connection refused by its check is never opened', async () => {
     const refused = refusal();

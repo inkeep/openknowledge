@@ -149,7 +149,7 @@ packageExtensionsChecksum: sha256-dpkdQB4cCfVsyLrHf0BHcnEq8nKyJFT3r6p/mm0fEIs=
 patchedDependencies:
   '@handlewithcare/remark-prosemirror@0.1.5': c08ef2d60f14086132f5d5bcd389a1bdee459c059dc12e6925138afeaf9b924f
   '@hocuspocus/provider@4.7.1': 155b35193a13cda539b8a806824c6fa960c96a563726c7c3d34d54d5042137b3
-  '@hocuspocus/server@4.6.0': f165ca67793ce096dec3cebd2f7d535975c63a01d474d2c538ccacdc16215198
+  '@hocuspocus/server@4.6.0': b11ffbe2a0bfee26842b454384b1fc801ef3afcc656a862b0c3b285947c891bb
   '@pierre/diffs@1.3.6': 9dd16154cbc58bdf6c65ad2b85b6b729fbc178e3d2aae780e42f195b4c68a79a
   '@pierre/trees@1.0.0-beta.4': 4b32a053683a3566a9c49e39c0b3688bfeb6a6076cde3c0e11bf7862cbbb2854
   '@testing-library/dom@10.4.1': 4d79d00e4d4355a89ef4c2f4838c36b4ed4e4e4dad05cadd00d4277f05649767
@@ -720,7 +720,7 @@ importers:
         version: 4.12.1(playwright-core@1.66.1)
       '@hocuspocus/server':
         specifier: 4.6.0
-        version: 4.6.0(patch_hash=f165ca67793ce096dec3cebd2f7d535975c63a01d474d2c538ccacdc16215198)(srvx@1.0.5)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
+        version: 4.6.0(patch_hash=b11ffbe2a0bfee26842b454384b1fc801ef3afcc656a862b0c3b285947c891bb)(srvx@1.0.5)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
       '@inkeep/openknowledge-local-brain':
         specifier: workspace:*
         version: link:../local-brain
@@ -1573,7 +1573,7 @@ importers:
         version: 1.2.1(zod@4.6.7)
       '@hocuspocus/server':
         specifier: 4.6.0
-        version: 4.6.0(patch_hash=f165ca67793ce096dec3cebd2f7d535975c63a01d474d2c538ccacdc16215198)(srvx@1.0.5)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
+        version: 4.6.0(patch_hash=b11ffbe2a0bfee26842b454384b1fc801ef3afcc656a862b0c3b285947c891bb)(srvx@1.0.5)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
       '@hono/node-server':
         specifier: ~2.1.13
         version: 2.1.13(hono@4.13.28)
@@ -19541,7 +19541,7 @@ snapshots:
       y-protocols: 1.0.7(yjs@13.6.31)
       yjs: 13.6.31
 
-  '@hocuspocus/server@4.6.0(patch_hash=f165ca67793ce096dec3cebd2f7d535975c63a01d474d2c538ccacdc16215198)(srvx@1.0.5)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)':
+  '@hocuspocus/server@4.6.0(patch_hash=b11ffbe2a0bfee26842b454384b1fc801ef3afcc656a862b0c3b285947c891bb)(srvx@1.0.5)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)':
     dependencies:
       '@hocuspocus/common': 4.7.0
       async-mutex: 0.5.0

@@ -254,6 +254,7 @@ import {
   type CollaborationPersistence,
   type DocDeleteEntry,
   type DocLifetime,
+  type DocRegistry,
   markResidentRemoved,
   QuarantinedDocumentError,
   type RebuildRefusalReason,
@@ -409,6 +410,37 @@ export function setConnectionPresenceRole(
 export function fileConnectionAdmission(context: unknown): (() => Promise<boolean>) | undefined {
   const principal = (context as ConnectionContext | undefined)?.[CONNECTION_PRINCIPAL];
   return principal?.documentId === undefined ? undefined : () => principal.admit();
+}
+
+function fileConnectionMismatched(
+  context: unknown,
+  documentName: string,
+  registry: Pick<DocRegistry, 'idForPath'>,
+): boolean {
+  const documentId = (context as ConnectionContext | undefined)?.[CONNECTION_PRINCIPAL]?.documentId;
+  if (documentId === undefined) return false;
+  const path = documentPathOfRoom(documentName);
+  return path === undefined || registry.idForPath(path) !== documentId;
+}
+
+function assertFileConnectionTarget(
+  context: unknown,
+  documentName: string,
+  registry: Pick<DocRegistry, 'idForPath' | 'pathForId'>,
+): void {
+  const documentId = (context as ConnectionContext | undefined)?.[CONNECTION_PRINCIPAL]?.documentId;
+  if (documentId === undefined || !fileConnectionMismatched(context, documentName, registry))
+    return;
+  const target = registry.pathForId(parseDocId(documentId));
+  if (target === undefined) {
+    setActiveSpanAttributes({ 'auth.reason': 'file-access-denied' });
+    getLogger('brain').info({ reason: 'file-access-denied' }, 'Page connection refused');
+    throw new Error('File access denied.');
+  }
+  incrementAuthRenameRedirect();
+  setActiveSpanAttributes({ 'auth.reason': 'rename-redirect' });
+  getLogger('brain').info({ reason: 'rename-redirect' }, 'Page connection refused');
+  throw new HocuspocusAuthRejection('rename-redirect', 'Shared file renamed.', target);
 }
 
 const CONNECTION_LIFECYCLE = Symbol('connection-lifecycle');
@@ -757,6 +789,12 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
             isHostOwned,
             (name) => storage.docRegistry.published?.(name) !== false,
           );
+    const { bindDocument: bindLifetime } = hocuspocus.configuration;
+    hocuspocus.configuration.bindDocument = (check) => {
+      if (check.transport === 'socket')
+        assertFileConnectionTarget(check.context, check.documentName, storage.docRegistry);
+      bindLifetime?.(check);
+    };
     const folderSyncAdmission = createFolderSyncAdmission({
       ...(options.folderSyncEnforcement === undefined
         ? {}
@@ -1522,20 +1560,7 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
           } else {
             if (room.kind === 'system' || room.kind === 'managed-artifact')
               throw new Error('File access denied.');
-            const heldId = path === undefined ? undefined : storage.docRegistry.idForPath(path);
-            if (heldId !== fileConnection.documentId) {
-              const target = storage.docRegistry.pathForId(parseDocId(fileConnection.documentId));
-              if (target !== undefined) {
-                incrementAuthRenameRedirect();
-                setActiveSpanAttributes({ 'auth.reason': 'rename-redirect' });
-                throw new HocuspocusAuthRejection(
-                  'rename-redirect',
-                  'Shared file renamed.',
-                  target,
-                );
-              }
-              throw new Error('File access denied.');
-            }
+            assertFileConnectionTarget(payload.context, name, storage.docRegistry);
             payload.connectionConfig.readOnly = true;
           }
           if (
@@ -1646,6 +1671,8 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
             fileConnectionAdmission(payload.context) === undefined
           )
             return;
+          if (fileConnectionMismatched(payload.context, payload.documentName, storage.docRegistry))
+            throw new Error('File access denied.');
           const message = new IncomingMessage(payload.update);
           message.readVarString();
           if (message.readVarUint() === MessageType.BroadcastStateless)
