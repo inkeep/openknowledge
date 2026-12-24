@@ -833,6 +833,65 @@ test.each(['consumer', 'projector'] as const)(
   },
 );
 
+test.each(['no server has opened since', 'an earlier version refused it since'] as const)(
+  'a page whose save stopped while its temporary file had two names is saved by the next server when %s',
+  async (since) => {
+    const f = await fixture();
+    await f.edit(earlier);
+    const linked = Promise.withResolvers<void>();
+    void new LocalProjector({
+      db: f.db,
+      folder: f.folder,
+      bindingId: f.bindingId,
+      transactCanonical: f.storage.transactCanonical,
+      fsAdapter: {
+        ...daemonFsAdapter,
+        publish: async (from, to) => {
+          await link(from, to);
+          linked.resolve();
+          await new Promise(() => {});
+        },
+      },
+    }).drain();
+    await linked.promise;
+    const stopped = await f.publication();
+    if (stopped === null) throw new Error('Expected an interrupted publication');
+    expect(
+      (['draft', 'stage'] as const).map(
+        (source) => lstatSync(publicationArtifactPath(f.target, stopped, source)).nlink,
+      ),
+    ).toEqual([2, 2]);
+    expect(await f.disk()).toBe(base);
+    if (since === 'an earlier version refused it since')
+      await f.storage.transactCanonical((tx) =>
+        CustodyStore.fromTransaction(tx).recordConflict(
+          f.key,
+          {
+            reason: 'publication-recovery-refused:path-refusal',
+            base,
+            ours: base,
+            theirs: earlier,
+          },
+          stopped.seq,
+        ),
+      );
+    const typedSince = await f.edit(latest);
+
+    const pass = await f.projector().drain();
+
+    expect(pass.conflicts).toEqual([]);
+    expect(await f.disk()).toBe(latest);
+    expect(await LocalProjectionJournal.isSettled(f.db, typedSince)).toBe(true);
+    expect(await f.publication()).toBeNull();
+    expect(
+      await f.storage.transactCanonical((tx) =>
+        CustodyStore.fromTransaction(tx).readConflicts(f.key),
+      ),
+    ).toEqual([]);
+    expect((await readdir(f.folder)).filter((name) => name.startsWith('.ok-'))).toEqual([]);
+  },
+);
+
 test.each(['directory', 'symlink'] as const)(
   'an unreadable publication target that became a %s holds only its document',
   async (entry) => {

@@ -950,6 +950,20 @@ export class LocalProjector {
     return target;
   }
 
+  #stagingPair(
+    publication: PublicationRecord | null,
+    path: string,
+  ): { readonly paths: readonly string[]; readonly fileIdentity: string } | undefined {
+    if (publication === null) return undefined;
+    const target = resolve(this.#folder, publication.relPath);
+    if (path !== publicationArtifactPath(target, publication, 'draft')) return undefined;
+    const stage = lstatSync(publicationArtifactPath(target, publication, 'stage'), {
+      bigint: true,
+      throwIfNoEntry: false,
+    });
+    return stage && { paths: [path], fileIdentity: `${stage.dev}:${stage.ino}` };
+  }
+
   async #capture(
     key: DocKey,
     relPath: string,
@@ -1076,7 +1090,10 @@ export class LocalProjector {
         }
       }
       for (const path of paths)
-        this.#target(relative(this.#folder, path).split(sep).join('/'), ownedPair);
+        this.#target(
+          relative(this.#folder, path).split(sep).join('/'),
+          ownedPair ?? this.#stagingPair(publication, path),
+        );
       if (
         requireCurrent &&
         current !== undefined &&
