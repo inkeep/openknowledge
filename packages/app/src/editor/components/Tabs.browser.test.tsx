@@ -1,5 +1,4 @@
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
-import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { Editor } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
@@ -11,10 +10,8 @@ import { initializeBrainScope } from '@/lib/brain-scope';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { requestRepeatAnchorNavigation } from '../anchor-navigation-event';
 import { EditorDocumentActivityProvider } from '../document-activity-context';
-import { documentIndexOf } from '../document-index';
 import { JsxComponent } from '../extensions/jsx-component';
 import { sharedExtensions as appExtensions } from '../extensions/shared';
-import { __resetPageListCacheForTests, setPageListCache } from '../page-list-cache';
 
 const SOURCE = `<Tabs id="example-tabs">
   <Tab label="First" id="first-panel">
@@ -90,18 +87,6 @@ function TabsDocument({
   );
 }
 
-function showTabsDocument() {
-  const paths = new Set(['tabs-example.md', 'other-document.md'].map(storedDocumentPath));
-  setPageListCache({
-    pages: paths,
-    folderPaths: new Set(),
-    pagesBySlug: new Map(),
-    documentIndex: documentIndexOf(paths, true),
-  });
-  onTestFinished(__resetPageListCacheForTests);
-  return renderWithI18n(<TabsDocument />);
-}
-
 const firstTab = page.getByRole('tab', { name: 'First' });
 const secondTab = page.getByRole('tab', { name: 'Second' });
 
@@ -125,7 +110,7 @@ afterEach(() => {
 });
 
 test('a link to a panel of the open document selects it, and choosing another tab afterwards sticks', async () => {
-  showTabsDocument();
+  renderWithI18n(<TabsDocument />);
   await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
 
   window.location.hash = '#/tabs-example.md#first-panel';
@@ -148,7 +133,7 @@ test('at a page-path address, a link to a panel of the open document selects it,
   initializeBrainScope({ brainPath: '/acme/handbook' });
   history.replaceState(null, '', '/acme/handbook/~/tabs-example.md#first-panel');
 
-  showTabsDocument();
+  renderWithI18n(<TabsDocument />);
 
   await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
   await expect.element(page.getByText('First panel content.')).toBeVisible();
@@ -163,7 +148,7 @@ test('at a page-path address, a link to a panel of the open document selects it,
 });
 
 test("a tab another person adds leaves this person's chosen tab selected", async () => {
-  showTabsDocument();
+  renderWithI18n(<TabsDocument />);
   await userEvent.click(firstTab);
   await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
 
@@ -174,7 +159,7 @@ test("a tab another person adds leaves this person's chosen tab selected", async
 });
 
 test('the tab this person adds with Add tab is the one selected', async () => {
-  showTabsDocument();
+  renderWithI18n(<TabsDocument />);
   await userEvent.click(firstTab);
 
   await userEvent.click(page.getByRole('button', { name: 'Add tab' }));
@@ -267,7 +252,7 @@ test('clicking the selected pill of a block that is not a Tab opens the settings
 });
 
 test('a link to the Tabs group selects its first panel', async () => {
-  showTabsDocument();
+  renderWithI18n(<TabsDocument />);
   await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
 
   window.location.hash = '#/tabs-example.md#example-tabs';
@@ -282,7 +267,7 @@ test.each([
 ])(
   'a link to the %s followed from another document selects the first panel once its document is shown',
   async (_target, hash) => {
-    const view = showTabsDocument();
+    const view = renderWithI18n(<TabsDocument />);
     await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
     view.rerender(<TabsDocument shown={false} />);
 
@@ -297,7 +282,7 @@ test.each([
 );
 
 test('following the same panel link again after choosing another tab selects the panel again', async () => {
-  showTabsDocument();
+  renderWithI18n(<TabsDocument />);
   await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
   await followTo('#/tabs-example.md#first-panel');
   await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
@@ -310,7 +295,7 @@ test('following the same panel link again after choosing another tab selects the
 });
 
 test('returning to a panel link through another anchor selects the panel again', async () => {
-  showTabsDocument();
+  renderWithI18n(<TabsDocument />);
   await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
   await followTo('#/tabs-example.md#first-panel');
   await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
@@ -324,7 +309,7 @@ test('returning to a panel link through another anchor selects the panel again',
 });
 
 test('a link that names another document leaves the tabs of this one alone', async () => {
-  showTabsDocument();
+  renderWithI18n(<TabsDocument />);
   await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
 
   await followTo('#/other-document.md#first-panel');
@@ -340,7 +325,7 @@ test.each([
   'opening the document through a link to the %s selects the first panel',
   async (_target, hash) => {
     await followTo(hash);
-    showTabsDocument();
+    renderWithI18n(<TabsDocument />);
 
     await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
     await expect.element(page.getByText('First panel content.')).toBeVisible();

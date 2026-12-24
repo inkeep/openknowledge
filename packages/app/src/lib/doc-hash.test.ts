@@ -20,6 +20,7 @@ import {
   hashFromStudioPath,
   hashFromThreadId,
   hashIfListed,
+  hashNamesDocument,
   hashNamesDocumentOrFolder,
   isContentRootHash,
   isManagedHashHistoryState,
@@ -206,6 +207,25 @@ describe('the Skills Studio address of a page', () => {
     expect(studioPathFromHash('#/__skills__')).toBeNull();
     expect(documentPathFromHash('#/__skills__', listing)).toBeNull();
     expect(skillsFromHash(hashFromStudioPath(SKILL))).toBe(false);
+  });
+});
+
+describe('hashNamesDocument', () => {
+  const PAGE = 'guides/setup.md';
+  const SKILL = '.claude/skills/run tests/SKILL.md';
+  const GLOBAL_SKILL = '__skill__/global/demo';
+
+  test.each([
+    { address: 'a page', hash: hashFromDocOrArtifactName(PAGE, 'intro'), documentPath: PAGE },
+    { address: 'a Studio page', hash: hashFromStudioPath(SKILL, 'intro'), documentPath: SKILL },
+    {
+      address: 'a global skill',
+      hash: hashFromDocOrArtifactName(GLOBAL_SKILL, 'intro'),
+      documentPath: GLOBAL_SKILL,
+    },
+  ])('a section address of $address names that document and no other', ({ hash, documentPath }) => {
+    expect(hashNamesDocument(hash, documentPath)).toBe(true);
+    expect(hashNamesDocument(hash, 'guides/other.md')).toBe(false);
   });
 });
 

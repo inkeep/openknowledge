@@ -987,12 +987,8 @@ export function DocumentProvider({
       for (const documentPath of visiblePaths) p.open(documentPath);
 
       const documentPath = providerPathForPane(focused);
-      if (documentPath) {
-        p.open(documentPath);
-        p.setActive(documentPath);
-      } else {
-        p.clearActive();
-      }
+      if (documentPath && p.open(documentPath)) p.setActive(documentPath);
+      else p.clearActive();
     }
     if (!updateHash) return;
     const write = hashWrite === 'replace' ? replaceWorkspaceHash : navigateToWorkspaceHash;
@@ -1711,6 +1707,10 @@ export function DocumentProvider({
       beginAuthRenameFocus: beginDomOwnedRenameFocus,
       cancelRenameFocus: cancelRenameFocusIntent,
       getActivePoolPath: () => (collabUrl === null ? null : currentPool().getActivePath()),
+      focusedPaneShows: (documentPaths) => {
+        const shown = providerPathForPane(focusedPane(workspaceRef.current));
+        return shown !== null && documentPaths.includes(shown);
+      },
       hasPooledDocument: (documentPath) => collabUrl !== null && currentPool().has(documentPath),
       closeAndClear: async (documentPath, reason) => {
         if (collabUrl !== null)
@@ -1748,8 +1748,6 @@ export function DocumentProvider({
         commitWorkspace(nextWorkspace);
       },
       isSkillRelocating,
-      remapActiveTargetForRename: (_fromPath, toDocumentPath) =>
-        providerPathForPane(focusedPane(workspaceRef.current)) === toDocumentPath,
       clearActiveTargetForRemoval: (documentPath) => {
         const nextWorkspace = {
           ...workspaceRef.current,
@@ -1828,6 +1826,7 @@ export function DocumentProvider({
               message: String(err instanceof Error ? err.message : err),
             }),
           );
+          emitDocumentsChanged(['files']);
         }
         endFollowingRename();
         console.info(

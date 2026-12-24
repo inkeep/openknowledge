@@ -2,7 +2,7 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { anchorFromHash } from '../lib/doc-hash';
 import { REPEAT_ANCHOR_NAV_EVENT } from './anchor-navigation-event';
 import { findAnchorTarget } from './anchor-target';
-import { navigateToMarkdownTarget } from './internal-link-helpers';
+import { navigateToMarkdownTarget, navigateToSection } from './internal-link-helpers';
 
 const originalUrl = location.href;
 const originalHistoryState: unknown = history.state;
@@ -53,4 +53,12 @@ describe('navigateToMarkdownTarget — in-document anchors', () => {
       window.removeEventListener(REPEAT_ANCHOR_NAV_EVENT, repeat);
     }
   });
+});
+
+test('a section link clicked before the file list has loaded moves to its section on the open page', () => {
+  window.location.hash = '#/docs/guide.md';
+
+  navigateToSection('install', 'docs/guide.md');
+
+  expect(window.location.hash).toBe('#/docs/guide.md#install');
 });

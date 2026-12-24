@@ -147,15 +147,11 @@ export function computeSkillTabReconcile(
   }
   for (const documentPath of openTabIds) {
     const tab = parseSkillTabPath(documentPath);
-    if (!tab) continue;
+    if (!tab || isRenamedOnServer(documentPath)) continue;
     const listed = present.get(`${tab.scope}\u0000${tab.name}`);
     if (listed !== undefined) {
       const toDocumentPath = movedAwayPath(documentPath, listed);
-      if (
-        toDocumentPath !== null &&
-        !isBusy(tab.scope, tab.name) &&
-        !isRenamedOnServer(documentPath)
-      )
+      if (toDocumentPath !== null && !isBusy(tab.scope, tab.name))
         actions.push({ kind: 'retarget', fromDocumentPath: documentPath, toDocumentPath });
       continue;
     }
@@ -169,7 +165,6 @@ export function computeSkillTabReconcile(
       });
     } else if (
       isBusy(tab.scope, tab.name) ||
-      isRenamedOnServer(documentPath) ||
       (tab.scope === 'project' && isListedDocument(documentPath))
     ) {
     } else if (
@@ -222,8 +217,9 @@ export function useReconcileSkillTabs(): void {
       skills,
       skillWriteInFlight,
       (documentPath) =>
+        providerPool?.isRenamePending(documentPath) === true ||
         providerPool?.peek(documentPath)?.provider.document.getMap(LIFECYCLE_ROOT).get('status') ===
-        'renamed',
+          'renamed',
       (documentPath) => pages.has(documentPath),
     );
     for (const action of actions) {

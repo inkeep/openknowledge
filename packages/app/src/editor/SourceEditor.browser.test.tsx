@@ -534,9 +534,8 @@ describe('SourceEditor outline navigation', () => {
     expect(view.state.selection.main.head).toBe(view.state.doc.line(5).from);
   });
 
-  test('a copied section hash present before source hydration lands when the heading arrives', async () => {
+  test('a copied section hash lands when the heading arrives, before the file list has', async () => {
     const documentPath = 'source-outline-cold-link.md';
-    listPages(documentPath);
     window.history.replaceState(null, '', pageHash(documentPath, 'target'));
     const { provider, ytext } = makeProvider(documentPath, '');
     const { container } = render(<Harness provider={provider} ytext={ytext} wordWrap={true} />);

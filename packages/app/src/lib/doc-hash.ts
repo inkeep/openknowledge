@@ -81,6 +81,14 @@ function pageNameOfRoute(route: DocRoute | null, index: DocumentIndex): string |
   return null;
 }
 
+export function hashNamesDocument(hash: string, documentPath: string): boolean {
+  const route = parseDocRoute(hash);
+  if (route?.kind === 'doc') return route.path === documentPath;
+  return (
+    (route?.kind === 'artifact' || route?.kind === 'skills') && route.documentPath === documentPath
+  );
+}
+
 export function anchorFromHash(hash: string): string | null {
   const route = parseDocRoute(hash);
   return route === null || route.kind === 'asset' ? null : route.anchor;

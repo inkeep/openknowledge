@@ -7,9 +7,8 @@
 import { useLingui } from '@lingui/react/macro';
 import type { Transaction } from '@tiptap/pm/state';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { currentDocumentIndex } from '@/editor/page-list-cache';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
-import { anchorFromHash, documentPathFromHash } from '@/lib/doc-hash';
+import { anchorFromHash, hashNamesDocument } from '@/lib/doc-hash';
 import { REPEAT_ANCHOR_NAV_EVENT } from '../anchor-navigation-event.ts';
 import { useEditorDocumentName } from '../document-activity-context.tsx';
 import { getEditorView } from '../utils/get-editor-view.ts';
@@ -165,9 +164,7 @@ export function Tabs({ id, children }: TabsProps) {
   useLayoutEffect(() => {
     const follow = () => {
       const route = currentRoute();
-      const namesThisDocument =
-        documentName === null ||
-        documentPathFromHash(route, currentDocumentIndex()) === documentName;
+      const namesThisDocument = documentName === null || hashNamesDocument(route, documentName);
       setPendingAnchor(namesThisDocument ? anchorFromHash(route) : null);
     };
     follow();

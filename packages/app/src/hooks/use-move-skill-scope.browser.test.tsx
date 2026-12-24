@@ -328,6 +328,95 @@ test('a move activates an already-open destination and preserves its permanent t
   expect(read().documents.activeTabId).toBe(docTabId(next));
 });
 
+const listedSkill = (scope: SkillsListEntry['scope'], name: string): SkillsListEntry => ({
+  scope,
+  name,
+  path: `.agents/skills/${name}/SKILL.md`,
+  hosts: ['agents'],
+  installed: true,
+});
+
+async function holdRenameOfOpenSkill(namesakes: SkillsListEntry[] = []) {
+  const deleted = listedSkill('project', 'deleted-skill');
+  const before = listedSkill('project', 'before-rename');
+  const after = listedSkill('project', 'after-rename');
+  let listed = [deleted, before, ...namesakes];
+  serveMove(
+    () => listed,
+    () => new Response(null, { status: 404 }),
+  );
+  const { read } = mountMoveWorkspace(true);
+  await waitFor(() => {
+    expect(read().documents.tabSessionLoaded).toBe(true);
+    expect(read().catalog).toMatchObject({ status: 'ready', data: listed });
+  });
+  act(() => {
+    read().documents.closeTabs(read().documents.openTabs, { force: true });
+    for (const { path } of [deleted, before])
+      read().documents.openTarget(docNavigationTarget(path, 'plain'), { disposition: 'permanent' });
+  });
+  expect(read().documents.openTabs).toEqual([deleted, before].map(({ path }) => docTabId(path)));
+  const pool = read().documents.providerPool as unknown as {
+    peek: (documentPath: string) => unknown;
+    deleteStoredCopy: (documentPath: string) => Promise<void>;
+    onRenameRedirect: (redirect: {
+      fromDocumentPath: string;
+      toDocumentPath: string;
+      hadOpenProvider: boolean;
+      hadSynced: boolean;
+    }) => void;
+  };
+  const cleared = Promise.withResolvers<void>();
+  onTestFinished(() => cleared.resolve());
+  const deletion = vi
+    .spyOn(pool, 'deleteStoredCopy')
+    .mockImplementation((documentPath) =>
+      documentPath === before.path ? cleared.promise : Promise.resolve(),
+    );
+
+  act(() =>
+    pool.onRenameRedirect({
+      fromDocumentPath: before.path,
+      toDocumentPath: after.path,
+      hadOpenProvider: true,
+      hadSynced: true,
+    }),
+  );
+  await waitFor(() => expect(deletion.mock.calls.map(([path]) => path)).toContain(before.path));
+  expect(pool.peek(before.path)).toBeNull();
+  listed = [after, ...namesakes];
+  act(() => emitSkillsChanged());
+
+  await waitFor(() => expect(read().documents.openTabs).not.toContain(docTabId(deleted.path)));
+  expect(read().documents.openTabs).toEqual([docTabId(before.path)]);
+  expect(read().documents.activeTabId).toBe(docTabId(before.path));
+  return { read, cleared, after };
+}
+
+test.for([
+  { others: 'no other skill', namesakes: [] },
+  {
+    others: 'a Global skill',
+    namesakes: [listedSkill('global', 'before-rename')],
+  },
+])(
+  'a skill someone else renames keeps its tab while the rename is followed, then shows the new name, when $others has the old name',
+  async ({ namesakes }) => {
+    const { read, cleared, after } = await holdRenameOfOpenSkill(namesakes);
+
+    await act(async () => cleared.resolve());
+    await waitFor(() => expect(read().documents.openTabs).toEqual([docTabId(after.path)]));
+    expect(read().documents.activeTabId).toBe(docTabId(after.path));
+  },
+);
+
+test('a renamed skill whose old copy cannot be cleared does not leave its old tab open', async () => {
+  const { read, cleared } = await holdRenameOfOpenSkill();
+
+  await act(async () => cleared.reject(new Error('the old copy is in use')));
+  await waitFor(() => expect(read().documents.openTabs).toEqual([]));
+});
+
 test('a confirmed Global move follows its only open companion to the Brain skill', () =>
   verifyMoveToBrain('return-companion', 'references/guide.md', false));
 

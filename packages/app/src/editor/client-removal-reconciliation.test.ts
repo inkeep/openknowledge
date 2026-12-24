@@ -48,7 +48,7 @@ function createPorts(
     activePoolPath?: string | null;
     pooledPaths?: readonly string[];
     deferredClears?: boolean;
-    remapActiveTarget?: boolean;
+    focusedPath?: string;
     clearRejects?: boolean;
     deletedStateHandled?: boolean;
     pendingSkillWrite?: string;
@@ -59,6 +59,7 @@ function createPorts(
   const log: string[] = [];
   const clearReasons: string[] = [];
   let activePoolPath = options.activePoolPath ?? null;
+  let focusedPath = options.focusedPath ?? activePoolPath;
   const clearDeferred = new Map<string, PromiseWithResolvers<void>>();
   const focusOperations: string[] = [];
   let nextFocusGeneration = 0;
@@ -72,6 +73,8 @@ function createPorts(
     captureRenameSnapshots: (renamed) =>
       log.push(`capture:${renamed.map((entry) => `${entry.fromPath}>${entry.toPath}`).join(',')}`),
     getActivePoolPath: () => activePoolPath,
+    focusedPaneShows: (documentPaths) =>
+      focusedPath !== null && documentPaths.includes(focusedPath),
     hasPooledDocument: (documentPath) => (options.pooledPaths ?? []).includes(documentPath),
     closeAndClear: (documentPath, reason) => {
       log.push(`clear:start:${documentPath}`);
@@ -102,8 +105,10 @@ function createPorts(
       activePoolPath = documentPath;
       log.push(`open:${documentPath}`);
     },
-    remapTabs: ({ renamed }) =>
-      log.push(`remap:${renamed.map((entry) => `${entry.fromPath}>${entry.toPath}`).join(',')}`),
+    remapTabs: ({ renamed }) => {
+      focusedPath = renamed.find((entry) => entry.fromPath === focusedPath)?.toPath ?? focusedPath;
+      log.push(`remap:${renamed.map((entry) => `${entry.fromPath}>${entry.toPath}`).join(',')}`);
+    },
     closeTabs: (tabIds) => log.push(`close-tabs:${tabIds.join(',')}`),
     currentTabMountKey: (tabId) => options.currentTabMountKeys?.[tabId],
     removeDocumentTab: (documentPath) => log.push(`remove-tab:${documentPath}`),
@@ -111,10 +116,6 @@ function createPorts(
       options.skillMarks === 'module'
         ? isSkillRelocating
         : (scope, name) => `${scope}/${name}` === options.pendingSkillWrite,
-    remapActiveTargetForRename: (fromDocumentPath, toDocumentPath) => {
-      log.push(`remap-target:${fromDocumentPath}>${toDocumentPath}`);
-      return options.remapActiveTarget ?? false;
-    },
     clearActiveTargetForRemoval: (documentPath) => log.push(`clear-target:${documentPath}`),
     navigateToDocument: (documentPath) => log.push(`navigate:${documentPath}`),
     announceFollowedRename: (fromDocumentPath, toDocumentPath) =>
@@ -161,12 +162,7 @@ describe('ClientRemovalReconciler', () => {
       wasActive: true,
     });
 
-    expect(log).toEqual([
-      'open:ideas',
-      'remap:untitled>ideas',
-      'remap-target:untitled>ideas',
-      'navigate:ideas',
-    ]);
+    expect(log).toEqual(['open:ideas', 'remap:untitled>ideas', 'navigate:ideas']);
   });
 
   test('a draft kept on this device is renamed through the pool, which is handed the tab remap as its retarget step', async () => {
@@ -350,7 +346,6 @@ describe('ClientRemovalReconciler', () => {
     const { clearDeferred, log, reconciler } = createPorts({
       activePoolPath: 'from',
       deferredClears: true,
-      remapActiveTarget: true,
     });
     const reconcile = reconciler.reconcileAuthRename({
       fromDocumentPath: 'from',
@@ -361,13 +356,7 @@ describe('ClientRemovalReconciler', () => {
     clearDeferred.get('from')?.resolve();
     clearDeferred.get('to')?.resolve();
     await reconcile;
-    expect(log.slice(-5)).toEqual([
-      'open:to',
-      'remap:from>to',
-      'remap-target:from>to',
-      'navigate:to',
-      'announce:from>to',
-    ]);
+    expect(log.slice(-4)).toEqual(['open:to', 'remap:from>to', 'navigate:to', 'announce:from>to']);
   });
 
   test('auth rename of an inactive source does not reopen or navigate', async () => {
@@ -385,7 +374,7 @@ describe('ClientRemovalReconciler', () => {
   test('auth rename navigates when only the active target is remapped', async () => {
     const { log, reconciler } = createPorts({
       activePoolPath: 'other',
-      remapActiveTarget: true,
+      focusedPath: 'from',
     });
     await reconciler.reconcileAuthRename({
       fromDocumentPath: 'from',
@@ -393,7 +382,6 @@ describe('ClientRemovalReconciler', () => {
       announce: true,
     });
     expect(log).not.toContain('open:to');
-    expect(log).toContain('remap-target:from>to');
     expect(log).toContain('navigate:to');
     expect(log).toContain('announce:from>to');
   });

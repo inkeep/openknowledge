@@ -53,6 +53,7 @@ export interface ClientRemovalReconciliationPorts {
   beginAuthRenameFocus(fromDocumentPath: string, toDocumentPath: string): number | null;
   cancelRenameFocus(expectedGeneration?: number | null): void;
   getActivePoolPath(): string | null;
+  focusedPaneShows(documentPaths: readonly string[]): boolean;
   hasPooledDocument(documentPath: string): boolean;
   closeAndClear(documentPath: string, reason?: RecoveredEditReason): Promise<void>;
   renameAndClear?(fromDocumentPath: string, toDocumentPath: string): Promise<void>;
@@ -73,7 +74,6 @@ export interface ClientRemovalReconciliationPorts {
   currentTabMountKey(tabId: string): string | undefined;
   removeDocumentTab(documentPath: string): void;
   isSkillRelocating(scope: 'project', name: string): boolean;
-  remapActiveTargetForRename(fromDocumentPath: string, toDocumentPath: string): boolean;
   clearActiveTargetForRemoval(documentPath: string): void;
   navigateToDocument(documentPath: string): void;
   announceFollowedRename(fromDocumentPath: string, toDocumentPath: string): void;
@@ -164,13 +164,10 @@ export function createClientRemovalReconciler(
             ports.closeAndClear(fromDocumentPath),
             ports.closeAndClear(toDocumentPath),
           ]);
-        if (wasActive) ports.openAndActivate(toDocumentPath);
+        const isStillOpen = wasActive && ports.focusedPaneShows([fromDocumentPath, toDocumentPath]);
+        if (isStillOpen) ports.openAndActivate(toDocumentPath);
         ports.remapTabs({ renamed, renamedFolders: [], renamedAssets: [], routeWrite: 'push' });
-        const remappedActiveTarget = ports.remapActiveTargetForRename(
-          fromDocumentPath,
-          toDocumentPath,
-        );
-        if (wasActive || remappedActiveTarget) {
+        if (isStillOpen || ports.focusedPaneShows([toDocumentPath])) {
           ports.navigateToDocument(toDocumentPath);
           if (announce) ports.announceFollowedRename(fromDocumentPath, toDocumentPath);
         }
@@ -192,11 +189,8 @@ export function createClientRemovalReconciler(
       const renamed = [{ fromPath: fromDocumentPath, toPath: toDocumentPath }];
       if (wasActive) ports.openAndActivate(toDocumentPath);
       ports.remapTabs({ renamed, renamedFolders: [], renamedAssets: [], routeWrite: 'push' });
-      const remappedActiveTarget = ports.remapActiveTargetForRename(
-        fromDocumentPath,
-        toDocumentPath,
-      );
-      if (wasActive || remappedActiveTarget) ports.navigateToDocument(toDocumentPath);
+      if (wasActive || ports.focusedPaneShows([toDocumentPath]))
+        ports.navigateToDocument(toDocumentPath);
     },
 
     async reconcileAuthRemoval({ documentPath }) {

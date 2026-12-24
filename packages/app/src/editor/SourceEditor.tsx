@@ -25,10 +25,9 @@ import {
 } from '@/editor/extensions/nested-cm-extensions';
 import type { RawMdxNavDetail } from '@/editor/extensions/raw-mdx-nav-event';
 import { LINT_NAV_EVENT, type LintNavDetail } from '@/editor/lint-nav';
-import { currentDocumentIndex } from '@/editor/page-list-cache';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { emitDiagnosticBreadcrumb } from '@/lib/diagnostic-breadcrumb';
-import { anchorFromHash, documentPathFromHash } from '@/lib/doc-hash';
+import { anchorFromHash, hashNamesDocument } from '@/lib/doc-hash';
 import { claimNoteWindowInitialFocus } from '@/lib/note-window-focus';
 import { useSettingValue } from '@/settings/root/use-setting';
 import { publishedAskComposerHeightPx } from './ask-composer-inset';
@@ -547,11 +546,7 @@ export function SourceEditor({
     function onHashChange() {
       const hash = currentRoute();
       if (handledHash === hash) return;
-      if (
-        !isSourceModeActive ||
-        documentPathFromHash(hash, currentDocumentIndex()) !== documentPath
-      )
-        return;
+      if (!isSourceModeActive || !hashNamesDocument(hash, documentPath)) return;
       const view = viewRef.current;
       const slug = anchorFromHash(hash);
       if (!view || !slug) return;

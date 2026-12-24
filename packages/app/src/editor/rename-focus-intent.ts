@@ -1,6 +1,6 @@
-import { parseDocRoute } from '@inkeep/openknowledge-core/doc-route';
 import type { RenamedDocMapping } from '@inkeep/openknowledge-core/schemas/api';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
+import { hashNamesDocument } from '@/lib/doc-hash';
 import { getEditorForDoc } from './active-editor';
 import { type FullPageCmEntry, getFullPageCmEntryForDoc } from './full-page-cm-views';
 import { type HeldInput, heldKeyInput, replayIntoProseMirror } from './rename-focus-held-input';
@@ -217,16 +217,11 @@ function onNavigationKeyDown(event: KeyboardEvent): void {
 
 function onHashChange(): void {
   if (!pending) return;
-  const route = parseDocRoute(currentRoute());
-  const documentPath =
-    route?.kind === 'doc'
-      ? route.path
-      : route?.kind === 'artifact' || route?.kind === 'skills'
-        ? route.documentPath
-        : undefined;
-  if (documentPath !== pending.fromDocumentPath && documentPath !== pending.toDocumentPath) {
-    cancelRenameFocusIntent();
-  }
+  const hash = currentRoute();
+  const { fromDocumentPath, toDocumentPath } = pending;
+  if (hashNamesDocument(hash, fromDocumentPath)) return;
+  if (toDocumentPath !== null && hashNamesDocument(hash, toDocumentPath)) return;
+  cancelRenameFocusIntent();
 }
 
 function setPending(

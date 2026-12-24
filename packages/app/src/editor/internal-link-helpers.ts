@@ -33,6 +33,7 @@ import {
   hashFromListedDocOrNewPage,
   hashFromStudioPath,
   hashIfListed,
+  hashNamesDocument,
   isSameHash,
   skillFileFromHash,
 } from '../lib/doc-hash';
@@ -331,15 +332,10 @@ function navigateToAnchorHref(anchor: string, locationHash = currentRoute()): vo
 }
 
 export function navigateToSection(anchor: string, documentPath: string): void {
-  const route = parseDocRoute(currentRoute());
-  const shownPath =
-    route?.kind === 'doc'
-      ? currentDocumentIndex().listedPath(route.path)
-      : route?.kind === 'artifact' || route?.kind === 'skills'
-        ? route.documentPath
-        : null;
-  const showsAnotherPage = shownPath !== null && shownPath !== documentPath;
-  if (showsAnotherPage)
+  const hash = currentRoute();
+  const kind = parseDocRoute(hash)?.kind;
+  const namesPage = kind === 'doc' || kind === 'artifact' || kind === 'skills';
+  if (namesPage && !hashNamesDocument(hash, documentPath))
     void pushLinkedHashOnceListed(documentPath, () => sectionHashHref(anchor, documentPath));
   else navigateToAnchorHref(anchor);
 }

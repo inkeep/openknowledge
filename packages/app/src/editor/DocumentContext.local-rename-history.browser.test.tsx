@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { installSettingsApi, type SettingsApiFake } from '@/lib/data/settings-api.test-helper';
-import { anchorFromHash, hashFromDocPath, pushHashWithoutNavigation } from '@/lib/doc-hash';
+import {
+  anchorFromHash,
+  hashFromDocPath,
+  hashFromFolderPath,
+  pushHashWithoutNavigation,
+} from '@/lib/doc-hash';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -26,7 +31,7 @@ vi.mock('@/lib/use-collab-url', () => ({
 setBrainRuntime(false);
 
 const { DocumentProvider, useDocumentContext } = await import('./DocumentContext');
-const { docTabId } = await import('./editor-tabs');
+const { docTabId, folderTabId } = await import('./editor-tabs');
 const { ProviderPool } = await import('./provider-pool');
 const { documentIndexOf } = await import('./document-index');
 const { __resetPageListCacheForTests, setPageListCache } = await import('./page-list-cache');
@@ -46,6 +51,8 @@ const FINAL = 'guide/final.md';
 const OTHER = 'guide/other.md';
 const ARCHIVED_START = 'archive/start.md';
 const DRAFT_SECTION = 'intro';
+
+const FOLDER = 'guide';
 
 type RenameState = 'idle' | 'pending' | 'settled' | 'failed';
 
@@ -76,6 +83,17 @@ function Harness() {
       <Button onClick={() => open(DRAFT)}>Open draft</Button>
       <Button onClick={() => open(DRAFT, DRAFT_SECTION)}>Open draft at its intro section</Button>
       <Button onClick={() => open(OTHER)}>Open other</Button>
+      <Button
+        onClick={() => {
+          ctx.openTarget(
+            { kind: 'folder', target: FOLDER, folderPath: FOLDER },
+            { disposition: 'permanent', consumeActiveNewTab: false },
+          );
+          pushHashWithoutNavigation(hashFromFolderPath(FOLDER), 'permanent');
+        }}
+      >
+        Open folder
+      </Button>
       <Button onClick={() => move(DRAFT, FINAL)}>Move draft to final</Button>
       <Button onClick={() => move(START, ARCHIVED_START)}>Move start to the archive</Button>
     </>
@@ -217,3 +235,46 @@ describe('browser history when a page is moved on this device', () => {
     expect(window.location.hash).toBe('#/guide/other.md');
   });
 });
+
+test.each([
+  { place: 'another page', button: 'Open other', shown: docTabId(OTHER) },
+  { place: 'a folder', button: 'Open folder', shown: folderTabId(FOLDER) },
+])(
+  'someone who goes to $place while a rename by someone else is still being followed stays there',
+  async ({ button, shown }) => {
+    const { persistence, release } = holdRenamePersistence();
+    await renderHarness();
+    await openAndAwaitAddress('Open draft', DRAFT);
+    const pool = (
+      window as unknown as {
+        __providerPool: {
+          onRenameRedirect: (redirect: {
+            fromDocumentPath: string;
+            toDocumentPath: string;
+            hadOpenProvider: boolean;
+            hadSynced: boolean;
+          }) => void;
+        };
+      }
+    ).__providerPool;
+
+    pool.onRenameRedirect({
+      fromDocumentPath: DRAFT,
+      toDocumentPath: FINAL,
+      hadOpenProvider: true,
+      hadSynced: true,
+    });
+    expect(persistence).toHaveBeenCalledWith(DRAFT, FINAL);
+    await click(button);
+    await waitFor(() => expect(screen.getByTestId('active-tab').textContent).toBe(shown));
+    expect(screen.getByTestId('open-tabs').textContent).not.toContain(docTabId(FINAL));
+    const address = window.location.hash;
+    release();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('open-tabs').textContent).toContain(docTabId(FINAL)),
+    );
+    expect(screen.getByTestId('active-tab').textContent).toBe(shown);
+    expect(window.location.hash).toBe(address);
+  },
+);

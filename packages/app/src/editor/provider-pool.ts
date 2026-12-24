@@ -5238,6 +5238,10 @@ export class ProviderPool {
       if (!this.isShownInEditor(documentPath)) this.close(documentPath, false);
   }
 
+  isRenamePending(documentPath: string): boolean {
+    return this.pendingRenames.has(documentPath);
+  }
+
   peek(documentPath: string): PoolEntry | null {
     return this.entries.get(documentPath) ?? null;
   }
