@@ -92,27 +92,35 @@ test('a description change makes the snapshot stale without being a break', () =
   expect(gateLocalContract(before, current, majors(true)).result).toEqual({
     status: 'stale',
     message:
-      'local-tool-contract.json is stale. Run: pnpm --dir packages/cli run local-tool-contract:write',
+      'local-tool-contract.json is stale. Run: pnpm --dir packages/cli run local-tool-contract:write && pnpm --dir packages/cli run local-tool-contract:check',
   });
 });
 
-test.each([false, true])('a local tool removal with launchWindow %s', (launchWindow) => {
-  const snapshot = released((before) => {
-    before.tools['mcp retired'] = before.tools['mcp skill_registry'];
-  });
-  const read = () => ({ ...majors(false)(), baseMajor: 1, launchWindow });
-  const base = { ref: 'start', snapshot };
-  const { result, report } = gateLocalContract(committed, current, read, base);
-  expect(result.status).toBe(launchWindow ? 'current' : 'breaking');
-  expect((report ?? result).message).toContain('mcp retired: tool removed or renamed');
-  if (launchWindow) {
-    expect(report?.status).toBe('reported');
-    expect(report?.message).toContain('local tool and CLI');
-    expect(report?.message).toContain('temporary v1-beta launch window');
-    expect(gateLocalContract(snapshot, current, read).result.status).toBe('reported');
-    expect(gateLocalContract(undefined, current, read, base).result.status).toBe('stale');
-  }
-});
+test.each([false, true])(
+  '1.x checks local tool and CLI removals (declared %s)',
+  (declaresBreak) => {
+    const snapshot = released((before) => {
+      before.tools['mcp retired'] = before.tools['mcp skill_registry'];
+      before.tools['cli retired'] = before.tools['cli ps'];
+    });
+    const read = () => ({ ...majors(declaresBreak)(), baseMajor: 1 });
+    const base = { ref: 'start', snapshot };
+    const { result, report } = gateLocalContract(committed, current, read, base);
+    expect(result.status).toBe(declaresBreak ? 'current' : 'breaking');
+    expect((report ?? result).message).toContain('mcp retired: tool removed or renamed');
+    expect((report ?? result).message).toContain('cli retired: tool removed or renamed');
+    if (declaresBreak) {
+      expect(report?.status).toBe('allowed');
+      expect(report?.message).toContain('local tool and CLI');
+      expect(gateLocalContract(snapshot, current, read).result.status).toBe('allowed');
+      expect(gateLocalContract(undefined, current, read, base).result.status).toBe('stale');
+    } else {
+      expect(result.message).toContain("'@inkeep/openknowledge': minor");
+      expect(result.message).toContain('pnpm --dir packages/cli run local-tool-contract:write');
+      expect(result.message).toContain('pnpm --dir packages/cli run local-tool-contract:check');
+    }
+  },
+);
 
 const resolveCommand = () =>
   new Command('resolve')

@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -19,14 +19,11 @@ import { afterAll, describe, expect, onTestFinished, type TestContext, test, vi 
 import { preMovePath } from '../../../scripts/pre-move-path.mjs';
 import { spawnUnderOwnerLifeline } from '../../../test-support/owner-lifeline';
 import {
-  AcceptedBreaksUnreadableError,
-  activeGreenfieldApproval,
   buildCloudToolContract,
   type CloudToolContract,
   ContractReadError,
   checkContract,
   checkerGit,
-  checkGreenfieldApproval,
   checkPublicApi,
   closedOutputs,
   contractBreaks,
@@ -34,13 +31,10 @@ import {
   type Git,
   type GitResult,
   gateResult,
-  inactiveGreenfieldApprovalMessage,
   type NewestStable,
-  needsLatestCloudRelease,
   newestCloudReleaseTag,
   type PublicApiDocument,
   parseAcceptedBreaks,
-  parseGreenfieldApproval,
   publicApiBreaks,
   pullRequestBase,
   type ReadAppMajors,
@@ -55,11 +49,9 @@ import {
   releaseBreakPolicy,
   releasesOnUpdateFeed,
   resolveCloudAppFloor,
-  resolveGreenfieldApproval,
   resolveServedFragmentFormat,
   serializeContract,
   showAtRevision,
-  V1_BETA_LAUNCH_WINDOW,
   writeCheckOutcomes,
 } from './cloud-tool-contract.ts';
 
@@ -401,11 +393,11 @@ describe('a Cloud tool contract change', () => {
   });
 
   const broken = edited((c) => delete c.tools.brains);
-  test('from 1.0, a breaking change without a major changeset fails', () => {
+  test('from 1.0, a breaking change without a declaration fails', () => {
     const result = checkContract(serializeContract(baseline), broken, releasedMajor(1));
     expect(result.status).toBe('breaking');
     expect(result.message).toContain('brains: tool removed or renamed');
-    expect(result.message).toContain('add a `major` changeset');
+    expect(result.message).toContain('add a `minor` changeset');
   });
 
   test('before 1.0, a breaking change without a minor changeset fails', () => {
@@ -418,13 +410,13 @@ describe('a Cloud tool contract change', () => {
   test('a breaking change that declares its break with the right changeset is allowed', () => {
     const result = checkContract(serializeContract(baseline), broken, releasedMajor(1, true));
     expect(result.status).toBe('allowed');
-    expect(result.message).toContain('allowed because this change adds a `major` changeset');
+    expect(result.message).toContain('allowed because this change adds a `minor` changeset');
     expect(
       checkContract(serializeContract(baseline), broken, releasedMajor(0, true)).message,
     ).toContain('allowed because this change adds a `minor` changeset');
   });
 
-  test('a break refused without --base says a committed major changeset counts only against a base', () => {
+  test('a break refused without --base says a committed breaking changeset counts only against a base', () => {
     const withoutBase: ReadAppMajors = () => ({
       baseMajor: 1,
       declaresBreak: false,
@@ -458,8 +450,9 @@ describe('a Cloud tool contract change', () => {
     ).toEqual({
       result: {
         status: 'breaking',
-        message:
-          'Since base-sha: These Cloud tool changes break older apps, and this change declares no break:\n  - brains: tool removed or renamed\nKeep the old shape working and add the new one alongside it. If the break is intended, add a `major` changeset to this change, not a `.private.md` one: from 1.0 a break to a public contract is `major`, which can make OpenKnowledge Cloud refuse every older app until it updates (.changeset/README.md).',
+        message: expect.stringContaining(
+          'Since base-sha: These Cloud tool changes break older apps, and this change declares no break:\n  - brains: tool removed or renamed',
+        ),
       },
       report: null,
     });
@@ -474,8 +467,9 @@ describe('a Cloud tool contract change', () => {
     ).toEqual({
       result: {
         status: 'breaking',
-        message:
-          'Since base-sha: These Cloud tool changes break older apps, and this change declares no break:\n  - brains: tool removed or renamed\nKeep the old shape working and add the new one alongside it. If the break is intended, add a `minor` changeset to this change, not a `.private.md` one: before 1.0 a break to a public contract is `minor`, which can make OpenKnowledge Cloud refuse every older app until it updates (.changeset/README.md).',
+        message: expect.stringContaining(
+          'Since base-sha: These Cloud tool changes break older apps, and this change declares no break:\n  - brains: tool removed or renamed',
+        ),
       },
       report: null,
     });
@@ -492,9 +486,28 @@ describe('a Cloud tool contract change', () => {
       report: {
         status: 'allowed',
         message:
-          'Since base-sha: These Cloud tool changes would break older apps, allowed because this change adds a `minor` changeset:\n  - brains: tool removed or renamed\nRun: pnpm --dir packages/server run cloud-contract:write',
+          'Since base-sha: These Cloud tool changes would break older apps, allowed because this change adds a `minor` changeset:\n  - brains: tool removed or renamed\nRun: pnpm --dir packages/server run cloud-contract:write && pnpm --dir packages/cli run local-tool-contract:write && pnpm --dir packages/server run cloud-contract:check && pnpm --dir packages/cli run local-tool-contract:check',
       },
     });
+  });
+
+  test('a declaration cannot waive a malformed tool snapshot or unsupported reference', () => {
+    for (const snapshot of [
+      { tools: [] },
+      { tools: { removed: {} } },
+      {
+        tools: {
+          removed: { inputSchema: { $ref: 'external.json' }, outputSchema: null, annotations: {} },
+        },
+      },
+    ]) {
+      expect(() =>
+        gateResult(serializeContract(broken), broken, releasedMajor(1, true), {
+          ref: 'base',
+          snapshot: JSON.stringify(snapshot),
+        }),
+      ).toThrow(ContractReadError);
+    }
   });
 
   test('the released major is read once when both the base and the committed snapshot break', () => {
@@ -514,8 +527,9 @@ describe('a Cloud tool contract change', () => {
     const committedOnly = {
       result: {
         status: 'breaking',
-        message:
-          'These Cloud tool changes break older apps, and this change declares no break:\n  - brains: tool removed or renamed\nKeep the old shape working and add the new one alongside it. If the break is intended, add a `major` changeset to this change, not a `.private.md` one: from 1.0 a break to a public contract is `major`, which can make OpenKnowledge Cloud refuse every older app until it updates (.changeset/README.md).',
+        message: expect.stringContaining(
+          'These Cloud tool changes break older apps, and this change declares no break:\n  - brains: tool removed or renamed',
+        ),
       },
       report: null,
     };
@@ -762,12 +776,10 @@ function writeToolSnapshotPreload(
   const checkoutLedger = fileURLToPath(
     new URL('../cloud-api-accepted-breaks.json', import.meta.url),
   );
-  const checkoutApproval = fileURLToPath(
-    new URL('../cloud-greenfield-approval.json', import.meta.url),
-  );
   const fixtureSnapshot = join(directory, 'cloud-tool-contract.json');
   const fixtureLedger = join(directory, 'cloud-api-accepted-breaks.json');
-  const fixtureApproval = join(directory, 'cloud-greenfield-approval.json');
+  const fixtureNotes = join(directory, 'repo/.changeset');
+  mkdirSync(fixtureNotes, { recursive: true });
   const preload = join(directory, 'tool-snapshot.mjs');
   if (snapshot !== undefined) writeFileSync(fixtureSnapshot, snapshot);
   if (ledger === 'empty') writeFileSync(fixtureLedger, '{}');
@@ -775,19 +787,22 @@ function writeToolSnapshotPreload(
     preload,
     `import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 
 const { existsSync, readFileSync, readdirSync, writeFileSync } = fs;
 const paths = new Map([
   [${JSON.stringify(checkoutSnapshot)}, ${JSON.stringify(fixtureSnapshot)}],
   [${JSON.stringify(checkoutLedger)}, ${JSON.stringify(fixtureLedger)}],
-  [${JSON.stringify(checkoutApproval)}, ${JSON.stringify(fixtureApproval)}],
 ]);
 const fixturePath = (path) => paths.get(path) ?? path;
 const notes = join(${JSON.stringify(OK_ROOT)}, '.changeset');
-fs.readdirSync = (path, options) => path === notes ? [] : readdirSync(path, options);
+const fixtureNotes = ${JSON.stringify(fixtureNotes)};
+const notePath = (path) => typeof path === 'string' && path.startsWith(notes + sep)
+  ? join(fixtureNotes, path.slice(notes.length))
+  : path;
+fs.readdirSync = (path, options) => readdirSync(path === notes ? fixtureNotes : path, options);
 fs.existsSync = (path) => existsSync(fixturePath(path));
-fs.readFileSync = (path, options) => readFileSync(fixturePath(path), options);
+fs.readFileSync = (path, options) => readFileSync(fixturePath(notePath(path)), options);
 fs.writeFileSync = (path, ...args) => writeFileSync(fixturePath(path), ...args);
 syncBuiltinESMExports();
 `,
@@ -834,7 +849,7 @@ describe('the Cloud tool snapshot without a waiver ledger', () => {
       const result = await run(context, ['--check', '--freshness-only'], snapshot);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(
-        `cloud-tool-contract.json is ${state}. Run: pnpm --dir packages/server run cloud-contract:write`,
+        `cloud-tool-contract.json is ${state}. Run: pnpm --dir packages/server run cloud-contract:write && pnpm --dir packages/cli run local-tool-contract:write && pnpm --dir packages/server run cloud-contract:check && pnpm --dir packages/cli run local-tool-contract:check`,
       );
     },
   );
@@ -912,7 +927,8 @@ describe('the snapshot read at --base', () => {
     expect(run.status).toBe(0);
   });
 
-  test('a base snapshot that is not JSON fails with one annotation and the stack', async (context) => {
+  test('a base snapshot that is not JSON fails with one annotation naming the file and the base', async (context) => {
+    let base = '';
     const run = await inScratchRepo((gitDir) => {
       const git = (args: string[], input: string) =>
         spawnSync('git', ['--git-dir', gitDir, ...args], {
@@ -921,17 +937,18 @@ describe('the snapshot read at --base', () => {
           encoding: 'utf8',
         }).stdout.trim();
       const blob = git(['hash-object', '-w', '--stdin'], 'not json\n');
-      const tree = git(['mktree'], `100644 blob ${blob}\tcloud-tool-contract.json\n`);
+      base = git(['mktree'], `100644 blob ${blob}\tcloud-tool-contract.json\n`);
       return check(
         context,
-        tree,
+        base,
         { ...gitEnv, GIT_DIR: gitDir, OK_CLOUD_RELEASE_REMOTE: gitDir },
         writeToolSnapshotPreload(join(gitDir, '..'), serializeContract(buildCloudToolContract())),
       );
     });
-    const [annotation, ...rest] = run.stderr.split('\n');
-    expect(annotation).toMatch(/^::error::.*not valid JSON$/);
-    expect(rest.join('\n')).toMatch(/^\s+at /m);
+    expect(run.stderr).toContain(
+      `::error::cloud-tool-contract.json at ${base} is not valid JSON (`,
+    );
+    expect(run.stderr).not.toMatch(/^\s+at /m);
     expect(run.status).toBe(1);
   });
 
@@ -2767,438 +2784,6 @@ describe('the accepted-breaks file', () => {
   });
 });
 
-describe('reviewed greenfield breaking-change approval', () => {
-  const tools = edited((c) => delete c.tools.brains);
-  const api = apiEdited((d) => delete d.paths['/v1/workspaces']);
-  const toolSource = serializeContract(baseline);
-  const apiSource = JSON.stringify(released);
-  const release = { kind: 'found' as const, tag: 'v0.86.2-cloud.2426', document: apiSource };
-  const digest = (source: string) => createHash('sha256').update(source).digest('hex');
-  const approval = parseGreenfieldApproval(
-    JSON.stringify({
-      version: 1,
-      decision: 'User explicitly accepts these greenfield breaks.',
-      reason: 'Roles replace membership-only grants.',
-      review: 'https://github.com/acme/example-project/pull/6259',
-      releaseTag: release.tag,
-      toolBaselineSha256: digest(toolSource),
-      apiBaselineSha256: digest(apiSource),
-      toolBreaks: contractBreaks(baseline, tools),
-      apiBreaks: publicApiBreaks(released, api),
-    }),
-  );
-
-  test('permits generation and checking only the reviewed changes and reports intentional incompatibility', () => {
-    expect(checkGreenfieldApproval(approval, release, toolSource, tools, api)).toBeNull();
-    expect(
-      checkContract(toolSource, tools, releasedMajor(0, true), approval.toolBreaks).status,
-    ).toBe('stale');
-    expect(checkContract(serializeContract(tools), tools, unread, approval.toolBreaks).status).toBe(
-      'current',
-    );
-    expect(checkPublicApi(release, api, {}, approval.apiBreaks)).toMatchObject({
-      status: 'current',
-      message: expect.stringContaining('intentionally breaks'),
-    });
-    expect(checkContract(toolSource, tools, releasedMajor(1)).status).toBe('breaking');
-    expect(checkPublicApi(release, api).status).toBe('breaking');
-  });
-
-  test('an approved tool break still needs the changeset that declares it', () => {
-    const undeclared = checkContract(toolSource, tools, releasedMajor(0), approval.toolBreaks);
-    expect(undeclared.status).toBe('breaking');
-    expect(undeclared.message).toContain('approved in cloud-greenfield-approval.json');
-    expect(undeclared.message).toContain('add a `minor` changeset');
-  });
-
-  test('cannot authorize a different release or changed baseline bytes', () => {
-    expect(
-      checkGreenfieldApproval(
-        approval,
-        { ...release, tag: 'v0.86.2-cloud.2427' },
-        toolSource,
-        tools,
-        api,
-      ),
-    ).toContain('latest readable');
-    expect(checkGreenfieldApproval(approval, release, `${toolSource} `, tools, api)).toContain(
-      'hashes',
-    );
-    expect(
-      checkGreenfieldApproval(
-        approval,
-        { ...release, document: `${apiSource} ` },
-        toolSource,
-        tools,
-        api,
-      ),
-    ).toContain('hashes');
-  });
-
-  test('rejects extra or changed scope on either surface after regeneration too', () => {
-    const extraTools = edited((c) => {
-      delete c.tools.brains;
-      delete c.tools.exec.inputSchema.properties.limit;
-    });
-    const extraApi = apiEdited((d) => {
-      delete d.paths['/v1/workspaces'];
-      delete d.paths['/v1/members/{memberId}'];
-    });
-    expect(checkGreenfieldApproval(approval, release, toolSource, extraTools, api)).toContain(
-      'exact',
-    );
-    expect(checkGreenfieldApproval(approval, release, toolSource, tools, extraApi)).toContain(
-      'exact',
-    );
-    expect(checkGreenfieldApproval(approval, release, toolSource, baseline, api)).toContain(
-      'exact',
-    );
-    expect(
-      checkContract(serializeContract(tools), extraTools, releasedMajor(1), approval.toolBreaks)
-        .status,
-    ).toBe('breaking');
-  });
-
-  test('excludes only exact release-scoped safe API waivers from the reviewed break comparison', () => {
-    const widened = apiEdited((document) => {
-      delete document.paths['/v1/workspaces'];
-      const request = document.paths['/v1/brains'].post.requestBody.content['application/json'];
-      request.schema = { oneOf: [request.schema, { type: 'null' }] };
-    });
-    const accepted = {
-      [release.tag]: [
-        'POST /v1/brains request application/json: type changed from "object" to none',
-        'POST /v1/brains request application/json.name: removed',
-      ],
-    };
-    expect(checkGreenfieldApproval(approval, release, toolSource, tools, widened)).toContain(
-      'exact',
-    );
-    expect(
-      checkGreenfieldApproval(approval, release, toolSource, tools, widened, accepted),
-    ).toBeNull();
-    expect(checkPublicApi(release, widened, accepted, approval.apiBreaks).status).toBe('current');
-    expect(
-      activeGreenfieldApproval(
-        approval,
-        release,
-        () => ({ ok: true, stdout: toolSource, stderr: '' }),
-        tools,
-        widened,
-        accepted,
-      ),
-    ).toBe(approval);
-    expect(
-      checkGreenfieldApproval(approval, release, toolSource, tools, widened, {
-        'v0.86.2-cloud.2427': accepted[release.tag],
-      }),
-    ).toContain('exact');
-    for (const lines of [
-      [],
-      ['POST /v1/brains request *'],
-      accepted[release.tag].map((line) => `${line} `),
-    ])
-      expect(
-        checkGreenfieldApproval(approval, release, toolSource, tools, widened, {
-          [release.tag]: lines,
-        }),
-      ).toContain('exact');
-    expect(
-      checkGreenfieldApproval(approval, release, toolSource, tools, widened, {
-        [release.tag]: [...accepted[release.tag], ...approval.apiBreaks],
-      }),
-    ).toContain('also accepts as safe');
-    const extra = {
-      ...widened,
-      paths: Object.fromEntries(
-        Object.entries(widened.paths ?? {}).filter(([path]) => path !== '/v1/members/{memberId}'),
-      ),
-    };
-    expect(
-      checkGreenfieldApproval(approval, release, toolSource, tools, extra, accepted),
-    ).toContain('exact');
-    const extraTools = edited((contract) => {
-      delete contract.tools.brains;
-      delete contract.tools.exec.inputSchema.properties.limit;
-    });
-    expect(
-      checkGreenfieldApproval(approval, release, toolSource, extraTools, widened, accepted),
-    ).toContain('exact');
-    expect(
-      checkGreenfieldApproval(approval, release, toolSource, extraTools, widened, {
-        [release.tag]: [...accepted[release.tag], ...contractBreaks(baseline, extraTools)],
-      }),
-    ).toContain('exact');
-    expect(
-      checkGreenfieldApproval(
-        approval,
-        { ...release, tag: 'v0.86.2-cloud.2427' },
-        toolSource,
-        tools,
-        widened,
-        accepted,
-      ),
-    ).toContain('latest readable');
-    expect(
-      checkGreenfieldApproval(
-        approval,
-        { ...release, document: `${apiSource} ` },
-        toolSource,
-        tools,
-        widened,
-        accepted,
-      ),
-    ).toContain('hashes');
-    expect(
-      checkGreenfieldApproval(approval, release, `${toolSource} `, tools, widened, accepted),
-    ).toContain('hashes');
-  });
-
-  test('does not override an unreadable release', () => {
-    expect(
-      checkGreenfieldApproval(
-        approval,
-        { kind: 'failed', message: 'network unavailable' },
-        toolSource,
-        tools,
-        api,
-      ),
-    ).toContain('latest readable');
-  });
-
-  test('leaves a superseded decision inactive without reading its old tag', () => {
-    const later = { ...release, tag: 'v0.86.2-cloud.2427', document: JSON.stringify(api) };
-    const unused = () => {
-      throw new Error('Old tag must not be read');
-    };
-    expect(activeGreenfieldApproval(approval, later, unused, tools, api)).toBeUndefined();
-    expect(inactiveGreenfieldApprovalMessage(approval, later)).toContain(
-      'for v0.86.2-cloud.2426 is inactive: the /v1 baseline release is v0.86.2-cloud.2427',
-    );
-    expect(inactiveGreenfieldApprovalMessage(approval, later)).toContain(
-      'Ordinary compatibility checks apply. Remove the superseded record',
-    );
-    expect(inactiveGreenfieldApprovalMessage(approval, { kind: 'none' })).toContain(
-      'no Cloud release is tagged',
-    );
-    expect(inactiveGreenfieldApprovalMessage(approval, release)).toBeUndefined();
-    expect(checkContract(serializeContract(tools), tools, unread).status).toBe('current');
-    expect(checkPublicApi(later, api).status).toBe('current');
-    const incompatible = apiEdited((d) => {
-      delete d.paths['/v1/workspaces'];
-      delete d.paths['/v1/members/{memberId}'];
-    });
-    expect(checkPublicApi(later, incompatible).status).toBe('breaking');
-    expect(
-      activeGreenfieldApproval(approval, { kind: 'none' }, unused, tools, api),
-    ).toBeUndefined();
-  });
-
-  test('validates active records and preserves the original release-read failure', () => {
-    const read = () => ({ ok: true, stdout: toolSource, stderr: '' });
-    expect(activeGreenfieldApproval(approval, release, read, tools, api)).toBe(approval);
-    expect(() =>
-      activeGreenfieldApproval(
-        approval,
-        release,
-        () => ({ ok: false, stdout: '', stderr: 'tag missing' }),
-        tools,
-        api,
-      ),
-    ).toThrow('tag missing');
-    expect(() =>
-      activeGreenfieldApproval(
-        approval,
-        { kind: 'failed', message: 'Original release fetch failure' },
-        read,
-        tools,
-        api,
-      ),
-    ).toThrow('Original release fetch failure');
-  });
-
-  test('the latest release is read only where its breaks are refused, and ordinary snapshot generation needs no lookup when the optional record is absent', () => {
-    expect(needsLatestCloudRelease(false, false, 'refuse')).toBe(false);
-    expect(needsLatestCloudRelease(false, true, 'refuse')).toBe(true);
-    expect(needsLatestCloudRelease(true, false, 'refuse')).toBe(true);
-    expect(needsLatestCloudRelease(true, true, 'report')).toBe(false);
-    expect(needsLatestCloudRelease(false, true, 'report')).toBe(false);
-    expect(checkContract(serializeContract(baseline), baseline, unread).status).toBe('current');
-    expect(checkContract(serializeContract(baseline), tools, releasedMajor(1)).status).toBe(
-      'breaking',
-    );
-  });
-
-  test('requires an auditable strict decision record', () => {
-    expect(
-      parseGreenfieldApproval(JSON.stringify({ ...approval, releaseTag: 'v0.85.1-cloud.2127.1' }))
-        .releaseTag,
-    ).toBe('v0.85.1-cloud.2127.1');
-    expect(() =>
-      parseGreenfieldApproval(JSON.stringify({ ...approval, releaseTag: 'v0.85.1-cloud.2127-1' })),
-    ).toThrow();
-    expect(() => parseGreenfieldApproval(JSON.stringify({ ...approval, decision: '' }))).toThrow();
-    expect(() =>
-      parseGreenfieldApproval(JSON.stringify({ ...approval, allowAll: true })),
-    ).toThrow();
-    expect(() =>
-      parseGreenfieldApproval(JSON.stringify({ ...approval, toolBreaks: [], apiBreaks: [] })),
-    ).toThrow();
-  });
-
-  describe('combined with the accepted-breaks file', () => {
-    const wider = apiEdited((d) => {
-      delete d.paths['/v1/workspaces'];
-      delete d.paths['/v1/members/{memberId}'];
-      delete d.paths['/v1/brains'].patch;
-    });
-    const acceptedLines = publicApiBreaks(released, wider).filter(
-      (line) => !approval.apiBreaks.includes(line),
-    );
-    const read = () => ({ ok: true, stdout: toolSource, stderr: '' });
-
-    test('matches the record against the breaks the accepted lines leave', () => {
-      expect(acceptedLines.length).toBeGreaterThan(0);
-      const accepted = { [release.tag]: acceptedLines };
-      expect(
-        checkGreenfieldApproval(approval, release, toolSource, tools, wider, accepted),
-      ).toBeNull();
-      expect(activeGreenfieldApproval(approval, release, read, tools, wider, accepted)).toBe(
-        approval,
-      );
-      expect(checkPublicApi(release, wider, accepted, approval.apiBreaks).status).toBe('current');
-      expect(checkGreenfieldApproval(approval, release, toolSource, tools, wider)).toContain(
-        'exact',
-      );
-      expect(
-        checkGreenfieldApproval(approval, release, toolSource, tools, wider, {
-          'v0.86.2-cloud.2427': acceptedLines,
-        }),
-      ).toContain('exact');
-    });
-
-    test('still refuses a break neither file covers, and changed baseline bytes', () => {
-      const partly = { [release.tag]: acceptedLines.slice(1) };
-      expect(partly[release.tag]?.length).toBeGreaterThan(0);
-      expect(partly[release.tag]?.length).toBeLessThan(acceptedLines.length);
-      expect(
-        checkGreenfieldApproval(approval, release, toolSource, tools, wider, partly),
-      ).toContain('exact');
-      expect(() => activeGreenfieldApproval(approval, release, read, tools, wider, partly)).toThrow(
-        'exact',
-      );
-      expect(checkPublicApi(release, wider, partly, approval.apiBreaks).status).toBe('breaking');
-      expect(
-        checkGreenfieldApproval(approval, release, `${toolSource} `, tools, wider, {
-          [release.tag]: acceptedLines,
-        }),
-      ).toContain('hashes');
-    });
-
-    test('reports an unreadable accepted-breaks file as its own failure, refusing only an active record', () => {
-      const unreadable = parseAcceptedBreaks('{');
-      if (typeof unreadable !== 'string') throw new Error('the fixture parsed');
-      expect(unreadable).toContain(
-        'packages/server/cloud-api-accepted-breaks.json is not valid JSON',
-      );
-      const approvalPath = '/repo/packages/server/cloud-greenfield-approval.json';
-      const inputs = {
-        approvalPath,
-        readRecord: () => JSON.stringify(approval),
-        readToolBaseline: read,
-        release,
-        tools,
-        api: wider,
-        accepted: unreadable,
-      };
-      expect(resolveGreenfieldApproval(inputs)).toEqual({
-        kind: 'refused',
-        refusal: unreadable,
-        notice: undefined,
-      });
-      const later = { ...release, tag: 'v0.86.2-cloud.2427' };
-      const inactive = resolveGreenfieldApproval({ ...inputs, release: later });
-      expect(inactive).toEqual({
-        kind: 'resolved',
-        approval: undefined,
-        notice: inactiveGreenfieldApprovalMessage(approval, later),
-      });
-      expect(inactive.notice).toContain('is inactive');
-      expect(checkPublicApi(later, wider, unreadable, [])).toEqual({
-        status: 'breaking',
-        message: unreadable,
-      });
-      expect(
-        resolveGreenfieldApproval({ ...inputs, accepted: { [release.tag]: acceptedLines } }),
-      ).toEqual({ kind: 'resolved', approval, notice: undefined });
-      expect(
-        resolveGreenfieldApproval({
-          ...inputs,
-          readToolBaseline: () => ({ ok: true, stdout: `${toolSource} `, stderr: '' }),
-          accepted: { [release.tag]: acceptedLines },
-        }),
-      ).toEqual({
-        kind: 'refused',
-        refusal: `Greenfield approval ${approvalPath} refused: Greenfield approval does not match the immutable released contract hashes.`,
-        notice: undefined,
-      });
-      expect(() =>
-        activeGreenfieldApproval(approval, release, read, tools, wider, unreadable),
-      ).toThrow(AcceptedBreaksUnreadableError);
-    });
-
-    test('refuses a line the record approves that the accepted-breaks file also accepts', () => {
-      const [approved] = approval.apiBreaks;
-      if (approved === undefined) throw new Error('fixture approves no API break');
-      const overlapping = { [release.tag]: [...acceptedLines, approved] };
-      const problem = checkGreenfieldApproval(
-        approval,
-        release,
-        toolSource,
-        tools,
-        wider,
-        overlapping,
-      );
-      expect(problem).toContain('also accepts as safe');
-      expect(problem).toContain(approved);
-    });
-  });
-
-  test('records an API-only decision and checks its exact API breaks against unchanged tools', () => {
-    const apiOnly = parseGreenfieldApproval(JSON.stringify({ ...approval, toolBreaks: [] }));
-    expect(checkGreenfieldApproval(apiOnly, release, toolSource, baseline, api)).toBeNull();
-    expect(checkGreenfieldApproval(apiOnly, release, toolSource, tools, api)).not.toBeNull();
-  });
-
-  test('an active decision refuses breaks it does not list', () => {
-    const widerTools = edited((c) => {
-      delete c.tools.brains;
-      delete c.tools.exec.inputSchema.properties.limit;
-    });
-    const widerApi = apiEdited((d) => {
-      delete d.paths['/v1/workspaces'];
-      delete d.paths['/v1/members/{memberId}'];
-    });
-    expect(checkGreenfieldApproval(approval, release, toolSource, widerTools, widerApi)).toContain(
-      'exact',
-    );
-
-    const inputs = {
-      approvalPath: '/repo/packages/server/cloud-greenfield-approval.json',
-      readRecord: () => JSON.stringify(approval),
-      readToolBaseline: () => ({ ok: true, stdout: toolSource, stderr: '' }),
-      release,
-      tools: widerTools,
-      api: widerApi,
-      accepted: {},
-    };
-    expect(resolveGreenfieldApproval(inputs)).toMatchObject({
-      kind: 'refused',
-      refusal: expect.stringContaining('exact'),
-    });
-  });
-});
-
 test('optional constant fields do not rename required-tag output variants', () => {
   const variant = (kind: string, scope?: string) => ({
     type: 'object',
@@ -3872,6 +3457,7 @@ async function withScratchRepo<T>(
       const result = spawnSync('git', args, { env, encoding: 'utf8' });
       return { ok: result.status === 0, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
     };
+    git(['config', 'maintenance.auto', 'false']);
     let blobs = 0;
     const blob = (content: string) => {
       const file = join(dir, `blob-${blobs++}`);
@@ -3887,7 +3473,8 @@ async function withScratchRepo<T>(
       `040000 tree ${tree(`040000 tree ${openapi}\topenapi`)}\tcore`,
       `040000 tree ${server}\tserver`,
     );
-    const root = tree(`040000 tree ${packages}\tpackages`);
+    const changesets = tree(`100644 blob ${blob('{}')}\tconfig.json`);
+    const root = tree(`040000 tree ${changesets}\t.changeset`, `040000 tree ${packages}\tpackages`);
     const commit = (message: string, ...parents: string[]) =>
       git(['commit-tree', root, ...parents.flatMap((parent) => ['-p', parent]), '-m', message]);
     const fork = commit('fork');
@@ -4172,27 +3759,29 @@ describe('where a change does not land on main', () => {
     return { ...written, passes };
   };
   const staleSnapshot =
-    'cloud-tool-contract.json is stale. Run: pnpm --dir packages/server run cloud-contract:write';
+    'cloud-tool-contract.json is stale. Run: pnpm --dir packages/server run cloud-contract:write && pnpm --dir packages/cli run local-tool-contract:write && pnpm --dir packages/server run cloud-contract:check && pnpm --dir packages/cli run local-tool-contract:check';
 
   test.each([
-    [0, true, false],
-    [1, false, false],
-    [1, true, true],
-    [2, true, false],
-  ] as const)('Cloud tools at major %i with launchWindow %s', (major, launchWindow, pass) => {
-    const read = () => ({ ...releasedMajor(major)(), launchWindow });
+    [0, false],
+    [1, false],
+    [1, true],
+    [2, false],
+  ] as const)('Cloud tools at major %i with a declaration %s', (major, pass) => {
+    const read = releasedMajor(major, pass);
     const snapshot = serializeContract(baseline);
     const base = { ref: 'start', snapshot };
     const { result, report } = gateResult(serializeContract(broken), broken, read, base);
     expect(runCheck(result, undefined, true).passes).toBe(pass);
     expect((report ?? result).message).toContain('brains: tool removed or renamed');
-    if (pass) {
-      expect(report?.status).toBe('reported');
-      expect(report?.message).toContain('temporary v1-beta launch window');
-      expect(report?.message).not.toContain('lands on main refuses');
+    if (!pass) {
+      expect(result.message).toContain('pnpm --dir packages/server run cloud-contract:write');
+      expect(result.message).toContain('pnpm --dir packages/cli run local-tool-contract:write');
+      expect(result.message).toContain('pnpm --dir packages/server run cloud-contract:check');
+      expect(result.message).toContain('pnpm --dir packages/cli run local-tool-contract:check');
+    } else {
+      expect(report?.status).toBe('allowed');
       const stale = runCheck(gateResult(snapshot, broken, read).result, undefined, true);
       expect(stale.passes).toBe(false);
-      expect(stale.stdout).toContain('::warning::');
       expect(stale.stderr).toContain(staleSnapshot);
       expect(gateResult(undefined, broken, read, base).result.status).toBe('stale');
       expect(() => gateResult('{', broken, read, base)).toThrow();
@@ -4204,7 +3793,7 @@ describe('where a change does not land on main', () => {
       c.tools.exec.inputSchema.properties.cwd = { type: 'string' };
     });
     for (const committed of [serializeContract(baseline), undefined]) {
-      const result = checkContract(committed, regenerated, unread, [], 'report');
+      const result = checkContract(committed, regenerated, unread, 'report');
       expect(result.status).toBe('stale');
       expect(runCheck(result, undefined, false).passes).toBe(false);
     }
@@ -4212,7 +3801,6 @@ describe('where a change does not land on main', () => {
       serializeContract(baseline),
       broken,
       releasedMajor(0, true),
-      [],
       'report',
     );
     expect(unregenerated.status).toBe('allowed');
@@ -4223,13 +3811,7 @@ describe('where a change does not land on main', () => {
     expect(checkContract(serializeContract(baseline), broken, releasedMajor(1)).status).toBe(
       'breaking',
     );
-    const reported = checkContract(
-      serializeContract(baseline),
-      broken,
-      releasedMajor(1),
-      [],
-      'report',
-    );
+    const reported = checkContract(serializeContract(baseline), broken, releasedMajor(1), 'report');
     expect(reported.status).toBe('reported');
     expect(reported.message).toContain('\n  - brains: tool removed or renamed\n');
     expect(reported.message).toContain('a change that lands on main');
@@ -4238,7 +3820,6 @@ describe('where a change does not land on main', () => {
       broken,
       releasedMajor(1),
       { ref: 'base-sha', snapshot: serializeContract(baseline) },
-      [],
       'report',
     );
     expect(sinceBase.result).toEqual({
@@ -4251,13 +3832,7 @@ describe('where a change does not land on main', () => {
   });
 
   test('a --check that fails on a reported tool break says at error level that the committed snapshot is stale, and still lists the break as a warning', () => {
-    const tools = checkContract(
-      serializeContract(baseline),
-      broken,
-      releasedMajor(1),
-      [],
-      'report',
-    );
+    const tools = checkContract(serializeContract(baseline), broken, releasedMajor(1), 'report');
     expect(tools.status).toBe('reported');
 
     const actions = runCheck(tools, undefined, true);
@@ -4277,7 +3852,7 @@ describe('where a change does not land on main', () => {
   });
 
   test('a --check that compares no release passes on a current snapshot with nothing at error level', () => {
-    const tools = checkContract(serializeContract(baseline), baseline, unread, [], 'report');
+    const tools = checkContract(serializeContract(baseline), baseline, unread, 'report');
     expect(tools.status).toBe('current');
 
     const actions = runCheck(tools, undefined, true);
@@ -4321,15 +3896,12 @@ describe('a break against the latest Cloud release where a change lands on main,
     return { ...written, passes };
   };
 
-  test('while the newest public stable is 0.x, the break is reported, not refused, and says it will be refused once a v1.x stable tag exists', () => {
-    const api = checkPublicApi(found, removed, {}, [], stableAt('v0.89.23', 0));
+  test('while the newest public stable is 0.x, the break is reported, not refused, and points to the declaration', () => {
+    const api = checkPublicApi(found, removed, {}, stableAt('v0.89.23', 0));
     expect(api.status).toBe('reported');
     expect(api.message).toContain(`\n${breakLine}\n`);
     expect(api.message).toContain('the newest public stable tag is v0.89.23');
-    expect(api.message).toContain(
-      'Once a v1.x stable tag exists, this check refuses these breaks.',
-    );
-    expect(api.message).toContain('`breaking-<name>.md`');
+    expect(api.message).toContain('.changeset/breaking-<name>.md');
     expect(api.message).toContain('some may already be on main');
     expect(api.message).toContain('declares only the breaks it introduces');
     expect(api.message).not.toContain('To retire an operation, declare it with procedure(');
@@ -4344,7 +3916,7 @@ describe('a break against the latest Cloud release where a change lands on main,
 
   test('once the newest public stable is 1.x, the break is refused', () => {
     for (const tag of ['v1.0.0', 'v1.4.2', 'v2.0.0']) {
-      const api = checkPublicApi(found, removed, {}, [], stableAt(tag, Number(tag[1])));
+      const api = checkPublicApi(found, removed, {}, stableAt(tag, Number(tag[1])));
       expect(api.status, tag).toBe('breaking');
       expect(api.message, tag).toContain(`\n${breakLine}\n`);
       expect(api.message, tag).toContain(`the newest public stable tag is ${tag}`);
@@ -4363,16 +3935,21 @@ describe('a break against the latest Cloud release where a change lands on main,
     });
     const addedLine = '  - POST /v1/brains: operation removed or moved';
 
-    const stable = { ...found, tag: 'v1.0.0', baseline: 'stable' } as const;
+    const stable = {
+      ...found,
+      tag: 'v1.0.0',
+      baseline: 'stable',
+      changesetFiles: new Set<string>(),
+      toolSnapshot: serializeContract(baseline),
+    } as const;
     const compareStable = (head: PublicApiDocument, base?: PublicApiDocument) =>
       checkPublicApi(
         stable,
         head,
         {},
-        [],
         stableAt(stable.tag, 1),
         base ? { ref: 'base0001', document: base, accepted: {} } : undefined,
-        { launchWindow: true },
+        releasedMajor(1, true),
       );
 
     test('rejects malformed responses before attributing a removal to the change or its base', () => {
@@ -4391,10 +3968,9 @@ describe('a break against the latest Cloud release where a change lands on main,
           badRelease,
           removed,
           {},
-          [],
           stableAt(stable.tag, 1),
           undefined,
-          { launchWindow: true },
+          releasedMajor(1, true),
         );
         expect(fromRelease.status).toBe('breaking');
         expect(fromRelease.message).toContain('at v1.0.0:');
@@ -4428,10 +4004,9 @@ describe('a break against the latest Cloud release where a change lands on main,
           linkedRelease,
           removed,
           { [stable.tag]: acknowledgement },
-          [],
           stableAt(stable.tag, 1),
           onBase,
-          { launchWindow: true },
+          releasedMajor(1, true),
         ),
       ]) {
         expect(result.status).toBe('breaking');
@@ -4447,9 +4022,7 @@ describe('a break against the latest Cloud release where a change lands on main,
           content: { 'application/json': { schema: ref } },
         };
       });
-      expect(checkPublicApi(found, withDefault, {}, [], stableAt('v0.9.0', 0)).status).toBe(
-        'breaking',
-      );
+      expect(checkPublicApi(found, withDefault, {}, stableAt('v0.9.0', 0)).status).toBe('breaking');
       const withExamples = (example: Json) =>
         apiEdited((d) => {
           const media = d.paths['/v1/workspaces'].get.responses['200'].content['application/json'];
@@ -4472,9 +4045,7 @@ describe('a break against the latest Cloud release where a change lands on main,
       const malformed = apiEdited((d) => {
         d.paths['/v1/workspaces'].get.responses = ref;
       });
-      expect(checkPublicApi(found, malformed, {}, [], stableAt('v0.9.0', 0)).status).toBe(
-        'breaking',
-      );
+      expect(checkPublicApi(found, malformed, {}, stableAt('v0.9.0', 0)).status).toBe('breaking');
       const streamed = apiEdited((d) => {
         d.paths['/v1/workspaces'].get.responses['200'].content['application/jsonl'] = {
           itemSchema: { type: 'object', properties: { example: ref } },
@@ -4568,41 +4139,37 @@ describe('a break against the latest Cloud release where a change lands on main,
         message: expect.stringContaining('working tree: unsupported reference other.json#/Name'),
       });
     });
-    test.each([false, true])(
-      'v1 stable with and without a base, launchWindow %s',
-      (launchWindow) => {
-        for (const base of [undefined, onBase]) {
-          const api = checkPublicApi(stable, renamed, {}, [], stableAt(stable.tag, 1), base, {
-            launchWindow,
-          });
-          expect(api.status).toBe(launchWindow ? 'reported' : 'breaking');
-          expect(api.message).toContain(addedLine);
-          expect(api.message).toContain(breakLine);
-          if (base) expect(api.message).toContain('already on base0001');
-          const run = outcomes(api);
-          expect(run.passes).toBe(launchWindow);
-          if (launchWindow) {
-            expect(run.stdout).toContain('::warning::');
-            expect(run.stdout).toContain('temporary v1-beta launch window');
-            expect(run.stdout).not.toContain('refuses them once');
-          }
-        }
-      },
-    );
+    test.each([false, true])('v1 stable with and without a base, declared %s', (declared) => {
+      for (const base of [undefined, onBase]) {
+        const api = checkPublicApi(
+          stable,
+          renamed,
+          {},
+          stableAt(stable.tag, 1),
+          base,
+          releasedMajor(1, declared),
+        );
+        expect(api.status).toBe(declared ? 'reported' : 'breaking');
+        expect(api.message).toContain(addedLine);
+        expect(api.message).toContain(breakLine);
+        if (base) expect(api.message).toContain('already on base0001');
+        const run = outcomes(api);
+        expect(run.passes).toBe(declared);
+        if (declared) expect(run.stdout).toContain('::warning::');
+      }
+    });
 
-    test('the launch window requires a readable, fully compared v1 stable', () => {
+    test('a declaration requires a readable, fully compared stable', () => {
       const unsupported = apiEdited((d) => {
         d.paths['/v1/brains'].post.requestBody = { $ref: '#/components/requestBodies/Brain' };
       });
-      const v2 = { ...stable, tag: 'v2.0.0' };
       const read = stableAt(stable.tag, 1);
-      const window = { launchWindow: true };
+      const declared = releasedMajor(1, true);
       for (const api of [
-        checkPublicApi(stable, removed, {}, [], unreadable, undefined, window),
-        checkPublicApi({ ...stable, document: '{' }, removed, {}, [], read, undefined, window),
-        checkPublicApi(stable, unsupported, {}, [], read, undefined, window),
-        checkPublicApi(stable, {}, {}, [], read, undefined, window),
-        checkPublicApi(v2, removed, {}, [], stableAt(v2.tag, 2), undefined, window),
+        checkPublicApi(stable, removed, {}, unreadable, undefined, declared),
+        checkPublicApi({ ...stable, document: '{' }, removed, {}, read, undefined, declared),
+        checkPublicApi(stable, unsupported, {}, read, undefined, declared),
+        checkPublicApi(stable, {}, {}, read, undefined, declared),
       ]) {
         expect(api.status).toBe('breaking');
         expect(outcomes(api).passes).toBe(false);
@@ -4613,7 +4180,7 @@ describe('a break against the latest Cloud release where a change lands on main,
       const notRead = (): NewestStable => {
         throw new Error('the newest public stable was read for a change that adds no break');
       };
-      const api = checkPublicApi(found, removed, {}, [], notRead, onBase);
+      const api = checkPublicApi(found, removed, {}, notRead, onBase);
       expect(api.status).toBe('reported');
       expect(api.message).toContain(`\n${breakLine}\n`);
       expect(api.message).toContain('already on base0001 break v0.84.1-cloud.1927');
@@ -4621,7 +4188,7 @@ describe('a break against the latest Cloud release where a change lands on main,
     });
 
     test('a break the change adds is refused once the newest public stable is 1.x, and the breaks on the base are listed apart from it', () => {
-      const api = checkPublicApi(found, renamed, {}, [], stableAt('v1.0.0', 1), onBase);
+      const api = checkPublicApi(found, renamed, {}, stableAt('v1.0.0', 1), onBase);
       expect(api.status).toBe('breaking');
       const [refused, inherited] = api.message.split('already on base0001');
       expect(refused).toContain('changes since base0001 break v0.84.1-cloud.1927');
@@ -4632,7 +4199,7 @@ describe('a break against the latest Cloud release where a change lands on main,
     });
 
     test('while the newest public stable is 0.x, the break the change adds is reported as its own', () => {
-      const api = checkPublicApi(found, renamed, {}, [], stableAt('v0.89.23', 0), onBase);
+      const api = checkPublicApi(found, renamed, {}, stableAt('v0.89.23', 0), onBase);
       expect(api.status).toBe('reported');
       expect(api.message).toContain('only the breaks this change adds since base0001');
       expect(api.message).not.toContain('some may already be on main');
@@ -4642,55 +4209,89 @@ describe('a break against the latest Cloud release where a change lands on main,
       const accepted = {
         'v0.84.1-cloud.1927': ['GET /v1/workspaces: operation removed or moved'],
       };
-      expect(checkPublicApi(found, removed, accepted, [], stableAt('v1.0.0', 1), onBase)).toEqual(
-        checkPublicApi(found, removed, accepted, [], stableAt('v1.0.0', 1)),
+      expect(checkPublicApi(found, removed, accepted, stableAt('v1.0.0', 1), onBase)).toEqual(
+        checkPublicApi(found, removed, accepted, stableAt('v1.0.0', 1)),
       );
     });
 
     test("a break the base acknowledged and the change no longer does is the change's own", () => {
       const line = 'GET /v1/workspaces: operation removed or moved';
-      for (const acknowledgedOnBase of [
-        { ...onBase, accepted: { 'v0.84.1-cloud.1927': [line] } },
-        { ...onBase, approval: { releaseTag: 'v0.84.1-cloud.1927', apiBreaks: [line] } },
-      ]) {
-        const api = checkPublicApi(
-          found,
-          removed,
-          {},
-          [],
-          stableAt('v1.0.0', 1),
-          acknowledgedOnBase,
-        );
-        expect(api.status).toBe('breaking');
-        expect(api.message).toContain('changes since base0001 break v0.84.1-cloud.1927');
-        expect(api.message).toContain(`\n${breakLine}\n`);
-      }
+      const api = checkPublicApi(found, removed, {}, stableAt('v1.0.0', 1), {
+        ...onBase,
+        accepted: { 'v0.84.1-cloud.1927': [line] },
+      });
+      expect(api.status).toBe('breaking');
+      expect(api.message).toContain('changes since base0001 break v0.84.1-cloud.1927');
+      expect(api.message).toContain(`\n${breakLine}\n`);
       const otherRelease = {
         ...onBase,
-        approval: { releaseTag: 'v0.84.1-cloud.1900', apiBreaks: [line] },
+        accepted: { 'v0.84.1-cloud.1900': [line] },
       };
-      expect(
-        checkPublicApi(found, removed, {}, [], stableAt('v1.0.0', 1), otherRelease).status,
-      ).toBe('reported');
+      expect(checkPublicApi(found, removed, {}, stableAt('v1.0.0', 1), otherRelease).status).toBe(
+        'reported',
+      );
     });
 
     test('a reference the base already could not follow does not refuse the change', () => {
       const unfollowed = apiEdited((d) => {
         d.paths['/v1/brains'].post.requestBody = { $ref: '#/components/requestBodies/Brain' };
       });
-      const api = checkPublicApi(found, unfollowed, {}, [], stableAt('v1.0.0', 1), {
+      const api = checkPublicApi(found, unfollowed, {}, stableAt('v1.0.0', 1), {
         ref: 'base0001',
         document: unfollowed,
         accepted: {},
       });
       expect(api.status).toBe('reported');
-      expect(checkPublicApi(found, unfollowed, {}, [], stableAt('v1.0.0', 1)).status).toBe(
-        'breaking',
-      );
+      expect(checkPublicApi(found, unfollowed, {}, stableAt('v1.0.0', 1)).status).toBe('breaking');
     });
 
+    test.each([
+      ['length', { minLength: 2 }, { minLength: 5 }, { minLength: 3 }, { minLength: 6 }],
+      ['upper length', { maxLength: 100 }, { maxLength: 20 }, { maxLength: 40 }, { maxLength: 10 }],
+      ['minimum', { minimum: 2 }, { minimum: 5 }, { minimum: 3 }, { exclusiveMinimum: 5 }],
+      ['maximum', { maximum: 10 }, { maximum: 5 }, { maximum: 7 }, { exclusiveMaximum: 5 }],
+      [
+        'exclusive minimum',
+        { minimum: 2 },
+        { exclusiveMinimum: 5 },
+        { minimum: 5 },
+        { minimum: 6 },
+      ],
+      [
+        'exclusive maximum',
+        { maximum: 10 },
+        { exclusiveMaximum: 5 },
+        { maximum: 5 },
+        { maximum: 4 },
+      ],
+    ] as const)(
+      'inherits a relaxed %s but refuses a further restriction',
+      (name, original, parent, relaxed, tighter) => {
+        const withLimit = (limit: Record<string, number>) =>
+          apiEdited((d) => {
+            const schema = { type: name.endsWith('length') ? 'string' : 'number', ...limit };
+            d.paths['/v1/workspaces'].get.parameters = [{ in: 'query', name: 'q', schema }];
+          });
+        const release = { ...stable, document: JSON.stringify(withLimit(original)) };
+        const compare = (limit: Record<string, number>) =>
+          checkPublicApi(release, withLimit(limit), {}, stableAt(stable.tag, 1), {
+            ref: 'base0001',
+            document: withLimit(parent),
+            accepted: {},
+          });
+        const inherited = compare(relaxed);
+        expect(inherited.status).toBe('reported');
+        expect(inherited.message).toContain('already on base0001');
+        expect(outcomes(inherited).passes).toBe(true);
+        const refused = compare(tighter);
+        expect(refused.status).toBe('breaking');
+        expect(refused.message).toContain("'@inkeep/openknowledge': minor");
+        expect(refused.message).toContain('no installed version can notice');
+      },
+    );
+
     test("a pull request run without --base takes the merge commit's first parent as the base, fetching it when the checkout lacks it", () => {
-      const merge = 'tree t\nparent base0001\nparent head0001\nauthor a\n\nMerge';
+      const merge = 'tree t\nparent base0001\nparent head0001\nauthor a\n\nMerge\nparent ignored';
       const pr = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request' };
       const calls: string[] = [];
       const git =
@@ -4729,7 +4330,6 @@ describe('a break against the latest Cloud release where a change lands on main,
       const fromServer = {
         api: '../core/openapi/public-api.v1.json',
         accepted: 'cloud-api-accepted-breaks.json',
-        approval: 'cloud-greenfield-approval.json',
       };
       const earlier = (file: string) =>
         preMovePath(posix.join('public/openknowledge/packages/server', file)) as string;
@@ -4769,33 +4369,13 @@ describe('a break against the latest Cloud release where a change lands on main,
         'packages/core/openapi/public-api.v1.json at base0001 is not valid JSON',
       );
       expect(() =>
-        readBasePublicApi('base0001', at('current', { api: document, approval: '{}' })),
-      ).toThrow('packages/server/cloud-greenfield-approval.json at base0001 is unreadable');
-      const approval = {
-        version: 1,
-        decision: 'Greenfield launch',
-        reason: 'No released client calls it',
-        review: 'https://github.com/acme/example-project/pull/1',
-        releaseTag: 'v0.84.1-cloud.1927',
-        toolBaselineSha256: 'a'.repeat(64),
-        apiBaselineSha256: 'b'.repeat(64),
-        toolBreaks: [],
-        apiBreaks: ['GET /v1/workspaces: operation removed or moved'],
-      };
-      expect(
-        readBasePublicApi(
-          'base0001',
-          at('current', { api: document, approval: JSON.stringify(approval) }),
-        ),
-      ).toEqual({
-        ...onBase,
-        approval: { releaseTag: approval.releaseTag, apiBreaks: approval.apiBreaks },
-      });
+        readBasePublicApi('base0001', at('current', { api: document, accepted: '{' })),
+      ).toThrow('packages/server/cloud-api-accepted-breaks.json at base0001 is unreadable');
     });
   });
 
   test('when the newest public stable cannot be read, the break is refused as before', () => {
-    const api = checkPublicApi(found, removed, {}, [], unreadable);
+    const api = checkPublicApi(found, removed, {}, unreadable);
     expect(api.status).toBe('breaking');
     expect(api.message).toContain('could not be read');
     expect(api.message).toContain('Could not resolve host');
@@ -4817,7 +4397,7 @@ describe('a break against the latest Cloud release where a change lands on main,
         delete d.paths['/v1/workspaces'];
       }),
     ]) {
-      const api = checkPublicApi(found, current, {}, [], notRead);
+      const api = checkPublicApi(found, current, {}, notRead);
       expect(api.status).toBe('breaking');
       expect(api.message).toContain(
         '#/components/requestBodies/Brain: this check does not follow references outside #/components/schemas/',
@@ -4840,16 +4420,13 @@ describe('a break against the latest Cloud release where a change lands on main,
     const notRead = (): NewestStable => {
       throw new Error('the newest public stable was read for an incomplete comparison');
     };
-    for (const [current, accepted, intentional] of [
-      [unfollowed, { 'v0.84.1-cloud.1927': [line] }, []],
-      [alsoRemoved, { 'v0.84.1-cloud.1927': [line] }, []],
-      [unfollowed, {}, [line]],
-    ] as const) {
-      const api = checkPublicApi(found, current, accepted, intentional, notRead);
+    for (const current of [unfollowed, alsoRemoved]) {
+      const accepted = { 'v0.84.1-cloud.1927': [line] };
+      const api = checkPublicApi(found, current, accepted, notRead);
       expect(api.status).toBe('breaking');
       expect(api.message).toContain(`\n  - ${line}\n`);
       expect(api.message).toContain('could not be compared with v0.84.1-cloud.1927');
-      expect(checkPublicApi(found, current, accepted, intentional).status).toBe('breaking');
+      expect(checkPublicApi(found, current, accepted).status).toBe('breaking');
     }
   });
 
@@ -4857,27 +4434,20 @@ describe('a break against the latest Cloud release where a change lands on main,
     const notRead = (): NewestStable => {
       throw new Error('the newest public stable was read without a break');
     };
-    expect(checkPublicApi(found, released, {}, [], notRead).status).toBe('current');
+    expect(checkPublicApi(found, released, {}, notRead).status).toBe('current');
     expect(
       checkPublicApi(
         found,
         removed,
         { 'v0.84.1-cloud.1927': ['GET /v1/workspaces: operation removed or moved'] },
-        [],
         notRead,
       ).status,
     ).toBe('current');
-    expect(checkPublicApi({ kind: 'none' }, removed, {}, [], notRead).status).toBe('current');
+    expect(checkPublicApi({ kind: 'none' }, removed, {}, notRead).status).toBe('current');
     for (const outcome of [
-      checkPublicApi(
-        { kind: 'failed', message: 'offline' },
-        removed,
-        {},
-        [],
-        stableAt('v0.1.0', 0),
-      ),
-      checkPublicApi({ ...found, document: '{' }, removed, {}, [], stableAt('v0.1.0', 0)),
-      checkPublicApi(found, removed, parseAcceptedBreaks('{'), [], stableAt('v0.1.0', 0)),
+      checkPublicApi({ kind: 'failed', message: 'offline' }, removed, {}, stableAt('v0.1.0', 0)),
+      checkPublicApi({ ...found, document: '{' }, removed, {}, stableAt('v0.1.0', 0)),
+      checkPublicApi(found, removed, parseAcceptedBreaks('{'), stableAt('v0.1.0', 0)),
     ])
       expect(outcome.status).toBe('breaking');
   });
@@ -4889,6 +4459,8 @@ describe('a break against the latest Cloud release where a change lands on main,
       tag,
       document: '{}',
       baseline: 'stable',
+      changesetFiles: new Set(),
+      toolSnapshot: serializeContract(baseline),
     });
     const notCloud = (): ReleaseRead => {
       throw new Error('the Cloud releases were read once a v1.x stable exists');
@@ -4930,6 +4502,10 @@ describe('a break against the latest Cloud release where a change lands on main,
         calls.push([...args]);
         const command = args[3];
         if (command === 'init') return { ok: true, stdout: '', stderr: '' };
+        if (command === 'ls-tree')
+          return { ok: true, stdout: 'config.json\0breaking-old.md\0', stderr: '' };
+        if (args.at(-1)?.endsWith('cloud-tool-contract.json'))
+          return { ok: true, stdout: '{"tools":{}}', stderr: '' };
         if (command === 'fetch')
           return { ok: fetches, stdout: '', stderr: fetches ? '' : 'fatal: unreachable' };
         return shows
@@ -4941,6 +4517,8 @@ describe('a break against the latest Cloud release where a change lands on main,
       tag: 'v1.0.0',
       document: '{"paths":{}}',
       baseline: 'stable',
+      changesetFiles: new Set(['config.json', 'breaking-old.md']),
+      toolSnapshot: '{"tools":{}}',
     });
     const repositories = new Set(calls.map(([gitDir]) => gitDir));
     expect(repositories.size).toBe(1);
@@ -4951,6 +4529,8 @@ describe('a break against the latest Cloud release where a change lands on main,
       '-c maintenance.auto=false init --quiet',
       '-c maintenance.auto=false fetch --quiet --no-tags --depth=1 --filter=blob:none https://github.com/inkeep/openknowledge.git +refs/tags/v1.0.0:refs/tags/v1.0.0',
       '-c maintenance.auto=false show refs/tags/v1.0.0:packages/core/openapi/public-api.v1.json',
+      '-c maintenance.auto=false ls-tree -z --name-only --full-tree refs/tags/v1.0.0:.changeset',
+      '-c maintenance.auto=false show refs/tags/v1.0.0:packages/server/cloud-tool-contract.json',
     ]);
     expect(readStableRelease('v1.0.0', git(false, true))).toMatchObject({
       kind: 'failed',
@@ -4989,9 +4569,12 @@ describe('a break against the latest Cloud release where a change lands on main,
     gitIn(mirror, ['init', '-q', '--bare', mirror]);
     const mktree = (entry: string) => gitIn(mirror, ['mktree'], `${entry}\n`);
     const api = gitIn(mirror, ['hash-object', '-w', '--stdin'], document);
-    const tree = mktree(
-      `040000 tree ${mktree(`040000 tree ${mktree(`040000 tree ${mktree(`100644 blob ${api}\tpublic-api.v1.json`)}\topenapi`)}\tcore`)}\tpackages`,
-    );
+    const tools = gitIn(mirror, ['hash-object', '-w', '--stdin'], '{"tools":{}}');
+    const server = mktree(`100644 blob ${tools}\tcloud-tool-contract.json`);
+    const core = mktree(`040000 tree ${mktree(`100644 blob ${api}\tpublic-api.v1.json`)}\topenapi`);
+    const packages = mktree(`040000 tree ${core}\tcore\n040000 tree ${server}\tserver`);
+    const notes = mktree(`100644 blob ${api}\tconfig.json`);
+    const tree = mktree(`040000 tree ${notes}\t.changeset\n040000 tree ${packages}\tpackages`);
     const earlier = gitIn(mirror, ['commit-tree', tree, '-m', 'earlier']);
     gitIn(mirror, [
       'update-ref',
@@ -5024,6 +4607,8 @@ describe('a break against the latest Cloud release where a change lands on main,
       tag: 'v1.0.0',
       document,
       baseline: 'stable',
+      changesetFiles: new Set(['config.json']),
+      toolSnapshot: '{"tools":{}}',
     });
     expect(gitIn(checkout, ['rev-parse', '--is-shallow-repository'])).toBe('false');
   });
@@ -5050,18 +4635,7 @@ describe('a break against the latest Cloud release where a change lands on main,
 describe('the check where a change lands', () => {
   const route = '/v1/report-only-fixture';
   const breakLine = `  - GET ${route}: operation removed or moved`;
-  const expectV1Break = (
-    run: { status: number | null; stdout: string; stderr: string },
-    actions = true,
-  ) => {
-    if (V1_BETA_LAUNCH_WINDOW) {
-      expect(run.status, run.stderr).toBe(0);
-      expect(run.stdout).toContain(`\n${breakLine}\n`);
-      expect(run.stdout).toContain('temporary v1-beta launch window');
-      if (actions) expect(run.stdout).toContain('::warning::');
-      expect(run.stderr).not.toContain(breakLine);
-      return run.stdout;
-    }
+  const expectV1Break = (run: { status: number | null; stdout: string; stderr: string }) => {
     expect(run.status).toBe(1);
     expect(run.stderr).toContain(`\n${breakLine}\n`);
     expect(run.stderr).toContain('the newest public stable tag is v1.0.0');
@@ -5238,6 +4812,271 @@ describe('the check where a change lands', () => {
     },
   );
 
+  const note = 'breaking-links.md';
+  const minor = '---\n"@inkeep/openknowledge": minor\n---\n\nChange links.\n';
+  const currentApi = readFileSync(
+    new URL('../../core/openapi/public-api.v1.json', import.meta.url),
+    'utf8',
+  );
+  const dispatch = {
+    GITHUB_ACTIONS: 'true',
+    GITHUB_EVENT_NAME: 'workflow_dispatch',
+    GITHUB_REF: 'refs/heads/main',
+  };
+  const addRetiredTool = ({ tools }: CloudToolContract) => {
+    tools.retired = { inputSchema: {}, outputSchema: null, annotations: {} };
+  };
+  function revision(
+    repo: ScratchRepo,
+    api: string,
+    files: string[] | null,
+    parents: string[],
+    editTools: (contract: CloudToolContract) => void = () => {},
+  ) {
+    const root = join(repo.gitDir, '..');
+    const git = (...args: string[]) => repo.git(['-C', root, `--work-tree=${root}`, ...args]);
+    mkdirSync(join(root, 'packages/core/openapi'), { recursive: true });
+    mkdirSync(join(root, 'packages/server'), { recursive: true });
+    writeFileSync(join(root, 'packages/core/openapi/public-api.v1.json'), api);
+    const tools = buildCloudToolContract();
+    editTools(tools);
+    writeFileSync(join(root, 'packages/server/cloud-tool-contract.json'), serializeContract(tools));
+    if (files) {
+      const notes = join(root, '.changeset');
+      mkdirSync(notes, { recursive: true });
+      writeFileSync(join(notes, 'config.json'), '{}');
+      for (const file of files) writeFileSync(join(notes, file), minor);
+    }
+    git('add', '-A');
+    return git(
+      'commit-tree',
+      git('write-tree'),
+      ...parents.flatMap((parent) => ['-p', parent]),
+      '-m',
+      'snapshot',
+    );
+  }
+
+  test.for([
+    ['declared', false],
+    ['declared', true],
+    ['inherited', false],
+    ['inherited', true],
+    ['undeclared', false],
+    ['undeclared', true],
+  ] as const)(
+    'PR %s with explicit base %s checks committed changes against its parent',
+    async ([kind, explicit], context) => {
+      await withScratchRepo(releasedApi(), async (repo) => {
+        const files = ['breaking-earlier.md'];
+        const scenario = { ...pullRequestInto('main'), ...publicStable(repo, 'v1.0.0') };
+        const stable = revision(repo, releasedApi(), [], [], addRetiredTool);
+        repo.git(['update-ref', 'refs/tags/v1.0.0', stable]);
+        const inherited = kind === 'inherited';
+        const base = revision(
+          repo,
+          inherited ? currentApi : releasedApi(),
+          files,
+          [repo.commits.main],
+          inherited ? undefined : addRetiredTool,
+        );
+        if (kind === 'declared') files.push(note);
+        const merge = revision(repo, currentApi, files, [base, repo.commits.cloud]);
+        repo.checkout('pull-9-merge', merge);
+        const run = await check(context, repo, scenario, ...(explicit ? [`--base=${base}`] : []));
+        expect(run.status, run.stderr).toBe(kind === 'undeclared' ? 1 : 0);
+        const output = kind === 'undeclared' ? run.stderr : run.stdout;
+        expect(output).toContain(breakLine);
+        if (inherited) expect(output).toContain(`already on ${base}`);
+        expect(output).toContain('retired: tool removed or renamed');
+      });
+    },
+  );
+
+  const withExecInput =
+    (properties: Json) =>
+    ({ tools }: CloudToolContract) => {
+      tools.exec = {
+        ...tools.exec,
+        inputSchema: {
+          ...tools.exec.inputSchema,
+          properties: { ...(tools.exec.inputSchema.properties as Json), ...properties },
+        },
+      };
+    };
+  const withExecWroteItem =
+    (edit: (items: Json, properties: Json) => void) =>
+    ({ tools }: CloudToolContract) => {
+      const output = structuredClone(tools.exec.outputSchema) as Json;
+      const wrote = (output.properties as Json).wrote as Json;
+      const items = wrote.items as Json;
+      edit(items, items.properties as Json);
+      tools.exec = { ...tools.exec, outputSchema: output };
+    };
+  const withAccountSchemaVersionConst =
+    (value: number | undefined) =>
+    ({ tools }: CloudToolContract) => {
+      const outputs = structuredClone(tools.account.operationOutputs) as Record<string, Json>;
+      const schemaVersion = (outputs.get_my_theme.properties as Json).schemaVersion as Json;
+      if (value === undefined) delete schemaVersion.const;
+      else schemaVersion.const = value;
+      tools.account = { ...tools.account, operationOutputs: outputs };
+    };
+  const withoutExec = ({ tools }: CloudToolContract) => {
+    delete tools.exec;
+  };
+  const execBreak =
+    /break v1\.0\.0.*:\n {2}- (?:exec.*(?:shell|summary|minLength|readOnlyHint|wrote\.items\.(?:path|bytes)|base\.additionalProperties)|account.*schemaVersion: constant changed from 2 to 1)/;
+
+  test.for([
+    {
+      name: 'brings a removed tool back in a shape that breaks Stable, undeclared',
+      editStable: withExecInput({ shell: { type: 'string' } }),
+      editBase: withoutExec,
+      outcome: 'refused',
+    },
+    {
+      name: 'brings a removed tool back in a shape that breaks Stable, declared',
+      editStable: withExecInput({ shell: { type: 'string' } }),
+      editBase: withoutExec,
+      outcome: 'declared',
+    },
+    {
+      name: 'brings a removed input back with another type, undeclared',
+      editStable: withExecInput({ summary: { type: 'number' } }),
+      editBase: withExecInput({ summary: undefined }),
+      outcome: 'refused',
+    },
+    {
+      name: 'only relaxes a limit its base tightened, undeclared',
+      editStable: withExecInput({ command: { type: 'string' } }),
+      editBase: withExecInput({ command: { type: 'string', minLength: 5 } }),
+      outcome: 'inherited',
+    },
+    {
+      name: 'brings a removed required output field back with another type, undeclared',
+      editStable: withExecWroteItem((_items, properties) => {
+        properties.path = { type: 'number' };
+      }),
+      editBase: withExecWroteItem((items, properties) => {
+        delete properties.path;
+        items.required = (items.required as string[]).filter((field) => field !== 'path');
+      }),
+      outcome: 'refused',
+    },
+    {
+      name: 'brings a removed required output field back as optional, undeclared',
+      editStable: withExecWroteItem((items) => {
+        items.required = [...(items.required as string[]), 'bytes'];
+      }),
+      editBase: withExecWroteItem((_items, properties) => {
+        delete properties.bytes;
+      }),
+      outcome: 'inherited',
+    },
+    {
+      name: 'brings an additionalProperties schema back after base set it to false with another type, undeclared',
+      editStable: withExecInput({
+        base: {
+          additionalProperties: { type: 'number' },
+          propertyNames: { type: 'string' },
+          type: 'object',
+        },
+      }),
+      editBase: withExecInput({
+        base: {
+          additionalProperties: false,
+          propertyNames: { type: 'string' },
+          type: 'object',
+        },
+      }),
+      outcome: 'refused',
+    },
+    {
+      name: 'brings a removed tool back with a less safe readOnlyHint, undeclared',
+      editStable: ({ tools }: CloudToolContract) => {
+        tools.exec = {
+          ...tools.exec,
+          annotations: { ...tools.exec.annotations, readOnlyHint: true },
+        };
+      },
+      editBase: withoutExec,
+      outcome: 'refused',
+    },
+    {
+      name: 'brings a dropped output constant back with another value, undeclared',
+      editStable: withAccountSchemaVersionConst(2),
+      editBase: withAccountSchemaVersionConst(undefined),
+      outcome: 'refused',
+    },
+  ] as const)('a PR that $name is $outcome', async ({ editStable, editBase, outcome }, context) => {
+    await withScratchRepo(currentApi, async (repo) => {
+      const scenario = { ...pullRequestInto('main'), ...publicStable(repo, 'v1.0.0') };
+      const stable = revision(repo, currentApi, [], [], editStable);
+      repo.git(['update-ref', 'refs/tags/v1.0.0', stable]);
+      const files = ['breaking-earlier.md'];
+      const base = revision(repo, currentApi, files, [repo.commits.main], editBase);
+      if (outcome === 'declared') files.push(note);
+      const merge = revision(repo, currentApi, files, [base, repo.commits.cloud]);
+      repo.checkout('pull-9-merge', merge);
+      const run = await check(context, repo, scenario);
+      expect(run.status, run.stderr).toBe(outcome === 'refused' ? 1 : 0);
+      expect(outcome === 'refused' ? run.stderr : run.stdout).toMatch(execBreak);
+      if (outcome === 'refused') {
+        expect(run.stderr).toContain('Refused: ');
+        expect(run.stderr).toContain('Keep the old shape working');
+        expect(run.stderr).toContain("'@inkeep/openknowledge': minor");
+        expect(run.stderr).toContain('pnpm --dir packages/server run cloud-contract:write');
+        expect(run.stderr).toContain('pnpm --dir packages/server run cloud-contract:check');
+      }
+      if (outcome === 'inherited') expect(run.stdout).toContain(`already on ${base}`);
+    });
+  });
+
+  test.for(['pending', 'shipped', 'unreadable', 'current', 'self'] as const)(
+    'main compares with the Stable changesets (%s)',
+    async (kind, context) => {
+      await withScratchRepo(currentApi, async (repo) => {
+        const scenario = { ...dispatch, ...publicStable(repo, 'v1.0.0') };
+        const breaks = kind !== 'current';
+        const files = kind === 'unreadable' ? null : kind === 'shipped' ? [note] : [];
+        const stable = revision(
+          repo,
+          breaks ? releasedApi() : currentApi,
+          files,
+          [],
+          breaks ? addRetiredTool : undefined,
+        );
+        repo.git(['update-ref', 'refs/tags/v1.0.0', stable]);
+        const head = revision(repo, currentApi, [note], [repo.commits.main]);
+        repo.checkout('main', head);
+        const run = await check(
+          context,
+          repo,
+          scenario,
+          ...(kind === 'self' ? [`--base=${head}`] : []),
+        );
+        expect(run.status, run.stderr).toBe(kind === 'shipped' || kind === 'unreadable' ? 1 : 0);
+        if (kind === 'unreadable')
+          expect(run.stderr).toContain('Could not list .changeset at v1.0.0');
+        else if (kind === 'current') {
+          expect(run.stdout).toContain('The Cloud API is compatible');
+          expect(run.stdout).not.toContain('::warning::');
+        } else if (kind === 'self') expect(run.stdout).toContain(`already on ${head}`);
+        else {
+          const output = kind === 'shipped' ? run.stderr : run.stdout;
+          expect(output).toContain(breakLine);
+          expect(output).toContain('retired: tool removed or renamed');
+          if (kind === 'pending') {
+            expect(output).toContain(`the next Stable after v1.0.0: ${note}`);
+            expect(output).not.toContain('this change adds');
+            expect(output).not.toContain('This change declares the break');
+          }
+        }
+      });
+    },
+  );
+
   test('the CLI applies the v1 policy to a tool removed since base with a current snapshot', async (context) => {
     const api = readFileSync(
       new URL('../../core/openapi/public-api.v1.json', import.meta.url),
@@ -5266,14 +5105,8 @@ describe('the check where a change lands', () => {
         },
         `--base=${base}`,
       );
-      expect(run.status, run.stderr).toBe(V1_BETA_LAUNCH_WINDOW ? 0 : 1);
-      const output = V1_BETA_LAUNCH_WINDOW ? run.stdout : run.stderr;
-      expect(output).toContain('retired: tool removed or renamed');
-      if (V1_BETA_LAUNCH_WINDOW) {
-        expect(output).toContain('::warning::');
-        expect(output).toContain('temporary v1-beta launch window');
-        expect(output).toContain('cloud-tool-contract.json is current');
-      }
+      expect(run.status, run.stderr).toBe(1);
+      expect(run.stderr).toContain('retired: tool removed or renamed');
     });
   });
 
@@ -5402,10 +5235,13 @@ describe('the check where a change lands', () => {
       const core = mktree(
         `040000 tree ${mktree(`100644 blob ${api}\tpublic-api.v1.json`)}\topenapi`,
       );
+      const notes = repo.git(['rev-parse', `${repo.commits.main}:.changeset`]);
       const root = mktree(
-        `040000 tree ${mktree(`040000 tree ${core}\tcore\n040000 tree ${server}\tserver`)}\tpackages`,
+        `040000 tree ${notes}\t.changeset\n` +
+          `040000 tree ${mktree(`040000 tree ${core}\tcore\n040000 tree ${server}\tserver`)}\tpackages`,
       );
       const stableCommit = repo.git(['commit-tree', root, '-m', 'stable']);
+      repo.checkout('pull-9-merge', repo.commits.cloudIntoMain);
       const scenario = { ...pullRequestInto('main'), OK_CLOUD_RELEASE_BASELINE_TAG: RELEASE_TAG };
       const beforeV1 = await check(context, repo, { ...scenario, ...publicStable(repo, 'v0.9.0') });
       expect(beforeV1.stdout).toContain(`Breaks against ${RELEASE_TAG} are checked`);
@@ -5422,6 +5258,7 @@ describe('the check where a change lands', () => {
 
   test('only a pull request into main checks the release and applies the stable policy', async (context) => {
     await withScratchRepo(releasedApi(), async (repo) => {
+      repo.checkout('pull-9-merge', repo.commits.cloudIntoMain);
       const cloud = await check(context, repo, {
         ...pullRequestInto('feature/preview'),
         OK_CLOUD_RELEASE_REMOTE: UNREACHABLE_REMOTE,
@@ -5442,9 +5279,6 @@ describe('the check where a change lands', () => {
       );
       expect(beta.stdout).toContain(`\n${breakLine}\n`);
       expect(beta.stdout).toContain('the newest public stable tag is v0.89.23');
-      expect(beta.stdout).toContain(
-        'Once a v1.x stable tag exists, this check refuses these breaks.',
-      );
       expect(beta.stdout).toContain('::warning::');
       expect(beta.stderr).not.toContain(breakLine);
       expect(beta.status).toBe(0);
@@ -5486,7 +5320,7 @@ describe('the check where a change lands', () => {
       ] as const) {
         repo.checkout(branch, at);
         const run = await check(context, repo, publicStable(repo, 'v1.0.0'));
-        expectV1Break(run, false);
+        expectV1Break(run);
       }
     });
   });
@@ -5501,7 +5335,7 @@ describe('the check where a change lands', () => {
       expect(run.stdout).toContain(
         'Breaks against v1.0.0 are checked because OK_CLOUD_LANDING_BRANCH names main.\n',
       );
-      expectV1Break(run, false);
+      expectV1Break(run);
     });
   });
 

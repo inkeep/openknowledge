@@ -3,25 +3,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import {
-  AppMajorReadError,
-  addedChangesets,
-  appMajors,
-  breakingBump,
-  isV1BetaLaunchWindow,
-} from './app-majors.mjs';
+import { AppMajorReadError, addedChangesets, appMajors } from './app-majors.mjs';
 import { gitCleanEnv } from './git-clean-env.mjs';
 import { OK_ROOT_PATH, preMovePath } from './pre-move-path.mjs';
 
 describe('the app major a change is held to', () => {
-  const changeset = (name, type) => ({ releases: [{ name, type }] });
+  const changeset = (name, type, file = 'feature.md') => ({ file, releases: [{ name, type }] });
   const declaresBreakAt = (releasedMajor, added) => appMajors(releasedMajor, added).declaresBreak;
-
-  test.each([0, 1, 2])('the launch exception is confined to v1 (released %i)', (major) => {
-    expect(isV1BetaLaunchWindow(major, true)).toBe(major === 1);
-    expect(isV1BetaLaunchWindow(major, false)).toBe(false);
-    expect(breakingBump(major)).toBe(major === 0 ? 'minor' : 'major');
-  });
 
   test('a minor alongside a patch does not raise the app major or declare a break', () => {
     const added = [
@@ -37,17 +25,17 @@ describe('the app major a change is held to', () => {
     expect(declaresBreakAt(0, [changeset('@inkeep/openknowledge', 'minor')])).toBe(true);
   });
 
-  test('from the first 1.x stable release, a break is refused unless the change adds a major changeset', () => {
+  test('a feature minor does not declare a break from 1.0', () => {
     expect(declaresBreakAt(1, [])).toBe(false);
     expect(declaresBreakAt(1, [changeset('@inkeep/open-knowledge-desktop', 'minor')])).toBe(false);
   });
 
-  test('a change that adds a major changeset starts the next major and may break, as the release scripts number it', () => {
+  test('a change that adds a major changeset raises headMajor without declaring a 1.x breaking minor', () => {
     for (const name of ['@inkeep/openknowledge-server', '@inkeep/openknowledge-plugin']) {
-      expect(appMajors(1, [changeset(name, 'major')])).toEqual({
+      expect(appMajors(1, [changeset(name, 'major', 'breaking-links.md')])).toEqual({
         baseMajor: 1,
         headMajor: 2,
-        declaresBreak: true,
+        declaresBreak: false,
       });
     }
   });
@@ -76,6 +64,30 @@ describe('the app major a change is held to', () => {
     }
     const body = (type) => `---\n'@inkeep/openknowledge': ${type}\n---\n\nA change.\n`;
 
+    test('a new public breaking minor declares a break on 1.x without raising the app major', () => {
+      const { root, base } = repoWithBase({ 'README.md': '# x' });
+      writeFileSync(join(root, '.changeset', 'breaking-links.md'), body('minor'));
+      expect(appMajors(1, addedChangesets(base, { root, env: gitCleanEnv() }))).toEqual({
+        baseMajor: 1,
+        headMajor: 1,
+        declaresBreak: true,
+      });
+    });
+
+    test('only one new public file carrying both the name and bump can declare a 1.x break', () => {
+      const inherited = 'breaking-réécrire.md';
+      const { root, base } = repoWithBase({ [inherited]: body('minor') });
+      const put = (name, type) => writeFileSync(join(root, '.changeset', name), body(type));
+      put('breaking-fix.md', 'patch');
+      put('feature.md', 'minor');
+      for (const suffix of ['.private.md', '.private.note.md']) put(`breaking-x${suffix}`, 'minor');
+      const added = addedChangesets(base, { root, env: gitCleanEnv() });
+      expect(added.map(({ file }) => file).sort()).toEqual(['breaking-fix.md', 'feature.md']);
+      expect(declaresBreakAt(1, added)).toBe(false);
+      put('breaking-nouveau.md', 'minor');
+      expect(declaresBreakAt(1, addedChangesets(base, { root, env: gitCleanEnv() }))).toBe(true);
+    });
+
     test('a major changeset already on the base does not count as one this change adds', () => {
       const { root, base } = repoWithBase({
         'pending-major.md': body('major'),
@@ -92,14 +104,14 @@ describe('the app major a change is held to', () => {
       expect(appMajors(1, added)).toEqual({ baseMajor: 1, headMajor: 1, declaresBreak: false });
     });
 
-    test('a major changeset this change adds starts the next major', () => {
+    test('an unprefixed major raises the major without declaring a 1.x break', () => {
       const { root, base } = repoWithBase({ 'older.md': body('patch') });
       writeFileSync(join(root, '.changeset', 'this-change.md'), body('major'));
 
       expect(appMajors(1, addedChangesets(base, { root, env: gitCleanEnv() }))).toEqual({
         baseMajor: 1,
         headMajor: 2,
-        declaresBreak: true,
+        declaresBreak: false,
       });
     });
 

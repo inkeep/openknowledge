@@ -21,18 +21,18 @@ import {
   compareAppVersions,
 } from '@inkeep/openknowledge-core/cloud-constants';
 import { CLOSED_RESPONSE_UNION, OPEN_UNION_KEY } from '@inkeep/openknowledge-core/public-api';
-import { z } from 'zod';
 import {
   PUBLIC_RELEASE_REMOTE,
   releasedAppMajor,
 } from '../../../.github/scripts/resolve-cloud-app-version.mjs';
 import {
   AppMajorReadError,
-  appMajorsAt,
+  addedChangesets,
+  appMajors,
   breakingBump,
-  isV1BetaLaunchWindow,
+  declaringNotes,
   undeclaredBreakAdvice,
-  V1_BETA_LAUNCH_WINDOW,
+  unreleasedChangesets,
 } from '../../../scripts/app-majors.mjs';
 import { preMovePath } from '../../../scripts/pre-move-path.mjs';
 import { pathspecArgs } from '../../core/src/git-pathspec';
@@ -62,8 +62,6 @@ import {
 } from './open-union-compat.ts';
 import { GROUP_DEADLINE_EXIT, GROUP_DEADLINE_RUNNER } from './run-with-group-deadline.mjs';
 
-export { V1_BETA_LAUNCH_WINDOW };
-
 type Schema = Record<string, unknown>;
 
 export interface ToolContract {
@@ -79,9 +77,9 @@ export interface CloudToolContract {
 
 export interface AppMajors {
   readonly baseMajor: number;
-  readonly launchWindow?: boolean;
   readonly declaresBreak: boolean;
   readonly countsCommittedChangesets: boolean;
+  readonly pendingDeclaration?: string;
 }
 
 const UNCOUNTED_COMMITTED_CHANGESETS =
@@ -100,9 +98,14 @@ export interface SnapshotNames {
 
 const CLOUD_SNAPSHOT: SnapshotNames = {
   file: 'cloud-tool-contract.json',
-  regenerate: 'pnpm --dir packages/server run cloud-contract:write',
+  regenerate:
+    'pnpm --dir packages/server run cloud-contract:write && pnpm --dir packages/cli run local-tool-contract:write && pnpm --dir packages/server run cloud-contract:check && pnpm --dir packages/cli run local-tool-contract:check',
   subject: 'Cloud tool',
 };
+
+function toolBreakAdvice(baseMajor: number, names: SnapshotNames): string {
+  return `Keep the old shape working and add the new one alongside it. ${undeclaredBreakAdvice(baseMajor)} From the OpenKnowledge root, regenerate and check the snapshots:\n${names.regenerate}\nThe Cloud API accepted-breaks list does not cover tool or CLI changes.`;
+}
 
 export function staleSnapshot({ file, regenerate }: SnapshotNames): string {
   return `${file} is stale. Run: ${regenerate}`;
@@ -287,6 +290,12 @@ function narrower(bound: NumericBound, than: NumericBound | undefined): boolean 
   );
 }
 
+type Finding = string | { line: string; slot: string; bound: NumericBound };
+
+function findingLine(finding: Finding): string {
+  return typeof finding === 'string' ? finding : finding.line;
+}
+
 function strictestBound(
   schema: Schema,
   { sign, inclusive, exclusive }: (typeof NUMERIC_BOUNDS)[number],
@@ -358,7 +367,7 @@ function compareBranches(
   after: unknown[],
   direction: Direction,
   path: string,
-  breaks: string[],
+  breaks: Finding[],
   { retired, alternatives, closed }: { retired: boolean; alternatives: boolean; closed: boolean },
 ): void {
   const keys = before.map(branchKey);
@@ -371,7 +380,7 @@ function compareBranches(
       else {
         const comparisons = matches.map((match) => {
           covered.add(match);
-          const found: string[] = [];
+          const found: Finding[] = [];
           compareSchema(
             branch,
             match,
@@ -411,7 +420,7 @@ function compareSchema(
   after: unknown,
   direction: Direction,
   path: string,
-  breaks: string[],
+  breaks: Finding[],
   retired = false,
   insideClosedUnion = false,
 ): void {
@@ -472,16 +481,23 @@ function compareSchema(
       const next = strictestBound(after, pair);
       const old = strictestBound(before, pair);
       if (next !== undefined && narrower(next, old))
-        breaks.push(
-          `${path}: ${next.key} tightened to ${after[next.key]} (was ${old === undefined ? 'unbounded' : `${old.key} ${before[old.key]}`})`,
-        );
+        breaks.push({
+          slot: `${path}\0${pair.inclusive}`,
+          bound: next,
+          line: `${path}: ${next.key} tightened to ${after[next.key]} (was ${old === undefined ? 'unbounded' : `${old.key} ${before[old.key]}`})`,
+        });
     }
-    for (const bound of LOWER_BOUNDS)
-      if (typeof after[bound] === 'number' && !((before[bound] as number) >= after[bound]))
-        breaks.push(`${path}: ${bound} tightened to ${after[bound]} (was ${shown(before[bound])})`);
-    for (const bound of UPPER_BOUNDS)
-      if (typeof after[bound] === 'number' && !((before[bound] as number) <= after[bound]))
-        breaks.push(`${path}: ${bound} tightened to ${after[bound]} (was ${shown(before[bound])})`);
+    for (const key of [...LOWER_BOUNDS, ...UPPER_BOUNDS]) {
+      const sign = LOWER_BOUNDS.includes(key) ? 1 : -1;
+      const next = after[key];
+      const old = before[key];
+      if (typeof next === 'number' && (typeof old !== 'number' || sign * next > sign * old))
+        breaks.push({
+          slot: `${path}\0${key}`,
+          bound: { key, at: sign * next, exclusive: false },
+          line: `${path}: ${key} tightened to ${next} (was ${shown(old)})`,
+        });
+    }
     if (!same(before.pattern, after.pattern) && after.pattern !== undefined)
       breaks.push(
         `${path}: pattern changed from ${shown(before.pattern, 'none')} to ${shown(after.pattern, 'none')}`,
@@ -541,7 +557,7 @@ function compareSchema(
         ? compareUnionKinds(previous, current, { open, choice: key, direction })
         : undefined;
     if (change) {
-      const found = change.breaks.map((reason) => `${at}: ${reason}`);
+      const found: Finding[] = change.breaks.map((reason) => `${at}: ${reason}`);
       if (direction === 'response' && change.match) {
         for (const [index, branch] of change.surviving.entries())
           compareSchema(
@@ -639,7 +655,7 @@ function withoutAlternatives(schema: Schema | null): Schema | null {
 }
 
 export function contractBreaks(before: CloudToolContract, after: CloudToolContract): string[] {
-  const breaks: string[] = [];
+  const breaks: Finding[] = [];
   for (const [name, tool] of Object.entries(before.tools)) {
     const next = after.tools[name];
     if (!next) {
@@ -679,7 +695,31 @@ export function contractBreaks(before: CloudToolContract, after: CloudToolContra
       if (was !== now && now !== safe) breaks.push(`${name}: ${hint} changed to ${now}`);
     }
   }
-  return breaks;
+  return breaks.map(findingLine);
+}
+
+const breakPlace = (line: string): string => line.slice(0, line.indexOf(': '));
+const LEAVES_NOTHING = /(?:removed|renamed|to none|: changed from .* to false)$/;
+
+function toolBreaksSinceStable(
+  released: CloudToolContract,
+  base: CloudToolContract,
+  current: CloudToolContract,
+): { readonly inherited: string[]; readonly introduced: string[] } {
+  const onBase = new Set(contractBreaks(released, base));
+  const sinceBase = new Set(contractBreaks(base, current));
+  const places = (lines: Iterable<string>) => new Set([...lines].map(breakPlace));
+  const emptiedOnBase = places([...onBase].filter((line) => LEAVES_NOTHING.test(line)));
+  const changedOnBase = new Set([...places(onBase)].filter((place) => !emptiedOnBase.has(place)));
+  const worsened = places(sinceBase);
+  const partlyUndone = (line: string) =>
+    changedOnBase.has(breakPlace(line)) && !worsened.has(breakPlace(line));
+  const sinceStable = contractBreaks(released, current);
+  const inherited = sinceStable.filter((line) => onBase.has(line) || partlyUndone(line));
+  return {
+    inherited,
+    introduced: sinceStable.filter((line) => !inherited.includes(line) && !sinceBase.has(line)),
+  };
 }
 
 export interface PublicApiDocument {
@@ -883,9 +923,13 @@ export function publicApiBreaks(
   sharedBefore: PublicApiDocument,
   sharedAfter: PublicApiDocument,
 ): string[] {
+  return apiFindings(sharedBefore, sharedAfter).map(findingLine);
+}
+
+function apiFindings(sharedBefore: PublicApiDocument, sharedAfter: PublicApiDocument): Finding[] {
   const before = inlineSharedComponents(sharedBefore);
   const after = inlineSharedComponents(sharedAfter);
-  const breaks: string[] = [];
+  const breaks: Finding[] = [];
   for (const document of [before, after]) {
     const unresolved = new Set<string>();
     collectRefs(
@@ -1007,7 +1051,15 @@ export type ReleaseRead =
       readonly kind: 'found';
       readonly tag: string;
       readonly document: string;
-      readonly baseline?: 'stable';
+      readonly baseline?: undefined;
+    }
+  | {
+      readonly kind: 'found';
+      readonly tag: string;
+      readonly document: string;
+      readonly baseline: 'stable';
+      readonly changesetFiles: ReadonlySet<string>;
+      readonly toolSnapshot: string;
     };
 
 function releaseNamed(release: { readonly tag: string; readonly baseline?: 'stable' }): string {
@@ -1021,9 +1073,6 @@ const RETIRE_ADVICE = `To retire an operation, declare it with procedure({ ..., 
 export type BreakMode = 'refuse' | 'report';
 
 const REPORTED_NOT_REFUSED = 'Reported, not refused: a change that lands on main refuses them.';
-const LAUNCH_REPORT =
-  'Reported, not refused, during the temporary v1-beta launch window. Older clients may be incompatible.';
-
 export type AcceptedBreaks = Readonly<Record<string, readonly string[]>>;
 
 export type NewestStable =
@@ -1050,7 +1099,7 @@ function reportedBeforeV1(tag: string, base: string | undefined): string {
     base === undefined
       ? 'This list holds every break between this tree and the newest Cloud release, and some may already be on main.'
       : `This list holds only the breaks this change adds since ${base}.`;
-  return `Reported, not refused: the newest public stable tag is ${tag}, which is 0.x. ${scope} A pull request declares only the breaks it introduces, with a changeset named \`breaking-<name>.md\`, which check:v1-compat checks against the pull request's base; during the beta such a break lands whole, with no deprecation or old shape kept beside the new one. Once a v1.x stable tag exists, this check refuses these breaks.`;
+  return `Reported, not refused: the newest public stable tag is ${tag}, which is 0.x. ${scope} A pull request declares only the breaks it introduces. Add a public \`.changeset/breaking-<name>.md\` with a minor bump.`;
 }
 
 function alreadyOnBase(lines: readonly string[], base: string, tag: string): string {
@@ -1061,186 +1110,15 @@ export interface PublicApiBase {
   readonly ref: string;
   readonly document: PublicApiDocument;
   readonly accepted: AcceptedBreaks;
-  readonly approval?: { readonly releaseTag: string; readonly apiBreaks: readonly string[] };
-}
-
-function acknowledgedOnBase(base: PublicApiBase, tag: string): Set<string> {
-  return new Set([
-    ...(base.accepted[tag] ?? []),
-    ...(base.approval?.releaseTag === tag ? base.approval.apiBreaks : []),
-  ]);
-}
-
-function refusedFromV1(stable: NewestStable, against: string): string {
-  return stable.kind === 'failed'
-    ? `Refused: the newest public stable tag could not be read, so this check cannot tell whether a v1.x stable tag exists. ${stable.message}`
-    : `Refused: the newest public stable tag is ${stable.tag}, so a change that lands on main may not break ${against}.`;
-}
-
-const greenfieldApprovalSchema = z
-  .strictObject({
-    version: z.literal(1),
-    decision: z.string().min(1),
-    reason: z.string().min(1),
-    review: z.url(),
-    releaseTag: z.string().regex(/^v\d+\.\d+\.\d+-cloud\.\d+(?:\.\d+)?$/),
-    toolBaselineSha256: z.string().regex(/^[a-f0-9]{64}$/),
-    apiBaselineSha256: z.string().regex(/^[a-f0-9]{64}$/),
-    toolBreaks: z.array(z.string().min(1)),
-    apiBreaks: z.array(z.string().min(1)),
-  })
-  .refine((approval) => approval.toolBreaks.length > 0 || approval.apiBreaks.length > 0, {
-    message: 'A greenfield approval must name at least one tool or API break',
-  });
-
-export type GreenfieldApproval = z.infer<typeof greenfieldApprovalSchema>;
-
-export function parseGreenfieldApproval(source: string): GreenfieldApproval {
-  return greenfieldApprovalSchema.parse(JSON.parse(source));
-}
-
-export function checkGreenfieldApproval(
-  approval: GreenfieldApproval,
-  release: ReleaseRead,
-  toolBaseline: string,
-  currentTools: CloudToolContract,
-  currentApi: PublicApiDocument,
-  accepted: AcceptedBreaks = {},
-): string | null {
-  if (release.kind !== 'found' || release.tag !== approval.releaseTag)
-    return 'Greenfield approval does not match the latest readable Cloud release.';
-  const digest = (source: string) => createHash('sha256').update(source).digest('hex');
-  if (
-    digest(toolBaseline) !== approval.toolBaselineSha256 ||
-    digest(release.document) !== approval.apiBaselineSha256
-  )
-    return 'Greenfield approval does not match the immutable released contract hashes.';
-  const acceptedApi = new Set(accepted[approval.releaseTag] ?? []);
-  const overlap = approval.apiBreaks.filter((line) => acceptedApi.has(line));
-  if (overlap.length > 0)
-    return `Greenfield approval lists API changes that ${ACCEPTED_BREAKS_PATH} also accepts as safe:\n${bullet(overlap)}\nA change is either an intentional break or an accepted non-break; remove it from one of the two files.`;
-  const exact = (found: readonly string[], approved: readonly string[]) =>
-    found.length === approved.length &&
-    new Set(approved).size === approved.length &&
-    found.every((line) => approved.includes(line));
-  if (
-    !exact(
-      contractBreaks(JSON.parse(toolBaseline) as CloudToolContract, currentTools),
-      approval.toolBreaks,
-    ) ||
-    !exact(
-      publicApiBreaks(JSON.parse(release.document) as PublicApiDocument, currentApi).filter(
-        (line) => !acceptedApi.has(line),
-      ),
-      approval.apiBreaks,
-    )
-  )
-    return 'Greenfield approval does not match the exact intentional contract breaks. Review a new decision before changing its scope.';
-  return null;
-}
-
-export class AcceptedBreaksUnreadableError extends Error {
-  override name = 'AcceptedBreaksUnreadableError';
-}
-
-function greenfieldRefusalMessage(approvalPath: string, error: unknown): string {
-  if (error instanceof AcceptedBreaksUnreadableError) return error.message;
-  return `Greenfield approval ${approvalPath} refused: ${(error as Error).message}`;
-}
-
-export type GreenfieldResolution =
-  | {
-      readonly kind: 'resolved';
-      readonly approval: GreenfieldApproval | undefined;
-      readonly notice: string | undefined;
-    }
-  | { readonly kind: 'refused'; readonly refusal: string; readonly notice: string | undefined };
-
-export interface GreenfieldInputs {
-  readonly approvalPath: string;
-  readonly readRecord: () => string;
-  readonly readToolBaseline: (tag: string) => GitResult;
-  readonly release: ReleaseRead;
-  readonly tools: CloudToolContract;
-  readonly api: PublicApiDocument;
-  readonly accepted: AcceptedBreaks | string;
-}
-
-export function resolveGreenfieldApproval(inputs: GreenfieldInputs): GreenfieldResolution {
-  const baselines = new Map<string, GitResult>();
-  const readToolBaseline = (tag: string): GitResult => {
-    const read = baselines.get(tag) ?? inputs.readToolBaseline(tag);
-    baselines.set(tag, read);
-    return read;
-  };
-  let notice: string | undefined;
-  try {
-    const recorded = parseGreenfieldApproval(inputs.readRecord());
-    notice = inactiveGreenfieldApprovalMessage(recorded, inputs.release);
-    const approval = activeGreenfieldApproval(
-      recorded,
-      inputs.release,
-      readToolBaseline,
-      inputs.tools,
-      inputs.api,
-      inputs.accepted,
-    );
-    return { kind: 'resolved', approval, notice };
-  } catch (error) {
-    return {
-      kind: 'refused',
-      refusal: greenfieldRefusalMessage(inputs.approvalPath, error),
-      notice,
-    };
-  }
-}
-
-export function activeGreenfieldApproval(
-  approval: GreenfieldApproval,
-  release: ReleaseRead,
-  readToolBaseline: (tag: string) => GitResult,
-  tools: CloudToolContract,
-  api: PublicApiDocument,
-  accepted: AcceptedBreaks | string = {},
-): GreenfieldApproval | undefined {
-  if (release.kind === 'failed') throw new Error(release.message);
-  if (release.kind !== 'found' || release.tag !== approval.releaseTag) return undefined;
-  if (typeof accepted === 'string') throw new AcceptedBreaksUnreadableError(accepted);
-  const baseline = readToolBaseline(approval.releaseTag);
-  if (!baseline.ok) throw new Error(`Cannot read released tool contract: ${baseline.stderr}`);
-  const problem = checkGreenfieldApproval(approval, release, baseline.stdout, tools, api, accepted);
-  if (problem !== null) throw new Error(problem);
-  return approval;
-}
-
-export function inactiveGreenfieldApprovalMessage(
-  approval: GreenfieldApproval,
-  release: ReleaseRead,
-): string | undefined {
-  if (
-    release.kind === 'failed' ||
-    (release.kind === 'found' && release.tag === approval.releaseTag)
-  )
-    return undefined;
-  return `Greenfield approval for ${approval.releaseTag} is inactive: ${release.kind === 'found' ? `the /v1 baseline release is ${release.tag}` : 'no Cloud release is tagged'}. Ordinary compatibility checks apply. Remove the superseded record when those checks pass; otherwise obtain a new explicit decision.`;
-}
-
-export function needsLatestCloudRelease(
-  check: boolean,
-  approvalExists: boolean,
-  mode: BreakMode,
-): boolean {
-  return mode === 'refuse' && (check || approvalExists);
 }
 
 export function checkPublicApi(
   release: ReleaseRead,
   current: PublicApiDocument,
   accepted: AcceptedBreaks | string = {},
-  intentional: readonly string[] = [],
   newestStable?: () => NewestStable,
   base?: PublicApiBase,
-  { launchWindow = false } = {},
+  readMajors?: ReadAppMajors,
 ): { readonly status: 'current' | 'reported' | 'breaking'; readonly message: string } {
   if (typeof accepted === 'string') return { status: 'breaking', message: accepted };
   if (release.kind === 'failed') return { status: 'breaking', message: release.message };
@@ -1280,15 +1158,27 @@ export function checkPublicApi(
       }
     }
   }
-  const acknowledged = new Set([...(accepted[release.tag] ?? []), ...intentional]);
-  const found = publicApiBreaks(document, current);
-  const baseAcknowledged =
-    base === undefined ? new Set<string>() : acknowledgedOnBase(base, release.tag);
-  const baseFindings = base === undefined ? [] : publicApiBreaks(document, base.document);
-  const onBase = new Set(baseFindings.filter((entry) => !baseAcknowledged.has(entry)));
+  const acknowledged = new Set(accepted[release.tag] ?? []);
+  const baseAcknowledged = new Set(base?.accepted[release.tag] ?? []);
+  const baseFindings = base === undefined ? [] : apiFindings(document, base.document);
+  const onBase = new Set<string>();
+  const limits = new Map<string, NumericBound>();
+  for (const entry of baseFindings) {
+    if (baseAcknowledged.has(findingLine(entry))) continue;
+    onBase.add(findingLine(entry));
+    if (typeof entry !== 'string' && narrower(entry.bound, limits.get(entry.slot)))
+      limits.set(entry.slot, entry.bound);
+  }
+  const found = apiFindings(document, current).map((entry) => {
+    if (typeof entry === 'string') return entry;
+    if (!narrower(entry.bound, limits.get(entry.slot))) onBase.add(entry.line);
+    return entry.line;
+  });
   const introduced = found.filter((entry) => !onBase.has(entry));
   const mustCompare =
-    release.baseline === 'stable' ? [...new Set([...found, ...baseFindings])] : introduced;
+    release.baseline === 'stable'
+      ? [...new Set([...found, ...baseFindings.map(findingLine)])]
+      : introduced;
   const uncompared = mustCompare.filter(
     (entry) => entry.endsWith(UNFOLLOWED_REF) || entry.endsWith(MISPLACED_REF),
   );
@@ -1296,7 +1186,7 @@ export function checkPublicApi(
   if (uncompared.length > 0)
     return {
       status: 'breaking',
-      message: `Refused: part of the Cloud API could not be compared with ${release.tag}${scope}, whatever the newest stable tag is and whatever ${ACCEPTED_BREAKS_PATH} or a greenfield record acknowledges:\n${bullet(uncompared)}\nInline unsupported references. Use ${COMPONENT_REF} only for schemas.`,
+      message: `Refused: part of the Cloud API could not be compared with ${release.tag}${scope}, whatever the newest stable tag is and whatever ${ACCEPTED_BREAKS_PATH} acknowledges:\n${bullet(uncompared)}\nInline unsupported references. Use ${COMPONENT_REF} only for schemas.`,
     };
   const breaks = introduced.filter((entry) => !acknowledged.has(entry));
   const inheritedLines = found.filter((entry) => onBase.has(entry) && !acknowledged.has(entry));
@@ -1309,33 +1199,35 @@ export function checkPublicApi(
   if (breaks.length > 0) {
     const since = base === undefined ? '' : ` since ${base.ref}`;
     const listing = `These Cloud API (/v1) changes${since} break ${releaseNamed(release)}:\n${bullet(breaks)}`;
-    const advice = `Keep the old operation or field working and add the new one alongside it. ${RETIRE_ADVICE} If a change is safe and this check cannot tell (a widened pattern), add its line, without the bullet, to the "${release.tag}" list in ${ACCEPTED_BREAKS_PATH}.`;
+    const advice = `Keep the old operation or field working and add the new one alongside it. ${RETIRE_ADVICE} If a change is safe and no installed version can notice it (for example, a widened pattern or a field that was never sent or always refused), add its line, without the bullet, to the "${release.tag}" list in ${ACCEPTED_BREAKS_PATH} and explain why in the PR for review. This list covers only the Cloud API, not tool or CLI findings.`;
     const refusal = `${listing}\n${advice}`;
     if (newestStable === undefined) return { status: 'breaking', message: withInherited(refusal) };
     const stable = newestStable();
-    if (
-      stable.kind === 'read' &&
-      release.baseline === 'stable' &&
-      stable.tag === release.tag &&
-      isV1BetaLaunchWindow(stable.major, launchWindow)
-    )
-      return { status: 'reported', message: withInherited(`${listing}\n${LAUNCH_REPORT}`) };
-    if (stable.kind === 'read' && stable.major === 0)
+    if (stable.kind === 'failed')
+      return {
+        status: 'breaking',
+        message: withInherited(
+          `${listing}\nThe newest public stable tag could not be read. ${stable.message}`,
+        ),
+      };
+    if (stable.major === 0)
       return {
         status: 'reported',
         message: withInherited(`${listing}\n${reportedBeforeV1(stable.tag, base?.ref)}`),
       };
+    const majors = release.baseline === 'stable' ? readMajors?.() : undefined;
+    if (majors?.declaresBreak) {
+      const reason = majors.pendingDeclaration ?? `This change declares the break${since}.`;
+      return { status: 'reported', message: withInherited(`${listing}\n${reason}`) };
+    }
     return {
       status: 'breaking',
-      message: withInherited(`${refusal}\n${refusedFromV1(stable, release.tag)}`),
+      message: withInherited(
+        `${refusal}\nRefused: the newest public stable tag is ${stable.tag}. ${undeclaredBreakAdvice(stable.major)}`,
+      ),
     };
   }
   if (inherited !== undefined) return { status: 'reported', message: inherited };
-  if (intentional.length > 0)
-    return {
-      status: 'current',
-      message: `The Cloud API intentionally breaks ${release.tag}: ${intentional.length} changes authorized by the reviewed greenfield decision. This is not backward compatibility.`,
-    };
   const waived = found.length === 0 ? '' : ` ${found.length} accepted in ${ACCEPTED_BREAKS_PATH}.`;
   return {
     status: 'current',
@@ -1364,7 +1256,7 @@ export function writeCheckOutcomes(
   for (const outcome of api === undefined ? [result] : [result, api])
     if (outcome.status === 'reported') writeReport(streams, outcome.message);
     else (outcome.status === 'current' ? streams.stdout : streams.stderr)(`${outcome.message}\n`);
-  if (result.status === 'reported') {
+  if (result.status === 'reported' || result.status === 'allowed') {
     streams.stderr(`${stale}\n`);
     if (streams.githubActions) streams.stderr(`::error::${workflowCommandData(stale)}\n`);
   }
@@ -1397,11 +1289,55 @@ export function closedOutputs(contract: CloudToolContract): string[] {
   return found;
 }
 
+function assertToolMap(
+  tools: unknown,
+  file: string,
+): asserts tools is Record<string, ToolContract> {
+  if (!isSchema(tools)) throw new ContractReadError(`Invalid tools in ${file}.`);
+  for (const [name, tool] of Object.entries(tools)) {
+    if (
+      !isSchema(tool) ||
+      !isSchema(tool.inputSchema) ||
+      !(tool.outputSchema === null || isSchema(tool.outputSchema)) ||
+      !isSchema(tool.annotations) ||
+      (tool.operationOutputs !== undefined &&
+        (!isSchema(tool.operationOutputs) || !Object.values(tool.operationOutputs).every(isSchema)))
+    )
+      throw new ContractReadError(`Invalid tool ${name} in ${file}.`);
+    for (const schema of [
+      tool.inputSchema,
+      tool.outputSchema,
+      ...Object.values(tool.operationOutputs ?? {}),
+    ]) {
+      if (!isSchema(schema)) continue;
+      try {
+        portableJsonSchema(schema);
+      } catch (error) {
+        throw new ContractReadError(`Invalid schema for ${name} in ${file}: ${String(error)}`);
+      }
+    }
+  }
+}
+
+function parseSnapshotJson(source: string, file: string): unknown {
+  try {
+    return JSON.parse(source);
+  } catch (error) {
+    throw new ContractReadError(`${file} is not valid JSON (${(error as Error).message}).`);
+  }
+}
+
+function parseToolSnapshot(source: string, file: string): CloudToolContract {
+  const snapshot = parseSnapshotJson(source, file);
+  if (!isSchema(snapshot)) throw new ContractReadError(`Invalid snapshot in ${file}.`);
+  assertToolMap(snapshot.tools, file);
+  return { tools: snapshot.tools };
+}
+
 export function checkContract(
   committed: string | undefined,
   current: CloudToolContract,
   readMajors: ReadAppMajors,
-  intentional: readonly string[] = [],
   mode: BreakMode = 'refuse',
   names: SnapshotNames = CLOUD_SNAPSHOT,
 ): {
@@ -1412,41 +1348,35 @@ export function checkContract(
   const serialized = serializeContract(current);
   if (committed === undefined)
     return { status: 'stale', message: `${file} is missing. Run: ${regenerate}` };
-  const before = JSON.parse(committed) as CloudToolContract;
-  const found = contractBreaks(before, current);
-  const breaks = found.filter((line) => !intentional.includes(line));
-  const approved = found.filter((line) => intentional.includes(line));
-  if (breaks.length === 0 && approved.length > 0) {
-    const majors = readMajors();
-    if (!majors.declaresBreak)
-      return {
-        status: 'breaking',
-        message: `These ${subject} changes are approved in cloud-greenfield-approval.json, but this change declares no break:\n${bullet(approved)}\n${undeclaredBreakAdvice(majors.baseMajor)}`,
-      };
-  }
+  if (committed === serialized) return { status: 'current', message: `${file} is current.` };
+  const before = parseToolSnapshot(committed, file);
+  const breaks = contractBreaks(before, current);
   if (breaks.length > 0) {
     const majors = readMajors();
     const { baseMajor, countsCommittedChangesets } = majors;
     if (!majors.declaresBreak) {
       const listing = `These ${subject} changes break older apps, and this change declares no break:\n${bullet(breaks)}`;
-      const inWindow = isV1BetaLaunchWindow(baseMajor, majors.launchWindow ?? false);
-      return inWindow || mode === 'report'
+      return mode === 'report'
         ? {
             status: 'reported',
-            message: `${listing}\n${inWindow ? LAUNCH_REPORT : REPORTED_NOT_REFUSED}\nRun: ${regenerate}`,
+            message: `${listing}\n${REPORTED_NOT_REFUSED}\nRun: ${regenerate}`,
           }
         : {
             status: 'breaking',
-            message: `${listing}\nKeep the old shape working and add the new one alongside it. ${undeclaredBreakAdvice(baseMajor)}${countsCommittedChangesets ? '' : `\n${UNCOUNTED_COMMITTED_CHANGESETS}`}`,
+            message: `${listing}\n${toolBreakAdvice(baseMajor, names)}${countsCommittedChangesets ? '' : `\n${UNCOUNTED_COMMITTED_CHANGESETS}`}`,
           };
     }
+    if (majors.pendingDeclaration !== undefined)
+      return {
+        status: 'allowed',
+        message: `These ${subject} changes break older apps:\n${bullet(breaks)}\n${majors.pendingDeclaration}`,
+      };
     return {
       status: 'allowed',
-      message: `These ${subject} changes would break older apps, allowed because this change adds a \`${breakingBump(baseMajor)}\` changeset:\n${bullet(breaks)}\nRun: ${regenerate}`,
+      message: `These ${subject} changes would break older apps, allowed because this change adds a \`${breakingBump()}\` changeset:\n${bullet(breaks)}\nRun: ${regenerate}`,
     };
   }
-  if (committed !== serialized) return { status: 'stale', message: staleSnapshot(names) };
-  return { status: 'current', message: `${file} is current.` };
+  return { status: 'stale', message: staleSnapshot(names) };
 }
 
 export function gateResult(
@@ -1454,7 +1384,6 @@ export function gateResult(
   current: CloudToolContract,
   readMajors: ReadAppMajors,
   base?: { readonly ref: string; readonly snapshot: string | undefined },
-  intentional: readonly string[] = [],
   mode: BreakMode = 'refuse',
   names: SnapshotNames = CLOUD_SNAPSHOT,
 ): {
@@ -1465,14 +1394,17 @@ export function gateResult(
   const readOnce = () => (majors ??= readMajors());
   if (base?.snapshot === undefined)
     return {
-      result: checkContract(committed, current, readOnce, intentional, mode, names),
+      result: checkContract(committed, current, readOnce, mode, names),
       report: null,
     };
-  const sinceBase = checkContract(base.snapshot, current, readOnce, intentional, mode, names);
+  const sinceBase = checkContract(base.snapshot, current, readOnce, mode, {
+    ...names,
+    file: `${names.file} at ${base.ref}`,
+  });
   const since = `Since ${base.ref}: ${sinceBase.message}`;
   if (sinceBase.status === 'breaking')
     return { result: { ...sinceBase, message: since }, report: null };
-  const result = checkContract(committed, current, readOnce, intentional, mode, names);
+  const result = checkContract(committed, current, readOnce, mode, names);
   if (sinceBase.status === 'allowed' || sinceBase.status === 'reported')
     return { result, report: { status: sinceBase.status, message: since } };
   return { result, report: null };
@@ -1808,7 +1740,32 @@ export function readStableRelease(tag: string, run: Git = runGit): ReleaseRead {
         kind: 'failed',
         message: `Could not read ${PUBLIC_API_SNAPSHOT_PATH} at ${tag}, the newest stable OpenKnowledge release: ${snapshot.stderr}`,
       };
-    return { kind: 'found', tag, document: snapshot.stdout, baseline: 'stable' };
+    const notes = inRepository([
+      'ls-tree',
+      '-z',
+      '--name-only',
+      '--full-tree',
+      `refs/tags/${tag}:.changeset`,
+    ]);
+    if (!notes.ok)
+      return { kind: 'failed', message: `Could not list .changeset at ${tag}: ${notes.stderr}` };
+    const tools = withRetries(inRepository, [
+      'show',
+      `refs/tags/${tag}:packages/server/cloud-tool-contract.json`,
+    ]);
+    if (!tools.ok)
+      return {
+        kind: 'failed',
+        message: `Could not read cloud-tool-contract.json at ${tag}: ${tools.stderr}`,
+      };
+    return {
+      kind: 'found',
+      tag,
+      document: snapshot.stdout,
+      baseline: 'stable',
+      changesetFiles: new Set(notes.stdout.split('\0').filter(Boolean)),
+      toolSnapshot: tools.stdout,
+    };
   } finally {
     rmSync(repository, { recursive: true, force: true });
   }
@@ -2105,17 +2062,7 @@ export function readBasePublicApi(
   const accepted = acceptedSource === undefined ? {} : parseAcceptedBreaks(acceptedSource);
   if (typeof accepted === 'string')
     return unreadable(ACCEPTED_BREAKS_PATH, `is unreadable: ${accepted}`);
-  const approvalSource = readBaseSnapshot(ref, 'cloud-greenfield-approval.json', read);
-  if (approvalSource === undefined) return { ref, document, accepted };
-  try {
-    const { releaseTag, apiBreaks } = parseGreenfieldApproval(approvalSource);
-    return { ref, document, accepted, approval: { releaseTag, apiBreaks } };
-  } catch (error) {
-    return unreadable(
-      'packages/server/cloud-greenfield-approval.json',
-      `is unreadable: ${(error as Error).message}`,
-    );
-  }
+  return { ref, document, accepted };
 }
 
 export function pullRequestBase(
@@ -2126,6 +2073,7 @@ export function pullRequestBase(
   const head = git(['cat-file', '-p', 'HEAD']);
   if (!head.ok) return undefined;
   const parents = head.stdout
+    .split('\n\n', 1)[0]
     .split('\n')
     .filter((line) => line.startsWith('parent '))
     .map((line) => line.slice('parent '.length));
@@ -2139,9 +2087,15 @@ export function pullRequestBase(
   return base;
 }
 
-function publicApiBaseFor(ref: string | undefined): PublicApiBase | undefined {
-  const base = ref ?? pullRequestBase(process.env, runGit);
-  return base === undefined ? undefined : readBasePublicApi(base);
+export function comparisonBase(
+  args: readonly string[],
+  mode: BreakMode,
+  env: Readonly<Record<string, string | undefined>>,
+  git: Git,
+): string | undefined {
+  const explicit = args.find((arg) => arg.startsWith('--base='))?.slice('--base='.length);
+  if (explicit) return explicit;
+  return args.includes('--check') && mode === 'refuse' ? pullRequestBase(env, git) : undefined;
 }
 
 const GH_RETRY_DELAYS_MS = [2_000, 5_000] as const;
@@ -2715,15 +2669,7 @@ function main(): 0 | 1 {
     return 1;
   }
   if (freshnessOnly) {
-    if (committed !== undefined) {
-      try {
-        JSON.parse(committed);
-      } catch (error) {
-        throw new ContractReadError(
-          `${CLOUD_SNAPSHOT.file} is not valid JSON (${(error as Error).message}).`,
-        );
-      }
-    }
+    if (committed !== undefined) parseSnapshotJson(committed, CLOUD_SNAPSHOT.file);
     if (committed !== serializeContract(current)) {
       const message =
         committed === undefined
@@ -2747,23 +2693,22 @@ function main(): 0 | 1 {
     stderr: (text) => process.stderr.write(text),
     githubActions: process.env.GITHUB_ACTIONS === 'true',
   };
-  const ref = argv.find((arg) => arg.startsWith('--base='))?.slice('--base='.length) || undefined;
+  const ref = comparisonBase(argv, policy.mode, process.env, runGit);
   const base = ref ? { ref, snapshot: readBaseSnapshot(ref) } : undefined;
   const remote = process.env.OK_CLOUD_RELEASE_REMOTE || 'origin';
-  const approvalPath = fileURLToPath(new URL('../cloud-greenfield-approval.json', import.meta.url));
-  const approvalExists = existsSync(approvalPath);
   let stableRead: NewestStable | undefined;
   const newestStable = () => (stableRead ??= readNewestStable());
-  const release = needsLatestCloudRelease(checking, approvalExists, policy.mode)
-    ? readPublicApiBaseline(newestStable, () =>
-        readLatestCloudRelease(
-          remote,
-          runGit,
-          process.env.OK_CLOUD_RELEASE_BASELINE_TAG,
-          OFFLINE_RELEASE_INPUTS,
-        ),
-      )
-    : undefined;
+  const release =
+    checking && policy.mode === 'refuse'
+      ? readPublicApiBaseline(newestStable, () =>
+          readLatestCloudRelease(
+            remote,
+            runGit,
+            process.env.OK_CLOUD_RELEASE_BASELINE_TAG,
+            OFFLINE_RELEASE_INPUTS,
+          ),
+        )
+      : undefined;
   const currentApi =
     release === undefined
       ? undefined
@@ -2776,42 +2721,60 @@ function main(): 0 | 1 {
     process.stdout.write(
       `Breaks against the /v1 baseline release are not checked because ${policy.because}.\n`,
     );
-  let approval: GreenfieldApproval | undefined;
+  const stable = release?.kind === 'found' && release.baseline === 'stable' ? release : undefined;
   if (
-    approvalExists &&
-    release !== undefined &&
-    currentApi !== undefined &&
-    accepted !== undefined
-  ) {
-    const resolved = resolveGreenfieldApproval({
-      approvalPath,
-      readRecord: () => readFileSync(approvalPath, 'utf8'),
-      readToolBaseline: (tag) => showAtRevision(runGit, tag, 'cloud-tool-contract.json'),
-      release,
-      tools: current,
-      api: currentApi,
-      accepted,
-    });
-    if (resolved.notice !== undefined) process.stdout.write(`${resolved.notice}\n`);
-    if (resolved.kind === 'refused') {
-      process.stderr.write(`${resolved.refusal}\n`);
-      return 1;
+    stable &&
+    !ref &&
+    process.env.GITHUB_ACTIONS === 'true' &&
+    process.env.GITHUB_EVENT_NAME === 'pull_request'
+  )
+    throw new ContractReadError(
+      'Could not determine the first parent of the pull request merge commit.',
+    );
+  let majors: AppMajors | undefined;
+  const readMajors = (): AppMajors => {
+    if (majors) return majors;
+    const released = newestStable();
+    if (released.kind === 'failed') throw new AppMajorReadError(released.message);
+    const wholeTree = ref === undefined ? stable : undefined;
+    const notes = wholeTree
+      ? unreleasedChangesets(wholeTree.changesetFiles)
+      : addedChangesets(ref ?? 'HEAD');
+    const declaring = declaringNotes(released.major, notes);
+    majors = {
+      ...appMajors(released.major, notes),
+      countsCommittedChangesets: ref !== undefined || stable !== undefined,
+      ...(wholeTree &&
+        declaring.length > 0 && {
+          pendingDeclaration: `Reported, not refused, while a breaking changeset waits for the next Stable after ${wholeTree.tag}: ${declaring.join(', ')}. It may belong to an earlier change and not cover every break listed. To check only what a branch adds, run: base=$(git merge-base origin/main HEAD) && pnpm --dir packages/server cloud-contract:check --base="$base".`,
+        }),
+    };
+    return majors;
+  };
+  let stableRefusal: string | undefined;
+  if (stable && base?.snapshot !== undefined && stable.toolSnapshot !== base.snapshot) {
+    const { inherited, introduced } = toolBreaksSinceStable(
+      parseToolSnapshot(stable.toolSnapshot, `${CLOUD_SNAPSHOT.file} at ${stable.tag}`),
+      parseToolSnapshot(base.snapshot, `${CLOUD_SNAPSHOT.file} at ${base.ref}`),
+      current,
+    );
+    if (inherited.length > 0)
+      writeReport(
+        streams,
+        `${inherited.length} Cloud tool changes already on ${base.ref} break ${stable.tag}:\n${bullet(inherited)}`,
+      );
+    if (introduced.length > 0) {
+      const { baseMajor, declaresBreak } = readMajors();
+      const breaking = `these Cloud tool changes since ${base.ref} break ${stable.tag}`;
+      if (declaresBreak)
+        writeReport(streams, `Declared by this change: ${breaking}:\n${bullet(introduced)}`);
+      else
+        stableRefusal = `Refused: ${breaking}, and this change declares no break:\n${bullet(introduced)}\n${toolBreakAdvice(baseMajor, CLOUD_SNAPSHOT)}`;
     }
-    approval = resolved.approval;
   }
-  const readMajors = (): AppMajors => ({
-    ...appMajorsAt(ref ?? 'HEAD', (line: string) => process.stdout.write(`${line}\n`)),
-    countsCommittedChangesets: ref !== undefined,
-  });
-  const { result, report } = gateResult(
-    committed,
-    current,
-    readMajors,
-    base,
-    approval?.toolBreaks,
-    policy.mode,
-  );
-  if (report?.status === 'reported') writeReport(streams, report.message);
+  const toolBase = base ?? (stable && { ref: stable.tag, snapshot: stable.toolSnapshot });
+  const { result, report } = gateResult(committed, current, readMajors, toolBase, policy.mode);
+  if (report?.status === 'reported' || (report && !base)) writeReport(streams, report.message);
   else if (report !== null) process.stdout.write(`${report.message}\n`);
   const api =
     release === undefined || currentApi === undefined || accepted === undefined
@@ -2820,22 +2783,16 @@ function main(): 0 | 1 {
           release,
           currentApi,
           accepted,
-          approval?.apiBreaks,
           newestStable,
-          release.kind === 'found' ? publicApiBaseFor(ref) : undefined,
-          { launchWindow: V1_BETA_LAUNCH_WINDOW },
+          release.kind === 'found' && ref ? readBasePublicApi(ref) : undefined,
+          readMajors,
         );
-  if (approval)
-    process.stdout.write(
-      `Intentional greenfield breaking changes authorized: ${approval.review}. Existing clients may be incompatible; production activation remains a separate decision.\n`,
-    );
-  if (checking) return writeCheckOutcomes(result, api, streams) ? 0 : 1;
-  if (result.status === 'reported') writeReport(streams, result.message);
-  if (api?.status === 'reported') writeReport(streams, api.message);
-  if (api?.status === 'breaking') {
-    process.stderr.write(`${api.message}\n`);
-    return 1;
+  if (checking) {
+    const passed = writeCheckOutcomes(result, api, streams);
+    if (stableRefusal !== undefined) streams.stderr(`${stableRefusal}\n`);
+    return passed && stableRefusal === undefined ? 0 : 1;
   }
+  if (result.status === 'reported') writeReport(streams, result.message);
   if (result.status === 'breaking') {
     process.stderr.write(`${result.message}\n`);
     return 1;

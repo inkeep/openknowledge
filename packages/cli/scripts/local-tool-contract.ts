@@ -35,6 +35,7 @@ const [
     ContractReadError,
     checkerGit,
     closedOutputs,
+    comparisonBase,
     gateResult,
     normalize,
     readBaseSnapshot,
@@ -63,7 +64,8 @@ const SNAPSHOT = fileURLToPath(new URL('../local-tool-contract.json', import.met
 const SNAPSHOT_FROM_SERVER = '../cli/local-tool-contract.json';
 const LOCAL_SNAPSHOT: SnapshotNames = {
   file: 'local-tool-contract.json',
-  regenerate: 'pnpm --dir packages/cli run local-tool-contract:write',
+  regenerate:
+    'pnpm --dir packages/cli run local-tool-contract:write && pnpm --dir packages/cli run local-tool-contract:check',
   subject: 'local tool and CLI',
 };
 
@@ -242,7 +244,7 @@ export function gateLocalContract(
   base?: { readonly ref: string; readonly snapshot: string | undefined },
   mode: BreakMode = 'refuse',
 ) {
-  return gateResult(committed, current, readMajors, base, [], mode, LOCAL_SNAPSHOT);
+  return gateResult(committed, current, readMajors, base, mode, LOCAL_SNAPSHOT);
 }
 
 export function readLocalBase(ref: string): string | undefined {
@@ -269,7 +271,7 @@ async function main(): Promise<void> {
     stderr: (text) => process.stderr.write(text),
     githubActions: process.env.GITHUB_ACTIONS === 'true',
   };
-  const ref = argv.find((arg) => arg.startsWith('--base='))?.slice('--base='.length);
+  const ref = comparisonBase(argv, policy.mode, process.env, checkerGit());
   const base = ref ? { ref, snapshot: readLocalBase(ref) } : undefined;
   const readMajors = (): AppMajors => ({
     ...appMajorsAt(ref ?? 'HEAD', (line: string) => process.stdout.write(`${line}\n`)),

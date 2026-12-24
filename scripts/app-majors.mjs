@@ -10,11 +10,7 @@ const OK_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 export class AppMajorReadError extends Error {}
 
-export const V1_BETA_LAUNCH_WINDOW = true;
-
-export function isV1BetaLaunchWindow(releasedMajor, launchWindow = V1_BETA_LAUNCH_WINDOW) {
-  return launchWindow && releasedMajor === 1;
-}
+export const BREAKING_PREFIX = 'breaking-';
 
 function describeRun(run) {
   if (run.error) return `could not start: ${run.error.message}`;
@@ -23,21 +19,32 @@ function describeRun(run) {
   return stderr ? `${outcome}: ${stderr}` : outcome;
 }
 
-export function breakingBump(releasedMajor) {
-  return releasedMajor === 0 ? 'minor' : 'major';
+export function breakingBump() {
+  return 'minor';
 }
 
-export function isBreakingBump(type, releasedMajor) {
-  return type === 'major' || type === breakingBump(releasedMajor);
+export function isBreakingBump(type) {
+  return type === breakingBump();
 }
 
-export function appMajors(releasedMajor, addedChangesets) {
-  const declares = (matches) =>
-    addedChangesets.some(({ releases }) => releases.some(({ type }) => matches(type)));
+export function declaringNotes(releasedMajor, changesets) {
+  return changesets
+    .filter(
+      ({ file, releases }) =>
+        isReleaseChangeset(file) &&
+        (releasedMajor === 0 || file.startsWith(BREAKING_PREFIX)) &&
+        releases.some(({ type }) => isBreakingBump(type)),
+    )
+    .map(({ file }) => file);
+}
+
+export function appMajors(releasedMajor, changesets) {
+  const eligible = changesets.filter(({ file }) => isReleaseChangeset(file));
+  const major = eligible.some(({ releases }) => releases.some(({ type }) => type === 'major'));
   return {
     baseMajor: releasedMajor,
-    headMajor: declares((type) => type === 'major') ? releasedMajor + 1 : releasedMajor,
-    declaresBreak: declares((type) => isBreakingBump(type, releasedMajor)),
+    headMajor: major ? releasedMajor + 1 : releasedMajor,
+    declaresBreak: declaringNotes(releasedMajor, changesets).length > 0,
   };
 }
 
@@ -46,20 +53,20 @@ function gitAt(root, env, args) {
 }
 
 function changesetsAt(base, root, env, pathspec) {
-  const listed = gitAt(root, env, ['ls-tree', '--name-only', base, '--', pathspec]);
-  if (listed.status !== 0)
+  const listed = gitAt(root, env, ['ls-tree', '-z', '--name-only', base, '--', pathspec]);
+  if (listed.error || listed.status !== 0)
     throw new AppMajorReadError(
       `Could not list .changeset at ${base}: git ls-tree ${describeRun(listed)}`,
     );
   return listed.stdout
-    .split('\n')
+    .split('\0')
     .filter(Boolean)
     .map((line) => basename(line));
 }
 
 function preMoveChangesetsAt(base, root, env) {
   const prefix = gitAt(root, env, ['rev-parse', '--show-prefix']);
-  if (prefix.status !== 0)
+  if (prefix.error || prefix.status !== 0)
     throw new AppMajorReadError(
       `Could not locate ${root} in its repository: git rev-parse ${describeRun(prefix)}`,
     );
@@ -70,12 +77,16 @@ function preMoveChangesetsAt(base, root, env) {
 export function addedChangesets(base, { root = OK_ROOT, env = process.env } = {}) {
   const current = changesetsAt(base, root, env, '.changeset/');
   const atBase = new Set(current.length > 0 ? current : preMoveChangesetsAt(base, root, env));
+  return unreleasedChangesets(atBase, root);
+}
+
+export function unreleasedChangesets(atBase, root = OK_ROOT) {
   const { parse } = loadChangesets(OK_ROOT);
   return readdirSync(join(root, '.changeset'))
     .filter((file) => isReleaseChangeset(file) && !atBase.has(file))
     .map((file) => {
       try {
-        return parse(readFileSync(join(root, '.changeset', file), 'utf8'));
+        return { file, ...parse(readFileSync(join(root, '.changeset', file), 'utf8')) };
       } catch (failure) {
         throw new AppMajorReadError(
           `Changesets cannot read .changeset/${file}: ${failure.message.split('\n')[0]}`,
@@ -93,12 +104,15 @@ export function appMajorsAt(base, log, root = OK_ROOT) {
   }
   const majors = appMajors(released.major, addedChangesets(base, { root }));
   log(
-    `The newest stable release is ${released.tag}, app major ${majors.baseMajor}; this change is app major ${majors.headMajor}${majors.declaresBreak ? ` and adds a \`${breakingBump(majors.baseMajor)}\` changeset, which declares a break` : ''}.`,
+    `The newest stable release is ${released.tag}, app major ${majors.baseMajor}; this change is app major ${majors.headMajor}${majors.declaresBreak ? ` and adds a \`${breakingBump()}\` changeset, which declares a break` : ''}.`,
   );
-  return { ...majors, launchWindow: V1_BETA_LAUNCH_WINDOW };
+  return majors;
 }
 
 export function undeclaredBreakAdvice(baseMajor) {
-  const bump = breakingBump(baseMajor);
-  return `If the break is intended, add a \`${bump}\` changeset to this change, not a \`.private.md\` one: ${baseMajor === 0 ? 'before 1.0' : 'from 1.0'} a break to a public contract is \`${bump}\`, which can make OpenKnowledge Cloud refuse every older app until it updates (.changeset/README.md).`;
+  const floor =
+    baseMajor === 0
+      ? 'Before 1.0 a minor can make OpenKnowledge Cloud refuse every older app until it updates.'
+      : 'From 1.0 a minor does not raise the Cloud app floor.';
+  return `If the break is intended, add a \`minor\` changeset to this change named \`.changeset/breaking-<name>.md\` with \`'@inkeep/openknowledge': minor\` in its front matter and get a second sign-off. A note with \`.private.\` in its name cannot declare a break. Never use \`major\`. ${floor} See .changeset/README.md.`;
 }

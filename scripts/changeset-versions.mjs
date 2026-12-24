@@ -20,7 +20,7 @@ export function isReleaseChangeset(name) {
   return (
     !name.startsWith('.') &&
     name.endsWith('.md') &&
-    !name.endsWith('.private.md') &&
+    !name.includes('.private.') &&
     !/^README\.md$/i.test(name)
   );
 }
