@@ -1,22 +1,28 @@
-import { existsSync, lstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { readdir, readFile, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { ATOMIC_TEMP_PATH_RE } from '@inkeep/openknowledge-core/server';
 import { getLogger } from '@inkeep/openknowledge-server';
 import { expect, onTestFinished, test, vi } from 'vitest';
+import { isPublicationArtifactOf } from '../../daemon/src/publication-artifact.test-helper.ts';
 import {
+  changeFolderOnDisk,
   documentHistory,
   type FolderHostSandbox,
   fileActions,
   makeFolderHostSandbox,
   newestVersion,
+  openState,
+  trashedPaths,
 } from './folder-host-rig.test-helper.ts';
 import type { LocalFolderHost } from './local-folder.ts';
 import { writeDocumentAt } from './write-document.test-helper.ts';
 
 const busy = vi.hoisted(() => new Set<string>());
+const duringWrite = vi.hoisted(() => new Map<string, () => void>());
 const refusedDestinations = vi.hoisted(() => new Map<string, string>());
 const sameFileRenames = vi.hoisted(() => ({
   keepSpelling: false,
@@ -27,6 +33,19 @@ function sameFile(from: string, to: string): boolean {
   const source = lstatSync(from, { bigint: true, throwIfNoEntry: false });
   const target = lstatSync(to, { bigint: true, throwIfNoEntry: false });
   return source !== undefined && source.dev === target?.dev && source.ino === target.ino;
+}
+
+function meetOtherPrograms(syscall: string, from: string, to: string): void {
+  for (const path of [from, to]) {
+    if (busy.has(path))
+      throw Object.assign(
+        new Error(`EBUSY: resource busy or locked, ${syscall} '${from}' -> '${to}'`),
+        { code: 'EBUSY', syscall, path: from, dest: to },
+      );
+    const change = duringWrite.get(path);
+    duringWrite.delete(path);
+    change?.();
+  }
 }
 
 vi.mock('@inkeep/openknowledge-server', async (importOriginal) => {
@@ -47,18 +66,19 @@ vi.mock('@inkeep/openknowledge-server', async (importOriginal) => {
           path: from,
           dest: to,
         });
-      if (busy.has(from))
-        throw Object.assign(
-          new Error(`EBUSY: resource busy or locked, rename '${from}' -> '${to}'`),
-          {
-            code: 'EBUSY',
-            syscall: 'rename',
-            path: from,
-            dest: to,
-          },
-        );
+      meetOtherPrograms('rename', from, to);
       await server.tracedRename(from, to, publish);
       sameFileRenames.afterRename?.(from, to);
+    },
+    tracedExchange: async (from: string, to: string, exchange: () => Promise<boolean>) => {
+      meetOtherPrograms('rename', from, to);
+      return server.tracedExchange(from, to, exchange);
+    },
+    tracedRm: async (...args: Parameters<typeof server.tracedRm>) => {
+      const path = String(args[0]);
+      const page = [...busy].find((open) => isPublicationArtifactOf(path, open));
+      if (page !== undefined) meetOtherPrograms('unlink', path, page);
+      return server.tracedRm(...args);
     },
   };
 });
@@ -542,5 +562,160 @@ test.runIf(!CASE_INSENSITIVE_TMP)(
     await passes(1);
     expect(await folderTree(sandbox.folder)).toMatchObject({ 'Sub/page.md': EDITED });
     await expectSettledFolder(host);
+  },
+);
+
+test.runIf(CASE_INSENSITIVE_TMP)(
+  'folders renamed outside the app by letter case only on a case-insensitive disk keep their pages, history, comments and attachments under the new spelling, with nothing in the trash',
+  async () => {
+    const sandbox = await makeFolderHostSandbox(
+      {
+        'sub/page.md': PAGE,
+        'sub/pic.png': 'image bytes',
+        'sub/child/deep.md': DEEP,
+        'other.md': '[page](sub/page.md)\n',
+      },
+      'ok-case-only-outside-',
+    );
+    onTestFinished(() => sandbox.close());
+    const host = await sandbox.start();
+    await host.opening;
+    expect(await host.settleProjection(10_000)).toBe(true);
+    const { docRegistry } = host.localBrain.storage;
+    const identities = (folder: string, child: string) => ({
+      page: docRegistry.idForPath(storedDocumentPath(`${folder}/page.md`)),
+      deep: docRegistry.idForPath(storedDocumentPath(`${folder}/${child}/deep.md`)),
+      attachment: docRegistry.resolveAssetPath(`${folder}/pic.png`)?.assetId,
+    });
+    const before = identities('sub', 'child');
+    if (!before.page || !before.deep || !before.attachment) throw new Error('sub was not taken in');
+    const version = await newestVersion(host, 'sub/page.md');
+    const comments = createPublicApiClient({
+      connection: { connectionType: 'cli' },
+      origin: host.url,
+      validation: 'full',
+    }).brains.comments;
+    const thread = await comments.create({
+      brainId: 'local',
+      idempotencyKey: crypto.randomUUID(),
+      documentId: before.page,
+      target: { kind: 'text', quote: 'In the folder' },
+      visibility: 'shared',
+      body: 'Is this still accurate?',
+    });
+
+    await changeFolderOnDisk([
+      () => renameSync(join(sandbox.folder, 'sub'), join(sandbox.folder, 'Sub')),
+      () => renameSync(join(sandbox.folder, 'Sub/child'), join(sandbox.folder, 'Sub/Child')),
+    ]);
+    await host.localBrain.files.reconcile();
+    expect(await host.settleProjection(10_000)).toBe(true);
+
+    expect(await trashedPaths(host)).toEqual([]);
+    expect(identities('Sub', 'Child')).toEqual(before);
+    expect(await folderTree(sandbox.folder)).toEqual({
+      'Sub/Child/deep.md': DEEP,
+      'Sub/page.md': PAGE,
+      'other.md': '[page](Sub/page.md)\n',
+    });
+    expect(await readdir(sandbox.folder, { recursive: true })).toContain(join('Sub', 'pic.png'));
+    expect(await readFile(join(sandbox.folder, 'Sub/pic.png'), 'utf8')).toBe('image bytes');
+    await expectSettledFolder(host);
+    const history = await documentHistory(host, 'Sub/page.md');
+    expect(history.versions.map(({ version }) => version)).toContain(version);
+    const listed = await comments.list({ brainId: 'local', documentId: before.page });
+    expect(listed.items.map(({ id }) => id)).toEqual([thread.id]);
+  },
+);
+
+test.runIf(CASE_INSENSITIVE_TMP).each(['refused with EBUSY', 'held by an outside save'] as const)(
+  'a folder renamed outside the app by letter case only while the write of one page is %s waits as a whole, takes in what is saved in it, and takes the new spelling with the same pages once that write settles',
+  async (unfinished) => {
+    const sandbox = await makeFolderHostSandbox(
+      {
+        'sub/writing.md': SAVED,
+        'sub/clean.md': PAGE,
+        'sub/removed.md': '# Removed\n',
+        'sub/child/deep.md': DEEP,
+        'sub/pictures/pic.png': 'image bytes',
+        'other.md': OTHER,
+      },
+      'ok-case-only-waiting-',
+    );
+    onTestFinished(() => sandbox.close());
+    onTestFinished(() => {
+      busy.clear();
+      duringWrite.clear();
+    });
+    const at = (relPath: string) => join(sandbox.folder, relPath);
+    const held = new Set<string>();
+    const host = await sandbox.start({ holdPublication: (relPath) => held.has(relPath) });
+    await host.opening;
+    expect(await host.settleProjection(10_000)).toBe(true);
+    const { docRegistry } = host.localBrain.storage;
+    const pageAt = (path: string) => docRegistry.idForPath(storedDocumentPath(path));
+    const identities = (folder: string) => ({
+      writing: pageAt(`${folder}/writing.md`),
+      clean: pageAt(`${folder}/clean.md`),
+      deep: pageAt(`${folder}/child/deep.md`),
+      picture: docRegistry.resolveAssetPath(`${folder}/pictures/pic.png`)?.assetId,
+    });
+    const before = identities('sub');
+    const other = pageAt('other.md');
+    if (Object.values(before).includes(undefined) || other === undefined)
+      throw new Error('the pages were not taken in');
+    const version = await newestVersion(host, 'sub/child/deep.md');
+
+    busy.add(at('sub/writing.md'));
+    await replaceExisting(host, 'sub/writing.md', EDITED);
+    if (unfinished === 'held by an outside save') {
+      duringWrite.set(at('sub/writing.md'), () => {
+        writeFileSync(at('sub/writing.md'), WRITTEN_ELSEWHERE);
+        held.add('sub/writing.md');
+      });
+      busy.clear();
+      await host.localBrain.files.reconcile();
+    }
+    await changeFolderOnDisk(() => renameSync(at('sub'), at('Sub')));
+    const expectWaiting = async (unplaced: readonly string[]) => {
+      const pass = await host.localBrain.files.reconcile();
+      expect(await trashedPaths(host)).toEqual([]);
+      expect(identities('sub')).toEqual(before);
+      expect(pass.namespaceChanges).toEqual(unplaced);
+      expect((await openState(host)).publicationsInFlight).toBe(1);
+    };
+    await expectWaiting(['sub', 'Sub']);
+    await expectWaiting(['sub', 'Sub']);
+
+    writeFileSync(at('clean.saving'), WRITTEN_ELSEWHERE);
+    writeFileSync(at('Sub/new.md'), 'New.\n');
+    await changeFolderOnDisk([
+      () => renameSync(at('clean.saving'), at('Sub/clean.md')),
+      () => renameSync(at('other.md'), at('Sub/other.md')),
+      () => rmSync(at('Sub/removed.md')),
+    ]);
+    await expectWaiting(['sub', 'Sub', 'sub/removed.md']);
+    await expectWaiting(['sub', 'Sub', 'sub/removed.md']);
+
+    busy.clear();
+    held.clear();
+    await host.localBrain.files.reconcile();
+    expect(await host.settleProjection(10_000)).toBe(true);
+
+    expect(identities('Sub')).toEqual(before);
+    expect(pageAt('Sub/other.md')).toBe(other);
+    expect(await trashedPaths(host)).toEqual(['Sub/removed.md']);
+    expect(await folderTree(sandbox.folder)).toEqual({
+      'Sub/child/deep.md': DEEP,
+      'Sub/clean.md': WRITTEN_ELSEWHERE,
+      'Sub/new.md': 'New.\n',
+      'Sub/other.md': OTHER,
+      'Sub/writing.md':
+        unfinished === 'refused with EBUSY' ? EDITED : expect.stringContaining('another program'),
+    });
+    expect(await readFile(at('Sub/pictures/pic.png'), 'utf8')).toBe('image bytes');
+    await expectSettledFolder(host);
+    const history = await documentHistory(host, 'Sub/child/deep.md');
+    expect(history.versions.map(({ version }) => version)).toContain(version);
   },
 );

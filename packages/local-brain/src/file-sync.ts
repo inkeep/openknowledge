@@ -97,6 +97,7 @@ import {
 import {
   type FolderHold,
   type FolderMove,
+  folderIdentityToRecord,
   LIVE_FOLDER_PATHS,
   movedFolderPath,
   pathCovers,
@@ -2786,8 +2787,15 @@ export class LocalFileSync {
     const conflicts: string[] = [];
     let accepted = 0;
     using snapshot = this.#options.stageFileContents ? new InventorySnapshot() : undefined;
-    const contentsOf = (file: ImportedFile) =>
-      snapshot && !reused.has(file) ? snapshot.read(file) : file;
+    const waitingFolders: FolderMove[] = [];
+    const inWaitingFolder = (relPath: string): boolean =>
+      waitingFolders.some(({ from, to }) => pathCovers(from, relPath) || pathCovers(to, relPath));
+    const contentsOf = (entry: ImportedFile): ImportedFile => {
+      const file = snapshot && !reused.has(entry) ? snapshot.read(entry) : entry;
+      return inWaitingFolder(file.relPath)
+        ? { ...file, relPath: carriedPath(waitingFolders, file.relPath) }
+        : file;
+    };
     const files: ImportedFile[] = [];
     const directories = new Set<string>();
     const directoryIdentities = new Map<string, FolderIdentity>();
@@ -2831,6 +2839,10 @@ export class LocalFileSync {
         const code = (error as NodeJS.ErrnoException).code;
         return code === 'ENOENT' || code === 'ENOTDIR';
       }
+    };
+    const respelledOnDisk = ({ from, to }: FolderMove): boolean => {
+      const atOldName = folderIdentityToRecord(root.path, from);
+      return atOldName !== undefined && holdsRecordedFolder(directoryIdentities.get(to), atOldName);
     };
     const ignoredButOnDisk = async (relPath: string): Promise<boolean> =>
       filter.isDirExcluded(relPath) && !(await absentFromDisk(relPath));
@@ -3012,19 +3024,25 @@ export class LocalFileSync {
       directoryIdentities,
       storedFolders,
     )) {
-      if (
-        !(await absentFromDisk(move.from)) ||
-        publicationsAtStart.some(({ record }) =>
-          [record.relPath, record.sourceRemoval?.relPath].some(
-            (relPath) => relPath !== undefined && pathCovers(move.from, relPath),
-          ),
-        )
-      )
-        continue;
+      const respelled = respelledOnDisk(move);
+      if (!respelled && !(await absentFromDisk(move.from))) continue;
+      const unfinished = publicationsAtStart.some(({ record }) =>
+        [record.relPath, record.sourceRemoval?.relPath].some(
+          (relPath) => relPath !== undefined && pathCovers(move.from, relPath),
+        ),
+      );
       guard();
       await this.#assertRoot();
-      const moved = await renameLocalFolder(storage, namespaceBinding, move);
-      if (moved === undefined) continue;
+      const moved = unfinished
+        ? undefined
+        : await renameLocalFolder(storage, namespaceBinding, move);
+      if (moved === undefined) {
+        if (!respelled) continue;
+        waitingFolders.unshift({ ...move, from: move.to, to: move.from });
+        namespaceChanges.push(move.from, move.to);
+        log.debug({ ...move, unfinished }, 'File sync left a respelled folder for a later pass');
+        continue;
+      }
       carriedFolders.push(move);
       accepted++;
       this.#unrewrittenMoves.folder({ fromFolder: move.from, toFolder: move.to });
@@ -3059,7 +3077,7 @@ export class LocalFileSync {
       }
       if (valid) continue;
       if (tolerate?.(file.relPath) === true) {
-        toleratedUndecodable.add(file.relPath);
+        toleratedUndecodable.add(entry.relPath);
         continue;
       }
       const docId = byPath.get(file.relPath)?.doc_id ?? `unmapped:${file.namespaceKey}`;
@@ -3072,7 +3090,7 @@ export class LocalFileSync {
         );
       });
       conflicts.push(docId);
-      undecodable.add(file.relPath);
+      undecodable.add(entry.relPath);
       undecodableDocs.add(docId);
       for (const mapping of mappings) {
         if (
@@ -3084,7 +3102,7 @@ export class LocalFileSync {
     }
     await yieldIfEventLoopStarved();
     for (const file of files) {
-      seen.add(file.relPath);
+      seen.add(carriedPath(waitingFolders, file.relPath));
       this.#ingestedRemovals.delete(file.relPath);
     }
     await yieldIfEventLoopStarved();
@@ -3335,7 +3353,10 @@ export class LocalFileSync {
           leftLive.add(mapping.doc_id);
           continue;
         }
-        if (this.#options.holdDocument?.(mapping.doc_id) === true) {
+        if (
+          this.#options.holdDocument?.(mapping.doc_id) === true ||
+          inWaitingFolder(mapping.rel_path)
+        ) {
           leftLive.add(mapping.doc_id);
           namespaceChanges.push(mapping.rel_path);
           unplaced.add(mapping.doc_id);
@@ -3378,7 +3399,7 @@ export class LocalFileSync {
     const movedAsideFolders: MovedAsideFolderHold[] = [];
     let listingsMatch: boolean | undefined;
     for (const mapping of folderMappings) {
-      if (mapping.path !== mapping.rel_path) continue;
+      if (mapping.path !== mapping.rel_path || inWaitingFolder(mapping.rel_path)) continue;
       if (await ignoredButOnDisk(mapping.rel_path)) continue;
       if (directories.has(mapping.rel_path)) {
         const current = directoryIdentities.get(mapping.rel_path);
@@ -3488,7 +3509,12 @@ export class LocalFileSync {
     );
     const canonicalFolders = new Set(storage.docRegistry.folderGraph().map((entry) => entry.path));
     for (const path of directories) {
-      if (isReservedBrainStatePath(path) || mappedFolders.has(path) || canonicalFolders.has(path))
+      if (
+        isReservedBrainStatePath(path) ||
+        mappedFolders.has(path) ||
+        canonicalFolders.has(path) ||
+        inWaitingFolder(path)
+      )
         continue;
       const result = await createLocalFolder(storage, namespaceBinding, root.path, path);
       if (!result.ok) namespaceChanges.push(path);
