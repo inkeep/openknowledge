@@ -1,0 +1,300 @@
+diff --git a/dev/lib/label-end.js b/dev/lib/label-end.js
+index 492756f04eb7e5f0b77d0c4283692ef7457e6d7c..3080955845bd2dad59efa85e9d59e8453fc98210 100644
+--- a/dev/lib/label-end.js
++++ b/dev/lib/label-end.js
+@@ -187,22 +187,21 @@ function resolveToLabelEnd(events, context) {
+  */
+ function tokenizeLabelEnd(effects, ok, nok) {
+   const self = this
+-  let index = self.events.length
++  const labelStarts = self._labelStarts
+   /** @type {Token} */
+   let labelStart
+   /** @type {boolean} */
+   let defined
+ 
+-  // Find an opening.
+-  while (index--) {
+-    if (
+-      (self.events[index][1].type === types.labelImage ||
+-        self.events[index][1].type === types.labelLink) &&
+-      !self.events[index][1]._balanced
++  if (labelStarts) {
++    while (
++      labelStarts.length > 0 &&
++      labelStarts[labelStarts.length - 1]._balanced
+     ) {
+-      labelStart = self.events[index][1]
+-      break
++      labelStarts.pop()
+     }
++
++    labelStart = labelStarts[labelStarts.length - 1]
+   }
+ 
+   return start
+@@ -243,11 +242,13 @@ function tokenizeLabelEnd(effects, ok, nok) {
+       return labelEndNok(code)
+     }
+ 
+-    defined = self.parser.defined.includes(
+-      normalizeIdentifier(
+-        self.sliceSerialize({start: labelStart.end, end: self.now()})
++    defined =
++      !labelStart._holdsLabelStart &&
++      self.parser.defined.includes(
++        normalizeIdentifier(
++          self.sliceSerialize({start: labelStart.end, end: self.now()})
++        )
+       )
+-    )
+     effects.enter(types.labelEnd)
+     effects.enter(types.labelMarker)
+     effects.consume(code)
+@@ -338,6 +339,7 @@ function tokenizeLabelEnd(effects, ok, nok) {
+    */
+   function labelEndOk(code) {
+     // Note: `markdown-rs` does a bunch of stuff here.
++    labelStarts.pop()
+     return ok(code)
+   }
+ 
+diff --git a/dev/lib/label-start-image.js b/dev/lib/label-start-image.js
+index 4448cc9df858c62d9aeb06170dd1a1523323eeae..6650b6e7aa006bd9c10fa40ee618cff81e672576 100644
+--- a/dev/lib/label-start-image.js
++++ b/dev/lib/label-start-image.js
+@@ -2,6 +2,7 @@
+  * @import {
+  *   Construct,
+  *   State,
++ *   Token,
+  *   TokenizeContext,
+  *   Tokenizer
+  * } from 'micromark-util-types'
+@@ -25,6 +26,8 @@ export const labelStartImage = {
+  */
+ function tokenizeLabelStartImage(effects, ok, nok) {
+   const self = this
++  /** @type {Token} */
++  let labelImage
+ 
+   return start
+ 
+@@ -62,7 +65,7 @@ function tokenizeLabelStartImage(effects, ok, nok) {
+       effects.enter(types.labelMarker)
+       effects.consume(code)
+       effects.exit(types.labelMarker)
+-      effects.exit(types.labelImage)
++      labelImage = effects.exit(types.labelImage)
+       return after
+     }
+ 
+@@ -102,9 +105,17 @@ function tokenizeLabelStartImage(effects, ok, nok) {
+     // behavior isn’t.
+     // Hidden footnotes hook.
+     /* c8 ignore next 3 */
+-    return code === codes.caret &&
++    if (
++      code === codes.caret &&
+       '_hiddenFootnoteSupport' in self.parser.constructs
+-      ? nok(code)
+-      : ok(code)
++    ) {
++      return nok(code)
++    }
++
++    const labelStarts = self._labelStarts || (self._labelStarts = [])
++    const outer = labelStarts[labelStarts.length - 1]
++    if (outer) outer._holdsLabelStart = true
++    labelStarts.push(labelImage)
++    return ok(code)
+   }
+ }
+diff --git a/dev/lib/label-start-link.js b/dev/lib/label-start-link.js
+index 91039bf029cfc535197fa731da60cc57d258b031..ddb1eda9ce9f84b361ab518a9e46049c90110798 100644
+--- a/dev/lib/label-start-link.js
++++ b/dev/lib/label-start-link.js
+@@ -2,6 +2,7 @@
+  * @import {
+  *   Construct,
+  *   State,
++ *   Token,
+  *   TokenizeContext,
+  *   Tokenizer
+  * } from 'micromark-util-types'
+@@ -25,6 +26,8 @@ export const labelStartLink = {
+  */
+ function tokenizeLabelStartLink(effects, ok, nok) {
+   const self = this
++  /** @type {Token} */
++  let labelLink
+ 
+   return start
+ 
+@@ -44,7 +47,7 @@ function tokenizeLabelStartLink(effects, ok, nok) {
+     effects.enter(types.labelMarker)
+     effects.consume(code)
+     effects.exit(types.labelMarker)
+-    effects.exit(types.labelLink)
++    labelLink = effects.exit(types.labelLink)
+     return after
+   }
+ 
+@@ -54,9 +57,17 @@ function tokenizeLabelStartLink(effects, ok, nok) {
+     // remove.
+     // Hidden footnotes hook.
+     /* c8 ignore next 3 */
+-    return code === codes.caret &&
++    if (
++      code === codes.caret &&
+       '_hiddenFootnoteSupport' in self.parser.constructs
+-      ? nok(code)
+-      : ok(code)
++    ) {
++      return nok(code)
++    }
++
++    const labelStarts = self._labelStarts || (self._labelStarts = [])
++    const outer = labelStarts[labelStarts.length - 1]
++    if (outer) outer._holdsLabelStart = true
++    labelStarts.push(labelLink)
++    return ok(code)
+   }
+ }
+diff --git a/lib/label-end.js b/lib/label-end.js
+index 927808f648bac3803c8149d3b24c97e6def7e103..0b7125d5702134227c1f9385abad3526f2f7bee9 100644
+--- a/lib/label-end.js
++++ b/lib/label-end.js
+@@ -160,18 +160,16 @@ function resolveToLabelEnd(events, context) {
+  */
+ function tokenizeLabelEnd(effects, ok, nok) {
+   const self = this;
+-  let index = self.events.length;
++  const labelStarts = self._labelStarts;
+   /** @type {Token} */
+   let labelStart;
+   /** @type {boolean} */
+   let defined;
+-
+-  // Find an opening.
+-  while (index--) {
+-    if ((self.events[index][1].type === "labelImage" || self.events[index][1].type === "labelLink") && !self.events[index][1]._balanced) {
+-      labelStart = self.events[index][1];
+-      break;
++  if (labelStarts) {
++    while (labelStarts.length > 0 && labelStarts[labelStarts.length - 1]._balanced) {
++      labelStarts.pop();
+     }
++    labelStart = labelStarts[labelStarts.length - 1];
+   }
+   return start;
+ 
+@@ -208,7 +206,7 @@ function tokenizeLabelEnd(effects, ok, nok) {
+     if (labelStart._inactive) {
+       return labelEndNok(code);
+     }
+-    defined = self.parser.defined.includes(normalizeIdentifier(self.sliceSerialize({
++    defined = !labelStart._holdsLabelStart && self.parser.defined.includes(normalizeIdentifier(self.sliceSerialize({
+       start: labelStart.end,
+       end: self.now()
+     })));
+@@ -290,6 +288,7 @@ function tokenizeLabelEnd(effects, ok, nok) {
+    */
+   function labelEndOk(code) {
+     // Note: `markdown-rs` does a bunch of stuff here.
++    labelStarts.pop();
+     return ok(code);
+   }
+ 
+diff --git a/lib/label-start-image.js b/lib/label-start-image.js
+index 064080a6d43025768d6465f74321d22ed95a16ef..b21fa904b6d3adb8f83f1690464cfc7a339c5461 100644
+--- a/lib/label-start-image.js
++++ b/lib/label-start-image.js
+@@ -2,6 +2,7 @@
+  * @import {
+  *   Construct,
+  *   State,
++ *   Token,
+  *   TokenizeContext,
+  *   Tokenizer
+  * } from 'micromark-util-types'
+@@ -23,6 +24,8 @@ export const labelStartImage = {
+  */
+ function tokenizeLabelStartImage(effects, ok, nok) {
+   const self = this;
++  /** @type {Token} */
++  let labelImage;
+   return start;
+ 
+   /**
+@@ -58,7 +61,7 @@ function tokenizeLabelStartImage(effects, ok, nok) {
+       effects.enter("labelMarker");
+       effects.consume(code);
+       effects.exit("labelMarker");
+-      effects.exit("labelImage");
++      labelImage = effects.exit("labelImage");
+       return after;
+     }
+     return nok(code);
+@@ -97,6 +100,13 @@ function tokenizeLabelStartImage(effects, ok, nok) {
+     // behavior isn’t.
+     // Hidden footnotes hook.
+     /* c8 ignore next 3 */
+-    return code === 94 && '_hiddenFootnoteSupport' in self.parser.constructs ? nok(code) : ok(code);
++    if (code === 94 && '_hiddenFootnoteSupport' in self.parser.constructs) {
++      return nok(code);
++    }
++    const labelStarts = self._labelStarts || (self._labelStarts = []);
++    const outer = labelStarts[labelStarts.length - 1];
++    if (outer) outer._holdsLabelStart = true;
++    labelStarts.push(labelImage);
++    return ok(code);
+   }
+ }
+\ No newline at end of file
+diff --git a/lib/label-start-link.js b/lib/label-start-link.js
+index 2792d87ac75869ce1692455732b446ba14f4590a..3e3d4e145b54dee24fe009e2ab2e4f148eaea1e1 100644
+--- a/lib/label-start-link.js
++++ b/lib/label-start-link.js
+@@ -2,6 +2,7 @@
+  * @import {
+  *   Construct,
+  *   State,
++ *   Token,
+  *   TokenizeContext,
+  *   Tokenizer
+  * } from 'micromark-util-types'
+@@ -23,6 +24,8 @@ export const labelStartLink = {
+  */
+ function tokenizeLabelStartLink(effects, ok, nok) {
+   const self = this;
++  /** @type {Token} */
++  let labelLink;
+   return start;
+ 
+   /**
+@@ -40,7 +43,7 @@ function tokenizeLabelStartLink(effects, ok, nok) {
+     effects.enter("labelMarker");
+     effects.consume(code);
+     effects.exit("labelMarker");
+-    effects.exit("labelLink");
++    labelLink = effects.exit("labelLink");
+     return after;
+   }
+ 
+@@ -50,6 +53,13 @@ function tokenizeLabelStartLink(effects, ok, nok) {
+     // remove.
+     // Hidden footnotes hook.
+     /* c8 ignore next 3 */
+-    return code === 94 && '_hiddenFootnoteSupport' in self.parser.constructs ? nok(code) : ok(code);
++    if (code === 94 && '_hiddenFootnoteSupport' in self.parser.constructs) {
++      return nok(code);
++    }
++    const labelStarts = self._labelStarts || (self._labelStarts = []);
++    const outer = labelStarts[labelStarts.length - 1];
++    if (outer) outer._holdsLabelStart = true;
++    labelStarts.push(labelLink);
++    return ok(code);
+   }
+ }
+\ No newline at end of file

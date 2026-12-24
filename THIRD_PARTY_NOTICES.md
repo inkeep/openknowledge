@@ -17929,6 +17929,8 @@ The following packages are patched in this repository, through pnpm's `patchedDe
 | `just-bash@3.6.5+098df8f5cc33` | `patches/just-bash/patches/0018-account-variable-and-argv-bytes.patch` |
 | `just-bash@3.6.5+098df8f5cc33` | `patches/just-bash/patches/0019-refresh-papaparse.patch` |
 | `micromark@4.0.2` | `patches/micromark@4.0.2.patch` |
+| `micromark-core-commonmark@2.0.3` | `patches/micromark-core-commonmark@2.0.3.patch` |
+| `micromark-extension-gfm-footnote@2.1.0` | `patches/micromark-extension-gfm-footnote@2.1.0.patch` |
 | `next-validate-link@1.6.6` | `patches/next-validate-link@1.6.6.patch` |
 | `node-liblzma@2.2.0` | `patches/node-liblzma@2.2.0.patch` |
 | `pdfjs-dist@6.2.108` | `patches/pdfjs-dist@6.2.108.patch` |

@@ -1,0 +1,148 @@
+diff --git a/dev/lib/syntax.js b/dev/lib/syntax.js
+index caf14864b88a30af515a578a9536444d54c8a9f8..80fb85f3acbef98561f87bb6a1ea9cbf0500576f 100644
+--- a/dev/lib/syntax.js
++++ b/dev/lib/syntax.js
+@@ -57,31 +57,9 @@ export function gfmFootnote() {
+  */
+ function tokenizePotentialGfmFootnoteCall(effects, ok, nok) {
+   const self = this
+-  let index = self.events.length
+   const defined = self.parser.gfmFootnotes || (self.parser.gfmFootnotes = [])
+-  /** @type {Token} */
+-  let labelStart
+-
+-  // Find an opening.
+-  while (index--) {
+-    const token = self.events[index][1]
+-
+-    if (token.type === types.labelImage) {
+-      labelStart = token
+-      break
+-    }
+-
+-    // Exit if we’ve walked far enough.
+-    if (
+-      token.type === 'gfmFootnoteCall' ||
+-      token.type === types.labelLink ||
+-      token.type === types.label ||
+-      token.type === types.image ||
+-      token.type === types.link
+-    ) {
+-      break
+-    }
+-  }
++  const labelStarts = self._labelStarts
++  const labelStart = labelStarts && labelStarts[labelStarts.length - 1]
+ 
+   return start
+ 
+@@ -91,15 +69,22 @@ function tokenizePotentialGfmFootnoteCall(effects, ok, nok) {
+   function start(code) {
+     assert(code === codes.rightSquareBracket, 'expected `]`')
+ 
+-    if (!labelStart || !labelStart._balanced) {
++    if (
++      !labelStart ||
++      labelStart.type !== types.labelImage ||
++      !labelStart._balanced ||
++      labelStart._holdsLabelStart
++    ) {
+       return nok(code)
+     }
+ 
+-    const id = normalizeIdentifier(
+-      self.sliceSerialize({start: labelStart.end, end: self.now()})
+-    )
++    const label = self.sliceSerialize({start: labelStart.end, end: self.now()})
++    const id = normalizeIdentifier(label)
+ 
+-    if (id.codePointAt(0) !== codes.caret || !defined.includes(id.slice(1))) {
++    if (
++      label.codePointAt(0) !== codes.caret ||
++      !defined.includes(id.slice(1))
++    ) {
+       return nok(code)
+     }
+ 
+@@ -152,6 +137,16 @@ function resolveToPotentialGfmFootnoteCall(events, context) {
+   marker.end.column++
+   marker.end.offset++
+   marker.end._bufferIndex++
++  const [rest] = context.sliceStream({
++    start: marker.end,
++    end: events[events.length - 1][1].start
++  })
++
++  if (rest === '') {
++    marker.end._index++
++    marker.end._bufferIndex = -1
++  }
++
+   /** @type {Token} */
+   const string = {
+     type: 'gfmFootnoteCallString',
+diff --git a/lib/syntax.js b/lib/syntax.js
+index 5a8b1af5ea41c63aa4185d5b0afe143a894c938b..703f69eaf5cfb8931bb3f55f6d196f007dad2e9a 100644
+--- a/lib/syntax.js
++++ b/lib/syntax.js
+@@ -59,38 +59,24 @@ export function gfmFootnote() {
+  */
+ function tokenizePotentialGfmFootnoteCall(effects, ok, nok) {
+   const self = this;
+-  let index = self.events.length;
+   const defined = self.parser.gfmFootnotes || (self.parser.gfmFootnotes = []);
+-  /** @type {Token} */
+-  let labelStart;
+-
+-  // Find an opening.
+-  while (index--) {
+-    const token = self.events[index][1];
+-    if (token.type === "labelImage") {
+-      labelStart = token;
+-      break;
+-    }
+-
+-    // Exit if we’ve walked far enough.
+-    if (token.type === 'gfmFootnoteCall' || token.type === "labelLink" || token.type === "label" || token.type === "image" || token.type === "link") {
+-      break;
+-    }
+-  }
++  const labelStarts = self._labelStarts;
++  const labelStart = labelStarts && labelStarts[labelStarts.length - 1];
+   return start;
+ 
+   /**
+    * @type {State}
+    */
+   function start(code) {
+-    if (!labelStart || !labelStart._balanced) {
++    if (!labelStart || labelStart.type !== "labelImage" || !labelStart._balanced || labelStart._holdsLabelStart) {
+       return nok(code);
+     }
+-    const id = normalizeIdentifier(self.sliceSerialize({
++    const label = self.sliceSerialize({
+       start: labelStart.end,
+       end: self.now()
+-    }));
+-    if (id.codePointAt(0) !== 94 || !defined.includes(id.slice(1))) {
++    });
++    const id = normalizeIdentifier(label);
++    if (label.codePointAt(0) !== 94 || !defined.includes(id.slice(1))) {
+       return nok(code);
+     }
+     effects.enter('gfmFootnoteCallLabelMarker');
+@@ -136,6 +122,14 @@ function resolveToPotentialGfmFootnoteCall(events, context) {
+   marker.end.column++;
+   marker.end.offset++;
+   marker.end._bufferIndex++;
++  const [rest] = context.sliceStream({
++    start: marker.end,
++    end: events[events.length - 1][1].start
++  });
++  if (rest === '') {
++    marker.end._index++;
++    marker.end._bufferIndex = -1;
++  }
+   /** @type {Token} */
+   const string = {
+     type: 'gfmFootnoteCallString',

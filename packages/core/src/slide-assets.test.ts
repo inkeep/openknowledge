@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { readWithinHangLimit } from '../../../test-support/hang-limit.test-helper.ts';
 import { MAX_FM_REGION_BYTES } from './bridge/frontmatter-region.ts';
 import { slideImageReferences } from './slide-assets.ts';
 
@@ -825,6 +826,16 @@ test('resolves images on a slide after an unfinished fence and trims leading sli
     '![Plot][plot]',
   ]);
 });
+test.each([' \n', ' \r\n', '\n', '\t', ' '])(
+  'finds the image after a footnote body with %j between its bracket and caret',
+  (between) => {
+    const content = `[^a]:![${between}^a]\n\n![Plot](plot.png)\n`;
+    const images = readWithinHangLimit(() => slideImageReferences(content));
+    expect(images.map((image) => content.slice(image.start, image.end))).toEqual([
+      '![Plot](plot.png)',
+    ]);
+  },
+);
 
 test('full, collapsed and shortcut references read slide definitions before deck definitions', () => {
   const content = [
