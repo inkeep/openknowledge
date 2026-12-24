@@ -10,7 +10,7 @@ import { brainCaller } from './shared/caller.ts';
 const brainId = '12345678-1234-4234-8234-123456789012';
 const skill = '---\nname: pdf\ndescription: Fill PDF forms.\n---\n\n# PDF\n';
 const openKnowledgeSkill =
-  '---\nname: openknowledge\ndescription: Work in this OpenKnowledge project.\nmetadata:\n  openknowledge-version: "1.0.0"\n---\n\n# OK\n';
+  '---\nname: openknowledge\ndescription: Work in this OpenKnowledge project.\nmetadata:\n  openknowledge-version: "9.9.9"\n---\n\n# OK\n';
 
 async function rpc(store: ReturnType<typeof memoryStore>, method: string, params: unknown) {
   const body = { jsonrpc: '2.0', id: 1, method, params };
@@ -83,30 +83,21 @@ test('resources list each servable SKILL.md once and read every manifest file by
   });
   const base = `skill://${brainId}`;
 
-  expect((await rpc(store, 'resources/list', {})).result.resources).toEqual(
-    expect.arrayContaining([
-      {
-        uri: `${base}/.claude/skills/pdf/SKILL.md`,
-        name: 'pdf',
-        description: 'Fill PDF forms.',
-        mimeType: 'text/markdown',
-      },
-      {
-        uri: `${base}/.claude/skills/openknowledge/SKILL.md`,
-        name: 'openknowledge',
-        description: 'Work in this OpenKnowledge project.',
-        mimeType: 'text/markdown',
-      },
-    ]),
-  );
-  expect((await rpc(store, 'resources/list', {})).result.resources).toHaveLength(2);
+  expect((await rpc(store, 'resources/list', {})).result.resources).toEqual([
+    {
+      uri: `${base}/.claude/skills/pdf/SKILL.md`,
+      name: 'pdf',
+      description: 'Fill PDF forms.',
+      mimeType: 'text/markdown',
+    },
+  ]);
   expect((await rpc(store, 'resources/templates/list', {})).result.resourceTemplates).toEqual([
     expect.objectContaining({ uriTemplate: 'skill://{brain}/{+path}' }),
   ]);
 
-  const entry = (await rpc(store, 'skills/list', {})).result.skills.find(
-    (listed: { name: string }) => listed.name === 'pdf',
-  );
+  const listed = (await rpc(store, 'skills/list', {})).result.skills;
+  expect(listed.map((skill: { name: string }) => skill.name)).toEqual(['pdf']);
+  const [entry] = listed;
   expect(entry.resources).toHaveLength(6);
   for (const file of entry.resources) {
     const read = await rpc(store, 'resources/read', { uri: file.uri });
@@ -125,10 +116,6 @@ test('resources list each servable SKILL.md once and read every manifest file by
     (await rpc(store, 'resources/read', { uri: `${base}/.claude/skills/pdf/astral.txt` })).result
       .contents[0].mimeType,
   ).toBe('text/plain');
-  expect(
-    (await rpc(store, 'resources/read', { uri: `${base}/.claude/skills/openknowledge/SKILL.md` }))
-      .result.contents[0].text,
-  ).toBe(openKnowledgeSkill);
 
   for (const uri of [
     `skill://87654321-1234-4234-8234-123456789012/.claude/skills/pdf/SKILL.md`,
@@ -136,6 +123,7 @@ test('resources list each servable SKILL.md once and read every manifest file by
     `${base}/.openknowledge/skills/pdf/SKILL.md`,
     `${base}/notes/page.md`,
     `${base}/.claude/skills/mismatch/SKILL.md`,
+    `${base}/.claude/skills/openknowledge/SKILL.md`,
     `${base}/.claude/skills/pdf/missing.md`,
   ]) {
     const refused = await rpc(store, 'resources/read', { uri });

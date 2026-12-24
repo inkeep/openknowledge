@@ -95,13 +95,13 @@ Check the folder name, file limits and frontmatter when you see **Not on MCP**.
 | `compatibility` | Optional. Use nonblank text up to 500 characters. |
 | `metadata` | Optional. Both keys and values must be text. |
 
-A skill named `openknowledge` or `open-knowledge` needs an OpenKnowledge version in its `SKILL.md` to load.
+Agents connected over MCP can't load a skill named `openknowledge` from a cloud brain. That name is reserved for [OpenKnowledge's own skill](#openknowledges-own-skill).
 
 Imports reserve names starting with `openknowledge` or `open-knowledge`. For the official `openknowledge-write-skill`, use `inkeep/openknowledge-plugins` as the source. If the destination already exists, review its files first. Setting `replace: true` removes the old files.
 
 ## OpenKnowledge's own skill
 
-Install the [built-in `openknowledge` skill](./built-in-skills.mdx#the-discovery-skill) in your AI tools through **Agent connections**. If a brain already contains a copy, Skills Studio opens it read-only. **Remove** deletes all copies in that brain in one history entry.
+Install the [built-in `openknowledge` skill](./built-in-skills.mdx#the-discovery-skill) in your AI tools through **Agent connections**. If a brain already contains a copy, Skills Studio opens it read-only. **Remove** deletes the copy you opened in one history entry. Copies in the brain's other folders stay.
 
 Without a synced folder, desktop chats use a temporary copy of the brain's skills. The app refreshes it when a chat starts, so a change may appear one chat later. These chats use the current bundled `openknowledge` skill.
 

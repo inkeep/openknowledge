@@ -104,8 +104,7 @@ export function SkillDeleteDialog({ skill, onOpenChange, onDeleted }: Props) {
         <>
           {storeBuiltin ? (
             <Trans>
-              This deletes every copy from the brain. Agents working in it stop following
-              OpenKnowledge's rules.
+              This removes {path} from the brain. Agents that load this copy stop following it.
             </Trans>
           ) : skill.origin?.source &&
             /\/plugins\/(?:cache|marketplaces)\//.test(skill.origin.source) ? (
@@ -124,7 +123,7 @@ export function SkillDeleteDialog({ skill, onOpenChange, onDeleted }: Props) {
               it's recreated.
             </Trans>
           )}
-          {folders === '' ? null : (
+          {storeBuiltin || folders === '' ? null : (
             <>
               {' '}
               <span>{t`Agents that read ${folders} lose it too.`}</span>

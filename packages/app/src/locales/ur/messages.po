@@ -8454,9 +8454,6 @@ msgstr "برانچ حذف یا ضم کر دی گئی۔"
 msgid "It was missing a feature I needed"
 msgstr "اس میں وہ خصوصیت نہیں تھی جو مجھے درکار تھی"
 
-msgid "it was not installed by OpenKnowledge"
-msgstr "اسے OpenKnowledge نے انسٹال نہیں کیا"
-
 msgid "It was too hard to set up or get started"
 msgstr "اسے ترتیب دینا یا شروع کرنا بہت مشکل تھا"
 
@@ -15692,6 +15689,9 @@ msgstr "{newName} نام پہلے ہی استعمال میں ہے، اس لیے 
 msgid "the name breaks the Agent Skills naming rules"
 msgstr "نام Agent Skills کے نام رکھنے کے قواعد کی خلاف ورزی کرتا ہے"
 
+msgid "the name is reserved for OpenKnowledge's own skill"
+msgstr "یہ نام OpenKnowledge کی اپنی مہارت کے لیے محفوظ ہے"
+
 msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
 msgstr "کلاؤڈ سے رابطہ بحال ہونے اور اس سے لنک کرنے والے صفحات کی مطابقت پذیری ہونے پر نیا نام برین میں ظاہر ہوگا۔"
 
@@ -16443,9 +16443,6 @@ msgstr "اس سے {path} کلاؤڈ سے حذف ہو جاتا ہے۔"
 msgid "This deletes {path} on this device."
 msgstr "اس سے {path} اس ڈیوائس پر حذف ہو جاتا ہے۔"
 
-msgid "This deletes every copy from the brain. Agents working in it stop following OpenKnowledge's rules."
-msgstr "یہ دماغ سے ہر کاپی حذف کر دیتا ہے۔ اس میں کام کرنے والے ایجنٹس OpenKnowledge کے اصولوں پر عمل کرنا بند کر دیتے ہیں۔"
-
 msgid "This development build can't connect agents, so it won't change the agent setup of your installed OpenKnowledge app."
 msgstr "یہ ڈیولپمنٹ بلڈ ایجنٹس کو منسلک نہیں کر سکتا، اس لیے یہ آپ کی انسٹال شدہ OpenKnowledge ایپ کا ایجنٹ سیٹ اپ تبدیل نہیں کرے گا۔"
 
@@ -16943,6 +16940,9 @@ msgstr "قطار میں موجود یہ تبصرہ OpenKnowledge کے کسی د�
 
 msgid "This recovery copy will be permanently deleted from this device."
 msgstr "بازیابی کی یہ نقل اس ڈیوائس سے مستقل طور پر حذف کر دی جائے گی۔"
+
+msgid "This removes {path} from the brain. Agents that load this copy stop following it."
+msgstr "یہ {path} کو دماغ سے ہٹا دیتا ہے۔ جو ایجنٹس یہ کاپی لوڈ کرتے ہیں وہ اس پر عمل کرنا بند کر دیتے ہیں۔"
 
 msgid "This removes OpenKnowledge’s settings and integrations from your Mac and any brains you select below, but keeps your markdown content, SQLite brains and authored skills."
 msgstr "یہ OpenKnowledge کی ترتیبات اور انضمامات کو آپ کے Mac اور نیچے منتخب کیے گئے دماغوں سے ہٹا دیتا ہے، مگر آپ کا Markdown مواد، SQLite دماغوں اور لکھی گئی مہارتیں برقرار رکھتا ہے۔"

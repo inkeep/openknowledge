@@ -709,40 +709,13 @@ describe('federated MCP', () => {
     );
   });
 
-  test('an installed open-knowledge skill is listed and read like any other brain skill', async () => {
-    const behavior = installedBehaviorSkill('Work in this OpenKnowledge brain.');
-    const hosted = [
-      {
-        id: '33333333-3333-4333-8333-333333333333',
-        scope: 'acme',
-        name: 'notes',
-        files: { '.claude/skills/openknowledge/SKILL.md': behavior },
-      },
-    ];
-    const client = await connect(catalogBrains(hosted));
-
-    const listed = await client.callTool({
-      name: 'skills',
-      arguments: { op: { kind: 'list' }, brain: 'notes' },
-    });
-    expect(listed.structuredContent).toMatchObject({
-      items: [
-        {
-          name: 'openknowledge',
-          description: 'Work in this OpenKnowledge brain.',
-          path: '.claude/skills/openknowledge/SKILL.md',
-        },
-      ],
-    });
-
-    const read = await client.callTool({
-      name: 'exec',
-      arguments: { command: 'cat .claude/skills/openknowledge/SKILL.md', brain: 'notes' },
-    });
-    expect(read.structuredContent).toEqual(expect.objectContaining({ stdout: behavior }));
-  });
-
-  test('an open-knowledge copy that Settings did not install, such as one synced in from a folder project, is not served', async () => {
+  test.each([
+    [
+      'without a version',
+      skillDoc('openknowledge', 'Authoritative agent-runtime contract for an OpenKnowledge brain.'),
+    ],
+    ['that records a version', installedBehaviorSkill('Work in this OpenKnowledge brain.')],
+  ])('an openknowledge copy %s in a brain is not served', async (_, copy) => {
     const client = await connect(
       catalogBrains([
         {
@@ -750,10 +723,7 @@ describe('federated MCP', () => {
           scope: 'acme',
           name: 'notes',
           files: {
-            '.claude/skills/openknowledge/SKILL.md': skillDoc(
-              'openknowledge',
-              'Authoritative agent-runtime contract for an OpenKnowledge folder brain.',
-            ),
+            '.claude/skills/openknowledge/SKILL.md': copy,
             '.claude/skills/pdf/SKILL.md': skillDoc('pdf', 'Fill PDF forms.'),
           },
         },
@@ -1204,12 +1174,11 @@ describe('brain skills on federated results', () => {
     }
   });
 
-  test('fifty skills fit a 1 KB hint, open-knowledge first, then by name, naming the rest', async () => {
+  test('fifty skills fit a 1 KB hint by name, naming the rest', async () => {
     const long = 'Explains every step of a long procedure in detail. '.repeat(6);
     const files: Record<string, string> = { 'runbooks/onboarding.md': '# Onboarding\n' };
-    const names = Array.from({ length: 49 }, (_, i) => `guide-${String(49 - i).padStart(2, '0')}`);
+    const names = Array.from({ length: 50 }, (_, i) => `guide-${String(50 - i).padStart(2, '0')}`);
     for (const name of names) files[`.claude/skills/${name}/SKILL.md`] = skillDoc(name, long);
-    files['.claude/skills/openknowledge/SKILL.md'] = installedBehaviorSkill('Work here.');
     const client = await connect(catalogBrains([{ ...notes, files }]));
     await client.listTools();
 
@@ -1221,21 +1190,17 @@ describe('brain skills on federated results', () => {
     const listed = hint?.skills.map((skill) => skill.name) ?? [];
 
     expect(Buffer.byteLength(JSON.stringify(hint), 'utf8')).toBeLessThanOrEqual(1024);
-    expect(listed[0]).toBe('openknowledge');
-    expect(listed.length).toBeGreaterThan(1);
-    expect(listed.slice(1)).toEqual([...names].sort().slice(0, listed.length - 1));
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed).toEqual([...names].sort().slice(0, listed.length));
     expect(
       hint?.more?.startsWith(
-        `+${50 - listed.length} more (${[...names]
-          .sort()
-          .slice(listed.length - 1)
-          .join(', ')}): `,
+        `+${50 - listed.length} more (${[...names].sort().slice(listed.length).join(', ')}): `,
       ),
     ).toBe(true);
     expect(hint?.more).toContain('`skills` with `op.kind: "list"`');
     for (const skill of hint?.skills ?? [])
       expect(Buffer.byteLength(skill.description, 'utf8')).toBeLessThanOrEqual(100);
-    expect(hint?.skills[1]?.description).toMatch(/^Explains every step.*…$/);
+    expect(hint?.skills[0]?.description).toMatch(/^Explains every step.*…$/);
   });
 
   const catalogUnavailable = async () => {

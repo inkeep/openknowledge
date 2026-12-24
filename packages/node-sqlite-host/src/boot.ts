@@ -367,7 +367,7 @@ export async function composeNodeBrain(
         ? {}
         : { admitContentPath: options.admitContentPath }),
       recordAgentEffects: true,
-      servesUnstampedBuiltinSkill: true,
+      servesBuiltinSkillCopies: true,
       ...(options.agentThreads === undefined ? {} : { agentThreads: options.agentThreads }),
       assetInventory: options.assetInventory ?? ownedAssetInventory,
       storedLinkSource: {

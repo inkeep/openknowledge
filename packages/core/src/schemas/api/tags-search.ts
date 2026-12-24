@@ -219,15 +219,15 @@ export const SkillsListEntrySchema = z
     managed: z.boolean().optional(),
     managedVersion: z.string().min(1).optional().meta({
       description:
-        'Set on a managed skill in a brain store: the OpenKnowledge version that installed this copy. Absent when the copy carries no version.',
+        'Set on a managed skill the brain serves: the OpenKnowledge version that installed this copy. Absent when the copy carries no version.',
     }),
     managedHash: z.string().min(1).optional().meta({
       description:
-        'Set on a managed skill in a brain store: the hash of the skill text OpenKnowledge shipped when it wrote this copy. Absent when the copy records none.',
+        'Set on a managed skill the brain serves: the hash of the skill text OpenKnowledge shipped when it wrote this copy. Absent when the copy records none.',
     }),
     managedContentHash: z.string().min(1).optional().meta({
       description:
-        "Set on a managed skill in a brain store: the same hash computed over this copy's current files. It differs from `managedHash` when the copy was edited.",
+        "Set on a managed skill the brain serves: the same hash computed over this copy's current files. It differs from `managedHash` when the copy was edited.",
     }),
     origin: SkillOriginSchema.optional(),
     pack: z.string().optional(),
@@ -237,7 +237,7 @@ export const SkillsListEntrySchema = z
     size: SkillCostTiersSchema.optional(),
     unservableReason: z.enum(SKILL_UNSERVABLE_REASONS).optional().meta({
       description:
-        'Set only on a skill the brain MCP will not serve (SEP-2640 naming, size or content rules, or an openknowledge or open-knowledge copy that OpenKnowledge did not install): why agents connected over MCP cannot load it.',
+        'Set only on a skill the brain MCP will not serve (SEP-2640 naming, size or content rules, or a copy of the built-in openknowledge skill in a cloud brain): why agents connected over MCP cannot load it.',
     }),
   })
   .strict();

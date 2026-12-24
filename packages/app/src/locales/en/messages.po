@@ -8454,9 +8454,6 @@ msgstr "It was deleted or merged."
 msgid "It was missing a feature I needed"
 msgstr "It was missing a feature I needed"
 
-msgid "it was not installed by OpenKnowledge"
-msgstr "it was not installed by OpenKnowledge"
-
 msgid "It was too hard to set up or get started"
 msgstr "It was too hard to set up or get started"
 
@@ -15692,6 +15689,9 @@ msgstr "The name {newName} is already taken, so choose another name for {oldName
 msgid "the name breaks the Agent Skills naming rules"
 msgstr "the name breaks the Agent Skills naming rules"
 
+msgid "the name is reserved for OpenKnowledge's own skill"
+msgstr "the name is reserved for OpenKnowledge's own skill"
+
 msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
 msgstr "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
 
@@ -16443,9 +16443,6 @@ msgstr "This deletes {path} from the cloud."
 msgid "This deletes {path} on this device."
 msgstr "This deletes {path} on this device."
 
-msgid "This deletes every copy from the brain. Agents working in it stop following OpenKnowledge's rules."
-msgstr "This deletes every copy from the brain. Agents working in it stop following OpenKnowledge's rules."
-
 msgid "This development build can't connect agents, so it won't change the agent setup of your installed OpenKnowledge app."
 msgstr "This development build can't connect agents, so it won't change the agent setup of your installed OpenKnowledge app."
 
@@ -16943,6 +16940,9 @@ msgstr "This queued comment was saved by a different version of OpenKnowledge an
 
 msgid "This recovery copy will be permanently deleted from this device."
 msgstr "This recovery copy will be permanently deleted from this device."
+
+msgid "This removes {path} from the brain. Agents that load this copy stop following it."
+msgstr "This removes {path} from the brain. Agents that load this copy stop following it."
 
 msgid "This removes OpenKnowledge’s settings and integrations from your Mac and any brains you select below, but keeps your markdown content, SQLite brains and authored skills."
 msgstr "This removes OpenKnowledge’s settings and integrations from your Mac and any brains you select below, but keeps your markdown content, SQLite brains and authored skills."

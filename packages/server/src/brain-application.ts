@@ -164,7 +164,7 @@ interface BrainApplicationBaseOptions {
   resolveEmbed?: (basename: string, sourcePath: string) => string | null;
   assetResolvers?: Pick<BrainAssetInventory, 'resolveWikiFile' | 'resolveFileByBasename'>;
   recordAgentEffects?: boolean;
-  servesUnstampedBuiltinSkill?: boolean;
+  servesBuiltinSkillCopies?: boolean;
   readOnlySkillNames?: ReadonlySet<string>;
   agentWriteDisk?: AgentWriteDisk;
   writeTargets?: LocalWriteTargets;
@@ -365,9 +365,7 @@ export function createBrainApplication(options: BrainApplicationOptions) {
     if (!catalogSnapshot || !replayStoredState || !recentlyWrittenDocs) return undefined;
     return createSkillCatalog({
       ...(options.assetStore === undefined ? {} : { assets: options.assetStore }),
-      ...(options.servesUnstampedBuiltinSkill === true
-        ? { servesUnstampedBuiltinSkill: true }
-        : {}),
+      ...(options.servesBuiltinSkillCopies === true ? { servesBuiltinSkillCopies: true } : {}),
       registry: {
         catalogSnapshot: () => catalogSnapshot.call(docRegistry),
         folderGraph: () => docRegistry.folderGraph(),

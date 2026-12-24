@@ -8454,9 +8454,6 @@ msgstr "La branche a été supprimée ou fusionnée."
 msgid "It was missing a feature I needed"
 msgstr "Il manquait une fonctionnalité dont j'avais besoin"
 
-msgid "it was not installed by OpenKnowledge"
-msgstr "elle n'a pas été installée par OpenKnowledge"
-
 msgid "It was too hard to set up or get started"
 msgstr "C'était trop compliqué à installer ou à prendre en main"
 
@@ -15692,6 +15689,9 @@ msgstr "Le nom {newName} est déjà pris, choisissez-en un autre pour {oldName}.
 msgid "the name breaks the Agent Skills naming rules"
 msgstr "le nom enfreint les règles de nommage d'Agent Skills"
 
+msgid "the name is reserved for OpenKnowledge's own skill"
+msgstr "le nom est réservé à la compétence propre à OpenKnowledge"
+
 msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
 msgstr "Le nouveau nom apparaîtra dans le cerveau une fois la connexion au cloud rétablie et les pages qui y renvoient synchronisées."
 
@@ -16443,9 +16443,6 @@ msgstr "Cela supprime {path} du cloud."
 msgid "This deletes {path} on this device."
 msgstr "Cela supprime {path} sur cet appareil."
 
-msgid "This deletes every copy from the brain. Agents working in it stop following OpenKnowledge's rules."
-msgstr "Cela supprime toutes les copies du cerveau. Les agents qui y travaillent cessent de suivre les règles d'OpenKnowledge."
-
 msgid "This development build can't connect agents, so it won't change the agent setup of your installed OpenKnowledge app."
 msgstr "Cette version de développement ne peut pas connecter d'agents, elle ne modifiera donc pas la configuration des agents de votre application OpenKnowledge installée."
 
@@ -16943,6 +16940,9 @@ msgstr "Ce commentaire en attente a été enregistré par une autre version d'Op
 
 msgid "This recovery copy will be permanently deleted from this device."
 msgstr "Cette copie de récupération sera définitivement supprimée de cet appareil."
+
+msgid "This removes {path} from the brain. Agents that load this copy stop following it."
+msgstr "Cela retire {path} du cerveau. Les agents qui chargent cette copie cessent de la suivre."
 
 msgid "This removes OpenKnowledge’s settings and integrations from your Mac and any brains you select below, but keeps your markdown content, SQLite brains and authored skills."
 msgstr "Ceci retire les paramètres et les intégrations d'OpenKnowledge de votre Mac et des cerveaux que vous sélectionnez ci-dessous, mais conserve votre contenu markdown, vos cerveaux SQLite et les compétences que vous avez écrites."

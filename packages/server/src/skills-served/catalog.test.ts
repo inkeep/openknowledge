@@ -424,28 +424,36 @@ describe('storage skill catalog', () => {
     ).rejects.toMatchObject({ problem: { status: 409 } });
   });
 
-  test('an open-knowledge copy without a version stamp is served only by a host that serves unstamped built-ins', async () => {
-    const files = {
-      '.agents/skills/openknowledge/SKILL.md':
-        '---\nname: openknowledge\ndescription: Guidance.\n---\n# Guidance\n',
-    };
-    const servability = async (servesUnstampedBuiltinSkill: boolean) => {
-      const listed = await createSkillCatalog({
-        ...memoryStore(files),
-        ...(servesUnstampedBuiltinSkill ? { servesUnstampedBuiltinSkill } : {}),
-      }).listServedSkills();
-      return listed.map((skill) => (skill.servable ? 'servable' : skill.reason));
-    };
+  test.each([
+    ['no OpenKnowledge metadata', ''],
+    [
+      'an OpenKnowledge version, hash and channel',
+      'metadata:\n  openknowledge-version: "9.9.9"\n  openknowledge-hash: "sha256:abc"\n  openknowledge-channel: cloud\n',
+    ],
+  ])(
+    'an openknowledge copy with %s is served only by a host that serves built-in copies',
+    async (_, metadata) => {
+      const files = {
+        '.agents/skills/openknowledge/SKILL.md': `---\nname: openknowledge\ndescription: Guidance.\n${metadata}---\n# Guidance\n`,
+      };
+      const servability = async (servesBuiltinSkillCopies: boolean) => {
+        const listed = await createSkillCatalog({
+          ...memoryStore(files),
+          ...(servesBuiltinSkillCopies ? { servesBuiltinSkillCopies } : {}),
+        }).listServedSkills();
+        return listed.map((skill) => (skill.servable ? 'servable' : skill.reason));
+      };
 
-    expect(await servability(false)).toEqual(['reserved_name']);
-    expect(await servability(true)).toEqual(['servable']);
-  });
+      expect(await servability(false)).toEqual(['reserved_name']);
+      expect(await servability(true)).toEqual(['servable']);
+    },
+  );
 
-  test('the brain skills listing reports the version each open-knowledge copy records', async () => {
+  test('a host that serves built-in copies lists the version each openknowledge copy records', async () => {
     const skillMd = (description: string, metadata: string) =>
       `---\nname: openknowledge\ndescription: ${description}\nmetadata:\n${metadata}---\n# ${description}\n`;
-    const catalog = createSkillCatalog(
-      memoryStore({
+    const catalog = createSkillCatalog({
+      ...memoryStore({
         '.agents/skills/openknowledge/SKILL.md': skillMd(
           'Cloud.',
           '  openknowledge-channel: cloud\n  openknowledge-version: 0.9.0\n',
@@ -459,7 +467,8 @@ describe('storage skill catalog', () => {
           '  openknowledge-version: 0.8.0\n',
         ),
       }),
-    );
+      servesBuiltinSkillCopies: true,
+    });
 
     const { skills } = await listStudioSkillsNamed(
       catalog,

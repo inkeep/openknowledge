@@ -11,7 +11,7 @@ export function skillUnservableReasonText(reason: string): string | undefined {
     case undefined:
       return undefined;
     case 'reserved_name':
-      return t`it was not installed by OpenKnowledge`;
+      return t`the name is reserved for OpenKnowledge's own skill`;
     case 'name_missing':
       return t`SKILL.md has no name`;
     case 'description_missing':

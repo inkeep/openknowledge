@@ -158,13 +158,14 @@ function storeRoutes() {
         }),
       );
     if (method === 'DELETE' && url.pathname === '/brain/delete') {
-      const removed = Object.keys(files).filter((path) => path.includes(`/skills/${name}/`));
+      const folder = (query.path ?? `${root}/SKILL.md`).replace(/SKILL\.md$/, '');
+      const removed = Object.keys(files).filter((path) => path.startsWith(folder));
       files = Object.fromEntries(Object.entries(files).filter(([path]) => !removed.includes(path)));
       await refreshList();
       return Response.json(
         SkillDeleteSuccessSchema.parse({
           existed: removed.length > 0,
-          path: `.claude/skills/${name}/SKILL.md`,
+          path: `${folder}SKILL.md`,
           warnings: [],
         }),
       );
@@ -311,7 +312,7 @@ describe('the behavior skill installed in a store-backed brain', () => {
     expect(screen.queryByRole('button', { name: /install|update/i })).toBeNull();
   });
 
-  test('Remove deletes every copy through the Studio route and closes the preview', async () => {
+  test('Remove deletes the copy it shows through the Studio route and closes the preview, though another copy stays', async () => {
     files['.agents/skills/openknowledge/SKILL.md'] = BEHAVIOR_SKILL_MD;
     await refreshList();
     renderPreview();
@@ -338,7 +339,9 @@ describe('the behavior skill installed in a store-backed brain', () => {
         },
       },
     ]);
-    expect(Object.keys(files).filter((path) => path.includes('openknowledge'))).toEqual([]);
+    expect(Object.keys(files).filter((path) => path.includes('openknowledge'))).toEqual([
+      '.agents/skills/openknowledge/SKILL.md',
+    ]);
     expect(notices).not.toHaveBeenCalledWith(expect.objectContaining({ tone: 'error' }));
   });
 
@@ -352,10 +355,29 @@ describe('the behavior skill installed in a store-backed brain', () => {
       within(dialog).getByRole('heading', { name: 'Remove openknowledge from this brain?' }),
     ).toBeTruthy();
     expect(dialog.textContent).toContain(
-      "This deletes every copy from the brain. Agents working in it stop following OpenKnowledge's rules.",
+      'This removes .claude/skills/openknowledge/SKILL.md from the brain. Agents that load this copy stop following it.',
     );
     expect(within(dialog).getByRole('button', { name: 'Remove' })).toBeTruthy();
     expect(dialog.textContent).not.toContain("until it's recreated");
+  });
+
+  test('the delete dialog for a copy the brain does not serve names only that copy when another folder holds the same one', async () => {
+    const entry = skillsState.data.find((skill) => skill.name === 'openknowledge');
+    if (!entry) throw new Error('the behavior skill is not listed');
+    render(
+      <SkillDeleteDialog
+        skill={{ ...entry, unservableReason: 'reserved_name', hosts: ['claude', 'agents'] }}
+        onOpenChange={() => {}}
+        onDeleted={() => {}}
+      />,
+    );
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByRole('button', { name: 'Remove' })).toBeTruthy();
+    expect(dialog.textContent).toContain(
+      'This removes .claude/skills/openknowledge/SKILL.md from the brain. Agents that load this copy stop following it.',
+    );
+    expect(dialog.textContent).not.toContain('.agents/skills');
   });
 
   test.each([['an ordinary skill of a SQLite or cloud project', 'grill-me']] as const)(

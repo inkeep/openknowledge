@@ -8454,9 +8454,6 @@ msgstr "브랜치가 삭제되었거나 병합되었습니다."
 msgid "It was missing a feature I needed"
 msgstr "필요한 기능이 없었습니다"
 
-msgid "it was not installed by OpenKnowledge"
-msgstr "OpenKnowledge가 설치하지 않았습니다"
-
 msgid "It was too hard to set up or get started"
 msgstr "설정하거나 시작하기가 너무 어려웠습니다"
 
@@ -15692,6 +15689,9 @@ msgstr "{newName}은(는) 이미 사용 중이므로 {oldName}에 다른 이름�
 msgid "the name breaks the Agent Skills naming rules"
 msgstr "이름이 Agent Skills 명명 규칙을 어깁니다"
 
+msgid "the name is reserved for OpenKnowledge's own skill"
+msgstr "이 이름은 OpenKnowledge 자체 스킬용으로 예약되어 있습니다"
+
 msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
 msgstr "클라우드에 연결되고 이 파일로 연결되는 페이지가 동기화되면 새 이름이 브레인에 반영됩니다."
 
@@ -16443,9 +16443,6 @@ msgstr "클라우드에서 {path}을(를) 삭제합니다."
 msgid "This deletes {path} on this device."
 msgstr "이 기기에서 {path}을(를) 삭제합니다."
 
-msgid "This deletes every copy from the brain. Agents working in it stop following OpenKnowledge's rules."
-msgstr "브레인에서 모든 사본을 삭제합니다. 이 브레인에서 작업하는 에이전트는 더 이상 OpenKnowledge의 규칙을 따르지 않습니다."
-
 msgid "This development build can't connect agents, so it won't change the agent setup of your installed OpenKnowledge app."
 msgstr "이 개발 빌드는 에이전트를 연결할 수 없으므로 설치된 OpenKnowledge 앱의 에이전트 설정을 변경하지 않습니다."
 
@@ -16943,6 +16940,9 @@ msgstr "대기 중인 이 댓글은 다른 버전의 OpenKnowledge에서 저장�
 
 msgid "This recovery copy will be permanently deleted from this device."
 msgstr "이 복구 사본은 이 기기에서 영구적으로 삭제돼요."
+
+msgid "This removes {path} from the brain. Agents that load this copy stop following it."
+msgstr "브레인에서 {path}을(를) 제거합니다. 이 사본을 불러오는 에이전트는 더 이상 이 사본을 따르지 않습니다."
 
 msgid "This removes OpenKnowledge’s settings and integrations from your Mac and any brains you select below, but keeps your markdown content, SQLite brains and authored skills."
 msgstr "이 작업은 Mac과 아래에서 선택한 브레인에서 OpenKnowledge의 설정과 통합을 제거하지만, markdown 콘텐츠, SQLite 브레인과 직접 작성한 스킬은 유지합니다."

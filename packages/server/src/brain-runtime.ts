@@ -558,7 +558,7 @@ export interface BrainRuntimeOptions {
   readonly assetInventory?: BrainAssetInventory;
   readonly storedLinkSource?: StoredLinkSource;
   readonly recordAgentEffects?: boolean;
-  readonly servesUnstampedBuiltinSkill?: boolean;
+  readonly servesBuiltinSkillCopies?: boolean;
   readonly agentThreads?: boolean;
   readonly servesComments?: boolean;
   readonly serverSkillMoves?: boolean;
@@ -1279,9 +1279,7 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
           }
         : {}),
       ...(options.recordAgentEffects === true ? { recordAgentEffects: true } : {}),
-      ...(options.servesUnstampedBuiltinSkill === true
-        ? { servesUnstampedBuiltinSkill: true }
-        : {}),
+      ...(options.servesBuiltinSkillCopies === true ? { servesBuiltinSkillCopies: true } : {}),
       ...(residentLifetimes === undefined
         ? {}
         : { admitsWrite: residentAdmission(hocuspocus, residentLifetimes, isHostOwned) }),

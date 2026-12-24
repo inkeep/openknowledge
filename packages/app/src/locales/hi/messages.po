@@ -8454,9 +8454,6 @@ msgstr "ब्रांच हटा दी गई या मर्ज कर �
 msgid "It was missing a feature I needed"
 msgstr "इसमें वह सुविधा नहीं थी जो मुझे चाहिए थी"
 
-msgid "it was not installed by OpenKnowledge"
-msgstr "इसे OpenKnowledge ने इंस्टॉल नहीं किया था"
-
 msgid "It was too hard to set up or get started"
 msgstr "इसे सेट अप करना या शुरू करना बहुत कठिन था"
 
@@ -15692,6 +15689,9 @@ msgstr "{newName} नाम पहले से इस्तेमाल मे�
 msgid "the name breaks the Agent Skills naming rules"
 msgstr "नाम Agent Skills के नामकरण नियमों का उल्लंघन करता है"
 
+msgid "the name is reserved for OpenKnowledge's own skill"
+msgstr "नाम OpenKnowledge के अपने कौशल के लिए आरक्षित है"
+
 msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
 msgstr "क्लाउड से कनेक्शन होने और इससे लिंक करने वाले पेज सिंक होने पर नया नाम ब्रेन में दिखेगा।"
 
@@ -16443,9 +16443,6 @@ msgstr "इससे {path} क्लाउड से हट जाता है
 msgid "This deletes {path} on this device."
 msgstr "इससे इस डिवाइस पर {path} हट जाता है।"
 
-msgid "This deletes every copy from the brain. Agents working in it stop following OpenKnowledge's rules."
-msgstr "इससे ब्रेन की हर कॉपी हट जाती है। इसमें काम करने वाले एजेंट OpenKnowledge के नियमों का पालन करना बंद कर देते हैं।"
-
 msgid "This development build can't connect agents, so it won't change the agent setup of your installed OpenKnowledge app."
 msgstr "यह डेवलपमेंट बिल्ड एजेंट कनेक्ट नहीं कर सकता, इसलिए यह आपके इंस्टॉल किए गए OpenKnowledge ऐप का एजेंट सेटअप नहीं बदलेगा।"
 
@@ -16943,6 +16940,9 @@ msgstr "कतार में लगी यह टिप्पणी OpenKnowle
 
 msgid "This recovery copy will be permanently deleted from this device."
 msgstr "यह पुनर्प्राप्ति प्रति इस डिवाइस से हमेशा के लिए हटा दी जाएगी।"
+
+msgid "This removes {path} from the brain. Agents that load this copy stop following it."
+msgstr "इससे {path} ब्रेन से हट जाता है। इस कॉपी को लोड करने वाले एजेंट इसका पालन करना बंद कर देते हैं।"
 
 msgid "This removes OpenKnowledge’s settings and integrations from your Mac and any brains you select below, but keeps your markdown content, SQLite brains and authored skills."
 msgstr "यह आपके Mac से और नीचे चुने गए किसी भी ब्रेन से OpenKnowledge की सेटिंग और एकीकरण हटा देता है, पर आपकी markdown सामग्री, SQLite ब्रेन और लिखी गई स्किल बनी रहती हैं।"

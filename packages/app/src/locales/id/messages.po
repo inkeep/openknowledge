@@ -8454,9 +8454,6 @@ msgstr "Cabang itu telah dihapus atau digabungkan."
 msgid "It was missing a feature I needed"
 msgstr "Ada fitur yang saya butuhkan tetapi tidak ada"
 
-msgid "it was not installed by OpenKnowledge"
-msgstr "tidak dipasang oleh OpenKnowledge"
-
 msgid "It was too hard to set up or get started"
 msgstr "Terlalu sulit disiapkan atau dimulai"
 
@@ -15692,6 +15689,9 @@ msgstr "Nama {newName} sudah digunakan, jadi pilih nama lain untuk {oldName}."
 msgid "the name breaks the Agent Skills naming rules"
 msgstr "nama melanggar aturan penamaan Agent Skills"
 
+msgid "the name is reserved for OpenKnowledge's own skill"
+msgstr "nama dicadangkan untuk keterampilan milik OpenKnowledge sendiri"
+
 msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
 msgstr "Nama baru akan muncul di otak setelah layanan cloud dapat dijangkau dan halaman yang menaut ke sana tersinkron."
 
@@ -16443,9 +16443,6 @@ msgstr "Ini menghapus {path} dari cloud."
 msgid "This deletes {path} on this device."
 msgstr "Ini menghapus {path} di perangkat ini."
 
-msgid "This deletes every copy from the brain. Agents working in it stop following OpenKnowledge's rules."
-msgstr "Ini menghapus setiap salinan dari otak. Agen yang bekerja di dalamnya berhenti mengikuti aturan OpenKnowledge."
-
 msgid "This development build can't connect agents, so it won't change the agent setup of your installed OpenKnowledge app."
 msgstr "Build pengembangan ini tidak dapat menghubungkan agen, jadi tidak akan mengubah pengaturan agen di aplikasi OpenKnowledge yang terpasang."
 
@@ -16943,6 +16940,9 @@ msgstr "Komentar yang mengantre ini disimpan oleh versi OpenKnowledge yang berbe
 
 msgid "This recovery copy will be permanently deleted from this device."
 msgstr "Salinan pemulihan ini akan dihapus secara permanen dari perangkat ini."
+
+msgid "This removes {path} from the brain. Agents that load this copy stop following it."
+msgstr "Ini menghapus {path} dari otak. Agen yang memuat salinan ini berhenti mengikutinya."
 
 msgid "This removes OpenKnowledge’s settings and integrations from your Mac and any brains you select below, but keeps your markdown content, SQLite brains and authored skills."
 msgstr "Ini menghapus pengaturan dan integrasi OpenKnowledge dari Mac Anda serta dari otak mana pun yang Anda pilih di bawah, tetapi mempertahankan konten markdown, otak SQLite, dan keterampilan yang Anda tulis."

@@ -44,7 +44,7 @@ type SkillCatalogStore = Pick<ExecCallDeps['store'], 'corpus' | 'ledger'> & {
   readonly registry: ExecCallDeps['store']['registry'] &
     Pick<DocRegistry, 'resolveLinkedPath' | 'listSymlinks'>;
   readonly assets?: Pick<AssetStore, 'get'>;
-  readonly servesUnstampedBuiltinSkill?: boolean;
+  readonly servesBuiltinSkillCopies?: boolean;
 };
 
 const log = getLogger('skill-catalog');
@@ -237,7 +237,7 @@ function statedDescription(skillMd: string): { description?: string } {
 async function readSkill(
   readFile: (path: string) => Promise<string>,
   folder: SkillFolder,
-  servesUnstampedBuiltinSkill: boolean,
+  servesBuiltinSkillCopies: boolean,
 ): Promise<{ readonly read: ReadSkill; readonly texts: ReadonlyMap<string, string> }> {
   const skillMdPath = `${folder.path}/SKILL.md`;
   const skillMd = await readFile(skillMdPath);
@@ -275,8 +275,7 @@ async function readSkill(
   const servability =
     classified.servable &&
     classified.name === BUNDLE_SKILL_NAME.discovery &&
-    !servesUnstampedBuiltinSkill &&
-    managedSkillVersion(classified.frontmatter) === undefined
+    !servesBuiltinSkillCopies
       ? { servable: false as const, reason: 'reserved_name' as const }
       : classified;
   const size =
@@ -523,7 +522,7 @@ export function createSkillCatalog(store: SkillCatalogStore): SkillCatalog {
         return text;
       },
       folder,
-      store.servesUnstampedBuiltinSkill === true,
+      store.servesBuiltinSkillCopies === true,
     );
     const atFingerprint = fingerprint !== undefined && allAtHead;
     if (atFingerprint) unchanged.set(folder.path, { fingerprint, read: fresh.read });

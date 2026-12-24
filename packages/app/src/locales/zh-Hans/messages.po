@@ -8454,9 +8454,6 @@ msgstr "该分支已被删除或合并。"
 msgid "It was missing a feature I needed"
 msgstr "它缺少我需要的功能"
 
-msgid "it was not installed by OpenKnowledge"
-msgstr "它不是由 OpenKnowledge 安装的"
-
 msgid "It was too hard to set up or get started"
 msgstr "设置或上手太麻烦了"
 
@@ -15692,6 +15689,9 @@ msgstr "{newName} 已被占用，请为 {oldName} 另选一个名称。"
 msgid "the name breaks the Agent Skills naming rules"
 msgstr "名称不符合 Agent Skills 命名规则"
 
+msgid "the name is reserved for OpenKnowledge's own skill"
+msgstr "该名称保留给 OpenKnowledge 自身的技能"
+
 msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
 msgstr "连接到云端且链接到它的页面同步后，新名称会同步到大脑。"
 
@@ -16443,9 +16443,6 @@ msgstr "这会从云端删除 {path}。"
 msgid "This deletes {path} on this device."
 msgstr "这会删除此设备上的 {path}。"
 
-msgid "This deletes every copy from the brain. Agents working in it stop following OpenKnowledge's rules."
-msgstr "这会从大脑中删除所有副本。在此大脑中工作的智能体将不再遵循 OpenKnowledge 的规则。"
-
 msgid "This development build can't connect agents, so it won't change the agent setup of your installed OpenKnowledge app."
 msgstr "此开发版本无法连接智能体，因此不会更改你已安装的 OpenKnowledge 应用的智能体设置。"
 
@@ -16943,6 +16940,9 @@ msgstr "这条排队的评论由其他版本的 OpenKnowledge 保存，无法在
 
 msgid "This recovery copy will be permanently deleted from this device."
 msgstr "此恢复副本将从此设备中永久删除。"
+
+msgid "This removes {path} from the brain. Agents that load this copy stop following it."
+msgstr "这会从大脑中移除 {path}。加载此副本的智能体将不再遵循它。"
 
 msgid "This removes OpenKnowledge’s settings and integrations from your Mac and any brains you select below, but keeps your markdown content, SQLite brains and authored skills."
 msgstr "这会从你的 Mac 以及你在下方选择的大脑中移除 OpenKnowledge 的设置和集成，但保留你的 markdown 内容、SQLite 大脑和自己编写的技能。"
