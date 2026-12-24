@@ -46,6 +46,7 @@ vi.mock('../../components/PageListContext', () => ({
           folderPaths: new Set(['guides']),
           pages: new Set([TARGET]),
           pageTitles: new Map([[TARGET, 'Install guide']]),
+          assetPaths: new Set(['guides/plan.pdf']),
         }),
   useOptionalPageList: () => pageListDouble(),
 }));
@@ -101,7 +102,10 @@ function mountPanel({
   const editor = {
     state: {
       doc: { nodeAt: () => node },
-      tr: { delete: (from: number, to: number) => ({ deleted: [from, to] }) },
+      tr: {
+        delete: (from: number, to: number) => ({ deleted: [from, to] }),
+        setNodeMarkup: (_pos: number, _type: undefined, saved: object) => ({ saved }),
+      },
     },
     view: {
       dom: document.createElement('div'),
@@ -120,7 +124,7 @@ function mountPanel({
   return dispatched;
 }
 
-describe('WikiLinkPropPanel section field', () => {
+describe('WikiLinkPropPanel edit dialog', () => {
   const PAGE_WITH_SECTIONS: InternalDocPreview = {
     documentPath: TARGET,
     title: 'Install guide',
@@ -135,11 +139,49 @@ describe('WikiLinkPropPanel section field', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
 
     const dialog = within(await screen.findByRole('dialog'));
-    const section = dialog.getByRole('textbox', { name: /^Section/ });
+    const section = dialog.getByRole('combobox', { name: /^Section/ });
     expect(await dialog.findByText("Couldn't load headings.")).toBeVisible();
     expect(section).toHaveAccessibleDescription("Couldn't load headings.");
     await userEvent.fill(section, 'usage');
     expect(section).toHaveValue('usage');
+  });
+
+  test('offers files beside pages, and saves the page and the section that were picked', async () => {
+    preview = PAGE_WITH_SECTIONS;
+    headingsRead.mockResolvedValue([{ level: 2, text: 'Set it up', slug: 'set-up' }]);
+    const dispatched = mountPanel();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+    const dialog = within(await screen.findByRole('dialog'));
+    const linked = dialog.getByRole('combobox', { name: /^Page/ });
+    await userEvent.fill(linked, 'plan');
+    expect(await screen.findByRole('option', { name: /plan\.pdf/ })).toBeVisible();
+    await userEvent.fill(linked, 'install');
+    await userEvent.click(await screen.findByRole('option', { name: /install/ }));
+    await userEvent.fill(dialog.getByRole('combobox', { name: /^Section/ }), 'set it');
+    await userEvent.click(await screen.findByRole('option', { name: /^Set it up/ }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+
+    expect(dispatched).toEqual([
+      { saved: { target: TARGET, alias: 'Install guide', anchor: 'set-up' } },
+    ]);
+  });
+
+  test('a heading typed by its whole title is the one Enter takes, though an earlier one contains it', async () => {
+    preview = PAGE_WITH_SECTIONS;
+    headingsRead.mockResolvedValue([
+      { level: 2, text: 'Advanced set up', slug: 'advanced-set-up' },
+      { level: 2, text: 'Set up', slug: 'set-up' },
+    ]);
+    mountPanel();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+    const dialog = within(await screen.findByRole('dialog'));
+    const section = dialog.getByRole('combobox', { name: /^Section/ });
+    await userEvent.fill(section, 'Set up');
+    expect(await screen.findAllByRole('option')).toHaveLength(2);
+    await userEvent.keyboard('{Enter}');
+    expect(section).toHaveValue('set-up');
   });
 
   test('says nothing about a page that has no headings', async () => {

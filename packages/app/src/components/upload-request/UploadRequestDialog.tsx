@@ -25,8 +25,8 @@ import {
   Dialog as DialogRoot,
   DialogTitle,
 } from '@/components/ui/base-dialog';
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/base-field';
 import { Progress } from '@/components/ui/base-progress';
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import {
   type CloudUploadHandle,
@@ -274,21 +274,19 @@ function UploadRequestPageDialog({
                 </dd>
               </dl>
               <Field>
-                <FieldLabel htmlFor="upload-request-name">
+                <FieldLabel>
                   <Trans>File name</Trans>
                 </FieldLabel>
                 <Input
-                  id="upload-request-name"
                   value={name}
                   autoComplete="off"
                   autoCapitalize="off"
                   autoCorrect="off"
                   spellCheck={false}
                   disabled={view.kind !== 'ready'}
-                  aria-describedby="upload-request-name-hint"
                   onChange={(event) => setName(event.target.value)}
                 />
-                <FieldDescription id="upload-request-name-hint">
+                <FieldDescription>
                   <Trans>Leave blank to keep the file’s own name.</Trans>
                 </FieldDescription>
               </Field>

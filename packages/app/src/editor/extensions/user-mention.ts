@@ -81,7 +81,7 @@ export const UserMention = BaseUserMention.extend({
         event.preventDefault();
         correction = openMentionCorrection({
           editor,
-          anchor: dom,
+          mention: dom,
           openedAt: { x: event.clientX, y: event.clientY },
           position: () => (typeof getPos === 'function' ? getPos() : undefined),
         });

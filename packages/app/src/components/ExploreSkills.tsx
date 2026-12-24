@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/base-select';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/base-toggle-group';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { useOpenKnowledgeSkills } from '@/hooks/use-openknowledge-skills';
 import { usePopularSkills } from '@/hooks/use-popular-skills';
@@ -34,6 +35,9 @@ const TOPICS: ReadonlyArray<{ label: ReturnType<typeof msg>; query: string }> = 
   { label: msg`DevOps`, query: 'devops' },
   { label: msg`Security`, query: 'security' },
 ];
+
+const FILTER_CHIP_CLASS =
+  'h-6 rounded-full px-2.5 data-pressed:border-foreground/30 pointer-coarse:h-9';
 
 export function ExploreSkills({
   scope,
@@ -102,6 +106,11 @@ export function ExploreSkills({
     { value: 'installs', label: t`Most installed` },
   ];
 
+  const queryWords = query.trim().split(/\s+/).filter(Boolean);
+  const activeTopics = TOPICS.map((topic) => topic.query).filter((word) =>
+    queryWords.includes(word),
+  );
+
   const shown =
     sortBy === 'installs'
       ? [...results].sort((a, b) => (b.installs ?? -1) - (a.installs ?? -1))
@@ -152,53 +161,44 @@ export function ExploreSkills({
           </Select>
         ) : null}
       </div>
-      {/* biome-ignore lint/a11y/useSemanticElements: a filter-chip row is a
-          button cluster, not a form-control set; <fieldset>/<legend> would impose
-          form chrome. role="group" on a div is the shape the rest of the app uses. */}
-      <div
-        role="group"
+      <ToggleGroup
+        multiple
+        variant="outline"
+        size="sm"
+        spacing={2}
+        value={showOurs ? ['openknowledge'] : activeTopics}
         aria-label={t`Filter skills`}
-        className="flex shrink-0 gap-2 overflow-x-auto scroll-fade-x [scrollbar-width:none]"
+        className="-m-1 w-auto shrink-0 overflow-x-auto scroll-fade-x p-1 [scrollbar-width:none]"
       >
-        <Button
-          variant={showOurs ? 'secondary' : 'outline'}
-          size="sm"
-          aria-pressed={showOurs}
-          className="h-6 shrink-0 rounded-full data-[active=true]:border-foreground/30"
-          data-active={showOurs}
-          onClick={() => {
-            setShowOurs((on) => !on);
+        <ToggleGroupItem
+          value="openknowledge"
+          className={FILTER_CHIP_CLASS}
+          onPressedChange={(on) => {
+            setShowOurs(on);
             setQuery('');
           }}
         >
           <Trans>OpenKnowledge</Trans>
-        </Button>
-        {TOPICS.map((topic) => {
-          const tokens = query.trim().split(/\s+/).filter(Boolean);
-          const active = tokens.includes(topic.query);
-          return (
-            <Button
-              key={topic.query}
-              variant={active ? 'secondary' : 'outline'}
-              size="sm"
-              aria-pressed={active}
-              className="h-6 shrink-0 rounded-full data-[active=true]:border-foreground/30"
-              data-active={active}
-              onClick={() => {
-                setShowOurs(false);
-                setQuery(
-                  (active
-                    ? tokens.filter((x) => x !== topic.query)
-                    : [...tokens, topic.query]
-                  ).join(' '),
-                );
-              }}
-            >
-              {t(topic.label)}
-            </Button>
-          );
-        })}
-      </div>
+        </ToggleGroupItem>
+        {TOPICS.map((topic) => (
+          <ToggleGroupItem
+            key={topic.query}
+            value={topic.query}
+            className={FILTER_CHIP_CLASS}
+            onPressedChange={(on) => {
+              setShowOurs(false);
+              setQuery(
+                (on
+                  ? [...queryWords, topic.query]
+                  : queryWords.filter((word) => word !== topic.query)
+                ).join(' '),
+              );
+            }}
+          >
+            {t(topic.label)}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
       {degraded && q.length >= 2 ? (
         <p className="text-[11px] text-muted-foreground">
           <Trans>skills.sh is unavailable; showing GitHub results (no install ranking).</Trans>

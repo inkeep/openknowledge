@@ -54,7 +54,7 @@ export function RecentFiles({ entries }: { readonly entries: readonly DocumentLi
             <li key={path} data-blob-perch={displayName}>
               <a
                 href={routeHref(hashFromDocPath(path))}
-                className="flex items-baseline justify-between gap-4 rounded-md px-2 py-1.5 outline-hidden hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex items-baseline justify-between gap-4 rounded-md px-2 py-1.5 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <bdi className="min-w-0 truncate text-sm" translate="no">
                   {displayName}

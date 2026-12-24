@@ -1,6 +1,8 @@
 import { useLingui } from '@lingui/react/macro';
 import type { KeyboardEvent, RefObject } from 'react';
 import { Input } from '@/components/ui/input';
+import { PLAIN_FIELD_CLASS } from '@/components/ui/plain-field';
+import { cn } from '@/lib/utils';
 
 export function AddPropertyNameField({
   rowId,
@@ -51,7 +53,7 @@ export function AddPropertyNameField({
       aria-describedby={errorId}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={handleKeyDown}
-      className="h-7 w-32 border-transparent bg-transparent px-2 text-sm shadow-none placeholder:text-muted-foreground/60 focus-visible:border-transparent focus-visible:bg-muted focus-visible:ring-0 rounded-sm @max-[26rem]/prow:w-auto @max-[26rem]/prow:flex-1"
+      className={cn(PLAIN_FIELD_CLASS, 'w-32 @max-[26rem]/prow:w-auto @max-[26rem]/prow:flex-1')}
     />
   );
 }

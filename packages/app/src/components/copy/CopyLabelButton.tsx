@@ -1,6 +1,6 @@
-import { Button as ButtonPrimitive } from '@base-ui/react/button';
 import { useLingui } from '@lingui/react/macro';
 import { Button } from '@/components/ui/base-button';
+import { TextLinkButton } from '@/components/ui/text-link';
 import { cn } from '@/lib/utils';
 import { CopyGlyph, CopyStatus } from './copy-trigger';
 import type { CopyAction } from './use-copy';
@@ -54,13 +54,10 @@ export function CopyLabelButton(props: CopyLabelButtonProps) {
   return (
     <>
       {props.face === 'inline-link' ? (
-        <ButtonPrimitive
-          {...trigger}
-          className="inline-flex items-center gap-1 text-xs underline hover:no-underline"
-        >
+        <TextLinkButton {...trigger} className="inline-flex items-center gap-1">
           <CopyGlyph state={action.state} rest="none" />
           <CopyLabelWords action={action} label={label} />
-        </ButtonPrimitive>
+        </TextLinkButton>
       ) : (
         <Button {...trigger} variant={props.variant ?? 'outline'} size={props.size ?? 'sm'}>
           <CopyGlyph state={action.state} rest={props.glyph ?? 'copy'} />

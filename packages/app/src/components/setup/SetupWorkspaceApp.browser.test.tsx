@@ -43,11 +43,7 @@ import { readSetupFollowUps } from '@/lib/setup-follow-ups';
 import { toast } from '@/lib/toast';
 import { LANGUAGE_CACHE_STORAGE_KEY } from '@/lib/use-apply-config-language';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
-import {
-  flaggedTagPillEntries,
-  pasteText,
-  tagPillEntries,
-} from '@/test-utils/chip-fields.test-helper';
+import { pasteText } from '@/test-utils/chip-fields.test-helper';
 import {
   type DocumentNavigations,
   recordDocumentNavigations,
@@ -1166,6 +1162,7 @@ describe('SetupWorkspaceApp', () => {
         'Enter your name.',
       );
       expect(document.activeElement).toBe(nameField());
+      expect(nameField()).toBeInvalid();
       expect(calls.accept).not.toHaveBeenCalled();
     });
 
@@ -3903,7 +3900,7 @@ describe('invite teammates step', () => {
   }
 
   function invitationsField() {
-    return screen.getByRole('textbox', { name: 'Invitations' });
+    return screen.getByRole<HTMLInputElement>('textbox', { name: 'Invitations' });
   }
 
   async function enter(text: string) {
@@ -3912,7 +3909,9 @@ describe('invite teammates step', () => {
   }
 
   function chips() {
-    return tagPillEntries(invitationsField());
+    return screen
+      .queryAllByRole('button', { name: /^Remove / })
+      .map((remove) => remove.ariaLabel?.replace('Remove ', ''));
   }
 
   function results() {
@@ -3928,10 +3927,22 @@ describe('invite teammates step', () => {
     expect(calls.invite).not.toHaveBeenCalled();
   });
 
-  test('invites each address as a member and reports each as sent', async () => {
+  test('invites each address as a member, takes no changes while they are sent and reports each as sent', async () => {
     const emails = ['ana@acme.com', 'bo@acme.com', 'cy@acme.com'];
-    const calls = await reachInvites({ invite: async () => invitation() });
+    const answered = Promise.withResolvers<void>();
+    const calls = await reachInvites({
+      invite: async () => {
+        await answered.promise;
+        return invitation();
+      },
+    });
     await enter('ana@acme.com, bo@acme.com, cy@acme.com');
+    await waitFor(() => expect(calls.invite).toHaveBeenCalled());
+    expect(invitationsField()).toBeDisabled();
+    await userEvent.dblClick(screen.getByText('ana@acme.com'), { force: true });
+    expect(invitationsField().value).toBe('');
+    expect(chips()).toEqual(emails);
+    answered.resolve();
     const proceed = await screen.findByTestId('setup-invite-continue');
     expect(calls.invite.mock.calls.map(([input]) => input)).toEqual(
       emails.map((email) => ({
@@ -4046,10 +4057,15 @@ describe('invite teammates step', () => {
     await screen.findByTestId('setup-invite-continue');
   });
 
-  test('Escape keeps the pasted addresses', async () => {
+  test('a pasted list is added and Escape keeps it, and a pasted piece of an address is not added', async () => {
     await reachInvites();
     const field = invitationsField();
     await userEvent.click(field);
+    act(() => {
+      pasteText(field, 'ana@');
+    });
+    expect(chips()).toEqual([]);
+
     act(() => {
       pasteText(field, 'ana@acme.com, bo@acme.com');
     });
@@ -4058,6 +4074,36 @@ describe('invite teammates step', () => {
     await userEvent.keyboard('{Escape}');
 
     expect(chips()).toEqual(['ana@acme.com', 'bo@acme.com']);
+  });
+
+  test('double-clicking an added address, or Enter on it, puts it back in the field to fix', async () => {
+    await reachInvites();
+    const field = invitationsField();
+    await userEvent.click(field);
+    await userEvent.keyboard('ana@acme.co,bo@acme.co');
+
+    await userEvent.dblClick(screen.getByText('ana@acme.co'));
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    expect(field.value).toBe('ana@acme.co');
+    await userEvent.keyboard('ana@acme.com{Enter}');
+    expect(chips()).toEqual(['bo@acme.co', 'ana@acme.com']);
+
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{Enter}');
+    expect(field.value).toBe('bo@acme.co');
+    await userEvent.keyboard('{Tab}');
+    expect(chips()).toEqual(['ana@acme.com', 'bo@acme.co']);
+  });
+
+  test('an address that cannot be invited says why on its chip before anything is sent', async () => {
+    await reachInvites();
+    await userEvent.click(invitationsField());
+
+    await userEvent.keyboard('ana@acme.com,not-an-email,');
+
+    const added = screen.getByRole('toolbar');
+    expect(added).toMatchTextContent('not-an-email is not a valid email address.');
+    expect(added).not.toMatchTextContent('ana@acme.com is not');
+    expect(screen.queryByTestId('setup-invite-problems')).toBeNull();
   });
 
   test('names invalid and own addresses, keeps one chip per address and sends nothing until they are fixed', async () => {
@@ -4073,11 +4119,8 @@ describe('invite teammates step', () => {
       'Sarah@Inkeep.test is your own email address.',
     ]);
     expect(chips()).toEqual(['ana@acme.com', 'not-an-email', 'Sarah@Inkeep.test']);
-    expect(flaggedTagPillEntries(invitationsField())).toEqual([
-      'not-an-email',
-      'Sarah@Inkeep.test',
-    ]);
-    expect(invitationsField().getAttribute('aria-invalid')).toBe('true');
+    expect(invitationsField()).toBeInvalid();
+    expect(invitationsField()).toHaveAccessibleDescription(/not-an-email is not a valid/);
     expect(calls.invite).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole('button', { name: 'Remove not-an-email' }));
@@ -4088,7 +4131,7 @@ describe('invite teammates step', () => {
     ).toEqual(['Sarah@Inkeep.test is your own email address.']);
     await userEvent.click(screen.getByRole('button', { name: 'Remove Sarah@Inkeep.test' }));
     expect(screen.queryByTestId('setup-invite-problems')).toBeNull();
-    expect(invitationsField().getAttribute('aria-invalid')).toBeNull();
+    expect(invitationsField()).not.toBeInvalid();
 
     await userEvent.click(screen.getByTestId('setup-invite-send'));
     await screen.findByTestId('setup-invite-continue');

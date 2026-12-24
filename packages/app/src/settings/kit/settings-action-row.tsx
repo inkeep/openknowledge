@@ -228,7 +228,7 @@ function ViewOnlyRow({ label, description, value, note, status }: ViewOnlyRowPro
       tabIndex={-1}
       aria-labelledby={labelId}
       aria-describedby={describedBy}
-      className="focus-visible:rounded-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-hidden"
+      className="outline-none focus-visible:rounded-md focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       <SettingsActionRow
         entry={null}

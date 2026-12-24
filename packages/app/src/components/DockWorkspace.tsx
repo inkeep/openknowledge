@@ -540,7 +540,7 @@ export function DockWorkspace({
         data-dragging={liveDrag?.key === seamKey(seam) ? '' : undefined}
         className={cn(
           'group/seam absolute z-20 flex touch-none select-none items-center justify-center rounded-sm',
-          'before:absolute before:content-[""] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
+          'before:absolute before:content-[""] outline-offset-0 outline-none focus-visible:ring-2 focus-visible:ring-ring',
           row
             ? 'cursor-col-resize before:-inset-x-1 before:inset-y-0'
             : 'cursor-row-resize before:-inset-y-1 before:inset-x-0',

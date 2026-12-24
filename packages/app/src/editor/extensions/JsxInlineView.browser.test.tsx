@@ -127,7 +127,8 @@ describe('JsxInlineView', () => {
     editor.commands.setNodeSelection(1 + 'before '.length);
     fireEvent.click(gearButton());
 
-    const nameField = await screen.findByDisplayValue('plans');
+    const nameField = await screen.findByRole('combobox', { name: 'Name' });
+    expect(nameField).toHaveValue('plans');
     fireEvent.change(nameField, { target: { value: 'faq' } });
     fireEvent.blur(nameField);
 

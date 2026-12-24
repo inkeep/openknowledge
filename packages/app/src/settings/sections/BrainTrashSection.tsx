@@ -355,7 +355,7 @@ function TrashRow({
           <div className="min-w-0">
             <span
               tabIndex={-1}
-              className="block truncate rounded-sm focus-visible:outline-hidden focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="block truncate rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
             >
               {renderEntityName(name)}
               {(kind === 'folder' && entry.fileCount > 0) ||

@@ -1,3 +1,4 @@
+import { CheckboxGroup } from '@base-ui/react/checkbox-group';
 import {
   acceptedElicitationContent,
   type ElicitationContent,
@@ -10,9 +11,15 @@ import { type ReactNode, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Button } from '@/components/ui/base-button';
 import { Checkbox } from '@/components/ui/base-checkbox';
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldItem,
+  FieldLabel,
+} from '@/components/ui/base-field';
 import { Label } from '@/components/ui/base-label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/base-radio-group';
-import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { useAgentThreadClient } from '@/lib/acp/thread-client';
 import type { RenderedElicitation } from '@/lib/acp/thread-event-model';
@@ -94,22 +101,32 @@ function answerText(field: ElicitationField, value: ElicitationValue, yes: strin
   return Array.isArray(value) ? value.map(label).join(', ') : label(String(value));
 }
 
+type ElicitationOption = Extract<ElicitationField, { kind: 'choice' }>['options'][number];
+
+function OptionLabel({ option, children }: { option: ElicitationOption; children: ReactNode }) {
+  return (
+    <FieldItem>
+      <Label className="items-start font-normal">
+        {children}
+        <span>
+          {option.label}
+          {option.description !== undefined ? (
+            <span className="block text-muted-foreground text-xs">{option.description}</span>
+          ) : null}
+        </span>
+      </Label>
+    </FieldItem>
+  );
+}
+
 function FieldInput({
   field,
-  id,
-  describedBy,
-  invalid,
   value,
   onChange,
-  disabled,
 }: {
   field: ElicitationField;
-  id: string;
-  describedBy: string | undefined;
-  invalid: boolean;
   value: ElicitationValue | undefined;
   onChange: (value: ElicitationValue | undefined) => void;
-  disabled: boolean;
 }): ReactNode {
   switch (field.kind) {
     case 'choice':
@@ -117,90 +134,42 @@ function FieldInput({
         <RadioGroup
           value={typeof value === 'string' ? value : null}
           onValueChange={(next) => onChange(next ?? undefined)}
-          aria-labelledby={`${id}-label`}
-          aria-describedby={describedBy}
-          aria-invalid={invalid}
           aria-required={field.required}
-          disabled={disabled}
         >
-          {field.options.map((option, index) => (
-            <Label
-              key={option.value}
-              htmlFor={`${id}-${index}`}
-              className="items-start font-normal"
-            >
-              <RadioGroupItem id={`${id}-${index}`} value={option.value} className="mt-0.5" />
-              <span>
-                {option.label}
-                {option.description !== undefined ? (
-                  <span className="block text-muted-foreground text-xs">{option.description}</span>
-                ) : null}
-              </span>
-            </Label>
+          {field.options.map((option) => (
+            <OptionLabel key={option.value} option={option}>
+              <RadioGroupItem value={option.value} className="mt-0.5" />
+            </OptionLabel>
           ))}
         </RadioGroup>
       );
-    case 'multi_choice': {
-      const selected = Array.isArray(value) ? value : [];
+    case 'multi_choice':
       return (
-        <fieldset
-          aria-labelledby={`${id}-label`}
-          aria-describedby={describedBy}
-          className="m-0 grid min-w-0 gap-2 border-0 p-0"
+        <CheckboxGroup
+          value={Array.isArray(value) ? value : []}
+          onValueChange={(next) => onChange(next)}
+          className="grid min-w-0 gap-2"
         >
-          {field.options.map((option, index) => (
-            <Label
-              key={option.value}
-              htmlFor={`${id}-${index}`}
-              className="items-start font-normal"
-            >
-              <Checkbox
-                id={`${id}-${index}`}
-                checked={selected.includes(option.value)}
-                onCheckedChange={(checked) =>
-                  onChange(
-                    checked
-                      ? [...selected, option.value]
-                      : selected.filter((v) => v !== option.value),
-                  )
-                }
-                aria-invalid={invalid}
-                disabled={disabled}
-                className="mt-0.5"
-              />
-              <span>
-                {option.label}
-                {option.description !== undefined ? (
-                  <span className="block text-muted-foreground text-xs">{option.description}</span>
-                ) : null}
-              </span>
-            </Label>
+          {field.options.map((option) => (
+            <OptionLabel key={option.value} option={option}>
+              <Checkbox value={option.value} className="mt-0.5" />
+            </OptionLabel>
           ))}
-        </fieldset>
+        </CheckboxGroup>
       );
-    }
     case 'boolean':
       return (
-        <Label htmlFor={id} className="font-normal">
-          <Checkbox
-            id={id}
-            checked={value === true}
-            onCheckedChange={(checked) => onChange(checked)}
-            aria-describedby={describedBy}
-            disabled={disabled}
-          />
+        <Label className="font-normal">
+          <Checkbox checked={value === true} onCheckedChange={(checked) => onChange(checked)} />
           {field.label}
         </Label>
       );
     case 'number':
       return (
         <Input
-          id={id}
           type="number"
-          className="h-8 w-40 text-sm"
+          className="w-40"
           step={field.integer ? 1 : 'any'}
-          aria-describedby={describedBy}
-          aria-invalid={invalid}
           aria-required={field.required}
           min={field.minimum}
           max={field.maximum}
@@ -214,20 +183,14 @@ function FieldInput({
                   : event.target.valueAsNumber,
             )
           }
-          disabled={disabled}
         />
       );
     case 'text':
       return (
         <Input
-          id={id}
-          className="h-8 text-sm"
-          aria-describedby={describedBy}
-          aria-invalid={invalid}
           aria-required={field.required}
           value={typeof value === 'string' ? value : ''}
-          onChange={(event) => onChange(event.target.value === '' ? undefined : event.target.value)}
-          disabled={disabled}
+          onValueChange={(next) => onChange(next === '' ? undefined : next)}
         />
       );
   }
@@ -305,52 +268,34 @@ export function ElicitationPrompt({
             }
             flushSync(() => setShowProblems(true));
             formRef.current
-              ?.querySelector('[data-answer-problem]')
-              ?.querySelector<HTMLElement>('input, [role="radio"], [role="checkbox"]')
+              ?.querySelector<HTMLElement>(
+                ':is(input, [role="radio"], [role="checkbox"])[aria-invalid="true"]',
+              )
               ?.focus();
           }}
         >
-          {item.fields.map((field, fieldIndex) => {
-            const fieldId = `${id}-${fieldIndex}`;
+          {item.fields.map((field) => {
             const problem = live && showProblems ? answerProblem(field, draft) : null;
-            const describedBy = [
-              ...(field.description === undefined ? [] : [`${fieldId}-description`]),
-              ...(problem === null ? [] : [`${fieldId}-problem`]),
-            ].join(' ');
             return (
-              <div
-                key={field.key}
-                className="grid gap-1.5"
-                data-answer-problem={problem === null ? undefined : ''}
-              >
+              <Field key={field.key} invalid={problem !== null} disabled={!live}>
                 {field.kind === 'boolean' ? null : (
-                  <Label id={`${fieldId}-label`} htmlFor={fieldId}>
+                  <FieldLabel>
                     {field.label}
                     {field.required ? null : (
-                      <span className="font-normal text-muted-foreground">{t`(optional)`}</span>
+                      <span className="font-normal text-muted-foreground"> {t`(optional)`}</span>
                     )}
-                  </Label>
+                  </FieldLabel>
                 )}
                 {field.description !== undefined ? (
-                  <p id={`${fieldId}-description`} className="text-muted-foreground text-xs">
-                    {field.description}
-                  </p>
+                  <FieldDescription>{field.description}</FieldDescription>
                 ) : null}
                 <FieldInput
                   field={field}
-                  id={fieldId}
-                  describedBy={describedBy === '' ? undefined : describedBy}
-                  invalid={problem !== null}
                   value={draft[field.key]}
                   onChange={(value) => setDraft((prev) => ({ ...prev, [field.key]: value }))}
-                  disabled={!live}
                 />
-                {problem === null ? null : (
-                  <FieldError id={`${fieldId}-problem`} className="text-xs">
-                    {problem}
-                  </FieldError>
-                )}
-              </div>
+                {problem === null ? null : <FieldError match>{problem}</FieldError>}
+              </Field>
             );
           })}
           {live ? (

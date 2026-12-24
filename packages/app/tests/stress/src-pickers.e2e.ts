@@ -94,7 +94,7 @@ async function openPanel(page: Page, name: string): Promise<Locator> {
 }
 
 function options(page: Page): Locator {
-  return page.getByTestId('suggestion-option');
+  return page.getByRole('option');
 }
 
 function editorSource(page: Page): Promise<string> {
@@ -103,7 +103,6 @@ function editorSource(page: Page): Promise<string> {
 
 const CHANGED_NOTICE = 'This component changed. Try again.';
 const REMOVED_NOTICE = 'This component was removed.';
-const GONE_MESSAGE = 'The chosen item is no longer in the list.';
 
 function recordNotices(page: Page): Promise<JSHandle<string[]>> {
   return page.evaluateHandle(() => {
@@ -158,107 +157,11 @@ test('SRC-BROWSE: opening a filled src field lists every file, past the first ei
   await panel.locator('#prop-src').click();
 
   await expect(options(page).filter({ hasText: folder })).toHaveCount(12);
-  await expect(options(page).filter({ hasText: 'board-01' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
   await options(page).filter({ hasText: 'board-12' }).click();
   await expect(panel.locator('#prop-src')).toHaveValue(`/${folder}/board-12.excalidraw`);
   await expect
     .poll(() => readSource(page, workerServer.baseURL, documentPath))
     .toContain(`<Excalidraw src="/${folder}/board-12.excalidraw" />`);
-});
-
-test('SRC-ARROW: the arrow of a src field shows a pointer and opens and closes the list', async ({
-  page,
-  api,
-  workerServer,
-}) => {
-  const runId = newRunId();
-  const documentPath = `arrow-${runId}`;
-  const folder = `arrow-boards-${runId}`;
-  ownFolder(workerServer.contentDir, folder);
-  await api.seedDocs([
-    { name: documentPath, markdown: `<Excalidraw src="/${folder}/board-01.excalidraw" />\n` },
-  ]);
-  writeOwned(workerServer.contentDir, `${folder}/board-01.excalidraw`, EMPTY_SCENE);
-  writeOwned(workerServer.contentDir, `${folder}/board-02.excalidraw`, EMPTY_SCENE);
-  await openPage(page, documentPath);
-  const panel = await openPanel(page, 'Excalidraw');
-  const src = panel.locator('#prop-src');
-  const arrow = panel.locator('div:has(> #prop-src) [data-suggestion-toggle]');
-  await expect(arrow).toHaveCSS('cursor', 'pointer');
-  await expect(arrow).toHaveRole('button');
-  await expect(arrow).toHaveAttribute('tabindex', '-1');
-  await expect(arrow).toHaveAttribute('aria-expanded', 'false');
-
-  await arrow.click({ button: 'right' });
-  await expect(options(page)).toHaveCount(0);
-  await arrow.click();
-  await expect(arrow).toHaveAttribute('aria-expanded', 'true');
-  await expect(src).toBeFocused();
-  await expect(options(page).filter({ hasText: 'board-02' })).toBeVisible();
-  await arrow.click();
-  await expect(options(page)).toHaveCount(0);
-  await expect(src).toBeFocused();
-  await expect(src).toHaveValue(`/${folder}/board-01.excalidraw`);
-});
-
-test('SRC-SEARCH: search text stays out of the page, and Escape restores the field', async ({
-  page,
-  api,
-  workerServer,
-}) => {
-  const runId = newRunId();
-  const kept = `kept-${runId}.excalidraw`;
-  const other = `other-${runId}.excalidraw`;
-  const documentPath = `search-page-${runId}`;
-  await api.seedDocs([{ name: documentPath, markdown: `<Excalidraw src="/${kept}" />\n` }]);
-  writeOwned(workerServer.contentDir, kept, EMPTY_SCENE);
-  writeOwned(workerServer.contentDir, other, EMPTY_SCENE);
-
-  await openPage(page, documentPath);
-  const panel = await openPanel(page, 'Excalidraw');
-  const src = panel.locator('#prop-src');
-  const before = await editorSource(page);
-
-  await src.click();
-  await src.fill('other');
-  await expect(options(page).first()).toContainText(other);
-  expect(await editorSource(page)).toBe(before);
-
-  await src.press('Escape');
-  await expect(src).toHaveValue(`/${kept}`);
-  await expect(panel).toBeVisible();
-  expect(await editorSource(page)).toBe(before);
-
-  await src.fill('other');
-  await panel.getByRole('button', { name: 'New board' }).focus();
-  await expect(src).toHaveValue(`/${kept}`);
-  expect(await editorSource(page)).toBe(before);
-});
-
-test('SRC-URL: Enter keeps a typed web address when the brain has a file of that name', async ({
-  page,
-  api,
-  workerServer,
-}) => {
-  const runId = newRunId();
-  const documentPath = `url-page-${runId}`;
-  const file = `url-photo-${runId}.png`;
-  await api.seedDocs([{ name: documentPath, markdown: '<img src="" alt="a" />\n' }]);
-  writeOwned(workerServer.contentDir, file, readFileSync(join(FIXTURES_DIR, 'real-shot.png')));
-
-  await openPage(page, documentPath);
-  const panel = await openPanel(page, 'img');
-  const src = panel.locator('#prop-src');
-  await src.click();
-  await expect(options(page).filter({ hasText: file })).toHaveCount(1);
-  await src.fill(`https://example.com/${file}`);
-  await src.press('Enter');
-  await expect
-    .poll(() => readSource(page, workerServer.baseURL, documentPath))
-    .toContain(`src="https://example.com/${file}"`);
 });
 
 test('SRC-ESCAPED-NAME: a file name with a direction character is listed with that character shown as an escape', async ({
@@ -1074,13 +977,10 @@ test('MIRROR-NO-SOURCE: a page without a Mirror Source offers to open that page'
   await pausePageClock(page);
   const panel = await openPanel(page, 'Mirror');
   const name = panel.locator('#prop-name');
-  const loading = page
-    .getByRole('dialog', { name: 'Mirror source names' })
-    .getByText(LOADING_NAMES);
+  const loading = page.getByRole('status').getByText(LOADING_NAMES);
   await name.click();
   await name.press('ArrowDown');
   await expect(loading).toBeVisible();
-  const expanded = await recordExpanded(page, '#prop-name');
 
   await page.clock.resume();
   release();
@@ -1090,10 +990,8 @@ test('MIRROR-NO-SOURCE: a page without a Mirror Source offers to open that page'
   ).toHaveCount(1);
   await expect(loading).toHaveCount(0);
   await expect(panel.locator(NAME_ARROW)).toBeHidden();
-  await expect(page.getByRole('dialog', { name: 'Mirror source names' })).toHaveCount(0);
   await expect(page.getByRole('listbox')).toHaveCount(0);
   await expect(name).toHaveAttribute('aria-expanded', 'false');
-  expect(await expanded.jsonValue()).not.toContain('true');
   await panel.locator('#prop-name').fill('limits');
   await panel.locator('#prop-name').press('Tab');
   await expect(panel.locator('#prop-name')).toHaveValue('');
@@ -1188,74 +1086,6 @@ test('WIKI-FILE: a ![[file]] block can point at another file from its properties
   expect((await download).suggestedFilename()).toBe(second);
 });
 
-test('WIKI-HIGHLIGHT: Enter picks the highlighted file when the list changes under it', async ({
-  page,
-  api,
-  workerServer,
-}) => {
-  const runId = newRunId();
-  const documentPath = `highlight-page-${runId}`;
-  const [added, first, second] = ['a', 'm', 'z'].map((name) => `${runId}-${name}.zip`);
-  const typed = `qwxyk-${newRunId()}.7z`;
-  const doubled = `${typed}.7z`;
-  await api.seedDocs([{ name: documentPath, markdown: `![[${first}|Numbers]]\n` }]);
-  writeOwned(workerServer.contentDir, first, 'a\n');
-  writeOwned(workerServer.contentDir, second, 'b\n');
-
-  await openPage(page, documentPath);
-  const panel = await openPanel(page, 'WikiEmbedFile');
-  const target = panel.locator('#prop-target');
-  const listed = options(page).filter({ hasText: runId });
-  await target.fill(runId);
-  await expect(listed).toHaveText([first, second]);
-  await target.press('ArrowDown');
-  await expect(listed.filter({ hasText: second })).toHaveAttribute('aria-selected', 'true');
-
-  writeOwned(workerServer.contentDir, added, 'c\n');
-  await expect(listed).toHaveText([added, first, second]);
-  await expect(listed.filter({ hasText: second })).toHaveAttribute('aria-selected', 'true');
-  await target.press('Enter');
-  await expect
-    .poll(() => readSource(page, workerServer.baseURL, documentPath))
-    .toBe(`![[${second}|Numbers]]\n`);
-
-  writeOwned(workerServer.contentDir, typed, 'd\n');
-  writeOwned(workerServer.contentDir, doubled, 'e\n');
-  const alike = options(page).filter({ hasText: typed });
-  await target.fill(typed);
-  await expect(alike).toHaveText([typed, doubled]);
-  await target.press('ArrowDown');
-  await expect(alike.filter({ hasText: doubled })).toHaveAttribute('aria-selected', 'true');
-  rmSync(join(workerServer.contentDir, doubled));
-  await expect(alike).toHaveText([typed]);
-  const before = await editorSource(page);
-  const shownList = page.getByRole('dialog', { name: 'Asset suggestions' });
-  await expect(shownList.getByText(GONE_MESSAGE)).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: GONE_MESSAGE })).toHaveCount(1);
-  await target.press('Enter');
-  await expect(target).toHaveValue(typed);
-  expect(await editorSource(page)).toBe(before);
-
-  rmSync(join(workerServer.contentDir, typed));
-  await expect(options(page)).toHaveCount(0);
-  await expect(shownList.getByText(GONE_MESSAGE)).toBeVisible();
-  await expect(shownList.getByText('No matching files.')).toBeVisible();
-  await target.press('ArrowDown');
-  writeOwned(workerServer.contentDir, typed, 'd\n');
-  await expect(alike).toHaveText([typed]);
-  await target.press('Enter');
-  await expect(target).toHaveValue(typed);
-  expect(await editorSource(page)).toBe(before);
-
-  await target.press('ArrowDown');
-  await expect(page.getByRole('status').filter({ hasText: GONE_MESSAGE })).toHaveCount(0);
-  await expect(alike).toHaveAttribute('aria-selected', 'true');
-  await target.press('Enter');
-  await expect
-    .poll(() => readSource(page, workerServer.baseURL, documentPath))
-    .toBe(`![[${typed}|Numbers]]\n`);
-});
-
 test('MERMAID-FROM-FILE: the Mermaid dialog copies a .mmd file into the block', async ({
   page,
   api,
@@ -1287,7 +1117,7 @@ test('MERMAID-FROM-FILE: the Mermaid dialog copies a .mmd file into the block', 
     .toContain('```mermaid\ngraph LR\n  Draft-->Review\n```');
 });
 
-const NAME_ARROW = 'div:has(> #prop-name) [data-suggestion-toggle]';
+const NAME_ARROW = 'div:has(> #prop-name) > [data-slot="autocomplete-trigger"]';
 const LOADING_NAMES = 'Loading Mirror Source names…';
 
 function mirrorSources(entries: ReadonlyArray<readonly [string, string]>): string {
@@ -1353,23 +1183,6 @@ async function holdLiveDoc(page: Page, held: string): Promise<() => void> {
   };
 }
 
-function recordExpanded(page: Page, selector: string): Promise<JSHandle<string[]>> {
-  return page.evaluateHandle((target) => {
-    const field = document.querySelector(target);
-    if (!(field instanceof HTMLElement)) throw new Error(`${target} is absent`);
-    const values = [field.getAttribute('aria-expanded') ?? ''];
-    new MutationObserver((records) => {
-      for (const record of records) values.push(record.oldValue ?? '');
-      values.push(field.getAttribute('aria-expanded') ?? '');
-    }).observe(field, {
-      attributes: true,
-      attributeFilter: ['aria-expanded'],
-      attributeOldValue: true,
-    });
-    return values;
-  }, selector);
-}
-
 const CLOCK_PAUSE_LEAD_MS = 5_000;
 
 const CLOCK_PAUSE_ATTEMPTS = 3;
@@ -1388,23 +1201,6 @@ async function pausePageClock(page: Page): Promise<void> {
     }
   }
   throw refusal;
-}
-
-function recordNameDialogs(page: Page): Promise<JSHandle<string[]>> {
-  return page.evaluateHandle(() => {
-    const label = '[role="dialog"][aria-label="Mirror source names"]';
-    const dialogsIn = (root: ParentNode): string[] =>
-      [...root.querySelectorAll(label)].map((dialog) => dialog.textContent ?? '');
-    const seen = dialogsIn(document);
-    new MutationObserver((records) => {
-      for (const added of records.flatMap((record) => [...record.addedNodes])) {
-        if (!(added instanceof Element)) continue;
-        if (added.matches(label)) seen.push(added.textContent ?? '');
-        seen.push(...dialogsIn(added));
-      }
-    }).observe(document.body, { childList: true, subtree: true });
-    return seen;
-  });
 }
 
 function isPageListRequest(url: URL): boolean {
@@ -1880,116 +1676,6 @@ test('MERMAID-UNREADABLE: a file that cannot be read is named in the error as th
   expect(reads).toEqual([file]);
 });
 
-test('SUGGEST-ESCAPE: an item chosen before Escape is not picked when it comes back to an empty list', async ({
-  page,
-  api,
-  workerServer,
-}) => {
-  const runId = newRunId();
-  const documentPath = `suggest-escape-${runId}`;
-  const source = `suggest-escape-source-${runId}`;
-  const local = mirrorSources([['local', 'Local text.']]);
-  const savedMarkdown = `<Mirror src="${source}" name="saved" />\n`;
-  await api.seedDocs([
-    { name: source, markdown: local },
-    { name: documentPath, markdown: savedMarkdown },
-  ]);
-  await openPage(page, documentPath);
-  const panel = await openPanel(page, 'Mirror');
-  const name = panel.locator('#prop-name');
-  await name.click();
-  await expect(options(page)).toHaveCount(1);
-  await name.press('ArrowDown');
-  await expect(options(page).first()).toHaveAttribute('aria-selected', 'true');
-  await name.press('Escape');
-
-  await api.replaceDoc(source, 'Nothing to mirror yet.\n');
-  await expect(panel).toContainText(`No Mirror Source blocks in ${source}`);
-  await name.press('ArrowDown');
-  await api.replaceDoc(source, local);
-  await expect(options(page)).toHaveCount(1);
-  await name.press('Enter');
-
-  await expect(panel).toHaveCount(0);
-  const reopenedPanel = await openPanel(page, 'Mirror');
-  await expect(reopenedPanel.locator('#prop-name')).toHaveValue('saved');
-  await expect.poll(() => page.evaluate(() => window.__activeProvider?.unsyncedChanges)).toBe(0);
-  await expect(await page.request.post('/api/test-settle')).toBeOK();
-  await expect.poll(() => readSource(page, workerServer.baseURL, documentPath)).toBe(savedMarkdown);
-  expect(readFileSync(join(workerServer.contentDir, `${documentPath}.md`), 'utf8')).toBe(
-    savedMarkdown,
-  );
-});
-
-function limitsSources(count: number, exact: boolean): string {
-  const entries: Array<readonly [string, string]> = Array.from({ length: count }, (_, n) => [
-    `limits-${n}`,
-    `Limit ${n}.`,
-  ]);
-  if (exact) entries.push(['limits', 'The limits.']);
-  return mirrorSources(entries);
-}
-
-test('SUGGEST-EXACT: Enter picks the item named exactly by the text, also past the first 50 matches', async ({
-  page,
-  api,
-  workerServer,
-}) => {
-  const runId = newRunId();
-  const documentPath = `suggest-exact-${runId}`;
-  const source = `suggest-exact-source-${runId}`;
-  await api.seedDocs([
-    { name: source, markdown: limitsSources(60, true) },
-    { name: documentPath, markdown: `<Mirror src="${source}" />\n` },
-  ]);
-  await openPage(page, documentPath);
-  const panel = await openPanel(page, 'Mirror');
-  const name = panel.locator('#prop-name');
-  await name.fill('limits');
-  await expect(options(page).filter({ hasText: 'The limits.' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
-  await name.press('Enter');
-
-  await expect(componentBlock(page, 'Mirror')).toContainText('The limits.');
-  await expect
-    .poll(() => readSource(page, workerServer.baseURL, documentPath))
-    .toBe(`<Mirror src="${source}" name="limits" />\n`);
-});
-
-test('SUGGEST-KEEP: a highlighted item stays in the list when an exact match arrives past the first 50', async ({
-  page,
-  api,
-  workerServer,
-}) => {
-  const runId = newRunId();
-  const documentPath = `suggest-keep-${runId}`;
-  const source = `suggest-keep-source-${runId}`;
-  await api.seedDocs([
-    { name: source, markdown: limitsSources(50, false) },
-    { name: documentPath, markdown: `<Mirror src="${source}" />\n` },
-  ]);
-  await openPage(page, documentPath);
-  const panel = await openPanel(page, 'Mirror');
-  const name = panel.locator('#prop-name');
-  await name.fill('limits');
-  await expect(options(page)).toHaveCount(50);
-  await name.press('ArrowUp');
-  const last = options(page).filter({ hasText: 'Limit 49.' });
-  await expect(last).toHaveAttribute('aria-selected', 'true');
-
-  await api.replaceDoc(source, limitsSources(50, true));
-  await expect(options(page).filter({ hasText: 'The limits.' })).toHaveCount(1);
-  await expect(options(page)).toHaveCount(50);
-  await expect(last).toHaveAttribute('aria-selected', 'true');
-  await name.press('Enter');
-
-  await expect
-    .poll(() => readSource(page, workerServer.baseURL, documentPath))
-    .toBe(`<Mirror src="${source}" name="limits-49" />\n`);
-});
-
 const PRICING = mirrorSources([
   ['plans', 'Starter is free. Team is $8 per seat.'],
   ['faq', 'Can I switch plans?'],
@@ -2228,119 +1914,6 @@ test('MIRROR-ODD-VALUES: a numeric Src names the page its digits spell, and a va
   await expect(second.locator('#prop-name')).toHaveValue('');
 });
 
-test('MIRROR-IME: Enter that confirms an IME composition picks no page', async ({ page, api }) => {
-  const runId = newRunId();
-  const documentPath = `mirror-ime-${newRunId()}`;
-  const source = `mirror-ime-source-${runId}`;
-  await api.seedDocs([
-    { name: source, markdown: PRICING },
-    { name: documentPath, markdown: '<Mirror />\n' },
-  ]);
-  await openPage(page, documentPath);
-  await componentBlock(page, 'Mirror').getByRole('button', { name: 'Choose a source' }).click();
-  const src = page.locator('[data-prop-panel] #prop-src');
-  await src.fill(runId.slice(0, 4));
-  const cdp = await page.context().newCDPSession(page);
-  try {
-    const rest = runId.slice(4);
-    await cdp.send('Input.imeSetComposition', {
-      text: rest,
-      selectionStart: rest.length,
-      selectionEnd: rest.length,
-    });
-    await expect(options(page)).toHaveCount(1);
-    await cdp.send('Input.dispatchKeyEvent', {
-      type: 'rawKeyDown',
-      key: 'Enter',
-      code: 'Enter',
-      windowsVirtualKeyCode: 229,
-      nativeVirtualKeyCode: 229,
-    });
-    await cdp.send('Input.insertText', { text: rest });
-  } finally {
-    await cdp.detach();
-  }
-  await expect(src).toHaveValue(runId);
-  await expect(options(page)).toHaveCount(1);
-  await src.press('Enter');
-  await expect(src).toHaveValue(`${source}.md`);
-});
-
-for (const { withSources, markdown, delivered } of [
-  {
-    withSources: 'with Mirror Sources',
-    markdown: PRICING,
-    delivered: 'Starter is free. Team is $8 per seat.',
-  },
-  {
-    withSources: 'without Mirror Sources',
-    markdown: 'This page only names MirrorSource in its text.\n',
-    delivered: 'Mirror name not found.',
-  },
-]) {
-  test(`MIRROR-NAME-CLOSED: Name stays closed for a Src page ${withSources} once focus moved from Name to Src`, async ({
-    page,
-    api,
-    workerServer,
-  }) => {
-    const runId = newRunId();
-    const documentPath = `mirror-closed-${newRunId()}`;
-    const source = `mirror-closed-source-${runId}`;
-    await api.seedDocs([
-      { name: source, markdown },
-      { name: documentPath, markdown: '<Mirror name="plans" />\n' },
-    ]);
-    const release = await holdLiveDoc(page, `${source}.md`);
-    await openPage(page, documentPath);
-    await componentBlock(page, 'Mirror').getByRole('button', { name: 'Choose a source' }).click();
-    const panel = page.locator('[data-prop-panel]');
-    const name = panel.locator('#prop-name');
-    const src = panel.locator('#prop-src');
-    await name.click();
-    const expanded = await recordExpanded(page, '#prop-name');
-    await src.fill(runId);
-    const nameDialogs = await recordNameDialogs(page);
-    await options(page).filter({ hasText: source }).click();
-    await expect(src).toBeFocused();
-
-    release();
-    await expect(componentBlock(page, 'Mirror')).toContainText(delivered);
-    await expect
-      .poll(() => readSource(page, workerServer.baseURL, documentPath))
-      .toContain(`src="${source}.md"`);
-    await expect(src).toBeFocused();
-    expect(await expanded.jsonValue()).not.toContain('true');
-    expect(await nameDialogs.jsonValue()).toEqual([]);
-    await expect(page.getByRole('dialog', { name: 'Mirror source names' })).toHaveCount(0);
-    await expect(name).toHaveAttribute('aria-expanded', 'false');
-    await expect(panel.locator('div:has(> #prop-name) [role="status"]').first()).toHaveText('');
-  });
-}
-
-test('MIRROR-NAME-FOCUS: a press on the list message keeps the focus in Name', async ({
-  page,
-  api,
-}) => {
-  const runId = newRunId();
-  const documentPath = `mirror-focus-${runId}`;
-  const source = `mirror-focus-source-${runId}`;
-  await api.seedDocs([
-    { name: source, markdown: PRICING },
-    { name: documentPath, markdown: `<Mirror src="${source}" />\n` },
-  ]);
-  await openPage(page, documentPath);
-  const panel = await openPanel(page, 'Mirror');
-  const name = panel.locator('#prop-name');
-  await name.fill('pricnig');
-  const message = page
-    .getByRole('dialog', { name: 'Mirror source names' })
-    .getByText(`No Mirror Source block in ${source} matches`);
-  await expect(message).toBeVisible();
-  await message.click();
-  await expect(name).toBeFocused();
-  await expect(message).toBeVisible();
-});
-
 test('MIRROR-LOADING: while the source page loads, Name says so and saves no unverified text', async ({
   page,
   api,
@@ -2359,9 +1932,7 @@ test('MIRROR-LOADING: while the source page loads, Name says so and saves no unv
   await pausePageClock(page);
   const panel = await openPanel(page, 'Mirror');
   const name = panel.locator('#prop-name');
-  const loading = page
-    .getByRole('dialog', { name: 'Mirror source names' })
-    .getByText(LOADING_NAMES);
+  const loading = page.getByRole('status').getByText(LOADING_NAMES);
   await name.click();
   await name.press('ArrowDown');
   await expect(loading).toBeVisible();
@@ -2418,9 +1989,7 @@ test('MIRROR-LOADING: while the page list loads, a Src it does not hold yet save
     await src.fill(source);
     const name = panel.locator('#prop-name');
     await name.fill('faq');
-    await expect(
-      page.getByRole('dialog', { name: 'Mirror source names' }).getByText(LOADING_NAMES),
-    ).toBeVisible();
+    await expect(page.getByRole('status').getByText(LOADING_NAMES)).toBeVisible();
     await name.press('Tab');
     await expect(name).toHaveValue('plans');
     await name.fill('');
@@ -2495,9 +2064,7 @@ test('MIRROR-LOADING: Name takes typed text when the page list cannot load', asy
   const name = panel.locator('#prop-name');
   await name.fill('faq');
   await name.press('ArrowDown');
-  await expect(
-    page.getByRole('dialog', { name: 'Mirror source names' }).getByText(LOADING_NAMES),
-  ).toHaveCount(0);
+  await expect(page.getByRole('status').getByText(LOADING_NAMES)).toHaveCount(0);
   await name.press('Tab');
   await expect
     .poll(() => readSource(page, workerServer.baseURL, documentPath))

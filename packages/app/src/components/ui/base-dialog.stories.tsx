@@ -13,7 +13,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from './base-dialog';
-import { Field, FieldControl, FieldDescription, FieldLabel } from './base-field';
+import { Field, FieldDescription, FieldLabel } from './base-field';
+import { Input } from './input';
 
 const meta = {
   title: 'Base UI/Dialog',
@@ -30,7 +31,7 @@ const meta = {
         <DialogBody>
           <Field>
             <FieldLabel>Name</FieldLabel>
-            <FieldControl defaultValue="planning" />
+            <Input defaultValue="planning" />
             <FieldDescription>Saved as planning.md</FieldDescription>
           </Field>
         </DialogBody>

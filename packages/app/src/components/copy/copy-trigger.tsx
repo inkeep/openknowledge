@@ -1,4 +1,3 @@
-import { Button as ButtonPrimitive } from '@base-ui/react/button';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { CheckIcon, CircleAlertIcon, CopyIcon, LinkIcon } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
@@ -18,7 +17,6 @@ export type CopyTriggerLook =
       readonly glyph: 'copy' | 'link';
       readonly glyphSize?: 'size-3.5' | 'size-4';
     }
-  | { readonly kind: 'code-block' }
   | { readonly kind: 'content'; readonly content: ReactNode; readonly contentId: string };
 
 const SYSTEM_COPY_SHORTCUT = { mac: '⌘ C', windowsLinux: 'Ctrl C' };
@@ -120,20 +118,14 @@ export function CopyTrigger({
         delay={0}
         closeOnClick={false}
         render={
-          look.kind === 'code-block' ? (
-            <ButtonPrimitive {...trigger} className={cn('ok-codeblock-chrome-btn', className)} />
-          ) : look.kind === 'content' ? (
+          look.kind === 'content' ? (
             <Button {...trigger} variant="outline" className={className} />
           ) : (
             <Button
               {...trigger}
               variant="ghost"
               size={look.size}
-              className={cn(
-                'focus-visible:outline-hidden',
-                explained && 'data-disabled:pointer-events-auto',
-                className,
-              )}
+              className={cn(explained && 'data-disabled:pointer-events-auto', className)}
             />
           )
         }

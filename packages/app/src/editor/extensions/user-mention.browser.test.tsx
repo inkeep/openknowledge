@@ -36,6 +36,7 @@ let editor: Editor | undefined;
 interface ListedPerson {
   readonly userId: string;
   readonly displayName: string;
+  readonly email?: string;
   readonly removed?: boolean;
 }
 
@@ -43,10 +44,10 @@ function listed(...people: readonly ListedPerson[]) {
   return {
     candidates: people
       .filter((person) => person.removed !== true)
-      .map(({ userId: id, displayName }) => ({
+      .map(({ userId: id, displayName, email = null }) => ({
         userId: id,
         displayName,
-        email: null,
+        email,
         mentionToken: `<@${id}>`,
       })),
     people: people.map(({ userId: id, displayName, removed = false }) => ({
@@ -72,7 +73,6 @@ afterEach(() => {
   setBrowserBrainId(null);
   setCommentsAvailable(false);
   localStorage.clear();
-  document.body.replaceChildren();
 });
 
 function mount(
@@ -81,6 +81,7 @@ function mount(
 ) {
   const host = document.createElement('div');
   document.body.append(host);
+  onTestFinished(() => host.remove());
   editor = new Editor({
     element: host,
     extensions: [StarterKit, UserMention],
@@ -305,13 +306,14 @@ describe('person mention layout under the app stylesheet', () => {
     await userEvent.click(chip, { position: { x: x - box.left, y: y - box.top } });
 
     await expect.element(page.getByRole('combobox', { name: 'Search people' })).toBeVisible();
-    const picker = document.querySelector('[data-suggestion-popup="mention-correction"]');
-    assert(picker, 'the picker is open');
-    const placed = picker.getBoundingClientRect();
-    expect(placed.top, 'the picker opens below the clicked line').toBeGreaterThanOrEqual(
-      first.bottom,
+    const picker = page.getByRole('dialog', { name: 'Choose who this mention is for' });
+    const placed = () => picker.element().getBoundingClientRect();
+    await expect
+      .poll(() => placed().top, 'the picker opens below the clicked line')
+      .toBeGreaterThanOrEqual(first.bottom);
+    expect(placed().top, 'the picker does not drop below the next line').toBeLessThan(
+      second.bottom,
     );
-    expect(placed.top, 'the picker does not drop below the next line').toBeLessThan(second.bottom);
 
     const search = page.getByRole('combobox', { name: 'Search people' });
     await expect.element(search).toHaveFocus();
@@ -325,13 +327,47 @@ describe('person mention layout under the app stylesheet', () => {
     expect(document.elementFromPoint(nextX, nextY)?.closest('[data-user-mention]')).toBe(mention);
     await userEvent.click(chip, { position: { x: nextX - nextBox.left, y: nextY - nextBox.top } });
     await expect.element(search).toBeVisible();
-    const reopened = document.querySelector('[data-suggestion-popup="mention-correction"]');
-    assert(reopened, 'the picker is open again');
-    const beside = reopened.getBoundingClientRect();
-    expect(
-      beside.top >= next.bottom || beside.bottom <= next.top,
-      'the picker opens at the second line',
-    ).toBe(true);
+    await expect
+      .poll(
+        () => placed().top >= next.bottom || placed().bottom <= next.top,
+        'the picker opens at the second line',
+      )
+      .toBe(true);
+  });
+
+  test('the picker stays inside the page area, low on the page and once its mention scrolls away', async () => {
+    applyAppStylesheet();
+
+    offerPeople({ userId, displayName: 'Jane Doe' });
+    const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+    const instance = await mountInApp(neverSeen, true, {
+      extensions: [StarterKit, UserMention],
+      content: {
+        type: 'doc',
+        content: [
+          ...Array.from({ length: 5 }, () => paragraph('Before')),
+          { type: 'paragraph', content: [{ type: 'userMention', attrs: { userId: neverSeen } }] },
+          ...Array.from({ length: 30 }, () => paragraph('After')),
+        ],
+      },
+    });
+    const area = instance.view.dom.parentElement;
+    assert(area, 'the editor is mounted in a frame');
+    area.className = 'editor-doc-scroll';
+    area.style.cssText = 'position: fixed; inset: 80px 40px auto; height: 260px; overflow: auto';
+    await userEvent.click(page.getByRole('button', { name: /^Unknown user/ }));
+    await expect.element(page.getByRole('option', { name: 'Jane Doe' })).toBeVisible();
+
+    const picker = () => page.getByRole('dialog').element().getBoundingClientRect();
+    const isInside = () => {
+      const { top, bottom } = area.getBoundingClientRect();
+      return picker().top >= top && picker().bottom <= bottom;
+    };
+    await expect.poll(isInside).toBe(true);
+    const openedAt = picker().top;
+    area.scrollTop = area.scrollHeight;
+    await expect.poll(() => picker().top).not.toBe(openedAt);
+    await expect.poll(isInside).toBe(true);
   });
 });
 
@@ -726,7 +762,7 @@ async function selectNode(instance: Editor, position: number): Promise<void> {
 const mentionedId = (instance: Editor) =>
   instance.getJSON().content?.[0].content?.[1].attrs?.userId as string | undefined;
 
-test('the picker announces No matches through a status region that stays in place while the query changes', async () => {
+test('a name nobody has is announced as No matches in place, and Enter keeps it in the field', async () => {
   offerPeople({ userId, displayName: 'Jane Doe' });
   await mountInApp(neverSeen);
   const chip = page.getByText('Unknown user');
@@ -739,6 +775,11 @@ test('the picker announces No matches through a status region that stays in plac
   await userEvent.keyboard('nobody');
   await expect.poll(() => status?.textContent).toBe('No matches');
   expect(document.querySelector('[role="dialog"] [role="status"]')).toBe(status);
+
+  await userEvent.keyboard('{Enter}');
+  const search = page.getByRole('combobox', { name: 'Search people' });
+  await expect.element(search).toHaveFocus();
+  await expect.element(search).toHaveValue('nobody');
 });
 
 test('a mention of someone who left the workspace shows their name, greyed and marked Deactivated', async () => {
@@ -755,8 +796,8 @@ test('a mention of someone who left the workspace shows their name, greyed and m
 
 test('an ID the brain never saw shows Unknown user, and the author chooses who it is for', async () => {
   offerPeople(
-    { userId, displayName: 'Jane Doe' },
-    { userId: 'usr_9hn4yr2tb6mw', displayName: 'Sam Roe' },
+    { userId, displayName: 'Jane Doe', email: 'jd@example.com' },
+    { userId: 'usr_9hn4yr2tb6mw', displayName: 'Sam Roe', email: 'sam@example.com' },
   );
   const instance = await mountInApp(neverSeen);
   const chip = page.getByText('Unknown user');
@@ -764,9 +805,9 @@ test('an ID the brain never saw shows Unknown user, and the author chooses who i
   await chip.click();
   const search = page.getByRole('combobox', { name: 'Search people' });
   await expect.element(search).toHaveFocus();
-  await userEvent.keyboard('jane');
-  await expect.element(page.getByRole('option', { name: 'Jane Doe' })).toBeVisible();
-  await expect.element(page.getByRole('option', { name: 'Sam Roe' })).not.toBeInTheDocument();
+  await userEvent.keyboard('jd@');
+  await expect.element(page.getByRole('option', { name: /^Jane Doe/ })).toBeVisible();
+  await expect.element(page.getByRole('option', { name: /^Sam Roe/ })).not.toBeInTheDocument();
   await userEvent.keyboard('{Enter}');
   await expect.poll(() => mentionedId(instance)).toBe(userId);
   await expect
@@ -785,6 +826,7 @@ test('Escape keeps an Unknown user mention as it was, and Enter on the selected 
   await expect
     .element(page.getByRole('combobox', { name: 'Search people' }))
     .not.toBeInTheDocument();
+  await expect.poll(() => document.activeElement).toBe(instance.view.dom);
   expect(mentionedId(instance)).toBe(neverSeen);
   await selectNode(instance, 5);
   await userEvent.keyboard('{Enter}');
@@ -825,17 +867,23 @@ test('Enter on a selected Unknown user mention in a list item opens the picker w
   expect(instance.getJSON()).toEqual(before);
 });
 
-test('the picker counts as an open overlay and closes when focus moves back to the page', async () => {
+test.each([
+  ['Shift+Tab', () => userEvent.keyboard('{Shift>}{Tab}{/Shift}')],
+  [
+    'a press on the page',
+    () => page.getByText('Ask', { exact: false }).click({ position: { x: 4, y: 4 } }),
+  ],
+])('the picker counts as an open overlay, and %s closes it', async (_how, leave) => {
   offerPeople({ userId, displayName: 'Jane Doe' });
   const instance = await mountInApp(neverSeen);
   await page.getByText('Unknown user').click();
   await expect.element(page.getByRole('combobox', { name: 'Search people' })).toHaveFocus();
   expect(isOverlayLayerOpen()).toBe(true);
-  await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+  await leave();
   await expect
     .element(page.getByRole('combobox', { name: 'Search people' }))
     .not.toBeInTheDocument();
-  expect(document.activeElement).toBe(instance.view.dom);
+  await expect.poll(() => document.activeElement).toBe(instance.view.dom);
   expect(isOverlayLayerOpen()).toBe(false);
   expect(mentionedId(instance)).toBe(neverSeen);
 });

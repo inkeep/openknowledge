@@ -153,7 +153,7 @@ function AttachmentTrigger({ className, render, ...props }: useRender.ComponentP
     props: mergeProps<'button'>(
       {
         type: render === undefined ? 'button' : undefined,
-        className: cn('absolute inset-0 z-10 outline-none focus-visible:outline-hidden', className),
+        className: cn('absolute inset-0 z-10 outline-none', className),
       },
       props,
     ),

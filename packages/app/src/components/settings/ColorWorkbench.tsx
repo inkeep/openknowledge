@@ -8,8 +8,8 @@ import { CopyFailureLine } from '@/components/copy/CopyFailureLine';
 import { CopyLabelButton } from '@/components/copy/CopyLabelButton';
 import { useCopyAction } from '@/components/copy/use-copy';
 import { Button } from '@/components/ui/base-button';
+import { Field, FieldError } from '@/components/ui/base-field';
 import { Label } from '@/components/ui/base-label';
-import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { isHexColor } from '@/lib/color-themes';
 import { cn } from '@/lib/utils';
@@ -113,14 +113,12 @@ export function ColorWorkbench({
             </span>
           </Label>
         </div>
-        <div className="relative flex shrink-0 items-center gap-2">
+        <Field invalid={!valid} className="relative w-auto shrink-0 flex-row items-center gap-2">
           <Input
             id={`custom-theme-hex-${selectedSlot}`}
             value={value}
             spellCheck={false}
             aria-label={hexLabel(selectedSlot)}
-            aria-invalid={!valid}
-            aria-describedby={!valid ? `custom-theme-hex-error-${selectedSlot}` : undefined}
             onChange={(event) => onPick(selectedSlot, event.target.value)}
             onBlur={(event) => {
               onSlotFocus(null);
@@ -143,14 +141,14 @@ export function ColorWorkbench({
           />
           {!valid ? (
             <FieldError
-              id={`custom-theme-hex-error-${selectedSlot}`}
+              match
               className="absolute top-full end-0 mt-1 whitespace-nowrap text-xs leading-tight"
               data-testid={`custom-theme-hex-error-${selectedSlot}`}
             >
               {invalidHint}
             </FieldError>
           ) : null}
-        </div>
+        </Field>
       </div>
     </div>
   );

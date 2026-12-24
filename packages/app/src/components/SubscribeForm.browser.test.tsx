@@ -96,6 +96,7 @@ describe('SubscribeDialog', () => {
     await submit('someone@example.com');
 
     expect(await screen.findByText(/Please enter a valid email address/i)).toBeVisible();
+    expect(screen.getByTestId('subscribe-email')).toBeInvalid();
     expect(screen.getByTestId('subscribe-email')).toBeVisible();
     expect(screen.queryByText(/Watch your inbox/i)).toBeNull();
   });

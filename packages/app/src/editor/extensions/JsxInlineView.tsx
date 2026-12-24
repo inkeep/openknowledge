@@ -7,6 +7,7 @@ import { NodeViewContent, NodeViewWrapper } from '@tiptap/react';
 import { Settings2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
+import { ChromeButton } from '@/components/ui/chrome-button';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { Button } from '../../components/ui/base-button.tsx';
@@ -214,7 +215,7 @@ function RegisteredInlineView({
           <span
             data-jsx-inline-chrome=""
             className={cn(
-              'pointer-events-none absolute top-1 right-1 z-50 flex items-center rounded border border-border bg-popover px-1 py-0.5 text-muted-foreground opacity-0 transition-opacity duration-150',
+              'pointer-events-none absolute top-1 right-1 z-50 flex items-center rounded border border-border bg-popover text-muted-foreground opacity-0 transition-opacity duration-150',
               'group-hover/inline:pointer-events-auto group-hover/inline:opacity-100',
               'has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 has-[:focus-visible]:transition-none',
               (selected || popoverOpen) && 'pointer-events-auto opacity-100',
@@ -222,15 +223,13 @@ function RegisteredInlineView({
           >
             <PopoverTrigger
               render={
-                <button
-                  type="button"
-                  className="jsx-chrome-btn"
+                <ChromeButton
                   data-jsx-gear=""
                   aria-label={t`${settingsDescriptorLabel} properties`}
                 />
               }
             >
-              <Settings2 size={12} aria-hidden="true" />
+              <Settings2 aria-hidden="true" />
             </PopoverTrigger>
           </span>
         )}

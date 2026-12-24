@@ -195,7 +195,7 @@ function ToastRow({
                 aria-label={t`Close toast`}
                 aria-hidden={false}
                 onMouseDown={(event) => event.preventDefault()}
-                className="focus-visible:outline-hidden dark:hover:bg-muted"
+                className="dark:hover:bg-muted"
               >
                 <XIcon aria-hidden="true" />
               </Toast.Close>
@@ -469,7 +469,7 @@ function ToastViewport() {
             data-slot="toast-disclosure"
             size="xs"
             variant="outline"
-            className="pointer-events-auto relative z-1 self-center rounded-full transition-colors focus-visible:outline-hidden active:not-aria-[haspopup]:translate-none"
+            className="pointer-events-auto relative z-1 self-center rounded-full transition-colors active:not-aria-[haspopup]:translate-none"
             aria-controls={stackId}
             aria-expanded={expanded}
             onMouseDown={(event) => event.preventDefault()}

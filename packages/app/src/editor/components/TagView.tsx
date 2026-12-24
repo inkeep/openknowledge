@@ -91,7 +91,7 @@ function PlaceholderInput({ initialDraft, onCommit, onCancel }: PlaceholderInput
       <span aria-hidden="true" className="font-mono">
         #
       </span>
-      <input
+      <input // oxlint-disable-line ok/no-raw-html-interactive-element -- sits inside a line of text and grows with what is typed; the kit field has a height and a border.
         ref={inputRef}
         type="text"
         value={draft}

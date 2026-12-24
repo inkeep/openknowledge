@@ -24,6 +24,7 @@ import { NodeViewWrapper } from '@tiptap/react';
 import { Trash2 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { ChromeButton } from '@/components/ui/chrome-button';
 import {
   codeMirrorContentAttributes,
   relabelCodeMirrorContent,
@@ -637,14 +638,13 @@ export function RawMdxFallbackView({ node, editor, getPos }: NodeViewProps) {
       >
         {badge}
         {editable ? (
-          <button
-            type="button"
-            className="jsx-chrome-btn jsx-chrome-btn--delete"
+          <ChromeButton
+            className="hover:text-destructive"
             aria-label={t`Delete block`}
             onClick={handleDelete}
           >
-            <Trash2 size={12} />
-          </button>
+            <Trash2 aria-hidden="true" />
+          </ChromeButton>
         ) : null}
       </div>
 

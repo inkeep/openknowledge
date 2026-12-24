@@ -31,13 +31,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
-import {
-  Field,
-  FieldControl,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from '@/components/ui/base-field';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/base-field';
 import {
   Select,
   SelectContent,
@@ -45,6 +39,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/base-select';
+import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { TextLink } from '@/components/ui/text-link';
 import { Textarea } from '@/components/ui/textarea';
@@ -472,7 +467,7 @@ export function WebCreateBrainDialog({
               <FieldLabel>
                 <Trans>Brain name</Trans>
               </FieldLabel>
-              <FieldControl
+              <Input
                 ref={nameRef}
                 value={name}
                 placeholder={t`Team Wiki`}
@@ -535,17 +530,11 @@ export function WebCreateBrainDialog({
                   <Trans>(optional)</Trans>
                 </span>
               </FieldLabel>
-              <FieldControl
-                render={
-                  <Textarea
-                    ref={(field: HTMLTextAreaElement | null) =>
-                      field === null ? undefined : keepOnOneLine(field)
-                    }
-                    className="max-h-32"
-                  />
-                }
+              <Textarea
+                ref={(field) => (field === null ? undefined : keepOnOneLine(field))}
+                className="max-h-32"
                 value={description}
-                onValueChange={(next: string) => setDescription(foldLineBreaks(next))}
+                onValueChange={(next) => setDescription(foldLineBreaks(next))}
                 onKeyDown={submitOnEnter}
                 disabled={busy}
                 autoComplete="off"

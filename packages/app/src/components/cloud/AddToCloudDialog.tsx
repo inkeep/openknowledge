@@ -34,13 +34,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
-import {
-  Field,
-  FieldControl,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from '@/components/ui/base-field';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/base-field';
 import { Label } from '@/components/ui/base-label';
 import {
   Select,
@@ -49,6 +43,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/base-select';
+import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { subscribeEditingResumed, useBrainOpenState } from '@/lib/brain-open-store';
 import {
@@ -938,7 +933,7 @@ export function AddToCloudDialog({
           <FieldLabel>
             <Trans>Brain name</Trans>
           </FieldLabel>
-          <FieldControl
+          <Input
             ref={nameInputRef}
             value={destination.name}
             onValueChange={(name) => {

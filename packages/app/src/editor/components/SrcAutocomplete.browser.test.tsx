@@ -6,6 +6,7 @@ import { userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { BoardSrcPicker } from './BoardSrcPicker';
 import { SrcAutocomplete } from './SrcAutocomplete';
 
 const { stubAssetPaths, stubAssetClasses, pageList } = vi.hoisted(() => {
@@ -125,52 +126,34 @@ describe('SrcAutocomplete — selection contract', () => {
     await userEvent.tab();
     expect(document.activeElement).toBe(screen.getByRole('combobox'));
     expect(screen.queryAllByRole('option')).toHaveLength(0);
-    await userEvent.keyboard('{ArrowDown}');
-    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
 
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith('/assets/banner.png');
   });
 });
 
-describe('SrcAutocomplete — keyboard handling', () => {
-  test('Escape closes the popover (subsequent click reopens it)', async () => {
-    stubAssetPaths.add('assets/photo.png');
+test('a typed web address is kept, though the brain has a file of that name', async () => {
+  stubAssetPaths.add('assets/photo.png');
+  const onChange = vi.fn((_v: string) => {});
+  await openPicker(onChange);
+  await waitFor(() => expect(screen.queryAllByRole('option')).toHaveLength(1));
+  await userEvent.keyboard('https://example.com/photo.png{Enter}');
+  expect(onChange.mock.calls).toEqual([['https://example.com/photo.png']]);
+});
 
-    await openPicker();
-    expect(await screen.findAllByRole('option')).toHaveLength(1);
-
-    await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryAllByRole('option').length).toBe(0));
-
-    await userEvent.click(screen.getByRole('combobox'));
-    expect(await screen.findAllByRole('option')).toHaveLength(1);
-  });
-
-  test('Enter with no matching suggestions does NOT call onChange (no phantom selection)', async () => {
-    const onChange = vi.fn((_v: string) => {});
-
-    await openPicker(onChange);
-    await userEvent.keyboard('{Enter}');
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
-  test('Enter with no highlighted suggestion calls onSubmit (Tab rename Enter-commits-and-closes)', async () => {
-    const onSubmit = vi.fn(() => {});
-    await openPicker(undefined, onSubmit);
-    await userEvent.keyboard('{Enter}');
-    expect(onSubmit).toHaveBeenCalledTimes(1);
-  });
-
-  test('Enter with a highlighted suggestion picks the suggestion, NOT onSubmit', async () => {
-    stubAssetPaths.add('assets/photo.png');
-    const onChange = vi.fn((_v: string) => {});
-    const onSubmit = vi.fn(() => {});
-    await openPicker(onChange, onSubmit);
-    await userEvent.keyboard('{Enter}');
-    expect(onChange).toHaveBeenCalledWith('/assets/photo.png');
-    expect(onSubmit).not.toHaveBeenCalled();
-  });
+test.each([
+  { of: 'a picture', Picker: SrcAutocomplete },
+  { of: 'a board', Picker: BoardSrcPicker },
+])('words typed to search are not saved as the address of $of', async ({ Picker }) => {
+  const onChange = vi.fn((_v: string) => {});
+  renderWithI18n(
+    <Picker id="prop-src" value="/kept" onChange={onChange} accept={ALLOWED_IMAGE_MIME_TYPES} />,
+  );
+  await userEvent.fill(screen.getByRole('combobox'), 'holiday photo');
+  await userEvent.tab();
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('/kept'));
+  expect(onChange).not.toHaveBeenCalled();
 });
 
 expectPageListDoublesToConform('useOptionalPageList', 'usePageList');

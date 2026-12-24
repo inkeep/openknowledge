@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { ArrowRight, Check, Mail } from 'lucide-react';
 import type { RefObject } from 'react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { useKnownSignedInEmail } from '@/cloud-web/shell-data';
@@ -20,7 +20,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
-import { Field, FieldControl, FieldError, FieldLabel } from '@/components/ui/base-field';
+import { Field, FieldError, FieldLabel } from '@/components/ui/base-field';
+import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Spinner } from '@/components/ui/spinner';
 import { type SubscribeSource, submitSubscribe } from '@/lib/subscribe';
@@ -64,7 +65,6 @@ export function SubscribeEmailForm({
   }, [accountEmail, form]);
 
   const { isSubmitting } = form.formState;
-  const errorId = useId();
   const errorMessage = form.formState.errors.email?.message ?? form.formState.errors.root?.message;
   useFailureToast(form.formState.errors.root?.message ?? null);
 
@@ -97,7 +97,7 @@ export function SubscribeEmailForm({
               <FieldLabel>
                 <Trans>Email</Trans>
               </FieldLabel>
-              <FieldControl
+              <Input
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
@@ -130,59 +130,54 @@ export function SubscribeEmailForm({
   }
 
   return (
-    <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-2" noValidate>
+    <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
       <Controller
         control={form.control}
         name="email"
         render={({ field, fieldState }) => (
-          <InputGroup className="h-10 rounded-xl">
-            <InputGroupAddon className="pl-2.5">
-              <Mail className="size-4 text-muted-foreground opacity-60" />
-            </InputGroupAddon>
-            <InputGroupInput
-              {...field}
-              id={field.name}
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              spellCheck={false}
-              placeholder={t`my@email.com`}
-              aria-invalid={fieldState.invalid}
-              aria-describedby={fieldState.invalid ? errorId : undefined}
-              aria-label={t`Email address`}
-              data-testid="subscribe-email"
-            />
-            <Button
-              type="submit"
-              disabled={isSubmitting}
-              size="icon"
-              className="mr-1 ml-auto size-8 shrink-0 rounded-lg"
-              data-testid="subscribe-submit"
-            >
-              {isSubmitting ? (
-                <>
-                  <Spinner className="size-3.5" aria-hidden />
-                  <span className="sr-only">
-                    <Trans>Subscribing...</Trans>
-                  </span>
-                </>
-              ) : (
-                <>
-                  <ArrowRight className="size-4" aria-hidden />
-                  <span className="sr-only">
-                    <Trans>Subscribe</Trans>
-                  </span>
-                </>
-              )}
-            </Button>
-          </InputGroup>
+          <Field invalid={fieldState.invalid} className="gap-2">
+            <InputGroup className="h-10 rounded-xl">
+              <InputGroupAddon className="pl-2.5">
+                <Mail className="size-4 text-muted-foreground opacity-60" />
+              </InputGroupAddon>
+              <InputGroupInput
+                {...field}
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                spellCheck={false}
+                placeholder={t`my@email.com`}
+                aria-label={t`Email address`}
+                data-testid="subscribe-email"
+              />
+              <Button
+                type="submit"
+                disabled={isSubmitting}
+                size="icon"
+                className="mr-1 ml-auto size-8 shrink-0 rounded-lg"
+                data-testid="subscribe-submit"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Spinner className="size-3.5" aria-hidden />
+                    <span className="sr-only">
+                      <Trans>Subscribing...</Trans>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowRight className="size-4" aria-hidden />
+                    <span className="sr-only">
+                      <Trans>Subscribe</Trans>
+                    </span>
+                  </>
+                )}
+              </Button>
+            </InputGroup>
+            {errorMessage ? <FieldError match>{errorMessage}</FieldError> : null}
+          </Field>
         )}
       />
-      {errorMessage ? (
-        <p id={errorId} className="text-sm text-destructive" role="alert">
-          {errorMessage}
-        </p>
-      ) : null}
     </form>
   );
 }

@@ -2481,9 +2481,6 @@ msgstr "Ajouter l’icône à la zone de notification et lancer à l’ouverture
 msgid "Add tab"
 msgstr "Ajouter un onglet"
 
-msgid "Add tag"
-msgstr "Ajouter une étiquette"
-
 #. Toggle in the first-launch dialog that adds the openknowledge CLI to the user's shell PATH
 msgid "Add the <0>{commandName}</0> CLI command to your terminal"
 msgstr "Ajoutez la commande CLI <0>{commandName}</0> à votre terminal"
@@ -2679,6 +2676,9 @@ msgstr "Aligner à gauche"
 
 msgid "Align right"
 msgstr "Aligner à droite"
+
+msgid "Alignment"
+msgstr "Alignement"
 
 msgctxt "chat history filter"
 msgid "All"
@@ -6220,11 +6220,11 @@ msgstr "Terminé."
 msgid "Done. You can return to your chat."
 msgstr "Terminé. Vous pouvez revenir à votre conversation."
 
+msgid "Double-click or press Enter to edit"
+msgstr "Double-cliquez ou appuyez sur Entrée pour modifier"
+
 msgid "Double-click to add title"
 msgstr "Double-cliquez pour ajouter un titre"
-
-msgid "Double-click to edit"
-msgstr "Double-cliquez pour modifier"
 
 msgid "Download"
 msgstr "Télécharger"
@@ -6393,9 +6393,6 @@ msgstr "Modifier la source de {0}"
 
 msgid "Edit {keyName}"
 msgstr "Modifier {keyName}"
-
-msgid "Edit {tag}"
-msgstr "Modifier {tag}"
 
 msgid "Edit a copy"
 msgstr "Modifier une copie"
@@ -7793,6 +7790,9 @@ msgstr "Suggestions de titres"
 
 msgid "heading-slug"
 msgstr "heading-slug"
+
+msgid "Headings"
+msgstr "Titres"
 
 msgid "Heads up"
 msgstr "À noter"
@@ -12616,9 +12616,6 @@ msgstr "Retirer le rôle de {name} ?"
 msgid "Remove {skillName} from this brain?"
 msgstr "Retirer {skillName} de ce cerveau ?"
 
-msgid "Remove {tag}"
-msgstr "Retirer {tag}"
-
 msgid "Remove access"
 msgstr "Retirer l’accès"
 
@@ -13563,6 +13560,9 @@ msgstr "Sélection : {innermostLabel} dans {parentLabel}"
 
 msgid "Selected: {innermostLabel}, {position} of {total} in {parentLabel}"
 msgstr "Sélection : {innermostLabel}, {position} sur {total} dans {parentLabel}"
+
+msgid "Selection"
+msgstr "Sélection"
 
 msgid "Selection statistics"
 msgstr "Statistiques de la sélection"
@@ -15358,9 +15358,6 @@ msgstr "Le chat a été fermé avant la fin de cette opération."
 
 msgid "The chat's messages, tool calls, and their output, so we can see what the agent did. It may contain document content."
 msgstr "Les messages de la conversation, les appels d'outils et leurs résultats, pour que nous puissions voir ce qu'a fait l'agent. Elle peut contenir du contenu de document."
-
-msgid "The chosen item is no longer in the list."
-msgstr "L’élément choisi ne figure plus dans la liste."
 
 msgid "The cloud brain is ready, but folder sync couldn't start. Try again."
 msgstr "Le cerveau cloud est prêt, mais la synchronisation du dossier n’a pas pu démarrer. Réessayez."

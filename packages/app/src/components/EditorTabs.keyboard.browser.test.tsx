@@ -8,8 +8,10 @@ import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { publishStudioPaths } from '@/lib/studio-doc-views';
+import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { TAB_KEYBOARD_DRAG_CODES } from './editor-tabs-chrome';
+import { expectTabReachesEachWithFocusMark } from './ui/focus-mark.test-helper';
 
 const SKILL = {
   scope: 'project',
@@ -161,6 +163,20 @@ function renderKeyboardTabs() {
 }
 
 describe('editor tab keyboard controls', () => {
+  test('in forced colors, Tab outlines the open tab and then its Close button', async () => {
+    await emulateForcedColors('light');
+    renderKeyboardTabs();
+    const tab = document.querySelector<HTMLElement>(
+      '[data-editor-tab-sortable][data-editor-tab-id="docs/team/notes.md"]',
+    );
+    if (!tab) throw new Error('Expected sortable editor tab');
+
+    await expectTabReachesEachWithFocusMark([
+      tab,
+      screen.getByRole('button', { name: 'Close docs/team/notes.md' }),
+    ]);
+  });
+
   test('Space on a focused Close button closes its tab', async () => {
     renderKeyboardTabs();
     screen.getByRole('button', { name: 'Close docs/team/notes.md' }).focus();

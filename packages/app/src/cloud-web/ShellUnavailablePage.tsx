@@ -96,7 +96,7 @@ export function GoToHome({
   const destination = useHomeDestination(workspaceAlias);
   const linkClass = cn(
     buttonVariants({ variant: primary ? 'default' : 'outline-mono' }),
-    'max-w-full whitespace-normal pointer-coarse:min-h-11 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid',
+    'max-w-full whitespace-normal pointer-coarse:min-h-11',
   );
   const desktopWindow = useRouteContext({
     from: '__root__',

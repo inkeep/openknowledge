@@ -483,7 +483,7 @@ function ShellSidebarGroupAction({
     props: mergeProps<'button'>(
       {
         className: cn(
-          'flex aspect-square w-5 pointer-coarse:w-8 items-center justify-center rounded-md p-0 text-muted-foreground pointer-coarse:[&>svg]:size-4 ring-desk-ring outline-none focus-visible:outline-hidden hover:bg-desk-hover hover:text-foreground focus-visible:ring-2 aria-pressed:bg-desk-selected aria-pressed:text-foreground [&>svg]:size-3.5 [&>svg]:shrink-0',
+          'flex aspect-square w-5 pointer-coarse:w-8 items-center justify-center rounded-md p-0 text-muted-foreground pointer-coarse:[&>svg]:size-4 ring-desk-ring outline-none hover:bg-desk-hover hover:text-foreground focus-visible:ring-2 aria-pressed:bg-desk-selected aria-pressed:text-foreground [&>svg]:size-3.5 [&>svg]:shrink-0',
           className,
         ),
       },

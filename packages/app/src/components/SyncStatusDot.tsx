@@ -1330,7 +1330,7 @@ function ShownSyncDot({
           aria-label={t`Sync status`}
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard-focusable scroll container — a card can hold no control, such as an offline card listing many waiting pages, and Safari leaves overflow:auto elements out of the tab order.
           tabIndex={0}
-          className="subtle-scrollbar -my-1 -ms-1 -me-2.5 flex min-h-0 flex-col gap-2.5 overflow-y-auto overscroll-contain py-1 ps-1 pe-2.5 outline-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="subtle-scrollbar -my-1 -ms-1 -me-2.5 flex min-h-0 flex-col gap-2.5 overflow-y-auto overscroll-contain py-1 ps-1 pe-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <SyncIssueCards
             requests={asked}

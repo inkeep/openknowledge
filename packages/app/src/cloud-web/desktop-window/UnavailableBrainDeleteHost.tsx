@@ -108,8 +108,8 @@ export function UnavailableBrainDeleteButton({
     <Button
       data-unavailable-brain-delete={brainId}
       variant="destructive"
-      // oxlint-disable-next-line shadcn/no-restyle -- The failure page keeps deletion neutral at rest and needs an outline when forced colors hide the focus ring.
-      className="bg-transparent text-muted-foreground hover:text-destructive forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid dark:bg-transparent dark:text-muted-foreground dark:hover:text-destructive"
+      // oxlint-disable-next-line shadcn/no-restyle -- The failure page keeps deletion neutral at rest. Button has no neutral destructive variant yet.
+      className="bg-transparent text-muted-foreground hover:text-destructive dark:bg-transparent dark:text-muted-foreground dark:hover:text-destructive"
       aria-haspopup="dialog"
       onClick={(event) => {
         const trigger = event.currentTarget;

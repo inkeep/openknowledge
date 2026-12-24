@@ -1,6 +1,5 @@
 import { type ChangeEvent, type KeyboardEvent, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { isImeCompositionKey } from '@/lib/ime-composition';
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
 
@@ -15,7 +14,6 @@ export function usePropertyDraft(value: string, onCommit: (typed: string) => voi
       if (typed !== null && typed !== value) onCommit(typed);
     },
     onKeyDown: (event: KeyboardEvent<TextField>) => {
-      if (isImeCompositionKey(event)) return;
       if (event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
         event.currentTarget.blur();

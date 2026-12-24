@@ -16,7 +16,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/base-alert-dialog';
 import { Button } from '@/components/ui/base-button';
-import { Field, FieldControl, FieldLabel } from '@/components/ui/base-field';
+import { Field, FieldLabel } from '@/components/ui/base-field';
+import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { messageContent, type ProseMessage } from '@/lib/named-message';
 
@@ -178,7 +179,7 @@ export function ConfirmationNameCheck({
         </Trans>
       </FieldLabel>
       <CopyFailureLine action={copyName} />
-      <FieldControl
+      <Input
         ref={inputRef}
         aria-label={t`Type ${name} to confirm.`}
         aria-labelledby={undefined}
@@ -302,7 +303,7 @@ export function ConfirmationDialogContent({
         aria-labelledby={headerScrolls ? titleId : undefined}
         className={
           scrollableHeader
-            ? 'min-h-0 shrink overflow-y-auto subtle-scrollbar rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-solid'
+            ? 'min-h-0 shrink overflow-y-auto subtle-scrollbar rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50'
             : undefined
         }
       >

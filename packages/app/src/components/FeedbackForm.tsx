@@ -55,7 +55,6 @@ export const FeedbackForm = ({
   compact?: boolean;
 }) => {
   const { t } = useLingui();
-  const emailErrorId = useId();
   const reasonsLabelId = useId();
   const accountEmail = useKnownSignedInEmail({ load: true });
 
@@ -284,13 +283,9 @@ export const FeedbackForm = ({
                         type="email"
                         aria-label={t`Email address`}
                         placeholder={t`you@company.com`}
-                        aria-invalid={fieldState.invalid}
-                        aria-describedby={fieldState.invalid ? emailErrorId : undefined}
                       />
                       {fieldState.invalid ? (
-                        <FieldError id={emailErrorId} match>
-                          {fieldState.error?.message}
-                        </FieldError>
+                        <FieldError match>{fieldState.error?.message}</FieldError>
                       ) : null}
                     </Field>
                   )}

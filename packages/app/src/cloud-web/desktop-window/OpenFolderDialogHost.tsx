@@ -20,8 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
-import { Field, FieldLabel } from '@/components/ui/base-field';
-import { Label } from '@/components/ui/base-label';
+import { Field, FieldError, FieldLabel } from '@/components/ui/base-field';
 import {
   Select,
   SelectContent,
@@ -228,7 +227,7 @@ function ConsentSummary({
       ref={ref}
       tabIndex={-1}
       aria-labelledby={`${figures} ${audience}`}
-      className="min-w-0 space-y-3 text-sm wrap-break-word focus:outline-hidden"
+      className="min-w-0 space-y-3 text-sm wrap-break-word outline-none"
     >
       <p id={figures}>
         {consent.countComplete ? (
@@ -314,8 +313,6 @@ function OpenFolderDialog({
   const focusNext = useRef<'browse' | 'summary' | null>(null);
   const form = useId();
   const caption = useId();
-  const nameId = useId();
-  const issueId = useId();
   const [name, setName] = useState('');
   const [pending, setPending] = useState<Pending>(null);
   const attempt = useRef<AbortController | null>(null);
@@ -692,25 +689,18 @@ function OpenFolderDialog({
                     </Select>
                   </Field>
                 ) : null}
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor={nameId}>
+                <Field invalid={issue !== null}>
+                  <FieldLabel>
                     <Trans>Brain name</Trans>
-                  </Label>
+                  </FieldLabel>
                   <Input
-                    id={nameId}
                     value={name}
                     onChange={(event) => setName(event.target.value)}
                     disabled={selected === null || brainDetailsLocked}
-                    aria-invalid={issue !== null}
-                    aria-describedby={issue === null ? undefined : issueId}
                     autoComplete="off"
                   />
-                  {issue === null ? null : (
-                    <p role="alert" id={issueId} className="text-1sm text-destructive">
-                      {issue}
-                    </p>
-                  )}
-                </div>
+                  {issue === null ? null : <FieldError match>{issue}</FieldError>}
+                </Field>
               </>
             )}
           </form>

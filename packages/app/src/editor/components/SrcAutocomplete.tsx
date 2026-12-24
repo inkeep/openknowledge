@@ -10,16 +10,12 @@ import { isExternalHref } from '@inkeep/openknowledge-core/utils/link-targets';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { ReactNode } from 'react';
 import { useOptionalPageList } from '@/components/PageListContext';
+import { SUGGESTIONS_SOUGHT, type Suggestion } from '@/components/suggestion-field';
 import { assetFileName } from '@/lib/asset-file-name';
 import { listedFileTargets } from '../listed-file-targets';
 import { filterAssetsByAccept } from '../utils/filter-assets-by-accept';
 import { mediaSrcOfAssetPath } from '../utils/media-src';
-import {
-  SUGGESTIONS_SOUGHT,
-  type Suggestion,
-  type SuggestionFieldProps,
-  SuggestionInput,
-} from './SuggestionInput.tsx';
+import { type SuggestionFieldProps, SuggestionInput } from './SuggestionInput.tsx';
 
 const EMPTY_ASSET_SET: ReadonlySet<string> = new Set();
 

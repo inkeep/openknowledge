@@ -1,7 +1,7 @@
 import { AGENTS_SKILLS_ROOT } from '@inkeep/openknowledge-core/constants/skills';
 import { SKILL_NAME_REGEX, type SkillScope } from '@inkeep/openknowledge-core/schemas/api';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useId, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
 import {
   Dialog,
@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/base-field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { DEFAULT_NEW_SKILL_DESCRIPTION } from '@/hooks/use-create-blank-skill';
@@ -35,9 +36,6 @@ export function NewSkillDialog({
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const nameId = useId();
-  const descriptionId = useId();
-  const errorId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const globalHome = `~/${AGENTS_SKILLS_ROOT}`;
 
@@ -100,13 +98,12 @@ export function NewSkillDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium" htmlFor={nameId}>
+          <Field invalid={error !== null}>
+            <FieldLabel>
               <Trans>Name</Trans>
-            </label>
+            </FieldLabel>
             <Input
               ref={nameRef}
-              id={nameId}
               value={name}
               onChange={(e) => {
                 setName(e.target.value);
@@ -115,8 +112,6 @@ export function NewSkillDialog({
               placeholder="my-skill"
               autoFocus
               onFocus={(e) => e.currentTarget.select()}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? errorId : undefined}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !busy) {
                   e.preventDefault();
@@ -124,27 +119,22 @@ export function NewSkillDialog({
                 }
               }}
             />
-            {error ? (
-              <p id={errorId} role="alert" className="text-1sm text-destructive">
-                {error}
-              </p>
-            ) : null}
-          </div>
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium" htmlFor={descriptionId}>
+            {error === null ? null : <FieldError match>{error}</FieldError>}
+          </Field>
+          <Field>
+            <FieldLabel>
               <Trans>Description</Trans>
-            </label>
+            </FieldLabel>
             <Textarea
-              id={descriptionId}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={2}
               placeholder={DEFAULT_NEW_SKILL_DESCRIPTION}
             />
-            <p className="text-2xs text-muted-foreground">
+            <FieldDescription>
               <Trans>Tells agents when to reach for this skill. You can edit it later.</Trans>
-            </p>
-          </div>
+            </FieldDescription>
+          </Field>
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>

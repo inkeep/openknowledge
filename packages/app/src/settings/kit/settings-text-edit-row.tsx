@@ -24,13 +24,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/base-dialog';
-import {
-  Field,
-  FieldControl,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from '@/components/ui/base-field';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/base-field';
+import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
@@ -501,14 +496,14 @@ function SettingsTextEditForm<TIntent, TRead>({
           <SettingsRowDescription>{fieldDescription}</SettingsRowDescription>
         )}
         {kind === 'paragraph' ? (
-          <FieldControl
+          <Textarea
             {...controlProps}
-            render={<Textarea className="max-h-40" />}
-            onValueChange={(next: string) => controlProps.onValueChange(foldLineBreaks(next))}
+            className="max-h-40"
+            onValueChange={(next) => controlProps.onValueChange(foldLineBreaks(next))}
             onKeyDown={submitOnEnter}
           />
         ) : prefix === undefined ? (
-          <FieldControl {...controlProps} />
+          <Input {...controlProps} />
         ) : (
           <InputGroup
             dir="ltr"
@@ -525,9 +520,8 @@ function SettingsTextEditForm<TIntent, TRead>({
                 <bdi dir="ltr">{prefix}</bdi>
               </span>
             </InputGroupAddon>
-            <FieldControl
+            <InputGroupInput
               {...controlProps}
-              render={<InputGroupInput data-slot="input-group-control" />}
               autoCapitalize="none"
               spellCheck={false}
               translate="no"

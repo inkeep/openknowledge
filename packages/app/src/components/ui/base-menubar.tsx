@@ -32,7 +32,7 @@ function MenubarTrigger({ className, ...props }: StyledProps<Menu.Trigger.Props>
     <Menu.Trigger
       data-slot="menubar-trigger"
       className={cn(
-        'flex items-center rounded-sm px-1.5 py-[2px] text-sm font-medium outline-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50 select-none hover:bg-muted aria-expanded:bg-muted',
+        'flex items-center rounded-sm px-1.5 py-[2px] text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50 select-none hover:bg-muted aria-expanded:bg-muted',
         className,
       )}
       {...props}

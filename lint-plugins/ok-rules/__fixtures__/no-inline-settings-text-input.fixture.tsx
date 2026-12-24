@@ -10,7 +10,6 @@
 
 declare const Input: any;
 declare const Textarea: any;
-declare const FieldControl: any;
 declare const InputGroup: any;
 declare const InputGroupInput: any;
 declare const InputGroupTextarea: any;
@@ -40,12 +39,12 @@ export function Positive1() {
   );
 }
 
-// (2) A Base UI FieldControl and an input group directly in a settings group,
+// (2) A named Input and an input group directly in a settings group,
 //     and an Input in a popover, which is not a dialog.
 export function Positive2() {
   return (
     <SettingsActionGroup>
-      <FieldControl name="name" />
+      <Input name="name" />
       <InputGroup>
         <InputGroupInput type="email" />
         <InputGroupTextarea />
@@ -68,8 +67,7 @@ export function Negative1() {
       action={
         <Dialog>
           <DialogContent>
-            <FieldControl name="slug" />
-            <Input />
+            <Input name="slug" />
           </DialogContent>
         </Dialog>
       }

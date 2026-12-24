@@ -1718,7 +1718,6 @@ test.describe('Clipboard component contract — drag-and-drop (US-009)', () => {
     expect(out.html).not.toContain('lucide-trash2');
     expect(out.html).not.toContain('lucide-settings2');
     expect(out.html).not.toContain('jsx-component-chrome');
-    expect(out.html).not.toContain('jsx-chrome-btn');
 
     expect(out.html).not.toContain('lucide-chevron-down');
     expect(out.html).not.toContain('lucide-info');

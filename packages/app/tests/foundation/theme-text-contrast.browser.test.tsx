@@ -11,7 +11,7 @@ import { sharedExtensions } from '@inkeep/openknowledge-core/extensions/shared';
 import { tags } from '@lezer/highlight';
 import { preloadHighlighter } from '@pierre/diffs';
 import { FileTree } from '@pierre/trees';
-import { act, cleanup, waitFor } from '@testing-library/react';
+import { act, cleanup, waitFor, within } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { EditorContent } from '@tiptap/react';
 import axe from 'axe-core';
@@ -426,9 +426,9 @@ describe('rendered theme text contrast', () => {
       if (!chrome) throw new Error('Code block chrome did not render');
       await waitFor(() => expect(block.matches(':hover')).toBe(true));
       await waitFor(() => expect(Number(getComputedStyle(chrome).opacity)).toBeGreaterThan(0));
-      expect(chrome.querySelector('.ok-codeblock-chrome-lang span')?.textContent).toBe(
-        'JavaScript',
-      );
+      expect(
+        within(chrome).getByRole('combobox', { name: /^Code block language/ }).textContent,
+      ).toBe('JavaScript');
     });
 
     test(`${theme.id} rich code prose and raw MDX text are readable`, async () => {

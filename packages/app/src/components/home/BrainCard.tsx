@@ -31,7 +31,7 @@ export interface BrainCardMenuItem {
 export type BrainCardMenu = readonly (readonly BrainCardMenuItem[])[];
 
 const CARD_CLASS =
-  "relative isolate rounded-xl before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-xl before:opacity-0 before:shadow-card-hover before:transition-opacity before:duration-200 before:ease-out-strong before:content-[''] has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-ring has-[a:hover]:before:opacity-100 forced-colors:has-[a:focus-visible]:outline-2 forced-colors:has-[a:focus-visible]:outline-solid";
+  "relative isolate rounded-xl before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-xl before:opacity-0 before:shadow-card-hover before:transition-opacity before:duration-200 before:ease-out-strong before:content-[''] has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-ring has-[a:hover]:before:opacity-100";
 
 const CARD_BODY_CLASS =
   'flex h-full flex-col overflow-hidden rounded-xl border border-transparent bg-card';
@@ -127,7 +127,7 @@ function BrainCardMoreMenu({ name, groups }: { name: string; groups: BrainCardMe
             variant="ghost"
             size="icon-sm"
             aria-label={t`More actions for ${name}`}
-            className="absolute end-2.5 top-2.5 z-10 bg-card/90 opacity-0 shadow-sm group-hover/card:opacity-100 [:where([class~='group/card']):has(:focus-visible)_&]:opacity-100 [:where([class~='group/card']):has([data-popup-open])_&]:opacity-100 pointer-coarse:opacity-100 hover:bg-card forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid"
+            className="absolute end-2.5 top-2.5 z-10 bg-card/90 opacity-0 shadow-sm group-hover/card:opacity-100 [:where([class~='group/card']):has(:focus-visible)_&]:opacity-100 [:where([class~='group/card']):has([data-popup-open])_&]:opacity-100 pointer-coarse:opacity-100 hover:bg-card"
           />
         }
       >

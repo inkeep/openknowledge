@@ -272,7 +272,7 @@ export function CommentMentionInput({
         'aria-label': ariaLabel,
         'aria-multiline': 'true',
         class: cn(
-          'composer-prosemirror comment-mention-prosemirror w-full rounded-lg px-2.5 py-2 text-sm text-foreground outline-none focus-visible:outline-hidden',
+          'composer-prosemirror comment-mention-prosemirror w-full rounded-lg px-2.5 py-2 text-sm text-foreground outline-none',
           variant === 'reply' ? 'border-0 bg-transparent py-1.5' : 'bg-transparent',
           variant === 'bare' && 'px-3! pt-0',
           className,

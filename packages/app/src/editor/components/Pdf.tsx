@@ -1,12 +1,21 @@
 import type { UploadListingState } from '@inkeep/openknowledge-core/uploads';
 import { parsePdfAnchor } from '@inkeep/openknowledge-core/utils/pdf-anchor';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { Check, ChevronDown, PanelLeft, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronDown, PanelLeft, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { useFileAccess } from '@/cloud-web/file-access';
 import { AssetUploadPlaceholder, PendingLocalAsset } from '@/components/AssetUploadPlaceholder';
 import { MediaNotShared, MediaUnavailable } from '@/components/MediaUnavailable';
 import { Button } from '@/components/ui/base-button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/base-dropdown-menu';
+import { Input } from '@/components/ui/input';
 import { smoothScrollBehavior } from '@/hooks/use-reduced-motion';
 import { OUT_OF_SCOPE_FILE_MESSAGE } from '@/lib/asset-read-refusal-copy';
 import { forbiddenRefusal } from '@/lib/asset-text-client';
@@ -326,7 +335,6 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
   const [zoomScale, setZoomScale] = useState<number>(1);
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('fit-width');
   const [showThumbs, setShowThumbs] = useState<boolean>(false);
-  const [layoutMenuOpen, setLayoutMenuOpen] = useState<boolean>(false);
   const [containerWidth, setContainerWidth] = useState<number>(0);
   const [containerHeight, setContainerHeight] = useState<number>(0);
   const { t } = useLingui();
@@ -577,22 +585,6 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
     return () => container.removeEventListener('scroll', onScroll);
   }, [pages]);
 
-  useEffect(() => {
-    if (!layoutMenuOpen) return;
-    const onMouseDown = (e: MouseEvent) => {
-      const target = e.target as Node | null;
-      const root = containerRef.current?.closest('.ok-pdf');
-      if (!root || !target || !root.contains(target)) {
-        setLayoutMenuOpen(false);
-        return;
-      }
-      const menu = root.querySelector('.ok-pdf-layout-menu');
-      if (menu && !menu.contains(target)) setLayoutMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onMouseDown);
-    return () => document.removeEventListener('mousedown', onMouseDown);
-  }, [layoutMenuOpen]);
-
   const goToPage = (page: number) => {
     const clamped = Math.max(1, Math.min(totalPages || 1, page));
     setCurrentPage(clamped);
@@ -620,23 +612,23 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
   const zoomOut = () => setZoomScale((z) => Math.max(ZOOM_MIN, +(z - ZOOM_STEP).toFixed(2)));
   const selectLayout = (mode: LayoutMode) => {
     setLayoutMode(mode);
-    setLayoutMenuOpen(false);
     setZoomScale(1);
   };
 
   return (
     <div className="ok-pdf" ref={viewerRef} style={{ height: heightStyle }}>
       <div className="ok-pdf-toolbar" contentEditable={false}>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon-xs"
           onClick={() => setShowThumbs((v) => !v)}
           aria-label={showThumbs ? t`Hide thumbnails` : t`Show thumbnails`}
           aria-pressed={showThumbs}
-          className="ok-pdf-btn"
+          className="aria-pressed:bg-muted aria-pressed:text-foreground"
           title={t`Toggle thumbnails`}
         >
-          <PanelLeft size={14} aria-hidden="true" />
-        </button>
+          <PanelLeft aria-hidden="true" />
+        </Button>
         <InlinePropText
           propName="title"
           value={props.title}
@@ -653,11 +645,11 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
                 submitPageInput();
               }}
             >
-              <input
+              <Input
                 type="text"
                 inputMode="numeric"
                 pattern="[0-9]*"
-                className="ok-pdf-page-input"
+                className="h-6 w-10 rounded-md px-1 text-center tabular-nums pointer-coarse:h-9 md:text-xs"
                 value={pageInputValue}
                 onChange={(e) => setPageInputValue(e.target.value.replace(/[^0-9]/g, ''))}
                 onBlur={submitPageInput}
@@ -670,75 +662,66 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
 
             <span className="ok-pdf-divider" aria-hidden="true" />
 
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="icon-xs"
               onClick={zoomOut}
               disabled={zoomScale <= ZOOM_MIN}
               aria-label={t`Zoom out`}
-              className="ok-pdf-btn"
               title={t`Zoom out`}
             >
-              <ZoomOut size={14} aria-hidden="true" />
-            </button>
+              <ZoomOut aria-hidden="true" />
+            </Button>
             <span className="ok-pdf-zoom-display" aria-live="polite">
               {Math.round(zoomScale * 100)}%
             </span>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="icon-xs"
               onClick={zoomIn}
               disabled={zoomScale >= ZOOM_MAX}
               aria-label={t`Zoom in`}
-              className="ok-pdf-btn"
               title={t`Zoom in`}
             >
-              <ZoomIn size={14} aria-hidden="true" />
-            </button>
+              <ZoomIn aria-hidden="true" />
+            </Button>
 
             <span className="ok-pdf-divider" aria-hidden="true" />
 
-            <div className="ok-pdf-layout-menu">
-              <button
-                type="button"
-                onClick={() => setLayoutMenuOpen((v) => !v)}
-                aria-label={t`Layout options`}
-                aria-haspopup="menu"
-                aria-expanded={layoutMenuOpen}
-                className="ok-pdf-btn"
-                title={t`Layout`}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={t`Layout options`}
+                    title={t`Layout`}
+                  />
+                }
               >
-                <ChevronDown size={14} aria-hidden="true" />
-              </button>
-              {layoutMenuOpen && (
-                <div role="menu" className="ok-pdf-menu">
-                  <LayoutMenuItem
-                    label={t`Fit width`}
-                    active={layoutMode === 'fit-width'}
-                    onSelect={() => selectLayout('fit-width')}
-                  />
-                  <LayoutMenuItem
-                    label={t`Fit height`}
-                    active={layoutMode === 'fit-height'}
-                    onSelect={() => selectLayout('fit-height')}
-                  />
-                  <hr className="ok-pdf-menu-divider" />
-                  <LayoutMenuItem
-                    label={t`Single page`}
-                    active={layoutMode === 'single'}
-                    onSelect={() => selectLayout('single')}
-                  />
-                  <LayoutMenuItem
-                    label={t`Two-page (odd)`}
-                    active={layoutMode === 'two-odd'}
-                    onSelect={() => selectLayout('two-odd')}
-                  />
-                  <LayoutMenuItem
-                    label={t`Two-page (even)`}
-                    active={layoutMode === 'two-even'}
-                    onSelect={() => selectLayout('two-even')}
-                  />
-                </div>
-              )}
-            </div>
+                <ChevronDown aria-hidden="true" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuRadioGroup value={layoutMode} onValueChange={selectLayout}>
+                  <DropdownMenuRadioItem value="fit-width" closeOnClick>
+                    <Trans>Fit width</Trans>
+                  </DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="fit-height" closeOnClick>
+                    <Trans>Fit height</Trans>
+                  </DropdownMenuRadioItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuRadioItem value="single" closeOnClick>
+                    <Trans>Single page</Trans>
+                  </DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="two-odd" closeOnClick>
+                    <Trans>Two-page (odd)</Trans>
+                  </DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="two-even" closeOnClick>
+                    <Trans>Two-page (even)</Trans>
+                  </DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         )}
       </div>
@@ -749,11 +732,12 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
             {pages.map((info, i) => {
               const { pageNumber } = info;
               return (
-                <button
-                  type="button"
+                <Button
                   key={pageNumber}
-                  className="ok-pdf-thumb"
-                  data-active={currentPage === pageNumber || undefined}
+                  variant="ghost"
+                  size={null}
+                  className="flex-col gap-0.5 p-1 text-2xs font-normal tabular-nums aria-[current=page]:border-ring aria-[current=page]:bg-muted"
+                  aria-current={currentPage === pageNumber ? 'page' : undefined}
                   onClick={() => goToPage(pageNumber)}
                   aria-label={t`Jump to page ${pageNumber}`}
                 >
@@ -763,8 +747,8 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
                     }}
                     className="ok-pdf-thumb-canvas"
                   />
-                  <span className="ok-pdf-thumb-num">{pageNumber}</span>
-                </button>
+                  <span>{pageNumber}</span>
+                </Button>
               );
             })}
           </aside>
@@ -815,30 +799,6 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
         </div>
       </div>
     </div>
-  );
-}
-
-interface LayoutMenuItemProps {
-  label: string;
-  active: boolean;
-  onSelect: () => void;
-}
-
-function LayoutMenuItem(props: LayoutMenuItemProps) {
-  return (
-    <button
-      type="button"
-      role="menuitemradio"
-      aria-checked={props.active}
-      className="ok-pdf-menu-item"
-      data-active={props.active || undefined}
-      onClick={props.onSelect}
-    >
-      <span className="ok-pdf-menu-check" aria-hidden="true">
-        {props.active && <Check size={14} />}
-      </span>
-      {props.label}
-    </button>
   );
 }
 

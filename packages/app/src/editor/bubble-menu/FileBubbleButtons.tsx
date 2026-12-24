@@ -163,7 +163,7 @@ export function FileBubbleButtons({ editor }: FileBubbleButtonsProps) {
               variant="ghost"
               size="icon-xs"
               aria-label={label}
-              className="text-accent-foreground focus-visible:outline-hidden"
+              className="text-accent-foreground"
               disabled={offer === 'disabled'}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => activateSelectedFile(editor, reveal)}

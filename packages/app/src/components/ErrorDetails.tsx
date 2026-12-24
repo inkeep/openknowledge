@@ -12,7 +12,7 @@ export function ErrorDetails({ detail }: { readonly detail: string }) {
         type="button"
         variant="link-muted"
         size="xs"
-        className="h-auto p-0 focus-visible:outline-hidden"
+        className="h-auto p-0"
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((shown) => !shown)}

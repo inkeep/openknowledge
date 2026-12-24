@@ -506,7 +506,7 @@ function ChatBrainHeading({
     </span>
   );
   const content = collapsible ? (
-    <CollapsibleTrigger className="group/brain flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 text-start outline-hidden hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring">
+    <CollapsibleTrigger className="group/brain flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 text-start outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring">
       <ChevronRight
         className="size-3 shrink-0 motion-safe:transition-transform group-data-panel-open/brain:rotate-90 rtl:rotate-180 rtl:group-data-panel-open/brain:rotate-90"
         aria-hidden="true"

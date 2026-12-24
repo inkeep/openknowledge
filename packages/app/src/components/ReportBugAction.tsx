@@ -109,7 +109,7 @@ export function ReportBugAction({
         variant="ghost"
         aria-expanded={shown}
         aria-controls={shown ? contactId : undefined}
-        className="min-h-8 max-w-full whitespace-normal pointer-coarse:min-h-11 focus-visible:outline-hidden focus-visible:ring-foreground"
+        className="min-h-8 max-w-full whitespace-normal pointer-coarse:min-h-11 focus-visible:ring-foreground"
         onClick={(event) => {
           if (pending) return;
           if (owner?.start(request, event.currentTarget) || openReadyWidget()) {

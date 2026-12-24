@@ -12,7 +12,6 @@ interface BuildLinkPathSuggestionsOptions {
   pages: ReadonlySet<string>;
   folderPaths?: ReadonlySet<string>;
   assetPaths?: ReadonlySet<string>;
-  includeAssets?: boolean;
   limit?: number;
 }
 
@@ -79,9 +78,7 @@ function collectSuggestions(options: BuildLinkPathSuggestionsOptions): LinkPathS
 
   for (const page of options.pages) push('page', page);
   for (const folder of options.folderPaths ?? []) push('folder', folder);
-  if (options.includeAssets) {
-    for (const asset of options.assetPaths ?? []) push('asset', asset);
-  }
+  for (const asset of options.assetPaths ?? []) push('asset', asset);
 
   return suggestions;
 }

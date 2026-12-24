@@ -403,8 +403,7 @@ function SignInLine({
       </span>
       <Button
         variant="link"
-        // oxlint-disable-next-line shadcn/no-restyle -- Under forced colors Button's focus ring is dropped and this link's border shows at rest too, so only an outline marks keyboard focus.
-        className="-ms-2.5 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid"
+        className="-ms-2.5"
         onClick={() => (signIn.waiting ? signIn.stopWaiting() : signIn.start())}
       >
         {signIn.waiting ? t`Cancel` : t`Sign in`}

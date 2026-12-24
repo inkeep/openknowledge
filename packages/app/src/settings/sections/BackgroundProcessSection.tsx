@@ -438,7 +438,7 @@ export function BackgroundProcessSection({ open }: { readonly open: () => void }
       aria-label={t`Startup and background`}
       ref={section}
       tabIndex={-1}
-      className="min-w-0 rounded-lg focus-visible:outline-hidden focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="min-w-0 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       <LiveAnnouncement announcement={announcement} slot="background-process-announcement" />
       <div

@@ -61,10 +61,3 @@ export function separateEmailDraft(text: string): {
     draft: segment.slice(head.length).trimStart(),
   };
 }
-
-export const EMAIL_LIST_PARSING = {
-  split: splitEmailList,
-  separate: separateEmailDraft,
-  key: (entry: string) => entry.toLowerCase(),
-  isList: hasEmailListSeparator,
-};

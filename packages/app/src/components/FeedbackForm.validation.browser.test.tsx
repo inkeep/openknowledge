@@ -39,10 +39,10 @@ describe('FeedbackForm validation', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(document.activeElement).toBe(email));
     expect(screen.getByRole('textbox', { description: 'Please enter a valid email.' })).toBe(email);
-    expect(email.getAttribute('aria-invalid')).toBe('true');
+    expect(email).toBeInvalid();
 
     await userEvent.type(email, 'x@example.com');
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-    expect(email.getAttribute('aria-invalid')).toBe('false');
+    expect(email).not.toBeInvalid();
   });
 });

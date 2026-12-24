@@ -212,6 +212,7 @@ test.each([
     await userEvent.fill(name, 'Ocean');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create & edit' }));
     expect(await within(dialog).findByText(message)).toBeVisible();
+    expect(name).toBeInvalid();
     expect(name).toHaveValue('Ocean');
     expect(name).toHaveFocus();
   },

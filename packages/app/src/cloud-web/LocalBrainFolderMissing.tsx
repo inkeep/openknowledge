@@ -6,7 +6,6 @@ import { useState } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { Button, buttonVariants } from '@/components/ui/base-button';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
-import { cn } from '@/lib/utils';
 import { isPlainActivation } from './brain-switch';
 import type { FolderMissingInputs } from './local-brain-page-inputs';
 import { ShellPageState } from './ShellPageState';
@@ -56,8 +55,6 @@ export function LocalBrainFolderMissing({
       <div className="flex flex-wrap justify-center gap-2">
         {findFolder === undefined ? null : (
           <Button
-            // oxlint-disable-next-line shadcn/no-restyle -- Under forced colors Button's focus ring is dropped and its border shows at rest too, so only an outline marks keyboard focus.
-            className="forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid"
             disabled={finding}
             focusableWhenDisabled
             onClick={async () => {
@@ -72,8 +69,6 @@ export function LocalBrainFolderMissing({
         )}
         <Button
           variant={findFolder === undefined ? 'default' : 'outline-mono'}
-          // oxlint-disable-next-line shadcn/no-restyle -- Under forced colors Button's focus ring is dropped and its border shows at rest too, so only an outline marks keyboard focus.
-          className="forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid"
           disabled={retryPending}
           focusableWhenDisabled
           aria-busy={retryPending}
@@ -84,10 +79,7 @@ export function LocalBrainFolderMissing({
         <Link
           to="/this-device/"
           activeOptions={{ exact: true }}
-          className={cn(
-            buttonVariants({ variant: 'outline-mono' }),
-            'forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid',
-          )}
+          className={buttonVariants({ variant: 'outline-mono' })}
           onClick={(event) => {
             if (!isPlainActivation(event)) return;
             event.preventDefault();

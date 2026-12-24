@@ -24,6 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/base-field';
 import { Label } from '@/components/ui/base-label';
 import { Input } from '@/components/ui/input';
 import type { OkDesktopBridge, OkMcpWiringEditorId } from '@/lib/desktop-bridge-types';
@@ -144,9 +145,7 @@ export function CreateBrainDialog({
 }: CreateBrainDialogProps) {
   const { t } = useLingui();
   const formId = useId();
-  const nameInputId = useId();
   const captionId = useId();
-  const nameErrorId = useId();
   const [location, setLocation] = useState('');
   const [locationResolving, setLocationResolving] = useState(false);
   const [name, setName] = useState('');
@@ -366,11 +365,6 @@ export function CreateBrainDialog({
     openBrain(brain);
   }
 
-  const nameDescribedBy =
-    nameIssue !== null || nameErased || nameTaken || sanitizeDiverged
-      ? `${captionId} ${nameErrorId}`
-      : captionId;
-
   return (
     <Dialog open={open} onOpenChange={onOpenChangeInternal}>
       <DialogContent className="sm:max-w-lg" data-testid="create-project-dialog">
@@ -389,12 +383,11 @@ export function CreateBrainDialog({
             data-testid="create-project-form"
             className="space-y-6"
           >
-            <div className="flex flex-col gap-2">
-              <Label htmlFor={nameInputId}>
+            <Field invalid={nameIssue !== null || nameErased || nameTaken}>
+              <FieldLabel>
                 <Trans>Brain name</Trans>
-              </Label>
+              </FieldLabel>
               <Input
-                id={nameInputId}
                 ref={nameInputRef}
                 value={name}
                 placeholder={t`Team Wiki`}
@@ -405,49 +398,30 @@ export function CreateBrainDialog({
                 readOnly={busy}
                 className="read-only:cursor-not-allowed read-only:bg-input/50 read-only:opacity-50 dark:read-only:bg-input/80"
                 autoComplete="off"
-                aria-invalid={nameIssue !== null || nameErased || nameTaken}
-                aria-describedby={nameDescribedBy}
+                aria-describedby={captionId}
                 data-testid="create-name"
               />
               {nameIssue !== null ? (
-                <p id={nameErrorId} role="alert" className="text-1sm text-destructive">
-                  {nameIssue}
-                </p>
+                <FieldError match>{nameIssue}</FieldError>
               ) : nameErased ? (
-                <p
-                  id={nameErrorId}
-                  role="alert"
-                  className="text-1sm text-destructive"
-                  data-testid="create-name-error-erased"
-                >
+                <FieldError match data-testid="create-name-error-erased">
                   <Trans>Add at least one letter or number.</Trans>
-                </p>
+                </FieldError>
               ) : nameTaken ? (
-                <p
-                  id={nameErrorId}
-                  role="alert"
-                  className="text-1sm text-destructive"
-                  data-testid="create-name-error-taken"
-                >
+                <FieldError match data-testid="create-name-error-taken">
                   <Trans>
                     A folder named <code className="font-mono break-all">{sanitized}</code> already
                     has files here. Pick a different name.
                   </Trans>
-                </p>
+                </FieldError>
               ) : sanitizeDiverged ? (
-                <p
-                  id={nameErrorId}
-                  role="status"
-                  aria-live="polite"
-                  className="text-1sm text-muted-foreground"
-                  data-testid="create-name-hint-diverged"
-                >
+                <FieldDescription role="status" data-testid="create-name-hint-diverged">
                   <Trans>
                     Will be saved as <code className="font-mono break-all">{sanitized}</code>.
                   </Trans>
-                </p>
+                </FieldDescription>
               ) : null}
-            </div>
+            </Field>
 
             <div className="flex flex-col gap-2">
               <Label>
@@ -590,7 +564,7 @@ function InsideBrainBanner({
           variant="outline"
           size="sm"
           aria-describedby={messageId}
-          className="shrink-0 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid"
+          className="shrink-0"
           onClick={onOpen}
           data-testid="create-banner-nested-open"
         >

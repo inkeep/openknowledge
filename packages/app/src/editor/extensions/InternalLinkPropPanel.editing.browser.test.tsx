@@ -216,7 +216,7 @@ describe('InternalLinkPropPanel', () => {
     );
 
     expect(await screen.findByText("Couldn't load headings.")).toBeDefined();
-    expect(screen.getByRole('textbox', { name: /^Section/ })).toHaveAccessibleDescription(
+    expect(screen.getByRole('combobox', { name: /^Section/ })).toHaveAccessibleDescription(
       "Couldn't load headings.",
     );
   });

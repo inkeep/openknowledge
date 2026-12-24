@@ -6,10 +6,13 @@ import { useEffect, useId, useState } from 'react';
 import { PropertyDisplayRow } from '@/components/PropertyDisplayRow';
 import { PropertyPanel } from '@/components/PropertyPanel';
 import { SkillCostValue } from '@/components/SkillCostValue';
+import { Field, FieldDescription, FieldError } from '@/components/ui/base-field';
 import { Input } from '@/components/ui/input';
+import { PLAIN_FIELD_CLASS } from '@/components/ui/plain-field';
 import { useSkills } from '@/hooks/use-skills';
 import { SKILL_RESERVED_KEYS } from '@/lib/reserved-property-keys';
 import { skillEntryDirs, skillEntryFor } from '@/lib/skill-scope';
+import { cn } from '@/lib/utils';
 
 export function SkillProperties({
   provider,
@@ -56,64 +59,67 @@ export function SkillProperties({
       htmlFor={nameId}
       besidePropertyRows
     >
-      <Input
-        id={nameId}
-        data-testid="skill-name-input"
-        value={nameDraft}
-        onChange={(e) => setNameDraft(e.target.value)}
-        onBlur={commitName}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-        }}
-        aria-invalid={showNameError}
-        aria-describedby={showNameError ? `${nameId}-error` : undefined}
-        className="h-7 rounded-sm border-transparent bg-transparent px-2 font-mono text-sm shadow-none focus-visible:border-transparent focus-visible:bg-muted focus-visible:ring-0 dark:bg-transparent"
-      />
-      {showNameError ? (
-        <p id={`${nameId}-error`} className="px-2 pt-0.5 text-[11px] text-destructive">
-          {nameError ? (
-            nameError
-          ) : (
-            <Trans>
-              Use lowercase letters, digits, and <code className="font-mono">-</code> only.
-            </Trans>
+      <Field invalid={showNameError} className="gap-0.5">
+        <Input
+          id={nameId}
+          data-testid="skill-name-input"
+          value={nameDraft}
+          onChange={(e) => setNameDraft(e.target.value)}
+          onBlur={commitName}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+          className={cn(PLAIN_FIELD_CLASS, 'font-mono')}
+        />
+        <div role="status" className="empty:sr-only">
+          {showNameError && (
+            <FieldError match role="none" className="px-2 text-2xs">
+              {nameError ? (
+                nameError
+              ) : (
+                <Trans>
+                  Use lowercase letters, digits, and <code className="font-mono">-</code> only.
+                </Trans>
+              )}
+            </FieldError>
           )}
-        </p>
-      ) : trimmedName ? (
-        <p className="px-2 pt-0.5 text-[11px] text-muted-foreground">
-          <Trans>Saved to</Trans>{' '}
-          {entry && trimmedName === name ? (
-            skillEntryDirs(entry).map((d, i) => (
-              <span key={d.dir}>
-                {i > 0 ? <span>, </span> : null}
-                <code className="font-mono">{d.dir}</code>
-                {d.symlink ? (
-                  <span className="italic">
-                    {' '}
-                    <Trans>(symlink)</Trans>
-                  </span>
-                ) : null}
+        </div>
+        {showNameError ? null : trimmedName ? (
+          <FieldDescription className="px-2 text-2xs">
+            <Trans>Saved to</Trans>{' '}
+            {entry && trimmedName === name ? (
+              skillEntryDirs(entry).map((d, i) => (
+                <span key={d.dir}>
+                  {i > 0 ? <span>, </span> : null}
+                  <code className="font-mono">{d.dir}</code>
+                  {d.symlink ? (
+                    <span className="italic">
+                      {' '}
+                      <Trans>(symlink)</Trans>
+                    </span>
+                  ) : null}
+                </span>
+              ))
+            ) : entry ? (
+              <code className="font-mono">
+                {`${entry.path
+                  .replace(/\/SKILL\.mdx?$/i, '')
+                  .split('/')
+                  .slice(0, -1)
+                  .join('/')}/${trimmedName}`}
+              </code>
+            ) : (
+              <span>
+                <Trans>the default skills folder (the exact path appears once saved)</Trans>
               </span>
-            ))
-          ) : entry ? (
-            <code className="font-mono">
-              {`${entry.path
-                .replace(/\/SKILL\.mdx?$/i, '')
-                .split('/')
-                .slice(0, -1)
-                .join('/')}/${trimmedName}`}
-            </code>
-          ) : (
-            <span>
-              <Trans>the default skills folder (the exact path appears once saved)</Trans>
-            </span>
-          )}
-        </p>
-      ) : (
-        <p className="px-2 pt-0.5 text-[11px] text-muted-foreground">
-          <Trans>The folder on disk and the id agents use to invoke this skill.</Trans>
-        </p>
-      )}
+            )}
+          </FieldDescription>
+        ) : (
+          <FieldDescription className="px-2 text-2xs">
+            <Trans>The folder on disk and the id agents use to invoke this skill.</Trans>
+          </FieldDescription>
+        )}
+      </Field>
     </PropertyDisplayRow>
   );
 

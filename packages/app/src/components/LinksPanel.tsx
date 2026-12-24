@@ -1,4 +1,3 @@
-// oxlint-disable ok/no-raw-html-interactive-element -- pre-rule backlog — file uses raw <button>/<input>/<textarea> awaiting shadcn migration; tracked at https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-raw-html-interactive-element
 // oxlint-disable ok/no-physical-direction-utility -- pre-rule backlog — physical margin/padding/inset utilities predate the rule; drain by swapping ml/mr → ms/me, pl/pr → ps/pe, left/right → start/end, then deleting this line. See https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-physical-direction-utility
 
 import { parseCloudPageLink } from '@inkeep/openknowledge-core/cloud-desktop-link';
@@ -21,6 +20,7 @@ import { useState } from 'react';
 import { useLinkedFilePath } from '@/components/linked-document-path';
 import { usePageList } from '@/components/PageListContext';
 import { isKnownPageOrTextPath } from '@/components/page-membership';
+import { BareButton } from '@/components/ui/bare-button';
 import { Badge } from '@/components/ui/base-badge';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -117,15 +117,16 @@ function ShowMoreButton({
   if (total <= INITIAL_VISIBLE) return null;
   const hidden = total - INITIAL_VISIBLE;
   return (
-    <button
-      type="button"
+    <Button
+      variant="link-muted"
+      size="xs"
       aria-expanded={expanded}
-      className="mt-2 inline-flex cursor-pointer items-center gap-1 px-3 text-xs text-muted-foreground transition-colors hover:text-foreground"
+      className="mt-1 px-3"
       onClick={onToggle}
     >
-      {expanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+      {expanded ? <ChevronDown /> : <ChevronRight />}
       <span>{expanded ? <Trans>Show fewer</Trans> : <Trans>Show {hidden} more</Trans>}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -168,7 +169,7 @@ function LinkRow({
   );
 
   const overlayClassName =
-    'block w-full truncate text-left font-medium text-foreground no-underline outline-none after:absolute after:inset-0 after:rounded-md focus-visible:outline-hidden focus-visible:after:ring-2 focus-visible:after:ring-ring';
+    'block w-full truncate text-left font-medium text-foreground no-underline outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring';
   const primaryInteractive = href ? (
     <a
       href={href}
@@ -199,19 +200,18 @@ function LinkRow({
       ) : null}
     </a>
   ) : (
-    <button
-      type="button"
+    <BareButton
       aria-label={ariaLabel}
       title={titleHover}
       disabled={disabled}
       onClick={onClick}
       className={cn(
         overlayClassName,
-        'cursor-pointer bg-transparent p-0 disabled:cursor-not-allowed disabled:opacity-60',
+        'focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-60',
       )}
     >
       {title}
-    </button>
+    </BareButton>
   );
 
   const row = (

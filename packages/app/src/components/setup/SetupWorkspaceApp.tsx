@@ -9,7 +9,6 @@ import {
   type ReactNode,
   useEffect,
   useEffectEvent,
-  useId,
   useReducer,
   useRef,
   useState,
@@ -25,14 +24,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
+import { Label } from '@/components/ui/base-label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/base-radio-group';
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldLabel,
-  FieldTitle,
-} from '@/components/ui/field';
 import { Spinner } from '@/components/ui/spinner';
 import { TextLink } from '@/components/ui/text-link';
 import { welcomeHref } from '@/components/welcome/welcome';
@@ -879,7 +872,6 @@ function WorkspaceTypeForm({
   onCreate: () => void;
 }) {
   const { t } = useLingui();
-  const ids = useId();
   const { start } = form;
   return (
     <form
@@ -902,14 +894,12 @@ function WorkspaceTypeForm({
         disabled={isCreating(action)}
       >
         <StartChoice
-          id={`${ids}-personal`}
           value="personal"
           title={t`Personal`}
           description={t`A private workspace for your notes and AI tools.`}
           offer={account.offers === null ? null : account.offers.personal}
         />
         <StartChoice
-          id={`${ids}-team`}
           value="team"
           title={t`Team`}
           description={t`Invite teammates and collaborate in a shared workspace.`}
@@ -964,13 +954,11 @@ function PlansLine({ offer }: { offer: KindOffer }) {
 }
 
 function StartChoice({
-  id,
   value,
   title,
   description,
   offer,
 }: {
-  id: string;
   value: WorkspaceKind;
   title: string;
   description: string;
@@ -978,23 +966,24 @@ function StartChoice({
 }) {
   const shown = deriveStartOffer(offer);
   return (
-    <FieldLabel htmlFor={id}>
-      <Field orientation="horizontal" data-testid={`setup-start-${value}`}>
-        <FieldContent className="gap-1">
-          <FieldTitle>
-            {title}
-            {shown.kind === 'unknown' ? null : <PlanBadge name={shown.badge} kind={value} />}
-          </FieldTitle>
-          <FieldDescription className="text-foreground">{description}</FieldDescription>
-          {shown.kind === 'read-only' ? (
-            <FieldDescription>
-              <Trans>Read-only until an owner subscribes in Billing.</Trans>
-            </FieldDescription>
-          ) : null}
-        </FieldContent>
-        <RadioGroupItem value={value} id={id} />
-      </Field>
-    </FieldLabel>
+    <Label
+      className="w-full items-start rounded-lg border p-2.5 leading-snug has-data-checked:border-primary/30 has-data-checked:bg-primary/5 dark:has-data-checked:border-primary/20 dark:has-data-checked:bg-primary/10"
+      data-testid={`setup-start-${value}`}
+    >
+      <span className="flex flex-1 flex-col gap-1 text-1sm font-normal leading-normal">
+        <span className="flex items-center gap-2 text-sm leading-snug font-medium">
+          {title}
+          {shown.kind === 'unknown' ? null : <PlanBadge name={shown.badge} kind={value} />}
+        </span>
+        <span>{description}</span>
+        {shown.kind === 'read-only' ? (
+          <span className="text-muted-foreground">
+            <Trans>Read-only until an owner subscribes in Billing.</Trans>
+          </span>
+        ) : null}
+      </span>
+      <RadioGroupItem value={value} />
+    </Label>
   );
 }
 

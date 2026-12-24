@@ -135,7 +135,7 @@ function GuardedPreviewFrame({
   return (
     <div
       tabIndex={-1}
-      className="relative size-full outline-none focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-2px]"
+      className="relative size-full outline-none focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-solid focus-visible:outline-offset-[-2px]"
     >
       {engaged ? null : (
         <Button

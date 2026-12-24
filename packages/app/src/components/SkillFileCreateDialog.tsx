@@ -3,7 +3,7 @@ import type { SkillsListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { t } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { skillFileNavigationTarget } from '@/components/navigation-targets';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
-import { Label } from '@/components/ui/base-label';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/base-field';
 import { Input } from '@/components/ui/input';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { skillEntryFileLivePath } from '@/lib/managed-artifact-doc-name';
@@ -51,8 +51,6 @@ export function SkillFileCreateDialog({
 }) {
   const { t } = useLingui();
   const { openTarget } = useDocumentContext();
-  const inputId = useId();
-  const problemId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [path, setPath] = useState('');
   const write = useFileWriteKey();
@@ -161,48 +159,45 @@ export function SkillFileCreateDialog({
             </Trans>
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-1.5">
-          <Label htmlFor={inputId}>
+        <Field invalid={problem !== null}>
+          <FieldLabel>
             <Trans>Path</Trans>
-          </Label>
+          </FieldLabel>
           <Input
-            id={inputId}
             ref={inputRef}
             value={path}
             onChange={(e) => setPath(e.target.value)}
             placeholder="references/notes.md"
-            aria-invalid={problem !== null}
-            aria-describedby={problem !== null ? problemId : undefined}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void submit();
             }}
           />
-          {problem !== null ? (
-            <p id={problemId} className="text-destructive text-xs">
-              {problem}
-            </p>
-          ) : incomplete && trimmed !== '' ? (
-            <p className="text-muted-foreground text-xs">
+          <div role="status" className="empty:sr-only">
+            {problem !== null && (
+              <FieldError match role="none">
+                {problem}
+              </FieldError>
+            )}
+          </div>
+          {problem !== null ? null : incomplete && trimmed !== '' ? (
+            <FieldDescription>
               <Trans>Add a file name (e.g. notes.md)</Trans>
-            </p>
+            </FieldDescription>
           ) : effective !== trimmed ? (
-            <p className="text-muted-foreground text-xs">
+            <FieldDescription>
               <Trans>
                 Will be created as <span className="font-mono text-foreground/80">{effective}</span>
               </Trans>
-            </p>
+            </FieldDescription>
           ) : folderPart ? (
-            <p className="text-muted-foreground text-xs">
+            <FieldDescription>
               <Trans>
                 Creates the <span className="font-mono text-foreground/80">{folderPart}/</span>{' '}
                 folder
               </Trans>
-            </p>
+            </FieldDescription>
           ) : null}
-          <p role="status" className="sr-only">
-            {takenMessage}
-          </p>
-        </div>
+        </Field>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             <Trans>Cancel</Trans>

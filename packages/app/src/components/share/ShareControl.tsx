@@ -94,10 +94,7 @@ function shareButtonAppearance(labelled: boolean) {
   return {
     variant: 'ghost',
     size: labelled ? 'sm' : 'icon-sm',
-    className: cn(
-      'relative data-disabled:pointer-events-auto focus-visible:outline-hidden',
-      labelled && 'px-1.5',
-    ),
+    className: cn('relative data-disabled:pointer-events-auto', labelled && 'px-1.5'),
   } as const;
 }
 

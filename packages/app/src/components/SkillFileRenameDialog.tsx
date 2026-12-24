@@ -3,7 +3,7 @@
 import type { SkillsListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   useManagedArtifactRetarget,
   useSkillFileTabRetarget,
@@ -17,7 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
-import { Label } from '@/components/ui/base-label';
+import { Field, FieldError, FieldLabel } from '@/components/ui/base-field';
 import { Input } from '@/components/ui/input';
 import { isValidBundleFilePath } from '@/lib/skill-bundle-paths';
 import { skillCopyHost } from '@/lib/skill-scope';
@@ -40,8 +40,6 @@ export function SkillFileRenameDialog({
   const { t } = useLingui();
   const retarget = useManagedArtifactRetarget();
   const retargetSkillFiles = useSkillFileTabRetarget();
-  const inputId = useId();
-  const problemId = useId();
   const [path, setPath] = useState('');
   const write = useFileWriteKey();
   const [saving, setSaving] = useState(false);
@@ -121,28 +119,27 @@ export function SkillFileRenameDialog({
             </Trans>
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-1.5">
-          <Label htmlFor={inputId}>
+        <Field invalid={invalid && trimmed !== ''}>
+          <FieldLabel>
             <Trans>Path</Trans>
-          </Label>
+          </FieldLabel>
           <Input
-            id={inputId}
             value={path}
             onChange={(e) => setPath(e.target.value)}
-            aria-invalid={invalid && trimmed !== ''}
-            aria-describedby={invalid && trimmed !== '' ? problemId : undefined}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void submit();
             }}
           />
-          {invalid && trimmed !== '' ? (
-            <p id={problemId} className="text-destructive text-xs">
-              <Trans>
-                Use a relative path inside the skill (no .., no spaces; SKILL.md is managed).
-              </Trans>
-            </p>
-          ) : null}
-        </div>
+          <div role="status" className="empty:sr-only">
+            {invalid && trimmed !== '' && (
+              <FieldError match role="none">
+                <Trans>
+                  Use a relative path inside the skill (no .., no spaces; SKILL.md is managed).
+                </Trans>
+              </FieldError>
+            )}
+          </div>
+        </Field>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             <Trans>Cancel</Trans>

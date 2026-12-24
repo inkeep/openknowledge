@@ -26,7 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
-import { Field, FieldControl, FieldLabel } from '@/components/ui/base-field';
+import { Field, FieldLabel } from '@/components/ui/base-field';
 import {
   Select,
   SelectContent,
@@ -34,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/base-select';
+import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { InviteSeatNotice } from '@/components/workspace-plan/SeatBillingInfo';
 import { canShareBrain, sharesEveryBrain } from '@/lib/data/brain-sharing';
@@ -362,7 +363,7 @@ export function WorkspaceInviteForm({
               </span>
             ) : null}
           </span>
-          <FieldControl
+          <Input
             ref={field}
             data-bug-report-draft=""
             type="email"

@@ -17,7 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
-import { Field, FieldControl, FieldError, FieldLabel } from '@/components/ui/base-field';
+import { Field, FieldError, FieldLabel } from '@/components/ui/base-field';
 import {
   Select,
   SelectContent,
@@ -25,6 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/base-select';
+import { Input } from '@/components/ui/input';
 import { TableBody, TableCell, TableRow } from '@/components/ui/table';
 import {
   BrainActionError,
@@ -275,7 +276,7 @@ export function BrainGuestInvites({
             <FieldLabel className="sr-only">
               <Trans>Email address</Trans>
             </FieldLabel>
-            <FieldControl
+            <Input
               {...register('email', {
                 validate: (email) => isInvitableEmail(email.trim()),
                 onChange: () => send.reset(),

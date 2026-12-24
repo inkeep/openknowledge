@@ -260,6 +260,28 @@ describe('CodeBlockView comment control', () => {
   });
 });
 
+test('Delete code block takes the block out of the page and leaves the text around it', async () => {
+  mountCodeBlock();
+  const remove = await screen.findByRole('button', { name: 'Delete code block' });
+
+  await pointAtCodeBlock();
+  await userEvent.click(remove);
+
+  await expect.poll(() => screen.queryByRole('code')).toBeNull();
+  expect(screen.getByText('Setup notes')).toBeVisible();
+});
+
+test('an HTML block changes between its preview and its source from the block’s toolbar', async () => {
+  mountHtmlPreview(true);
+  await screen.findByTitle('HTML preview');
+
+  await userEvent.click(screen.getByRole('button', { name: 'Hide HTML preview' }));
+  await expect.poll(() => screen.queryByTitle('HTML preview')).toBeNull();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Show HTML preview' }));
+  expect(await screen.findByTitle('HTML preview')).toBeVisible();
+});
+
 describe('CodeBlockView HTML preview resizing', () => {
   test('a person who can edit the page gets resize handles on the preview', async () => {
     mountHtmlPreview(true);

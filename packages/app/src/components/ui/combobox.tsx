@@ -5,8 +5,12 @@ import { CheckIcon, ChevronDown, Search, XIcon } from 'lucide-react';
 import * as React from 'react';
 import { Button } from '@/components/ui/base-button';
 import { selectTriggerVariants } from '@/components/ui/base-select';
-import { Input } from '@/components/ui/input';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
+import { InputElement } from '@/components/ui/input';
+import {
+  INPUT_GROUP_INPUT_CLASSES,
+  InputGroup,
+  InputGroupAddon,
+} from '@/components/ui/input-group';
 import { useParkedOverlayContainer } from '@/lib/activity-park';
 import { cn } from '@/lib/utils';
 import { LIST_ITEM_HIGHLIGHT_CLASSES } from './list-item-states';
@@ -46,6 +50,9 @@ function ComboboxContent({
   align = 'start',
   alignOffset = 0,
   anchor,
+  collisionBoundary,
+  collisionPadding,
+  sticky,
   container,
   positionerClassName,
   ...props
@@ -53,7 +60,14 @@ function ComboboxContent({
   Pick<ComboboxPrimitive.Portal.Props, 'container'> &
   Pick<
     ComboboxPrimitive.Positioner.Props,
-    'side' | 'align' | 'sideOffset' | 'alignOffset' | 'anchor'
+    | 'side'
+    | 'align'
+    | 'sideOffset'
+    | 'alignOffset'
+    | 'anchor'
+    | 'collisionBoundary'
+    | 'collisionPadding'
+    | 'sticky'
   > & { positionerClassName?: string }) {
   const parkedOverlayContainer = useParkedOverlayContainer();
   return (
@@ -64,6 +78,9 @@ function ComboboxContent({
         align={align}
         alignOffset={alignOffset}
         anchor={anchor}
+        collisionBoundary={collisionBoundary}
+        collisionPadding={collisionPadding}
+        sticky={sticky}
         className={cn('isolate z-50', positionerClassName)}
       >
         <ComboboxPrimitive.Popup
@@ -242,7 +259,7 @@ function ComboboxInput({ className, ...props }: ComboboxStyleProps<ComboboxPrimi
   return (
     <ComboboxPrimitive.Input
       data-slot="combobox-input"
-      render={<Input className={cn('h-9 min-h-9 px-3', className)} />}
+      render={<InputElement className={cn('h-9 min-h-9 px-3', className)} />}
       {...props}
     />
   );
@@ -251,7 +268,11 @@ function ComboboxInput({ className, ...props }: ComboboxStyleProps<ComboboxPrimi
 function ComboboxPopupSearch(props: ComboboxStyleProps<ComboboxPrimitive.Input.Props>) {
   return (
     <InputGroup variant="popup-search">
-      <ComboboxPrimitive.Input render={<InputGroupInput />} {...props} />
+      <ComboboxPrimitive.Input
+        data-slot="input-group-control"
+        render={<InputElement className={INPUT_GROUP_INPUT_CLASSES} />}
+        {...props}
+      />
       <InputGroupAddon>
         <Search aria-hidden="true" className="size-4" />
       </InputGroupAddon>

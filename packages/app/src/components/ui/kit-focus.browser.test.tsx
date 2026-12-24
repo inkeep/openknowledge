@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { describe, expect, onTestFinished, type TestContext, test } from 'vitest';
 import { cdp, userEvent } from 'vitest/browser';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { BareButton } from './bare-button';
 import {
   Attachment,
   AttachmentContent,
@@ -56,6 +57,7 @@ import {
 } from './base-tabs';
 import { Toggle } from './base-toggle';
 import { ToggleGroup, ToggleGroupItem } from './base-toggle-group';
+import { ChromeButton } from './chrome-button';
 import {
   Combobox,
   ComboboxChips,
@@ -72,7 +74,6 @@ import {
   recordRestorationFollowUps,
   recordRestorationMismatch,
 } from './kit-focus-diagnostics.test-helper';
-import { TagPillInput } from './tag-pill-input';
 import { Textarea } from './textarea';
 
 function canvasContext() {
@@ -520,6 +521,20 @@ const expandedScenarios: Scenario[] = [
     },
   },
   {
+    name: 'BareButton',
+    prepare: () =>
+      prepare(<BareButton>Bare owner</BareButton>, () =>
+        screen.getByRole('button', { name: 'Bare owner' }),
+      ),
+  },
+  {
+    name: 'ChromeButton',
+    prepare: () =>
+      prepare(<ChromeButton>Chrome owner</ChromeButton>, () =>
+        screen.getByRole('button', { name: 'Chrome owner' }),
+      ),
+  },
+  {
     name: 'Input',
     prepare: () =>
       prepare(<Input aria-label="Input owner" />, () =>
@@ -631,13 +646,6 @@ const scenarios: Scenario[] = [
           </ToggleGroupItem>
         </ToggleGroup>,
         () => screen.getByRole('button', { name: 'Group toggle' }),
-      ),
-  },
-  {
-    name: 'TagPillInput remove',
-    prepare: () =>
-      prepare(<TagPillInput value={['alpha']} onChange={() => {}} />, () =>
-        screen.getByRole('button', { name: 'Remove alpha' }),
       ),
   },
   {

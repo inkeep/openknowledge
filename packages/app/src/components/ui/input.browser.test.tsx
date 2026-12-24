@@ -2,6 +2,7 @@ import { cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { Field, FieldDescription, FieldError, FieldLabel } from './base-field';
 import { Input } from './input';
 import { Textarea } from './textarea';
 
@@ -29,6 +30,26 @@ test.each([
   await userEvent.click(field);
   await userEvent.keyboard('{Enter}');
   expect(keys).toEqual(['Enter']);
+});
+
+test.each([
+  ['Input', Input],
+  ['Textarea', Textarea],
+])('%s in a Field takes its label, hint and error from it', async (_name, Control) => {
+  renderWithI18n(
+    <Field invalid>
+      <FieldLabel>Name</FieldLabel>
+      <Control />
+      <FieldDescription>Shown in the sidebar.</FieldDescription>
+      <FieldError match>Enter a name.</FieldError>
+    </Field>,
+  );
+  const field = page.getByRole('textbox', { name: 'Name' });
+
+  await expect.element(field).toHaveAccessibleDescription('Shown in the sidebar. Enter a name.');
+  await expect.element(field).toBeInvalid();
+  await userEvent.click(page.getByText('Name', { exact: true }));
+  await expect.element(field).toHaveFocus();
 });
 
 test('confirming a word with Enter in an input does not submit its form', async () => {

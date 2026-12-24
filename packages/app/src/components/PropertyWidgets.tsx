@@ -1,5 +1,3 @@
-// oxlint-disable ok/no-raw-html-interactive-element -- pre-rule backlog — file uses raw <button>/<input>/<textarea> awaiting shadcn migration; tracked at https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-raw-html-interactive-element
-
 // oxlint-disable ok/no-physical-direction-utility -- pre-rule backlog — physical margin/padding/inset utilities predate the rule; drain by swapping ml/mr → ms/me, pl/pr → ps/pe, left/right → start/end, then deleting this line. See https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-physical-direction-utility
 
 import type {
@@ -27,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { type ComponentProps, Suspense, useEffect, useRef, useState } from 'react';
+import { BareButton } from '@/components/ui/bare-button';
 import { Button } from '@/components/ui/base-button';
 import { Checkbox } from '@/components/ui/base-checkbox';
 import {
@@ -39,9 +38,10 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { Input } from '@/components/ui/input';
+import { PLAIN_FIELD_CLASS } from '@/components/ui/plain-field';
+import { Textarea } from '@/components/ui/textarea';
 import { dispatchTagClickEvent } from '@/editor/extensions/tag-click-plugin';
 import { dispatchExternalLinkClick } from '@/lib/external-link';
-import { isImeCompositionKey } from '@/lib/ime-composition';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { cn } from '@/lib/utils';
 import { PropertyInlineLinks } from './PropertyInlineLinks';
@@ -164,7 +164,7 @@ export function TextWidget({
   }
 
   return (
-    <textarea
+    <Textarea
       ref={textareaRef}
       data-testid="text-widget"
       data-key={keyName}
@@ -196,7 +196,6 @@ export function TextWidget({
         else if (draft !== value) onCommit(draft);
       }}
       onKeyDown={(e) => {
-        if (isImeCompositionKey(e)) return;
         if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
           e.preventDefault();
           if (onSubmit) {
@@ -212,7 +211,7 @@ export function TextWidget({
           (e.currentTarget as HTMLTextAreaElement).blur();
         }
       }}
-      className="block w-full min-h-7 resize-none field-sizing-content border-transparent bg-transparent px-2 py-1 text-sm leading-tight shadow-none placeholder:text-muted-foreground/60 focus-visible:border-transparent focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-0 rounded-sm dark:bg-transparent dark:focus-visible:bg-muted"
+      className={cn(PLAIN_FIELD_CLASS, 'h-auto min-h-7 resize-none py-1 leading-tight')}
     />
   );
 }
@@ -290,7 +289,7 @@ export function NumberWidget({
           (e.currentTarget as HTMLInputElement).blur();
         }
       }}
-      className="h-7 border-transparent bg-transparent dark:bg-transparent px-2 text-sm shadow-none focus-visible:border-transparent focus-visible:bg-muted focus-visible:ring-0 rounded-sm dark:focus-visible:bg-muted"
+      className={PLAIN_FIELD_CLASS}
     />
   );
 }
@@ -428,7 +427,7 @@ export function DateWidget({
             setOpen(true);
           }
         }}
-        className="h-7 border-transparent bg-transparent dark:bg-transparent pr-7 pl-2 text-sm shadow-none placeholder:text-muted-foreground/60 focus-visible:border-transparent focus-visible:bg-muted focus-visible:ring-0 rounded-sm dark:focus-visible:bg-muted"
+        className={cn(PLAIN_FIELD_CLASS, 'pe-7')}
       />
       {readOnly ? null : (
         <Popover open={open} onOpenChange={setOpen}>
@@ -439,7 +438,7 @@ export function DateWidget({
                 variant="ghost"
                 size="sm"
                 aria-label={t`Open date picker for ${keyName}`}
-                className="absolute right-0 size-6 p-0 text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="absolute end-0 size-6 p-0 text-muted-foreground hover:bg-muted hover:text-foreground"
               />
             }
           >
@@ -591,26 +590,23 @@ export function ListWidget({
             )}
           >
             {renderAsTag ? (
-              <button
-                type="button"
+              <BareButton
                 data-tag={chip}
                 aria-label={t`Open documents tagged #${chip}`}
                 dir="auto"
                 onClick={() => dispatchTagClickEvent(chip)}
-                className="cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 #{chip}
-              </button>
+              </BareButton>
             ) : (
               <PropertyInlineLinks text={chip} />
             )}
             {readOnly ? null : (
-              <button
-                type="button"
+              <BareButton
                 aria-label={t`Remove ${chip}`}
                 onClick={() => removeChip(i)}
                 className={cn(
-                  'inline-flex items-center justify-center rounded-sm p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'inline-flex items-center justify-center p-0.5',
                   renderAsTag && 'text-primary opacity-70 hover:text-primary hover:opacity-100',
                   renderAsInvalidTag &&
                     'text-destructive opacity-70 hover:text-destructive hover:opacity-100',
@@ -620,7 +616,7 @@ export function ListWidget({
                 )}
               >
                 <X className="size-3" aria-hidden="true" />
-              </button>
+              </BareButton>
             )}
           </span>
         );
@@ -636,7 +632,7 @@ export function ListWidget({
         );
       })}
       {readOnly ? null : (
-        <input
+        <Input
           data-testid="list-chip-input"
           data-tag-invalid={draftRejected ? 'true' : undefined}
           type="text"
@@ -654,7 +650,6 @@ export function ListWidget({
             if (draftRejected) setDraftRejected(false);
           }}
           onKeyDown={(e) => {
-            if (isImeCompositionKey(e)) return;
             if (e.key === 'Enter') {
               e.preventDefault();
               addChip(draft);
@@ -674,7 +669,8 @@ export function ListWidget({
             if (!revertingRef.current && draft) addChip(draft);
           }}
           className={cn(
-            'min-w-16 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/60',
+            PLAIN_FIELD_CLASS,
+            'h-auto w-auto min-w-16 flex-1 px-0 py-0 focus-visible:bg-transparent aria-invalid:px-1 dark:focus-visible:bg-transparent',
             draftRejected && 'text-destructive placeholder:text-destructive/60',
           )}
         />
@@ -747,24 +743,20 @@ export function TypeIconButton({
       <Tooltip>
         <TooltipTrigger
           render={
-            <span
-              // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- shadcn's tooltip-on-disabled-button pattern requires a focusable <span> wrapper so keyboard users can reach the tooltip — the inner <button disabled> is removed from tab order. https://ui.shadcn.com/docs/components/radix/tooltip#disabled-button
-              tabIndex={0}
-              className="inline-flex"
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              disabled
+              focusableWhenDisabled
+              data-testid="type-icon-button"
+              data-key={keyName}
+              data-type={type}
+              aria-label={t`${keyName} type: ${typeLabel} (inherited from folder properties; not editable here)`}
+              className="cursor-default data-disabled:pointer-events-auto pointer-coarse:[--btn-size:--spacing(7)]"
             />
           }
         >
-          <button
-            type="button"
-            disabled
-            data-testid="type-icon-button"
-            data-key={keyName}
-            data-type={type}
-            aria-label={t`${keyName} type: ${typeLabel} (inherited from folder properties; not editable here)`}
-            className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground disabled:cursor-default"
-          >
-            <Icon className="size-3.5" />
-          </button>
+          <Icon className="size-3.5" />
         </TooltipTrigger>
         <TooltipContent>
           <Trans>Inherited — set a value here to replace it.</Trans>
@@ -775,11 +767,17 @@ export function TypeIconButton({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        data-testid="type-icon-button"
-        data-key={keyName}
-        data-type={type}
-        aria-label={t`${keyName} type: ${typeLabel}. Click to change.`}
-        className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            data-testid="type-icon-button"
+            data-key={keyName}
+            data-type={type}
+            aria-label={t`${keyName} type: ${typeLabel}. Click to change.`}
+            className="pointer-coarse:[--btn-size:--spacing(7)]"
+          />
+        }
       >
         <Icon className="size-3.5" />
       </DropdownMenuTrigger>

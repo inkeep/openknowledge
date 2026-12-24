@@ -8,6 +8,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { Checkbox } from '@/components/ui/base-checkbox';
+import { Field, FieldLabel } from '@/components/ui/base-field';
 import { Label } from '@/components/ui/base-label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/base-radio-group';
 import { Input } from '@/components/ui/input';
@@ -53,9 +54,6 @@ export function UninstallSurveyScreen({
   const titleId = useId();
   const egressId = useId();
   const legendId = useId();
-  const noteId = useId();
-  const optInId = useId();
-  const emailId = useId();
 
   useEffect(() => {
     if (emailOptIn) emailRef.current?.focus();
@@ -118,38 +116,35 @@ export function UninstallSurveyScreen({
             </RadioGroup>
           </div>
 
-          <div className="mb-6">
-            <Label htmlFor={noteId} className="mb-2 font-medium text-sm">
+          <Field className="mb-6">
+            <FieldLabel>
               <Trans>Anything you'd like to add? (optional)</Trans>
-            </Label>
+            </FieldLabel>
             <Textarea
-              id={noteId}
               rows={3}
               maxLength={UNINSTALL_FEEDBACK_NOTE_MAX_LEN}
               value={note}
               onChange={(event) => setNote(event.target.value)}
             />
-          </div>
+          </Field>
 
           {accountEmail === undefined && (
             <>
-              <div className="mb-2 flex items-center gap-2.5">
+              <Field className="mb-2 flex-row items-center gap-2.5">
                 <Checkbox
-                  id={optInId}
                   checked={emailOptIn}
                   onCheckedChange={(next) => setEmailOptIn(next === true)}
                 />
-                <Label htmlFor={optInId} className="font-medium text-sm">
+                <FieldLabel>
                   <Trans>Let us follow up by email</Trans>
-                </Label>
-              </div>
+                </FieldLabel>
+              </Field>
 
-              <div className="mb-6" hidden={!emailOptIn}>
-                <Label htmlFor={emailId} className="mb-2 font-medium text-sm sr-only">
+              <Field className={emailOptIn ? 'mb-6' : 'hidden'}>
+                <FieldLabel className="sr-only">
                   <Trans>Email address</Trans>
-                </Label>
+                </FieldLabel>
                 <Input
-                  id={emailId}
                   ref={emailRef}
                   type="email"
                   maxLength={UNINSTALL_FEEDBACK_EMAIL_MAX_LEN}
@@ -160,7 +155,7 @@ export function UninstallSurveyScreen({
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                 />
-              </div>
+              </Field>
             </>
           )}
         </div>

@@ -4,7 +4,6 @@ import { userEvent } from 'vitest/browser';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { expectTabReachesEachWithFocusMark } from '@/components/ui/focus-mark.test-helper';
 import { toast } from '@/lib/toast';
-import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { LocalBrainFolderMissing } from './LocalBrainFolderMissing';
 import {
   expectNothingOutsidePage,
@@ -251,17 +250,13 @@ describe('in a narrow window', () => {
 });
 
 describe('the keyboard', () => {
-  test.each([false, true])(
-    'reaches every action in order with a visible focus mark (forced colors: %s)',
-    async (forced) => {
-      if (forced) await emulateForcedColors('light');
-      const { findFolder } = pickerAnswers();
-      await showFolderMissing(inputs({ findFolder }));
-      await expectTabReachesEachWithFocusMark([
-        screen.getByRole('button', { name: 'Find folder' }),
-        screen.getByRole('button', { name: 'Try again' }),
-        screen.getByRole('link', { name: 'Go to Home' }),
-      ]);
-    },
-  );
+  test('reaches every action in order with a visible focus mark', async () => {
+    const { findFolder } = pickerAnswers();
+    await showFolderMissing(inputs({ findFolder }));
+    await expectTabReachesEachWithFocusMark([
+      screen.getByRole('button', { name: 'Find folder' }),
+      screen.getByRole('button', { name: 'Try again' }),
+      screen.getByRole('link', { name: 'Go to Home' }),
+    ]);
+  });
 });

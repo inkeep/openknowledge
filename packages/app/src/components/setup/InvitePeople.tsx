@@ -1,15 +1,24 @@
 import type { PublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { type RefObject, useEffect, useId, useReducer, useRef } from 'react';
+import { AlertCircle } from 'lucide-react';
+import { type RefObject, useEffect, useReducer, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { handleChipsInputKey, handleChipsInputPaste } from '@/components/chips-input-keys';
 import { InvitationLinkCopyButton } from '@/components/copy/InvitationLinkCopyButton';
 import { showFailureToast } from '@/components/failure-toast';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Label } from '@/components/ui/base-label';
-import { FieldError } from '@/components/ui/field';
-import { TagPillInput } from '@/components/ui/tag-pill-input';
-import { EMAIL_LIST_PARSING } from '@/lib/email-list';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/base-field';
+import {
+  Combobox,
+  ComboboxChip,
+  ComboboxChips,
+  ComboboxChipsInput,
+  ComboboxValue,
+} from '@/components/ui/combobox';
+import { separateEmailDraft, splitEmailList } from '@/lib/email-list';
 import { isolatePath } from '@/lib/path-utils';
 import { absoluteTime } from '@/lib/time-display';
+import { cn } from '@/lib/utils';
 import { emailDomain } from '@/lib/validate-email';
 import { checkInviteEntry, type InviteEntryProblem } from './invite-entries';
 import {
@@ -183,8 +192,8 @@ export function InvitePeopleFields({
 }) {
   const { t } = useLingui();
   const outcomeMessage = useOutcomeMessage(invite.ownDomain);
-  const ids = useId();
-  const { problems, results, done, offline } = invite;
+  const { entries, setEntries, problems, results, done, offline } = invite;
+  const [draft, setDraft] = useState('');
 
   const problemMessage = (entry: string, problem: InviteEntryProblem): string => {
     switch (problem) {
@@ -195,7 +204,30 @@ export function InvitePeopleFields({
     }
   };
 
-  const errorId = `${ids}-error`;
+  const add = (typed: readonly string[], listed = entries) => {
+    const next = [...listed];
+    for (const entry of typed) {
+      if (!next.some((one) => one.toLowerCase() === entry.toLowerCase())) next.push(entry);
+    }
+    setEntries(next);
+  };
+  const commit = (text: string) => {
+    if (text.trim() !== '') add(splitEmailList(text));
+    setDraft('');
+    return true;
+  };
+  const edit = (entry: string) => {
+    if (invite.sending) return;
+    flushSync(() => {
+      add(
+        splitEmailList(draft),
+        entries.filter((one) => one !== entry),
+      );
+      setDraft(entry);
+    });
+    fieldRef.current?.select();
+  };
+
   const hasProblems = problems === 'empty' || problems.length > 0;
 
   return (
@@ -230,38 +262,88 @@ export function InvitePeopleFields({
         ) : null}
       </div>
       {done ? null : (
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={`${ids}-emails`}>
+        <Field invalid={hasProblems}>
+          <FieldLabel>
             <Trans>Invitations</Trans>
-          </Label>
-          <TagPillInput
-            ref={fieldRef}
-            id={`${ids}-emails`}
-            grammar="free-text"
-            value={[...invite.entries]}
-            onChange={(next) => invite.setEntries(next)}
-            listParsing={EMAIL_LIST_PARSING}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoComplete="off"
-            entryProblems={
-              new Map(
-                invite.entries.flatMap((entry) => {
-                  const problem = invite.entryProblem(entry);
-                  return problem === null ? [] : [[entry, problemMessage(entry, problem)] as const];
-                }),
-              )
-            }
-            placeholder={t`email@company.com, email2@company.com`}
-            aria-invalid={hasProblems || undefined}
-            aria-describedby={hasProblems ? `${ids}-hint ${errorId}` : `${ids}-hint`}
+          </FieldLabel>
+          <Combobox
+            multiple
+            open={false}
+            value={[...entries]}
+            onValueChange={(next: string[]) => setEntries(next)}
+            inputValue={draft}
+            onInputValueChange={(next) => {
+              const typed = separateEmailDraft(next);
+              if (typed.complete.length > 0) add(typed.complete);
+              setDraft(typed.draft);
+            }}
             disabled={invite.sending}
-          />
-          <p id={`${ids}-hint`} className="text-muted-foreground text-xs">
+          >
+            <ComboboxChips>
+              <ComboboxValue>
+                {entries.map((chip) => {
+                  const problem = invite.entryProblem(chip);
+                  return (
+                    <ComboboxChip
+                      key={chip}
+                      removeLabel={t`Remove ${chip}`}
+                      title={
+                        problem === null
+                          ? t`Double-click or press Enter to edit`
+                          : problemMessage(chip, problem)
+                      }
+                      className={cn(
+                        'max-w-full min-w-0',
+                        problem !== null &&
+                          'bg-destructive/10 text-destructive dark:bg-destructive/20',
+                      )}
+                      onDoubleClick={() => edit(chip)}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Enter' || event.target !== event.currentTarget) return;
+                        event.preventDefault();
+                        event.preventBaseUIHandler();
+                        edit(chip);
+                      }}
+                    >
+                      {problem === null ? null : (
+                        <AlertCircle className="size-3 shrink-0" aria-hidden="true" />
+                      )}
+                      <span className="truncate">{chip}</span>
+                      {problem === null ? null : (
+                        <span className="sr-only">{problemMessage(chip, problem)}</span>
+                      )}
+                    </ComboboxChip>
+                  );
+                })}
+              </ComboboxValue>
+              <ComboboxChipsInput
+                ref={fieldRef}
+                role="textbox"
+                aria-autocomplete="none"
+                aria-expanded={undefined}
+                aria-haspopup="false"
+                autoCapitalize="off"
+                placeholder={
+                  entries.length === 0 ? t`email@company.com, email2@company.com` : undefined
+                }
+                className="bg-transparent"
+                onBlur={() => commit(draft)}
+                onKeyDown={(event) => {
+                  const { form } = event.currentTarget;
+                  handleChipsInputKey(event, draft, undefined, () => {
+                    if (draft.trim() === '') form?.requestSubmit();
+                    else commit(draft);
+                  });
+                }}
+                onPaste={(event) => handleChipsInputPaste(event, draft, commit)}
+              />
+            </ComboboxChips>
+          </Combobox>
+          <FieldDescription>
             <Trans>Press Enter or type a comma after each address, or paste a list.</Trans>
-          </p>
+          </FieldDescription>
           {hasProblems ? (
-            <FieldError id={errorId} data-testid="setup-invite-problems">
+            <FieldError match data-testid="setup-invite-problems">
               {problems === 'empty' ? (
                 <span>
                   <Trans>Enter at least one email address, or skip for now.</Trans>
@@ -275,7 +357,7 @@ export function InvitePeopleFields({
               )}
             </FieldError>
           ) : null}
-        </div>
+        </Field>
       )}
       {offline ? (
         <Alert variant="destructive" data-testid="setup-invite-offline">

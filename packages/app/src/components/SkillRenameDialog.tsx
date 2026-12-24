@@ -1,6 +1,6 @@
 import { SKILL_NAME_REGEX, type SkillsListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { Trans } from '@lingui/react/macro';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRenameSkill } from '@/components/ManagedArtifactProperties';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -11,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
-import { Label } from '@/components/ui/base-label';
+import { Field, FieldError, FieldLabel } from '@/components/ui/base-field';
 import { Input } from '@/components/ui/input';
 import { skillCopyHost } from '@/lib/skill-scope';
 
@@ -25,7 +25,6 @@ interface Props {
 export function SkillRenameDialog({ skill, existingNames, onOpenChange, onRenamed }: Props) {
   const renameSkill = useRenameSkill();
   const open = skill !== null;
-  const inputId = useId();
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -69,12 +68,11 @@ export function SkillRenameDialog({ skill, existingNames, onOpenChange, onRename
             <Trans>Renames the folder on disk and the id agents use to invoke it.</Trans>
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-1.5">
-          <Label htmlFor={inputId}>
+        <Field invalid={invalid || collides}>
+          <FieldLabel>
             <Trans>Name</Trans>
-          </Label>
+          </FieldLabel>
           <Input
-            id={inputId}
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
@@ -84,32 +82,30 @@ export function SkillRenameDialog({ skill, existingNames, onOpenChange, onRename
             autoCapitalize="off"
             autoCorrect="off"
             maxLength={64}
-            aria-invalid={invalid || collides}
-            aria-describedby={
-              (invalid && trimmed !== '') || collides ? `${inputId}-error` : undefined
-            }
             className="font-mono"
           />
-          {invalid && trimmed !== '' ? (
-            <p id={`${inputId}-error`} className="text-xs text-destructive">
-              {hasSpace ? (
-                <Trans>
-                  No spaces — use <code className="font-mono">-</code> instead.
-                </Trans>
-              ) : tooLong ? (
-                <Trans>Keep the name to 64 characters or fewer.</Trans>
-              ) : (
-                <Trans>
-                  Use lowercase letters, digits, and <code className="font-mono">-</code> only.
-                </Trans>
-              )}
-            </p>
-          ) : collides ? (
-            <p id={`${inputId}-error`} className="text-xs text-destructive">
-              <Trans>A skill with that name already exists.</Trans>
-            </p>
-          ) : null}
-        </div>
+          <div role="status" className="empty:sr-only">
+            {invalid && trimmed !== '' ? (
+              <FieldError match role="none">
+                {hasSpace ? (
+                  <Trans>
+                    No spaces — use <code className="font-mono">-</code> instead.
+                  </Trans>
+                ) : tooLong ? (
+                  <Trans>Keep the name to 64 characters or fewer.</Trans>
+                ) : (
+                  <Trans>
+                    Use lowercase letters, digits, and <code className="font-mono">-</code> only.
+                  </Trans>
+                )}
+              </FieldError>
+            ) : collides ? (
+              <FieldError match role="none">
+                <Trans>A skill with that name already exists.</Trans>
+              </FieldError>
+            ) : null}
+          </div>
+        </Field>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             <Trans>Cancel</Trans>

@@ -86,6 +86,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
+import { Field, FieldError } from '@/components/ui/base-field';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
 import { Switch } from '@/components/ui/base-switch';
 import { Input } from '@/components/ui/input';
@@ -384,8 +385,6 @@ function ReportBugDialog({
     };
   }, []);
   const noteId = useId();
-  const emailId = useId();
-  const emailErrorId = useId();
   const recordingHintId = useId();
   const recordingTakeId = useId();
   const cloudDiagnosticsStatusId = useId();
@@ -667,11 +666,13 @@ function ReportBugDialog({
         />
       )}
       {id === 'contactEmail' && consent.contactEmail && (
-        <div className="flex flex-col gap-1.5 pt-1">
+        <Field invalid={emailError !== null} className="pt-1">
           <Input
-            id={emailId}
             aria-label={t`Email for followups`}
-            type="email"
+            inputMode="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
             value={email}
             onChange={(e) => {
               setEmail(e.target.value);
@@ -679,15 +680,9 @@ function ReportBugDialog({
             }}
             placeholder={t`you@company.com`}
             disabled={busy}
-            aria-invalid={emailError !== null}
-            aria-describedby={emailError !== null ? emailErrorId : undefined}
           />
-          {emailError !== null && (
-            <p id={emailErrorId} className="text-destructive text-sm">
-              {emailError}
-            </p>
-          )}
-        </div>
+          {emailError !== null && <FieldError match>{emailError}</FieldError>}
+        </Field>
       )}
     </OptionalItem>
   ));

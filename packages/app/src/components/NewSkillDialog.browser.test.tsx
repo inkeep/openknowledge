@@ -42,6 +42,7 @@ describe('NewSkillDialog (PRD-7602)', () => {
     await name.fill('Bad Name');
     await create.click();
     await expect.element(alert).toMatchTextContent(/lowercase/i);
+    await expect.element(name).toBeInvalid();
     expect(onCreate).not.toHaveBeenCalled();
 
     await name.fill('taken');

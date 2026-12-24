@@ -3,6 +3,7 @@ import { isMacOS } from '@tiptap/core';
 import { Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -149,13 +150,27 @@ describe('LinkEditPopover', () => {
     });
   });
 
-  test('empty inactive input is a no-op and still dismisses', async () => {
+  test('links the page picked from the list, which offers folders too', async () => {
+    const editor = makeEditor({ active: false, selectionEmpty: false });
+    renderPopover(editor);
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Insert link' }));
+    await userEvent.fill(linkInput(), 'guides');
+    expect(await screen.findByRole('option', { name: /Folder$/ })).toBeVisible();
+    await userEvent.click(screen.getByRole('option', { name: /install.*Page$/ }));
+    await userEvent.keyboard('{Enter}');
+
+    expect(editor.getAttributes('link').href).toMatch(/guides\/install/);
+  });
+
+  test('Enter in an empty field changes nothing and gives the page the keyboard back', async () => {
     const editor = makeEditor({ active: false });
     const before = editor.getJSON();
     renderPopover(editor);
     fireEvent.mouseDown(screen.getByRole('button', { name: 'Insert link' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Apply link' }));
+    await userEvent.click(linkInput());
+    await userEvent.keyboard('{Enter}');
 
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
     expect(editor.isActive('link')).toBe(false);
     expect(editor.getJSON()).toEqual(before);
     expect(editor.state.storedMarks).toBeNull();

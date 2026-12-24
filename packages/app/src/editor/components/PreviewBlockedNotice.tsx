@@ -1,5 +1,6 @@
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { ShieldAlert, X } from 'lucide-react';
+import { Button } from '@/components/ui/base-button';
 import type { PreviewBlockedRequest } from '../extensions/preview-iframe-header';
 
 export interface PreviewBlockedNoticeProps {
@@ -56,14 +57,15 @@ export function PreviewBlockedNotice({ blocked, truncated, onDismiss }: PreviewB
           </p>
         ) : null}
       </div>
-      <button
-        type="button"
-        className="-mr-1 -mt-0.5 shrink-0 rounded p-1.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className="-me-1 -mt-1"
         aria-label={t`Dismiss notice`}
         onClick={onDismiss}
       >
-        <X className="size-3.5" aria-hidden="true" />
-      </button>
+        <X aria-hidden="true" />
+      </Button>
     </div>
   );
 }

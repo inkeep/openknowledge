@@ -1,13 +1,7 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { type RefObject, useId } from 'react';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/base-field';
 import { Switch } from '@/components/ui/base-switch';
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { configuredClients } from '@/lib/data/clients/installed-clients';
 import { CreateWorkspaceActions, mayCreate } from './CreateWorkspaceActions';
@@ -96,7 +90,7 @@ function TeamFields({
   nameInput: RefObject<HTMLInputElement | null>;
 }) {
   const { t } = useLingui();
-  const ids = useId();
+  const urlId = useId();
   const { teamName, companyAccess, nameProblem } = form;
   const nameMessage = (problem: CreateNameProblem): string => {
     switch (problem) {
@@ -108,29 +102,25 @@ function TeamFields({
         return t`This team name could not be used. Enter a name of 1 to ${TEAM_NAME_MAX_LENGTH} characters.`;
     }
   };
-  const nameErrorId = `${ids}-name-error`;
-  const urlId = `${ids}-url`;
   const host = new URL(configuredClients().cloudServer).host;
   return (
     <div className="flex flex-col gap-4" data-testid="setup-team-fields">
-      <Field data-invalid={nameProblem !== null}>
-        <FieldLabel htmlFor={`${ids}-name`}>
+      <Field invalid={nameProblem !== null}>
+        <FieldLabel>
           <Trans>Team name</Trans>
         </FieldLabel>
         <Input
           ref={nameInput}
-          id={`${ids}-name`}
           value={teamName}
           onChange={(event) => dispatch({ kind: 'name-edited', teamName: event.target.value })}
           required
           readOnly={creating}
-          aria-invalid={nameProblem !== null}
-          aria-describedby={nameProblem !== null ? `${nameErrorId} ${urlId}` : urlId}
+          aria-describedby={urlId}
           className="bg-card dark:bg-card"
           data-testid="setup-team-name"
         />
         {nameProblem !== null ? (
-          <FieldError id={nameErrorId} data-testid="setup-team-name-error">
+          <FieldError match data-testid="setup-team-name-error">
             {nameMessage(nameProblem)}
           </FieldError>
         ) : null}
@@ -148,7 +138,6 @@ function TeamFields({
       </div>
       {companyAccess.kind === 'offered' ? (
         <CompanyAccessChoice
-          id={`${ids}-company-access`}
           domain={companyAccess.domain}
           addsSeats={teamSeatsBilled(account.offers)}
           checked={companyAccess.on}
@@ -161,14 +150,12 @@ function TeamFields({
 }
 
 function CompanyAccessChoice({
-  id,
   domain,
   addsSeats,
   checked,
   disabled,
   onCheckedChange,
 }: {
-  id: string;
   domain: string;
   addsSeats: boolean;
   checked: boolean;
@@ -177,19 +164,18 @@ function CompanyAccessChoice({
 }) {
   return (
     <Field
-      orientation="horizontal"
-      className="rounded-lg border bg-background px-4 py-3"
+      className="flex-row items-start gap-2 rounded-lg border bg-background px-4 py-3"
       data-testid="setup-company-access"
     >
-      <FieldContent>
-        <FieldLabel htmlFor={id}>
+      <div className="flex flex-1 flex-col gap-0.5">
+        <FieldLabel>
           <span>
             <Trans>
               Let anyone at <span dir="ltr">{domain}</span> join
             </Trans>
           </span>
         </FieldLabel>
-        <FieldDescription id={`${id}-description`}>
+        <FieldDescription>
           <Trans>
             Anyone with a Google Workspace account at <span dir="ltr">{domain}</span> can join as a
             member, without an invitation.
@@ -205,10 +191,8 @@ function CompanyAccessChoice({
             <Trans>You can remove this later in Settings › Members.</Trans>
           </span>
         </FieldDescription>
-      </FieldContent>
+      </div>
       <Switch
-        id={id}
-        aria-describedby={`${id}-description`}
         checked={checked}
         disabled={disabled}
         onCheckedChange={onCheckedChange}

@@ -1,353 +1,164 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { type ComponentProps, useState } from 'react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { act, cleanup } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/base-dialog';
+import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { type LinkPathSuggestion, LinkPathSuggestionInput } from './link-path-suggestions';
 
 afterEach(cleanup);
 
-function LinkDialog({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
-  const [value, setValue] = useState('/');
-  return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogTitle>Edit markdown link</DialogTitle>
-        <LinkPathSuggestionInput
-          aria-label="Link target"
-          value={value}
-          pages={new Set(Array.from({ length: 12 }, (_, index) => `docs/${index}`))}
-          folderPaths={new Set()}
-          loading={false}
-          onValueChange={setValue}
-          onSuggestionSelect={(suggestion) => setValue(suggestion.path)}
-        />
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-describe('LinkPathSuggestionInput inside a modal dialog', () => {
-  test('a suggestion clicked in the portaled list fills the field and the dialog stays open', async () => {
-    const onOpenChange = vi.fn();
-    renderWithI18n(<LinkDialog onOpenChange={onOpenChange} />);
-    const dialog = await screen.findByRole('dialog', { name: 'Edit markdown link' });
-    const field = within(dialog).getByRole('combobox', { name: 'Link target' });
-    await userEvent.click(field);
-    const listbox = await screen.findByRole('listbox', { name: 'Path suggestions' });
-    expect(dialog.contains(listbox)).toBe(false);
-
-    await userEvent.click(within(listbox).getByRole('option', { name: '/docs/5 Page' }));
-
-    await vi.waitFor(() => expect(field).toHaveValue('docs/5'));
-    expect(onOpenChange).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog', { name: 'Edit markdown link' })).toBeVisible();
-  });
-});
-
 const pages = new Set(['docs/install', 'guides/bun', 'guides/intro']);
 const folderPaths = new Set(['docs', 'guides']);
 
-function Harness({
-  initialValue,
-  loading = false,
-  harnessPages = pages,
-  harnessFolderPaths = folderPaths,
+function LinkTarget({
+  holds,
+  loading,
+  openOnFocus,
   onSelect,
-  onKeyDown,
+  onEnter,
 }: {
-  initialValue: string;
-  loading?: boolean;
-  harnessPages?: Set<string>;
-  harnessFolderPaths?: Set<string>;
-  onSelect?: (suggestion: LinkPathSuggestion) => void;
-  onKeyDown?: ComponentProps<typeof LinkPathSuggestionInput>['onKeyDown'];
+  holds: string;
+  loading: boolean;
+  openOnFocus: boolean;
+  onSelect: (suggestion: LinkPathSuggestion) => void;
+  onEnter: (value: string) => void;
 }) {
-  const [value, setValue] = useState(initialValue);
+  const [value, setValue] = useState(holds);
   return (
     <LinkPathSuggestionInput
       aria-label="Link target"
+      openOnFocus={openOnFocus}
       value={value}
-      pages={harnessPages}
-      folderPaths={harnessFolderPaths}
+      pages={loading ? new Set() : pages}
+      folderPaths={loading ? new Set() : folderPaths}
       loading={loading}
       onValueChange={setValue}
-      onKeyDown={onKeyDown}
-      onSuggestionSelect={(suggestion) => {
-        onSelect?.(suggestion);
-        setValue(suggestion.path);
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') onEnter(value);
       }}
+      onSuggestionSelect={onSelect}
     />
   );
 }
 
-function focusLinkTarget() {
-  const input = screen.getByRole<HTMLInputElement>('combobox', { name: 'Link target' });
-  act(() => input.focus());
-  expect(input).toHaveFocus();
-  return input;
+function renderLinkTarget({ holds = '', loading = false, openOnFocus = false } = {}) {
+  const onSelect = vi.fn();
+  const onEnter = vi.fn();
+  renderWithI18n(
+    <>
+      <LinkTarget
+        holds={holds}
+        loading={loading}
+        openOnFocus={openOnFocus}
+        onSelect={onSelect}
+        onEnter={onEnter}
+      />
+      <button type="button">Next stop</button>
+    </>,
+  );
+  return { field: page.getByRole('combobox', { name: 'Link target' }), onSelect, onEnter };
 }
 
-describe('LinkPathSuggestionInput', () => {
-  withAppStylesheet();
+const offered = () =>
+  [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
 
-  test('opens project path suggestions when empty input has focus', () => {
-    renderWithI18n(<Harness initialValue="" />);
-
-    focusLinkTarget();
-
-    expect(screen.getByRole('listbox', { name: 'Path suggestions' })).toBeDefined();
-    expect(screen.getByRole('option', { name: '/docs/install Page' })).toBeDefined();
-    expect(screen.getByTitle('/docs/install')).toBeDefined();
-  });
-
-  test('opens project path suggestions when slash input has focus', () => {
-    renderWithI18n(<Harness initialValue="/guides" />);
-
-    focusLinkTarget();
-
-    const listbox = screen.getByRole('listbox', { name: 'Path suggestions' });
-    expect(listbox.parentElement).toBe(document.body);
-    expect(screen.getByRole('option', { name: '/guides Folder' })).toBeDefined();
-    expect(screen.getByRole('option', { name: '/guides/bun Page' })).toBeDefined();
-    expect(screen.getByRole('option', { name: '/guides/intro Page' })).toBeDefined();
-  });
-
-  test('opens suggestions for a bare name and lists the matching page', () => {
-    renderWithI18n(<Harness initialValue="install" />);
-
-    focusLinkTarget();
-
-    expect(screen.getByRole('listbox', { name: 'Path suggestions' })).toBeDefined();
-    expect(screen.getByRole('option', { name: '/docs/install Page' })).toBeDefined();
-  });
-
-  test('does not open the panel while typing an external URL', () => {
-    renderWithI18n(<Harness initialValue="https://example.com" />);
-
-    focusLinkTarget();
-
-    expect(screen.queryByRole('listbox', { name: 'Path suggestions' })).toBeNull();
-  });
-
-  test('does not open the panel for a protocol-relative or scheme URL', () => {
-    renderWithI18n(<Harness initialValue="//example.com" />);
-
-    focusLinkTarget();
-
-    expect(screen.queryByRole('listbox', { name: 'Path suggestions' })).toBeNull();
-  });
-
-  test('does not open the panel for a bare in-doc anchor', () => {
-    renderWithI18n(<Harness initialValue="#section" />);
-
-    focusLinkTarget();
-
-    expect(screen.queryByRole('listbox', { name: 'Path suggestions' })).toBeNull();
-  });
-
-  test('stays silent for a bare name with no match — no empty-state flash', () => {
-    renderWithI18n(<Harness initialValue="zzz-no-such-page" />);
-
-    focusLinkTarget();
-
-    expect(screen.queryByRole('listbox', { name: 'Path suggestions' })).toBeNull();
-    expect(screen.queryByRole('status')).toBeNull();
-  });
-
-  test('shows an empty state for slash input with no matching paths', () => {
-    renderWithI18n(
-      <Harness initialValue="/" harnessPages={new Set()} harnessFolderPaths={new Set()} />,
-    );
-
-    focusLinkTarget();
-
-    expect(screen.getByRole('listbox', { name: 'Path suggestions' })).toBeDefined();
-    expect(screen.getByRole('status').textContent).toBe('No matching paths');
-  });
-
-  test('shows loading state for slash input while paths load', () => {
-    renderWithI18n(
-      <Harness initialValue="/" loading harnessPages={new Set()} harnessFolderPaths={new Set()} />,
-    );
-
-    focusLinkTarget();
-
-    expect(screen.getByRole('listbox', { name: 'Path suggestions' })).toBeDefined();
-    expect(screen.getByRole('status').textContent).toBe('Loading paths…');
-  });
-
-  test('selects the highlighted suggestion before the caller handles Enter', async () => {
-    const selected: LinkPathSuggestion[] = [];
-    const parentKeyDown = vi.fn();
-    renderWithI18n(
-      <Harness
-        initialValue="/bun"
-        onKeyDown={parentKeyDown}
-        onSelect={(suggestion) => selected.push(suggestion)}
-      />,
-    );
-
-    const input = focusLinkTarget();
-    await userEvent.keyboard('{Enter}');
-
-    expect(selected).toEqual([{ kind: 'page', path: 'guides/bun' }]);
-    expect(input.value).toBe('guides/bun');
-    expect(parentKeyDown).not.toHaveBeenCalled();
-  });
-
-  test('selects clicked suggestions from the portaled listbox', async () => {
-    const selected: LinkPathSuggestion[] = [];
-    renderWithI18n(
-      <Harness initialValue="/docs" onSelect={(suggestion) => selected.push(suggestion)} />,
-    );
-
-    focusLinkTarget();
-    await page.getByRole('option', { name: '/docs/install Page' }).click();
-
-    expect(selected).toEqual([{ kind: 'page', path: 'docs/install' }]);
-  });
-
-  test('keeps scroll gestures inside the portaled listbox', () => {
-    let wheelEvents = 0;
-    let touchMoveEvents = 0;
-    renderWithI18n(
-      <div
-        onWheel={() => {
-          wheelEvents += 1;
-        }}
-        onTouchMove={() => {
-          touchMoveEvents += 1;
-        }}
-      >
-        <Harness initialValue="/" />
-      </div>,
-    );
-
-    const input = focusLinkTarget();
-    fireEvent.wheel(input);
-    fireEvent.touchMove(input);
-    expect(wheelEvents).toBe(1);
-    expect(touchMoveEvents).toBe(1);
-
-    const listbox = screen.getByRole('listbox', { name: 'Path suggestions' });
-    fireEvent.wheel(listbox);
-    fireEvent.touchMove(listbox);
-
-    expect(wheelEvents).toBe(1);
-    expect(touchMoveEvents).toBe(1);
-  });
-
-  test('typing after Escape reopens the suggestion panel', async () => {
-    renderWithI18n(<Harness initialValue="/guides" />);
-
-    const input = focusLinkTarget();
-    expect(screen.getByRole('listbox', { name: 'Path suggestions' })).toBeInTheDocument();
-    await userEvent.keyboard('{Escape}');
-    expect(screen.queryByRole('listbox', { name: 'Path suggestions' })).toBeNull();
-    expect(input.getAttribute('aria-expanded')).toBe('false');
-
-    await page.getByRole('combobox', { name: 'Link target' }).fill('/guide');
-
-    expect(screen.getByRole('listbox', { name: 'Path suggestions' })).toBeDefined();
-  });
-
-  test('Escape dismisses empty-input suggestions and typing reopens them', async () => {
-    renderWithI18n(<Harness initialValue="" />);
-
-    focusLinkTarget();
-    expect(screen.getByRole('listbox', { name: 'Path suggestions' })).toBeDefined();
-
-    await userEvent.keyboard('{Escape}');
-    expect(screen.queryByRole('listbox', { name: 'Path suggestions' })).toBeNull();
-
-    await page.getByRole('combobox', { name: 'Link target' }).fill('/');
-    expect(screen.getByRole('listbox', { name: 'Path suggestions' })).toBeDefined();
-  });
-
-  test('after Escape dismisses the panel, keys reach the parent onKeyDown', async () => {
-    const seen: string[] = [];
-    renderWithI18n(
-      <LinkPathSuggestionInput
-        aria-label="Link target"
-        value=""
-        pages={pages}
-        folderPaths={folderPaths}
-        onValueChange={() => {}}
-        onKeyDown={(event) => seen.push(event.key)}
-      />,
-    );
-
-    focusLinkTarget();
-    expect(screen.getByRole('listbox', { name: 'Path suggestions' })).toBeDefined();
-
-    await userEvent.keyboard('{Escape}');
-    expect(screen.queryByRole('listbox', { name: 'Path suggestions' })).toBeNull();
-    expect(seen).toEqual([]);
-
-    await userEvent.keyboard('{Escape}');
-    await userEvent.keyboard('{Enter}');
-    expect(seen).toEqual(['Escape', 'Enter']);
-  });
-
-  test('ArrowDown and ArrowUp update the active option', async () => {
-    renderWithI18n(<Harness initialValue="/guides" />);
-
-    const input = focusLinkTarget();
-    let options = screen.getAllByRole('option');
-    expect(options[0].getAttribute('aria-selected')).toBe('true');
-    expect(input.getAttribute('aria-activedescendant')).toBe(options[0].id);
-
-    await userEvent.keyboard('{ArrowDown}');
-    options = screen.getAllByRole('option');
-    expect(options[1].getAttribute('aria-selected')).toBe('true');
-    expect(input.getAttribute('aria-activedescendant')).toBe(options[1].id);
-
-    await userEvent.keyboard('{ArrowUp}');
-    options = screen.getAllByRole('option');
-    expect(options[0].getAttribute('aria-selected')).toBe('true');
-    expect(input.getAttribute('aria-activedescendant')).toBe(options[0].id);
-  });
-
-  test('keyboard navigation scrolls the active option into view', async () => {
-    const manyPages = new Set(Array.from({ length: 12 }, (_, index) => `guides/${index}`));
-    renderWithI18n(
-      <Harness initialValue="/guides" harnessPages={manyPages} harnessFolderPaths={new Set()} />,
-    );
-
-    const input = focusLinkTarget();
-    const listbox = screen.getByRole('listbox', { name: 'Path suggestions' });
-    const options = within(listbox).getAllByRole('option');
-    const last = options[options.length - 1];
-    expect(options.length).toBeGreaterThan(1);
-    await waitFor(() =>
-      expect(last.getBoundingClientRect().top).toBeGreaterThan(
-        listbox.getBoundingClientRect().bottom,
-      ),
-    );
-
-    await userEvent.keyboard('{ArrowDown}'.repeat(options.length - 1));
-    await waitFor(() => {
-      expect(input.getAttribute('aria-activedescendant')).toBe(last.id);
-      expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-        listbox.getBoundingClientRect().bottom,
-      );
-    });
-  });
-
-  test('Enter selects the navigated suggestion', async () => {
-    const selected: LinkPathSuggestion[] = [];
-    renderWithI18n(
-      <Harness initialValue="/guides" onSelect={(suggestion) => selected.push(suggestion)} />,
-    );
-
-    const input = focusLinkTarget();
-    await userEvent.keyboard('{ArrowDown}');
-    await userEvent.keyboard('{Enter}');
-
-    expect(selected).toEqual([{ kind: 'page', path: 'guides/bun' }]);
-    expect(input.value).toBe('guides/bun');
-  });
+test.each([
+  { typed: 'bun', shows: ['/guides/bunPage'] },
+  { typed: '/guides', shows: ['/guidesFolder', '/guides/bunPage', '/guides/introPage'] },
+])('typing $typed offers the pages and folders it names', async ({ typed, shows }) => {
+  const { field, onSelect, onEnter } = renderLinkTarget();
+  await field.fill(typed);
+  await vi.waitFor(() => expect(offered()).toEqual(shows));
+  await page.getByRole('option').last().click();
+  const path = shows.at(-1)?.replace(/^\/|Page$/g, '');
+  expect(onSelect.mock.calls).toEqual([[{ kind: 'page', path }]]);
+  expect(onEnter).not.toHaveBeenCalled();
 });
+
+test.each([
+  'https://example.com/bun',
+  '//example.com/bun',
+  'mailto:a@example.com',
+  '#bun',
+  'new-page',
+])('%s offers nothing, and Enter hands it on', async (typed) => {
+  const { field, onSelect, onEnter } = renderLinkTarget();
+  await field.fill('bun');
+  await expect.element(page.getByRole('option')).toBeVisible();
+  await field.fill(typed);
+  await expect.element(field).toHaveAttribute('aria-expanded', 'false');
+  await userEvent.keyboard('{Enter}');
+  expect(onEnter.mock.calls).toEqual([[typed]]);
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+test('a field that holds a listed path marks that row alone', async () => {
+  const { field } = renderLinkTarget({ holds: '/guides/bun' });
+  await field.click();
+  await expect.element(page.getByRole('option').first()).toBeVisible();
+  const marked = [...document.querySelectorAll('[role="option"][aria-current="true"]')];
+  expect(marked.map((option) => option.textContent)).toEqual(['/guides/bunPage']);
+});
+
+test('coming back to a field that opens its list on focus takes no row in place of the typed text', async () => {
+  const { field, onSelect, onEnter } = renderLinkTarget({ openOnFocus: true });
+  await field.click();
+  await userEvent.keyboard('new-page');
+  await expect.element(field).toHaveAttribute('aria-expanded', 'false');
+  await userEvent.tab();
+  await expect.element(page.getByRole('button', { name: 'Next stop' })).toHaveFocus();
+  await userEvent.tab({ shift: true });
+  await expect.element(page.getByRole('option').first()).toBeVisible();
+  expect(document.querySelector('[role="option"][data-highlighted]')).toBeNull();
+  await userEvent.keyboard('{Enter}');
+  expect(onEnter.mock.calls).toEqual([['new-page']]);
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+test('a page highlighted before a look at another window is still the one Enter takes', async () => {
+  const { field, onSelect, onEnter } = renderLinkTarget({ openOnFocus: true });
+  await field.click();
+  await userEvent.keyboard('bun');
+  await expect.element(page.getByRole('option')).toHaveAttribute('data-highlighted');
+  for (const type of ['focusout', 'focusin'])
+    await act(async () => field.element().dispatchEvent(new FocusEvent(type, { bubbles: true })));
+  await userEvent.keyboard('{Enter}');
+  expect(onSelect.mock.calls).toEqual([[{ kind: 'page', path: 'guides/bun' }]]);
+  expect(onEnter).not.toHaveBeenCalled();
+});
+
+test('an open list leaves the app its shortcuts and keeps Escape for itself', async () => {
+  const { field } = renderLinkTarget();
+  await field.click();
+  await expect.element(page.getByRole('option').first()).toBeVisible();
+  expect(isOverlayLayerOpen()).toBe(false);
+  expect(isOverlayLayerOpen('Escape')).toBe(true);
+});
+
+test('a field that holds a web address offers nothing, and a press places the cursor in it', async () => {
+  const { field, onEnter } = renderLinkTarget({ holds: 'https://example.com/bun' });
+  const input = field.element() as HTMLInputElement;
+  await field.click();
+  await field.click();
+  expect(input.selectionStart).toBe(input.selectionEnd);
+  expect(field).toHaveAttribute('aria-expanded', 'false');
+  await userEvent.keyboard('{ArrowDown}{Enter}');
+  expect(onEnter.mock.calls).toEqual([['https://example.com/bun']]);
+  const listButton = page.getByRole('button', { name: 'Path suggestions', includeHidden: true });
+  await expect.element(listButton).not.toBeInTheDocument();
+  await field.fill('bun');
+  await expect.element(listButton).toBeVisible();
+});
+
+test.each([
+  { loading: false, message: 'No matching paths' },
+  { loading: true, message: 'Loading paths…' },
+])(
+  'a path that starts with a slash and finds nothing says "$message"',
+  async ({ loading, message }) => {
+    const { field } = renderLinkTarget({ loading });
+    await field.fill('/missing');
+    await expect.element(page.getByRole('status')).toHaveTextContent(message);
+  },
+);

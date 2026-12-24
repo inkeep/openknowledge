@@ -28,9 +28,11 @@ test('the shell corner names its regions, leaves update failures to the toast tr
   expect(others).toEqual([]);
   expect(status?.textContent).toContain('Product updates in your inbox.');
 
-  await newsletter.getByRole('textbox', { name: 'Email address' }).fill('not-an-email');
+  const email = newsletter.getByRole('textbox', { name: 'Email address' });
+  await email.fill('not-an-email');
   await newsletter.getByRole('button', { name: 'Subscribe', exact: true }).click();
   const error = newsletter.getByRole('alert');
   await expect.element(error).toHaveTextContent('Please enter a valid email address.');
+  await expect.element(email).toHaveAttribute('aria-invalid', 'true');
   expect([...stack.element().querySelectorAll(LIVE_REGION)]).toEqual([status, error.element()]);
 });

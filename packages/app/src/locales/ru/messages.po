@@ -2483,9 +2483,6 @@ msgstr "Добавить значок в область уведомлений �
 msgid "Add tab"
 msgstr "Добавить вкладку"
 
-msgid "Add tag"
-msgstr "Добавить тег"
-
 #. Toggle in the first-launch dialog that adds the openknowledge CLI to the user's shell PATH
 msgid "Add the <0>{commandName}</0> CLI command to your terminal"
 msgstr "Добавить CLI-команду <0>{commandName}</0> в терминал"
@@ -2681,6 +2678,9 @@ msgstr "Выровнять по левому краю"
 
 msgid "Align right"
 msgstr "Выровнять по правому краю"
+
+msgid "Alignment"
+msgstr "Выравнивание"
 
 msgctxt "chat history filter"
 msgid "All"
@@ -6222,11 +6222,11 @@ msgstr "Готово."
 msgid "Done. You can return to your chat."
 msgstr "Готово. Можно вернуться в чат."
 
+msgid "Double-click or press Enter to edit"
+msgstr "Дважды щёлкните или нажмите Enter, чтобы изменить"
+
 msgid "Double-click to add title"
 msgstr "Дважды щёлкните, чтобы добавить заголовок"
-
-msgid "Double-click to edit"
-msgstr "Дважды щёлкните, чтобы изменить"
 
 msgid "Download"
 msgstr "Скачать"
@@ -6395,9 +6395,6 @@ msgstr "Редактировать исходный код: {0}"
 
 msgid "Edit {keyName}"
 msgstr "Изменить: {keyName}"
-
-msgid "Edit {tag}"
-msgstr "Изменить тег {tag}"
 
 msgid "Edit a copy"
 msgstr "Редактировать копию"
@@ -7795,6 +7792,9 @@ msgstr "Предлагаемые заголовки"
 
 msgid "heading-slug"
 msgstr "слаг-заголовка"
+
+msgid "Headings"
+msgstr "Заголовки"
 
 msgid "Heads up"
 msgstr "Обратите внимание"
@@ -12618,9 +12618,6 @@ msgstr "Удалить роль пользователя {name}?"
 msgid "Remove {skillName} from this brain?"
 msgstr "Удалить {skillName} из этого мозга?"
 
-msgid "Remove {tag}"
-msgstr "Удалить тег {tag}"
-
 msgid "Remove access"
 msgstr "Отозвать доступ"
 
@@ -13565,6 +13562,9 @@ msgstr "Выбрано: {innermostLabel}, родительский блок: {pa
 
 msgid "Selected: {innermostLabel}, {position} of {total} in {parentLabel}"
 msgstr "Выбрано: {innermostLabel}, {position} из {total}, родительский блок: {parentLabel}"
+
+msgid "Selection"
+msgstr "Выделение"
 
 msgid "Selection statistics"
 msgstr "Статистика выделенного фрагмента"
@@ -15360,9 +15360,6 @@ msgstr "Чат был закрыт до завершения этого дейс
 
 msgid "The chat's messages, tool calls, and their output, so we can see what the agent did. It may contain document content."
 msgstr "Сообщения чата, вызовы инструментов и их результаты, чтобы мы могли увидеть, что сделал агент. Могут содержать текст документов."
-
-msgid "The chosen item is no longer in the list."
-msgstr "Выбранного элемента больше нет в списке."
 
 msgid "The cloud brain is ready, but folder sync couldn't start. Try again."
 msgstr "Облачный мозг готов, но синхронизацию папок не удалось запустить. Повторите попытку."

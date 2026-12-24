@@ -69,16 +69,6 @@ test('copies the same issue from its toast and from its card under the sync dot'
   const copy = notice.getByRole('button', { name: 'Copy message' });
   await expect.element(notice).toBeVisible();
   expect(copy.elements()).toHaveLength(1);
-  const media = cdp();
-  onTestFinished(async () => {
-    await media.send('Emulation.setEmulatedMedia', { features: [] });
-  });
-  await media.send('Emulation.setEmulatedMedia', {
-    features: [{ name: 'forced-colors', value: 'active' }],
-  });
-  expect(matchMedia('(forced-colors: active)').matches).toBe(true);
-  const copyControl = copy.element();
-  const restingOutline = getComputedStyle(copyControl).outlineStyle;
   await commands.writeSystemClipboard('Earlier selection');
   await userEvent.keyboard('{F6}');
   await expect.element(tray).toHaveFocus();
@@ -86,13 +76,6 @@ test('copies the same issue from its toast and from its card under the sync dot'
   await expect.element(notice).toHaveFocus();
   await userEvent.tab();
   await expect.element(copy).toHaveFocus();
-  expect(copyControl.matches(':focus-visible')).toBe(true);
-  const focusedStyle = getComputedStyle(copyControl);
-  expect(focusedStyle.outlineStyle).not.toBe(restingOutline);
-  expect(Number.parseFloat(focusedStyle.outlineWidth)).toBeGreaterThan(0);
-  expect(focusedStyle.outlineColor).not.toBe('rgba(0, 0, 0, 0)');
-  expect(focusedStyle.outlineColor).not.toBe(getComputedStyle(notice.element()).backgroundColor);
-  await media.send('Emulation.setEmulatedMedia', { features: [] });
   await userEvent.keyboard('{Enter}');
   await expect.element(notice.getByRole('status')).toHaveTextContent('Copied');
   expect((await commands.readSystemClipboard()).text).toBe(message);

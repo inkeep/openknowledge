@@ -34,6 +34,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../../components/ui/base-dialog';
+import { Field, FieldLabel } from '../../components/ui/base-field';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/base-tooltip';
 import { Input } from '../../components/ui/input';
 import { hrefOfRoute, routeHref } from '../../lib/app-route';
@@ -61,6 +62,7 @@ import { type LinkPathSuggestion, LinkPathSuggestionInput } from '../link-path-s
 import { CloudPagePreview } from '../link-preview/CloudPagePreview';
 import { InternalDocPreviewCard } from '../link-preview/InternalDocPreviewCard.tsx';
 import { useInternalDocPreview } from '../link-preview/use-internal-doc-preview.ts';
+import { LinkSectionField } from '../link-section-field';
 import { isSafeNavigationUrl } from '../safe-navigation-url';
 import { linksToAnotherFile } from '../single-file-link-click';
 import { consumePendingLinkEdit } from './link-edit-autoopen';
@@ -113,11 +115,6 @@ function EditMarkdownLinkDialog({
   const [editAnchor, setEditAnchor] = useState('');
   const [editLabel, setEditLabel] = useState('');
   const [editMode, setEditMode] = useState<MarkdownLinkEditMode>('doc');
-  const targetId = useId();
-  const anchorId = useId();
-  const labelId = useId();
-  const headingListId = useId();
-  const headingsFailedId = useId();
   const { t } = useLingui();
 
   const prevOpenRef = useRef(false);
@@ -153,7 +150,6 @@ function EditMarkdownLinkDialog({
   const docTargetMode = editMode === 'doc';
   const resolvedDocTarget = docTargetMode && isResolvedWikiLinkTarget(docTarget, pages);
   const headings = useHeadings(targetPath, resolvedDocTarget && open);
-  const showHeadings = headings !== 'failed' && !!headings?.length;
 
   function handleSave() {
     const trimmedTarget = editTarget.trim();
@@ -192,12 +188,11 @@ function EditMarkdownLinkDialog({
         </DialogHeader>
 
         <DialogBody className="space-y-6 pb-2">
-          <div>
-            <label className="mb-1.5 inline-block text-sm font-medium" htmlFor={targetId}>
+          <Field>
+            <FieldLabel>
               {docTargetMode ? <Trans>Page</Trans> : <Trans>Link target</Trans>}
-            </label>
+            </FieldLabel>
             <LinkPathSuggestionInput
-              id={targetId}
               value={editTarget}
               pages={pages}
               folderPaths={folderPaths}
@@ -211,76 +206,29 @@ function EditMarkdownLinkDialog({
               autoFocus
               onKeyDown={handleKeyDown}
             />
-          </div>
+          </Field>
 
-          <div>
-            <label className="mb-1.5 inline-block text-sm font-medium" htmlFor={labelId}>
+          <Field>
+            <FieldLabel>
               <Trans>
                 Label <span className="font-normal text-muted-foreground">(visible link text)</span>
               </Trans>
-            </label>
+            </FieldLabel>
             <Input
-              id={labelId}
               value={editLabel}
               onChange={(e) => setEditLabel(e.target.value)}
               placeholder={t`Display text`}
               onKeyDown={handleKeyDown}
             />
-          </div>
+          </Field>
 
           {docTargetMode ? (
-            <div>
-              <label className="mb-1.5 inline-block text-sm font-medium" htmlFor={anchorId}>
-                <Trans>
-                  Section{' '}
-                  <span className="font-normal text-muted-foreground">
-                    (optional heading anchor)
-                  </span>
-                </Trans>
-              </label>
-              <Input
-                id={anchorId}
-                value={editAnchor}
-                onChange={(e) => setEditAnchor(e.target.value)}
-                placeholder={t`heading-slug`}
-                aria-describedby={headings === 'failed' ? headingsFailedId : undefined}
-                onKeyDown={handleKeyDown}
-              />
-              {headings === 'failed' ? (
-                <p
-                  id={headingsFailedId}
-                  role="status"
-                  className="mt-1.5 text-xs text-muted-foreground"
-                >
-                  <Trans>Couldn't load headings.</Trans>
-                </p>
-              ) : null}
-              {showHeadings ? (
-                <div
-                  id={headingListId}
-                  className="mt-1.5 max-h-36 overflow-y-auto subtle-scrollbar rounded-md border border-border bg-muted/30"
-                >
-                  {headings.map((heading) => (
-                    <button
-                      key={`${heading.slug}-${heading.level}-${heading.text}`}
-                      type="button"
-                      aria-pressed={editAnchor === heading.slug}
-                      className={cn(
-                        'flex w-full items-center gap-2 px-2 py-1 text-left text-sm hover:bg-accent hover:text-accent-foreground',
-                        editAnchor === heading.slug && 'bg-accent text-accent-foreground',
-                      )}
-                      style={{ paddingLeft: `${(heading.level - 1) * 12 + 8}px` }}
-                      onClick={() => setEditAnchor(editAnchor === heading.slug ? '' : heading.slug)}
-                    >
-                      <span className="w-7 shrink-0 font-mono text-[10px] text-muted-foreground">
-                        H{heading.level}
-                      </span>
-                      <span className="truncate">{heading.text}</span>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
+            <LinkSectionField
+              value={editAnchor}
+              onValueChange={setEditAnchor}
+              headings={headings}
+              onKeyDown={handleKeyDown}
+            />
           ) : null}
         </DialogBody>
 

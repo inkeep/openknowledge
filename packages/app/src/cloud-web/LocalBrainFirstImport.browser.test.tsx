@@ -2,7 +2,6 @@ import { screen, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { expectTabReachesEachWithFocusMark } from '@/components/ui/focus-mark.test-helper';
-import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { LocalBrainFirstImport } from './LocalBrainFirstImport';
 import {
   expectNothingOutsidePage,
@@ -197,12 +196,8 @@ describe('in a narrow window', () => {
 });
 
 describe('the keyboard', () => {
-  test.each([false, true])(
-    'reaches Cancel with a visible focus mark (forced colors: %s)',
-    async (forced) => {
-      if (forced) await emulateForcedColors('light');
-      await showFirstImport(inputs({ progress: importing(1_200, 8_843) }));
-      await expectTabReachesEachWithFocusMark([screen.getByRole('button', { name: 'Cancel' })]);
-    },
-  );
+  test('reaches Cancel with a visible focus mark', async () => {
+    await showFirstImport(inputs({ progress: importing(1_200, 8_843) }));
+    await expectTabReachesEachWithFocusMark([screen.getByRole('button', { name: 'Cancel' })]);
+  });
 });

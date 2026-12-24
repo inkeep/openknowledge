@@ -932,7 +932,7 @@ function PeopleWithAccess({
             ref={heading}
             id={headingId}
             tabIndex={-1}
-            className="text-sm font-medium text-foreground focus-visible:outline-hidden focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="text-sm font-medium text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             {listHeading}
           </h2>

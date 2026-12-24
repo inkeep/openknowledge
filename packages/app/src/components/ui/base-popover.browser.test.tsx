@@ -117,17 +117,19 @@ test('suggestions match the width of their input', async ({ annotate }) => {
   );
   const input = screen.getByRole('combobox', { name: 'Image source' });
   await userEvent.click(input);
-  const popup = await screen.findByRole('dialog', { name: 'Asset suggestions' });
+  const list = await screen.findByRole('listbox', { name: 'Asset suggestions' });
+  const popupWidth = () =>
+    list.closest('[data-slot="combobox-content"]')?.getBoundingClientRect().width;
 
   await waitFor(() => {
     const inputWidth = input.getBoundingClientRect().width;
     expect(inputWidth).toBeGreaterThan(0);
-    expect(popup.getBoundingClientRect().width).toBe(inputWidth);
+    expect(popupWidth()).toBe(inputWidth);
   });
   await annotate(
     JSON.stringify({
       inputWidth: input.getBoundingClientRect().width,
-      popupWidth: popup.getBoundingClientRect().width,
+      popupWidth: popupWidth(),
     }),
     'geometry',
   );

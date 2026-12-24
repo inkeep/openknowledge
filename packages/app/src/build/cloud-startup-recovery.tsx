@@ -36,7 +36,7 @@ export function renderCloudStartupRecovery(): string {
         data-panel-class="flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center"
         data-messages={JSON.stringify(copy)}
       >
-        <Button type="button" variant="outline" className="focus-visible:outline-hidden" />
+        <Button type="button" variant="outline" />
       </template>
     </>,
   );

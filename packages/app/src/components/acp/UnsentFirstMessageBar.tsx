@@ -12,7 +12,7 @@ import {
 import { cn } from '@/lib/utils';
 
 const PREVIEW_BOX =
-  'subtle-scrollbar max-h-12 overflow-y-auto rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid';
+  'subtle-scrollbar max-h-12 overflow-y-auto rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
 
 export function UnsentFirstMessageBar({
   message,

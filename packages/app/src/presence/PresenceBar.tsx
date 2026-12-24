@@ -1,4 +1,3 @@
-// oxlint-disable ok/no-raw-html-interactive-element -- pre-rule backlog — file uses raw <button>/<input>/<textarea> awaiting shadcn migration; tracked at https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-raw-html-interactive-element
 import {
   type AgentPresenceEntry,
   isPresenceSentinelRoom,
@@ -8,6 +7,7 @@ import { plural, t } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AgentIcon } from '@/components/icons/AgentIcon';
+import { BareButton } from '@/components/ui/bare-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { revealCaretLabels } from '@/editor/cursor-label-visibility';
@@ -32,7 +32,8 @@ import { usePresenceName } from './use-presence-name';
 
 export const MAX_PRESENCE_SLOTS = 5;
 
-const AVATAR_RING = 'ring-[color:var(--presence-ring,var(--color-background))]';
+const AVATAR_BUTTON_CLASS =
+  'inline-flex size-7 shrink-0 items-center justify-center rounded-full ring-2 ring-[color:var(--presence-ring,var(--color-background))] focus-visible:ring-2 focus-visible:ring-[color:var(--presence-ring,var(--color-background))] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid';
 
 type PlacedParticipant = { participant: Participant; crossDoc: boolean };
 
@@ -83,8 +84,7 @@ function HumanAvatar({
     <Tooltip>
       <TooltipTrigger
         render={
-          <button
-            type="button"
+          <BareButton
             data-presence-badge="human"
             data-presence-key={humanParticipantKey(participant)}
             data-presence-current-doc={participant.currentDoc ?? undefined}
@@ -97,11 +97,7 @@ function HumanAvatar({
                 : userName
             }
             aria-pressed={followEnabled ? following : undefined}
-            className={cn(
-              'inline-flex size-7 shrink-0 items-center justify-center rounded-full ring-2',
-              followEnabled ? 'cursor-pointer' : 'cursor-default',
-              AVATAR_RING,
-            )}
+            className={cn(AVATAR_BUTTON_CLASS, !followEnabled && 'cursor-default')}
             style={
               {
                 backgroundColor: user.color,
@@ -195,8 +191,7 @@ function AgentAvatar({
     <Tooltip>
       <TooltipTrigger
         render={
-          <button
-            type="button"
+          <BareButton
             data-presence-badge="agent"
             data-presence-key={participant.agentId}
             data-presence-mode={presence.mode}
@@ -205,8 +200,7 @@ function AgentAvatar({
             aria-label={t`Follow ${userName}`}
             aria-pressed={following}
             className={cn(
-              'inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full ring-2',
-              AVATAR_RING,
+              AVATAR_BUTTON_CLASS,
               writing && 'ring-primary/40 motion-safe:animate-pulse',
             )}
             style={{ backgroundColor: presence.color }}
@@ -219,7 +213,7 @@ function AgentAvatar({
               className="text-white"
               aria-hidden
             />
-          </button>
+          </BareButton>
         }
       />
       <TooltipContent className="flex flex-col gap-0.5">
@@ -255,14 +249,10 @@ function OverflowChip({
     <Popover>
       <PopoverTrigger
         render={
-          <button
-            type="button"
+          <BareButton
             data-slot="presence-overflow"
             data-presence-key="overflow"
-            className={cn(
-              'inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-muted font-medium text-foreground text-xs ring-2',
-              AVATAR_RING,
-            )}
+            className={cn(AVATAR_BUTTON_CLASS, 'bg-muted font-medium text-foreground text-xs')}
             aria-label={overflowLabel}
           />
         }

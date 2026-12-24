@@ -43,7 +43,10 @@ import { canStartCommentAgents } from '@/comments/use-mentionable-agents';
 import { CopyLabelButton } from '@/components/copy/CopyLabelButton';
 import { useCopyAction } from '@/components/copy/use-copy';
 import { useOptionalPageList } from '@/components/PageListContext';
+import { BareButton } from '@/components/ui/bare-button';
 import { Button } from '@/components/ui/base-button';
+import { CHROME_BUTTON_CLASS, ChromeButton } from '@/components/ui/chrome-button';
+import { TextLinkButton } from '@/components/ui/text-link';
 import { useIsEmbedded } from '@/hooks/use-is-embedded';
 import { hashFromDocPath, hashFromMirrorSource } from '@/lib/doc-hash';
 import { dispatchExternalLinkClick } from '@/lib/external-link';
@@ -151,9 +154,7 @@ function StuckComponentNotice({
     >
       <span className="flex-1">{label}</span>
       <CopyLabelButton action={copySource} label={t`Copy source`} face="inline-link" />
-      <button type="button" className="text-xs underline hover:no-underline" onClick={onDelete}>
-        {t`Delete`}
-      </button>
+      <TextLinkButton onClick={onDelete}>{t`Delete`}</TextLinkButton>
     </div>
   );
 }
@@ -808,7 +809,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
     const target = e.target as HTMLElement;
     if (!e.currentTarget.contains(target)) return;
     if (target.closest('.jsx-component-chrome')) return;
-    if (target.closest('.jsx-add-child-pill, .jsx-empty-child-placeholder')) return;
+    if (target.closest('.jsx-empty-child-placeholder')) return;
     if (target.closest(CONTENT_THAT_HANDLES_ITS_OWN_CLICK)) return;
     const readOnlyRegion = target.closest('[contenteditable="false"]');
     if (readOnlyRegion && e.currentTarget.contains(readOnlyRegion)) return;
@@ -835,10 +836,10 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     const target = e.target as HTMLElement;
+    if (!e.currentTarget.contains(target)) return;
 
     if (e.key === 'Backspace' || e.key === 'Delete') {
       if (!isInnermostSelected) return;
-      if (!e.currentTarget.contains(target)) return;
       if (target.matches('input, textarea')) return;
       e.preventDefault();
       try {
@@ -999,7 +1000,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
                 href={primitiveProps.src as string}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="jsx-chrome-btn"
+                className={CHROME_BUTTON_CLASS}
                 aria-label={
                   isShownBrainFileAddress(primitiveProps.src as string)
                     ? t`Open embedded file`
@@ -1011,7 +1012,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
                   if (!isShownBrainFileAddress(src)) dispatchExternalLinkClick(e, src, true);
                 }}
               >
-                <ExternalLink size={12} aria-hidden="true" />
+                <ExternalLink aria-hidden="true" />
               </a>
             )}
 
@@ -1033,19 +1034,17 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
                       ? hashFromMirrorSource(sourcePath, mirrorName)
                       : hashFromDocPath(sourcePath)
                   }
-                  className="jsx-chrome-btn"
+                  className={CHROME_BUTTON_CLASS}
                   aria-label={t`Open source doc: ${mirrorSrc}`}
                   title={t`Open source: ${mirrorSrc}`}
                   onMouseDown={(e) => e.stopPropagation()}
                 >
-                  <ExternalLink size={12} aria-hidden="true" />
+                  <ExternalLink aria-hidden="true" />
                 </a>
               );
             })()}
           {editable && canMoveUp && (
-            <button
-              type="button"
-              className="jsx-chrome-btn"
+            <ChromeButton
               aria-label={t`Move up`}
               onClick={() => {
                 try {
@@ -1079,14 +1078,12 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
                 }
               }}
             >
-              <ArrowUp size={12} aria-hidden="true" />
-            </button>
+              <ArrowUp aria-hidden="true" />
+            </ChromeButton>
           )}
 
           {editable && canMoveDown && (
-            <button
-              type="button"
-              className="jsx-chrome-btn"
+            <ChromeButton
               aria-label={t`Move down`}
               onClick={() => {
                 try {
@@ -1120,53 +1117,45 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
                 }
               }}
             >
-              <ArrowDown size={12} aria-hidden="true" />
-            </button>
+              <ArrowDown aria-hidden="true" />
+            </ChromeButton>
           )}
           {editable && editableSource && typeof pos === 'number' ? (
-            <button
-              type="button"
-              className="jsx-chrome-btn"
+            <ChromeButton
               aria-label={t`Edit ${descriptor.displayName ?? descriptor.name} source`}
               data-testid="jsx-component-edit-btn"
               onPointerEnter={preloadCodePreviewEditModal}
               onFocus={preloadCodePreviewEditModal}
               onClick={() => setEditModalOpen(true)}
             >
-              <Pencil size={12} aria-hidden="true" />
-            </button>
+              <Pencil aria-hidden="true" />
+            </ChromeButton>
           ) : null}
 
           {expandableChart !== null ? (
-            <button
-              type="button"
-              className="jsx-chrome-btn"
+            <ChromeButton
               aria-label={t`Expand diagram`}
               data-testid="jsx-component-expand-btn"
               onClick={() => setDiagramLightboxOpen(true)}
             >
-              <Maximize2 size={12} aria-hidden="true" />
-            </button>
+              <Maximize2 aria-hidden="true" />
+            </ChromeButton>
           ) : null}
 
           {boardExpandable ? (
-            <button
-              type="button"
-              className="jsx-chrome-btn"
+            <ChromeButton
               aria-label={t`Expand board`}
               data-testid="jsx-component-expand-board-btn"
               onClick={() => setBoardLightboxOpen(true)}
             >
-              <Maximize2 size={12} aria-hidden="true" />
-            </button>
+              <Maximize2 aria-hidden="true" />
+            </ChromeButton>
           ) : null}
           {editable &&
           !isEmbedded &&
           commentLeafText(node).length > 0 &&
           typeof pos === 'number' ? (
-            <button
-              type="button"
-              className="jsx-chrome-btn"
+            <ChromeButton
               aria-label={
                 commentReachesAgents
                   ? t`Comment or ask AI about this ${descriptor.displayName ?? descriptor.name}`
@@ -1205,13 +1194,12 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
                 });
               }}
             >
-              <CommentIcon size={12} aria-hidden="true" />
-            </button>
+              <CommentIcon aria-hidden="true" />
+            </ChromeButton>
           ) : null}
           {editable && (
-            <button
-              type="button"
-              className="jsx-chrome-btn jsx-chrome-btn--delete"
+            <ChromeButton
+              className="hover:text-destructive"
               aria-label={t`Delete ${deleteDescriptorLabel}`}
               onClick={() => {
                 try {
@@ -1248,21 +1236,19 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
                 }
               }}
             >
-              <Trash2 size={12} aria-hidden="true" />
-            </button>
+              <Trash2 aria-hidden="true" />
+            </ChromeButton>
           )}
           {editable && hasEditableProps && (
             <PopoverTrigger
               render={
-                <button
-                  type="button"
-                  className="jsx-chrome-btn"
+                <ChromeButton
                   data-jsx-gear=""
                   aria-label={t`${settingsDescriptorLabel} properties`}
                 />
               }
             >
-              <Settings2 size={12} aria-hidden="true" />
+              <Settings2 aria-hidden="true" />
             </PopoverTrigger>
           )}
         </div>
@@ -1309,16 +1295,13 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
         )}
         {editable &&
           descriptor.emptyChildName &&
-          !(descriptor.name === 'Tabs' && node.childCount > 0) &&
+          node.childCount === 0 &&
           (() => {
             const addChildName = descriptor.emptyChildName;
             return (
-              <button
-                type="button"
+              <BareButton
                 contentEditable={false}
-                className={
-                  node.childCount === 0 ? 'jsx-empty-child-placeholder' : 'jsx-add-child-pill'
-                }
+                className="jsx-empty-child-placeholder"
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={() => {
                   const childName = descriptor.emptyChildName as string;
@@ -1329,7 +1312,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
                 <span>
                   <Trans>+ Add {addChildName}</Trans>
                 </span>
-              </button>
+              </BareButton>
             );
           })()}
       </NodeViewWrapper>

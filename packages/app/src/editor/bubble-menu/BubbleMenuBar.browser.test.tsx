@@ -121,6 +121,7 @@ test('hides the visible formatting toolbar when the ACP composer receives focus'
 
 test('keeps the formatting toolbar available while using its block type menu', async () => {
   const toolbar = await showFormattingToolbar();
+  await expect.element(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible();
   await toolbar.getByRole('button', { name: 'Text' }).click();
   const menu = await screen.findByRole('menu');
   await expect.poll(() => menu.contains(document.activeElement)).toBe(true);

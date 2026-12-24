@@ -15,7 +15,6 @@ import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { toast } from '@/lib/toast';
-import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import {
@@ -576,8 +575,7 @@ describe('the location check New brain asks before Create', () => {
 describe('the banner for a location inside a brain, as a person reaches it', () => {
   withAppStylesheet();
 
-  test('Open is the next stop after Browse when tabbing, and keeps a visible focus outline under forced colors', async () => {
-    await emulateForcedColors('light');
+  test('Open is the next stop after Browse when tabbing', async () => {
     await renderDialog({ check: () => Promise.resolve(INSIDE_TEAM) });
     typeName('Drafts');
     const open = await screen.findByRole('button', { name: 'Open Team Wiki' });
@@ -586,10 +584,6 @@ describe('the banner for a location inside a brain, as a person reaches it', () 
     await userEvent.keyboard('{Tab}');
 
     expect(document.activeElement).toBe(open);
-    expect(open.matches(':focus-visible')).toBe(true);
-    const style = getComputedStyle(open);
-    expect(style.outlineStyle).not.toBe('none');
-    expect(Number.parseFloat(style.outlineWidth)).toBeGreaterThanOrEqual(1);
   });
 
   test('right to left, the banner mirrors and the path stays left to right', async () => {

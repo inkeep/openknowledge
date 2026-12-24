@@ -48,7 +48,7 @@ function ShowHiddenFileButton({
         size="sm"
         className={
           inFooter
-            ? 'h-6 rounded-sm px-1 text-[length:inherit] underline focus-visible:ring-inset focus-visible:outline-hidden'
+            ? 'h-6 rounded-sm px-1 text-[length:inherit] underline focus-visible:ring-inset'
             : 'h-5 rounded-sm px-1.5 font-normal text-2xs text-muted-foreground hover:text-foreground'
         }
         onClick={() => choice.set(true)}

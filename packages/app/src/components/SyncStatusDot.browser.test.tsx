@@ -33,7 +33,6 @@ import {
 import { toast as noticeToast } from '@/lib/toast';
 import { BrainSettingsOpenerContext } from '@/settings/open-brain-settings';
 import { recordLiveRegions } from '@/test-utils/live-region-frames.test-helper';
-import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
 import { AppUpdateRequiredBanner } from './AppUpdateRequiredBanner';
@@ -1279,25 +1278,17 @@ test('a keyboard user can scroll a long list of pages waiting offline as soon as
   await expect.poll(() => region.scrollTop).toBeGreaterThan(0);
 });
 
-test('in forced colors, the sync status list shows a focus mark only while it holds keyboard focus', async () => {
-  await emulateForcedColors('light');
+test('opening the sync status with the keyboard focuses its list, and Tab goes on to its first button', async () => {
   await commands.parkPointerOutsideViewport();
   renderWithI18n(<SyncStatusIndicator issues={[STUCK]} brain="cloud" pool={pool} />);
   dot().focus();
   await userEvent.keyboard('{Enter}');
   const list = page.getByRole('group', { name: 'Sync status' });
   await expect.element(list).toHaveFocus();
-  const outline = () => {
-    const style = getComputedStyle(list.element());
-    return { style: style.outlineStyle, width: Number.parseFloat(style.outlineWidth) };
-  };
-  expect(outline().style).not.toBe('none');
-  expect(outline().width).toBeGreaterThan(0);
 
   await userEvent.tab();
 
   await expect.element(page.getByRole('button', { name: 'Copy message' })).toHaveFocus();
-  expect(outline().style).toBe('none');
 });
 
 function focusRingBox(button: HTMLElement): DOMRect {

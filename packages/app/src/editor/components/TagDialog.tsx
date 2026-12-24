@@ -2,6 +2,7 @@ import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { Trans } from '@lingui/react/macro';
 import { useEffect, useRef, useState } from 'react';
 import { type TagDocEntry, tagDocEntryOf } from '@/components/command-palette-tag-search';
+import { Button } from '@/components/ui/base-button';
 import {
   DialogBody,
   DialogContent,
@@ -141,9 +142,10 @@ export function TagDialogBody({ fetchState, tag, onSelectDoc }: TagDialogBodyPro
         const matches = doc.matchingTags;
         return (
           <li key={doc.documentPath}>
-            <button
-              type="button"
-              className="w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+            <Button
+              variant="ghost"
+              size={null}
+              className="w-full flex-col items-stretch px-2 py-1.5 text-start font-normal text-foreground pointer-coarse:min-h-10"
               onClick={() => onSelectDoc(doc.path)}
               data-testid="tag-dialog-row"
             >
@@ -170,7 +172,7 @@ export function TagDialogBody({ fetchState, tag, onSelectDoc }: TagDialogBodyPro
                   ))}
                 </span>
               ) : null}
-            </button>
+            </Button>
           </li>
         );
       })}

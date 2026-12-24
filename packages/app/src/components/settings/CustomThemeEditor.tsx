@@ -15,7 +15,7 @@ import { CopyLabelButton } from '@/components/copy/CopyLabelButton';
 import { useCopyAction } from '@/components/copy/use-copy';
 import { renderEntityName } from '@/components/entity-name';
 import { Button } from '@/components/ui/base-button';
-import { Field, FieldError, FieldLabel } from '@/components/ui/base-field';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/base-field';
 import { TextLink } from '@/components/ui/text-link';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -35,7 +35,6 @@ import { ColorWorkbench } from './ColorWorkbench';
 import { ThemePreviewCanvas } from './ThemePreviewCanvas';
 
 const SCHEMES_URL = 'https://github.com/tinted-theming/schemes';
-const PASTE_BOX_ID = 'custom-theme-import';
 const YAML_BOX_ID = 'custom-theme-yaml';
 
 function focusEditToggle(done: HTMLElement, themeId: string): void {
@@ -366,7 +365,7 @@ function SavedThemeEditorBody({
 
       {refusedYamlCopyKey === yamlCopyKey ? (
         <Field className="space-y-1.5 border-t pt-3">
-          <FieldLabel htmlFor={YAML_BOX_ID} className="text-1sm text-muted-foreground">
+          <FieldLabel className="text-1sm text-muted-foreground">
             {t`This theme as YAML`}
           </FieldLabel>
           <Textarea
@@ -382,22 +381,15 @@ function SavedThemeEditorBody({
       ) : null}
 
       <Field invalid={pasteError !== null} className="space-y-1.5 border-t pt-3">
-        <FieldLabel htmlFor={PASTE_BOX_ID} className="text-1sm text-muted-foreground">
+        <FieldLabel className="text-1sm text-muted-foreground">
           {t`Import a base16 theme`}
         </FieldLabel>
         <Textarea
-          id={PASTE_BOX_ID}
           value={paste}
           spellCheck={false}
           rows={3}
           placeholder={
             'system: "base16"\nname: "Ayu Dark"\nvariant: "dark"\npalette:\n  base00: "#0f1419"\n  base01: "#131721"'
-          }
-          aria-invalid={pasteError !== null}
-          aria-describedby={
-            pasteError
-              ? 'custom-theme-import-help custom-theme-import-error'
-              : 'custom-theme-import-help'
           }
           onPaste={pasteTheme}
           onBlur={() => {
@@ -412,18 +404,16 @@ function SavedThemeEditorBody({
           data-testid="custom-theme-import"
         />
         {pasteError ? (
-          <FieldError match id="custom-theme-import-error" data-testid="custom-theme-import-error">
+          <FieldError match data-testid="custom-theme-import-error">
             {pasteError}
           </FieldError>
         ) : null}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span id="custom-theme-import-help" className="text-xs text-muted-foreground">
-            {t`Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it.`}{' '}
-            <TextLink href={SCHEMES_URL} external>
-              {t`Browse hundreds of themes`}
-            </TextLink>
-          </span>
-        </div>
+        <FieldDescription>
+          {t`Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it.`}{' '}
+          <TextLink href={SCHEMES_URL} external>
+            {t`Browse hundreds of themes`}
+          </TextLink>
+        </FieldDescription>
         <span role="status" aria-live="polite" className="sr-only">
           {pasteAnnouncement}
         </span>

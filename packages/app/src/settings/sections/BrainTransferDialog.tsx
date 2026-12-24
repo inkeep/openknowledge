@@ -30,7 +30,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/base-alert-dialog';
 import { Button } from '@/components/ui/base-button';
-import { Field, FieldControl, FieldError, FieldLabel } from '@/components/ui/base-field';
+import { Field, FieldError, FieldLabel } from '@/components/ui/base-field';
 import {
   Select,
   SelectContent,
@@ -38,6 +38,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/base-select';
+import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import {
   BrainActionError,
@@ -580,7 +581,7 @@ export function BrainTransferDialog({
                     targetName: renderEntityName(targetName),
                   })}
                 </FieldLabel>
-                <FieldControl
+                <Input
                   ref={spacesAsHyphensRef(aliasInput)}
                   value={alias.value}
                   onValueChange={(next) => setAlias({ kind: 'edited', value: next })}
@@ -690,7 +691,7 @@ function PeopleLink({
       {
         className: disabled
           ? 'whitespace-nowrap font-medium text-foreground underline underline-offset-4 opacity-50'
-          : 'whitespace-nowrap rounded-sm font-medium text-foreground underline underline-offset-4 outline-none hover:text-foreground/80 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-hidden',
+          : 'whitespace-nowrap rounded-sm font-medium text-foreground underline underline-offset-4 outline-none hover:text-foreground/80 focus-visible:ring-3 focus-visible:ring-ring/50',
       },
       { children },
     ),

@@ -1,5 +1,3 @@
-// oxlint-disable ok/no-raw-html-interactive-element -- pre-rule backlog — file uses raw <button>/<input>/<textarea> awaiting shadcn migration; tracked at https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-raw-html-interactive-element
-
 // oxlint-disable ok/no-physical-direction-utility -- pre-rule backlog — physical margin/padding/inset utilities predate the rule; drain by swapping ml/mr → ms/me, pl/pr → ps/pe, left/right → start/end, then deleting this line. See https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-physical-direction-utility
 
 import { useDndContext } from '@dnd-kit/core';
@@ -48,6 +46,7 @@ import {
   useSkillActions,
 } from '@/components/skill-actions';
 import { UserText } from '@/components/UserText';
+import { BareButton } from '@/components/ui/bare-button';
 import { Button } from '@/components/ui/base-button';
 import {
   ContextMenu,
@@ -634,8 +633,7 @@ function DocumentTabButton({
 
   return (
     <TabPathTooltip path={buttonAccessibleLabel}>
-      <button
-        type="button"
+      <BareButton
         aria-label={buttonAccessibleLabel}
         dir="auto"
         className={tabTitleClassName(isActive, isPreview)}
@@ -675,7 +673,7 @@ function DocumentTabButton({
             </span>
           )}
         </span>
-      </button>
+      </BareButton>
     </TabPathTooltip>
   );
 }
@@ -1253,8 +1251,7 @@ export function EditorTabs({
                           activateNewTab(tabId);
                         }}
                       >
-                        <button
-                          type="button"
+                        <BareButton
                           aria-label={t`Activate new tab`}
                           data-testid="editor-new-tab-placeholder-button"
                           className={tabTitleClassName(isActive, false)}
@@ -1271,12 +1268,13 @@ export function EditorTabs({
                               <Trans>New tab</Trans>
                             )}
                           </span>
-                        </button>
+                        </BareButton>
                         {shortcutHint ? (
                           <TabShortcutHint value={shortcutHint} />
                         ) : (
-                          <button
-                            type="button"
+                          <Button
+                            variant="ghost"
+                            size="icon-xs"
                             aria-label={t`Close new tab`}
                             data-testid="editor-new-tab-placeholder-close"
                             className={getTabCloseButtonClass(forceTabCloseVisible || isActive)}
@@ -1286,8 +1284,8 @@ export function EditorTabs({
                               closeNewTab(tabId);
                             }}
                           >
-                            <XIcon aria-hidden="true" className="size-3.5" />
-                          </button>
+                            <XIcon aria-hidden="true" />
+                          </Button>
                         )}
                       </SortableTab>
                     </EditorTabContextMenu>
@@ -1333,8 +1331,7 @@ export function EditorTabs({
                       unpinTab={unpinTab}
                     >
                       <TabPathTooltip path={accessibleLabel}>
-                        <button
-                          type="button"
+                        <BareButton
                           aria-label={accessibleLabel}
                           dir="auto"
                           className={tabTitleClassName(isActive, isPreview)}
@@ -1362,7 +1359,7 @@ export function EditorTabs({
                             )}
                             <span>{baseName}/</span>
                           </span>
-                        </button>
+                        </BareButton>
                       </TabPathTooltip>
                     </EditorTabFrame>
                   );
@@ -1451,8 +1448,7 @@ export function EditorTabs({
                       unpinTab={unpinTab}
                     >
                       <TabPathTooltip path={accessibleLabel}>
-                        <button
-                          type="button"
+                        <BareButton
                           id={isActive ? `editor-active-tab-${resolvedPaneId}` : undefined}
                           aria-label={accessibleLabel}
                           dir="auto"
@@ -1481,7 +1477,7 @@ export function EditorTabs({
                             ) : null}
                             <span>{baseName}</span>
                           </span>
-                        </button>
+                        </BareButton>
                       </TabPathTooltip>
                     </EditorTabFrame>
                   );

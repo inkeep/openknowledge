@@ -6,7 +6,13 @@ import { Button } from '@/components/ui/base-button';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { DateWidget, ListWidget, NumberWidget, TextWidget } from './PropertyWidgets';
+import {
+  DateWidget,
+  ListWidget,
+  NumberWidget,
+  TextWidget,
+  TypeIconButton,
+} from './PropertyWidgets';
 
 function WithOtherButton({ children }: { children: ReactNode }) {
   return (
@@ -34,6 +40,21 @@ function renderList(keyName: string, value: string[] = []) {
   );
   return { input: page.getByRole('textbox', { name: `${keyName} value` }), commits };
 }
+
+test('the type of an inherited property is reached from the keyboard and says why it is fixed', async () => {
+  renderWithI18n(
+    <TooltipProvider>
+      <TypeIconButton keyName="status" type="text" onChangeType={() => {}} disabled />
+    </TooltipProvider>,
+  );
+
+  await userEvent.keyboard('{Tab}');
+
+  await expect.element(page.getByRole('button', { name: /^status type: Text/ })).toHaveFocus();
+  await expect.element(page.getByText('Inherited — set a value here to replace it.')).toBeVisible();
+  await userEvent.keyboard('{Enter}');
+  expect(page.getByRole('menu').query()).toBeNull();
+});
 
 describe('ListWidget chips', () => {
   test('only malformed tags are marked invalid', () => {
@@ -76,6 +97,12 @@ describe('ListWidget chips', () => {
     renderList('tags', ['showcase']);
     const tag = page.getByRole('button', { name: 'Open documents tagged #showcase' });
     expect(tag.element()).toHaveTextContent('#showcase');
+  });
+
+  test('the Remove button of a value takes out that value alone', async () => {
+    const { commits } = renderList('aliases', ['first', 'second', 'third']);
+    await userEvent.click(page.getByRole('button', { name: 'Remove second' }));
+    expect(commits).toEqual([['first', 'third']]);
   });
 });
 

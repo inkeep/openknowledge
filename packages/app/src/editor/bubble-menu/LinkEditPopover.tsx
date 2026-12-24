@@ -173,6 +173,8 @@ export function LinkEditPopover({
       editor.chain().focus().setLink({ href: url.trim() }).run();
     } else if (isLinkActive) {
       editor.chain().focus().unsetLink().run();
+    } else {
+      editor.commands.focus();
     }
     setShowInput(false);
   }
@@ -204,7 +206,8 @@ export function LinkEditPopover({
         <div className="flex items-center gap-1.5 rounded-md border max-sm:flex-1 max-sm:*:first:flex-1 bg-background px-2 py-1 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
           <LinkPathSuggestionInput
             ref={inputRef}
-            type="text"
+            openOnFocus
+            listClassName="w-120"
             placeholder={t`Paste link`}
             value={url}
             pages={pages}

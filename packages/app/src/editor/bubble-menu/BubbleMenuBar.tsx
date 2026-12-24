@@ -1,5 +1,6 @@
 import type { MiddlewareState } from '@floating-ui/dom';
 import { autoUpdate, computePosition, flip, hide, offset, shift, size } from '@floating-ui/dom';
+import { useLingui } from '@lingui/react/macro';
 import { posToDOMRect } from '@tiptap/core';
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
@@ -49,9 +50,11 @@ export function BubbleMenuBar({
   shortcutEnabled?: boolean;
   commentOnly?: boolean;
 }) {
+  const { t } = useLingui();
   const commentsAvailable = useCommentsAvailable();
   const menuRef = useRef<HTMLDivElement>(null);
   const [tooltipKey, setTooltipKey] = useState(0);
+  const [isAttached, setIsAttached] = useState(false);
   const cleanupVisibleMenuRef = useRef<(() => void) | null>(null);
   const mountedEditorRef = useRef<Editor | null>(null);
 
@@ -107,6 +110,7 @@ export function BubbleMenuBar({
     commentOnly ? SELECTION_SURFACE_GAP_PX : missingLinkBubbleMenuOffset(editor, state);
 
   const onShow = () => {
+    setIsAttached(true);
     const popup = menuRef.current;
     if (!popup || mountedEditorRef.current !== editor) return;
     cleanupVisibleMenuRef.current?.();
@@ -149,6 +153,7 @@ export function BubbleMenuBar({
   };
 
   const onHide = () => {
+    setIsAttached(false);
     cleanupVisibleMenuRef.current?.();
     cleanupVisibleMenuRef.current = null;
     setTooltipKey((k) => k + 1);
@@ -162,6 +167,8 @@ export function BubbleMenuBar({
       ref={menuRef}
       editor={editor}
       data-testid="bubble-menu-bar"
+      role="toolbar"
+      aria-label={t`Selection`}
       appendTo={() => document.body}
       shouldShow={commentOnly ? shouldShowCommentOnlyBubble : shouldShowBubbleMenu}
       updateDelay={250}
@@ -188,7 +195,7 @@ export function BubbleMenuBar({
       {commentOnly ? (
         <CommentBubbleButton key={`${tooltipKey}-comment`} editor={editor} separated={false} />
       ) : mode === 'image' ? (
-        <ImageAlignButtons key={`${tooltipKey}-img-align`} editor={editor} />
+        isAttached && <ImageAlignButtons editor={editor} />
       ) : mode === 'file' ? (
         <FileBubbleButtons key={`${tooltipKey}-file`} editor={editor} />
       ) : (

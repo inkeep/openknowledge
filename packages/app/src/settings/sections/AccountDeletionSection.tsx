@@ -33,7 +33,8 @@ import {
   CollapsibleCardContent,
   CollapsibleCardTrigger,
 } from '@/components/ui/base-collapsible';
-import { Field, FieldControl, FieldError, FieldLabel } from '@/components/ui/base-field';
+import { Field, FieldError, FieldLabel } from '@/components/ui/base-field';
+import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { TextLink, TextLinkButton } from '@/components/ui/text-link';
 import { wholeMinuteAtOrAfter } from '@/components/welcome/welcome';
@@ -348,7 +349,7 @@ function AccountDeletionDialog({
             <FieldLabel>
               <Trans>Code</Trans>
             </FieldLabel>
-            <FieldControl
+            <Input
               ref={codeInput}
               value={entry.value}
               onValueChange={(next) => dispatch({ kind: 'code-typed', value: next })}

@@ -38,7 +38,7 @@ export function SettingsLinkRow({
     defaultTagName: 'a',
     render,
     props: {
-      className: `${SETTINGS_ROW_CLASS} outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset focus-visible:outline-hidden`,
+      className: `${SETTINGS_ROW_CLASS} outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset`,
       children: (
         <>
           <span className={SETTINGS_ROW_TEXT_CLASS}>{children}</span>

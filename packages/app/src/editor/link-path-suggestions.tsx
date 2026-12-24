@@ -1,341 +1,100 @@
-import { autoUpdate, computePosition, flip, offset, shift, size } from '@floating-ui/dom';
 import { isExternalHref } from '@inkeep/openknowledge-core/utils/link-targets';
 import { useLingui } from '@lingui/react/macro';
-import {
-  type ComponentProps,
-  type KeyboardEvent,
-  type Ref,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
-import { createPortal } from 'react-dom';
+import type { ComponentProps, ReactNode } from 'react';
 import { FileEntryIcon } from '@/components/file-entry-icon';
-import { Button } from '@/components/ui/base-button';
-import { Input } from '@/components/ui/input';
-import { LIST_ITEM_HIGHLIGHT_CLASSES } from '@/components/ui/list-item-states';
+import {
+  SUGGESTIONS_SOUGHT,
+  type Suggestion,
+  SuggestionField,
+} from '@/components/suggestion-field';
 import { pageExtensionOf } from '@/lib/listed-entry';
-import { cn } from '@/lib/utils';
 import {
   buildLinkPathSuggestions,
   isSlashPathSuggestionValue,
   type LinkPathSuggestion,
-  type LinkPathSuggestionKind,
 } from './link-path-suggestions-core';
 
 export type { LinkPathSuggestion } from './link-path-suggestions-core';
 
-function suggestionIcon(suggestion: LinkPathSuggestion) {
-  switch (suggestion.kind) {
+interface LinkPathItem extends Suggestion {
+  readonly target: LinkPathSuggestion;
+}
+
+function suggestionIcon({ kind, path }: LinkPathSuggestion) {
+  switch (kind) {
     case 'page':
       return (
         <FileEntryIcon
           className="size-3.5"
-          docExt={pageExtensionOf(suggestion.path)}
+          docExt={pageExtensionOf(path)}
           kind="file"
-          path={suggestion.path}
+          path={path}
         />
       );
     case 'folder':
-      return <FileEntryIcon className="size-3.5" kind="folder" path={suggestion.path} />;
+      return <FileEntryIcon className="size-3.5" kind="folder" path={path} />;
     case 'asset':
-      return (
-        <FileEntryIcon
-          bodyIndexed={false}
-          className="size-3.5"
-          kind="file"
-          path={suggestion.path}
-        />
-      );
+      return <FileEntryIcon bodyIndexed={false} className="size-3.5" kind="file" path={path} />;
   }
 }
 
-function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
-  if (!ref) return;
-  if (typeof ref === 'function') {
-    ref(value);
-    return;
-  }
-  ref.current = value;
-}
-
-type InputProps = Omit<
-  ComponentProps<typeof Input>,
-  | 'aria-activedescendant'
-  | 'aria-autocomplete'
-  | 'aria-controls'
-  | 'aria-expanded'
-  | 'onChange'
-  | 'onKeyDown'
-  | 'role'
-  | 'value'
->;
-
-interface LinkPathSuggestionInputProps extends InputProps {
-  value: string;
+interface LinkPathSuggestionInputProps
+  extends Omit<
+    ComponentProps<typeof SuggestionField<LinkPathItem>>,
+    'suggestionsFor' | 'isNamedBy' | 'hasChoices' | 'messageFor' | 'listLabel' | 'onPick'
+  > {
   pages: ReadonlySet<string>;
   folderPaths?: ReadonlySet<string>;
   assetPaths?: ReadonlySet<string>;
-  includeAssets?: boolean;
   loading?: boolean;
-  onValueChange: (value: string) => void;
-  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
-  onSuggestionSelect?: (suggestion: LinkPathSuggestion) => void;
+  onSuggestionSelect: (suggestion: LinkPathSuggestion) => void;
 }
 
 export function LinkPathSuggestionInput({
-  value,
   pages,
   folderPaths,
   assetPaths,
-  includeAssets = false,
   loading = false,
-  onValueChange,
-  onKeyDown,
   onSuggestionSelect,
-  onFocus,
-  onBlur,
-  className,
-  ref,
-  ...inputProps
-}: LinkPathSuggestionInputProps & { ref?: Ref<HTMLInputElement> }) {
+  ...fieldProps
+}: LinkPathSuggestionInputProps): ReactNode {
   const { t } = useLingui();
-  const [focused, setFocused] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
-  const [highlightedIndex, setHighlightedIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const listId = useId();
+  const kindLabels = { page: t`Page`, folder: t`Folder`, asset: t`Asset` };
 
-  const trimmedValue = value.trim();
-  const emptyTriggered = trimmedValue === '';
-  const slashTriggered = isSlashPathSuggestionValue(value);
-  const pathTargetTriggered = !isExternalHref(trimmedValue) && !trimmedValue.startsWith('#');
-  const suggestionTriggered = emptyTriggered || pathTargetTriggered;
-  const suggestionValue = emptyTriggered ? '' : value;
-  const suggestions = suggestionTriggered
-    ? buildLinkPathSuggestions({
-        value: suggestionValue,
-        pages,
-        folderPaths,
-        assetPaths,
-        includeAssets,
-      })
-    : [];
-  const suggestionsKey = suggestions
-    .map((suggestion) => `${suggestion.kind}:${suggestion.path}`)
-    .join('\u0000');
-  const showSuggestionOptions = suggestions.length > 0;
-  const showSuggestions =
-    focused && !dismissed && suggestionTriggered && (showSuggestionOptions || loading);
-  const showNoMatches =
-    focused &&
-    !dismissed &&
-    (emptyTriggered || slashTriggered) &&
-    !loading &&
-    !showSuggestionOptions;
-  const showSuggestionPanel = showSuggestions || showNoMatches;
-  const activeIndex = Math.min(highlightedIndex, Math.max(suggestions.length - 1, 0));
-  const activeId = showSuggestionOptions ? `${listId}-option-${activeIndex}` : undefined;
+  const held = fieldProps.value.trim();
+  const holdsAddress = isExternalHref(held) || held.startsWith('#');
 
-  useEffect(() => {
-    void suggestionsKey;
-    setHighlightedIndex(0);
-  }, [suggestionsKey]);
-
-  useEffect(() => {
-    if (!showSuggestionPanel || !activeId) return;
-    const activeOption = document.getElementById(activeId);
-    activeOption?.scrollIntoView?.({ block: 'nearest' });
-  }, [activeId, showSuggestionPanel]);
-
-  useLayoutEffect(() => {
-    if (!showSuggestionPanel) return;
-    const reference = inputRef.current;
-    const floating = panelRef.current;
-    if (!reference || !floating) return;
-    const referenceElement = reference;
-    const floatingElement = floating;
-
-    function updatePosition() {
-      void computePosition(referenceElement, floatingElement, {
-        placement: 'bottom-start',
-        strategy: 'fixed',
-        middleware: [
-          offset(8),
-          flip({ padding: 8 }),
-          shift({ padding: 8 }),
-          size({
-            padding: 8,
-            apply({ availableHeight, availableWidth, elements }) {
-              Object.assign(elements.floating.style, {
-                width: `${Math.min(480, availableWidth)}px`,
-                maxHeight: `${Math.min(208, Math.max(96, availableHeight))}px`,
-              });
-            },
-          }),
-        ],
-      })
-        .then(({ x, y }) => {
-          if (!floatingElement.isConnected) return;
-          Object.assign(floatingElement.style, {
-            left: `${x}px`,
-            top: `${y}px`,
-          });
-        })
-        .catch((err) => {
-          if (floatingElement.isConnected) {
-            console.warn('[LinkPathSuggestionInput] computePosition failed', err);
-          }
-        });
-    }
-
-    const stop = autoUpdate(referenceElement, floatingElement, updatePosition);
-    updatePosition();
-    return stop;
-  }, [showSuggestionPanel]);
-
-  function setInputRef(node: HTMLInputElement | null) {
-    inputRef.current = node;
-    assignRef(ref, node);
-  }
-
-  function selectSuggestion(suggestion: LinkPathSuggestion) {
-    if (onSuggestionSelect) {
-      onSuggestionSelect(suggestion);
-    } else {
-      onValueChange(suggestion.path);
-    }
-    setDismissed(true);
-    requestAnimationFrame(() => inputRef.current?.focus());
-  }
-
-  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (showSuggestions && showSuggestionOptions) {
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        setHighlightedIndex((current) => Math.min(current + 1, suggestions.length - 1));
-        return;
-      }
-      if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        setHighlightedIndex((current) => Math.max(current - 1, 0));
-        return;
-      }
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        const active = suggestions[activeIndex];
-        if (active) selectSuggestion(active);
-        return;
-      }
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setDismissed(true);
-        return;
-      }
-    }
-    if (showSuggestionPanel && event.key === 'Escape') {
-      event.preventDefault();
-      setDismissed(true);
-      return;
-    }
-    onKeyDown?.(event);
-  }
-
-  function labelForKind(kind: LinkPathSuggestionKind): string {
-    switch (kind) {
-      case 'page':
-        return t`Page`;
-      case 'folder':
-        return t`Folder`;
-      case 'asset':
-        return t`Asset`;
-    }
-  }
-
-  const suggestionPanel = showSuggestionPanel ? (
-    <div
-      ref={panelRef}
-      id={listId}
-      role="listbox"
-      aria-label={t`Path suggestions`}
-      data-ok-layer-spawned=""
-      className="fixed z-70 max-h-52 overflow-y-auto overscroll-y-contain rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md subtle-scrollbar pointer-events-auto"
-      onWheel={(event) => {
-        event.stopPropagation();
-      }}
-      onTouchMove={(event) => {
-        event.stopPropagation();
-      }}
-    >
-      {showSuggestionOptions ? (
-        suggestions.map((suggestion, index) => {
-          const selected = index === activeIndex;
-          const kindLabel = labelForKind(suggestion.kind);
-          return (
-            <Button
-              key={`${suggestion.kind}:${suggestion.path}`}
-              id={`${listId}-option-${index}`}
-              type="button"
-              role="option"
-              aria-label={`/${suggestion.path} ${kindLabel}`}
-              aria-selected={selected}
-              data-selected={selected}
-              variant="ghost"
-              className={cn(
-                'h-auto w-full justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal',
-                selected && 'bg-accent text-accent-foreground',
-                LIST_ITEM_HIGHLIGHT_CLASSES,
-              )}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => selectSuggestion(suggestion)}
-            >
-              {suggestionIcon(suggestion)}
-              <span className="min-w-0 flex-1 truncate" title={`/${suggestion.path}`}>
-                /{suggestion.path}
-              </span>
-              <span className="shrink-0 text-muted-foreground text-xs">{kindLabel}</span>
-            </Button>
-          );
-        })
-      ) : (
-        <div role="status" className="px-2 py-1.5 text-muted-foreground text-sm">
-          {loading ? t`Loading paths…` : t`No matching paths`}
-        </div>
-      )}
-    </div>
-  ) : null;
+  const suggestionsFor = (query: string): readonly LinkPathItem[] =>
+    !holdsAddress
+      ? buildLinkPathSuggestions({
+          value: query,
+          pages,
+          folderPaths,
+          assetPaths,
+          limit: SUGGESTIONS_SOUGHT,
+        }).map((target) => ({
+          target,
+          value: `${target.kind}:${target.path}`,
+          label: `/${target.path}`,
+          icon: suggestionIcon(target),
+          note: kindLabels[target.kind],
+        }))
+      : [];
 
   return (
-    <div className="relative">
-      <Input
-        {...inputProps}
-        ref={setInputRef}
-        value={value}
-        onChange={(event) => {
-          setDismissed(false);
-          onValueChange(event.target.value);
-        }}
-        onFocus={(event) => {
-          setFocused(true);
-          onFocus?.(event);
-        }}
-        onBlur={(event) => {
-          setFocused(false);
-          onBlur?.(event);
-        }}
-        onKeyDown={handleKeyDown}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={showSuggestionPanel}
-        aria-controls={showSuggestionPanel ? listId : undefined}
-        aria-activedescendant={activeId}
-        autoComplete="off"
-        className={className}
-      />
-      {suggestionPanel && createPortal(suggestionPanel, document.body)}
-    </div>
+    <SuggestionField
+      {...fieldProps}
+      suggestionsFor={suggestionsFor}
+      isNamedBy={({ target }, text) => target.path === text.trim().replace(/^\//, '')}
+      hasChoices={!holdsAddress}
+      onPick={(item) => onSuggestionSelect(item.target)}
+      messageFor={(query) => {
+        if (holdsAddress) return undefined;
+        if (loading) return t`Loading paths…`;
+        const showsWhenEmpty = query.trim() === '' || isSlashPathSuggestionValue(query);
+        return showsWhenEmpty ? t`No matching paths` : undefined;
+      }}
+      listLabel={t`Path suggestions`}
+    />
   );
 }

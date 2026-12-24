@@ -303,7 +303,7 @@ describe('CreateBrainDialog runtime wiring', () => {
 
     await typeBrainName('Fresh Name');
     await waitFor(() => {
-      expect(nameInput.getAttribute('aria-invalid')).toBe('false');
+      expect(nameInput).not.toBeInvalid();
     });
     const captionId = screen.getByTestId('create-target-caption').id;
     expect(captionId).not.toBe('');
@@ -311,7 +311,7 @@ describe('CreateBrainDialog runtime wiring', () => {
 
     await typeBrainName(TAKEN);
     await waitFor(() => {
-      expect(nameInput.getAttribute('aria-invalid')).toBe('true');
+      expect(nameInput).toBeInvalid();
     });
     const takenError = screen.getByTestId('create-name-error-taken');
     expect(takenError.getAttribute('role')).toBe('alert');
@@ -321,7 +321,7 @@ describe('CreateBrainDialog runtime wiring', () => {
 
     await typeBrainName('....');
     await waitFor(() => {
-      expect(nameInput.getAttribute('aria-invalid')).toBe('true');
+      expect(nameInput).toBeInvalid();
     });
     expect(screen.getByTestId('create-name-error-erased').getAttribute('role')).toBe('alert');
   });
@@ -348,7 +348,7 @@ describe('CreateBrainDialog runtime wiring', () => {
     const divergedHint = screen.getByTestId('create-name-hint-diverged');
     expect(divergedHint.getAttribute('role')).toBe('status');
     const divergedNameInput = screen.getByTestId('create-name') as HTMLInputElement;
-    expect(divergedNameInput.getAttribute('aria-invalid')).toBe('false');
+    expect(divergedNameInput).not.toBeInvalid();
     const divergedDescribedBy = (divergedNameInput.getAttribute('aria-describedby') ?? '').split(
       ' ',
     );

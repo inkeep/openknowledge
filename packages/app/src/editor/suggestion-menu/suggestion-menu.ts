@@ -92,7 +92,7 @@ const insideWindow: Middleware[] = [
 ];
 
 // precedent #floating-ui-positioning
-export function insidePane(editor: Editor): Middleware[] {
+function insidePane(editor: Editor): Middleware[] {
   const anchor = selectionRegionAnchor(editor);
   const clip = deriveEditorClipOptions(editor, anchor);
   const capWidth = deriveEditorSizeOptions(editor);

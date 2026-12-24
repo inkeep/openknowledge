@@ -6,13 +6,7 @@ const URL = docsUrl('no-inline-settings-text-input');
 
 const MESSAGE = `Text input inline in a settings row. Show the value in the row and edit it in a dialog with Save and Cancel: use SettingsTextEditRow. See ${URL}`;
 
-const TEXT_INPUTS = new Set([
-  'Input',
-  'Textarea',
-  'FieldControl',
-  'InputGroupInput',
-  'InputGroupTextarea',
-]);
+const TEXT_INPUTS = new Set(['Input', 'Textarea', 'InputGroupInput', 'InputGroupTextarea']);
 
 const NON_TEXT_TYPES = new Set([
   'button',

@@ -34,7 +34,7 @@ export interface BrainSettingsDialogProps {
 }
 
 const NAV_LINK_CLASS =
-  'flex h-8 items-center gap-2 rounded-md px-2 text-sm whitespace-nowrap text-sidebar-inactive-foreground outline-none ring-desk-ring focus-visible:outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 pointer-coarse:h-11 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground';
+  'flex h-8 items-center gap-2 rounded-md px-2 text-sm whitespace-nowrap text-sidebar-inactive-foreground outline-none ring-desk-ring hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 pointer-coarse:h-11 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground';
 
 function pauseStandaloneMedia(): void {
   const players = document.querySelectorAll<HTMLMediaElement>(

@@ -1124,7 +1124,6 @@
     "src/components/ui/sidebar.web-shortcut-gate.browser.test.tsx": 0.5,
     "src/components/ui/spinner.browser.test.tsx": 0.2,
     "src/components/ui/surface-edge.browser.test.tsx": 4.8,
-    "src/components/ui/tag-pill-input.browser.test.tsx": 2.3,
     "src/components/ui/text-link.browser.test.tsx": 0.3,
     "src/components/ui/toast-outside-guard.browser.test.ts": 0.1,
     "src/components/ui/toast-room.browser.test.tsx": 6.3,

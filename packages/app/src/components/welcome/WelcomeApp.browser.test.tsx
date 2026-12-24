@@ -1608,6 +1608,7 @@ describe('WelcomeApp email code', () => {
       screen.getByTestId('welcome-email-error').id,
     );
     expect(address.getAttribute('dir')).toBe('ltr');
+    expect(address).toHaveAttribute('aria-invalid', 'true');
     expect(calls).toEqual([]);
     await userEvent.fill(screen.getByTestId('welcome-email-address'), 'ada@example.test');
     expect(screen.queryByTestId('welcome-email-error')).toBeNull();

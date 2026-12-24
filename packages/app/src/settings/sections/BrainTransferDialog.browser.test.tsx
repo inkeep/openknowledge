@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { cdp } from 'vitest/browser';
 import { shellQueries } from '@/cloud-web/shell-data';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -819,32 +818,6 @@ describe('Transfer to another workspace: refusals and destinations', () => {
 });
 
 describe('Transfer to another workspace: the link and the card while things change', () => {
-  test('See who has access now keeps a visible keyboard focus outline in forced colors', async () => {
-    const h = mountTransfer({ docs: { ...PRIVATE_DOCS, people: [MORGAN_IN_ACME] } });
-    const dialog = await openTransfer(h);
-    await ready(dialog);
-    const link = within(dialog).getByRole('link', { name: 'See who has access now' });
-    onTestFinished(async () => {
-      await cdp().send('Emulation.setEmulatedMedia', { features: [] });
-    });
-    await cdp().send('Emulation.setEmulatedMedia', {
-      features: [{ name: 'forced-colors', value: 'active' }],
-    });
-    expect(matchMedia('(forced-colors: active)').matches).toBe(true);
-    expect(getComputedStyle(link).outlineStyle).toBe('none');
-
-    link.focus();
-    await h.user.tab({ shift: true });
-    expect(document.activeElement).not.toBe(link);
-    await h.user.tab();
-
-    expect(link.matches(':focus-visible')).toBe(true);
-    const focused = getComputedStyle(link);
-    expect(focused.boxShadow).toBe('none');
-    expect(focused.outlineStyle).not.toBe('none');
-    expect(Number.parseFloat(focused.outlineWidth)).toBeGreaterThan(0);
-  });
-
   test('while the transfer is in flight, See who has access now cannot take you away from it', async () => {
     const moved = vi.fn();
     const h = mountTransfer({ docs: { ...PRIVATE_DOCS, people: [MORGAN_IN_ACME] }, moved });

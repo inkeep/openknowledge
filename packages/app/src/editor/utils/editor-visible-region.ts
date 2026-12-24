@@ -104,7 +104,7 @@ export function deriveEditorShiftOptions(
   };
 }
 
-export interface EditorShiftBounds {
+interface EditorShiftBounds {
   top: number;
   right: number;
   bottom: number;
@@ -124,6 +124,34 @@ export function editorShiftBounds(
     right: box.right - padding.right,
     bottom: box.bottom - padding.bottom,
     left: box.left + padding.left,
+  };
+}
+
+export function editorCollisionBoundary(editor: Editor, anchor: RegionAnchor) {
+  let region: EditorShiftBounds = {
+    top: 0,
+    right: window.innerWidth,
+    bottom: window.innerHeight,
+    left: 0,
+  };
+  return {
+    measure: () => {
+      region = editorShiftBounds(editor, anchor, { placement: 'bottom-start' }) ?? region;
+    },
+    collisionBoundary: {
+      get x() {
+        return region.left;
+      },
+      get y() {
+        return region.top;
+      },
+      get width() {
+        return region.right - region.left;
+      },
+      get height() {
+        return region.bottom - region.top;
+      },
+    },
   };
 }
 

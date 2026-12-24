@@ -15,6 +15,7 @@ import { FileArchive, Folder, GitBranch } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { DialogBody, DialogFooter } from '@/components/ui/base-dialog';
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/base-field';
 import { Label } from '@/components/ui/base-label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/base-radio-group';
 import {
@@ -56,10 +57,7 @@ export function ImportSkillForm({
   onImported: (imported: { scope: SkillScope; name: string }) => void;
 }) {
   const { t } = useLingui();
-  const sourceId = useId();
   const sourceGroupId = useId();
-  const skillId = useId();
-  const scopeId = useId();
   const fileId = useId();
   const scopeLabels = useSkillScopeLabels();
   const scopeChoices = MACHINE_ONLY_SCOPES.map((s) => ({ value: s, label: scopeLabels[s] }));
@@ -176,10 +174,10 @@ export function ImportSkillForm({
   return (
     <>
       <DialogBody className="flex flex-col gap-6">
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={scopeId}>
+        <Field>
+          <FieldLabel nativeLabel={false} render={<div />}>
             <Trans>Scope</Trans>
-          </Label>
+          </FieldLabel>
           <Select
             value={scope}
             items={scopeChoices}
@@ -187,7 +185,7 @@ export function ImportSkillForm({
               if (next !== null) setScope(next);
             }}
           >
-            <SelectTrigger id={scopeId} className="w-full">
+            <SelectTrigger className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="start">
@@ -198,7 +196,7 @@ export function ImportSkillForm({
               ))}
             </SelectContent>
           </Select>
-        </div>
+        </Field>
         <div className="flex flex-col gap-2">
           <Label id={sourceGroupId}>
             <Trans>Source</Trans>
@@ -313,9 +311,8 @@ export function ImportSkillForm({
               </div>
             </>
           ) : (
-            <>
+            <Field>
               <Input
-                id={sourceId}
                 aria-label={t`Remote skill source`}
                 data-testid="skill-import-source-input"
                 value={reference}
@@ -328,7 +325,7 @@ export function ImportSkillForm({
                 className="font-mono"
               />
               {discovering || discoverMiss || (discovered && discovered.length === 1) ? (
-                <p className="text-1sm text-muted-foreground">
+                <FieldDescription>
                   {discovering ? (
                     <span>
                       <Trans>Checking source</Trans>
@@ -344,28 +341,23 @@ export function ImportSkillForm({
                       <Trans>Found one skill: {renderEntityName(discovered[0].name)}</Trans>
                     </span>
                   ) : null}
-                </p>
+                </FieldDescription>
               ) : null}
-            </>
+            </Field>
           )}
         </div>
         {!isUpload && discovered && discovered.length > 1 ? (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={skillId}>
+          <Field>
+            <FieldLabel nativeLabel={false} render={<div />}>
               <Trans>Which skill</Trans>
-            </Label>
+            </FieldLabel>
             <Select
               value={skill}
               onValueChange={(next) => {
                 if (next !== null) setSkill(next);
               }}
             >
-              <SelectTrigger
-                id={skillId}
-                size="sm"
-                className="w-full"
-                data-testid="skill-import-pick"
-              >
+              <SelectTrigger size="sm" className="w-full" data-testid="skill-import-pick">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent align="start">
@@ -376,10 +368,10 @@ export function ImportSkillForm({
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-1sm text-muted-foreground">
+            <FieldDescription>
               <Trans>This source bundles several skills — choose the one to import.</Trans>
-            </p>
-          </div>
+            </FieldDescription>
+          </Field>
         ) : null}
         <div role="note" className="space-y-3" data-testid="skill-import-disclosure">
           <p className="font-medium text-xs font-mono text-muted-foreground/80 uppercase tracking-wider">

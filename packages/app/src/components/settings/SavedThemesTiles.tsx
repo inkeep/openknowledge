@@ -290,27 +290,20 @@ export function SavedThemesTiles({ appearance, onAssign, ...pickerProps }: Saved
           <DialogBody>
             <form id="create-saved-theme-form" noValidate onSubmit={createTheme}>
               <Field invalid={createError !== null}>
-                <FieldLabel htmlFor="create-saved-theme-name">{t`Theme name`}</FieldLabel>
+                <FieldLabel>{t`Theme name`}</FieldLabel>
                 <Input
                   ref={createNameRef}
-                  id="create-saved-theme-name"
                   value={createName}
                   autoFocus
                   autoComplete="off"
                   required
                   readOnly={isCreating}
-                  aria-invalid={createError !== null}
-                  aria-describedby={createError ? 'create-saved-theme-error' : undefined}
                   onChange={(event) => {
                     setCreateName(event.target.value);
                     if (createError) setCreateError(null);
                   }}
                 />
-                {createError ? (
-                  <FieldError match id="create-saved-theme-error">
-                    {createError}
-                  </FieldError>
-                ) : null}
+                {createError ? <FieldError match>{createError}</FieldError> : null}
               </Field>
             </form>
           </DialogBody>

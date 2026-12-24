@@ -1,5 +1,5 @@
 import { Trans } from '@lingui/react/macro';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { inlineDestination } from '@/components/file-tree-rename-validation';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/base-field';
 import { Input } from '@/components/ui/input';
 import { pathInputError, pathInputHint } from '@/lib/path-input-message';
 
@@ -29,7 +29,6 @@ export function FileTargetRenameDialog({
   onSave,
 }: FileTargetRenameDialogProps) {
   const [name, setName] = useState(currentName);
-  const hintId = useId();
   const result = inlineDestination(currentName, name, isFolder);
   const canSave = result.ok && result.path !== currentName;
   const hint = result.ok
@@ -52,32 +51,18 @@ export function FileTargetRenameDialog({
               <Trans>Rename</Trans>
             </DialogTitle>
           </DialogHeader>
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="file-target-rename-name">
-                <Trans>Name</Trans>
-              </FieldLabel>
-              <Input
-                id="file-target-rename-name"
-                autoFocus
-                aria-invalid={!result.ok}
-                aria-describedby={hintId}
-                value={name}
-                onChange={(event) => setName(event.currentTarget.value)}
-              />
-              <p
-                id={hintId}
-                role="status"
-                className={
-                  result.ok
-                    ? 'wrap-anywhere text-muted-foreground text-sm empty:sr-only'
-                    : 'wrap-anywhere text-destructive text-sm empty:sr-only'
-                }
-              >
-                {hint}
-              </p>
-            </Field>
-          </FieldGroup>
+          <Field invalid={!result.ok}>
+            <FieldLabel>
+              <Trans>Name</Trans>
+            </FieldLabel>
+            <Input autoFocus value={name} onValueChange={setName} />
+            <FieldDescription
+              role="status"
+              className="wrap-anywhere empty:sr-only data-invalid:text-destructive"
+            >
+              {hint}
+            </FieldDescription>
+          </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               <Trans>Cancel</Trans>

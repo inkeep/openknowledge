@@ -1,7 +1,7 @@
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
+import { SUGGESTIONS_SOUGHT, type Suggestion } from '@/components/suggestion-field';
 import { assetFileName } from '@/lib/asset-file-name';
 import { filterPages, type PageItem } from '../extensions/wiki-link-suggestion.ts';
-import { SUGGESTIONS_SOUGHT, type Suggestion } from './SuggestionInput.tsx';
 
 export function pathTyped(text: string): string {
   return text.trim().replace(/^\/+/, '');

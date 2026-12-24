@@ -399,7 +399,7 @@ export function SkillFileViewer({
           </p>
         ) : null}
       </div>
-      <div ref={proseRef} tabIndex={-1} className="min-h-0 flex-1 focus-visible:outline-hidden">
+      <div ref={proseRef} tabIndex={-1} className="min-h-0 flex-1 outline-none">
         {viewer}
       </div>
     </div>

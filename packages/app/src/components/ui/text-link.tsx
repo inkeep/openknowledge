@@ -19,9 +19,8 @@ const textLinkVariants = cva(
         dotted: 'decoration-muted-foreground decoration-dotted',
       },
       focusRing: {
-        default: 'focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-hidden',
-        inset:
-          'focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset focus-visible:outline-hidden forced-colors:focus-visible:outline-offset-[-2px]',
+        default: 'focus-visible:ring-3 focus-visible:ring-ring/50',
+        inset: 'focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset',
       },
     },
     defaultVariants: {

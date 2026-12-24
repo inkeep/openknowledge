@@ -81,7 +81,7 @@ function TabsContent({ className, ...props }: TabsStyleProps<TabsPrimitive.Panel
   return (
     <TabsPrimitive.Panel
       data-slot="tabs-content"
-      className={cn('outline-none focus-visible:outline-hidden', className)}
+      className={cn('outline-none', className)}
       {...props}
     />
   );

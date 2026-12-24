@@ -46,6 +46,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../../components/ui/base-dialog';
+import { Field, FieldLabel } from '../../components/ui/base-field';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/base-tooltip';
 import { Input } from '../../components/ui/input';
 import { getBrainScopeGeneration } from '../../lib/brain-scope';
@@ -66,6 +67,7 @@ import { type LinkPathSuggestion, LinkPathSuggestionInput } from '../link-path-s
 import { CloudPagePreview } from '../link-preview/CloudPagePreview';
 import { InternalDocPreviewCard } from '../link-preview/InternalDocPreviewCard.tsx';
 import { useInternalDocPreview } from '../link-preview/use-internal-doc-preview.ts';
+import { LinkSectionField } from '../link-section-field';
 import { isSafeNavigationUrl } from '../safe-navigation-url';
 import { isInMissingLinkBubbleMenu, showCreatePageControl } from './missing-wiki-link-bubble-menu';
 import { useHeadings } from './use-headings';
@@ -103,11 +105,6 @@ function EditWikiLinkDialog({
   const [editTarget, setEditTarget] = useState(target);
   const [editAlias, setEditAlias] = useState(alias ?? '');
   const [editAnchor, setEditAnchor] = useState(anchor ?? '');
-  const targetId = useId();
-  const anchorId = useId();
-  const aliasId = useId();
-  const headingListId = useId();
-  const headingsFailedId = useId();
   const { t } = useLingui();
 
   const editAssetPath = resolveWikiLinkAssetTarget(editTarget, assetPaths, filePaths);
@@ -152,15 +149,6 @@ function EditWikiLinkDialog({
     setEditAnchor('');
   }
 
-  const counts = new Map<string, number>();
-  const headingsWithKeys = (headings === 'failed' ? null : headings)?.map((h) => {
-    const count = counts.get(h.slug) ?? 0;
-    counts.set(h.slug, count + 1);
-    const reactKey = count === 0 ? h.slug : `${h.slug}-${count}`;
-    return { ...h, reactKey };
-  });
-  const showHeadings = !!headingsWithKeys?.length;
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xl" data-ok-layer-spawned="">
@@ -175,18 +163,16 @@ function EditWikiLinkDialog({
 
         <DialogBody>
           <div className="space-y-6">
-            <div>
-              <label className="mb-1.5 block text-sm font-medium" htmlFor={targetId}>
+            <Field>
+              <FieldLabel>
                 <Trans>
                   Page <span className="text-destructive">*</span>
                 </Trans>
-              </label>
+              </FieldLabel>
               <LinkPathSuggestionInput
-                id={targetId}
                 value={editTarget}
                 pages={pages}
                 assetPaths={assetPaths}
-                includeAssets
                 loading={loading}
                 onValueChange={setEditTarget}
                 onSuggestionSelect={handlePathSuggestionSelect}
@@ -195,76 +181,29 @@ function EditWikiLinkDialog({
                 aria-required="true"
                 onKeyDown={handleKeyDown}
               />
-            </div>
+            </Field>
 
-            <div>
-              <label className="mb-1.5 block text-sm font-medium" htmlFor={aliasId}>
+            <Field>
+              <FieldLabel>
                 <Trans>
                   Label{' '}
                   <span className="font-normal text-muted-foreground">(optional display text)</span>
                 </Trans>
-              </label>
+              </FieldLabel>
               <Input
-                id={aliasId}
                 value={editAlias}
                 onChange={(e) => setEditAlias(e.target.value)}
                 placeholder={t`Custom display text`}
                 onKeyDown={handleKeyDown}
               />
-            </div>
+            </Field>
 
-            <div>
-              <label className="mb-1.5 block text-sm font-medium" htmlFor={anchorId}>
-                <Trans>
-                  Section{' '}
-                  <span className="font-normal text-muted-foreground">
-                    (optional heading anchor)
-                  </span>
-                </Trans>
-              </label>
-              <Input
-                id={anchorId}
-                value={editAnchor}
-                onChange={(e) => setEditAnchor(e.target.value)}
-                placeholder={t`heading-slug`}
-                aria-describedby={headings === 'failed' ? headingsFailedId : undefined}
-                onKeyDown={handleKeyDown}
-              />
-              {headings === 'failed' ? (
-                <p
-                  id={headingsFailedId}
-                  role="status"
-                  className="mt-1.5 text-xs text-muted-foreground"
-                >
-                  <Trans>Couldn't load headings.</Trans>
-                </p>
-              ) : null}
-              {showHeadings && (
-                <div
-                  id={headingListId}
-                  className="mt-1.5 max-h-36 overflow-y-auto subtle-scrollbar rounded-md border border-border bg-muted/30"
-                >
-                  {headingsWithKeys.map((h) => (
-                    <button
-                      key={h.reactKey}
-                      type="button"
-                      aria-pressed={editAnchor === h.slug}
-                      className={cn(
-                        'flex w-full items-center gap-2 px-2 py-1 text-left text-sm hover:bg-accent hover:text-accent-foreground',
-                        editAnchor === h.slug && 'bg-accent text-accent-foreground',
-                      )}
-                      style={{ paddingLeft: `${(h.level - 1) * 12 + 8}px` }}
-                      onClick={() => setEditAnchor(editAnchor === h.slug ? '' : h.slug)}
-                    >
-                      <span className="w-7 shrink-0 font-mono text-[10px] text-muted-foreground">
-                        H{h.level}
-                      </span>
-                      <span className="truncate">{h.text}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <LinkSectionField
+              value={editAnchor}
+              onValueChange={setEditAnchor}
+              headings={headings}
+              onKeyDown={handleKeyDown}
+            />
           </div>
         </DialogBody>
 

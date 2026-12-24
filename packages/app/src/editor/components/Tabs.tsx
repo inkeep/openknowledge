@@ -248,6 +248,7 @@ export function Tabs({ id, children }: TabsProps) {
               );
             }
             return (
+              // oxlint-disable-next-line ok/no-raw-html-interactive-element -- part of the page's own tab strip, drawn from its content.
               <button
                 key={`${pillGeneration}:${s.index}`}
                 id={tabButtonId}
@@ -282,6 +283,7 @@ export function Tabs({ id, children }: TabsProps) {
           })}
         </div>
         {canAddTab && (
+          // oxlint-disable-next-line ok/no-raw-html-interactive-element -- part of the page's own tab strip, drawn from its content.
           <button
             type="button"
             className="tabs-strip-add"

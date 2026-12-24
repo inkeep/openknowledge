@@ -150,7 +150,7 @@ Rule: [`destructive-action-variant.mjs`](rules/destructive-action-variant.mjs). 
 
 From the settings design guidelines: a text setting is laid out in two columns, the label and description on the left and the value on the right, with an edit button that opens a dialog holding the input and its Save and Cancel buttons. The `ok-front-end-dev` skill states the dialog edit (`SKILL.md`), and the settings kit implements the row as `SettingsTextEditRow`. The rule flags a text input whose ancestor in the same file is a `SettingsActionRow` or `SettingsActionGroup` (through props as well as children), unless a `Dialog`, `DialogContent`, `AlertDialog` or `AlertDialogContent` sits between them. A popover or other non-dialog overlay is not a boundary: only a dialog gives the edit its Save and Cancel step.
 
-Text inputs are `Input`, `Textarea`, Base UI's `FieldControl` (which renders an `Input`), `InputGroupInput` and `InputGroupTextarea`, unless a literal `type` makes the input something other than a text field (`checkbox`, `radio`, `file`, `hidden`, `range`, `color`, `button`, `submit`, `reset`, `image`).
+Text inputs are `Input`, `Textarea`, `InputGroupInput` and `InputGroupTextarea`, unless a literal `type` makes the input something other than a text field (`checkbox`, `radio`, `file`, `hidden`, `range`, `color`, `button`, `submit`, `reset`, `image`).
 
 The rule does NOT catch:
 
@@ -185,15 +185,15 @@ Rule: [`settings-nav-button.ts`](rules/settings-nav-button.ts). Fixture: [`setti
 
 ### `no-raw-html-interactive-element`
 
-UI primitives discipline. Forbids raw JSX `<button>`, `<input>`, `<textarea>`, `<select>` inside production `.tsx` under `packages/{app,desktop,plugin}/src/**`. Consumers must use the shadcn primitives (`Button`, `Input`, `Textarea`, `Select`) from `@/components/ui/*`; if the primitive isn't installed yet, add it via `pnpm dlx shadcn@latest add <name>` from `packages/app` first. The rule also applies when the file already imports the matching primitive.
+UI primitives discipline. Forbids raw JSX `<button>`, `<input>`, `<textarea>`, `<select>` inside production `.tsx` under `packages/{app,desktop,plugin}/src/**`. Consumers must use the kit's controls (`Button`, `Input`, `Textarea`, `Select`) from `@/components/ui/*`; if one isn't installed yet, add it via `pnpm dlx shadcn@latest add <name>` from `packages/app` first. The rule also applies when the file already imports the matching control.
 
-**Scoped** (see the rule's `RULE_SCOPES` entry in [`scope.mjs`](scope.mjs)) to `packages/{app,desktop,plugin}/src/**/*.tsx`. Exemptions are the leading-`!` globs in that same entry:
+Three kit parts cover what the standard look does not:
 
-- `!packages/app/src/editor/**` — ProseMirror NodeViews + editor chrome legitimately render raw HTML for measurement / PM-managed DOM. The exemption matches the existing `a11y/useSemanticElements` suppressions scattered through the editor subtree.
-- `!packages/app/src/components/ui/**` — these files ARE the shadcn primitive wrappers; they MUST render raw HTML by definition.
-- `!**/*.test.tsx` + `!**/*.test-helper.tsx` — test fixtures and shared test doubles aren't user-facing UI.
+- `BareButton` (`bare-button.tsx`): a button with no look but its focus ring, for text or a picture that is pressed, such as a tab's title or an avatar.
+- `ChromeButton` (`chrome-button.tsx`): the small buttons on a block in a page. It renders a native button because a page can hold a thousand of them. `CHROME_BUTTON_CLASS` gives a link the same look.
+- `PLAIN_FIELD_CLASS` (`plain-field.ts`): an `Input` or `Textarea` that reads as text until it is focused.
 
-**Pre-rule backlog (ratchet pattern).** Files that pre-date the rule and use raw `<button>` / `<input>` / `<textarea>` carry a file-level `// oxlint-disable ok/no-raw-html-interactive-element -- pre-rule backlog — ...` comment at the top of the file. The comment list across the codebase IS the visible migration backlog — review treats each `oxlint-disable` file header as a backlog marker, not a free pass. Drain by migrating the file to shadcn primitives, then deleting the suppression header (the rule starts firing again immediately, so a partial migration that misses a raw `<button>` fails the gate).
+**Exceptions.** A control that has to stay raw, such as a hidden file input or a control another library draws, takes a line-level `oxlint-disable` with its reason: on the line above, or after the tag name when it is a JSX child (`<input // oxlint-disable-line ok/no-raw-html-interactive-element -- <why>`). No file turns the rule off as a whole.
 
 The rule does NOT catch:
 - PascalCase composite components whose name starts with `Button` / `Input` (e.g. `<ButtonGroup>`, `<InputGroup>`) — pattern scopes to lowercase JSX tag names only.
@@ -201,9 +201,7 @@ The rule does NOT catch:
 - Raw `<a>` used as an action — anchor-as-button is governed by Biome's built-in `a11y/useSemanticElements` + the codebase's existing button-vs-anchor conventions.
 - Other interactive primitives (`<dialog>`, `<details>`, `<summary>`) where the team hasn't yet committed to a shadcn-only contract.
 
-**Scope** (`RULE_SCOPES['no-raw-html-interactive-element']` in [`scope.mjs`](scope.mjs)). Scoped to packages/{app,desktop,plugin}/src/**/*.tsx — production UI surfaces. Exemptions: - packages/app/src/editor/** — ProseMirror NodeViews + chrome legitimately render raw HTML for measurement / PM-managed DOM (matches the existing a11y/useSemanticElements suppressions in editor/*). - packages/app/src/components/ui/** — these ARE the shadcn primitive wrappers; they must render raw HTML by definition. - *.test.tsx / *.test-helper.tsx — test fixtures and shared test doubles aren't user-facing UI. Pre-rule backlog (files outside the exemptions that pre-date the rule) is annotated via `// oxlint-disable ok/no-raw-html-interactive-element --` at the top of each offender file — the comment list is the visible migration backlog. New files cannot opt out: PR review treats the suppression header as a backlog marker, not a free pass.
-
-Included: `packages/app/src/**/*.tsx`, `packages/desktop/src/**/*.tsx`, `packages/plugin/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-raw-html-interactive-element.fixture.tsx`. Excluded: `packages/app/src/editor/**`, `packages/app/src/components/ui/**`, `**/*.test.tsx`, `**/*.test-helper.tsx`.
+**Scope** (`RULE_SCOPES['no-raw-html-interactive-element']` in [`scope.mjs`](scope.mjs)). Included: `packages/app/src/**/*.tsx`, `packages/desktop/src/**/*.tsx`, `packages/plugin/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-raw-html-interactive-element.fixture.tsx`. Excluded: `packages/app/src/components/ui/**` (the kit itself), `**/*.test.tsx`, `**/*.test-helper.tsx`.
 
 Rule: [`lint-plugins/ok-rules/rules/no-raw-html-interactive-element.mjs`](rules/no-raw-html-interactive-element.mjs). Fixture: [`lint-plugins/ok-rules/__fixtures__/no-raw-html-interactive-element.fixture.tsx`](__fixtures__/no-raw-html-interactive-element.fixture.tsx). Test: [`lint-plugins/ok-rules/tests/no-raw-html-interactive-element.uncached.test.mjs`](tests/no-raw-html-interactive-element.uncached.test.mjs). See [PRECEDENTS.md #lint-rules-are-oxlint-plugins](../../PRECEDENTS.md#custom-lint-enforcement) for the custom-rule convention.
 
@@ -1097,7 +1095,7 @@ Current production suppressions:
 | rule | line-level | file-level (backlog) |
 | - | - | - |
 | `no-physical-direction-utility` | See lookup below | See lookup below |
-| `no-raw-html-interactive-element` | 0 | See lookup below |
+| `no-raw-html-interactive-element` | See lookup below | 0 |
 | `require-windowshide-on-spawn` | 6 | 0 |
 | `microcopy-ellipsis` | 2 | 0 |
 | `no-unwrapped-user-facing-string` | 1 | 0 |

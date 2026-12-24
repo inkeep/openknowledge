@@ -55,12 +55,12 @@ describe('FileTargetRenameDialog', () => {
 
     await userEvent.fill(input, 'CON.md');
     expect(save.disabled).toBe(true);
-    expect(input.getAttribute('aria-invalid')).toBe('true');
-    expect(input.getAttribute('aria-describedby')).toBe(status.id);
+    expect(input).toBeInvalid();
+    expect(input).toHaveAccessibleDescription(status.textContent);
     expect(status.textContent).toContain('CON.md');
     await userEvent.fill(input, ' .private ');
     expect(status.textContent).toContain('.private.md');
-    expect(input.getAttribute('aria-invalid')).toBe('false');
+    expect(input).not.toBeInvalid();
     expect(save.disabled).toBe(false);
     await userEvent.fill(input, 'valid.md');
     expect(status.textContent).toBe('');

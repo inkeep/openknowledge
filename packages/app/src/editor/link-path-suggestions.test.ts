@@ -50,27 +50,15 @@ describe('buildLinkPathSuggestions', () => {
     ]);
   });
 
-  test('can include existing asset paths for wiki-link targets', () => {
+  test('offers the files it is given beside pages and folders', () => {
     expect(
       buildLinkPathSuggestions({
         value: '/logo',
         pages,
         folderPaths,
         assetPaths,
-        includeAssets: true,
       }),
     ).toEqual([{ kind: 'asset', path: 'assets/logo.png' }]);
-  });
-
-  test('omits asset paths unless the caller opts in', () => {
-    expect(
-      buildLinkPathSuggestions({
-        value: '/logo',
-        pages,
-        folderPaths,
-        assetPaths,
-      }),
-    ).toEqual([]);
   });
 
   test('ranks basename substring matches before full-path-only substring matches', () => {

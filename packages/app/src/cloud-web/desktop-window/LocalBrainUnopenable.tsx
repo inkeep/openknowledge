@@ -2,7 +2,6 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { Link, useRouter } from '@tanstack/react-router';
 import { CircleAlertIcon } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/base-button';
-import { cn } from '@/lib/utils';
 import { isPlainActivation } from '../brain-switch';
 import { ShellPageState } from '../ShellPageState';
 import { goToThisComputerHome } from './local-brain-navigation';
@@ -40,10 +39,7 @@ export function LocalBrainUnopenable() {
       <Link
         to="/this-device/"
         activeOptions={{ exact: true }}
-        className={cn(
-          buttonVariants({ variant: 'outline-mono' }),
-          'forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid',
-        )}
+        className={buttonVariants({ variant: 'outline-mono' })}
         onClick={(event) => {
           if (!isPlainActivation(event)) return;
           event.preventDefault();

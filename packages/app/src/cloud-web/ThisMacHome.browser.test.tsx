@@ -4,7 +4,6 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { takeNewDocumentIntent } from '@/lib/new-doc-intent';
-import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { requestArrivalFocus, resetBrainSwitchForTests } from './brain-switch';
 import {
   ATLAS_FOLDER,
@@ -808,57 +807,5 @@ describe('focus when the page changes under it', () => {
     expect(document.activeElement).toBe(
       screen.getByRole('heading', { level: 1, name: 'Welcome to OpenKnowledge' }),
     );
-  });
-});
-
-describe('keyboard focus under forced colors', () => {
-  async function expectFocusOutlined(control: HTMLElement) {
-    await userEvent.keyboard('{Shift}');
-    control.focus();
-    expect(control.matches(':focus-visible')).toBe(true);
-    const style = getComputedStyle(control);
-    expect(style.outlineStyle).not.toBe('none');
-    expect(Number.parseFloat(style.outlineWidth)).toBeGreaterThanOrEqual(1);
-  }
-
-  test("outlines a brain card's more button when it has keyboard focus", async () => {
-    await emulateForcedColors('light');
-    renderThisMacHome(thisMacHomeInputs({ brains: [localBrain('wiki', 'Wiki')] }));
-    await findHomeHeading('Good afternoon');
-
-    await expectFocusOutlined(page().getByRole('button', { name: 'More actions for Wiki' }));
-  });
-
-  test("outlines the notice's buttons when they have keyboard focus", async () => {
-    await emulateForcedColors('light');
-    renderThisMacHome(
-      thisMacHomeInputs({
-        brains: [localBrain('wiki', 'Wiki')],
-        arrival: folderArrival('folder-not-a-brain'),
-      }),
-    );
-    await findHomeHeading('Good afternoon');
-
-    await expectFocusOutlined(noticeButton('Open folder', NOT_A_BRAIN));
-    await expectFocusOutlined(noticeButton('Dismiss', NOT_A_BRAIN));
-  });
-
-  test('outlines the sign-in link when it has keyboard focus', async () => {
-    await emulateForcedColors('light');
-    renderThisMacHome(
-      thisMacHomeInputs({
-        brains: [],
-        signIn: {
-          waiting: false,
-          browserWaiting: false,
-          start: vi.fn<() => void>(),
-          stopWaiting: vi.fn<() => void>(),
-          unavailable: null,
-        },
-      }),
-    );
-    await findHomeHeading('Welcome to OpenKnowledge');
-
-    await expectFocusOutlined(page().getByRole('button', { name: 'Sign in' }));
   });
 });

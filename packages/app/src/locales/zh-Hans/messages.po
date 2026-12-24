@@ -2481,9 +2481,6 @@ msgstr "添加系统托盘图标并在登录时启动"
 msgid "Add tab"
 msgstr "添加标签页"
 
-msgid "Add tag"
-msgstr "添加标签"
-
 #. Toggle in the first-launch dialog that adds the openknowledge CLI to the user's shell PATH
 msgid "Add the <0>{commandName}</0> CLI command to your terminal"
 msgstr "把 <0>{commandName}</0> CLI 命令添加到你的终端"
@@ -2679,6 +2676,9 @@ msgstr "左对齐"
 
 msgid "Align right"
 msgstr "右对齐"
+
+msgid "Alignment"
+msgstr "对齐方式"
 
 msgctxt "chat history filter"
 msgid "All"
@@ -6220,11 +6220,11 @@ msgstr "完成。"
 msgid "Done. You can return to your chat."
 msgstr "已完成。你可以回到聊天了。"
 
+msgid "Double-click or press Enter to edit"
+msgstr "双击或按 Enter 进行编辑"
+
 msgid "Double-click to add title"
 msgstr "双击添加标题"
-
-msgid "Double-click to edit"
-msgstr "双击进行编辑"
 
 msgid "Download"
 msgstr "下载"
@@ -6393,9 +6393,6 @@ msgstr "编辑 {0} 源码"
 
 msgid "Edit {keyName}"
 msgstr "编辑 {keyName}"
-
-msgid "Edit {tag}"
-msgstr "编辑 {tag}"
 
 msgid "Edit a copy"
 msgstr "编辑一份副本"
@@ -7793,6 +7790,9 @@ msgstr "标题建议"
 
 msgid "heading-slug"
 msgstr "heading-slug"
+
+msgid "Headings"
+msgstr "标题"
 
 msgid "Heads up"
 msgstr "注意"
@@ -12616,9 +12616,6 @@ msgstr "移除 {name} 的角色？"
 msgid "Remove {skillName} from this brain?"
 msgstr "要从此大脑中移除{skillName}吗？"
 
-msgid "Remove {tag}"
-msgstr "移除 {tag}"
-
 msgid "Remove access"
 msgstr "移除访问权限"
 
@@ -13563,6 +13560,9 @@ msgstr "已选择：{parentLabel} 中的 {innermostLabel}"
 
 msgid "Selected: {innermostLabel}, {position} of {total} in {parentLabel}"
 msgstr "已选择：{innermostLabel}，在 {parentLabel} 中的第 {position} 项，共 {total} 项"
+
+msgid "Selection"
+msgstr "选中内容"
 
 msgid "Selection statistics"
 msgstr "选区统计"
@@ -15358,9 +15358,6 @@ msgstr "此操作完成前，对话已关闭。"
 
 msgid "The chat's messages, tool calls, and their output, so we can see what the agent did. It may contain document content."
 msgstr "对话中的消息、工具调用及其输出，方便我们了解智能体做了什么。它可能包含文档内容。"
-
-msgid "The chosen item is no longer in the list."
-msgstr "所选项已不在列表中。"
 
 msgid "The cloud brain is ready, but folder sync couldn't start. Try again."
 msgstr "云端大脑已就绪，但文件夹同步无法启动。请重试。"

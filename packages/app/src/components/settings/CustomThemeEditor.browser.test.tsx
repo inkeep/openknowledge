@@ -145,6 +145,7 @@ test('an invalid paste reports an error without saving and editing the paste cle
   const h = await renderEditor();
   paste(h.editor, 'not a scheme');
   expect(await within(h.editor).findByTestId('custom-theme-import-error')).toBeVisible();
+  expect(within(h.editor).getByLabelText('Import a base16 theme')).toBeInvalid();
   expect(
     h.fake.requests.filter(({ operation }) => operation === 'me.settings.themes.replace'),
   ).toEqual([]);

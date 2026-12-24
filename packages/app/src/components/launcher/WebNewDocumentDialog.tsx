@@ -2,7 +2,7 @@ import { docExtensionOf } from '@inkeep/openknowledge-core/constants/doc-extensi
 import { newPagePath } from '@inkeep/openknowledge-core/document-path';
 import { validateDestinationPath } from '@inkeep/openknowledge-core/util/doc-name';
 import { Trans } from '@lingui/react/macro';
-import { type ReactNode, type RefObject, useEffect, useId, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
 import {
   Dialog,
@@ -13,7 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
-import { Label } from '@/components/ui/base-label';
+import { Field, FieldError, FieldLabel } from '@/components/ui/base-field';
 import {
   Select,
   SelectContent,
@@ -74,9 +74,6 @@ export function WebNewDocumentDialog<P extends NewFileBrain>({
   onChoose: (brain: P, href: string) => void;
   returnFocusRef: RefObject<HTMLButtonElement | null>;
 }) {
-  const brainId = useId();
-  const fileNameId = useId();
-  const errorId = useId();
   const [selected, setSelected] = useState('');
   const [typedName, setTypedName] = useState('untitled');
   const [error, setError] = useState<string | null>(null);
@@ -126,12 +123,11 @@ export function WebNewDocumentDialog<P extends NewFileBrain>({
             </DialogDescription>
           ) : (
             <div className="flex flex-col gap-6">
-              <div className="flex flex-col gap-2">
-                <Label htmlFor={fileNameId}>
+              <Field invalid={error !== null}>
+                <FieldLabel>
                   <Trans>File name</Trans>
-                </Label>
+                </FieldLabel>
                 <Input
-                  id={fileNameId}
                   value={typedName}
                   onChange={(e) => {
                     setTypedName(e.target.value);
@@ -145,20 +141,14 @@ export function WebNewDocumentDialog<P extends NewFileBrain>({
                       handleContinue();
                     }
                   }}
-                  aria-invalid={error === null ? undefined : true}
-                  aria-describedby={error === null ? undefined : errorId}
                   data-testid="web-new-document-name"
                 />
-                {error === null ? null : (
-                  <p id={errorId} role="alert" className="text-1sm text-destructive">
-                    {error}
-                  </p>
-                )}
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor={brainId}>
+                {error === null ? null : <FieldError match>{error}</FieldError>}
+              </Field>
+              <Field>
+                <FieldLabel nativeLabel={false} render={<div />}>
                   <Trans>Brain</Trans>
-                </Label>
+                </FieldLabel>
                 <Select
                   value={brain?.brainId ?? null}
                   items={brainChoices}
@@ -166,7 +156,7 @@ export function WebNewDocumentDialog<P extends NewFileBrain>({
                     if (next !== null) setSelected(next);
                   }}
                 >
-                  <SelectTrigger id={brainId} data-testid="web-new-document-project">
+                  <SelectTrigger data-testid="web-new-document-project">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent align="start">
@@ -177,7 +167,7 @@ export function WebNewDocumentDialog<P extends NewFileBrain>({
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
             </div>
           )}
         </DialogBody>

@@ -1,8 +1,10 @@
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, userEvent } from 'vitest/browser';
 import { queryClient } from '@/lib/data/query-client';
+import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { expectFocusMark } from './ui/focus-mark.test-helper';
 
 const DISCOVERED = {
   items: [
@@ -87,6 +89,20 @@ async function loadedGrid() {
 function renderExplore() {
   return renderWithI18n(<ExploreSkills />);
 }
+
+test('in forced colors, a filter that has the keyboard shows its whole outline', async () => {
+  await emulateForcedColors('light');
+  renderExplore();
+  const [first, second] = within(screen.getByRole('group', { name: 'Filter skills' })).getAllByRole(
+    'button',
+  );
+  if (first === undefined || second === undefined) throw new Error('there are no filters');
+  screen.getByRole('textbox').focus();
+  await expectFocusMark(second, async () => {
+    first.focus();
+    await userEvent.keyboard('{ArrowRight}');
+  });
+});
 
 describe('ExploreSkills — Open Knowledge toggle', () => {
   test.each(['failed'] as const)(
@@ -173,15 +189,20 @@ describe('ExploreSkills — Open Knowledge toggle', () => {
     expect(order[1]).toContain('rarely-used');
   });
 
-  test('a topic chip turns it back off instead of stacking into the query', async () => {
+  test('a topic chip turns it back off, and pressed again takes its own word out of the search', async () => {
     renderExplore();
     const ok = screen.getByRole('button', { name: 'OpenKnowledge' });
     await userEvent.click(ok);
     await waitFor(() => expect(ok.getAttribute('aria-pressed')).toBe('true'));
     await loadedGrid();
-    await userEvent.click(screen.getByRole('button', { name: 'Design' }));
+    const design = screen.getByRole('button', { name: 'Design' });
+    await userEvent.click(design);
     expect(ok.getAttribute('aria-pressed')).toBe('false');
     await waitFor(() => expect(screen.queryByText('open-knowledge')).toBeNull());
+    expect(screen.getByLabelText('Search skills')).toHaveValue('design');
+
+    await userEvent.click(design);
+    expect(screen.getByLabelText('Search skills')).toHaveValue('');
   });
 });
 

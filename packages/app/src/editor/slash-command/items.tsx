@@ -214,13 +214,22 @@ export function getSlashCommandItems(): SlashCommandItem[] {
         render: () => (
           <ul className="space-y-1.5 text-sm">
             <li className="flex items-center gap-2">
-              <input type="checkbox" checked readOnly className="size-3.5" />
+              <input // oxlint-disable-line ok/no-raw-html-interactive-element -- part of a picture of the block, not a control.
+                type="checkbox"
+                checked
+                readOnly
+                className="size-3.5"
+              />
               <span className="text-muted-foreground line-through">
                 <Trans>Done</Trans>
               </span>
             </li>
             <li className="flex items-center gap-2">
-              <input type="checkbox" readOnly className="size-3.5" />
+              <input // oxlint-disable-line ok/no-raw-html-interactive-element -- part of a picture of the block, not a control.
+                type="checkbox"
+                readOnly
+                className="size-3.5"
+              />
               <span>
                 <Trans>To do</Trans>
               </span>

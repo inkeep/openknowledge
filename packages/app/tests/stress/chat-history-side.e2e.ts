@@ -237,24 +237,6 @@ async function pixelAt(page: Page, point: { x: number; y: number }): Promise<str
 }
 
 test.describe('chat history row focus', () => {
-  test('in forced colors, a chat history row has no outline until keyboard focus gives it one', async ({
-    page,
-  }) => {
-    const [alpha] = await openHistoryWithThreads(page);
-    await page.emulateMedia({ forcedColors: 'active' });
-    const row = historyRow(page, alpha);
-    const outline = () =>
-      row.evaluate((element) => {
-        const style = getComputedStyle(element);
-        return style.outlineStyle === 'none' || Number.parseFloat(style.outlineWidth) === 0
-          ? null
-          : `${style.outlineStyle} ${style.outlineWidth}`;
-      });
-    await expect.poll(outline).toBeNull();
-    await tabTo(page, row);
-    await expect.poll(outline).not.toBeNull();
-  });
-
   test('a keyboard-focused chat history row paints its focus ring on every side beside a selected and hovered row', async ({
     page,
   }) => {

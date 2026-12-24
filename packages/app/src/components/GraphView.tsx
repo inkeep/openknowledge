@@ -1254,7 +1254,7 @@ export function GraphView({
             </span>
           ) : null}
           <div
-            className="h-full min-h-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid forced-colors:focus-visible:-outline-offset-2"
+            className="h-full min-h-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             role="listbox"
             aria-busy={awaitingGraph}
             aria-label={t`Graph visualization of document links`}

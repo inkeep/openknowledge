@@ -1,6 +1,7 @@
 import { CloudServerSchema, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { resolveLinkTargetIntent } from '@/components/link-target-intent';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
 import { LINT_NAV_EVENT } from '@/editor/lint-nav';
@@ -206,6 +207,22 @@ test('Outgoing counts only links this version can show in a mixed list', async (
   const link = await screen.findByRole('link', { name: `${MAIL} (opens in a new tab or window)` });
   expect(screen.getAllByRole('link')).toEqual([link]);
   expect(screen.getByRole('button', { name: 'Outgoing 1' })).toBeVisible();
+});
+
+test('Show more brings in the links past the first five', async () => {
+  forwardItems = ['one', 'two', 'three', 'four', 'five', 'six', 'seven'].map((title) => ({
+    kind: 'external',
+    url: `https://example.com/${title}`,
+    title,
+  }));
+  renderWithI18n(<LinksPanel documentPath="notes.md" />);
+  const more = await screen.findByRole('button', { name: 'Show 2 more' });
+  expect(screen.queryByRole('link', { name: /^six/ })).toBeNull();
+
+  await userEvent.click(more);
+
+  expect(await screen.findByRole('link', { name: /^six/ })).toBeVisible();
+  expect(screen.getByRole('link', { name: /^seven/ })).toBeVisible();
 });
 
 describe('Outgoing rows follow the status the server gives each link', () => {

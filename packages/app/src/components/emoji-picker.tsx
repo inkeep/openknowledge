@@ -1,5 +1,3 @@
-// oxlint-disable ok/no-raw-html-interactive-element -- frimousse's `EmojiPicker.List` overrides spread the library's own props (active-state data attrs, virtualised-grid wiring) onto a plain element; shadcn Button's variant styling would fight the picker grid. Moved verbatim from PageHeaderWidgets.tsx, which carries the same file-level posture.
-
 import { Trans, useLingui } from '@lingui/react/macro';
 import { EmojiPicker, type EmojiPickerListComponents } from 'frimousse';
 
@@ -18,6 +16,7 @@ const EMOJI_LIST_COMPONENTS: EmojiPickerListComponents = {
     </div>
   ),
   Emoji: ({ emoji, ...props }) => (
+    // oxlint-disable-next-line ok/no-raw-html-interactive-element -- frimousse draws one for each emoji and marks the active one itself.
     <button
       type="button"
       {...props}

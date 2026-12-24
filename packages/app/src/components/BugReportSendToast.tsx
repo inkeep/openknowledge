@@ -169,7 +169,7 @@ function CopyReportReference({
       <Button
         variant="outline"
         size="sm"
-        className="h-auto min-h-7 max-w-full whitespace-normal wrap-anywhere focus-visible:outline-hidden"
+        className="h-auto min-h-7 max-w-full whitespace-normal wrap-anywhere"
         onClick={copyReference.copy}
       >
         {t`Copy reference`}

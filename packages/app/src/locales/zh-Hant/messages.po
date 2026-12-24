@@ -2481,9 +2481,6 @@ msgstr "新增系統匣圖示並在登入時啟動"
 msgid "Add tab"
 msgstr "新增分頁"
 
-msgid "Add tag"
-msgstr "新增標籤"
-
 #. Toggle in the first-launch dialog that adds the openknowledge CLI to the user's shell PATH
 msgid "Add the <0>{commandName}</0> CLI command to your terminal"
 msgstr "把 <0>{commandName}</0> CLI 指令加到你的終端機"
@@ -2679,6 +2676,9 @@ msgstr "靠左對齊"
 
 msgid "Align right"
 msgstr "靠右對齊"
+
+msgid "Alignment"
+msgstr "對齊方式"
 
 msgctxt "chat history filter"
 msgid "All"
@@ -6220,11 +6220,11 @@ msgstr "完成。"
 msgid "Done. You can return to your chat."
 msgstr "已完成。你可以回到聊天了。"
 
+msgid "Double-click or press Enter to edit"
+msgstr "按兩下或按 Enter 即可編輯"
+
 msgid "Double-click to add title"
 msgstr "按兩下即可新增標題"
-
-msgid "Double-click to edit"
-msgstr "按兩下即可編輯"
 
 msgid "Download"
 msgstr "下載"
@@ -6393,9 +6393,6 @@ msgstr "編輯 {0} 原始碼"
 
 msgid "Edit {keyName}"
 msgstr "編輯 {keyName}"
-
-msgid "Edit {tag}"
-msgstr "編輯 {tag}"
 
 msgid "Edit a copy"
 msgstr "編輯一份副本"
@@ -7793,6 +7790,9 @@ msgstr "標題建議"
 
 msgid "heading-slug"
 msgstr "heading-slug"
+
+msgid "Headings"
+msgstr "標題"
 
 msgid "Heads up"
 msgstr "提醒"
@@ -12616,9 +12616,6 @@ msgstr "要移除 {name} 的角色嗎？"
 msgid "Remove {skillName} from this brain?"
 msgstr "要從這個大腦移除{skillName}嗎？"
 
-msgid "Remove {tag}"
-msgstr "移除 {tag}"
-
 msgid "Remove access"
 msgstr "移除存取權"
 
@@ -13563,6 +13560,9 @@ msgstr "已選取：{parentLabel} 中的 {innermostLabel}"
 
 msgid "Selected: {innermostLabel}, {position} of {total} in {parentLabel}"
 msgstr "已選取：{innermostLabel}，在 {parentLabel} 中的第 {position} 項，共 {total} 項"
+
+msgid "Selection"
+msgstr "選取內容"
 
 msgid "Selection statistics"
 msgstr "選取範圍統計"
@@ -15358,9 +15358,6 @@ msgstr "此操作完成前，對話已關閉。"
 
 msgid "The chat's messages, tool calls, and their output, so we can see what the agent did. It may contain document content."
 msgstr "對話中的訊息、工具呼叫及其輸出，方便我們了解智慧代理做了什麼。它可能含有文件內容。"
-
-msgid "The chosen item is no longer in the list."
-msgstr "所選項目已不在清單中。"
 
 msgid "The cloud brain is ready, but folder sync couldn't start. Try again."
 msgstr "雲端大腦已就緒，但資料夾同步無法啟動。請再試一次。"

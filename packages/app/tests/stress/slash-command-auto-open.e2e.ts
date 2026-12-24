@@ -34,7 +34,7 @@ async function closeSrcSuggestions(page: Page, testInfo: TestInfo, finishExit: b
   const listbox = page.getByRole('listbox', { name: 'Asset suggestions', includeHidden: true });
   await expect(listbox).toBeVisible();
   await expect(srcInput).toHaveAttribute('aria-expanded', 'true');
-  const popup = page.locator('[data-slot="popover-content"]').filter({ has: listbox });
+  const popup = page.locator('[data-slot="combobox-content"]').filter({ has: listbox });
   await expect(popup).toHaveCount(1);
   await popup.evaluate((element) => element.setAttribute('data-test-held-src-exit', ''));
   const heldPopup = page.locator('[data-test-held-src-exit]');
@@ -724,7 +724,7 @@ test('TWO-ESCAPE-SUGGESTION-EXIT: child closes before parent during held suggest
   });
   await expect(input).toHaveAttribute('aria-expanded', 'true');
   await expect(panel).toBeVisible();
-  const popup = page.locator('[data-slot="popover-content"]').filter({ has: listbox });
+  const popup = page.locator('[data-slot="combobox-content"]').filter({ has: listbox });
   await expect(popup).toHaveCount(1);
   await popup.evaluate((element) => element.setAttribute('data-test-held-two-escape-exit', ''));
   const hold = await page.addStyleTag({

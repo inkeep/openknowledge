@@ -550,15 +550,19 @@ describe('bug report consent on the Cloud transport', () => {
     });
   });
 
-  test('a signed-out reporter shares a typed email only after ticking it', async () => {
+  test('a signed-out reporter shares a typed email only after ticking it, once it is a whole address', async () => {
     const posts = installCloud();
     await openDialog();
     expect(toggle('contactEmail').getAttribute('aria-checked')).toBe('false');
     await userEvent.click(toggle('contactEmail'));
-    await userEvent.type(
-      screen.getByRole('textbox', { name: 'Email for followups' }),
-      'person@example.test',
-    );
+    const email = screen.getByRole('textbox', { name: 'Email for followups' });
+    await userEvent.type(email, 'person@example');
+    await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
+    expect(await screen.findByText('Please enter a valid email.')).toBeVisible();
+    expect(email).toHaveAttribute('aria-invalid', 'true');
+    expect(posts).toEqual([]);
+
+    await userEvent.type(email, '.test');
     await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
     await vi.waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]?.metadata.consent.contactEmail).toBe(true);

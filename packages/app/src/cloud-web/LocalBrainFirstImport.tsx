@@ -94,8 +94,6 @@ export function LocalBrainFirstImport({ brainName: name, progress, cancel }: Fir
       {cancel === undefined ? null : (
         <Button
           variant="outline-mono"
-          // oxlint-disable-next-line shadcn/no-restyle -- Under forced colors Button's focus ring is dropped and its border shows at rest too, so only an outline marks keyboard focus.
-          className="forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid"
           disabled={canceling}
           focusableWhenDisabled
           aria-busy={canceling}

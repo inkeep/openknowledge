@@ -169,6 +169,7 @@ function RawMdxSourceText({ props, loading }: { props: NodeViewProps; loading: b
     >
       <div className="absolute top-1 right-1 z-10 flex items-center gap-1.5">{badge}</div>
       {editable ? (
+        // oxlint-disable-next-line ok/no-raw-html-interactive-element -- stands in for CodeMirror while it loads and must match its text exactly.
         <textarea
           ref={sourceRef}
           className={`block field-sizing-content w-full resize-none ${sourceClassName}`}

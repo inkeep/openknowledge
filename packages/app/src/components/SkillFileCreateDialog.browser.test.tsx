@@ -38,8 +38,6 @@ function brainSkill(name: string): SkillFileCreateTarget {
   };
 }
 
-const visibleOnly = { ignore: '[role="status"], script, style' };
-
 afterEach(() => {
   toast.clearAll();
   cleanup();
@@ -167,10 +165,7 @@ test.each([
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
 
     expect(
-      await screen.findByText(
-        'A file named references/notes.md already exists in this skill.',
-        visibleOnly,
-      ),
+      await screen.findByText('A file named references/notes.md already exists in this skill.'),
     ).toBeTruthy();
     expect(writeSkillFile).toHaveBeenCalledWith(expect.objectContaining({ createOnly: true }));
     expect(onOpenChange).not.toHaveBeenCalled();
@@ -227,7 +222,6 @@ test('the refusal moves focus to the path and is tied to it', async () => {
 
   const message = await screen.findByText(
     'A file named references/notes.md already exists in this skill.',
-    visibleOnly,
   );
   expect(document.activeElement).toBe(input);
   expect(input.getAttribute('aria-describedby')).toBe(message.id);
@@ -236,20 +230,17 @@ test('the refusal moves focus to the path and is tied to it', async () => {
 test.each([
   ['clicking Create', () => userEvent.click(screen.getByRole('button', { name: 'Create' }))],
   ['pressing Enter', () => userEvent.keyboard('{Enter}')],
-])('the refusal is announced through a status region mounted before %s', async (_, submit) => {
+])('a taken name is announced through a status region mounted before %s', async (_, submit) => {
   renderWithI18n(<SkillFileCreateDialog target={brainSkill('demo')} onOpenChange={vi.fn()} />);
-  const status = screen.getByRole('status');
-  expect(status.textContent).toBe('');
-
   await userEvent.fill(screen.getByRole('textbox', { name: 'Path' }), 'references/notes.md');
+  const status = screen.getByRole('status');
+  expect(status).toBeEmptyDOMElement();
+
   await submit();
 
-  await waitFor(() =>
-    expect(status.textContent).toBe(
-      'A file named references/notes.md already exists in this skill.',
-    ),
-  );
-  expect(screen.getByRole('status')).toBe(status);
+  await expect
+    .element(status)
+    .toHaveTextContent('A file named references/notes.md already exists in this skill.');
 });
 
 test.each([
@@ -263,10 +254,7 @@ test.each([
     target: { value: 'references/notes.md' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-  await screen.findByText(
-    'A file named references/notes.md already exists in this skill.',
-    visibleOnly,
-  );
+  await screen.findByText('A file named references/notes.md already exists in this skill.');
 
   rerender(<SkillFileCreateDialog target={null} onOpenChange={vi.fn()} />);
   rerender(<SkillFileCreateDialog target={brainSkill(name)} onOpenChange={vi.fn()} />);

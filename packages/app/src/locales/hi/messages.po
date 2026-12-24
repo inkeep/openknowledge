@@ -2481,9 +2481,6 @@ msgstr "सिस्टम ट्रे आइकन जोड़ें और �
 msgid "Add tab"
 msgstr "टैब जोड़ें"
 
-msgid "Add tag"
-msgstr "टैग जोड़ें"
-
 #. Toggle in the first-launch dialog that adds the openknowledge CLI to the user's shell PATH
 msgid "Add the <0>{commandName}</0> CLI command to your terminal"
 msgstr "अपने टर्मिनल में <0>{commandName}</0> CLI कमांड जोड़ें"
@@ -2679,6 +2676,9 @@ msgstr "बाएँ संरेखित करें"
 
 msgid "Align right"
 msgstr "दाएँ संरेखित करें"
+
+msgid "Alignment"
+msgstr "संरेखण"
 
 msgctxt "chat history filter"
 msgid "All"
@@ -6220,11 +6220,11 @@ msgstr "पूर्ण।"
 msgid "Done. You can return to your chat."
 msgstr "हो गया। अब आप अपनी चैट पर लौट सकते हैं।"
 
+msgid "Double-click or press Enter to edit"
+msgstr "संपादित करने के लिए डबल-क्लिक करें या Enter दबाएँ"
+
 msgid "Double-click to add title"
 msgstr "शीर्षक जोड़ने के लिए डबल-क्लिक करें"
-
-msgid "Double-click to edit"
-msgstr "संपादित करने के लिए डबल-क्लिक करें"
 
 msgid "Download"
 msgstr "डाउनलोड करें"
@@ -6393,9 +6393,6 @@ msgstr "{0} स्रोत संपादित करें"
 
 msgid "Edit {keyName}"
 msgstr "{keyName} संपादित करें"
-
-msgid "Edit {tag}"
-msgstr "{tag} संपादित करें"
 
 msgid "Edit a copy"
 msgstr "एक प्रति संपादित करें"
@@ -7793,6 +7790,9 @@ msgstr "शीर्षक सुझाव"
 
 msgid "heading-slug"
 msgstr "heading-slug"
+
+msgid "Headings"
+msgstr "शीर्षक"
 
 msgid "Heads up"
 msgstr "ध्यान दें"
@@ -12616,9 +12616,6 @@ msgstr "{name} की भूमिका हटाएँ?"
 msgid "Remove {skillName} from this brain?"
 msgstr "इस ब्रेन से {skillName} हटाएँ?"
 
-msgid "Remove {tag}"
-msgstr "{tag} हटाएँ"
-
 msgid "Remove access"
 msgstr "पहुँच हटाएँ"
 
@@ -13563,6 +13560,9 @@ msgstr "चुना गया: {parentLabel} में {innermostLabel}"
 
 msgid "Selected: {innermostLabel}, {position} of {total} in {parentLabel}"
 msgstr "चुना गया: {innermostLabel}, {parentLabel} में {total} में से {position}"
+
+msgid "Selection"
+msgstr "चयन"
 
 msgid "Selection statistics"
 msgstr "चयन के आँकड़े"
@@ -15358,9 +15358,6 @@ msgstr "यह काम पूरा होने से पहले चैट
 
 msgid "The chat's messages, tool calls, and their output, so we can see what the agent did. It may contain document content."
 msgstr "चैट के संदेश, टूल कॉल और उनका आउटपुट, ताकि हम देख सकें कि एजेंट ने क्या किया। इसमें दस्तावेज़ की सामग्री हो सकती है।"
-
-msgid "The chosen item is no longer in the list."
-msgstr "चुना गया आइटम अब सूची में नहीं है।"
 
 msgid "The cloud brain is ready, but folder sync couldn't start. Try again."
 msgstr "क्लाउड ब्रेन तैयार है, लेकिन फ़ोल्डर सिंक शुरू नहीं हो सका। फिर से कोशिश करें।"

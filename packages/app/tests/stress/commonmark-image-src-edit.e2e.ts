@@ -22,7 +22,7 @@ async function openImageProperties(page: Page): Promise<Locator> {
 }
 
 async function closeProperties(panel: Locator): Promise<void> {
-  await panel.getByRole('button', { name: 'Done' }).click();
+  await panel.getByRole('button', { name: 'Done', includeHidden: true }).click();
   await expect(panel).toHaveCount(0);
 }
 
@@ -57,7 +57,7 @@ test('a src edit on a doc-relative image in the Properties panel saves the new U
   let panel = await openImageProperties(page);
   await panel.locator('#prop-src').click();
   await page
-    .getByTestId('suggestion-option')
+    .getByRole('option')
     .filter({ hasText: `notes/${imageFile}` })
     .click();
   await expect(panel.locator('#prop-src')).toHaveValue(`/notes/${imageFile}`);

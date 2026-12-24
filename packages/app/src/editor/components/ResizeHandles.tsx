@@ -162,6 +162,7 @@ export function ResizeHandles({ targetRef, onResize, onResizeEnd, bounds }: Resi
       {HANDLES.map((handle) => {
         const handleKey = handle.key;
         return (
+          // oxlint-disable-next-line ok/no-raw-html-interactive-element -- a drag point for the pointer only, hidden from the keyboard and screen readers.
           <button
             key={handleKey}
             type="button"

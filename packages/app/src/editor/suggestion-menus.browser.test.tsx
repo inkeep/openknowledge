@@ -24,7 +24,6 @@ import {
 } from './composer-mention/composer-mention';
 import { type TagSuggestionItem, tagItemKey } from './extensions/tag-suggestion';
 import { type WikiLinkSuggestionItem, wikiLinkItemKey } from './extensions/wiki-link-suggestion';
-import { LinkPathSuggestionInput } from './link-path-suggestions';
 import { MentionSuggestionMenu, mentionItemKey } from './mentions/MentionSuggestionMenu';
 import type { SlashCommandItem } from './slash-command/items';
 import { SlashCommandMenu } from './slash-command/SlashCommandMenu';
@@ -245,8 +244,8 @@ const PICKERS: PickerKind[] = [
     name: 'suggestion field row',
     plain: PLAIN,
     target: TARGET,
-    details: ['Target detail'],
-    icons: false,
+    details: ['Target detail', 'H2'],
+    icons: true,
     open: async () => {
       renderWithI18n(
         <SuggestionInput
@@ -254,36 +253,21 @@ const PICKERS: PickerKind[] = [
           value=""
           onChange={noop}
           suggestionsFor={() => [
-            { value: 'plain', label: PLAIN, detail: 'Plain detail' },
-            { value: 'target', label: TARGET, detail: 'Target detail' },
+            { value: 'plain', label: PLAIN, icon: <Pilcrow /> },
+            {
+              value: 'target',
+              label: TARGET,
+              detail: 'Target detail',
+              note: 'H2',
+              icon: <Heading2 />,
+            },
           ]}
           listLabel="Suggestions"
         />,
       );
       await userEvent.click(screen.getByRole('combobox'));
       await vi.waitFor(() => row(TARGET));
-      await userEvent.keyboard('{ArrowDown}');
-    },
-  },
-  {
-    name: 'link path row',
-    plain: '/plain-row',
-    target: '/target-row',
-    details: ['Folder'],
-    icons: true,
-    open: async () => {
-      renderWithI18n(
-        <LinkPathSuggestionInput
-          aria-label="Link target"
-          value=""
-          pages={new Set(['plain-row'])}
-          folderPaths={new Set(['target-row'])}
-          onValueChange={noop}
-        />,
-      );
-      await userEvent.click(screen.getByRole('combobox', { name: 'Link target' }));
-      await vi.waitFor(() => row('/target-row'));
-      await userEvent.keyboard('{ArrowDown}');
+      await userEvent.keyboard('{ArrowDown}{ArrowDown}');
     },
   },
 ];
@@ -322,7 +306,7 @@ describe("the editor's suggestion pickers, under forced colors", () => {
         const label = `${kind.name} forced colors ${scheme}`;
 
         await vi.waitFor(() => {
-          expect(row(kind.target).getAttribute('aria-selected'), label).toBe('true');
+          expect(row(kind.target).hasAttribute('data-highlighted'), label).toBe(true);
           expect(
             fillContrast(fill(kind.target), fill(kind.plain)),
             `${label}: highlight`,

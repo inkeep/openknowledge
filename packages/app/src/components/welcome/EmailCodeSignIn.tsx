@@ -15,7 +15,7 @@ import {
 } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/base-button';
-import { Label } from '@/components/ui/base-label';
+import { Field, FieldLabel } from '@/components/ui/base-field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { formatAlternativeList } from '@/lib/tool-list-format';
@@ -239,25 +239,23 @@ export function EmailCodeSignIn({
         <h1 className="text-center font-medium text-2xl tracking-tight">
           <Trans>What's your email?</Trans>
         </h1>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="welcome-email-address">
+        <Field invalid={problem?.kind === 'invalid-email'}>
+          <FieldLabel>
             <Trans>Email</Trans>
-          </Label>
+          </FieldLabel>
           <Input
             ref={emailInput}
-            id="welcome-email-address"
             type="email"
             autoComplete="email"
             inputMode="email"
             className="h-11"
             value={state.email}
             dir="ltr"
-            aria-invalid={problem?.kind === 'invalid-email'}
             aria-describedby={problem?.kind === 'invalid-email' ? ERROR_ID : undefined}
             onChange={(event) => dispatch({ kind: 'email-edited', email: event.target.value })}
             data-testid="welcome-email-address"
           />
-        </div>
+        </Field>
         <Button
           type="submit"
           size="lg"

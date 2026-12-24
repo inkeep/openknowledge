@@ -1,13 +1,14 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { ReactNode } from 'react';
 import { useOptionalPageList } from '@/components/PageListContext';
+import type { Suggestion } from '@/components/suggestion-field';
 import { buttonVariants } from '@/components/ui/base-button';
 import { routeHref } from '@/lib/app-route';
 import { hashFromDocOrArtifactName } from '@/lib/doc-hash';
 import { cn } from '@/lib/utils';
 import { useMirrorSourceNames } from './mirror-source-names.ts';
 import { mirrorSourcePath } from './mirror-source-pages.ts';
-import { type Suggestion, type SuggestionFieldProps, SuggestionInput } from './SuggestionInput.tsx';
+import { type SuggestionFieldProps, SuggestionInput } from './SuggestionInput.tsx';
 
 interface MirrorSourceAutocompleteProps extends SuggestionFieldProps {
   documentPath: string;

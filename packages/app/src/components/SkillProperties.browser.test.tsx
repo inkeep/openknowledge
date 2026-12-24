@@ -2,7 +2,7 @@ import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/pro
 import type { SkillCostTiers } from '@inkeep/openknowledge-core';
 import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
@@ -191,6 +191,21 @@ describe('SkillProperties (CRDT)', () => {
 
     expect(onRename).toHaveBeenCalledWith('bar');
     expect(source.toString()).toContain('name: foo');
+  });
+
+  test('a name a skill cannot have is explained on the field and renames nothing', async () => {
+    const { onRename } = renderFoo();
+    const name = screen.getByRole('textbox', { name: 'name' });
+    const field = name.closest<HTMLElement>('[data-slot="field"]') ?? document.body;
+    const status = within(field).getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+    await userEvent.fill(name, 'Bar');
+    await userEvent.keyboard('{Enter}');
+
+    await expect.element(status).toHaveTextContent('Use lowercase letters, digits, and - only.');
+    expect(name).toHaveAccessibleDescription('Use lowercase letters, digits, and - only.');
+    expect(name).toBeInvalid();
+    expect(onRename).not.toHaveBeenCalled();
   });
 
   test('an unchanged name does not fire onRename', () => {

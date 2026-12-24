@@ -413,7 +413,7 @@ function MessageView({
         'rounded-sm outline-offset-4',
         focused
           ? 'outline-2 outline-primary'
-          : 'outline-none focus-visible:outline-2 focus-visible:outline-ring',
+          : 'outline-none focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-solid',
       )}
     >
       {editing && (

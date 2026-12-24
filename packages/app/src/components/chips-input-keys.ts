@@ -10,7 +10,7 @@ export function handleChipsInputKey(
   commitTyped: ((text: string) => boolean) | undefined,
   enter: () => void,
 ): void {
-  if (event.key === 'Escape' && event.currentTarget.getAttribute('aria-expanded') === 'false') {
+  if (event.key === 'Escape' && event.currentTarget.getAttribute('aria-expanded') !== 'true') {
     event.preventBaseUIHandler();
     return;
   }

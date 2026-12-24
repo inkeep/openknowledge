@@ -42,6 +42,7 @@ import {
   DropdownMenuItem,
 } from '@/components/ui/base-dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { PLAIN_FIELD_CLASS } from '@/components/ui/plain-field';
 
 export interface AddDraft {
   name: string;
@@ -506,7 +507,7 @@ function RenameInput({
             onCancel();
           }
         }}
-        className="h-7 border-transparent bg-transparent dark:bg-transparent px-2 text-sm shadow-none focus-visible:border-transparent focus-visible:bg-muted focus-visible:ring-0 rounded-sm dark:focus-visible:bg-muted"
+        className={PLAIN_FIELD_CLASS}
       />
       {error ? (
         <div

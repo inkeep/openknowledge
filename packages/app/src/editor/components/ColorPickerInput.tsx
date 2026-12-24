@@ -65,7 +65,7 @@ export function ColorPickerInput({ id, value, onChange, autoFocus }: ColorPicker
             aria-hidden="true"
           />
         </Button>
-        <input
+        <input // oxlint-disable-line ok/no-raw-html-interactive-element -- hidden: the swatch button opens its system color picker.
           ref={nativePickerRef}
           type="color"
           value={nativePickerValue(value)}

@@ -18,12 +18,12 @@ describe(`${RULE} oxlint rule`, () => {
   test('fires on exactly each text input inside a settings row, and on no negative case', () => {
     const fires = lintOkRulesFixture(FIXTURE).filter((d) => d.code === CODE);
     expect(fires.map((fire) => fire.position)).toEqual([
-      '33:34',
-      '37:9',
-      '48:7',
+      '32:34',
+      '36:9',
+      '47:7',
+      '49:9',
       '50:9',
-      '51:9',
-      '55:11',
+      '54:11',
     ]);
     for (const fire of fires) {
       expect(fire.message).toContain('use SettingsTextEditRow');

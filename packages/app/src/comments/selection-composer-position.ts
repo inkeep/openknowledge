@@ -3,8 +3,7 @@ import type { Editor } from '@tiptap/react';
 import { useEffect, useState } from 'react';
 import {
   docPosRegionAnchor,
-  type EditorShiftBounds,
-  editorShiftBounds,
+  editorCollisionBoundary,
   SELECTION_SURFACE_GAP_PX,
 } from '@/editor/utils/editor-visible-region';
 import { getEditorView } from '@/editor/utils/get-editor-view';
@@ -37,19 +36,16 @@ function shownFormattingBar(): HTMLElement | undefined {
 
 // precedent #floating-ui-positioning
 function selectionPlacement(editor: Editor, { from, to }: SelectedSpan) {
-  const regionAnchor = docPosRegionAnchor(editor, from);
-  let region: EditorShiftBounds = {
-    top: 0,
-    right: window.innerWidth,
-    bottom: window.innerHeight,
-    left: 0,
-  };
+  const { measure, collisionBoundary } = editorCollisionBoundary(
+    editor,
+    docPosRegionAnchor(editor, from),
+  );
   return {
     anchor: {
       contextElement: getEditorView(editor)?.dom,
       getBoundingClientRect: () => {
         try {
-          region = editorShiftBounds(editor, regionAnchor, { placement: 'bottom-start' }) ?? region;
+          measure();
           return commentComposerReferenceRect(
             posToDOMRect(editor.view, from, to),
             shownFormattingBar()?.getBoundingClientRect() ?? null,
@@ -59,20 +55,7 @@ function selectionPlacement(editor: Editor, { from, to }: SelectedSpan) {
         }
       },
     },
-    collisionBoundary: {
-      get x() {
-        return region.left;
-      },
-      get y() {
-        return region.top;
-      },
-      get width() {
-        return region.right - region.left;
-      },
-      get height() {
-        return region.bottom - region.top;
-      },
-    },
+    collisionBoundary,
   };
 }
 

@@ -1,5 +1,3 @@
-// oxlint-disable ok/no-raw-html-interactive-element -- matches the existing PropertyWidgets.tsx posture — raw `<input>` is the typed-input affordance shared across every frontmatter widget; migrating to shadcn `<Input>` is the file-wide pre-rule backlog described in PropertyWidgets.tsx's top-of-file ignore comment.
-
 import { ALLOWED_IMAGE_MIME_TYPES } from '@inkeep/openknowledge-core/constants/upload';
 import { useLingui } from '@lingui/react/macro';
 import { ImagePlus, Smile, Upload, X } from 'lucide-react';
@@ -26,6 +24,8 @@ import {
 import { usePropertyDraft } from '@/components/property-draft';
 import { Button } from '@/components/ui/base-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
+import { Input } from '@/components/ui/input';
+import { PLAIN_FIELD_CLASS } from '@/components/ui/plain-field';
 import { useHeldAssetLinkFor } from '@/editor/components/asset-render-source';
 import { type AssetVersion, useAssetVersion } from '@/editor/components/asset-upload-view';
 import { uploadsWhileSettingUpMessage } from '@/editor/image-upload/upload-admission';
@@ -50,7 +50,7 @@ export function PageIconWidget({
 
   return (
     <div className="flex w-full items-center gap-2">
-      <input
+      <Input
         type="text"
         data-testid="page-icon-widget"
         data-key={keyName}
@@ -58,7 +58,7 @@ export function PageIconWidget({
         readOnly={readOnly}
         placeholder={t`📝 or assets/icon.png`}
         aria-label={t`${keyName} value`}
-        className="flex-1 min-h-7 border-transparent bg-transparent px-2 py-1 text-sm leading-tight shadow-none outline-none placeholder:text-muted-foreground/60 focus-visible:border-transparent focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-0 rounded-sm dark:bg-transparent dark:focus-visible:bg-muted"
+        className={PLAIN_FIELD_CLASS}
       />
       {readOnly ? (
         <span
@@ -75,13 +75,14 @@ export function PageIconWidget({
         <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
           <PopoverTrigger
             render={
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="icon-sm"
                 aria-label={t`Open emoji picker for ${keyName}`}
                 data-testid="page-icon-preview"
                 data-kind={resolved.kind}
                 className={cn(
-                  'flex h-7 w-7 flex-none items-center justify-center rounded-sm text-base transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'text-base',
                   resolved.kind === 'unsupported' && 'text-muted-foreground/60',
                 )}
               />
@@ -192,7 +193,7 @@ export function PageCoverWidget({
   return (
     <div className="flex w-full flex-col gap-1">
       <div className="flex w-full items-center gap-2">
-        <input
+        <Input
           type="text"
           data-testid="page-cover-widget"
           data-key={keyName}
@@ -201,7 +202,7 @@ export function PageCoverWidget({
           placeholder={t`Paste image URL or click upload`}
           aria-label={t`${keyName} value`}
           aria-describedby={uploadsHeld ? heldNoteId : undefined}
-          className="flex-1 min-h-7 border-transparent bg-transparent px-2 py-1 text-sm leading-tight shadow-none outline-none placeholder:text-muted-foreground/60 focus-visible:border-transparent focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-0 rounded-sm dark:bg-transparent dark:focus-visible:bg-muted"
+          className={PLAIN_FIELD_CLASS}
         />
         {readOnly ? (
           <span
@@ -237,8 +238,9 @@ export function PageCoverWidget({
                 <ImagePlus className="size-4" />
               )}
             </Button>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size={null}
               aria-label={t`Replace ${keyName}`}
               {...heldControlProps(uploadsHold)}
               {...busyControlProps}
@@ -246,7 +248,7 @@ export function PageCoverWidget({
               data-kind={preview === null ? resolved.kind : 'picked'}
               onClick={pickFile}
               className={cn(
-                'relative flex h-7 w-12 flex-none items-center justify-center overflow-hidden rounded-sm text-xs transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:opacity-50 aria-disabled:hover:bg-transparent',
+                'relative h-7 w-12 overflow-hidden rounded-sm text-xs aria-disabled:opacity-50 aria-disabled:hover:bg-transparent pointer-coarse:h-10',
                 preview === null && resolved.kind === 'unsupported' && 'text-muted-foreground/60',
               )}
             >
@@ -267,7 +269,7 @@ export function PageCoverWidget({
                   )}
                 />
               )}
-            </button>
+            </Button>
             {resolved.kind !== 'unsupported' && field.value !== '' ? (
               <Button
                 type="button"
@@ -280,7 +282,7 @@ export function PageCoverWidget({
                 <X className="size-4" />
               </Button>
             ) : null}
-            <input
+            <input // oxlint-disable-line ok/no-raw-html-interactive-element -- hidden: the buttons beside it open its file picker.
               ref={fileInputRef}
               type="file"
               accept={ALLOWED_IMAGE_MIME_TYPES.join(',')}

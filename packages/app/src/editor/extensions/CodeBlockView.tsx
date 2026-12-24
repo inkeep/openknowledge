@@ -25,6 +25,7 @@ import { CopyButton } from '@/components/copy/CopyButton';
 import { CopyFailureLine } from '@/components/copy/CopyFailureLine';
 import { useCopyAction } from '@/components/copy/use-copy';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
+import { ChromeButton } from '@/components/ui/chrome-button';
 import {
   Combobox,
   ComboboxContent,
@@ -419,9 +420,8 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
         >
           <ComboboxPrimitive.Trigger
             render={
-              <button
-                type="button"
-                className="ok-codeblock-chrome-btn ok-codeblock-chrome-lang"
+              <ChromeButton
+                className="px-2 font-mono font-medium text-foreground"
                 aria-label={t`Code block language: ${currentLabel}. Click to change.`}
               />
             }
@@ -446,45 +446,39 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
         </Combobox>
 
         {editable && previewActive ? (
-          <button
-            type="button"
-            className="ok-codeblock-chrome-btn"
+          <ChromeButton
             aria-label={t`Edit source`}
             data-testid="ok-codeblock-edit-btn"
             onPointerEnter={preloadCodePreviewEditModal}
             onFocus={preloadCodePreviewEditModal}
             onClick={() => setEditOpen(true)}
           >
-            <Pencil className="size-3.5" aria-hidden="true" />
-          </button>
+            <Pencil aria-hidden="true" />
+          </ChromeButton>
         ) : null}
 
         {editable && previewRenderable ? (
-          <button
-            type="button"
-            className="ok-codeblock-chrome-btn"
+          <ChromeButton
             data-active={previewToggled ? 'true' : undefined}
             aria-pressed={previewToggled}
             aria-label={previewToggled ? t`Hide HTML preview` : t`Show HTML preview`}
             onClick={handleTogglePreview}
           >
-            {previewToggled ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-          </button>
+            {previewToggled ? <EyeOff /> : <Eye />}
+          </ChromeButton>
         ) : null}
 
         {editable ? (
           <Popover open={settingsOpen} onOpenChange={setSettingsOpen}>
             <PopoverTrigger
               render={
-                <button
-                  type="button"
-                  className="ok-codeblock-chrome-btn"
+                <ChromeButton
                   data-active={title ? 'true' : undefined}
                   aria-label={t`Code block settings`}
                 />
               }
             >
-              <Settings2 className="size-3.5" aria-hidden="true" />
+              <Settings2 aria-hidden="true" />
             </PopoverTrigger>
             <PopoverContent
               align="end"
@@ -526,9 +520,7 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
         ) : null}
 
         {isEmbedded || !editable ? null : (
-          <button
-            type="button"
-            className="ok-codeblock-chrome-btn"
+          <ChromeButton
             aria-label={
               commentReachesAgents
                 ? t`Comment or ask AI about this code block`
@@ -550,21 +542,20 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
               requestAnimationFrame(() => emitStartComment(editor));
             }}
           >
-            <CommentIcon className="size-3.5" aria-hidden="true" />
-          </button>
+            <CommentIcon aria-hidden="true" />
+          </ChromeButton>
         )}
 
-        <CopyButton face="code-block" action={copyCode} label={t`Copy code`} />
+        <CopyButton action={copyCode} label={t`Copy code`} />
 
         {editable ? (
-          <button
-            type="button"
-            className="ok-codeblock-chrome-btn ok-codeblock-chrome-btn--delete"
+          <ChromeButton
+            className="hover:text-destructive"
             aria-label={t`Delete code block`}
             onClick={handleDelete}
           >
-            <Trash2 className="size-3.5" aria-hidden="true" />
-          </button>
+            <Trash2 aria-hidden="true" />
+          </ChromeButton>
         ) : null}
       </div>
       {editable && previewActive ? (

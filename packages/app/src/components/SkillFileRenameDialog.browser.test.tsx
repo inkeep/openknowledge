@@ -46,7 +46,14 @@ test('a path the skill cannot hold is explained on the field, and any other fold
     /any folder works/,
   );
 
+  const status = screen.getByRole('status');
+  expect(status).toBeEmptyDOMElement();
   await userEvent.fill(path, '../notes.md');
+  await expect
+    .element(status)
+    .toHaveTextContent(
+      'Use a relative path inside the skill (no .., no spaces; SKILL.md is managed).',
+    );
   expect(path).toBeInvalid();
   expect(path).toHaveAccessibleDescription(/Use a relative path inside the skill/);
 

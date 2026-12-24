@@ -94,8 +94,7 @@ export function ThisMacArrivalNotice({
           variant="outline"
           size="sm"
           aria-describedby={messageId}
-          // oxlint-disable-next-line shadcn/no-restyle -- Under forced colors Button's focus ring is dropped and its border shows at rest too, so only an outline marks keyboard focus.
-          className="shrink-0 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid"
+          className="shrink-0"
           onClick={() => action.run()}
         >
           {action.label}
@@ -106,8 +105,7 @@ export function ThisMacArrivalNotice({
         size="icon-sm"
         aria-label={t`Dismiss`}
         aria-describedby={messageId}
-        // oxlint-disable-next-line shadcn/no-restyle -- Under forced colors Button's focus ring is dropped and its border shows at rest too, so only an outline marks keyboard focus.
-        className="shrink-0 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid"
+        className="shrink-0"
         onClick={() => dismiss()}
       >
         <XIcon aria-hidden="true" />

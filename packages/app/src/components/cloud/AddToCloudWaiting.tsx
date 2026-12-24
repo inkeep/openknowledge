@@ -33,7 +33,7 @@ export function PathItems({ items, labelledBy }: { items: readonly string[]; lab
                   }
                 : undefined
             }
-            className="rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid"
+            className="rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
           >
             <code className="font-mono text-xs break-all text-foreground">
               {escapeNameForDisplay(item)}

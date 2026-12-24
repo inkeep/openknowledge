@@ -641,7 +641,7 @@ function PropUploadButton({
         : { Icon: Upload, label: <Trans>Upload from computer</Trans> };
   return (
     <>
-      <input
+      <input // oxlint-disable-line ok/no-raw-html-interactive-element -- hidden: the button beside it opens its file picker.
         ref={inputRef}
         type="file"
         accept={accept.join(',')}

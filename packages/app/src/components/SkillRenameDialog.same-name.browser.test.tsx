@@ -83,6 +83,19 @@ test('Rename on the .claude one of two same-named skills sends its folder', asyn
   expect(posts[0]?.body).toMatchObject({ fromName: 'alpha', toName: 'beta', host: 'claude' });
 });
 
+test('a name a skill cannot have is explained on the field', async () => {
+  render(<SkillRenameDialog skill={claudeCopy} existingNames={new Set()} onOpenChange={vi.fn()} />);
+
+  const input = await screen.findByRole('textbox');
+  const status = screen.getByRole('status');
+  expect(status).toBeEmptyDOMElement();
+  await userEvent.fill(input, 'Beta');
+
+  await expect.element(status).toHaveTextContent('Use lowercase letters, digits, and - only.');
+  expect(input).toHaveAccessibleDescription('Use lowercase letters, digits, and - only.');
+  expect(input).toBeInvalid();
+});
+
 test('renaming a file in the .claude one of two same-named skills sends its folder', async () => {
   render(
     <SkillFileRenameDialog

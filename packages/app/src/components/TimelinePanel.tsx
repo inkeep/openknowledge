@@ -16,6 +16,7 @@ import { TimelineRestoreConfirmation } from '@/components/TimelineRestoreConfirm
 import { TimelineTime } from '@/components/TimelineTime';
 import { timelineHistory, withOlderPage } from '@/components/timeline-older-versions';
 import { UnsettledRestoreNotice } from '@/components/UnsettledRestoreNotice';
+import { BareButton } from '@/components/ui/bare-button';
 import { Button } from '@/components/ui/base-button';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/base-dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
@@ -184,9 +185,6 @@ interface SummaryBulletsProps {
   summaries: string[];
 }
 
-const TIMELINE_INLINE_BUTTON_CLASS =
-  'rounded-none border-0 p-0 font-normal select-text focus-visible:ring-0 focus-visible:[outline:revert] active:translate-none!';
-
 function keyedByOccurrence(texts: readonly string[]): { key: string; text: string }[] {
   const seen = new Map<string, number>();
   return texts.map((text) => {
@@ -218,16 +216,10 @@ function SummaryBullets({ summaries }: SummaryBulletsProps) {
           ))}
       </ul>
       {rest.length > 0 && (
-        <Button
-          type="button"
-          variant={null}
-          size={null}
+        <BareButton
           aria-expanded={expanded}
           aria-controls={listId}
-          className={
-            TIMELINE_INLINE_BUTTON_CLASS +
-            ' gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer'
-          }
+          className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
           onClick={(e) => {
             e.stopPropagation();
             setExpanded((prev) => !prev);
@@ -235,7 +227,7 @@ function SummaryBullets({ summaries }: SummaryBulletsProps) {
         >
           {expanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
           <span>{expanded ? <Trans>Hide</Trans> : <Trans>Show {hidden} more</Trans>}</span>
-        </Button>
+        </BareButton>
       )}
     </div>
   );
@@ -390,23 +382,20 @@ function EntryRow({
           onClick={handleActivate}
         >
           <div className="flex items-center gap-2">
-            <Button
+            <BareButton
               ref={rowButtonRef}
-              type="button"
-              variant={null}
-              size={null}
               aria-pressed={isActive}
               aria-labelledby={`${timeId} ${detailsId}`}
               data-testid="timeline-entry-open"
               data-timeline-entry-version={entry.version}
-              className="min-w-0 shrink border-0 p-0 select-text focus-visible:ring-0 active:translate-none! after:pointer-events-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-hidden focus-visible:after:ring-2 focus-visible:after:ring-ring"
+              className="inline-flex min-w-0 outline-offset-2 focus-visible:ring-0 after:pointer-events-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring"
             >
               <TimelineTime
                 id={timeId}
                 className="min-w-0 truncate text-xs font-medium text-foreground"
                 timestamp={entry.endedAt}
               />
-            </Button>
+            </BareButton>
             <span className="ms-auto flex shrink-0 items-center">
               {unreadable ? (
                 <span

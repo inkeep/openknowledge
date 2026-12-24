@@ -337,6 +337,18 @@ describe('agent question form', () => {
     expect(responses()).toEqual([]);
   });
 
+  test('the choices of a question that is no longer active cannot be changed', async () => {
+    renderWithI18n(<ElicitationPrompt item={item()} threadId="thread" actionable={false} />);
+    await expect.element(page.getByText('This request is no longer active.')).toBeVisible();
+    for (const choice of [
+      page.getByRole('radio', { name: 'Local' }),
+      page.getByRole('checkbox', { name: 'drafts/private.md' }),
+    ]) {
+      await userEvent.click(choice, { force: true });
+      await expect.element(choice).not.toBeChecked();
+    }
+  });
+
   test('shows the recorded answers once resolved', async () => {
     renderWithI18n(
       <ElicitationPrompt

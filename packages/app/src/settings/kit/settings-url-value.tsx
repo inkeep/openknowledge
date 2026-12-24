@@ -4,7 +4,7 @@ import { CopyValue } from '@/components/copy/CopyValue';
 const URL_SCROLL_CLASS = [
   'scroll-fade-x block overflow-x-auto overflow-y-hidden whitespace-nowrap',
   '[--scroll-fade-mask:linear-gradient(to_right,transparent,black_var(--scroll-fade-s),black_calc(100%-var(--scroll-fade-e)),transparent)]',
-  'focus-visible:outline-hidden',
+  'outline-none',
   '[&::-webkit-scrollbar]:h-[3px] [&::-webkit-scrollbar-thumb]:rounded-full',
   '[&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-track]:bg-transparent',
   'hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/30',

@@ -124,16 +124,19 @@ describe('PageCoverWidget uploads a cover on a cloud project host', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  test('a local host opens the file picker from the same button', async ({ onTestFinished }) => {
-    renderCoverWidgetAt(LOCAL_PATHNAME);
-    const opened = vi.spyOn(coverFileInput(), 'click');
-    onTestFinished(() => {
-      opened.mockRestore();
-    });
-    await page.getByRole('button', { name: 'Upload cover' }).click();
-    expect(opened).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
+  test.for(['Upload cover', 'Replace cover'])(
+    'a local host opens the file picker from %s',
+    async (name, { onTestFinished }) => {
+      renderCoverWidgetAt(LOCAL_PATHNAME);
+      const opened = vi.spyOn(coverFileInput(), 'click');
+      onTestFinished(() => {
+        opened.mockRestore();
+      });
+      await page.getByRole('button', { name }).click();
+      expect(opened).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('alert')).toBeNull();
+    },
+  );
 
   test('a local host uploads the same file and commits the returned path', async () => {
     const cloud = lifecycleCloud({ folder: 'assets' });
