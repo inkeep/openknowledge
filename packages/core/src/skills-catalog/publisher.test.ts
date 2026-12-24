@@ -19,7 +19,7 @@ describe('parseSkillsShPublisherPage', () => {
       row(OURS, 'open-knowledge-discovery', '478') +
       row(OURS, 'note-taking', '3');
 
-    const ranked = parseSkillsShPublisherPage(html, OURS);
+    const ranked = parseSkillsShPublisherPage(html, OURS).skills;
     expect(ranked.map((r) => r.name)).toEqual([
       'open-knowledge-discovery',
       'knowledge-base',
@@ -36,24 +36,46 @@ describe('parseSkillsShPublisherPage', () => {
 
   test('ignores rows belonging to another publisher', () => {
     const html = row(OURS, 'knowledge-base', '21') + row('acme/repo', 'their-skill', '999');
-    expect(parseSkillsShPublisherPage(html, OURS).map((r) => r.name)).toEqual(['knowledge-base']);
+    expect(parseSkillsShPublisherPage(html, OURS).skills.map((r) => r.name)).toEqual([
+      'knowledge-base',
+    ]);
+  });
+
+  test('a page for the present name of a renamed repository lists its skills under that name', () => {
+    const html =
+      '<link rel="canonical" href="https://www.skills.sh/acme/present-kit"/>' +
+      row('acme/present-kit', 'writer', '12') +
+      row('other/repo', 'their-skill', '999');
+    expect(parseSkillsShPublisherPage(html, 'acme/earlier-kit').skills).toMatchObject([
+      { id: 'acme/present-kit/writer', source: 'acme/present-kit', installs: 12 },
+    ]);
   });
 
   test('drops our retired pack-prefixed listings', () => {
     const html =
       row(OURS, 'open-knowledge-pack-knowledge-base', '18') + row(OURS, 'knowledge-base', '21');
-    expect(parseSkillsShPublisherPage(html, OURS).map((r) => r.name)).toEqual(['knowledge-base']);
+    expect(parseSkillsShPublisherPage(html, OURS).skills.map((r) => r.name)).toEqual([
+      'knowledge-base',
+    ]);
   });
 
-  test('reads a thousands-separated count', () => {
-    expect(parseSkillsShPublisherPage(row(OURS, 'popular', '2,481'), OURS)[0]?.installs).toBe(2481);
+  test.each([
+    ['194', 194],
+    ['2,481', 2481],
+    ['98.1K', 98_100],
+    ['1.3M', 1_300_000],
+    ['popular', null],
+  ])('lists a skill whose count is printed as %s', (printed, installs) => {
+    expect(parseSkillsShPublisherPage(row(OURS, 'popular', printed), OURS).skills).toMatchObject([
+      { name: 'popular', installs },
+    ]);
   });
 
-  test('a row with no count is skipped rather than borrowing the next row’s', () => {
+  test('a row with no count is listed last without one rather than borrowing the next row’s', () => {
     const html =
       `<a class="group grid" href="/${OURS}/countless"><h3>countless</h3></a>` +
       row(OURS, 'real', '42');
-    expect(parseSkillsShPublisherPage(html, OURS)).toEqual([
+    expect(parseSkillsShPublisherPage(html, OURS).skills).toEqual([
       {
         id: `${OURS}/real`,
         name: 'real',
@@ -62,10 +84,21 @@ describe('parseSkillsShPublisherPage', () => {
         installs: 42,
         publisher: 'inkeep',
       },
+      {
+        id: `${OURS}/countless`,
+        name: 'countless',
+        source: OURS,
+        description: '',
+        installs: null,
+        publisher: 'inkeep',
+      },
     ]);
   });
 
-  test('returns [] on an unparseable page (caller degrades to an unranked list)', () => {
-    expect(parseSkillsShPublisherPage('<html>no listing here</html>', OURS)).toEqual([]);
+  test('an unparseable page lists no skill, under the requested source', () => {
+    expect(parseSkillsShPublisherPage('<html>no listing here</html>', OURS)).toEqual({
+      source: OURS,
+      skills: [],
+    });
   });
 });

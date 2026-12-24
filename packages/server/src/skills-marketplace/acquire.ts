@@ -194,7 +194,7 @@ async function skillsShListing(
   owner: string,
   repo: string,
   fetchImpl: typeof fetch,
-): Promise<DiscoveredSkill[]> {
+): Promise<DiscoveredCatalog> {
   const source = `${owner}/${repo}`;
   const failed = (error: unknown): never => {
     throw error instanceof SkillFetchError
@@ -209,6 +209,7 @@ async function skillsShListing(
   })(`https://www.skills.sh/${source}`, {
     signal: AbortSignal.timeout(TIMEOUT_MS),
   }).catch(failed);
+  if (!response.ok) await release(response.body);
   if (upstreamFailed(response.status))
     throw new SkillRegistryUnreachableError(`skills.sh answered HTTP ${response.status}`);
   if (response.status === 404)
@@ -216,11 +217,15 @@ async function skillsShListing(
   if (!response.ok)
     throw new SkillFetchError(`skills.sh answered HTTP ${response.status} for ${source}`);
   const page = await response.text().catch(failed);
-  return parseSkillsShPublisherPage(page, source).map((skill) => ({
-    name: skill.name,
-    description: skill.description || null,
-    installs: skill.installs,
-  }));
+  const listed = parseSkillsShPublisherPage(page, source);
+  return {
+    source: listed.source,
+    skills: listed.skills.map((skill) => ({
+      name: skill.name,
+      description: skill.description || null,
+      installs: skill.installs,
+    })),
+  };
 }
 
 const PLUGINS_MARKETPLACE_URL = `https://raw.githubusercontent.com/${OPENKNOWLEDGE_PLUGINS_REPO}/HEAD/.claude-plugin/marketplace.json`;
@@ -280,10 +285,19 @@ async function fetchSkillsShSkill(
   fetchImpl: typeof fetch,
   limits: SkillSizeLimits,
 ): Promise<MarketplaceSkill> {
-  const { owner, repo } = gitHubRepo(url);
+  const asked = gitHubRepo(url);
   let name = skill ?? subpathSkillName(subpath);
+  const { source, skills: listed } = await skillsShListing(
+    asked.owner,
+    asked.repo,
+    fetchImpl,
+  ).catch((error: unknown) => {
+    if (name && error instanceof SkillNotFoundError)
+      return { source: `${asked.owner}/${asked.repo}`, skills: [] };
+    throw error;
+  });
+  const { owner, repo } = gitHubRepo(`https://github.com/${source}`);
   if (!name) {
-    const listed = await skillsShListing(owner, repo, fetchImpl);
     const [only] = listed;
     if (only === undefined) throw new SkillNotFoundError(`No skill in ${owner}/${repo}`);
     if (listed.length > 1)
@@ -410,7 +424,8 @@ async function pluginsListingWithInstalls(
     signal: transports.signal,
     read: () => pluginsMarketplaceListing(registryFetch(transports.registry, transports.signal)),
     listing: (signal) =>
-      skillsShListing(owner, repo, registryFetch(transports.registry, signal)).catch(
+      skillsShListing(owner, repo, registryFetch(transports.registry, signal)).then(
+        ({ skills }) => skills,
         (error: unknown): DiscoveredSkill[] => {
           if (error instanceof SkillNotFoundError) return [];
           throw error;
@@ -465,14 +480,16 @@ export async function discoverMarketplaceCatalog(
     };
   }
   const { owner, repo } = catalog;
-  const plugins = isOpenKnowledgePluginsRepo(`${owner}/${repo}`);
-  const listed = plugins
-    ? await pluginsListingWithInstalls(owner, repo, transports)
+  const listed = isOpenKnowledgePluginsRepo(`${owner}/${repo}`)
+    ? {
+        source: OPENKNOWLEDGE_PLUGINS_REPO,
+        skills: await pluginsListingWithInstalls(owner, repo, transports),
+      }
     : await skillsShListing(owner, repo, registryFetch(transports.registry, transports.signal));
   const within = subpathSkillName(catalog.subpath);
   return {
-    source: plugins ? OPENKNOWLEDGE_PLUGINS_REPO : `${owner}/${repo}`,
-    skills: within ? listed.filter((skill) => skill.name === within) : listed,
+    source: listed.source,
+    skills: within ? listed.skills.filter((skill) => skill.name === within) : listed.skills,
   };
 }
 

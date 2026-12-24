@@ -162,7 +162,8 @@ export const RegistrySkillSchema = z
       description: 'Listing description, or `null` if missing.',
     }),
     installs: z.number().int().nonnegative().nullable().meta({
-      description: 'Install count, or `null` if the registry has no count.',
+      description:
+        'Install count, or `null` if the registry gives no readable count. `skillRegistry_discover` may round counts of 1,000 or more.',
     }),
   })
   .loose()

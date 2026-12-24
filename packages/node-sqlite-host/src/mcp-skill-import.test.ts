@@ -19,6 +19,7 @@ const registry = (async (input: RequestInfo | URL, init?: RequestInit) => {
     return Response.json({
       skills: [{ id: 'acme/normal/normal', name: 'normal', source: 'acme/normal', installs: 3 }],
     });
+  if (url.startsWith('https://www.skills.sh/')) return new Response('', { status: 404 });
   if (!url.startsWith('https://skills.sh/api/download/')) return network(input, init);
   providerRequests.push({ url, authorization: new Headers(init?.headers).get('authorization') });
   return Response.json({

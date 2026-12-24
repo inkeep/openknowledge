@@ -135,9 +135,12 @@ const bundle = (files: Record<string, string>) => () =>
 
 const listing = (repo: string, names: string[]) => () =>
   new Response(
-    names
-      .map((name) => `<a href="/acme/${repo}/${name}"><span class="font-mono text-sm">1</span></a>`)
-      .join(''),
+    `<link rel="canonical" href="https://www.skills.sh/acme/${repo}"/>` +
+      names
+        .map(
+          (name) => `<a href="/acme/${repo}/${name}"><span class="font-mono text-sm">1</span></a>`,
+        )
+        .join(''),
   );
 
 const skillsSh = {
@@ -194,6 +197,42 @@ describe('acquireMarketplaceSkill', () => {
       LIMITS,
     );
     expect(skill.name).toBe('only');
+  });
+
+  test.each([
+    ['without a skill name', undefined, ['only']],
+    ['with a skill name', 'only', ['only']],
+    ['whose page has no readable rows, with a skill name,', 'only', []],
+  ])('a renamed repo %s fetches the skill from its present name', async (_, requested, rows) => {
+    const skill = await acquireMarketplaceSkill(
+      'acme/earlier-solo',
+      requested,
+      publicSkillFetchTransports(
+        fakeFetch({
+          'https://www.skills.sh/acme/earlier-solo': listing('solo', rows),
+          [download('earlier-solo', 'only')]: bundle({ 'SKILL.md': 'Outdated copy.\n' }),
+          [download('solo', 'only')]: bundle({ 'SKILL.md': 'Present copy.\n' }),
+        }),
+      ),
+      LIMITS,
+    );
+    expect(new TextDecoder().decode(skill.files[0]?.bytes)).toBe('Present copy.\n');
+  });
+
+  test('a named skill is refused, not taken from a possibly outdated name, while its repo page is down', async () => {
+    await expect(
+      acquireMarketplaceSkill(
+        'acme/earlier-solo',
+        'only',
+        publicSkillFetchTransports(
+          fakeFetch({
+            'https://www.skills.sh/acme/earlier-solo': () => new Response('', { status: 503 }),
+            [download('earlier-solo', 'only')]: bundle({ 'SKILL.md': 'Outdated copy.\n' }),
+          }),
+        ),
+        LIMITS,
+      ),
+    ).rejects.toBeInstanceOf(SkillRegistryUnreachableError);
   });
 
   test('a multi-skill repo without a skill name names the choices', async () => {
@@ -393,6 +432,21 @@ describe('acquireMarketplaceSkill', () => {
         ),
       ).rejects.toThrow(refusal);
       expect(cancelled).toBe(true);
+    },
+  );
+
+  test.each([404, 503, 403])(
+    'a repo page refused on HTTP %i releases its response body',
+    async (status) => {
+      const cancel = vi.fn();
+      const refused = () => new Response(new ReadableStream<Uint8Array>({ cancel }), { status });
+      await expect(
+        discoverMarketplaceCatalog(
+          'acme/kit',
+          publicSkillFetchTransports(fakeFetch({ 'https://www.skills.sh/acme/kit': refused })),
+        ),
+      ).rejects.toBeInstanceOf(SkillFetchError);
+      expect(cancel).toHaveBeenCalledOnce();
     },
   );
 
@@ -828,6 +882,19 @@ describe('discoverMarketplaceCatalog', () => {
     );
     expect(found.source).toBe('acme/kit');
     expect(found.skills.map((skill) => skill.name)).toEqual(names);
+  });
+
+  test('the earlier name of a renamed repo answers the present name, which downloads its skills', async () => {
+    const found = await discoverMarketplaceCatalog(
+      'acme/earlier-kit',
+      publicSkillFetchTransports(
+        fakeFetch({
+          'https://www.skills.sh/acme/earlier-kit': listing('kit', ['writer', 'reader']),
+        }),
+      ),
+    );
+    expect(found.source).toBe('acme/kit');
+    expect(found.skills.map((skill) => skill.name)).toEqual(['writer', 'reader']);
   });
 
   test.each([site, `https://www.skills.sh/site/${site}/writer`])(

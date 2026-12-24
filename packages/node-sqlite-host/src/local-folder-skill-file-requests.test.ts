@@ -67,6 +67,7 @@ function stubSkillsSh(files: () => Record<string, string>): void {
   const nativeFetch = globalThis.fetch;
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
+    if (url === 'https://www.skills.sh/acme/tools') return new Response('', { status: 404 });
     if (url === 'https://skills.sh/api/download/acme/tools/tool')
       return Response.json({
         files: Object.entries(files()).map(([path, contents]) => ({ path, contents })),

@@ -67,6 +67,8 @@ test("skills import names the lock's brain and a different server refuses the im
     const request = new Request(input, init);
     if (request.url === 'https://skills.sh/api/download/acme/tools/tool')
       return Response.json({ files: [{ path: 'SKILL.md', contents: skill }], hash: 'test' });
+    if (request.url === 'https://www.skills.sh/acme/tools')
+      return new Response('', { status: 404 });
     const header = request.headers.get(BRAIN_ID_HEADER);
     sent.push(header);
     const response = await respondFrom(answering, send)(input, init);

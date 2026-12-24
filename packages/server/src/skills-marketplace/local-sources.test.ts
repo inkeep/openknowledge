@@ -56,6 +56,8 @@ test('default registry routing is late-bound without replacing website admission
   vi.stubGlobal('fetch', stale);
   const imports = createLocalSkillImports({ contentDir: root });
   const current = vi.fn<typeof fetch>(async (input) => {
+    if (String(input) === 'https://www.skills.sh/acme/tools')
+      return new Response('', { status: 404 });
     if (String(input) !== 'https://skills.sh/api/download/acme/tools/writer')
       throw new WebsiteSkillPolicyError('Unexpected synthetic registry URL');
     return Response.json({
