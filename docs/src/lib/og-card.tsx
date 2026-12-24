@@ -1,35 +1,44 @@
+import { readFile } from 'node:fs/promises';
+import {
+  PUBLISH_CARD,
+  PUBLISH_CARD_FONT_WEIGHTS,
+  type PublishCardFontWeight,
+  publishCardTitleSize,
+} from '@inkeep/openknowledge-core/publish-card';
 import type { ReactNode } from 'react';
 import { OK_WORDMARK_DATA_URL } from './ok-wordmark.data';
 import { SITE_HEADLINE } from './site';
 
-export const OG_SIZE = { width: 1200, height: 630 } as const;
+const {
+  width,
+  height,
+  dots,
+  padding,
+  eyebrow,
+  description: descriptionStyle,
+  fontFamily,
+} = PUBLISH_CARD;
+
+export const OG_SIZE = { width, height } as const;
 export const OG_CONTENT_TYPE = 'image/png';
 export const OG_RESPONSE_HEADERS = {
-  'Cache-Control': 'public, max-age=31536000, immutable',
+  'Cache-Control': 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800',
   'X-Robots-Tag': 'noindex',
 } as const;
 
-const BG = '#fbf9f4';
-const TEXT = '#1a1a1a';
-const MUTED = '#71717a';
-const ACCENT = '#3784ff';
-const DOT_COLOR = '#e3e3e1';
-const DOT_SPACING = 24;
-const DOT_RADIUS = 1.8;
 const MASK_INNER = 0.7;
 const MASK_OUTER = 1.3;
-const PAD_X = 72;
-const PAD_Y = 64;
-const SAFE_BOTTOM = 96;
-const CARD_W = OG_SIZE.width;
-const CARD_H = OG_SIZE.height;
+const TITLE_STYLE = {
+  fontWeight: PUBLISH_CARD.title.fontWeight,
+  lineHeight: PUBLISH_CARD.title.lineHeight,
+  letterSpacing: `${PUBLISH_CARD.title.letterSpacingEm}em`,
+  margin: 0,
+};
 
 const WORDMARK_NATURAL_W = 1307;
 const WORDMARK_NATURAL_H = 252;
-const WORDMARK_HEIGHT = 44;
+const WORDMARK_HEIGHT = PUBLISH_CARD.wordmark.markSize;
 const WORDMARK_WIDTH = Math.round((WORDMARK_HEIGHT * WORDMARK_NATURAL_W) / WORDMARK_NATURAL_H);
-
-const wordmarkDataUrl = OK_WORDMARK_DATA_URL;
 
 interface MaskEllipse {
   cx: number;
@@ -39,13 +48,13 @@ interface MaskEllipse {
 }
 
 function DotGrid({ masks }: { masks: MaskEllipse[] }) {
-  const cols = Math.ceil(CARD_W / DOT_SPACING);
-  const rows = Math.ceil(CARD_H / DOT_SPACING);
-  const dots = [];
+  const cols = Math.ceil(width / dots.spacing);
+  const rows = Math.ceil(height / dots.spacing);
+  const circles = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const cx = c * DOT_SPACING + DOT_SPACING / 2;
-      const cy = r * DOT_SPACING + DOT_SPACING / 2;
+      const cx = c * dots.spacing + dots.spacing / 2;
+      const cy = r * dots.spacing + dots.spacing / 2;
       let nearest = Infinity;
       for (const m of masks) {
         const d = Math.hypot((cx - m.cx) / m.rx, (cy - m.cy) / m.ry);
@@ -53,14 +62,14 @@ function DotGrid({ masks }: { masks: MaskEllipse[] }) {
       }
       const opacity = Math.min(1, Math.max(0, (nearest - MASK_INNER) / (MASK_OUTER - MASK_INNER)));
       if (opacity < 0.03) continue;
-      dots.push(
+      circles.push(
         <circle
           key={`${r}-${c}`}
           cx={cx}
           cy={cy}
-          r={DOT_RADIUS}
-          fill={DOT_COLOR}
-          opacity={opacity.toFixed(3)}
+          r={dots.radius}
+          fill={dots.color}
+          fillOpacity={opacity.toFixed(3)}
         />,
       );
     }
@@ -71,14 +80,13 @@ function DotGrid({ masks }: { masks: MaskEllipse[] }) {
         position: 'absolute',
         top: 0,
         left: 0,
-        width: CARD_W,
-        height: CARD_H,
+        width,
+        height,
         display: 'flex',
       }}
     >
-      {/* biome-ignore lint/a11y/noSvgWithoutTitle: rasterized to PNG by satori; ARIA never reaches an a11y tree. */}
-      <svg width={CARD_W} height={CARD_H} viewBox={`0 0 ${CARD_W} ${CARD_H}`}>
-        {dots}
+      <svg aria-hidden="true" width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+        {circles}
       </svg>
     </div>
   );
@@ -87,12 +95,12 @@ function DotGrid({ masks }: { masks: MaskEllipse[] }) {
 function Wordmark() {
   return (
     <div style={{ display: 'flex', alignItems: 'center' }}>
-      {/* biome-ignore lint: satori renders a raster; next/image is browser-only and requires explicit dimensions here. */}
+      {/* biome-ignore lint/performance/noImgElement: satori rasterizes this element; next/image only works in a browser. */}
       <img
-        src={wordmarkDataUrl}
+        src={OK_WORDMARK_DATA_URL}
         width={WORDMARK_WIDTH}
         height={WORDMARK_HEIGHT}
-        alt="OpenKnowledge"
+        alt={PUBLISH_CARD.wordmark.text}
       />
     </div>
   );
@@ -102,12 +110,12 @@ function Eyebrow({ label }: { label: string }) {
   return (
     <span
       style={{
-        fontSize: 22,
-        fontWeight: 500,
-        letterSpacing: '0.14em',
+        fontSize: eyebrow.fontSize,
+        fontWeight: eyebrow.fontWeight,
+        letterSpacing: `${eyebrow.letterSpacingEm}em`,
         textTransform: 'uppercase',
-        color: ACCENT,
-        marginBottom: 18,
+        color: eyebrow.color,
+        marginBottom: eyebrow.marginBottom,
       }}
     >
       {label}
@@ -115,21 +123,18 @@ function Eyebrow({ label }: { label: string }) {
   );
 }
 
-function Filename({ filename, fontSize = 88 }: { filename: string; fontSize?: number }) {
+function DocTitle({ title }: { title: string }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column' }}>
       <h1
         style={{
-          fontSize,
-          fontWeight: 300,
-          lineHeight: 1.05,
-          letterSpacing: '-0.02em',
-          margin: 0,
-          color: TEXT,
+          ...TITLE_STYLE,
+          fontSize: publishCardTitleSize(title),
+          color: PUBLISH_CARD.ink,
           overflowWrap: 'break-word',
         }}
       >
-        {filename}
+        {title}
       </h1>
     </div>
   );
@@ -143,9 +148,9 @@ function CardFrame({ masks, children }: { masks: MaskEllipse[]; children: ReactN
         height: '100%',
         display: 'flex',
         position: 'relative',
-        backgroundColor: BG,
-        fontFamily: 'DM Sans',
-        color: TEXT,
+        backgroundColor: PUBLISH_CARD.background,
+        fontFamily,
+        color: PUBLISH_CARD.ink,
       }}
     >
       <DotGrid masks={masks} />
@@ -156,7 +161,7 @@ function CardFrame({ masks, children }: { masks: MaskEllipse[]; children: ReactN
           left: 0,
           right: 0,
           bottom: 0,
-          padding: `${PAD_Y}px ${PAD_X}px ${PAD_Y + SAFE_BOTTOM}px`,
+          padding: `${padding.top}px ${padding.side}px ${padding.bottom}px`,
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
@@ -175,15 +180,14 @@ export function BrandCard() {
   return (
     <CardFrame masks={[LOGO_MASK, BODY_MASK]}>
       <Wordmark />
-      <div style={{ display: 'flex', flexDirection: 'column', maxWidth: 1056 }}>
+      <div
+        style={{ display: 'flex', flexDirection: 'column', maxWidth: PUBLISH_CARD.body.maxWidth }}
+      >
         <Eyebrow label="Open source" />
         <h1
           style={{
+            ...TITLE_STYLE,
             fontSize: 76,
-            fontWeight: 300,
-            lineHeight: 1.05,
-            letterSpacing: '-0.02em',
-            margin: 0,
             whiteSpace: 'pre-line',
           }}
         >
@@ -204,18 +208,21 @@ export function DocPageCard({
   return (
     <CardFrame masks={[LOGO_MASK, BODY_MASK]}>
       <Wordmark />
-      <div style={{ display: 'flex', flexDirection: 'column', maxWidth: 1056 }}>
+      <div
+        style={{ display: 'flex', flexDirection: 'column', maxWidth: PUBLISH_CARD.body.maxWidth }}
+      >
         <Eyebrow label="Docs" />
-        <Filename filename={title} fontSize={titleFontSize(title)} />
+        <DocTitle title={title} />
         {description ? (
           <div
             style={{
               display: 'flex',
-              fontSize: 26,
-              fontWeight: 500,
-              color: MUTED,
-              marginTop: 28,
-              maxWidth: 1000,
+              fontSize: descriptionStyle.fontSize,
+              fontWeight: descriptionStyle.fontWeight,
+              color: descriptionStyle.color,
+              marginTop: descriptionStyle.marginTop,
+              maxWidth: descriptionStyle.maxWidth,
+              lineHeight: descriptionStyle.lineHeight,
             }}
           >
             <span>{description}</span>
@@ -226,40 +233,25 @@ export function DocPageCard({
   );
 }
 
-function titleFontSize(title: string): number {
-  if (title.length > 36) return 64;
-  if (title.length > 24) return 76;
-  return 88;
+type CardFonts = Readonly<Record<PublishCardFontWeight, ArrayBuffer>>;
+
+export async function loadDmSans(): Promise<CardFonts> {
+  const [light, medium] = await Promise.all([
+    readFile(
+      new URL('../../../packages/core/src/publish-card/fonts/dm-sans-300.woff', import.meta.url),
+    ),
+    readFile(
+      new URL('../../../packages/core/src/publish-card/fonts/dm-sans-500.woff', import.meta.url),
+    ),
+  ]);
+  return { 300: new Uint8Array(light).buffer, 500: new Uint8Array(medium).buffer };
 }
 
-export interface FontPair {
-  light: ArrayBuffer;
-  medium: ArrayBuffer;
-}
-
-const DM_SANS_LIGHT_URL =
-  'https://fonts.gstatic.com/s/dmsans/v15/rP2tp2ywxg089UriI5-g4vlH9VoD8CmcqZG40F9JadbnoEwAo69EBlec.ttf';
-const DM_SANS_MEDIUM_URL =
-  'https://fonts.gstatic.com/s/dmsans/v15/rP2tp2ywxg089UriI5-g4vlH9VoD8CmcqZG40F9JadbnoEwAoa9EBlec.ttf';
-
-export async function loadDmSans(): Promise<FontPair | null> {
-  try {
-    const [light, medium] = await Promise.all([
-      fetch(DM_SANS_LIGHT_URL).then((r) => (r.ok ? r.arrayBuffer() : null)),
-      fetch(DM_SANS_MEDIUM_URL).then((r) => (r.ok ? r.arrayBuffer() : null)),
-    ]);
-    if (!light || !medium) return null;
-    return { light, medium };
-  } catch {
-    return null;
-  }
-}
-
-export function dmSansFontsArg(fonts: FontPair | null) {
-  return fonts
-    ? [
-        { name: 'DM Sans', data: fonts.light, weight: 300 as const, style: 'normal' as const },
-        { name: 'DM Sans', data: fonts.medium, weight: 500 as const, style: 'normal' as const },
-      ]
-    : undefined;
+export function dmSansFontsArg(fonts: CardFonts) {
+  return PUBLISH_CARD_FONT_WEIGHTS.map((weight) => ({
+    name: fontFamily,
+    data: fonts[weight],
+    weight,
+    style: 'normal' as const,
+  }));
 }
