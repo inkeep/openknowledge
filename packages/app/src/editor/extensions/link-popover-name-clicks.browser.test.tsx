@@ -131,6 +131,12 @@ function mountNote(markdown: string, editable: boolean): { host: HTMLElement; ed
   return { host, editor };
 }
 
+async function popoverStandsStill(part: Element): Promise<void> {
+  const popover = part.closest('[data-ok-prop-panel]');
+  if (popover === null) throw new Error('the part is in no popover');
+  await Promise.all(popover.getAnimations().map(({ finished }) => finished));
+}
+
 async function hoverToPopoverLinkName(
   markdown: string,
   editable = true,
@@ -141,15 +147,17 @@ async function hoverToPopoverLinkName(
     host.querySelector<HTMLElement>('[data-link]');
   if (link === null) throw new Error(`setup: no link parsed from ${markdown}`);
   await userEvent.hover(link);
-  return waitFor(
+  const name = await waitFor(
     () => {
-      const name = document.querySelector(POPOVER_LINK_NAME);
-      if (!(name instanceof HTMLAnchorElement))
+      const shown = document.querySelector(POPOVER_LINK_NAME);
+      if (!(shown instanceof HTMLAnchorElement))
         throw new Error('the popover shows no link name yet');
-      return name;
+      return shown;
     },
     { timeout: 3000 },
   );
+  await popoverStandsStill(name);
+  return name;
 }
 
 const middleClick = { button: 'middle' } as const;
@@ -486,6 +494,7 @@ test.each([
     const toolbar = page.getByRole('dialog', { name: `${kind}: packing-list` });
     await expect.element(toolbar).toBeVisible();
     const shown = toolbar.element();
+    await popoverStandsStill(shown);
     const part = (slot: string) =>
       shown.querySelector(`[data-slot$="-prop-panel-${slot}"]`) ?? expect.unreachable(slot);
 
