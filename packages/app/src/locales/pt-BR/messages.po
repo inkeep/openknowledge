@@ -3537,9 +3537,6 @@ msgstr "Cancelar no Stripe"
 msgid "Cancel invitation"
 msgstr "Cancelar convite"
 
-msgid "Cancel invitation for {email}"
-msgstr "Cancelar convite para {email}"
-
 msgid "Cancel plan"
 msgstr "Cancelar o plano"
 

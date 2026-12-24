@@ -37,6 +37,7 @@ import { type PlanOffers, planOffers } from '@/lib/plan-offers';
 import { warnUnreadablePublicApiResponse } from '@/lib/public-api-failure';
 import { unreadableAnswerGuidance } from '@/lib/public-api-guidance';
 import { noteRetainedAssetUsage } from '@/lib/storage-usage-store';
+import { compareTimes } from '@/lib/time';
 import { noteBrainStatusChanges } from './brain-status-telemetry';
 import { walkEveryPage } from './page-walk';
 import { accountQueryPrefix } from './query-client';
@@ -349,22 +350,22 @@ export async function readBrainGuestInvitations(
       workspaceId,
       brainId,
       kind: 'brain',
-      status: 'pending',
     } as const),
   );
   return page.items
     .filter((item) => item.kind === 'brain')
-    .filter((item) => item.brainId === brainId && item.status === 'pending');
+    .filter(
+      (item) =>
+        item.brainId === brainId && (item.status === 'pending' || item.status === 'expired'),
+    )
+    .toSorted((a, b) => compareTimes(b.createdAt, a.createdAt));
 }
 export function brainGuestInvitationsReadOptions(
   host: AccountClients,
   scope: SettingsLayerScope<'project'>,
 ) {
   return queryOptions({
-    queryKey: settingsKeys(scope.accountId).pendingGuestInvitations(
-      scope.workspaceId,
-      scope.brainId,
-    ),
+    queryKey: settingsKeys(scope.accountId).guestInvitations(scope.workspaceId, scope.brainId),
     queryFn: ({ signal }) => readBrainGuestInvitations(host, scope, signal),
     networkMode: 'offlineFirst',
     retry: retryTransientOnceWhileOnline,

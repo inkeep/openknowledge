@@ -3537,9 +3537,6 @@ msgstr "Batalkan di Stripe"
 msgid "Cancel invitation"
 msgstr "Batalkan undangan"
 
-msgid "Cancel invitation for {email}"
-msgstr "Batalkan undangan untuk {email}"
-
 msgid "Cancel plan"
 msgstr "Batalkan paket"
 

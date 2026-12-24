@@ -3537,9 +3537,6 @@ msgstr "Stripe-এ বাতিল করুন"
 msgid "Cancel invitation"
 msgstr "আমন্ত্রণ বাতিল করুন"
 
-msgid "Cancel invitation for {email}"
-msgstr "{email}-এর আমন্ত্রণ বাতিল করুন"
-
 msgid "Cancel plan"
 msgstr "প্ল্যান বাতিল করুন"
 

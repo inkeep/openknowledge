@@ -30,7 +30,7 @@ import {
   WorkspaceActionError,
   workspaceActionOptions,
 } from '@/lib/data/workspace-actions';
-import { announceInvitationEmail } from '@/lib/invitation-email-toast';
+import { announceInvitationCanceled, announceInvitationEmail } from '@/lib/invitation-email-toast';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
 import { unconfirmedResendMessage, useInvitationFailure } from './invitation-failure';
@@ -154,12 +154,7 @@ export function InvitationCancellation({
   const cancellation = useMutation({
     ...workspaceActionOptions(host, invitationRevocation, scope),
     onSuccess: () => {
-      toast.show({
-        title: renderLocalizedMessage(msg({ message: 'Invitation for {email} canceled' }), {
-          email: renderEntityName(email),
-        }),
-        tone: 'success',
-      });
+      announceInvitationCanceled(email);
       settle();
     },
     onError: (error) => {

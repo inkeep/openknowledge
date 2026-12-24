@@ -3537,9 +3537,6 @@ msgstr "在 Stripe 中取消"
 msgid "Cancel invitation"
 msgstr "取消邀请"
 
-msgid "Cancel invitation for {email}"
-msgstr "取消对 {email} 的邀请"
-
 msgid "Cancel plan"
 msgstr "取消方案"
 

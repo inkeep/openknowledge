@@ -292,6 +292,8 @@ type WorkspaceActionRefusal =
   | { readonly kind: 'brain-unshareable' }
   | { readonly kind: 'gone' };
 
+export type InvitationLimit = Extract<WorkspaceActionRefusal, { readonly kind: 'limit' }>;
+
 export type WorkspaceActionFailure = WorkspaceActionFailureBase | WorkspaceActionRefusal;
 
 export class WorkspaceActionError extends Error {
@@ -526,20 +528,25 @@ function domainRefusalOf(data: unknown): WorkspaceActionRefusal | undefined {
     : { kind: 'domain-refused', reason: refusal.domainRefusal };
 }
 
-function conflictOf(data: unknown): WorkspaceActionRefusal | undefined {
+export function invitationLimitOf(data: unknown): InvitationLimit | undefined {
   const refusal = decodeRefusal(data);
-  if (
-    refusal.reason === REASON.invitation_limit &&
+  return refusal.reason === REASON.invitation_limit &&
     refusal.limit !== undefined &&
     isInvitationLimitKind(refusal.limit) &&
     refusal.maximum !== undefined
-  )
-    return {
-      kind: 'limit',
-      limit: refusal.limit,
-      maximum: refusal.maximum,
-      retryAt: refusal.retryAt,
-    };
+    ? {
+        kind: 'limit',
+        limit: refusal.limit,
+        maximum: refusal.maximum,
+        retryAt: refusal.retryAt,
+      }
+    : undefined;
+}
+
+function conflictOf(data: unknown): WorkspaceActionRefusal | undefined {
+  const limit = invitationLimitOf(data);
+  if (limit !== undefined) return limit;
+  const refusal = decodeRefusal(data);
   if (refusal.reason === REASON.already_invited)
     return { kind: 'already-invited', invitationId: refusal.invitationId ?? null };
   if (refusal.reason === REASON.recipient_is_member) return { kind: 'already-member' };

@@ -1,13 +1,22 @@
 import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { type Ref, useId, useRef, useState } from 'react';
+import { MoreHorizontalIcon } from 'lucide-react';
+import { type Ref, type RefObject, useId, useRef, useState } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { ShellInviteDialog } from '@/cloud-web/ShellInviteDialog';
 import { ShellLoadError } from '@/cloud-web/ShellLoadError';
 import { useSignedInAccount } from '@/cloud-web/shell-data';
 import { renderEntityName } from '@/components/entity-name';
 import { Button } from '@/components/ui/base-button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/base-dropdown-menu';
 import { Field, FieldControl, FieldError, FieldLabel } from '@/components/ui/base-field';
 import {
   Select,
@@ -19,11 +28,12 @@ import {
 import { TableBody, TableCell, TableRow } from '@/components/ui/table';
 import {
   BrainActionError,
+  type BrainGuestInvitation,
   brainActionOptions,
   cancelBrainInvitation,
   type GuestRole,
   inviteBrainGuest,
-  type PendingBrainInvitation,
+  resendBrainInvitation,
 } from '@/lib/data/brain-actions';
 import { workspaceSettingsAccess } from '@/lib/data/settings-access';
 import type { SettingsLayerScope } from '@/lib/data/settings-keys';
@@ -32,16 +42,25 @@ import {
   workspaceListReadOptions,
 } from '@/lib/data/settings-reads';
 import type { SettingsWriteHost } from '@/lib/data/settings-write';
-import { announceInvitationEmail } from '@/lib/invitation-email-toast';
+import type { InvitationEmail } from '@/lib/invitation-email-state';
+import { announceInvitationCanceled, announceInvitationEmail } from '@/lib/invitation-email-toast';
+import { toast } from '@/lib/toast';
 import { isInvitableEmail } from '@/lib/validate-email';
+import { SettingsInvitationPersonCell } from '@/settings/kit/settings-invitation-person-cell';
+import { SettingsMemberRole } from '@/settings/kit/settings-member-role';
 import {
-  SettingsTable,
-  SettingsTableActionsHead,
-  SettingsTableHead,
-  SettingsTableHeader,
-} from '@/settings/kit/settings-table';
+  SettingsMembersTable,
+  SettingsMembersTableActionsHead,
+  SettingsMembersTableRoleHead,
+} from '@/settings/kit/settings-members-table';
+import { SettingsTableHead, SettingsTableHeader } from '@/settings/kit/settings-table';
 import { useBrainRoleLabel } from '@/settings/kit/use-brain-role-label';
 import { SettingsSearchBlock } from '@/settings/search/settings-search';
+import {
+  type GuestInvitationAction,
+  useGuestInvitationFailure,
+  useGuestRefusal,
+} from './guest-invitation-failure';
 
 interface GuestScope {
   readonly host: SettingsWriteHost;
@@ -91,28 +110,18 @@ function GuestRoleSelect({
   );
 }
 
-function invitationCause(error: unknown) {
-  return error instanceof BrainActionError ? classifyPublicApiError(error.cause).cause : undefined;
+function GuestFailure({ error }: { error: Error }) {
+  const { t } = useLingui();
+  const refusalMessage = useGuestRefusal();
+  if (!(error instanceof BrainActionError) || error.failure.kind === 'superseded') return null;
+  return refusalMessage(error) ?? t`Check the invitation list and try again.`;
 }
 
-function GuestFailure({ error }: { error: unknown }) {
-  if (!(error instanceof BrainActionError) || error.failure.kind === 'superseded') return null;
-  switch (invitationCause(error)) {
-    case 'COMPANY_DOMAIN_GUEST_BLOCKED':
-      return <Trans>Company emails require a paid workspace seat.</Trans>;
-    case 'RECIPIENT_IS_MEMBER':
-      return <Trans>Already a workspace member.</Trans>;
-    case 'RECIPIENT_IS_GUEST':
-      return <Trans>Already a guest.</Trans>;
-    case 'MEMBER_LIMIT':
-      return <Trans>This workspace has reached its guest limit.</Trans>;
-    case 'WORKSPACE_READ_ONLY':
-      return <Trans>This workspace is read-only.</Trans>;
-    case 'ALREADY_INVITED':
-      return <Trans>Already invited.</Trans>;
-    default:
-      return <Trans>Check the invitation list and try again.</Trans>;
-  }
+function blockedAsCompanyEmail(error: Error): boolean {
+  return (
+    error instanceof BrainActionError &&
+    classifyPublicApiError(error.cause).cause === 'COMPANY_DOMAIN_GUEST_BLOCKED'
+  );
 }
 
 function InviteMember({
@@ -153,47 +162,60 @@ function InviteMember({
   );
 }
 
-function PendingGuest({
+function GuestInvitationActions({
   host,
   scope,
-  invite,
-  afterCancel,
-}: GuestScope & { invite: PendingBrainInvitation; afterCancel: () => void }) {
+  invitation: { id, email },
+  focusAfterRow,
+}: GuestScope & {
+  invitation: BrainGuestInvitation;
+  focusAfterRow: RefObject<HTMLElement | null>;
+}) {
   const { t } = useLingui();
-  const roleName = useBrainRoleLabel();
-  const cancel = useMutation(brainActionOptions(host, cancelBrainInvitation, scope));
-  const { id, email, role } = invite;
+  const failureMessage = useGuestInvitationFailure();
+  const announceFailure = (error: Error, action: GuestInvitationAction) => {
+    const title = failureMessage(error, action, email);
+    if (title !== null) toast.show({ title, tone: 'error' });
+  };
+  const resend = useMutation({
+    ...brainActionOptions(host, resendBrainInvitation, scope),
+    onSuccess: (delivery: InvitationEmail | undefined) => {
+      if (delivery) announceInvitationEmail('renewed', email, delivery);
+    },
+    onError: (error) => announceFailure(error, 'workspaces.invitations.resend'),
+  });
+  const cancel = useMutation({
+    ...brainActionOptions(host, cancelBrainInvitation, scope),
+    onSuccess: () => announceInvitationCanceled(email),
+    onError: (error) => announceFailure(error, 'workspaces.invitations.delete'),
+  });
+  const pending = resend.isPending || cancel.isPending;
+  const rowLeaves = pending || resend.isSuccess || cancel.isSuccess;
+  const name = email;
   return (
-    <TableRow noHover>
-      <TableCell>
-        {renderEntityName(email)}
-        {cancel.error && (
-          <p role="alert" className="text-sm whitespace-normal">
-            <GuestFailure error={cancel.error} />
-          </p>
-        )}
-      </TableCell>
-      <TableCell>
-        {role === 'viewer' || role === 'editor' ? (
-          roleName(role)
-        ) : (
-          <span>
-            <Trans>Unknown role</Trans>
-          </span>
-        )}
-      </TableCell>
-      <TableCell className="text-end">
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={cancel.isPending}
-          aria-label={t`Cancel invitation for ${email}`}
-          onClick={() => cancel.mutate(id, { onSuccess: afterCancel })}
-        >
-          <Trans>Cancel invitation</Trans>
-        </Button>
-      </TableCell>
-    </TableRow>
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        disabled={pending}
+        render={<Button variant="ghost" size="icon-sm" aria-label={t`More actions for ${name}`} />}
+      >
+        <MoreHorizontalIcon aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="min-w-44"
+        finalFocus={rowLeaves ? focusAfterRow : undefined}
+      >
+        <DropdownMenuGroup>
+          <DropdownMenuItem onClick={() => resend.mutate(id)}>
+            <Trans>Resend invite</Trans>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onClick={() => cancel.mutate(id)}>
+            <Trans>Cancel invitation</Trans>
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -204,14 +226,13 @@ export function BrainGuestInvites({
   personal,
 }: GuestScope & { brainName: string; personal: boolean }) {
   const { t } = useLingui();
-  const pending = useQuery(brainGuestInvitationsReadOptions(host, scope));
+  const invitations = useQuery(brainGuestInvitationsReadOptions(host, scope));
   const send = useMutation(brainActionOptions(host, inviteBrainGuest, scope));
   const {
     control,
     register,
     handleSubmit,
     reset,
-    setFocus,
     formState: {
       errors: { email: invalid },
     },
@@ -219,7 +240,9 @@ export function BrainGuestInvites({
   const {
     field: { ref, value, onChange, onBlur },
   } = useController({ control, name: 'role' });
+  const roleName = useBrainRoleLabel();
   const title = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const errorId = useId();
   const submit = handleSubmit(({ email, role }) => {
     if (send.isPending) return;
@@ -237,7 +260,7 @@ export function BrainGuestInvites({
   return (
     <SettingsSearchBlock entry="brainPeople.guests">
       <form aria-labelledby={title} className="flex flex-col gap-2" onSubmit={submit} noValidate>
-        <h2 id={title} className="text-sm font-medium">
+        <h2 ref={heading} id={title} tabIndex={-1} className="text-sm font-medium outline-none">
           <Trans>Invite a guest to {renderEntityName(brainName)}</Trans>
         </h2>
         <div className="flex flex-wrap items-start gap-2">
@@ -288,7 +311,7 @@ export function BrainGuestInvites({
             <p id={errorId} role="alert">
               <GuestFailure error={send.error} />
             </p>
-            {!personal && invitationCause(send.error) === 'COMPANY_DOMAIN_GUEST_BLOCKED' && (
+            {!personal && blockedAsCompanyEmail(send.error) && (
               <InviteMember
                 host={host}
                 scope={scope}
@@ -299,37 +322,45 @@ export function BrainGuestInvites({
           </div>
         )}
       </form>
-      {pending.isError && (
+      {invitations.isError && (
         <ShellLoadError
           message={t`Couldn't load invitations.`}
-          onRetry={() => void pending.refetch()}
+          onRetry={() => void invitations.refetch()}
         />
       )}
-      {pending.data && pending.data.length > 0 && (
-        <SettingsTable caption={t`Pending guest invitations`}>
+      {invitations.data && invitations.data.length > 0 && (
+        <SettingsMembersTable caption={t`Invitations`} accountId={scope.accountId}>
           <SettingsTableHeader>
             <SettingsTableHead>
-              <Trans>Pending guest invitations</Trans>
+              <Trans>Invitations</Trans>
             </SettingsTableHead>
-            <SettingsTableHead>
-              <Trans>Role</Trans>
-            </SettingsTableHead>
-            <SettingsTableActionsHead>
-              <Trans>Actions</Trans>
-            </SettingsTableActionsHead>
+            <SettingsMembersTableRoleHead />
+            <SettingsMembersTableActionsHead />
           </SettingsTableHeader>
           <TableBody>
-            {pending.data.map((invite) => (
-              <PendingGuest
-                key={invite.id}
-                host={host}
-                scope={scope}
-                invite={invite}
-                afterCancel={() => setFocus('email')}
-              />
+            {invitations.data.map((invitation) => (
+              <TableRow noHover key={invitation.id}>
+                <SettingsInvitationPersonCell
+                  invitation={invitation}
+                  person={undefined}
+                  name={invitation.email}
+                  now={invitations.dataUpdatedAt}
+                />
+                <TableCell>
+                  <SettingsMemberRole label={roleName(invitation.role) ?? t`Unknown role`} />
+                </TableCell>
+                <TableCell>
+                  <GuestInvitationActions
+                    host={host}
+                    scope={scope}
+                    invitation={invitation}
+                    focusAfterRow={heading}
+                  />
+                </TableCell>
+              </TableRow>
             ))}
           </TableBody>
-        </SettingsTable>
+        </SettingsMembersTable>
       )}
     </SettingsSearchBlock>
   );

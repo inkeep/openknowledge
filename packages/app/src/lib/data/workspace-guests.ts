@@ -61,7 +61,7 @@ export const guestRemoval: WorkspaceActionDefinition<WorkspaceGuest, 'workspaces
     return [
       keys.workspaceGuests(workspaceId),
       keys.guestDetails(workspaceId),
-      keys.pendingGuestInvitations(workspaceId),
+      keys.guestInvitations(workspaceId),
       keys.workspaceInvitations(workspaceId),
       keys.workspaceSentInvitations(workspaceId),
       keys.brainInvitationLists(),

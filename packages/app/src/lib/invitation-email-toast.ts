@@ -93,6 +93,15 @@ export function announceInvitationEmail(
   });
 }
 
+export function announceInvitationCanceled(email: string): void {
+  toast.show({
+    title: renderLocalizedMessage(msg({ message: 'Invitation for {email} canceled' }), {
+      email: renderEntityName(email),
+    }),
+    tone: 'success',
+  });
+}
+
 export interface DeliveredInvitation {
   readonly email: string;
   readonly delivery: InvitationEmail;

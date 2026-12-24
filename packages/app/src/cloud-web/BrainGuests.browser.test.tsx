@@ -3,8 +3,15 @@ import axe from 'axe-core';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { readMentionPeople } from '@/lib/data/resources/mention-people';
-import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
+import {
+  SETTINGS_API_ACCOUNT,
+  type SettingsApiBrainSeed,
+  type SettingsApiFake,
+  type SettingsApiOperation,
+} from '@/lib/data/settings-api.test-helper';
+import { absoluteTime } from '@/lib/time-display';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
@@ -13,9 +20,74 @@ import { shellAccountApi } from './shell-data';
 
 withAppStylesheet();
 afterEach(cleanupCloudWeb);
+
+type GuestInvitation = NonNullable<SettingsApiBrainSeed['guestInvitations']>[number];
+
+function guestInvitation(
+  email: string,
+  invitedDaysAgo: number,
+  overrides: Partial<GuestInvitation> = {},
+): GuestInvitation {
+  const day = 86_400_000;
+  const createdAt = Date.now() - invitedDaysAgo * day;
+  return {
+    id: `inv_${email.split('@')[0]}`,
+    email,
+    role: 'viewer',
+    status: 'pending',
+    createdAt: new Date(createdAt).toISOString(),
+    expiresAt: new Date(createdAt + 30 * day).toISOString(),
+    ...overrides,
+  };
+}
+
+const LOST = 'lost@outside.test';
+const LAPSED = 'lapsed@outside.test';
+
+function sent(fake: SettingsApiFake, operation: SettingsApiOperation) {
+  return fake.requests.filter((request) => request.operation === operation);
+}
+
+function invitationsTable(dialog: HTMLElement): Promise<HTMLElement> {
+  return within(dialog).findByRole('table', { name: 'Invitations' });
+}
+
+function shownInvitations(dialog: HTMLElement): string[] {
+  const table = within(dialog).queryByRole('table', { name: 'Invitations' });
+  return table === null
+    ? []
+    : within(table)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => row.textContent ?? '');
+}
+
+async function openInvitationMenu(dialog: HTMLElement, email: string): Promise<HTMLElement> {
+  const trigger = await within(dialog).findByRole('button', { name: `More actions for ${email}` });
+  await userEvent.click(trigger);
+  return screen.findByRole('menu');
+}
+
+async function chooseInvitationAction(
+  dialog: HTMLElement,
+  email: string,
+  action: string,
+): Promise<void> {
+  const menu = await openInvitationMenu(dialog, email);
+  await userEvent.click(within(menu).getByRole('menuitem', { name: action }));
+}
+
 async function openPeople(
   kind: 'personal' | 'team',
-  audience: 'team' | 'restricted' = kind === 'team' ? 'team' : 'restricted',
+  {
+    audience = kind === 'team' ? 'team' : 'restricted',
+    guestInvitations = [],
+    host = 'owner',
+  }: {
+    readonly audience?: 'team' | 'restricted';
+    readonly guestInvitations?: readonly GuestInvitation[];
+    readonly host?: 'owner' | 'member who edits the brain';
+  } = {},
 ) {
   await page.viewport(1280, 800);
   const guest = {
@@ -34,11 +106,12 @@ async function openPeople(
     workspaceIds: [ACME.workspaceId],
   };
   const shell = renderCloudWebAt('/acme/handbook/?settings=people', {
-    workspaces: [{ ...ACME, kind }],
+    workspaces: [{ ...ACME, kind, role: host === 'owner' ? 'owner' : 'member' }],
     brains: [
       {
-        ...handbook('owner'),
+        ...handbook(host === 'owner' ? 'owner' : 'editor'),
         audience,
+        guestInvitations,
         people: kind === 'team' ? [guest, member] : [guest],
       },
     ],
@@ -58,7 +131,7 @@ test.each(['personal', 'team'] as const)(
     expect((await axe.run(form)).violations).toEqual([]);
     await userEvent.fill(input, email);
     await userEvent.click(submit);
-    const pending = await within(dialog).findByRole('table', { name: 'Pending guest invitations' });
+    const pending = await invitationsTable(dialog);
     expect(
       fake.requests
         .filter((r) => r.operation === 'workspaces.invitations.create')
@@ -66,7 +139,7 @@ test.each(['personal', 'team'] as const)(
     ).toEqual([{ email, kind: 'brain', role: 'viewer', brainId: HANDBOOK_ID }]);
     within(pending).getByText('Viewer');
     expect(within(pending).queryByRole('combobox')).toBeNull();
-    await userEvent.click(within(pending).getByRole('button', { name: /Cancel invitation/ }));
+    await chooseInvitationAction(dialog, email, 'Cancel invitation');
     await expect.poll(() => within(dialog).queryByText(email)).toBeNull();
 
     renderWithI18n(<BaseToaster />);
@@ -84,9 +157,7 @@ test.each(['personal', 'team'] as const)(
     await expect
       .poll(() => written.mock.calls)
       .toEqual([['https://cloud.test/invitations/inv_brain_2']]);
-    const replaced = await within(dialog).findByRole('table', {
-      name: 'Pending guest invitations',
-    });
+    const replaced = await invitationsTable(dialog);
     await within(replaced).findByText('Editor');
     expect(
       fake.requests
@@ -100,6 +171,263 @@ test.each(['personal', 'team'] as const)(
     ).toBe(true);
   },
 );
+test.each([
+  ['personal', 'owner'],
+  ['team', 'member who edits the brain'],
+] as const)(
+  'in a %s workspace the %s sees every unanswered guest invitation and can resend one that expired',
+  async (kind, host) => {
+    const { fake, dialog } = await openPeople(kind, {
+      host,
+      guestInvitations: [
+        guestInvitation(LAPSED, 40),
+        guestInvitation('declined@outside.test', 3, { status: 'declined' }),
+        guestInvitation(LOST, 2, { role: 'editor' }),
+        guestInvitation('canceled@outside.test', 1, { status: 'canceled' }),
+        guestInvitation('accepted@outside.test', 1, { status: 'accepted' }),
+      ],
+    });
+    renderWithI18n(<BaseToaster />);
+    const table = await invitationsTable(dialog);
+    await expect
+      .poll(() => shownInvitations(dialog))
+      .toEqual([
+        expect.stringMatching(/lost@outside\.testInvitedInvited .+ · Expires .+Editor$/),
+        expect.stringMatching(/lapsed@outside\.testExpiredInvited .+ · Expired .+Viewer$/),
+      ]);
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+    expect((await axe.run(table)).violations).toEqual([]);
+
+    const menu = await openInvitationMenu(dialog, LAPSED);
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Resend invite', 'Cancel invitation']);
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Resend invite' }));
+
+    await expect
+      .poll(shownNotices)
+      .toEqual([{ type: 'success', title: `Invite resent to ${LAPSED}`, description: null }]);
+    expect(sent(fake, 'workspaces.invitations.resend').map((r) => r.params.invitationId)).toEqual([
+      'inv_lapsed',
+    ]);
+    await expect
+      .poll(() => shownInvitations(dialog))
+      .toEqual([
+        expect.stringMatching(/lapsed@outside\.testInvitedInvited .+ · Expires .+Viewer$/),
+        expect.stringMatching(/lost@outside\.testInvited/),
+      ]);
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(within(dialog).getByRole('heading', { name: 'Invite a guest to Handbook' }));
+  },
+);
+
+test('a resend whose email did not send offers the new link, and the next resend takes that link away', async () => {
+  const { fake, dialog } = await openPeople('team', {
+    guestInvitations: [guestInvitation(LOST, 2)],
+  });
+  renderWithI18n(<BaseToaster />);
+  const written = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  onTestFinished(() => written.mockRestore());
+  fake.invitationEmail = 'failed';
+  await chooseInvitationAction(dialog, LOST, 'Resend invite');
+  const warning = await screen.findByRole('dialog', {
+    name: "Invitation renewed, but the email didn't send. Copy the link to share it.",
+  });
+  const copy = within(warning).getByRole('button', { name: 'Copy link' });
+  await userEvent.click(copy);
+  await expect
+    .poll(() => written.mock.calls)
+    .toEqual([['https://cloud.test/invitations/inv_brain_2']]);
+
+  fake.invitationEmail = 'sent';
+  await chooseInvitationAction(dialog, LOST, 'Resend invite');
+  await screen.findByRole('dialog', { name: `Invite resent to ${LOST}` });
+  await expect.poll(() => copy.isConnected).toBe(false);
+});
+
+const RETRY_AT = '2026-12-24T18:30:00.000Z';
+const RETRY_TIME = absoluteTime(RETRY_AT, 'en', 'mediumDateTime');
+
+test.each([
+  [403, 'COMPANY_DOMAIN_GUEST_BLOCKED', undefined, 'Company emails require a paid workspace seat.'],
+  [409, 'MEMBER_LIMIT', {}, 'This workspace has reached its guest limit.'],
+  [
+    409,
+    'INVITATION_LIMIT',
+    { limit: 'email_resends', maximum: 10, retryAt: RETRY_AT },
+    `Not resent: this address reached its limit of 10 resends an hour. Try again after ${RETRY_TIME}.`,
+  ],
+  [404, 'NOT_FOUND', { resource: 'invitation' }, 'This invitation is no longer available.'],
+] as const)(
+  'a resend refused with %i %s says why and keeps the invitation listed',
+  async (status, code, data, title) => {
+    const { fake, dialog } = await openPeople('team', {
+      host: 'member who edits the brain',
+      guestInvitations: [guestInvitation(LAPSED, 40)],
+    });
+    renderWithI18n(<BaseToaster />);
+    fake.failNext('workspaces.invitations.resend', { status, code, data });
+    await chooseInvitationAction(dialog, LAPSED, 'Resend invite');
+    await expect.poll(shownNotices).toEqual([{ type: 'error', title, description: null }]);
+    expect(shownInvitations(dialog)).toEqual([
+      expect.stringMatching(/lapsed@outside\.testExpired/),
+    ]);
+  },
+);
+
+test('resending an invitation that another host canceled says it is gone and takes it off the list', async () => {
+  const { dialog } = await openPeople('team', {
+    guestInvitations: [guestInvitation(LAPSED, 40), guestInvitation(LOST, 2)],
+  });
+  renderWithI18n(<BaseToaster />);
+  const menu = await openInvitationMenu(dialog, LAPSED);
+  await shellAccountApi(SETTINGS_API_ACCOUNT.id).workspaces.invitations.delete({
+    workspaceId: ACME.workspaceId,
+    invitationId: 'inv_lapsed',
+  });
+  await userEvent.click(within(menu).getByRole('menuitem', { name: 'Resend invite' }));
+  await expect
+    .poll(shownNotices)
+    .toEqual([
+      { type: 'error', title: 'This invitation is no longer available.', description: null },
+    ]);
+  await expect
+    .poll(() => shownInvitations(dialog))
+    .toEqual([expect.stringMatching(/lost@outside\.testInvited/)]);
+});
+
+test('an invitation being resent cannot be changed until the server answers', async () => {
+  const { fake, dialog } = await openPeople('team', {
+    guestInvitations: [guestInvitation(LOST, 2)],
+  });
+  renderWithI18n(<BaseToaster />);
+  const resend = fake.hold('workspaces.invitations.resend');
+  onTestFinished(() => resend.release());
+  const actions = await within(dialog).findByRole('button', { name: `More actions for ${LOST}` });
+  await chooseInvitationAction(dialog, LOST, 'Resend invite');
+  await resend.reached;
+  expect(actions.isConnected).toBe(true);
+  expect(actions).toBeDisabled();
+  resend.release();
+  await screen.findByRole('dialog', { name: `Invite resent to ${LOST}` });
+});
+
+test('a host who lost the right to share the brain is told so when resending', async () => {
+  const { fake, dialog } = await openPeople('team', {
+    guestInvitations: [guestInvitation(LOST, 2)],
+  });
+  renderWithI18n(<BaseToaster />);
+  const menu = await openInvitationMenu(dialog, LOST);
+  fake.setBrainRole(HANDBOOK_ID, 'viewer');
+  await userEvent.click(within(menu).getByRole('menuitem', { name: 'Resend invite' }));
+  await expect.poll(shownNotices).toEqual([
+    {
+      type: 'error',
+      title: "You can't change who has access to this brain.",
+      description: null,
+    },
+  ]);
+});
+
+test.each([
+  [
+    'the server had resent it',
+    true,
+    {
+      type: 'error',
+      title: `It isn't clear whether the invite to ${LAPSED} was resent.`,
+      description: null,
+    },
+    /lapsed@outside\.testInvited/,
+  ],
+  [
+    'the server had not resent it',
+    false,
+    {
+      type: 'error',
+      title: `Couldn't resend the invitation to ${LAPSED}. Try again.`,
+      description: null,
+    },
+    /lapsed@outside\.testExpired/,
+  ],
+] as const)(
+  'a resend whose answer was lost reads the list to learn that %s',
+  async (_outcome, applied, notice, row) => {
+    const { fake, dialog } = await openPeople('team', {
+      guestInvitations: [guestInvitation(LAPSED, 40)],
+    });
+    renderWithI18n(<BaseToaster />);
+    fake.failNext('workspaces.invitations.resend', { answer: 'none', applied });
+    await chooseInvitationAction(dialog, LAPSED, 'Resend invite');
+    await expect.poll(shownNotices).toEqual([notice]);
+    await expect.poll(() => shownInvitations(dialog)).toEqual([expect.stringMatching(row)]);
+    expect(sent(fake, 'workspaces.invitations.resend')).toHaveLength(1);
+  },
+);
+
+test('canceling a guest invitation says so and moves focus to the invite form', async () => {
+  const { fake, dialog } = await openPeople('team', {
+    guestInvitations: [guestInvitation(LAPSED, 40)],
+  });
+  renderWithI18n(<BaseToaster />);
+  await chooseInvitationAction(dialog, LAPSED, 'Cancel invitation');
+  await expect
+    .poll(shownNotices)
+    .toEqual([{ type: 'success', title: `Invitation for ${LAPSED} canceled`, description: null }]);
+  await expect.poll(() => shownInvitations(dialog)).toEqual([]);
+  expect(sent(fake, 'workspaces.invitations.delete').map((r) => r.params.invitationId)).toEqual([
+    'inv_lapsed',
+  ]);
+  await expect
+    .poll(() => document.activeElement)
+    .toBe(within(dialog).getByRole('heading', { name: 'Invite a guest to Handbook' }));
+});
+
+test.each([
+  [
+    { status: 409, code: 'INVITATION_UNUSABLE', data: {} },
+    `${LOST} already accepted or declined the invitation.`,
+    1,
+  ],
+  [{ answer: 'none', applied: false }, `Couldn't cancel the invitation for ${LOST}. Try again.`, 1],
+  [
+    { answer: 'none', applied: true },
+    `It isn't clear whether the invitation for ${LOST} was canceled. Reload the page to check.`,
+    0,
+  ],
+] as const)(
+  'a cancellation answered with %o says why and shows what the server still lists',
+  async (failure, title, listed) => {
+    const { fake, dialog } = await openPeople('team', {
+      guestInvitations: [guestInvitation(LOST, 2)],
+    });
+    renderWithI18n(<BaseToaster />);
+    fake.failNext('workspaces.invitations.delete', failure);
+    await chooseInvitationAction(dialog, LOST, 'Cancel invitation');
+    await expect.poll(shownNotices).toEqual([{ type: 'error', title, description: null }]);
+    await expect.poll(() => shownInvitations(dialog)).toHaveLength(listed);
+  },
+);
+
+test('an expired invitation to the same person does not stand in for a new one whose answer was lost', async () => {
+  const { fake, form, input, submit, dialog } = await openPeople('team', {
+    guestInvitations: [guestInvitation(LAPSED, 40)],
+  });
+  renderWithI18n(<BaseToaster />);
+  await expect.poll(() => shownInvitations(dialog)).toHaveLength(1);
+  fake.failNext('workspaces.invitations.create', { answer: 'none', applied: false });
+  await userEvent.fill(input, LAPSED);
+  await userEvent.click(submit);
+  expect((await within(form).findByRole('alert')).textContent).toBe(
+    'Check the invitation list and try again.',
+  );
+  expect(input).toHaveValue(LAPSED);
+  expect(shownNotices()).toEqual([]);
+});
+
 test('a lost invite response finds the new invitation without claiming delivery or sending again', async () => {
   const { fake, input, submit, dialog } = await openPeople('team');
   renderWithI18n(<BaseToaster />);
@@ -107,7 +435,7 @@ test('a lost invite response finds the new invitation without claiming delivery 
   await userEvent.fill(input, 'guest@outside.test');
   await userEvent.click(submit);
   await screen.findByText("Invitation created, but OpenKnowledge couldn't confirm the email sent.");
-  await within(dialog).findByRole('table', { name: 'Pending guest invitations' });
+  await invitationsTable(dialog);
   expect(fake.requests.filter((r) => r.operation === 'workspaces.invitations.create')).toHaveLength(
     1,
   );
@@ -120,6 +448,12 @@ test.each([
     'WORKSPACE_READ_ONLY',
     { permission: 'can_share', reasons: ['workspace_read_only'] },
     'This workspace is read-only.',
+  ],
+  [
+    409,
+    'INVITATION_LIMIT',
+    { limit: 'workspace', maximum: 100, retryAt: RETRY_AT },
+    `Not sent: this workspace reached its limit of 100 invitations in 24 hours. Try again after ${RETRY_TIME}.`,
   ],
 ] as const)(
   'the guest form preserves the address after %i %s',
@@ -156,7 +490,9 @@ test('a company email stays in the guest field and opens a separate member invit
   );
 });
 test('inviting a refused company email as a member keeps the private brain and the chosen role', async () => {
-  const { fake, input, submit, form } = await openPeople('team', 'restricted');
+  const { fake, input, submit, form } = await openPeople('team', {
+    audience: 'restricted',
+  });
   fake.failNext('workspaces.invitations.create', {
     status: 403,
     code: 'COMPANY_DOMAIN_GUEST_BLOCKED',

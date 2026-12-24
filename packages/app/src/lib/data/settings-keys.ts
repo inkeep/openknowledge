@@ -76,11 +76,10 @@ export function settingsKeys(accountId: string) {
       }),
     guestPage: (brainId: string, documentId: string) =>
       readKey(accountId, ['brains', 'documents', 'get'], { brainId, documentId }),
-    pendingGuestInvitations: (workspaceId: string, brainId?: string) =>
+    guestInvitations: (workspaceId: string, brainId?: string) =>
       readKey(accountId, ['workspaces', 'invitations', 'list'], {
         workspaceId,
         kind: 'brain',
-        status: 'pending',
         brainId,
       }),
     workspaceMemberLists: () => readKey(accountId, ['workspaces', 'members', 'list']),

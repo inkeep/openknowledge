@@ -163,6 +163,10 @@ type WorkspaceInvitation = Extract<
   PublicApiOutputs['workspaces']['invitations']['list']['items'][number],
   { readonly kind: 'workspace' }
 >;
+type BrainInvite = Extract<
+  PublicApiHandlerOutputs['workspaces']['invitations']['list']['items'][number],
+  { kind: 'brain' }
+>;
 type SavedTheme = PublicApiOutputs['me']['settings']['themes']['create'];
 type InvitationForYou = Extract<
   PublicApiHandlerOutputs['me']['invitations']['list']['items'][number],
@@ -389,6 +393,10 @@ export interface SettingsApiBrainSeed {
   readonly status?: Brain['status'];
   readonly audience?: Brain['audience'];
   readonly people?: readonly SettingsApiBrainPerson[];
+  readonly guestInvitations?: readonly Pick<
+    BrainInvite,
+    'id' | 'email' | 'role' | 'status' | 'createdAt' | 'expiresAt'
+  >[];
   readonly role?: BrainRole;
   readonly brainOnlyBytes?: SettingsApiBrainOnlyBytes;
   readonly storedBytes?: SettingsApiStoredBytes;
@@ -1039,6 +1047,12 @@ type DeclaredCode<O extends ContractOperation> = Extract<
 >;
 
 const FAKE_CREATED_AT = '2026-09-01T09:00:00.000Z';
+const SEEDED_INVITER = {
+  id: 'user-inviter',
+  name: 'Ada Park',
+  email: 'inviter@example.test',
+  image: null,
+} as const;
 
 function measured(id: MeasureId, used: number, limit: MeasureLimit | null): KnownMeasureUsage {
   return {
@@ -1950,11 +1964,26 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
     return fake.account;
   };
 
-  type BrainInvite = Extract<
-    PublicApiHandlerOutputs['workspaces']['invitations']['list']['items'][number],
-    { kind: 'brain' }
-  >;
-  const brainInvites = new Map<string, BrainInvite>();
+  const brainInvites = new Map<string, BrainInvite>(
+    (options.brains ?? []).flatMap(({ brainId, workspaceId, guestInvitations = [] }) =>
+      guestInvitations.map((seed) => [
+        seed.id,
+        {
+          ...seed,
+          kind: 'brain' as const,
+          workspaceId,
+          brainId,
+          etag: '"invite1"',
+          updatedAt: seed.createdAt,
+          invitedBy: SEEDED_INVITER,
+        },
+      ]),
+    ),
+  );
+  const listedBrainInvite = (invite: BrainInvite): BrainInvite =>
+    invite.status === 'pending' && Date.parse(invite.expiresAt) <= fake.serverNow()
+      ? { ...invite, status: 'expired' }
+      : invite;
   const newInvitation = (id: string) => {
     const sender = signedIn();
     const now = fake.serverNow();
@@ -2208,12 +2237,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
           ...invitation,
           workspaceId: seed.workspaceId,
           updatedAt: invitation.createdAt,
-          invitedBy: {
-            id: 'user-inviter',
-            name: 'Ada Park',
-            email: 'inviter@example.test',
-            image: null,
-          },
+          invitedBy: SEEDED_INVITER,
         })),
       ]),
     ),
@@ -3358,12 +3382,14 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
       case 'workspaces.invitations.list': {
         if (params.kind === 'brain')
           return ok({
-            items: [...brainInvites.values()].filter(
-              (invite) =>
-                invite.workspaceId === params.workspaceId &&
-                invite.brainId === params.brainId &&
-                invite.status === params.status,
-            ),
+            items: [...brainInvites.values()]
+              .map(listedBrainInvite)
+              .filter(
+                (invite) =>
+                  invite.workspaceId === params.workspaceId &&
+                  invite.brainId === params.brainId &&
+                  (params.status === undefined || invite.status === params.status),
+              ),
             nextCursor: null,
           });
         if (params.brainId !== undefined && params.sender === undefined) {
@@ -3510,6 +3536,20 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
           const canceled: BrainInvite = { ...brainInvite, status: 'canceled' };
           brainInvites.set(brainInvite.id, canceled);
           return ok(canceled);
+        }
+        if (brainInvite) {
+          const shareRefused = brainServerRefused(brainInvite.brainId, 'can_share');
+          if (shareRefused !== undefined)
+            return refusal(operation, shareRefused.code, shareRefused.message, shareRefused.data);
+          if (!['pending', 'expired'].includes(brainInvite.status))
+            return refusal(operation, 'INVITATION_UNUSABLE', 'Ask for a new brain invitation.');
+          const resent = {
+            ...brainInvite,
+            ...newInvitation(`inv_brain_${brainInvites.size + 1}`),
+          };
+          brainInvites.set(brainInvite.id, { ...brainInvite, status: 'canceled' });
+          brainInvites.set(resent.id, resent);
+          return ok(issuedInvitation(resent));
         }
         const [workspaceId, invitations] = [...fake.invitations].find(([, stored]) =>
           stored.some(

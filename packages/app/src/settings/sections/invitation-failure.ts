@@ -1,7 +1,7 @@
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import type { WorkspaceAction } from '@/lib/data/settings-access';
-import { WorkspaceActionError, type WorkspaceActionFailure } from '@/lib/data/workspace-actions';
+import { type InvitationLimit, WorkspaceActionError } from '@/lib/data/workspace-actions';
 import { absoluteTime } from '@/lib/time-display';
 
 export type InvitationAction = Extract<
@@ -13,14 +13,11 @@ export function unconfirmedResendMessage(email: string) {
   return msg`It isn't clear whether the invite to ${email} was resent.`;
 }
 
-export function useInvitationFailure() {
+export function useInvitationLimitMessage() {
   const { t, i18n } = useLingui();
-  const limitMessage = (
-    failure: Extract<WorkspaceActionFailure, { readonly kind: 'limit' }>,
-  ): string => {
-    const maximum = failure.maximum;
-    const time = absoluteTime(failure.retryAt, i18n.locale, 'mediumDateTime') ?? '';
-    switch (failure.limit) {
+  return ({ limit, maximum, retryAt }: InvitationLimit): string => {
+    const time = absoluteTime(retryAt, i18n.locale, 'mediumDateTime') ?? '';
+    switch (limit) {
       case 'workspace':
         return t`Not sent: this workspace reached its limit of ${maximum} invitations in 24 hours. Try again after ${time}.`;
       case 'email':
@@ -33,6 +30,11 @@ export function useInvitationFailure() {
         return t`Not resent: you reached your limit of ${maximum} resends an hour. Try again after ${time}.`;
     }
   };
+}
+
+export function useInvitationFailure() {
+  const { t } = useLingui();
+  const limitMessage = useInvitationLimitMessage();
   const refused = (action: InvitationAction): string => {
     switch (action) {
       case 'workspaces.invitations.create':

@@ -151,7 +151,7 @@ export const brainTransfer: BrainActionDefinition<BrainTransferInput> = {
       keys.discoveredBrains(),
       keys.workspaceGuests(scope.workspaceId),
       keys.guestDetails(scope.workspaceId),
-      keys.pendingGuestInvitations(scope.workspaceId),
+      keys.guestInvitations(scope.workspaceId),
       keys.workspaceInvitations(scope.workspaceId),
       keys.brainInvitationLists(),
       keys.brainTransferPreviews(),
@@ -220,22 +220,31 @@ const MEMBER_WRITE = {
 } as const;
 
 export type GuestRole = 'viewer' | 'editor';
-export type PendingBrainInvitation = Awaited<ReturnType<typeof readBrainGuestInvitations>>[number];
+export type BrainGuestInvitation = Awaited<ReturnType<typeof readBrainGuestInvitations>>[number];
 const guestInviteWrite = {
   staleReads: (scope: BrainScope) => [
-    settingsKeys(scope.accountId).pendingGuestInvitations(scope.workspaceId, scope.brainId),
+    settingsKeys(scope.accountId).guestInvitations(scope.workspaceId, scope.brainId),
   ],
   refreshesOnFailure: true,
   notFoundMayNameInput: true,
 } as const;
 function unlistBrainInvitation(client: QueryClient, scope: BrainScope, id: string) {
   clearInvitationLinkToast(id);
-  return patchCachedReads<PendingBrainInvitation[]>(
+  return patchCachedReads<BrainGuestInvitation[]>(
     client,
-    settingsKeys(scope.accountId).pendingGuestInvitations(scope.workspaceId, scope.brainId),
+    settingsKeys(scope.accountId).guestInvitations(scope.workspaceId, scope.brainId),
     (items) => items.filter((item) => item.id !== id),
   );
 }
+
+const guestInvitationEnding = {
+  ...guestInviteWrite,
+  landed: async (reads: BrainActionReads, invitationId: string) =>
+    (await reads.guestInvitations()).some((invite) => invite.id === invitationId)
+      ? false
+      : 'unknown',
+  storeLanded: unlistBrainInvitation,
+} as const;
 
 export const inviteBrainGuest: BrainActionDefinition<
   { email: string; role: GuestRole },
@@ -254,23 +263,26 @@ export const inviteBrainGuest: BrainActionDefinition<
     ),
   landed: async (reads, { email, role }) => {
     const match = (await reads.guestInvitations()).find(
-      (invite) => invite.email === email && invite.role === role,
+      (invite) => invite.status === 'pending' && invite.email === email && invite.role === role,
     );
-    return match
-      ? { result: { kind: 'unconfirmed', invitationId: match.id, invitationUrl: null } }
-      : 'unknown';
+    return match === undefined
+      ? 'unknown'
+      : { result: { kind: 'unconfirmed', invitationId: match.id, invitationUrl: null } };
   },
 };
+export const resendBrainInvitation: BrainActionDefinition<string, InvitationEmail> = {
+  ...guestInvitationEnding,
+  action: 'workspaces.invitations.resend',
+  send: async ({ accountApi }, { workspaceId }, invitationId) =>
+    classifyInvitationEmail(
+      await accountApi.workspaces.invitations.resend({ workspaceId, invitationId }),
+    ),
+};
 export const cancelBrainInvitation: BrainActionDefinition<string> = {
-  ...guestInviteWrite,
+  ...guestInvitationEnding,
   action: 'workspaces.invitations.delete',
   send: ({ accountApi }, { workspaceId }, invitationId) =>
     accountApi.workspaces.invitations.delete({ workspaceId, invitationId }),
-  landed: async (reads, invitationId) =>
-    (await reads.guestInvitations()).some((invite) => invite.id === invitationId)
-      ? false
-      : 'unknown',
-  storeLanded: unlistBrainInvitation,
 };
 export interface BrainMemberAssignment {
   readonly userId: string;

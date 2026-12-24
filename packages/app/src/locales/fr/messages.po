@@ -3537,9 +3537,6 @@ msgstr "Résilier dans Stripe"
 msgid "Cancel invitation"
 msgstr "Annuler l’invitation"
 
-msgid "Cancel invitation for {email}"
-msgstr "Annuler l’invitation envoyée à {email}"
-
 msgid "Cancel plan"
 msgstr "Résilier l’offre"
 
