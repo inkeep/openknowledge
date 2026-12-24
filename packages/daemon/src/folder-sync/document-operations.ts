@@ -32,6 +32,7 @@ import {
   pathSubjects,
   SnapshotIndex,
 } from './manifest.ts';
+import { refusesThePath } from './refusal-reasons.ts';
 import { type AutomaticResult, effectFor, type FolderSyncSession, targetPath } from './session.ts';
 
 export type ConditionalDeleteOutcome =
@@ -372,7 +373,7 @@ export class FolderSyncDocuments {
       }
       if (result.kind === 'applied') return { kind: 'renamed', repairsPending: 0 };
       if (result.operationId === renameId)
-        return { kind: result.reason === 'invalid_name' ? 'name-refused' : 'stale' };
+        return { kind: refusesThePath(result.reason) ? 'name-refused' : 'stale' };
       return repairRefused(result);
     });
   }

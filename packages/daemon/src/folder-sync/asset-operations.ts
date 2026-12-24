@@ -678,6 +678,8 @@ export class FolderSyncAssets {
           ? { kind: 'name-taken' }
           : { kind: 'name-refused' };
       case 'invalid_name':
+      case 'symlink_outside_brain':
+      case 'symlink_reserved_path':
       case 'parent_changed':
         return { kind: 'name-refused' };
       case 'storage_full':
@@ -812,6 +814,8 @@ function renameRefusal(reason: FolderSyncOperationRefusalReason): AssetRenameOut
     case 'dependency_changed':
       return { kind: 'stale' };
     case 'invalid_name':
+    case 'symlink_outside_brain':
+    case 'symlink_reserved_path':
       return { kind: 'refused', reason: 'invalid-path' };
     case 'destination_conflict':
     case 'parent_changed':

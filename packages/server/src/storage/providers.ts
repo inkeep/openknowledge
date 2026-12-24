@@ -340,6 +340,17 @@ export type SymlinkCreateRefusal =
   | 'into-own-ancestor'
   | 'kind-mismatch';
 
+export interface LinkTreeChange {
+  readonly createdPaths?: readonly string[];
+  readonly createdLink?: { readonly path: string; readonly target: string };
+  readonly removedLink?: string;
+}
+
+export interface LinkTreeRefusal {
+  readonly reason: 'outside-project' | 'reserved-path';
+  readonly storedSymlinkId?: string;
+}
+
 export interface DocRegistry {
   readonly capabilities: DocRegistryCapabilities;
 
@@ -378,6 +389,8 @@ export interface DocRegistry {
     | undefined;
 
   symlinkAt?(path: string): { readonly path: string } | undefined;
+
+  linkRefusalAfter?(change: LinkTreeChange): LinkTreeRefusal | undefined;
 
   checkSymlinkTarget?(
     path: string,

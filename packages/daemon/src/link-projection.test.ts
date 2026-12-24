@@ -1,4 +1,6 @@
 import {
+  chmodSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -8,6 +10,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  truncateSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,7 +26,7 @@ let trashDir: string;
 let store: CustodyStore;
 let deps: LinkProjectionDeps;
 let cloudHolds: Map<string, string>;
-let held: { path: string; unbacked: readonly string[] }[];
+let held: { path: string; unbacked: readonly string[] | null }[];
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'ok-link-projection-')));
@@ -572,4 +575,188 @@ describe('a link row whose target leaves the bound folder through a link on disk
     expect(store.symlinks.read('ws', 'notes')).toBe(null);
     expect(held).toEqual([]);
   });
+});
+
+describe.skipIf(process.platform === 'win32')(
+  'a link that leaves the folder beside one the projector cannot follow',
+  () => {
+    const longTarget = `m/${'x'.repeat(300)}`;
+    let failures: [string, unknown][];
+    let removals: string[];
+
+    beforeEach(() => {
+      put('d/seed.md', '# seed');
+      writeFileSync(join(root, 'outside.txt'), 'outside');
+      failures = [];
+      removals = [];
+      deps = {
+        ...deps,
+        failed: (relPath, error) => void failures.push([relPath, error]),
+        removed: (relPath) => void removals.push(relPath),
+      };
+    });
+
+    const chain = [
+      { path: 'a-long', target: longTarget },
+      { path: 'b-notes.txt', target: 'm/n/../../outside.txt' },
+      { path: 'm/n', target: '../d' },
+    ];
+
+    test('a link into a folder not yet on disk is judged as that folder will stand, so it never leads out, and later passes settle', async () => {
+      const reachesOutside: boolean[] = [];
+      const fs: DiskLinkFs = {
+        ...NODE_DISK_LINK_FS,
+        symlink: (target, path, type) => {
+          NODE_DISK_LINK_FS.symlink(target, path, type);
+          reachesOutside.push(existsSync(join(folder, 'b-notes.txt')));
+        },
+      };
+
+      for (let pass = 0; pass < 3; pass += 1) await projectLinkRows({ ...deps, fs }, chain, true);
+
+      expect(reachesOutside).toEqual([false, false, false]);
+      expect(onDisk('b-notes.txt')).toBe(false);
+      expect(store.symlinks.read('ws', 'b-notes.txt')).toBe(null);
+      expect(readlinkSync(join(folder, 'm/n'))).toBe('../d');
+      expect(readlinkSync(join(folder, 'a-long'))).toBe(longTarget);
+      expect(removals).toEqual(['b-notes.txt']);
+      expect(new Set(failures.map(([relPath]) => relPath))).toEqual(new Set(['b-notes.txt']));
+    });
+
+    test('an outward link already on disk is removed in one pass beside an over-long link, and the over-long link still goes when its row does', async () => {
+      await projectLinkRows(deps, chain.slice(0, 2), true);
+      mkdirSync(join(folder, 'm'));
+      symlinkSync('../d', join(folder, 'm/n'));
+      expect(readFileSync(join(folder, 'b-notes.txt'), 'utf8')).toBe('outside');
+
+      await projectLinkRows(deps, chain, true);
+
+      expect(onDisk('b-notes.txt')).toBe(false);
+      expect(readlinkSync(join(folder, 'a-long'))).toBe(longTarget);
+
+      await projectLinkRows(deps, chain.slice(2), true);
+      expect(onDisk('a-long')).toBe(false);
+      expect(store.symlinks.read('ws', 'a-long')).toBe(null);
+    });
+
+    test('a row whose own name the disk cannot hold is reported and the rest of the pass still runs', async () => {
+      await projectLinkRows(deps, chain.slice(1, 2), true);
+      mkdirSync(join(folder, 'm'));
+      symlinkSync('../d', join(folder, 'm/n'));
+      const unnameable = `a${'x'.repeat(300)}`;
+
+      await projectLinkRows(deps, [{ path: unnameable, target: 'docs' }, ...chain.slice(1)], true);
+
+      expect(failures.map(([relPath]) => relPath)).toEqual([unnameable]);
+      expect(onDisk('b-notes.txt')).toBe(false);
+    });
+
+    test.skipIf(process.getuid?.() === 0)(
+      'a folder the projector cannot list where a link belongs is reported and the outward link still goes',
+      async () => {
+        await projectLinkRows(deps, chain.slice(1, 2), true);
+        mkdirSync(join(folder, 'm'));
+        symlinkSync('../d', join(folder, 'm/n'));
+        mkdirSync(join(folder, 'a-folder/locked'), { recursive: true });
+        chmodSync(join(folder, 'a-folder/locked'), 0o000);
+        try {
+          await projectLinkRows(
+            deps,
+            [{ path: 'a-folder', target: 'docs' }, ...chain.slice(1)],
+            true,
+          );
+        } finally {
+          chmodSync(join(folder, 'a-folder/locked'), 0o755);
+        }
+
+        expect(failures).toEqual([['a-folder', expect.objectContaining({ code: 'EACCES' })]]);
+        expect(held).toEqual([{ path: 'a-folder', unbacked: null }]);
+        expect(onDisk('b-notes.txt')).toBe(false);
+      },
+    );
+
+    test.skipIf(process.getuid?.() === 0)(
+      'a copy standing in for an unlisted link that cannot be read is reported and the outward link still goes',
+      async () => {
+        const fs: DiskLinkFs = {
+          ...NODE_DISK_LINK_FS,
+          symlink: (target, path, type) => {
+            if (path === join(folder, 'a-copy.md'))
+              throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
+            NODE_DISK_LINK_FS.symlink(target, path, type);
+          },
+        };
+        await projectLinkRows(
+          { ...deps, fs },
+          [{ path: 'a-copy.md', target: 'd/seed.md' }, ...chain.slice(1, 2)],
+          true,
+        );
+        expect(store.symlinks.read('ws', 'a-copy.md')?.diskForm).toBe('managed-copy');
+        mkdirSync(join(folder, 'm'));
+        symlinkSync('../d', join(folder, 'm/n'));
+        chmodSync(join(folder, 'a-copy.md'), 0o000);
+
+        await projectLinkRows({ ...deps, fs }, chain.slice(1), true);
+
+        expect(failures).toEqual([['a-copy.md', expect.objectContaining({ code: 'EACCES' })]]);
+        expect(onDisk('b-notes.txt')).toBe(false);
+      },
+    );
+
+    test.skipIf(process.getuid?.() === 0)(
+      'a written link whose target folder was later locked does not keep other links from being written',
+      async () => {
+        mkdirSync(join(folder, 'locked'));
+        const locked = { path: 'a-locked', target: 'locked/page.md' };
+        await projectLinkRows(deps, [locked], true);
+        chmodSync(join(folder, 'locked'), 0o000);
+        try {
+          await projectLinkRows(deps, [locked, { path: 'notes', target: 'docs' }], true);
+        } finally {
+          chmodSync(join(folder, 'locked'), 0o755);
+        }
+
+        expect(readlinkSync(join(folder, 'notes'))).toBe('docs');
+        expect(readlinkSync(join(folder, 'a-locked'))).toBe('locked/page.md');
+        expect(failures).toEqual([['a-locked', expect.objectContaining({ code: 'EACCES' })]]);
+      },
+    );
+  },
+);
+
+test('a link pass over records that cannot be read ends instead of reporting each link', async () => {
+  await projectLinkRows(deps, [{ path: 'notes', target: 'docs' }], true);
+  const closed = CustodyStore.open(join(root, 'closed.db'));
+  closed.close();
+  const reported: string[] = [];
+
+  await expect(
+    projectLinkRows(
+      { ...deps, failed: (relPath) => void reported.push(relPath), custody: closed.symlinks },
+      [{ path: 'notes', target: 'docs' }],
+      true,
+    ),
+  ).rejects.toThrow();
+  expect(reported).toEqual([]);
+});
+
+test('a file too large to read in a folder a link replaces is reported and later links are still written', async () => {
+  put('a-videos/clip.mov', '');
+  truncateSync(join(folder, 'a-videos/clip.mov'), 2 ** 31 + 1);
+  const failures: [string, unknown][] = [];
+
+  await projectLinkRows(
+    { ...deps, failed: (relPath, error) => void failures.push([relPath, error]) },
+    [
+      { path: 'a-videos', target: 'docs' },
+      { path: 'notes', target: 'docs' },
+    ],
+    true,
+  );
+
+  expect(failures).toEqual([
+    ['a-videos', expect.objectContaining({ code: 'ERR_FS_FILE_TOO_LARGE' })],
+  ]);
+  expect(readlinkSync(join(folder, 'notes'))).toBe('docs');
+  expect(onDisk('a-videos/clip.mov')).toBe(true);
 });

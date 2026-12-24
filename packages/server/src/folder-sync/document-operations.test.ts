@@ -196,6 +196,7 @@ async function runSourceOnlyTransition(input: {
       idForPath: () => OLD_DOCUMENT,
       pathForId: () => observed.path,
       resolvePath: () => undefined,
+      linkRefusalAfter: () => undefined,
       runExecCommit,
     },
     persistence: {
@@ -373,6 +374,7 @@ function cloud(existingSource: string | undefined, limits: Limits, existingPath 
     registry: {
       idForPath: (path: DocumentPath) => byPath(path)?.observation.docId as DocId | undefined,
       pathForId: (id: DocId) => documents.get(id)?.observation.path as DocumentPath | undefined,
+      linkRefusalAfter: () => undefined,
       runExecCommit: async <T>(
         commit: (plan: ExecCatalogPlan) => Promise<T>,
         request: ExecCatalogRequest,

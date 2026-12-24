@@ -11,6 +11,7 @@ import { StorageLimitReachedError } from '../storage/brain-capacity.ts';
 import type { FolderSyncAssetObservation } from '../storage/folder-sync-store.ts';
 import type { ExecCatalogPlan, ExecCatalogRequest } from '../storage/providers.ts';
 import {
+  assertOperationHolds,
   catalogPlanRefusal,
   decideRefusal,
   emptyCatalog,
@@ -18,10 +19,11 @@ import {
   GuardMismatch,
   guardContext,
   isTooManyReferences,
+  PathRefused,
   pathPostState,
   ReferencesUnavailable,
 } from './document-operations.ts';
-import { checkFolderSyncGuards, referenceDigestKey } from './guards.ts';
+import { referenceDigestKey } from './guards.ts';
 import {
   type FolderSyncAssetPublication,
   type FolderSyncAssetPublished,
@@ -99,13 +101,13 @@ function assetReceipt(
 function guardedSql(
   job: FolderSyncJob,
   referenceDigests: ReadonlyMap<string, string> = NO_REFERENCES,
+  storedClass?: string,
 ): (transaction: unknown) => void {
   const context = guardContext(job, referenceDigests);
   return (transaction) => {
     assertBrainMutationAuthority(job.authority);
     job.host.store.fence.assertOperationExecutable(transaction, job.ref);
-    const failure = checkFolderSyncGuards(context, transaction, job.operation);
-    if (failure !== undefined) throw new GuardMismatch(failure);
+    assertOperationHolds(job, context, transaction, storedClass);
   };
 }
 
@@ -188,6 +190,7 @@ async function attemptCatalog(
       : decide(job, committed.planFailure, referenceDigests);
   } catch (error) {
     if (error instanceof GuardMismatch) return decide(job, undefined, referenceDigests);
+    if (error instanceof PathRefused) return decide(job, error.refusal, referenceDigests);
     if (error instanceof StorageLimitReachedError)
       return decide(job, 'storage_limit_reached', referenceDigests);
     throw error;
@@ -373,7 +376,7 @@ async function publishOperation(
         : { kind: 'update', assetId: operation.item.resource.itemId },
     attribution: job.attribution,
     ...(job.executableBit === undefined ? {} : { executable: job.executableBit }),
-    sql: guardedSql(job),
+    sql: guardedSql(job, NO_REFERENCES, staged.object.ext),
     complete: (transaction, assetId) =>
       recordReceipt(
         job,
@@ -390,17 +393,16 @@ async function publishOperation(
   };
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     let published: FolderSyncAssetPublished | undefined;
+    let refused: FolderSyncCommitRefusal | undefined;
     try {
       published = await assets.publish(publication);
     } catch (error) {
-      if (!(error instanceof GuardMismatch)) throw error;
+      if (error instanceof PathRefused) refused = error.refusal;
+      else if (!(error instanceof GuardMismatch)) throw error;
     }
     if (published?.kind === 'published') return terminalOutcome(job);
     if (published?.kind === 'not-staged') return { kind: 'content-mismatch' };
-    const decided = await decide(
-      job,
-      published === undefined ? undefined : planFailureOf(published),
-    );
+    const decided = await decide(job, published === undefined ? refused : planFailureOf(published));
     if (decided.kind === 'retry') continue;
     return terminalOutcome(job);
   }

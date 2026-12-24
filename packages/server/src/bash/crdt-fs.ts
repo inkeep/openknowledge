@@ -37,6 +37,7 @@ import {
   type LinkLanding,
   type LinkResolution,
   type LinkTree,
+  linkResolvesAlike,
   resolveLinkLanding,
   resolveLinkPath,
 } from '@inkeep/openknowledge-core/link-resolution';
@@ -472,15 +473,6 @@ function landingOf(resolution: LinkLanding): string | undefined {
   return resolution.kind === 'resolved' || resolution.kind === 'dangling-landing'
     ? resolution.path
     : undefined;
-}
-
-function sameResolution<Resolution extends LinkResolution | LinkLanding>(
-  a: Resolution,
-  b: NoInfer<Resolution>,
-): boolean {
-  return (
-    a.kind === b.kind && ('path' in a ? a.path : undefined) === ('path' in b ? b.path : undefined)
-  );
 }
 
 function isWithin(path: string, ancestor: string): boolean {
@@ -2170,12 +2162,8 @@ export class CrdtFileSystem implements IFileSystem {
 
   private resolvesAsOriginally(path: string): boolean {
     const quiet = { quiet: true };
-    const original = this.originalLinkTree();
-    const landed = this.landingResolution(path, quiet);
-    if (!sameResolution(landed, resolveLinkLanding(original, path))) return false;
-    if (!sameResolution(this.resolveLinks(path, 'follow', quiet), resolveLinkPath(original, path)))
-      return false;
-    const landing = landingOf(landed);
+    if (!linkResolvesAlike(this.originalLinkTree(), this.linkTree(quiet), path)) return false;
+    const landing = landingOf(this.landingResolution(path, quiet));
     return landing === undefined || this.kindAt(landing, quiet) === this.originalKindAt(landing);
   }
 

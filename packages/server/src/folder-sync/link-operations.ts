@@ -1,15 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { FolderSyncOperation, FolderSyncReceipt } from '@inkeep/openknowledge-core/public-api';
-import type {
-  ExecCatalogRequest,
-  ExecSymlinkTargetKind,
-  SymlinkTargetRefusal,
-} from '../storage/providers.ts';
+import type { ExecCatalogRequest, ExecSymlinkTargetKind } from '../storage/providers.ts';
 import { runCatalogOperation } from './asset-operations.ts';
 import {
   catalogPlanRefusal,
   emptyCatalog,
-  type FolderSyncCommitRefusal,
   guardContext,
   pathPostState,
 } from './document-operations.ts';
@@ -20,22 +15,11 @@ import {
   type FolderSyncExecutors,
   type FolderSyncJob,
 } from './operations.ts';
+import { SYMLINK_TARGET_REFUSALS } from './path-admission.ts';
 
 type LinkOperation<
   Kind extends 'symlink_create' | 'symlink_delete' | 'folder_create' | 'folder_delete',
 > = Extract<FolderSyncOperation, { readonly kind: Kind }>;
-
-const SYMLINK_TARGET_REFUSALS = {
-  'invalid-path': 'invalid_name',
-  'parent-not-found': 'parent_changed',
-  'name-taken': 'destination_conflict',
-  'reserved-path': 'symlink_reserved_path',
-  'absolute-target': 'symlink_outside_brain',
-  'outside-project': 'symlink_outside_brain',
-  loop: 'symlink_loop',
-  'into-own-ancestor': 'symlink_into_own_ancestor',
-  'kind-mismatch': 'symlink_kind_mismatch',
-} as const satisfies Record<SymlinkTargetRefusal, FolderSyncCommitRefusal>;
 
 const NO_TARGET = { targetKind: 'unknown', hops: 0 } as const;
 

@@ -1102,6 +1102,7 @@ export {
   type LinkResolution,
   type LinkStore,
   type LinkTree,
+  linkResolvesAlike,
   MAX_LINK_HOPS,
   resolveLinkLanding,
   resolveLinkPath,

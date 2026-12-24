@@ -58,9 +58,9 @@ export function createRuntimeFolderSyncService(
 ): FolderSyncService | undefined {
   const { registry, persistence, admission, hocuspocus } = options;
   if (options.execution.executable.size === 0) return undefined;
-  const { runExecCommit, checkSymlinkTarget, clashingSibling } = registry;
+  const { runExecCommit, checkSymlinkTarget, linkRefusalAfter, clashingSibling } = registry;
   const { commitStagedWrites, replayStoredState } = persistence;
-  if (!runExecCommit || !commitStagedWrites || !replayStoredState)
+  if (!runExecCommit || !linkRefusalAfter || !commitStagedWrites || !replayStoredState)
     throw new Error('This brain storage cannot execute folder sync operations.');
   return createFolderSyncService(
     {
@@ -76,6 +76,7 @@ export function createRuntimeFolderSyncService(
               checkSymlinkTarget: (path: string, target: string) =>
                 checkSymlinkTarget.call(registry, path, target),
             }),
+        linkRefusalAfter: (change) => linkRefusalAfter.call(registry, change),
         ...(clashingSibling === undefined
           ? {}
           : { clashingSibling: (path: string) => clashingSibling.call(registry, path) }),

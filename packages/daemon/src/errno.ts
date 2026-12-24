@@ -9,6 +9,11 @@ export function isErrno(err: unknown, code: string): boolean {
   );
 }
 
+export function isSystemError(error: unknown): boolean {
+  if (!(error instanceof Error && 'code' in error && typeof error.code === 'string')) return false;
+  return !error.code.startsWith('ERR_') || error.code.startsWith('ERR_FS_');
+}
+
 export function isMissingEntry(err: unknown): boolean {
   return isErrno(err, 'ENOENT') || isErrno(err, 'ENOTDIR');
 }

@@ -502,13 +502,15 @@ export class LocalProjector {
           this.#log.warn({ err: error, relPath }, 'A link was not written to the folder'),
         );
       },
-      held: (relPath, unbacked) =>
+      held: (relPath, unbacked) => {
+        if (unbacked === null) return;
         report(relPath, JSON.stringify(unbacked), () =>
           this.#log.warn(
             { relPath, unbacked },
             'A link was not written over a folder holding files the project does not have',
           ),
-        ),
+        );
+      },
     };
   }
 

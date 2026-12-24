@@ -53,7 +53,7 @@ export interface LocalLinkProjection {
   readonly skip: (relPath: string) => boolean;
   readonly assertLanding: () => void;
   readonly failed: (relPath: string, error: unknown) => void;
-  readonly held: (relPath: string, unbacked: readonly string[]) => void;
+  readonly held: LinkProjectionDeps['held'];
   readonly fs?: DiskLinkFs;
   readonly managedCopies?: ManagedCopyPaths;
 }

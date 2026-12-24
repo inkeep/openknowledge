@@ -53,6 +53,7 @@ import {
   isTerminal,
   readOutcome,
 } from './operations.ts';
+import { pathRefusal } from './path-admission.ts';
 import { countFolderSyncRefusal } from './telemetry.ts';
 import { documentVersion, parentResourceOf, pathVersion, referenceSetDigest } from './versions.ts';
 
@@ -141,6 +142,40 @@ export class GuardMismatch extends Error {
     this.name = 'FolderSyncGuardMismatch';
     this.failure = failure;
   }
+}
+
+export class PathRefused extends Error {
+  readonly refusal: FolderSyncCommitRefusal;
+
+  constructor(refusal: FolderSyncCommitRefusal) {
+    super(`A folder sync change cannot hold the paths it leaves: ${refusal}`);
+    this.name = 'FolderSyncPathRefused';
+    this.refusal = refusal;
+  }
+}
+
+export function assertOperationHolds(
+  job: FolderSyncJob,
+  context: FolderSyncGuardContext,
+  transaction: unknown,
+  storedClass?: string,
+): void {
+  const failure = checkFolderSyncGuards(context, transaction, job.operation);
+  if (failure !== undefined) throw new GuardMismatch(failure);
+  const refusal = pathRefusal(job.host.registry, job.operation, storedClass);
+  if (refusal === undefined) return;
+  if (refusal.storedSymlinkId !== undefined)
+    log.info(
+      {
+        batchId: job.ref.batchId,
+        operationId: job.ref.operationId,
+        kind: earlierSpelledFolderSyncOperationKind(job.operation.kind),
+        reason: refusal.reason,
+        symlinkId: refusal.storedSymlinkId,
+      },
+      'a folder sync change would lead a stored link out of the brain or to a reserved path, so it is refused',
+    );
+  throw new PathRefused(refusal.reason);
 }
 
 export function guardContext(
@@ -281,8 +316,7 @@ async function commitEffect(
           lineage: plan.docIds,
           sql: (transaction) => {
             host.store.fence.assertOperationExecutable(transaction, ref);
-            const failure = checkFolderSyncGuards(context, transaction, job.operation);
-            if (failure !== undefined) throw new GuardMismatch(failure);
+            assertOperationHolds(job, context, transaction);
             plan.sql(transaction as never);
           },
           complete: (transaction) => {
@@ -306,6 +340,7 @@ async function commitEffect(
   } catch (error) {
     if (error instanceof GuardMismatch || error instanceof StaleStagedWriteError)
       return { kind: 'mismatch' };
+    if (error instanceof PathRefused) return { kind: 'mismatch', planFailure: error.refusal };
     if (error instanceof StorageLimitReachedError)
       return { kind: 'mismatch', planFailure: 'storage_limit_reached' };
     throw error;

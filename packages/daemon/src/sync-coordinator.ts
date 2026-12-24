@@ -8791,6 +8791,22 @@ export class SyncCoordinator {
             custody.forget(this.#workspaceId, relPath);
             current.delete(fold);
             outcome = await links.sync({ path: relPath, from: null, to, replaceFolders: [] });
+            if (outcome.kind === 'refused') {
+              const restored = await links.sync({
+                path: relPath,
+                from: null,
+                to: held.target,
+                replaceFolders: [],
+              });
+              if (restored.kind === 'applied') {
+                current.set(fold, { path: relPath, target: held.target });
+                custody.record(this.#workspaceId, { ...held, seq: held.seq + 1 });
+              } else
+                this.#log.warn(
+                  { path: relPath, outcome: restored.kind, earlierTarget: held.target },
+                  'the cloud refused a new target for a link and its earlier target did not come back',
+                );
+            }
           }
         } else {
           replaceFolders =
@@ -8988,7 +9004,11 @@ export class SyncCoordinator {
                 ),
           trash: (relPath) => this.#trashBackedUp(relPath),
           held: (relPath, unbacked) => {
-            if (unbacked.every((path) => this.#movesOutOf(movesOut, relPath, path)))
+            if (unbacked === null) {
+              const earlier = this.#heldLinkFolders.get(relPath);
+              if (earlier !== undefined) heldFolders.set(relPath, earlier);
+              if (this.#awaitingMoves.folders.has(relPath)) awaitingMove.set(relPath, []);
+            } else if (unbacked.every((path) => this.#movesOutOf(movesOut, relPath, path)))
               awaitingMove.set(relPath, unbacked);
             else heldFolders.set(relPath, unbacked);
           },

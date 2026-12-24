@@ -91,6 +91,23 @@ export function resolveLinkLanding<Node>(
     : walked;
 }
 
+function sameEnd(a: LinkResolution | LinkLanding, b: LinkResolution | LinkLanding): boolean {
+  return (
+    a.kind === b.kind && ('path' in a ? a.path : undefined) === ('path' in b ? b.path : undefined)
+  );
+}
+
+export function linkResolvesAlike<Before, After>(
+  before: LinkTree<Before>,
+  after: LinkTree<After>,
+  path: string,
+): boolean {
+  return (
+    sameEnd(resolveLinkLanding(before, path), resolveLinkLanding(after, path)) &&
+    sameEnd(resolveLinkPath(before, path), resolveLinkPath(after, path))
+  );
+}
+
 function walkStore<Node>(
   store: LinkStore | LinkTree<Node>,
   path: string,

@@ -99,6 +99,7 @@ interface FolderSyncRegistry {
   pathForId: DocRegistry['pathForId'];
   resolvePath: DocRegistry['resolvePath'];
   checkSymlinkTarget?: DocRegistry['checkSymlinkTarget'];
+  linkRefusalAfter: NonNullable<DocRegistry['linkRefusalAfter']>;
   clashingSibling?: DocRegistry['clashingSibling'];
   runExecCommit<T>(
     commit: (plan: ExecCatalogPlan) => Promise<T>,

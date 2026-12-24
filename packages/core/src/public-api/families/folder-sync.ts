@@ -728,11 +728,13 @@ export const FOLDER_SYNC_OPERATION_REFUSAL_REACTIONS = {
     'The batch closed before the change took effect. Review the remaining changes in a new batch.',
   folder_not_empty:
     'The cloud folder still contains items or an unfinished upload, which a snapshot does not show. Review a new snapshot, and finish or discard any upload, before deleting it.',
-  symlink_outside_brain: 'The symlink points outside the brain and cannot sync.',
+  symlink_outside_brain:
+    'The change would leave a symlink pointing outside the brain. The symlink can be another one that this change affects. Fix its target and review the change again.',
   symlink_loop: 'The symlink loops back to itself. Change its target and review it again.',
   symlink_kind_mismatch:
     'A symlink with a `.md` or `.mdx` name must point to a Markdown document. Other symlinks cannot point to Markdown documents. Rename the symlink or change its target, then review it again.',
-  symlink_reserved_path: 'The symlink or its target uses a reserved path and cannot sync.',
+  symlink_reserved_path:
+    'The change would leave a symlink that uses or points to a reserved path. The symlink can be another one that this change affects. Fix its target and review the change again.',
   symlink_into_own_ancestor:
     'The symlink points to a folder that contains it. Change its target and review it again.',
 } as const;

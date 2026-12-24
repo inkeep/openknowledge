@@ -34,6 +34,7 @@ import {
 } from './folder-escape.ts';
 import type { FolderSyncFailure } from './folder-sync/api.ts';
 import type { StopCause } from './folder-sync/executor.ts';
+import { refusesThePath } from './folder-sync/refusal-reasons.ts';
 import { PublicationFileError } from './publication.ts';
 import {
   CollaborationUnavailableError,
@@ -516,7 +517,7 @@ export function classifyFailure(err: unknown, site: FailureSite): FailureClassif
     err instanceof PageNameNotComposedError ||
     err instanceof PagePathRefusedError ||
     err instanceof PageRenameNameRefusedError ||
-    (err instanceof FolderSyncCreateRefusedError && err.reason === 'invalid_name')
+    (err instanceof FolderSyncCreateRefusedError && refusesThePath(err.reason))
   )
     return { reason: 'name-refused', owner: 'user', detail };
   if (err instanceof PageInReservedPathError)

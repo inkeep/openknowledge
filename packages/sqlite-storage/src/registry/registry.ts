@@ -6,13 +6,23 @@ import {
   isStorableAssetName,
   isStoredAssetPath,
 } from '@inkeep/openknowledge-core/asset-naming';
-import { SKILL_FILE_ASSET_EXT } from '@inkeep/openknowledge-core/asset-type';
+import {
+  isZipContainerAssetClass,
+  SKILL_FILE_ASSET_EXT,
+} from '@inkeep/openknowledge-core/asset-type';
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { type LinkTree, resolveLinkPath } from '@inkeep/openknowledge-core/link-resolution';
+import {
+  type LinkLanding,
+  type LinkTree,
+  linkResolvesAlike,
+  resolveLinkLanding,
+  resolveLinkPath,
+} from '@inkeep/openknowledge-core/link-resolution';
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import { isAbsoluteLinkTarget, isDocumentName } from '@inkeep/openknowledge-core/route-admit';
 import {
   isSecretPath,
+  isSecretStoredFile,
   movesIntoSecretPath,
   pathHasSecretBearingDirSegment,
 } from '@inkeep/openknowledge-core/secret-paths';
@@ -67,6 +77,8 @@ import {
   incrementCatalogMutationFenceRejected,
   isSystemDoc,
   keepsExactName,
+  type LinkTreeChange,
+  type LinkTreeRefusal,
   nextAvailableDuplicateAssetPath,
   parseDocId,
   type RecordedTimes,
@@ -3093,6 +3105,68 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       },
       targetExists: (node) => node?.exists === true,
     };
+  }
+
+  private linkTreeAfter({
+    createdPaths = [],
+    createdLink,
+    removedLink,
+  }: LinkTreeChange): LinkTree<LinkPosition> {
+    const tree = this.linkTree();
+    const created = new Map(
+      createdPaths.map((path) => [
+        path,
+        { node: { folderId: undefined, exactFolder: false, exists: true } },
+      ]),
+    );
+    const isAt = (link: string, parent: string, name: string): boolean => {
+      const { parentPath, leaf } = splitPath(link);
+      return parent === parentPath && foldAssetName(name) === foldAssetName(leaf);
+    };
+    return {
+      ...tree,
+      lookupChild: (node, name, ancestors) => {
+        const parent = ancestors.join('/');
+        if (createdLink !== undefined && isAt(createdLink.path, parent, name))
+          return { target: createdLink.target };
+        if (removedLink !== undefined && isAt(removedLink, parent, name)) return undefined;
+        return tree.lookupChild(node, name, ancestors) ?? created.get(joinFolderPath(parent, name));
+      },
+    };
+  }
+
+  linkRefusalAfter(change: LinkTreeChange): LinkTreeRefusal | undefined {
+    const { createdLink } = change;
+    const stored = this.replica.symlinks();
+    if (stored.length === 0 && createdLink === undefined) return undefined;
+    const before = this.linkTree();
+    const after = this.linkTreeAfter(change);
+    const refusalOf = (landing: LinkLanding): LinkTreeRefusal['reason'] | undefined => {
+      if (landing.kind === 'outside-project') return 'outside-project';
+      if (landing.kind === 'loop') return undefined;
+      const asset = this.liveAssetAt(landing.path);
+      const zipContainer = asset !== undefined && isZipContainerAssetClass(asset.ext);
+      return isReservedPath(landing.path) || isSecretStoredFile(landing.path, zipContainer)
+        ? 'reserved-path'
+        : undefined;
+    };
+    if (createdLink !== undefined) {
+      const reason = refusalOf(resolveLinkLanding(after, createdLink.path));
+      if (reason !== undefined) return { reason };
+    }
+    for (const node of stored) {
+      const path = this.replica.pathOf(node);
+      const landing = resolveLinkLanding(after, path);
+      const reason = refusalOf(landing);
+      if (reason === undefined) continue;
+      const earlier = resolveLinkLanding(before, path);
+      const unmoved =
+        reason === 'reserved-path'
+          ? 'path' in landing && 'path' in earlier && landing.path === earlier.path
+          : linkResolvesAlike(before, after, path);
+      if (!unmoved) return { reason, storedSymlinkId: node.symlinkId };
+    }
+    return undefined;
   }
 
   async createSymlink(request: SymlinkCreateRequest): Promise<SymlinkCreateResult> {

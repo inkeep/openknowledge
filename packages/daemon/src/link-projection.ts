@@ -13,6 +13,7 @@ import {
   resolvedTarget,
   writeDiskLink,
 } from './disk-links.ts';
+import { isSystemError } from './errno.ts';
 import { fileIdOf } from './file-id.ts';
 import { WriteEscapeError } from './folder-escape.ts';
 import { countDiskLink } from './folder-sync-telemetry.ts';
@@ -40,7 +41,7 @@ export interface LinkProjectionDeps {
   readonly failed: (relPath: string, error: unknown) => void;
   readonly backedUp: (relPath: string, bytes: Uint8Array) => boolean;
   readonly trash: (relPath: string) => Promise<void>;
-  readonly held: (relPath: string, unbacked: readonly string[]) => void;
+  readonly held: (relPath: string, unbacked: readonly string[] | null) => void;
   readonly fs?: DiskLinkFs;
 }
 
@@ -136,6 +137,17 @@ export function recordDiskLink(
   });
 }
 
+function isolating(deps: Pick<LinkProjectionDeps, 'failed'>) {
+  return async (relPath: string, effect: () => Promise<void>): Promise<void> => {
+    try {
+      await effect();
+    } catch (error) {
+      if (!isSystemError(error)) throw error;
+      deps.failed(relPath, error);
+    }
+  };
+}
+
 function attempting(deps: LinkProjectionDeps) {
   return async (relPath: string, effect: () => void | Promise<void>): Promise<void> => {
     try {
@@ -155,6 +167,7 @@ export async function projectLinkRows(
   const { root, workspaceId, custody } = deps;
   const fs = deps.fs ?? NODE_DISK_LINK_FS;
   const attempt = attempting(deps);
+  const isolated = isolating(deps);
   const retire = (held: SymlinkCustodyRecord): void => {
     removeDiskLink(root, held.relPath, fs);
     deps.removed(held.relPath);
@@ -165,6 +178,14 @@ export async function projectLinkRows(
     if (linkEscapes(root, row.path, row.target, fs))
       throw new WriteEscapeError(row.path, 'symlink-escape');
   };
+  const leadsOutBeside = (row: LinkRow, other: SymlinkCustodyRecord): boolean => {
+    try {
+      return linkEscapes(root, other.relPath, other.target, fs, row);
+    } catch (error) {
+      if (isSystemError(error)) return false;
+      throw error;
+    }
+  };
   const write = (row: LinkRow, held: SymlinkCustodyRecord | null, replacing = false): void => {
     refuseEscapingTarget(row);
     if (replacing) removeDiskLink(root, row.path, fs);
@@ -172,7 +193,7 @@ export async function projectLinkRows(
       if (
         other.diskForm !== 'managed-copy' &&
         pathFold(other.relPath) !== pathFold(row.path) &&
-        linkEscapes(root, other.relPath, other.target, fs, row)
+        leadsOutBeside(row, other)
       )
         retire(other);
     const written = writeDiskLink(root, row.path, row.target, fs);
@@ -213,36 +234,36 @@ export async function projectLinkRows(
     else deps.held(row.path, [row.path]);
   };
 
-  for (const row of [...rows].sort((a, b) => (a.path < b.path ? -1 : 1))) {
+  const project = async (row: LinkRow): Promise<void> => {
     if (parseRelPath(row.path) === null) {
       deps.failed(row.path, new WriteEscapeError(row.path, 'path-traversal'));
-      continue;
+      return;
     }
     const entry = classifyDiskEntry(root, row.path, fs);
-    if (entry.kind === 'unreadable') {
-      deps.failed(row.path, entry.error);
-      continue;
-    }
+    if (entry.kind === 'unreadable') throw entry.error;
     const held = custody.read(workspaceId, row.path);
-    if (held !== null && standsInForLink(held, entry)) {
-      await syncManagedCopy(row, held);
-      continue;
-    }
+    if (held !== null && standsInForLink(held, entry)) return syncManagedCopy(row, held);
     if (entry.kind === 'link' && sameLinkTarget(row.path, entry.target, row.target)) {
       if (held?.diskType === 'file' && entry.targetKind === 'folder' && unchangedSince(held, entry))
         await attempt(row.path, () => write(row, held, true));
       else if (held?.target !== row.target || held.diskTarget !== entry.diskTarget)
         recordDiskLink(custody, workspaceId, row.path, { ...entry, target: row.target });
-      continue;
+      return;
     }
     if (entry.kind === 'absent') {
       if (held === null) await attempt(row.path, () => write(row, null));
     } else if (entry.kind === 'not-link') {
-      const clearing = folderClearing(deps, row.path);
-      if (clearing === null) continue;
+      let clearing: FolderClearing | null;
+      try {
+        clearing = folderClearing(deps, row.path);
+      } catch (error) {
+        deps.held(row.path, null);
+        throw error;
+      }
+      if (clearing === null) return;
       if (clearing.unbacked.length > 0) {
         deps.held(row.path, clearing.unbacked);
-        continue;
+        return;
       }
       await attempt(row.path, async () => {
         refuseEscapingTarget(row);
@@ -258,7 +279,10 @@ export async function projectLinkRows(
       });
     } else if (held !== null && entry.kind !== 'outside' && unchangedSince(held, entry))
       await attempt(row.path, () => write(row, held, true));
-  }
+  };
+
+  for (const row of [...rows].sort((a, b) => (a.path < b.path ? -1 : 1)))
+    await isolated(row.path, () => project(row));
 
   if (rowsComplete) await retireUnlistedLinks(deps, rows);
   for (const held of custody.list(workspaceId)) {
@@ -275,12 +299,12 @@ export async function retireUnlistedLinks(
   const { root, workspaceId, custody } = deps;
   const fs = deps.fs ?? NODE_DISK_LINK_FS;
   const attempt = attempting(deps);
+  const isolated = isolating(deps);
   const listed = new Set(rows.map((row) => pathFold(row.path)));
-  for (const held of custody.list(workspaceId)) {
-    if (listed.has(pathFold(held.relPath))) continue;
+  const retireUnlisted = async (held: SymlinkCustodyRecord): Promise<void> => {
     const entry = classifyDiskEntry(root, held.relPath, fs);
-    if (entry.kind === 'unreadable') deps.failed(held.relPath, entry.error);
-    else if (entry.kind === 'absent') custody.forget(workspaceId, held.relPath);
+    if (entry.kind === 'unreadable') throw entry.error;
+    if (entry.kind === 'absent') custody.forget(workspaceId, held.relPath);
     else if (standsInForLink(held, entry)) {
       if (contentFingerprint(root, held.relPath) !== held.diskTarget)
         custody.forget(workspaceId, held.relPath);
@@ -298,7 +322,10 @@ export async function retireUnlistedLinks(
         custody.forget(workspaceId, held.relPath);
         countDiskLink('removed', held.diskForm);
       });
-  }
+  };
+  for (const held of custody.list(workspaceId))
+    if (!listed.has(pathFold(held.relPath)))
+      await isolated(held.relPath, () => retireUnlisted(held));
 }
 
 export interface FolderContentDeps {

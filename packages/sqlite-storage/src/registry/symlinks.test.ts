@@ -454,3 +454,43 @@ test('only asset targets accept normalized parent spelling and folded file names
   expect(registry.symlinkTargetState('alias.md')).toEqual({ targetKind: 'unknown', broken: true });
   expect(registry.symlinkResolution('missing')).toBeUndefined();
 });
+
+test('a new link may lead to a stored Keynote file, and not to a stored private key or a key that is not stored', async () => {
+  const store = async (filename: string, ext: string) => {
+    const created = await registry.createAsset({
+      folder: '',
+      filename,
+      ext,
+      sha256: 'ab'.repeat(32),
+      byteLength: 3,
+      contentType: 'application/octet-stream',
+      uploadedBy: 'tester',
+      uploadedVia: 'symlinks-test',
+      now: new Date(10),
+    });
+    if (!created.ok) throw new Error(`storing ${filename} failed: ${created.reason}`);
+  };
+  await store('deck.key', 'key');
+  await store('server.key', 'text');
+  const refusalOf = (target: string) =>
+    registry.linkRefusalAfter({ createdLink: { path: 'latest', target } });
+
+  expect(refusalOf('deck.key')).toBe(undefined);
+  expect(refusalOf('server.key')).toEqual({ reason: 'reserved-path' });
+  expect(refusalOf('missing.key')).toEqual({ reason: 'reserved-path' });
+});
+
+test('a new link that would move a stored link onto a credential name is refused, and a folder made there is not', async () => {
+  const stored = await link('settings', 'shared/hop/..');
+  if (!stored.ok) throw new Error(`storing the link failed: ${stored.reason}`);
+
+  expect(
+    registry.linkRefusalAfter({
+      createdPaths: ['shared'],
+      createdLink: { path: 'shared/hop', target: '../.env/inner' },
+    }),
+  ).toEqual({ reason: 'reserved-path', storedSymlinkId: stored.record.symlinkId });
+
+  expect((await link('vault', 'credentials')).ok).toBe(true);
+  expect(registry.linkRefusalAfter({ createdPaths: ['credentials'] })).toBe(undefined);
+});

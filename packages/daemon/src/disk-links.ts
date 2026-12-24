@@ -6,7 +6,7 @@ import {
   tracedSymlinkSync,
   tracedUnlinkSync,
 } from '@inkeep/openknowledge-server/fs-traced';
-import { isErrno, isLocalReadUnavailable, isMissingEntry } from './errno.ts';
+import { isErrno, isMissingEntry, isSystemError } from './errno.ts';
 import { type FileId, fileIdOf } from './file-id.ts';
 import { WriteEscapeError } from './folder-escape.ts';
 import { contentFingerprint, mirrorContent } from './managed-copies.ts';
@@ -88,7 +88,7 @@ export function classifyDiskEntry(
   try {
     return readDiskEntry(canonicalRoot, relPath, fs);
   } catch (error) {
-    if (isLocalReadUnavailable(error)) return { kind: 'unreadable', error };
+    if (isSystemError(error)) return { kind: 'unreadable', error };
     throw error;
   }
 }
@@ -266,17 +266,6 @@ function ensureParentFolders(canonicalRoot: string, relPath: string, fs: DiskLin
   }
 }
 
-function climbsOutLexically(resolved: readonly string[], pending: readonly string[]): boolean {
-  let depth = resolved.length;
-  for (const part of pending) {
-    if (part === '' || part === '.') continue;
-    if (part !== '..') depth += 1;
-    else if (depth === 0) return true;
-    else depth -= 1;
-  }
-  return false;
-}
-
 function resolveInFolder(
   canonicalRoot: string,
   linkRelPath: string,
@@ -286,42 +275,56 @@ function resolveInFolder(
 ): { readonly kind: DiskLinkTargetKind | 'outside' | 'loop'; readonly relPath: string } {
   let resolved = segments(posix.dirname(linkRelPath));
   let pending = target.split('/');
-  let kind: DiskLinkTargetKind = 'folder';
+  let kind: 'folder' | 'file' = 'folder';
+  let missed = false;
   let hops = 0;
   const ended = (end: DiskLinkTargetKind | 'outside' | 'loop') => ({
     kind: end,
     relPath: resolved.join('/'),
   });
-  const unresolved = (part: string) =>
-    ended(climbsOutLexically(resolved, [part, ...pending]) ? 'outside' : 'unknown');
   for (let part = pending.shift(); part !== undefined; part = pending.shift()) {
     if (part === '' || part === '.') continue;
-    if (kind === 'file') return unresolved(part);
+    if (kind === 'file') missed = true;
+    kind = 'folder';
     if (part === '..') {
       if (resolved.length === 0) return ended('outside');
       resolved = resolved.slice(0, -1);
       continue;
     }
     const candidate = [...resolved, part];
-    const path = join(canonicalRoot, ...candidate);
-    const pendingTarget = candidate.join('/') === pendingLink?.path ? pendingLink.target : null;
-    const stats = pendingTarget === null ? lstatOrNull(path, fs) : null;
-    if (pendingTarget === null && stats === null) return unresolved(part);
-    if (stats !== null && !stats.isSymbolicLink()) {
+    const entry =
+      candidate.join('/') === pendingLink?.path
+        ? { kind: 'read' as const, diskTarget: pendingLink.target }
+        : targetEntry(join(canonicalRoot, ...candidate), fs);
+    if (entry.kind === 'absent') missed = true;
+    if (entry.kind !== 'read') {
       resolved = candidate;
-      kind = stats.isDirectory() ? 'folder' : 'file';
+      if (entry.kind === 'file') kind = 'file';
       continue;
     }
     hops += 1;
     if (hops > MAX_LINK_HOPS) return ended('loop');
-    const read =
-      pendingTarget === null
-        ? readDiskTarget(path, fs)
-        : { kind: 'read' as const, diskTarget: pendingTarget };
-    if (read.kind !== 'read') return unresolved(part);
-    const next = linkTargetInFolder(read.diskTarget, candidate.join('/'), canonicalRoot);
+    const next = linkTargetInFolder(entry.diskTarget, candidate.join('/'), canonicalRoot);
     if (next === null) return ended('outside');
     pending = [...next.split('/'), ...pending];
   }
-  return ended(kind);
+  return ended(missed ? 'unknown' : kind);
+}
+
+function targetEntry(
+  path: string,
+  fs: DiskLinkFs,
+):
+  | { readonly kind: 'read'; readonly diskTarget: string }
+  | { readonly kind: 'folder' | 'file' | 'absent' } {
+  let stats: BigIntStats | null = null;
+  try {
+    stats = lstatOrNull(path, fs);
+  } catch (error) {
+    if (!isErrno(error, 'ENAMETOOLONG')) throw error;
+  }
+  if (stats === null) return { kind: 'absent' };
+  if (!stats.isSymbolicLink()) return { kind: stats.isDirectory() ? 'folder' : 'file' };
+  const read = readDiskTarget(path, fs);
+  return read.kind === 'read' ? read : { kind: 'absent' };
 }

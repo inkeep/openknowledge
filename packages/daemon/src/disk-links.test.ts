@@ -323,6 +323,15 @@ describe('writing a link to disk', () => {
     expect(lstatSync(join(outside, 'planted'), { throwIfNoEntry: false })).toBe(undefined);
   });
 
+  test('a link that would lead out once its own missing folder exists is refused and no folder is made', () => {
+    mkdirSync(join(root, 'deep'));
+    mkdirSync(join(root, 'd'));
+    link('../d', 'deep/n');
+
+    expect(() => writeDiskLink(root, 'm/l', '../m/../deep/n/../../out')).toThrow(WriteEscapeError);
+    expect(lstatSync(join(root, 'm'), { throwIfNoEntry: false })).toBe(undefined);
+  });
+
   test('a row target that is absolute on any supported system is refused before anything is written', () => {
     const calls: string[] = [];
     const fs: DiskLinkFs = {
