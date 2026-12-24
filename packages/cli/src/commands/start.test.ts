@@ -36,6 +36,7 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { packagedAppRoot } from '../brain/cli-install-kind.ts';
 import { UnsafeBrainFolderError } from './brain-folder-location.ts';
 import { CHAIN_V2, CHAIN_WIN_V1 } from './editors.ts';
+import { removeLockAsIfItsProcessExited } from './exited-server-lock.test-helper.ts';
 import {
   type BootedStartServer,
   bootStartServer,
@@ -140,6 +141,11 @@ describe('deriveServerProcessTitle', () => {
 });
 
 const TEST_HOST = '127.0.0.1';
+
+async function destroyAsIfItsProcessExited(server: BootedStartServer): Promise<void> {
+  await server.destroy();
+  removeLockAsIfItsProcessExited(server.lockDir);
+}
 
 function fetchText(
   port: number,
@@ -463,7 +469,7 @@ describe('bootStartServer (integration)', () => {
       skipAutoInit: true,
     });
     await first.opening;
-    await first.destroy();
+    await destroyAsIfItsProcessExited(first);
 
     const cleanupFailure = new Error('the file sync did not close');
     const start = LocalFileSync.prototype.start;
@@ -529,7 +535,7 @@ describe('bootStartServer (integration)', () => {
       skipAutoInit: true,
     });
     await first.opening;
-    await first.destroy();
+    await destroyAsIfItsProcessExited(first);
 
     const start = LocalFileSync.prototype.start;
     const close = LocalFileSync.prototype.close;
@@ -665,7 +671,7 @@ describe('bootStartServer (integration)', () => {
 
     booted = await start();
     expect(booted.port).toBe(firstPort);
-    await booted.destroy();
+    await destroyAsIfItsProcessExited(booted);
     booted = null;
 
     const blocker = createNetServer();
@@ -680,7 +686,7 @@ describe('bootStartServer (integration)', () => {
       await once(blocker, 'close');
     }
     const moved = booted.port;
-    await booted.destroy();
+    await destroyAsIfItsProcessExited(booted);
 
     booted = await start();
     expect(booted.port).toBe(moved);
@@ -742,7 +748,7 @@ describe('bootStartServer (integration)', () => {
       }
     }
     const moved = booted.port;
-    await booted.destroy();
+    await destroyAsIfItsProcessExited(booted);
 
     booted = await start();
     expect(booted.port).toBe(moved);

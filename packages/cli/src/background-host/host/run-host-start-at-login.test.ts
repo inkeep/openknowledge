@@ -44,6 +44,14 @@ import { LOGIN_PROGRAM_WAIT_MS, TEST_LOGIN_ITEM_TOOL_ENV } from './start-at-logi
 
 const SEEN_WITHIN = { timeout: 20_000, interval: 50 };
 
+const SHORT_LOGIN_WAIT = [
+  '--import',
+  new URL(
+    '../testing/faster-timers.test-helper.mjs?from=2400&to=4000&most=4000&speed=20&clocks',
+    import.meta.url,
+  ).href,
+];
+
 type SystemOutcome = 'registered' | 'needs_approval' | 'not_registered' | 'refuse';
 
 interface ToolPlan {
@@ -567,7 +575,7 @@ test('a stop that arrives while a Start at login change is still running ends th
 }, 60_000);
 
 test('a stop that arrives while the login program never answers a Start at login change ends that program before the process exits, records one outcome that is not known, and keeps the earlier choice', async () => {
-  const startAtLogin = await page(await startAppHost());
+  const startAtLogin = await page(await startAppHost(true, SHORT_LOGIN_WAIT));
   const [host] = hosts;
   if (host === undefined) throw new Error('no host process was started');
   holdLoginProgram();
@@ -599,7 +607,7 @@ test('a stop that arrives while the login program never answers a Start at login
 }, 60_000);
 
 test('a change held at its first call when the stop stops waiting for it makes no later call once its program is released, and records only that outcome', async () => {
-  const startAtLogin = await page(await startAppHost());
+  const startAtLogin = await page(await startAppHost(true, SHORT_LOGIN_WAIT));
   const [host] = hosts;
   if (host === undefined) throw new Error('no host process was started');
   holdLoginProgram();
@@ -620,7 +628,7 @@ test('a change held at its first call when the stop stops waiting for it makes n
 }, 60_000);
 
 test('a change waiting behind a held read when the stop stops waiting never starts', async () => {
-  const startAtLogin = await page(await startAppHost());
+  const startAtLogin = await page(await startAppHost(true, SHORT_LOGIN_WAIT));
   const [host] = hosts;
   if (host === undefined) throw new Error('no host process was started');
   holdLoginProgram();
@@ -645,7 +653,7 @@ test('a change waiting behind a held read when the stop stops waiting never star
 
 test('a stop that stops waiting while the icon turned off is setting Start at login off keeps it off', async () => {
   iconOnBeforeStart();
-  const startAtLogin = await page(await startAppHost());
+  const startAtLogin = await page(await startAppHost(true, SHORT_LOGIN_WAIT));
   const [host] = hosts;
   if (host === undefined) throw new Error('no host process was started');
   expect((await startAtLogin.choose('background')).status).toBe(200);
@@ -670,7 +678,7 @@ test('a stop that stops waiting while the icon turned off is setting Start at lo
 
 test('an icon change still waiting its turn when the stop stops waiting for Start at login leaves the settings file as it was', async () => {
   iconOnBeforeStart();
-  const startAtLogin = await page(await startAppHost());
+  const startAtLogin = await page(await startAppHost(true, SHORT_LOGIN_WAIT));
   const [host] = hosts;
   if (host === undefined) throw new Error('no host process was started');
   expect((await startAtLogin.choose('background')).status).toBe(200);
@@ -777,7 +785,7 @@ test('a start whose read of the icon setting returns after the stop has passed i
   keptBeforeStart('background');
   plan({ system: 'registered', register: 'registered', unregister: 'not_registered' });
   writeFileSync(settingsReadsArmed(), 'all');
-  await startAppHost(true, ['--import', holdSettingsReadsHook()]);
+  await startAppHost(true, ['--import', holdSettingsReadsHook(), ...SHORT_LOGIN_WAIT]);
   const [host] = hosts;
   if (host === undefined) throw new Error('no host process was started');
   await expect.poll(seenByHook, SEEN_WITHIN).toContain('settings read held');

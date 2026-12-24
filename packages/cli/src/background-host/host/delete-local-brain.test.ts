@@ -45,6 +45,10 @@ import { createLocalFolderBrain } from '../testing/local-folder-brain.test-helpe
 
 const SHELL = resolve(import.meta.dirname, '../../../dist/public');
 const SERVER_OPTIONS = { reactShellDistDir: SHELL, terminalAuthAvailable: false } as const;
+const HURRIED_LOCK_WAIT = new URL(
+  '../testing/faster-timers.test-helper.mjs?from=100&to=100&most=10000&speed=20&clocks',
+  import.meta.url,
+).href;
 
 let hostHome: HostHome;
 let hosts: HostProcess[];
@@ -87,7 +91,10 @@ interface App {
 
 const channels = ['cloud', 'stable'] as const;
 
-async function startAppHost(channel: (typeof channels)[number] = 'cloud'): Promise<void> {
+async function startAppHost(
+  channel: (typeof channels)[number] = 'cloud',
+  before: readonly string[] = [],
+): Promise<void> {
   hostHome = {
     ...hostHome,
     paths: backgroundHostPaths(DESKTOP_PRODUCTS[channel], hostHome.home),
@@ -99,7 +106,7 @@ async function startAppHost(channel: (typeof channels)[number] = 'cloud'): Promi
       OK_CLOUD_TEST_CREDENTIAL_SEED: '[]',
     },
   };
-  const host = startHostProcess(hostHome, ['--port', '0', '--host-kind', 'app']);
+  const host = startHostProcess(hostHome, ['--port', '0', '--host-kind', 'app'], { before });
   hosts.push(host);
   const { control } = await host.confirmed();
   control.close();
@@ -588,7 +595,7 @@ test('a server whose stop could not save everything keeps the brain: the delete 
 }, 120_000);
 
 test('a brain something else holds open is not deleted, and a brain whose folder is no longer its own keeps its folder and its store', async () => {
-  await startAppHost();
+  await startAppHost('cloud', ['--import', HURRIED_LOCK_WAIT]);
   const app = await connectApp();
   const held = await createLocalFolderBrain('held', { stateRoot: hostHome.paths.stateRoot });
   const changed = await createLocalFolderBrain('changed', { stateRoot: hostHome.paths.stateRoot });

@@ -3,7 +3,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
+import { resolveLockDir } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { removeLockAsIfItsProcessExited } from './exited-server-lock.test-helper.ts';
 import { type BootedStartServer, bootStartServer, runStartCommand, startCommand } from './start.ts';
 
 const hostCalls = vi.hoisted(
@@ -96,6 +98,7 @@ describe('--terminal-auth reaches the folder host', () => {
       expect(hostCalls).toHaveLength(1);
       expect(hostCalls[0]?.agentThreads?.terminalAuthAvailable).toBe(true);
       await stopServer(1);
+      removeLockAsIfItsProcessExited(resolveLockDir(tmpDir));
 
       await runStartCommand({ only: 'server', openBrowser: false });
       expect(hostCalls).toHaveLength(2);

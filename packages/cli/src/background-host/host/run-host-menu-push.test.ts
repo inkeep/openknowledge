@@ -23,6 +23,7 @@ import { STAND_IN_ENV } from '../../brain-checks/stand-in.test-helper.ts';
 import { loadHostControl } from '../../commands/host-control.ts';
 import { PACKAGE_VERSION } from '../../constants.ts';
 import * as brainWatch from '../status/brain-watch.ts';
+import * as menuPushes from '../status/menu-pushes.ts';
 import { MENU_DISCOVERY_REUSE_MS, MENU_PUSH_COALESCE_MS } from '../status/menu-pushes.ts';
 import { caseTimeLeft } from '../testing/case-time.test-helper.ts';
 import { createHostHome, freePort, type HostHome } from '../testing/host-process.test-helper.ts';
@@ -310,6 +311,30 @@ const START_NAMING = [
 ] as const;
 
 const MENU_PUSH_WAIT_MS = 5_000;
+const PUSH_WINDOW_SPEED = 5;
+
+function shortenPushWindows() {
+  const { createMenuPushes } = menuPushes;
+  const create = vi.spyOn(menuPushes, 'createMenuPushes').mockImplementationOnce((options) => {
+    const pushes = createMenuPushes(options);
+    return {
+      ...pushes,
+      changed() {
+        const schedule = globalThis.setTimeout;
+        const timer = vi.spyOn(globalThis, 'setTimeout');
+        timer.mockImplementation((callback, ms = 0, ...args) =>
+          schedule(callback, ms / PUSH_WINDOW_SPEED, ...args),
+        );
+        try {
+          pushes.changed();
+        } finally {
+          timer.mockRestore();
+        }
+      },
+    };
+  });
+  onTestFinished(() => create.mockRestore());
+}
 
 const localNames = (view: MenuViewReply) => view.local.map((row) => row.name).toSorted();
 
@@ -400,6 +425,7 @@ test('a host started from a packaged app opens imported brains with its packaged
 }, 40_000);
 
 test('a view requested after a pushed event starts no Cloud list however stale it is; a menu open does', async () => {
+  shortenPushWindows();
   vi.useFakeTimers({ toFake: ['Date'] });
   const started = await startHost();
   const menu = await connect(started);
@@ -562,6 +588,7 @@ test('signed out, the menu asks to sign in once it has lasted, then shows Offlin
 }, 40_000);
 
 test('the CLI ps request may start a Cloud list as before, while a view after a push does not', async () => {
+  shortenPushWindows();
   vi.useFakeTimers({ toFake: ['Date'] });
   const started = await startHost();
   const menu = await connect(started);
@@ -762,6 +789,7 @@ test('an outside agent that heartbeats and calls a brain adds no row to the menu
 test.for(START_NAMING)(
   'an app chat report rebuilds the menu from the brains already discovered; a menu open discovers them again, with brain naming $naming',
   async ({ brainCheckBound, settle }) => {
+    shortenPushWindows();
     const notes = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
     const started = await startHost({ brainCheckBound: brainCheckBound() });
     const menu = await connect(started);
@@ -795,6 +823,7 @@ test('a menu read made after a change waits for the listing that covers the chan
   onTestFinished,
   signal,
 }) => {
+  shortenPushWindows();
   const watchLocalBrains = brainWatch.watchLocalBrains;
   const watchRegistered = Promise.withResolvers<() => void>();
   const watch = vi.spyOn(brainWatch, 'watchLocalBrains').mockImplementationOnce((options) => {
@@ -876,6 +905,7 @@ test('once the discovery window passes, the host discovers the local brains agai
 test('a brain whose check is still running when the start listing ends is left out of the first menu, and joins it with a push once its check answers', async ({
   task,
 }) => {
+  shortenPushWindows();
   const timeLeft = caseTimeLeft(task.timeout);
   const notes = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
   const ideas = await createLocalFolderBrain('ideas', { stateRoot: hostHome.paths.stateRoot });
@@ -914,6 +944,7 @@ test('a brain whose check is still running when the start listing ends is left o
 test('the app reports its open brain windows; the menu lists them most recent first and pushes, and drops them when the app disconnects', async ({
   task,
 }) => {
+  shortenPushWindows();
   const timeLeft = caseTimeLeft(task.timeout);
   const origin = await closedLoopbackOrigin();
   await seedFolderBinding(`${origin}/projects/${REPORTED_BRAIN}`);
@@ -1038,6 +1069,7 @@ test('only the app can report open windows, and only as a list of brain keys', a
 }, 40_000);
 
 test('the app reports its live chats; the menu lists one row per thread and pushes, and drops them when the app disconnects', async () => {
+  shortenPushWindows();
   const notes = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
   const started = await startHost();
   const menu = await connect(started);
@@ -1177,6 +1209,7 @@ test('the host menu carries registration-only status over its real control socke
 }, 40_000);
 
 test('a folder change that a menu read sees first is pushed, and so is its warning once due, with no further read', async () => {
+  shortenPushWindows();
   const redAfterMs = 3_000;
   const { folder, projectUrl } = await seedFolderBinding();
   let pauseReason: 'disk-full' | null = null;
@@ -1237,6 +1270,7 @@ test('a folder change that a menu read sees first is pushed, and so is its warni
 }, 40_000);
 
 test('a brain Cloud refuses as too old to sync is named in one pushed alert once it has lasted, until the refusal clears', async () => {
+  shortenPushWindows();
   const redAfterMs = 3_000;
   const { folder, projectUrl } = await seedFolderBinding(
     `${await closedLoopbackOrigin()}/brains/p-1`,

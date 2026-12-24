@@ -60,6 +60,7 @@ let port: number;
 let pipes: CloudPipe[];
 let notes: ImportedLocalBrain;
 let fallbackHosts: { close(): Promise<void> }[];
+let inProcessHosts: { close(): Promise<void> }[];
 
 function fallbackStartFolder() {
   return async (entry: Parameters<typeof startFolderBrainHost>[0]) => {
@@ -73,6 +74,36 @@ function startHost() {
   const host = startHostProcess(hostHome, ['--port', String(port)]);
   hosts.push(host);
   return host;
+}
+
+async function serveHostInProcess(): Promise<void> {
+  const { paths } = hostHome;
+  ensureGatewayToken(paths);
+  const control = await serveControlSocket(paths, {
+    hello: () => ({ pid: process.pid, port, version: RUNTIME_VERSION, host: 'cli' }),
+    handlers: {},
+  });
+  inProcessHosts.push({
+    close: async () => {
+      rmSync(paths.discoveryPath, { force: true });
+      await control.close();
+    },
+  });
+  writeFileSync(
+    paths.discoveryPath,
+    JSON.stringify({
+      discoveryVersion: GATEWAY_DISCOVERY_VERSION,
+      pid: process.pid,
+      port,
+      url: `http://127.0.0.1:${port}`,
+      startedAt: new Date().toISOString(),
+      host: 'cli',
+      tokenPath: paths.tokenPath,
+      controlSocket: paths.controlSocketPath,
+      runtimeVersion: RUNTIME_VERSION,
+    }),
+    { mode: 0o600 },
+  );
 }
 
 interface FakeFallback {
@@ -146,6 +177,7 @@ beforeEach(async () => {
   hosts = [];
   pipes = [];
   fallbackHosts = [];
+  inProcessHosts = [];
   port = await freePort();
   vi.stubEnv('HOME', hostHome.home);
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
@@ -158,6 +190,7 @@ afterEach(async () => {
   vi.useRealTimers();
   for (const created of pipes) await created.brains.close();
   for (const started of fallbackHosts) await started.close().catch(() => undefined);
+  for (const served of inProcessHosts) await served.close();
   for (const host of hosts) {
     host.sigkill();
     await host.exited;
@@ -676,7 +709,7 @@ test.each(['finish', 'reject', 'shutdown', 'cancel'] as const)(
       (error: unknown) => ({ error }),
     );
     try {
-      await startHost().confirmed();
+      await serveHostInProcess();
       await expect.poll(() => created.mode()).toBe('gateway');
       expect(close).not.toHaveBeenCalled();
       if (outcome === 'cancel') {
@@ -751,7 +784,7 @@ test('gateway handover times out without forwarding or closing pending fallback 
   expect(await created.relay.call(call('brains'))).toBeUndefined();
   const pending = created.brains.list({ fresh: false });
   try {
-    await startHost().confirmed();
+    await serveHostInProcess();
     await expect.poll(() => created.mode()).toBe('gateway');
     const waiting = created.relay.call(call('exec', { brain: 'projects/notes', command: 'ls' }));
     await enteredWait.promise;
@@ -1056,7 +1089,7 @@ test('a call refused because the process is ending is sent again through the nex
 }, 120_000);
 
 test('a blocked connection to the background app says nothing ran instead of may have run', async () => {
-  await startHost().confirmed();
+  await serveHostInProcess();
   const { pipe: created } = pipe({
     fetch: async () => {
       throw new TypeError('fetch failed', {
@@ -1071,7 +1104,7 @@ test('a blocked connection to the background app says nothing ran instead of may
 }, 120_000);
 
 test('a connection blocked after a refused one is still reported as blocked, not as possibly run', async () => {
-  await startHost().confirmed();
+  await serveHostInProcess();
   let calls = 0;
   const { pipe: created } = pipe({
     fetch: async () => {
@@ -1089,7 +1122,7 @@ test('a connection blocked after a refused one is still reported as blocked, not
 }, 120_000);
 
 test('any other mid-request failure of a write reports that the call may have run', async () => {
-  await startHost().confirmed();
+  await serveHostInProcess();
   const { pipe: created } = pipe({
     fetch: async () => {
       throw new Error('socket hang up');
@@ -1202,6 +1235,7 @@ test('the stdio handshake and tool list are answered locally and never start the
     expect(output).toContain('"name":"exec"');
     expect(Date.now() - listed).toBeLessThan(GATEWAY_START_WAIT_MS / 3);
     await new Promise((resolve) => setTimeout(resolve, GATEWAY_START_WAIT_MS + 2_000));
+    expect(existsSync(hostHome.paths.logPath)).toBe(false);
     expect(existsSync(hostHome.paths.discoveryPath)).toBe(false);
   } finally {
     child.kill('SIGKILL');
@@ -1295,7 +1329,7 @@ test('the stdio handshake carries the synced folders and the cached brain names'
 }, 60_000);
 
 test('a background app that refuses the token is reported with the same code the CLI uses', async () => {
-  await startHost().confirmed();
+  await serveHostInProcess();
   const { pipe: created } = pipe({
     fetch: async () => new Response('', { status: 401 }),
   });

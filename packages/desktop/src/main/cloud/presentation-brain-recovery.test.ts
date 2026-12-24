@@ -26,12 +26,25 @@ import { CloudSlidesCoordinator } from './slides.ts';
 vi.mock('electron', () => ({ ipcMain: {} }));
 
 const STALE_WINDOW_MS = 30_000;
+const SOURCE_RECHECK_MS = 25_000;
 const SETTLE_MS = 15_000;
 const RETRY_URL = 'https://ok-slidev-retry.invalid/';
 const CRASH_LOOP: BrainServerStartResult = {
   kind: 'failed',
   failure: { kind: 'crash-loop', message: 'the brain server keeps exiting', retryInMs: 0 },
 };
+
+function movableClock() {
+  const systemNow = Date.now;
+  let ahead = 0;
+  const now = vi.spyOn(Date, 'now').mockImplementation(() => systemNow() + ahead);
+  onTestFinished(() => now.mockRestore());
+  return {
+    advance(ms: number) {
+      ahead += ms;
+    },
+  };
+}
 
 async function stubCompiler(): Promise<number> {
   const compiler = createServer((_request, response) => response.end('deck'));
@@ -221,6 +234,7 @@ test('a presented local deck whose brain server exits with no window on the brai
 }, 90_000);
 
 test('a presentation that failed after its brain server exited has the brain started again by its next retry, from Try again or its own timer, and shows the deck', async () => {
+  const clock = movableClock();
   const rig = await presentedWithoutWindow();
   rig.answerStarts((start) => start.answer(CRASH_LOOP));
   await expect.poll(rig.title, { timeout: SETTLE_MS }).toBe(presentationCopy.title);
@@ -229,8 +243,11 @@ test('a presentation that failed after its brain server exited has the brain sta
   await rig.brain.stop();
   await holdPort(rig.brain.first.port);
   await expect
-    .poll(rig.showing, { timeout: STALE_WINDOW_MS + SETTLE_MS, interval: 250 })
-    .toBe('failure-page');
+    .poll(rig.title, { timeout: SETTLE_MS })
+    .toBe(`${presentationCopy.title} — ${presentationCopy.offline}`);
+  expect(rig.showing()).toBe('deck');
+  clock.advance(SOURCE_RECHECK_MS);
+  await expect.poll(rig.showing, { timeout: SETTLE_MS, interval: 250 }).toBe('failure-page');
 
   const restarted = await rig.brain.start();
   expect(restarted.port).not.toBe(rig.brain.first.port);

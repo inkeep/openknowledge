@@ -15,7 +15,7 @@ import {
 } from '@inkeep/openknowledge-server';
 import type { ForwardedAgentIdentity } from '@inkeep/openknowledge-server/brain-forwarding';
 import { loadFederatedTools, loadGatewayFetch } from '@inkeep/openknowledge-server/brain-mcp';
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { BROADCASTER_EVICTION_MS } from '../../../../server/src/agent-presence.ts';
 import { KEEPALIVE_PRESENCE_REFRESH_MS } from '../../../../server/src/collaboration-host.ts';
 import { createHolderStop } from '../../background-host/children/brain-server-operation.ts';
@@ -35,29 +35,77 @@ function writingKey(
   return key;
 }
 
-function observeReconnectStarts(logs: string[]) {
+const RECONNECT_SPEEDUP = 10;
+
+function quickenReconnects(logs: string[] = []) {
   const schedule = globalThis.setTimeout;
   const reached = Promise.withResolvers<void>();
   let scheduledReconnect = false;
   let started = 0;
+  const waits: number[] = [];
   const timer = vi.spyOn(globalThis, 'setTimeout').mockImplementation((callback, ms, ...args) => {
     if (!scheduledReconnect) return schedule(callback, ms, ...args);
     scheduledReconnect = false;
-    return schedule(() => {
-      callback();
-      started++;
-      reached.resolve();
-    }, ms);
+    waits.push(ms ?? 0);
+    return schedule(
+      () => {
+        callback();
+        started++;
+        reached.resolve();
+      },
+      (ms ?? 0) / RECONNECT_SPEEDUP,
+    );
+  });
+  onTestFinished(() => {
+    timer.mockRestore();
   });
   return {
     log(message: string) {
       logs.push(message);
       if (message.includes('"event":"scheduling reconnect"')) scheduledReconnect = true;
     },
+    scheduled: () => waits.length,
+    firstTwoWaits: () => waits.slice(0, 2),
     started: () => started,
     reached: reached.promise,
-    restore: () => timer.mockRestore(),
   };
+}
+
+const LONGER_THAN_A_FETCH_TICK_MS = 1_000;
+
+function fakePresenceClock() {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  const { setTimeout: schedule, clearTimeout: cancel } = globalThis;
+  const onTheClock = new Set<unknown>();
+  vi.stubGlobal(
+    'setTimeout',
+    (callback: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) => {
+      if (ms < LONGER_THAN_A_FETCH_TICK_MS) return schedule(callback, ms, ...args);
+      const handle = setInterval(() => {
+        clearTimeout(handle);
+        callback(...args);
+      }, ms);
+      onTheClock.add(handle);
+      return handle;
+    },
+  );
+  vi.stubGlobal('clearTimeout', (handle: Parameters<typeof cancel>[0]) => {
+    if (onTheClock.delete(handle)) clearInterval(handle);
+    else cancel(handle);
+  });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+}
+
+async function refreshedAroundExpiry(presence: () => readonly { readonly ts: number }[]) {
+  const from = Date.now();
+  const refreshedAfter = (at: number) => presence().filter(({ ts }) => ts > at).length;
+  await vi.advanceTimersByTimeAsync(BROADCASTER_EVICTION_MS - 1);
+  const before = refreshedAfter(from);
+  await vi.advanceTimersByTimeAsync(KEEPALIVE_PRESENCE_REFRESH_MS + 1);
+  return { before, after: refreshedAfter(from + BROADCASTER_EVICTION_MS) };
 }
 
 test('Cloud-only gateway calls preserve connection identity without opening a local host', async () => {
@@ -128,6 +176,7 @@ test('Cloud-only gateway calls preserve connection identity without opening a lo
 });
 
 test('two gateway agents retain distinct presence in two brains beyond expiry and release independently', async () => {
+  fakePresenceClock();
   const directory = await mkdtemp(join(tmpdir(), 'gateway-presence-'));
   const brainId = '42345678-1234-4234-8234-123456789012';
   const otherId = '52345678-1234-4234-8234-123456789012';
@@ -213,22 +262,16 @@ test('two gateway agents retain distinct presence in two brains beyond expiry an
     expect(Object.keys(presence()).sort()).toEqual([pipeA, pipeB].sort());
     expect(Object.keys(otherPresence()).sort()).toEqual([longKey, pipeA].sort());
     await expect.poll(() => presence()[pipeA]?.displayName).toBe('Claude');
-    const writtenAt = Date.now();
-    await wait(BROADCASTER_EVICTION_MS);
-    await expect
-      .poll(
-        () =>
-          [...Object.values(presence()), ...Object.values(otherPresence())].filter(
-            (entry) => entry.ts > writtenAt + BROADCASTER_EVICTION_MS,
-          ).length,
-        { timeout: KEEPALIVE_PRESENCE_REFRESH_MS * 3 },
-      )
-      .toBe(4);
+    await expect.poll(notes.keepalives).toBe(2);
+    await expect.poll(wiki.keepalives).toBe(2);
+    expect(
+      await refreshedAroundExpiry(() => [
+        ...Object.values(presence()),
+        ...Object.values(otherPresence()),
+      ]),
+    ).toEqual({ before: 4, after: 4 });
     expect(Object.keys(presence()).sort()).toEqual([pipeA, pipeB].sort());
     expect(Object.keys(otherPresence()).sort()).toEqual([longKey, pipeA].sort());
-    for (const entry of [...Object.values(presence()), ...Object.values(otherPresence())]) {
-      expect(entry.ts).toBeGreaterThan(writtenAt + BROADCASTER_EVICTION_MS);
-    }
     expect(await call('pipe-a', 'again')).not.toHaveProperty('isError', true);
     expect(Object.keys(presence()).sort()).toEqual([pipeA, pipeB].sort());
     brains.release('pipe-a', otherId);
@@ -435,6 +478,7 @@ test.each(['release', 'unpin', 'close'] as const)(
     const id = 'a2345678-1234-4234-8234-123456789012';
     const host = await serveBrain(directory, id);
     let replacement: Awaited<ReturnType<typeof serveBrain>> | undefined;
+    const reconnects = quickenReconnects();
     let starts = 0;
     const { promise: pending, resolve: releaseStart } = Promise.withResolvers<void>();
     const { promise: entered, resolve: enterStart } = Promise.withResolvers<void>();
@@ -463,7 +507,7 @@ test.each(['release', 'unpin', 'close'] as const)(
         }
         return fetch(request, init);
       },
-      log: () => undefined,
+      log: reconnects.log,
     });
     const [target] = await local.list();
     try {
@@ -500,8 +544,10 @@ test.each(['release', 'unpin', 'close'] as const)(
       if (ending === 'release') local.release('released-pipe');
       else if (ending === 'unpin') local.releaseBrain(id);
       else await local.close();
+      const scheduled = reconnects.scheduled();
       releaseStart();
-      await wait(KEEPALIVE_PRESENCE_REFRESH_MS);
+      await wait(KEEPALIVE_PRESENCE_REFRESH_MS / RECONNECT_SPEEDUP);
+      expect(reconnects.scheduled()).toBe(scheduled);
       expect(starts).toBe(1);
       expect(replacement.keepalives()).toBe(0);
       expect(Object.keys(replacement.project.runtime.agentPresence.getPresenceMap())).toEqual([]);
@@ -517,6 +563,7 @@ test.each(['release', 'unpin', 'close'] as const)(
 );
 
 test('a restarted named host retargets idle agents on that brain without disturbing another brain', async () => {
+  fakePresenceClock();
   const directory = await mkdtemp(join(tmpdir(), 'gateway-restarted-'));
   const id = '72345678-1234-4234-8234-123456789012';
   let host = await serveBrain(directory, id);
@@ -549,7 +596,7 @@ test('a restarted named host retargets idle agents on that brain without disturb
   const local = createLocalBrains({
     discover: () => entries,
     startFolder: async (brain) => (brain.projectId === id ? host.base : other.base),
-    log: () => undefined,
+    log: quickenReconnects().log,
   });
   const [target, otherTarget] = await local.list();
   const call = (file: string, connectionId = 'restart-pipe', brain = target) =>
@@ -569,6 +616,7 @@ test('a restarted named host retargets idle agents on that brain without disturb
       true,
     );
     await expect.poll(host.keepalives).toBe(2);
+    await expect.poll(other.keepalives).toBe(1);
     const oldBase = host.base;
     acquireServerLock(directory, {
       port: Number(new URL(host.base).port),
@@ -584,20 +632,18 @@ test('a restarted named host retargets idle agents on that brain without disturb
       worktreeRoot: directory,
     });
     expect(host.base).not.toBe(oldBase);
-    const writtenAt = Date.now();
     await expect.poll(host.keepalives, { timeout: 10_000 }).toBe(2);
     expect(Object.keys(host.project.runtime.agentPresence.getPresenceMap()).sort()).toEqual([
       'agent-mcp-idle-pipe',
       'agent-mcp-restart-pipe',
     ]);
-    await wait(BROADCASTER_EVICTION_MS);
-    for (const key of ['agent-mcp-idle-pipe', 'agent-mcp-restart-pipe']) {
-      await expect
-        .poll(() => host.project.runtime.agentPresence.getPresenceMap()[key]?.ts ?? 0, {
-          timeout: KEEPALIVE_PRESENCE_REFRESH_MS * 3,
-        })
-        .toBeGreaterThan(writtenAt + BROADCASTER_EVICTION_MS);
-    }
+    expect(
+      await refreshedAroundExpiry(() =>
+        [host, other].flatMap(({ project }) =>
+          Object.values(project.runtime.agentPresence.getPresenceMap()),
+        ),
+      ),
+    ).toEqual({ before: 3, after: 3 });
     expect(Object.keys(other.project.runtime.agentPresence.getPresenceMap())).toEqual([
       writingKey(other.project.runtime.agentPresence.getPresenceMap(), 'unrelated.md'),
     ]);
@@ -621,6 +667,7 @@ test('an idle lease never starts a named host after an external stop', async () 
   const host = await serveBrain(directory, id);
   let starts = 0;
   const logs: string[] = [];
+  const reconnects = quickenReconnects(logs);
   const local = createLocalBrains({
     discover: () => [
       {
@@ -639,7 +686,7 @@ test('an idle lease never starts a named host after an external stop', async () 
       starts++;
       return host.base;
     },
-    log: (message) => logs.push(message),
+    log: reconnects.log,
   });
   const [target] = await local.list();
   try {
@@ -678,6 +725,7 @@ test('idle reconnect probes once per tick and release aborts a held readiness re
     worktreeRoot: directory,
   });
   const logs: string[] = [];
+  const reconnects = quickenReconnects(logs);
   const local = createLocalBrains({
     discover: () => [
       {
@@ -693,7 +741,7 @@ test('idle reconnect probes once per tick and release aborts a held readiness re
       },
     ],
     startFolder: async () => host.base,
-    log: (message) => logs.push(message),
+    log: reconnects.log,
   });
   const [target] = await local.list();
   let hold: ReturnType<typeof host.holdNextReadinessRequest> | undefined;
@@ -717,6 +765,7 @@ test('idle reconnect probes once per tick and release aborts a held readiness re
       )
       .toBeGreaterThanOrEqual(2);
     expect(host.readinessRequests()).toBe(1);
+    expect(reconnects.firstTwoWaits().filter((ms) => ms <= 2_000)).toHaveLength(2);
     hold = host.holdNextReadinessRequest();
     await Promise.race([
       hold.entered,
@@ -753,6 +802,7 @@ test('wrong-brain reconnect refusal dedupes across probes and release adds no re
     worktreeRoot: directory,
   });
   const logs: string[] = [];
+  const reconnects = quickenReconnects(logs);
   const local = createLocalBrains({
     discover: () => [
       {
@@ -768,7 +818,7 @@ test('wrong-brain reconnect refusal dedupes across probes and release adds no re
       },
     ],
     startFolder: async () => first.base,
-    log: (message) => logs.push(message),
+    log: reconnects.log,
   });
   const [target] = await local.list();
   try {
@@ -788,6 +838,7 @@ test('wrong-brain reconnect refusal dedupes across probes and release adds no re
     expect(readServerLock(directory)?.url).toBe(wrong.base);
     await first.close();
     await expect.poll(wrong.readinessRequests, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+    expect(reconnects.firstTwoWaits().filter((ms) => ms <= 2_000)).toHaveLength(2);
     const held = wrong.holdNextReadinessRequest();
     await Promise.race([
       held.entered,
@@ -851,7 +902,7 @@ test('a real child start failure reaches the active lease logger as a bounded ca
   expect(startError?.constructor.name).toBe('ChildStartError');
   const host = await serveBrain(directory, id);
   const logs: string[] = [];
-  const reconnect = observeReconnectStarts(logs);
+  const reconnect = quickenReconnects(logs);
   let starts = 0;
   const { promise: nextHost, reject: rejectNext } = Promise.withResolvers<string>();
   let failForward = false;
@@ -906,7 +957,6 @@ test('a real child start failure reaches the active lease logger as a bounded ca
   } finally {
     rejectNext(startError ?? new Error('Test teardown'));
     await local.close();
-    reconnect.restore();
     supervisor.close();
     await host.close();
     await rm(directory, { recursive: true, force: true });
@@ -959,7 +1009,7 @@ test('a real converted-brain start failure reaches the active lease logger as th
   expect(startError?.name).toBe(BRAIN_CONVERTED_ERROR_NAME);
   const host = await serveBrain(directory, id);
   const logs: string[] = [];
-  const reconnect = observeReconnectStarts(logs);
+  const reconnect = quickenReconnects(logs);
   let starts = 0;
   const { promise: nextHost, reject: rejectNext } = Promise.withResolvers<string>();
   let failForward = false;
@@ -1013,7 +1063,6 @@ test('a real converted-brain start failure reaches the active lease logger as th
   } finally {
     rejectNext(startError ?? new Error('Test teardown'));
     await local.close();
-    reconnect.restore();
     supervisor.close();
     await host.close();
     await rm(directory, { recursive: true, force: true });
@@ -1027,7 +1076,7 @@ test('a real wrong-brain host error reaches the active lease logger as bounded r
   const first = await serveBrain(directory, id);
   const wrong = await serveBrain(directory, wrongId);
   const logs: string[] = [];
-  const reconnect = observeReconnectStarts(logs);
+  const reconnect = quickenReconnects(logs);
   let starts = 0;
   const { promise: nextHost, resolve: resolveNext } = Promise.withResolvers<string>();
   let failForward = false;
@@ -1093,7 +1142,6 @@ test('a real wrong-brain host error reaches the active lease logger as bounded r
   } finally {
     resolveNext(wrong.base);
     await local.close();
-    reconnect.restore();
     await first.close();
     await wrong.close();
     await rm(directory, { recursive: true, force: true });
@@ -1169,6 +1217,7 @@ test('a draining live lock cannot admit an idle lease reconnect', async () => {
     worktreeRoot: directory,
   });
   const logs: string[] = [];
+  const reconnects = quickenReconnects(logs);
   const local = createLocalBrains({
     discover: () => [
       {
@@ -1184,7 +1233,7 @@ test('a draining live lock cannot admit an idle lease reconnect', async () => {
       },
     ],
     startFolder: async () => host.base,
-    log: (message) => logs.push(message),
+    log: reconnects.log,
   });
   const [target] = await local.list();
   try {
@@ -1227,6 +1276,7 @@ test('a same-URL lock replacement during readiness cannot admit the old lease pr
     });
   lock();
   const logs: string[] = [];
+  const reconnects = quickenReconnects(logs);
   let holdProbe = false;
   const { promise: entered, resolve: enterProbe } = Promise.withResolvers<void>();
   const { promise: held, resolve: resumeProbe } = Promise.withResolvers<void>();
@@ -1254,7 +1304,7 @@ test('a same-URL lock replacement during readiness cannot admit the old lease pr
       }
       return response;
     },
-    log: (message) => logs.push(message),
+    log: reconnects.log,
   });
   const [target] = await local.list();
   try {
@@ -1595,7 +1645,7 @@ test('a failed replacement child preserves a foreground cause after an adopted h
     databasePath: join(directory, `${id}.sqlite`),
     lockDir: directory,
   };
-  const logs: string[] = [];
+  const reconnects = quickenReconnects();
   let attempts = 0;
   let local: ReturnType<typeof createLocalBrains>;
   const supervisor = createBrainSupervisor({
@@ -1616,7 +1666,7 @@ test('a failed replacement child preserves a foreground cause after an adopted h
     discover: () => [entry],
     startFolder: (brain) => supervisor.startFolder(brain),
     onCall: (brainId) => supervisor.touch(brainId),
-    log: (message) => logs.push(message),
+    log: reconnects.log,
   });
   const [target] = await local.list();
   try {
@@ -1634,11 +1684,8 @@ test('a failed replacement child preserves a foreground cause after an adopted h
     await host.close();
     releaseServerLock(directory);
     await expect
-      .poll(
-        () => logs.filter((message) => message.includes('"event":"scheduling reconnect"')).length,
-        { timeout: 10_000 },
-      )
-      .toBeGreaterThanOrEqual(2);
+      .poll(reconnects.scheduled, { timeout: 10_000 })
+      .toBeGreaterThanOrEqual(reconnects.scheduled() + 2);
     expect(attempts).toBe(0);
     const result = await local.call(target, {
       tool: 'exec',

@@ -733,7 +733,6 @@ export interface ExportedMove {
   readonly host: ConvertHost;
   readonly captured: CapturedSeed;
   readonly attemptId: string;
-  readonly startedAt: number;
   readonly cloud: { readonly projectUrl: string; readonly cloudProjectId: string };
   readonly inventory: ConvertHostResults['inventory'];
   readonly diskBefore: ReadonlyMap<string, DiskEntry>;
@@ -753,7 +752,6 @@ export async function exportMove(
   const inventory = await host({ kind: 'inventory', project: brain.brain, maxFileBytes });
   const owner = await host({ kind: 'owner-ids', project: brain.brain });
   const diskBefore = await diskEntries(brain.folder);
-  const startedAt = Date.now();
   const attemptId = randomUUID();
   await host({
     kind: 'mark',
@@ -779,7 +777,6 @@ export async function exportMove(
     host,
     captured,
     attemptId,
-    startedAt,
     cloud,
     inventory,
     diskBefore,

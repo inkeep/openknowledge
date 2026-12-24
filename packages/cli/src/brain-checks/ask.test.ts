@@ -31,6 +31,7 @@ import {
 } from './ask.ts';
 import {
   BUILT_HELPER,
+  BUILT_HELPER_WITH_FAULTS,
   type HeldBrainChecks,
   type HeldRead,
   heldBrainChecks,
@@ -38,7 +39,7 @@ import {
   STAND_IN_HELPER,
 } from './brain-checks.test-helper.ts';
 import { AskedSchema, type BrainQuestion, type CheckedBrain } from './questions.ts';
-import { STAND_IN_ENV } from './stand-in.test-helper.ts';
+import { STAND_IN_ENV } from './stand-in-faults.test-helper.ts';
 
 const HELPER_START_LIMIT_MS = 30_000;
 const QUIET_STORE_LIMIT_MS = 15_000;
@@ -146,7 +147,7 @@ function checksWith(
     changes?: () => number;
     event?: (fields: BrainChecksEvent) => void;
   } = {},
-  helper = STAND_IN_HELPER,
+  helper = BUILT_HELPER_WITH_FAULTS,
 ): HeldBrainChecks {
   const checks = heldBrainChecks({
     env: { ...process.env, HOME: home, USERPROFILE: home, ...standIn },
@@ -293,7 +294,7 @@ test('a folder check answers when the local Cloud move cannot be read', async ()
   const brain = await folderBrain('wiki');
   mkdirSync(join(stateRoot, 'converted'));
   writeFileSync(brainConversionRecordPath(stateRoot, brain.brainId), '{');
-  const { checks } = checksWith({}, { bound: neverEnds });
+  const { checks } = checksWith({}, { bound: neverEnds }, STAND_IN_HELPER);
 
   expect(await checks.folder(brain.brainId, new AbortController().signal)).toEqual({
     kind: 'answered',
