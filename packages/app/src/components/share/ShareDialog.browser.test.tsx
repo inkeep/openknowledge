@@ -47,6 +47,7 @@ import {
   clickAndFlush,
   useControlledTime,
 } from '../../../tests/foundation/controlled-time.test-helper';
+import { clickWithPointer } from '../../../tests/foundation/native-pointer.test-helper';
 import { DocumentShare } from './DocumentShare';
 import { ManagePeopleLinkContext } from './manage-people-link';
 import {
@@ -2849,14 +2850,15 @@ describe('managing people who were added', () => {
     async (frame) => {
       await renderShare(withSixPeople());
       const dialog = await openDialog();
+      const seeAllBefore = await within(dialog).findByRole('button', { name: /See all 6/ });
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
       onTestFinished(() => {
         vi.useRealTimers();
       });
-      await page.getByRole('button', { name: /See all 6/ }).click();
+      await clickWithPointer(seeAllBefore);
       if (frame === 'before Back') await act(() => vi.advanceTimersToNextFrame());
-      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await clickWithPointer(await within(dialog).findByRole('button', { name: 'Back' }));
       const seeAll = await within(dialog).findByRole('button', { name: /See all 6/ });
       await waitFor(() => expect(document.activeElement).toBe(seeAll));
       await act(() => vi.advanceTimersToNextFrame());

@@ -1749,7 +1749,6 @@
     "src/uninstall/uninstall-copy-parity.browser.test.tsx": 0.3,
     "tests/foundation/browser-engine.browser.test.tsx": 0.1,
     "tests/foundation/browser-isolation.browser.test.ts": 46.2,
-    "tests/foundation/browser-manual-clock.browser.test.ts": 1.2,
     "tests/foundation/browser-storage-lifecycle.browser.test.ts": 0.1,
     "tests/foundation/compiled-destination.browser.test.tsx": 0.2,
     "tests/foundation/controlled-time.browser.test.tsx": 0.1,

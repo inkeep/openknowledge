@@ -18,8 +18,7 @@ import { SETTINGS_FOLDER_SYNC_SECTION } from '@/cloud-web/settings-sections';
 import { CloudFolderFilePath } from '@/components/CloudFolderFilePath';
 import { FolderLinkIndicator, useSettledFolderLink } from '@/components/FolderLinkIndicator';
 import { FolderSyncProgress, FolderTransferRows } from '@/components/FolderSyncProgress';
-import { Button } from '@/components/ui/base-button';
-import { buttonVariants } from '@/components/ui/button-variants';
+import { Button, buttonVariants } from '@/components/ui/base-button';
 import { getCloudBrain } from '@/lib/brain-capabilities';
 import {
   attentionSummary,

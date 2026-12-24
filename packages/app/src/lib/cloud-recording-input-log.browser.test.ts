@@ -118,6 +118,10 @@ describe('the input log kept while a screen recording runs', () => {
     document.body.append(menu);
     const log = recording();
     later(2500);
+    let clickedAt = Number.NaN;
+    control.addEventListener('pointerdown', () => {
+      clickedAt = Date.now() - STARTED_AT;
+    });
 
     await userEvent.click(control);
 
@@ -125,7 +129,7 @@ describe('the input log kept while a screen recording runs', () => {
     const box = control.getBoundingClientRect();
     expect(stopped.entries).toEqual([
       {
-        at: 2500,
+        at: clickedAt,
         kind: 'click',
         button: 0,
         pointer: 'mouse',

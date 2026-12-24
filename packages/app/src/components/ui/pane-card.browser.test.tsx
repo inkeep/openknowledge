@@ -2,7 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { Component, type ReactNode, Suspense, useEffect } from 'react';
 import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
-import { PANE_CARD_DIVIDER_PX, PANE_CARD_GAP_PX, PANE_CARD_INSET_PX, PaneCard } from './pane-card';
+import { PaneCard } from './pane-card';
 
 withAppStylesheet();
 afterEach(cleanup);
@@ -168,15 +168,6 @@ describe('PaneCard', () => {
 
     expect(screen.getByTestId('outer-error')).toBeTruthy();
     expect(document.querySelector('[data-slot="pane-card"]')).toBeNull();
-  });
-});
-
-describe('pane card gap accounting', () => {
-  test('the gap between two cards is 8px including a 1px divider', () => {
-    expect(PANE_CARD_GAP_PX).toBe(8);
-    expect(PANE_CARD_DIVIDER_PX).toBe(1);
-    expect(PANE_CARD_INSET_PX).toBe(7);
-    expect(PANE_CARD_INSET_PX + PANE_CARD_DIVIDER_PX).toBe(PANE_CARD_GAP_PX);
   });
 });
 

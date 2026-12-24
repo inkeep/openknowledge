@@ -27,6 +27,7 @@ import {
   loadStickyAgent as loadStickyDefaultAgent,
   saveStickyAgent as saveStickyDefaultAgent,
 } from '@/lib/unified-agent-store';
+import { movePointerOnto } from '../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 let mockInlineMentions: string[] = [];
@@ -488,7 +489,7 @@ describe('BottomComposer (shell behavior)', () => {
     renderComposer();
     const addToPrompt = screen.getByTestId('ask-ai-add-to-prompt');
 
-    await userEvent.hover(addToPrompt);
+    await movePointerOnto(addToPrompt);
     await act(() => vi.advanceTimersByTimeAsync(300));
     expect(openTooltip()).toBeNull();
     await act(() => vi.advanceTimersByTimeAsync(100));

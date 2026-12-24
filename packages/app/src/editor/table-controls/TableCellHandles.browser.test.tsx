@@ -2,6 +2,7 @@ import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { clickWithPointer } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { sharedExtensions } from '../extensions/shared';
 import { TableCellHandles } from './TableCellHandles';
@@ -119,11 +120,9 @@ test('reopening an Accordion shows table handles without a hidden-anchor retry',
 
   const summary = accordion.querySelector('summary') as HTMLElement;
   const toggle = () =>
-    userEvent.click(summary, {
-      position: {
-        x: Number.parseFloat(getComputedStyle(summary).paddingLeft) / 2,
-        y: summary.getBoundingClientRect().height / 2,
-      },
+    clickWithPointer(summary, {
+      x: Number.parseFloat(getComputedStyle(summary).paddingLeft) / 2,
+      y: summary.getBoundingClientRect().height / 2,
     });
   const waitForToggle = (open: boolean) =>
     new Promise<void>((resolve) => {
@@ -190,11 +189,9 @@ test('reopening an outer disclosure shows handles for a nested table without a h
 
   const summary = outer.querySelector('summary') as HTMLElement;
   const toggle = () =>
-    userEvent.click(summary, {
-      position: {
-        x: Number.parseFloat(getComputedStyle(summary).paddingLeft) / 2,
-        y: summary.getBoundingClientRect().height / 2,
-      },
+    clickWithPointer(summary, {
+      x: Number.parseFloat(getComputedStyle(summary).paddingLeft) / 2,
+      y: summary.getBoundingClientRect().height / 2,
     });
   const waitForToggle = (open: boolean) =>
     new Promise<void>((resolve) => {

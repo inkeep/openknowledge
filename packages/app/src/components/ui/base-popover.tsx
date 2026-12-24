@@ -2,11 +2,9 @@
 
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
 import type * as React from 'react';
-import { useEffect } from 'react';
 
 import { useParkedOverlayContainer } from '@/lib/activity-park';
 import { cn } from '@/lib/utils';
-import { escapeHandledAbove, watchEscapesHandledAbove } from './escape-handled-above';
 import { keepOpenOnToastPress } from './toast-outside-guard';
 
 type PopoverStyleProps<Props> = Omit<Props, 'className'> & { className?: string };
@@ -15,14 +13,7 @@ function Popover({ onOpenChange, ...props }: PopoverPrimitive.Root.Props) {
   return (
     <PopoverPrimitive.Root
       data-slot="popover"
-      onOpenChange={keepOpenOnToastPress((open, details) => {
-        if (!open && details.reason === 'escape-key' && escapeHandledAbove(details.event)) {
-          details.cancel();
-          details.allowPropagation();
-          return;
-        }
-        onOpenChange?.(open, details);
-      })}
+      onOpenChange={keepOpenOnToastPress(onOpenChange)}
       {...props}
     />
   );
@@ -49,7 +40,6 @@ function PopoverContent({
     positionerClassName?: string;
   }) {
   const parkedOverlayContainer = useParkedOverlayContainer();
-  useEffect(() => watchEscapesHandledAbove(document), []);
   return (
     <PopoverPrimitive.Portal container={parkedOverlayContainer}>
       <PopoverPrimitive.Positioner
@@ -84,21 +74,14 @@ function PopoverHeader({ className, ...props }: React.ComponentProps<'div'>) {
   );
 }
 
-const POPOVER_TITLE_CLASS = 'font-medium';
-const POPOVER_DESCRIPTION_CLASS = 'text-muted-foreground';
-
 function PopoverTitle({ className, ...props }: PopoverStyleProps<PopoverPrimitive.Title.Props>) {
   return (
     <PopoverPrimitive.Title
       data-slot="popover-title"
-      className={cn(POPOVER_TITLE_CLASS, className)}
+      className={cn('font-medium', className)}
       {...props}
     />
   );
-}
-
-function PopoverSectionTitle({ className, ...props }: React.ComponentProps<'h2'>) {
-  return <h2 data-slot="popover-title" className={cn(POPOVER_TITLE_CLASS, className)} {...props} />;
 }
 
 function PopoverDescription({
@@ -108,29 +91,10 @@ function PopoverDescription({
   return (
     <PopoverPrimitive.Description
       data-slot="popover-description"
-      className={cn(POPOVER_DESCRIPTION_CLASS, className)}
+      className={cn('text-muted-foreground', className)}
       {...props}
     />
   );
 }
 
-function PopoverSectionDescription({ className, ...props }: React.ComponentProps<'div'>) {
-  return (
-    <div
-      data-slot="popover-description"
-      className={cn(POPOVER_DESCRIPTION_CLASS, className)}
-      {...props}
-    />
-  );
-}
-
-export {
-  Popover,
-  PopoverContent,
-  PopoverDescription,
-  PopoverHeader,
-  PopoverSectionDescription,
-  PopoverSectionTitle,
-  PopoverTitle,
-  PopoverTrigger,
-};
+export { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger };

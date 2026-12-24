@@ -202,15 +202,7 @@ overrides:
   '@floating-ui/dom': 1.8.0
   '@floating-ui/react-dom': 2.1.9
   '@floating-ui/utils': 0.2.12
-  # Radix UI graph pinned to the versions the bun lockfile resolved. A fresh
-  # pnpm resolution floats the whole @radix-ui/* graph past the
-  # bun baseline (e.g. react-dialog 1.1.15 -> 1.1.19, react-presence 1.1.6 ->
-  # 1.1.7, react-primitive 2.1.6 -> 2.1.7); the newer dialog/presence/
-  # dismissable-layer stack shifts effect + timer flush ordering enough to break
-  # timing-sensitive DOM tests (CreateProjectDialog polling). This toolchain
-  # cutover must be behavior-preserving, so the runtime Radix graph is held at
-  # the bun baseline. Revisit as a deliberate, separately
-  # tested upgrade -- not as a side effect of the package-manager swap.
+  # UPSTREAM(cmdk@1.1.1): cmdk, Excalidraw and the docs site's Ask AI widget each ask for their own Radix versions. These pins give them one copy of each part; without them the app's shared script carries a second copy of the dialog code, about 10 KB compressed. Remove them when cmdk goes.
   '@radix-ui/number': 1.1.1
   '@radix-ui/primitive': 1.1.4
   '@radix-ui/react-accordion': 1.2.12
@@ -303,7 +295,6 @@ patchedDependencies:
   '@tiptap/extension-drag-handle@3.30.5': patches/@tiptap%2Fextension-drag-handle@3.30.5.patch
   '@tiptap/react@3.30.5': patches/@tiptap%2Freact@3.30.5.patch
   '@tiptap/y-tiptap@3.0.7': patches/@tiptap%2Fy-tiptap@3.0.7.patch
-  '@vitest/browser@5.1.2': patches/@vitest__browser@5.1.2.patch
   '@xterm/xterm@6.0.0': patches/@xterm%2Fxterm@6.0.0.patch
   'chokidar@5.0.0': patches/chokidar@5.0.0.patch
   'cmdk@1.1.1': patches/cmdk@1.1.1.patch

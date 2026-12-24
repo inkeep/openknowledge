@@ -452,6 +452,54 @@ describe('choosing new Owners while leaving', () => {
     ).toHaveFocus();
   });
 
+  test('Enter after typing and erasing picks no new Owner, and still picks a person reached with the arrow keys', async () => {
+    const h = mountMembers(HANDING_OVER, [HANDBOOK]);
+    await chooseLeave(h.user);
+    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
+    const picker = within(dialog).getByRole('combobox', {
+      name: 'Choose an Owner for Handbook',
+    });
+    await h.user.click(picker);
+    await screen.findByRole('option', { name: /^Olu Bello/ });
+
+    await h.user.keyboard('o{Backspace}{Enter}');
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(within(dialog).getByRole('button', { name: 'Leave Acme' })).toBeDisabled();
+    expect(picker).toHaveValue('');
+
+    await h.user.keyboard('o{Backspace}');
+    await screen.findByRole('option', { name: /^Priya Rao/ });
+    await h.user.keyboard('{ArrowDown}{Enter}');
+    expect(
+      await within(dialog).findByRole('button', {
+        name: 'Undo Priya Rao as the new Owner of Handbook',
+      }),
+    ).toBeVisible();
+  });
+
+  test('opening the closed Owner list with the down arrow and pressing Enter picks the highlighted person', async () => {
+    const h = mountMembers(HANDING_OVER, [HANDBOOK]);
+    await chooseLeave(h.user);
+    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
+    await pickerReady(dialog, 'Handbook');
+    within(dialog).getByRole('combobox', { name: 'Choose an Owner for Handbook' }).focus();
+    expect(screen.queryByRole('listbox')).toBeNull();
+
+    await h.user.keyboard('{ArrowDown}');
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: /^Olu Bello/ })).toHaveAttribute(
+        'data-highlighted',
+      ),
+    );
+    await h.user.keyboard('{Enter}');
+
+    expect(
+      await within(dialog).findByRole('button', {
+        name: 'Undo Olu Bello as the new Owner of Handbook',
+      }),
+    ).toBeVisible();
+  });
+
   test('Cancel closes the dialog and changes nothing, even with every brain picked', async () => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK]);
     await chooseLeave(h.user);

@@ -18,6 +18,10 @@ import {
 } from '@/components/ui/base-select';
 import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
+import {
+  clickWithPointer,
+  movePointerOnto,
+} from '../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { PropPanel } from './components/PropPanel';
 import { scopeExtensionsToDocument, sharedExtensions } from './extensions/shared';
@@ -202,12 +206,12 @@ test('a link toolbar opened by hover closes when the pointer leaves, after a sel
   await useAndCloseLevelSelect();
   useControlledClock();
 
-  await userEvent.hover(link);
+  await movePointerOnto(link);
   expect(vi.getTimerCount()).toBe(1);
   runPendingTimers();
   await vi.waitFor(() => expect(linkToolbar()).not.toBeNull());
 
-  await userEvent.hover(elsewhere);
+  await movePointerOnto(elsewhere);
   expect(linkToolbar()).not.toBeNull();
   expect(vi.getTimerCount()).toBe(1);
   runPendingTimers();
@@ -265,7 +269,7 @@ test('a prop panel stays open while the pointer is in its open enum list', async
   const option = await screen.findByRole('option', { name: 'left' });
   useControlledClock();
 
-  await userEvent.hover(option);
+  await movePointerOnto(option);
   expect(vi.getTimerCount()).toBeGreaterThan(0);
   runPendingTimers();
 
@@ -273,15 +277,20 @@ test('a prop panel stays open while the pointer is in its open enum list', async
   expect(screen.getByRole('listbox')).toBeVisible();
 });
 
-test('an open edit dialog keeps its link toolbar open, and once it closes a hovered toolbar closes on leave again', async () => {
+test('an open edit dialog keeps its link toolbar open, and once it closes a hovered toolbar closes on leave again', async ({
+  signal,
+}) => {
   const { link } = mountLinkInEditor();
   const elsewhere = pinnedElement('p', 'right:8px;bottom:8px', 'Outside the editor');
 
   await userEvent.hover(link);
   await waitFor(() => expect(linkToolbar()).not.toBeNull());
   useControlledClock();
-  await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
-  await vi.waitFor(() => expect(screen.getByRole('dialog')).toBeVisible());
+  await clickWithPointer(screen.getByRole('button', { name: 'Edit' }));
+  while (screen.queryByRole('dialog') === null) {
+    signal.throwIfAborted();
+    await new Promise(requestAnimationFrame);
+  }
   expect(vi.getTimerCount()).toBeGreaterThan(0);
   runPendingTimers();
 
@@ -296,7 +305,7 @@ test('an open edit dialog keeps its link toolbar open, and once it closes a hove
   await userEvent.hover(link);
   await waitFor(() => expect(linkToolbar()).not.toBeNull());
   useControlledClock();
-  await userEvent.hover(elsewhere);
+  await movePointerOnto(elsewhere);
   expect(vi.getTimerCount()).toBe(1);
   runPendingTimers();
 

@@ -196,17 +196,22 @@ describe('the skill delete dialog', () => {
     onTestFinished,
   }) => {
     const warning = 'Could not remove the link at .claude/skills/alpha.';
-    answerDelete = () =>
-      Response.json({ existed: true, path: '.agents/skills/alpha', warnings: [warning] });
+    const reply = Promise.withResolvers<void>();
+    answerDelete = async () => {
+      await reply.promise;
+      return Response.json({ existed: true, path: '.agents/skills/alpha', warnings: [warning] });
+    };
     const { onDeleted } = renderDialog(skill());
+
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await commands.parkPointerOutsideViewport();
     window.focus();
     expect(document.hasFocus()).toBe(true);
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     onTestFinished(() => {
       vi.useRealTimers();
     });
-
-    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await act(async () => reply.resolve());
 
     const card = page.getByRole('dialog', { name: 'Skill alpha deleted' });
     await expect.element(card).toHaveAccessibleDescription(warning);
@@ -218,7 +223,6 @@ describe('the skill delete dialog', () => {
     expect(shownNotices()).toEqual([
       { type: 'warning', title: 'Skill alpha deleted', description: warning },
     ]);
-    await commands.parkPointerOutsideViewport();
     await expectToastExpiresIn(card, 30_000);
   });
 

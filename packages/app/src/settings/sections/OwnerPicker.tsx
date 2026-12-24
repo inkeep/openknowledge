@@ -17,6 +17,7 @@ import {
   ComboboxTrigger,
 } from '@/components/ui/combobox';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
+import { useRowChoice } from '@/hooks/use-row-choice';
 
 export interface OwnerCandidate {
   readonly userId: string;
@@ -77,6 +78,7 @@ export function OwnerPicker(props: OwnerPickerProps) {
   const [query, setQuery] = useState('');
   const pickerActions = useRef<ComboboxPrimitive.Root.Actions>(null);
   const deleteReachedOnPurpose = useRef(false);
+  const rowChoice = useRowChoice();
   const people = new Map(groups.flatMap((group) => group.people.map((p) => [p.userId, p])));
   const shown = groups.flatMap((group) => {
     const matched = group.people.filter(
@@ -102,7 +104,10 @@ export function OwnerPicker(props: OwnerPickerProps) {
       value={value}
       inputValue={query}
       actionsRef={pickerActions}
-      onInputValueChange={setQuery}
+      onInputValueChange={(next) => {
+        rowChoice.onQueryTyped();
+        setQuery(next);
+      }}
       onOpenChange={(open) => {
         if (!open) setQuery('');
       }}
@@ -116,6 +121,7 @@ export function OwnerPicker(props: OwnerPickerProps) {
       }}
       onValueChange={(next, { event }) => {
         if (next === null) return;
+        if (next !== DELETE_VALUE && !rowChoice.isChosen(query, event)) return;
         if (props.inline) {
           const person = people.get(next.slice(ownerValue('').length));
           if (person !== undefined) props.onPick(person);
@@ -135,6 +141,7 @@ export function OwnerPicker(props: OwnerPickerProps) {
           placeholder={placeholder}
           autoFocus={props.autoFocus}
           className="min-w-0 flex-1"
+          onKeyDown={rowChoice.onInputKeyDown}
         />
       ) : (
         <ComboboxTrigger
@@ -185,6 +192,7 @@ export function OwnerPicker(props: OwnerPickerProps) {
               render={<InputGroupInput />}
               aria-label={t`Search by name or email`}
               placeholder={t`Search by name or email`}
+              onKeyDown={rowChoice.onInputKeyDown}
             />
             <InputGroupAddon>
               <Search aria-hidden="true" className="size-4" />
@@ -224,6 +232,7 @@ export function OwnerPicker(props: OwnerPickerProps) {
                     key={person.userId}
                     value={ownerValue(person.userId)}
                     className="min-h-11"
+                    onMouseMove={rowChoice.onRowMouseMove}
                   >
                     <PeopleOption
                       avatar={

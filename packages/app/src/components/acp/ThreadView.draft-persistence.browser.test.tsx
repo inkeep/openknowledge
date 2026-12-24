@@ -31,6 +31,7 @@ import { i18n } from '@/lib/i18n';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { toast } from '@/lib/toast';
 import { useControlledTime } from '../../../tests/foundation/controlled-time.test-helper';
+import { clickWithPointer } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { ThreadAgentChoiceContext } from './AgentChoiceSub';
 import { ThreadHistoryPanel, ThreadHistorySearchProvider } from './ThreadHistoryPanel';
@@ -4139,7 +4140,7 @@ test('oversized typed text after removing one of two saved passages still preser
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     await act(() =>
-      userEvent.click(page.getByRole('button', { name: /Remove the passage from .*billing/ })),
+      clickWithPointer(screen.getByRole('button', { name: /Remove the passage from .*billing/ })),
     );
     expect(
       loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages,

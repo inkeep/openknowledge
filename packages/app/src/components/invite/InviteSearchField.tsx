@@ -14,6 +14,7 @@ import {
   ComboboxStatus,
   useComboboxAnchor,
 } from '@/components/ui/combobox';
+import { useRowChoice } from '@/hooks/use-row-choice';
 
 export interface InviteSearchGroup<Item> {
   readonly value: string;
@@ -66,6 +67,7 @@ export function InviteSearchField<Item>({
 }) {
   const anchor = useComboboxAnchor();
   const highlighted = useRef<Item | undefined>(undefined);
+  const rowChoice = useRowChoice();
 
   return (
     <Combobox<Item, true>
@@ -77,11 +79,16 @@ export function InviteSearchField<Item>({
       inputValue={query}
       itemToStringLabel={labelOf}
       isItemEqualToValue={(item: Item, value: Item) => keyOf(item) === keyOf(value)}
-      onValueChange={(next: Item[]) => {
+      onValueChange={(next: Item[], { event }) => {
+        if (!rowChoice.isChosen(query, event)) {
+          onOpenChange(false);
+          return;
+        }
         for (const item of next) pick(item);
       }}
       onInputValueChange={(next, details) => {
         if (details.reason === 'input-clear' && keepsTyped(query)) return;
+        rowChoice.onQueryTyped();
         onQueryChange(next);
       }}
       onItemHighlighted={(item: Item | undefined) => {
@@ -99,7 +106,8 @@ export function InviteSearchField<Item>({
           placeholder={placeholder}
           className="h-full bg-transparent text-sm"
           onFocus={() => onOpenChange(true)}
-          onKeyDown={(event) =>
+          onKeyDown={(event) => {
+            rowChoice.onInputKeyDown(event);
             handleChipsInputKey(event, query, commitTyped, () => {
               if (open && highlighted.current !== undefined) return;
               if (query.includes('@')) {
@@ -107,8 +115,8 @@ export function InviteSearchField<Item>({
                 return;
               }
               if (query.trim() === '' && !open) submit();
-            })
-          }
+            });
+          }}
           onPaste={(event) => handleChipsInputPaste(event, query, commitTyped)}
         />
       </ComboboxChipsFrame>
@@ -128,6 +136,7 @@ export function InviteSearchField<Item>({
                     value={item}
                     disabled={disabledOf(item)}
                     className="min-h-11 gap-2.5 px-2"
+                    onMouseMove={rowChoice.onRowMouseMove}
                   >
                     {renderItem(item)}
                   </ComboboxItem>

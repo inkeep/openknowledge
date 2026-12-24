@@ -4,33 +4,18 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { Trans } from '@lingui/react/macro';
 import { XIcon } from 'lucide-react';
 import type * as React from 'react';
-import { useEffect } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { ElectronDragStrip, electronDragBandClearance } from '@/components/ui/electron-drag-strip';
 import { useParkedOverlayContainer } from '@/lib/activity-park';
 import { cn } from '@/lib/utils';
 import { DismissOnCloseRequest } from './dismiss-on-close-request';
-import { escapeHandledAbove, watchEscapesHandledAbove } from './escape-handled-above';
 import { SURFACE_EDGE_CLASSES } from './surface-edge';
 import { TOAST_ROOM_CLASSES } from './toast-room';
 
 type DialogStyleProps<Props> = Omit<Props, 'className'> & { className?: string };
 
-function Dialog({ onOpenChange, ...props }: DialogPrimitive.Root.Props) {
-  return (
-    <DialogPrimitive.Root
-      data-slot="dialog"
-      onOpenChange={(open, details) => {
-        if (!open && details.reason === 'escape-key' && escapeHandledAbove(details.event)) {
-          details.cancel();
-          details.allowPropagation();
-          return;
-        }
-        onOpenChange?.(open, details);
-      }}
-      {...props}
-    />
-  );
+function Dialog({ ...props }: DialogPrimitive.Root.Props) {
+  return <DialogPrimitive.Root data-slot="dialog" {...props} />;
 }
 
 function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
@@ -50,7 +35,6 @@ function DialogContent({
   readonly overlayClassName?: string;
 }) {
   const parkedOverlayContainer = useParkedOverlayContainer();
-  useEffect(() => watchEscapesHandledAbove(document), []);
   return (
     <DialogPrimitive.Portal data-slot="dialog-portal" container={parkedOverlayContainer}>
       <DialogPrimitive.Backdrop

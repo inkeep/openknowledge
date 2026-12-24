@@ -593,6 +593,55 @@ describe('Invite people to a brain', () => {
     expect(option.textContent).toContain('New to Acme');
   });
 
+  test('Enter after typing and erasing adds nobody, and still adds a person reached with the arrow keys', async () => {
+    const h = mountPeople();
+    const dialog = await openInvite(h);
+    await h.user.click(field(dialog));
+    await screen.findByRole('option', { name: /Bea/ });
+
+    await h.user.keyboard('b{Backspace}{Enter}');
+    await vi.waitFor(() => expect(field(dialog)).toHaveAttribute('aria-expanded', 'false'));
+    expect(rows(dialog)).toEqual([]);
+
+    await h.user.keyboard('b{Backspace}');
+    await screen.findByRole('option', { name: /Cy/ });
+    await h.user.keyboard('{ArrowDown}{Enter}');
+    expect(rows(dialog)).toEqual([expect.stringContaining('Cy')]);
+  });
+
+  test.each([
+    ['Enter', '{Enter}'],
+    ['Space', ' '],
+  ])(
+    '%s after moving to a person, then typing and erasing, closes the list and adds nobody',
+    async (_, key) => {
+      const h = mountPeople();
+      const dialog = await openInvite(h);
+      await h.user.click(field(dialog));
+      await screen.findByRole('option', { name: /Bea/ });
+
+      await h.user.keyboard(`{ArrowDown}b{Backspace}${key}`);
+
+      await vi.waitFor(() => expect(field(dialog)).toHaveAttribute('aria-expanded', 'false'));
+      expect(rows(dialog)).toEqual([]);
+    },
+  );
+
+  test.each(['Bea', 'Cy'])(
+    'after typing and erasing, Enter adds %s once the mouse is on their row',
+    async (name) => {
+      const h = mountPeople();
+      const dialog = await openInvite(h);
+      await h.user.click(field(dialog));
+      await h.user.keyboard('b{Backspace}');
+
+      await h.user.hover(await screen.findByRole('option', { name: new RegExp(name) }));
+      await h.user.keyboard('{Enter}');
+
+      await vi.waitFor(() => expect(rows(dialog)).toEqual([expect.stringContaining(name)]));
+    },
+  );
+
   test('an address retyped after it is already listed is cleared when the suggestions close', async () => {
     const h = mountPeople();
     const dialog = await openInvite(h);

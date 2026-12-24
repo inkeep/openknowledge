@@ -15,6 +15,7 @@ import { HomeComposer } from '@/components/home/composer/HomeComposer';
 import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { MASCOT_VIEW_TRANSITION_NAME } from '@/lib/view-transition';
+import { clickWithPointer } from '../../../../tests/foundation/native-pointer.test-helper';
 import { DOUBLE_TAP_MS } from './gestures/use-double-tap';
 import { HomeBlobStage } from './HomeBlobStage';
 import { BlobBody } from './motion/blob-body';
@@ -155,7 +156,7 @@ async function tapAfter(gaps: readonly number[], advance: (ms: number) => void) 
   if (blob === null) throw new Error('the roaming blob drew no svg');
   for (const gap of gaps) {
     advance(gap);
-    await userEvent.click(blob, { force: true });
+    await clickWithPointer(blob);
   }
 }
 

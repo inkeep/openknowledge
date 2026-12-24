@@ -1500,6 +1500,45 @@ describe('handing over what only you own', () => {
     },
   );
 
+  test.each([
+    ['Enter', '{Enter}'],
+    ['Space', ' '],
+  ])('%s after typing and erasing a search picks no new Owner', async (_, key) => {
+    const { dialog } = await openDialog(OWNER_PREVIEW);
+    const trigger = within(dialog).getByRole('combobox', { name: 'What happens to Labs' });
+
+    await userEvent.click(trigger);
+    const search = await screen.findByRole('combobox', { name: 'Search by name or email' });
+    await waitFor(() => expect(search).toHaveFocus());
+    await userEvent.keyboard(`p{Backspace}${key}`);
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(trigger.textContent).toContain('Pick a new Owner');
+    expect(within(dialog).getByText('2 need a new Owner')).toBeTruthy();
+  });
+
+  test('after erasing a search, Enter still picks a person reached with the mouse or the arrow keys', async () => {
+    const { dialog } = await openDialog(OWNER_PREVIEW);
+    const trigger = within(dialog).getByRole('combobox', { name: 'What happens to Labs' });
+    const eraseASearch = async () => {
+      await userEvent.click(trigger);
+      const search = await screen.findByRole('combobox', { name: 'Search by name or email' });
+      await waitFor(() => expect(search).toHaveFocus());
+      await userEvent.keyboard('p{Backspace}');
+    };
+
+    await eraseASearch();
+    await userEvent.hover(await screen.findByRole('option', { name: /^Priya Shah/ }));
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(trigger.textContent).toContain('Priya Shah');
+
+    await eraseASearch();
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(trigger.textContent).toContain('Jordan Lee');
+  });
+
   test('after a search that matches nobody, arrowing down to Delete with my account and pressing Enter still picks it', async () => {
     const { dialog } = await openDialog(OWNER_PREVIEW);
     const trigger = within(dialog).getByRole('combobox', { name: 'What happens to Labs' });

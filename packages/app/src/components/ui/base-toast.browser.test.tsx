@@ -10,6 +10,7 @@ import { unconfirmedFileChangeGuidance } from '@/lib/public-api-guidance';
 import { startupWarning } from '@/lib/retired-env-vars-toast.test-helper';
 import { type NoticeGroup, toast, toastId } from '@/lib/toast';
 import { showUnconfirmedChange } from '@/lib/unconfirmed-change-toast';
+import { movePointerOnto } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { Button } from './base-button';
 import { BaseToaster } from './base-toast';
@@ -213,7 +214,7 @@ test('a timed replacement spends only its own remaining budget after hover and k
     },
     { once: true },
   );
-  await card.hover();
+  await movePointerOnto(card.element());
   expect(spent).toBeGreaterThanOrEqual(1500);
   await userEvent.keyboard('{F6}');
   expect(tray.element().contains(document.activeElement)).toBe(true);

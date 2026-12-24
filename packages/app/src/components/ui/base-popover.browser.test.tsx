@@ -102,33 +102,6 @@ test('a Base notice action keeps the popover open and a click through the tray g
   await expect.element(body).not.toBeInTheDocument();
 });
 
-test('an Escape that a layer above already handled leaves the popover open, and the next Escape closes it', async () => {
-  renderWithI18n(
-    <Popover defaultOpen>
-      <PopoverTrigger>Open</PopoverTrigger>
-      <PopoverContent>
-        <button type="button">Inside</button>
-      </PopoverContent>
-    </Popover>,
-  );
-  const inside = await screen.findByRole('button', { name: 'Inside' });
-  inside.focus();
-  document.addEventListener(
-    'keydown',
-    (event) => {
-      if (event.key === 'Escape') event.preventDefault();
-    },
-    { capture: true, once: true },
-  );
-
-  await userEvent.keyboard('{Escape}');
-  await nextFrames();
-  expect(screen.getByRole('button', { name: 'Open' }).getAttribute('aria-expanded')).toBe('true');
-
-  await userEvent.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Inside' })).toBeNull());
-});
-
 test('suggestions match the width of their input', async ({ annotate }) => {
   renderWithI18n(
     <div className="w-80">
