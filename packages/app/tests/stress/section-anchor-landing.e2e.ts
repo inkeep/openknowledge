@@ -1,13 +1,28 @@
 import { randomUUID } from 'node:crypto';
-import type { Page, TestInfo } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, landingMarkCount, test, waitForLandingSettled } from './_helpers';
 
 const DELAYED_IMAGE_URL = 'https://example.test/section-late.svg';
 
-type SectionImageLoadWindow = Window & {
-  sectionImageLoadTimes?: WeakMap<HTMLImageElement, number>;
-  sectionImagePendingSince?: number;
-};
+const CLOCK_PAUSE_LEAD_MS = 60_000;
+const FRAME_MS = 16;
+const HELD_IMAGE_MS = 1100;
+const SETTLED_MS = 500;
+
+type ClockedWindow = Window & { browserPerformance: Performance };
+
+async function stopClockKeepingLandingMarks(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as ClockedWindow).browserPerformance = performance;
+  });
+  await page.clock.install({ time: Date.now() - CLOCK_PAUSE_LEAD_MS });
+  await page.addInitScript(() => {
+    const { browserPerformance } = window as unknown as ClockedWindow;
+    performance.measure = browserPerformance.measure.bind(browserPerformance);
+    performance.getEntriesByName = browserPerformance.getEntriesByName.bind(browserPerformance);
+  });
+  await page.clock.pauseAt(Date.now());
+}
 
 const PARAGRAPH = 'Synthetic paragraph for cold visual section landing. '.repeat(18);
 const LONG_DOCUMENT = [
@@ -43,74 +58,6 @@ async function stableHeadingTop(page: Page, selector: string): Promise<number> {
   }, selector);
   if (top === null) throw new Error('No settled heading geometry was observed');
   return top;
-}
-
-async function attachSectionLandingFailure(
-  page: Page,
-  testInfo: TestInfo,
-  documentPath: string,
-  outcome: Awaited<ReturnType<typeof waitForLandingSettled>>,
-): Promise<void> {
-  const browserSample = await test
-    .step(
-      'Sample section landing failure',
-      () =>
-        page.evaluate(
-          ({ fixturePath, imageUrl }) => {
-            const activeFragment = location.hash;
-            if (activeFragment !== fixturePath && !activeFragment.startsWith(`${fixturePath}#`)) {
-              return null;
-            }
-
-            const sampledAtMs = performance.now();
-            const measures = performance.getEntriesByName('ok/landing/abandoned', 'measure');
-            const scroller = Array.from(
-              document.querySelectorAll('[data-testid="editor-scroll-container"]'),
-            ).find((element) => element.getClientRects().length > 0);
-            const editor = scroller?.querySelector('.ProseMirror');
-            const image = editor?.querySelector<HTMLImageElement>(`img[src="${imageUrl}"]`);
-            const loadTimes = (window as SectionImageLoadWindow).sectionImageLoadTimes;
-
-            const rect = scroller?.getBoundingClientRect();
-            const inset = scroller
-              ? Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop)
-              : 0;
-            const visibleTop = rect ? Math.max(0, rect.top + (inset || 0)) : 0;
-            const visibleBottom = rect ? Math.min(innerHeight, rect.bottom) : 0;
-            const headingTopFromVisibleEditorPx = (selector: string) => {
-              const heading = editor?.querySelector(selector);
-              return heading && visibleBottom > visibleTop
-                ? heading.getBoundingClientRect().top - visibleTop
-                : null;
-            };
-
-            return {
-              timeOriginEpochMs: performance.timeOrigin,
-              sampledAtMs,
-              terminalMeasureStartAtMs:
-                measures.length === 1 ? (measures[0]?.startTime ?? null) : null,
-              imageCompleteAtSample: image?.complete ?? null,
-              imageLoadEventAtMs: image ? (loadTimes?.get(image) ?? null) : null,
-              activeFragment,
-              headingTopFromVisibleEditorPx: {
-                same: headingTopFromVisibleEditorPx('#same'),
-                'same-1': headingTopFromVisibleEditorPx('#same-1'),
-              },
-            };
-          },
-          { fixturePath: `#/${documentPath}.md`, imageUrl: DELAYED_IMAGE_URL },
-        ),
-      { timeout: 1000 },
-    )
-    .catch(() => null);
-
-  await testInfo.attach('section-landing-failure', {
-    contentType: 'application/json',
-    body: JSON.stringify({
-      outcome: { kind: outcome.kind, target: outcome.target ?? null, delta: outcome.delta },
-      browserSample,
-    }),
-  });
 }
 
 test('cold and warm section navigation settles on a long visual document without layout priming', async ({
@@ -159,7 +106,7 @@ for (const { interrupt, error } of [
   test(`a delayed image ${error ? 'error' : 'load'} settles the duplicate section link unless interrupted by ${interrupt ?? 'nothing'}`, async ({
     page,
     api,
-  }, testInfo) => {
+  }) => {
     const documentPath = `section-media-${randomUUID().slice(0, 8)}`;
     const { promise: ready, resolve: release } = Promise.withResolvers<void>();
     await page.route('**/section-late.svg', async (route) => {
@@ -173,46 +120,17 @@ for (const { interrupt, error } of [
       });
     });
     try {
-      await page.addInitScript(
-        ({ captureLoad, imageUrl }) => {
-          document.addEventListener(
-            'error',
-            (event) => {
-              if (event.target instanceof HTMLImageElement)
-                document.documentElement.dataset.sectionImageError = 'true';
-            },
-            true,
-          );
-          new MutationObserver((_, observer) => {
-            const image = document.querySelector<HTMLImageElement>(
-              '.ProseMirror img:not(.ProseMirror-separator)',
-            );
-            const target = document.querySelector('.ProseMirror #same-1');
-            if (target === null || image === null || image.complete) return;
-            (window as SectionImageLoadWindow).sectionImagePendingSince = performance.now();
-            observer.disconnect();
-          }).observe(document, {
-            attributeFilter: ['id', 'src'],
-            childList: true,
-            subtree: true,
-          });
-          if (captureLoad) {
-            const loadTimes = new WeakMap<HTMLImageElement, number>();
-            (window as SectionImageLoadWindow).sectionImageLoadTimes = loadTimes;
-            document.addEventListener(
-              'load',
-              (event) => {
-                const image = event.target;
-                if (image instanceof HTMLImageElement && image.currentSrc === imageUrl) {
-                  loadTimes.set(image, event.timeStamp);
-                }
-              },
-              { capture: true, passive: true },
-            );
-          }
-        },
-        { captureLoad: !error && !interrupt, imageUrl: DELAYED_IMAGE_URL },
-      );
+      await page.addInitScript(() => {
+        document.addEventListener(
+          'error',
+          (event) => {
+            if (event.target instanceof HTMLImageElement)
+              document.documentElement.dataset.sectionImageError = 'true';
+          },
+          true,
+        );
+      });
+      await stopClockKeepingLandingMarks(page);
       await api.seedDocs([
         {
           name: documentPath,
@@ -229,22 +147,22 @@ for (const { interrupt, error } of [
       ]);
       await page.goto(`/#/${documentPath}.md#same-1`);
       const target = page.locator('.ProseMirror #same-1');
-      await expect(target).toBeAttached();
       const image = page.locator('.ProseMirror img:not(.ProseMirror-separator)');
-      await expect(image).toBeAttached();
-      const pendingSince = await page.evaluate(
-        () => (window as SectionImageLoadWindow).sectionImagePendingSince,
-      );
-      if (pendingSince === undefined)
-        throw new Error('expected the heading and its pending image in the page');
-      await page.waitForFunction((started) => {
-        const image = document.querySelector<HTMLImageElement>(
-          '.ProseMirror img:not(.ProseMirror-separator)',
-        );
-        return performance.now() - started >= 1100 && image !== null && !image.complete;
-      }, pendingSince);
-      const heldFor = await page.evaluate((started) => performance.now() - started, pendingSince);
-      expect(heldFor).toBeGreaterThanOrEqual(1100);
+      await expect
+        .poll(
+          async () => {
+            await page.clock.runFor(FRAME_MS);
+            return [await target.count(), await image.count()];
+          },
+          { intervals: [1] },
+        )
+        .toEqual([1, 1]);
+      const readableMarks = await page.evaluate(() => {
+        performance.measure('landing-mark-control');
+        return performance.getEntriesByName('landing-mark-control').length;
+      });
+      expect(readableMarks).toBe(1);
+      await page.clock.runFor(HELD_IMAGE_MS);
       expect(await image.evaluate((element: HTMLImageElement) => element.complete)).toBe(false);
       expect(await landingMarkCount(page)).toBe(0);
       const scroller = page.locator('[data-testid="editor-scroll-container"]').first();
@@ -263,6 +181,8 @@ for (const { interrupt, error } of [
         .toBe(true);
       if (error)
         await expect(page.locator('html')).toHaveAttribute('data-section-image-error', 'true');
+      await page.clock.runFor(SETTLED_MS);
+      await page.clock.resume();
       if (interrupt) {
         await stableHeadingTop(page, '.ProseMirror #same-1');
         expect(await landingMarkCount(page)).toBe(0);
@@ -272,17 +192,7 @@ for (const { interrupt, error } of [
         ).toBeGreaterThan(500);
       } else {
         const outcome = await waitForLandingSettled(page, { since: 0 });
-        try {
-          expect(outcome.kind).toBe('land');
-        } finally {
-          if (!error && outcome.kind === 'abandoned') {
-            try {
-              await attachSectionLandingFailure(page, testInfo, documentPath, outcome);
-            } catch {
-              testInfo.annotations.push({ type: 'section-landing-failure-attachment-unavailable' });
-            }
-          }
-        }
+        expect(outcome.kind).toBe('land');
         expect(Math.abs(outcome.delta)).toBeLessThanOrEqual(2);
         const top = await stableHeadingTop(page, '.ProseMirror #same-1');
         expect(top).toBeGreaterThan(80);
