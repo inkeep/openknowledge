@@ -235,17 +235,17 @@ export function BottomComposer({
       window.addEventListener('touchstart', cancelIfOutsideCard, { passive: true });
       window.addEventListener('mousedown', cancelIfOutsideCard);
       window.addEventListener('keydown', cancelIfOutsideCard);
-      backstop = setTimeout(dispose, 400);
-      const start = performance.now();
-      const step = () => {
+      let start: number | null = null;
+      const step = (now: number) => {
         frame = null;
-        if (isScrollRestoreSuppressed(documentPath)) cancelled = true;
-        if (cancelled || performance.now() - start >= 300) {
-          dispose();
-          return;
+        if (start === null) {
+          start = now;
+          backstop = setTimeout(dispose, 400);
         }
-        for (const el of pinned) el.scrollTop = el.scrollHeight - el.clientHeight;
-        frame = requestAnimationFrame(step);
+        if (isScrollRestoreSuppressed(documentPath)) cancelled = true;
+        if (!cancelled) for (const el of pinned) el.scrollTop = el.scrollHeight - el.clientHeight;
+        if (cancelled || now - start >= 300) dispose();
+        else frame = requestAnimationFrame(step);
       };
       frame = requestAnimationFrame(step);
     };

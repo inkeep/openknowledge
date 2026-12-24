@@ -1504,7 +1504,7 @@ describe('BottomComposer (end-of-document scroll compensation)', () => {
     return editor;
   }
 
-  let nowSpy: ReturnType<typeof vi.spyOn> | null = null;
+  let clock = 0;
   let realGetBoundingClientRect: (this: Element) => DOMRect;
 
   function giveTheCardALayoutBox(): void {
@@ -1520,13 +1520,14 @@ describe('BottomComposer (end-of-document scroll compensation)', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   }
 
-  async function cardResizeDelivered(): Promise<void> {
+  async function cardResizeDelivered(clockAfterIt = clock): Promise<void> {
     const card = screen.getByTestId('ask-ai-composer-card');
     await act(
       () =>
         new Promise<void>((resolve) => {
           const observer = new ResizeObserver(() => {
             observer.disconnect();
+            clock = clockAfterIt;
             resolve();
           });
           observer.observe(card);
@@ -1544,7 +1545,12 @@ describe('BottomComposer (end-of-document scroll compensation)', () => {
       '@/editor/scroll-restore-coordination'
     );
     __resetScrollRestoreCoordination();
-    nowSpy = vi.spyOn(performance, 'now').mockReturnValue(0);
+    clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const realRequestAnimationFrame = window.requestAnimationFrame.bind(window);
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) =>
+      realRequestAnimationFrame(() => callback(clock)),
+    );
     giveTheCardALayoutBox();
   });
 
@@ -1552,8 +1558,8 @@ describe('BottomComposer (end-of-document scroll compensation)', () => {
     cleanup();
     Element.prototype.getBoundingClientRect = realGetBoundingClientRect;
     vi.useRealTimers();
-    nowSpy?.mockRestore();
-    nowSpy = null;
+    vi.mocked(performance.now).mockRestore();
+    vi.mocked(window.requestAnimationFrame).mockRestore();
     const { unregisterEditor } = await import('@/editor/active-editor');
     for (const { documentPath, editor } of registered.splice(0))
       unregisterEditor(documentPath, editor);
@@ -1887,7 +1893,14 @@ describe('BottomComposer (end-of-document scroll compensation)', () => {
     const beforeDeadline = atEnd.writes.length;
     expect(beforeDeadline).not.toBe(0);
 
-    nowSpy?.mockReturnValue(301);
+    clock = 301;
+    await nextFrame();
+    const atTheDeadline = atEnd.writes.length;
+    expect(
+      atTheDeadline,
+      'a computer that stalls between two frames can finish the whole padding transition in that ' +
+        'gap, so the frame that ends the burst still has to move the page',
+    ).toBeGreaterThan(beforeDeadline);
     await nextFrame();
     await nextFrame();
 
@@ -1897,7 +1910,30 @@ describe('BottomComposer (end-of-document scroll compensation)', () => {
         'resize and becomes a permanent clamp, holding every pinned scrollport at its end for the ' +
         'life of the mount and fighting every programmatic scroll that fires none of the four ' +
         'cancel events — CodeMirror reveal, outline navigation, find-jump, scroll restore',
-    ).toBe(beforeDeadline);
+    ).toBe(atTheDeadline);
+  });
+
+  test('follows a page that is still growing when its first frame comes late', async () => {
+    holdTheBackstopTimer();
+    const atEnd = plantScrollport(380);
+
+    renderComposer();
+    await cardResizeDelivered(401);
+    act(() => {
+      vi.advanceTimersByTime(401);
+    });
+    await nextFrame();
+    expect(atEnd.el.scrollTop).toBe(400);
+
+    Object.defineProperty(atEnd.el, 'scrollHeight', { value: 1100, configurable: true });
+    clock += 240;
+    await nextFrame();
+
+    expect(
+      atEnd.el.scrollTop,
+      'the room for the card is a 240ms padding transition that starts at the first frame, so a ' +
+        'budget or a backstop that counts from the resize is spent before the page has grown',
+    ).toBe(500);
   });
 
   const CANCEL_EVENTS = [
@@ -2069,7 +2105,7 @@ describe('BottomComposer (end-of-document scroll compensation)', () => {
         'to the same scrollport',
     ).toBe(1);
 
-    nowSpy?.mockReturnValue(301);
+    clock = 301;
     await nextFrame();
     const afterDeadline = atEnd.writes.length;
     await nextFrame();
@@ -2123,7 +2159,7 @@ describe('BottomComposer (end-of-document scroll compensation)', () => {
         'advances is exactly the case where a frozen tab, a paused debugger or a machine that ' +
         'stops painting leaves the burst alive. The 400ms timer is the wall-clock backstop that ' +
         'ends it anyway, so without it the four window listeners and the per-frame writer outlive ' +
-        'the card resize they were installed for. This case holds performance.now at 0 so the ' +
+        'the card resize they were installed for. This case holds the frame clock at 0 so the ' +
         'deadline arm cannot fire, and fakes only setTimeout and clearTimeout so that ' +
         'requestAnimationFrame keeps producing real frames',
     ).toBe(afterBackstop);
