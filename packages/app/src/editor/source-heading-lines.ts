@@ -1,6 +1,5 @@
 import type { Text } from '@codemirror/state';
-import { createCodeFenceTracker } from '@inkeep/openknowledge-core/utils/code-fence-tracker';
-import { scanHeadingLine } from '@inkeep/openknowledge-core/utils/heading-scan';
+import { codeLines, scanHeadingLine } from '@inkeep/openknowledge-core/utils/heading-scan';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import { frontmatterFenceLines } from './frontmatter-fence-lines';
 
@@ -22,11 +21,13 @@ export function sourceHeadingLines(doc: Text): readonly SourceHeadingLine[] {
 function scanDoc(doc: Text): SourceHeadingLine[] {
   const entries: SourceHeadingLine[] = [];
   const slugCounts = new Map<string, number>();
-  const isInCodeFence = createCodeFenceTracker();
+  const bodyStart = frontmatterBodyStart(doc);
+  if (bodyStart > doc.lines) return entries;
+  const inCode = codeLines(doc.sliceString(doc.line(bodyStart).from));
 
-  for (let i = frontmatterBodyStart(doc); i <= doc.lines; i++) {
+  for (let i = bodyStart; i <= doc.lines; i++) {
+    if (inCode.has(i - bodyStart)) continue;
     const line = doc.line(i);
-    if (isInCodeFence(line.text)) continue;
     const heading = scanHeadingLine(line.text, slugCounts);
     if (heading) entries.push({ ...heading, from: line.from });
   }

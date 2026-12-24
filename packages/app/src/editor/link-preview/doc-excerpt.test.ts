@@ -86,6 +86,39 @@ describe('extractDocExcerpt', () => {
     expect(excerpt).not.toContain('Intro paragraph.');
   });
 
+  test.each([
+    {
+      name: 'below a line of inline code in triple backticks',
+      lines: ['```trail```', '', '# Summit', '', 'The view from the top.'],
+      anchor: 'summit',
+    },
+    {
+      name: 'below a code block in a list and an example that repeats its title',
+      lines: [
+        '1. ~~~',
+        '   sample',
+        '   ~~~~',
+        '',
+        '~~~~',
+        '# Summit',
+        'Example text.',
+        '~~~~',
+      ].concat([
+        '',
+        '# Summit',
+        '',
+        'First section.',
+        '',
+        '## Summit',
+        '',
+        'The view from the top.',
+      ]),
+      anchor: 'summit-1',
+    },
+  ])('previews the section of a heading $name', ({ lines, anchor }) => {
+    expect(extractDocExcerpt(lines.join('\n'), { anchor })).toBe('Summit The view from the top.');
+  });
+
   test('stops an anchor section at the next same-level heading but keeps subheadings', () => {
     const md = [
       '## Setup',

@@ -29,6 +29,7 @@ function parseCodeFenceLine(line: string): { char: string; len: number; hasInfo:
   if (!m) return null;
   const info = stripped.slice(m[0].length);
   if (/[\n\r\u2028\u2029]/.test(info)) return null;
+  if (m[1] === '`' && info.includes('`')) return null;
   return {
     char: m[1] as string,
     len: 1 + (m[2] as string).length,

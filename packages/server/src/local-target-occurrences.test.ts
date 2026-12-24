@@ -329,6 +329,11 @@ describe('context exclusions produce no false local targets', () => {
     expect(extractLocalTargetOccurrences(md).map((o) => o.href)).toEqual(['./body.md']);
   });
 
+  test('links below a line of inline code in triple backticks are kept', () => {
+    const md = '```[x](./in-code.md)```\n\n[real](./body.md)';
+    expect(extractLocalTargetOccurrences(md).map((o) => o.href)).toEqual(['./body.md']);
+  });
+
   test('a backslash-escaped opener is excluded', () => {
     const md = '\\[not a link](./escaped.md) but [real](./body.md)';
     expect(extractLocalTargetOccurrences(md).map((o) => o.href)).toEqual(['./body.md']);

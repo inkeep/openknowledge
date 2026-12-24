@@ -1,5 +1,4 @@
-import { createCodeFenceTracker } from '@inkeep/openknowledge-core/utils/code-fence-tracker';
-import { scanHeadingLine } from '@inkeep/openknowledge-core/utils/heading-scan';
+import { codeLines, scanHeadingLine } from '@inkeep/openknowledge-core/utils/heading-scan';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
@@ -12,6 +11,7 @@ type MdastNode = MdastRoot | MdastRoot['children'][number];
 interface BlockSource {
   readonly markdown: string;
   readonly lines: readonly string[];
+  readonly inCode: ReadonlySet<number>;
   headingAtLine?: ReadonlyMap<number, number>;
 }
 
@@ -42,7 +42,11 @@ function blockSource(block: PmNode): BlockSource {
   const cached = blockSources.get(block);
   if (cached) return cached;
   const markdown = getSharedMarkdownManager().serialize({ type: 'doc', content: [block.toJSON()] });
-  const source: BlockSource = { markdown, lines: markdown.split('\n') };
+  const source: BlockSource = {
+    markdown,
+    lines: markdown.split('\n'),
+    inCode: codeLines(markdown),
+  };
   blockSources.set(block, source);
   return source;
 }
@@ -91,11 +95,10 @@ export function editorOutline(doc: PmNode): EditorOutline {
   const rows: EditorOutlineRow[] = [];
   const rowIndexesBySlug = new Map<string, number[]>();
   const slugCounts = new Map<string, number>();
-  const isInCodeFence = createCodeFenceTracker();
   doc.forEach((block, blockPos) => {
     const source = blockSource(block);
     for (const [line, text] of source.lines.entries()) {
-      if (isInCodeFence(text)) continue;
+      if (source.inCode.has(line)) continue;
       const row = scanHeadingLine(text, slugCounts);
       if (!row) continue;
       const offset = headingAt(block, source, line);

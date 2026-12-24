@@ -125,6 +125,95 @@ describe('scanHeadingLine', () => {
 });
 
 describe('extractHeadings', () => {
+  test.each(['```', '~~~'])('lists headings after a closed %s block in a list', (fence) => {
+    const content = [`- ${fence}`, '  sample', `  ${fence}`, '', '# Summit', '', '## Valley'].join(
+      '\n',
+    );
+
+    expect(extractHeadings(content)).toEqual([
+      { level: 1, text: 'Summit', slug: 'summit' },
+      { level: 2, text: 'Valley', slug: 'valley' },
+    ]);
+  });
+
+  test('keeps a subsequent fenced example out of repeated heading slugs', () => {
+    const content = [
+      '1. ~~~',
+      '   sample',
+      '   ~~~~',
+      '',
+      '~~~~',
+      '# Literal',
+      '# Summit',
+      '~~~~',
+      '',
+      '# Summit',
+      '',
+      '## Summit',
+    ].join('\n');
+
+    expect(extractHeadings(content)).toEqual([
+      { level: 1, text: 'Summit', slug: 'summit' },
+      { level: 2, text: 'Summit', slug: 'summit-1' },
+    ]);
+  });
+
+  test.each([
+    {
+      name: 'an indented code block between tags under a list item',
+      lines: ['- a', '<Note>', '  ```sh', '# comment', '  ```', '</Note>'],
+    },
+    {
+      name: 'an indented code block after a math block under a list item',
+      lines: ['- a', '$$', 'x', '$$', '  ```sh', '# comment', '  ```'],
+    },
+    {
+      name: 'a list that starts at 2 right after a math block',
+      lines: ['$$', 'x', '$$', '2. ~~~', '   sample', '   ~~~'],
+    },
+    {
+      name: 'a list that starts at 2 right after an underlined title',
+      lines: ['Title', '===', '2. ~~~', '   sample', '   ~~~'],
+    },
+    {
+      name: 'a list item whose quote continues on an unindented line',
+      lines: ['- > quote', 'lazy', '  ~~~', '  sample', '    ~~~'],
+    },
+    {
+      name: 'a closing fence indented four columns',
+      lines: ['```bash', 'npm i', '    ```'],
+    },
+    {
+      name: 'a code block that starts on the line of a footnote',
+      lines: ['Text[^1]', '', '[^1]: ```sh', '    npm i', '    ```'],
+    },
+    {
+      name: 'a code block on a page with lone carriage returns',
+      lines: ['one\rtwo\rthree', '', '```sh', '# comment', '```'],
+    },
+    {
+      name: 'a closing fence indented four columns on a page with an unmatched brace',
+      lines: ['a {b', '', '```bash', 'npm i', '    ```'],
+    },
+    {
+      name: 'a code block in a list on a page with a stray closing tag',
+      lines: ['</Note>', '', '- ```sh', '  sample', '  ```'],
+    },
+  ])('lists only the heading below $name', ({ lines }) => {
+    expect(extractHeadings([...lines, '', '# After'].join('\n'))).toEqual([
+      { level: 1, text: 'After', slug: 'after' },
+    ]);
+  });
+
+  test('lists headings after a line of inline code with triple backticks', () => {
+    const content = ['```trail```', '', '# Summit', '', '## Valley'].join('\n');
+
+    expect(extractHeadings(content)).toEqual([
+      { level: 1, text: 'Summit', slug: 'summit' },
+      { level: 2, text: 'Valley', slug: 'valley' },
+    ]);
+  });
+
   test('deduplicates repeated heading slugs and strips frontmatter before scanning', () => {
     const content = [
       '---',

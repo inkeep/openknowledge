@@ -1,14 +1,24 @@
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
+import { VFileMessage } from 'vfile-message';
 import { stripFrontmatter } from '../extensions/frontmatter.ts';
+import { protectParserSource } from '../markdown/parser-reservations.ts';
+import { remarkMdxAgnostic } from '../markdown/remark-mdx-agnostic.ts';
 import { remarkUserMention } from '../markdown/user-mention-micromark.ts';
-import { createCodeFenceTracker } from './code-fence-tracker.ts';
 import { getHeadingSlug, type HeadingEntry } from './slug.ts';
 
 const ATX_HEADING_HEAD_RE = /^(#{1,6})\s+/;
 const LINE_TERMINATOR_RE = /[\n\r\u2028\u2029]/;
 const mentionProcessor = unified().use(remarkParse).use(remarkUserMention);
+const editorSyntax = unified()
+  .use(remarkParse)
+  .use(remarkMdxAgnostic)
+  .use(remarkGfm)
+  .use(remarkMath, { singleDollarTextMath: false })
+  .freeze();
 
 export function resolveHeadingMentions(
   text: string,
@@ -46,13 +56,32 @@ export function scanHeadingLine(
   return { level, text, slug };
 }
 
+function parseBlocks(markdown: string) {
+  try {
+    return editorSyntax.parse(protectParserSource(markdown));
+  } catch (error) {
+    if (error instanceof VFileMessage) return mentionProcessor.parse(markdown);
+    throw error;
+  }
+}
+
+export function codeLines(markdown: string): ReadonlySet<number> {
+  const inCode = new Set<number>();
+  if (!/`{3}|~{3}/.test(markdown)) return inCode;
+  visit(parseBlocks(markdown.replace(/\r(?!\n)/g, ' ')), 'code', ({ position }) => {
+    if (!position) return;
+    for (let line = position.start.line; line <= position.end.line; line++) inCode.add(line - 1);
+  });
+  return inCode;
+}
+
 export function extractHeadings(content: string): HeadingEntry[] {
   const { body } = stripFrontmatter(content);
   const headings: HeadingEntry[] = [];
   const slugCounts = new Map<string, number>();
-  const isInCodeFence = createCodeFenceTracker();
-  for (const line of body.split('\n')) {
-    if (isInCodeFence(line)) continue;
+  const inCode = codeLines(body);
+  for (const [index, line] of body.split('\n').entries()) {
+    if (inCode.has(index)) continue;
     const heading = scanHeadingLine(line, slugCounts);
     if (heading) headings.push(heading);
   }

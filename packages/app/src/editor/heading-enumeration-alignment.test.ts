@@ -95,6 +95,14 @@ const CASES: Case[] = [
     lines: ['# Real', '', '```js', '# inside', '## still inside'],
   },
   {
+    name: 'a code fence in a list containing a hash line',
+    lines: ['# Top', '', '- ```sh', '  # not a heading', '  ```', '', '## After'],
+  },
+  {
+    name: 'a code fence in a list after frontmatter',
+    lines: ['---', 'title: Doc', '---', '', '- ~~~', '  sample', '  ~~~', '', '# After'],
+  },
+  {
     name: 'CRLF line endings',
     lines: ['# Intro\r', '\r', '## Details\r', ''],
   },

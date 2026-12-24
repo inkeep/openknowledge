@@ -133,6 +133,12 @@ const CASES: JoinCase[] = [
     rowTargets: [0, 1],
   },
   {
+    name: 'a code block in a list above it',
+    lines: ['# Real', '', '- ```sh', '  # Not a heading', '  ```', '', '## After'],
+    headings: ['Real', 'After'],
+    rowTargets: [0, 1],
+  },
+  {
     name: 'an indented heading in a footnote with the same title as a later one',
     lines: ['Text[^1]', '', '[^1]: First line.', '', '    ## Notes', '', '## Notes'],
     headings: ['Notes', 'Notes'],

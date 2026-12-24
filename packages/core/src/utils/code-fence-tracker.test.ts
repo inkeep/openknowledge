@@ -20,6 +20,16 @@ describe('createCodeFenceTracker', () => {
     expect(collectNonFence(lines)).toEqual(['# Real', '## After']);
   });
 
+  test('a line of inline code in triple backticks is not a fence', () => {
+    const lines = ['```trail```', '# After'];
+    expect(collectNonFence(lines)).toEqual(lines);
+  });
+
+  test('accepts backticks in the info string of a tilde fence', () => {
+    const lines = ['~~~example `x`', '# inside', '~~~', '## After'];
+    expect(collectNonFence(lines)).toEqual(['## After']);
+  });
+
   test('hides lines inside a tilde fence', () => {
     const lines = ['# Real', '~~~', '# fake', '~~~', '## After'];
     expect(collectNonFence(lines)).toEqual(['# Real', '## After']);
