@@ -3,8 +3,8 @@
  * React portals collapses to one singleton).
  */
 
-import { autoUpdate, type VirtualElement } from '@floating-ui/dom';
-import { type FC, type ReactNode, useLayoutEffect, useRef } from 'react';
+import type { VirtualElement } from '@floating-ui/dom';
+import type { FC, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Popover, PopoverContent } from './ui/base-popover';
 
@@ -50,22 +50,6 @@ export const InteractionPropPanel: FC<InteractionPropPanelProps> = ({
   className,
   'data-slot': dataSlot,
 }) => {
-  const anchorRef = useRef<HTMLSpanElement>(null);
-
-  useLayoutEffect(() => {
-    const anchor = anchorRef.current;
-    if (!anchor) return;
-    const stop = autoUpdate(triggerReference, anchor, () => {
-      const rect = triggerReference.getBoundingClientRect();
-      if (!anchor.isConnected) return;
-      anchor.style.left = `${rect.left}px`;
-      anchor.style.top = `${rect.top}px`;
-      anchor.style.width = `${rect.width}px`;
-      anchor.style.height = `${rect.height}px`;
-    });
-    return stop;
-  }, [triggerReference]);
-
   return (
     <Popover
       open
@@ -81,20 +65,8 @@ export const InteractionPropPanel: FC<InteractionPropPanelProps> = ({
         onDeactivate();
       }}
     >
-      <span
-        ref={anchorRef}
-        aria-hidden="true"
-        style={{
-          position: 'fixed',
-          pointerEvents: 'none',
-          left: '-9999px',
-          top: '-9999px',
-          width: 0,
-          height: 0,
-        }}
-      />
       <PopoverContent
-        anchor={anchorRef}
+        anchor={triggerReference}
         side="bottom"
         align="start"
         sideOffset={8}

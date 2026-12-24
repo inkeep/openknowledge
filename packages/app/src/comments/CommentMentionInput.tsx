@@ -14,7 +14,6 @@ import {
   type Ref,
   type RefObject,
   useEffect,
-  useId,
   useImperativeHandle,
   useRef,
   useState,
@@ -136,20 +135,6 @@ function retainUneditedMentions(previous: MentionDraft, next: MentionDraft): Com
   return retained.sort((a, b) => a.start - b.start);
 }
 
-export function isCommentComposerPopup(target: Node, container: HTMLElement): boolean {
-  if (!(target instanceof Element)) return false;
-  const owner = target
-    .closest('[data-comment-composer-popup]')
-    ?.getAttribute('data-comment-composer-popup');
-  return (
-    owner !== undefined &&
-    owner !== null &&
-    [...container.querySelectorAll('[data-comment-composer-popup-owner]')].some(
-      (trigger) => trigger.getAttribute('data-comment-composer-popup-owner') === owner,
-    )
-  );
-}
-
 export function CommentEmojiButton({
   inputRef,
 }: {
@@ -158,7 +143,6 @@ export function CommentEmojiButton({
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
   const focusAfterEmoji = useRef(false);
-  const popupOwner = useId();
   return (
     <Popover
       open={open}
@@ -175,7 +159,6 @@ export function CommentEmojiButton({
             size="icon-sm"
             className="text-muted-foreground"
             aria-label={t`Emoji`}
-            data-comment-composer-popup-owner={popupOwner}
             onPointerDown={(event) => event.preventDefault()}
           />
         }
@@ -187,7 +170,6 @@ export function CommentEmojiButton({
         positionerClassName="z-[70]"
         align="end"
         aria-label={t`Emoji picker`}
-        data-comment-composer-popup={popupOwner}
         onClick={(event) => event.stopPropagation()}
         finalFocus={() => {
           const backToComment = focusAfterEmoji.current;

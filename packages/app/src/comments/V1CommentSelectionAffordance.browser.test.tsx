@@ -7,9 +7,10 @@ import { act, cleanup, renderHook, screen, waitFor } from '@testing-library/reac
 import { Editor, isMacOS } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
+import { ParkingActivity } from '@/lib/activity-park';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { currentLeaveRequests, resetLeaveRequestsForTests } from '@/lib/leave-requests';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
@@ -95,6 +96,8 @@ afterEach(async () => {
   }
 });
 
+let showTab: (shown: boolean) => void;
+
 function selectedDocument({ paneWidthPx }: { paneWidthPx?: number } = {}) {
   const pane = document.createElement('div');
   const host = document.createElement('div');
@@ -113,14 +116,18 @@ function selectedDocument({ paneWidthPx }: { paneWidthPx?: number } = {}) {
     editor.destroy();
     pane.remove();
   });
-  renderWithI18n(
-    <V1CommentSelectionAffordance
-      editor={editor}
-      documentPath="selection-comment"
-      docId="doc_01m7p56r9wf3jtg6dpvx1et013"
-      shortcutEnabled
-    />,
+  const inTab = (shown: boolean) => (
+    <ParkingActivity visible={shown}>
+      <V1CommentSelectionAffordance
+        editor={editor}
+        documentPath="selection-comment"
+        docId="doc_01m7p56r9wf3jtg6dpvx1et013"
+        shortcutEnabled
+      />
+    </ParkingActivity>
   );
+  const { rerender } = renderWithI18n(inTab(true));
+  showTab = (shown) => rerender(inTab(shown));
   editor.commands.setTextSelection({ from: 1, to: passage.length + 1 });
   editor.view.focus();
   expect(editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to)).toBe(
@@ -222,7 +229,8 @@ test('a long selection comment scrolls inside the full width of its box, clear o
   await userEvent.fill(composer, OVERFLOWING_COMMENT);
   const field = composer.element();
   await waitFor(() => expect(field.textContent).toContain('Line 24 of a comment'));
-  expectScrollingFieldFillsItsBox(field, screen.getByTestId('comment-composer'));
+  const card = screen.getByTestId('comment-composer');
+  expectScrollingFieldFillsItsBox(field, card, card);
   await flushCommentDrafts();
 });
 
@@ -337,9 +345,9 @@ test('unsent comment warns only until its local recovery write completes', async
   expect(saved.defaultPrevented).toBe(false);
 });
 
-async function failedRecoveryDraft() {
+function failDraftSaves() {
   const put = IDBObjectStore.prototype.put;
-  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+  return vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
     this: IDBObjectStore,
     value,
     key,
@@ -350,6 +358,30 @@ async function failedRecoveryDraft() {
     }
     return request;
   });
+}
+
+async function holdDraftStore(): Promise<() => void> {
+  const opened = Promise.withResolvers<IDBDatabase>();
+  const request = indexedDB.open('ok-comment-drafts');
+  request.onsuccess = () => opened.resolve(request.result);
+  request.onerror = () => opened.reject(request.error);
+  const db = await opened.promise;
+  const transaction = db.transaction('records', 'readwrite');
+  transaction.oncomplete = () => db.close();
+  let held = true;
+  const keepAlive = () => {
+    if (held) transaction.objectStore('records').count().onsuccess = keepAlive;
+  };
+  keepAlive();
+  const release = () => {
+    held = false;
+  };
+  onTestFinished(release);
+  return release;
+}
+
+async function failedRecoveryDraft() {
+  failDraftSaves();
   const { result } = renderHook(() =>
     useCommentDraft({
       id: 'earlier-comment',
@@ -369,6 +401,163 @@ async function failedRecoveryDraft() {
   expect(pending.defaultPrevented).toBe(true);
   return result;
 }
+
+function plantElsewhere(): HTMLElement {
+  const elsewhere = document.createElement('button');
+  elsewhere.textContent = 'Elsewhere';
+  Object.assign(elsewhere.style, { position: 'fixed', right: '0', bottom: '0' });
+  document.body.append(elsewhere);
+  onTestFinished(() => elsewhere.remove());
+  return elsewhere;
+}
+
+async function writeComment(text: string) {
+  await invokeComment();
+  const composer = page.getByRole('textbox', { name: 'Add a comment' });
+  await expect.element(composer).toHaveFocus();
+  await userEvent.keyboard(text);
+  await expect.element(composer).toHaveTextContent(text);
+  return composer;
+}
+
+function closeRefused() {
+  return page.getByRole('alert').filter({ hasText: 'Retry or close without recovery.' });
+}
+
+test('a click outside keeps the composer and its text until that text is saved on the device', async () => {
+  selectedDocument();
+  const elsewhere = plantElsewhere();
+  const saves = failDraftSaves();
+  const composer = await writeComment('Not saved yet');
+
+  await userEvent.click(elsewhere);
+  await expect.element(closeRefused()).toBeVisible();
+  await expect.element(composer).toHaveTextContent('Not saved yet');
+
+  saves.mockRestore();
+  await userEvent.click(elsewhere);
+  await expect.element(composer).not.toBeInTheDocument();
+});
+
+test.each(['Retry', 'Close without recovery'])(
+  '%s returns to the page, behind the passage, once Escape could not save the text',
+  async (action) => {
+    const editor = selectedDocument();
+    const saves = failDraftSaves();
+    const composer = await writeComment('Not saved yet');
+    await userEvent.keyboard('{Escape}');
+    await expect.element(closeRefused()).toBeVisible();
+    await expect.element(composer).toHaveFocus();
+
+    saves.mockRestore();
+    await userEvent.click(page.getByRole('button', { name: action }));
+    await expect.element(composer).not.toBeInTheDocument();
+    await expect.poll(() => document.activeElement).toBe(editor.view.dom);
+
+    await userEvent.keyboard('!');
+    expect(editor.state.doc.firstChild?.textContent).toBe(`${passage}!`);
+    await flushCommentDrafts();
+  },
+);
+
+test.each([
+  ['its text', page.getByRole('textbox', { name: 'Add a comment' })],
+  ['a button', page.getByRole('button', { name: 'Emoji' })],
+])(
+  'Escape from %s closes the composer and returns to the page, and the text is there when it opens again',
+  async (_from, start) => {
+    const editor = selectedDocument();
+    const composer = await writeComment('Back in a minute');
+    act(() => start.element().focus());
+    await expect.element(start).toHaveFocus();
+
+    await userEvent.keyboard('{Escape}');
+    await expect.element(composer).not.toBeInTheDocument();
+    await expect.poll(() => document.activeElement).toBe(editor.view.dom);
+
+    editor.commands.setTextSelection({ from: 1, to: passage.length + 1 });
+    await invokeComment();
+    await expect.element(composer).toHaveTextContent('Back in a minute');
+    await flushCommentDrafts();
+  },
+);
+
+test('typing on after Escape goes behind the passage, and the page stays where it was scrolled to', async () => {
+  const editor = selectedDocument({ paneWidthPx: 400 });
+  const pane =
+    editor.view.dom.closest<HTMLElement>(`.${DOCUMENT_SCROLL_HOST_CLASS}`) ??
+    expect.unreachable('no pane');
+  Object.assign(pane.style, { height: '200px', overflow: 'auto' });
+  editor.commands.insertContentAt(editor.state.doc.content.size, '<p>Further down</p>'.repeat(40), {
+    updateSelection: false,
+  });
+  await writeComment('Later');
+  pane.scrollTop = 500;
+
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(() => document.activeElement).toBe(editor.view.dom);
+  expect(pane.scrollTop).toBe(500);
+
+  await userEvent.keyboard('!');
+  expect(editor.state.doc.firstChild?.textContent).toBe(`${passage}!`);
+  await flushCommentDrafts();
+});
+
+test('a slow save after Escape leaves the keyboard where the person has gone since', async () => {
+  const editor = selectedDocument();
+  const search = document.createElement('input');
+  document.body.append(search);
+  onTestFinished(() => search.remove());
+  const composer = await writeComment('Saved');
+  const releaseDrafts = await holdDraftStore();
+  await userEvent.keyboard(' late');
+
+  await userEvent.keyboard('{Escape}');
+  search.focus();
+  await userEvent.keyboard('dres');
+  await expect.element(composer).toBeInTheDocument();
+  releaseDrafts();
+  await expect.element(composer).not.toBeInTheDocument();
+  await userEvent.keyboard('sing');
+
+  expect(search.value).toBe('dressing');
+  expect(editor.getText()).toBe(passage);
+  await flushCommentDrafts();
+});
+
+test('Escape while composing with an input method keeps the composer and its text', async () => {
+  selectedDocument();
+  const composer = await writeComment('Read');
+  await cdp().send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 });
+  await expect.element(composer).toHaveTextContent('Readに');
+  const composing: boolean[] = [];
+  const witness = (event: KeyboardEvent) => composing.push(event.isComposing);
+  window.addEventListener('keydown', witness, true);
+  onTestFinished(() => window.removeEventListener('keydown', witness, true));
+
+  await userEvent.keyboard('{Escape}');
+
+  expect(composing).toEqual([true]);
+  await expect.element(page.getByRole('dialog', { name: 'Add a comment' })).toBeVisible();
+  await cdp().send('Input.insertText', { text: '日本' });
+  await expect.element(composer).toHaveTextContent('Read日本');
+  await flushCommentDrafts();
+});
+
+test('switching to another tab and back keeps the composer open with its text', async () => {
+  selectedDocument();
+  const composer = await writeComment('Kept across tabs');
+
+  act(() => showTab(false));
+  await expect.element(page.getByRole('dialog', { name: 'Add a comment' })).not.toBeInTheDocument();
+  act(() => showTab(true));
+
+  await expect.element(composer).toHaveTextContent('Kept across tabs');
+  await userEvent.click(composer);
+  await userEvent.keyboard('{End}, and more');
+  await expect.element(composer).toHaveTextContent('Kept across tabs, and more');
+  await flushCommentDrafts();
+});
 
 test.each(['document', 'another control', 'destroyed document'] as const)(
   'canceling a selection comment preserves focus for %s',

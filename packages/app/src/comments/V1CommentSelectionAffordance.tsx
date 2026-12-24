@@ -3,23 +3,19 @@ import { serializeCommentDraft } from '@inkeep/openknowledge-core/comments-api';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { Editor } from '@tiptap/react';
 import { ArrowUp } from 'lucide-react';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useRef, useState } from 'react';
 import { heldControlProps, useWriteHoldNotice } from '@/components/BrainOpenStatus';
 import { useFailureToast } from '@/components/failure-toast';
 import { Button } from '@/components/ui/base-button';
 import { SegmentedRadioGroup, SegmentedRadioItem } from '@/components/ui/base-radio-group';
 import { getEditorView } from '@/editor/utils/get-editor-view';
-import { focusAwayFromHiddenEditor } from '@/lib/editor-hidden-focus';
 import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { useEditorPaneOnScreen } from '@/lib/use-editor-pane-on-screen';
-import { cn } from '@/lib/utils';
 import { CommentAccountWait, useCommentAccountWait } from './CommentAccountWait';
 import {
   CommentEmojiButton,
   CommentMentionInput,
   type CommentMentionInputHandle,
-  isCommentComposerPopup,
 } from './CommentMentionInput';
 import { commentAudience, commentDraftVisibility } from './comment-audience';
 import { confirmCommentDraftNavigation } from './comment-draft-lifecycle';
@@ -30,9 +26,10 @@ import {
 } from './comment-draft-repository';
 import { composerSessionShows } from './machines/composer-session-machine';
 import { reportOutboxRecordTransition } from './outbox-record-telemetry';
+import { returnKeyboardToPage } from './return-to-page';
 import { revealComments } from './reveal-queue';
+import { SelectionPopover } from './SelectionPopover';
 import { selectedSpan } from './selected-span';
-import { useSelectionComposerPosition } from './selection-composer-position';
 import { emitStartComment, subscribeStartComment } from './thread-bus';
 import { UnreadableCommentDraft } from './UnreadableCommentDraft';
 import { useCommentComposer } from './use-comment-composer';
@@ -177,49 +174,40 @@ function SelectionComposer({
         ? t`Unfinished text could not be saved on this device. Retry or close without recovery.`
         : null;
   useFailureToast(failure);
+  const boxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<CommentMentionInputHandle>(null);
-  const floatingRef = useRef<HTMLDivElement>(null);
   const focusInputNextFrame = () => requestAnimationFrame(() => inputRef.current?.focus());
   const publicOptionRef = useRef<HTMLSpanElement>(null);
   const privateOptionRef = useRef<HTMLSpanElement>(null);
   const submitButtonRef = useRef<HTMLButtonElement>(null);
-  const editorPaneOnScreen = useEditorPaneOnScreen();
   const hold = useWriteHoldNotice('comment-sent-on-connect');
-  useSelectionComposerPosition(floatingRef, editor, captured);
-
-  useEffect(() => {
-    if (editorPaneOnScreen) return;
-    if (floatingRef.current?.contains(document.activeElement)) focusAwayFromHiddenEditor();
-  }, [editorPaneOnScreen]);
 
   useEffect(() => {
     if (captured !== null) inputRef.current?.focus();
   }, [captured]);
 
-  async function close() {
+  async function close(): Promise<boolean> {
     try {
       await draft.flush();
       onClose();
+      return true;
     } catch {
       composer.dismiss();
       setCloseFailed(!draft.setAside);
+      return false;
     }
   }
 
-  const closeOnOutsidePointer = useEffectEvent(() => void close());
+  function returnBehindPassage(box: HTMLElement | null) {
+    if (returnKeyboardToPage(editor, box)) {
+      editor.commands.setTextSelection(editor.state.selection.to);
+    }
+  }
 
-  useEffect(() => {
-    const onPointerDown = (event: PointerEvent): void => {
-      const card = floatingRef.current;
-      const target = event.target;
-      if (card === null || !(target instanceof Node) || card.contains(target)) return;
-      if (isCommentComposerPopup(target, card)) return;
-      if (target instanceof Element && target.closest('[data-suggestion-popup]') !== null) return;
-      closeOnOutsidePointer();
-    };
-    document.addEventListener('pointerdown', onPointerDown, true);
-    return () => document.removeEventListener('pointerdown', onPointerDown, true);
-  }, []);
+  async function returnToPage() {
+    const box = boxRef.current;
+    if (await close()) returnBehindPassage(box);
+  }
 
   async function queueNow(
     revision: number,
@@ -318,14 +306,16 @@ function SelectionComposer({
 
   if (captured === null) return null;
 
-  return createPortal(
-    <div
-      ref={floatingRef}
-      className={cn(
-        'z-[60] under-modal:z-40 flex w-88 flex-col gap-2 rounded-lg border bg-popover py-2 text-popover-foreground shadow-md [&>*:not([data-comment-composer])]:mx-2 [&>p]:px-1',
-        !editorPaneOnScreen && 'hidden',
-      )}
-      style={{ position: 'fixed', top: 0, left: 0 }}
+  return (
+    <SelectionPopover
+      editor={editor}
+      span={captured}
+      boxRef={boxRef}
+      inputRef={inputRef}
+      onEscape={() => void returnToPage()}
+      onPressAway={() => void close()}
+      className="w-88 [&>*:not([data-comment-composer])]:mx-2 [&>p]:px-1"
+      aria-label={t`Add a comment`}
       data-testid="comment-composer"
       aria-busy={composer.inFlight}
     >
@@ -340,7 +330,7 @@ function SelectionComposer({
         agents={agents}
         onChange={(next) => draft.setValue({ ...draft.value, ...next })}
         onSubmit={() => void post()}
-        onEscape={() => void close()}
+        onEscape={() => void returnToPage()}
         minHeight={64}
         variant="bare"
       />
@@ -372,11 +362,18 @@ function SelectionComposer({
       {((draft.error !== null && (!draft.setAside || draft.dirty)) || failure !== null) && (
         <div className="flex gap-2">
           {!draft.setAside && (
-            <Button variant="outline" size="sm" onClick={() => void close()}>
+            <Button variant="outline" size="sm" onClick={() => void returnToPage()}>
               <Trans>Retry</Trans>
             </Button>
           )}
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              onClose();
+              returnBehindPassage(boxRef.current);
+            }}
+          >
             <Trans>Close without recovery</Trans>
           </Button>
         </div>
@@ -455,7 +452,6 @@ function SelectionComposer({
           </Button>
         </div>
       </div>
-    </div>,
-    document.body,
+    </SelectionPopover>
   );
 }

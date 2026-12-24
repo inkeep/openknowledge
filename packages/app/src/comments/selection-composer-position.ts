@@ -1,15 +1,14 @@
-import { autoUpdate, computePosition, flip, offset, shift, size } from '@floating-ui/dom';
 import { posToDOMRect } from '@tiptap/core';
 import type { Editor } from '@tiptap/react';
-import { type RefObject, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  deriveEditorClipOptions,
-  deriveEditorShiftOptions,
-  deriveEditorSizeOptions,
   docPosRegionAnchor,
+  type EditorShiftBounds,
+  editorShiftBounds,
   SELECTION_SURFACE_GAP_PX,
 } from '@/editor/utils/editor-visible-region';
 import { getEditorView } from '@/editor/utils/get-editor-view';
+import type { SelectedSpan } from './selected-span';
 
 export function commentComposerReferenceRect(selection: DOMRect, menu: DOMRect | null): DOMRect {
   if (
@@ -28,62 +27,66 @@ export function commentComposerReferenceRect(selection: DOMRect, menu: DOMRect |
   return new DOMRect(selection.left, selection.top, selection.width, menu.bottom - selection.top);
 }
 
-export function useSelectionComposerPosition(
-  floatingRef: RefObject<HTMLElement | null>,
-  editor: Editor,
-  span: { readonly from: number; readonly to: number },
-): void {
-  const { from, to } = span;
-  useEffect(() => {
-    const floating = floatingRef.current;
-    const view = getEditorView(editor);
-    if (!floating || !view) return;
-    const bubbleMenu = [
-      ...document.querySelectorAll<HTMLElement>('[data-testid="bubble-menu-bar"]'),
-    ].find(
-      (element) =>
-        element.getBoundingClientRect().width > 0 &&
-        getComputedStyle(element).visibility !== 'hidden',
-    );
-    const anchor = docPosRegionAnchor(editor, from);
-    const virtualEl = {
+function shownFormattingBar(): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>('[data-testid="bubble-menu-bar"]')].find(
+    (element) =>
+      element.getBoundingClientRect().width > 0 &&
+      getComputedStyle(element).visibility !== 'hidden',
+  );
+}
+
+// precedent #floating-ui-positioning
+function selectionPlacement(editor: Editor, { from, to }: SelectedSpan) {
+  const regionAnchor = docPosRegionAnchor(editor, from);
+  let region: EditorShiftBounds = {
+    top: 0,
+    right: window.innerWidth,
+    bottom: window.innerHeight,
+    left: 0,
+  };
+  return {
+    anchor: {
+      contextElement: getEditorView(editor)?.dom,
       getBoundingClientRect: () => {
         try {
-          const selection = posToDOMRect(view, from, to);
+          region = editorShiftBounds(editor, regionAnchor, { placement: 'bottom-start' }) ?? region;
           return commentComposerReferenceRect(
-            selection,
-            bubbleMenu?.getBoundingClientRect() ?? null,
+            posToDOMRect(editor.view, from, to),
+            shownFormattingBar()?.getBoundingClientRect() ?? null,
           );
         } catch {
           return new DOMRect();
         }
       },
-      contextElement: view.dom,
-    };
-    const update = () => {
-      void computePosition(virtualEl, floating, {
-        placement: 'bottom-start',
-        strategy: 'fixed',
-        middleware: [
-          offset(SELECTION_SURFACE_GAP_PX),
-          flip(deriveEditorClipOptions(editor, anchor)),
-          shift(deriveEditorShiftOptions(editor, anchor)),
-          size(deriveEditorSizeOptions(editor)),
-        ],
-      }).then(({ x, y }) => {
-        if (!floating.isConnected) return;
-        floating.style.position = 'fixed';
-        floating.style.left = `${x}px`;
-        floating.style.top = `${y}px`;
-      });
-    };
-    const stopAutoUpdate = autoUpdate(virtualEl, floating, update);
-    const observer = bubbleMenu ? new MutationObserver(update) : null;
-    if (bubbleMenu)
-      observer?.observe(bubbleMenu, { attributes: true, attributeFilter: ['style', 'class'] });
-    return () => {
-      stopAutoUpdate();
-      observer?.disconnect();
-    };
-  }, [editor, floatingRef, from, to]);
+    },
+    collisionBoundary: {
+      get x() {
+        return region.left;
+      },
+      get y() {
+        return region.top;
+      },
+      get width() {
+        return region.right - region.left;
+      },
+      get height() {
+        return region.bottom - region.top;
+      },
+    },
+  };
+}
+
+export function useSelectionPlacement(editor: Editor, span: SelectedSpan) {
+  const { from, to } = span;
+  const [placement, setPlacement] = useState(() => selectionPlacement(editor, span));
+  useEffect(() => {
+    const formattingBar = shownFormattingBar();
+    if (!formattingBar) return;
+    const placeAgain = new MutationObserver(() =>
+      setPlacement(selectionPlacement(editor, { from, to })),
+    );
+    placeAgain.observe(formattingBar, { attributes: true, attributeFilter: ['style', 'class'] });
+    return () => placeAgain.disconnect();
+  }, [editor, from, to]);
+  return placement;
 }

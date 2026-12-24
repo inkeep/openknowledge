@@ -6,7 +6,7 @@ import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Schema } from '@tiptap/pm/model';
 import type { Editor } from '@tiptap/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   AlertDialog,
@@ -14,7 +14,6 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from '@/components/ui/base-alert-dialog';
-import { Button } from '@/components/ui/base-button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/base-dialog';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { brainMemberPage } from '@/lib/data/brain-member-page.test-helper';
@@ -408,15 +407,24 @@ describe('the comment composer beside a modal dialog', () => {
   }
 
   test.each([
-    { kind: 'dialog', role: 'dialog', Modal: ReportBugDialog },
-    { kind: 'alert dialog', role: 'alertdialog', Modal: DiscardChangesAlert },
+    { kind: 'dialog', role: 'dialog', name: 'Report a bug', Modal: ReportBugDialog },
+    {
+      kind: 'alert dialog',
+      role: 'alertdialog',
+      name: 'Discard changes',
+      Modal: DiscardChangesAlert,
+    },
   ])(
     'an open $kind paints above the composer, which is on top again once it closes',
-    async ({ role, Modal }) => {
+    async ({ role, name, Modal }) => {
       const { V1CommentSelectionAffordance } = await import('./V1CommentSelectionAffordance');
       const editor = selectedTextEditor();
+      let openFromAppMenu = () => {};
       function ComposerThenModal() {
         const [open, setOpen] = useState(false);
+        useEffect(() => {
+          openFromAppMenu = () => setOpen(true);
+        }, []);
         return (
           <>
             <V1CommentSelectionAffordance
@@ -425,7 +433,6 @@ describe('the comment composer beside a modal dialog', () => {
               docId="doc-1"
               shortcutEnabled={false}
             />
-            <Button onClick={() => setOpen(true)}>Open modal</Button>
             <Modal open={open} onOpenChange={setOpen} />
           </>
         );
@@ -435,12 +442,12 @@ describe('the comment composer beside a modal dialog', () => {
       const composer = screen.getByTestId('comment-composer');
       expect(paintsOnTop(composer)).toBe(true);
 
-      fireEvent.click(screen.getByRole('button', { name: 'Open modal' }));
-      const modal = await screen.findByRole(role);
+      act(() => openFromAppMenu());
+      const modal = await screen.findByRole(role, { name });
       expect(paintsOnTop(composer)).toBe(false);
 
       fireEvent.keyDown(modal, { key: 'Escape' });
-      await waitFor(() => expect(screen.queryByRole(role)).toBeNull());
+      await waitFor(() => expect(screen.queryByRole(role, { name })).toBeNull());
       await waitFor(() => expect(paintsOnTop(composer)).toBe(true));
     },
   );
@@ -464,7 +471,11 @@ describe('the comment composer beside a modal dialog', () => {
     );
     await act(async () => captured.startComment?.());
 
-    expect(getComputedStyle(screen.getByTestId('comment-composer')).zIndex).toBe('60');
+    const toolbar = document.createElement('div');
+    toolbar.className = 'fixed inset-0 z-50';
+    document.body.append(toolbar);
+    onTestFinished(() => toolbar.remove());
+    expect(paintsOnTop(screen.getByTestId('comment-composer'))).toBe(true);
   });
 });
 

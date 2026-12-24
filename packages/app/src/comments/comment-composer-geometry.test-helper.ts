@@ -18,9 +18,12 @@ function overlapArea(a: DOMRect, b: DOMRect): number {
   return width > 0 && height > 0 ? width * height : 0;
 }
 
-export function expectScrollingFieldFillsItsBox(field: Element, controls: Element): void {
+export function expectScrollingFieldFillsItsBox(
+  field: Element,
+  controls: Element,
+  box = borderedBox(field),
+): void {
   expect(field.scrollHeight).toBeGreaterThan(field.clientHeight);
-  const box = borderedBox(field);
   const boxRect = box.getBoundingClientRect();
   const innerRight = boxRect.right - Number.parseFloat(getComputedStyle(box).borderRightWidth);
   const fieldRect = field.getBoundingClientRect();

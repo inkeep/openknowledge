@@ -201,20 +201,23 @@ test('a composer bound to a document closes when the editor shows another docume
   expect(composerCard()).toBeNull();
 });
 
-test('an open composer listens for outside presses once, not again on every keystroke', async () => {
+test('a click outside closes the composer, and the text is there when it opens again', async () => {
   const editor = selectedEditor();
   renderWithI18n(affordance(editor, 'doc-1'));
-  const added = vi.spyOn(document, 'addEventListener');
-
   await openComposer(editor);
   await userEvent.keyboard('Several keystrokes');
   await expect
     .element(page.getByRole('textbox', { name: 'Add a comment' }))
     .toHaveTextContent('Several keystrokes');
 
-  expect(added.mock.calls.filter(([type]) => type === 'pointerdown')).toHaveLength(1);
-  await userEvent.click(document.body);
+  await userEvent.click(document.body, { position: { x: 1, y: 1 } });
   await waitFor(() => expect(composerCard()).toBeNull());
+
+  await openComposer(editor);
+  await expect
+    .element(page.getByRole('textbox', { name: 'Add a comment' }))
+    .toHaveTextContent('Several keystrokes');
+  await flushCommentDrafts();
 });
 
 test('text typed before the account is known waits for it instead of reporting a save failure', async () => {

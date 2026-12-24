@@ -142,9 +142,7 @@ test('emoji interaction stays inside the Ask AI selection composer', async ({ pa
   await input.fill('A note ');
   await stubEmojiPickerData(page);
   await host.getByRole('button', { name: 'Emoji', exact: true }).click();
-  const picker = page
-    .locator('[data-comment-composer-popup]')
-    .filter({ has: page.getByPlaceholder('Search emoji') });
+  const picker = page.getByRole('dialog', { name: 'Emoji picker' });
   await picker.getByPlaceholder('Search emoji').fill('grinning');
   await expect(host).toBeVisible();
   await picker.getByText('😀', { exact: true }).click();

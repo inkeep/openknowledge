@@ -41,6 +41,7 @@ import {
   subscribeToAskAiAboutSelection,
 } from '@/components/handoff/ask-ai-selection-events';
 import { ReportBugMenuTrigger } from '@/components/ReportBugMenuTrigger';
+import { Button } from '@/components/ui/base-button';
 import { sharedExtensions } from '@/editor/extensions/shared';
 import { __resetMentionDirectoryForTests } from '@/editor/mentions/mention-discovery';
 import { getSharedMarkdownManager } from '@/editor/utils/md-singleton';
@@ -87,13 +88,22 @@ function editorWithSelection(): Editor {
   return editor;
 }
 
-function renderAskAi(editor: Editor, active = true) {
-  return renderWithI18n(
+function askAi(editor: Editor, active = true, documentPath = DOC) {
+  return (
     <>
       <AskAiBubbleButton />
-      <AskAiSelectionBox editor={editor} documentPath={DOC} active={active} />
-    </>,
+      <AskAiSelectionBox editor={editor} documentPath={documentPath} active={active} />
+      <Button className="fixed end-0 bottom-0">Elsewhere</Button>
+    </>
   );
+}
+
+function renderAskAi(editor: Editor, active = true) {
+  return renderWithI18n(askAi(editor, active));
+}
+
+function pressAway(): Promise<void> {
+  return keyboardUser.click(screen.getByRole('button', { name: 'Elsewhere' }));
 }
 
 async function openBox(): Promise<HTMLElement> {
@@ -365,12 +375,13 @@ describe('@ mentions in the Ask AI box', () => {
     expect(paintsOnTop(box)).toBe(false);
 
     fireEvent.keyDown(dialog, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Report a bug' })).toBeNull());
     await waitFor(() => expect(paintsOnTop(box)).toBe(true));
   });
 });
 
 function cleanUpEditors(): void {
+  switchBrainScope({ brainPath: null });
   for (const editor of editors.splice(0)) {
     editor.view.dom.parentElement?.remove();
     editor.destroy();
@@ -488,21 +499,72 @@ describe('the Ask AI box under a selection', () => {
     await waitFor(() => expect(editor.view.hasFocus()).toBe(true));
   });
 
-  test('clicking away closes the box and sends nothing', async () => {
+  test('clicking away closes the box and sends nothing, and the question is there when it opens again over the same passage, even after asking about another', async () => {
     const editor = editorWithSelection();
+    const { from, to } = editor.state.selection;
     renderAskAi(editor);
     const asked = captureAskAiRequests();
     const field = await openBox();
-    await typeInBox(field, 'half a thought');
+    await keyboardUser.keyboard('half a thought');
 
-    fireEvent.pointerDown(field);
+    await keyboardUser.click(field);
     expect(screen.getByTestId('ask-ai-box')).toBeTruthy();
-    fireEvent.pointerDown(document.body);
-    asked.stop();
-
-    expect(asked.requests).toEqual([]);
+    await pressAway();
     expect(screen.queryByTestId('ask-ai-box')).toBeNull();
+    expect(asked.requests).toEqual([]);
     expect(editor.state.selection.empty).toBe(false);
+
+    editor.commands.setTextSelection({ from: 1, to: 8 });
+    expect((await openBox()).textContent).toBe('');
+    await keyboardUser.keyboard('about this one{Enter}');
+    expect(asked.requests).toHaveLength(1);
+    editor.commands.setTextSelection({ from, to });
+    expect((await openBox()).textContent).toBe('half a thought');
+
+    await keyboardUser.keyboard('{Enter}');
+    asked.stop();
+    expect(asked.requests).toHaveLength(2);
+    expect((await openBox()).textContent).toBe('');
+  });
+
+  test('showing another document closes the box, and the question is there on the way back, even in a new editor, but not in another brain', async () => {
+    const editor = editorWithSelection();
+    const { rerender, unmount } = renderAskAi(editor);
+    await openBox();
+    await keyboardUser.keyboard('half a thought');
+
+    rerender(askAi(editor, false));
+    expect(screen.queryByTestId('ask-ai-box')).toBeNull();
+    rerender(askAi(editor));
+    expect((await openBox()).textContent).toBe('half a thought');
+
+    unmount();
+    const otherPage = renderWithI18n(askAi(editorWithSelection(), true, 'guides/other'));
+    expect((await openBox()).textContent).toBe('');
+    otherPage.unmount();
+    renderAskAi(editorWithSelection());
+    expect((await openBox()).textContent).toBe('half a thought');
+
+    await keyboardUser.keyboard('{Escape}');
+    act(() => switchBrainScope({ brainPath: '/another-brain' }));
+    expect((await openBox()).textContent).toBe('');
+  });
+
+  test('a question sent after the passage was restyled under it does not come back', async () => {
+    const editor = editorWithSelection();
+    renderAskAi(editor);
+    const asked = captureAskAiRequests();
+    await openBox();
+    await keyboardUser.keyboard('why this step');
+
+    act(() => void editor.commands.setBold());
+    await openBox();
+    await keyboardUser.keyboard('{Enter}');
+    asked.stop();
+    expect(asked.requests).toHaveLength(1);
+
+    act(() => void editor.commands.unsetBold());
+    expect((await openBox()).textContent).toBe('');
   });
 
   test('Enter that picks a character in an input method stays in the box', async () => {
@@ -662,11 +724,11 @@ describe('sending now or adding to the draft from the Ask AI box', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'More send options' }));
     const menu = await screen.findByRole('menu', { name: 'Send options' });
-    fireEvent.pointerDown(menu);
+    await keyboardUser.click(menu, { position: { x: 24, y: 2 } });
     expect(screen.getByTestId('ask-ai-box')).toBeTruthy();
     expect(paintsOnTop(menu)).toBe(true);
 
-    fireEvent.pointerDown(document.body);
+    await pressAway();
     asked.stop();
 
     expect(asked.requests).toEqual([]);
