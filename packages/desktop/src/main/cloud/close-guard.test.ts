@@ -268,11 +268,14 @@ class FakeElectron {
 
 class SilentPage extends EventEmitter {
   processId = 1;
+  questions = 0;
+  nextPage: { readonly holds: boolean } | null = null;
   readonly asked = Promise.withResolvers<void>();
   readonly mainFrame = {
     executeJavaScript: () => {
+      this.questions += 1;
       this.asked.resolve();
-      return new Promise(() => {});
+      return this.nextPage === null ? new Promise(() => {}) : Promise.resolve(this.nextPage.holds);
     },
   };
 
@@ -1395,6 +1398,53 @@ describe('a Quit chosen in the menu bar or tray, which asks the windows before a
       await expect(answer).resolves.toBe('agreed');
     },
   );
+
+  describe.each([
+    {
+      arrival: 'a page that loads',
+      load: (window: FakeWindow) => window.reload(),
+      event: 'did-navigate',
+      details: [],
+    },
+    {
+      arrival: 'an error page',
+      load: (window: FakeWindow) => window.reloadFails(),
+      event: 'did-fail-provisional-load',
+      details: [{}, -2, 'ERR_FAILED', 'ok-app://localhost/', true],
+    },
+  ])('when $arrival replaces the page before it answers', ({ load, event, details }) => {
+    test.each([
+      { holds: true, asksPerson: [{ window: 100, trigger: 'quit' }] },
+      { holds: false, asksPerson: [] },
+    ])(
+      'the Quit goes by the page that stays, with unfinished work: $holds',
+      async ({ holds, asksPerson }) => {
+        const page = new SilentPage();
+        const { electron, guard, signals } = rig({ holdsUnload: () => pageHoldsUnload(page) });
+        const window = electron.open(false);
+        const replacePage = () => {
+          load(window);
+          electron.run();
+          page.emit(event, ...details);
+        };
+
+        const answer = guard.askForQuit();
+        await vi.waitFor(() => expect(page.questions).toBe(1));
+        replacePage();
+        await vi.waitFor(() => expect(page.questions).toBe(2));
+        page.nextPage = { holds };
+        replacePage();
+        await vi.waitFor(() => expect(page.questions).toBe(3));
+        if (holds) {
+          await vi.waitFor(() => expect(signals).toHaveLength(1));
+          guard.decide(window.id, 'leave');
+        }
+
+        await expect(answer).resolves.toBe('agreed');
+        expect(signals).toEqual(asksPerson);
+      },
+    );
+  });
 
   test('a second Quit chosen while the windows are asked waits for the same answer and asks no window twice', async () => {
     const { electron, guard, signals } = rig();

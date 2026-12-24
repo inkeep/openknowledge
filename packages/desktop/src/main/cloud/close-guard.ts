@@ -9,6 +9,14 @@ import type { QuitWindowsAnswer } from '@inkeep/openknowledge-core/server';
 import type { QuitCancelSource } from '../shutdown-latches.ts';
 import type { WindowReload } from '../window-reload.ts';
 
+type ProvisionalLoadFailed = (
+  event: unknown,
+  errorCode: number,
+  errorDescription: string,
+  validatedURL: string,
+  isMainFrame: boolean,
+) => void;
+
 export interface CloseGuardWindow {
   readonly webContents: {
     readonly id: number;
@@ -32,16 +40,7 @@ export interface CloseGuardWindow {
     on(event: 'did-frame-navigate', listener: () => void): unknown;
     on(event: 'did-navigate-in-page', listener: () => void): unknown;
     on(event: 'did-navigate', listener: () => void): unknown;
-    on(
-      event: 'did-fail-provisional-load',
-      listener: (
-        event: unknown,
-        errorCode: number,
-        errorDescription: string,
-        validatedURL: string,
-        isMainFrame: boolean,
-      ) => void,
-    ): unknown;
+    on(event: 'did-fail-provisional-load', listener: ProvisionalLoadFailed): unknown;
     on(event: 'render-process-gone', listener: () => void): unknown;
   };
   on(event: 'close', listener: () => void): unknown;
@@ -92,28 +91,53 @@ const ERR_ABORTED = -3;
 
 const UNLOAD_HELD_PROBE = "!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))";
 
+const PAGE_REPLACED = Symbol('page replaced');
+
 export async function pageHoldsUnload(contents: {
   readonly mainFrame: { executeJavaScript(code: string): Promise<unknown> };
   isDestroyed(): boolean;
   getOSProcessId(): number;
-  once(event: 'render-process-gone', listener: () => void): unknown;
-  once(event: 'destroyed', listener: () => void): unknown;
+  on(event: 'render-process-gone', listener: () => void): unknown;
+  on(event: 'destroyed', listener: () => void): unknown;
+  on(event: 'did-navigate', listener: () => void): unknown;
+  on(event: 'did-fail-provisional-load', listener: ProvisionalLoadFailed): unknown;
   off(event: 'render-process-gone', listener: () => void): unknown;
   off(event: 'destroyed', listener: () => void): unknown;
+  off(event: 'did-navigate', listener: () => void): unknown;
+  off(event: 'did-fail-provisional-load', listener: ProvisionalLoadFailed): unknown;
 }): Promise<boolean> {
   if (contents.isDestroyed() || contents.getOSProcessId() === 0) return false;
   const gone = Promise.withResolvers<boolean>();
+  let replaced = Promise.withResolvers<typeof PAGE_REPLACED>();
   const pageGone = () => gone.resolve(false);
-  contents.once('render-process-gone', pageGone);
-  contents.once('destroyed', pageGone);
+  const pageReplaced = () => replaced.resolve(PAGE_REPLACED);
+  const errorPageShown: ProvisionalLoadFailed = (
+    _event,
+    _code,
+    _description,
+    _url,
+    isMainFrame,
+  ) => {
+    if (isMainFrame) pageReplaced();
+  };
+  contents.on('render-process-gone', pageGone);
+  contents.on('destroyed', pageGone);
+  contents.on('did-navigate', pageReplaced);
+  contents.on('did-fail-provisional-load', errorPageShown);
   try {
-    const held = contents.mainFrame.executeJavaScript(UNLOAD_HELD_PROBE);
-    return (await Promise.race([held, gone.promise])) === true;
+    while (true) {
+      replaced = Promise.withResolvers();
+      const held = contents.mainFrame.executeJavaScript(UNLOAD_HELD_PROBE);
+      const answer = await Promise.race([held, gone.promise, replaced.promise]);
+      if (answer !== PAGE_REPLACED) return answer === true;
+    }
   } catch {
     return false;
   } finally {
     contents.off('render-process-gone', pageGone);
     contents.off('destroyed', pageGone);
+    contents.off('did-navigate', pageReplaced);
+    contents.off('did-fail-provisional-load', errorPageShown);
   }
 }
 
