@@ -390,19 +390,54 @@ describe('an agent installed by a server that npm started', () => {
 });
 
 describe('the release a chat starts on', () => {
-  test('a catalog release the release-date policy holds back reports the older release the chat starts on', async () => {
+  test.each([
+    { policy: 'a release-date policy', exemption: '' },
+    {
+      policy: 'a policy that exempts the agent',
+      exemption: `min-release-age-exclude[]=${ACP_FIXTURE_PACKAGE}\n`,
+    },
+  ])(
+    'is the older one npx can install under $policy',
+    async ({ exemption }) => {
+      await withLocalAcquisitionRegistry(async (home) => {
+        writeFileSync(join(home, '.npmrc'), `before=2018-02-15\n${exemption}`);
+        const startedOn: string[] = [];
+        const launch = await resolveRegistryLaunch(
+          registryPackage(`${ACP_FIXTURE_PACKAGE}@1.1.0`),
+          null,
+          log,
+          join(home, 'agent-launch-cache'),
+          async (prepared) => prepared,
+          { install: true, onLaunchingInstalledVersion: (version) => startedOn.push(version) },
+        );
+        expect(launch?.args).toContain(`${ACP_FIXTURE_PACKAGE}@1.0.0`);
+        expect(startedOn).toEqual(['1.0.0']);
+      });
+    },
+    90_000,
+  );
+
+  test('is never above the catalog release, even when a newer one is installed', async () => {
     await withLocalAcquisitionRegistry(async (home) => {
-      writeFileSync(join(home, '.npmrc'), 'before=2018-02-15\n');
-      const startedOn: string[] = [];
-      await resolveRegistryLaunch(
-        registryPackage(`${ACP_FIXTURE_PACKAGE}@1.1.0`),
-        null,
-        log,
-        join(home, 'agent-launch-cache'),
-        async (prepared) => prepared,
-        { install: true, onLaunchingInstalledVersion: (version) => startedOn.push(version) },
+      const start = (version: string) =>
+        resolveRegistryLaunch(
+          registryPackage(`${ACP_FIXTURE_PACKAGE}@${version}`),
+          null,
+          log,
+          join(home, 'agent-launch-cache'),
+          async (prepared) => prepared,
+          { install: true },
+        );
+      await start('2.0.0');
+
+      writeFileSync(
+        join(home, '.npmrc'),
+        `before=2018-02-15\nmin-release-age-exclude[]=${ACP_FIXTURE_PACKAGE}\n`,
       );
-      expect(startedOn).toEqual(['1.0.0']);
+      resetAcquisitionCache();
+      const launch = await start('1.1.0');
+
+      expect(launch?.args).toContain(`${ACP_FIXTURE_PACKAGE}@1.0.0`);
     });
   }, 90_000);
 });
@@ -930,7 +965,7 @@ describe.skipIf(process.platform === 'win32')('an agent update that bundles the 
       await open('1.1.0');
       await agentUpdatesSettled();
       expect(info.mock.calls.map(([, message]) => message)).toContain(
-        '[acp-launch] agent update held back by the release-date policy; chats start on the newest allowed release',
+        '[acp-launch] agent update held back by the release-date policy; chats keep starting on an older release',
       );
       expect(runsOf(runLog)).toHaveLength(1);
 

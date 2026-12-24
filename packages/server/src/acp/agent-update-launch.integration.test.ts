@@ -613,6 +613,8 @@ describe('the open timeline', () => {
   );
 });
 
+const AGENT_EXEMPTION = `min-release-age-exclude[]=${ACP_FIXTURE_PACKAGE}\n`;
+
 describe('the first chat after a new agent version', () => {
   test(
     'starts on the installed version while the new one installs, and the next chat uses it',
@@ -641,16 +643,19 @@ describe('the first chat after a new agent version', () => {
     TEST_TIMEOUT_MS,
   );
 
-  test(
-    'under a release-date policy, later chats settle on the newest allowed release',
-    async () => {
+  test.each([
+    { policy: 'a release-date policy', exemption: '' },
+    { policy: 'a policy that exempts the agent', exemption: AGENT_EXEMPTION },
+  ])(
+    'under $policy, later chats settle on the newest release npx can install',
+    async ({ exemption }) => {
       await withLocalAcquisitionRegistry(async (home) => {
         const info = vi.spyOn(log, 'info');
         onTestFinished(() => info.mockRestore());
         const chats = chatHarness(home);
         await chats.openReady();
 
-        writeFileSync(join(home, '.npmrc'), 'before=2018-04-01T00:00:00Z\n');
+        writeFileSync(join(home, '.npmrc'), `before=2018-04-01T00:00:00Z\n${exemption}`);
         resetAcquisitionCache();
         chats.pin('2.0.0');
         await chats.openReady();
@@ -669,6 +674,78 @@ describe('the first chat after a new agent version', () => {
             ([, message]) => message === '[acp-launch] updating agent in the background',
           ),
         ).toHaveLength(1);
+      });
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    'an exempted agent stays on its installed release when npx can only install an older one',
+    async () => {
+      await withLocalAcquisitionRegistry(async (home) => {
+        const info = vi.spyOn(log, 'info');
+        onTestFinished(() => info.mockRestore());
+        const warn = vi.spyOn(log, 'warn');
+        onTestFinished(() => warn.mockRestore());
+        const chats = chatHarness(home);
+        chats.pin('1.1.0');
+        await chats.openReady();
+
+        writeFileSync(join(home, '.npmrc'), `before=2018-02-15T00:00:00Z\n${AGENT_EXEMPTION}`);
+        resetAcquisitionCache();
+        chats.pin('2.0.0');
+        await chats.openReady();
+        await updatesSettled();
+        expect(info.mock.calls.map(([, message]) => message)).toEqual(
+          expect.arrayContaining([
+            '[acp-launch] npx refused the agent release npm pack accepted; choosing again without npm exemptions',
+            '[acp-launch] agent update held back by the release-date policy; chats keep starting on an older release',
+          ]),
+        );
+
+        const npxCwd = join(openKnowledgeUserHomeDir(), 'acp-npx-cwd');
+        rmSync(npxCwd, { recursive: true });
+        writeFileSync(npxCwd, '');
+        resetAcquisitionCache();
+        const failed = await chats.open();
+        await expect
+          .poll(() => chats.manager.getInfo(failed.threadId)?.status, READY_WAIT)
+          .toBe('error');
+        await updatesSettled();
+        expect(warn.mock.calls.map(([, message]) => message)).toContain(
+          '[acp-launch] could not find the npm cache; starting the agent through npx',
+        );
+        rmSync(npxCwd);
+        await chats.manager.retryThread(failed.threadId);
+        expect(chats.versionOf(failed.threadId)).toBe('1.1.0');
+        await chats.openReady();
+
+        expect(chats.starts()).toEqual(['1.1.0', '1.1.0', '1.1.0', '1.1.0']);
+      });
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    'an exempted agent whose installed copy is gone moves to the older release npx can install',
+    async () => {
+      await withLocalAcquisitionRegistry(async (home) => {
+        const chats = chatHarness(home);
+        chats.pin('1.1.0');
+        await chats.openReady();
+
+        writeFileSync(join(home, '.npmrc'), `before=2018-02-15T00:00:00Z\n${AGENT_EXEMPTION}`);
+        rmSync(join(home, 'npm-cache', '_npx'), { recursive: true });
+        resetAcquisitionCache();
+        chats.pin('2.0.0');
+        const withoutCopy = await chats.open();
+        await expect
+          .poll(() => chats.manager.getInfo(withoutCopy.threadId)?.status, READY_WAIT)
+          .toMatch(/^(?:ready|error)$/);
+        await updatesSettled();
+        await chats.openReady();
+
+        expect(chats.starts().at(-1)).toBe('1.0.0');
       });
     },
     TEST_TIMEOUT_MS,

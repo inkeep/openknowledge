@@ -198,6 +198,8 @@ type PrepareRegistryLaunch = (launch: ResolvedLaunch) => Promise<ResolvedLaunch 
 
 type ProbedNpmOutcome = 'exact' | 'release-age-bounded';
 
+type ReleaseAgeExemptions = 'honored' | 'ignored';
+
 type NpmPackageResolution = {
   outcome: 'forwarded' | ProbedNpmOutcome;
   acquired: string;
@@ -360,6 +362,19 @@ export async function resolveRegistryLaunch(
         },
       };
     };
+    const newerInstalledCopy = async (allowed: string): Promise<string | null> => {
+      const installed = (await readNpxLastInstalled(lastInstalledRecord))[packageKey];
+      if (
+        installed === undefined ||
+        stableVersionAtMost(installed, allowed) ||
+        !stableVersionAtMost(installed, version)
+      )
+        return null;
+      const start = await directNpxStartFor(launch, name, installed, agentArgs, log, {
+        reacquire: acquisition?.reacquire === true,
+      });
+      return start === null ? null : installed;
+    };
     if (acquisition?.install === true && acquisition.reacquire !== true) {
       const exactInstallRecorded = (keys: Set<string>) =>
         keys.has(installedKey) || earlierInstalledKeys.some((key) => keys.has(key));
@@ -427,8 +442,14 @@ export async function resolveRegistryLaunch(
             agent,
             updateKey,
             async () => {
-              const acquired = await acquireNpmPackage(launch, name, version, log);
-              await ensureNpmPackageInstalled(launch, acquired, log, {});
+              const acquired = await installAllowedNpmRelease(
+                launch,
+                name,
+                version,
+                log,
+                {},
+                newerInstalledCopy,
+              );
               if ((await incompleteRuntime(acquired)) !== null) return 'needs-foreground';
               if (acquired !== `${name}@${installedVersion}`)
                 await warmBundledClaudeCli(launch, name, acquired, log);
@@ -454,23 +475,26 @@ export async function resolveRegistryLaunch(
       installs.learn(agent, { state: 'missing' });
       return null;
     }
-    const acquired = await acquireNpmPackage(launch, name, version, log, reporting);
-    if (acquired !== exact)
-      acquisition?.onLaunchingInstalledVersion?.(acquired.slice(name.length + 1));
-    if (acquisition?.install === true) {
-      const installWaitStartedAt = performance.now();
-      await ensureNpmPackageInstalled(launch, acquired, log, reporting);
-      acquisition.onInstallWaited?.(performance.now() - installWaitStartedAt);
-      const native = await incompleteRuntime(acquired);
-      if (native === null) {
-        void warmBundledClaudeCli(launch, name, acquired, log);
-        await rememberInstalled(acquired);
-        clearFinishedAgentUpdate(updateKey);
-        if (acquired === exact) installs.learn(agent, { state: 'current' });
-      }
-      return prepareInstalled(acquired, native, 'foreground');
+    if (acquisition?.install !== true) {
+      const selected = await acquireNpmPackage(launch, name, version, log, reporting);
+      return { ...launch, args: ['-y', selected, ...agentArgs] };
     }
-    return { ...launch, args: ['-y', acquired, ...(dist.npx.args ?? [])] };
+    const acquired = await installAllowedNpmRelease(
+      launch,
+      name,
+      version,
+      log,
+      reporting,
+      newerInstalledCopy,
+    );
+    const native = await incompleteRuntime(acquired);
+    if (native === null) {
+      void warmBundledClaudeCli(launch, name, acquired, log);
+      await rememberInstalled(acquired);
+      clearFinishedAgentUpdate(updateKey);
+      if (acquired === exact) installs.learn(agent, { state: 'current' });
+    }
+    return prepareInstalled(acquired, native, 'foreground');
   }
   if (dist.uvx !== undefined) {
     if (acquisition?.installedOnly === true) return null;
@@ -854,16 +878,26 @@ async function npmCommand(launch: ResolvedLaunch): Promise<string | null> {
   return (await isExecutableFile(npm)) ? npm : null;
 }
 
+const NPM_WITHOUT_RELEASE_AGE_EXEMPTIONS = '--min-release-age-exclude=';
+
 async function probeNpmPackage(
   launch: ResolvedLaunch,
   descriptor: string,
   cmd: string,
+  exemptions: ReleaseAgeExemptions,
 ): Promise<{ code: number | null; stdout: string; detail: string }> {
   const child = spawnAcpAgent({
     ...launch,
     kind: 'npx',
     cmd,
-    args: ['pack', descriptor, '--dry-run', '--ignore-scripts', '--json'],
+    args: [
+      'pack',
+      descriptor,
+      '--dry-run',
+      '--ignore-scripts',
+      '--json',
+      ...(exemptions === 'ignored' ? [NPM_WITHOUT_RELEASE_AGE_EXEMPTIONS] : []),
+    ],
   });
   let stdout = '';
   let stderr = '';
@@ -1151,8 +1185,64 @@ async function writeNpxRecord(record: string, content: unknown, log: PinoLogger)
   }
 }
 
-function acquisitionKey(launch: ResolvedLaunch, name: string, ceiling: string): string {
-  return JSON.stringify([launch.cmd, sortedLaunchEnv(launch), name, ceiling]);
+function acquisitionKey(
+  launch: ResolvedLaunch,
+  name: string,
+  ceiling: string,
+  exemptions: ReleaseAgeExemptions,
+): string {
+  return JSON.stringify([launch.cmd, sortedLaunchEnv(launch), name, ceiling, exemptions]);
+}
+
+/* UPSTREAM(npm/cli#9765): npm pack honors min-release-age-exclude and npx does not, so npx can
+   refuse the release npm pack accepted. */
+async function installAllowedNpmRelease(
+  launch: ResolvedLaunch,
+  name: string,
+  ceiling: string,
+  log: PinoLogger,
+  acquisition: RegistryAcquisitionOptions,
+  newerInstalledCopy: (allowed: string) => Promise<string | null>,
+): Promise<string> {
+  const startingOn = (version: string): string => {
+    if (version !== ceiling) acquisition.onLaunchingInstalledVersion?.(version);
+    return `${name}@${version}`;
+  };
+  const install = async (version: string): Promise<string> => {
+    const spec = startingOn(version);
+    const startedAt = performance.now();
+    try {
+      await ensureNpmPackageInstalled(launch, spec, log, acquisition);
+    } finally {
+      acquisition.onInstallWaited?.(performance.now() - startedAt);
+    }
+    return spec;
+  };
+  const select = async (exemptions: ReleaseAgeExemptions): Promise<string> => {
+    const selected = await acquireNpmPackage(launch, name, ceiling, log, acquisition, exemptions);
+    return selected.slice(name.length + 1);
+  };
+  const accepted = await select('honored');
+  try {
+    return await install(accepted);
+  } catch (err) {
+    if (!isAgentInstallFailure(err) || err.installReason !== 'release-too-new') throw err;
+    log.info(
+      { err, package: `${name}@${accepted}` },
+      '[acp-launch] npx refused the agent release npm pack accepted; choosing again without npm exemptions',
+    );
+    const allowed = await select('ignored');
+    const installed = await newerInstalledCopy(allowed);
+    if (installed !== null) {
+      log.info(
+        { package: `${name}@${installed}`, allowed },
+        '[acp-launch] keeping the installed agent release; it is newer than the one npx can install',
+      );
+      return startingOn(installed);
+    }
+    if (allowed === accepted) throw err;
+    return install(allowed);
+  }
 }
 
 function ensureNpmPackageInstalled(
@@ -2303,8 +2393,9 @@ function acquireNpmPackage(
   ceiling: string,
   log: PinoLogger,
   acquisition?: RegistryAcquisitionOptions,
+  exemptions: ReleaseAgeExemptions = 'honored',
 ): Promise<string> {
-  const key = acquisitionKey(launch, name, ceiling);
+  const key = acquisitionKey(launch, name, ceiling, exemptions);
   const cached = acquiredNpmPackages.get(key);
   const held = heldNpmPackage(cached);
   if (acquisition?.reacquire !== true && held !== null && heldPackageStillCurrent(held)) {
@@ -2319,7 +2410,13 @@ function acquireNpmPackage(
   }
   const joined = openNpmProbe(cached);
   if (joined !== null) acquisition?.onAcquiring?.();
-  const probe = joined ?? beginNpmAcquisition(key, held, launch, name, ceiling, log, acquisition);
+  const probe =
+    joined ??
+    trackNpmAcquisition(
+      key,
+      held,
+      acquireNpmPackageUncached(launch, name, ceiling, log, acquisition, exemptions),
+    );
   const source: 'probe' | 'joined' = joined === null ? 'probe' : 'joined';
   const waitStartedAt = performance.now();
   return probe.then((resolved) => {
@@ -2332,16 +2429,11 @@ function acquireNpmPackage(
   });
 }
 
-function beginNpmAcquisition(
+function trackNpmAcquisition(
   key: string,
   held: HeldNpmPackage | null,
-  launch: ResolvedLaunch,
-  name: string,
-  ceiling: string,
-  log: PinoLogger,
-  acquisition?: RegistryAcquisitionOptions,
+  probe: Promise<NpmPackageResolution>,
 ): Promise<NpmPackageResolution> {
-  const probe = acquireNpmPackageUncached(launch, name, ceiling, log, acquisition);
   const entry: AcquiredNpmPackage =
     held === null ? { state: 'probing', probe } : { ...held, state: 'revalidating', probe };
   acquiredNpmPackages.set(key, entry);
@@ -2369,7 +2461,8 @@ async function acquireNpmPackageUncached(
   name: string,
   ceiling: string,
   log: PinoLogger,
-  acquisition?: RegistryAcquisitionOptions,
+  acquisition: RegistryAcquisitionOptions | undefined,
+  exemptions: ReleaseAgeExemptions,
 ): Promise<NpmPackageResolution> {
   let descriptor = `${name}@${ceiling}`;
   const npm = await npmCommand(launch);
@@ -2382,12 +2475,12 @@ async function acquireNpmPackageUncached(
   }
   acquisition?.onAcquiring?.();
   const probeStartedAt = Date.now();
-  let result = await probeNpmPackage(launch, descriptor, npm);
+  let result = await probeNpmPackage(launch, descriptor, npm, exemptions);
   let bounded = false;
   if (result.code !== 0 && datedNpmRefusal(result.detail)) {
     bounded = true;
     descriptor = `${name}@0.0.0 - ${ceiling}`;
-    result = await probeNpmPackage(launch, descriptor, npm);
+    result = await probeNpmPackage(launch, descriptor, npm, exemptions);
   }
   if (result.code !== 0) {
     const policy = bounded && /\b(?:ETARGET|ENOVERSIONS)\b/.test(result.detail);

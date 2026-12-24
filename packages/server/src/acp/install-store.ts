@@ -113,7 +113,7 @@ export class AgentInstallStore {
             waitFor(ACQUISITION_FRESHNESS_MS);
             log.info(
               logContext,
-              '[acp-launch] agent update held back by the release-date policy; chats start on the newest allowed release',
+              '[acp-launch] agent update held back by the release-date policy; chats keep starting on an older release',
             );
             return false;
           default: {
