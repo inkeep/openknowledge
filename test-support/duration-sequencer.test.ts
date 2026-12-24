@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { BaseSequencer, createVitest, type TestSpecification } from 'vitest/node';
 import { durationSequence } from './duration-sequencer';
 import { UNIT_TEST_DURATIONS_SCHEMA } from './unit-test-durations.mjs';
@@ -10,6 +10,7 @@ import { UNIT_TEST_DURATIONS_SCHEMA } from './unit-test-durations.mjs';
 const roots: string[] = [];
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (roots.length > 0) rmSync(roots.pop() as string, { recursive: true, force: true });
 });
 
@@ -44,13 +45,22 @@ function fixturePackage(): string {
 const pathOf = (root: string, spec: TestSpecification) =>
   relative(realpathSync(root), realpathSync(spec.moduleId)).split(sep).join('/');
 
-function packageVitest(root: string, shard?: string) {
+function packageVitest(root: string, shard?: string, projects?: Record<string, string[]>) {
   return createVitest({
     root,
     config: false,
     watch: false,
     include: ['src/**/*.test.ts'],
     ...(shard === undefined ? {} : { shard }),
+    ...(projects === undefined
+      ? {}
+      : {
+          projects: Object.entries(projects).map(([name, include]) => ({
+            extends: false,
+            root,
+            test: { name, include },
+          })),
+        }),
     sequence: durationSequence(pathToFileURL(`${root}${sep}`)),
   });
 }
@@ -96,31 +106,87 @@ describe("a package's --shard slices follow its recorded test durations", () => 
     ]);
   });
 
-  test('a run without a shard keeps the order Vitest gives it', async () => {
+  const longestRecordedFirst = [
+    'src/huge.test.ts',
+    'src/large.test.ts',
+    'src/medium-a.test.ts',
+    'src/medium-b.test.ts',
+    UNRECORDED,
+    'src/small-a.test.ts',
+    'src/small-b.test.ts',
+    'src/small-c.test.ts',
+    'src/small-d.test.ts',
+  ];
+
+  async function unshardedOrder() {
     const root = fixturePackage();
     const vitest = await packageVitest(root);
     try {
-      const specs = await vitest.getRelevantTestSpecifications();
+      const specs = (await vitest.getRelevantTestSpecifications()).toSorted((a, b) =>
+        a.moduleId.localeCompare(b.moduleId),
+      );
       const vitestOrder = (await new BaseSequencer(vitest).sort(specs)).map((spec) =>
         pathOf(root, spec),
       );
-      const longestRecordedFirst = [
-        'src/huge.test.ts',
-        'src/large.test.ts',
-        'src/medium-a.test.ts',
-        'src/medium-b.test.ts',
-        UNRECORDED,
-        'src/small-a.test.ts',
-        'src/small-b.test.ts',
-        'src/small-c.test.ts',
-        'src/small-d.test.ts',
-      ];
       expect(vitestOrder).not.toEqual(longestRecordedFirst);
       const sequencer = new vitest.config.sequence.sequencer(vitest);
-      expect((await sequencer.sort(specs)).map((spec) => pathOf(root, spec))).toEqual(vitestOrder);
+      const ordered = (await sequencer.sort(specs)).map((spec) => pathOf(root, spec));
+      return { ordered, vitestOrder };
     } finally {
       await vitest.close();
     }
+  }
+
+  test('a local run without a shard keeps the order Vitest gives it', async () => {
+    vi.stubEnv('CI', undefined);
+    const { ordered, vitestOrder } = await unshardedOrder();
+    expect(ordered).toEqual(vitestOrder);
+  });
+
+  test('a CI run without a shard starts the longest recorded files first', async () => {
+    vi.stubEnv('CI', 'true');
+    const { ordered } = await unshardedOrder();
+    expect(ordered).toEqual(longestRecordedFirst);
+  });
+
+  async function ciOrder({
+    filters,
+    projects,
+  }: {
+    filters?: string[];
+    projects?: Record<string, string[]>;
+  }) {
+    vi.stubEnv('CI', 'true');
+    const root = fixturePackage();
+    const vitest = await packageVitest(root, undefined, projects);
+    try {
+      const specs = (await vitest.getRelevantTestSpecifications(filters)).toSorted((a, b) =>
+        b.moduleId.localeCompare(a.moduleId),
+      );
+      const ordered = await new vitest.config.sequence.sequencer(vitest).sort(specs);
+      return ordered.map((spec) => [spec.project.name, pathOf(root, spec)]);
+    } finally {
+      await vitest.close();
+    }
+  }
+
+  test('a CI run of one file still runs that file', async () => {
+    expect(await ciOrder({ filters: ['src/small-d.test.ts'] })).toEqual([
+      ['', 'src/small-d.test.ts'],
+    ]);
+  });
+
+  test('a CI run keeps each project together, longest first, even when a later project has the longest file', async () => {
+    const projects = {
+      earlier: ['src/large.test.ts', 'src/small-a.test.ts'],
+      later: ['src/huge.test.ts', 'src/medium-a.test.ts'],
+    };
+    expect(await ciOrder({ projects })).toEqual([
+      ['earlier', 'src/large.test.ts'],
+      ['earlier', 'src/small-a.test.ts'],
+      ['later', 'src/huge.test.ts'],
+      ['later', 'src/medium-a.test.ts'],
+    ]);
   });
 
   test('the record is read when a slice is cut, not when the config loads', async () => {

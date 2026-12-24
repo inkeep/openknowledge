@@ -49,7 +49,8 @@ export function durationSequence(
 
     override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
       const ordered = await super.sort(files);
-      if (!sortByDuration || this.ctx.config.shard === undefined) return ordered;
+      if (!sortByDuration || (this.ctx.config.shard === undefined && process.env.CI !== 'true'))
+        return ordered;
       const { costOf } = loaded();
       const projects = [...new Set(ordered.map((spec) => spec.project))];
       return ordered.toSorted(
