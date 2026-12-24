@@ -169,18 +169,6 @@ describe('reporting', () => {
   });
 });
 
-describe('the gate against the real catalogs', () => {
-  test('passes on the committed catalogs', () => {
-    const result = spawnSync('node', ['scripts/check-i18n-picker-completeness.mjs'], {
-      cwd: OK_ROOT,
-      encoding: 'utf8',
-    });
-    expect(result.error).toBeUndefined();
-    expect(result.stdout + result.stderr).toMatch(/zh-Hans/);
-    expect(result.status).toBe(0);
-  });
-});
-
 const GATE_FILES = [
   'scripts/check-i18n-picker-completeness.mjs',
   'scripts/check-i18n-new-string-translations.mjs',

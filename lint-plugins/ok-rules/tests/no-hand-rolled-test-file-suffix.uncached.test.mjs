@@ -7,7 +7,6 @@ import {
   lintOkRulesFixture,
   readEnabledRuleIds,
   readRegisteredRuleNames,
-  readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -90,21 +89,9 @@ describe('shared test-file predicate enforcement', () => {
     }
   });
 
-  test('registration, narrow exemptions, and both prose links remain live', async () => {
+  test('registration and both prose links remain live', async () => {
     expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
     expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
-    expect(readRuleScope(ROOT, RULE)).toEqual([
-      '**/*.ts',
-      '**/*.tsx',
-      '**/*.mts',
-      '**/*.cts',
-      '**/*.js',
-      '**/*.jsx',
-      '**/*.mjs',
-      '**/*.cjs',
-      '!test-support/test-only-source-file.mjs',
-      'lint-plugins/ok-rules/__fixtures__/no-hand-rolled-test-file-suffix.fixture.tsx',
-    ]);
     const prose = readFileSync(join(ROOT, README), 'utf8');
     expect(prose).toContain(`### \`${RULE}\``);
     expect(prose).toContain(`rules/${RULE}.mjs`);

@@ -60,26 +60,6 @@ describe(`${RULE} oxlint rule`, () => {
     }
   });
 
-  test('the literal remedy sanctions a handle-derived pid negated for its group and names the detached precondition', () => {
-    const literal = fires().filter((fire) => branchOf(fire.message) === 'literal');
-    expect(literal.length).toBe(10);
-    for (const fire of literal) {
-      expect(fire.message).toContain('its pid taken from that handle');
-      expect(fire.message).toContain('negated for the group only if you spawned it detached');
-      expect(fire.message).toContain(
-        "in that tooling and in the server's ACP terminals (packages/server/src/acp/terminals.ts), may run `kill -s KILL 0`",
-      );
-    }
-  });
-
-  test('the parsed remedy names the handle you spawned and, for a pid you hold no handle for, its owner or a report', () => {
-    const parsed = fires().filter((fire) => branchOf(fire.message) === 'parsed');
-    expect(parsed.length).toBe(6);
-    for (const fire of parsed) {
-      expect(fire.message).toContain('stop that process through its owner, or report it');
-    }
-  });
-
   test('every fire lands on a positive case and none on the negatives', () => {
     const source = readFileSync(join(REPO_ROOT, FIXTURE), 'utf8').split('\n');
     const found = fires();

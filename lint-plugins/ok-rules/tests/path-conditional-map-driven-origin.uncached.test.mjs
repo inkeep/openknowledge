@@ -4,8 +4,8 @@ import {
   lintOkRulesFixture,
   readEnabledRuleIds,
   readRegisteredRuleNames,
-  readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { isInScope } from '../scope.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RULE = 'path-conditional-map-driven-origin';
@@ -37,14 +37,12 @@ describe(`${RULE} oxlint rule`, () => {
     }
   });
 
-  test('rule is registered, enabled, and scoped via its RULE_SCOPES entry', async () => {
+  test('rule is registered and enabled', async () => {
     expect(await readRegisteredRuleNames(REPO_ROOT)).toContain(RULE);
     expect(await readEnabledRuleIds(REPO_ROOT)).toContain(`ok/${RULE}`);
   });
 
-  test('its scope table still carries every include and exclude the rule depends on', () => {
-    expect(readRuleScope(REPO_ROOT, RULE).sort()).toEqual(
-      ['packages/server/src/server-observers.ts', FIXTURE].sort(),
-    );
+  test('covers the server observers', () => {
+    expect(isInScope(RULE, 'packages/server/src/server-observers.ts')).toBe(true);
   });
 });

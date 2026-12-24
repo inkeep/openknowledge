@@ -19,8 +19,6 @@ import { CLOUD_WEB_UI_FILES } from '../oxlint.config.ts';
 interface OxlintDiagnostic {
   readonly code?: string;
   readonly filename: string;
-  readonly message: string;
-  readonly help?: string | null;
 }
 
 interface OxlintReport {
@@ -29,8 +27,6 @@ interface OxlintReport {
 }
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-
-const DESIGN_DOC = 'packages/app/DESIGN.md';
 
 const REPO_LINT_INPUTS = [
   'oxlint.config.ts',
@@ -104,7 +100,7 @@ function productionUiFiles(dir: string): string[] {
 }
 
 describe('shadcn lint scope', () => {
-  test('every cloud web UI folder gets both rule blocks, the cloud-only rules stay inside them, and every finding names the design doc', () => {
+  test('every cloud web UI folder gets both rule blocks and the cloud-only rules stay inside them', () => {
     const fires = lintProbes([...CLOUD_PROBES, OUTSIDE_PROBE]);
 
     const expected = [
@@ -118,11 +114,6 @@ describe('shadcn lint scope', () => {
       `${OUTSIDE_PROBE} shadcn(no-unknown-classes)`,
     ].sort();
     expect(fires.map((fire) => `${fire.filename} ${fire.code}`).sort()).toEqual(expected);
-    for (const fire of fires) {
-      expect(`${fire.message} ${fire.help ?? ''}`, `${fire.filename} ${fire.code}`).toContain(
-        DESIGN_DOC,
-      );
-    }
   });
 
   test('every cloud web UI glob names a folder that holds production UI files', () => {

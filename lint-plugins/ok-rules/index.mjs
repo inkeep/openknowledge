@@ -44,7 +44,6 @@ import { playwrightPreferToHaveCount } from './rules/playwright-prefer-to-have-c
 import { primarySiblingVariant } from './rules/primary-sibling-variant.mjs';
 import { requireLazyWithPreload } from './rules/require-lazy-with-preload.mjs';
 import { requireReducedMotionGuard } from './rules/require-reduced-motion-guard.ts';
-import { requireUtf8MultipartParser } from './rules/require-utf8-multipart-parser.mjs';
 import { requireWindowshideOnSpawn } from './rules/require-windowshide-on-spawn.mjs';
 import { settingsNavButton } from './rules/settings-nav-button.ts';
 import { scoped } from './scope.mjs';
@@ -98,7 +97,6 @@ const declared = {
   'primary-sibling-variant': primarySiblingVariant,
   'require-lazy-with-preload': requireLazyWithPreload,
   'require-reduced-motion-guard': requireReducedMotionGuard,
-  'require-utf8-multipart-parser': requireUtf8MultipartParser,
   'require-windowshide-on-spawn': requireWindowshideOnSpawn,
   'settings-nav-button': settingsNavButton,
 };

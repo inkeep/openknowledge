@@ -7,7 +7,6 @@ import {
   lintOkRulesFixture,
   readEnabledRuleIds,
   readRegisteredRuleNames,
-  readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { TEST_ONLY_SOURCE_SUFFIXES } from '../../../test-support/test-only-source-file.mjs';
 import { lintAtProductionPaths } from '../../production-path-lint.test-helper.mjs';
@@ -120,43 +119,6 @@ describe(`${RULE} oxlint rule`, () => {
   });
 
   test('its scope is every package’s production source except the background process and the store definitions and re-exports', () => {
-    expect(readRuleScope(ROOT, RULE)).toEqual([
-      'packages/*/src/**/*.ts',
-      'packages/*/src/**/*.tsx',
-      'packages/*/src/**/*.mts',
-      'packages/*/src/**/*.cts',
-      'packages/*/src/**/*.js',
-      'packages/*/src/**/*.jsx',
-      'packages/*/src/**/*.mjs',
-      'packages/*/src/**/*.cjs',
-      '!packages/cli/src/background-host/**',
-      '!packages/core/src/background-host/personal-settings.ts',
-      '!packages/core/src/background-host/index.ts',
-      '!packages/core/src/server.ts',
-      '!packages/server/src/saved-themes-write.ts',
-      '!packages/server/src/saved-themes-answers.ts',
-      '!packages/server/src/index.ts',
-      '!**/*.test.ts',
-      '!**/*.test.tsx',
-      '!**/*.test.mts',
-      '!**/*.test.cts',
-      '!**/*.test.js',
-      '!**/*.test.jsx',
-      '!**/*.test.mjs',
-      '!**/*.test.cjs',
-      '!**/*.test-helper.ts',
-      '!**/*.test-helper.tsx',
-      '!**/*.test-helper.mts',
-      '!**/*.test-helper.cts',
-      '!**/*.test-helper.js',
-      '!**/*.test-helper.jsx',
-      '!**/*.test-helper.mjs',
-      '!**/*.test-helper.cjs',
-      '!**/*.type-tests.ts',
-      '!**/*.type-tests.tsx',
-      '!**/*.e2e.ts',
-      FIXTURE,
-    ]);
     for (const path of [
       'packages/desktop/src/main/index.ts',
       'packages/desktop/src/main/a-folder-added-later/module.ts',

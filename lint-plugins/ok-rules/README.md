@@ -18,7 +18,7 @@ One plugin holding every rule is deliberate: oxlint walks the AST once and dispa
 
 ## Rules
 
-A scoped rule's section carries an `Included:` line transcribed by hand from its scope entry in `scope.mjs`. Nothing generates or drift-checks the two, so `scope.mjs` is what the linter reads and the line is a copy that can fall behind it. Most scoped sections restate those globs again in their surrounding prose, which is a second copy on top of the first. `require-utf8-multipart-parser` is the one written the other way round on purpose: its prose argues the rationale and leaves the globs to that line alone. That is the intended shape for new sections; converting the remaining ones is deferred rather than forgotten.
+A scoped rule's section carries an `Included:` line transcribed by hand from its scope entry in `scope.mjs`. Nothing generates or drift-checks the two, so `scope.mjs` is what the linter reads and the line is a copy that can fall behind it. Most scoped sections restate those globs again in their surrounding prose, which is a second copy on top of the first. Keep the rationale in prose and list the globs only in the `Included:` line.
 
 ### `microcopy-ellipsis`
 
@@ -376,33 +376,6 @@ The rule does NOT catch: bare `exec(...)` (the identifier is too commonly shadow
 Included: `packages/server/src/**/*.ts`, `packages/cli/src/**/*.ts`, `packages/desktop/src/**/*.ts`, `lint-plugins/ok-rules/__fixtures__/require-windowshide-on-spawn.fixture.tsx`. Excluded: `**/*.test.ts`, `**/*.test-helper.ts`.
 
 Rule: [`lint-plugins/ok-rules/rules/require-windowshide-on-spawn.mjs`](rules/require-windowshide-on-spawn.mjs). Fixture: [`lint-plugins/ok-rules/__fixtures__/require-windowshide-on-spawn.fixture.tsx`](__fixtures__/require-windowshide-on-spawn.fixture.tsx). Test: [`lint-plugins/ok-rules/tests/require-windowshide-on-spawn.uncached.test.mjs`](tests/require-windowshide-on-spawn.uncached.test.mjs). See [PRECEDENTS.md #lint-rules-are-oxlint-plugins](../../PRECEDENTS.md#custom-lint-enforcement) for the custom-rule convention.
-
-### `require-utf8-multipart-parser`
-
-Multipart filename charset correctness. `busboy(...)` may only be constructed inside [`packages/server/src/multipart.ts`](../../packages/server/src/multipart.ts); every other multipart body is parsed through its `createMultipartParser(req, limits)` factory, which hardcodes `defParamCharset: 'utf8'`.
-
-**Why.** busboy defaults `defParamCharset` to `latin1` — an inheritance from `Content-Disposition`'s original MIME/email definition, not from the `multipart/form-data` rules. RFC 7578 governs this surface instead. It issues no receiver mandate — section 5.1.3 is explicit that a parser cannot assume any particular charset was used — so the default is ours to choose, and UTF-8 is the only defensible choice: section 4.2 records that "the encoding used for the file names is typically UTF-8", and the sender-side form-charset ladder in section 5.1.2 terminates at UTF-8. Browsers and Node/undici both put the name on the wire as raw UTF-8 bytes in the plain `filename=` parameter, so at the default every multi-byte sequence is read back as one mojibake code point per byte: `café.png` arrives as `cafÃ©.png`, `会議メモ.pdf` loses essentially all of its information. The damage lands at the transport-decode boundary, before any sanitizer or storage layer sees it, and it is not invertible there — the mojibake is indistinguishable from a filename the user legitimately owns.
-
-The omission is invisible in review: `busboy({ headers, limits })` reads as complete unless you happen to know the default. It shipped at two construction sites for exactly that reason, the second copied from the first along with its `limits` shape, which is why this is a mechanical gate rather than a review convention.
-
-**Presence match, not absence match.** The sibling `require-windowshide-on-spawn` rule is shaped as "the call must contain `windowsHide`", because there the option's only correct value is `true`. That shape is too weak here: "the call must contain `defParamCharset:`" is satisfied by `defParamCharset: 'latin1'`, which passes lint and reintroduces the bug. The factory takes no charset parameter, so routing through it removes the value hole entirely and reduces this rule to a plain presence check on the constructor. Both the wrong-value and the right-value-wrong-place cases are pinned as must-fire fixtures.
-
-**Scoped** (see [`scope.mjs`](scope.mjs)) repo-wide rather than per-package: server owns the only busboy dependency today, and that is exactly the state a new dependency elsewhere would change, silently. The sanctioned construction site and the test families are excluded. The `Included:` / `Excluded:` line below carries both halves, transcribed from `scope.mjs`, which is the entry the linter actually reads; this prose argues why the scope is shaped that way rather than restating it. Tests are excluded because a parser built in a test never decodes a user's filename.
-
-**Opting out.** There is no legitimate second construction site. A caller that needs different parser options (`preservePath`, `highWaterMark`, …) should widen the factory — that keeps the charset decision in one place, and forces the path-traversal reasoning `preservePath` demands rather than letting it be set in passing. If you genuinely must construct in place, suppress the one call with a reason:
-
-```ts
-// oxlint-disable-next-line ok/require-utf8-multipart-parser -- <reason>
-const bb = busboy({ headers, defParamCharset: 'utf8' });
-```
-
-The rule does NOT catch: member calls (`parsers.busboy(...)` — a different AST); a call through a renamed binding (`import bb from 'busboy'; bb(...)`). Both are defeatable on purpose rather than by accident. A `ReturnType<typeof busboy>` type annotation is not a call expression and correctly does not fire; it is pinned as a negative fixture so a future pattern change cannot silently start flagging type positions. No production code constructs busboy today: uploads arrive through the `/v1` upload family, which carries the file name in a JSON body.
-
-**Scope** (`RULE_SCOPES['require-utf8-multipart-parser']` in [`scope.mjs`](scope.mjs)). Multipart filename charset: busboy may only be constructed inside `multipart.ts`, whose factory hardcodes `defParamCharset: 'utf8'`. busboy defaults that option to `latin1`, which mojibakes every non-ASCII filename at the transport-decode boundary, irreversibly and invisibly in review. Repo-wide rather than server-scoped: server owns the only busboy dependency today, and that is exactly the state a new dependency in another package would change, silently. The factory itself is excluded so it can make the one sanctioned call. Tests are excluded because a parser built in a test never decodes a user's filename. The `.mts` extension in the include list matches one file today, `docs/vitest.real-source.config.mts`, and is carried mainly as forward coverage: this gate exists because the defect spread by copy-paste, so an extension it cannot see is a hole by construction.
-
-Included: `**/*.ts`, `**/*.tsx`, `**/*.mts`, `lint-plugins/ok-rules/__fixtures__/require-utf8-multipart-parser.fixture.tsx`. Excluded: `**/node_modules/**`, `**/dist/**`, `**/*.test.ts`, `**/*.test.tsx`, `**/*.test.mts`, `**/*.test-helper.ts`, `packages/server/src/multipart.ts`.
-
-Rule: [`lint-plugins/ok-rules/rules/require-utf8-multipart-parser.mjs`](rules/require-utf8-multipart-parser.mjs). Fixture: [`lint-plugins/ok-rules/__fixtures__/require-utf8-multipart-parser.fixture.tsx`](__fixtures__/require-utf8-multipart-parser.fixture.tsx). Test: [`lint-plugins/ok-rules/tests/require-utf8-multipart-parser.uncached.test.mjs`](tests/require-utf8-multipart-parser.uncached.test.mjs). See [PRECEDENTS.md #lint-rules-are-oxlint-plugins](../../PRECEDENTS.md#custom-lint-enforcement) for the custom-rule convention.
 
 ### `no-unwrapped-user-facing-string`
 
@@ -993,9 +966,9 @@ The rule does NOT catch:
 
 It does not report an import, an `instanceof` check (error mapping refuses no one), or a name passed along without a call.
 
-**Scope** (`RULE_SCOPES['no-handler-permission-refusal']` in [`scope.mjs`](scope.mjs)). Included: `PUBLIC_API_HANDLER_MODULES`, the `*-api.ts` files anywhere under a package's `control-plane/` folder, which build public API handlers from a contract implementer, and the fixture. Excluded: `*-internal-api.ts`, the service-to-service APIs no public caller reaches. The test reads every `control-plane/` module, subfolders included, and fails when one that builds handlers (it calls `implement(` and `.handler(`) is outside the scope, so a handler module moved or renamed out of it is caught.
+**Scope** (`RULE_SCOPES['no-handler-permission-refusal']` in [`scope.mjs`](scope.mjs)). Included: `PUBLIC_API_HANDLER_MODULES`, the `*-api.ts` files anywhere under a package's `control-plane/` folder, which build public API handlers from a contract implementer, and the fixture. Excluded: `*-internal-api.ts`, the service-to-service APIs no public caller reaches. Upstream, where the control plane is, a check reads every `control-plane/` module, subfolders included. It fails when one that builds handlers (it calls `implement(` and `.handler(`) is outside the scope, so a handler module moved or renamed out of it is caught, and when a refusal the rule lists is no longer named in any of them, so a renamed refusal is caught too.
 
-Rule: [`no-handler-permission-refusal.mjs`](rules/no-handler-permission-refusal.mjs). Fixture: [`no-handler-permission-refusal.fixture.tsx`](__fixtures__/no-handler-permission-refusal.fixture.tsx). Test: [`no-handler-permission-refusal.uncached.test.mjs`](tests/no-handler-permission-refusal.uncached.test.mjs), with its read declaration [`no-handler-permission-refusal.reads.mjs`](tests/no-handler-permission-refusal.reads.mjs). See [PRECEDENTS.md #lint-rules-are-oxlint-plugins](../../PRECEDENTS.md#custom-lint-enforcement) for the custom-rule convention.
+Rule: [`no-handler-permission-refusal.mjs`](rules/no-handler-permission-refusal.mjs). Fixture: [`no-handler-permission-refusal.fixture.tsx`](__fixtures__/no-handler-permission-refusal.fixture.tsx). Test: [`no-handler-permission-refusal.uncached.test.mjs`](tests/no-handler-permission-refusal.uncached.test.mjs). See [PRECEDENTS.md #lint-rules-are-oxlint-plugins](../../PRECEDENTS.md#custom-lint-enforcement) for the custom-rule convention.
 
 ### `no-hand-kept-operation-list`
 

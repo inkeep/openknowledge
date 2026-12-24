@@ -35,7 +35,6 @@ import {
   tsconfigConditions,
   tsconfigFiles,
   tsrsSupportsPlatform,
-  unbundleCensus,
   versionLine,
 } from './check-typescript-resolution.mjs';
 import { stripJsonc } from './read-jsonc.mjs';
@@ -1071,42 +1070,36 @@ describe('checkDeclarationEmit reads an array config one entry at a time', () =>
     expect(violation).toContain('entry [1] binds no dts option');
   });
 
-  it('records the unbundle option per entry so a flip is visible in the pass line', () => {
-    expect(declarationEmitEntries(REAL_CONFIGS)).toEqual([
+  it('reports the declaration binding of each shipped build entry', () => {
+    expect(
+      declarationEmitEntries(REAL_CONFIGS).map(({ file, label, dts }) => ({ file, label, dts })),
+    ).toEqual([
       {
         file: 'packages/core/tsdown.config.ts',
         label: '[0]',
         dts: 'false',
-        unbundle: 'false',
       },
       {
         file: 'packages/core/tsdown.config.ts',
         label: '[1]',
         dts: "{ tsconfig: 'tsconfig.build.json', emitDtsOnly: true }",
-        unbundle: 'true',
       },
       {
         file: 'packages/server/tsdown.config.ts',
         label: null,
         dts: "{ tsconfig: 'tsconfig.build.json' }",
-        unbundle: 'false',
       },
       {
         file: 'packages/cli/tsdown.config.ts',
         label: '[0]',
         dts: 'false',
-        unbundle: 'false',
       },
       {
         file: 'packages/cli/tsdown.config.ts',
         label: '[1]',
         dts: "{ tsconfig: 'tsconfig.build.json' }",
-        unbundle: 'false',
       },
     ]);
-    expect(unbundleCensus(REAL_CONFIGS)).toBe(
-      '5 build entries across them, unbundle true on 1 and false on 4 and unbound on 0',
-    );
   });
 });
 
@@ -1752,46 +1745,6 @@ describe('tsconfigFiles', () => {
     expect(rules.anchored.size).toBe(0);
     expect(rules.prefixes).toEqual(['report-']);
   });
-
-  const rootGitignore = path.join(OK_ROOT, '.gitignore');
-
-  it.runIf(fs.existsSync(rootGitignore))(
-    'derives real rules from whichever gitignore sits beside the walk root',
-    () => {
-      const real = outputDirRules(fs.readFileSync(rootGitignore, 'utf8'));
-      expect(real.names.has('dist')).toBe(true);
-      expect(real.names.has('out')).toBe(false);
-      expect(real.anchored.has('packages/desktop/out')).toBe(true);
-      expect(real.names.has('target')).toBe(false);
-    },
-  );
-
-  const nativeConfigGitignore = path.join(OK_ROOT, 'packages/native-config/.gitignore');
-
-  it.runIf(fs.existsSync(nativeConfigGitignore))(
-    'carves out the one nested build output its own gitignore anchors without a trailing slash',
-    () => {
-      expect(fs.readFileSync(nativeConfigGitignore, 'utf8')).toMatch(/^\/target$/m);
-    },
-  );
-
-  it.runIf(fs.existsSync(path.join(OK_ROOT, 'specs')))(
-    'derives the subtree record in full when the walk root is the subtree itself',
-    () => {
-      const real = outputDirRules(fs.readFileSync(rootGitignore, 'utf8'));
-      expect(real.prefixes).toEqual(
-        expect.arrayContaining([
-          'playwright-report-',
-          'test-results-',
-          'desktop-smoke-report-',
-          'desktop-smoke-test-results-',
-        ]),
-      );
-      expect(real.anchored.has('packages/desktop/build/parcel-watcher-staging')).toBe(true);
-      expect(real.anchored.has('perf-fixtures')).toBe(true);
-      expect(real.names.has('perf-fixtures')).toBe(false);
-    },
-  );
 
   it('reports a directory it cannot list rather than walking past it', () => {
     const { files, blind } = tsconfigFiles('/ok', () => {

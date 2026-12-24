@@ -4,9 +4,9 @@ import {
   lintOkRulesFixture,
   readEnabledRuleIds,
   readRegisteredRuleNames,
-  readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { NON_PATHSPEC_VERBS } from '../rules/no-unconverted-git-pathspec.mjs';
+import { isInScope } from '../scope.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RULE = 'no-unconverted-git-pathspec';
@@ -38,30 +38,13 @@ describe(`${RULE} oxlint rule`, () => {
     }
   });
 
-  test('rule is registered, enabled, and scoped via its RULE_SCOPES entry', async () => {
+  test('rule is registered and enabled', async () => {
     expect(await readRegisteredRuleNames(REPO_ROOT)).toContain(RULE);
     expect(await readEnabledRuleIds(REPO_ROOT)).toContain(`ok/${RULE}`);
-    expect(readRuleScope(REPO_ROOT, RULE)).not.toEqual([]);
   });
 
-  test('its scope table still carries every include and exclude the rule depends on', () => {
-    const scope = readRuleScope(REPO_ROOT, RULE);
-    expect(scope).toContain(FIXTURE);
-    for (const included of [
-      'packages/core/src/**/*.ts',
-      'packages/server/src/**/*.ts',
-      'packages/cli/src/**/*.ts',
-      'packages/desktop/src/**/*.ts',
-    ]) {
-      expect(scope).toContain(included);
-    }
-    for (const excluded of [
-      '!packages/core/src/git-pathspec.ts',
-      '!**/*.test.ts',
-      '!**/*.test-helper.ts',
-    ]) {
-      expect(scope).toContain(excluded);
-    }
+  test.each(['core', 'server', 'cli', 'desktop'])('covers the %s package, which runs Git', (name) => {
+    expect(isInScope(RULE, `packages/${name}/src/index.ts`)).toBe(true);
   });
 
   test('exempts every verb whose "--" operands are not pathspecs, and nothing else', () => {

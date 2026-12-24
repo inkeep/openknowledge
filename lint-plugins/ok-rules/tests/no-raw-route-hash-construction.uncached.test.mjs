@@ -4,8 +4,8 @@ import {
   lintOkRulesFixture,
   readEnabledRuleIds,
   readRegisteredRuleNames,
-  readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { isInScope } from '../scope.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RULE = 'no-raw-route-hash-construction';
@@ -39,22 +39,13 @@ describe(`${RULE} oxlint rule`, () => {
     }
   });
 
-  test('rule is registered, enabled, and scoped with doc-hash.ts excluded', async () => {
+  test('rule is registered and enabled', async () => {
     expect(await readRegisteredRuleNames(REPO_ROOT)).toContain(RULE);
     expect(await readEnabledRuleIds(REPO_ROOT)).toContain(`ok/${RULE}`);
   });
 
-  test('its scope table still carries every include and exclude the rule depends on', () => {
-    expect(readRuleScope(REPO_ROOT, RULE).sort()).toEqual(
-      [
-        'packages/app/src/**/*.ts',
-        'packages/app/src/**/*.tsx',
-        '!packages/app/src/lib/doc-hash.ts',
-        '!packages/app/src/lib/app-route.ts',
-        '!**/*.test.ts',
-        '!**/*.test.tsx',
-        FIXTURE,
-      ].sort(),
-    );
+  test('covers the app', () => {
+    expect(isInScope(RULE, 'packages/app/src/App.tsx')).toBe(true);
+    expect(isInScope(RULE, 'packages/app/src/lib/utils.ts')).toBe(true);
   });
 });

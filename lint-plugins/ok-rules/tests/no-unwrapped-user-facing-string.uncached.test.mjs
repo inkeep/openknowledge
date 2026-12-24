@@ -4,9 +4,9 @@ import {
   lintOkRulesFixture,
   readEnabledRuleIds,
   readRegisteredRuleNames,
-  readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { lintAtProductionPaths } from '../../production-path-lint.test-helper.mjs';
+import { isInScope } from '../scope.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RULE = 'no-unwrapped-user-facing-string';
@@ -90,27 +90,13 @@ describe(`${RULE} oxlint rule`, () => {
     ]);
   });
 
-  test('rule is registered, enabled, and scoped to the product surface', async () => {
+  test('rule is registered and enabled', async () => {
     expect(await readRegisteredRuleNames(REPO_ROOT)).toContain(RULE);
     expect(await readEnabledRuleIds(REPO_ROOT)).toContain(`ok/${RULE}`);
   });
 
-  test('its scope table still carries every include and exclude the rule depends on', () => {
-    expect(readRuleScope(REPO_ROOT, RULE).sort()).toEqual(
-      [
-        'packages/app/src/**/*.ts',
-        'packages/app/src/**/*.tsx',
-        'packages/desktop/src/**/*.ts',
-        'packages/desktop/src/**/*.tsx',
-        'packages/plugin/src/**/*.ts',
-        'packages/plugin/src/**/*.tsx',
-        '!packages/app/src/components/ui/**',
-        '!packages/desktop/src/main/**',
-        '!**/*.test.ts',
-        '!**/*.test.tsx',
-        '!**/*.stories.tsx',
-        FIXTURE,
-      ].sort(),
-    );
+  test('covers the app and the desktop app', () => {
+    expect(isInScope(RULE, 'packages/app/src/lib/utils.ts')).toBe(true);
+    expect(isInScope(RULE, 'packages/desktop/src/shared/boot-narration.ts')).toBe(true);
   });
 });

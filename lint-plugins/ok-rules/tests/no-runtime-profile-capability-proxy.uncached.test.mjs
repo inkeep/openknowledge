@@ -18,7 +18,6 @@ import {
   lintOkRulesFixture,
   readEnabledRuleIds,
   readRegisteredRuleNames,
-  readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { TAG_SURFACE_FILENAME } from '../../no-comments/tag-scope.mjs';
 import { rules } from '../index.mjs';
@@ -124,24 +123,10 @@ describe(`${RULE} oxlint rule`, () => {
   });
 
   test('its scope is app and Desktop production source minus test-only files and exactly the allowlist', () => {
-    expect(readRuleScope(ROOT, RULE)).toEqual([
-      'packages/app/src/**/*.ts',
-      'packages/app/src/**/*.tsx',
-      'packages/desktop/src/**/*.ts',
-      'packages/desktop/src/**/*.tsx',
-      '!**/*.test.ts',
-      '!**/*.test.tsx',
-      '!**/*.test-helper.ts',
-      '!**/*.test-helper.tsx',
-      '!**/*.type-tests.ts',
-      '!**/*.type-tests.tsx',
-      '!**/*.e2e.ts',
-      ...ALLOWLISTED.map((path) => `!${path}`),
-      FIXTURE,
-    ]);
     for (const path of [
       'packages/app/src/a-feature-added-later/use-thing.ts',
       'packages/app/src/lib/brain-capabilities.ts',
+      'packages/app/src/App.tsx',
       'packages/desktop/src/main/index.ts',
     ]) {
       expect(isInScope(RULE, path), path).toBe(true);

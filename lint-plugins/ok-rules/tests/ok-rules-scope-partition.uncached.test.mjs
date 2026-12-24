@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
   lintOkRulesFixture,
+  readEnabledRuleIds,
   readJsPluginSpecifiers,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import plugin, { rules } from '../index.mjs';
@@ -54,6 +55,11 @@ describe('ok-rules scope table', () => {
 
   test('oxlint.config.ts still loads the `ok` plugin these rules are exported from', async () => {
     expect(await readJsPluginSpecifiers(REPO_ROOT)).toContain('./lint-plugins/ok-rules/index.mjs');
+  });
+
+  test('oxlint.config.ts enables every rule the `ok` plugin registers', async () => {
+    const enabled = await readEnabledRuleIds(REPO_ROOT);
+    expect(registered.filter((rule) => !enabled.includes(`ok/${rule}`))).toEqual([]);
   });
 
   test('every scope entry names its own fixture, so the fixture test can fire', () => {

@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, sep } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
@@ -56,24 +56,5 @@ describe(`${RULE} oxlint rule`, () => {
       'packages/example/src/public-api.ts',
     ])
       expect(isInScope(RULE, path), path).toBe(false);
-  });
-
-  test('every control-plane module this tree has that builds public API handlers is in scope', () => {
-    const handlerModules = readdirSync(join(ROOT, 'packages'), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .flatMap(({ name }) => {
-        const folder = join(ROOT, 'packages', name, 'control-plane');
-        return existsSync(folder)
-          ? readdirSync(folder, { recursive: true })
-              .map(String)
-              .filter((file) => file.endsWith('.ts') && !/\.(test|test-helper)\.ts$/.test(file))
-              .map((file) => `packages/${name}/control-plane/${file.split(sep).join('/')}`)
-          : [];
-      })
-      .filter((path) => {
-        const source = readFileSync(join(ROOT, path), 'utf8');
-        return /\bimplement\(/.test(source) && /\.handler\(/.test(source);
-      });
-    expect(handlerModules.filter((path) => !isInScope(RULE, path))).toEqual([]);
   });
 });

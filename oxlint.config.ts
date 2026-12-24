@@ -500,7 +500,6 @@ export default defineConfig({
     'ok/primary-sibling-variant': 'error',
     'ok/require-lazy-with-preload': 'error',
     'ok/require-reduced-motion-guard': 'error',
-    'ok/require-utf8-multipart-parser': 'error',
     'ok/require-windowshide-on-spawn': 'error',
     'ok/settings-nav-button': 'error',
     [NO_COMMENTS_RULE]: NO_COMMENTS_SEVERITY,

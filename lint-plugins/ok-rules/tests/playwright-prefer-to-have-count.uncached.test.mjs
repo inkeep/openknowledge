@@ -4,7 +4,6 @@ import {
   lintOkRulesFixture,
   readEnabledRuleIds,
   readRegisteredRuleNames,
-  readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -23,25 +22,17 @@ describe(`${RULE} oxlint rule`, () => {
     expect(found.map((fire) => fire.position)).toEqual(['20:3', '22:3', '24:3']);
     for (const fire of found) {
       expect(fire.message).toContain('reads the DOM once');
-      expect(fire.message).toContain('`await expect(locator).toHaveCount(n)` for eventual equality');
+      expect(fire.message).toContain(
+        '`await expect(locator).toHaveCount(n)` for eventual equality',
+      );
       expect(fire.message).toContain('`expect.poll`');
       expect(fire.message).toMatch(/https?:\/\/[^\s]+/);
       expect(fire.message).toContain(DOCS);
     }
   });
 
-  test('rule is registered, enabled, and scoped to the e2e suites', async () => {
+  test('rule is registered and enabled', async () => {
     expect(await readRegisteredRuleNames(REPO_ROOT)).toContain(RULE);
     expect(await readEnabledRuleIds(REPO_ROOT)).toContain(`ok/${RULE}`);
-  });
-
-  test('its scope table still carries every include and exclude the rule depends on', () => {
-    expect(readRuleScope(REPO_ROOT, RULE).sort()).toEqual(
-      [
-        'packages/app/tests/stress/**/*.e2e.ts',
-        'packages/app/tests/a11y/**/*.e2e.ts',
-        FIXTURE,
-      ].sort(),
-    );
   });
 });

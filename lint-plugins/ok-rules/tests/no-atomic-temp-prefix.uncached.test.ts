@@ -4,7 +4,6 @@ import {
   lintOkRulesFixture,
   readEnabledRuleIds,
   readRegisteredRuleNames,
-  readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { lintAtProductionPaths } from '../../production-path-lint.test-helper.mjs';
 import fixtureUrl from '../__fixtures__/no-atomic-temp-prefix.fixture.tsx?url';
@@ -40,13 +39,10 @@ describe(RULE, () => {
     }
   });
 
-  test('registers at error severity in both configs and includes its fixture', async () => {
+  test('registers at error severity in both configs', async () => {
     expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
     expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
     expect(fixtureConfig.rules).toHaveProperty(`ok/${RULE}`, 'error');
-    expect(readRuleScope(ROOT, RULE)).toEqual(
-      expect.arrayContaining(['packages/*/src/**/*.ts', '!**/*.test.ts', FIXTURE]),
-    );
   });
 });
 

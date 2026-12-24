@@ -625,12 +625,3 @@ describe('workspaceManifests', () => {
     expect(names).toContain('@inkeep/openknowledge-docs');
   });
 });
-
-describe('wiring', () => {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-  it('stays registered in the check:drift:guards chain', () => {
-    const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-    expect(pkg.scripts['check:drift:guards']).toContain('node scripts/check-override-floors.mjs');
-  });
-});

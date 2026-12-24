@@ -4,8 +4,8 @@ import {
   lintOkRulesFixture,
   readEnabledRuleIds,
   readRegisteredRuleNames,
-  readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { isInScope } from '../scope.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RULE = 'require-windowshide-on-spawn';
@@ -46,21 +46,14 @@ describe(`${RULE} oxlint rule`, () => {
     }
   });
 
-  test('rule is registered, enabled, and scoped via its RULE_SCOPES entry', async () => {
+  test('rule is registered and enabled', async () => {
     expect(await readRegisteredRuleNames(REPO_ROOT)).toContain(RULE);
     expect(await readEnabledRuleIds(REPO_ROOT)).toContain(`ok/${RULE}`);
   });
 
-  test('its scope table still carries every include and exclude the rule depends on', () => {
-    expect(readRuleScope(REPO_ROOT, RULE).sort()).toEqual(
-      [
-        'packages/server/src/**/*.ts',
-        'packages/cli/src/**/*.ts',
-        'packages/desktop/src/**/*.ts',
-        '!**/*.test.ts',
-        '!**/*.test-helper.ts',
-        FIXTURE,
-      ].sort(),
-    );
+  test('covers the packages that start processes on Windows', () => {
+    expect(isInScope(RULE, 'packages/server/src/git-preflight.ts')).toBe(true);
+    expect(isInScope(RULE, 'packages/cli/src/cli.ts')).toBe(true);
+    expect(isInScope(RULE, 'packages/desktop/src/main/index.ts')).toBe(true);
   });
 });

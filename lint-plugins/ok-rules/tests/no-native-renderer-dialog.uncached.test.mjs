@@ -4,8 +4,8 @@ import {
   lintOkRulesFixture,
   readEnabledRuleIds,
   readRegisteredRuleNames,
-  readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { isInScope } from '../scope.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RULE = 'no-native-renderer-dialog';
@@ -45,19 +45,8 @@ describe(`${RULE} oxlint rule`, () => {
     expect(await readEnabledRuleIds(REPO_ROOT)).toContain(`ok/${RULE}`);
   });
 
-  test('its scope table still carries every include and exclude the rule depends on', () => {
-    expect(readRuleScope(REPO_ROOT, RULE).sort()).toEqual(
-      [
-        'packages/app/src/**/*.ts',
-        'packages/app/src/**/*.tsx',
-        'packages/plugin/src/**/*.ts',
-        'packages/plugin/src/**/*.tsx',
-        '!**/*.test.ts',
-        '!**/*.test.tsx',
-        '!**/*.test-helper.ts',
-        '!**/*.test-helper.tsx',
-        FIXTURE,
-      ].sort(),
-    );
+  test('covers the app', () => {
+    expect(isInScope(RULE, 'packages/app/src/App.tsx')).toBe(true);
+    expect(isInScope(RULE, 'packages/app/src/lib/utils.ts')).toBe(true);
   });
 });

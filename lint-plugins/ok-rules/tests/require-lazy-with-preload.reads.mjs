@@ -1,7 +1,6 @@
 export const ROUND_READS = {
   test: './require-lazy-with-preload.uncached.test.mjs',
-  reads:
-    'the production lint configuration, copied rule tree and wrapper, and the diagnostic documentation',
+  reads: 'the production lint configuration, copied rule tree and wrapper',
   include: [
     'lint-plugins/**',
     'oxlint.config.ts',

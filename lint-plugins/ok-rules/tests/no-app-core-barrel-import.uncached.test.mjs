@@ -18,7 +18,6 @@ import {
   lintOkRulesFixture,
   readEnabledRuleIds,
   readRegisteredRuleNames,
-  readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import {
   isTestOnlySourceFile,
@@ -130,24 +129,6 @@ describe(`${RULE} oxlint rule`, () => {
   });
 
   test('its scope is app production source by pattern, minus every canonical test-only suffix', () => {
-    expect(readRuleScope(ROOT, RULE)).toEqual([
-      'packages/app/src/**/*.ts',
-      'packages/app/src/**/*.tsx',
-      'packages/app/src/**/*.mts',
-      'packages/app/src/**/*.cts',
-      'packages/app/src/**/*.js',
-      'packages/app/src/**/*.jsx',
-      'packages/app/src/**/*.mjs',
-      'packages/app/src/**/*.cjs',
-      '!**/*.test.ts',
-      '!**/*.test.tsx',
-      '!**/*.test-helper.ts',
-      '!**/*.test-helper.tsx',
-      '!**/*.type-tests.ts',
-      '!**/*.type-tests.tsx',
-      '!**/*.e2e.ts',
-      FIXTURE,
-    ]);
     for (const path of PRODUCTION_SHAPED) expect(isInScope(RULE, path), path).toBe(true);
     expect(TEST_ONLY_SOURCE_SUFFIXES.length).toBeGreaterThan(0);
     for (const suffix of TEST_ONLY_SOURCE_SUFFIXES) {

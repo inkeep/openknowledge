@@ -5,7 +5,6 @@ import { describe, expect, test } from 'vitest';
 import {
   lintOkRulesFixture,
   readRegisteredRuleNames,
-  readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { isInScope } from '../scope.mjs';
 
@@ -47,7 +46,6 @@ describe('no-config-dir-literal oxlint rule', () => {
   });
 
   test('its scope covers production source and leaves the constants file and tests out', () => {
-    expect(readRuleScope(REPO_ROOT, RULE)).toContain(FIXTURE_REL);
     for (const path of [
       'packages/server/src/boot.ts',
       'packages/app/src/components/FileTree.tsx',

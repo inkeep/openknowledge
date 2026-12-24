@@ -44,6 +44,6 @@ OK opts its wrapped `grep`, `egrep` and `fgrep` into streaming with `streaming: 
 2. Remove every patch whose `dropWhen` condition in `series.json` holds at that base, from `series.json` and `patches/`. For an upstream patch that is its pull request being merged; for a patch with no upstream pull request, check the upstream code at the new base.
 3. Run `build.sh` from a provisioned workspace at the pinned Node version in `.node-version`. A patch that no longer applies fails loudly. Refresh an upstream patch from its pull request's latest head; rewrite a patch with no upstream pull request against the new base in this repository.
 4. Point `packages/server/package.json`'s `just-bash` dependency at the new tarball, run `pnpm install` and `pnpm notices`, and run `packages/server`'s `src/bash` tests.
-5. Re-verify every `UPSTREAM(just-bash@…)` marker against the new build and cite `<version>+<queue hash>`. `scripts/contract-markers.test.mjs` fails until each cites the new hash.
+5. Check every `UPSTREAM(just-bash@…)` marker against the new build: whether it still needs each workaround, and whether each limit our code is sized by still holds. When documenting a new constraint, cite the build you verified as `UPSTREAM(just-bash@<version>+<queue hash>)`.
 
 When every patch has been released, delete this folder and depend on the published version.

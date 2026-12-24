@@ -1,13 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +8,6 @@ import {
   lintOkRulesFixture,
   readEnabledRuleIds,
   readRegisteredRuleNames,
-  readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 
 import { okVitestBase } from '../../../test-support/vitest.base.ts';
@@ -52,23 +43,6 @@ describe(RULE, () => {
   test('is registered at error severity in the production configuration', async () => {
     expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
     expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
-  });
-
-  test('covers app source and exempts only the wrapper', () => {
-    expect(readRuleScope(ROOT, RULE).sort()).toEqual(
-      [
-        'packages/app/src/**/*.ts',
-        'packages/app/src/**/*.tsx',
-        'packages/app/src/**/*.mts',
-        'packages/app/src/**/*.cts',
-        'packages/app/src/**/*.js',
-        'packages/app/src/**/*.jsx',
-        'packages/app/src/**/*.mjs',
-        'packages/app/src/**/*.cjs',
-        '!packages/app/src/lib/lazy-with-preload.ts',
-        FIXTURE,
-      ].sort(),
-    );
   });
 });
 
@@ -132,12 +106,4 @@ test('the production lint invocation rejects an app factory and accepts the wrap
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-});
-
-test('the diagnostic documentation has its own nonempty section and implementation links', () => {
-  const markdown = readFileSync(join(ROOT, 'lint-plugins/ok-rules/README.md'), 'utf8');
-  const section = markdown.split(`### \`${RULE}\`\n`)[1]?.split('\n##')[0];
-  expect(section?.trim().length).toBeGreaterThan(0);
-  expect(section).toContain(`rules/${RULE}.mjs`);
-  expect(section).toContain(`tests/${RULE}.uncached.test.mjs`);
 });

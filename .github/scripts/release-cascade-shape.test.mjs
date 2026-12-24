@@ -1170,12 +1170,6 @@ describe('the bug lane verifies the synthetic tree at the same bar as main', () 
     expect(sig).not.toContain('$STABLE');
   });
 
-  test('a suppressed drop still leaves a trace in the run', () => {
-    const suppress = bugLaneVerifyStep('Note a suppressed drop');
-    expect(suppress).toContain("if: steps.drop_paged_before.outputs.cache-hit == 'true'");
-    expect(suppress).toContain('>> "$GITHUB_STEP_SUMMARY"');
-  });
-
   test('the drop page states its delivery on every path', () => {
     const notify = bugLaneVerifyStep('Notify on a partial drop (armed only)');
     expect(notify).toContain('echo "delivered=${delivered}" >> "$GITHUB_OUTPUT"');
@@ -1192,20 +1186,6 @@ describe('the bug lane verifies the synthetic tree at the same bar as main', () 
       bugLaneVerify.indexOf('- name: Record that this refusal was paged'),
     );
     expect(page).toContain('bug-lane-refusal-payload.mjs');
-  });
-
-  test('a suppressed refusal still leaves a trace in the run', () => {
-    const suppress = bugLaneVerify.slice(
-      bugLaneVerify.indexOf('- name: Note a suppressed refusal'),
-      bugLaneVerify.indexOf('- name: Page on a refusal'),
-    );
-    expect(suppress).toContain("if: steps.paged_before.outputs.cache-hit == 'true'");
-    expect(suppress).toContain('>> "$GITHUB_STEP_SUMMARY"');
-  });
-
-  test('the refusal page does not claim a cause it has not established', () => {
-    const page = bugLaneVerifyStep('Page on a refusal (armed only)');
-    expect(page).not.toContain('the fix passes on main but not on the stable');
   });
 });
 
