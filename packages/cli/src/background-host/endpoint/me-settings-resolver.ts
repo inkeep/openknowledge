@@ -229,6 +229,10 @@ function isSuccess(status: number): boolean {
   return status >= 200 && status <= 299;
 }
 
+function isRefusal(status: number): boolean {
+  return status >= 400 && status <= 499 && status !== 429;
+}
+
 function successBodyOf(outcome: CloudOutcome): Readonly<Record<string, unknown>> | undefined {
   if (outcome.kind !== 'answered' || !isSuccess(outcome.status)) return undefined;
   let answer: unknown;
@@ -926,7 +930,7 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
           }),
         );
         if (created.kind === 'another-account') return false;
-        if (created.kind === 'answered' && created.status >= 400 && created.status <= 499) {
+        if (created.kind === 'answered' && isRefusal(created.status)) {
           themeRefused(created.status);
           continue;
         }
@@ -979,7 +983,7 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
     const answer = accountAnswerOf(sent);
     if (answer !== undefined) return finish(answer.raw, toRemove, confirmedLocalThemes.length > 0);
     if (sent.kind === 'another-account') return false;
-    if (sent.kind === 'answered' && sent.status >= 400 && sent.status <= 499) {
+    if (sent.kind === 'answered' && isRefusal(sent.status)) {
       refused(sent.status);
       return finish(
         account.raw,
