@@ -122,6 +122,7 @@ export function fileInvitationOpenMessage(
     case 'offline':
       return t`You appear to be offline. Check your connection and try again.`;
     case 'unavailable':
+    case 'brain-access-blocked':
       return t`OpenKnowledge is temporarily unavailable. Try again in a few minutes.`;
     case 'guest-limit':
       return t`Ask a workspace Owner to free up a spot for you.`;
@@ -138,7 +139,6 @@ export function fileInvitationOpenMessage(
     case 'seat-billing-blocked':
     case 'seat-billing-unavailable':
     case 'administrator-required':
-    case 'brain-access-blocked':
     case 'brain-setting-up':
       return namedMessage(msg({ message: "Couldn't open {file}. Try again." }), { file });
   }

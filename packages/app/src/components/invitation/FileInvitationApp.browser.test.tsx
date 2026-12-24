@@ -400,6 +400,35 @@ describe('FileInvitationApp', () => {
     await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith(destination));
   });
 
+  test('an invitation held by a stuck sharing change can be tried again instead of being called invalid', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const destination = '/acme/roadmaps/~/Q4%20roadmap.md';
+    let stuck = true;
+    renderRecipientInvitation(() =>
+      stuck
+        ? publicApiError(409, 'BRAIN_ACCESS_BLOCKED', 'BRAIN_ACCESS_BLOCKED', {
+            brainId: '12345678-1234-4312-8111-123456789abc',
+          })
+        : Response.json({
+            ...invitationForYou({
+              id: RECIPIENT_LINK.invitationId,
+              status: 'accepted',
+              acceptedByYou: true,
+            }),
+            url: `https://cloud.example.test${destination}`,
+          }),
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'We could not load this invitation' }),
+    ).toBeVisible();
+    expect(replace).not.toHaveBeenCalled();
+
+    stuck = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith(destination));
+  });
+
   test('a refused acceptance shows the invitation is no longer valid', async () => {
     api.mine = readAs('recipient');
     api.accept = vi.fn(() => refusal('INVITATION_UNUSABLE'));

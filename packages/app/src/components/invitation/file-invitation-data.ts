@@ -56,7 +56,11 @@ export function fileInvitationHref(link: FileInvitationLink): string {
   return `/file-invitations/${encodeURIComponent(link.invitationId)}?${new URLSearchParams({ token: link.token })}`;
 }
 
-type FailureKind = PublicApiFailure['kind'] | 'account-deactivated' | PendingReason;
+type FailureKind =
+  | PublicApiFailure['kind']
+  | 'account-deactivated'
+  | 'brain-access-blocked'
+  | PendingReason;
 
 async function failureKind(error: unknown): Promise<FailureKind> {
   const publicApi = await import('@inkeep/openknowledge-core/public-api');
@@ -65,7 +69,8 @@ async function failureKind(error: unknown): Promise<FailureKind> {
   const guestLimit = guestLimitOf(failure);
   if (guestLimit !== null) return guestLimit;
   const holdUp = invitationHoldUp(publicApi, failure)?.reason;
-  if (holdUp === 'workspace-read-only' || holdUp === 'busy') return holdUp;
+  if (holdUp === 'workspace-read-only' || holdUp === 'busy' || holdUp === 'brain-access-blocked')
+    return holdUp;
   if (failure.kind === 'unauthorized') endAccountSession();
   return failure.kind;
 }
