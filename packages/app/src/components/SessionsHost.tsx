@@ -273,7 +273,7 @@ function threadSessionFocusSelector(id: string): string {
 function focusTerminalSession(id: string): boolean {
   if (id === '') return false;
   const terminal = document.querySelector<HTMLElement>(terminalSessionFocusSelector(id));
-  terminal?.focus();
+  terminal?.focus({ preventScroll: true });
   return terminal != null && document.activeElement === terminal;
 }
 
