@@ -1198,7 +1198,40 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         }
         return splice;
       };
-      let residualSplice = false;
+      const printFragment = (): string => {
+        const { slot } = splitFmBoundarySlot(frontmatter, stripFrontmatter(currentText).body);
+        const derivedHead = splitDocumentHeadBom(composition.body.slice(slot.length));
+        const derived = derivedHead.source;
+        const current = splitUncarriedDocHead(parsedBodyOf(currentText));
+        const ending = documentBodyLineEnding(currentText);
+        const bom = current.bom || (derivedHead.hadBom ? '\uFEFF' : '');
+        let headed: string;
+        if (retainedHead === undefined) {
+          headed =
+            (opensWithLineBreak(derived) ? '' : current.leading) +
+            spellLineEndings(derived, ending);
+        } else {
+          const unadjusted =
+            retainedHead +
+            spellLineEndings(
+              splitDocumentHeadBom(body).source.slice(currentParagraphs.length),
+              ending,
+            );
+          headed =
+            composition.adjusted === 'body' &&
+            composesAmbiguously(composition.frontmatter, slot + bom + unadjusted)
+              ? retainedHead + spellLineEndings(derived, ending)
+              : unadjusted;
+        }
+        return composition.frontmatter + slot + bom + headed;
+      };
+      const dropsSourceContent = (
+        range: { readonly start: number; readonly end: number },
+        replacement: string,
+      ): boolean =>
+        findDroppedSourceContentInRange(lastSyncedCanonicalMd, currentText, range, replacement)
+          .length > 0;
+      let residualRepair: 'map-driven-splice' | 'printed-fragment' | undefined;
       const landResidualMerge = (merged: string): string => {
         if (!residualMergeEligible || !settlesSplitBrainChecked(merged, md, normMd)) return merged;
         let unavailable: ResidualMergeSpliceUnavailableReason = deriveDeferPending
@@ -1215,28 +1248,35 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
             splice.newSlice +
             currentText.slice(splice.spliceEnd);
           if (!settlesSplitBrainChecked(spliced, md, normMd)) {
-            const droppedSourceContent = findDroppedSourceContentInRange(
-              lastSyncedCanonicalMd,
-              currentText,
-              { start: splice.spliceStart, end: splice.spliceEnd },
-              splice.newSlice,
-            );
-            if (droppedSourceContent.length > 0) {
+            if (
+              dropsSourceContent(
+                { start: splice.spliceStart, end: splice.spliceEnd },
+                splice.newSlice,
+              )
+            ) {
               telemetry.effect(() => incrementObserverAResidualMergeSpliceBlockedLossy());
               telemetry.attributes({
                 'observer.a.residual_merge_fallback': 'splice-blocked-lossy',
               });
               return merged;
             }
-            residualSplice = true;
+            residualRepair = 'map-driven-splice';
             return spliced;
           }
         }
+        telemetry.attributes({ 'observer.a.residual_merge_fallback_reason': unavailable });
+        if (!deriveDeferPending) {
+          const printed = printFragment();
+          if (
+            !settlesSplitBrainChecked(printed, md, normMd) &&
+            !dropsSourceContent({ start: 0, end: currentText.length }, printed)
+          ) {
+            residualRepair = 'printed-fragment';
+            return printed;
+          }
+        }
         telemetry.effect(() => incrementObserverAResidualMergeSpliceUnavailable(unavailable));
-        telemetry.attributes({
-          'observer.a.residual_merge_fallback': 'splice-unavailable',
-          'observer.a.residual_merge_fallback_reason': unavailable,
-        });
+        telemetry.attributes({ 'observer.a.residual_merge_fallback': 'splice-unavailable' });
         return merged;
       };
 
@@ -1313,32 +1353,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
             applyMapDrivenSplice(ytext, currentText, mapDrivenSplice);
           }
         } else if (ytextInSync && !residualMergeEligible) {
-          const { slot } = splitFmBoundarySlot(frontmatter, stripFrontmatter(currentText).body);
-          const derivedHead = splitDocumentHeadBom(composition.body.slice(slot.length));
-          const derived = derivedHead.source;
-          const current = splitUncarriedDocHead(parsedBodyOf(currentText));
-          const ending = documentBodyLineEnding(currentText);
-          const bom = current.bom || (derivedHead.hadBom ? '\uFEFF' : '');
-          let headed: string;
-          if (retainedHead === undefined) {
-            headed =
-              (opensWithLineBreak(derived) ? '' : current.leading) +
-              spellLineEndings(derived, ending);
-          } else {
-            const unadjusted =
-              retainedHead +
-              spellLineEndings(
-                splitDocumentHeadBom(body).source.slice(currentParagraphs.length),
-                ending,
-              );
-            headed =
-              composition.adjusted === 'body' &&
-              composesAmbiguously(composition.frontmatter, slot + bom + unadjusted)
-                ? retainedHead + spellLineEndings(derived, ending)
-                : unadjusted;
-          }
-          const target = composition.frontmatter + slot + bom + headed;
-          if (!applyTarget(target, applyIncrementalDiff)) return;
+          if (!applyTarget(printFragment(), applyIncrementalDiff)) return;
         } else {
           const mergeBase = ytextInSync ? lastSyncedCanonicalMd : preMergeBaseline;
           const boundarySpace = createMergeBoundarySpace(body);
@@ -1359,8 +1374,9 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
             );
           } catch (mergeErr) {
             if (!(mergeErr instanceof BridgeMergeContentLossError)) throw mergeErr;
-            loss = mergeErr;
-            mergedText = projectMerged(mergeErr.info.result);
+            mergedText = landResidualMerge(projectMerged(mergeErr.info.result));
+            if (!residualMergeEligible || settlesSplitBrainChecked(mergedText, md, normMd))
+              loss = mergeErr;
           }
           const limit = opts.maxMergedSourceBytes;
           if (limit !== undefined) {
@@ -1390,9 +1406,11 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
             }
           }
           if (!applyTarget(mergedText, applyFastDiff)) return;
-          if (residualSplice && !drainRefusedMerge) {
-            telemetry.effect(() => incrementObserverAResidualMergeSpliceLanded());
-            telemetry.attributes({ 'observer.a.residual_merge_fallback': 'map-driven-splice' });
+          if (residualRepair && !drainRefusedMerge) {
+            if (residualRepair === 'map-driven-splice') {
+              telemetry.effect(() => incrementObserverAResidualMergeSpliceLanded());
+            }
+            telemetry.attributes({ 'observer.a.residual_merge_fallback': residualRepair });
           }
           pathBState.mergedText = mergedText;
         }

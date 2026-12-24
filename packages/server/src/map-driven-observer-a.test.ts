@@ -9,6 +9,7 @@ import { describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { AGENT_WRITE_ORIGIN } from './agent-sessions.ts';
 import { composeAndWriteRawBody } from './bridge-intake.ts';
+import { FILE_WATCHER_ORIGIN } from './external-change.ts';
 import { getLogger } from './logger.ts';
 import type { LossCaptureEventInput } from './loss-capture-model.ts';
 import { computeMapDrivenBodySplice } from './map-driven-splice.ts';
@@ -905,6 +906,91 @@ describe('the in-sync residual merge lands the map-driven splice', () => {
     cleanup();
   });
 });
+
+const TASKS = `| Task | Owner | Status |
+| --- | --- | --- |
+| Prep | Ada |
+| Draft |
+| Plan | Dima | First |
+| Total |
+`;
+const TASKS_WITH_TASK_LAST = `| Owner | Status | Task |
+| --- | --- | --- |
+| Ada |  | Prep |
+|  |  | Draft |
+| Dima | First | Plan |
+|  |  | Total |
+`;
+const COMPACT = '|a|b|c|\n|-|:-:|-|\n|1|2|\n|3|\n|1|1|1|\n';
+const UNUSUAL_SPELLING = '# Tight\nText *star* __under__\n\n* a\n* b\n\n~~~js\nlet a;\n~~~\n';
+
+test.for([
+  {
+    edit: 'a column moves in a table with short rows',
+    page: TASKS,
+    edited: TASKS_WITH_TASK_LAST,
+    saved: TASKS_WITH_TASK_LAST,
+  },
+  {
+    edit: 'a column moves on a page with its own spelling around the table',
+    page: `${UNUSUAL_SPELLING}\n${TASKS}\n1) one\n2) two\n`,
+    edited: `${UNUSUAL_SPELLING}\n${TASKS_WITH_TASK_LAST}\n1) one\n2) two\n`,
+    saved: `${UNUSUAL_SPELLING}\n${TASKS_WITH_TASK_LAST}\n1) one\n2) two\n`,
+  },
+  {
+    edit: 'a column moves on a page with Windows line endings',
+    page: `Before\n\n${TASKS}\nAfter\n`.replaceAll('\n', '\r\n'),
+    edited: `Before\n\n${TASKS_WITH_TASK_LAST}\nAfter\n`,
+    saved: `Before\n\n${TASKS_WITH_TASK_LAST}\nAfter\n`.replaceAll('\n', '\r\n'),
+  },
+  {
+    edit: 'a column moves and a word is typed after other blocks',
+    page: `${TASKS}\n${UNUSUAL_SPELLING}\nLast words\n`,
+    edited: `${TASKS_WITH_TASK_LAST}\n${UNUSUAL_SPELLING}\nLast new words\n`,
+    saved: `${TASKS_WITH_TASK_LAST}\n${UNUSUAL_SPELLING}\nLast new words\n`,
+  },
+  {
+    edit: 'a column moves and an empty line is added at the end',
+    page: `${TASKS}\n${COMPACT}`,
+    edited: `${TASKS_WITH_TASK_LAST}\n${COMPACT}\n\n`,
+    saved: `${TASKS_WITH_TASK_LAST}\n${COMPACT.replace('|1|2|', '|1|2|  |').replace('|3|', '|3|  |  |')}\n\n`,
+  },
+  {
+    edit: 'a compact table with short rows is deleted',
+    page: `Before\n\n${COMPACT}\nAfter\n`,
+    edited: 'Before\n\nAfter\n',
+    saved: 'Before\n\nAfter\n',
+  },
+  {
+    edit: 'a compact table with short rows is deleted below a link with its own spelling',
+    page: `[*Guide*](guide.md) stays.\n\n${COMPACT}\nAfter\n`,
+    edited: '[*Guide*](guide.md) stays.\n\nAfter\n',
+    saved: '*[Guide](guide.md)* stays.\n\nAfter\n',
+  },
+])(
+  'the page and its Markdown keep what one person did when $edit',
+  ({ page, edited, saved }, { onTestFinished }) => {
+    const { doc, xmlFragment, ytext } = createTestDoc();
+    onTestFinished(() => doc.destroy());
+    doc.transact(() => {
+      composeAndWriteRawBody(doc, page, 'file-watcher');
+    }, FILE_WATCHER_ORIGIN);
+    onTestFinished(setupServerObservers({ doc, xmlFragment, ytext, mdManager, schema }));
+    const before = getMetrics();
+
+    doc.transact(() => populateFragment(doc, xmlFragment, edited), 'alice');
+
+    expect(ytext.toString()).toBe(saved);
+    expect(
+      mdManager.serialize(yXmlFragmentToProseMirrorRootNode(xmlFragment, schema).toJSON()),
+    ).toBe(mdManager.serialize(schema.nodeFromJSON(mdManager.parse(edited)).toJSON()));
+    const after = getMetrics();
+    expect(after.bridgeMergeContentLoss).toBe(before.bridgeMergeContentLoss);
+    expect(after.observerAResidualMergeSpliceUnavailable).toEqual(
+      before.observerAResidualMergeSpliceUnavailable,
+    );
+  },
+);
 
 test.for([
   { name: 'lands without a page limit', refused: false },

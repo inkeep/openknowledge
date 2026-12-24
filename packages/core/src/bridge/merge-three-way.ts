@@ -9,6 +9,7 @@ import { diff3Merge, mergeAligned } from './diff3-merge.ts';
 import { substantiveLineCounts } from './growth-detect.ts';
 import { fnv1aDigest } from './hash-util.ts';
 import { checkSegments } from './segment-search.ts';
+import { isSubsequence } from './subsequence.ts';
 
 const dmp = new DiffMatchPatch();
 dmp.Diff_Timeout = Number.POSITIVE_INFINITY;
@@ -222,12 +223,6 @@ function resolveTokens(base: string, user: string, agent: string, budget: Alignm
   return { text: pieces.join(''), incompatibleSpans };
 }
 
-function isSubsequence(kept: readonly string[], base: readonly string[]) {
-  let at = 0;
-  for (const token of base) if (at < kept.length && kept[at] === token) at++;
-  return at === kept.length;
-}
-
 function subsumingSide(
   base: readonly string[],
   user: readonly string[],
@@ -330,13 +325,14 @@ function* insertedRuns(
   base: string,
   derived: string,
   tokenize: (text: string) => string[],
+  groupNearbyChanges: boolean,
   admit = characterAdmission(),
   budget?: AlignmentBudget,
 ) {
   if (base === derived || !derived) return;
   if (admit(base.length + derived.length)) {
     const diffs = dmp.diff_main(base, derived);
-    dmp.diff_cleanupSemantic(diffs);
+    if (groupNearbyChanges) dmp.diff_cleanupSemantic(diffs);
     let start = 0;
     for (const [op, text] of diffs) {
       if (op === DiffMatchPatch.DIFF_INSERT) yield { start, text };
@@ -365,7 +361,7 @@ function extractUniqueSegments(
   const admit = characterAdmission();
   const out: string[] = [];
   const collect = (before: string, after: string) => {
-    for (const { text } of insertedRuns(before, after, wordsAndSpacing, admit, budget)) {
+    for (const { text } of insertedRuns(before, after, wordsAndSpacing, true, admit, budget)) {
       for (const line of segmentsOf(text)) out.push(line);
     }
   };
@@ -492,9 +488,9 @@ export function findDroppedSourceContentInRange(
   replacement: string,
 ): string[] {
   const stripped = withoutWhitespace(source);
-  const runs = insertedRuns(withoutWhitespace(canonical).chars, stripped.chars, (text) =>
-    Array.from(text),
-  );
+  const printed = withoutWhitespace(canonical).chars;
+  if (isSubsequence(stripped.chars, printed)) return [];
+  const runs = insertedRuns(printed, stripped.chars, (text) => Array.from(text), false);
   const dropped: string[] = [];
   for (const { start, text } of runs) {
     let from = 0;
