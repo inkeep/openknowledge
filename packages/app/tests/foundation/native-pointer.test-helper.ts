@@ -1,3 +1,4 @@
+import { expect, onTestFinished } from 'vitest';
 import { cdp } from 'vitest/browser';
 import { browserPoint } from '../../src/test-utils/chromium-touch.test-helper';
 
@@ -29,6 +30,38 @@ export async function clickWithPointer(target: Element, offset?: Offset): Promis
   await cdp().send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
   await cdp().send('Input.dispatchMouseEvent', { type: 'mousePressed', ...left, buttons: 1 });
   await cdp().send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...left, buttons: 0 });
+}
+
+export async function pressPointerOn(
+  target: Element,
+  button: 'left' | 'middle' = 'left',
+  modifiers = 0,
+): Promise<(over?: Element) => Promise<void>> {
+  await expect
+    .poll(async () => {
+      await movePointerOnto(target);
+      return target.matches(':hover');
+    })
+    .toBe(true);
+  const press = { ...windowPoint(target), button, modifiers, clickCount: 1 } as const;
+  let held = true;
+  const release = async (over?: Element) => {
+    if (!held) return;
+    held = false;
+    await cdp().send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      ...press,
+      ...(over && windowPoint(over)),
+      buttons: 0,
+    });
+  };
+  onTestFinished(() => release());
+  await cdp().send('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    ...press,
+    buttons: button === 'left' ? 1 : 4,
+  });
+  return release;
 }
 
 interface ViewportPoint {

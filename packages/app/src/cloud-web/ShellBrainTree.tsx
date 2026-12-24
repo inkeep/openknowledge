@@ -27,6 +27,11 @@ import {
   BRAIN_SHARED_DECORATION_ICON_ID,
   BRAIN_TREE_SPRITE_SHEET,
 } from '@/components/file-tree-icon-sprite';
+import {
+  cancelClickOnAnotherRow,
+  noteFileTreeKey,
+  noteFileTreePress,
+} from '@/components/file-tree-press';
 import { FileTreeRowMenu } from '@/components/file-tree-row-menu';
 import {
   FILE_TREE_SEARCH_CSS,
@@ -46,6 +51,8 @@ import {
   FILE_TREE_TOUCH_CSS,
   fileTreeRowHeight,
   fileTreeRowMenuComposition,
+  findTreeItemElement,
+  isFileTreeMenuButton,
   noteFileTreePointer,
   openFileTreeRowMenuOnTouch,
 } from '@/components/file-tree-touch';
@@ -182,7 +189,7 @@ export interface ShellBrainTreeRowState {
 }
 
 export interface ShellBrainTreeRow {
-  readonly id?: string;
+  readonly id: string;
   readonly name: string;
   readonly title?: string;
   readonly state: ShellBrainTreeRowState | null;
@@ -316,7 +323,7 @@ export function ShellBrainTree<Row>({
             : live.current.paths;
         return paths.flatMap((path) => {
           const row = live.current.rows.get(path);
-          return row === undefined ? [] : (live.current.view(row).id ?? []);
+          return row === undefined ? [] : live.current.view(row).id;
         });
       },
       focusBrain(brainId) {
@@ -378,6 +385,15 @@ export function ShellBrainTree<Row>({
         else element.setAttribute('aria-description', state.text);
       }
       stampRowTitles(shadow, titleOf);
+      const withMenuButton = shadow.querySelector<HTMLElement>(
+        '[data-item-has-context-menu-trigger]',
+      );
+      const row = live.current.rows.get(withMenuButton?.dataset.itemPath ?? '');
+      if (row === undefined) return;
+      const { name } = live.current.view(row);
+      shadow
+        .querySelector('[data-type="context-menu-trigger"]')
+        ?.setAttribute('aria-label', t`More actions for ${name}`);
     };
     stamp();
     const observer = new MutationObserver(stamp);
@@ -386,7 +402,11 @@ export function ShellBrainTree<Row>({
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ['data-item-path', 'data-item-context-hover'],
+      attributeFilter: [
+        'data-item-path',
+        'data-item-context-hover',
+        'data-item-has-context-menu-trigger',
+      ],
     });
     const focusObserver = new MutationObserver((records) => {
       for (const { target } of records)
@@ -403,14 +423,15 @@ export function ShellBrainTree<Row>({
       observer.disconnect();
       focusObserver.disconnect();
     };
-  }, [searchLabel, treeLabel, rowsKey]);
+  }, [searchLabel, treeLabel, rowsKey, t]);
 
   const rowAt = (event: { nativeEvent: Event }) => {
-    for (const target of event.nativeEvent.composedPath()) {
-      if (!(target instanceof HTMLElement) || target.dataset.itemPath === undefined) continue;
-      return rows.get(target.dataset.itemPath);
-    }
-    return undefined;
+    const path = findTreeItemElement(event.nativeEvent)?.dataset.itemPath;
+    return path === undefined ? undefined : rows.get(path);
+  };
+  const brainIdAt = (path: string) => {
+    const row = rows.get(path);
+    return row === undefined ? undefined : view(row).id;
   };
   const openInNewTab = (event: MouseEvent) => {
     if (!isNewWindowGesture(event)) return;
@@ -438,19 +459,15 @@ export function ShellBrainTree<Row>({
     if (row !== undefined && view(row).opens) dismissDrawer();
   };
   const dismissDrawerOnRowPick = (event: MouseEvent) => {
+    if (cancelClickOnAnotherRow(event, brainIdAt)) return;
     if (menu !== undefined && openFileTreeRowMenuOnTouch(event)) return;
     openInNewTab(event);
     if (isNewWindowGesture(event)) return;
-    const path = event.nativeEvent.composedPath();
-    if (
-      path.some(
-        (target) => target instanceof HTMLElement && target.dataset.type === 'context-menu-trigger',
-      )
-    )
-      return;
+    if (isFileTreeMenuButton(event.nativeEvent)) return;
     dismissDrawerOnPick(rowAt(event));
   };
   const onKeyDownCapture = (event: KeyboardEvent) => {
+    noteFileTreeKey(event, brainIdAt);
     if (!model.isSearchOpen() || isImeCompositionKey(event)) return;
     if (event.key === 'Enter') {
       pickedWithEnter.current = true;
@@ -463,16 +480,6 @@ export function ShellBrainTree<Row>({
       }, 0);
     }
     if (event.key === 'Escape') setTimeout(() => findToggle.current?.focus(), 0);
-  };
-  const nameMenuButton = (event: { nativeEvent: Event }) => {
-    if (menu === undefined) return;
-    const row = rowAt(event);
-    if (row === undefined) return;
-    const name = view(row).name;
-    host.current
-      ?.querySelector(FILE_TREE_TAG_NAME)
-      ?.shadowRoot?.querySelector('[data-type="context-menu-trigger"]')
-      ?.setAttribute('aria-label', t`More actions for ${name}`);
   };
 
   const shownRows = filtering ? search.matchingPaths.length : paths.length;
@@ -490,14 +497,12 @@ export function ShellBrainTree<Row>({
         style={brainTreeStyle(resolvedTheme, rowHeight, height)}
         {...{ [FILE_TREE_SEARCH_EMPTY_ATTR]: noMatch ? '' : undefined }}
         onClickCapture={dismissDrawerOnRowPick}
-        onAuxClickCapture={openInNewTab}
-        onKeyDownCapture={onKeyDownCapture}
-        onPointerOverCapture={(event) => {
-          noteFileTreePointer(event);
-          nameMenuButton(event);
+        onAuxClickCapture={(event) => {
+          if (!cancelClickOnAnotherRow(event, brainIdAt)) openInNewTab(event);
         }}
-        onPointerDownCapture={noteFileTreePointer}
-        onFocusCapture={nameMenuButton}
+        onKeyDownCapture={onKeyDownCapture}
+        onPointerOverCapture={noteFileTreePointer}
+        onPointerDownCapture={(event) => noteFileTreePress(event, brainIdAt)}
         renderContextMenu={
           menu === undefined
             ? undefined

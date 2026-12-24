@@ -7,6 +7,7 @@ import {
   type SettingsApiBrainSeed,
 } from '@/lib/data/settings-api.test-helper';
 import { deepActiveElement } from '@/lib/focus-return';
+import { pressPointerOn } from '../../tests/foundation/native-pointer.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { readIn } from './local-brain-page.test-helper';
 import {
@@ -471,4 +472,50 @@ test('a brain row that turned ready stops saying Setting up', async () => {
 
   await waitFor(() => expect(rowDecorationText('Roadmap')).toBeNull());
   expect(sidebarBrainRow('Roadmap').getAttribute('aria-description')).toBeNull();
+});
+
+async function renderAcmeBrains(brains: readonly { brainId: string; name: string }[]) {
+  const { fake, router, shownAt } = renderCloudWebAt('/acme', {
+    workspaces: [ACME],
+    brains: brains.map((brain) => ({
+      ...brain,
+      workspaceId: ACME.workspaceId,
+      alias: brain.name.toLowerCase(),
+    })),
+  });
+  await shownAt('/acme');
+  await waitFor(() => expect(sidebarBrainNames()).toEqual(brains.map(({ name }) => name)));
+  const visited = new Set<string>();
+  onTestFinished(
+    router.subscribe('onBeforeNavigate', ({ toLocation }) => visited.add(toLocation.pathname)),
+  );
+  return { fake, visited };
+}
+
+const handbook = { brainId: 'b0000019-0000-4000-8000-000000000000', name: 'Handbook' };
+const roadmap = { brainId: 'b000001f-0000-4000-8000-000000000000', name: 'Roadmap' };
+
+test('a press on a Cloud brain whose row shows another brain by its release opens neither, and the next click opens the brain it points at', async () => {
+  const { fake, visited } = await renderAcmeBrains([handbook, roadmap]);
+
+  const release = await pressPointerOn(sidebarBrainRow('Handbook'));
+  fake.brains.delete(handbook.brainId);
+  const brainsQuery = shellQueries(SETTINGS_API_ACCOUNT.id).brains(ACME.workspaceId);
+  await act(() => queryClient.invalidateQueries({ queryKey: brainsQuery.queryKey }));
+  await waitFor(() => expect(sidebarBrainNames()).toEqual(['Roadmap']));
+  await release();
+  expect(visited).toEqual(new Set());
+
+  await (await pressPointerOn(sidebarBrainRow('Roadmap')))();
+  await waitFor(() => expect(visited).toEqual(new Set(['/acme/roadmap/'])));
+});
+
+test('Enter opens a Cloud brain after a mouse press on another one', async () => {
+  const { visited } = await renderAcmeBrains([handbook, roadmap]);
+
+  await (await pressPointerOn(sidebarBrainRow('Handbook')))(screen.getByText('Brains'));
+  sidebarBrainRow('Roadmap').focus();
+  await userEvent.keyboard('{Enter}');
+
+  await waitFor(() => expect(visited).toEqual(new Set(['/acme/roadmap/'])));
 });

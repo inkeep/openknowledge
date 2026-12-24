@@ -35,6 +35,11 @@ import { AgentBrandIcon } from '@/components/AgentIconCluster';
 import { useWriteHoldNotice } from '@/components/BrainOpenStatus';
 import { computeTreeAncestorPaths } from '@/components/file-tree-adapter';
 import { createFileTreeStyle } from '@/components/file-tree-density';
+import {
+  cancelClickOnAnotherRow,
+  noteFileTreeKey,
+  noteFileTreePress,
+} from '@/components/file-tree-press';
 import { revealActiveRow } from '@/components/file-tree-reveal';
 import { FileTreeRowMenu } from '@/components/file-tree-row-menu';
 import {
@@ -713,6 +718,7 @@ export function SkillsTree({
   });
 
   const chevronPointerRef = useRef(false);
+  const gestureHandledRef = useRef(false);
   const selectionEventCountRef = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: model.getItem / releaseSelection are per-render closures over the stable tree model; the shadow-root listeners wire once per tree mount (`ready`), not per render.
   useEffect(() => {
@@ -739,7 +745,6 @@ export function SkillsTree({
       if (!(e instanceof MouseEvent) || !e.shiftKey || e.metaKey || e.ctrlKey) return null;
       return skillRootPathAt(e);
     };
-    let gestureHandled = false;
     const applyMultiSelection = (next: Set<string>) => {
       multiSelectedRef.current = next;
       setMultiSelected(next);
@@ -750,7 +755,7 @@ export function SkillsTree({
       for (const p of next) model.getItem(p)?.select();
     };
     const onPointerDown = (e: Event) => {
-      gestureHandled = false;
+      gestureHandledRef.current = false;
       const target = e.target as HTMLElement | null;
       chevronPointerRef.current = target?.closest?.("[data-item-section='icon']") != null;
       if (
@@ -778,7 +783,7 @@ export function SkillsTree({
         if (a !== -1 && b !== -1) {
           e.preventDefault();
           e.stopImmediatePropagation();
-          gestureHandled = true;
+          gestureHandledRef.current = true;
           rangeCursor = rangeEnd;
           const [lo, hi] = a <= b ? [a, b] : [b, a];
           const anchorScope = rangeAnchor.split('/')[0];
@@ -793,7 +798,7 @@ export function SkillsTree({
       if (togglePath === null) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      gestureHandled = true;
+      gestureHandledRef.current = true;
       rangeAnchor = togglePath;
       rangeCursor = null;
       const next = new Set(multiSelectedRef.current);
@@ -807,8 +812,8 @@ export function SkillsTree({
       else if (togglePath !== activePathRef.current) releaseSelection(togglePath);
     };
     const onModifierClick = (e: Event) => {
-      if (!gestureHandled) return;
-      gestureHandled = false;
+      if (!gestureHandledRef.current) return;
+      gestureHandledRef.current = false;
       e.preventDefault();
       e.stopImmediatePropagation();
     };
@@ -1306,9 +1311,16 @@ export function SkillsTree({
         ready={ready}
         className="min-h-0"
         style={createFileTreeStyle(resolvedTheme, rowHeight)}
-        onClickCapture={openFileTreeRowMenuOnTouch}
+        onClickCapture={(event) => {
+          if (cancelClickOnAnotherRow(event)) {
+            pendingRowOpen = null;
+            chevronPointerRef.current = false;
+            gestureHandledRef.current = false;
+          } else openFileTreeRowMenuOnTouch(event);
+        }}
         onPointerOverCapture={noteFileTreePointer}
-        onPointerDownCapture={noteFileTreePointer}
+        onPointerDownCapture={noteFileTreePress}
+        onKeyDownCapture={noteFileTreeKey}
         sizeToContent
         titleForPath={titleForPath}
         renderContextMenu={(item, context) => {

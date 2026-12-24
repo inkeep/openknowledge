@@ -12,7 +12,7 @@ import {
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { type ReactNode, useSyncExternalStore } from 'react';
 import { assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { commands, page, userEvent } from 'vitest/browser';
+import { cdp, commands, page, userEvent } from 'vitest/browser';
 import { SidebarContent } from '@/components/ui/base-sidebar';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
@@ -26,6 +26,8 @@ import {
 import { createQueryClient } from '@/lib/data/query-client';
 import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
 import { toast } from '@/lib/toast';
+import { browserPoint, tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
+import { movePointerOnto, pressPointerOn } from '../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { ShellDirection } from './ShellDirection';
 import {
@@ -407,6 +409,330 @@ test('a click on any row opens its own brain, whatever state the brain is in, an
   expect(inputs.openBrain.mock.calls).toEqual(
     everyState.map(({ id: brainId }) => [brainId, { focus: 'stay' }]),
   );
+});
+
+async function reportBrains(desktop: DesktopWindow, brains: readonly LocalListedBrain[]) {
+  const reads = desktop.listReads();
+  desktop.answerBrains(brains);
+  desktop.endpoint.sendEvent('brains');
+  await expect.poll(() => desktop.listReads()).toBe(reads + 1);
+  await expect
+    .poll(
+      () => desktop.queries.getQueryState(thisComputerBrainsReadOptions().queryKey)?.fetchStatus,
+    )
+    .toBe('idle');
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+}
+
+const reopened = { lastOpenedAt: '2026-11-17T09:00:00.000Z' };
+const twin = localBrain('brn_twin', 'Notes', { folder: null });
+const otherTwin = localBrain('brn_other_twin', 'Notes', { folder: null });
+
+const reorders = [
+  {
+    brains: 'brains with their own names',
+    before: [beta, atlas],
+    names: ['Beta', 'Atlas'],
+    after: [{ ...atlas, ...reopened }, beta],
+    namesAfter: ['Atlas', 'Beta'],
+    nowFirst: 'brn_atlas',
+  },
+  {
+    brains: 'brains told apart only by their place in the list',
+    before: [twin, otherTwin],
+    names: ['Notes (1)', 'Notes (2)'],
+    after: [{ ...otherTwin, ...reopened }, twin],
+    namesAfter: ['Notes (1)', 'Notes (2)'],
+    nowFirst: 'brn_other_twin',
+  },
+];
+
+test.each(reorders)(
+  'a press on a row that shows another brain by its release opens neither, and the next click opens the brain it points at: $brains',
+  async ({ before, names, after, namesAfter, nowFirst }) => {
+    const desktop = openDesktopWindow();
+    desktop.answerBrains(before);
+    const inputs = listInputs();
+    renderList(desktop, inputs);
+    await expect.poll(rowNames).toEqual(names);
+    await waitForInitialBrainReads(desktop);
+
+    const release = await pressPointerOn(rows()[0]);
+    await reportBrains(desktop, after);
+    await expect.poll(rowNames).toEqual(namesAfter);
+    await release();
+    expect(inputs.openBrain).not.toHaveBeenCalled();
+
+    await (await pressPointerOn(rows()[0]))();
+    await expect.poll(() => inputs.openBrain.mock.calls).toEqual([[nowFirst, { focus: 'stay' }]]);
+
+    rows()[1].focus();
+    await userEvent.keyboard('{Enter}');
+    await expect
+      .poll(() => inputs.openBrain.mock.calls.map(([brainId]) => brainId))
+      .toEqual([nowFirst, after[1].id]);
+  },
+);
+
+test.each([
+  ...reorders.slice(1).map((reorder) => ({ ...reorder, pressed: 0 })),
+  {
+    brains: 'the pressed brain is gone from the top',
+    before: [beta, atlas],
+    names: ['Beta', 'Atlas'],
+    pressed: 0,
+    after: [atlas],
+    namesAfter: ['Atlas'],
+    nowFirst: 'brn_atlas',
+  },
+  {
+    brains: 'the pressed brain is gone from the end, which moves the focus',
+    before: [beta, atlas],
+    names: ['Beta', 'Atlas'],
+    pressed: 1,
+    after: [beta],
+    namesAfter: ['Beta'],
+    nowFirst: 'brn_beta',
+  },
+])(
+  'a held Space on a row that shows another brain by the time it comes up opens neither, and the next one opens the brain it points at: $brains',
+  async ({ before, names, pressed, after, namesAfter, nowFirst }) => {
+    const desktop = openDesktopWindow();
+    desktop.answerBrains(before);
+    const inputs = listInputs();
+    renderList(desktop, inputs);
+    await expect.poll(rowNames).toEqual(names);
+    await waitForInitialBrainReads(desktop);
+    onTestFinished(() => userEvent.keyboard('[/Space]'));
+
+    rows()[pressed].focus();
+    await userEvent.keyboard('[Space>]');
+    await reportBrains(desktop, after);
+    await expect.poll(rowNames).toEqual(namesAfter);
+    await cdp().send('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key: ' ',
+      code: 'Space',
+      windowsVirtualKeyCode: 32,
+      autoRepeat: true,
+    });
+    await userEvent.keyboard('[/Space]');
+    expect(inputs.openBrain).not.toHaveBeenCalled();
+
+    rows()[0].focus();
+    await userEvent.keyboard('[Space]');
+    await expect.poll(() => inputs.openBrain.mock.calls).toEqual([[nowFirst, { focus: 'stay' }]]);
+  },
+);
+
+test.each([
+  { ending: 'let go', letGoIn: window, openedBySpace: ['brn_beta'] },
+  { ending: 'let go in another window', letGoIn: window.parent, openedBySpace: [] },
+])(
+  'Enter opens a brain after a Space on another one was $ending',
+  async ({ letGoIn, openedBySpace }) => {
+    const desktop = openDesktopWindow();
+    desktop.answerBrains([beta, atlas]);
+    const inputs = listInputs();
+    renderList(desktop, inputs);
+    await expect.poll(rowNames).toEqual(['Beta', 'Atlas']);
+    onTestFinished(() => userEvent.keyboard('[/Space]'));
+    onTestFinished(() => window.focus());
+
+    rows()[0].focus();
+    await userEvent.keyboard('[Space>]');
+    letGoIn.focus();
+    expect(document.hasFocus()).toBe(letGoIn === window);
+    await cdp().send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: ' ',
+      code: 'Space',
+      windowsVirtualKeyCode: 32,
+    });
+    window.focus();
+    rows()[1].focus();
+    await userEvent.keyboard('{Enter}');
+
+    await expect
+      .poll(() => inputs.openBrain.mock.calls.map(([brainId]) => brainId))
+      .toEqual([...openedBySpace, 'brn_atlas']);
+  },
+);
+
+test.each(reorders)(
+  'a press on the menu button of a row that shows another brain by its release opens no menu, and the button names and serves the brain it points at: $brains',
+  async ({ before, names, after, namesAfter, nowFirst }) => {
+    const desktop = openDesktopWindow();
+    desktop.answerBrains(before);
+    const inputs = listInputs();
+    renderList(desktop, inputs);
+    await expect.poll(rowNames).toEqual(names);
+    await waitForInitialBrainReads(desktop);
+    await movePointerOnto(rows()[0]);
+    const button = await waitFor(sidebarBrainMenuButton);
+    expect(button).toHaveAccessibleName(`More actions for ${before[0].name}`);
+
+    const release = await pressPointerOn(button);
+    await reportBrains(desktop, after);
+    await expect.poll(rowNames).toEqual(namesAfter);
+    await waitFor(() =>
+      expect(sidebarBrainMenuButton()).toHaveAccessibleName(`More actions for ${after[0].name}`),
+    );
+    await release();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+
+    await (await pressPointerOn(sidebarBrainMenuButton()))();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }));
+    expect(inputs.openBrainSettings.mock.calls).toEqual([[nowFirst]]);
+  },
+);
+
+function activateAsFirefoxScreenReader(target: Element) {
+  const pointerless = { bubbles: true, cancelable: true, composed: true, detail: 1 };
+  for (const type of ['mousedown', 'mouseup', 'click'])
+    target.dispatchEvent(new MouseEvent(type, pointerless));
+}
+
+test.each([
+  {
+    ending: 'let go on its own row',
+    press: async (row: Element) => (await pressPointerOn(row))(),
+    openedByPress: ['brn_beta'],
+  },
+  {
+    ending: 'let go outside the list',
+    press: async (row: Element) => (await pressPointerOn(row))(sidebar().getByText('Brains')),
+    openedByPress: [],
+  },
+  {
+    ending: 'cancelled by the browser',
+    press: async (row: Element) => {
+      const pressed = new Promise<PointerEvent>((resolve) =>
+        window.addEventListener('pointerdown', resolve, { capture: true, once: true }),
+      );
+      await pressPointerOn(row);
+      const { pointerId, pointerType } = await pressed;
+      row.dispatchEvent(
+        new PointerEvent('pointercancel', {
+          bubbles: true,
+          composed: true,
+          pointerId,
+          pointerType,
+        }),
+      );
+    },
+    openedByPress: [],
+  },
+])(
+  'a screen reader in Firefox, which clicks without a pointer press, opens a row after a press on another one was $ending',
+  async ({ press, openedByPress }) => {
+    const desktop = openDesktopWindow();
+    desktop.answerBrains([beta, atlas]);
+    const inputs = listInputs();
+    renderList(desktop, inputs);
+    await expect.poll(rowNames).toEqual(['Beta', 'Atlas']);
+
+    await press(rows()[0]);
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    activateAsFirefoxScreenReader(rows()[1]);
+
+    await expect
+      .poll(() => inputs.openBrain.mock.calls.map(([brainId]) => brainId))
+      .toEqual([...openedByPress, 'brn_atlas']);
+  },
+);
+
+test('a finger that slid off a row does not stop a click of another pointer on another row', async () => {
+  const desktop = openDesktopWindow();
+  desktop.answerBrains([beta, atlas]);
+  const inputs = listInputs();
+  renderList(desktop, inputs);
+  await expect.poll(rowNames).toEqual(['Beta', 'Atlas']);
+
+  const { left, top } = rows()[0].getBoundingClientRect();
+  await cdp().send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [browserPoint(left + 20, top + 5)],
+  });
+  await cdp().send('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [browserPoint(left + 20, top + 300)],
+  });
+  await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  rows()[1].dispatchEvent(
+    new PointerEvent('click', {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      detail: 1,
+      pointerId: 0,
+    }),
+  );
+
+  await expect
+    .poll(() => inputs.openBrain.mock.calls.map(([brainId]) => brainId))
+    .toEqual(['brn_atlas']);
+});
+
+test('a held tap on a row that shows another brain by its release opens neither, and the next tap opens the brain it points at', async ({
+  signal,
+}) => {
+  const desktop = openDesktopWindow();
+  desktop.answerBrains([beta, atlas]);
+  const inputs = listInputs();
+  renderList(desktop, inputs);
+  await expect.poll(rowNames).toEqual(['Beta', 'Atlas']);
+  await waitForInitialBrainReads(desktop);
+  const clicked = new Promise((resolve) =>
+    window.addEventListener('click', resolve, { capture: true, once: true, signal }),
+  );
+
+  await tapElementCenter(rows()[0], async () => {
+    await reportBrains(desktop, [{ ...atlas, ...reopened }, beta]);
+    await expect.poll(rowNames).toEqual(['Atlas', 'Beta']);
+  });
+  await clicked;
+  expect(inputs.openBrain).not.toHaveBeenCalled();
+
+  await tapElementCenter(rows()[0]);
+  await expect.poll(() => inputs.openBrain.mock.calls).toEqual([['brn_atlas', { focus: 'stay' }]]);
+});
+
+test('a middle press on a row that shows another brain by its release opens no tab, and the next one opens the brain it points at', async () => {
+  const desktop = openDesktopWindow();
+  desktop.answerBrains([beta, atlas]);
+  renderList(desktop, listInputs());
+  await expect.poll(rowNames).toEqual(['Beta', 'Atlas']);
+  await waitForInitialBrainReads(desktop);
+  const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+  onTestFinished(() => opened.mockRestore());
+
+  const release = await pressPointerOn(rows()[0], 'middle');
+  await reportBrains(desktop, [{ ...atlas, ...reopened }, beta]);
+  await expect.poll(rowNames).toEqual(['Atlas', 'Beta']);
+  await release();
+  expect(opened).not.toHaveBeenCalled();
+  await (await pressPointerOn(rows()[0], 'middle'))();
+
+  await expect
+    .poll(() => opened.mock.calls.map(([address]) => address))
+    .toEqual([`${THIS_MAC_HOME_PATH}/brn_atlas/`]);
+});
+
+test('a slow click opens its brain when only the look of its row changed before the release', async () => {
+  const desktop = openDesktopWindow();
+  desktop.answerBrains([work]);
+  const inputs = listInputs();
+  renderList(desktop, inputs);
+  await expect.poll(rowNames).toEqual(['Notes']);
+  await waitForInitialBrainReads(desktop);
+
+  const release = await pressPointerOn(rows()[0]);
+  await reportBrains(desktop, [{ ...work, availability: { kind: 'setting_up' } }, personal]);
+  await expect.poll(rowNames).toEqual(['Notes (work)', 'Notes (personal)']);
+  await release();
+
+  await expect.poll(() => inputs.openBrain.mock.calls).toEqual([['brn_work', { focus: 'stay' }]]);
 });
 
 test('Enter on any row opens its own brain, whatever state the brain is in, leaving focus where it is as Enter on a Cloud row does', async () => {

@@ -43,15 +43,24 @@ export function fileTreeRowMenuComposition() {
   } as const;
 }
 
+export function findTreeItemElement(event: Event): HTMLElement | undefined {
+  return event
+    .composedPath()
+    .find(
+      (entry): entry is HTMLElement => entry instanceof HTMLElement && !!entry.dataset.itemPath,
+    );
+}
+
+export function isFileTreeMenuButton(event: Event): boolean {
+  return event
+    .composedPath()
+    .some((entry) => entry instanceof HTMLElement && entry.dataset.type === 'context-menu-trigger');
+}
+
 export function openFileTreeRowMenuOnTouch(event: ReactMouseEvent): boolean {
   if (!event.currentTarget.hasAttribute(TOUCHED_ATTR)) return false;
   const { clientX, clientY } = event;
-  const row = event.nativeEvent
-    .composedPath()
-    .find(
-      (entry): entry is HTMLElement =>
-        entry instanceof HTMLElement && entry.dataset.itemPath !== undefined,
-    );
+  const row = findTreeItemElement(event.nativeEvent);
   const button = row?.querySelector('[data-item-action-affordance]');
   if (!row || !button || row.hasAttribute(NO_ROW_MENU_ATTR)) return false;
   const { left, right } = button.getBoundingClientRect();

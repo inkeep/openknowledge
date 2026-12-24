@@ -174,6 +174,11 @@ import {
   withPendingUploadRows,
 } from '@/components/file-tree-pending-uploads';
 import {
+  cancelClickOnAnotherRow,
+  noteFileTreeKey,
+  noteFileTreePress,
+} from '@/components/file-tree-press';
+import {
   FILE_TREE_RENAME_INPUT_CSS,
   observeRenameInputAffordance,
 } from '@/components/file-tree-rename-chip';
@@ -202,6 +207,7 @@ import { type FileRowStatus, fileStatusesByTreePath } from '@/components/file-tr
 import {
   fileTreeRowHeight,
   fileTreeRowMenuComposition,
+  findTreeItemElement,
   noteFileTreePointer,
   openFileTreeRowMenuOnTouch,
 } from '@/components/file-tree-touch';
@@ -5109,6 +5115,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   }
 
   function handleTreeClickCapture(event: ReactMouseEvent<HTMLElement>) {
+    if (cancelClickOnAnotherRow(event)) return;
     if (event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey) return;
     const item = findTreeItemElement(event.nativeEvent);
@@ -5399,7 +5406,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
             [FILE_TREE_SEARCH_LOADING_ATTR]: searchLoading ? '' : undefined,
           }}
           data-state={anyActionBusy ? 'busy' : 'idle'}
-          onKeyDownCapture={handleTreeSelectionKeyDown}
+          onKeyDownCapture={(event) => {
+            noteFileTreeKey(event);
+            handleTreeSelectionKeyDown(event);
+          }}
           onClick={(event) => {
             if (pinnedFolderClickRef.current?.event === event.nativeEvent) {
               pinnedFolderClickRef.current = null;
@@ -5415,7 +5425,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           }}
           onClickCapture={handleTreeClickCapture}
           onPointerOverCapture={noteFileTreePointer}
-          onPointerDownCapture={noteFileTreePointer}
+          onPointerDownCapture={noteFileTreePress}
           onDoubleClickCapture={handleTreeDoubleClickCapture}
           onMouseMove={handleTreeMouseMove}
           onMouseLeave={cancelCurrentHoverPrewarm}
@@ -5561,15 +5571,6 @@ function targetTreePath(target: FileTreeTarget): string {
 
 function findTreeItemPath(event: MouseEvent): string | null {
   return findTreeItemElement(event)?.dataset.itemPath ?? null;
-}
-
-function findTreeItemElement(event: MouseEvent): HTMLElement | null {
-  for (const entry of event.composedPath()) {
-    if (entry instanceof HTMLElement && entry.dataset.itemPath) {
-      return entry;
-    }
-  }
-  return null;
 }
 
 function isFolderCaretClick(event: MouseEvent, item: HTMLElement): boolean {

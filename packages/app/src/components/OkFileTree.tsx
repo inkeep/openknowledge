@@ -2,6 +2,7 @@ import { FILE_TREE_TAG_NAME, type FileTree as PierreFileTreeModel } from '@pierr
 import { type FileTreeProps, FileTree as PierreFileTree } from '@pierre/trees/react';
 import {
   type CSSProperties,
+  type KeyboardEventHandler,
   type MouseEventHandler,
   type PointerEventHandler,
   type RefObject,
@@ -21,6 +22,7 @@ export interface OkFileTreeProps {
   readonly onClickCapture?: MouseEventHandler;
   readonly onPointerOverCapture?: PointerEventHandler;
   readonly onPointerDownCapture?: PointerEventHandler;
+  readonly onKeyDownCapture?: KeyboardEventHandler;
   readonly sizeToContent?: boolean;
   readonly titleForPath?: (treePath: string) => string | null;
 }
@@ -35,6 +37,7 @@ export function OkFileTree({
   onClickCapture,
   onPointerOverCapture,
   onPointerDownCapture,
+  onKeyDownCapture,
   sizeToContent,
   titleForPath,
 }: OkFileTreeProps) {
@@ -130,6 +133,7 @@ export function OkFileTree({
         onClickCapture={onClickCapture}
         onPointerOverCapture={onPointerOverCapture}
         onPointerDownCapture={onPointerDownCapture}
+        onKeyDownCapture={onKeyDownCapture}
         renderContextMenu={renderContextMenu}
       />
     </div>
