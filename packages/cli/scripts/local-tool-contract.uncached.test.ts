@@ -228,3 +228,25 @@ test("the base comparison reads this package's snapshot at the given ref", () =>
     rmSync(index, { recursive: true, force: true });
   }
 });
+
+test('a second regex on a local tool input is refused, and the same regexes in another order are not', () => {
+  const { pattern } = JSON.parse(committed).tools['mcp exec'].inputSchema.properties.stdin as {
+    pattern: string;
+  };
+  const regexes = [{ pattern }, { pattern: '^\\S*$' }];
+  const withStdin = (allOf: object[]) =>
+    released((snapshot) => {
+      snapshot.tools['mcp exec'].inputSchema.properties.stdin = { type: 'string', allOf };
+    });
+  const gate = (before: string, after: string) =>
+    gateLocalContract(after, JSON.parse(after) as LocalContract, majors(false), {
+      ref: 'start',
+      snapshot: before,
+    }).result;
+  const both = withStdin(regexes);
+  const added = gate(committed, both);
+  expect(added.status).toBe('breaking');
+  expect(added.message).toContain('mcp exec input.stdin: allOf changed from none to ');
+  expect(gate(both, withStdin(regexes.toReversed())).status).toBe('current');
+  expect(gate(both, committed).status).toBe('breaking');
+});

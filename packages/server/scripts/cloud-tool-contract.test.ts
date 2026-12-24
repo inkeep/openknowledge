@@ -16,8 +16,10 @@ import { delimiter, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FRAGMENT_FORMAT_VERSION } from '@inkeep/openknowledge-core/protocol-version';
 import { afterAll, describe, expect, onTestFinished, type TestContext, test, vi } from 'vitest';
+import { z } from 'zod';
 import { preMovePath } from '../../../scripts/pre-move-path.mjs';
 import { spawnUnderOwnerLifeline } from '../../../test-support/owner-lifeline';
+import { advertisedInputJsonSchema } from '../src/mcp/brain/shared/open-output.ts';
 import {
   buildCloudToolContract,
   type CloudToolContract,
@@ -809,6 +811,233 @@ syncBuiltinESMExports();
   );
   return preload;
 }
+
+describe('an input limit in a form the check does not judge', () => {
+  const emitted = (schema: z.ZodType): Json =>
+    (advertisedInputJsonSchema(z.object({ value: schema })) as Json).properties.value;
+  const withInput = (schema: object) =>
+    edited((c) => {
+      c.tools.exec.inputSchema.properties.command = schema;
+    });
+  const breaksOf = (before: object, after: object) =>
+    contractBreaks(withInput(before), withInput(after));
+  const unjudged = (place: string, key: string, before: unknown, after: unknown) =>
+    `exec input.command${place}: ${key} changed from ${before === undefined ? 'none' : JSON.stringify(before)} to ${after === undefined ? 'none' : JSON.stringify(after)}; this check cannot judge a change in this form, so if it only loosens the input, declare it, accept this line on /v1, or pass cloud_mismatch_reason on a promotion`;
+
+  const a = { pattern: '^a' };
+  const b = { pattern: 'z$' };
+  const one = z.string().regex(/^a/);
+  const two = z.string().regex(/^a/).regex(/z$/);
+  const tagged = (field: z.ZodType) =>
+    z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('x'), field }),
+      z.object({ kind: z.literal('y') }),
+    ]);
+
+  test.each<[string, (field: z.ZodType) => z.ZodType, string]>([
+    ['at the top', (field) => field, ''],
+    ['in a field', (field) => z.object({ field }), '.field'],
+    ['in a field named default', (field) => z.object({ default: field }), '.default'],
+    ['in a list item', (field) => z.array(field), '.items'],
+    ['in a variant of a choice', (field) => z.union([field, z.number().min(1)]), '.anyOf[0]'],
+    ['in a tagged variant', tagged, '.oneOf[[["kind","x"]]].field'],
+    ['in the values of a record', (field) => z.record(z.string(), field), '.additionalProperties'],
+  ])('a second regex %s is a finding, and its order is not', (_name, place, path) => {
+    const reordered = z.string().regex(/z$/).regex(/^a/);
+    expect(breaksOf(emitted(place(one)), emitted(place(two)))).toEqual([
+      unjudged(path, 'allOf', undefined, [a, b]),
+    ]);
+    expect(breaksOf(emitted(place(two)), emitted(place(reordered)))).toEqual([]);
+  });
+
+  test.each<[string, (field: z.ZodType) => z.ZodType, string]>([
+    ['a tuple', (field) => z.tuple([field]), 'prefixItems'],
+    ['a pattern-keyed record', (field) => z.looseRecord(one, field), 'patternProperties'],
+  ])('a second regex inside %s is a finding, and its order is not', (_name, place, key) => {
+    const [before, after, reordered] = [one, two, z.string().regex(/z$/).regex(/^a/)].map((field) =>
+      emitted(place(field)),
+    );
+    expect(breaksOf(before, after)).toEqual([unjudged('', key, before[key], after[key])]);
+    expect(breaksOf(after, reordered)).toEqual([]);
+  });
+
+  test.each<[string, z.ZodType, z.ZodType, string[]]>([
+    [
+      'dropping one of two regexes',
+      two,
+      one,
+      [
+        'exec input.command: pattern changed from none to "^a"',
+        unjudged('', 'allOf', [a, b], undefined),
+      ],
+    ],
+    [
+      'replacing one of two regexes',
+      two,
+      z.string().regex(/^a/).regex(/m/),
+      [unjudged('', 'allOf', [a, b], [a, { pattern: 'm' }])],
+    ],
+    [
+      'adding a divisor',
+      z.number().multipleOf(2),
+      z.number().multipleOf(2).multipleOf(3),
+      [unjudged('', 'allOf', undefined, [{ multipleOf: 3 }])],
+    ],
+    [
+      'adding a first divisor',
+      z.number(),
+      z.number().multipleOf(2),
+      [unjudged('', 'multipleOf', undefined, 2)],
+    ],
+    [
+      'folding two divisors into one',
+      z.number().multipleOf(2).multipleOf(3),
+      z.number().multipleOf(6),
+      [unjudged('', 'allOf', [{ multipleOf: 3 }], undefined), unjudged('', 'multipleOf', 2, 6)],
+    ],
+  ])('%s is a finding', (_name, before, after, lines) => {
+    expect(breaksOf(emitted(before), emitted(after))).toEqual(lines);
+  });
+
+  test('swapping two string checks is not a finding', () => {
+    const before = emitted(z.string().startsWith('a').endsWith('z'));
+    const after = emitted(z.string().endsWith('z').startsWith('a'));
+    expect(after.allOf).toEqual(before.allOf.toReversed());
+    expect(breaksOf(before, after)).toEqual([]);
+  });
+
+  test.each<[string, (value: object) => object, string]>([
+    [
+      'a default',
+      (value) => ({ default: value }),
+      'default changed from {"allOf":["a","b"]} to {"allOf":["b","a"]}',
+    ],
+    [
+      'a constant',
+      (value) => ({ const: value }),
+      'constant changed from {"allOf":["a","b"]} to {"allOf":["b","a"]}',
+    ],
+    ['an enum value', (value) => ({ enum: [value] }), 'enum lost [{"allOf":["a","b"]}]'],
+  ])('reordering a list named allOf inside %s is a finding', (_name, place, line) => {
+    expect(breaksOf(place({ allOf: ['a', 'b'] }), place({ allOf: ['b', 'a'] }))).toEqual([
+      `exec input.command: ${line}`,
+    ]);
+  });
+
+  test('an allOf entry that holds more than a limit is a finding', () => {
+    const fields = { type: 'object', properties: { name: { type: 'string' } } };
+    const closed = [{ properties: {}, additionalProperties: false }];
+    expect(
+      breaksOf({ type: 'string', minLength: 2 }, { type: 'string', allOf: [{ minLength: 5 }] }),
+    ).toEqual([unjudged('', 'allOf', undefined, [{ minLength: 5 }])]);
+    expect(breaksOf(fields, { ...fields, allOf: closed })).toEqual([
+      unjudged('', 'allOf', undefined, closed),
+    ]);
+  });
+
+  test.each<[string, unknown, unknown]>([
+    ['prefixItems', [{ type: 'string' }], [{ type: 'string' }, { type: 'number' }]],
+    ['patternProperties', { '^a': { type: 'string' } }, { '^b': { type: 'string' } }],
+    ['multipleOf', 0.3, 0.1],
+    ['if', { required: ['x'] }, { required: ['y'] }],
+    ['then', { required: ['x'] }, { required: ['y'] }],
+    ['else', { required: ['x'] }, { required: ['y'] }],
+    ['contains', { type: 'string' }, { type: 'number' }],
+    ['minContains', 1, 2],
+    ['maxContains', 3, 2],
+    ['unevaluatedItems', true, false],
+    ['unevaluatedProperties', { type: 'string' }, { type: 'number' }],
+    ['dependentRequired', { x: ['y'] }, { x: ['z'] }],
+    ['dependentSchemas', { x: { required: ['y'] } }, { x: { required: ['z'] } }],
+  ])('%s is a finding when added, changed or dropped, and not when unchanged', (key, old, next) => {
+    const plain = { type: 'object' };
+    const before = { ...plain, [key]: old };
+    expect(breaksOf(plain, before)).toEqual([unjudged('', key, undefined, old)]);
+    expect(breaksOf(before, { ...plain, [key]: next })).toEqual([unjudged('', key, old, next)]);
+    expect(breaksOf(before, plain)).toEqual([unjudged('', key, old, undefined)]);
+    expect(breaksOf(before, before)).toEqual([]);
+  });
+
+  describe.each(['anyOf', 'oneOf'])('a newly added %s', (key) => {
+    const old = { type: 'object', properties: { x: { type: 'string' }, y: { type: 'string' } } };
+    const choice = [{ required: ['x'] }, { required: ['y'] }];
+    test.each<[string, (schema: object) => object, string]>([
+      ['at the top', (schema) => schema, ''],
+      ['in a field', (schema) => ({ type: 'object', properties: { field: schema } }), '.field'],
+      ['in a list item', (schema) => ({ type: 'array', items: schema }), '.items'],
+      [
+        'in a variant of a choice',
+        (schema) => ({ anyOf: [schema, { type: 'string', minLength: 1 }] }),
+        '.anyOf[0]',
+      ],
+    ])('%s is a finding', (_name, place, path) => {
+      const after = { ...old, [key]: choice };
+      expect(breaksOf(place(old), place(after))).toEqual([unjudged(path, key, undefined, choice)]);
+      expect(breaksOf(place(after), place(after))).toEqual([]);
+    });
+  });
+
+  test('a new anyOf that keeps the old schema as a variant reports only the type, a new oneOf also itself', () => {
+    const old = { type: 'string', minLength: 1 };
+    const choice = [old, { type: 'string', maxLength: 5 }];
+    const untyped = 'exec input.command: type changed from "string" to none';
+    expect(breaksOf(old, { anyOf: choice })).toEqual([untyped]);
+    expect(breaksOf(old, { oneOf: choice })).toEqual([
+      untyped,
+      unjudged('', 'oneOf', undefined, choice),
+    ]);
+  });
+
+  const query = (schema: object): PublicApiDocument => ({
+    paths: {
+      '/v1/x': { get: { parameters: [{ in: 'query', name: 'id', schema }], responses: {} } },
+    },
+  });
+  const outcome = (stable: object, base: object, current: object, accepted: string[] = []) =>
+    checkPublicApi(
+      { kind: 'found', tag: 'v1.3.1', document: JSON.stringify(query(stable)) },
+      query(current),
+      { 'v1.3.1': accepted },
+      () => ({ kind: 'read', tag: 'v1.3.1', major: 1 }),
+      { ref: 'base', document: query(base), accepted: { 'v1.3.1': accepted } },
+    );
+  const c = { pattern: 'm' };
+  const strings = (...allOf: object[]) => ({ type: 'string', allOf });
+
+  test('/v1 refuses a second regex, until its line is accepted, and ignores the order', () => {
+    const before = { type: 'string', ...a };
+    const line = unjudged('', 'allOf', undefined, [a, b]).replace(
+      'exec input.command',
+      'GET /v1/x parameter query id',
+    );
+    const refused = outcome(before, before, strings(a, b));
+    expect(refused.status).toBe('breaking');
+    expect(refused.message).toContain(line);
+    expect(outcome(before, before, strings(b, a), [line]).status).toBe('current');
+  });
+
+  test('/v1 refuses a further limit where main already changed the same form', () => {
+    const before = { type: 'string', ...a };
+    expect(outcome(before, strings(a, b), strings(b, a)).status).toBe('reported');
+    expect(outcome(before, strings(a, b), strings(a, b, c)).status).toBe('breaking');
+  });
+
+  test('outputs keep comparing allOf entry by entry', () => {
+    const withOutput = (schema: object) =>
+      edited((contract) => {
+        contract.tools.exec.outputSchema.properties.stdout = schema;
+      });
+    const plain = { type: 'string' };
+    expect(contractBreaks(withOutput(plain), withOutput(strings(a, b)))).toEqual([]);
+    expect(contractBreaks(withOutput(strings(a, b)), withOutput(plain))).toEqual([
+      `exec output.stdout.allOf: variant ${JSON.stringify(a)} was removed or changed`,
+      `exec output.stdout.allOf: variant ${JSON.stringify(b)} was removed or changed`,
+    ]);
+    expect(
+      contractBreaks(withOutput({ ...plain, multipleOf: 2 }), withOutput({ ...plain, anyOf: [a] })),
+    ).toEqual([]);
+  });
+});
 
 describe('the Cloud tool snapshot without a waiver ledger', () => {
   const run = async (context: TestContext, args: string[], snapshot: string | undefined) => {

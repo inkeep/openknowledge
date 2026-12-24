@@ -271,6 +271,23 @@ const LOWER_BOUNDS = ['minLength', 'minItems', 'minProperties'];
 const UPPER_BOUNDS = ['maxLength', 'maxItems', 'maxProperties'];
 const LIMITING_KEYWORDS = ['const', '$ref', 'anyOf', 'oneOf', 'allOf', 'not'] as const;
 
+const UNJUDGED_INPUT_FORMS = [
+  'allOf',
+  'prefixItems',
+  'patternProperties',
+  'multipleOf',
+  'if',
+  'then',
+  'else',
+  'contains',
+  'minContains',
+  'maxContains',
+  'unevaluatedItems',
+  'unevaluatedProperties',
+  'dependentRequired',
+  'dependentSchemas',
+] as const;
+
 const NUMERIC_BOUNDS = [
   { sign: 1, inclusive: 'minimum', exclusive: 'exclusiveMinimum' },
   { sign: -1, inclusive: 'maximum', exclusive: 'exclusiveMaximum' },
@@ -352,6 +369,53 @@ type Direction = 'input' | 'tool-output' | 'response';
 
 function shown(value: unknown, absent = 'unbounded'): string {
   return value === undefined ? absent : JSON.stringify(value);
+}
+
+const NAMED_SCHEMAS = new Set([...SCHEMA_MAPS, 'dependentSchemas']);
+const LITERAL_KEYWORDS = new Set([
+  'const',
+  'default',
+  'enum',
+  'x-extensible-enum',
+  'example',
+  'examples',
+]);
+
+function withSortedAllOf(value: unknown, keysAreNames = false): unknown {
+  if (Array.isArray(value)) return value.map((entry) => withSortedAllOf(entry));
+  if (!isSchema(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => {
+      if (keysAreNames) return [key, withSortedAllOf(child)];
+      if (LITERAL_KEYWORDS.has(key)) return [key, child];
+      const entry = withSortedAllOf(child, NAMED_SCHEMAS.has(key));
+      if (key === 'allOf' && Array.isArray(entry))
+        entry.sort((a, b) => {
+          const left = JSON.stringify(a);
+          const right = JSON.stringify(b);
+          return left < right ? -1 : left > right ? 1 : 0;
+        });
+      return [key, entry];
+    }),
+  );
+}
+
+function compareUnjudgedForms(
+  before: Schema,
+  after: Schema,
+  path: string,
+  breaks: Finding[],
+): void {
+  const addedChoices = (['anyOf', 'oneOf'] as const).filter((key) => {
+    const branches = after[key];
+    if (before[key] !== undefined || !Array.isArray(branches)) return false;
+    return key === 'oneOf' || !branches.some((branch) => same(branch, before));
+  });
+  for (const key of [...addedChoices, ...UNJUDGED_INPUT_FORMS])
+    if (!same(before[key], after[key]))
+      breaks.push(
+        `${path}: ${key} changed from ${shown(before[key], 'none')} to ${shown(after[key], 'none')}; this check cannot judge a change in this form, so if it only loosens the input, declare it, accept this line on /v1, or pass cloud_mismatch_reason on a promotion`,
+      );
 }
 
 function deprecated(schema: unknown): boolean {
@@ -504,6 +568,7 @@ function compareSchema(
       );
     if (before.additionalProperties !== false && after.additionalProperties === false)
       breaks.push(`${path}: no longer accepts extra properties`);
+    compareUnjudgedForms(before, after, path, breaks);
   }
   if (!same(before.$ref, after.$ref))
     breaks.push(
@@ -536,13 +601,22 @@ function compareSchema(
   for (const key of ['items', 'additionalProperties', 'propertyNames'] as const)
     if (isSchema(before[key]))
       compareSchema(before[key], after[key], direction, `${path}.${key}`, breaks, retired);
-  if (direction === 'input')
-    for (const key of ['additionalProperties', 'unevaluatedProperties'] as const)
-      if ((before[key] === true || before[key] === undefined) && isSchema(after[key]))
-        compareSchema({}, after[key], direction, `${path}.${key}`, breaks, retired);
+  if (
+    direction === 'input' &&
+    (before.additionalProperties === true || before.additionalProperties === undefined) &&
+    isSchema(after.additionalProperties)
+  )
+    compareSchema(
+      {},
+      after.additionalProperties,
+      direction,
+      `${path}.additionalProperties`,
+      breaks,
+      retired,
+    );
   for (const key of ['anyOf', 'oneOf', 'allOf'] as const) {
     const previous = before[key];
-    if (!Array.isArray(previous)) continue;
+    if (!Array.isArray(previous) || (direction === 'input' && key === 'allOf')) continue;
     const current: unknown[] = Array.isArray(after[key]) ? after[key] : [];
     const at = `${path}.${key}`;
     const alternatives = key !== 'allOf';
@@ -663,8 +737,8 @@ export function contractBreaks(before: CloudToolContract, after: CloudToolContra
       continue;
     }
     compareSchema(
-      resolved(tool.inputSchema),
-      resolved(next.inputSchema),
+      withSortedAllOf(resolved(tool.inputSchema)),
+      withSortedAllOf(resolved(next.inputSchema)),
       'input',
       `${name} input`,
       breaks,
@@ -791,7 +865,11 @@ function publicApiSchema(
   direction: Direction,
 ): unknown {
   const response = direction === 'response';
-  return normalize(inlineRefs(schema, document.components?.schemas ?? {}, response), response);
+  const inlined = normalize(
+    inlineRefs(schema, document.components?.schemas ?? {}, response),
+    response,
+  );
+  return direction === 'input' ? withSortedAllOf(inlined) : inlined;
 }
 
 function parametersOf(item: Schema, operation: Schema): Map<string, Schema> {
