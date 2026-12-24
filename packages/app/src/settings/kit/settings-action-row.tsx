@@ -53,7 +53,7 @@ function ActionRowFrame({
       className={`${SETTINGS_ROW_CLASS} group/settings-row has-[[data-status-below]]:pb-9 sm:has-[[data-settings-url]]:flex-wrap`}
     >
       <div
-        className={`${SETTINGS_ROW_TEXT_CLASS} group-has-[[data-settings-url]]/settings-row:basis-auto`}
+        className={`${SETTINGS_ROW_TEXT_CLASS} [:where([class~='group/settings-row']):has([data-settings-url])_&]:basis-auto`}
       >
         {children}
       </div>

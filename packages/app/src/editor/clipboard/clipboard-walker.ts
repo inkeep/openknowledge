@@ -77,6 +77,19 @@ export const CLASS_BLOCKLIST: ReadonlySet<string> = new Set([
 ]);
 
 export const ATTR_BLOCKLIST: ReadonlySet<string> = new Set([
+  'bulletmarker',
+  'hardbreakstyle',
+  'headingstyle',
+  'listmarkerdelimiter',
+  'ordered',
+  'sourcecontiguousnext',
+  'sourcedelimiter',
+  'sourcefencechar',
+  'sourcefencelength',
+  'sourceraw',
+  'sourcetrailinghashes',
+  'sourceunderlinelength',
+  'spread',
   'data-selected',
   'data-has-child-selected',
   'data-dragging',
@@ -192,6 +205,7 @@ function cloneAndStyle(live: Element, env: WalkerEnv): Element {
   applyWikiLinkTransform(clone);
   applyNonPortableInlineAtomReplacement(clone);
   applyUrlClassifierPostPass(live, clone, env);
+  restoreLinks(clone);
   replaceLucideIconsWithGlyphs(clone);
   promoteSoftBreaksToBr(clone);
   return clone;
@@ -418,6 +432,34 @@ export function applyWikiLinkTransform(root: Element): void {
   }
 }
 
+function logClassifierThrow(tag: WalkerUrlSourceTag, err: unknown): void {
+  const errorClass = classifyError(err);
+  logWalkerUrlClassifierFailed({
+    view: 'wysiwyg',
+    tag,
+    phase: 'classifier-throw',
+    ...(errorClass !== undefined ? { errorClass } : {}),
+  });
+}
+
+function restoreLinks(root: Element): void {
+  for (const shown of Array.from(root.querySelectorAll('span[data-link][href]'))) {
+    try {
+      if (classifyUrlAttr(shown.getAttribute('href') ?? '') !== null) continue;
+    } catch (err) {
+      logClassifierThrow('a', err);
+      continue;
+    }
+    const link = shown.ownerDocument.createElement('a');
+    for (const name of ['href', 'title', 'style']) {
+      const value = shown.getAttribute(name);
+      if (value !== null) link.setAttribute(name, value);
+    }
+    link.append(...shown.childNodes);
+    shown.replaceWith(link);
+  }
+}
+
 type WalkerUrlLeafTag = Exclude<WalkerUrlSourceTag, 'picture'>;
 
 const URL_LEAF_TAGS: ReadonlySet<WalkerUrlLeafTag> = new Set<WalkerUrlLeafTag>([
@@ -527,13 +569,7 @@ function maybeSwapLeaf(
   try {
     reason = classifyLeafElement(clone, tag);
   } catch (err) {
-    const errorClass = classifyError(err);
-    logWalkerUrlClassifierFailed({
-      view: 'wysiwyg',
-      tag,
-      phase: 'classifier-throw',
-      ...(errorClass !== undefined ? { errorClass } : {}),
-    });
+    logClassifierThrow(tag, err);
     return false;
   }
   if (reason === null) return false;
@@ -545,13 +581,7 @@ function maybeSwapPicture(env: WalkerEnv, live: Element, clone: Element): boolea
   try {
     reason = classifyPictureDescendants(clone);
   } catch (err) {
-    const errorClass = classifyError(err);
-    logWalkerUrlClassifierFailed({
-      view: 'wysiwyg',
-      tag: 'picture',
-      phase: 'classifier-throw',
-      ...(errorClass !== undefined ? { errorClass } : {}),
-    });
+    logClassifierThrow('picture', err);
     return false;
   }
   if (reason === null) return false;

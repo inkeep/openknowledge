@@ -1388,13 +1388,12 @@ export function ThreadView({
         });
         return;
       }
+      attachments.clearSent(ready);
       if (
         isLatestDispatch(currentComposerSend(), draftKey) &&
         doc === JSON.stringify(composerRef.current?.getDoc())
-      ) {
+      )
         composerRef.current?.clear();
-        attachments.clearSent(ready);
-      }
       sendComposer({ kind: 'message-accepted' });
       followAgentOnSend();
       scrollApiRef.current?.scrollToEnd();

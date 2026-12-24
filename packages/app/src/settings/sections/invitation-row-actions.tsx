@@ -3,7 +3,7 @@ import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useMutation } from '@tanstack/react-query';
 import { MoreHorizontalIcon } from 'lucide-react';
-import { type ReactNode, type RefObject, useRef } from 'react';
+import { type ReactNode, type RefObject, useRef, useState } from 'react';
 import { ConfirmationDialog } from '@/components/confirmation/confirmation';
 import {
   type ConfirmationRequest,
@@ -63,6 +63,7 @@ export function InvitationRowActions({
   const { t } = useLingui();
   const failureMessage = useInvitationFailure();
   const trigger = useRef<HTMLButtonElement>(null);
+  const [resendChosen, setResendChosen] = useState(false);
   const { email, invitationId } = invitation;
   const resend = useMutation({
     ...workspaceActionOptions(host, invitationResend, scope),
@@ -80,7 +81,11 @@ export function InvitationRowActions({
   });
   const { cancel } = choices;
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open) setResendChosen(false);
+      }}
+    >
       <DropdownMenuTrigger
         disabled={resend.isPending}
         render={
@@ -97,7 +102,7 @@ export function InvitationRowActions({
       <DropdownMenuContent
         align="end"
         className="min-w-44"
-        finalFocus={resend.isPending ? afterResend : undefined}
+        finalFocus={resendChosen ? afterResend : undefined}
       >
         <DropdownMenuGroup>
           {choices.copy ? (
@@ -112,7 +117,12 @@ export function InvitationRowActions({
             </DropdownMenuItem>
           ) : null}
           {choices.resend ? (
-            <DropdownMenuItem onClick={() => resend.mutate({ invitationId, email })}>
+            <DropdownMenuItem
+              onClick={() => {
+                setResendChosen(true);
+                resend.mutate({ invitationId, email });
+              }}
+            >
               <Trans>Resend invite</Trans>
             </DropdownMenuItem>
           ) : null}

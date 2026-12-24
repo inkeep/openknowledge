@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
 const NEW_TAB_DARK_HOVER = 'dark:hover:bg-foreground/10 dark:aria-expanded:bg-foreground/10';
 const SPLIT_SIBLING_HOVER = 'group-hover/split:bg-muted/60 dark:group-hover/split:bg-foreground/5';
 const SPLIT_SIBLING_OPEN =
-  'group-has-aria-expanded/split:bg-muted/60 dark:group-has-aria-expanded/split:bg-foreground/5';
+  "[:where([class~='group/split']):has([aria-expanded=true])_&]:bg-muted/60 dark:[:where([class~='group/split']):has([aria-expanded=true])_&]:bg-foreground/5";
 
 interface TerminalNewChatButtonProps {
   readonly selected: NewSessionChoice;

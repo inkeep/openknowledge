@@ -835,3 +835,81 @@ test.each([
   expect(editor.state.doc.firstChild?.type.name).toBe(nodeType);
   expect(markdown.serialize(editor.getJSON())).toBe(plain);
 });
+
+describe('a whole page copied for another app', () => {
+  const HTML_ATTRIBUTES = new Set(
+    'alt checked class colspan draggable href id rel role rowspan src start style tabindex title type'.split(
+      ' ',
+    ),
+  );
+  const EVERY_WRITING_STYLE = `# Closed #
+
+Underlined
+=====
+
+*one* __two__ \`\`three\`\` four  
+five
+
+* star
+  1) nested
+
+> quote
+
+***
+
+|  a  | b |
+|:----|---|
+|  c  | d |
+`;
+
+  async function copyWholePage(source: string): Promise<HTMLElement> {
+    const editor = await mountClipboardEditor(source);
+    editor.view.focus();
+    expect(editor.commands.selectAll()).toBe(true);
+    const { html } = performClipboardAction(editor, 'copy');
+    return new DOMParser().parseFromString(html, 'text/html').body;
+  }
+
+  test('carries no attribute that only this editor reads', async () => {
+    const page = await copyWholePage(EVERY_WRITING_STYLE);
+
+    const written = 'h1 em strong code br ul ol blockquote hr table th td'.split(' ');
+    expect(written.filter((tag) => page.querySelector(tag) === null)).toEqual([]);
+    const names = new Set([...page.querySelectorAll('*')].flatMap((el) => el.getAttributeNames()));
+    expect(
+      [...names].filter((name) => !/^(data|aria)-/.test(name) && !HTML_ATTRIBUTES.has(name)),
+    ).toEqual([]);
+  });
+
+  test.each([
+    ['a web address', 'https://example.com/a?b=1#c'],
+    ['an email address', 'mailto:team@example.com'],
+  ])('keeps a link to %s a link', async (_kind, address) => {
+    const page = await copyWholePage(`See [the **new** plan](<${address}> 'Plan') today.`);
+
+    const links = [...page.querySelectorAll('a')];
+    expect(links.map((link) => link.textContent).join('')).toBe('the new plan');
+    expect(new Set(links.map((link) => `${link.getAttribute('href')} ${link.title}`))).toEqual(
+      new Set([`${address} Plan`]),
+    );
+    expect(page.querySelector('strong')?.textContent).toBe('new');
+    expect(page.textContent).toBe('See the new plan today.');
+  });
+
+  test('keeps the rest of the page styled when one address is malformed', async () => {
+    const page = await copyWholePage(
+      'See [the draft](https://example.com:PORT/v1) and [the plan](https://example.com/plan).',
+    );
+
+    expect(page.querySelector('p')?.style.fontSize).toMatch(/px$/);
+    expect(page.querySelector('a[href="https://example.com/plan"]')?.textContent).toBe('the plan');
+    expect(page.textContent).toBe('See the draft and the plan.');
+  });
+
+  test('offers no link to a page only this brain can open', async () => {
+    const page = await copyWholePage('See [the plan](./plan.md) today.');
+
+    expect(page.querySelectorAll('a')).toHaveLength(0);
+    expect(page.textContent).toBe('See the plan today.');
+  });
+});

@@ -44,6 +44,18 @@ function itemParaRange(doc: ProseMirrorNode, n: number): { start: number; end: n
   return found;
 }
 
+function textStart(doc: ProseMirrorNode, text: string, within = ''): number {
+  let found = -1;
+  doc.descendants((node, pos) => {
+    if (found < 0 && node.isText && node.textContent.includes(within)) {
+      const offset = node.textContent.indexOf(text);
+      if (offset >= 0) found = pos + offset;
+    }
+  });
+  if (found < 0) throw new Error(`${text} not found`);
+  return found;
+}
+
 function setCaret(editor: Editor, pos: number): void {
   editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, pos)));
 }
@@ -386,12 +398,197 @@ describe('list paste placement — payload and guard edges', () => {
     expect(hasOrphanShapes(serialize(editor))).toBe(false);
   });
 
-  test('a pasted item replaces the selected words of a list item and leaves the others', () => {
-    const editor = editorWith(TASK_SEED);
-    const delta = itemParaRange(editor.state.doc, 3);
-    editor.commands.setTextSelection({ from: delta.start, to: delta.end });
+  test.each([
+    {
+      where: 'the words of one item',
+      page: TASK_SEED,
+      select: ['delta', 'delta'],
+      becomes: '- [ ] alpha\n- [ ] bravo\n- [x] charlie\n- [ ] pasted\n- [ ] echo\n',
+    },
+    {
+      where: 'the middle of a word',
+      page: '- alpha\n- delta',
+      select: ['l', 't'],
+      from: 'delta',
+      becomes: '- alpha\n- de\n- [ ] pasted\n- a\n',
+    },
+    {
+      where: 'words that run from one item into another',
+      page: '- alpha\n- bravo\n- charlie\n- delta',
+      select: ['avo', 'char'],
+      becomes: '- alpha\n- br\n- [ ] pasted\n- lie\n- delta\n',
+    },
+    {
+      where: 'the words of an item with items under it',
+      page: '- alpha\n- parent\n  - child\n- echo',
+      select: ['parent', 'parent'],
+      becomes: '- alpha\n- [ ] pasted\n  - child\n- echo\n',
+    },
+    {
+      where: 'the words of a nested item',
+      page: '- parent\n  - child\n  - other',
+      select: ['child', 'child'],
+      becomes: '- parent\n  - [ ] pasted\n  - other\n',
+    },
+    {
+      where: 'the first paragraph of an item with two',
+      page: '- alpha\n- one\n\n  two\n- echo',
+      select: ['one', 'one'],
+      becomes: '- alpha\n- [ ] pasted\n\n  two\n- echo\n',
+    },
+    {
+      where: 'the second paragraph of an item with three',
+      page: '- one\n\n  two\n\n  three\n- echo',
+      select: ['two', 'two'],
+      becomes: '- one\n- [ ] pasted\n\n  three\n- echo\n',
+    },
+    {
+      where: 'the last word of an item written as a heading',
+      page: '- # some parent\n- echo',
+      select: ['parent', 'parent'],
+      becomes: '- # some\n- [ ] pasted\n- echo\n',
+    },
+    {
+      where: 'an item written as a heading, with items under it',
+      page: '- # parent\n  - child\n- echo',
+      select: ['parent', 'parent'],
+      becomes: '- [ ] pasted\n  - child\n- echo\n',
+    },
+  ])(
+    'an item pasted over $where takes their place and leaves no empty item',
+    ({ page, select, from, becomes }) => {
+      const editor = editorWith(page);
+      const { doc } = editor.state;
+      const start = textStart(doc, select[0], from);
+      const end = textStart(doc, select[1], from) + select[1].length;
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(doc, start, end)));
 
-    expect(pasteMarkdown(editor, '- [ ] pasted\n')).toBe(true);
-    expect(editor.state.doc.textContent).toBe('alphabravocharliepastedecho');
+      expect(pasteMarkdown(editor, '- [ ] pasted\n')).toBe(true);
+      expect(serialize(editor)).toBe(becomes);
+      expect(editor.state.selection.$from.parent.textContent).toBe('pasted');
+    },
+  );
+
+  test.each([
+    {
+      where: 'a quote',
+      page: '- intro\n\n  > some old words',
+      becomes: (rest: string) => `- intro\n\n  > some\n  >\n  > - pasted\n  >\n  > ${rest}\n`,
+    },
+    {
+      where: 'a heading',
+      page: '- intro\n\n  ## some old words',
+      becomes: (rest: string) => `- intro\n\n  ## some\n\n  - pasted\n\n  ## ${rest}\n`,
+    },
+    {
+      where: 'a table cell',
+      page: '- intro\n\n  | some old words | b |\n  | --- | --- |\n  | c | d |',
+      becomes: (rest: string) =>
+        `- intro\n\n  | some <br />- pasted<br />${rest} | b |\n  | --- | --- |\n  | c | d |\n`,
+    },
+  ])(
+    'an item pasted in $where of another item goes in there and leaves that item whole',
+    ({ page, becomes }) => {
+      for (const { over, rest } of [
+        { over: 'old ', rest: 'words' },
+        { over: '', rest: 'old words' },
+      ]) {
+        const editor = editorWith(page);
+        const { doc } = editor.state;
+        const start = textStart(doc, 'old');
+        editor.view.dispatch(
+          editor.state.tr.setSelection(TextSelection.create(doc, start, start + over.length)),
+        );
+
+        expect(pasteMarkdown(editor, '- pasted\n')).toBe(true);
+        expect(() => editor.state.doc.check()).not.toThrow();
+        expect(serialize(editor)).toBe(becomes(rest));
+      }
+    },
+  );
+
+  test('an item pasted over words that run from an item into a quote below keeps the rest of both', () => {
+    const editor = editorWith('- some old\n\n> new words');
+    const { doc } = editor.state;
+    const start = textStart(doc, 'old');
+    const end = textStart(doc, 'words');
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(doc, start, end)));
+
+    expect(pasteMarkdown(editor, '- pasted\n')).toBe(true);
+    expect(() => editor.state.doc.check()).not.toThrow();
+    expect(serialize(editor)).toBe('- some\n  - pasted\n\n> words\n');
   });
+
+  test.each(['parent', '# parent'])(
+    'an item pasted at the end of "- %s", with items under it, goes between them, with no empty item',
+    (parent) => {
+      const editor = editorWith(`- ${parent}\n  - child\n- echo`);
+      setCaret(editor, textStart(editor.state.doc, 'parent') + 'parent'.length);
+
+      expect(pasteMarkdown(editor, '- pasted\n')).toBe(true);
+      expect(serialize(editor)).toBe(`- ${parent}\n- pasted\n  - child\n- echo\n`);
+      expect(editor.state.selection.$from.parent.textContent).toBe('pasted');
+    },
+  );
+
+  test.each(['parent', '# parent'])(
+    'a heading pasted at the end of "- %s", with items under it, leaves no empty item',
+    (parent) => {
+      const editor = editorWith(`- ${parent}\n  - child\n- echo`);
+      setCaret(editor, textStart(editor.state.doc, 'parent') + 'parent'.length);
+
+      expect(pasteMarkdown(editor, '## pasted')).toBe(true);
+      expect(() => editor.state.doc.check()).not.toThrow();
+      expect(serialize(editor)).toBe(`- ${parent}\n\n## pasted\n\n- child\n- echo\n`);
+    },
+  );
+
+  test('an item pasted on the cleared line of an item keeps the items under it', () => {
+    const editor = editorWith('- parent\n  - child\n- echo');
+    const start = textStart(editor.state.doc, 'parent');
+    editor.view.dispatch(editor.state.tr.delete(start, start + 'parent'.length));
+    setCaret(editor, start);
+
+    expect(pasteMarkdown(editor, '- pasted\n')).toBe(true);
+    expect(serialize(editor)).toBe('- pasted\n  - child\n- echo\n');
+  });
+
+  test.each([
+    { pasted: '- pasted', becomes: '- # one\n- pasted\n- # two\n' },
+    { pasted: '## pasted', becomes: '- # one\n\n## pasted\n\n- # two\n' },
+  ])(
+    '"$pasted" in the middle of an item written as a heading splits that item in two',
+    ({ pasted, becomes }) => {
+      const editor = editorWith('- # one two');
+      setCaret(editor, textStart(editor.state.doc, 'two'));
+
+      expect(pasteMarkdown(editor, pasted)).toBe(true);
+      expect(() => editor.state.doc.check()).not.toThrow();
+      expect(serialize(editor)).toBe(becomes);
+    },
+  );
+
+  test.each(['- top\n  - one two\n\n  below', '- top\n  - mid\n    - one two\n\n  below'])(
+    'a heading pasted in a nested item with text below its list leaves a page the editor accepts: %j',
+    (page) => {
+      const editor = editorWith(page);
+      const { textContent } = editor.state.doc;
+      setCaret(editor, textStart(editor.state.doc, 'two'));
+
+      expect(pasteMarkdown(editor, '## pasted')).toBe(true);
+      expect(() => editor.state.doc.check()).not.toThrow();
+      expect(editor.state.doc.textContent).toBe(textContent.replace('two', 'pastedtwo'));
+    },
+  );
+
+  test.each(['![x](y.png)', '## heading', '> quote'])(
+    'an item pasted on the empty first line of an item written as "%s" goes above it',
+    (block) => {
+      const editor = editorWith(`- ${block}\n- echo`);
+      setCaret(editor, itemParaRange(editor.state.doc, 0).start);
+
+      expect(pasteMarkdown(editor, '- pasted\n')).toBe(true);
+      expect(serialize(editor)).toBe(`- pasted\n- ${block}\n- echo\n`);
+    },
+  );
 });

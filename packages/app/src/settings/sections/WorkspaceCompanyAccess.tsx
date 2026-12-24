@@ -1,6 +1,6 @@
 import type { CompanyDomainRefusal, PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { type UseQueryResult, useIsMutating, useMutation } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query';
 import { type RefObject, useRef } from 'react';
 import { ShellLoadError } from '@/cloud-web/ShellLoadError';
 import { ConfirmationDialog } from '@/components/confirmation/confirmation';
@@ -12,13 +12,12 @@ import {
 import { Button } from '@/components/ui/base-button';
 import { deriveCompanyAccessView } from '@/lib/data/settings-access';
 import type { SettingsLayerScope } from '@/lib/data/settings-keys';
+import { workspaceCompanyDomainsReadOptions } from '@/lib/data/settings-reads';
 import type { SettingsWriteHost } from '@/lib/data/settings-write';
 import {
-  type CompanyDomainRequest,
   closesActionDialog,
   companyDomainApproval,
   companyDomainRemoval,
-  type WorkspaceActionDefinition,
   WorkspaceActionError,
   workspaceActionKey,
   workspaceActionOptions,
@@ -44,17 +43,19 @@ interface PendingChange {
 export function WorkspaceCompanyAccess({
   host,
   scope,
-  domains,
   companyDomain,
   fallbackFocus,
 }: {
   readonly host: SettingsWriteHost;
   readonly scope: SettingsLayerScope<'workspace'>;
-  readonly domains: UseQueryResult<PublicApiOutputs['workspaces']['companyDomains']['list']>;
   readonly companyDomain: string | null;
   readonly fallbackFocus: RefObject<HTMLElement | null>;
 }) {
   const { t } = useLingui();
+  const domains = useQuery({
+    ...workspaceCompanyDomainsReadOptions(host, scope),
+    retryOnMount: false,
+  });
   const changes = useConfirmationRequest<PendingChange>();
   const confirm = (change: PendingChange) => changes.ask(change, null);
   const list = useRef<HTMLDivElement>(null);
@@ -318,19 +319,16 @@ function CompanyDomainConfirmation({
   const change = request.target;
   const copy = useDialogCopy(change);
   const failureMessage = useFailureMessage(change);
-  const definition: WorkspaceActionDefinition<CompanyDomainRequest> =
-    change.kind === 'approve' ? companyDomainApproval : companyDomainRemoval;
+  const definition = change.kind === 'approve' ? companyDomainApproval : companyDomainRemoval;
   const action = useMutation({
     ...workspaceActionOptions(host, definition, scope),
     onSuccess: () => {
       toast.show({ title: copy.done, tone: 'success' });
-      close();
     },
     onError: (error) => {
       if (!closesActionDialog(error)) return;
       const message = failureMessage(error);
       if (message !== null) toast.show({ title: message, tone: 'error' });
-      close();
     },
   });
   return (
@@ -348,7 +346,17 @@ function CompanyDomainConfirmation({
       failure={
         action.isError && !closesActionDialog(action.error) ? failureMessage(action.error) : null
       }
-      onConfirm={() => action.mutate({ domain: change.domain })}
+      onConfirm={() =>
+        action.mutate(
+          { domain: change.domain },
+          {
+            onSuccess: close,
+            onError: (error) => {
+              if (closesActionDialog(error)) close();
+            },
+          },
+        )
+      }
       finalFocus={() => finalFocus(request)}
     />
   );

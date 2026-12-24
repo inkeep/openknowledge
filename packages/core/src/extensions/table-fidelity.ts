@@ -129,7 +129,7 @@ export const TableFidelity = Table.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
-      sourceDashCounts: { default: null },
+      sourceDashCounts: { default: null, rendered: false },
       sourceOuterPipes: { default: null, rendered: false },
       sourceAlignmentPadding: { default: null, rendered: false },
     };
@@ -149,7 +149,7 @@ export const TableCellFidelity = TableCell.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
-      sourcePadding: { default: null },
+      sourcePadding: { default: null, rendered: false },
     };
   },
 });
@@ -160,7 +160,7 @@ export const TableHeaderFidelity = TableHeader.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
-      sourcePadding: { default: null },
+      sourcePadding: { default: null, rendered: false },
     };
   },
 });

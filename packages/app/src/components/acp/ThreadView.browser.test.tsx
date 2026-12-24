@@ -2122,43 +2122,55 @@ describe('ThreadView queue on Stop', () => {
 });
 
 describe('ThreadView steer now', () => {
-  test('Steer now clears sent attachments when a file is attached before the steer is confirmed', async () => {
-    window.okDesktop = {
-      config: { mode: 'editor', projectKind: 'local' },
-      getPathForFile: (file: File) => `/Downloads/${file.name}`,
-      chatAttachments: stagingBridge(),
-    } as unknown as OkDesktopBridge;
-    onTestFinished(() => {
-      delete window.okDesktop;
-    });
-    let acknowledge = () => {};
-    ({ promise: steerAcknowledgement, resolve: acknowledge } = Promise.withResolvers<void>());
-    model = makeModel({ turnActive: true });
-    render(
-      <ThreadView info={makeInfo({ status: 'running', promptCapabilities: { image: true } })} />,
-    );
-    const composer = screen.getByTestId('agent-thread-composer');
-    pasteFilesOn(composer, [new File(['x'], 'sent.pdf', { type: 'application/pdf' })]);
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Remove sent.pdf' })).toBeDefined(),
-    );
-    fireEvent.change(composer, { target: { value: 'Read the first file instead' } });
-    fireEvent.click(screen.getByTestId('agent-thread-steer'));
-    await waitFor(() =>
-      expect(steer).toHaveBeenCalledWith('thread-1', 'Read the first file instead', [
-        expect.objectContaining({ path: stagedPathOf('sent.pdf') }),
-      ]),
-    );
-    pasteFilesOn(composer, [new File(['y'], 'next.pdf', { type: 'application/pdf' })]);
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Remove next.pdf' })).toBeDefined(),
-    );
-    acknowledge();
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Remove sent.pdf' })).toBeNull(),
-    );
-    expect(screen.getByRole('button', { name: 'Remove next.pdf' })).toBeDefined();
-  });
+  test.each([
+    { meanwhile: 'a file is attached', typed: 'Read the first file instead', left: '' },
+    {
+      meanwhile: 'more is typed',
+      typed: 'Read the first file instead, then the second',
+      left: 'Read the first file instead, then the second',
+    },
+  ])(
+    'Steer now clears sent attachments when $meanwhile before the steer is confirmed',
+    async ({ typed, left }) => {
+      window.okDesktop = {
+        config: { mode: 'editor', projectKind: 'local' },
+        getPathForFile: (file: File) => `/Downloads/${file.name}`,
+        chatAttachments: stagingBridge(),
+      } as unknown as OkDesktopBridge;
+      onTestFinished(() => {
+        delete window.okDesktop;
+      });
+      let acknowledge = () => {};
+      ({ promise: steerAcknowledgement, resolve: acknowledge } = Promise.withResolvers<void>());
+      model = makeModel({ turnActive: true });
+      render(
+        <ThreadView info={makeInfo({ status: 'running', promptCapabilities: { image: true } })} />,
+      );
+      const composer = screen.getByTestId('agent-thread-composer');
+      pasteFilesOn(composer, [new File(['x'], 'sent.pdf', { type: 'application/pdf' })]);
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Remove sent.pdf' })).toBeDefined(),
+      );
+      fireEvent.change(composer, { target: { value: 'Read the first file instead' } });
+      fireEvent.click(screen.getByTestId('agent-thread-steer'));
+      await waitFor(() =>
+        expect(steer).toHaveBeenCalledWith('thread-1', 'Read the first file instead', [
+          expect.objectContaining({ path: stagedPathOf('sent.pdf') }),
+        ]),
+      );
+      pasteFilesOn(composer, [new File(['y'], 'next.pdf', { type: 'application/pdf' })]);
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Remove next.pdf' })).toBeDefined(),
+      );
+      fireEvent.change(composer, { target: { value: typed } });
+      acknowledge();
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'Remove sent.pdf' })).toBeNull(),
+      );
+      expect(screen.getByRole('button', { name: 'Remove next.pdf' })).toBeDefined();
+      expect(composer).toHaveValue(left);
+    },
+  );
 
   test.each([
     ['agent-thread-steer', 'agent-thread-steer'],

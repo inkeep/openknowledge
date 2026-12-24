@@ -24,7 +24,7 @@ test('removing a domain that is no longer approved settles as removed', async ()
 
   await expect(
     companyDomainRemoval.send(host, SCOPE, { domain: 'acme.example' }),
-  ).resolves.toBeUndefined();
+  ).resolves.toBeNull();
 });
 
 test('a workspace the caller can no longer reach keeps its refusal', async () => {

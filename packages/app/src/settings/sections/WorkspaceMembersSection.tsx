@@ -276,7 +276,6 @@ export function WorkspaceMembersSection({
         <WorkspaceCompanyAccess
           host={host}
           scope={scope}
-          domains={domains}
           companyDomain={companyDomain}
           fallbackFocus={searchBox}
         />

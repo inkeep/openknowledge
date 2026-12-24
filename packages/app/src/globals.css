@@ -6507,7 +6507,7 @@ html:not([data-color-theme]) .cm-editor .cm-selectionBackground {
     --ok-toast-room: var(--ok-toast-height, 0px);
   }
 
-  body:has([data-first-run-setup]:not([data-ok-parked] *)) [data-slot="toast-viewport"] {
+  body:has([data-first-run-setup]:not([data-ok-parked] *)) .toast-viewport {
     max-height: 25dvh;
   }
 }

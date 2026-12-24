@@ -12,7 +12,7 @@ import {
 import { act, screen, within } from '@testing-library/react';
 import { type ReactNode, useSyncExternalStore } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { commands, page } from 'vitest/browser';
+import { cdp, commands, page } from 'vitest/browser';
 import { WorkspaceSettingsPage } from '@/cloud-web/SettingsPages';
 import { Button } from '@/components/ui/base-button';
 import { shownNotices as shownToasts } from '@/components/ui/base-toast.test-helper';
@@ -189,6 +189,16 @@ describe('WorkspaceMembersSection: member invitation setting removed', () => {
   });
 });
 
+const MOTIONS = ['no-preference', 'reduce'] as const;
+
+async function preferMotion(value: (typeof MOTIONS)[number]) {
+  onTestFinished(() => cdp().send('Emulation.setEmulatedMedia', { features: [] }));
+  await cdp().send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value }],
+  });
+  expect(matchMedia(`(prefers-reduced-motion: ${value})`).matches).toBe(true);
+}
+
 const SAM_AT_ACME = {
   ...SETTINGS_API_ACCOUNT,
   email: 'sam@acme.test',
@@ -240,17 +250,86 @@ describe('WorkspaceMembersSection: company access', () => {
     expect(h.fake.violations).toEqual([]);
   });
 
-  test('after an approval, keyboard focus returns to the approved domain action', async () => {
-    const h = mountMembers({ ...ACME, companyDomains: [] }, ALWAYS_SHOWN, SAM_AT_ACME);
+  test.each(
+    MOTIONS.flatMap((motion) => [
+      { motion, change: 'Approve', next: 'Remove', companyDomains: [] },
+      { motion, change: 'Remove', next: 'Approve', companyDomains: ['acme.test'] },
+    ]),
+  )(
+    '$change puts keyboard focus on $next without waiting for the domains to be read again, and it stays there (motion: $motion)',
+    async ({ motion, change, next, companyDomains }) => {
+      await preferMotion(motion);
+      const h = mountMembers({ ...ACME, companyDomains }, ALWAYS_SHOWN, SAM_AT_ACME);
+      await h.user.click(await screen.findByRole('button', { name: `${change} acme.test` }));
+      const dialog = await screen.findByRole('alertdialog', { name: `${change} acme.test?` });
+      const reread = h.fake.hold('workspaces.companyDomains.list', { phase: 'request' });
+      onTestFinished(() => reread.release());
+      await h.user.click(within(dialog).getByRole('button', { name: change }));
+      await reread.reached;
+
+      await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      const button = screen.getByRole('button', { name: `${next} acme.test` });
+      await vi.waitFor(() => expect(button).toHaveFocus());
+
+      h.fake.replaceEveryAnswer('workspaces.companyDomains.list', {
+        items: [...(change === 'Approve' ? ['acme.test'] : []), 'beta.test'].map((domain) => ({
+          domain,
+          approvedBy: { ...SETTINGS_API_ACCOUNT, image: null },
+          approvedAt: '2026-11-02T00:00:00.000Z',
+        })),
+        nextCursor: null,
+      });
+      reread.release();
+      await screen.findByRole('button', { name: 'Remove beta.test' });
+      expect(button).toHaveFocus();
+      expect(screen.queryByRole('button', { name: `${change} acme.test` })).toBeNull();
+    },
+  );
+
+  test('a newly approved domain takes its place in the list before the domains are read again', async () => {
+    const h = mountMembers({ ...ACME, companyDomains: ['beta.test'] }, ALWAYS_SHOWN, SAM_AT_ACME);
     await h.user.click(await screen.findByRole('button', { name: 'Approve acme.test' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Approve acme.test?' });
+    const reread = h.fake.hold('workspaces.companyDomains.list', { phase: 'request' });
+    onTestFinished(() => reread.release());
     await h.user.click(within(dialog).getByRole('button', { name: 'Approve' }));
-    await h.settled();
-
+    await reread.reached;
     await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    const removeButton = await screen.findByRole('button', { name: 'Remove acme.test' });
-    await vi.waitFor(() => expect(document.activeElement).toBe(removeButton));
+
+    const section = screen.getByRole('region', { name: 'Company access' });
+    expect(
+      within(section)
+        .getAllByRole('button', { name: /^Remove / })
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual(['Remove acme.test', 'Remove beta.test']);
   });
+
+  test.each([
+    { change: 'Approve', operation: 'approve', companyDomains: [], refusal: 'Not approved' },
+    {
+      change: 'Remove',
+      operation: 'remove',
+      companyDomains: ['acme.test'],
+      refusal: 'Not removed',
+    },
+  ] as const)(
+    '$change refused because you lost access closes the dialog and says why',
+    async ({ change, operation, companyDomains, refusal }) => {
+      const h = mountMembers({ ...ACME, companyDomains }, ALWAYS_SHOWN, SAM_AT_ACME);
+      h.fake.failNext(`workspaces.companyDomains.${operation}`, { status: 403 });
+      await h.user.click(await screen.findByRole('button', { name: `${change} acme.test` }));
+      const dialog = await screen.findByRole('alertdialog', { name: `${change} acme.test?` });
+
+      await h.user.click(within(dialog).getByRole('button', { name: change }));
+
+      expect(
+        await screen.findByRole('dialog', {
+          name: `${refusal}: you can't change company access for this workspace.`,
+        }),
+      ).toBeTruthy();
+      await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    },
+  );
 
   test('cancelling an approval sends nothing', async () => {
     const h = mountMembers({ ...ACME, companyDomains: [] }, ALWAYS_SHOWN, SAM_AT_ACME);
@@ -376,42 +455,36 @@ describe('WorkspaceMembersSection: company access', () => {
     },
   );
 
-  test('removing the last domain warns that invitations members sent are canceled, and they leave the list', async () => {
-    const h = mountMembers();
-    expect(await screen.findByText('kai@acme.test')).toBeTruthy();
+  test.each(MOTIONS)(
+    'removing the last domain warns that invitations members sent are canceled, and they leave the list (motion: %s)',
+    async (motion) => {
+      await preferMotion(motion);
+      const h = mountMembers();
+      expect(await screen.findByText('kai@acme.test')).toBeTruthy();
 
-    await h.user.click(await screen.findByRole('button', { name: 'Remove acme.test' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Remove acme.test?' });
-    expect(dialog.textContent).toContain(
-      "New people at acme.test will need an invitation to join. No one is removed. Members' pending invitations to acme.test are canceled.",
-    );
+      await h.user.click(await screen.findByRole('button', { name: 'Remove acme.test' }));
+      const dialog = await screen.findByRole('alertdialog', { name: 'Remove acme.test?' });
+      expect(dialog.textContent).toContain(
+        "New people at acme.test will need an invitation to join. No one is removed. Members' pending invitations to acme.test are canceled.",
+      );
 
-    await h.user.click(within(dialog).getByRole('button', { name: 'Remove' }));
-    await h.settled();
+      await h.user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+      await h.settled();
 
-    expect(domainRequests(h.fake)).toEqual(['DELETE acme.test']);
-    expect(await screen.findByText('acme.test removed')).toBeTruthy();
-    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(screen.queryByRole('heading', { name: 'Company access' })).toBeNull();
-    await vi.waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Find a member' })),
-    );
-    await vi.waitFor(() => expect(screen.queryByText('kai@acme.test')).toBeNull());
-    expect(screen.getByText('lee@acme.test')).toBeTruthy();
-    expect(h.fake.violations).toEqual([]);
-  });
-
-  test('removing the last domain keeps company access visible when the account can approve it again', async () => {
-    const h = mountMembers(ACME, ALWAYS_SHOWN, SAM_AT_ACME);
-    await h.user.click(await screen.findByRole('button', { name: 'Remove acme.test' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Remove acme.test?' });
-    await h.user.click(within(dialog).getByRole('button', { name: 'Remove' }));
-    await h.settled();
-
-    const approve = await screen.findByRole('button', { name: 'Approve acme.test' });
-    expect(screen.getByRole('heading', { name: 'Company access' })).toBeTruthy();
-    await vi.waitFor(() => expect(document.activeElement).toBe(approve));
-  });
+      expect(domainRequests(h.fake)).toEqual(['DELETE acme.test']);
+      expect(await screen.findByText('acme.test removed')).toBeTruthy();
+      await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(screen.queryByRole('heading', { name: 'Company access' })).toBeNull();
+      await vi.waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole('searchbox', { name: 'Find a member' }),
+        ),
+      );
+      await vi.waitFor(() => expect(screen.queryByText('kai@acme.test')).toBeNull());
+      expect(screen.getByText('lee@acme.test')).toBeTruthy();
+      expect(h.fake.violations).toEqual([]);
+    },
+  );
 
   test('removing one of several domains warns only about invitations to that domain', async () => {
     const h = mountMembers({ ...ACME, companyDomains: ['acme.test', 'beta.test'] });
@@ -1865,38 +1938,42 @@ describe("WorkspaceMembersSection: a pending invitation's menu", () => {
     expect(confirmation.contains(document.activeElement)).toBe(true);
   });
 
-  test('a resend removes the previous invitation before the replacement list arrives', async () => {
-    const h = mountMembers();
-    await screen.findByRole('table', { name: 'Members' });
-    const reread = h.fake.hold('workspaces.invitations.list', { phase: 'request' });
-    onTestFinished(() => reread.release());
+  test.each(MOTIONS)(
+    'a resend removes the previous invitation before the replacement list arrives (motion: %s)',
+    async (motion) => {
+      await preferMotion(motion);
+      const h = mountMembers();
+      await screen.findByRole('table', { name: 'Members' });
+      const reread = h.fake.hold('workspaces.invitations.list', { phase: 'request' });
+      onTestFinished(() => reread.release());
 
-    screen.getByRole('button', { name: 'More actions for lee@acme.test' }).focus();
-    await h.user.keyboard('{Enter}');
-    await vi.waitFor(() =>
-      expect(screen.getByRole('menuitem', { name: 'Copy link' })).toHaveFocus(),
-    );
-    await h.user.keyboard('{ArrowDown}');
-    await vi.waitFor(() =>
-      expect(screen.getByRole('menuitem', { name: 'Resend invite' })).toHaveFocus(),
-    );
-    await h.user.keyboard('{Enter}');
+      screen.getByRole('button', { name: 'More actions for lee@acme.test' }).focus();
+      await h.user.keyboard('{Enter}');
+      await vi.waitFor(() =>
+        expect(screen.getByRole('menuitem', { name: 'Copy link' })).toHaveFocus(),
+      );
+      await h.user.keyboard('{ArrowDown}');
+      await vi.waitFor(() =>
+        expect(screen.getByRole('menuitem', { name: 'Resend invite' })).toHaveFocus(),
+      );
+      await h.user.keyboard('{Enter}');
 
-    expect(
-      await screen.findByRole('dialog', { name: 'Invite resent to lee@acme.test' }),
-    ).toBeTruthy();
-    expect(
-      requestsFor(h.fake, 'workspaces.invitations.resend').map((r) => r.params.invitationId),
-    ).toEqual(['inv_from_owner']);
-    await reread.reached;
-    expect(shownRows().some((row) => row.includes('lee@acme.test'))).toBe(false);
-    await vi.waitFor(() =>
-      expect(screen.getByRole('searchbox', { name: 'Find a member' })).toHaveFocus(),
-    );
-    reread.release();
-    await screen.findByRole('button', { name: 'More actions for lee@acme.test' });
-    expect(memberRow('lee@acme.test').textContent).toContain('Invited ');
-  });
+      expect(
+        await screen.findByRole('dialog', { name: 'Invite resent to lee@acme.test' }),
+      ).toBeTruthy();
+      expect(
+        requestsFor(h.fake, 'workspaces.invitations.resend').map((r) => r.params.invitationId),
+      ).toEqual(['inv_from_owner']);
+      await reread.reached;
+      expect(shownRows().some((row) => row.includes('lee@acme.test'))).toBe(false);
+      await vi.waitFor(() =>
+        expect(screen.getByRole('searchbox', { name: 'Find a member' })).toHaveFocus(),
+      );
+      reread.release();
+      await screen.findByRole('button', { name: 'More actions for lee@acme.test' });
+      expect(memberRow('lee@acme.test').textContent).toContain('Invited ');
+    },
+  );
 
   test('an unfamiliar resend reply leaves delivery unconfirmed without offering a link or retrying', async () => {
     const h = mountMembers();
@@ -1955,6 +2032,22 @@ describe("WorkspaceMembersSection: a pending invitation's menu", () => {
         "Couldn't resend the invitation to lee@acme.test. If it was accepted, declined or canceled, it leaves the list. Otherwise, try again.",
       ),
     ).toBeTruthy();
+  });
+
+  test('after a failed resend, closing the menu again puts keyboard focus back on its button', async () => {
+    const h = mountMembers();
+    h.fake.failNext('workspaces.invitations.resend', { status: 409 });
+    await openRowAction(h, 'lee@acme.test', 'Resend invite');
+    await screen.findByText(/^Couldn't resend the invitation to lee@acme\.test\./);
+    const actions = screen.getByRole('button', { name: 'More actions for lee@acme.test' });
+    await vi.waitFor(() => expect(actions).toBeEnabled());
+
+    await h.user.click(actions);
+    await screen.findByRole('menuitem', { name: 'Resend invite' });
+    await h.user.keyboard('{Escape}');
+
+    await vi.waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await vi.waitFor(() => expect(actions).toHaveFocus());
   });
 
   test("copying an invitation's link puts the link its email carries on the clipboard", async () => {

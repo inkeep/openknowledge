@@ -84,6 +84,7 @@ import { monthlyPrice, type OfferedPrice, offeredPrice, workspaceOffer } from '@
 import { REASON_COPY } from '@/lib/reason-copy';
 import { toDate } from '@/lib/time';
 import { toast, toastId } from '@/lib/toast';
+import { cn } from '@/lib/utils';
 import { workspaceStorageReading, workspaceUsageAnswer } from '@/lib/workspace-storage-notice';
 import {
   SettingsActionGroup,
@@ -1189,7 +1190,7 @@ function IntervalCheckoutRow({
           <label
             key={interval}
             htmlFor={`${id}-${interval}-radio`}
-            className={`group/interval ${SETTINGS_ROW_BOX_CLASS} flex cursor-pointer items-start gap-3 has-data-checked:bg-primary/5 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50`}
+            className={`${SETTINGS_ROW_BOX_CLASS} flex cursor-pointer items-start gap-3 has-data-checked:bg-primary/5 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50`}
           >
             <RadioGroupItem
               id={`${id}-${interval}-radio`}
@@ -1202,7 +1203,10 @@ function IntervalCheckoutRow({
               <span className="flex flex-wrap items-center gap-1.5">
                 <span
                   id={`${id}-${interval}`}
-                  className="text-sm leading-snug font-medium group-has-data-checked/interval:text-primary"
+                  className={cn(
+                    'text-sm leading-snug font-medium',
+                    interval === choice.interval && 'text-primary',
+                  )}
                 >
                   {label}
                 </span>

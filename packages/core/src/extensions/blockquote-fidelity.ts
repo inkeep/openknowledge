@@ -6,7 +6,7 @@ export const BlockquoteFidelity = Blockquote.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
-      sourceMarkerSpacings: { default: null },
+      sourceMarkerSpacings: { default: null, rendered: false },
     };
   },
 });

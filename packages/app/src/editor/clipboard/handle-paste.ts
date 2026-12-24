@@ -3,7 +3,12 @@
 import type { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { htmlToMdast, mdastToMarkdown } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import type { JSONContent } from '@tiptap/core';
-import { DOMSerializer, Fragment, type Node as ProseMirrorNode } from '@tiptap/pm/model';
+import {
+  DOMSerializer,
+  Fragment,
+  type Node as ProseMirrorNode,
+  type ResolvedPos,
+} from '@tiptap/pm/model';
 import { type EditorState, TextSelection, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
@@ -490,21 +495,44 @@ function tryBranchHtml(
   return applyJsonSlice(view, json, source, 'D', surface, html.length);
 }
 
+function isParagraphOrHeading(node: ProseMirrorNode): boolean {
+  return node.type.name === 'paragraph' || node.type.name === 'heading';
+}
+
 function isBlankListItem(item: ProseMirrorNode): boolean {
   if (item.textContent.length > 0) return false;
-  let onlyEmptyParagraphs = true;
+  let onlyEmptyText = true;
   item.forEach((child) => {
-    if (child.type.name !== 'paragraph' || child.content.size > 0) onlyEmptyParagraphs = false;
+    if (!isParagraphOrHeading(child) || child.content.size > 0) onlyEmptyText = false;
   });
-  return onlyEmptyParagraphs;
+  return onlyEmptyText;
+}
+
+function isInTextOfItem($pos: ResolvedPos, itemDepth: number): boolean {
+  if ($pos.depth !== itemDepth + 1) return false;
+  if ($pos.parent.type.name === 'paragraph') return true;
+  const isItemWrittenAsHeading =
+    $pos.index(itemDepth) === 1 && $pos.node(itemDepth).firstChild?.content.size === 0;
+  return isItemWrittenAsHeading && $pos.parent.type.name === 'heading';
+}
+
+function withoutEmptyLastText(item: ProseMirrorNode): ProseMirrorNode {
+  const last = item.lastChild;
+  if (item.childCount < 2 || !last || !isParagraphOrHeading(last) || last.content.size > 0) {
+    return item;
+  }
+  return item.copy(item.content.cut(0, item.content.size - last.nodeSize));
+}
+
+function withItemStartRestored(cutItem: ProseMirrorNode): ProseMirrorNode {
+  return cutItem.type.createAndFill(cutItem.attrs, cutItem.content) ?? cutItem;
 }
 
 function buildListSiblingSpliceTr(
   state: EditorState,
   docNode: ProseMirrorNode,
 ): Transaction | null {
-  const { selection } = state;
-  if (!selection.empty) return null;
+  const { $from, $to } = state.selection;
 
   const pastedItems: ProseMirrorNode[] = [];
   let allLists = docNode.content.childCount > 0;
@@ -519,7 +547,6 @@ function buildListSiblingSpliceTr(
   });
   if (!allLists || pastedItems.length === 0) return null;
 
-  const { $from } = selection;
   let itemDepth = -1;
   for (let depth = $from.depth; depth > 0; depth--) {
     if ($from.node(depth).type.name === 'listItem') {
@@ -528,25 +555,39 @@ function buildListSiblingSpliceTr(
     }
   }
   if (itemDepth < 0) return null;
-  if (!$from.parent.isTextblock) return null;
+  const listDepth = itemDepth - 1;
+  for (const $end of [$from, $to]) {
+    if (!isInTextOfItem($end, itemDepth)) return null;
+    if ($end.start(listDepth) !== $from.start(listDepth)) return null;
+  }
 
-  const targetItem = $from.node(itemDepth);
   const itemStart = $from.before(itemDepth);
-  const itemEnd = $from.after(itemDepth);
-  const caretOffset = $from.pos - $from.start(itemDepth);
-  const beforeItem = targetItem.cut(0, caretOffset);
-  const afterItem = targetItem.cut(caretOffset);
+  const itemEnd = $to.after(itemDepth);
+  const beforeItem = withoutEmptyLastText(
+    $from.node(itemDepth).cut(0, $from.pos - $from.start(itemDepth)),
+  );
+  const afterItem = $to.node(itemDepth).cut($to.pos - $to.start(itemDepth));
 
   const replacement: ProseMirrorNode[] = [];
   const keepBefore = !isBlankListItem(beforeItem);
   if (keepBefore) replacement.push(beforeItem);
   replacement.push(...pastedItems);
-  if (!isBlankListItem(afterItem)) replacement.push(afterItem);
+  if (!isBlankListItem(afterItem)) {
+    const hadText = $from.parent.content.size > 0;
+    const isTextGone = afterItem.firstChild?.content.size === 0;
+    if (isTextGone && (hadText || afterItem.child(1).type.name === 'list')) {
+      const last = pastedItems[pastedItems.length - 1];
+      const underWords = afterItem.content.cut(afterItem.firstChild.nodeSize);
+      replacement[replacement.length - 1] = last.copy(last.content.append(underWords));
+    } else {
+      replacement.push(withItemStartRestored(afterItem));
+    }
+  }
 
   const tr = state.tr.replaceWith(itemStart, itemEnd, Fragment.fromArray(replacement));
   let caretPos = itemStart + (keepBefore ? beforeItem.nodeSize : 0);
   for (const item of pastedItems) caretPos += item.nodeSize;
-  tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(caretPos, tr.doc.content.size)), -1));
+  tr.setSelection(TextSelection.near(tr.doc.resolve(caretPos - 1), -1));
   return tr;
 }
 
@@ -611,7 +652,7 @@ function liftBlankWrapperItem(item: ProseMirrorNode): ProseMirrorNode[] | null {
   if (last.type.name !== 'list') return null;
   for (let i = 0; i < item.childCount - 1; i++) {
     const child = item.child(i);
-    if (child.type.name !== 'paragraph' || child.content.size > 0) return null;
+    if (!isParagraphOrHeading(child) || child.content.size > 0) return null;
   }
   return listItemsOf(last);
 }
@@ -653,7 +694,8 @@ function buildMixedSiblingSpliceTr(
   const offset = $from.pos - $from.start(listDepth);
   const beforeHalf = pruneTrailingCutBlanks(listNode.cut(0, offset));
   const beforeItems = beforeHalf ? listItemsOf(beforeHalf) : [];
-  const afterItems = normalizeLeadingCutItems(listItemsOf(listNode.cut(offset)));
+  const cutItems = normalizeLeadingCutItems(listItemsOf(listNode.cut(offset)));
+  const afterItems = cutItems.map(withItemStartRestored);
 
   const children: ProseMirrorNode[] = [];
   docNode.content.forEach((child) => {
@@ -684,6 +726,7 @@ function buildMixedSiblingSpliceTr(
     out.push(...trailingLists);
   }
 
+  for (const block of out) block.check();
   const tr = state.tr.replaceWith(listStart, listEnd, Fragment.fromArray(out));
 
   let caretPos = listStart;

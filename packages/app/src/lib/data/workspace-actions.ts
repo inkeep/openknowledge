@@ -324,6 +324,7 @@ export interface WorkspaceActionDefinition<
     client: QueryClient,
     scope: WorkspaceScope,
     variables: TVariables,
+    result: TResult,
   ) => Promise<void>;
 }
 
@@ -487,7 +488,7 @@ async function listRemovedMember(
   }));
 }
 
-export interface CompanyDomainRequest {
+interface CompanyDomainRequest {
   readonly domain: string;
 }
 
@@ -498,16 +499,44 @@ function companyAccessReads(scope: WorkspaceScope): QueryKey[] {
   ];
 }
 
-export const companyDomainApproval: WorkspaceActionDefinition<CompanyDomainRequest> = {
+type CompanyDomainList = PublicApiOutputs['workspaces']['companyDomains']['list'];
+
+type CompanyDomainChange = WorkspaceActionDefinition<
+  CompanyDomainRequest,
+  'workspaces.companyDomains.approve' | 'workspaces.companyDomains.remove',
+  CompanyDomainList['items'][number] | null
+>;
+
+const listChangedCompanyDomain: CompanyDomainChange['storeLanded'] = (
+  client,
+  scope,
+  { domain },
+  approval,
+) =>
+  patchCachedReads<CompanyDomainList>(
+    client,
+    settingsKeys(scope.accountId).workspaceCompanyDomains(scope.workspaceId),
+    (listed) => ({
+      ...listed,
+      items: [
+        ...listed.items.filter((approved) => approved.domain !== domain),
+        ...(approval === null ? [] : [approval]),
+      ].sort((a, b) => (a.domain < b.domain ? -1 : 1)),
+    }),
+  );
+
+export const companyDomainApproval: CompanyDomainChange = {
   action: 'workspaces.companyDomains.approve',
   staleReads: companyAccessReads,
+  storeLanded: listChangedCompanyDomain,
   send: (host, scope, { domain }) =>
     host.accountApi.workspaces.companyDomains.approve({ workspaceId: scope.workspaceId, domain }),
 };
 
-export const companyDomainRemoval: WorkspaceActionDefinition<CompanyDomainRequest> = {
+export const companyDomainRemoval: CompanyDomainChange = {
   action: 'workspaces.companyDomains.remove',
   staleReads: (scope) => [...companyAccessReads(scope), invitationsRead(scope)],
+  storeLanded: listChangedCompanyDomain,
   send: async (host, scope, { domain }) => {
     try {
       await host.accountApi.workspaces.companyDomains.remove({
@@ -518,6 +547,7 @@ export const companyDomainRemoval: WorkspaceActionDefinition<CompanyDomainReques
       if (!isPublicApiResourceMissing(error) || scopeNotFoundResource(error) !== undefined)
         throw error;
     }
+    return null;
   },
 };
 
@@ -631,7 +661,7 @@ export function closesActionDialog(error: unknown): boolean {
 
 function readsAfterFailure(
   scope: WorkspaceScope,
-  definition: WorkspaceActionDefinition<never>,
+  definition: Pick<WorkspaceActionDefinition<never>, 'staleReads'>,
   failure: WorkspaceActionFailure,
 ): readonly QueryKey[] {
   switch (workspaceActionFailureRefresh(failure.kind)) {
@@ -653,7 +683,7 @@ function readsAfterFailure(
 }
 
 export function workspaceActionKey(
-  definition: WorkspaceActionDefinition<never>,
+  definition: Pick<WorkspaceActionDefinition<never>, 'action'>,
   scope: WorkspaceScope,
 ): QueryKey {
   return ['ok-workspace-action', definition.action, ...settingsScopeKey(scope)];
@@ -682,7 +712,7 @@ export function workspaceActionOptions<TVariables, TResult>(
       } catch (error) {
         throw new WorkspaceActionError(definition.action, failureOf(error), error);
       }
-      await definition.storeLanded?.(client, scope, variables);
+      await definition.storeLanded?.(client, scope, variables, result);
       return result;
     },
   };

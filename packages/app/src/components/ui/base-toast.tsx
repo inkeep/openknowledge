@@ -434,7 +434,7 @@ function ToastViewport() {
         data-slot="toast-viewport"
         aria-label={t`Notifications`}
         className={cn(
-          '@container pointer-events-none fixed right-4 bottom-4 z-60 flex max-h-[calc(100dvh-2rem)] w-[356px] max-w-[calc(100%-2rem)] flex-col-reverse',
+          'toast-viewport @container pointer-events-none fixed right-4 bottom-4 z-60 flex max-h-[calc(100dvh-2rem)] w-[356px] max-w-[calc(100%-2rem)] flex-col-reverse',
           TOAST_VIEWPORT_UNDER_DIALOG_CLASSES,
         )}
       >
