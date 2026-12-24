@@ -5,8 +5,6 @@ type Rule = Parameters<RuleTester['run']>[1];
 
 const URL: string = docsUrl('no-empty-jsx-expression');
 
-const EMPTY_MESSAGE = `Empty JSX expression \`{}\` renders nothing. Delete the braces, and the line when nothing else is on it. See ${URL}`;
-
 const COMMENT_MESSAGE = `JSX expression braces that hold only a comment are not allowed. Put the comment between an element's props, or after its tag name (\`<div // ...\`), and delete the braces. The braces may hold a single biome-ignore directive, or a single oxlint-disable-next-line directly before JSX text. See ${URL}`;
 
 type JsxChild =
@@ -35,7 +33,7 @@ export const noEmptyJsxExpression: Rule = {
     type: 'problem',
     docs: {
       description:
-        'JSX expression braces hold an expression or a single lint directive that has no other place, never nothing and never another comment.',
+        'A JSX comment in child position must be a single lint directive that has no other place.',
       url: URL,
     },
   },
@@ -47,10 +45,7 @@ export const noEmptyJsxExpression: Rule = {
         const parent = node.parent;
         if (parent.type !== 'JSXElement' && parent.type !== 'JSXFragment') return;
         const comments = source.getCommentsInside(node);
-        if (comments.length === 0) {
-          context.report({ node, message: EMPTY_MESSAGE });
-          return;
-        }
+        if (comments.length === 0) return;
         if (comments.length === 1) {
           const directive = comments[0].value.trim();
           if (directive.startsWith('biome-ignore')) return;

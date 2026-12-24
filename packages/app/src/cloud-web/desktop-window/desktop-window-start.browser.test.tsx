@@ -2,6 +2,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { LocalListedBrain } from '@inkeep/openknowledge-core/local-api';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import {
+  type PublicApiOutputs,
   workspaceCapabilities,
   workspaceCapabilityInputs,
 } from '@inkeep/openknowledge-core/public-api';
@@ -983,7 +984,7 @@ const MEMBER_WORKSPACE = {
     ).capabilities,
     leave: { allowed: true, reasons: [] },
   },
-} as const;
+} satisfies PublicApiOutputs['workspaces']['get'];
 
 test("a main window started at a workspace its account belongs to lands in that workspace when the page's first render mounts its session readers twice", async () => {
   const window = await openDesktopWindow({

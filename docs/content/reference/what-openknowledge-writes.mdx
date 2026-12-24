@@ -49,7 +49,7 @@ Never delete the registry, its journal or its leases while a server is running. 
 Beta uses `OpenKnowledge Beta` for its app data. The app saves recent activity and window settings in `state.json`. Desktop logs go in `~/.openknowledge/logs/`.
 
 - On Windows, the installer adds the CLI to your user `PATH` and registers handlers for `.md` and `.mdx`. Uninstall removes the handlers without restoring the old default. Choose a new one in **Settings > Apps > Default apps**.
-- On Linux, the package links `/usr/bin/openknowledge` or `/usr/bin/openknowledge-beta` to the installed command. It also installs an AppArmor profile on Ubuntu 24.04 and later.
+- On Linux, the package links `/usr/bin/openknowledge` or `/usr/bin/openknowledge-beta` to the installed command. It also installs an AppArmor profile on Ubuntu 24.04 and later. It registers OpenKnowledge for `.md` and `.mdx` files, so your desktop may open them with it. To use another app, choose it in your file manager.
 - On macOS, the app asks before adding the command to your shell.
 
 During a move to the cloud, the app keeps temporary copies of brain content in `cloud-conversion-scratch/` under its app data folder. It removes them when the move finishes or you cancel it. If the app quits unexpectedly, it clears those copies the next time it starts. A separate `cloud-conversions.json` records progress so the app can resume an interrupted upload.
@@ -228,7 +228,7 @@ Use **Move to Trash** to keep a local copy for 30 days. This also applies to `rm
 - Attachments move to `~/.openknowledge/brains/<brainId>/trash/`. Deleting attachments outside the app can bypass Trash.
 - Ignored files stay on disk when you delete their folder in the app.
 
-If a name is taken, OpenKnowledge adds a number such as `plan-1.md`. It restores files to the nearest surviving folder without updating links. If a move, Git operation or conflict blocks a restore, resolve it and try again.
+If a name is taken, OpenKnowledge adds a number such as `plan-1.md`. It restores files to the nearest surviving folder without updating links. A skill folder keeps its name, so first move or delete the skill or link now at its path. If a move, Git operation or conflict blocks a restore, resolve it and try again.
 
 After expiration or permanent deletion, the database removes the page, history and comments. Fragments can remain in SQLite files. Attachments go to the system Trash where supported. Windows deletes them outright.
 
@@ -240,7 +240,7 @@ Folder sync has a separate trash without the 30-day expiry. Look in `sync-trash/
 
 Only one edition can serve a folder at a time. Closing its window doesn't stop its server.
 
-If you see **This brain is open in another OpenKnowledge app**, choose **Cancel** to keep the existing server. Choosing **Stop … Server & Open Here** disconnects everyone using it, including agents. You can also stop it with that edition's command, such as `openknowledge-beta stop <brain>`.
+If you see **This brain is open in another app**, choose **Go to Home** to keep the existing server. Choosing **Stop it and open here** disconnects everyone using it, including agents. You can also stop it with that edition's command, such as `openknowledge-beta stop <brain>`.
 
 </PublicOnly>
 
@@ -397,7 +397,7 @@ See [Remove OpenKnowledge](./cli.mdx#remove-openknowledge) for details.
 
 Go to **Agent connections** in Settings and choose **Manage** under **Connect outside apps**. Removal keeps entries OpenKnowledge doesn't recognize.
 
-If you connect a tool with an existing JSON entry named `openknowledge`, the app can offer to replace it. Check the file first. Approving replaces that entire entry. Codex, Hermes and Pi leave unrecognized entries alone.
+If a tool already has an entry named `openknowledge`, the app can offer to replace it. Check the file first. Approving replaces that entire entry.
 
 ## What leaves your machine
 

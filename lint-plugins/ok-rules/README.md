@@ -340,6 +340,8 @@ It does not fire on:
 
 It cannot see through a variable or call: `{busy ? icon : null}` with `icon` an element, `{label}` with `label` a string, and `.map()` lists are all missed. Nor can it see into a component: one that returns bare text (`function SaveLabel() { return <Trans>Save</Trans>; }`) is an element to the rule, though React gives it a text node beside its siblings, so a label component returns its text inside its own `<span>`. A component that places its `children` beside elements of its own can also reintroduce the crash, and a string that is an only child of a component is assumed to reach a host element alone. Reusing one element across two branches whose children differ is the other source of this crash, fixed by keying the element per branch; the rule detects it only where each branch's wrapper holds a single child and those children swap a string for a Lingui component.
 
+In the web app, `installTranslatedPageTextGuard` ([`packages/app/src/lib/translated-page-text.ts`](../../packages/app/src/lib/translated-page-text.ts)) keeps the shapes the rule misses from crashing while `<html>` carries the class Chrome's own translator sets. It takes each translation to stand for one text, so where a translator gives two neighbouring texts a single translation, as Google's script for websites can, removing one text can take both off the screen or leave both on it. The rule still covers translators that set no such class, such as extensions.
+
 `translateTextLikeChrome` in [`packages/app/src/test-utils/browser-translation.test-helper.ts`](../../packages/app/src/test-utils/browser-translation.test-helper.ts) reproduces Chrome's edit in a browser test, and is how each reported shape was confirmed to crash and each negative one to survive.
 
 Unscoped, like the other rules in `UNSCOPED_RULES`.
@@ -764,11 +766,10 @@ Rule: [`no-unchecked-executable-bit-write.mjs`](rules/no-unchecked-executable-bi
 
 ### `no-document-name-guess`
 
-A document's only name is its full path with its extension, exactly as stored (`guides/setup.md`, `notes/draft.mdx`, `beta.md.md`, `config.yaml`), typed as `DocumentPath` in [`packages/core/src/document-path.ts`](../../packages/core/src/document-path.ts). Code that names a document by stripping `.md` or `.mdx`, or by appending `.md` when none was given, guesses: it picks the wrong document whenever `foo.md` and `foo.mdx`, or `README` and `README.md`, both exist, and it names documents that do not exist. The rule keeps the guess and the deleted names out of production code.
+A document's only name is its full path with its extension, exactly as stored (`guides/setup.md`, `notes/draft.mdx`, `beta.md.md`, `config.yaml`), typed as `DocumentPath` in [`packages/core/src/document-path.ts`](../../packages/core/src/document-path.ts). Code that names a document by stripping `.md` or `.mdx`, or by appending `.md` when none was given, guesses: it picks the wrong document whenever `foo.md` and `foo.mdx`, or `README` and `README.md`, both exist, and it names documents that do not exist. The rule keeps the guess out of production code.
 
 It reports, in package source outside test files:
 
-- **A name the change deleted:** any identifier named `DocName`, `idForName`, `nameForId`, `stripDocExtension`, `canonicalDocName`, `docNameToRelativePath`, `filePathToDocName`, `docNameToMarkdownPath`, `listedDocumentNamer`, `serverDocName`, `listedDocumentName`, `linkedDocumentPaths`, `readFirstDocument`, `pagePathsOfName`, `documentPathCandidates`, `readFirstDocumentPath`, `readByDocName` or `resolveSkillMarkdownPath`, as a declaration, a call, a type, an import or a member.
 - **A page extension stripped:** a `replace` or `replaceAll` call whose first argument is a regular expression made only of a page extension at the end, such as `/\.mdx?$/i`, `/\.md$/` or `/\.(?:md|mdx)$/`. A pattern that removes more than the extension, such as `/\/SKILL\.md$/` (a folder from its entry file), is not reported.
 - **A page extension supplied by default:** `?? '.md'`, `|| '.mdx'`, `?? DEFAULT_DOC_EXTENSION`, or a parameter whose default is one of them.
 
@@ -785,8 +786,7 @@ The rule does NOT catch:
 
 - **An extension appended by a template literal or `+`** (`` `${name}.md` ``), since the creation defaults and the projected-brain rule are written that way. Review covers these.
 - **A strip written another way:** `slice(0, -3)`, `wikiLinkStem` used to name a document, or a regular expression held in a variable before `replace`.
-- **A deleted name spelled through a string**, such as `registry['idForName']`.
-- **Anything outside `packages/`**, and test files, which may build old names on purpose.
+- **Anything outside `packages/`**, and test files.
 
 **Severity.** `error`.
 
@@ -835,10 +835,6 @@ Rule: [`no-fixed-palette-color.mjs`](rules/no-fixed-palette-color.mjs). Fixture:
 
 ### `no-empty-jsx-expression`
 
-Flags JSX expression braces in a child position that hold no expression. It has two messages.
-
-**Empty braces.** `{}`, or braces with only whitespace between them, compile to nothing, so they are dead code. They are the shape a comment strip leaves when it removes a JSX comment but not its braces. Delete the braces, and the line when nothing else is on it. Read the JSX text around them first: braces between two runs of text keep those runs apart as separate children, so deleting them can join the text. `one`, `{}` and `two` on three lines render `onetwo`; without the braces they render `one two`.
-
 **Comment braces.** `{/* ... */}` exists only to carry a comment. Put the comment between the element's props, or after its tag name, and delete the braces:
 
 ```tsx
@@ -866,24 +862,6 @@ Biome and oxlint reject `<div title={} />` as a parse error (`TS17000`), so no l
 Unscoped, because any JSX file can carry one.
 
 Rule: [`no-empty-jsx-expression.ts`](rules/no-empty-jsx-expression.ts). Fixture: [`no-empty-jsx-expression.fixture.tsx`](__fixtures__/no-empty-jsx-expression.fixture.tsx). Test: [`no-empty-jsx-expression.uncached.test.ts`](tests/no-empty-jsx-expression.uncached.test.ts).
-
-### `no-redundant-jsx-element-braces`
-
-Pairs with the built-in `react/jsx-curly-brace-presence` rule, which `oxlint.config.ts` enables with `children: "never"` and `props: "never"`. The built-in rule reports braces around a single child element, `<p>{<b>x</b>}</p>`, and string braces such as `{'text'}` and `title={'x'}`. It skips any braces that hold a comment, and this rule covers that case.
-
-This rule flags braces in a child position that hold one element or fragment and at least one comment. The comment can sit before or after the element, between its props, or on a child inside it. A comment strip leaves this shape when the braces held a line comment before the element.
-
-The fix is to delete the braces and write the element as a direct child. A comment that the braces carried goes between the element's props, or after its tag name (`<div // ...`). The compiled output does not change.
-
-The rule does NOT catch:
-- braces whose only comment outside the element is a single `biome-ignore` directive. Biome reports at the opening `<`, so a `biome-ignore` between props or after the tag name does not apply.
-- braces with no comment. The built-in rule reports them.
-- an element as an attribute value (`icon={<Icon />}`), where the braces are needed.
-- an element inside a larger expression (`{ok && <b>x</b>}`, `{ok ? <b>x</b> : null}`).
-
-Unscoped, because any JSX file can carry one.
-
-Rule: [`no-redundant-jsx-element-braces.ts`](rules/no-redundant-jsx-element-braces.ts). Fixture: [`no-redundant-jsx-element-braces.fixture.tsx`](__fixtures__/no-redundant-jsx-element-braces.fixture.tsx). Test: [`no-redundant-jsx-element-braces.uncached.test.ts`](tests/no-redundant-jsx-element-braces.uncached.test.ts).
 
 ### `no-native-renderer-dialog`
 
@@ -956,10 +934,9 @@ It covers the storage the accessor reaches today, Web Storage, in app source (`p
 - **A member of either name, on any object and in any spelling:** `window.localStorage`, `globalThis.sessionStorage`, `window?.localStorage`, `window['localStorage']`, `parent.localStorage`, or the same through an alias of `window`; either name destructured (`const { localStorage } = window`) or passed on as an object key.
 - **Either name as a string,** which is how a computed read names it: `window[area]` with `area` set to `'localStorage'`, `'sessionStorage' in window`, `Reflect.get(window, 'localStorage')`.
 - **Another window's writes:** `storage` event listeners (`addEventListener('storage', …)`, `removeEventListener`) and `onstorage` handlers.
-- **A function that reaches Web Storage under a name its caller passes:** `readPersisted` and `bindPersistedWrite` (`lib/data/persisted-resources.ts`), used through a named, namespace or dynamic import or a re-export. A new call of one adds a name without touching a storage API, which is how such names have most often been added.
 - **An app-wide scope with no reason:** `{ per: 'app' }` whose `because` is missing, blank or not a string literal, wherever it is written. This one is never exempt.
 
-The forms are one table, `RAW_BROWSER_STORAGE` in [`browser-storage-forms.mjs`](browser-storage-forms.mjs): the globals, the storage events and the name-taking entry points. IndexedDB, Cache Storage, cookies and the y-indexeddb document copies are not in the rule yet. Each joins the table, with its fixture cases, in the change that gives the accessor a form for it, so the rule never bans something the accessor cannot carry. That change also has to admit the kind's existing sites once: a site in a file with no entry fires, and the step refuses a list whose total grows, so as they stand the rule and the step refuse that change unless it moves every existing site of the kind. Admitting them is a change to this gate and goes through the gate's owner.
+The forms are one table, `RAW_BROWSER_STORAGE` in [`browser-storage-forms.mjs`](browser-storage-forms.mjs): the globals and the storage events. IndexedDB, Cache Storage, cookies and the y-indexeddb document copies are not in the rule yet. Each joins the table, with its fixture cases, in the change that gives the accessor a form for it, so the rule never bans something the accessor cannot carry. That change also has to admit the kind's existing sites once: a site in a file with no entry fires, and the step refuses a list whose total grows, so as they stand the rule and the step refuse that change unless it moves every existing site of the kind. Admitting them is a change to this gate and goes through the gate's owner.
 
 The rule does NOT see:
 
@@ -973,7 +950,7 @@ The rule does NOT see:
 
 **No opt-out.** A disable directive in the rule's scope that names it, or that names no rule and so turns off every rule, fails CI. The way through is the accessor.
 
-**What upstream CI checks beside the lint.** The `open-knowledge / lint` job's "Browser-storage exempt list holds" step runs `scripts/check-browser-storage-exemptions.mjs` against the pull request's base. It fails when the list's total grows; when a file the change touches, or whose entry it changes, has an entry other than the rule's count of its sites (no entry counts as zero); and on a disable directive as above. A rename or a split passes when its entries move with the code. What it leaves: the step holds a file the change touches to its entry at the head, not to the file's count at the base, so an entry above its file's count lets that many new sites pass in a change that touches the file. Such an entry comes from changes made side by side that each lower the same file's entry to the same number: git takes the identical entry edit once, so each such change after the first leaves the entry higher than the count by the sites it removed, and it stays so until a change brings it back to the count. A change that touches the file while its count is below the entry is refused and told to lower the entry; one that adds sites up to the entry passes. A wrapper module the forms table names that is renamed or loses an export would also lower the counts of files no change touches; the rule's self-test fails on that. Two changes that each add a site to the same listed file and raise its entry by the same one merge into a file one over its entry, since git takes the identical entry edit once; the lint stays green, and the next change that touches the file is refused, with a message that says the file was already over at the base and brings it back by putting two of its direct accesses behind one local function, once for each site over; a site moves to the accessor only if its name is app-wide, or together with every reader and writer of its name.
+**What upstream CI checks beside the lint.** The `open-knowledge / lint` job's "Browser-storage exempt list holds" step runs `scripts/check-browser-storage-exemptions.mjs` against the pull request's base. It fails when the list's total grows; when a file the change touches, or whose entry it changes, has an entry other than the rule's count of its sites (no entry counts as zero); and on a disable directive as above. A rename or a split passes when its entries move with the code. What it leaves: the step holds a file the change touches to its entry at the head, not to the file's count at the base, so an entry above its file's count lets that many new sites pass in a change that touches the file. Such an entry comes from changes made side by side that each lower the same file's entry to the same number: git takes the identical entry edit once, so each such change after the first leaves the entry higher than the count by the sites it removed, and it stays so until a change brings it back to the count. A change that touches the file while its count is below the entry is refused and told to lower the entry; one that adds sites up to the entry passes. Two changes that each add a site to the same listed file and raise its entry by the same one merge into a file one over its entry, since git takes the identical entry edit once; the lint stays green, and the next change that touches the file is refused, with a message that says the file was already over at the base and brings it back by putting two of its direct accesses behind one local function, once for each site over; a site moves to the accessor only if its name is app-wide, or together with every reader and writer of its name.
 
 **Standalone checkout.** To see a file's count, run `OK_BROWSER_STORAGE_COUNT_EVERY_SITE=1 pnpm exec oxlint <file>` from the OpenKnowledge root: with that variable set, the rule reports every site as if no file were listed. This command only reports sites. It does not compare counts against the pull request base.
 
@@ -1008,12 +985,13 @@ Rule: [`no-workspace-role-parse.mjs`](rules/no-workspace-role-parse.mjs). Fixtur
 
 A public API route that names a workspace or an invitation gets its refusals from one place: the scope guard in the control plane's `scope-guard.ts`. It reads the route's scope from the permission the route already declares in its contract, then answers a caller outside the scope `404`, the same answer as for a workspace or invitation that does not exist, and a member the role refuses `403` with the reasons from the rules table. The handler does neither. The upstream `API.md` guide records this policy under “Declare the permission”, in the row “Outsiders always get 404 and members without permission get 403”.
 
-**Why.** Before the guard, each handler checked membership and refused callers itself, with a hand-picked answer for an unlisted caller. Ten workspace routes answered outsiders `403`. Three invitation writes told a real invitation from a made-up one. The rule fires wherever a public handler module calls or constructs one of those refusals: `organizationPermissionDenied`, `workspaceRoleRefusal`, `new WorkspaceRoleRefusal`, `workspaceRuleRefusal`, `requireOrganizationPermission`, `requireWorkspaceRole`, `roleRecheckRefusal`, `guardWorkspaceAction`, the handler-side checks `requireWorkspaceAction` and `requireWorkspaceMemberAction`, the guard factories `createWorkspaceActionGuard` and `createWorkspaceMemberGuard`, and the retired `UNLISTED_CALLER` table.
+**Why.** Before the guard, each handler checked membership and refused callers itself, with a hand-picked answer for an unlisted caller. Ten workspace routes answered outsiders `403`. Three invitation writes told a real invitation from a made-up one. The rule fires wherever a public handler module calls or constructs one of those refusals: `workspacePermissionDenied`, `workspaceRoleRefusal`, `new WorkspaceRoleRefusal`, `workspaceRuleRefusal`, `requireWorkspacePermission`, `requireWorkspaceRole`, `roleRecheckRefusal`, `guardWorkspaceAction`, the handler-side check `requireWorkspaceMemberAction`, and the guard factories `createWorkspaceActionGuard` and `createWorkspaceMemberGuard`.
 
 The rule does NOT catch:
 
 - a hand-written `new ORPCError('FORBIDDEN')` or `errors.FORBIDDEN(...)`. A credential refusal, such as billing from a browser session only, is legitimate there, and the syntax cannot tell it from a membership refusal. The control plane's outsider sweep test catches the outsider case, and its member check catches a `403` without the capability's reasons.
 - a refusal in a service the handler calls. A recheck inside a transaction belongs there, and it answers the same way through `ScopeNotFound` and `WorkspaceRoleRefusal`.
+- two refusals that handlers call on purpose. `lockWorkspaceForAction` checks the role again under the lock an update holds, and `workspaceAccessRefusal` turns a brain creation service's denial into the answer.
 
 It does not report an import, an `instanceof` check (error mapping refuses no one), or a name passed along without a call.
 

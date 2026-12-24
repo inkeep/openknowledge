@@ -66,7 +66,9 @@ export function fullScreenTui(size: TerminalSize): FullScreenTui {
   };
 }
 
-export function observeTerminalScreens() {
+export const WHILE_DRAWN_IN_SOFTWARE = { timeout: 10_000 };
+
+export function observeTerminalScreens(wait = { timeout: 2000 }) {
   const screens = new WeakMap<Element, (string | undefined)[]>();
   const open = Terminal.prototype.open;
   const spy = vi.spyOn(Terminal.prototype, 'open').mockImplementation(function (
@@ -101,7 +103,7 @@ export function observeTerminalScreens() {
   }
 
   async function expectShownTerminalRows(tabName: string, screen: readonly string[]) {
-    await expect.poll(() => shownTerminalRows(tabName), { timeout: 2000 }).toEqual(screen);
+    await expect.poll(() => shownTerminalRows(tabName), wait).toEqual(screen);
   }
 
   return {

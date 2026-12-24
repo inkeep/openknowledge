@@ -1,10 +1,11 @@
 import { refusalData } from '@inkeep/openknowledge-core/public-api';
 import { LAUNCH_TRIAL_ENDS_AT } from '@inkeep/openknowledge-core/public-api-values';
 import { MutationObserver, type QueryClient, QueryObserver } from '@tanstack/react-query';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { shellQueries } from '@/cloud-web/shell-data';
 import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
 import { type BillingTrialChange, billingTrialChangeOptions } from './billing-trial-actions';
+import { showEachTestOnPage } from './page-globals.test-helper';
 import { createQueryClient } from './query-client';
 import {
   installSettingsApi,
@@ -16,6 +17,7 @@ import {
 } from './settings-api.test-helper';
 import type { SettingsLayerScope } from './settings-keys';
 import { workspaceListReadOptions } from './settings-reads';
+import type { SettingsWriteHost } from './settings-write';
 import { createSameOriginSettingsWriteHost } from './settings-write-host.test-helper';
 
 const ACCOUNT_ID = SETTINGS_API_ACCOUNT.id;
@@ -31,19 +33,25 @@ const MAX_TRIAL = {
   name: 'Max',
   basePlanId: PLAN_IDS.creator,
   trial: { status: 'active', endsAt: LAUNCH_TRIAL_ENDS_AT },
-};
+} as const;
 const CREATOR_LEFT = {
   id: PLAN_IDS.creator,
   name: 'Creator',
   basePlanId: PLAN_IDS.creator,
   trial: { status: 'ended_early', endsAt: LAUNCH_TRIAL_ENDS_AT },
-};
+} as const;
 const BRAIN_ID = '2a6d9e1c-7b3f-4c8a-9e5d-0f1b2c3d4e5a';
 
 const MAX_STORAGE = { documentStorage: 10 * GB, assetStorage: 50 * GB } as const;
 const CREATOR_STORAGE = { documentStorage: 2 * GB, assetStorage: 10 * GB } as const;
 
-const host = createSameOriginSettingsWriteHost();
+showEachTestOnPage('https://app.test/acme');
+
+let host: SettingsWriteHost;
+
+beforeEach(() => {
+  host = createSameOriginSettingsWriteHost();
+});
 
 function install(plan: SettingsApiWorkspaceSeed['plan'], seeded: SettingsApiUsageLimits) {
   const fake = installSettingsApi({
@@ -67,7 +75,6 @@ function install(plan: SettingsApiWorkspaceSeed['plan'], seeded: SettingsApiUsag
   onTestFinished(() => {
     client.clear();
     client.unmount();
-    vi.unstubAllGlobals();
     fake.uninstall();
   });
   return { fake, client };

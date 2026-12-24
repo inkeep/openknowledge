@@ -224,6 +224,8 @@ function fixture(
       ensure: async () => {},
       rejected: () => {},
       close: () => {},
+      whenOpen: async () => 'ready',
+      settingUpFor: () => null,
       refreshFailed: () => false,
       brainDeleted: () => {},
       onBrainDeleted: () => () => {},

@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { HTML_MAX_BYTES } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { toast } from '@/lib/toast';
 import { resetPasteFailureThrottle } from './paste-failure-toast.ts';
 import {
@@ -341,6 +342,85 @@ describe('handlePaste — source mode paste dispatch', () => {
     expect(handled).toBe(true);
     expect(event.prevented).toBe(true);
     expect(view.dispatchCalls).toHaveLength(1);
+  });
+
+  test('a page whose text looks like Markdown is pasted from its HTML', () => {
+    const event = makePasteEvent({
+      'text/plain': 'See the guide.\n\n1. Water early\nBefore the sun is high.',
+      'text/html':
+        '<p>See the <a href="https://example.com/guide">guide</a>.</p><h2>1. Water early</h2><p>Before the sun is high.</p>',
+    });
+    const view = makeFakeView({ from: 0, to: 0, text: '' });
+
+    const handled = handlePaste(event, view as unknown as never, {
+      documentPath: 'note',
+      ydoc: {} as never,
+      ytext: {} as never,
+    });
+
+    expect(handled).toBe(true);
+    expect(view.dispatchCalls).toMatchObject([
+      {
+        changes: {
+          insert:
+            'See the [guide](https://example.com/guide).\n\n## 1. Water early\n\nBefore the sun is high.\n',
+        },
+      },
+    ]);
+  });
+
+  test('Markdown whose HTML only wraps it is left to CM6', () => {
+    const event = makePasteEvent({
+      'text/plain': '# Garden\n\n- **Order** seeds',
+      'text/html': '<pre><code># Garden\n\n- **Order** seeds</code></pre>',
+    });
+    const view = makeFakeView({ from: 0, to: 0, text: '' });
+
+    const handled = handlePaste(event, view as unknown as never, {
+      documentPath: 'note',
+      ydoc: {} as never,
+      ytext: {} as never,
+    });
+
+    expect(handled).toBe(false);
+    expect(view.dispatchCalls).toHaveLength(0);
+  });
+
+  test.each<[string, Record<string, string>, readonly string[], string]>([
+    [
+      'text that cannot be read as Markdown leaves the page its formatting',
+      {
+        'text/plain': '1. Close the tabs\n\nEnd with </Tabs>.',
+        'text/html': '<h2>1. Close the tabs</h2><p>End with <code>&lt;/Tabs&gt;</code>.</p>',
+      },
+      ['## 1. Close the tabs\n\nEnd with `</Tabs>`.\n'],
+      'mdManagerParse',
+    ],
+    [
+      'HTML that cannot be converted leaves the text to CM6',
+      {
+        'text/plain': '# Garden\n\n- Order seeds',
+        'text/html': '<h1>Garden</h1><h2>Beds</h2>'.padEnd(HTML_MAX_BYTES + 1),
+      },
+      [],
+      'htmlToMdast',
+    ],
+  ])('%s, and the failure is reported once', (_name, clipboard, inserted, stage) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const view = makeFakeView({ from: 0, to: 0, text: '' });
+
+    handlePaste(makePasteEvent(clipboard), view as unknown as never, {
+      documentPath: 'note',
+      ydoc: {} as never,
+      ytext: {} as never,
+    });
+
+    expect(view.dispatchCalls).toMatchObject(inserted.map((insert) => ({ changes: { insert } })));
+    const failures = warn.mock.calls
+      .map(([line]) => JSON.parse(String(line)))
+      .filter(({ event }) => event === 'clipboard-html-conversion-failed');
+    expect(failures).toMatchObject([{ view: 'source', stage }]);
   });
 
   test('VS Code clipboard metadata does not wrap text/plain in a fenced code block', () => {

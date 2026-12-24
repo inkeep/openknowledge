@@ -5,6 +5,7 @@ import {
   brainIndexCue,
   SKILL_DESCRIPTION_MAX_CHARS,
   sanitizeBrainName,
+  singleLineDescription,
   withBrainIndex,
   withSyncedFolders,
   workspaceIndexCue,
@@ -73,6 +74,25 @@ describe('brainIndexCue', () => {
 
   it('keeps the base description unchanged when no room is left for any name', () => {
     expect(withBrainIndex(BASE, [{ name: 'a' }], BASE.length + 5)).toBe(BASE);
+  });
+});
+
+describe('singleLineDescription', () => {
+  it('puts a description that spans lines on one line, without control characters or markup', () => {
+    expect(
+      singleLineDescription(
+        'Use when brewing:\r\n\t- run `pour`\n\n- open [the guide]\u0007\u2028<b>Then</b> taste.\n',
+      ),
+    ).toBe('Use when brewing: - run pour - open the guide b Then /b taste.');
+  });
+
+  it('shortens only a description past the limit', () => {
+    const longest = 'n'.repeat(SKILL_DESCRIPTION_MAX_CHARS);
+    expect(singleLineDescription(longest)).toBe(longest);
+    const shortened = singleLineDescription(`${longest}n`);
+    expect(shortened).toHaveLength(SKILL_DESCRIPTION_MAX_CHARS);
+    expect(shortened).toMatch(/n…$/);
+    expect(singleLineDescription('Pour slowly today', 13)).toBe('Pour slowly…');
   });
 });
 

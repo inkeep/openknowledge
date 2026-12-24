@@ -1,5 +1,8 @@
-import type { Element, Root } from 'hast';
+import type { Element, ElementContent, Root } from 'hast';
 import type { Plugin } from 'unified';
+
+const CODE_FONT = /(?:^|;)\s*font-family\s*:[^;]*\bmonospace\b/i;
+const UNWRAPPED_LINES = /(?:^|;)\s*white-space\s*:\s*pre\s*(?:;|$)/i;
 
 export const rehypeStripVscodeSpans: Plugin<[], Root> = () => {
   return (tree) => {
@@ -8,68 +11,54 @@ export const rehypeStripVscodeSpans: Plugin<[], Root> = () => {
 };
 
 function walk(node: Root | Element): void {
-  if (!('children' in node) || !Array.isArray(node.children)) return;
-
-  for (const child of node.children) {
-    if ((child as Element).type === 'element') walk(child as Element);
-  }
-
-  for (let i = 0; i < node.children.length; i++) {
-    const child = node.children[i];
-    if ((child as Element).type !== 'element') continue;
-    const el = child as Element;
-    if (isVscodeStructuralDiv(el)) {
-      node.children[i] = rewriteToPreCode(el);
-    }
-  }
+  node.children.forEach((child, index) => {
+    if (child.type !== 'element') return;
+    const lines = copiedCodeLines(child);
+    if (lines) node.children[index] = codeBlock(lines);
+    else walk(child);
+  });
 }
 
-function isVscodeStructuralDiv(el: Element): boolean {
-  if (el.tagName !== 'div') return false;
-  const childDivs = el.children.filter(
-    (c) => (c as Element).type === 'element' && (c as Element).tagName === 'div',
+function copiedCodeLines(el: Element): string[] | null {
+  const style = el.properties.style;
+  if (el.tagName !== 'div' || typeof style !== 'string') return null;
+  if (!CODE_FONT.test(style) || !UNWRAPPED_LINES.test(style)) return null;
+  if (el.children.length < 2 || !el.children.every(isLine)) return null;
+  return el.children.map(textOf);
+}
+
+function isLine(node: ElementContent): boolean {
+  if (node.type !== 'element') return false;
+  if (node.tagName === 'br') return true;
+  return (
+    node.tagName === 'div' &&
+    node.properties.style === undefined &&
+    node.children.every(isColoredText)
   );
-  if (childDivs.length < 2) return false;
-  return childDivs.some((div) => hasInlineColorSpan(div as Element));
 }
 
-function hasInlineColorSpan(el: Element): boolean {
-  for (const c of el.children) {
-    if ((c as Element).type !== 'element') continue;
-    const inner = c as Element;
-    const style = inner.properties?.style;
-    if (typeof style === 'string' && /color\s*:/i.test(style)) return true;
-    if (hasInlineColorSpan(inner)) return true;
-  }
-  return false;
+function isColoredText(node: ElementContent): boolean {
+  if (node.type !== 'element') return node.type === 'text';
+  return node.tagName === 'span' && node.children.every(isColoredText);
 }
 
-function rewriteToPreCode(container: Element): Element {
-  const lines: string[] = container.children
-    .filter((c) => (c as Element).type === 'element' && (c as Element).tagName === 'div')
-    .map((div) => collectText(div as Element));
-  const code: Element = {
-    type: 'element',
-    tagName: 'code',
-    properties: {},
-    children: [{ type: 'text', value: lines.join('\n') }],
-  };
+function textOf(node: ElementContent): string {
+  if (node.type === 'element') return node.children.map(textOf).join('');
+  return node.type === 'text' ? node.value : '';
+}
+
+function codeBlock(lines: string[]): Element {
   return {
     type: 'element',
     tagName: 'pre',
     properties: {},
-    children: [code],
+    children: [
+      {
+        type: 'element',
+        tagName: 'code',
+        properties: {},
+        children: [{ type: 'text', value: lines.join('\n') }],
+      },
+    ],
   };
-}
-
-function collectText(el: Element): string {
-  let out = '';
-  for (const c of el.children) {
-    if ((c as { type: string; value?: string }).type === 'text') {
-      out += (c as { value?: string }).value ?? '';
-    } else if ((c as Element).type === 'element') {
-      out += collectText(c as Element);
-    }
-  }
-  return out;
 }

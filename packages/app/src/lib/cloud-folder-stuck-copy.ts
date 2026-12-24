@@ -129,7 +129,7 @@ const STUCK_NEXT_STEP_COPY: Partial<Record<StuckNextStepKey, (doc: StuckRowFacts
     t`Only regular files sync. Dismiss this row if you meant to keep it here.`,
   'move-in-cloud': () => t`Move it out of that path in the cloud to sync it here.`,
   'rename-if-not-credentials': () =>
-    t`Nothing to do if it holds credentials. If it holds none and no tool needs its exact name, rename it to sync it.`,
+    t`If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it.`,
   'rename-one': () => t`Rename one of the two files to sync both.`,
   'move-to-other-folder': () => t`Move it to another folder to sync it.`,
   'open-in-browser-or-rename-in-cloud': () =>

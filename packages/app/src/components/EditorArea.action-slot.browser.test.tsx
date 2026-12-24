@@ -20,6 +20,11 @@ async function splitOffNeighbor(current: Locator) {
     .toHaveAttribute('aria-current', 'true');
 }
 
+async function closePanel() {
+  const panel = page.getByRole('button', { name: /^(Show|Hide) panel \(/ });
+  if (panel.element().getAttribute('aria-expanded') === 'true') await panel.click();
+}
+
 test('all thirteen tabs stay in place when Properties hides', async () => {
   vi.stubGlobal('__OK_EDITOR_MODE__', 'wysiwyg');
   onTestFinished(() => {
@@ -32,8 +37,7 @@ test('all thirteen tabs stay in place when Properties hides', async () => {
     'chapter-13.md',
   );
   await splitOffNeighbor(restored);
-  const panel = page.getByRole('button', { name: /^(Show|Hide) panel \(/ });
-  if (panel.element().getAttribute('aria-expanded') === 'true') await panel.click();
+  await closePanel();
   const group = page.getByRole('group', { name: 'pane 1 chapter-13' });
   const properties = group.getByRole('button', { name: 'Add properties' });
   await expect.element(properties).toBeVisible();
@@ -78,8 +82,7 @@ async function openCrowdedFilePane() {
     textDocuments,
   );
   await splitOffNeighbor(restored);
-  const panel = page.getByRole('button', { name: /^(Show|Hide) panel \(/ });
-  if (panel.element().getAttribute('aria-expanded') === 'true') await panel.click();
+  await closePanel();
   const json = page.getByRole('button', { name: 'settings.json', exact: true });
   const plain = page.getByRole('button', { name: 'plain.txt', exact: true });
   const notes = page.getByRole('button', { name: 'notes.md', exact: true });
@@ -213,6 +216,10 @@ const importedFrom = (source: string) => ({
 });
 
 test('a growing Studio move makes room, and its shorter result keeps the tabs still', async () => {
+  vi.stubGlobal('__OK_EDITOR_MODE__', 'source');
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const skillDoc = '.claude/skills/review/SKILL.md';
   const chapters = Array.from({ length: 12 }, (_, i) => `page-${i + 1}.md`);
   let pending = Promise.withResolvers<Response>();
@@ -231,6 +238,7 @@ test('a growing Studio move makes room, and its shorter result keeps the tabs st
     'page-12.md',
   );
   await splitOffNeighbor(restored);
+  await closePanel();
   window.location.hash = hashFromStudioPath(skillDoc);
   const move = page.getByRole('button', { name: 'Move to .agents', exact: true });
   await expect.element(move).toBeVisible();
@@ -251,6 +259,7 @@ test('a growing Studio move makes room, and its shorter result keeps the tabs st
   await expect.element(page.getByRole('button', { name: 'Moving to .agents' })).toBeVisible();
   await expect.poll(() => mount.getBoundingClientRect().width).toBeGreaterThan(idleWidth);
   const moving = mount.getBoundingClientRect().width;
+  await expect.element(mount).toHaveStyle({ minWidth: `${moving}px` });
   const before = positions();
   const refuse = () =>
     Response.json(

@@ -197,9 +197,6 @@ importers:
       '@typescript/native':
         specifier: npm:typescript@~7.0.2
         version: typescript@7.0.2
-      eslint-plugin-unicorn:
-        specifier: ^79.0.0
-        version: 79.0.0(eslint@10.13.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
       husky:
         specifier: ^9.1.7
         version: 9.1.7
@@ -524,7 +521,7 @@ importers:
         version: 1.43.0
       '@orpc/tanstack-query':
         specifier: 2.0.0-beta.55
-        version: 2.0.0-beta.55(@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7))(@tanstack/query-core@5.108.7)(crossws@0.4.12(srvx@1.0.5))
+        version: 2.0.0-beta.55(@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7))(@tanstack/query-core@5.108.7)(crossws@0.4.12(srvx@1.0.5))
       '@panzoom/panzoom':
         specifier: ^4.6.2
         version: 4.6.2
@@ -986,7 +983,7 @@ importers:
         version: 2.0.0-beta.55
       '@orpc/openapi':
         specifier: 2.0.0-beta.55
-        version: 2.0.0-beta.55(@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7))(crossws@0.4.10(srvx@1.0.5))
+        version: 2.0.0-beta.55(@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7))(crossws@0.4.10(srvx@1.0.5))
       '@tiptap/core':
         specifier: 3.30.5
         version: 3.30.5(patch_hash=c6e9b5a4d179cad312cb8e72a5b5ad3ab88d2d2826242b5e66b674dc7fd25653)(@tiptap/pm@3.30.5)
@@ -1636,7 +1633,7 @@ importers:
         version: 2.0.0-beta.55
       '@orpc/openapi':
         specifier: 2.0.0-beta.55
-        version: 2.0.0-beta.55(@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7))(crossws@0.4.10(srvx@1.0.5))
+        version: 2.0.0-beta.55(@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7))(crossws@0.4.10(srvx@1.0.5))
       '@orpc/server':
         specifier: 2.0.0-beta.55
         version: 2.0.0-beta.55(crossws@0.4.10(srvx@1.0.5))
@@ -3289,10 +3286,6 @@ packages:
 
   '@eslint/core@1.2.1':
     resolution: {integrity: sha512-MwcE1P+AZ4C6DWlpin/OmOA54mmIZ/+xZuJiQd4SyB29oAJjN30UW9wkKNptW2ctp4cEsvhlLY/CsQ1uoHDloQ==}
-    engines: {node: ^20.19.0 || ^22.13.0 || >=24}
-
-  '@eslint/css-tree@4.1.2':
-    resolution: {integrity: sha512-rVcxLmwSkEL3aWS3vAgsTRrQHoYE1b0XcgDtKHDJ92XOkyUpcbS/g0tUJKhvCtlEhYzgKBWsgDd+Z/aPhd166w==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
 
   '@eslint/object-schema@3.0.5':
@@ -11200,10 +11193,6 @@ packages:
     resolution: {integrity: sha512-RLyJhB7Si3YkzKR9ubQslWuXW3Vhs3CGe1i+SeixBZ0qTd1mk3XBmssvY22TlB6CS5blyko8Gu1JzpYk8UkYAg==}
     engines: {node: '>=14.0.0'}
 
-  builtin-modules@5.4.0:
-    resolution: {integrity: sha512-JCWSCdun+4Ovd9BhM/Vtlmwb7oD6Wl4YiPRXXwhAuwlPhW1un/MKgXn7GZoFm53ginnoNzus69V8JWx0K393jg==}
-    engines: {node: '>=18.20'}
-
   bundle-name@4.1.0:
     resolution: {integrity: sha512-tjwM5exMg6BGRI+kNmTntNsvdZS1X8BFYS6tnJ2hdH0kVxM6/eVZ2xy+FqStSWvYmtfFMDLIxurorHwDKfDz5Q==}
     engines: {node: '>=18'}
@@ -11310,9 +11299,6 @@ packages:
   chalk@6.0.1:
     resolution: {integrity: sha512-/Ce6KNm3vIbWdMlNna6RVIZ/ICQxnJxCicet5LBKK9ZffBkqzDw0xh9EiKSljdRtiIQ1S1z4YgcscUUGzNCWrA==}
     engines: {node: '>=22'}
-
-  change-case@5.4.4:
-    resolution: {integrity: sha512-HRQyTk2/YPEkt9TnUPbOpr64Uw3KOicFWPVBb+xiHvd6eBx/qPr9xqfBFDT8P2vWsvvz4jbEkfDe71W3VyNu2w==}
 
   character-entities-html4@2.1.0:
     resolution: {integrity: sha512-1v7fgQRj6hnSwFpq1Eu0ynr/CDEw0rXo2B61qXrLNdHZmPKgb7fqS1a2JwF0rISo9q77jDI8VMEHoApn8qDoZA==}
@@ -11615,10 +11601,6 @@ packages:
   cookie@2.0.1:
     resolution: {integrity: sha512-yuToqVvRrj6pfDXREyQAAv8SkAEk/8GS3jQRTiUMm66TVtBYmqQeoEjL2Lmq8Rpo6271vH76InTChTitEAm65w==}
     engines: {node: '>=22'}
-
-  core-js-compat@3.51.0:
-    resolution: {integrity: sha512-52r6fkXgxv4GLMjmFcMWRx7X9bw071xTTdrDcdyPGRqU2oE+9pCG0bAOMifSBdLw0JRBZKEF0q3B55qPlLuE8g==}
-    engines: {node: '>=6.4.0'}
 
   core-js@3.49.0:
     resolution: {integrity: sha512-es1U2+YTtzpwkxVLwAFdSpaIMyQaq0PBgm3YD1W3Qpsn1NAmO3KSgZfu+oGSWVu6NvLHoHCV/aYcsE5wiB7ALg==}
@@ -12022,10 +12004,6 @@ packages:
   detect-indent@6.1.0:
     resolution: {integrity: sha512-reYkTUJAZb9gUuZ2RvVCNhVHdg62RHnJ7WJl8ftMi4diZ6NWlciOzQN88pUhSELEwflJht4oQDv0F0BMlwaYtA==}
     engines: {node: '>=8'}
-
-  detect-indent@7.0.2:
-    resolution: {integrity: sha512-y+8xyqdGLL+6sh0tVeHcfP/QDd8gUgbasolJJpY7NgeQGSZ739bDtSiaiDgtoicy+mtYB81dKLxO9xRhCyIB3A==}
-    engines: {node: '>=12.20'}
 
   detect-libc@2.1.2:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
@@ -12501,16 +12479,6 @@ packages:
     engines: {node: '>=6.0'}
     hasBin: true
 
-  eslint-plugin-unicorn@79.0.0:
-    resolution: {integrity: sha512-k7MWrjoVTVCnjKpgaxBuScPNSPomLvDpsd9uADpWrIFzrnwiec27eWhGrmmyuTj1bC3xVNYP4QfG3MEzEw6ifg==}
-    engines: {node: '>=22'}
-    peerDependencies:
-      eslint: '>=10.4'
-      typescript: '*'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
   eslint-scope@9.1.2:
     resolution: {integrity: sha512-xS90H51cKw0jltxmvmHy2Iai1LIqrfbw57b79w/J7MfvDfkIkFZ+kj6zC3BjtUwh150HsSSdxXZcsuv72miDFQ==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
@@ -12758,10 +12726,6 @@ packages:
   finalhandler@2.1.1:
     resolution: {integrity: sha512-S8KoZgRZN+a5rNwqTxlZZePjT/4cnm0ROV70LedRHZ0p8u9fRID0hJUZQpkKLzro8LfmC8sx23bY6tVNxv8pQA==}
     engines: {node: '>= 18.0.0'}
-
-  find-up-simple@1.0.1:
-    resolution: {integrity: sha512-afd4O7zpqHeRyg4PfDQsXmlDe2PfdHtJt6Akt8jOWaApLOZk5JXs6VMR29lz03pRe9mpykrRCYIYxaJYcfpncQ==}
-    engines: {node: '>=18'}
 
   find-up@3.0.0:
     resolution: {integrity: sha512-1yD6RmLI1XBfxugvORwlck6f75tYL+iR0jqwsOrOxMZyGYqUuDhJ0l4AXdO1iX/FTs9cBAMEk1gWSEx1kSbylg==}
@@ -13137,10 +13101,6 @@ packages:
     resolution: {integrity: sha512-1pgFdhK3J2LeM+dVf2Pd424yHx2ou338lC0ErNP2hPx4j8eW1Sp0XqSjNxtk6Tc4Kr5wlWtSvz8cn2yb7/SG/w==}
     engines: {node: '>=20'}
 
-  globals@17.13.0:
-    resolution: {integrity: sha512-RwMTC61u7hrG3ZJMkZQOK4JLJrKS8QtoTii63EmWvFXHqycY9FObBJQCbsLxSO8kjKhWE5kV1GC+Vb1g3RI0Zg==}
-    engines: {node: '>=18'}
-
   globalthis@1.0.4:
     resolution: {integrity: sha512-DpLKbNU4WylpxJykQujfCcwYWiV/Jhm50Goo0wrVILAv5jOr9d+H+UR3PhSCD2rCCEIg0uc+G+muBTwD54JhDQ==}
     engines: {node: '>= 0.4'}
@@ -13416,10 +13376,6 @@ packages:
     resolution: {integrity: sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==}
     engines: {node: '>=0.10.0'}
 
-  identifier-regex@1.1.0:
-    resolution: {integrity: sha512-SLX4H/vtcYlYnL7XqnuJKHU7Z8517TgsW9nmQiGOgMCjQ8V/deLYu6bEmbGoXe7WMMhc9+EUGyFFneHja8KabA==}
-    engines: {node: '>=18'}
-
   ieee754@1.2.1:
     resolution: {integrity: sha512-dcyqhDvX1C46lXZcVqCpK+FtMRQVdIMN6/Df5js2zouUsqG7I6sFxitIC+7KYK29KdXOLHdu9zL4sFnoVQnqaA==}
 
@@ -13554,10 +13510,6 @@ packages:
 
   is-buffer@1.1.6:
     resolution: {integrity: sha512-NcdALwpXkTm5Zvvbk7owOUSvVvBKDgKP5/ewfXEznmQFfs4ZRmanOeKBTjRVjka3QFoN6XJ+9F3USqfHqTaU5w==}
-
-  is-builtin-module@5.0.0:
-    resolution: {integrity: sha512-f4RqJKBUe5rQkJ2eJEJBXSticB3hGbN9j0yxxMQFqIW89Jp9WYFtzfTcRlstDKVUTRzSOTLKRfO9vIztenwtxA==}
-    engines: {node: '>=18.20'}
 
   is-core-module@2.16.2:
     resolution: {integrity: sha512-evOr8xfXKxE6qSR0hSXL2r3sd7ALj8+7jQEUvPYcm5sgZFdJ+AYzT6yNmJenvIYQBgIGwfwz08sL8zoL7yq2BA==}
@@ -14336,9 +14288,6 @@ packages:
   mdn-data@2.27.1:
     resolution: {integrity: sha512-9Yubnt3e8A0OKwxYSXyhLymGW4sCufcLG6VdiDdUGVkPhpqLxlvP5vl1983gQjJl3tqbrM731mjaZaP68AgosQ==}
 
-  mdn-data@2.37.2:
-    resolution: {integrity: sha512-rz9YOBGItdSbe7HcSArUbhiAv4SB/4DKRYg96CSFS2CcIYMbUvBtZlzA1NCbk2AdgbmYwMqwNblLpR441lLeiQ==}
-
   mdurl@2.1.0:
     resolution: {integrity: sha512-1+HBaOx0zi/dQWht8rNv9MYf9qqpqL/kxI0hXImU6Y547zM6Sni8BQibt7ifgMcYtQg41ao3Ivd6cnSM86inpg==}
 
@@ -14544,6 +14493,15 @@ packages:
   miniflare@5.20261101.0-beta:
     resolution: {integrity: sha512-31uZmP8PGue7S3fYMIRXNXxFGh5/SEmd4OGna/80RXcE1nngVub21h9GbcWajQ7625mEYBnexpI2ogGo9NUa6Q==}
     engines: {node: '>=22.0.0'}
+
+  miniflare@5.20261109.0-beta:
+    resolution: {integrity: sha512-mS60bC8hdUnbTpb3f5zxQtdxEAjPRFIlzMqOomOrb8b8WE+kq3+LdoHftkEhwL7c/IWd7don2jLhJRY9SxjyQA==}
+    engines: {node: '>=22.12.0'}
+    peerDependencies:
+      kerberos: ^2.0.0
+    peerDependenciesMeta:
+      kerberos:
+        optional: true
 
   minimatch@11.0.12:
     resolution: {integrity: sha512-dGyog28vhmnAFXZovYZ1g2HRZoWBXiVSkNSttBGkPU/1u33JN7ZX/iY+xsXbrDcTkkFfeG9kLrJ89IuHZvoxRg==}
@@ -15433,10 +15391,6 @@ packages:
     resolution: {integrity: sha512-uysumyrvkUX0rX/dEVqt8gC3sTBzd4zoWfLeS29nb53imdaXVvLINYXTI2GNqzaMuvacNx4uJQ8+b3zXR0pkgQ==}
     engines: {node: '>=10.4.0'}
 
-  pluralize@8.0.0:
-    resolution: {integrity: sha512-Nc3IT5yHzflTfbjgqWcCPpo7DaKy4FnpB0l/zCAW0Tc7jxAiuqSxHasntB3D7887LSrA93kDJ9IXovxJYxyLCA==}
-    engines: {node: '>=4'}
-
   png-chunk-text@1.0.0:
     resolution: {integrity: sha512-DEROKU3SkkLGWNMzru3xPVgxyd48UGuMSZvioErCure6yhOc/pRH2ZV+SEn7nmaf7WNf3NdIpH+UTrRdKyq9Lw==}
 
@@ -15758,10 +15712,6 @@ packages:
   quickjs-wasi@3.7.1:
     resolution: {integrity: sha512-AvvDOUb3vKb58DvoR3CdzbstkgKyJEnIbGWSACDfN/2KoSGIGnqEVC2/7XNF4erCPs3i6sHtJO9xFWzIMb8R/Q==}
 
-  quote-js-string@0.1.0:
-    resolution: {integrity: sha512-Y3NoRtprEEZQD8RfxMCfS0ZTqc4e+i18OrXEXAvpM6TfC/3y+0L5rNbZiSnbBBEkDfFzbpd8o+cE8q3/anjMGA==}
-    engines: {node: '>=22'}
-
   radix-ui@1.4.3:
     resolution: {integrity: sha512-aWizCQiyeAenIdUbqEpXgRA1ya65P13NKn/W8rWkcN0OPkRDxdBVLWnIEDsS2RpwCK2nobI7oMUSmexzTDyAmA==}
     peerDependencies:
@@ -16015,10 +15965,6 @@ packages:
     resolution: {integrity: sha512-iETxpjK6YoRWJG5o6hXLwvjYAoW+FEZn9os0PD/b6AP6xQwsa/Y7lCVgIixBbUPMfhu+i2LtdeAqVTgGlQarfA==}
     hasBin: true
 
-  regjsparser@0.13.4:
-    resolution: {integrity: sha512-EWV80YgFaVgFrjGCAsV7oybp4GOxbls5RzBg8OB0nKEVXsBJR1JlV8Di1JhCROg3MzTfe1RI8yitIm1eOs68iA==}
-    hasBin: true
-
   rehype-external-links@3.0.0:
     resolution: {integrity: sha512-yp+e5N9V3C6bwBeAC4n796kc86M4gJCdlVhiMTxIrJG5UHDMh+PJANf9heqORJbt1nrCbDwIlAZKjANIaVBbvw==}
 
@@ -16118,10 +16064,6 @@ packages:
     peerDependenciesMeta:
       '@react-email/render':
         optional: true
-
-  reserved-identifiers@1.2.0:
-    resolution: {integrity: sha512-yE7KUfFvaBFzGPs5H3Ops1RevfUEsDc5Iz65rOwWg4lE8HJSYtle77uul3+573457oHvBKuHYDl/xqUkKpEEdw==}
-    engines: {node: '>=18'}
 
   resolve-alpn@1.2.1:
     resolution: {integrity: sha512-0a1F4l73/ZFZOakJnQ3FvkJ2+gSTQWz/r2KE5OdDY0TxPm5h4GkqkWWfM47T7HsbnOtcJVEF4epCVy6u7Q3K+g==}
@@ -19412,11 +19354,6 @@ snapshots:
     dependencies:
       '@types/json-schema': 7.0.15
 
-  '@eslint/css-tree@4.1.2':
-    dependencies:
-      mdn-data: 2.37.2
-      source-map-js: 1.2.4
-
   '@eslint/object-schema@3.0.5': {}
 
   '@eslint/plugin-kit@0.7.3':
@@ -21471,7 +21408,7 @@ snapshots:
       - crossws
       - fastify
 
-  '@orpc/openapi@2.0.0-beta.55(@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7))(crossws@0.4.12(srvx@1.0.5))':
+  '@orpc/openapi@2.0.0-beta.55(@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7))(crossws@0.4.12(srvx@1.0.5))':
     dependencies:
       '@openapi-spec/downgrader': 0.11.0
       '@openapi-spec/router': 0.11.0
@@ -21484,12 +21421,12 @@ snapshots:
       '@standard-server/core': 0.16.0
       '@standard-server/fetch': 0.16.0
     optionalDependencies:
-      '@scalar/api-reference': 1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7)
+      '@scalar/api-reference': 1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7)
     transitivePeerDependencies:
       - crossws
       - fastify
 
-  '@orpc/openapi@2.0.0-beta.55(@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7))(crossws@0.4.10(srvx@1.0.5))':
+  '@orpc/openapi@2.0.0-beta.55(@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7))(crossws@0.4.10(srvx@1.0.5))':
     dependencies:
       '@openapi-spec/downgrader': 0.11.0
       '@openapi-spec/router': 0.11.0
@@ -21502,7 +21439,7 @@ snapshots:
       '@standard-server/core': 0.16.0
       '@standard-server/fetch': 0.16.0
     optionalDependencies:
-      '@scalar/api-reference': 1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7)
+      '@scalar/api-reference': 1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7)
     transitivePeerDependencies:
       - crossws
       - fastify
@@ -21542,11 +21479,11 @@ snapshots:
       '@standard-server/shared': 0.16.0
       type-fest: 5.10.0
 
-  '@orpc/tanstack-query@2.0.0-beta.55(@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7))(@tanstack/query-core@5.108.7)(crossws@0.4.12(srvx@1.0.5))':
+  '@orpc/tanstack-query@2.0.0-beta.55(@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7))(@tanstack/query-core@5.108.7)(crossws@0.4.12(srvx@1.0.5))':
     dependencies:
       '@orpc/client': 2.0.0-beta.55
       '@orpc/contract': 2.0.0-beta.55
-      '@orpc/openapi': 2.0.0-beta.55(@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7))(crossws@0.4.12(srvx@1.0.5))
+      '@orpc/openapi': 2.0.0-beta.55(@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7))(crossws@0.4.12(srvx@1.0.5))
       '@orpc/shared': 2.0.0-beta.55
       '@tanstack/query-core': 5.108.7
     transitivePeerDependencies:
@@ -23474,10 +23411,10 @@ snapshots:
       estree-walker: 2.0.2
       picomatch: 4.0.7
 
-  '@scalar/agent-chat@0.12.59(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(zod@4.6.7)':
+  '@scalar/agent-chat@0.12.59(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(zod@4.6.7)':
     dependencies:
       '@ai-sdk/vue': 4.0.179(vue@3.5.47(typescript@7.0.2))(zod@4.6.7)
-      '@scalar/api-client': 3.29.1(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)
+      '@scalar/api-client': 3.29.1(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)
       '@scalar/components': 0.36.0(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)
       '@scalar/helpers': 0.20.0
       '@scalar/icons': 0.7.12(typescript@7.0.2)
@@ -23517,10 +23454,10 @@ snapshots:
       - zod
     optional: true
 
-  '@scalar/agent-chat@0.12.59(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)(zod@4.6.7)':
+  '@scalar/agent-chat@0.12.59(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)(zod@4.6.7)':
     dependencies:
       '@ai-sdk/vue': 4.0.179(vue@3.5.47(typescript@7.0.2))(zod@4.6.7)
-      '@scalar/api-client': 3.29.1(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)
+      '@scalar/api-client': 3.29.1(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)
       '@scalar/components': 0.36.0(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)
       '@scalar/helpers': 0.20.0
       '@scalar/icons': 0.7.12(typescript@7.0.2)
@@ -23559,7 +23496,7 @@ snapshots:
       - universal-cookie
       - zod
 
-  '@scalar/api-client@3.29.1(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)':
+  '@scalar/api-client@3.29.1(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)':
     dependencies:
       '@headlessui/tailwindcss': 0.2.2(tailwindcss@4.3.2)
       '@headlessui/vue': 1.7.23(vue@3.5.47(typescript@7.0.2))
@@ -23581,7 +23518,7 @@ snapshots:
       '@scalar/validation': 0.6.9
       '@scalar/workspace-store': 0.77.0(typescript@7.0.2)
       '@vueuse/core': 15.0.0(vue@3.5.47(typescript@7.0.2))
-      '@vueuse/integrations': 15.0.0(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(focus-trap@8.2.6)(fuse.js@7.5.0)(vue@3.5.47(typescript@7.0.2))
+      '@vueuse/integrations': 15.0.0(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(focus-trap@8.2.6)(fuse.js@7.5.0)(vue@3.5.47(typescript@7.0.2))
       focus-trap: 8.2.6
       fuse.js: 7.5.0
       js-base64: 3.9.10
@@ -23613,7 +23550,7 @@ snapshots:
       - universal-cookie
     optional: true
 
-  '@scalar/api-client@3.29.1(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)':
+  '@scalar/api-client@3.29.1(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)':
     dependencies:
       '@headlessui/tailwindcss': 0.2.2(tailwindcss@4.3.5)
       '@headlessui/vue': 1.7.23(vue@3.5.47(typescript@7.0.2))
@@ -23635,7 +23572,7 @@ snapshots:
       '@scalar/validation': 0.6.9
       '@scalar/workspace-store': 0.77.0(typescript@7.0.2)
       '@vueuse/core': 15.0.0(vue@3.5.47(typescript@7.0.2))
-      '@vueuse/integrations': 15.0.0(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(focus-trap@8.2.6)(fuse.js@7.5.0)(vue@3.5.47(typescript@7.0.2))
+      '@vueuse/integrations': 15.0.0(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(focus-trap@8.2.6)(fuse.js@7.5.0)(vue@3.5.47(typescript@7.0.2))
       focus-trap: 8.2.6
       fuse.js: 7.5.0
       js-base64: 3.9.10
@@ -23666,11 +23603,11 @@ snapshots:
       - typescript
       - universal-cookie
 
-  '@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7)':
+  '@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7)':
     dependencies:
       '@headlessui/vue': 1.7.23(vue@3.5.47(typescript@7.0.2))
-      '@scalar/agent-chat': 0.12.59(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(zod@4.6.7)
-      '@scalar/api-client': 3.29.1(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)
+      '@scalar/agent-chat': 0.12.59(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)(zod@4.6.7)
+      '@scalar/api-client': 3.29.1(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)
       '@scalar/asyncapi-to-markdown': 0.2.15(supports-color@7.2.0)(typescript@7.0.2)
       '@scalar/blocks': 0.10.0(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)
       '@scalar/components': 0.36.0(supports-color@7.2.0)(tailwindcss@4.3.2)(typescript@7.0.2)
@@ -23734,11 +23671,11 @@ snapshots:
       - zod
     optional: true
 
-  '@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7)':
+  '@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.16)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7)':
     dependencies:
       '@headlessui/vue': 1.7.23(vue@3.5.47(typescript@7.0.2))
-      '@scalar/agent-chat': 0.12.59(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)(zod@4.6.7)
-      '@scalar/api-client': 3.29.1(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)
+      '@scalar/agent-chat': 0.12.59(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)(zod@4.6.7)
+      '@scalar/api-client': 3.29.1(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)
       '@scalar/asyncapi-to-markdown': 0.2.15(supports-color@7.2.0)(typescript@7.0.2)
       '@scalar/blocks': 0.10.0(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)
       '@scalar/components': 0.36.0(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)
@@ -23802,11 +23739,11 @@ snapshots:
       - zod
     optional: true
 
-  '@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.19)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7)':
+  '@scalar/api-reference@1.84.0(@oxc-project/types@0.156.0)(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(esbuild@0.28.1)(lightningcss@1.33.0)(oxc-parser@0.156.0)(rolldown@1.2.19)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))(zod@4.6.7)':
     dependencies:
       '@headlessui/vue': 1.7.23(vue@3.5.47(typescript@7.0.2))
-      '@scalar/agent-chat': 0.12.59(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)(zod@4.6.7)
-      '@scalar/api-client': 3.29.1(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)
+      '@scalar/agent-chat': 0.12.59(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)(zod@4.6.7)
+      '@scalar/api-client': 3.29.1(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)
       '@scalar/asyncapi-to-markdown': 0.2.15(supports-color@7.2.0)(typescript@7.0.2)
       '@scalar/blocks': 0.10.0(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)
       '@scalar/components': 0.36.0(supports-color@7.2.0)(tailwindcss@4.3.5)(typescript@7.0.2)
@@ -26954,14 +26891,13 @@ snapshots:
       '@vueuse/shared': 15.0.0(vue@3.5.47(typescript@7.0.2))
       vue: 3.5.47(typescript@7.0.2)
 
-  '@vueuse/integrations@15.0.0(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(change-case@5.4.4)(drauu@1.0.0)(focus-trap@8.2.6)(fuse.js@7.5.0)(vue@3.5.47(typescript@7.0.2))':
+  '@vueuse/integrations@15.0.0(axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(drauu@1.0.0)(focus-trap@8.2.6)(fuse.js@7.5.0)(vue@3.5.47(typescript@7.0.2))':
     dependencies:
       '@vueuse/core': 15.0.0(vue@3.5.47(typescript@7.0.2))
       '@vueuse/shared': 15.0.0(vue@3.5.47(typescript@7.0.2))
       vue: 3.5.47(typescript@7.0.2)
     optionalDependencies:
       axios: 1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
-      change-case: 5.4.4
       drauu: 1.0.0
       focus-trap: 8.2.6
       fuse.js: 7.5.0
@@ -27624,8 +27560,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  builtin-modules@5.4.0: {}
-
   bundle-name@4.1.0:
     dependencies:
       run-applescript: 7.1.0
@@ -27728,8 +27662,6 @@ snapshots:
   chalk@5.6.2: {}
 
   chalk@6.0.1: {}
-
-  change-case@5.4.4: {}
 
   character-entities-html4@2.1.0: {}
 
@@ -27997,10 +27929,6 @@ snapshots:
   cookie@1.0.2: {}
 
   cookie@2.0.1: {}
-
-  core-js-compat@3.51.0:
-    dependencies:
-      browserslist: 4.29.4
 
   core-js@3.49.0: {}
 
@@ -28399,8 +28327,6 @@ snapshots:
   destr@2.0.5: {}
 
   detect-indent@6.1.0: {}
-
-  detect-indent@7.0.2: {}
 
   detect-libc@2.1.2: {}
 
@@ -28882,36 +28808,6 @@ snapshots:
     optionalDependencies:
       source-map: 0.6.1
 
-  eslint-plugin-unicorn@79.0.0(eslint@10.13.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3):
-    dependencies:
-      '@eslint-community/eslint-utils': 4.10.1(eslint@10.13.0(jiti@2.7.0)(supports-color@10.2.2))
-      '@eslint/css-tree': 4.1.2
-      browserslist: 4.29.4
-      change-case: 5.4.4
-      ci-info: 4.4.0
-      core-js-compat: 3.51.0
-      detect-indent: 7.0.2
-      entities: 8.1.0
-      eslint: 10.13.0(jiti@2.7.0)(supports-color@10.2.2)
-      find-up-simple: 1.0.1
-      globals: 17.13.0
-      identifier-regex: 1.1.0
-      indent-string: 5.0.0
-      is-builtin-module: 5.0.0
-      micromark: 4.0.3(supports-color@10.2.2)
-      parse5: 8.1.1
-      pluralize: 8.0.0
-      quote-js-string: 0.1.0
-      regjsparser: 0.13.4
-      reserved-identifiers: 1.2.0
-      semver: 7.8.6
-      strip-indent: 4.1.1
-      yaml: 2.9.1
-    optionalDependencies:
-      typescript: 6.0.3
-    transitivePeerDependencies:
-      - supports-color
-
   eslint-scope@9.1.2:
     dependencies:
       '@types/esrecurse': 4.3.1
@@ -29247,8 +29143,6 @@ snapshots:
       statuses: 2.0.2
     transitivePeerDependencies:
       - supports-color
-
-  find-up-simple@1.0.1: {}
 
   find-up@3.0.0:
     dependencies:
@@ -29608,8 +29502,6 @@ snapshots:
   global-directory@5.0.0:
     dependencies:
       ini: 6.0.0
-
-  globals@17.13.0: {}
 
   globalthis@1.0.4:
     dependencies:
@@ -30068,10 +29960,6 @@ snapshots:
     dependencies:
       safer-buffer: 2.1.2
 
-  identifier-regex@1.1.0:
-    dependencies:
-      reserved-identifiers: 1.2.0
-
   ieee754@1.2.1: {}
 
   ignore@5.3.2: {}
@@ -30190,10 +30078,6 @@ snapshots:
       binary-extensions: 2.3.0
 
   is-buffer@1.1.6: {}
-
-  is-builtin-module@5.0.0:
-    dependencies:
-      builtin-modules: 5.4.0
 
   is-core-module@2.16.2:
     dependencies:
@@ -31007,8 +30891,6 @@ snapshots:
 
   mdn-data@2.27.1: {}
 
-  mdn-data@2.37.2: {}
-
   mdurl@2.1.0: {}
 
   media-typer@1.1.0: {}
@@ -31364,29 +31246,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  micromark@4.0.3(supports-color@10.2.2):
-    dependencies:
-      '@types/debug': 4.1.13
-      debug: 4.4.3(supports-color@10.2.2)
-      decode-named-character-reference: 1.3.0
-      devlop: 1.1.0
-      micromark-core-commonmark: 2.0.3
-      micromark-factory-space: 2.0.1
-      micromark-util-character: 2.1.1
-      micromark-util-chunked: 2.0.1
-      micromark-util-combine-extensions: 2.0.1
-      micromark-util-decode-numeric-character-reference: 2.0.2
-      micromark-util-edit-map: 1.0.0
-      micromark-util-encode: 2.0.1
-      micromark-util-normalize-identifier: 2.0.1
-      micromark-util-resolve-all: 2.0.1
-      micromark-util-sanitize-uri: 2.0.1
-      micromark-util-subtokenize: 2.1.0
-      micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
-    transitivePeerDependencies:
-      - supports-color
-
   micromark@4.0.3(supports-color@7.2.0):
     dependencies:
       '@types/debug': 4.1.13
@@ -31444,6 +31303,19 @@ snapshots:
   min-indent@1.0.1: {}
 
   miniflare@5.20261101.0-beta(@types/node@24.13.3):
+    dependencies:
+      '@cspotcode/source-map-support': 0.8.1
+      sharp: 0.35.5(@types/node@24.13.3)
+      undici: 7.30.5
+      workerd: 1.20261117.1
+      ws: 8.23.4
+      youch: 4.1.0-beta.10
+    transitivePeerDependencies:
+      - '@types/node'
+      - bufferutil
+      - utf-8-validate
+
+  miniflare@5.20261109.0-beta(@types/node@24.13.3):
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
       sharp: 0.35.5(@types/node@24.13.3)
@@ -32457,8 +32329,6 @@ snapshots:
       base64-js: 1.5.1
       xmlbuilder: 15.1.1
 
-  pluralize@8.0.0: {}
-
   png-chunk-text@1.0.0: {}
 
   png-chunks-encode@1.0.0:
@@ -32820,8 +32690,6 @@ snapshots:
   quick-lru@5.1.1: {}
 
   quickjs-wasi@3.7.1: {}
-
-  quote-js-string@0.1.0: {}
 
   radix-ui@1.4.3(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.5(react@19.2.5))(react@19.2.5):
     dependencies:
@@ -33213,10 +33081,6 @@ snapshots:
 
   regexp-tree@0.1.27: {}
 
-  regjsparser@0.13.4:
-    dependencies:
-      jsesc: 3.1.0
-
   rehype-external-links@3.0.0:
     dependencies:
       '@types/hast': 3.0.5
@@ -33393,8 +33257,6 @@ snapshots:
       standardwebhooks: 1.1.1
     optionalDependencies:
       '@react-email/render': 2.1.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
-
-  reserved-identifiers@1.2.0: {}
 
   resolve-alpn@1.2.1: {}
 

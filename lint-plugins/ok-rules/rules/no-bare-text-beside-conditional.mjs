@@ -17,6 +17,7 @@ const NOTHING = { type: 'Nothing' };
 const FRAGMENT_NAMES = new Set(['Fragment', 'React.Fragment']);
 
 function isBlankText(node) {
+  if (node.type === 'JSXExpressionContainer') return node.expression.type === 'JSXEmptyExpression';
   return node.type === 'JSXText' && !node.value.trim();
 }
 

@@ -17,6 +17,10 @@ export type ExploreAddState =
   | { readonly kind: 'name-taken' }
   | { readonly kind: 'failed'; readonly cause: string };
 
+type AddOutcome =
+  | Exclude<ExploreAddState, { readonly kind: 'name-taken' }>
+  | { readonly kind: 'conflict'; readonly cause: string };
+
 export interface ExplorePreviewAdd {
   readonly stateOf: (scope: SkillScope) => ExploreAddState;
   readonly add: (scope: SkillScope) => Promise<void>;
@@ -32,10 +36,20 @@ export function useExplorePreviewAdd({
   name: string;
 }): ExplorePreviewAdd {
   const skills = useSkills();
-  const [outcomes, setOutcomes] = useState<Partial<Record<SkillScope, ExploreAddState>>>({});
+  const [outcomes, setOutcomes] = useState<Partial<Record<SkillScope, AddOutcome>>>({});
+
+  function holdsSkillNamed(scope: SkillScope): boolean {
+    return (
+      skills.status === 'ready' && skills.data.some((s) => s.scope === scope && s.name === name)
+    );
+  }
 
   function stateOf(scope: SkillScope): ExploreAddState {
     const outcome = outcomes[scope];
+    if (outcome?.kind === 'conflict')
+      return holdsSkillNamed(scope)
+        ? { kind: 'name-taken' }
+        : { kind: 'failed', cause: outcome.cause };
     if (outcome) return outcome;
     const listed =
       skills.status === 'ready'
@@ -48,7 +62,7 @@ export function useExplorePreviewAdd({
   }
 
   async function add(scope: SkillScope): Promise<void> {
-    const settle = (next: ExploreAddState | undefined) =>
+    const settle = (next: AddOutcome | undefined) =>
       setOutcomes((prev) => ({ ...prev, [scope]: next }));
     settle({ kind: 'adding' });
     const requestScope = takeBrainRequestScope();
@@ -66,11 +80,10 @@ export function useExplorePreviewAdd({
       });
       return;
     }
-    settle(
-      res.status === NAME_TAKEN_STATUS
-        ? { kind: 'name-taken' }
-        : { kind: 'failed', cause: res.error },
-    );
+    settle({
+      kind: res.status === NAME_TAKEN_STATUS ? 'conflict' : 'failed',
+      cause: res.error,
+    });
   }
 
   return { stateOf, add };

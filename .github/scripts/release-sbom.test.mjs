@@ -438,10 +438,9 @@ test('Desktop projects only carried shell members and preserves independent prod
   const shell = byPurl(`just-bash@${shellVersion}`)[0];
   expect(fields(shell)['embedded.json.sha256']).toBe(sha256(readFileSync(embeddedPath)));
   const projected = bom.components.filter((c) => fields(c)['archive.parent'] === shell['bom-ref']);
-  expect(projected).toHaveLength(25);
   const { contributors } = JSON.parse(readFileSync(embeddedPath));
-  expect(contributors).toHaveLength(32);
   const exclusions = desktopFiles.filter((pattern) => pattern.startsWith('!'));
+  const expected = [];
   for (const { purl, members } of contributors) {
     const carried = members
       .map((m) => m.path)
@@ -451,30 +450,62 @@ test('Desktop projects only carried shell members and preserves independent prod
             posix.matchesGlob(`node_modules/just-bash/${path}`, pattern.slice(1)),
           ),
       );
-    const actual = projected
-      .filter((c) => c.purl === purl)
-      .flatMap((c) => JSON.parse(fields(c)['archive.members']));
-    expect(actual, purl).toEqual(carried);
+    if (carried.length) expected.push([purl, carried]);
   }
-  for (const [id, evidence] of [
-    ['yaml@2.9.0', 'just-bash-archive'],
-    [`papaparse@${outerPapaparseVersion}`, 'production-lock'],
-    ['re2js@2.11.0', 'production-lock'],
-  ]) {
-    expect(byPurl(id)).toHaveLength(1);
-    expect(fields(byPurl(id)[0])).toMatchObject({ 'archive.parent': shell['bom-ref'], evidence });
-  }
-  expect(byPurl('undici@7.30.1')).toHaveLength(0);
+  expect(projected.map((c) => [c.purl, JSON.parse(fields(c)['archive.members'])])).toEqual(
+    expected,
+  );
   for (const id of [
+    `papaparse@${outerPapaparseVersion}`,
+    `re2js@${resolved(shellDeps.re2js)}`,
     `undici@${outerUndiciVersion}`,
     `yaml@${outerYamlVersion}`,
     `diff@${outerDiffVersion}`,
   ]) {
     expect(byPurl(id)).toHaveLength(1);
-    expect(fields(byPurl(id)[0])).toEqual({ evidence: 'production-lock' });
+    expect(fields(byPurl(id)[0]).evidence).toBe('production-lock');
   }
   projected[0].properties.find((p) => p.name === 'archive.members').value = '[]';
   rejectDamaged(input, bom, /inventory/);
+});
+
+test('Desktop merges a matching archive version into the lock entry and keeps another version separate', (ctx) => {
+  const synthetic = structuredClone(lock);
+  const name = 'fixture-package';
+  synthetic.snapshots[`just-bash@${shellSnapshot}`].dependencies[name] = '1.0.0';
+  synthetic.packages['fixture-package@1.0.0'] = {};
+  synthetic.snapshots['fixture-package@1.0.0'] = {};
+  const modified = patchedShell(process.cwd(), head);
+  modified.contributors = ['1.0.0', '2.0.0'].map((version) => ({
+    name,
+    version,
+    purl: `pkg:npm/${name}@${version}`,
+    members: [{ family: 'node', path: `dist/bundle/${version}.js` }],
+  }));
+  const identity = releaseIdentity(fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg'));
+  const components = releaseInventory(process.cwd(), identity, {
+    lockBytes: Buffer.from(JSON.stringify(synthetic)),
+    modified,
+  });
+  const shell = components.find((c) => c.name === 'just-bash');
+  expect(components.filter((c) => c.name === name).map((c) => [c.version, fields(c)])).toEqual([
+    [
+      '1.0.0',
+      {
+        evidence: 'production-lock',
+        'archive.parent': shell['bom-ref'],
+        'archive.members': '["dist/bundle/1.0.0.js"]',
+      },
+    ],
+    [
+      '2.0.0',
+      {
+        evidence: 'just-bash-archive',
+        'archive.parent': shell['bom-ref'],
+        'archive.members': '["dist/bundle/2.0.0.js"]',
+      },
+    ],
+  ]);
 });
 
 test('records the patched archive and ordered upstream pedigree with the parser embedded by yq', (ctx) => {
@@ -625,8 +656,7 @@ test('CLI binds the archive inventory without attributing individual members to 
   });
   const purls = bom.components.map((c) => c.purl);
   expect(purls).toContain(`pkg:npm/undici@${outerUndiciVersion}`);
-  expect(purls).not.toContain('pkg:npm/undici@7.30.1');
-  expect(purls).not.toContain('pkg:npm/yaml@2.9.0');
+  expect(bom.components.filter((c) => fields(c).evidence === 'just-bash-archive')).toEqual([]);
   expect(bom.components.some((c) => fields(c)['archive.members'])).toBe(false);
   shell.properties.find((p) => p.name === 'embedded.json.sha256').value = sha256('different');
   rejectDamaged(input, bom, /just-bash/);

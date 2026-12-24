@@ -4,6 +4,15 @@
  * computeChange → CM transaction Single `updating` boolean prevents feedback loops.
  */
 
+import {
+  deleteCharBackward,
+  deleteCharForward,
+  deleteGroupBackward,
+  deleteGroupForward,
+  deleteLineBoundaryBackward,
+  deleteLineBoundaryForward,
+  selectAll,
+} from '@codemirror/commands';
 import { type EditorState as CMEditorState, Compartment } from '@codemirror/state';
 import { EditorView as CMEditorView, keymap } from '@codemirror/view';
 import { useLingui } from '@lingui/react/macro';
@@ -310,6 +319,16 @@ export function RawMdxFallbackView({ node, editor, getPos }: NodeViewProps) {
       },
     ]);
 
+    const editingKeymap = keymap.of([
+      { key: 'Mod-a', run: selectAll },
+      { key: 'Backspace', run: deleteCharBackward, shift: deleteCharBackward },
+      { key: 'Delete', run: deleteCharForward },
+      { key: 'Mod-Backspace', mac: 'Alt-Backspace', run: deleteGroupBackward },
+      { key: 'Mod-Delete', mac: 'Alt-Delete', run: deleteGroupForward },
+      { mac: 'Mod-Backspace', run: deleteLineBoundaryBackward },
+      { mac: 'Mod-Delete', run: deleteLineBoundaryForward },
+    ]);
+
     const ydoc = getYDoc(editor);
     const extensions = createNestedCMExtensions({
       themeCompartment,
@@ -320,7 +339,7 @@ export function RawMdxFallbackView({ node, editor, getPos }: NodeViewProps) {
       extraKeymaps: undoRedoKeymap,
       opensFileUrlLinks: editorOpensFileUrlLinks(editor),
     });
-    extensions.push(escapeKeymap);
+    extensions.push(escapeKeymap, editingKeymap);
     extensions.push(codeMirrorContentAttributes(contentLabel));
     extensions.push(sourceReadOnly.init(() => !editable));
 
@@ -443,12 +462,20 @@ export function RawMdxFallbackView({ node, editor, getPos }: NodeViewProps) {
     };
 
     const { ownerDocument } = container;
+    const keepSelectAllInBox = (event: Event) => {
+      if (ownerDocument.activeElement !== dom) return;
+      if (event.target !== getEditorView(editor)?.dom) return;
+      event.preventDefault();
+      selectAll(cmView);
+    };
+    ownerDocument.addEventListener('selectstart', keepSelectAllInBox);
     if (focusedState && ownerDocument.activeElement === ownerDocument.body) cmView.focus();
 
     return () => {
       const { doc, selection } = cmView.state;
       focusedStateRef.current = cmView.hasFocus ? { doc, selection } : null;
       teardownTypingListeners();
+      ownerDocument.removeEventListener('selectstart', keepSelectAllInBox);
       cmView.destroy();
       cmViewRef.current = null;
     };

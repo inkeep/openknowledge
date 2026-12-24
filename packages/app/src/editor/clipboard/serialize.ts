@@ -352,18 +352,8 @@ export function sliceToFallbackHtml(
 export function findDescriptorRoot(live: Element): Element | null {
   let descriptorRoot: Element | null = null;
   let cur: Element | null = live;
-  let optedOutWrapper: Element | null = null;
   while (cur && !cur.classList.contains('ProseMirror')) {
-    if (cur.hasAttribute('data-node-view-content')) break;
-    if (cur.hasAttribute('data-clipboard-inline-leaf')) {
-      optedOutWrapper = cur;
-      cur = cur.parentElement;
-      continue;
-    }
-    if (optedOutWrapper?.parentElement === cur && cur.classList.contains('react-renderer')) {
-      cur = cur.parentElement;
-      continue;
-    }
+    if (cur.hasAttribute('data-node-view-content-react')) break;
     if (
       cur.classList.contains('react-renderer') ||
       cur.hasAttribute('data-node-view-wrapper') ||

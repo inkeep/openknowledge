@@ -179,6 +179,21 @@ test('the openknowledge-cloud command starts a real host and runs a brain comman
   expect(confirmed).not.toBeNull();
 }, 120_000);
 
+test('a command started in a folder with a non-Latin name runs in the brain that folder belongs to', async () => {
+  const host = startHost();
+  (await host.confirmed()).control.close();
+  const folder = join(notes.contentRoot, '山田 太郎');
+  mkdirSync(folder);
+  const { OPENKNOWLEDGE_CHANNEL: _channel, ...env } = hostHome.env;
+  const result = await runBrainCliProcess(
+    hostHome.home,
+    ['exec', 'cat note.md'],
+    { ...env, OK_NO_BACKGROUND_HOST: '0' },
+    folder,
+  );
+  expect(result).toMatchObject({ code: 0, out: '# notes\n' });
+}, 120_000);
+
 const NO_WINE =
   'unknown-brain: No reachable brain is named `wine`. Use one of: this-device/notes. ';
 

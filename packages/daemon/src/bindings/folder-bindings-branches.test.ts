@@ -14,6 +14,7 @@ import {
   createFolderBindingManager,
   type FolderBindingManagerDeps,
 } from './folder-bindings.ts';
+import { authState } from './folder-bindings-harness.test-helper.ts';
 import type { FolderBranchDiscovery } from './folder-git-coverage.ts';
 import type { FolderHostIncomingMessage, FolderHostOutgoingMessage } from './folder-host.ts';
 import { type StagingRoot, stagingRootFor } from './staging-roots.ts';
@@ -436,6 +437,37 @@ describe('choosing branches between choosing and committing a folder', () => {
     });
     expect(h.bindings).toEqual([]);
     expect(h.hosts).toEqual([]);
+  });
+
+  test('branches chosen while the brain is being set up are confirmed once it opens', async () => {
+    let settingUp = true;
+    const listeners: Parameters<FolderBindingManagerDeps['onAuthState']>[0][] = [];
+    const h = makeHarness({
+      proposals: { [NOTES]: gitProposal(NOTES) },
+      answer: () => WORK,
+      overrides: {
+        brainSettingUpFor: () => (settingUp ? PRINCIPAL : null),
+        currentCredential: () => (settingUp ? null : SESSION),
+        currentPrincipal: () => (settingUp ? null : PRINCIPAL),
+        onAuthState: (listener) => {
+          listeners.push(listener);
+          return () => {};
+        },
+      },
+    });
+    expect(await h.manager.bind(URL_A, 'Notes')).toEqual({ ok: true, folder: NOTES });
+    expect(h.hosts).toEqual([]);
+
+    settingUp = false;
+    for (const listener of listeners)
+      listener({ ...authState('authenticated'), projectUrl: URL_A });
+    await vi.waitFor(() => expect(h.hosts).toHaveLength(1));
+    const host = hostAt(h, 0);
+    settle(host);
+    host.answer(await nextCommand(host, 'git-coverage', 1), rawReport([NOTES], 4));
+    expect((await nextCommand(host, 'confirm-git-coverage', 1)).command).toMatchObject({
+      selections: WORK,
+    });
   });
 
   test('chosen branches bind the folder and are confirmed with the folder host once it answers, retrying a stale generation', async () => {

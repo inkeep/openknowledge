@@ -309,3 +309,92 @@ test('brain read backoff ends on sign-out or a failure fetching the account toke
   expect(other.next.refresh).toEqual({ kind: 'retrying' });
   expect(other.timer).toEqual({ kind: 'retry', inMs: 30_000 });
 });
+
+describe('a brain Cloud is still setting up', () => {
+  const settingUp = (waitedMs: number): BrainCredentialState => ({
+    revision: 3,
+    held: { kind: 'none' },
+    refresh: { kind: 'setting-up', principal: 'user-1', since: NOW - waitedMs },
+  });
+
+  test.each([
+    [0, 250],
+    [9_999, 250],
+    [10_000, 1_000],
+    [59_999, 1_000],
+    [60_000, 30_000],
+  ])('is asked about again after %i ms of waiting in %i ms', (waitedMs, inMs) => {
+    const { next, timer, announce } = stepBrainCredential(
+      settingUp(waitedMs),
+      { kind: 'setting-up', principal: 'user-1' },
+      NOW,
+    );
+    expect(next).toEqual(settingUp(waitedMs));
+    expect(timer).toEqual({ kind: 'retry', inMs });
+    expect(announce).toBe(false);
+  });
+
+  test('starts its wait over for another account', () => {
+    expect(
+      stepBrainCredential(settingUp(9_000), { kind: 'setting-up', principal: 'user-2' }, NOW).next
+        .refresh,
+    ).toEqual({ kind: 'setting-up', principal: 'user-2', since: NOW });
+  });
+
+  test.each([
+    [0, 2_000],
+    [60_000, 30_000],
+  ])(
+    'stays so when a check after %i ms gets no answer, and is asked again in %i ms',
+    (waitedMs, inMs) => {
+      for (const reason of ['brain-read', 'other'] as const) {
+        const { next, timer } = stepBrainCredential(
+          settingUp(waitedMs),
+          { kind: 'refresh-failed', reason },
+          NOW,
+        );
+        expect(next).toEqual(settingUp(waitedMs));
+        expect(timer).toEqual({ kind: 'retry', inMs });
+      }
+    },
+  );
+
+  test('waits as long as Cloud asks before the next check', () => {
+    expect(
+      stepBrainCredential(
+        settingUp(0),
+        { kind: 'refresh-failed', reason: 'brain-read', retryAfterMs: 9_000 },
+        NOW,
+      ).timer,
+    ).toEqual({ kind: 'retry', inMs: 9_000 });
+  });
+
+  test.each([
+    [
+      'Cloud refusing the brain',
+      { kind: 'refresh-failed', reason: 'brain-refused' },
+      'backoff',
+      'retry',
+    ],
+    [
+      'a sign-in that needs the person',
+      { kind: 'refresh-failed', reason: 'sign-in-required' },
+      'ok',
+      'cancel',
+    ],
+    ['signing out', { kind: 'signed-out' }, 'ok', 'cancel'],
+    ['a reset', { kind: 'reset' }, 'ok', 'cancel'],
+    ['a deletion', { kind: 'deleted' }, 'deleted', 'cancel'],
+    [
+      'the brain opening',
+      { kind: 'authorized', credential: renewed, principal: 'user-1' },
+      'ok',
+      'renew',
+    ],
+  ] as const)('ends with %s', (_case, event, refresh, timer) => {
+    const outcome = stepBrainCredential(settingUp(500), event, NOW);
+    expect(outcome.next.refresh.kind).toBe(refresh);
+    expect(outcome.timer.kind).toBe(timer);
+    expect(outcome.announce).toBe(true);
+  });
+});

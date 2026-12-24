@@ -32,7 +32,6 @@ import { noRawRouteHashAccess } from './rules/no-raw-route-hash-access.mjs';
 import { noRawRouteHashConstruction } from './rules/no-raw-route-hash-construction.mjs';
 import { noRawTimeParse } from './rules/no-raw-time-parse.mjs';
 import { noRawUuidValidator } from './rules/no-raw-uuid-validator.mjs';
-import { noRedundantJsxElementBraces } from './rules/no-redundant-jsx-element-braces.ts';
 import { noRuntimeProfileCapabilityProxy } from './rules/no-runtime-profile-capability-proxy.mjs';
 import { noSentinelSignalTarget } from './rules/no-sentinel-signal-target.mjs';
 import { noThemelessPierreDiff } from './rules/no-themeless-pierre-diff.mjs';
@@ -86,7 +85,6 @@ const declared = {
   'no-raw-route-hash-construction': noRawRouteHashConstruction,
   'no-raw-time-parse': noRawTimeParse,
   'no-raw-uuid-validator': noRawUuidValidator,
-  'no-redundant-jsx-element-braces': noRedundantJsxElementBraces,
   'no-runtime-profile-capability-proxy': noRuntimeProfileCapabilityProxy,
   'no-sentinel-signal-target': noSentinelSignalTarget,
   'no-themeless-pierre-diff': noThemelessPierreDiff,

@@ -10,17 +10,19 @@ import {
   connectControlSocket,
   GATEWAY_CLIENT_CWD_HEADER,
   HOLD_REQUEST,
+  isProcessAlive,
   type ProcessHolds,
   ProcessHoldsSchema,
   QUIT_REQUEST,
   QUIT_WINDOWS_ASK,
   type QuitWindowsReply,
   readGatewayToken,
+  SYNC_CHILD_STOP_BUDGET_MS,
   writeFederatedMcpPointer,
   writeLaunchRequest,
 } from '@inkeep/openknowledge-core/server';
 import { bindingStateDir } from '@inkeep/openknowledge-daemon';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { inProcessHost } from '../../brain-checks/brain-checks.test-helper.ts';
 import { runBrainCli } from '../../brain-cli.ts';
 import { cliCloudPointerPath } from '../../commands/pointer.ts';
@@ -37,6 +39,7 @@ import {
   type HostProcess,
   startHostProcess,
 } from '../testing/host-process.test-helper.ts';
+import { BUNDLE_POLL_MS } from './bundle-watch.ts';
 import type { SteadyClock } from './holds.ts';
 import { type BackgroundHost, runBackgroundHost } from './run-host.ts';
 
@@ -467,6 +470,54 @@ async function ps(...args: string[]): Promise<string> {
   return out;
 }
 
+const HELD_BY_WORKER = 1;
+const HELD_BY_STOP_AND_WORKER = 2;
+
+async function folderEditHolds(ps: ControlClient): Promise<number> {
+  return (await holdsOf(ps)).find((hold) => hold.kind === 'folder-edit')?.count ?? 0;
+}
+
+function hostTimers(): { readonly endStopBudget: () => void; readonly pollBundle: () => void } {
+  const stopBudgets = new Map<Parameters<typeof clearTimeout>[0], () => void>();
+  const bundlePolls: (() => void)[] = [];
+  const { setTimeout: schedule, clearTimeout: cancel, setInterval: repeat } = globalThis;
+  const spies = [
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation((callback, ms, ...args) => {
+      const end = () => {
+        stopBudgets.delete(timer);
+        callback(...args);
+      };
+      const timer = schedule(end, ms);
+      if (ms === SYNC_CHILD_STOP_BUDGET_MS) stopBudgets.set(timer, end);
+      return timer;
+    }),
+    vi.spyOn(globalThis, 'clearTimeout').mockImplementation((timer) => {
+      stopBudgets.delete(timer);
+      cancel(timer);
+    }),
+    vi.spyOn(globalThis, 'setInterval').mockImplementation((callback, ms, ...args) => {
+      if (ms === BUNDLE_POLL_MS) bundlePolls.push(() => callback(...args));
+      return repeat(callback, ms, ...args);
+    }),
+  ];
+  onTestFinished(() => {
+    for (const spy of spies) spy.mockRestore();
+  });
+  return {
+    endStopBudget: () => {
+      expect(stopBudgets.size).toBeGreaterThan(0);
+      for (const [timer, end] of stopBudgets) {
+        cancel(timer);
+        end();
+      }
+    },
+    pollBundle: () => {
+      expect(bundlePolls).toHaveLength(1);
+      for (const poll of bundlePolls) poll();
+    },
+  };
+}
+
 async function startedWithStandInWorker(
   clock?: SteadyClock,
   bundlePath: string | null = null,
@@ -474,7 +525,10 @@ async function startedWithStandInWorker(
   readonly status: ControlClient;
   readonly saving: string;
   readonly logPath: string;
+  readonly pollBundle: () => void;
+  readonly stopBudgetEnds: (stop: number, editHolds: number) => Promise<void>;
 }> {
+  const timers = hostTimers();
   linkFolder();
   const saving = join(hostHome.home, 'saving');
   mkdirSync(saving);
@@ -504,7 +558,20 @@ async function startedWithStandInWorker(
     version: 'test',
   });
   clients.push(status);
-  return { status, saving, logPath: started.paths.logPath };
+  const stopsAsked = join(saving, 'stops-asked');
+  return {
+    status,
+    saving,
+    logPath: started.paths.logPath,
+    pollBundle: timers.pollBundle,
+    stopBudgetEnds: async (stop, editHolds) => {
+      await expect
+        .poll(() => (existsSync(stopsAsked) ? readFileSync(stopsAsked, 'utf8') : ''), SEEN_WITHIN)
+        .toHaveLength(stop);
+      await expect.poll(() => folderEditHolds(status), SEEN_WITHIN).toBe(editHolds);
+      timers.endStopBudget();
+    },
+  };
 }
 
 async function folderSyncWorkerPids(status: ControlClient): Promise<readonly number[]> {
@@ -513,12 +580,13 @@ async function folderSyncWorkerPids(status: ControlClient): Promise<readonly num
 }
 
 test('an edit folder sync has taken in and cannot save holds the process after the app lets go, ps names it, and the save gives the hold back', async () => {
-  const { status, saving, logPath } = await startedWithStandInWorker();
+  const { status, saving, logPath, stopBudgetEnds } = await startedWithStandInWorker();
   writeFileSync(join(saving, 'unsaved'), '');
 
   const app = await attach('app');
   await expect.poll(() => folderSyncWorkers(status), SEEN_WITHIN).toBe(1);
   app.close();
+  await stopBudgetEnds(1, HELD_BY_STOP_AND_WORKER);
   await expect
     .poll(() => readFileSync(logPath, 'utf8'), SEEN_WITHIN)
     .toContain('background-host.folder-sync.stopped-with-unsaved-edits');
@@ -573,7 +641,10 @@ test('an install replaced while the app holds the process stops folder sync thro
 test('a Quit that arrives while a replaced process waits on an edit folder sync cannot save is postponed, and the process still ends as replaced once the edit is saved', async () => {
   const bundle = join(hostHome.home, 'app.asar');
   writeFileSync(bundle, 'the installed build');
-  const { status, saving, logPath } = await startedWithStandInWorker(undefined, bundle);
+  const { status, saving, logPath, pollBundle, stopBudgetEnds } = await startedWithStandInWorker(
+    undefined,
+    bundle,
+  );
   const host = inProcess;
   if (host === undefined) throw new Error('the host did not start');
   writeFileSync(join(saving, 'unsaved'), '');
@@ -584,11 +655,15 @@ test('a Quit that arrives while a replaced process waits on an edit folder sync 
 
   writeFileSync(`${bundle}.next`, 'the next build');
   renameSync(`${bundle}.next`, bundle);
+  pollBundle();
+  await stopBudgetEnds(1, HELD_BY_STOP_AND_WORKER);
   await expect
     .poll(() => readFileSync(logPath, 'utf8'), SEEN_WITHIN)
     .toContain('background-host.folder-sync.stopped-with-unsaved-edits');
 
-  expect(await icon.request(QUIT_REQUEST, { by: 'menu' })).toEqual({ outcome: 'postponed' });
+  const quitting = icon.request(QUIT_REQUEST, { by: 'menu' });
+  await stopBudgetEnds(2, HELD_BY_WORKER);
+  expect(await quitting).toEqual({ outcome: 'postponed' });
   expect(await holdsOf(status)).toContainEqual({ kind: 'folder-edit', count: 1 });
 
   writeFileSync(join(saving, 'saved'), '');
@@ -599,24 +674,36 @@ test('a Quit that arrives while a replaced process waits on an edit folder sync 
 test('a Quit that joins a replaced process held by an edit folder sync could not save before the replacement is postponed, and the process still ends as replaced once the edit is saved', async () => {
   const bundle = join(hostHome.home, 'app.asar');
   writeFileSync(bundle, 'the installed build');
-  const { status, saving, logPath } = await startedWithStandInWorker(undefined, bundle);
+  const { status, saving, logPath, pollBundle, stopBudgetEnds } = await startedWithStandInWorker(
+    undefined,
+    bundle,
+  );
   const host = inProcess;
   if (host === undefined) throw new Error('the host did not start');
   writeFileSync(join(saving, 'unsaved'), '');
   const app = await attach('app');
   await expect.poll(() => folderSyncWorkers(status), SEEN_WITHIN).toBe(1);
   app.close();
+  await stopBudgetEnds(1, HELD_BY_STOP_AND_WORKER);
   await expect
     .poll(() => readFileSync(logPath, 'utf8'), SEEN_WITHIN)
     .toContain('background-host.folder-sync.stopped-with-unsaved-edits');
   expect(await holdsOf(status)).toEqual([{ kind: 'folder-edit', count: 1 }]);
   const icon = await attach('tray');
+  await expect
+    .poll(() => readFileSync(logPath, 'utf8'), SEEN_WITHIN)
+    .toContain('folder resume failed');
 
   writeFileSync(`${bundle}.next`, 'the next build');
   renameSync(`${bundle}.next`, bundle);
+  pollBundle();
   await expect.poll(() => ps(), SEEN_WITHIN).toContain('Background process   ending');
 
-  expect(await icon.request(QUIT_REQUEST, { by: 'menu' })).toEqual({ outcome: 'postponed' });
+  const quitting = icon.request(QUIT_REQUEST, { by: 'menu' });
+  expect(await folderEditHolds(icon)).toBe(HELD_BY_STOP_AND_WORKER);
+  await stopBudgetEnds(2, HELD_BY_STOP_AND_WORKER);
+  await stopBudgetEnds(3, HELD_BY_WORKER);
+  expect(await quitting).toEqual({ outcome: 'postponed' });
   expect(await holdsOf(status)).toContainEqual({ kind: 'folder-edit', count: 1 });
 
   writeFileSync(join(saving, 'saved'), '');
@@ -627,7 +714,10 @@ test('a Quit that joins a replaced process held by an edit folder sync could not
 test('a Quit that joins a replaced process while a call is still in progress leaves folder sync running until the call finishes, then the replaced end stops folder sync itself and the Quit is postponed by the edit it cannot save', async () => {
   const bundle = join(hostHome.home, 'app.asar');
   writeFileSync(bundle, 'the installed build');
-  const { status, saving, logPath } = await startedWithStandInWorker(undefined, bundle);
+  const { status, saving, logPath, pollBundle, stopBudgetEnds } = await startedWithStandInWorker(
+    undefined,
+    bundle,
+  );
   const host = inProcess;
   if (host === undefined) throw new Error('the host did not start');
   const token = readGatewayToken(hostHome.paths.tokenPath);
@@ -644,6 +734,7 @@ test('a Quit that joins a replaced process while a call is still in progress lea
 
   writeFileSync(`${bundle}.next`, 'the next build');
   renameSync(`${bundle}.next`, bundle);
+  pollBundle();
   await expect.poll(() => ps(), SEEN_WITHIN).toContain('Background process   ending');
   let quitAnswered = false;
   const quitting = icon.request(QUIT_REQUEST, { by: 'menu' }).then((reply) => {
@@ -658,6 +749,8 @@ test('a Quit that joins a replaced process while a call is still in progress lea
 
   release();
   expect(await inProgress).toContainEqual(ANSWERED);
+  await stopBudgetEnds(1, HELD_BY_STOP_AND_WORKER);
+  await stopBudgetEnds(2, HELD_BY_WORKER);
   expect(await quitting).toEqual({ outcome: 'postponed' });
   await expect
     .poll(() => readFileSync(logPath, 'utf8'), SEEN_WITHIN)
@@ -671,12 +764,13 @@ test('a Quit that joins a replaced process while a call is still in progress lea
 }, 90_000);
 
 test('a folder worker that exits while it holds an edit it has not saved gives its hold back', async () => {
-  const { status, saving, logPath } = await startedWithStandInWorker();
+  const { status, saving, logPath, stopBudgetEnds } = await startedWithStandInWorker();
   writeFileSync(join(saving, 'unsaved'), '');
 
   const app = await attach('app');
   await expect.poll(() => folderSyncWorkers(status), SEEN_WITHIN).toBe(1);
   app.close();
+  await stopBudgetEnds(1, HELD_BY_STOP_AND_WORKER);
   await expect
     .poll(() => readFileSync(logPath, 'utf8'), SEEN_WITHIN)
     .toContain('background-host.folder-sync.stopped-with-unsaved-edits');
@@ -733,7 +827,7 @@ test('an app that attaches while folder sync is still stopping starts it again o
 
 test('with the ten minutes over and the app gone, the process stays while folder sync withholds its save, the status answer names the hold, and it ends once the save is reported', async () => {
   const time = controlledClock();
-  const { status, saving, logPath } = await startedWithStandInWorker(time.clock);
+  const { status, saving, logPath, stopBudgetEnds } = await startedWithStandInWorker(time.clock);
   writeFileSync(join(saving, 'unsaved'), '');
   const app = await attach('app');
   await expect.poll(() => folderSyncWorkerPids(status), SEEN_WITHIN).toHaveLength(1);
@@ -741,6 +835,7 @@ test('with the ten minutes over and the app gone, the process stays while folder
   await expect.poll(() => existsSync(join(saving, `ready-${worker}`)), SEEN_WITHIN).toBe(true);
   time.advance(10 * 60_000);
   app.close();
+  await stopBudgetEnds(1, HELD_BY_STOP_AND_WORKER);
   await expect
     .poll(() => readFileSync(logPath, 'utf8'), SEEN_WITHIN)
     .toContain('background-host.folder-sync.stopped-with-unsaved-edits');
@@ -808,7 +903,7 @@ test('a Quit with the app attached asks its windows first while the process and 
 }, 90_000);
 
 test('a stop that closes the app connection while its windows are still asked keeps its own reason, and the unanswered Quit does not join it', async () => {
-  const { status } = await startedWithStandInWorker();
+  const { status, saving } = await startedWithStandInWorker();
   const app = await attach('app');
   const windowsAsked = Promise.withResolvers<void>();
   answeringWindows(app, () => {
@@ -816,6 +911,7 @@ test('a stop that closes the app connection while its windows are still asked ke
     return new Promise<QuitWindowsReply>(() => undefined);
   });
   await expect.poll(() => folderSyncWorkers(status), SEEN_WITHIN).toBe(1);
+  writeFileSync(join(saving, 'saved'), '');
   const icon = await attach('tray');
   const running = inProcess;
   if (running === undefined) throw new Error('the host is not running');
@@ -825,11 +921,12 @@ test('a stop that closes the app connection while its windows are still asked ke
   await running.stop('update');
   expect(await running.stopped).toBe('update');
   inProcess = undefined;
+  expect(existsSync(join(saving, 'stopped'))).toBe(true);
   await quit;
 }, 90_000);
 
 test('an app that goes away while its windows are asked lets the Quit go on and stop the process', async () => {
-  const { status } = await startedWithStandInWorker();
+  const { status, saving } = await startedWithStandInWorker();
   const app = await attach('app');
   const windowsAsked = Promise.withResolvers<void>();
   answeringWindows(app, () => {
@@ -837,6 +934,7 @@ test('an app that goes away while its windows are asked lets the Quit go on and 
     return new Promise<QuitWindowsReply>(() => undefined);
   });
   await expect.poll(() => folderSyncWorkers(status), SEEN_WITHIN).toBe(1);
+  writeFileSync(join(saving, 'saved'), '');
   const icon = await attach('tray');
   const running = inProcess;
   if (running === undefined) throw new Error('the host is not running');
@@ -847,10 +945,11 @@ test('an app that goes away while its windows are asked lets the Quit go on and 
   expect(await quit).toEqual({ outcome: 'quitting' });
   expect(await running.stopped).toBe('quit');
   inProcess = undefined;
+  expect(existsSync(join(saving, 'stopped'))).toBe(true);
 }, 90_000);
 
 test('once the windows agree, an edit folder sync cannot save postpones the Quit: nothing stops, nothing is announced, and folder sync carries on', async () => {
-  const { status, saving } = await startedWithStandInWorker();
+  const { status, saving, stopBudgetEnds } = await startedWithStandInWorker();
   const app = await attach('app');
   const events: Record<string, unknown>[] = [];
   await app.subscribe(['menu'], (_topic, event) => {
@@ -862,7 +961,9 @@ test('once the windows agree, an edit folder sync cannot save postpones the Quit
   writeLaunchRequest(hostHome.paths, { trigger: 'login' });
   const icon = await attach('tray');
 
-  expect(await icon.request(QUIT_REQUEST, { by: 'menu' })).toEqual({ outcome: 'postponed' });
+  const quitting = icon.request(QUIT_REQUEST, { by: 'menu' });
+  await stopBudgetEnds(1, HELD_BY_WORKER);
+  expect(await quitting).toEqual({ outcome: 'postponed' });
   expect(existsSync(hostHome.paths.launchRequestPath)).toBe(true);
   expect(await lifetimeOf(status)).toMatchObject({ state: 'serving' });
   await expect.poll(() => folderSyncRunning(status), SEEN_WITHIN).toEqual({ running: true });
@@ -871,7 +972,7 @@ test('once the windows agree, an edit folder sync cannot save postpones the Quit
 }, 90_000);
 
 test('once the windows agree and every edit is saved, the Quit stops the process, announces a quit to the app, and records nothing', async () => {
-  const { status } = await startedWithStandInWorker();
+  const { status, saving } = await startedWithStandInWorker();
   const app = await attach('app');
   const events: Record<string, unknown>[] = [];
   await app.subscribe(['menu'], (_topic, event) => {
@@ -879,6 +980,7 @@ test('once the windows agree and every edit is saved, the Quit stops the process
   });
   const asked = answeringWindows(app, () => ({ answer: 'agreed' }));
   await expect.poll(() => folderSyncWorkers(status), SEEN_WITHIN).toBe(1);
+  writeFileSync(join(saving, 'saved'), '');
   const icon = await attach('tray');
   const running = inProcess;
   if (running === undefined) throw new Error('the host is not running');
@@ -886,8 +988,30 @@ test('once the windows agree and every edit is saved, the Quit stops the process
   expect(await icon.request(QUIT_REQUEST, { by: 'menu' })).toEqual({ outcome: 'quitting' });
   expect(await running.stopped).toBe('quit');
   inProcess = undefined;
+  expect(existsSync(join(saving, 'stopped'))).toBe(true);
   expect(asked).toEqual([QUIT_WINDOWS_ASK]);
   expect(events).toContainEqual({ kind: 'stopping', reason: 'quit' });
+}, 90_000);
+
+test('a Quit ends a folder worker that never answers its stop once the stop budget is over, and stops the process', async () => {
+  const { status, saving, stopBudgetEnds } = await startedWithStandInWorker();
+  const icon = await attach('tray');
+  await expect.poll(() => folderSyncWorkerPids(status), SEEN_WITHIN).toHaveLength(1);
+  const [worker] = await folderSyncWorkerPids(status);
+  const running = inProcess;
+  if (running === undefined || worker === undefined) throw new Error('the host is not running');
+
+  const quitting = icon.request(QUIT_REQUEST, { by: 'menu' });
+  await expect.poll(() => existsSync(join(saving, 'stops-asked')), SEEN_WITHIN).toBe(true);
+  expect(isProcessAlive(worker)).toBe(true);
+  expect(await lifetimeOf(status)).toMatchObject({ state: 'serving' });
+
+  await stopBudgetEnds(1, 0);
+  expect(await quitting).toEqual({ outcome: 'quitting' });
+  expect(await running.stopped).toBe('quit');
+  inProcess = undefined;
+  await expect.poll(() => isProcessAlive(worker), SEEN_WITHIN).toBe(false);
+  expect(existsSync(join(saving, 'stopped'))).toBe(false);
 }, 90_000);
 
 test('with the app not running a Quit asks only folder sync: an edit it cannot save postpones it, and once saved the Quit stops the process', async () => {

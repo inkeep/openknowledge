@@ -225,6 +225,34 @@ test('a recovered automatic attachment rename moves the synced record even after
   });
 });
 
+test('a recovered automatic attachment rename redirects a page repair still owed the earlier name', async () => {
+  const link = custody.assets.recordLink(WORKSPACE, {
+    relPath: 'first.png' as RelPath,
+    documentPath: 'notes.md',
+    sha256: SYNCED,
+    createdMs: 1,
+  });
+  custody.assets.planLinkFix(WORKSPACE, link.relPathFold, link.documentPath, {
+    to: 'pic.png' as RelPath,
+    trigger: 'naming',
+  });
+  custody.assets.relocateLinks(WORKSPACE, [link], 'pic.png' as RelPath);
+  const settle = automaticSettlement(cloudAt('moved.png', 'v2', SYNCED));
+
+  await expect(settle(renameOperation(), 'moved.png', appliedAt('moved.png', 'v2'))).resolves.toBe(
+    'done',
+  );
+
+  expect(custody.assets.pendingLinkFixes(WORKSPACE)).toEqual([
+    expect.objectContaining({
+      relPath: 'first.png',
+      localPath: 'moved.png',
+      documentPath: 'notes.md',
+      fix: { to: 'moved.png', trigger: 'naming' },
+    }),
+  ]);
+});
+
 test('a recovered automatic attachment edit hands the lane the local upload and the cloud spelling when they differ', async () => {
   custody.assets.settle(WORKSPACE, {
     assetId: ASSET,

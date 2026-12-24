@@ -495,6 +495,7 @@ async function checkEntryOnce(
     const reconciled = reconcilePendingBrain(account, brainPath, access);
     if (
       reconciled.kind === 'member' &&
+      !isDesktopPage() &&
       getBrowserBrainId() === null &&
       getBrainScope().brainPath === brainPath
     )

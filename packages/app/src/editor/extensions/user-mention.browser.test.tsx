@@ -463,6 +463,20 @@ test('a people list that cannot be read shows Unknown user without offering to c
   expect(mentionedId(instance)).toBe(userId);
 });
 
+test('an Unknown user mention can be changed once something else reads the whole people list', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({}), { status: 500, headers: json })),
+  );
+  await mountInApp(neverSeen);
+  const chip = page.getByText('Unknown user');
+  await expect.element(chip).toHaveAttribute('data-correctable', 'false');
+  offerPeople({ userId, displayName: 'Jane Doe' });
+  await loadMentionPeople();
+  await expect.element(chip).toHaveAttribute('data-correctable', 'true');
+});
+
 test('Space on a selected Unknown user mention opens the picker too', async () => {
   offerPeople({ userId, displayName: 'Jane Doe' });
   const instance = await mountInApp(neverSeen);

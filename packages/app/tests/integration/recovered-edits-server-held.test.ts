@@ -527,10 +527,12 @@ test('moving a page that another tab has open leaves no recovery copy in either 
   });
   await typeAndWaitForAcknowledgement(server, mover, fromDocumentPath);
   await pollUntil(
-    () => viewer.entry.provider.document.getText('source').toString().includes(TYPED),
+    () =>
+      viewer.entry.provider.document.getText('source').toString().includes(TYPED) &&
+      mover.pool.uncommittedDiagnostics([fromDocumentPath])[0]?.pending === null,
     15_000,
     50,
-    'the typing to reach the other tab',
+    'the other tab to receive the edit and the mover to clear it from pending sync',
   );
   const destinationOutbox = {
     storageScope: localBrainScope(),

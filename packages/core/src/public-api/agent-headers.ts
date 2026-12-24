@@ -35,6 +35,10 @@ export function isHeaderRepresentable(value: string): boolean {
   return !OUTSIDE_HEADER_VALUE_CHARACTERS.test(value);
 }
 
+export function folderHeaderValue(absolutePath: string): string {
+  return isHeaderRepresentable(absolutePath) ? absolutePath : encodeURIComponent(absolutePath);
+}
+
 export type AgentIdentityHeaderValues =
   | { readonly kind: 'absent' }
   | {

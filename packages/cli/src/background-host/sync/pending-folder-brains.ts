@@ -26,6 +26,7 @@ const FolderApprovalSchema = z.object({
   workspaceKind: z.enum(WORKSPACE_KINDS).nullable(),
   name: z.string(),
   alias: z.string().optional(),
+  freeAlias: z.string().optional(),
   idempotencyKey: z.string(),
   replacesKey: z.string().optional(),
   brainId: z.string().nullable(),

@@ -21,7 +21,6 @@ export const UNSCOPED_RULES = new Set([
   'no-bare-text-beside-conditional',
   'no-empty-jsx-expression',
   'no-hand-rolled-spinner',
-  'no-redundant-jsx-element-braces',
   'no-sentinel-signal-target',
 ]);
 

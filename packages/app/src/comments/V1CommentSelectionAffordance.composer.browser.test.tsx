@@ -203,8 +203,10 @@ test('in Cloud, arrow keys select visibility and move to and from the submit but
   );
   await act(async () => captured.startComment?.());
 
+  const field = screen.getByRole('textbox', { name: 'Add a comment' });
+  await expect.element(field).toHaveFocus();
   await enterComment('A comment');
-  expect(screen.getByRole('textbox', { name: 'Add a comment' }).style.minHeight).toBe('64px');
+  expect(field.style.minHeight).toBe('64px');
   const publicOption = screen.getByRole('radio', { name: 'Everyone' });
   const privateOption = screen.getByRole('radio', { name: 'Only me' });
   const submit = screen.getByRole('button', { name: 'Add Comment (Enter)' });

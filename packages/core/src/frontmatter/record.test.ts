@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { Parser } from 'yaml';
 import { parseFrontmatterRecord } from './record.ts';
 
 describe('parseFrontmatterRecord', () => {
@@ -89,4 +90,23 @@ describe('parseFrontmatterRecord', () => {
       icon: { url: 'https://example.com/img.png', alt: 'example' },
     });
   });
+
+  test.each([
+    ['one-byte', 'x', 1],
+    ['three-byte', '漢', 3],
+  ])(
+    'reads 64 KiB of frontmatter and skips a larger block unparsed, counting %s characters in UTF-8',
+    (_, character, width) => {
+      const parse = vi.spyOn(Parser.prototype, 'parse');
+      onTestFinished(() => parse.mockRestore());
+      const room = 64 * 1024 - '---\nnote: \n---\n'.length;
+      const note = character.repeat(Math.floor(room / width)) + 'x'.repeat(room % width);
+
+      expect(parseFrontmatterRecord(`---\nnote: ${note}\n---\nBody.`)).toEqual({ note });
+      expect(parse).toHaveBeenCalledOnce();
+
+      expect(parseFrontmatterRecord(`---\nnote: ${note}x\n---\nBody.`)).toBeNull();
+      expect(parse).toHaveBeenCalledOnce();
+    },
+  );
 });

@@ -79,6 +79,8 @@ export async function runBindingManagerCreator(home: string) {
         onAuthState: () => () => {},
         ensure: async () => {},
         close() {},
+        whenOpen: async () => 'ready',
+        settingUpFor: () => null,
         refreshFailed: () => false,
         rejected() {},
         brainDeleted() {},

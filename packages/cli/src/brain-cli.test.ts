@@ -505,7 +505,7 @@ test('spawned brain errors and a draining host retain distinct exit statuses', a
   expect(unavailable.err).toContain('not-found: ');
   markServerLockDraining(alpha.lockDir);
   const busy = await run(home, ['exec', '--brain', 'projects/alpha', 'echo ready'], {
-    OK_MCP_SPAWN_TIMEOUT_MS: '1500',
+    OK_MCP_SPAWN_TIMEOUT_MS: '150',
   });
   expect(busy.code, busy.err).toBe(75);
   expect(busy.err).toContain('brain-busy');
@@ -607,19 +607,20 @@ test('the spawned production entry finds an opened folder from a directory insid
     authorityRegistryPath: testAuthorityRegistryPath,
   });
   cleanups.push(() => host.close());
-  await expect.poll(() => searchReady(host.url), { timeout: 20_000, interval: 50 }).toBe(true);
+  await host.opening;
   const cwd = join(folder, 'notes');
   const read = await run(home, ['exec', 'cat intro.md'], {}, cwd);
   expect(read.code, read.err).toBe(0);
   expect(read.out).toBe('# Handbook\n\nThe tasting rubric lives here.\n');
+  const outside = await run(home, ['exec', 'pwd'], {}, home);
+  expect(outside.code).toBe(64);
+  expect(outside.err).toContain('brain-required');
+  await expect.poll(() => searchReady(host.url), { timeout: 20_000, interval: 50 }).toBe(true);
   const found = await run(home, ['search', '--query', 'rubric', '--json'], {}, cwd);
   expect(found.code, found.err).toBe(0);
   expect(JSON.parse(found.out).items).toEqual(
     expect.arrayContaining([expect.objectContaining({ path: 'intro.md' })]),
   );
-  const outside = await run(home, ['exec', 'pwd'], {}, home);
-  expect(outside.code).toBe(64);
-  expect(outside.err).toContain('brain-required');
 }, 120_000);
 
 test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(

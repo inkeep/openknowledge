@@ -59,18 +59,6 @@ const mainCloudCredentialSyntax = mainCloudCredentialImports.paths.flatMap(({ na
 const restrictedSyntax = [
   {
     selector:
-      "CallExpression[callee.name='useEffect'] UnaryExpression[operator='typeof'] > Identifier[name='window']",
-    message:
-      "Do not use `typeof window !== 'undefined'` inside useEffect; useEffect already runs client-side.",
-  },
-  {
-    selector:
-      "CallExpression[callee.name='useLayoutEffect'] UnaryExpression[operator='typeof'] > Identifier[name='window']",
-    message:
-      "Do not use `typeof window !== 'undefined'` inside useLayoutEffect; useLayoutEffect already runs client-side.",
-  },
-  {
-    selector:
       "CallExpression[callee.object.name='vi'][callee.property.name='doMock'] Literal[value='@/components/ui/base-tooltip'], CallExpression[callee.object.name='vi'][callee.property.name='mock'] Literal[value='@/components/ui/base-tooltip']",
     message:
       'Do not mock tooltip primitives. Import TooltipProvider and wrap the rendered component instead.',
@@ -457,7 +445,6 @@ export default defineConfig({
   plugins: ['unicorn', 'typescript', 'oxc', 'react', 'jsx-a11y'],
   jsPlugins: [
     { name: 'eslint-js', specifier: 'oxlint-plugin-eslint' },
-    { name: 'unicorn-js', specifier: 'eslint-plugin-unicorn' },
     NO_COMMENTS_PLUGIN,
     OK_RULES_PLUGIN,
     '@shadcn/lint',
@@ -500,7 +487,6 @@ export default defineConfig({
     'ok/no-raw-route-hash-construction': 'error',
     'ok/no-raw-time-parse': 'error',
     'ok/no-raw-uuid-validator': 'error',
-    'ok/no-redundant-jsx-element-braces': 'error',
     'ok/no-runtime-profile-capability-proxy': 'error',
     'ok/no-sentinel-signal-target': 'error',
     'ok/no-themeless-pierre-diff': 'error',
@@ -518,15 +504,7 @@ export default defineConfig({
     'ok/require-windowshide-on-spawn': 'error',
     'ok/settings-nav-button': 'error',
     [NO_COMMENTS_RULE]: NO_COMMENTS_SEVERITY,
-    'eslint/logical-assignment-operators': [
-      'error',
-      'always',
-      {
-        enforceForIfStatements: true,
-      },
-    ],
     'eslint-js/no-restricted-syntax': ['error', ...restrictedSyntax],
-    'unicorn-js/prefer-promise-with-resolvers': 'error',
     'react/jsx-curly-brace-presence': [
       'error',
       { children: 'never', props: 'never', propElementValues: 'ignore' },

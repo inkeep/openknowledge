@@ -10,7 +10,7 @@ export function cloudBrainAnswer(brain: {
   readonly brainId: string;
   readonly workspaceId: string;
   readonly alias: string;
-}): PublicApiOutputs['brains']['get'] {
+}): Extract<PublicApiOutputs['brains']['get'], { readonly kind: 'cloud' }> {
   return {
     id: brain.brainId,
     kind: 'cloud',

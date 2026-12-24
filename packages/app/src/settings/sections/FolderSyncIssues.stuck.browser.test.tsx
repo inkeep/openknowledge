@@ -770,7 +770,7 @@ describe('Folder sync settings: files that are not syncing', () => {
       'secret-floor',
       'deploy/.envrc',
       '.envrc looks like a credentials file, so it was not uploaded.',
-      'Nothing to do if it holds credentials. If it holds none and no tool needs its exact name, rename it to sync it.',
+      'If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it.',
       ['Show in folder', 'Dismiss'],
     ],
     [

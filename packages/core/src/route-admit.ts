@@ -18,7 +18,7 @@ export const OUT_OF_SCOPE_REASONS = ['ignored', 'secret', 'reserved-path', 'name
 
 export type OutOfScopeReason = (typeof OUT_OF_SCOPE_REASONS)[number];
 
-export type ScopeRefusal = Extract<OutOfScopeReason, 'ignored' | 'reserved-path'>;
+export type ScopeRefusal = Extract<OutOfScopeReason, 'ignored' | 'reserved-path' | 'secret'>;
 
 export type RouteVerdict =
   | { readonly route: FileRoute }

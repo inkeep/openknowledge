@@ -89,16 +89,26 @@ function loopbackHost(request: Request): boolean {
   }
 }
 
+function percentDecoded(value: string): string | null {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
 function pinnedBrain(headers: Headers): string | undefined | null {
   const header = headers.get(GATEWAY_BRAIN_HEADER);
   if (header === null) return undefined;
   const selector = header.trim();
-  if (!selector) return null;
-  try {
-    return decodeURIComponent(selector);
-  } catch {
-    return null;
-  }
+  return selector ? percentDecoded(selector) : null;
+}
+
+function clientFolder(headers: Headers): string | undefined {
+  const sent = headers.get(GATEWAY_CLIENT_CWD_HEADER)?.trim();
+  if (!sent) return undefined;
+  const folder = isAbsolute(sent) ? sent : percentDecoded(sent);
+  return folder !== null && isAbsolute(folder) ? folder : undefined;
 }
 
 const EARLIER_CLIENT_MESSAGE =
@@ -202,14 +212,14 @@ export function createGatewayFetch(options: GatewayFetchOptions): GatewayFetch {
           id: jsonRpcIdOf(body),
         });
     }
-    const cwd = request.headers.get(GATEWAY_CLIENT_CWD_HEADER)?.trim();
+    const cwd = clientFolder(request.headers);
     const connectionId = request.headers.get(MCP_SESSION_ID_HEADER)?.trim();
     const acceptedConnectionId =
       sentBrainConnectionId(connectionId) === undefined ? undefined : connectionId;
     const sessionName = normalizeAgentDisplayName(request.headers.get(MCP_SESSION_NAME_HEADER));
     const pinnedId = request.headers.get(GATEWAY_BRAIN_ID_HEADER)?.trim();
     const scope: GatewayRequestScope = {
-      ...(cwd && isAbsolute(cwd) ? { cwd } : {}),
+      ...(cwd === undefined ? {} : { cwd }),
       ...(pinned !== undefined ? { pinned } : {}),
       ...(pinnedId ? { pinnedId } : {}),
       ...(acceptedConnectionId ? { connectionId: acceptedConnectionId } : {}),

@@ -166,7 +166,7 @@ for (const key of ['Backspace', 'Delete'] as const) {
   });
 }
 
-test('FR-B2 delete-to-empty: native per-char delete inside the CM empties the box, container survives as blank', async ({
+test('FR-B2 delete-to-empty: per-char delete inside the CM empties the box, container survives as blank', async ({
   page,
   api,
 }) => {

@@ -1,6 +1,7 @@
 import { MutationObserver, type QueryClient, QueryObserver } from '@tanstack/react-query';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { shellQueries } from '@/cloud-web/shell-data';
+import { showEachTestOnPage } from './page-globals.test-helper';
 import { createQueryClient } from './query-client';
 import {
   installSettingsApi,
@@ -21,6 +22,7 @@ import {
   type SettingsWrite,
   SettingsWriteError,
   type SettingsWriteFailure,
+  type SettingsWriteHost,
   settingsCommit,
   settingsWriteOptions,
   workspaceDetailsWrite,
@@ -53,7 +55,6 @@ afterEach(() => {
   installed = undefined;
   client?.clear();
   client = undefined;
-  vi.unstubAllGlobals();
   fake?.uninstall();
 });
 
@@ -78,7 +79,13 @@ function queryClient(): QueryClient {
   return client;
 }
 
-const host = createSameOriginSettingsWriteHost();
+showEachTestOnPage('https://app.test/acme');
+
+let host: SettingsWriteHost;
+
+beforeEach(() => {
+  host = createSameOriginSettingsWriteHost();
+});
 
 const keys = settingsKeys(ACCOUNT_ID);
 

@@ -195,7 +195,7 @@ function stringify(doc: Document): string {
   return withFences(stringifyFrontmatterDocument(doc));
 }
 
-function checkRegionSize(fenced: string): FmEditError | null {
+export function fmRegionSizeError(fenced: string): FmEditError | null {
   const bytes = new TextEncoder().encode(fenced).byteLength;
   if (bytes > MAX_FM_REGION_BYTES) {
     return { kind: 'region_too_large', bytes, limit: MAX_FM_REGION_BYTES };
@@ -206,7 +206,7 @@ function checkRegionSize(fenced: string): FmEditError | null {
 function finalizeFenced(doc: Document, currentFenced: string): FmEditResult {
   const { source: afterMark } = splitDocumentHeadBom(currentFenced);
   const next = currentFenced.slice(0, currentFenced.length - afterMark.length) + stringify(doc);
-  const sizeErr = checkRegionSize(next);
+  const sizeErr = fmRegionSizeError(next);
   if (sizeErr) return { ok: false, error: sizeErr };
   return { ok: true, nextFenced: next };
 }

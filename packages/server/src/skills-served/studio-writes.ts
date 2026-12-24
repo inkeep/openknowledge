@@ -73,10 +73,10 @@ import {
   composeSkillContent,
   keepUpstreamSkillMd,
   keysNotKeptWarning,
-  nameNotSetWarning,
   patchSkillMd,
   skillAuthoringWarnings,
   validateSkillMdFrontmatter,
+  writtenUnchangedWarning,
 } from '../content/skill-content.ts';
 import { describeFmEditError, fmEditProblemInWords } from '../fm-edit-error.ts';
 import { heredocWrite, listPaths, quoteForShell } from '../mcp/brain/shared/paths.ts';
@@ -158,7 +158,7 @@ type SkillsReimportBulkAnswer = z.input<typeof SkillsReimportBulkSuccessSchema>;
 
 type CommitPreconditions = Pick<
   ExecCallRequest,
-  'expectedHeads' | 'expectedFolders' | 'deletes' | 'publishedPages'
+  'expectedHeads' | 'expectedFolders' | 'deletes' | 'trashedFolderNames' | 'publishedPages'
 >;
 
 type SkillRenameLinks = Pick<ExecLinkRewrite, 'skipped' | 'notRewritten'>;
@@ -1004,10 +1004,9 @@ export async function revertStudioSkill(
   request: SkillVersionWrite & { readonly files: NonNullable<MarketplaceSkill['files']> },
 ): Promise<{ readonly restoredFiles: string[]; readonly warnings: Warning[] }> {
   const kept = keepUpstreamSkillMd(request.skillMd, request.name, '');
-  const named = kept.kind === 'kept' ? kept.text : undefined;
   const { restoredFiles } = await writeSkillVersion(
     store,
-    { ...request, skillMd: named ?? request.skillMd },
+    { ...request, skillMd: kept.kind === 'kept' ? kept.text : request.skillMd },
     {
       binaryRefused: (paths) =>
         `${request.name} was not reverted, because its install version holds binary files this brain cannot store: ${paths}. Nothing was changed. Restore one of its earlier versions instead, or edit the skill's files directly.`,
@@ -1017,14 +1016,17 @@ export async function revertStudioSkill(
   return {
     restoredFiles,
     warnings:
-      named === undefined
-        ? [
+      kept.kind === 'kept'
+        ? []
+        : [
             {
               code: 'skill_frontmatter_not_updated',
-              detail: `The install version of ${request.name}'s SKILL.md has no frontmatter this server can update, so it was written as recorded and its name may not match the skill.`,
+              detail:
+                kept.kind === 'unkeepable'
+                  ? writtenUnchangedWarning(request.name, kept.problem)
+                  : `The install version of ${request.name}'s SKILL.md has no frontmatter this server can update, so it was written as recorded and its name may not match the skill.`,
             },
-          ]
-        : [],
+          ],
   };
 }
 
@@ -1044,7 +1046,7 @@ export async function deleteStudioSkillFile(
   const path = `${skill.path}/${query.path}`;
   const summary = historyMessage(query.summary, `skill-file-delete: ${path}`);
   if (skill.files.some((file) => file.path === path && file.kind === 'asset')) {
-    await commit(store, `rm -f ${quoteForShell(path)}`, summary, { deletes: 'trash' });
+    await commit(store, `rm -f ${quoteForShell(path)}`, summary);
     return { path: query.path, existed: true, kind: skillFileKind(query.path) };
   }
   const existed =
@@ -1509,17 +1511,25 @@ async function moveToAgents(
     contents.set(path, head.content);
     if (head.version !== undefined) expectedHeads.push({ name: path, version: head.version });
   }
-  const filesOf = (folder: string) =>
-    new Map(documentsIn(folder).map((path) => [path.slice(folder.length + 1), contents.get(path)]));
-  const real = filesOf(from);
-  const identical = (copy: string) => {
-    const files = filesOf(copy);
-    return (
-      files.size === real.size &&
-      [...real].every(([file, text]) => text !== undefined && files.get(file) === text)
-    );
+  const filesOf = async (folder: string) => {
+    const relative = (path: string) => path.slice(folder.length + 1);
+    const assets = (await store.catalog.readServedSkill(folder))?.assets ?? [];
+    return new Map<string, string | undefined>([
+      ...documentsIn(folder).map((path) => [relative(path), contents.get(path)] as const),
+      ...assets.map(({ path, digest }) => [relative(path), digest] as const),
+    ]);
   };
-  if (!turned.every(identical)) throw changedWhileMoving();
+  if (turned.length > 0) {
+    const real = await filesOf(from);
+    for (const copy of turned) {
+      const files = await filesOf(copy);
+      if (
+        files.size !== real.size ||
+        [...real].some(([file, content]) => content === undefined || files.get(file) !== content)
+      )
+        throw changedWhileMoving();
+    }
+  }
   const q = quoteForShell;
   const command = moving
     ? [
@@ -2230,7 +2240,9 @@ async function discardStaging(
   error: unknown,
 ): Promise<never> {
   try {
-    await commit(store, `rm -rf ${quoteForShell(target)}`, `skill-import-cleanup: ${target}`);
+    await commit(store, `rm -rf ${quoteForShell(target)}`, `skill-import-cleanup: ${target}`, {
+      deletes: 'none',
+    });
   } catch (cleanup) {
     const problem = error instanceof BrainOperationError ? error.problem : undefined;
     throw stoppedImport(
@@ -2354,7 +2366,9 @@ async function replaceThroughAside(
       unconfirmedFiles(dest, listing),
     );
   try {
-    await commit(store, `rm -rf ${quoteForShell(aside)}`, summary);
+    await commit(store, `rm -rf ${quoteForShell(aside)}`, summary, {
+      trashedFolderNames: [{ path: aside, name: posix.basename(dest) }],
+    });
   } catch (error) {
     throw stoppedImport(
       `The new ${dest} is in place, but the previous copy could not be removed and is left at ${aside}.`,
@@ -2392,25 +2406,28 @@ async function writeImportedBundle(
   companions: MarketplaceSkill['files'],
   existing: ServedSkill | undefined,
   dest: string,
-  requestSummary: string | undefined,
-  claimEmpty: boolean,
+  request: Pick<BrainSkillImportRequest, 'replace' | 'summary'>,
 ): Promise<void> {
+  const claimEmpty = existing === undefined && request.replace !== true;
+  const refuseOccupied = () => {
+    if (claimEmpty) refuseOccupiedFolder(store, skill.name, dest);
+  };
+  refuseOccupied();
+  const clearDest = `if [ -d ${quoteForShell(dest)} ]; then rm -rf ${quoteForShell(dest)}; fi`;
   const staged = companions.length > 0;
   const target = staged ? `${posix.dirname(dest)}/ok-import-${crypto.randomUUID()}` : dest;
-  const command = importCommand(
+  const write = importCommand(
     target,
     skill,
     staged || !existing ? [] : store.paths(),
     new Set(companions.map((file) => file.path)),
     new Set(existing?.files.filter((file) => file.kind === 'asset').map((file) => file.path) ?? []),
   );
+  const command = staged || existing || claimEmpty ? write : `${clearDest}\n${write}`;
   if (command.length > IMPORT_SCRIPT_MAX_CHARS)
     throw payloadTooLarge(`${skill.name} is too large to import.`);
-  const summary = requestSummary ?? `skill-import: ${dest}`;
-  const claim =
-    claimEmpty && existing === undefined
-      ? { expectedFolders: [{ path: dest, files: [] }] }
-      : undefined;
+  const summary = request.summary ?? `skill-import: ${dest}`;
+  const claim = claimEmpty ? { expectedFolders: [{ path: dest, files: [] }] } : undefined;
   await commit(store, command, summary, staged ? undefined : claim);
   if (!staged) return;
   const settleProjection = existing === undefined ? undefined : store.settleProjection;
@@ -2425,10 +2442,11 @@ async function writeImportedBundle(
     const current = await store.catalog.readServedSkill(dest);
     if (JSON.stringify(current?.skill.files) !== JSON.stringify(existing?.files))
       throw destinationChanged();
+    refuseOccupied();
     if (settleProjection === undefined)
       await commit(
         store,
-        `set -e\n${existing ? `rm -rf ${quoteForShell(dest)}\n` : ''}mv ${quoteForShell(target)} ${quoteForShell(dest)}`,
+        `set -e\n${clearDest}\nmv ${quoteForShell(target)} ${quoteForShell(dest)}`,
         summary,
         { ...claim, publishedPages },
       );
@@ -2558,16 +2576,44 @@ function pathTaken(name: string, path: string): BrainOperationError {
   return operationProblem(
     409,
     'document-already-exists',
-    `${path} already exists and is not a skill, so the name ${name} is taken. Nothing was written.`,
+    `${path} already holds files but no SKILL.md, so the name ${name} is taken. Nothing was written. Move those files, or import with replace to send them to the trash.`,
   );
+}
+
+function holdsFilesOrLinks(store: StudioSkillStore, folder: string): boolean {
+  const folders = new Set(store.folderPaths?.());
+  return [
+    ...store.paths().filter((path) => !folders.has(path)),
+    ...(store.links?.list() ?? []).map((link) => link.path),
+  ].some((path) => path.startsWith(`${folder}/`));
+}
+
+function refuseOccupiedFolder(store: StudioSkillStore, name: string, folder: string): void {
+  if (holdsFilesOrLinks(store, folder)) throw pathTaken(name, folder);
+}
+
+function importDestination(store: StudioSkillStore, home: string, name: string): string {
+  const path = `${realFolder(store, home)}/${name}`;
+  const dest = realFolder(store, path);
+  if (dest !== path && holdsFilesOrLinks(store, dest))
+    throw operationProblem(
+      409,
+      'document-already-exists',
+      `${path} is a link to ${dest}, which already holds files, so the name ${name} is taken. Nothing was written. Remove the link, then import again.`,
+    );
+  return dest;
 }
 
 function destinationTaken(): BrainOperationError {
   return operationProblem(
     409,
     'concurrent-operation',
-    'Another import took the skill folder while this one was writing. Nothing was written; try again.',
+    'The skill folder changed while this import was writing to it. Nothing was written; try again.',
   );
+}
+
+function staleAsTaken(error: unknown): never {
+  throw error instanceof StaleStagedWriteError ? destinationTaken() : error;
 }
 
 async function importSourceSkill(
@@ -2636,15 +2682,8 @@ async function importSourceSkill(
   const composed = composeSourceSkill(name, source);
   const { skill } = composed;
   const companions = bundleCompanions(store, skill);
-  const dest = existing?.path ?? realFolder(store, `${home}/${name}`);
-  if (existing === undefined && store.paths().some((path) => path.startsWith(`${dest}/`)))
-    throw pathTaken(name, dest);
-  try {
-    await writeImportedBundle(store, skill, companions, existing, dest, request.summary, true);
-  } catch (error) {
-    if (!(error instanceof StaleStagedWriteError)) throw error;
-    throw destinationTaken();
-  }
+  const dest = existing?.path ?? importDestination(store, home, name);
+  await writeImportedBundle(store, skill, companions, existing, dest, request).catch(staleAsTaken);
   const importAgain = importAgainStep(name, existing !== undefined);
   const baseline = await recordImportBaseline(store, name, dest, importAgain);
   const recorded = await recordImport(
@@ -2807,8 +2846,8 @@ export async function importStudioSkill(
         contentHash === undefined ? undefined : { contentHash, warnings: [] },
       );
   }
-  const dest = existing?.path ?? realFolder(store, `${folder ?? AGENTS_SKILLS_ROOT}/${skill.name}`);
-  await writeImportedBundle(store, skill, companions, existing, dest, request.summary, false);
+  const dest = existing?.path ?? importDestination(store, folder ?? AGENTS_SKILLS_ROOT, skill.name);
+  await writeImportedBundle(store, skill, companions, existing, dest, request).catch(staleAsTaken);
   if (contentHash === undefined) {
     return importSuccess(request, skill, `${dest}/SKILL.md`, {
       created: existing === undefined,
@@ -2956,7 +2995,10 @@ function upstreamBundle(
     warningCodes: [],
     frontmatterWarnings: frontmatterNotKept(
       kept.kind === 'unkeepable'
-        ? { code: 'skill_frontmatter_not_updated', detail: nameNotSetWarning(name, kept.problem) }
+        ? {
+            code: 'skill_frontmatter_not_updated',
+            detail: writtenUnchangedWarning(name, kept.problem),
+          }
         : undefined,
     ),
   };

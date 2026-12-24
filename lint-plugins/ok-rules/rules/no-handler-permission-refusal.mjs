@@ -5,19 +5,17 @@ export const RULE_NAME = 'no-handler-permission-refusal';
 const URL = docsUrl(RULE_NAME);
 
 export const PERMISSION_REFUSALS = Object.freeze([
-  'organizationPermissionDenied',
+  'workspacePermissionDenied',
   'workspaceRoleRefusal',
   'WorkspaceRoleRefusal',
   'workspaceRuleRefusal',
-  'requireOrganizationPermission',
+  'requireWorkspacePermission',
   'requireWorkspaceRole',
   'roleRecheckRefusal',
   'guardWorkspaceAction',
-  'requireWorkspaceAction',
   'requireWorkspaceMemberAction',
   'createWorkspaceActionGuard',
   'createWorkspaceMemberGuard',
-  'UNLISTED_CALLER',
 ]);
 
 const REFUSALS = new Set(PERMISSION_REFUSALS);

@@ -1,10 +1,11 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { closeSync, mkdtempSync, openSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, test } from 'vitest';
+import { promisify } from 'node:util';
+import { beforeAll, describe, expect, test } from 'vitest';
 import { isTerminalPlatform } from '../../src/shared/terminal-platform.ts';
 import {
   HARNESS_CHILD_KILL_WAIT_MS,
@@ -17,6 +18,7 @@ import {
   harnessScenarioTitles,
 } from '../support/real-io-harness-roster.test-helper.ts';
 import { removeTempDirBestEffort } from '../support/temp-dir-cleanup.test-helper.ts';
+import { windowsPowerShellPath } from '../support/windows-os-state.test-helper.ts';
 import { runWindowsOsStateProof } from '../support/windows-os-state-proof.test-helper.ts';
 
 const HARNESS_TIMEOUTS = harnessTimeouts(process.platform);
@@ -31,8 +33,31 @@ const CHOSEN_WINDOWS_SHELL_HARNESS = {
 const TERMINAL_PLATFORM = isTerminalPlatform(process.platform);
 const SCENARIO_COUNT = harnessScenarioTitles(process.platform).length;
 const SUCCESS_RESULT = `HARNESS_RESULT ok=${SCENARIO_COUNT} fail=0 refused=0`;
+const FIRST_POWERSHELL_START_LIMIT_MS = 120_000;
+
+async function startWindowsPowerShellOnce(): Promise<void> {
+  const startedAt = performance.now();
+  try {
+    await promisify(execFile)(
+      windowsPowerShellPath(),
+      ['-NoProfile', '-NonInteractive', '-Command', 'exit'],
+      { timeout: FIRST_POWERSHELL_START_LIMIT_MS, windowsHide: true },
+    );
+  } catch (cause) {
+    if ((cause as { killed?: boolean }).killed !== true) throw cause;
+    throw new Error(
+      `this machine did not start Windows PowerShell in ${FIRST_POWERSHELL_START_LIMIT_MS / 1_000} s, so no terminal scenario ran`,
+      { cause },
+    );
+  }
+  console.log(`WINDOWS_POWERSHELL firstStartMs=${Math.round(performance.now() - startedAt)}`);
+}
 
 describe('PTY host — real shell I/O (Node runtime)', () => {
+  beforeAll(async () => {
+    if (process.platform === 'win32') await startWindowsPowerShellOnce();
+  }, FIRST_POWERSHELL_START_LIMIT_MS + HARNESS_CHILD_KILL_WAIT_MS);
+
   test.skipIf(!TERMINAL_PLATFORM)(
     'real interactive shell round-trips commands, strips env markers, survives a kill, and reports a bad shell',
     async () => {

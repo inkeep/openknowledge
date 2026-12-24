@@ -7464,6 +7464,9 @@ msgstr "المجلدات أولًا"
 msgid "Folders first, nested files"
 msgstr "المجلدات أولًا، الملفات المتداخلة"
 
+msgid "Folders in this location can't sync with a cloud brain"
+msgstr "لا يمكن مزامنة المجلدات الموجودة في هذا الموقع مع دماغ سحابي"
+
 msgid "Follow {userName}"
 msgstr "تابع {userName}"
 
@@ -8028,6 +8031,9 @@ msgstr "إذا لم يعد كل شيء قريباً، تواصل مع {supportEm
 
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "إذا كانت مخفية في macOS 26 أو أحدث، فتحقق من إعدادات النظام > شريط القوائم"
+
+msgid "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgstr "إذا كان يحتوي على بيانات اعتماد، فاتركه هنا واحذف أي نسخة منه في السحابة. إذا لم يكن يحتوي على أي منها ولا تحتاج أي أداة إلى اسمه الدقيق، فأعد تسميته لمزامنته."
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "إذا كان دماغًا لمجلد على هذا الجهاز، فافتح ذلك المجلد مرة أخرى واتبع أي خطوات معروضة."
@@ -10679,9 +10685,6 @@ msgstr "لن يُزامَن أي شيء في أي اتجاه حتى تقرر م�
 msgid "Nothing syncs until these changes are reviewed."
 msgstr "لن يُزامَن أي شيء حتى تُراجع هذه التغييرات."
 
-msgid "Nothing to do if it holds credentials. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "لا حاجة لفعل شيء إذا كان يحتوي على بيانات اعتماد. إذا لم يكن يحتوي على أي منها ولا تحتاج أي أداة إلى اسمه الدقيق، فأعد تسميته لمزامنته."
-
 msgid "Nothing uploads until you confirm. The folder stays where it is and keeps syncing with the brain, so edits in either place change these files."
 msgstr "لا يُرفع أي شيء حتى تؤكد. يبقى المجلد في مكانه ويستمر في المزامنة مع الدماغ، لذا تغيّر التعديلات في أي من المكانين هذه الملفات."
 
@@ -12184,6 +12187,9 @@ msgstr "جارٍ النشر."
 
 msgid "purpose"
 msgstr "الغرض"
+
+msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
+msgstr "ضع مستنداتك في مجلد في مكان آخر، وافتح ذلك المجلد في OpenKnowledge، ثم انقل ذلك الدماغ إلى السحابة."
 
 #. js-lingui-explicit-id
 msgid "guidance.skill.user"

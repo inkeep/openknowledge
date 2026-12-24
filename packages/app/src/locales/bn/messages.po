@@ -7464,6 +7464,9 @@ msgstr "আগে ফোল্ডার"
 msgid "Folders first, nested files"
 msgstr "আগে ফোল্ডার, নেস্টেড ফাইল"
 
+msgid "Folders in this location can't sync with a cloud brain"
+msgstr "এই অবস্থানের ফোল্ডার ক্লাউড ব্রেইনের সঙ্গে সিঙ্ক করা যায় না"
+
 msgid "Follow {userName}"
 msgstr "{userName}-কে অনুসরণ করুন"
 
@@ -8028,6 +8031,9 @@ msgstr "সবকিছু শীঘ্রই ফিরে না এলে {sup
 
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "macOS 26 বা পরবর্তী সংস্করণে আইকনটি লুকানো থাকলে সিস্টেম সেটিংস > মেনু বার দেখুন"
+
+msgid "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgstr "এতে ক্রেডেনশিয়াল থাকলে এটি এখানেই রাখুন এবং ক্লাউডে থাকা যেকোনো কপি মুছে দিন। এতে কোনো ক্রেডেনশিয়াল না থাকলে এবং কোনো টুলের এর হুবহু নামের দরকার না হলে, সিঙ্ক করতে এর নাম বদলান।"
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "এটি যদি এই ডিভাইসের কোনো ফোল্ডারের ব্রেইন হয়ে থাকে, তাহলে সেই ফোল্ডারটি আবার খুলুন এবং দেখানো ধাপগুলো অনুসরণ করুন।"
@@ -10679,9 +10685,6 @@ msgstr "এই পরিবর্তনগুলো নিয়ে কী ক�
 msgid "Nothing syncs until these changes are reviewed."
 msgstr "এই পরিবর্তনগুলো পর্যালোচনা না হওয়া পর্যন্ত কিছুই সিঙ্ক হয় না।"
 
-msgid "Nothing to do if it holds credentials. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "এতে ক্রেডেনশিয়াল থাকলে কিছু করার দরকার নেই। এতে কোনো ক্রেডেনশিয়াল না থাকলে এবং কোনো টুলের এর হুবহু নামের দরকার না হলে, সিঙ্ক করতে এর নাম বদলান।"
-
 msgid "Nothing uploads until you confirm. The folder stays where it is and keeps syncing with the brain, so edits in either place change these files."
 msgstr "আপনি নিশ্চিত না করা পর্যন্ত কিছুই আপলোড হয় না। ফোল্ডারটি যেখানে আছে সেখানেই থাকে এবং ব্রেইনের সঙ্গে সিঙ্ক হতে থাকে, তাই যেকোনো জায়গায় সম্পাদনা করলে এই ফাইলগুলো বদলায়।"
 
@@ -12184,6 +12187,9 @@ msgstr "প্রকাশ হচ্ছে।"
 
 msgid "purpose"
 msgstr "উদ্দেশ্য"
+
+msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
+msgstr "আপনার নথিগুলো অন্য কোথাও একটি ফোল্ডারে রাখুন, সেই ফোল্ডারটি OpenKnowledge-এ খুলুন, তারপর সেই ব্রেইনটি ক্লাউডে সরান।"
 
 #. js-lingui-explicit-id
 msgid "guidance.skill.user"

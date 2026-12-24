@@ -16,6 +16,7 @@ import {
   decodeSkillCompanions,
   detectFmRegion,
   type FrontmatterValue,
+  fmRegionSizeError,
   isProtectedSkillName,
   isReservedSkillName,
   isSkillInstallTarget,
@@ -563,7 +564,8 @@ function renamePatch(
 ): Readonly<Record<string, FrontmatterValue>> {
   if (edits.description !== undefined) return { name, description: edits.description };
   if (edits.body === undefined) return { name };
-  return typeof parseFrontmatterRecord(raw)?.description === 'string'
+  return fmRegionSizeError(detectFmRegion(raw).fenced) !== null ||
+    typeof parseFrontmatterRecord(raw)?.description === 'string'
     ? { name }
     : { name, description: '' };
 }

@@ -5,6 +5,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import {
   classifyUrlPortability,
   convertCssColors,
+  ICON_GLYPH_ATTR,
   isDangerousEventHandlerAttr,
   isSafeWalkerUrl,
   isSrcsetSafe,
@@ -283,8 +284,8 @@ export const LUCIDE_GLYPH_MAP: Record<string, string> = {
   'lucide-info': 'ℹ',
   'lucide-lightbulb': '\u{1F4A1}',
   'lucide-message-square-warning': '❗',
-  'lucide-alert-triangle': '⚠',
-  'lucide-alert-octagon': '⛔',
+  'lucide-triangle-alert': '⚠',
+  'lucide-octagon-alert': '⛔',
 };
 
 const LUCIDE_CLASS_RE = /(?:^|\s)(lucide-[a-z0-9-]+)(?:\s|$)/;
@@ -309,6 +310,7 @@ function replaceLucideIconsWithGlyphs(root: Element): void {
     }
     const span = svg.ownerDocument.createElement('span');
     span.setAttribute('aria-hidden', 'true');
+    span.setAttribute(ICON_GLYPH_ATTR, '');
     span.textContent = glyph;
     svg.replaceWith(span);
   }
@@ -615,7 +617,11 @@ function performSwap(
     }
     case 'ok': {
       const klass = chooseEmissionClass(clone);
-      const replacement = createSourceFallbackElement(clone.ownerDocument, klass, result.markdown);
+      const replacement = createSourceFallbackElement(
+        clone.ownerDocument,
+        klass,
+        result.markdown.trimEnd(),
+      );
       clone.replaceWith(replacement);
       logWalkerUrlSourceEmitted({ view: 'wysiwyg', tag, class: klass, reason });
       return true;

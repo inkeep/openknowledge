@@ -409,8 +409,8 @@ test.describe('Docked terminal launch — composed argv', () => {
     const app = await launchApp(s);
     captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
     const page = await findEditorWindow(app);
-    await resizeEditorWindow(app, page, 900, 700);
     await openFolderInWindow(page, s.projectDir, storedDocumentPath('start.md'));
+    await resizeEditorWindow(app, page, 900, 700);
 
     await expect(page.locator('[data-slot="pane-card"][data-pane="editor"]')).toBeVisible();
     await expect

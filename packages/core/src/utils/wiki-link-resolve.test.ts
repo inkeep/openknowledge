@@ -9,6 +9,7 @@ import {
   buildWikiLinkAssetTargetKeys,
   createWikiAssetResolver,
   createWikiEmbedResolver,
+  createWikiLinkAssetResolver,
   isResolvedWikiLinkTarget,
   resolveWikiLinkAssetTarget,
   resolveWikiLinkTarget,
@@ -184,6 +185,16 @@ describe('wiki-link resolution equivalence corpus', () => {
     });
 
     expect(actual).toEqual(CORPUS);
+  });
+
+  test('one asset resolver answers every target in turn as a fresh lookup does', () => {
+    const { assetPaths, filePaths } = makeFixtures();
+    const resolve = createWikiLinkAssetResolver(assetPaths, filePaths);
+    const resolveAssetsOnly = createWikiLinkAssetResolver(assetPaths);
+
+    expect(CORPUS.map(([target]) => [target, resolve(target), resolveAssetsOnly(target)])).toEqual(
+      CORPUS.map(([target, , , asset, assetNoFiles]) => [target, asset, assetNoFiles]),
+    );
   });
 
   test('the bare-set scan and the precomputed index name the same document', () => {
@@ -656,9 +667,11 @@ describe('canonically equivalent spellings', () => {
     ];
     for (const order of [paths, [...paths].reverse()]) {
       const resolver = createWikiAssetResolver(order);
+      const linkResolver = createWikiLinkAssetResolver(new Set(order));
       for (const [target, want] of expected) {
         expect(resolver(target), target).toBe(want);
         expect(resolveWikiLinkAssetTarget(target, new Set(order)) ?? undefined, target).toBe(want);
+        expect(linkResolver(target) ?? undefined, target).toBe(want);
       }
     }
   });

@@ -1,6 +1,7 @@
 import { MutationObserver } from '@tanstack/react-query';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { shellQueries } from '@/cloud-web/shell-data';
+import { showEachTestOnPage } from './page-globals.test-helper';
 import { accountQueryPrefix, queryClient } from './query-client';
 import { endAccountRoots } from './query-roots';
 import {
@@ -9,6 +10,7 @@ import {
   type SettingsApiFake,
 } from './settings-api.test-helper';
 import { type SettingsLayerScope, settingsKeys } from './settings-keys';
+import type { SettingsWriteHost } from './settings-write';
 import { createSameOriginSettingsWriteHost } from './settings-write-host.test-helper';
 import {
   classifyWorkspaceDeletionFailure,
@@ -24,14 +26,19 @@ const SCOPE: SettingsLayerScope<'workspace'> = {
   accountId: ACCOUNT_ID,
   workspaceId: WORKSPACE_ID,
 };
-const host = createSameOriginSettingsWriteHost();
+showEachTestOnPage('https://app.test/acme');
+
+let host: SettingsWriteHost;
+
+beforeEach(() => {
+  host = createSameOriginSettingsWriteHost();
+});
 const keys = settingsKeys(ACCOUNT_ID);
 let fake: SettingsApiFake;
 
 afterEach(() => {
   queryClient.clear();
   fake?.uninstall();
-  vi.unstubAllGlobals();
 });
 
 async function prepare() {

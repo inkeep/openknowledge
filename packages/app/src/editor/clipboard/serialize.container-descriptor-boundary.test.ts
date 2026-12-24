@@ -58,7 +58,7 @@ function buildContainerWithImageTopology() {
   const calloutRenderer = el({ classes: ['react-renderer', 'node-jsxComponent'] });
   const calloutWrapper = el({ attrs: ['data-node-view-wrapper', 'data-jsx-component'] });
   const calloutBody = el();
-  const contentDom = el({ attrs: ['data-node-view-content'] });
+  const contentDom = el({ attrs: ['data-node-view-content-react', 'data-node-view-wrapper'] });
   const imageRenderer = el({ classes: ['react-renderer', 'node-jsxComponent'] });
   const imageWrapper = el({ attrs: ['data-node-view-wrapper', 'data-jsx-component'] });
   const img = el();
@@ -81,10 +81,10 @@ function buildNestedContainerTopology() {
   const proseMirror = el({ classes: ['ProseMirror'] });
   const outerRenderer = el({ classes: ['react-renderer', 'node-jsxComponent'] });
   const outerWrapper = el({ attrs: ['data-node-view-wrapper', 'data-jsx-component'] });
-  const outerContent = el({ attrs: ['data-node-view-content'] });
+  const outerContent = el({ attrs: ['data-node-view-content-react', 'data-node-view-wrapper'] });
   const innerRenderer = el({ classes: ['react-renderer', 'node-jsxComponent'] });
   const innerWrapper = el({ attrs: ['data-node-view-wrapper', 'data-jsx-component'] });
-  const innerContent = el({ attrs: ['data-node-view-content'] });
+  const innerContent = el({ attrs: ['data-node-view-content-react', 'data-node-view-wrapper'] });
   const imageRenderer = el({ classes: ['react-renderer', 'node-jsxComponent'] });
   const imageWrapper = el({ attrs: ['data-node-view-wrapper', 'data-jsx-component'] });
   const img = el();
@@ -213,7 +213,7 @@ afterEach(() => {
   console.warn = origWarn;
 });
 
-describe('container-descriptor boundary — leaf resolves to its own descriptor across [data-node-view-content]', () => {
+describe('container-descriptor boundary — leaf resolves to its own descriptor across [data-node-view-content-react]', () => {
   test('findDescriptorRoot: a leaf inside a container NodeViewContent resolves to its OWN descriptor, not the enclosing container', () => {
     const { calloutRenderer, imageRenderer, img } = buildContainerWithImageTopology();
     const resolved = findDescriptorRoot(img as unknown as Element);

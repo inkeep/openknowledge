@@ -3877,6 +3877,7 @@ export class AssetLane {
       linkedFolds: this.#mode === 'upload-only' ? this.#linkedFolds() : new Set(),
       principal: this.#plannedPrincipal(),
       hostNames: this.#hostNames,
+      folder: this.#boundFolder,
     };
   }
 
@@ -4285,7 +4286,23 @@ export class AssetLane {
             ),
           (outcome) =>
             this.#commitRenameRemote(action.settlement, action.record, action.to, outcome),
-          { withdraw: () => this.#withheld([action.settlement.relPath]) },
+          {
+            abandon: async (outcome) => {
+              if (outcome.kind === 'renamed')
+                this.#custody.recoverRenameRepairs(
+                  this.#ws,
+                  action.settlement.assetId,
+                  action.record.path,
+                  action.to,
+                  (outcome.pendingRepairs ?? []).map(({ path, documentId }) => ({
+                    documentPath: path,
+                    pageId: documentId,
+                    createdMs: this.#now(),
+                  })),
+                );
+            },
+            withdraw: () => this.#withheld([action.settlement.relPath]),
+          },
         );
       }
       case 'tombstone-remote': {
@@ -4342,7 +4359,13 @@ export class AssetLane {
       );
       if (this.#stopped || this.#abort.signal.aborted) {
         release();
-        if (settled.ok) await abandon(settled.result);
+        if (settled.ok)
+          await abandon(settled.result).catch((err: unknown) => {
+            this.#log.warn(
+              { op: action.kind, err: asError(err) },
+              'a stopping asset lane could not save the result of an asset action',
+            );
+          });
         return;
       }
       const withdrawn = signal.aborted || (!settled.ok && isSafetyRefusal(settled.err));

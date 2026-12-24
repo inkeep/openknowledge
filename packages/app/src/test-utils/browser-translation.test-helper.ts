@@ -12,6 +12,7 @@ export function translateTextLikeChrome(root: Node): void {
     const inner = document.createElementNS(HTML_NAMESPACE, 'font');
     inner.textContent = text.data;
     outer.append(inner);
-    text.replaceWith(outer);
+    text.before(outer);
+    text.remove();
   }
 }

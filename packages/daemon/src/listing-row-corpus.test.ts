@@ -359,6 +359,7 @@ describe('the listing-row corpus across the shared schema and the daemon parser'
       { items: [link(path, 'docs'), link('alias.md', 'notes.md')] },
       router,
       'posix',
+      '/work/notes',
     );
 
     expect(parsed.listing.symlinks).toEqual([{ path: 'alias.md', target: 'notes.md' }]);
@@ -379,6 +380,7 @@ describe('the listing-row corpus across the shared schema and the daemon parser'
       },
       router,
       'posix',
+      '/work/notes',
     );
 
     expect(parsed.listing.symlinks).toEqual([

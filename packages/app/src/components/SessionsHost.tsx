@@ -42,6 +42,7 @@ import { RegionErrorBoundary } from '@/components/RegionErrorBoundary';
 import { publishReusableSession } from '@/components/reusable-session-store';
 import { useAgentSettingsOpener } from '@/components/settings/use-cloud-settings-surface';
 import { Button } from '@/components/ui/base-button';
+import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/base-empty';
 import { TabsContent } from '@/components/ui/base-tabs';
 import { Spinner } from '@/components/ui/spinner';
 import {
@@ -104,7 +105,10 @@ import {
   stageThreadDraftContent,
   type ThreadDraftContent,
 } from '@/lib/acp/thread-draft-staging';
-import { threadChannelUnavailableCopy } from '@/lib/acp/thread-refusal-copy';
+import {
+  agentHostUnavailableCopy,
+  threadChannelUnavailableCopy,
+} from '@/lib/acp/thread-refusal-copy';
 import { dropFirstMessage } from '@/lib/acp/unsent-first-message';
 import { usePreferredSessionSelection } from '@/lib/acp/use-preferred-session-selection';
 import { isCloudHost, isDesktopPage } from '@/lib/brain-capabilities';
@@ -1747,6 +1751,7 @@ export function SessionsHost({
   }, [sessions.length]);
 
   const initialRosterThreadIds = useInitialRosterThreadIds();
+  const agentHostUnavailable = useAgentHostUnavailable();
 
   useEffect(() => {
     if (!hostThreads || !persistsOrder) return;
@@ -3024,17 +3029,20 @@ export function SessionsHost({
     showStrip,
   ]);
   const emptyAgentStatePreview = readEmptyAgentStatePreview();
+  const awaitingRoster = !held && initialRosterThreadIds === null && isDesktopPage();
   const emptyAgentState =
     emptyAgentStatePreview ??
-    (initialRosterThreadIds === null || (effectiveDefaultAgent === null && !agentOptionsSettled)
-      ? 'loading'
-      : effectiveDefaultAgent === null
-        ? agentCatalogFailed
-          ? 'agents-unavailable'
-          : 'no-agents'
-        : emptyAgentLaunchState === 'idle' && waitingThreadLaunch?.settingsPending === true
-          ? 'starting'
-          : emptyAgentStateFromLaunchState(emptyAgentLaunchState));
+    (awaitingRoster && agentHostUnavailable
+      ? 'host-unavailable'
+      : initialRosterThreadIds === null || (effectiveDefaultAgent === null && !agentOptionsSettled)
+        ? 'loading'
+        : effectiveDefaultAgent === null
+          ? agentCatalogFailed
+            ? 'agents-unavailable'
+            : 'no-agents'
+          : emptyAgentLaunchState === 'idle' && waitingThreadLaunch?.settingsPending === true
+            ? 'starting'
+            : emptyAgentStateFromLaunchState(emptyAgentLaunchState));
   const showEmptyAgentState =
     hostThreads &&
     ((sessions.length === 0 && otherWindowTabs === 0) || emptyAgentStatePreview !== null);
@@ -3062,6 +3070,8 @@ export function SessionsHost({
         emptyAgentState === 'agents-unavailable' ? refetchAgentCatalog : retryFailedAgentLaunch
       }
       actionButtonRef={emptyAgentActionButtonRef}
+      hostErrorRole={awaitingRoster && !historyOpen ? 'alert' : undefined}
+      onLeaveHostRetry={() => focusAvailableButton(historyToggleRef.current)}
     />
   ) : sessions.length === 0 ? (
     terminalAvailable || otherWindowTabs > 0 ? null : (
@@ -3416,18 +3426,30 @@ function EmptyAgentSessionsState({
   onConfigureAgents,
   onRetry,
   actionButtonRef,
+  hostErrorRole,
+  onLeaveHostRetry,
 }: {
   state: EmptyAgentState;
   description?: string;
   onConfigureAgents?: () => void;
   onRetry: () => void;
   actionButtonRef: RefObject<HTMLButtonElement | null>;
+  hostErrorRole: 'alert' | undefined;
+  onLeaveHostRetry: () => void;
 }) {
   const { t } = useLingui();
   let content: ReactNode;
   switch (state) {
     case 'idle':
       content = null;
+      break;
+    case 'host-unavailable':
+      content = (
+        <>
+          <EmptyTitle render={<h2>{agentHostUnavailableCopy()}</h2>} />
+          <AgentHostRetry buttonRef={actionButtonRef} onLeave={onLeaveHostRetry} />
+        </>
+      );
       break;
     case 'loading':
     case 'starting':
@@ -3502,7 +3524,16 @@ function EmptyAgentSessionsState({
       className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-muted-foreground text-sm"
       data-testid="sessions-dock-empty"
     >
-      {content}
+      {state === 'host-unavailable' || (state === 'loading' && hostErrorRole === 'alert') ? (
+        <Empty className={state === 'loading' ? 'gap-0 p-0' : 'p-0'}>
+          <EmptyHeader role={hostErrorRole} className="gap-4">
+            {state === 'host-unavailable' ? content : null}
+          </EmptyHeader>
+          {state === 'loading' ? content : null}
+        </Empty>
+      ) : (
+        content
+      )}
     </div>
   );
 }
@@ -3510,6 +3541,7 @@ function EmptyAgentSessionsState({
 type EmptyAgentState =
   | 'idle'
   | 'loading'
+  | 'host-unavailable'
   | 'starting'
   | 'deduped'
   | 'no-agents'
@@ -3518,6 +3550,7 @@ type EmptyAgentState =
 
 const EMPTY_AGENT_STATES: readonly EmptyAgentState[] = [
   'loading',
+  'host-unavailable',
   'starting',
   'deduped',
   'no-agents',

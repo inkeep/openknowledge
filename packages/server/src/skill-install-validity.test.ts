@@ -16,6 +16,14 @@ describe('validateSkillMdForInstall', () => {
       'SKILL.md has no valid `---` frontmatter block (name + description required).',
     ]);
   });
+
+  test('a SKILL.md with frontmatter over 64 KiB is refused for its size', () => {
+    const raw = `---\nname: trip-log\ndescription: Use when logging.\nnotes: ${'x'.repeat(64 * 1024)}\n---\n# Steps\n`;
+
+    expect(validateSkillMdForInstall(raw, 'trip-log').errors).toEqual([
+      'SKILL.md frontmatter is over 64 KiB. Shorten it before installing.',
+    ]);
+  });
 });
 
 describe('reservedSkillNameError', () => {

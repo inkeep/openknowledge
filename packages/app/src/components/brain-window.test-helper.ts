@@ -27,6 +27,12 @@ import type {
   DesktopBridgeStandIn,
   DesktopBridgeStandInAnswers,
 } from '@/lib/desktop-bridge-stand-in.test-helper';
+import {
+  type BrainFilesStandIn,
+  brainFilesStandIn,
+  type StoredItem,
+} from '@/test-utils/brain-files-stand-in.test-helper';
+import { documentItem } from '@/test-utils/file-items.test-helper';
 
 export const BRAIN_NOTE_TEXT = 'A note in this brain.';
 
@@ -34,6 +40,7 @@ export interface BrainWindowOptions {
   readonly viewport: { readonly width: number; readonly height: number };
   readonly brainId?: string;
   readonly documents: readonly string[];
+  readonly items?: readonly StoredItem[];
   readonly documentText?: (path: string) => string;
   readonly reloadSearch?: URLSearchParams;
   readonly threads?: readonly ThreadInfo[];
@@ -45,6 +52,7 @@ export interface BrainWindowOptions {
   readonly answerRequest?: (
     url: URL,
     init: RequestInit,
+    files: BrainFilesStandIn,
   ) => Response | Promise<Response> | undefined;
   readonly prepare?: (endpoint: LocalEndpointStandIn) => void;
   readonly beforeStart?: (bridge: DesktopBridgeStandIn) => void;
@@ -130,11 +138,16 @@ export async function openBrainWindow(options: BrainWindowOptions) {
       ? undefined
       : brainThreadServer({ threads: options.threads, maxThreads: 1 }));
   const threads = threadServer?.threads;
+  const seededText = options.documentText ?? (() => BRAIN_NOTE_TEXT);
+  const files = brainFilesStandIn(
+    [...options.documents.map((path) => documentItem(path)), ...(options.items ?? [])],
+    seededText,
+  );
   const brain = {
     agentThreads: threadServer !== undefined,
-    documents: options.documents,
+    files,
     trashRetentionDays: options.trashRetentionDays,
-    WebSocket: brainDocumentSocket(options.documentText ?? BRAIN_NOTE_TEXT),
+    WebSocket: brainDocumentSocket((path) => files.textOf(path) ?? '', undefined, files.idAt),
     ...(threadServer === undefined ? {} : { ThreadWebSocket: threadServer.WebSocket }),
     answer: (url: URL) => {
       if (/^\/v1\/brains\/[^/]+$/.test(url.pathname))
@@ -200,7 +213,8 @@ export async function openBrainWindow(options: BrainWindowOptions) {
       Object.defineProperty(endpoint.inputs, 'fetch', {
         value: (async (url, init) => {
           const target = new URL(url);
-          const answer = target.origin === BRAIN_SERVER ? answerRequest(target, init) : undefined;
+          const answer =
+            target.origin === BRAIN_SERVER ? answerRequest(target, init, files) : undefined;
           return answer ?? fetch(url, init);
         }) satisfies typeof fetch,
       });
@@ -212,5 +226,5 @@ export async function openBrainWindow(options: BrainWindowOptions) {
   await opened.shownAt(brainPath);
   await expect.element(page.getByRole('treeitem', { name: first, exact: true })).toBeVisible();
   openingCompleted = true;
-  return opened;
+  return { ...opened, files };
 }

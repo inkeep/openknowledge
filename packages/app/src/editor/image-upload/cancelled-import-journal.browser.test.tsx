@@ -1,7 +1,7 @@
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { toast } from '@/lib/toast';
@@ -105,8 +105,8 @@ const DEFAULT_TOAST_DURATION_MS = 4_000;
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
-async function advanceFakeTime(ms: number, until: () => boolean = () => false): Promise<void> {
-  for (let passed = 0; passed < ms && !until(); passed += 250) {
+async function advanceFakeTime(ms: number): Promise<void> {
+  for (let passed = 0; passed < ms; passed += 250) {
     await vi.advanceTimersByTimeAsync(250);
     await nextFrame();
   }
@@ -187,8 +187,7 @@ test('the next page to show the brain names every import closed pages left cance
   showCloudBrainAs('usr_1', OTHER_CLOUD_BRAIN);
   showCloudBrainAs('usr_1');
 
-  await advanceFakeTime(2_000, () => screen.queryByText(BOTH_MAY_REMAIN) !== null);
-  expect(screen.queryByText(BOTH_MAY_REMAIN)).not.toBeNull();
+  await expect.element(page.getByText(BOTH_MAY_REMAIN)).toBeInTheDocument();
   expect(screen.queryByText(MAY_REMAIN)).toBeNull();
   showCloudBrainAs('usr_1');
   await advanceFakeTime(DEFAULT_TOAST_DURATION_MS * 2);

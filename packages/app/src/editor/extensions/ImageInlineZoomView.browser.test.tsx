@@ -75,11 +75,6 @@ describe('ImageInlineZoomView — inline-image lightbox wrap', () => {
     expect(wrapper?.closest('p')?.textContent).toBe('Before  after');
   });
 
-  test('outer wrapper carries `data-clipboard-inline-leaf` so clipboard `findDescriptorRoot` skips it', async () => {
-    await renderImage('/a.svg', { alt: 'A' });
-    expect((await inlineWrapper())?.getAttribute('data-clipboard-inline-leaf')).toBe('image');
-  });
-
   test('renders the inner `<img>` with src/alt/title passed through from PM attrs', async () => {
     await renderImage('/assets/cat.svg', { alt: 'A cat', title: 'Hover' });
     const cat = page.getByRole('img', { name: 'A cat' });

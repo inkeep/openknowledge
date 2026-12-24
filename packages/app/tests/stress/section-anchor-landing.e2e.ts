@@ -6,6 +6,7 @@ const DELAYED_IMAGE_URL = 'https://example.test/section-late.svg';
 
 type SectionImageLoadWindow = Window & {
   sectionImageLoadTimes?: WeakMap<HTMLImageElement, number>;
+  sectionImagePendingSince?: number;
 };
 
 const PARAGRAPH = 'Synthetic paragraph for cold visual section landing. '.repeat(18);
@@ -182,6 +183,19 @@ for (const { interrupt, error } of [
             },
             true,
           );
+          new MutationObserver((_, observer) => {
+            const image = document.querySelector<HTMLImageElement>(
+              '.ProseMirror img:not(.ProseMirror-separator)',
+            );
+            const target = document.querySelector('.ProseMirror #same-1');
+            if (target === null || image === null || image.complete) return;
+            (window as SectionImageLoadWindow).sectionImagePendingSince = performance.now();
+            observer.disconnect();
+          }).observe(document, {
+            attributeFilter: ['id', 'src'],
+            childList: true,
+            subtree: true,
+          });
           if (captureLoad) {
             const loadTimes = new WeakMap<HTMLImageElement, number>();
             (window as SectionImageLoadWindow).sectionImageLoadTimes = loadTimes;
@@ -218,7 +232,11 @@ for (const { interrupt, error } of [
       await expect(target).toBeAttached();
       const image = page.locator('.ProseMirror img:not(.ProseMirror-separator)');
       await expect(image).toBeAttached();
-      const pendingSince = await page.evaluate(() => performance.now());
+      const pendingSince = await page.evaluate(
+        () => (window as SectionImageLoadWindow).sectionImagePendingSince,
+      );
+      if (pendingSince === undefined)
+        throw new Error('expected the heading and its pending image in the page');
       await page.waitForFunction((started) => {
         const image = document.querySelector<HTMLImageElement>(
           '.ProseMirror img:not(.ProseMirror-separator)',

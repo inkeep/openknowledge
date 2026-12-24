@@ -53,7 +53,7 @@ When you ask an agent to use a skill, it can find the instructions in two steps.
 1. Call `skills` with `list`. Each entry includes the name, description and `SKILL.md` path. Pass `nextCursor` back as `cursor` until it returns `null`.
 2. Run `cat` on the path through `exec`. If the skill can't load, check `unservableReason`.
 
-Agents can create, edit and revert skills. A revert deletes files added since the last import or update. For imports and source updates, use Skills Studio or a local connection. See [Manage skills](../../reference/mcp.mdx#manage-skills) for the operations.
+Agents can create, edit and revert skills. A revert moves files added since the last import or update to the trash. For imports and source updates, use Skills Studio or a local connection. See [Manage skills](../../reference/mcp.mdx#manage-skills) for the operations.
 
 ### Skills that come with tool results
 
@@ -85,7 +85,7 @@ Read the skill's files or use `grep` to check those links. Links to its `referen
 
 ### Skills agents can't load
 
-Check the folder name, file limits and frontmatter when you see **Not on MCP**.
+Check the folder name, file limits and frontmatter when you see **Not on MCP**. The whole frontmatter block can be up to 64 KiB.
 
 | Field | Requirement |
 | --- | --- |
@@ -97,7 +97,7 @@ Check the folder name, file limits and frontmatter when you see **Not on MCP**.
 
 Agents connected over MCP can't load a skill named `openknowledge` from a cloud brain. That name is reserved for [OpenKnowledge's own skill](#openknowledges-own-skill).
 
-Imports reserve names starting with `openknowledge` or `open-knowledge`. For the official `openknowledge-write-skill`, use `inkeep/openknowledge-plugins` as the source. If the destination already exists, review its files first. Setting `replace: true` removes the old files.
+Imports reserve names starting with `openknowledge` or `open-knowledge`. For the official `openknowledge-write-skill`, use `inkeep/openknowledge-plugins` as the source. If the destination already exists, review its files first. Setting `replace: true` overwrites the old skill and moves any files it removes to the trash.
 
 ## OpenKnowledge's own skill
 

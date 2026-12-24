@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
@@ -68,14 +66,4 @@ test('production lint rejects the skill writer prefix and leaves its test siblin
   expect(run.fires).toMatchObject([
     { code: CODE, file: production, severity: 'error', line: 4, column: 10 },
   ]);
-});
-
-test('the diagnostic links to a nonempty section with the canonical rule and examples', () => {
-  const markdown = readFileSync(join(ROOT, 'lint-plugins/ok-rules/README.md'), 'utf8');
-  const prose = markdown.replace(/^```[^\n]*\n[\s\S]*?^```$/gm, '');
-  const section = prose.split(`\n### \`${RULE}\`\n`)[1]?.split('\n##')[0];
-  expect(section).toContain('../../AGENTS.md#stop-rules');
-  expect(section).toContain(`rules/${RULE}.ts`);
-  expect(section).toContain(`__fixtures__/${RULE}.fixture.tsx`);
-  expect(section).toContain(`tests/${RULE}.uncached.test.ts`);
 });

@@ -3,6 +3,7 @@ import { type Selection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page as browserPage, commands } from 'vitest/browser';
 import { documentThread } from '@/comments/cached-comments.test-helper';
 import { V1CommentAnchorLayer } from '@/comments/v1-anchor-decorations';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -143,6 +144,91 @@ test('a code block showing its live preview is copied as its source, without the
   expect(page.querySelector('iframe, button')).toBeNull();
   expect(page.innerHTML).not.toContain('preview-frame');
   expect(page.innerText.trim()).toBe(source.trim());
+});
+
+const FAR_BELOW = 'line\n\n'.repeat(300);
+
+function wordsOf(text: string): string[] {
+  return text
+    .replace(/[\\*]/g, '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && line !== 'line' && !/^<\/?Callout/.test(line));
+}
+
+describe('an image file in a copied sentence', () => {
+  async function expectKeptInPlace(editor: Editor, source: string, bold: number): Promise<void> {
+    editor.commands.selectAll();
+
+    const clipboard = take(editor);
+
+    expect(clipboard.getData('text/plain')).toBe(source);
+    const copied = pageOf(clipboard).querySelectorAll('p:has(.mdx-inline)');
+    expect(copied).toHaveLength(1);
+    expect(copied[0]?.querySelector('img, pre, br')).toBeNull();
+    expect(copied[0]?.querySelectorAll('strong')).toHaveLength(bold);
+    expect(wordsOf(copied[0]?.textContent ?? '')).toEqual(wordsOf(source).slice(-1));
+    const pasted = await pasteInto('replace me', clipboard, (target) =>
+      target.commands.selectAll(),
+    );
+    expect(wordsOf(pasted)).toEqual(wordsOf(source));
+  }
+
+  test.each([
+    ['in a paragraph', 'See the ![alt](./x.jpg) image.\n', 0],
+    ['between bold words', '**bold ![alt](./x.jpg) tail** end.\n', 1],
+    [
+      'in a callout',
+      '<Callout type="note">\n\nFirst words.\n\nSee the ![alt](./x.jpg) image.\n\n</Callout>\n',
+      0,
+    ],
+  ])(
+    'not yet loaded %s, keeps its place in another app and in another page',
+    async (_where, sentence, bold) => {
+      window.scrollTo(0, 0);
+      const source = `${FAR_BELOW}${sentence}`;
+      const editor = await mountClipboardEditor(source);
+      await expect
+        .element(browserPage.getByRole('status', { name: 'Loading image' }))
+        .toBeInTheDocument();
+
+      await expectKeptInPlace(editor, source, bold);
+    },
+  );
+
+  test('that did not load, keeps its place in another app and in another page', async () => {
+    onTestFinished(() => commands.stopServingPathBytes());
+    await commands.servePathBytes({
+      pathname: new URL('./x.jpg', document.baseURI).pathname,
+      contentType: 'image/jpeg',
+      body: 'Undecodable image',
+    });
+    const source = 'See the ![alt](./x.jpg) image.\n';
+    const editor = await mountClipboardEditor(source);
+    await expect
+      .element(browserPage.getByTestId('image-slot'))
+      .toHaveAttribute('data-image-error', 'true');
+
+    await expectKeptInPlace(editor, source, 0);
+  });
+});
+
+test('a callout is copied with its icon as a character, which stays out of a page it is pasted into', async () => {
+  const editor = await mountClipboardEditor(
+    FAR_BELOW +
+      ['warning', 'caution']
+        .map((type) => `<Callout type="${type}">\n\n${type}\n\n</Callout>`)
+        .join('\n\n'),
+  );
+  editor.commands.selectAll();
+
+  const clipboard = take(editor);
+
+  const page = pageOf(clipboard);
+  expect(wordsOf(page.innerText.replace(/\s+/g, '\n'))).toEqual(['⚠', 'warning', '⛔', 'caution']);
+  expect(page.querySelector('svg')).toBeNull();
+  const pasted = await pasteInto('replace me', clipboard, (target) => target.commands.selectAll());
+  expect(wordsOf(pasted)).toEqual(['warning', 'caution']);
 });
 
 const NOTE_BYTES = /hidden note|%%|<!--|&lt;!--|&#x3C;!--/;

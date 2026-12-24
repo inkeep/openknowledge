@@ -320,46 +320,6 @@ describe('findDescriptorRoot — outermost-wrapper selection', () => {
     const root = findDescriptorRoot(wrapDescriptor(detached));
     expect(root).toBeNull();
   });
-
-  test("(f) wrappers carrying `data-clipboard-inline-leaf` are skipped, including the same node view's outer .react-renderer (ImageInlineZoom opt-out)", () => {
-    const proseMirror = makeDescriptorEl({ classes: ['ProseMirror'] });
-    const para = makeDescriptorEl();
-    const outerReactRenderer = makeDescriptorEl({ classes: ['react-renderer', 'node-image'] });
-    const inlineLeafWrapper = makeDescriptorEl({
-      attrs: ['data-node-view-wrapper', 'data-clipboard-inline-leaf'],
-    });
-    const img = makeDescriptorEl();
-    const live = chainDescriptorEls(proseMirror, para, outerReactRenderer, inlineLeafWrapper, img);
-
-    expect(findDescriptorRoot(wrapDescriptor(live))).toBeNull();
-  });
-
-  test("(g) opt-out neutralizes only the same node view's stack — a genuine descriptor ABOVE it still matches", () => {
-    const proseMirror = makeDescriptorEl({ classes: ['ProseMirror'] });
-    const outerReactRenderer = makeDescriptorEl({ classes: ['react-renderer'] });
-    const outerWrapper = makeDescriptorEl({
-      attrs: ['data-node-view-wrapper', 'data-jsx-component'],
-    });
-    const innerReactRenderer = makeDescriptorEl({ classes: ['react-renderer', 'node-image'] });
-    const inlineLeafWrapper = makeDescriptorEl({
-      attrs: ['data-node-view-wrapper', 'data-clipboard-inline-leaf'],
-    });
-    const img = makeDescriptorEl();
-    const live = chainDescriptorEls(
-      proseMirror,
-      outerReactRenderer,
-      outerWrapper,
-      innerReactRenderer,
-      inlineLeafWrapper,
-      img,
-    );
-
-    const root = findDescriptorRoot(wrapDescriptor(live));
-    expect(root).not.toBeNull();
-    expect(root).toBe(wrapDescriptor(outerReactRenderer));
-    expect(root).not.toBe(wrapDescriptor(innerReactRenderer));
-    expect(root).not.toBe(wrapDescriptor(inlineLeafWrapper));
-  });
 });
 
 describe('sliceToDocJson — inline-first wrapping branch', () => {

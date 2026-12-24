@@ -19,6 +19,7 @@ import {
 import { PropPanel, settleFocusedProp } from '../components/PropPanel.tsx';
 import { useEditorTakesEdits } from '../document-access';
 import { getDescriptor } from '../registry/index.ts';
+import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
 import {
   attrsWithChangedProp,
   getElementJsxAttrs,
@@ -133,15 +134,13 @@ function RegisteredInlineView({
   const setProp = (target: JsxElementTarget, propName: string, value: unknown) => {
     const elementAttrs = getElementJsxAttrs(target.node.attrs);
     if (!elementAttrs) return;
-    const { selection } = editor.state;
-    const isSelected = selection instanceof NodeSelection && selection.from === target.pos;
-    const tr = editor.state.tr.setNodeMarkup(
-      target.pos,
-      null,
-      attrsWithChangedProp(elementAttrs, descriptor, propName, value),
+    editor.view.dispatch(
+      setNodeAttrsKeepingSelection(
+        editor.state.tr,
+        target.pos,
+        attrsWithChangedProp(elementAttrs, descriptor, propName, value),
+      ),
     );
-    if (isSelected) tr.setSelection(NodeSelection.create(tr.doc, target.pos));
-    editor.view.dispatch(tr);
     if (panelSubjectKey.current !== null) panelSubjectKey.current = liveSubjectKey();
   };
 

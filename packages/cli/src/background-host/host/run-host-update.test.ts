@@ -2,8 +2,13 @@ import { channel } from 'node:diagnostics_channel';
 import { addAbortListener } from 'node:events';
 import { chmodSync, readFileSync } from 'node:fs';
 import { connect, type Server, Socket } from 'node:net';
-import { cloudTokenSocketPath, HOST_EXIT_BUDGET_MS } from '@inkeep/openknowledge-core/server';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import {
+  cloudTokenSocketPath,
+  connectControlSocket,
+  HOST_EXIT_BUDGET_MS,
+  QUIT_REQUEST,
+} from '@inkeep/openknowledge-core/server';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { inProcessHost } from '../../brain-checks/brain-checks.test-helper.ts';
 import { createHostHome, freePort, type HostHome } from '../testing/host-process.test-helper.ts';
 import { type BackgroundHost, runBackgroundHost } from './run-host.ts';
@@ -187,6 +192,39 @@ test('a drain request is announced to menu subscribers as an update stop', async
     interval: 5,
   });
   client.close();
+}, 40_000);
+
+test('an app whose connection ends as a Quit arrives lets the Quit stop the host', async () => {
+  const connections = channel('net.server.socket');
+  let appConnection: Socket | undefined;
+  const endAppAsQuitArrives = (event: unknown) => {
+    const { socket } = event as { socket: Socket };
+    socket.prependListener('data', (chunk) => {
+      const frames = String(chunk);
+      if (frames.includes('"client":"app"')) appConnection = socket;
+      if (frames.includes(`"kind":"${QUIT_REQUEST}"`)) appConnection?.destroy();
+    });
+  };
+  connections.subscribe(endAppAsQuitArrives);
+  onTestFinished(() => {
+    connections.unsubscribe(endAppAsQuitArrives);
+  });
+  host = await runBackgroundHost({
+    kind: 'cli',
+    trigger: 'cli',
+    home: hostHome.home,
+    ...inProcessHost(hostHome.home),
+    channel: 'cloud',
+    port: await freePort(),
+    bundlePath: null,
+  });
+  if (typeof host === 'string') throw new Error(`the host did not start: ${host}`);
+  const { controlSocketPath } = host.paths;
+  const app = await connectControlSocket(controlSocketPath, { client: 'app', version: 'test' });
+  app.answer(() => ({ answer: 'stayed' }));
+  const icon = await connectControlSocket(controlSocketPath, { client: 'tray', version: 'test' });
+  expect(await icon.request(QUIT_REQUEST, { by: 'tray' })).toEqual({ outcome: 'quitting' });
+  expect(await host.stopped).toBe('quit');
 }, 40_000);
 
 test('a genuinely held token connection reaches the host-exit watchdog at its shared deadline', async () => {

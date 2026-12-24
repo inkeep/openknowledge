@@ -58,6 +58,7 @@ import { PanelError } from '@/components/ui/panel';
 import {
   agentHostUnavailable,
   retryAgentHost,
+  useAgentHostRetrying,
   useAgentHostUnavailable,
 } from '@/lib/acp/agent-host';
 import {
@@ -793,9 +794,24 @@ function ThreadHistoryAside({
   );
 }
 
-export function AgentHostRetry({ onLeave }: { onLeave: () => void }) {
+export function AgentHostRetry({
+  onLeave,
+  buttonRef,
+}: {
+  onLeave: () => void;
+  buttonRef?: RefObject<HTMLButtonElement | null>;
+}) {
   const { t } = useLingui();
-  return <RetryButton label={t`Retry`} onRetry={retryAgentHost} onLeave={onLeave} />;
+  const retrying = useAgentHostRetrying();
+  return (
+    <RetryButton
+      label={retrying ? t`Retrying` : t`Retry`}
+      disabled={retrying}
+      onRetry={retryAgentHost}
+      onLeave={onLeave}
+      buttonRef={buttonRef}
+    />
+  );
 }
 
 function ShowAllChats({ onLeave }: { onLeave: () => void }) {
@@ -811,23 +827,36 @@ function ShowAllChats({ onLeave }: { onLeave: () => void }) {
 
 function RetryButton({
   label,
+  disabled,
   onRetry,
   onLeave,
+  buttonRef,
 }: {
   label: string;
+  disabled?: boolean;
   onRetry: () => void;
   onLeave: () => void;
+  buttonRef?: RefObject<HTMLButtonElement | null>;
 }) {
-  const retryRef = useRef<HTMLButtonElement>(null);
+  const localRef = useRef<HTMLButtonElement>(null);
+  const retryRef = buttonRef ?? localRef;
   const leave = useEffectEvent(onLeave);
   useLayoutEffect(() => {
     const retry = retryRef.current;
     return () => {
       if (retry?.contains(document.activeElement)) leave();
     };
-  }, []);
+  }, [retryRef]);
   return (
-    <Button ref={retryRef} type="button" variant="outline" size="sm" onClick={onRetry}>
+    <Button
+      ref={retryRef}
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={disabled}
+      focusableWhenDisabled
+      onClick={onRetry}
+    >
       {label}
     </Button>
   );

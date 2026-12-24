@@ -299,7 +299,7 @@ describe('isLinkOnInboundFloor', () => {
   ])(
     'delivers a link named like a temporary file (%j), as the folder walk uploads it',
     (relPath) => {
-      expect(isLinkOnInboundFloor(relPath)).toBe(false);
+      expect(isLinkOnInboundFloor(relPath, '/work/notes')).toBe(false);
     },
   );
 
@@ -310,6 +310,11 @@ describe('isLinkOnInboundFloor', () => {
     'notes/.ssh/id_rsa~',
     '.claude/skills/review~',
   ])('keeps %j on the floor', (relPath) => {
-    expect(isLinkOnInboundFloor(relPath)).toBe(true);
+    expect(isLinkOnInboundFloor(relPath, '/work/notes')).toBe(true);
+  });
+
+  test("keeps a link at a tool's sign-in file on the floor only in that tool's folder", () => {
+    expect(isLinkOnInboundFloor('auth.json', '/work/.codex')).toBe(true);
+    expect(isLinkOnInboundFloor('config.toml', '/work/.codex')).toBe(false);
   });
 });

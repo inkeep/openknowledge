@@ -35,6 +35,7 @@ import type {
   CloudFolderBindResult,
   CloudFolderBranchProposal,
   CloudFolderBranchSelection,
+  CloudFolderUnsafeLocation,
   CloudOpenResult,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
@@ -166,6 +167,7 @@ export interface CloudConvertCoordinatorDeps {
   readonly host: () => ConvertHostClient;
   readonly retire: (lockDir: string) => Promise<RetireOutcome>;
   readonly boundFolders: () => readonly string[];
+  readonly unsafeLocation: (folder: string) => CloudFolderUnsafeLocation | null;
   readonly otherAppSyncing: (
     folder: string,
   ) => Pick<OtherInstallSync, 'channel' | 'folder' | 'projectUrl'> | undefined;
@@ -782,6 +784,8 @@ export function createCloudConvertCoordinator(
     } catch {
       return null;
     }
+    if (deps.unsafeLocation(resolved) !== null)
+      return { reason: 'folder-location-refused', items: [folder] };
     const bound = deps.boundFolders().some((candidate) => {
       try {
         return deps.realpath(candidate) === resolved;

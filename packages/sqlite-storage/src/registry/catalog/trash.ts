@@ -449,7 +449,7 @@ export function sqlJoinFolderTombstone(
     readonly assetIds: readonly string[];
     readonly folderIds: readonly string[];
   },
-): void {
+): number {
   const folder = conn.query<{ deleted_at: number | null; restorable_until: number | null }>(
     'SELECT deleted_at, restorable_until FROM folders WHERE folder_id = $1 AND brain_id = $2',
     [folderId, ctx.brainId],
@@ -467,6 +467,7 @@ export function sqlJoinFolderTombstone(
           WHERE ${idColumn} = $3 AND brain_id = $4 AND deleted_at IS NOT NULL`,
         [folder.deleted_at, folder.restorable_until, id, ctx.brainId],
       );
+  return folder.deleted_at;
 }
 
 const LIVE_SUBTREE = `WITH RECURSIVE subtree(folder_id) AS (

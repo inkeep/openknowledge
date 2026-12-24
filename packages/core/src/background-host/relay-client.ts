@@ -11,6 +11,7 @@ export {
 } from '../process-identity.ts';
 export {
   firstPartyHeaders,
+  folderHeaderValue,
   isHeaderRepresentable,
   normalizeAgentDisplayName,
   validateAgentConnectionId,

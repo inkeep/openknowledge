@@ -110,7 +110,7 @@ export function termTrigrams(term: string): TermTrigrams | undefined {
 }
 
 function mdSuffixSql(alias: string): string {
-  return `CASE WHEN ${docSuffixSql(alias)}='.md' THEN '.md' ELSE '' END`;
+  return `CASE WHEN ${docSuffixSql(alias)}='.md' THEN substr(${alias}.name,-3) ELSE '' END`;
 }
 
 function searchPathSql(alias: string): string {
@@ -148,7 +148,7 @@ const skillEntry = `substr(${skillTail},instr(${skillTail},'/')+1)`;
 
 const linkRewritePathSql = `path <> ${literal(SYSTEM_DOC_NAME)}
   AND ('/' || path) NOT LIKE ${literal(`%/${RETIRED_CONFIG_DIR}/%`)}
-  AND instr(path,'..')=0 AND instr(path,char(92))=0 AND substr(path,1,1)<>'/'
+  AND instr('/'||path||'/','/../')=0 AND instr(path,char(92))=0 AND substr(path,1,1)<>'/'
   AND instr(path,'//')=0 AND path<>''`;
 
 export const admittedPathSql = `${linkRewritePathSql}

@@ -1051,7 +1051,11 @@ export function createBrainDocumentsPublicApi(options: BrainDocumentsPublicApiOp
               const { documentPath, requested } = await foundDocument(
                 errors,
                 context,
-                await documentAtPath(errors, input.path, true),
+                await documentAtPath(
+                  errors,
+                  input.path,
+                  context.resourceAccess?.scope !== 'documents',
+                ),
               );
               return readContent(errors, context, documentPath, requested);
             },

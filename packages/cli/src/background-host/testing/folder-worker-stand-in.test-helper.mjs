@@ -1,4 +1,4 @@
-import { existsSync, watch, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, watch, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const saveDir = process.env.OK_TEST_FOLDER_EDIT_SAVE_DIR;
@@ -16,11 +16,14 @@ process.on('message', (message) => {
     send('ready');
     return;
   }
-  if (message?.type !== 'shutdown' || stopping.has(channel)) return;
+  if (message?.type !== 'shutdown') return;
+  appendFileSync(join(saveDir, 'stops-asked'), '.');
+  if (stopping.has(channel)) return;
   stopping.add(channel);
   const unsaved = existsSync(join(saveDir, 'unsaved'));
   const stop = () => {
     if (unsaved) send('shutdown-settled');
+    writeFileSync(join(saveDir, 'stopped'), '');
     send('stopped');
     process.send({ channel, type: 'folder-exit', code: 0 });
   };

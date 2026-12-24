@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
@@ -418,6 +419,16 @@ test('rebuilt records keep the folders already on disk as local, so none of them
   } finally {
     custody.close();
   }
+});
+
+test('a link folder sync never sends does not stop the records from being rebuilt', async () => {
+  olderBetaCustody();
+  mkdirSync(join(folder, 'docs'));
+  symlinkSync('docs', join(folder, 'node_modules'));
+
+  expect(await rebuildAgainst(cloudHolding(theFolder()))).toEqual({ kind: 'records-rebuilt' });
+
+  expect(readlinkSync(join(folder, 'node_modules'))).toBe('docs');
 });
 
 test.skipIf(process.platform === 'win32')(

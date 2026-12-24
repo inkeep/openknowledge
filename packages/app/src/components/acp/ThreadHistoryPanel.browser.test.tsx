@@ -288,13 +288,13 @@ describe('ThreadHistoryPanel without an agent service', () => {
         />
       </ThreadHistorySearchProvider>,
     );
-    const retry = page.getByRole('button', { name: 'Retry' });
-    await userEvent.click(retry);
-    await expect.element(retry).toHaveFocus();
+    await userEvent.click(page.getByRole('button', { name: 'Retry' }));
+    const retrying = page.getByRole('button', { name: 'Retrying' });
+    await expect.element(retrying).toHaveFocus();
 
     noteAgentHostAnswer({ threadUrl: 'ws://127.0.0.1:1/threads', apiBase: '', token: '' });
 
-    await expect.element(retry).not.toBeInTheDocument();
+    await expect.element(retrying).not.toBeInTheDocument();
     await expect
       .element(page.getByRole('searchbox', { name: 'Search chat history' }))
       .toHaveFocus();

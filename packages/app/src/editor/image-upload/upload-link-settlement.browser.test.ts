@@ -212,22 +212,39 @@ function between(first: Element | undefined, second: Element | undefined): Point
   return { x: above.left + 20, y: (above.bottom + below.top) / 2 };
 }
 
-function insideText(editor: Editor, text: string, offset: number): Point {
+function posAt(editor: Editor, at: Point): number {
+  const hit = editor.view.posAtCoords({ left: at.x, top: at.y });
+  if (hit === null) throw new Error('the point is outside the editor');
+  return hit.pos;
+}
+
+function letterIn(editor: Editor, text: string, offset: number): { at: Point; pos: number } {
   const walker = document.createTreeWalker(editor.view.dom, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const content = node.textContent ?? '';
-    const at = content.indexOf(text);
-    if (at === -1) continue;
+    const start = content.indexOf(text);
+    if (start === -1) continue;
     const range = document.createRange();
-    range.setStart(node, at + offset);
-    range.setEnd(node, at + offset + 1);
+    range.setStart(node, start + offset);
+    range.setEnd(node, start + offset + 1);
     const box = range.getBoundingClientRect();
-    return { x: box.left + 1, y: box.top + box.height / 2 };
+    return {
+      at: { x: box.left + 1, y: box.top + box.height / 2 },
+      pos: editor.view.posAtDOM(node, start + offset),
+    };
   }
   throw new Error(`no text ${text} in the page`);
 }
 
-function pointFor(editor: Editor, site: DropSite): Point {
+function insideText(editor: Editor, text: string, offset: number): Promise<Point> {
+  return vi.waitFor(() => {
+    const { at, pos } = letterIn(editor, text, offset);
+    expect(posAt(editor, at)).toBe(pos);
+    return at;
+  });
+}
+
+async function pointFor(editor: Editor, site: DropSite): Promise<Point> {
   const dom = editor.view.dom;
   if (site === 'between two rules') {
     const [first, second] = [...dom.querySelectorAll('hr')];
@@ -241,9 +258,7 @@ function pointFor(editor: Editor, site: DropSite): Point {
 }
 
 function depthAt(editor: Editor, at: Point): number {
-  const hit = editor.view.posAtCoords({ left: at.x, top: at.y });
-  if (hit === null) throw new Error('the drop point is outside the editor');
-  return editor.state.doc.resolve(hit.pos).depth;
+  return editor.state.doc.resolve(posAt(editor, at)).depth;
 }
 
 function dropFile(editor: Editor, at: Point, name = DROPPED): void {
@@ -261,7 +276,7 @@ function dropFile(editor: Editor, at: Point, name = DROPPED): void {
 }
 
 async function dropAt(editor: Editor, site: DropSite, name = DROPPED): Promise<void> {
-  const at = pointFor(editor, site);
+  const at = await pointFor(editor, site);
   expect(depthAt(editor, at)).toBe(site === 'inside a paragraph' ? 1 : 0);
   const linksBefore = linksIn(editor).length;
   dropFile(editor, at, name);
@@ -419,14 +434,18 @@ function partRefusedOnRelease(cloud: Cloud): HeldPart {
   return { sent: sent.promise, refuse: () => answer.resolve() };
 }
 
-function dragSelectionToSouthernCoast(editor: Editor, from: number, to: number): void {
+async function dragSelectionToSouthernCoast(
+  editor: Editor,
+  from: number,
+  to: number,
+): Promise<void> {
   editor.commands.setTextSelection({ from, to });
   const transfer = new DataTransfer();
   for (const [type, text, offset] of [
     ['dragstart', DROPPED, 3],
     ['drop', 'Southern coast', 4],
   ] as const) {
-    const at = insideText(editor, text, offset);
+    const at = await insideText(editor, text, offset);
     editor.view.dom.dispatchEvent(
       new DragEvent(type, {
         bubbles: true,
@@ -542,7 +561,7 @@ describe('a dropped file linked in the page while it uploads to the Cloud', () =
     await dropAt(editor, 'inside a paragraph');
     await part.sent;
     const dropped = droppedLink(editor);
-    dragSelectionToSouthernCoast(editor, dropped.from, dropped.from + DROPPED.length);
+    await dragSelectionToSouthernCoast(editor, dropped.from, dropped.from + DROPPED.length);
     expect(pageOf(editor).markdown).toContain(`Sout[${DROPPED}](${DROPPED})hern coast`);
     expect(pageOf(editor).markdown).toContain('Northern coast');
     part.refuse();
@@ -561,13 +580,13 @@ describe('a dropped file linked in the page while it uploads to the Cloud', () =
     await dropAt(editor, 'inside a paragraph');
     await part.sent;
     const dropped = droppedLink(editor);
-    dragSelectionToSouthernCoast(editor, dropped.from, dropped.from + DROPPED.length + 2);
-    expect(pageOf(editor).markdown).toContain(`Sout[${DROPPED}](${DROPPED})Nohern coast`);
+    await dragSelectionToSouthernCoast(editor, dropped.from, dropped.from + DROPPED.length + 2);
+    expect(pageOf(editor).markdown).toContain(`Sout[${DROPPED}](${DROPPED})hehern coast`);
     part.refuse();
     await untilFailureShown();
 
     expect(pageOf(editor)).toEqual(
-      pageFrom(`${PREVIOUS}<p>rthern coast</p><p>SoutNohern coast</p>`),
+      pageFrom(`${PREVIOUS}<p>Nortrn coast</p><p>Southehern coast</p>`),
     );
     editor.destroy();
   });
@@ -584,7 +603,7 @@ describe('a dropped file linked in the page while it uploads to the Cloud', () =
     await part.sent;
     const [earlier, dropped] = linksIn(editor);
     if (earlier === undefined || dropped === undefined) throw new Error('expected two links');
-    dragSelectionToSouthernCoast(editor, earlier.from, dropped.from + DROPPED.length);
+    await dragSelectionToSouthernCoast(editor, earlier.from, dropped.from + DROPPED.length);
     expect(pageOf(editor).markdown).toContain(
       `Sout[${DROPPED}](${DROPPED}) Nort[${DROPPED}](${DROPPED})hern coast`,
     );
@@ -621,7 +640,7 @@ describe('a dropped file linked in the page while it uploads to the Cloud', () =
     const part = partRefusedOnRelease(cloud);
     const editor = mount(`${PREVIOUS}${PARAGRAPHS}`);
     const before = pageOf(editor);
-    const at = insideText(editor, 'Previous', 4);
+    const at = await insideText(editor, 'Previous', 4);
     expect(depthAt(editor, at)).toBe(1);
 
     dropFile(editor, at);
@@ -855,7 +874,7 @@ describe('a dropped file a Desktop cloud window hands to the folder daemon', () 
     host = installDesktopCloudHost({ bound: true });
     host.answer({ ok: true, path: `docs/${DROPPED}`, deduped: false });
     const editor = mount(RULES);
-    const at = pointFor(editor, 'between two rules');
+    const at = await pointFor(editor, 'between two rules');
     expect(depthAt(editor, at)).toBe(0);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
@@ -958,7 +977,7 @@ describe('a dropped file linked in a shared page while a collaborator edits it',
     await dropAt(editor, 'inside a paragraph');
     await part.sent;
     const dropped = droppedLink(editor);
-    dragSelectionToSouthernCoast(editor, dropped.from, dropped.from + DROPPED.length);
+    await dragSelectionToSouthernCoast(editor, dropped.from, dropped.from + DROPPED.length);
     expect(pageOf(editor).markdown).toContain(`Sout[${DROPPED}](${DROPPED})hern coast`);
     collaboratorAppends(COLLABORATOR_EDIT);
     expect(editor.state.doc.textContent).toContain(`hern coast${COLLABORATOR_EDIT}`);
@@ -998,7 +1017,7 @@ describe('a dropped file linked in a shared page while a collaborator edits it',
     const part = partRefusedOnRelease(cloud);
     const { editor, collaboratorAddsParagraphAfterCard } = mountShared(RULES);
 
-    dropFile(editor, pointFor(editor, 'between two rules'), 'photo.png');
+    dropFile(editor, await pointFor(editor, 'between two rules'), 'photo.png');
     await vi.waitFor(() =>
       expect(editor.getJSON().content).toContainEqual(
         expect.objectContaining({ type: 'jsxComponent' }),

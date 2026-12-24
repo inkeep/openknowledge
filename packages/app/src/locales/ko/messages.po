@@ -7464,6 +7464,9 @@ msgstr "폴더 먼저"
 msgid "Folders first, nested files"
 msgstr "폴더 먼저, 중첩 파일"
 
+msgid "Folders in this location can't sync with a cloud brain"
+msgstr "이 위치의 폴더는 클라우드 브레인과 동기화할 수 없습니다"
+
 msgid "Follow {userName}"
 msgstr "{userName}님 따라가기"
 
@@ -8028,6 +8031,9 @@ msgstr "곧 모두 복구되지 않으면 {supportEmail}에 문의하세요."
 
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "macOS 26 이상에서 아이콘이 숨겨져 있으면 시스템 설정 > 메뉴 막대를 확인하세요"
+
+msgid "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgstr "자격 증명이 들어 있다면 여기에 그대로 두고 클라우드에 있는 사본을 삭제하세요. 자격 증명이 없고 정확한 이름이 필요한 도구도 없다면 이름을 바꿔 동기화하세요."
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "이 기기의 폴더에 대한 브레인이었다면 해당 폴더를 다시 열고 표시되는 단계를 따르세요."
@@ -10679,9 +10685,6 @@ msgstr "이 변경 사항을 어떻게 처리할지 결정하기 전까지는 �
 msgid "Nothing syncs until these changes are reviewed."
 msgstr "이 변경 사항을 검토하기 전까지는 아무것도 동기화되지 않습니다."
 
-msgid "Nothing to do if it holds credentials. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "자격 증명이 들어 있다면 아무것도 하지 않아도 됩니다. 자격 증명이 없고 정확한 이름이 필요한 도구도 없다면 이름을 바꿔 동기화하세요."
-
 msgid "Nothing uploads until you confirm. The folder stays where it is and keeps syncing with the brain, so edits in either place change these files."
 msgstr "확인하기 전에는 아무것도 업로드되지 않습니다. 폴더는 그대로 있고 브레인과 계속 동기화되므로 어느 쪽에서 편집해도 이 파일이 변경됩니다."
 
@@ -12184,6 +12187,9 @@ msgstr "게시하는 중."
 
 msgid "purpose"
 msgstr "용도"
+
+msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
+msgstr "문서를 다른 위치의 폴더에 넣고 OpenKnowledge에서 그 폴더를 연 다음, 그 브레인을 클라우드로 옮기세요."
 
 #. js-lingui-explicit-id
 msgid "guidance.skill.user"

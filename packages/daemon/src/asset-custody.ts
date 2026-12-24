@@ -11,7 +11,9 @@ import {
   type AssetSettlement,
   type AssetUploadRow,
   type CloudEtag,
+  cloudEquivalent,
   cloudSpelledAs,
+  cloudSpelling,
   DEFAULT_CHURN_ATTEMPTS,
   type DivergenceCause,
   type Fingerprint,
@@ -679,6 +681,44 @@ export class AssetCustody {
       `UPDATE asset_link SET fix_to = ?, fix_trigger = ?
        WHERE ${RESOLVED_LINKS} AND rel_path_fold = ? AND doc_name = ?`,
     ).run(fix?.to ?? null, fix?.trigger ?? null, workspaceId, fold, documentPath);
+  }
+
+  recoverRenameRepairs(
+    workspaceId: string,
+    assetId: AssetId,
+    from: string,
+    to: RelPath,
+    refusedPages: readonly Pick<LinkInput, 'documentPath' | 'pageId' | 'createdMs'>[] = [],
+  ): boolean {
+    return this.#transaction(() => {
+      const prior = this.byAssetId(workspaceId, assetId);
+      if (prior === null || !cloudEquivalent(cloudSpelling(prior), from)) return false;
+      for (const page of refusedPages)
+        this.recordLink(workspaceId, {
+          ...page,
+          relPath: prior.relPath,
+          sha256: prior.sha256,
+          ...(prior.hints === null ? {} : { localHints: prior.hints }),
+        });
+      const links = this.linksOf(workspaceId, prior.relPathFold).filter(
+        (link) =>
+          !link.removing &&
+          link.localFold === prior.relPathFold &&
+          link.sha256 === prior.sha256 &&
+          cloudEquivalent(link.fix?.to ?? link.relPath, from),
+      );
+      if (links.length === 0) return false;
+      for (const link of links)
+        this.planLinkFix(
+          workspaceId,
+          link.relPathFold,
+          link.documentPath,
+          cloudEquivalent(link.relPath, to) ? null : { to, trigger: 'naming' },
+        );
+      this.relocateLinks(workspaceId, links, to);
+      this.move(workspaceId, assetId, to);
+      return true;
+    });
   }
 
   markNotLinked(

@@ -72,19 +72,15 @@ export async function exerciseTrashDeleteStopsAtFirstFailure(failure: 'response'
   const refused = 'b-refused.md';
   const remaining = 'c-remaining.md';
   const documents = [trashed, refused, remaining];
-  const listing = [...documents];
   const deletes: SentFileDelete[] = [];
   const idOf = (path: string) => documentItem(path).id;
   await openPaneWindow({
-    documents: listing,
+    documents,
     answerRequest: (url, init) => {
       const sent = sentFileDelete(url, init);
       if (sent !== undefined) {
         deletes.push(sent);
-        if (sent.id === idOf(trashed)) {
-          listing.splice(listing.indexOf(trashed), 1);
-          return fileDeletedAnswer(documentItem(trashed), 'doc:a:1');
-        }
+        if (sent.id === idOf(trashed)) return undefined;
         if (sent.id !== idOf(refused)) throw new Error(`Unexpected delete of ${sent.id}`);
         if (failure === 'disconnect') throw new TypeError('Failed to fetch');
         const envelope = publicApiErrorEnvelope('SERVICE_UNAVAILABLE', TRASH_REFUSAL, undefined, {

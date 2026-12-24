@@ -629,6 +629,8 @@ describe('lane routing symmetry between the watcher and the walk', () => {
     symlinkSync('../.agents/skills', join(folder, '.claude/skills'));
     mkdirSync(join(folder, '.cursor/skills'), { recursive: true });
     symlinkSync('../../.agents/skills/pdf', join(folder, '.cursor/skills/pdf'));
+    for (const toolRoot of ['.agents/skills', '.cursor/skills'])
+      symlinkSync('../../.agents/skills/pdf', join(folder, toolRoot, '.netrc'));
     mkdirSync(join(folder, '.cursor/rules'));
     symlinkSync('../../.agents/skills/pdf', join(folder, '.cursor/rules/pdf'));
     mkdirSync(join(folder, '.codex'));
@@ -644,7 +646,10 @@ describe('lane routing symmetry between the watcher and the walk', () => {
       '.cursor/skills/pdf',
     ]);
     expect(walk.document).toEqual(['.agents/skills/pdf/SKILL.md']);
-    expect(walk.skipped).toEqual([]);
+    expect(walk.skipped).toEqual([
+      { relPath: '.agents/skills/.netrc', reason: 'secret-floor' },
+      { relPath: '.cursor/skills/.netrc', reason: 'secret-floor' },
+    ]);
   });
 
   test('a walk from a linked directory lists nothing, whether the link points inside the folder or out of it', async () => {

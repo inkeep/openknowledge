@@ -5,9 +5,12 @@ import { setImmediate } from 'node:timers/promises';
 import { SERVED_SKILL_ROOTS } from '@inkeep/openknowledge-core';
 import type { CloudFolderNotSyncedReason } from '@inkeep/openknowledge-core/desktop-bridge';
 import { isGitOrSecretInboundPath } from '@inkeep/openknowledge-core/route-admit';
-import { pathHasSecretBearingDirSegment } from '@inkeep/openknowledge-core/secret-paths';
+import {
+  isSecretInFolder,
+  pathHasSecretBearingDirSegment,
+} from '@inkeep/openknowledge-core/secret-paths';
 import type { FolderEntryKind } from '@inkeep/openknowledge-server';
-import type { RelPath } from './asset-model.ts';
+import { isLinkOnInboundFloor, type RelPath } from './asset-model.ts';
 import { classifyDiskEntry } from './disk-links.ts';
 import { resolveWithinFolder, toPosix } from './folder-escape.ts';
 import type { FolderScope } from './folder-scope.ts';
@@ -78,12 +81,14 @@ export async function toolRootLinks(
 }
 
 export function syncedDiskLink(
+  root: string,
   scope: FolderScope,
   relPath: string,
 ): 'synced' | 'ignored' | 'secret-floor' {
   if (scope.isIgnoredByRules(relPath, 'file')) return 'ignored';
-  if (isGitOrSecretInboundPath(relPath, null)) return 'secret-floor';
-  return 'synced';
+  if (isGitOrSecretInboundPath(relPath, null) || isSecretInFolder(root, relPath))
+    return 'secret-floor';
+  return isLinkOnInboundFloor(relPath, root) ? 'ignored' : 'synced';
 }
 
 export async function walkFolder(
@@ -105,6 +110,11 @@ export async function walkFolder(
   const skip = (relPath: string, reason: LocalSkipReason, kind: FolderEntryKind): void => {
     if (!scope.isIgnoredByRules(relPath, kind))
       skipped.push({ relPath: relPath as RelPath, reason });
+  };
+  const noteLink = (relPath: string): void => {
+    const verdict = syncedDiskLink(root, scope, relPath);
+    if (verdict === 'synced') links.push(relPath as RelPath);
+    else if (verdict !== 'ignored') skip(relPath, verdict, 'file');
   };
 
   const visit = async (dir: string): Promise<void> => {
@@ -142,9 +152,7 @@ export async function walkFolder(
             skip(ownRelPath, 'symlink', 'file');
             continue;
           }
-          const verdict = syncedDiskLink(scope, ownRelPath);
-          if (verdict === 'synced') links.push(ownRelPath as RelPath);
-          else if (verdict !== 'ignored') skip(ownRelPath, verdict, 'file');
+          noteLink(ownRelPath);
           continue;
         }
         if (!entry.isFile()) {
@@ -193,11 +201,11 @@ export async function walkFolder(
   }
   await visit(from);
   if (from === root) {
-    const listed = new Set<string>(links);
+    const listed = new Set<string>([...links, ...skipped.map(({ relPath }) => relPath)]);
     for (const relPath of await toolRootLinks(root, listDir))
-      if (!listed.has(relPath) && !scope.isIgnoredByRules(relPath, 'file')) {
+      if (!listed.has(relPath)) {
         listed.add(relPath);
-        links.push(relPath as RelPath);
+        noteLink(relPath);
       }
   }
   document.sort();

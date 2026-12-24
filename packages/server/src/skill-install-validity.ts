@@ -1,6 +1,9 @@
 import {
   containsXmlTag,
+  detectFmRegion,
+  fmRegionSizeError,
   hasReservedSkillNamePrefix,
+  MAX_FM_REGION_BYTES,
   parseFrontmatterRecord,
   RENAMED_PACK_SKILLS,
   RESERVED_SKILL_NAME_PREFIXES,
@@ -39,7 +42,11 @@ export function validateSkillMdForInstall(raw: string, name: string): SkillConte
     );
   }
   const fm = parseFrontmatterRecord(raw);
-  if (fm === null) {
+  if (fmRegionSizeError(detectFmRegion(raw).fenced) !== null) {
+    errors.push(
+      `SKILL.md frontmatter is over ${MAX_FM_REGION_BYTES / 1024} KiB. Shorten it before installing.`,
+    );
+  } else if (fm === null) {
     errors.push('SKILL.md has no valid `---` frontmatter block (name + description required).');
   } else {
     const fmName = fm.name;

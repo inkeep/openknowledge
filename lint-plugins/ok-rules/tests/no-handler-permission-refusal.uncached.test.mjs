@@ -21,7 +21,7 @@ describe(`${RULE} oxlint rule`, () => {
     const fires = lintOkRulesFixture(FIXTURE).filter((fire) => fire.code === CODE);
     const lines = readFileSync(join(ROOT, FIXTURE), 'utf8').split('\n');
     const positiveLines = lines.flatMap((line, index) => (/\/\/ p /.test(line) ? [index + 1] : []));
-    expect(positiveLines).toHaveLength(14);
+    expect(positiveLines).toHaveLength(12);
     expect(fires.map((fire) => Number(fire.position.split(':')[0]))).toEqual(positiveLines);
     for (const fire of fires) {
       const [line, column] = fire.position.split(':').map(Number);
@@ -75,12 +75,5 @@ describe(`${RULE} oxlint rule`, () => {
         return /\bimplement\(/.test(source) && /\.handler\(/.test(source);
       });
     expect(handlerModules.filter((path) => !isInScope(RULE, path))).toEqual([]);
-  });
-
-  test('the README documents the rule at the anchor its message links to', () => {
-    const prose = readFileSync(join(ROOT, README), 'utf8');
-    expect(prose).toContain(`### \`${RULE}\``);
-    expect(prose).toContain(`rules/${RULE}.mjs`);
-    expect(prose).toContain(`tests/${RULE}.uncached.test.mjs`);
   });
 });

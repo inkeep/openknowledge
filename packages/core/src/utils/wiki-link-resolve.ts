@@ -245,14 +245,19 @@ function normalizeAssetTarget(target: string): string {
   return path.startsWith('/') ? path.slice(1) : path;
 }
 
-function foldWikiAssetPaths(paths: Iterable<string>): Map<string, string> {
-  const folded = new Map<string, string>();
-  for (const path of paths) {
-    const key = wikiAssetPathKey(path);
-    const current = folded.get(key);
-    if (current === undefined || compareSpellings(path, current) < 0) folded.set(key, path);
+function lowestPathByKey(
+  partitions: ReadonlyArray<Iterable<string>>,
+  keyOf: (path: string) => string,
+): Map<string, string> {
+  const lowest = new Map<string, string>();
+  for (const paths of partitions) {
+    for (const path of paths) {
+      const key = keyOf(path);
+      const current = lowest.get(key);
+      if (current === undefined || compareSpellings(path, current) < 0) lowest.set(key, path);
+    }
   }
-  return folded;
+  return lowest;
 }
 
 export function createWikiAssetResolver(
@@ -263,7 +268,7 @@ export function createWikiAssetResolver(
   return (spelling) => {
     const resolved = files.resolve(spelling);
     if (resolved !== undefined) return resolved;
-    folded ??= foldWikiAssetPaths(files);
+    folded ??= lowestPathByKey([files], wikiAssetPathKey);
     return folded.get(wikiAssetPathKey(spelling));
   };
 }
@@ -284,35 +289,33 @@ export function createWikiEmbedResolver(
   };
 }
 
+export function createWikiLinkAssetResolver(
+  ...partitions: ReadonlyArray<ReadonlySet<string>>
+): (target: string) => string | null {
+  const resolvers: ReturnType<typeof createWikiAssetResolver>[] = [];
+  let byBasename: Map<string, string> | undefined;
+  return (target) => {
+    const normalized = normalizeAssetTarget(target);
+    if (!normalized) return null;
+    for (const [index, partition] of partitions.entries()) {
+      resolvers[index] ??= createWikiAssetResolver(partition);
+      const resolved = resolvers[index](normalized);
+      if (resolved !== undefined) return resolved;
+    }
+    if (normalized.includes('/')) return null;
+    byBasename ??= lowestPathByKey(partitions, (path) => leafKey('file', leafOf(path)));
+    return byBasename.get(leafKey('file', normalized)) ?? null;
+  };
+}
+
 export function resolveWikiLinkAssetTarget(
   target: string,
   assetPaths: ReadonlySet<string>,
   filePaths?: ReadonlySet<string>,
 ): string | null {
-  const normalized = normalizeAssetTarget(target);
-  if (!normalized) return null;
-
-  const partitions: ReadonlyArray<ReadonlySet<string>> = filePaths
-    ? [assetPaths, filePaths]
-    : [assetPaths];
-
-  for (const partition of partitions) {
-    const resolved = createWikiAssetResolver(partition)(normalized);
-    if (resolved !== undefined) return resolved;
-  }
-
-  if (normalized.includes('/')) return null;
-  const targetLeaf = leafKey('file', normalized);
-  const matches: string[] = [];
-  for (const partition of partitions) {
-    for (const path of partition) {
-      const slash = path.lastIndexOf('/');
-      const basename = slash === -1 ? path : path.slice(slash + 1);
-      if (leafKey('file', basename) === targetLeaf) matches.push(path);
-    }
-  }
-  if (matches.length === 0) return null;
-  return matches.sort(compareSpellings)[0] ?? null;
+  return createWikiLinkAssetResolver(...(filePaths ? [assetPaths, filePaths] : [assetPaths]))(
+    target,
+  );
 }
 
 export function buildWikiLinkAssetTargetKeys(

@@ -1,6 +1,7 @@
 import { sharedExtensions } from '@inkeep/openknowledge-core';
 import { getSchema } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
+import { TableMap } from '@tiptap/pm/tables';
 import { describe, expect, test } from 'vitest';
 
 import { computeDragTarget, tableWithMovedColumn, tableWithMovedRow } from './useTableDragReorder';
@@ -237,4 +238,30 @@ describe('computeDragTarget — pointer → insertion index mapping', () => {
     const anchor = { closest: () => null } as unknown as HTMLTableCellElement;
     expect(computeDragTarget(anchor, 'row', 0, 0)).toBeNull();
   });
+});
+
+test('a moved column stays under its heading in a row that is missing cells', () => {
+  const table = makeTable([['Task', 'Owner', 'Status'], ['Prep', 'Ada'], ['Draft']]);
+  expect(tableTexts(tableWithMovedColumn(table, 0, 3))).toEqual([
+    ['Owner', 'Status', 'Task'],
+    ['Ada', '', 'Prep'],
+    ['', '', 'Draft'],
+  ]);
+  expect(tableTexts(tableWithMovedColumn(table, 2, 0))).toEqual([
+    ['Status', 'Task', 'Owner'],
+    ['', 'Prep', 'Ada'],
+    ['', 'Draft', ''],
+  ]);
+});
+
+test('moving a column adds none to a table whose full row has a merged cell', () => {
+  const merged = schema.nodes.tableCell.createChecked(
+    { colspan: 2 },
+    schema.nodes.paragraph.create(null, schema.text('Both')),
+  );
+  const table = schema.nodes.table.createChecked(null, [
+    row([cell('Task', true), cell('Owner', true), cell('Status', true)]),
+    row([merged, cell('Done')]),
+  ]);
+  expect(TableMap.get(tableWithMovedColumn(table, 1, 3)).width).toBe(3);
 });

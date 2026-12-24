@@ -82,11 +82,7 @@ export function ImageReferenceView({ node, editor, extension }: NodeViewProps) {
     href === undefined ? undefined : normalizeDocRelativeAssetUrl(href, sourceDocumentPath);
 
   return (
-    <NodeViewWrapper
-      as="span"
-      data-image-reference-view
-      data-clipboard-inline-leaf="imageReference"
-    >
+    <NodeViewWrapper as="span" data-image-reference-view>
       <ImageReferenceLeaf
         src={src}
         alt={alt}

@@ -13,6 +13,7 @@ import {
   uuidFromResourceId,
 } from '@inkeep/openknowledge-core/resource-ids';
 import { isGitOrSecretInboundPath } from '@inkeep/openknowledge-core/route-admit';
+import { isSecretInFolder } from '@inkeep/openknowledge-core/secret-paths';
 import type { UploadChannel } from '@inkeep/openknowledge-core/uploads';
 import {
   formatUploadEtag,
@@ -218,8 +219,16 @@ export interface AssetRecord {
   readonly assetClass?: string;
 }
 
-export function isOnInboundFloorPath(relPath: string, storedClass: string | null): boolean {
-  return isGitOrSecretInboundPath(relPath, storedClass) || isNeverSyncedInboundPath(relPath);
+export function isOnInboundFloorPath(
+  relPath: string,
+  storedClass: string | null,
+  folder: string,
+): boolean {
+  return (
+    isGitOrSecretInboundPath(relPath, storedClass) ||
+    isNeverSyncedInboundPath(relPath) ||
+    isSecretInFolder(folder, relPath)
+  );
 }
 
 function isServedSkillLinkSlot(relPath: string): boolean {
@@ -231,15 +240,16 @@ function isServedSkillLinkSlot(relPath: string): boolean {
   });
 }
 
-export function isLinkOnInboundFloor(relPath: string): boolean {
+export function isLinkOnInboundFloor(relPath: string, folder: string): boolean {
   return (
     isGitOrSecretInboundPath(relPath, null) ||
+    isSecretInFolder(folder, relPath) ||
     (isNeverSyncedInboundFolder(relPath) && !isServedSkillLinkSlot(relPath))
   );
 }
 
-export function isOnInboundFloor(record: AssetRecord): boolean {
-  return isOnInboundFloorPath(record.path, record.assetClass ?? null);
+export function isOnInboundFloor(record: AssetRecord, folder: string): boolean {
+  return isOnInboundFloorPath(record.path, record.assetClass ?? null, folder);
 }
 
 const refusedInboundVerdicts: Record<HostNameRules, WeakMap<AssetRecord, boolean>> = {
@@ -247,11 +257,15 @@ const refusedInboundVerdicts: Record<HostNameRules, WeakMap<AssetRecord, boolean
   posix: new WeakMap(),
 };
 
-export function isRefusedInbound(record: AssetRecord, hostNames: HostNameRules): boolean {
+export function isRefusedInbound(
+  record: AssetRecord,
+  hostNames: HostNameRules,
+  folder: string,
+): boolean {
   const verdicts = refusedInboundVerdicts[hostNames];
   const known = verdicts.get(record);
   if (known !== undefined) return known;
-  const refused = isOnInboundFloor(record) || refusesHostName(record.path, hostNames);
+  const refused = isOnInboundFloor(record, folder) || refusesHostName(record.path, hostNames);
   verdicts.set(record, refused);
   return refused;
 }

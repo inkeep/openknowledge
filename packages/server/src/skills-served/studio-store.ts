@@ -140,7 +140,6 @@ export function studioSkillStores(
             ...(onBehalfOf === undefined ? {} : { onBehalfOf }),
             ...written,
           },
-          deletes: 'none',
           ...preconditions,
         }),
       documents: studioSkillDocuments(

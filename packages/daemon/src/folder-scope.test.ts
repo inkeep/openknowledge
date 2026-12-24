@@ -708,6 +708,50 @@ describe('folder scope', () => {
     expect(scope.isSkillFolderFile('.agents/skills/example/scripts/run.sh')).toBe(true);
   });
 
+  test.each([
+    { name: '.codex', withheld: ['auth.json'], synced: ['config.toml', 'skills/x/auth.json'] },
+    { name: '.Codex', withheld: ['auth.json'], synced: ['config.toml'] },
+    { name: '.m2', withheld: ['settings.xml', 'settings-security.xml'], synced: ['notes.md'] },
+    { name: '.gradle', withheld: ['gradle.properties'], synced: ['notes.md'] },
+    { name: '.mozilla', withheld: ['firefox/a.default/logins.json'], synced: [] },
+    { name: '.mozilla/firefox', withheld: ['a.default/cookies.sqlite'], synced: [] },
+    { name: '.config/gh', withheld: ['hosts.yml'], synced: ['config.yml'] },
+    { name: '.codex/skills', withheld: [], synced: ['auth.json', 'x/SKILL.md'] },
+    { name: 'skills', withheld: [], synced: ['auth.json', 'x/settings.xml', 'deck.key'] },
+    { name: 'codex', withheld: [], synced: ['auth.json', 'settings.xml', 'gradle.properties'] },
+  ])(
+    'a synced folder named $name keeps its sign-in files on this computer and syncs the rest',
+    ({ name, withheld, synced }) => {
+      const toolFolder = join(folder, name);
+      for (const relPath of [...withheld, ...synced]) {
+        mkdirSync(dirname(join(toolFolder, relPath)), { recursive: true });
+        writeFileSync(join(toolFolder, relPath), Uint8Array.of(0x50, 0x4b, 0x03, 0x04));
+      }
+      const scope = createFolderScope(toolFolder);
+      const admitted = (relPath: string) =>
+        (['document', 'asset'] as const).filter((lane) =>
+          scope.admits({ lane, relPath: relPath as RelPath }),
+        );
+
+      for (const relPath of withheld) expect(`${relPath} ${admitted(relPath)}`).toBe(`${relPath} `);
+      for (const relPath of synced) expect(`${relPath} ${admitted(relPath)}`).toContain('asset');
+    },
+  );
+
+  test.each([
+    { name: '.password-store', kind: 'excluded' },
+    { name: '.mozilla/firefox', kind: 'excluded' },
+    { name: '.codex', kind: 'admitted' },
+    { name: 'password-store', kind: 'admitted' },
+  ])('a folder made inside a synced $name is $kind', ({ name, kind }) => {
+    const synced = join(folder, name);
+    mkdirSync(join(synced, 'clients/acme'), { recursive: true });
+    const scope = createFolderScope(synced);
+
+    expect(scope.dirAdmission('clients').kind).toBe(kind);
+    expect(scope.dirAdmission('clients/acme').kind).toBe(kind);
+  });
+
   test("OpenKnowledge's own bundled skill syncs exactly like a user's skill", () => {
     for (const name of ['open-knowledge', 'example']) {
       mkdirSync(join(folder, `.agents/skills/${name}/references`), { recursive: true });

@@ -32,7 +32,7 @@ beforeEach(async () => {
   await page.viewport(1280, 800);
 });
 
-const BRAIN_ID = '5f3b2a1c-0d9e-4c8b-a7f6-1e2d3c4b5a69';
+const BRAIN_ID = DeviceBrainIdSchema.parse('5f3b2a1c-0d9e-4c8b-a7f6-1e2d3c4b5a69');
 
 beforeEach(() => {
   startPageSessionAfresh();
@@ -159,7 +159,7 @@ test('the signed-out Home sidebar places Settings above Brains', async () => {
   await opened.shownAt('/this-device/');
   const sidebar = within(await screen.findByRole('navigation', { name: 'Workspace' }));
   const brains = await sidebar.findByText('Brains', { exact: true });
-  const settings = await sidebar.findByRole('link', { name: 'Settings', exact: true });
+  const settings = await sidebar.findByRole('link', { name: 'Settings' });
 
   expect(brains).toBeVisible();
   expect(settings).toBeVisible();
@@ -285,7 +285,7 @@ test.each(['pointer', 'keyboard'])(
     await opened.shownAt(address);
     await expect.poll(() => getBrainScope().brainPath).toBe(address.slice(0, -1));
     const sidebar = within(await screen.findByRole('navigation', { name: 'Workspace' }));
-    const settings = await sidebar.findByRole('link', { name: 'Settings', exact: true });
+    const settings = await sidebar.findByRole('link', { name: 'Settings' });
     onTestFinished(
       registerBrainSessionRecovery({
         save: vi.fn().mockRejectedValueOnce(new Error('device full')),
@@ -307,9 +307,7 @@ test.each(['pointer', 'keyboard'])(
 
 const MISSING_FOLDER = '/private/tmp/atlas-gone';
 
-const previewMissing = ({
-  brainId,
-}: import('@inkeep/openknowledge-core/shell-bridge').CheckBrainDeletionRequest) =>
+const previewMissing = ({ brainId }: { readonly brainId: typeof BRAIN_ID }) =>
   ({
     kind: 'eligible',
     brainId,

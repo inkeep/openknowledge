@@ -706,6 +706,8 @@ async function openDuringInitialSelection(
         collabUrl: null,
         createdAt: '2026-09-01T09:00:00.000Z',
         updatedAt: '2026-10-02T10:30:00.000Z',
+        lastOpenedAt: null,
+        owners: [],
         ...brainCapabilities({
           kind: 'role',
           standing: 'member',
@@ -837,6 +839,7 @@ test('Back during the save for a Cloud link keeps the page the reader returned t
     start.noteLookup();
     await start.lookup;
     return {
+      kind: 'cloud' as const,
       id: otherBrainId,
       workspaceId: 'wsp_acme',
       workspaceAlias: 'acme',
@@ -851,6 +854,8 @@ test('Back during the save for a Cloud link keeps the page the reader returned t
       collabUrl: null,
       createdAt: '2026-09-01T09:00:00.000Z',
       updatedAt: '2026-10-02T10:30:00.000Z',
+      lastOpenedAt: null,
+      owners: [],
       url: 'https://cloud.example/acme/other-brain/',
       ...brainCapabilities({
         kind: 'role',

@@ -1720,6 +1720,31 @@ describe('ThreadView tool-run summary', () => {
     ).toEqual(['Read 5 files and ran 1 command']);
   });
 
+  test('expanding a run shows each script once and keeps its shell invocation in Input', async () => {
+    const calls = [
+      { title: 'cd . && printf cobalt', command: "/usr/bin/zsh -lc 'cd . && printf cobalt'" },
+      { title: 'cd . && printf cobalt2', command: "/usr/bin/zsh -lc 'cd . && printf cobalt2'" },
+      { title: 'printf cyan', command: 'printf cyan' },
+    ];
+    model = makeModel({
+      turnActive: false,
+      items: calls.map(({ title, command }, index) =>
+        toolCall({ toolCallId: `run-${index}`, title, status: 'completed', rawInput: { command } }),
+      ),
+    });
+    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ran 3 commands' }));
+    expect(screen.getAllByTestId('agent-thread-tool-call')).toHaveLength(3);
+    for (const { title, command } of calls) {
+      const row = screen.getByRole('button', { name: `${title} done` });
+      await userEvent.click(row);
+      await userEvent.click(screen.getByRole('button', { name: 'Input' }));
+      expect(screen.getByTestId('agent-thread-tool-raw-input').textContent).toContain(command);
+      await userEvent.click(row);
+    }
+  });
+
   test('expanding by keyboard gives every call its own row beneath the line, which keeps focus', async () => {
     const [first, second, third] = reads(3);
     model = makeModel({
@@ -1984,6 +2009,8 @@ describe('ThreadView thought collapse', () => {
     role: 'thought' as const,
     text: 'First thought line\nLast thought line',
     messageId: 'default',
+    turn: 1,
+    sentAt: 2,
   };
 
   test('collapsed by default with a tail-line preview while streaming', () => {

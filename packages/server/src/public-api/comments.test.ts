@@ -19,11 +19,16 @@ import { resourceIdFromUuid } from '@inkeep/openknowledge-core/resource-ids';
 import { ORPCError } from '@orpc/server';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
+import {
+  type AuthorizedCommentsOptions,
+  createAuthorizedCommentsProviders,
+} from '../comments/authorization.ts';
 import type { CommentsApiProviders, CommentsProviderFailure } from '../comments/providers.ts';
 import { asCli } from '../connection-type.test-helper.ts';
 import { everyDocumentGranted } from '../document-grants.test-helper.ts';
 import { setRuntimeLoggerFactory } from '../runtime-logger.ts';
 import type { BrainCapacityReader, BrainCapacityState } from '../storage/brain-capacity.ts';
+import { parseDocId } from '../storage/doc-id.ts';
 import type { BrainPublicAuthorization } from './brain-authorization.ts';
 import { type BrainCommentsPublicApiOptions, createBrainCommentsPublicApi } from './comments.ts';
 
@@ -1823,6 +1828,95 @@ describe('not-found answers for callers without brain access', () => {
         message: 'Comment resource not found',
         data: { resource: 'document', type: 'urn:openknowledge:error:document-not-found' },
       }),
+    });
+  });
+
+  test('a file guest hears the same answer for a document it was not given as for a path that names nothing, whatever else it asks', async () => {
+    const given = stored(3);
+    const documents = new Map([
+      ['given.md', given.documentId],
+      ['other.md', 'doc_01m7p56r9wf3jtg6dpvx1etd74'],
+    ]);
+    const documentAccess = {
+      assertRequestCurrent() {},
+      requireDocument: async (documentId: string) => ({ documentId, assertCurrent() {} }),
+    };
+    const guest = async (): Promise<BrainPublicAuthorization> => ({
+      ...resolved,
+      resourceAccess: {
+        scope: 'documents',
+        grantedDocumentIds: new Set([given.documentId]),
+        documentAccess,
+      },
+    });
+    const member = async (): Promise<BrainPublicAuthorization> => ({
+      outcome: 'resolved',
+      context: {
+        ...resolved.context,
+        actionAccess: { require: async () => ({ assertCurrent() {} }) },
+      },
+      resourceAccess: { scope: 'project', documentAccess },
+    });
+    const store = {
+      withActionAuthority: () => store,
+      list: async ({ documentId }: { documentId?: string }) => ({
+        ok: true,
+        threads: documentId === given.documentId ? [given] : [],
+      }),
+      countByDocument: async () => ({ ok: true, counts: [] }),
+    } as unknown as AuthorizedCommentsOptions['store'];
+    const providers = createAuthorizedCommentsProviders({
+      store,
+      documents: { resolve: () => ({ outcome: 'view' }) },
+    });
+    const list = async (
+      gate: () => Promise<BrainPublicAuthorization>,
+      path: string,
+      query: Record<string, string> = {},
+    ) => {
+      const { handler } = fixture(true, providers, gate, {
+        resolvePath: (asked) => {
+          const id = documents.get(asked);
+          return id === undefined
+            ? { ok: false, reason: 'not-found' }
+            : { ok: true, id: parseDocId(id), path: storedDocumentPath(asked) };
+        },
+        pathForId: () => undefined,
+      });
+      const response = await handler(
+        new Request(
+          `${ORIGIN}/v1/brains/local/comments?${new URLSearchParams({ path, ...query })}`,
+          asCli({}),
+        ),
+      );
+      return { status: response.status, body: await response.json() };
+    };
+    const malformedCursor = { cursor: 'not-a-cursor' };
+
+    for (const query of [{}, malformedCursor, { includeTotalCount: 'true' }]) {
+      const missing = await list(guest, 'missing.md', query);
+      expect(missing, JSON.stringify(query)).toMatchObject({
+        status: 404,
+        body: { code: 'NOT_FOUND', data: { resource: 'brain' } },
+      });
+      expect(await list(guest, 'other.md', query), JSON.stringify(query)).toEqual(missing);
+    }
+    expect(await list(guest, 'given.md')).toMatchObject({
+      status: 200,
+      body: { items: [{ id: given.id }] },
+    });
+    expect(await list(guest, 'given.md', malformedCursor)).toMatchObject({
+      status: 400,
+      body: { message: 'Invalid comment page cursor' },
+    });
+    expect(await list(member, 'other.md')).toMatchObject({ status: 200, body: { items: [] } });
+    expect(await list(member, 'other.md', malformedCursor)).toMatchObject({
+      status: 400,
+      body: { message: 'Invalid comment page cursor' },
+    });
+    expect(await list(member, 'missing.md', malformedCursor)).toMatchObject({
+      status: 404,
+      body: { data: { resource: 'document' } },
     });
   });
 

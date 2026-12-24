@@ -6,8 +6,10 @@ import {
   type FmEditError,
   type FrontmatterListChanges,
   type FrontmatterValue,
+  fmRegionSizeError,
   parseFrontmatterRecord,
   prependFrontmatter,
+  readFmMap,
   SKILL_NAME_REGEX,
   type SkillAuthoringWarningCode,
   type SkillFrontmatter,
@@ -99,8 +101,8 @@ export function keysNotKeptWarning(name: string, problem: string): string {
   return `The frontmatter of ${name}'s SKILL.md ${problem}, so its other frontmatter keys were not kept: only its name and description were written. Fix the frontmatter at the source, then update the skill.`;
 }
 
-export function nameNotSetWarning(name: string, problem: string): string {
-  return `The frontmatter of ${name}'s SKILL.md ${problem}, so its name could not be set to "${name}" and it was written as its source has it. Fix the frontmatter at the source, then update the skill.`;
+export function writtenUnchangedWarning(name: string, problem: string): string {
+  return `The frontmatter of ${name}'s SKILL.md ${problem}, so the file was written unchanged and agents cannot load the skill. Fix the frontmatter at the source and update the skill, or replace this copy's SKILL.md.`;
 }
 
 export function keepUpstreamSkillMd(
@@ -108,17 +110,22 @@ export function keepUpstreamSkillMd(
   name: string,
   description: string,
 ): UpstreamSkillMd {
-  if (detectFmRegion(skillMd).fenced === '') return { kind: 'no-frontmatter' };
-  const frontmatter = parseFrontmatterRecord(skillMd) ?? {};
+  const { fenced } = detectFmRegion(skillMd);
+  if (fenced === '') return { kind: 'no-frontmatter' };
+  const unkeepable = (error: FmEditError): UpstreamSkillMd => ({
+    kind: 'unkeepable',
+    problem: fmEditProblemInWords(error, 'cannot be updated'),
+  });
+  const tooLarge = fmRegionSizeError(fenced);
+  if (tooLarge !== null) return unkeepable(tooLarge);
+  const frontmatter = parseFrontmatterRecord(skillMd) ?? readFmMap(skillMd);
   const patch = {
     ...(frontmatter.name === name ? {} : { name }),
     ...(typeof frontmatter.description === 'string' ? {} : { description }),
   };
   if (Object.keys(patch).length === 0) return { kind: 'kept', text: skillMd };
   const patched = patchSkillMd(skillMd, patch);
-  return patched.ok
-    ? { kind: 'kept', text: patched.text }
-    : { kind: 'unkeepable', problem: fmEditProblemInWords(patched.error, 'cannot be updated') };
+  return patched.ok ? { kind: 'kept', text: patched.text } : unkeepable(patched.error);
 }
 
 export function validateSkillMdFrontmatter(

@@ -1,5 +1,6 @@
 import type { Node as PmNode, ResolvedPos } from '@tiptap/pm/model';
 import type { Transaction } from '@tiptap/pm/state';
+import { TableMap } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
 
@@ -260,12 +261,22 @@ export function tableWithMovedRow(table: PmNode, from: number, to: number): PmNo
 
 export function tableWithMovedColumn(table: PmNode, from: number, to: number): PmNode {
   const dest = to > from ? to - 1 : to;
+  const missingCells = new Map<number, number>();
+  for (const problem of TableMap.get(table).problems ?? []) {
+    if (problem.type === 'missing') missingCells.set(problem.row, problem.n);
+  }
   const newRows: PmNode[] = [];
-  table.forEach((row) => {
+  table.forEach((row, _offset, rowIndex) => {
     const cells: PmNode[] = [];
     row.forEach((cell) => {
       cells.push(cell);
     });
+    const missing = missingCells.get(rowIndex) ?? 0;
+    const cellType = row.lastChild?.type;
+    for (let i = 0; i < missing; i++) {
+      const empty = cellType?.createAndFill();
+      if (empty) cells.push(empty);
+    }
     const [moved] = cells.splice(from, 1);
     cells.splice(dest, 0, moved);
     newRows.push(row.type.create(row.attrs, cells, row.marks));

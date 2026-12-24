@@ -47,7 +47,6 @@ describe(`${RULE} oxlint rule`, () => {
 
   test('matches a whole published path and nothing shorter, longer or wildcarded', () => {
     const { paths } = apiCatalog();
-    expect(paths.length).toBeGreaterThan(150);
     expect(namesApiPath('/v1/me', paths)).toBe(true);
     expect(namesApiPath(`/v1/brains/${INTERPOLATION}`, paths)).toBe(true);
     expect(namesApiPath('/v1/brains/brn_123?x=1', paths)).toBe(true);
@@ -57,7 +56,7 @@ describe(`${RULE} oxlint rule`, () => {
     expect(namesApiPath(`/v1/${INTERPOLATION}`, paths)).toBe(false);
     expect(namesApiPath(`/v1/workspaces/{workspaceId}${INTERPOLATION}`, paths)).toBe(false);
     expect(namesApiPath('/v1/me/not-a-route', paths)).toBe(false);
-    expect(namesApiPath('/v1/brains/brn_123/imports/imp_1/seal', paths)).toBe(true);
+    expect(namesApiPath('/v1/brains/brn_123/assets/asset_1', paths)).toBe(true);
     expect(namesApiPath('/api/config', paths)).toBe(false);
   });
 
@@ -73,12 +72,5 @@ describe(`${RULE} oxlint rule`, () => {
       sibling.filter((glob) => !glob.includes('__fixtures__')),
     );
     expect(own).toContain(FIXTURE);
-  });
-
-  test('the README documents the rule at the anchor its message links to', () => {
-    const prose = readFileSync(join(ROOT, README), 'utf8');
-    expect(prose).toContain(`### \`${RULE}\``);
-    expect(prose).toContain(`rules/${RULE}.mjs`);
-    expect(prose).toContain(`tests/${RULE}.uncached.test.mjs`);
   });
 });

@@ -1,6 +1,7 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import type { FileRoute, ScopeRefusal } from '@inkeep/openknowledge-core/route-admit';
+import { pathHasSecretBearingDirSegment } from '@inkeep/openknowledge-core/secret-paths';
 import {
   createFolderRouteScope,
   type FolderDiscoveryRouteScope,
@@ -21,6 +22,7 @@ import {
 } from './asset-model.ts';
 import { isErrno, isMissingEntry } from './errno.ts';
 import { createFolderFailureReporter, type FolderFailureReporter } from './folder-diagnostics.ts';
+import { toPosix } from './folder-escape.ts';
 import { createLaneRouter, type LaneRouter, type RoutedPath } from './lane.ts';
 import { type DaemonLogger, getDaemonLogger } from './logger.ts';
 
@@ -114,6 +116,7 @@ export function createFolderScope(
   options: FolderPolicyContext = {},
 ): RefreshableFolderScope {
   const nativeFolder = realpathSync.native(folder);
+  const inCredentialFolder = pathHasSecretBearingDirSegment(toPosix(nativeFolder));
   const routeScope = createFolderRouteScope(nativeFolder, {
     keepsLocal: keptLocal,
     liveIgnoreFiles: true,
@@ -150,7 +153,7 @@ export function createFolderScope(
     }
   };
   const dirAdmission = (relDir: string): PathAdmission => {
-    if (isOpenKnowledgeSidecarPath(relDir)) return PATH_EXCLUDED;
+    if (inCredentialFolder || isOpenKnowledgeSidecarPath(relDir)) return PATH_EXCLUDED;
     try {
       return scope.readPolicyOnce(() =>
         [...ancestorDirs(relDir), relDir].some((dir) => scope.isDirExcluded(dir)),

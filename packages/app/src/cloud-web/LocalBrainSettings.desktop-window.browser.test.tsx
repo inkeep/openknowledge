@@ -239,6 +239,7 @@ async function openGeneral(
       kind: 'local',
       id: BRAIN_ID,
       name: 'Journal',
+      alias: null,
       description: '',
       folder,
     },
@@ -591,7 +592,7 @@ test('a status check after a lost reply says when it could not check, and lets a
     { brainId: BRAIN_ID },
   ]);
 
-  desktop.bridge.sendDeleted({ kind: 'brain-deleted', brainId: BRAIN_ID });
+  desktop.bridge.sendDeleted({ kind: 'brain-deleted', brainId: LOCAL_BRAIN.brainId });
   await desktop.shownAt('/this-device/');
   await expect.element(page.getByText('Journal deleted')).toBeVisible();
 });

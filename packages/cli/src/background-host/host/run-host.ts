@@ -722,9 +722,10 @@ export async function runBackgroundHost(
       );
     }
   }
+  const canSkipEmptyStoreScan =
+    options.kind === 'app' ? resources !== null : sqliteNativeRoot === undefined;
   const scanLocalBrainsAtStart =
-    options.kind !== 'cli' ||
-    sqliteNativeRoot !== undefined ||
+    !canSkipEmptyStoreScan ||
     !localBrainStoreIsEmpty(localBrainModule.localBrainsRoot(localStateRoot));
   const startRetries = createStartRetries({
     event: (fields, message) => logger.info(fields, message),
@@ -2470,6 +2471,8 @@ export async function runBackgroundHost(
   });
   if (!scanLocalBrainsAtStart && !localBrainStoreIsEmpty(brainsRoot)) {
     localListMayHaveChanged();
+    reconcileRecording?.();
+    startRetries.add(brainNaming);
   }
   if (!lock.updatePort(port, url)) {
     const unpublished = new Error(

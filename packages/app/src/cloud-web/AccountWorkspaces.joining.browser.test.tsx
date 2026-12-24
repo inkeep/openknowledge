@@ -159,7 +159,7 @@ test('a workspace that already shares a file with you shows only its joining row
   const list = await showYourWorkspaces(shell);
   await waitFor(() => expect(northwindRows(list).all).toHaveLength(1));
   expect(within(list).getByRole('button', { name: 'Leave Northwind' })).toBeTruthy();
-  await shell.router.navigate({ to: '/acme' });
+  await shell.router.navigate({ href: '/acme' });
   await shell.shownAt('/acme');
   const accept = holdAccept(shell.fake);
   await joinNorthwindFromTheInbox();

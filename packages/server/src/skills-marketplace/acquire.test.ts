@@ -745,6 +745,57 @@ describe('discoverMarketplaceSkills', () => {
     expect(listed.map((skill) => skill.name)).toEqual(['writer', 'reader']);
   });
 
+  const listingBytes = 16 * 1024 * 1024;
+
+  test('a skills.sh listing of 16 MiB is still read', async () => {
+    const row = await listing('kit', ['writer'])().text();
+    const listed = await discoverMarketplaceSkills(
+      'acme/kit',
+      publicSkillFetchTransports(
+        fakeFetch({
+          'https://www.skills.sh/acme/kit': () => new Response(row.padEnd(listingBytes)),
+        }),
+      ),
+    );
+    expect(listed.map((skill) => skill.name)).toEqual(['writer']);
+  });
+
+  test.each([
+    ['declares', { 'content-length': String(listingBytes + 1) }],
+    ['streams', {}],
+  ])(
+    'a skills.sh listing that %s more than 16 MiB is refused and its download stopped',
+    async (_, headers) => {
+      const chunk = new Uint8Array(64 * 1024).fill(32);
+      const cancelled = Promise.withResolvers<void>();
+      let sent = 0;
+      const oversized = () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              if (sent >= listingBytes * 2) return controller.close();
+              controller.enqueue(chunk);
+              sent += chunk.byteLength;
+            },
+            cancel() {
+              cancelled.resolve();
+            },
+          }),
+          { headers },
+        );
+      const listed = discoverMarketplaceSkills(
+        'acme/kit',
+        publicSkillFetchTransports(fakeFetch({ 'https://www.skills.sh/acme/kit': oversized })),
+      );
+      await expect(listed).rejects.toBeInstanceOf(SkillFetchError);
+      await expect(listed).rejects.toThrow(
+        'The skills.sh listing for acme/kit exceeds 16777216 bytes.',
+      );
+      await cancelled.promise;
+      expect(sent).toBeLessThan(listingBytes * 2);
+    },
+  );
+
   test('a website skill whose index entry has no description lists a null description', async () => {
     const origin = 'https://skills.fixture.example';
     const website = fakeFetch({

@@ -7466,6 +7466,9 @@ msgstr "Сначала папки"
 msgid "Folders first, nested files"
 msgstr "Сначала папки, затем вложенные файлы"
 
+msgid "Folders in this location can't sync with a cloud brain"
+msgstr "Папки в этом расположении нельзя синхронизировать с облачным мозгом"
+
 msgid "Follow {userName}"
 msgstr "Следовать · {userName}"
 
@@ -8030,6 +8033,9 @@ msgstr "Если всё скоро не вернётся, напишите на 
 
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "Если значок скрыт в macOS 26 или новее, проверьте раздел «Системные настройки» > «Строка меню»"
+
+msgid "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgstr "Если в файле есть учётные данные, оставьте его здесь и удалите любую его копию в облаке. Если их нет и ни одному инструменту не требуется точное имя файла, переименуйте его, чтобы синхронизировать."
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "Если это был мозг папки на этом устройстве, откройте эту папку снова и выполните показанные шаги, если они появятся."
@@ -10681,9 +10687,6 @@ msgstr "Пока вы не решите, что делать с этими из�
 msgid "Nothing syncs until these changes are reviewed."
 msgstr "Пока эти изменения не будут проверены, ничего не будет синхронизироваться."
 
-msgid "Nothing to do if it holds credentials. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "Если в файле есть учётные данные, ничего делать не нужно. Если их нет и ни одному инструменту не требуется точное имя файла, переименуйте его, чтобы синхронизировать."
-
 msgid "Nothing uploads until you confirm. The folder stays where it is and keeps syncing with the brain, so edits in either place change these files."
 msgstr "Ничего не загружается, пока вы не подтвердите. Папка остаётся на месте и продолжает синхронизироваться с мозгом, поэтому правки в любом из этих мест изменяют сами файлы."
 
@@ -12186,6 +12189,9 @@ msgstr "Идёт публикация."
 
 msgid "purpose"
 msgstr "назначение"
+
+msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
+msgstr "Поместите документы в папку в другом месте, откройте её в OpenKnowledge, а затем перенесите этот мозг в облако."
 
 #. js-lingui-explicit-id
 msgid "guidance.skill.user"

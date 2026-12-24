@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { Parser } from 'yaml';
 import {
   extractFrontmatterTags,
   FRONTMATTER_TAG_GRAMMAR_HINT,
@@ -69,6 +70,18 @@ describe('extractFrontmatterTags', () => {
 
   test('returns empty when frontmatter parse fails', () => {
     expect(extractFrontmatterTags(': : : invalid yaml')).toEqual([]);
+  });
+
+  test('reads tags from frontmatter of 64 KiB and skips a larger block unparsed', () => {
+    const parse = vi.spyOn(Parser.prototype, 'parse');
+    onTestFinished(() => parse.mockRestore());
+    const tagged = (bytes: number) => 'tags: [showcase]\nnote: '.padEnd(bytes, 'x');
+
+    expect(extractFrontmatterTags(tagged(64 * 1024))).toEqual(['showcase']);
+    expect(parse).toHaveBeenCalledOnce();
+
+    expect(extractFrontmatterTags(tagged(64 * 1024 + 1))).toEqual([]);
+    expect(parse).toHaveBeenCalledOnce();
   });
 
   test('returns empty when tags is null', () => {

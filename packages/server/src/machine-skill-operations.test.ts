@@ -13,7 +13,11 @@ import {
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { encodeSkillCompanion, INSTALLED_SKILLS_REL } from '@inkeep/openknowledge-core';
+import {
+  encodeSkillCompanion,
+  INSTALLED_SKILLS_REL,
+  parseFrontmatterRecord,
+} from '@inkeep/openknowledge-core';
 import {
   parseSkillDir,
   SKILLS_LOCK_REL,
@@ -1379,6 +1383,20 @@ describe('renaming a machine skill', () => {
       expect(readFileSync(join(home, ...INSTALLED_SKILLS_REL), 'utf-8')).toBe(installs);
     },
   );
+
+  test('a rename with a new body keeps the description when rewriting line endings brings the frontmatter under 64 KiB', async () => {
+    installAlpha(
+      '.claude/skills',
+      `---\r\nname: alpha\r\ndescription: Alpha.\r\nnotes:\r\n${'  - xxxxxxxx\r\n'.repeat(4700)}---\r\n# Alpha\r\n`,
+    );
+
+    const renamed = await operations().renameSkill('alpha', 'beta', { body: '# Beta\n' });
+
+    expect(renamed).toMatchObject({ ok: true });
+    expect(
+      parseFrontmatterRecord(readFileSync(join(home, '.claude/skills/beta/SKILL.md'), 'utf-8')),
+    ).toMatchObject({ name: 'beta', description: 'Alpha.' });
+  });
 
   test.each([
     { kind: 'a plain rename', edits: {} },

@@ -23,7 +23,10 @@ export interface HostFolderSyncOptions {
   readonly productName: string;
   readonly signInAdvice: { readonly command: string; readonly selection: string };
   readonly sync: Pick<HostSync, 'manager' | 'bindings' | 'syncing' | 'pending'>;
-  readonly credentials: Pick<HostBrainCredentials, 'ensure' | 'currentPrincipal'>;
+  readonly credentials: Pick<
+    HostBrainCredentials,
+    'ensure' | 'currentPrincipal' | 'whenOpen' | 'settingUpFor'
+  >;
   readonly frontDoor: SyncFrontDoor;
   readonly log: (message: string) => void;
   readonly logger?: {
@@ -106,7 +109,9 @@ export function hostFolderSync(options: HostFolderSyncOptions): FolderSyncServic
     bindings: () => sync.bindings(),
     syncing: (work) => sync.syncing(work),
     ensureCredential: (brainUrl, readAs) => options.credentials.ensure(brainUrl, 'manual', readAs),
-    currentPrincipal: (brainUrl) => options.credentials.currentPrincipal(brainUrl),
+    whenBrainOpens: (brainUrl, accountId) => options.credentials.whenOpen(brainUrl, accountId),
+    currentPrincipal: (brainUrl) =>
+      options.credentials.currentPrincipal(brainUrl) ?? options.credentials.settingUpFor(brainUrl),
     cloud,
     pending: sync.pending,
     lockHolder: async (brainUrl, folder) => {

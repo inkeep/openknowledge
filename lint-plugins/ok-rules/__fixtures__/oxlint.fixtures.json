@@ -2,10 +2,6 @@
   "plugins": ["unicorn", "typescript", "oxc", "react"],
   "jsPlugins": ["../index.mjs"],
   "rules": {
-    "react/jsx-curly-brace-presence": [
-      "error",
-      { "children": "never", "props": "never", "propElementValues": "ignore" }
-    ],
     "ok/destructive-action-variant": "error",
     "ok/microcopy-ellipsis": "error",
     "ok/microcopy-length": "error",
@@ -37,7 +33,6 @@
     "ok/no-raw-route-hash-construction": "error",
     "ok/no-raw-time-parse": "error",
     "ok/no-raw-uuid-validator": "error",
-    "ok/no-redundant-jsx-element-braces": "error",
     "ok/no-runtime-profile-capability-proxy": "error",
     "ok/no-sentinel-signal-target": "error",
     "ok/no-themeless-pierre-diff": "error",

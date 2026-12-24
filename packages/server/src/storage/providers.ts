@@ -720,6 +720,7 @@ export interface ExecCatalogRequest {
   readonly deletedDocs: readonly DocumentPath[];
   readonly writtenDocs?: readonly { readonly name: DocumentPath; readonly epoch?: string }[];
   readonly deletedFolders: readonly string[];
+  readonly trashedFolderNames?: readonly { readonly path: string; readonly name: string }[];
   readonly joinedRemovals?: {
     readonly docIds: readonly string[];
     readonly folderIds: readonly string[];

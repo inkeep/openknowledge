@@ -1,5 +1,3 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
@@ -8,7 +6,6 @@ import {
   readRegisteredRuleNames,
   readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
-import { DELETED_NAMES } from '../rules/no-document-name-guess.mjs';
 import { isInScope } from '../scope.mjs';
 import { EXEMPT_SITES, PACKAGE_DIRS } from './no-document-name-guess.reads.mjs';
 import { suppressionCensus } from './suppression-census.test-helper.mjs';
@@ -46,25 +43,19 @@ function fires() {
 }
 
 describe(`${RULE} oxlint rule`, () => {
-  test('fires at exactly its 11 positive cases, by its own code, and on no negative case', () => {
+  test('fires at exactly its 8 positive cases, by its own code, and on no negative case', () => {
     const found = fires();
     expect(found.map((fire) => fire.position)).toEqual([
-      '21:13',
-      '23:14',
-      '25:13',
+      '17:5',
+      '19:5',
+      '21:5',
+      '23:5',
+      '25:5',
       '27:5',
-      '29:5',
-      '31:5',
-      '33:5',
-      '35:5',
-      '37:5',
-      '42:50',
-      '47:51',
+      '32:50',
+      '37:51',
     ]);
     expect(found.map((fire) => fire.message.split('.')[0])).toEqual([
-      '`stripDocExtension` is a name the full-path change deleted',
-      '`idForName` is a name the full-path change deleted',
-      '`DocName` is a name the full-path change deleted',
       'Strips `',
       'Strips `',
       'Strips `',
@@ -79,39 +70,6 @@ describe(`${RULE} oxlint rule`, () => {
       expect(fire.message).toMatch(/https?:\/\/[^\s]+/);
       expect(fire.message).toContain(DOCS);
     }
-  });
-
-  test('every fire lands on the line under a labelled positive case', () => {
-    const source = readFileSync(join(REPO_ROOT, FIXTURE), 'utf8').split('\n');
-    const found = fires();
-    expect(found.length).toBe(11);
-    for (const fire of found) {
-      const line = Number(fire.position.split(':')[0]);
-      expect(source[line - 2]).toMatch(/^ *\/\/ P\d+: /);
-    }
-  });
-
-  test('bans every name the full-path change deleted, and no other', () => {
-    expect([...DELETED_NAMES].sort()).toEqual([
-      'DocName',
-      'canonicalDocName',
-      'docNameToMarkdownPath',
-      'docNameToRelativePath',
-      'documentPathCandidates',
-      'filePathToDocName',
-      'idForName',
-      'linkedDocumentPaths',
-      'listedDocumentName',
-      'listedDocumentNamer',
-      'nameForId',
-      'pagePathsOfName',
-      'readByDocName',
-      'readFirstDocument',
-      'readFirstDocumentPath',
-      'resolveSkillMarkdownPath',
-      'serverDocName',
-      'stripDocExtension',
-    ]);
   });
 
   test('rule is registered and switched on as an error', async () => {
@@ -168,11 +126,5 @@ describe(`${RULE} oxlint rule`, () => {
   test('every exemption suppresses a fire of the rule, so an unused one fails', () => {
     const files = Object.keys(EXEMPT_SITES).sort();
     expect(unusedDirectives(files)).toEqual([]);
-  });
-
-  test('the README carries a heading for the rule, and the rule module exists', () => {
-    const readme = readFileSync(join(REPO_ROOT, README), 'utf8');
-    expect(readme).toContain(`### \`${RULE}\``);
-    expect(existsSync(join(REPO_ROOT, `lint-plugins/ok-rules/rules/${RULE}.mjs`))).toBe(true);
   });
 });

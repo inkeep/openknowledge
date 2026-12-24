@@ -23,6 +23,8 @@ test('the shell, its fallbacks and the preview frame each carry their page polic
   fs.writeFileSync(join(root, 'uninstall.html'), '<p>uninstall</p>');
   fs.writeFileSync(join(root, 'assets', 'preview-frame.html'), '<script>window.p = 1;</script>');
   fs.writeFileSync(join(root, 'assets', 'app-prepaint-abc.js'), 'window.painted = 1;');
+  for (const suffix of ['::$DATA', ':$DATA'])
+    fs.writeFileSync(join(root, `index.html${suffix}`), shell);
   const serve = createShellServeMiddleware(root);
   const server = createServer((req, res) => serve(req, res));
   onTestFinished(() => closeTestHttpServer(server));
@@ -39,6 +41,18 @@ test('the shell, its fallbacks and the preview frame each carry their page polic
     expect(response.headers.get('content-security-policy'), path).toBe(SHELL_POLICY);
   }
   expect(await (await get('/nested/fallback')).text()).toBe(shell);
+  for (const path of [
+    '/index.html::$DATA',
+    '/index.html:$DATA',
+    '/INDEX.HTML::$data',
+    '/index.html%3A%3A%24DATA',
+    '/index.html%3a%3a$DATA',
+  ]) {
+    const response = await get(path);
+    expect(response.status, path).toBe(200);
+    expect(response.headers.get('content-security-policy'), path).toBe(SHELL_POLICY);
+    expect(response.headers.get('content-type'), path).toBe('text/html;charset=utf-8');
+  }
   const frame = await get('/assets/preview-frame.html');
   expect(frame.headers.get('content-security-policy')).toBe(
     "sandbox allow-scripts; frame-ancestors 'self'",

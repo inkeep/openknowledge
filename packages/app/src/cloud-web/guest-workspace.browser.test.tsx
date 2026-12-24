@@ -829,7 +829,8 @@ describe('reading Shared with you', () => {
         () =>
           queryClient
             .getQueryCache()
-            .find({ predicate: ({ queryKey }) => queryKey.includes('shared-files') })?.state.status,
+            .findAll({ predicate: ({ queryKey }) => queryKey.includes('shared-files') })
+            .at(0)?.state.status,
       )
       .toBe('error');
     await act(() => shell.router.navigate({ href: '/~/account/profile' }));

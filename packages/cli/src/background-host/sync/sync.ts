@@ -908,6 +908,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     brainIdFor,
     currentCredential: (brainUrl) => options.credentials.currentCredential(brainUrl),
     currentPrincipal: (brainUrl) => options.credentials.currentPrincipal(brainUrl),
+    brainSettingUpFor: (brainUrl) => options.credentials.settingUpFor(brainUrl),
     onAuthState: (listener) => options.credentials.onAuthState(listener),
     onNetworkUp: (listener) => reachability.onNetworkUp(listener),
     openPath: openWithOs,
@@ -1020,7 +1021,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
       registry.markDeleted(brainUrl);
       logger.info(
         { projectUrl: brainUrl },
-        'the brain was deleted; its folder sync is being turned off and this computer stops asking about it',
+        'the brain was deleted or could not be created; its folder sync is being turned off and this computer stops asking about it',
       );
     } catch (error) {
       logger.error(

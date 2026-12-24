@@ -1,5 +1,7 @@
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
+import { parseFrontmatterRecord } from '@inkeep/openknowledge-core/frontmatter/record';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { Parser } from 'yaml';
 import { createSkillRegistryApi } from './skill-registry-api.ts';
 import { skillRegistryPagesContract } from './skill-registry-pages.test-helper.ts';
 
@@ -265,6 +267,24 @@ describe('local v1 skill registry get and discover', () => {
     expect(
       await answer('/v1/skill-registry/skill?source=acme/tools&name=writer&includeContent=true'),
     ).toEqual({ status: 200, body: { ...writerCard, files: writerFiles } });
+  });
+
+  test('a get with includeContent answers SKILL.md as written, without parsing its frontmatter', async () => {
+    const { answer } = upstream({
+      'https://skills.sh/api/download/acme/tools/writer': bundle({ 'SKILL.md': writerSkillMd }),
+    });
+    const parse = vi.spyOn(Parser.prototype, 'parse');
+    onTestFinished(() => parse.mockRestore());
+
+    expect(
+      await answer('/v1/skill-registry/skill?source=acme/tools&name=writer&includeContent=true'),
+    ).toEqual({
+      status: 200,
+      body: { ...writerCard, files: [{ path: 'SKILL.md', text: writerSkillMd }] },
+    });
+    expect(parse).not.toHaveBeenCalled();
+    parseFrontmatterRecord(writerSkillMd);
+    expect(parse).toHaveBeenCalledOnce();
   });
 
   test('a skill the registry does not list answers the no-listing card, and only includeContent answers 404 for a missing one', async () => {

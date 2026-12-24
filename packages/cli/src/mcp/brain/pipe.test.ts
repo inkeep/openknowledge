@@ -951,7 +951,10 @@ test('D11: the pipe forwards the client working directory, so a call with no bra
   await startHost().confirmed();
   const outside = pipe().pipe;
   expect(text(await outside.relay.call(bareExec()))).toContain('"isError":true');
-  ranInNotes(await pipe({ startupCwd: notes.contentRoot }).pipe.relay.call(bareExec()));
+  const nonLatin = join(notes.contentRoot, '山田 太郎');
+  mkdirSync(nonLatin);
+  for (const startupCwd of [notes.contentRoot, nonLatin])
+    ranInNotes(await pipe({ startupCwd }).pipe.relay.call(bareExec()));
 }, 120_000);
 
 test('D11: a pipe pinned to a brain path sends every call to that brain', async () => {

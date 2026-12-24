@@ -31,12 +31,12 @@ const SCREEN_READER: Pick<OkDesktopBridge, 'accessibility'> = {
   accessibility: { isScreenReaderActive: () => true, onScreenReaderChanged: () => () => {} },
 };
 
-const CLAUDE_PICK: OkNoteWindowMainAction = {
+const CLAUDE_PICK = {
   kind: 'terminal-launch',
   prompt: 'Summarize this brain for the weekly review',
   cli: 'claude',
   stage: false,
-};
+} as const satisfies OkNoteWindowMainAction;
 
 type Shells = ReturnType<typeof liveTerminalPaneAnswers>;
 
@@ -71,7 +71,7 @@ function launchTextOf(start: Shells['requests']['create'][number]): string | und
 
 async function runningTerminal() {
   await expect
-    .element(page.elementLocator(document.body).locator('[data-terminal-status="running"]'))
+    .poll(() => document.querySelector('[data-terminal-status="running"]'), { timeout: 10_000 })
     .toBeInTheDocument();
 }
 
@@ -266,6 +266,7 @@ test('a chat started from a note window while the main window shows Brain settin
     prompt: 'Which pages mention the launch date?',
     documentPath: 'note.md',
     titleHint: null,
+    newChatSettings: null,
   });
   await backToBrain();
 
@@ -389,11 +390,15 @@ async function openCloudBrainWithoutFolderSync() {
           if (request.kind !== 'query') return undefined;
           return {
             spellCheckEnabled: true,
+            canChangeSpellCheck: true,
             showDevToolsMenu: false,
             canCheckForUpdates: false,
+            canOpenTerminalWindow: false,
             canReconfigureMcpWiring: false,
             activeTarget: { kind: null },
             viewMenuState: {
+              editorMenuEnabled: true,
+              canChangeShowHiddenFiles: true,
               showHiddenFiles: false,
               canExpandAll: false,
               canCollapseAll: false,

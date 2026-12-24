@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { Socket } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
@@ -117,17 +118,33 @@ const sourceArgs = [
 
 export const { runBrainCliProcess, startBrainCliProcess } = subprocesses(() => sourceArgs);
 
+const builtBundle = join(cliRoot, 'project');
+const builtBeforeTheseTests =
+  process.env.TURBO_HASH !== undefined || process.env.GITHUB_ACTIONS === 'true';
+
+async function placeBundle(outDir: string) {
+  if (!builtBeforeTheseTests) {
+    const [{ build }, { default: config }] = await Promise.all([
+      import('tsdown'),
+      import('../../tsdown.brain.ts'),
+    ]);
+    await build({ ...config, config: false, cwd: cliRoot, outDir, logLevel: 'silent' });
+    return;
+  }
+  if (!existsSync(join(builtBundle, 'openknowledge.mjs')))
+    throw new Error(
+      `These tests run the CLI bundle an earlier build step leaves in ${builtBundle}, and it is missing. Build it from public/openknowledge with: pnpm exec turbo run build --filter=@inkeep/openknowledge`,
+    );
+  await cp(builtBundle, outDir, { recursive: true });
+}
+
 export function brainCliSubprocesses(installation: 'cli' | 'app' = 'cli') {
   let entry: string | undefined;
   aroundAll(async (runSuite) => {
     const root = await mkdtemp(join(cliRoot, 'test-results-project-cli-'));
     const outDir = installation === 'app' ? join(root, 'project') : root;
     try {
-      const [{ build }, { default: config }] = await Promise.all([
-        import('tsdown'),
-        import('../../tsdown.brain.ts'),
-      ]);
-      await build({ ...config, config: false, cwd: cliRoot, outDir, logLevel: 'silent' });
+      await placeBundle(outDir);
       if (installation === 'app') await writeFile(join(root, 'app.asar'), '');
       entry = join(outDir, 'openknowledge.mjs');
       await runSuite();

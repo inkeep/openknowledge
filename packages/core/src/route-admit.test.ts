@@ -682,7 +682,20 @@ describe('a cloud file never lands in .git or on the secret floor', () => {
     ['TFVARS~1', 'text'],
     ['TFSTAT~1', 'text'],
     ['PEM~1', 'text'],
+    ['CLAUDE~1/CREDEN~1.JSO', 'text'],
+    ['home/CODEX~1/auth.json', 'text'],
+    ['home/.codex/AUTH~1.JSO', 'text'],
+    ['home/CODEX~1/AUTH~1.JSO', 'text'],
+    ['M23F1A~1/settings.xml', 'text'],
+    ['.m2/SETTIN~1.XML', 'text'],
+    ['GRADLE~1/GRADLE~1.PRO', 'text'],
+    ['MOZILL~1/firefox/abc123.default/logins.json', 'text'],
+    ['PASSWO~1/site.gpg', 'generic'],
+    ['CLAUDE~1.JSO', 'text'],
+    ['TERRAF~1', 'text'],
+    ['TERRAF~1.RC', 'text'],
     ['.env::$DATA', 'text'],
+    ['home/.codex/auth.json::$DATA', 'text'],
   ])('%j stored as %j is refused', (relPath, storedClass) => {
     expect(isGitOrSecretInboundPath(relPath, storedClass)).toBe(true);
   });
@@ -699,6 +712,11 @@ describe('a cloud file never lands in .git or on the secret floor', () => {
     ['PROGRA~1/notes.txt', 'text'],
     ['BUILD~1.TXT', 'text'],
     ['home/CONFIG~1/app.yml', 'text'],
+    ['home/CODEX~1/config.toml', 'text'],
+    ['docs/AUTH~1.JSO', 'text'],
+    ['CLAUDE~1/skills/my-skill/SKILL.md', 'text'],
+    ['app/GRADLE~1.PRO', 'text'],
+    ['TERRAF~1/notes.md', 'text'],
   ])('%j stored as %j lands', (relPath, storedClass) => {
     expect(isGitOrSecretInboundPath(relPath, storedClass)).toBe(false);
   });

@@ -16,6 +16,8 @@ test.each([
   ['Markdown', 'handbook.md', 'notes/handbook.md'],
   ['MDX', 'handbook.mdx', 'notes/handbook.mdx'],
   ['text document', 'handbook.txt', 'notes/handbook.txt'],
+  ['upper-case Markdown', 'handbook.MD', 'notes/handbook.MD'],
+  ['mixed-case Markdown', 'handbook.Md', 'notes/handbook.Md'],
 ])('search returns the filename for %s hits', async (_format, name, filename) => {
   await applyLocalBrainMigrations(db);
   await db.query("INSERT INTO brains(brain_id,name) VALUES('p','Notes')");
@@ -163,6 +165,13 @@ test('templates under the config dir are searchable and every retired dir row st
     'people/.ok-archive/notes',
     'people/.openknowledge/templates/person',
   ]);
+});
+
+test('search refuses a path with a whole .. segment and admits two dots inside a name', async () => {
+  const named = ['..draft.md', 'dots...md', 'notes/v1..v2 notes.md', 'v1..v2/plan.md'];
+  expect(await admitted([...named, '..', '../plan.md', 'notes/../plan.md', 'notes/..'])).toEqual(
+    named,
+  );
 });
 
 test('a document path resolved from its own ancestors, or for many documents at once, matches the whole-tree catalog', async () => {

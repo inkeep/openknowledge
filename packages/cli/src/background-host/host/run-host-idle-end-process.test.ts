@@ -70,7 +70,7 @@ vi.mock('@inkeep/openknowledge-core/server', async (importOriginal) => {
   return { ...actual, inspectGatewayOwner };
 });
 
-const SHORTENED_WAIT_MS = 1_000;
+const SHORTENED_WAIT_MS = 250;
 const EXIT_WITHIN_MS = 30_000;
 const SEEN_WITHIN = { timeout: 20_000, interval: 50 };
 const CONTINUE = 'HTTP/1.1 100 Continue\r\n\r\n';

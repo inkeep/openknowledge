@@ -27,6 +27,7 @@ const MODERN_COLOR_RE = /(oklch|oklab|lab|lch)\(\s*([^)]+)\s*\)/gi;
 export const MAX_COLOR_VALUE_LEN = 10_000;
 
 export const OPT_OUT_ATTR = 'data-clipboard-omit' as const;
+export const ICON_GLYPH_ATTR = 'data-clipboard-icon-glyph' as const;
 
 export function isSafeWalkerUrl(url: string): boolean {
   const trimmed = url.trim();

@@ -322,11 +322,14 @@ export function referenceRewriter(
       name,
       hasTargetBefore,
     );
-    const assets = rewriteAssetLinksForMoves(
-      links.markdown,
-      { from: name, to: name, wikiFrom: previousName },
-      context,
-    );
+    const assets =
+      moves.size === 0
+        ? { markdown: links.markdown, rewrites: 0 }
+        : rewriteAssetLinksForMoves(
+            links.markdown,
+            { from: name, to: name, wikiFrom: previousName },
+            context,
+          );
     return assets.markdown === content
       ? { markdown: content, rewrites: 0 }
       : { markdown: assets.markdown, rewrites: links.rewrites + assets.rewrites };

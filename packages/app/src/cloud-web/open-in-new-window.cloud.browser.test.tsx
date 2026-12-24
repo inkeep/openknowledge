@@ -63,7 +63,12 @@ async function acmeHome({
         windowKind: 'main',
         otherMembers: {
           signalThemeApplied: () => {},
-          editor: { notifyViewMenuStateChanged: () => {} },
+          editor: {
+            notifyActiveTargetChanged: () => {},
+            notifyViewMenuStateChanged: () => {},
+            notifyServerCapabilitiesChanged: () => {},
+            notifyBackgroundThrottle: () => {},
+          },
         },
       })
     : null;

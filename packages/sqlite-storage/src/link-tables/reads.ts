@@ -53,6 +53,9 @@ const LINK_TABLES_CHUNK_PAGES = 500;
 const SLASH = '/'.charCodeAt(0);
 
 const NO_SKILL_REFS: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+
+type SkillBundles = ReadonlyMap<string, ReadonlyMap<string, true>>;
+
 function skillBundlePrefix(skillPath: string): string {
   return skillPath.startsWith(MANAGED_ARTIFACT_PREFIX_SKILL)
     ? MANAGED_ARTIFACT_PREFIX_SKILL
@@ -60,6 +63,8 @@ function skillBundlePrefix(skillPath: string): string {
 }
 
 const NO_PARTNERS: ReadonlySet<string> = new Set();
+
+const NO_PAGES: ReadonlyMap<string, true> = new Map();
 
 function pathSql(page: string): string {
   return `${page}.name`;
@@ -234,27 +239,46 @@ export function linkTablesReader(
   const canonical = (documentPath: string): string =>
     catalog.resolvePage(documentPath) ?? documentPath;
 
-  const bundleCandidates = (documentPath: string): ReadonlySet<string> => {
-    if (documentPath[0] !== '.' && !documentPath.startsWith(MANAGED_ARTIFACT_PREFIX_SKILL))
-      return NO_PARTNERS;
-    const parsed = parseSkillBundleDocAnyScope(documentPath);
-    if (parsed === null) return NO_PARTNERS;
-    const prefix = skillBundlePrefix(parsed.skillPath);
-    const candidates = new Map(
-      tx
-        .query<{ name: string }>('SELECT name FROM lg_doc WHERE name >= ? AND name < ?', [
-          prefix,
-          prefixUpperBound(prefix),
-        ])
-        .rows.map((row) => [row.name, true]),
-    );
-    return skillBundleNeighbors(documentPath, candidates, NO_SKILL_REFS);
+  const bundlesUnder = (prefix: string, where: string): SkillBundles => {
+    const bundles = new Map<string, Map<string, true>>();
+    for (const { name } of tx.query<{ name: string }>(
+      `SELECT d.name FROM lg_doc d WHERE d.name >= ? AND d.name < ?${where}`,
+      [prefix, prefixUpperBound(prefix)],
+    ).rows) {
+      const skillPath = parseSkillBundleDocAnyScope(name)?.skillPath;
+      if (skillPath === undefined) continue;
+      const members = bundles.get(skillPath);
+      if (members === undefined) bundles.set(skillPath, new Map([[name, true]]));
+      else members.set(name, true);
+    }
+    return bundles;
   };
+
+  const bundlePartnersAmong = (where: string) => {
+    const bundlesByPrefix = new Map<string, SkillBundles>();
+    return (documentPath: string): ReadonlySet<string> => {
+      if (documentPath[0] !== '.' && !documentPath.startsWith(MANAGED_ARTIFACT_PREFIX_SKILL))
+        return NO_PARTNERS;
+      const parsed = parseSkillBundleDocAnyScope(documentPath);
+      if (parsed === null) return NO_PARTNERS;
+      const prefix = skillBundlePrefix(parsed.skillPath);
+      let bundles = bundlesByPrefix.get(prefix);
+      if (bundles === undefined) {
+        bundles = bundlesUnder(prefix, where);
+        bundlesByPrefix.set(prefix, bundles);
+      }
+      const members = bundles.get(parsed.skillPath) ?? NO_PAGES;
+      return skillBundleNeighbors(documentPath, members, NO_SKILL_REFS);
+    };
+  };
+
+  const partnersAmongDocuments = bundlePartnersAmong('');
+  const partnersAmongPages = bundlePartnersAmong(` AND NOT ${textPageSql('d')}`);
 
   const bundlePartners = (documentPath: string): ReadonlySet<string> => {
     const known = partnersByName.get(documentPath);
     if (known !== undefined) return known;
-    const partners = bundleCandidates(documentPath);
+    const partners = partnersAmongDocuments(documentPath);
     partnersByName.set(documentPath, partners);
     return partners;
   };
@@ -596,33 +620,6 @@ export function linkTablesReader(
     return { pages: rows.filter((row) => orphaned.has(row.name)).map(pageFact), answer };
   };
 
-  const bundlesByPrefix = new Map<string, ReadonlyMap<string, readonly string[]>>();
-  const bundlesUnder = (prefix: string): ReadonlyMap<string, readonly string[]> => {
-    const known = bundlesByPrefix.get(prefix);
-    if (known !== undefined) return known;
-    const bundles = new Map<string, string[]>();
-    for (const row of tx.query<{ name: string }>(
-      `SELECT d.name FROM lg_doc d WHERE d.name >= ? AND d.name < ? AND NOT ${textPageSql('d')}`,
-      [prefix, prefixUpperBound(prefix)],
-    ).rows) {
-      const skillPath = parseSkillBundleDocAnyScope(row.name)?.skillPath;
-      if (skillPath === undefined) continue;
-      bundles.set(skillPath, [...(bundles.get(skillPath) ?? []), row.name]);
-    }
-    bundlesByPrefix.set(prefix, bundles);
-    return bundles;
-  };
-
-  const bundleNames = (name: string): Map<string, true> => {
-    const own = new Map<string, true>([[name, true]]);
-    if (name[0] !== '.' && !name.startsWith(MANAGED_ARTIFACT_PREFIX_SKILL)) return own;
-    const parsed = parseSkillBundleDocAnyScope(name);
-    if (parsed === null) return own;
-    const prefix = skillBundlePrefix(parsed.skillPath);
-    for (const member of bundlesUnder(prefix).get(parsed.skillPath) ?? []) own.set(member, true);
-    return own;
-  };
-
   const orphanCandidates = (mode: OrphanMode) => {
     const embeds = assetEmbedTargets();
     const select = (where: string, order: string, params: readonly unknown[], count: number) =>
@@ -640,17 +637,16 @@ export function linkTablesReader(
     };
     const readAfterId = (afterDocId: number, count: number) =>
       select(' AND d.id > ?', 'd.id', [afterDocId], count);
-    const isOrphan = (row: OrphanCandidate): boolean =>
-      !isReservedBrainStatePath(row.name) &&
-      orphanPaths(
-        [row.name],
-        {
-          indexed: bundleNames(row.name),
-          hasInbound: () => row.inbound === 1,
-          hasOutbound: () => row.outbound === 1,
-        },
-        mode,
-      ).length === 1;
+    const isOrphan = (row: OrphanCandidate): boolean => {
+      if (isReservedBrainStatePath(row.name)) return false;
+      const inBundle = partnersAmongPages(row.name).size > 0;
+      const facts = {
+        indexed: NO_PAGES,
+        hasInbound: () => inBundle || row.inbound === 1,
+        hasOutbound: () => inBundle || row.outbound === 1,
+      };
+      return orphanPaths([row.name], facts, mode).length === 1;
+    };
     return { read, readAfterId, isOrphan };
   };
 

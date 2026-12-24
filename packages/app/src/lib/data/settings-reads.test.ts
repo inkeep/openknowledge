@@ -1,12 +1,15 @@
+import { knownRows } from '@inkeep/openknowledge-core/public-api';
 import {
   focusManager,
   MutationObserver,
   type QueryClient,
   QueryObserver,
 } from '@tanstack/react-query';
-import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { brainActionOptions, brainDeletion } from './brain-actions';
+import { showEachTestOnPage } from './page-globals.test-helper';
 import { createQueryClient } from './query-client';
+import { brainSettingsAccess } from './settings-access';
 import {
   installSettingsApi,
   SETTINGS_API_ACCOUNT,
@@ -21,6 +24,7 @@ import {
   workspaceListReadOptions,
   workspaceUsageReadOptions,
 } from './settings-reads';
+import { brainDetailsWrite, type SettingsWriteHost } from './settings-write';
 import { createSameOriginSettingsWriteHost } from './settings-write-host.test-helper';
 
 const ACCOUNT_ID = SETTINGS_API_ACCOUNT.id;
@@ -35,7 +39,13 @@ const BRAIN_SCOPE: SettingsLayerScope<'project'> = {
   brainPath: '/acme/docs',
 };
 
-const host = createSameOriginSettingsWriteHost();
+showEachTestOnPage('https://app.test/acme');
+
+let host: SettingsWriteHost;
+
+beforeEach(() => {
+  host = createSameOriginSettingsWriteHost();
+});
 
 let installed: SettingsApiFake | undefined;
 let client: QueryClient | undefined;
@@ -48,7 +58,6 @@ afterEach(() => {
   focusManager.setFocused(undefined);
   vi.useRealTimers();
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
   fake?.uninstall();
 });
 
@@ -164,6 +173,16 @@ describe('the workspace and brain lists', () => {
   });
 });
 
+test("a brain's read carries the decisions its settings page needs, without another request", async () => {
+  const { fake, queries } = setUp('viewer');
+
+  const access = brainSettingsAccess(await queries.query(brainReadOptions(host, BRAIN_SCOPE)));
+
+  if (access.status !== 'known') throw new Error('the brain read did not answer');
+  expect(access.allows(brainDetailsWrite)).toBe(false);
+  expect(fake.requests.map(({ operation }) => operation)).toEqual(['brains.get']);
+});
+
 describe('the single workspace read', () => {
   test('reads one workspace with its usage in a single request, as the workspace list shows it', async () => {
     const { fake, queries } = setUp();
@@ -175,7 +194,7 @@ describe('the single workspace read', () => {
       ['workspaces.get', { workspaceId: WORKSPACE_ID, includeUsage: 'true' }],
     ]);
     const listed = await host.accountApi.workspaces.list({ includeUsage: true });
-    expect(read).toEqual(listed.items.find((entry) => entry.id === WORKSPACE_ID));
+    expect(read).toEqual(knownRows(listed.items).find((entry) => entry.id === WORKSPACE_ID));
     expect(read.usage?.brainCount.used).toBe(1);
     expect(fake.violations).toEqual([]);
   });

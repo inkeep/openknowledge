@@ -1,4 +1,13 @@
 import { MessageType } from '@hocuspocus/provider';
+import {
+  LIFECYCLE_ROOT,
+  LINEAGE_DOC_ID_KEY,
+  MarkdownManager,
+  parsedBodyOf,
+  sharedExtensions,
+} from '@inkeep/openknowledge-core';
+import { getSchema } from '@tiptap/core';
+import { updateYFragment } from '@tiptap/y-tiptap';
 import { createDecoder, readVarString, readVarUint } from 'lib0/decoding';
 import {
   createEncoder,
@@ -12,9 +21,16 @@ import { messageYjsSyncStep1, readSyncMessage, writeSyncStep1 } from 'y-protocol
 import * as Y from 'yjs';
 import { FakeCollabSocket } from '@/lib/fake-collab-socket.test-helper';
 
+const markdown = new MarkdownManager({
+  extensions: sharedExtensions,
+  unknownComponents: 'source',
+});
+const schema = getSchema(sharedExtensions);
+
 export function brainDocumentSocket(
   text: string | ((documentPath: string) => string),
   onOpen: (socket: FakeCollabSocket) => void = () => {},
+  idAt: (documentPath: string) => string | undefined = () => undefined,
 ): typeof WebSocket {
   const sockets: FakeCollabSocket[] = [];
   const documents = new Map<string, Y.Doc>();
@@ -47,17 +63,21 @@ export function brainDocumentSocket(
         writeVarString(encoder, 'read-write');
       } else if (kind === MessageType.Sync) {
         const [documentPath = ''] = routingKey.split('\u0000', 1);
-        let document = documents.get(documentPath);
+        const id = idAt(documentPath);
+        const page = id ?? documentPath;
+        let document = documents.get(page);
         if (document === undefined) {
           document = new Y.Doc();
           const body = typeof text === 'string' ? text : text(documentPath);
-          const paragraph = new Y.XmlElement('paragraph');
-          const content = new Y.XmlText();
-          content.insert(0, body);
-          paragraph.insert(0, [content]);
-          document.getXmlFragment('default').insert(0, [paragraph]);
+          updateYFragment(
+            document,
+            document.getXmlFragment('default'),
+            schema.nodeFromJSON(markdown.parseWithFallback(parsedBodyOf(body))),
+            { mapping: new Map(), isOMark: new Map() },
+          );
           document.getText('source').insert(0, body);
-          documents.set(documentPath, document);
+          if (id !== undefined) document.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, id);
+          documents.set(page, document);
         }
         const syncKind = readSyncMessage(decoder, encoder, document, this);
         if (syncKind !== messageYjsSyncStep1) {

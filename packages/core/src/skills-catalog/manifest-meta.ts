@@ -1,5 +1,5 @@
-import { stripFrontmatter, unwrapFrontmatterFences } from '../extensions/frontmatter.ts';
-import { parseFrontmatterYaml } from '../frontmatter/yaml-codec.ts';
+import { parseFencedFmRegion } from '../bridge/frontmatter-region.ts';
+import { stripFrontmatter } from '../extensions/frontmatter.ts';
 
 export function readSkillManifestMeta(
   skillMd: string,
@@ -9,7 +9,7 @@ export function readSkillManifestMeta(
   let description = '';
   const { frontmatter: fenced } = stripFrontmatter(skillMd);
   if (fenced !== '') {
-    const { map } = parseFrontmatterYaml(unwrapFrontmatterFences(fenced));
+    const { map } = parseFencedFmRegion(fenced);
     const fmName = map?.name;
     const fmDesc = map?.description;
     if (typeof fmName === 'string' && fmName.trim() !== '') name = fmName;

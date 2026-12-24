@@ -9,6 +9,7 @@ import {
   compareAppVersions,
   DESKTOP_PRODUCTS,
   firstPartyHeaders,
+  folderHeaderValue,
   GATEWAY_BRAIN_HEADER,
   GATEWAY_BRAIN_ID_HEADER,
   GATEWAY_CLIENT_CWD_HEADER,
@@ -201,9 +202,7 @@ export function runMcpRelay(options: RelayOptions): void {
       authorization: `Bearer ${chatGatewayBearer(gateway.token, env)}`,
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
-      ...(isHeaderRepresentable(options.startupCwd)
-        ? { [GATEWAY_CLIENT_CWD_HEADER]: options.startupCwd }
-        : {}),
+      [GATEWAY_CLIENT_CWD_HEADER]: folderHeaderValue(options.startupCwd),
       ...firstPartyHeaders({
         connectionType: agentConnectionType(env, 'mcp'),
         sessionId: connectionId,

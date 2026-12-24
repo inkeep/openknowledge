@@ -77,6 +77,8 @@ const credentials: HostBrainCredentials = {
   ensure: async (brainUrl) => {
     ensured.push(brainUrl);
   },
+  whenOpen: async () => 'ready',
+  settingUpFor: () => null,
   refreshFailed: () => false,
   rejected: () => undefined,
   brainDeleted: () => undefined,

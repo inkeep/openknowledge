@@ -667,6 +667,7 @@ interface RigOptions extends FakeCloudOptions {
   >;
   readonly signedIn?: boolean | Error;
   readonly window?: ConvertWindowBrain | null;
+  readonly home?: string;
   readonly exported?: ConvertExportSummary;
   readonly receiptFailure?: Error;
   readonly seedHeld?: readonly string[];
@@ -839,6 +840,13 @@ function createRig(options: RigOptions = {}) {
       return outcomes ?? { kind: 'retired', clean: true, phaseErrors: [] };
     },
     boundFolders: () => options.bound ?? [],
+    unsafeLocation: (folder) =>
+      existsSync(folder)
+        ? localServer.unsafeFolderLocation(
+            folder,
+            options.home === undefined ? {} : { homeDir: options.home },
+          )
+        : null,
     otherAppSyncing: (folder) => options.otherApp?.[folder],
     realpath: (path) => path,
     openCloudBrain: async (url, windowId) => {
@@ -1390,6 +1398,30 @@ describe('cloud convert coordinator', () => {
       ok: false,
       reason: 'already-converted',
     });
+  });
+
+  test('a brain in a folder that folder sync refuses is blocked at preview, naming the folder, and start makes no cloud brain', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'ok-convert-home-'));
+    onTestFinished(() => rm(home, { recursive: true, force: true }));
+    const folder = join(home, '.codex');
+    await mkdir(folder);
+    const rig = createRig({
+      home,
+      window: {
+        windowId: WINDOW,
+        brainId: localBrain(1).brainId,
+        projectPath: folder,
+        lockDir: join(folder, '.openknowledge/local'),
+        project: { ...BRAIN, projectDir: folder, contentDir: folder },
+      },
+    });
+    const preview = await rig.coordinator.preview(rig.event, false);
+    expect(preview.ok && preview.blockers).toEqual([
+      { reason: 'folder-location-refused', items: [folder] },
+    ]);
+
+    expect(await rig.coordinator.start(rig.event, INPUT)).toEqual({ ok: false, reason: 'blocked' });
+    expect(rig.cloud.log.filter((line) => line.startsWith('POST'))).toEqual([]);
   });
 
   test('a folder the openknowledge command-line tool syncs is blocked at preview, naming the tool, the folder it links, the brain it links it to and the command that stops it, and start makes no cloud brain', async () => {

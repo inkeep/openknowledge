@@ -139,6 +139,7 @@ function tick(overrides: Partial<AssetPlanInput>): AssetPlanInput {
     renameRecovered: new Set(),
     principal: null,
     hostNames: 'posix',
+    folder: '/work/notes',
     ...overrides,
   };
 }
@@ -2951,6 +2952,20 @@ describe('the inbound floor keeps cloud files out of .git, secret paths and fold
       ),
     ).toEqual(EMPTY_PLAN);
   });
+});
+
+test('a cloud file is written into a synced browser profile only when the profile is not in the browser folder', () => {
+  const planIn = (folder: string) =>
+    planAssetTick(
+      tick({
+        folder,
+        manifest: [rec(A, 'a.default/cookies.sqlite', SHA_A)],
+        disk: disk(absent('a.default/cookies.sqlite', 0)),
+      }),
+    );
+
+  expect(planIn('/work/.mozilla/firefox')).toEqual(EMPTY_PLAN);
+  expect(planIn('/work/notes')).not.toEqual(EMPTY_PLAN);
 });
 
 describe('a Windows host never writes a cloud name it cannot hold', () => {

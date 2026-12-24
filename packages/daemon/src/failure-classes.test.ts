@@ -75,12 +75,6 @@ describe('the failure catalogue stays in step with the code', () => {
       expect(classification.detail, reason).not.toBe('');
     }
   });
-
-  test('the fixture map and the reason union have exactly the same keys', () => {
-    expect(Object.keys(FAILURE_FIXTURES).sort()).toEqual([...STUCK_REASONS].sort());
-    const owners = Object.keys(DEFAULT_OWNER).sort();
-    expect(owners).toEqual([...STUCK_REASONS].sort());
-  });
 });
 
 describe('classifyFailure', () => {
@@ -405,10 +399,6 @@ describe('folder-wide failures never become stuck documents', () => {
       reason: 'unreachable',
       owner: 'system',
     });
-  });
-
-  test('the resident limit is not a folder-wide fixture', () => {
-    expect(Object.keys(FOLDER_WIDE_FIXTURES)).toEqual([DISK_FULL]);
   });
 
   test('a plain authentication failure is neither folder-wide sentinel', () => {

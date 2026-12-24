@@ -257,6 +257,17 @@ describe('unsafeFolderLocation', () => {
     ['an app settings folder', ['.config', 'gh']],
     ['the macOS Library', ['Library']],
     ['a folder inside the macOS Library', ['Library', 'Application Support', 'notes']],
+    ['the Cargo folder', ['.cargo']],
+    ['the Maven folder', ['.m2']],
+    ['a folder inside the Maven folder', ['.m2', 'repository']],
+    ['the Gradle folder', ['.gradle']],
+    ['the Terraform folder', ['.terraform.d']],
+    ['the Firefox folder', ['.mozilla']],
+    ['a Firefox profile', ['.mozilla', 'firefox', 'abc123.default']],
+    ['the password store', ['.password-store']],
+    ['the Claude folder itself', ['.claude']],
+    ['the Codex folder itself', ['.codex']],
+    ['the Claude folder spelled in other case', ['.Claude']],
   ])('%s under the home folder is refused as a settings folder', (_what, parts) => {
     const home = join(tmpRoot, 'people', 'someone');
     const dir = join(home, ...parts);
@@ -333,6 +344,11 @@ describe('unsafeFolderLocation', () => {
     ['a cloud storage provider', ['Library', 'CloudStorage', 'Dropbox', 'notes']],
     ['a folder whose name only starts like a settings folder', ['.configs', 'notes']],
     ['a settings folder name deeper in the home folder', ['notes', '.config']],
+    ['the Claude skills folder', ['.claude', 'skills']],
+    ['one Claude skill', ['.claude', 'skills', 'my-skill']],
+    ['the Codex skills folder', ['.codex', 'skills']],
+    ['the Claude folder of a project', ['work', 'app', '.claude']],
+    ['the Cargo folder of a project', ['work', 'app', '.cargo']],
   ])('%s is an ordinary folder', (_what, parts) => {
     const home = join(tmpRoot, 'people', 'someone');
     const dir = join(home, ...parts);

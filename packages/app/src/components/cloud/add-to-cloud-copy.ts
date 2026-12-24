@@ -86,6 +86,10 @@ export const BLOCKER_COPY: Record<
     title: msg`This folder is already linked to another cloud brain`,
     nextStep: msg`Stop syncing it in that cloud brain's Folder sync settings, then check again.`,
   },
+  'folder-location-refused': {
+    title: msg`Folders in this location can't sync with a cloud brain`,
+    nextStep: msg`Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud.`,
+  },
   'schema-mismatch': {
     title: msg`This app version doesn't match the cloud`,
     nextStep: msg`Check for app updates. If the app is up to date, try again later.`,

@@ -110,6 +110,7 @@ test('boards and mirrors opened after the connection address goes away and retur
 });
 
 test('an effect that opens the page already open settles instead of navigating forever', async () => {
+  vi.spyOn(HocuspocusProviderWebsocket.prototype, 'connect').mockResolvedValue(undefined);
   const RUNS_OF_A_LOOP = 25;
   let runs = 0;
   let commits = 0;

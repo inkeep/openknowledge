@@ -81,7 +81,6 @@
     "@tanstack/eslint-plugin-router": "1.162.0",
     "@types/node": "^24.7.0",
     "@typescript/native": "npm:typescript@~7.0.2",
-    "eslint-plugin-unicorn": "^79.0.0",
     "husky": "^9.1.7",
     "knip": "^6.44.2",
     "lint-staged": "17.5.1",

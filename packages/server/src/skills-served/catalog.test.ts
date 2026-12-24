@@ -108,6 +108,34 @@ describe('storage skill catalog', () => {
     );
   });
 
+  test('copies whose pages match but whose stored files differ list separately', async () => {
+    const stored = (marker: string) => ({ byteLength: 4, sha256: marker.repeat(64) });
+    const catalog = createSkillCatalog(
+      memoryStore(
+        {
+          '.agents/skills/pdf/SKILL.md': PDF,
+          '.claude/skills/pdf/SKILL.md': PDF,
+          '.codex/skills/pdf/SKILL.md': PDF,
+          '.cursor/skills/pdf/SKILL.md': PDF,
+        },
+        [],
+        {
+          assets: {
+            '.agents/skills/pdf/assets/form.bin': stored('a'),
+            '.claude/skills/pdf/assets/form.bin': stored('a'),
+            '.codex/skills/pdf/assets/form.bin': stored('b'),
+          },
+        },
+      ),
+    );
+
+    expect((await catalog.listServedSkills()).map((skill) => skill.copies).sort()).toEqual([
+      ['.agents/skills/pdf', '.claude/skills/pdf'],
+      ['.codex/skills/pdf'],
+      ['.cursor/skills/pdf'],
+    ]);
+  });
+
   test('only a SKILL.md directly in a host-folder skill folder makes a skill, and its manifest carries nested files', async () => {
     const nested = '---\nname: inner\ndescription: Nested.\n---\n';
     const catalog = createSkillCatalog(

@@ -1,5 +1,6 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { encodeSkillCompanion } from '@inkeep/openknowledge-core/skills-catalog';
 import { afterEach, expect, test } from 'vitest';
 import {
   bootFolderHostRig,
@@ -7,6 +8,8 @@ import {
   deleteSkillAt,
   type FolderHostSandbox,
   onDisk,
+  trashedPaths,
+  writeAt,
 } from './folder-host-rig.test-helper.ts';
 import type { LocalFolderHost } from './local-folder.ts';
 
@@ -75,4 +78,118 @@ test('a skill deleted in the app is one trash entry for 30 days that restores it
   expect(skill.status, JSON.stringify(skill.body)).toBe(200);
   expect(skill.body.files[0]).toEqual({ path: 'SKILL.md', text: SKILL_MD });
   expect((await call(host, 'GET', 'trash')).body.items).toEqual([]);
+}, 60_000);
+
+test('a replaced skill is one trash entry at its own path, and stored files a later version drops come back from the trash too', async () => {
+  const rig = await bootFolderHostRig({ 'kept.md': '# Kept\n' });
+  sandboxes.push(rig);
+  const { host } = rig;
+  await host.opening;
+  const folder = '.agents/skills/tidy';
+  const stored = join(rig.folder, folder, 'assets/raw.bin');
+  const manifest = (version: string) =>
+    `---\nname: tidy\ndescription: ${version}.\n---\n# ${version}\n`;
+  const importVersion = async (version: string, bytes?: readonly number[]) => {
+    const imported = await call(host, 'POST', 'skills/import', {
+      source: 'global:tidy',
+      skill: 'tidy',
+      replace: version !== 'One',
+      files: [{ path: 'SKILL.md', text: manifest(version) }],
+      companions:
+        bytes === undefined
+          ? []
+          : [await encodeSkillCompanion('assets/raw.bin', Uint8Array.from(bytes))],
+    });
+    expect([200, 201], JSON.stringify(imported.body)).toContain(imported.status);
+  };
+  const trashed = async () => (await call(host, 'GET', 'trash')).body.items;
+  const restore = async (id: string) => {
+    const restored = await call(host, 'POST', `trash/${encodeURIComponent(id)}/restore`, {});
+    expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+    await host.localBrain.files.reconcile();
+    return restored.body;
+  };
+
+  await importVersion('One', [0, 255, 1]);
+  await importVersion('Two', [0, 255, 2]);
+  expect([...(await readFile(stored))]).toEqual([0, 255, 2]);
+  const [replaced, ...others] = await trashed();
+  expect(others).toEqual([]);
+  expect(replaced).toMatchObject({ kind: 'folder', path: folder, fileCount: 2 });
+  expect(Date.parse(replaced.expiresAt) - Date.parse(replaced.deletedAt)).toBe(30 * DAY_MS);
+
+  await importVersion('Three');
+  expect(await onDisk(stored)).toBeNull();
+  const dropped = (await trashed()).find((entry: { id: string }) => entry.id !== replaced.id);
+  expect(dropped).toMatchObject({ kind: 'folder', path: `${folder}/assets`, fileCount: 1 });
+  await restore(dropped.id);
+  expect([...(await readFile(stored))]).toEqual([0, 255, 2]);
+
+  expect((await deleteSkillAt(host, 'tidy', folder)).status).toBe(200);
+  expect(await restore(replaced.id)).toMatchObject({ restoredPath: folder });
+  expect(await readFile(join(rig.folder, folder, 'SKILL.md'), 'utf8')).toBe(manifest('One'));
+  expect([...(await readFile(stored))]).toEqual([0, 255, 1]);
+}, 60_000);
+
+test('a page added after install goes to the trash when the skill is reverted', async () => {
+  const rig = await bootFolderHostRig({ 'kept.md': '# Kept\n' });
+  sandboxes.push(rig);
+  const { host } = rig;
+  await host.opening;
+  const imported = await call(host, 'POST', 'skills/import', {
+    source: 'global:tidy',
+    skill: 'tidy',
+    files: [{ path: 'SKILL.md', text: SKILL_MD }],
+  });
+  expect(imported.status, JSON.stringify(imported.body)).toBe(201);
+  await writeAt(host, '.agents/skills/tidy/mine.md', { content: '# Mine\n', mode: 'replace' });
+
+  const reverted = await call(host, 'POST', 'skills/tidy/revert', {});
+  expect(reverted.status, JSON.stringify(reverted.body)).toBe(200);
+
+  expect(livePages(host)).toEqual(['.agents/skills/tidy/SKILL.md', 'kept.md']);
+  expect(await trashedPaths(host)).toEqual(['.agents/skills/tidy/mine.md']);
+}, 60_000);
+
+test('an import over files that are not a skill needs replace, which sends them to the trash, and an empty folder never blocks one', async () => {
+  const rig = await bootFolderHostRig({ 'kept.md': '# Kept\n' });
+  sandboxes.push(rig);
+  const { host } = rig;
+  await host.opening;
+  for (const path of ['tidy/notes.md', 'tidy/old/draft.md'])
+    await writeAt(host, `.agents/skills/${path}`, { content: '# Mine\n', mode: 'replace' });
+  expect((await call(host, 'POST', 'folders', { path: '.agents/skills/bare/refs' })).status).toBe(
+    201,
+  );
+  const importBundle = async (
+    name: string,
+    options: { readonly replace?: boolean; readonly storedFile?: boolean } = {},
+  ) => {
+    const imported = await call(host, 'POST', 'skills/import', {
+      source: `global:${name}`,
+      skill: name,
+      replace: options.replace === true,
+      files: [{ path: 'SKILL.md', text: `---\nname: ${name}\ndescription: X.\n---\n` }],
+      companions:
+        options.storedFile === true
+          ? [await encodeSkillCompanion('assets/raw.bin', Uint8Array.from([0, 255, 1]))]
+          : [],
+    });
+    return { status: imported.status, code: imported.body.code };
+  };
+  const filesIn = async (name: string) =>
+    (await readdir(join(rig.folder, '.agents/skills', name), { recursive: true })).sort();
+
+  expect(await importBundle('tidy')).toEqual({ status: 409, code: 'DOCUMENT_ALREADY_EXISTS' });
+  expect(await filesIn('tidy')).toEqual(['notes.md', 'old', 'old/draft.md']);
+
+  expect((await importBundle('tidy', { replace: true })).status).toBe(201);
+  expect(await filesIn('tidy')).toEqual(['SKILL.md']);
+  expect([...(await trashedPaths(host))].sort()).toEqual([
+    '.agents/skills/tidy/notes.md',
+    '.agents/skills/tidy/old',
+  ]);
+
+  expect((await importBundle('bare', { storedFile: true })).status).toBe(201);
+  expect(await filesIn('bare')).toEqual(['SKILL.md', 'assets', 'assets/raw.bin']);
 }, 60_000);

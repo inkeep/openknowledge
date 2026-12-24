@@ -44,6 +44,7 @@ describe(`${RULE} oxlint rule`, () => {
       ['109:17', 'swaps'],
       ['116:8', 'swaps'],
       ['141:7', 'after'],
+      ['270:7', 'after'],
     ]);
     for (const fire of found) {
       expect(fire.message).toMatch(/Wrap the text|Render every branch the same way/);

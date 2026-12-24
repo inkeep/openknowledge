@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
@@ -8,7 +8,6 @@ import {
   readRegisteredRuleNames,
   readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
-import { UUID_METHODS } from '../rules/no-raw-uuid-validator.mjs';
 import { isInScope } from '../scope.mjs';
 import { EXEMPT_SITES } from './no-raw-uuid-validator.reads.mjs';
 import { suppressionCensus } from './suppression-census.test-helper.mjs';
@@ -121,20 +120,6 @@ describe(`${RULE} oxlint rule`, () => {
     }
   });
 
-  test('every fire lands on the line under a labelled positive case', () => {
-    const source = readFileSync(join(REPO_ROOT, FIXTURE), 'utf8').split('\n');
-    const found = fires();
-    expect(found.length).toBe(15);
-    for (const fire of found) {
-      const line = Number(fire.position.split(':')[0]);
-      expect(source[line - 2]).toMatch(/^ *\/\/ P\d+: /);
-    }
-  });
-
-  test('flags every Zod UUID method and no other', () => {
-    expect([...UUID_METHODS].sort()).toEqual(['guid', 'uuid', 'uuidv4', 'uuidv6', 'uuidv7']);
-  });
-
   test('rule is registered and switched on as an error', async () => {
     expect(await readRegisteredRuleNames(REPO_ROOT)).toContain(RULE);
     expect(await readEnabledRuleIds(REPO_ROOT)).toContain(`ok/${RULE}`);
@@ -197,11 +182,5 @@ describe(`${RULE} oxlint rule`, () => {
   test('every exemption suppresses a fire of the rule, so an unused one fails', () => {
     const files = Object.keys(EXEMPT_SITES).sort();
     expect(unusedDirectives(files)).toEqual([]);
-  });
-
-  test('the README carries a heading for the rule, and the rule module exists', () => {
-    const readme = readFileSync(join(REPO_ROOT, README), 'utf8');
-    expect(readme).toContain(`### \`${RULE}\``);
-    expect(existsSync(join(REPO_ROOT, `lint-plugins/ok-rules/rules/${RULE}.mjs`))).toBe(true);
   });
 });

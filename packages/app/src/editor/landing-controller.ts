@@ -126,6 +126,7 @@ export function startLanding(params: StartLandingParams): LandingHandle {
     mutationObserver?.disconnect();
     container.removeEventListener('wheel', onUserInterrupt);
     container.removeEventListener('touchstart', onUserInterrupt);
+    container.removeEventListener('pointerdown', onUserInterrupt, true);
     window.removeEventListener('keydown', onKeyboardInterrupt, true);
     container.removeEventListener('load', onSignal, true);
     container.removeEventListener('error', onSignal, true);
@@ -207,6 +208,7 @@ export function startLanding(params: StartLandingParams): LandingHandle {
     container.addEventListener('contentvisibilityautostatechange', onSignal, true);
     container.addEventListener('wheel', onUserInterrupt, { passive: true });
     container.addEventListener('touchstart', onUserInterrupt, { passive: true });
+    container.addEventListener('pointerdown', onUserInterrupt, true);
     window.addEventListener('keydown', onKeyboardInterrupt, true);
     if (params.readyToSettle) {
       container.addEventListener('load', onSignal, true);

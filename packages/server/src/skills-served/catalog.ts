@@ -296,13 +296,10 @@ async function readSkill(
           ],
         })
       : undefined;
-  const documentFiles = files.filter((file) => file.kind !== 'asset');
   const contentHash =
-    documentFiles.length === folder.files.length
+    files.length === fileCount
       ? await skillFileDigest(
-          documentFiles
-            .map((file) => `${file.path.slice(folder.path.length)}\n${file.digest}\n`)
-            .join(''),
+          files.map((file) => `${file.path.slice(folder.path.length)}\n${file.digest}\n`).join(''),
         )
       : `partial:${folder.path}`;
   const managedContentHash =

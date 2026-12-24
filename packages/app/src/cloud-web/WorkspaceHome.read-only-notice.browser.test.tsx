@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { queryClient } from '@/lib/data/query-client';
 import {
@@ -15,6 +15,11 @@ import {
   recordLiveRegions,
   textOf,
 } from '@/test-utils/live-region-frames.test-helper';
+import {
+  advanceTime,
+  framesPassed,
+  makeTimeSkippable,
+} from '../../tests/foundation/controlled-time.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { shellQueries } from './shell-data';
 
@@ -52,7 +57,8 @@ function settledHome({ shows }: HomeCase) {
 
 const OWNER_NOTICE =
   'This workspace is read-only until it has a subscription. Add a card in Billing to edit.';
-const TRIAL_LEFT_MS = 1000;
+const TRIAL_LEFT_MS = 60_000;
+const REREAD_WITHIN_MS = 5_000;
 const DAY = 86_400_000;
 
 beforeEach(async () => {
@@ -128,9 +134,10 @@ function gapBefore(element: HTMLElement): number {
 }
 
 describe('the read-only notice on a workspace Home that is open when the trial ends', () => {
-  test.each(HOMES)(
+  test.for(HOMES)(
     'the %s Home reads the workspace again at the read-only time and announces the notice',
-    async (_kind, home) => {
+    async ([_kind, home], { signal }) => {
+      makeTimeSkippable();
       let trial: Trial = { endsAt: Number.POSITIVE_INFINITY, readsAfterEnd: 0 };
       const events = recordLiveRegions();
       const { shownAt } = renderCloudWebAt('/acme', home.seed, undefined, (seeded) => {
@@ -139,10 +146,13 @@ describe('the read-only notice on a workspace Home that is open when the trial e
       await shownAt('/acme');
       await settledHome(home);
       const region = await mountedAccessRegion();
+      await framesPassed(signal);
+      expect(trial.readsAfterEnd).toBe(0);
+      expect(region.textContent).toBe('');
 
-      await waitFor(() => expect(region.textContent).toContain(OWNER_NOTICE), {
-        timeout: TRIAL_LEFT_MS + 5000,
-      });
+      await advanceTime(TRIAL_LEFT_MS + REREAD_WITHIN_MS);
+
+      await waitFor(() => expect(region.textContent).toContain(OWNER_NOTICE));
       expect(trial.readsAfterEnd).toBeGreaterThan(0);
       expect(accessRegion()).toBe(region);
       expect(arrivalOf(events(), region, textOf(region))).toBe(AFTER_EMPTY_FRAME);
@@ -152,10 +162,7 @@ describe('the read-only notice on a workspace Home that is open when the trial e
 
 describe('the read-only notice on a workspace Home left open until its read-only time is near', () => {
   test('waits for the read-only time from a later read of the same answer and announces the notice', async () => {
-    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
+    makeTimeSkippable();
     const [, home] = HOMES[0];
     const readOnlyAt = Date.now() + 30 * DAY;
     const reads: number[] = [];
@@ -184,9 +191,11 @@ describe('the read-only notice on a workspace Home left open until its read-only
     expect(reads.length).toBeGreaterThan(readsBefore);
     expect(reads.at(-1)).toBeLessThan(readOnlyAt);
 
-    await waitFor(() => expect(region.textContent).toContain(OWNER_NOTICE), {
-      timeout: TRIAL_LEFT_MS + 5000,
-    });
+    expect(region.textContent).toBe('');
+
+    await advanceTime(TRIAL_LEFT_MS + REREAD_WITHIN_MS);
+
+    await waitFor(() => expect(region.textContent).toContain(OWNER_NOTICE));
     expect(reads.at(-1)).toBeGreaterThanOrEqual(readOnlyAt);
   });
 });

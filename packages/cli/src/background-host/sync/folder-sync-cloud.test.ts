@@ -291,6 +291,28 @@ test.each([
   expect(reads).toEqual(['/v1/brains/brn_notes']);
 });
 
+test('a brain being set up has its address, page and audience before Cloud gives out links to it', async () => {
+  const cloud = folderSyncCloud({
+    origin: 'https://cloud.example',
+    token: 'synthetic-token',
+    signInCode: 'cloud-cli-sign-in-required',
+    fetch: async () =>
+      Response.json({ ...brainRead('pending'), audience: 'team', origin: null, url: null }),
+  });
+  const brain = {
+    id: 'brn_notes',
+    status: 'pending',
+    audience: 'team',
+    url: 'https://cloud.example/acme/notes/',
+    projectUrl: 'https://cloud.example/brains/brn_notes',
+  };
+  expect(await cloud.createBrain(CREATE)).toMatchObject({
+    kind: 'answered',
+    value: { brainId: 'brn_notes', settingUp: brain },
+  });
+  expect(await cloud.brain('brn_notes')).toMatchObject({ kind: 'answered', value: brain });
+});
+
 test.for([
   { audience: 'restricted', read: 'restricted' },
   { audience: 'organization', read: null },

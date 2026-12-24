@@ -65,7 +65,8 @@ interface LinkEdit<R extends UnlinkedReason = UnlinkedReason> {
   unlinked(markdown: string, documentPath: string): R;
 }
 
-interface PendingRewrite<R extends UnlinkedReason = UnlinkedReason> extends LinkEditResult {
+interface PendingRewrite<R extends UnlinkedReason = UnlinkedReason> {
+  readonly rewrites: number;
   readonly documentPath: DocumentPath;
   readonly edit: LinkEdit<R>;
 }
@@ -107,7 +108,7 @@ function pendingEdit<R extends UnlinkedReason>(
   documentPath: DocumentPath,
   edit: LinkEdit<R>,
 ): PendingRewrite<R> {
-  return { ...edit.apply(markdown, documentPath), documentPath, edit };
+  return { rewrites: edit.apply(markdown, documentPath).rewrites, documentPath, edit };
 }
 
 type FileCatalog = Pick<DocRegistry, 'folderGraph' | 'catalogSnapshot'>;

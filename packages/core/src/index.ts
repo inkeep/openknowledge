@@ -120,6 +120,7 @@ export {
   findDroppedContent,
   findDroppedSourceContentInRange,
   findFirstDivergenceIndex,
+  fmRegionSizeError,
   fnv1aDigest,
   fragmentHoldsPendingContent,
   type InvariantViolation,
@@ -2035,6 +2036,7 @@ export {
 } from './search/search-snippet.ts';
 export {
   isSecretBearingFile,
+  isSecretInFolder,
   isSecretPath,
   isSecretStoredFile,
   movesIntoSecretPath,
@@ -2148,6 +2150,7 @@ export {
   MCP_BRAIN_INDEX_MAX_CHARS,
   SKILL_DESCRIPTION_MAX_CHARS,
   sanitizeBrainName,
+  singleLineDescription,
   withBrainIndex,
   withSyncedFolders,
   workspaceIndexCue,
@@ -2564,6 +2567,7 @@ export {
   buildWikiLinkAssetTargetKeys,
   createWikiAssetResolver,
   createWikiEmbedResolver,
+  createWikiLinkAssetResolver,
   folderIndexPaths,
   getWikiLinkResolutionCandidates,
   isResolvedWikiLinkTarget,

@@ -286,8 +286,13 @@ export function createAppViteConfig(env: ConfigEnv, rendererPlugins: PluginOptio
 export default defineConfig((env) =>
   createAppViteConfig(env, [
     ...rendererTransforms(),
-    import(new URL('./src/server/hocuspocus-plugin.ts', import.meta.url).href).then(
-      ({ hocuspocusPlugin }: typeof import('./src/server/hocuspocus-plugin')) => hocuspocusPlugin(),
-    ),
+    ...(env.command === 'serve'
+      ? [
+          import(new URL('./src/server/hocuspocus-plugin.ts', import.meta.url).href).then(
+            ({ hocuspocusPlugin }: typeof import('./src/server/hocuspocus-plugin')) =>
+              hocuspocusPlugin(),
+          ),
+        ]
+      : []),
   ]),
 );

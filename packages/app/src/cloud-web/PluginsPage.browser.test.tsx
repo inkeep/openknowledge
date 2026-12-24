@@ -413,13 +413,14 @@ test('Learn more opens the Slidev documentation from device Settings', async () 
 
 function absentDownload() {
   let status: SlidevPluginStatus = { state: 'absent' };
-  return slideTools({
-    pluginStatus: async () => ({ status, size }),
-    installPlugin: vi.fn(async () => {
-      status = { state: 'installing' };
-      return { status, size };
-    }),
+  const installPlugin = vi.fn<OkDesktopBridge['slides']['installPlugin']>(async () => {
+    status = { state: 'installing' };
+    return { status, size };
   });
+  return {
+    ...slideTools({ pluginStatus: async () => ({ status, size }) }),
+    installPlugin,
+  };
 }
 
 test.each([

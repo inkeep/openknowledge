@@ -25,6 +25,16 @@ export function sanitizeBrainName(name: string): string {
   return `${[...cleaned].slice(0, BRAIN_INDEX_NAME_MAX_CHARS - 1).join('')}…`;
 }
 
+export function singleLineDescription(
+  description: string,
+  maxChars: number = SKILL_DESCRIPTION_MAX_CHARS,
+): string {
+  return clipped(
+    description.replace(DESCRIPTION_UNSAFE, ' ').replace(/\s+/g, ' ').trim(),
+    maxChars,
+  );
+}
+
 function byName(a: string, b: string): number {
   const x = a.toLowerCase();
   const y = b.toLowerCase();
@@ -40,8 +50,7 @@ function displayEntries(brains: readonly IndexedBrain[]): Map<string, string | u
       (counts.get(name) ?? 0) > 1 && qualifiedName ? qualifiedName : name,
     );
     if (shown.length === 0) continue;
-    const cleaned =
-      description?.replace(DESCRIPTION_UNSAFE, ' ').replace(/\s+/g, ' ').trim() || undefined;
+    const cleaned = singleLineDescription(description ?? '') || undefined;
     if (!entries.has(shown) || (entries.get(shown) === undefined && cleaned !== undefined))
       entries.set(shown, cleaned);
   }
@@ -136,12 +145,11 @@ function workspaceLine(workspace: IndexedWorkspace, descriptionMax: number | und
     `ID ${workspace.id.replace(UNSAFE, '')}`,
     ...(name !== '' && name !== alias ? [`named "${name}"`] : []),
   ];
-  const description = workspace.description
-    ?.replace(DESCRIPTION_UNSAFE, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const said =
-    descriptionMax !== undefined && description ? `: ${clipped(description, descriptionMax)}` : '';
+  const description =
+    descriptionMax === undefined
+      ? ''
+      : singleLineDescription(workspace.description ?? '', descriptionMax);
+  const said = description === '' ? '' : `: ${description}`;
   return `- "${alias}" (${details.join(', ')})${said}`;
 }
 

@@ -18,6 +18,7 @@ import {
   mentionPeopleAvailable,
   PENDING_MENTION_NAME,
   subscribeMentionPeopleAvailability,
+  subscribeMentionPerson,
 } from '../mentions/mention-discovery';
 
 const MENTION_CLASS =
@@ -69,6 +70,7 @@ export const UserMention = BaseUserMention.extend({
       dom.contentEditable = 'false';
       dom.dataset.userMention = '';
       let userId = String(node.attrs.userId);
+      let displayed: CommentMentionPerson | undefined;
       let disposed = false;
       let revision = 0;
       let loading = false;
@@ -85,6 +87,14 @@ export const UserMention = BaseUserMention.extend({
         });
       };
       const show = (person: CommentMentionPerson | undefined) => {
+        if (
+          person &&
+          displayed?.userId === person.userId &&
+          displayed.displayName === person.displayName &&
+          displayed.removed === person.removed
+        )
+          return;
+        displayed = person;
         const pending =
           person === undefined &&
           mentionNamePending(mentionPeopleAvailability(), hasCachedMentionPeople(), loading);
@@ -172,6 +182,17 @@ export const UserMention = BaseUserMention.extend({
       void refresh();
       const stopReturns = subscribeToReturn(() => void refresh(true));
       const stopAvailability = subscribeMentionPeopleAvailability(() => void refresh());
+      const stopAnswers = subscribeMentionPerson(
+        () => userId,
+        (person) => {
+          if (person === undefined) {
+            if (displayed === undefined) void refresh();
+            return;
+          }
+          revision++;
+          show(person);
+        },
+      );
       return {
         dom,
         update(next) {
@@ -189,6 +210,7 @@ export const UserMention = BaseUserMention.extend({
           dom.removeEventListener('click', openOnClick);
           stopReturns();
           stopAvailability();
+          stopAnswers();
         },
       };
     };

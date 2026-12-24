@@ -86,7 +86,7 @@ const LOCAL_MCP_HEADERS = [
   '| `Authorization` | `Bearer` and the background process’s token. A missing or wrong token returns `401`. |',
   '| `Content-Type` | `application/json`. Any other value returns `415`. |',
   '| `Accept` | `application/json, text/event-stream`. Versions before `2026-07-28` return `406` unless it lists both. |',
-  `| \`${GATEWAY_CLIENT_CWD_HEADER}\` | The agent’s working folder, as an absolute path. A relative path is ignored. |`,
+  `| \`${GATEWAY_CLIENT_CWD_HEADER}\` | The agent’s working folder, as an absolute path. If it has non-ASCII characters, percent-encode all of it, the separators too: a value that is an absolute path already is not decoded. A relative path is ignored. |`,
   `| \`${GATEWAY_BRAIN_HEADER}\` | The brain to use, by percent-encoded name. An empty or malformed value returns \`400\`. |`,
   `| \`${GATEWAY_BRAIN_ID_HEADER}\` | The brain to use, by ID. |`,
   `| \`${CONNECTION_TYPE_HEADER}\` | How the agent connected. An unlisted value, \`browser\`, \`desktop\` or \`folder_sync\` returns \`400\`. |`,

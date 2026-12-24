@@ -433,13 +433,13 @@ export function createAuthorizedCommentsProviders(
       !(await brainAuthority(context, 'declared'))
     )
       return FORBIDDEN;
-    const after = command.cursor === undefined ? undefined : decodeCommentCursor(command.cursor);
-    if (command.cursor !== undefined && after === undefined)
-      return { ok: false, reason: 'invalid-cursor' };
     if (command.documentId !== undefined) {
       const gate = await documentGate(context, command.documentId);
       if (!gate.ok) return gate;
     }
+    const after = command.cursor === undefined ? undefined : decodeCommentCursor(command.cursor);
+    if (command.cursor !== undefined && after === undefined)
+      return { ok: false, reason: 'invalid-cursor' };
     const permissions = new Map<string, PermissionResult>();
     const found: StoredCommentThread[] = [];
     const batchSize = command.limit === undefined ? undefined : command.limit + 1;

@@ -1,17 +1,6 @@
-import {
-  bindPersistedWrite,
-  readPersisted,
-} from '../../../packages/app/src/lib/data/persisted-resources';
-import * as resources from '../../../packages/app/src/lib/data/persisted-resources';
-import { bindPersistedWrite as bindWrite } from '@/lib/data/persisted-resources';
-import { readPersistedState } from '../../../packages/app/src/lib/subscribe-card-store';
-import { computeInitials } from '../../../packages/core/src/utils/identity';
-import type { readPersisted as readPersistedType } from '../../../packages/app/src/lib/data/persisted-resources';
 import { localStorage as importedStore } from './fake-storage';
-import { readPersisted as unrelatedRead } from './unrelated-resources';
 
 declare const reasonFromElsewhere: string;
-declare const resourceSchema: unknown;
 declare const brain: { host: 'device'; brainId: string };
 declare function onChange(event: Event): void;
 
@@ -52,17 +41,6 @@ export function webStorageEvents() {
   addEventListener('storage', onChange);
 }
 
-export function nameTakingWrappers() {
-  readPersisted('ok-new-resource-v1', resourceSchema);
-  bindPersistedWrite('ok-new-resource-v1', 60_000, () => null);
-  resources.readPersisted('ok-other-resource-v1', resourceSchema);
-  bindWrite('ok-third-resource-v1', 60_000, () => null);
-  const read = readPersisted;
-  return [read, import('../../../packages/app/src/lib/data/persisted-resources')];
-}
-
-export { bindPersistedWrite } from '../../../packages/app/src/lib/data/persisted-resources';
-
 export const missingReason = { per: 'app' };
 export const emptyReason = { per: 'app', because: '' };
 export const blankReason = { per: 'app', because: '   ' };
@@ -98,14 +76,5 @@ export function adjacentShapesThatAreNotStorage() {
   return [label, settings];
 }
 
-export function adjacentImportsThatAreNotWrappers() {
-  readPersistedState();
-  computeInitials('Ada Lovelace');
-  unrelatedRead('ok-a-v1');
-  const wrapperType: typeof readPersistedType | null = null;
-  return wrapperType;
-}
-
 export const scopedName = { per: 'brain', brain };
 export const statedReason = { per: 'app', because: 'one look for every brain and account' };
-export * from '../../../packages/app/src/lib/data/persisted-resources';

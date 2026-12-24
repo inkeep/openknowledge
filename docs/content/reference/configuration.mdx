@@ -81,7 +81,7 @@ When a local brain's folder was in the system's temporary folder and is gone, th
 - Built-in exclusions cover dependency, cache and build folders such as `node_modules`, `vendor`, `.venv`, `dist` and `.next`. In [skill folders](/docs/features/skills/cloud-brains), build outputs can sync. Dependencies such as `node_modules` stay excluded.
 - OpenKnowledge skips system files named `.DS_Store`, `.localized`, `Thumbs.db`, `desktop.ini`, `.directory` or `._*`.
 - It also skips temporary files matching `~$*`, `.~lock.*#`, `.*.swp`, `.*.swo`, `*~`, `#*#`, `.#*`, `*.crdownload` or `*.tmp`. Both lists match filenames at any depth and ignore case. A folder with a matching name can still contain files that sync.
-- Secret files include `.env`, `.env.*`, `*.pem`, `*.key`, `.netrc`, `.npmrc` and files in `.ssh/`. Templates named `.env.example`, `.env.sample` or `.env.template` can still appear.
+- Secret files include `.env`, `.env.*`, `*.pem`, `*.key`, `.netrc`, `.npmrc`, `.credentials.json`, `credentials.toml`, `.codex/auth.json`, `.m2/settings.xml`, `.gradle/gradle.properties` and files in `.ssh/`. Templates named `.env.example`, `.env.sample` or `.env.template` can still appear.
 
 Git's `!` rules can't override built-in exclusions. Avoid page names starting with `._`. The next sync removes those pages and their OpenKnowledge edits but leaves the files on disk.
 
@@ -89,7 +89,7 @@ The local sidebar can show excluded folders and non-Markdown files. Even **Show 
 
 ### After you change a rule
 
-Restart the local brain's server so search and agents use the new rules. If a rule excludes a previously indexed page, OpenKnowledge keeps your edits but [can't write them to disk](/docs/features/timeline-and-recovery#pages-waiting-for-their-files) until you remove the rule. While the page is excluded, you can't restore it from Trash or move it to the cloud.
+Saving the brain's root `.gitignore`, one above it in its Git repository or `.git/info/exclude` applies the new rules right away. After changing any other ignore file, restart the local brain's server. If a rule excludes a previously indexed page, OpenKnowledge keeps your edits but [can't write them to disk](/docs/features/timeline-and-recovery#pages-waiting-for-their-files) until you remove the rule. While the page is excluded, you can't restore it from Trash or move it to the cloud.
 
 Cloud folder sync applies saved Git exclusions while running. It blocks local reads and uploads and incoming changes to existing excluded files. A cloud copy can still download to an empty path. See [ignore rules for folder sync](/docs/app/folder-sync#ignore-rules-and-limits).
 
@@ -213,7 +213,7 @@ OpenKnowledge refuses private, loopback and link-local addresses. It also reject
 
 Website imports can't verify the destination through a proxy. If your network policy allows direct connections, add the host to `NO_PROXY`. If a chat sandbox forces a proxy, import through **Skills** in the app.
 
-The packaged CLI enables Node's environment proxy mode unless `NODE_USE_ENV_PROXY` is already set. Enable it explicitly with `NODE_USE_ENV_PROXY=1` or `--use-env-proxy`, including in `NODE_OPTIONS`. HTTPS requests use `HTTPS_PROXY`, then `HTTP_PROXY`, subject to `NO_PROXY`. Lowercase names work too.
+On macOS, the packaged CLI enables Node's environment proxy mode unless `NODE_USE_ENV_PROXY` is already set. Elsewhere, and for Cloud pages and folder sync in the app, set `NODE_USE_ENV_PROXY=1`. HTTPS requests use `HTTPS_PROXY`, then `HTTP_PROXY`, subject to `NO_PROXY`. Lowercase names work too.
 
 The Agent Catalog, agent archives and managed runtime downloads also use these variables unless `NODE_USE_ENV_PROXY` has a value other than `1`.
 
@@ -223,7 +223,7 @@ The Agent Catalog, agent archives and managed runtime downloads also use these v
 | --- | --- |
 | `OK_FORCE_BROWSER` | Set to `1` to start the browser server with the bare CLI. This overrides `OK_FORCE_DESKTOP` and blocks `start --mode app`. |
 | `OK_FORCE_DESKTOP` | Set to `1` to open the installed app even over SSH, without an interactive terminal or on Linux without a display. |
-| `OPENKNOWLEDGE_LOG_LEVEL` | Choose `info`, `debug` or `trace`. Defaults to `LOG_LEVEL` if set. |
+| `OPENKNOWLEDGE_LOG_LEVEL` | Choose `error`, `warn`, `info` or `debug`. Defaults to `LOG_LEVEL` if set. |
 | `OPENKNOWLEDGE_SHOWALL_MAX_ENTRIES` | Limit sidebar entries per level when scanning disk. The default is 50,000. |
 | `OPENKNOWLEDGE_BRIDGE_TOLERANCE_TELEMETRY` | Set to `1` for local Markdown conversion diagnostics. **Records document paths in plain text.** |
 | `OTEL_SDK_DISABLED` | Set to `false` for OTLP export in a standalone server, development or self-managed build. |

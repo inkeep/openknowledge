@@ -172,7 +172,7 @@ describe('inbox pagination keyboard focus', () => {
 
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull());
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Inbox' }));
-    expect(spokenStatus()).toContain('Older notifications loaded.');
+    await waitFor(() => expect(spokenStatus()).toContain('Older notifications loaded.'));
   });
 
   test('a page load that a mark-read stops says nothing about older notifications and leaves Load more to try again', async () => {

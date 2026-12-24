@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { deviceSkill, serveDeviceSkills } from '@/lib/device-skills.test-helper';
-import { subscribeToSkillsChanged } from '@/lib/documents-events';
+import { emitSkillsChanged, subscribeToSkillsChanged } from '@/lib/documents-events';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -170,9 +170,23 @@ describe('adding an Explore skill', () => {
     expect(writes()).toHaveLength(1);
   });
 
-  test('a taken name shows a warning naming the cause and adds nothing', async () => {
-    answerImport = () =>
-      Response.json(
+  test('a name taken by a skill the list gains during the add shows a warning naming the cause and adds nothing', async () => {
+    answerImport = () => {
+      skillsState = {
+        status: 'ready',
+        data: [
+          {
+            name: NAME,
+            scope: 'project',
+            path: `.agents/skills/${NAME}/SKILL.md`,
+            installed: true,
+            hosts: ['agents'],
+            origin: { source: 'other/skills' },
+          } as SkillsListEntry,
+        ],
+      };
+      emitSkillsChanged();
+      return Response.json(
         {
           type: 'urn:openknowledge:error:document-already-exists',
           title: `A different skill named ${NAME} already exists. Nothing was written.`,
@@ -180,6 +194,7 @@ describe('adding an Explore skill', () => {
         },
         { status: 409 },
       );
+    };
     renderPreview();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add to brain' }));
@@ -189,6 +204,20 @@ describe('adding an Explore skill', () => {
     );
     expect(screen.getByRole('button', { name: 'Add to brain' })).toBeEnabled();
     expect(screen.queryByText('Added')).toBeNull();
+  });
+
+  test("a folder that blocks the add without holding a skill shows the server's cause", async () => {
+    const title = `.agents/skills/${NAME} already holds files but no SKILL.md.`;
+    answerImport = () =>
+      Response.json(
+        { type: 'urn:openknowledge:error:document-already-exists', title, status: 409 },
+        { status: 409 },
+      );
+    renderPreview();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Add to brain' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(`Couldn't add ${NAME}. ${title}`);
   });
 
   test("a source that cannot be fetched shows Couldn't add with the server's cause", async () => {

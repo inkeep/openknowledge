@@ -7464,6 +7464,9 @@ msgstr "Pastas primeiro"
 msgid "Folders first, nested files"
 msgstr "Pastas primeiro, arquivos aninhados"
 
+msgid "Folders in this location can't sync with a cloud brain"
+msgstr "As pastas neste local não podem ser sincronizadas com um cérebro na nuvem"
+
 msgid "Follow {userName}"
 msgstr "Seguir {userName}"
 
@@ -8028,6 +8031,9 @@ msgstr "Se tudo não voltar em breve, entre em contato com {supportEmail}."
 
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "Se o ícone estiver oculto no macOS 26 ou posterior, verifique Ajustes do Sistema > Barra de Menus"
+
+msgid "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgstr "Se ele contiver credenciais, deixe-o aqui e exclua qualquer cópia que esteja na nuvem. Se não contiver nenhuma e nenhuma ferramenta precisar do nome exato dele, renomeie-o para sincronizá-lo."
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "Se era o cérebro de uma pasta neste dispositivo, abra essa pasta novamente e siga as etapas que aparecerem."
@@ -10679,9 +10685,6 @@ msgstr "Nada sincroniza em nenhum sentido até você decidir o que fazer com est
 msgid "Nothing syncs until these changes are reviewed."
 msgstr "Nada sincroniza até que estas alterações sejam revisadas."
 
-msgid "Nothing to do if it holds credentials. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "Nada a fazer se ele contiver credenciais. Se não contiver nenhuma e nenhuma ferramenta precisar do nome exato dele, renomeie-o para sincronizá-lo."
-
 msgid "Nothing uploads until you confirm. The folder stays where it is and keeps syncing with the brain, so edits in either place change these files."
 msgstr "Nada é enviado até você confirmar. A pasta continua onde está e segue sincronizada com o cérebro, então edições em qualquer um dos lados alteram esses arquivos."
 
@@ -12184,6 +12187,9 @@ msgstr "Publicando."
 
 msgid "purpose"
 msgstr "finalidade"
+
+msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
+msgstr "Coloque seus documentos em uma pasta em outro lugar, abra essa pasta no OpenKnowledge e depois mova esse cérebro para a nuvem."
 
 #. js-lingui-explicit-id
 msgid "guidance.skill.user"

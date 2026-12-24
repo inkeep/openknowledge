@@ -571,6 +571,8 @@ const NOT_ORIGINAL_REFUSAL = {
     'That is not the folder this brain was linked to. Choose the original folder, or choose a replacement instead.',
 } as const satisfies CloudFolderBindResult;
 
+const BRAIN_SETTING_UP = 'Cloud is still setting up this brain. Try again in a moment.';
+
 const CHANGED_WHILE_CHOOSING = {
   ok: false,
   reason: 'error',
@@ -755,6 +757,7 @@ export interface FolderBindingManagerDeps {
   readonly stateDirFor: (brainUrl: string, folder: string) => Promise<string>;
   readonly brainIdFor: (brainUrl: string) => string;
   readonly currentCredential: (brainUrl: string) => CloudCredential | null;
+  readonly brainSettingUpFor?: (brainUrl: string) => string | null;
   readonly currentPrincipal: (brainUrl: string) => string | null;
   readonly signInWithoutWindow: (brainUrl: string) => Promise<CloudWindowlessSignIn>;
   readonly reportCredentialRejected: (brainUrl: string) => void;
@@ -1168,6 +1171,8 @@ interface BindingRuntime {
   limitedStartRetries: number;
   startRetriesStopped: boolean;
   signingOut: boolean;
+  brainSettingUp: boolean;
+  whenBrainOpens: (() => void) | null;
 }
 
 type FolderStartRequest =
@@ -1682,6 +1687,8 @@ export function createFolderBindingManager(
       limitedStartRetries: 0,
       startRetriesStopped: false,
       signingOut: false,
+      brainSettingUp: false,
+      whenBrainOpens: null,
     };
   }
 
@@ -2291,11 +2298,19 @@ export function createFolderBindingManager(
   ): Promise<FolderCommandOutcome> {
     const host = runtime.host;
     if (host === null) {
-      return Promise.resolve({
-        ok: false,
-        reason: 'not-bound',
-        message: 'Cloud sync is not running for this brain.',
-      });
+      return Promise.resolve(
+        waitsForSetup(runtime)
+          ? {
+              ok: false,
+              reason: 'busy',
+              message: BRAIN_SETTING_UP,
+            }
+          : {
+              ok: false,
+              reason: 'not-bound',
+              message: 'Cloud sync is not running for this brain.',
+            },
+      );
     }
     const id = randomUUID();
     return new Promise<FolderCommandOutcome>((resolve) => {
@@ -2793,11 +2808,13 @@ export function createFolderBindingManager(
         return;
       }
       stopWanting(runtime);
-      runtime.pauseReason = 'signed-out';
+      runtime.brainSettingUp = waitsForSetup(runtime);
+      runtime.pauseReason = runtime.brainSettingUp ? null : 'signed-out';
       runtime.lastError = null;
       touch(runtime);
       return;
     }
+    runtime.brainSettingUp = false;
     const generation = runtime.generation + 1;
     runtime.generation = generation;
     let stateDir: string;
@@ -3115,12 +3132,25 @@ export function createFolderBindingManager(
     if (runtime === undefined) return;
     runtime.desiredRunning = false;
     runtime.signingOut = true;
+    runtime.brainSettingUp = false;
     if (folderHostRetrying(runtime.hostState) || folderHostRetryRequested(runtime.hostState))
       runtime.lastError = null;
     forgetCredentialRejections(runtime);
     runtime.pauseReason = 'signed-out';
     endRetryWait(runtime);
     touch(runtime);
+  }
+
+  function brainSettingUpFor(brainUrl: string): string | null {
+    return deps.brainSettingUpFor?.(brainUrl) ?? null;
+  }
+
+  function waitsForSetup({ projectUrl, principalId }: BindingRuntime): boolean {
+    return principalId !== null && brainSettingUpFor(projectUrl) === principalId;
+  }
+
+  function linkingPrincipal(brainUrl: string): string | null {
+    return deps.currentPrincipal(brainUrl) ?? brainSettingUpFor(brainUrl);
   }
 
   function ownedHeaders(runtime: BindingRuntime): Record<string, string> | null {
@@ -3513,7 +3543,8 @@ export function createFolderBindingManager(
       return;
     }
     pushCredential(runtime, ownedHeaders(runtime));
-    if (state.phase !== 'authenticated' || !resumesOnSignIn(runtime)) return;
+    if (state.phase !== 'authenticated' || !(runtime.brainSettingUp || resumesOnSignIn(runtime)))
+      return;
     if (
       !folderHostRunning(runtime.hostState) &&
       deferCredentialResume(runtime, () => handleAuthState(request))
@@ -3522,7 +3553,10 @@ export function createFolderBindingManager(
     if (pausedForSignIn(runtime)) runtime.pauseReason = null;
     runtime.signingOut = false;
     touch(runtime);
+    const { whenBrainOpens } = runtime;
+    runtime.whenBrainOpens = null;
     await startBinding(runtime);
+    whenBrainOpens?.();
   }
 
   const unsubscribeAuth = deps.onAuthState((state) => {
@@ -3785,7 +3819,7 @@ export function createFolderBindingManager(
   async function chooseFolder(
     brainUrl: string,
     brainName: string,
-    headers: Record<string, string>,
+    headers: Record<string, string> | null,
     principal: string,
     attempt: FolderSetupAttempt,
     populatedFolder: 'upload' | 'refuse',
@@ -3847,10 +3881,12 @@ export function createFolderBindingManager(
     let hasDocuments: boolean;
     const requestId = randomUUID();
     try {
-      hasDocuments = await deps.hasCloudDocuments(brainUrl, {
-        ...headers,
-        [REQUEST_ID_HEADER]: requestId,
-      });
+      hasDocuments =
+        headers !== null &&
+        (await deps.hasCloudDocuments(brainUrl, {
+          ...headers,
+          [REQUEST_ID_HEADER]: requestId,
+        }));
     } catch (err) {
       const failure = documentsProbeFailure(err);
       deps.logger.warn(
@@ -4705,8 +4741,9 @@ export function createFolderBindingManager(
     answers: BindAnswers,
   ): Promise<CloudFolderBindResult> {
     const headers = credentialHeaders(deps.currentCredential(brainUrl));
-    const principal = deps.currentPrincipal(brainUrl);
-    if (headers === null || principal === null) return SIGN_IN_REFUSAL;
+    const principal = linkingPrincipal(brainUrl);
+    if (principal === null || (headers === null && brainSettingUpFor(brainUrl) === null))
+      return SIGN_IN_REFUSAL;
     if (persistedFolder(brainUrl) !== null) return ALREADY_BOUND_REFUSAL;
     const choice = await chooseFolder(
       brainUrl,
@@ -4733,7 +4770,10 @@ export function createFolderBindingManager(
     const result = await commitFolder(brainUrl, choice.folder, principal);
     if (cloudFolderLinked(result)) {
       rememberPick(brainUrl, choice);
-      afterSetup(brainUrl, branches);
+      const runtime = runtimes.get(brainUrl);
+      if (runtime?.brainSettingUp === true)
+        runtime.whenBrainOpens = () => afterSetup(brainUrl, branches);
+      else afterSetup(brainUrl, branches);
     }
     return result;
   }
@@ -4744,6 +4784,8 @@ export function createFolderBindingManager(
     epoch: symbol,
     attempt: FolderSetupAttempt,
   ): Promise<CloudFolderBindResult> {
+    if (brainSettingUpFor(brainUrl) !== null)
+      return { ok: false, reason: 'error', message: BRAIN_SETTING_UP };
     const headers = credentialHeaders(deps.currentCredential(brainUrl));
     const principal = deps.currentPrincipal(brainUrl);
     if (headers === null || principal === null) return SIGN_IN_REFUSAL;
@@ -5157,7 +5199,7 @@ export function createFolderBindingManager(
   }
 
   function checkAdoption(brainUrl: string, folder: string, principal: string): BindRefusal | null {
-    if (deps.currentPrincipal(brainUrl) !== principal) return ACCOUNT_CHANGED_REFUSAL;
+    if (linkingPrincipal(brainUrl) !== principal) return ACCOUNT_CHANGED_REFUSAL;
     return overlappingBinding(folder, principal, brainUrl);
   }
 
@@ -5324,6 +5366,8 @@ export function createFolderBindingManager(
   ): Promise<CloudFolderRemoveResult> {
     if (deps.brainDeleted?.(brainUrl) === true)
       return removeTurnedOffFolder(brainUrl, requestId, confirmedFolder, null);
+    if (brainSettingUpFor(brainUrl) !== null)
+      return { ok: false, reason: 'busy', message: BRAIN_SETTING_UP };
     const principal = deps.currentPrincipal(brainUrl);
     if (principal === null)
       return {

@@ -23,8 +23,18 @@ function metaContent(
   return document.querySelector(`meta[name="${name}"]`)?.getAttribute('content');
 }
 
-export function launcherShellHtml(html: string): string {
-  return withMeta(html, LAUNCHER_SHELL_META_NAME, LAUNCHER_SHELL_META_CONTENT);
+function withBuildMeta(html: string, buildSha: string | undefined): string {
+  const build = buildSha?.trim();
+  return build !== undefined && BUILD_SHA.test(build)
+    ? withMeta(html, CLOUD_WEB_BUILD_META_NAME, build)
+    : html;
+}
+
+export function launcherShellHtml(html: string, buildSha?: string): string {
+  return withBuildMeta(
+    withMeta(html, LAUNCHER_SHELL_META_NAME, LAUNCHER_SHELL_META_CONTENT),
+    buildSha,
+  );
 }
 
 export const CLOUD_STARTUP_GLOBAL = '__okCloudStartup';
@@ -45,15 +55,14 @@ function withStartupRequest(html: string, brainPath: string | undefined): string
 }
 
 export function cloudWebShellHtml(html: string, buildSha?: string, brainPath?: string): string {
-  const shell = withMeta(
-    withStartupRequest(html.replace(CLOUD_STARTUP_PANEL, '$1$2</div>'), brainPath),
-    LAUNCHER_SHELL_META_NAME,
-    CLOUD_WEB_SHELL_META_CONTENT,
+  return withBuildMeta(
+    withMeta(
+      withStartupRequest(html.replace(CLOUD_STARTUP_PANEL, '$1$2</div>'), brainPath),
+      LAUNCHER_SHELL_META_NAME,
+      CLOUD_WEB_SHELL_META_CONTENT,
+    ),
+    buildSha,
   );
-  const build = buildSha?.trim();
-  return build !== undefined && BUILD_SHA.test(build)
-    ? withMeta(shell, CLOUD_WEB_BUILD_META_NAME, build)
-    : shell;
 }
 
 export function isLauncherShell(document: Pick<Document, 'querySelector'>): boolean {

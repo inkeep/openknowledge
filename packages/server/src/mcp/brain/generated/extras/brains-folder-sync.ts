@@ -100,7 +100,9 @@ const output = z
     z.object({
       result: z
         .literal('syncing')
-        .describe('The wait ran out while sync was still working; it keeps working for a while.'),
+        .describe(
+          'The wait ran out while sync was still working, or before Cloud finished setting up the brain. It keeps working for a while.',
+        ),
       ...pass,
     }),
     z.object({

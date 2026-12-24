@@ -25,6 +25,7 @@ import {
   logSourceDetected,
 } from './instrument.ts';
 import { isMarkdown } from './is-markdown.ts';
+import { isPageText } from './is-page-text.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
 import { installShiftTracker, pasteShiftHeld } from './shift-tracker.ts';
 
@@ -137,7 +138,7 @@ export function handlePaste(
     return false;
   }
 
-  if (plain && html && isMarkdown(plain)) {
+  if (plain && html && isMarkdown(plain) && !isPageText(plain, html, 'source', source)) {
     logSourceDetected({ view: 'source', branch: 'B', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'B', source });
     return false;

@@ -1,6 +1,5 @@
 import {
   isDisallowedContentControl,
-  parseFrontmatterRecord,
   parseGitHubRepoSearch,
   parseOpenGraph,
   parseSkillsShLeaderboard,
@@ -314,7 +313,7 @@ export async function previewMarketplaceSkill(
   transports: SkillFetchTransports,
   query: { readonly source?: string; readonly name?: string },
   local?: LocalSkillSources,
-): Promise<SkillPreview> {
+): Promise<Pick<SkillPreview, 'skillMd' | 'files'>> {
   const source = required(query.source, 'source is required.');
   if (local !== undefined) {
     try {
@@ -342,10 +341,7 @@ export async function previewMarketplaceSkill(
         'SKILL.md contains a disallowed control character.',
       );
   }
-  const frontmatter = parseFrontmatterRecord(skillMd) ?? {};
   return {
-    name: typeof frontmatter.name === 'string' ? frontmatter.name : skill.name,
-    description: typeof frontmatter.description === 'string' ? frontmatter.description : null,
     skillMd,
     files: skill.files
       .filter((file) => file !== skillMdFile)

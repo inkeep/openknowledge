@@ -24,6 +24,7 @@ import { loadMermaid, MermaidResourceLoadError } from '@/lib/mermaid-renderer';
 import { createRetryingLoader } from '@/lib/retrying-loader.ts';
 import { cn } from '@/lib/utils.ts';
 import { useEditorTakesEdits } from '../document-access';
+import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
 import { scheduleInlineMermaid } from './inline-mermaid-admission';
 import { registerFirstLayout } from './inline-mermaid-layout';
 import { useJsxComponentHost } from './jsx-host-context.tsx';
@@ -282,7 +283,7 @@ export function MermaidView({
       const currentProps = (node.attrs.props as Record<string, unknown>) ?? {};
       try {
         h.editor.view.dispatch(
-          h.editor.state.tr.setNodeMarkup(pos, null, {
+          setNodeAttrsKeepingSelection(h.editor.state.tr, pos, {
             ...node.attrs,
             props: { ...currentProps, chart: newChart },
             sourceDirty: true,

@@ -531,6 +531,7 @@ describe('WelcomeApp', () => {
       'Your Microsoft account has no verified email',
     ],
     ['?error=EMAIL_NOT_VERIFIED', 'This account has no verified email address.'],
+    ['?error=email_not_found&provider=google', 'Your Google account has no verified email'],
     ['?error=SIGN_UP_FAILED&provider=github', "We couldn't create your account."],
     [
       '?error=SIGN_UP_CLOSED&provider=github',

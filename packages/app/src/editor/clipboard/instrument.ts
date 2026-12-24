@@ -17,7 +17,7 @@ type ClipboardEventName =
   | 'clipboard-walker-non-portable-render-source-emitted'
   | 'clipboard-walker-url-classifier-failed';
 
-type ClipboardView = 'wysiwyg' | 'source';
+export type ClipboardView = 'wysiwyg' | 'source';
 
 type ClipboardOp = 'copy' | 'cut' | 'paste' | 'drop';
 

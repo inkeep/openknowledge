@@ -23,7 +23,7 @@ export const EXEMPT_SITES = {
 export const ROUND_READS = {
   test: `./${RULE}.uncached.test.mjs`,
   reads:
-    'every package source file in the rule scope, which it reads for its directive census, among them the exempt sites it counts, and the rule, its fixture and README section, the oxlint config that loads it, the lint-plugins modules, no-comments configuration and precedent registry that config loads, the test-only source marker they read, the config reader it calls, and the package manifests, TypeScript configs, shadcn registry and stylesheets the shadcn plugin reads when it lints an app file, which takes in the UI kit folder and its tests',
+    'every package source file in the rule scope, which it reads for its directive census, among them the exempt sites it counts, and the rule, its fixture, the oxlint config that loads it, the lint-plugins modules, no-comments configuration and precedent registry that config loads, the test-only source marker they read, the config reader it calls, and the package manifests, TypeScript configs, shadcn registry and stylesheets the shadcn plugin reads when it lints an app file, which takes in the UI kit folder and its tests',
   include: [
     ...Object.keys(EXEMPT_SITES),
     'packages/**/*.{ts,tsx,mts,cts,mjs}',
@@ -35,7 +35,6 @@ export const ROUND_READS = {
     'test-support/test-only-source-file.mjs',
     `lint-plugins/ok-rules/rules/${RULE}.mjs`,
     `lint-plugins/ok-rules/__fixtures__/${RULE}.fixture.tsx`,
-    'lint-plugins/ok-rules/README.md',
     'oxlint.config.ts',
     'test-support/read-ok-rules-config.test-helper.ts',
     'tsconfig.json',

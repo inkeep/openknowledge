@@ -2,8 +2,12 @@ import type { ThreadRefusalReason } from '@inkeep/openknowledge-core/acp/thread-
 import { t } from '@lingui/core/macro';
 import { agentHostUnavailable } from '@/lib/acp/agent-host';
 
+export function agentHostUnavailableCopy(): string {
+  return t`The agent service didn't start. Retry, or restart the app.`;
+}
+
 export function threadChannelUnavailableCopy(): string {
-  if (agentHostUnavailable()) return t`The agent service didn't start. Retry, or restart the app.`;
+  if (agentHostUnavailable()) return agentHostUnavailableCopy();
   return t`Couldn't connect to the agent service. Make sure the OpenKnowledge server is running and up to date (restart it if it was already running), then try again.`;
 }
 

@@ -1,29 +1,58 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { SERVER_STOP_GRACE_MS } from '@inkeep/openknowledge-core/server';
 import type { ImportedLocalBrain } from '@inkeep/openknowledge-local-brain';
-import { isProcessAlive, PROTOCOL_VERSION, RUNTIME_VERSION } from '@inkeep/openknowledge-server';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import {
+  getMachineId,
+  isProcessAlive,
+  PROTOCOL_VERSION,
+  RUNTIME_VERSION,
+} from '@inkeep/openknowledge-server';
+import { afterAll, test as baseTest, beforeAll, type TestContext, vi } from 'vitest';
+import { createLocalFolderBrain } from '../testing/local-folder-brain.test-helper.ts';
 import { createHolderStop } from './brain-server-operation.ts';
 import { createBrainSupervisor } from './supervisor.ts';
 
-let root: string;
-let pids: number[];
-let children: ChildProcess[];
+interface StopRig {
+  readonly root: string;
+  readonly pids: number[];
+  readonly children: ChildProcess[];
+}
 
-beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'ok-stop-timing-')));
-  pids = [];
-  children = [];
+const test = baseTest.extend('rig', ({ onTestFinished }): StopRig => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'ok-stop-timing-')));
+  const children: ChildProcess[] = [];
+  onTestFinished(() => {
+    for (const child of children)
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    rmSync(root, { recursive: true, force: true });
+  });
+  return { root, pids: [], children };
 });
 
-afterEach(() => {
-  for (const child of children)
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-  rmSync(root, { recursive: true, force: true });
+const CLI_ENTRY = resolve(import.meta.dirname, '../../../dist/cli.mjs');
+
+let cliHome: string;
+let cliBrain: ImportedLocalBrain;
+
+beforeAll(async () => {
+  cliHome = realpathSync(mkdtempSync(join(tmpdir(), 'ok-stop-timing-cli-')));
+  const stateRoot = join(cliHome, '.openknowledge');
+  mkdirSync(stateRoot);
+  writeFileSync(join(stateRoot, 'machine-id'), getMachineId());
+  cliBrain = await createLocalFolderBrain('notes', {
+    stateRoot,
+    channel: 'stable',
+    home: cliHome,
+    folder: join(cliHome, 'notes'),
+  });
 });
+
+afterAll(() => rmSync(cliHome, { recursive: true, force: true }));
 
 const STUBBORN_SERVER = `
 const { createServer } = require('node:http');
@@ -76,7 +105,9 @@ server.listen(0, '127.0.0.1', () => {
 });
 `;
 
-function folderBrain(): ImportedLocalBrain & { lockDir: string; projectRoot: string } {
+function folderBrain({
+  root,
+}: StopRig): ImportedLocalBrain & { lockDir: string; projectRoot: string } {
   const brainRoot = join(root, 'notes');
   const lockDir = join(brainRoot, '.openknowledge', 'local');
   mkdirSync(lockDir, { recursive: true });
@@ -93,7 +124,7 @@ function folderBrain(): ImportedLocalBrain & { lockDir: string; projectRoot: str
   };
 }
 
-function isolated() {
+function isolated({ root }: StopRig) {
   return {
     home: root,
     authorityRegistryPath: join(root, 'server-authority.sqlite'),
@@ -102,6 +133,7 @@ function isolated() {
 }
 
 function stubbornSupervisor(
+  rig: StopRig,
   brain: { lockDir: string; projectId: string },
   marker: string,
   mode = 'answer',
@@ -109,7 +141,7 @@ function stubbornSupervisor(
 ) {
   return createBrainSupervisor({
     ...(log ? { log } : {}),
-    ...isolated(),
+    ...isolated(rig),
     cliEntry: 'unused',
     channel: 'cloud',
     runtimeVersion: RUNTIME_VERSION,
@@ -121,19 +153,22 @@ function stubbornSupervisor(
         ['-e', STUBBORN_SERVER, brain.lockDir, marker, mode, brain.projectId],
         options,
       );
-      children.push(child);
-      if (child.pid) pids.push(child.pid);
+      rig.children.push(child);
+      if (child.pid) rig.pids.push(child.pid);
       return child;
     },
   });
 }
 
-test('a brain server that refuses retire and ignores SIGTERM is killed 10 s after SIGTERM, and stop waits for it', async () => {
-  const brain = folderBrain();
-  const marker = join(root, 'sigterm');
-  const supervisor = stubbornSupervisor(brain, marker);
+test.concurrent('a brain server that refuses retire and ignores SIGTERM is killed 10 s after SIGTERM, and stop waits for it', async ({
+  rig,
+  expect,
+}) => {
+  const brain = folderBrain(rig);
+  const marker = join(rig.root, 'sigterm');
+  const supervisor = stubbornSupervisor(rig, brain, marker);
   await supervisor.startFolder(brain);
-  const [pid] = pids;
+  const [pid] = rig.pids;
   const started = Date.now();
   const outcome = await supervisor.stop(brain.projectId);
   const elapsed = Date.now() - started;
@@ -146,13 +181,15 @@ test('a brain server that refuses retire and ignores SIGTERM is killed 10 s afte
 }, 60_000);
 
 async function expectStopHeldUntilGitOperationEnds(
+  { expect }: Pick<TestContext, 'expect'>,
+  rig: StopRig,
   brain: ReturnType<typeof folderBrain>,
   inProgress: string,
 ) {
-  const marker = join(root, 'sigterm');
-  const supervisor = stubbornSupervisor(brain, marker, 'exit-on-term');
+  const marker = join(rig.root, 'sigterm');
+  const supervisor = stubbornSupervisor(rig, brain, marker, 'exit-on-term');
   await supervisor.startFolder(brain);
-  const [pid] = pids;
+  const [pid] = rig.pids;
   expect(await supervisor.stop(brain.projectId)).toMatchObject({
     kind: 'refused',
     message: expect.stringContaining('git operation'),
@@ -165,56 +202,79 @@ async function expectStopHeldUntilGitOperationEnds(
   expect(pid !== undefined && isProcessAlive(pid)).toBe(false);
 }
 
-test('a brain server is never stopped while its repository is mid rebase, and stops once it ends', async () => {
-  const brain = folderBrain();
+test.concurrent('a brain server is never stopped while its repository is mid rebase, and stops once it ends', async ({
+  rig,
+  expect,
+}) => {
+  const brain = folderBrain(rig);
   const rebase = join(brain.projectRoot, '.git', 'rebase-merge');
   mkdirSync(rebase, { recursive: true });
   writeFileSync(join(brain.projectRoot, '.git', 'HEAD'), 'ref: refs/heads/main\n');
-  await expectStopHeldUntilGitOperationEnds(brain, rebase);
+  await expectStopHeldUntilGitOperationEnds({ expect }, rig, brain, rebase);
 }, 60_000);
 
-test('a brain server is never stopped during a branch switch, and stops once it ends', async () => {
-  const brain = folderBrain();
+test.concurrent('a brain server is never stopped during a branch switch, and stops once it ends', async ({
+  rig,
+  expect,
+}) => {
+  const brain = folderBrain(rig);
   mkdirSync(join(brain.projectRoot, '.git'), { recursive: true });
   writeFileSync(join(brain.projectRoot, '.git', 'HEAD'), 'ref: refs/heads/main\n');
   const indexLock = join(brain.projectRoot, '.git', 'index.lock');
   writeFileSync(indexLock, '');
-  await expectStopHeldUntilGitOperationEnds(brain, indexLock);
+  await expectStopHeldUntilGitOperationEnds({ expect }, rig, brain, indexLock);
 }, 60_000);
 
-test('a brain in a linked worktree is never stopped while that worktree is mid rebase', async () => {
-  const brain = folderBrain();
-  const worktreeGitDir = join(root, 'main-repo', '.git', 'worktrees', 'notes');
+test.concurrent('a brain in a linked worktree is never stopped while that worktree is mid rebase', async ({
+  rig,
+  expect,
+}) => {
+  const brain = folderBrain(rig);
+  const worktreeGitDir = join(rig.root, 'main-repo', '.git', 'worktrees', 'notes');
   mkdirSync(worktreeGitDir, { recursive: true });
   writeFileSync(join(worktreeGitDir, 'HEAD'), 'ref: refs/heads/notes\n');
   writeFileSync(join(worktreeGitDir, 'commondir'), '../..\n');
   writeFileSync(join(brain.projectRoot, '.git'), `gitdir: ${worktreeGitDir}\n`);
   const rebase = join(worktreeGitDir, 'rebase-merge');
   mkdirSync(rebase);
-  await expectStopHeldUntilGitOperationEnds(brain, rebase);
+  await expectStopHeldUntilGitOperationEnds({ expect }, rig, brain, rebase);
 }, 60_000);
 
-test('stopping everything logs a brain server it left running and why', async () => {
-  const brain = folderBrain();
+test.concurrent('stopping everything logs a brain server it left running and why', async ({
+  rig,
+  expect,
+}) => {
+  const brain = folderBrain(rig);
   mkdirSync(join(brain.projectRoot, '.git', 'rebase-merge'), { recursive: true });
   writeFileSync(join(brain.projectRoot, '.git', 'HEAD'), 'ref: refs/heads/main\n');
   const logged: string[] = [];
-  const supervisor = stubbornSupervisor(brain, join(root, 'sigterm'), 'answer', (message) =>
-    logged.push(message),
+  const supervisor = stubbornSupervisor(
+    rig,
+    brain,
+    join(rig.root, 'sigterm'),
+    'answer',
+    (message) => logged.push(message),
   );
   await supervisor.startFolder(brain);
   await supervisor.stopAll();
   expect(logged).toContainEqual(expect.stringMatching(/^did not stop notes: .*git operation/));
 }, 60_000);
 
-test('a forced stop logs each signal it sends, with the pid and why', async () => {
-  const brain = folderBrain();
+test.concurrent('a forced stop logs each signal it sends, with the pid and why', async ({
+  rig,
+  expect,
+}) => {
+  const brain = folderBrain(rig);
   const logged: string[] = [];
-  const supervisor = stubbornSupervisor(brain, join(root, 'sigterm'), 'answer', (message) =>
-    logged.push(message),
+  const supervisor = stubbornSupervisor(
+    rig,
+    brain,
+    join(rig.root, 'sigterm'),
+    'answer',
+    (message) => logged.push(message),
   );
   await supervisor.startFolder(brain);
-  const [pid] = pids;
+  const [pid] = rig.pids;
   await supervisor.stopAll();
   expect(pid !== undefined && isProcessAlive(pid)).toBe(false);
   expect(logged.filter((line) => line.startsWith('sent '))).toEqual([
@@ -223,11 +283,14 @@ test('a forced stop logs each signal it sends, with the pid and why', async () =
   ]);
 }, 60_000);
 
-test('a start that times out logs the signal it sends to end the server, with the pid', async () => {
-  const brain = folderBrain();
+test.concurrent('a start that times out logs the signal it sends to end the server, with the pid', async ({
+  rig,
+  expect,
+}) => {
+  const brain = folderBrain(rig);
   const logged: string[] = [];
   const supervisor = createBrainSupervisor({
-    ...isolated(),
+    ...isolated(rig),
     log: (message) => logged.push(message),
     cliEntry: 'unused',
     channel: 'cloud',
@@ -236,13 +299,13 @@ test('a start that times out logs the signal it sends to end the server, with th
     readyTimeoutMs: 200,
     spawn: (file, _args, options) => {
       const child = spawn(file, ['-e', 'setInterval(() => undefined, 60_000)'], options);
-      children.push(child);
-      if (child.pid) pids.push(child.pid);
+      rig.children.push(child);
+      if (child.pid) rig.pids.push(child.pid);
       return child;
     },
   });
   await expect(supervisor.startFolder(brain)).rejects.toThrow(/did not become ready/);
-  const [pid] = pids;
+  const [pid] = rig.pids;
   expect(pid !== undefined && isProcessAlive(pid)).toBe(false);
   expect(logged.filter((line) => line.startsWith('sent '))).toEqual([
     expect.stringMatching(
@@ -253,12 +316,15 @@ test('a start that times out logs the signal it sends to end the server, with th
   ]);
 }, 30_000);
 
-test('a brain server that accepts the stop request but never answers is still stopped inside the exit budget', async () => {
-  const brain = folderBrain();
-  const marker = join(root, 'sigterm');
-  const supervisor = stubbornSupervisor(brain, marker, 'hang');
+test.concurrent('a brain server that accepts the stop request but never answers is still stopped inside the exit budget', async ({
+  rig,
+  expect,
+}) => {
+  const brain = folderBrain(rig);
+  const marker = join(rig.root, 'sigterm');
+  const supervisor = stubbornSupervisor(rig, brain, marker, 'hang');
   await supervisor.startFolder(brain);
-  const [pid] = pids;
+  const [pid] = rig.pids;
   const started = Date.now();
   await supervisor.stop(brain.projectId);
   expect(Date.now() - started).toBeLessThan(18_000);
@@ -266,21 +332,27 @@ test('a brain server that accepts the stop request but never answers is still st
   expect(pid !== undefined && isProcessAlive(pid)).toBe(false);
 }, 40_000);
 
-test('a brain server still draining its head batch after accepting the stop is not signalled', async () => {
-  const brain = folderBrain();
-  const marker = join(root, 'sigterm');
-  const supervisor = stubbornSupervisor(brain, marker, 'drain');
+test.concurrent('a brain server still draining its head batch after accepting the stop is not signalled', async ({
+  rig,
+  expect,
+}) => {
+  const brain = folderBrain(rig);
+  const marker = join(rig.root, 'sigterm');
+  const supervisor = stubbornSupervisor(rig, brain, marker, 'drain');
   await supervisor.startFolder(brain);
-  const [pid] = pids;
+  const [pid] = rig.pids;
   await supervisor.stop(brain.projectId);
   expect(existsSync(marker)).toBe(false);
   expect(pid !== undefined && isProcessAlive(pid)).toBe(false);
 }, 40_000);
 
-test('stopping everything also stops a brain server that is still starting', async () => {
-  const brain = folderBrain();
-  const marker = join(root, 'sigterm');
-  const supervisor = stubbornSupervisor(brain, marker, 'never-ready');
+test.concurrent('stopping everything also stops a brain server that is still starting', async ({
+  rig,
+  expect,
+}) => {
+  const brain = folderBrain(rig);
+  const marker = join(rig.root, 'sigterm');
+  const supervisor = stubbornSupervisor(rig, brain, marker, 'never-ready');
   let startError: unknown;
   const starting = supervisor.startFolder(brain).catch((error: unknown) => {
     startError = error;
@@ -290,7 +362,7 @@ test('stopping everything also stops a brain server that is still starting', asy
     pid = await vi.waitUntil(
       () => {
         if (startError !== undefined) throw startError;
-        return existsSync(`${marker}.listening`) && pids[0];
+        return existsSync(`${marker}.listening`) && rig.pids[0];
       },
       { timeout: 10_000 },
     );
@@ -302,14 +374,17 @@ test('stopping everything also stops a brain server that is still starting', asy
   expect(startError).toMatchObject({ message: expect.stringContaining('it is stopping') });
 }, 40_000);
 
-test('adopting an older server that accepts retire but never exits waits only the stop budget, then refuses to adopt it', async () => {
-  const brain = folderBrain();
-  const marker = join(root, 'sigterm');
-  const older = stubbornSupervisor(brain, marker, 'linger');
+test.concurrent('adopting an older server that accepts retire but never exits waits only the stop budget, then refuses to adopt it', async ({
+  rig,
+  expect,
+}) => {
+  const brain = folderBrain(rig);
+  const marker = join(rig.root, 'sigterm');
+  const older = stubbornSupervisor(rig, brain, marker, 'linger');
   const url = await older.startFolder(brain);
   const logged: string[] = [];
   const newer = createBrainSupervisor({
-    ...isolated(),
+    ...isolated(rig),
     cliEntry: 'unused',
     channel: 'cloud',
     runtimeVersion: RUNTIME_VERSION,
@@ -328,3 +403,58 @@ test('adopting an older server that accepts retire but never exits waits only th
     expect.arrayContaining([expect.stringContaining('is still shutting down')]),
   );
 }, 40_000);
+
+test.concurrent('a retired owned child that never exits is still ended within the stop grace', async ({
+  expect,
+}) => {
+  let child: ChildProcess | undefined;
+  const host = createBrainSupervisor({
+    cliEntry: CLI_ENTRY,
+    channel: 'stable',
+    runtimeVersion: RUNTIME_VERSION,
+    protocolVersion: PROTOCOL_VERSION,
+    execPath: process.execPath,
+    env: {
+      ...process.env,
+      HOME: cliHome,
+      USERPROFILE: cliHome,
+      OPENKNOWLEDGE_CHANNEL: 'stable',
+      ...(process.platform === 'win32' ? {} : { SHELL: '/bin/sh' }),
+    },
+    readyTimeoutMs: 30_000,
+    home: cliHome,
+    authorityRegistryPath: join(cliHome, 'server-authority.sqlite'),
+    stopHolder: createHolderStop(() => undefined),
+    spawn: (file, args, options) => {
+      const script = `
+        let exited = false;
+        process.exit = (code = 0) => {
+          if (!exited) {
+            exited = true;
+            process.emit('exit', code);
+          }
+        };
+        setInterval(() => {}, 1000);
+        process.argv = ${JSON.stringify([process.execPath, ...args.slice(1)])};
+        await import(${JSON.stringify(pathToFileURL(CLI_ENTRY).href)});
+      `;
+      child = spawn(file, ['--input-type=module', '-e', script], options);
+      return child;
+    },
+  });
+  try {
+    await host.startFolder(cliBrain);
+    const outcome = await host.stop(cliBrain.projectId);
+    expect(outcome).toMatchObject({ kind: 'retired', signalled: true });
+    expect(child !== undefined && (child.exitCode !== null || child.signalCode !== null)).toBe(
+      true,
+    );
+    expect(host.status()[0]).toMatchObject({ serving: 'stopped', owner: null });
+  } finally {
+    if (child?.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit');
+      child.kill('SIGKILL');
+      await exited;
+    }
+  }
+}, 60_000);

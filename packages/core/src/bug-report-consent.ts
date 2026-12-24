@@ -94,7 +94,7 @@ export const BUG_REPORT_ITEMS = {
       description:
         'The kind of page you were on, the app build, your browser or operating system, and trace and session IDs.',
     },
-    payload: { desktop: [], cloud: ['route', 'events'] },
+    payload: { desktop: [], cloud: ['route', 'events', 'pageBuild'] },
   },
   errors: {
     tier: 'base',
@@ -354,11 +354,17 @@ export interface CloudReportDocumentHistory {
   readonly until: number;
 }
 
+export interface CloudPageBuild {
+  readonly commit: string;
+  readonly version?: string;
+}
+
 export interface CloudReportMetadata {
   readonly note: string;
   readonly route: string;
   readonly events: readonly unknown[];
   readonly consent: BugReportConsent;
+  readonly pageBuild?: CloudPageBuild;
   readonly email?: string;
   readonly documentHistory?: CloudReportDocumentHistory;
 }
@@ -371,6 +377,7 @@ export interface CloudDiagnosticsSnapshot {
   readonly route: string;
   readonly events: readonly unknown[];
   readonly console: readonly unknown[];
+  readonly pageBuild?: CloudPageBuild;
 }
 
 export type CloudShakeState = 'off' | 'on' | 'needs-permission' | 'denied';

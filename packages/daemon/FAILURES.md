@@ -372,9 +372,12 @@ that already has a document or file row keeps that row instead.
 
 Each cloud listing checks every listed file and page against `.git`, the credentials paths and the
 always-withheld folders, such as `node_modules` or an agent folder like `.claude` outside its skills,
-before anything is written, and lists each one it will not write as `inbound-floor`. A `.key` file
+before anything is written, and lists each one it will not write as `inbound-floor`. The credentials
+check uses the synced folder's own path too, so `auth.json` counts in a synced `~/.codex`. A `.key` file
 counts as withheld unless the cloud recorded it as a ZIP container, such as a Keynote deck. Nothing
 is downloaded, moved or replaced at those paths, and a file already on disk there keeps its bytes.
+A link there stays as it is: it is not sent, and one an earlier version synced is neither removed from
+disk nor deleted in the cloud.
 A row from this device's own folder at the same path, such as `secret-floor` for its own `.envrc`,
 replaces the `inbound-floor` row, and the next listing that no longer shows the file clears it.
 A cloud file in a `.git`, `.openknowledge`, retired `.open-knowledge` or retired `.ok` folder, at any depth, is still never

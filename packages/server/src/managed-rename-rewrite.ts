@@ -1,12 +1,12 @@
 import { posix } from 'node:path';
 import {
   createWikiEmbedResolver,
+  createWikiLinkAssetResolver,
   decodeHrefPath,
   getWikiLinkText,
   parseWikiLink,
   resolveName,
   resolveSkillBundleWikiTarget,
-  resolveWikiLinkAssetTarget,
   resolveWikiLinkTargetPath,
   VFileMessage,
   type WikiLinkLookupIndex,
@@ -243,6 +243,8 @@ interface AssetHrefRewrite {
   readonly wikiResolveFrom: string;
   readonly resolveWikiBefore: ReturnType<typeof createWikiEmbedResolver>;
   readonly resolveWikiAfter: ReturnType<typeof createWikiEmbedResolver>;
+  readonly resolveWikiLinkBefore: ReturnType<typeof createWikiLinkAssetResolver>;
+  readonly resolveWikiLinkAfter: ReturnType<typeof createWikiLinkAssetResolver>;
   readonly wikiFilesBefore: ReadonlySet<string>;
   readonly wikiFilesAfter: ReadonlySet<string>;
 }
@@ -543,7 +545,7 @@ function rewriteWikiAssetTarget(
 ): { readonly href: string; readonly move: AssetMove } | null {
   const resolved = embed
     ? rewrite.resolveWikiBefore(value, rewrite.wikiResolveFrom)
-    : resolveWikiLinkAssetTarget(value, rewrite.wikiFilesBefore);
+    : rewrite.resolveWikiLinkBefore(value);
   const move = resolved === null ? undefined : rewrite.move(resolved);
   if (move === undefined) return null;
   return rewriteWikiAssetTargetForMove(value, move, rewrite, embed);
@@ -561,7 +563,7 @@ function rewriteWikiAssetTargetForMove(
     const basename = posix.basename(move.to);
     const resolvedAfter = embed
       ? rewrite.resolveWikiAfter(basename, rewrite.buildFrom)
-      : resolveWikiLinkAssetTarget(basename, rewrite.wikiFilesAfter);
+      : rewrite.resolveWikiLinkAfter(basename);
     if (resolvedAfter === move.to) target = basename;
   }
   const next = `${target}${suffix}`;
@@ -571,19 +573,18 @@ function rewriteWikiAssetTargetForMove(
 
 function rewriteHtmlAssetAttrsInTag(tag: string, rewrite: AssetHrefRewrite): RenameRewriteResult {
   let rewrites = 0;
-  const linked: AssetMove[] = [];
+  const linkedByName = new Map<string, AssetMove>();
   const markdown = replaceTagReferenceAttrs(tag, ({ prefix, value, quote }) => {
     const rewritten = rewriteAssetHrefWithMove(value, rewrite, { literal: false });
     if (rewritten === null) return null;
     rewrites++;
-    linked.push(rewritten.move);
+    const name = foldCatalogName(posix.basename(rewritten.move.from));
+    if (!linkedByName.has(name)) linkedByName.set(name, rewritten.move);
     return quotedAttr(prefix, quote, rewritten.href);
   });
   if (!isFileEmbedTag(markdown)) return { markdown, rewrites };
   const withTarget = replaceFileEmbedTargetAttrs(markdown, ({ prefix, value, quote }) => {
-    const linkedMove = value.includes('/')
-      ? undefined
-      : linked.find(({ from }) => sameBrainPath(value, posix.basename(from)));
+    const linkedMove = value.includes('/') ? undefined : linkedByName.get(foldCatalogName(value));
     const nextTarget =
       linkedMove !== undefined
         ? rewriteWikiAssetTargetForMove(value, linkedMove, rewrite, true)
@@ -845,7 +846,13 @@ export interface AssetMovesRewriteResult extends RenameRewriteResult {
 
 export type AssetMoveRewriteContext = Pick<
   AssetHrefRewrite,
-  'move' | 'resolveWikiBefore' | 'resolveWikiAfter' | 'wikiFilesBefore' | 'wikiFilesAfter'
+  | 'move'
+  | 'resolveWikiBefore'
+  | 'resolveWikiAfter'
+  | 'resolveWikiLinkBefore'
+  | 'resolveWikiLinkAfter'
+  | 'wikiFilesBefore'
+  | 'wikiFilesAfter'
 >;
 
 export type AssetMoveCatalogStage = 'before-commit' | 'after-commit';
@@ -875,6 +882,8 @@ export function createAssetMoveRewriteContext(
     move,
     resolveWikiBefore: createWikiEmbedResolver(before),
     resolveWikiAfter: createWikiEmbedResolver(after),
+    resolveWikiLinkBefore: createWikiLinkAssetResolver(before),
+    resolveWikiLinkAfter: createWikiLinkAssetResolver(after),
     wikiFilesBefore: before,
     wikiFilesAfter: after,
   };
@@ -1046,12 +1055,10 @@ function rewriteCoverValue(value: string, moves: AssetMoveLookup): CoverRewrite 
   };
 }
 
-function coverScalarRenderings(type: Scalar.Type | undefined, value: string): readonly string[] {
-  const doubleQuoted = doubleQuotedYamlScalar(value);
-  if (type === Scalar.PLAIN) return [value, doubleQuoted];
-  if (type === Scalar.QUOTE_DOUBLE) return [doubleQuoted];
-  if (type === Scalar.QUOTE_SINGLE) return [singleQuotedYamlScalar(value), doubleQuoted];
-  return [];
+function yamlScalarInStyle(type: Scalar.Type | undefined, value: string): string {
+  if (type === Scalar.PLAIN) return value;
+  if (type === Scalar.QUOTE_SINGLE) return singleQuotedYamlScalar(value);
+  return doubleQuotedYamlScalar(value);
 }
 
 interface CoverEdit {
@@ -1063,9 +1070,24 @@ interface CoverEdit {
   readonly asset: string;
 }
 
-function coverEditHolds(region: string, edit: CoverEdit): boolean {
-  const pair = readFrontmatterMap(region)?.items[edit.item];
-  return isScalar(pair?.value) && pair.value.value === edit.value;
+function applyCoverEdits(
+  region: string,
+  edits: readonly CoverEdit[],
+  render: (edit: CoverEdit) => string,
+): string | null {
+  let edited = '';
+  let at = 0;
+  for (const edit of edits) {
+    edited += region.slice(at, edit.start) + render(edit);
+    at = edit.end;
+  }
+  edited += region.slice(at);
+  const items = readFrontmatterMap(edited)?.items;
+  const readsBack = edits.every(({ item, value }) => {
+    const node = items?.[item]?.value;
+    return isScalar(node) && node.value === value;
+  });
+  return readsBack ? edited : null;
 }
 
 export function rewriteAssetCoverForRename(
@@ -1103,6 +1125,7 @@ function rewriteAssetCoverWithLookup(
   const edits: CoverEdit[] = [];
   for (const { item, node } of pageCoverScalars(frontmatter.map)) {
     if (before !== undefined && before.get(item) !== node.value) continue;
+    if (node.type === Scalar.BLOCK_LITERAL || node.type === Scalar.BLOCK_FOLDED) continue;
     const rewritten = rewriteCoverValue(node.value, lookup);
     if (rewritten === null) continue;
     edits.push({
@@ -1114,25 +1137,16 @@ function rewriteAssetCoverWithLookup(
       asset: rewritten.asset,
     });
   }
+  if (edits.length === 0) return unchanged;
 
-  let region = original;
-  let rewrites = 0;
-  const rewrittenAssets = new Set<string>();
-  for (const edit of edits.sort((a, b) => b.start - a.start)) {
-    for (const rendered of coverScalarRenderings(edit.type, edit.value)) {
-      const candidate = `${region.slice(0, edit.start)}${rendered}${region.slice(edit.end)}`;
-      if (!coverEditHolds(candidate, edit)) continue;
-      region = candidate;
-      rewrites++;
-      rewrittenAssets.add(edit.asset);
-      break;
-    }
-  }
-  if (rewrites === 0) return unchanged;
+  const region =
+    applyCoverEdits(original, edits, ({ type, value }) => yamlScalarInStyle(type, value)) ??
+    applyCoverEdits(original, edits, ({ value }) => doubleQuotedYamlScalar(value));
+  if (region === null) return unchanged;
   return {
     markdown: `${frontmatter.opening}${region}${frontmatter.closing}${frontmatter.body}`,
-    rewrites,
-    rewrittenAssets,
+    rewrites: edits.length,
+    rewrittenAssets: new Set(edits.map(({ asset }) => asset)),
   };
 }
 

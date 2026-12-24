@@ -27,11 +27,12 @@ import {
   type FolderPreflight,
   isPlainFolder,
 } from '@inkeep/openknowledge-daemon/bindings';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   createGitFixture,
   type GitFixture,
 } from '../../../../daemon/src/git-coverage/git-fixture.test-helper.ts';
+import type { BrainSetupOutcome } from './brain-credentials.ts';
 import {
   type CloudBrain,
   type CloudCall,
@@ -123,9 +124,19 @@ interface Rig {
   previewAnswers: CloudCall<string>[];
   duringBind?: () => void;
   readonly credentialReads: (string | undefined)[];
+  readonly openedFor: string[];
+  opening: Promise<BrainSetupOutcome>;
   duringCredential: (() => void) | null;
   credentialGate: Promise<void> | null;
 }
+
+const ACME: CloudWorkspace = {
+  id: 'ws1',
+  alias: 'acme',
+  name: 'Acme',
+  kind: 'team',
+  canCreateBrains: true,
+};
 
 const BRAIN: CloudBrain = {
   id: BRAIN_ID,
@@ -174,6 +185,8 @@ function rig(now = Date.now, pollMs: (waitedMs: number) => number = () => 1) {
     previewGate: null,
     previewAnswers: [],
     credentialReads: [],
+    openedFor: [],
+    opening: Promise.resolve('ready'),
     duringCredential: null,
     credentialGate: null,
   };
@@ -276,6 +289,10 @@ function rig(now = Date.now, pollMs: (waitedMs: number) => number = () => 1) {
       bindings: () => r.bindings,
       syncing: (work) => work(),
       currentPrincipal: () => r.credentialAccount,
+      whenBrainOpens: (_brainUrl, accountId) => {
+        r.openedFor.push(accountId);
+        return r.opening;
+      },
       ensureCredential: async (_brainUrl, readAs) => {
         r.credentialReads.push(readAs);
         r.duringCredential?.();
@@ -1560,6 +1577,220 @@ test('a workspace this account cannot use is refused as that, whatever its addre
   expect(r.created).toEqual([]);
 });
 
+describe('a brain Cloud accepted and is still setting up', () => {
+  const SETTING_UP: CloudBrain = { ...BRAIN, status: 'pending' };
+  const sync = (waitMs = 5_000) => ({ kind: 'sync_folder', target: { folder }, waitMs }) as const;
+
+  function accepting() {
+    const made = rig();
+    made.r.createAnswers = [answered({ brainId: BRAIN_ID, settingUp: SETTING_UP })];
+    return made;
+  }
+
+  function linked() {
+    const made = rig();
+    made.alreadySynced([{ projectUrl: BRAIN_URL, folder, principalId: 'alice' }]);
+    made.r.brain = SETTING_UP;
+    return made;
+  }
+
+  test('has its folder linked at once, for the account that made it, and the app is not kept waiting', async () => {
+    const { r, service } = accepting();
+    r.opening = new Promise(() => undefined);
+    const report = reportOf(await service({ ...create(true), answerOnceLinked: true }, signal));
+    expect(report).toMatchObject({
+      result: 'syncing',
+      created: true,
+      brain: { id: BRAIN_ID, qualifiedName: 'acme/notes', url: `${ORIGIN}/acme/notes/` },
+    });
+    expect(r.binds).toEqual([`${BRAIN_URL} ${folder}`]);
+    expect(r.openedFor).toEqual(['alice']);
+    expect(r.creationReads).toBe(0);
+  });
+
+  test('is waited for by a command, which then reports every file synced', async () => {
+    const { r, service } = accepting();
+    const opening = Promise.withResolvers<BrainSetupOutcome>();
+    r.opening = opening.promise;
+    const answer = service(create(true), signal);
+    await vi.waitFor(() => expect(r.binds).toHaveLength(1));
+    opening.resolve('ready');
+    expect(reportOf(await answer)).toMatchObject({ result: 'synced', created: true });
+  });
+
+  test('leaves its folder linked, and says what it waits for, when a command runs out of time', async () => {
+    const { r, service } = accepting();
+    r.opening = new Promise(() => undefined);
+    const report = reportOf(await service(create(true, 20), signal));
+    expect(report.result).toBe('syncing');
+    expect(report.next).toContain('Cloud is still setting up the brain');
+    expect(r.binds).toHaveLength(1);
+  });
+
+  test('is waited for by the sync_folder call that answer asks for', async () => {
+    const { r, service } = linked();
+    const opening = Promise.withResolvers<BrainSetupOutcome>();
+    r.opening = opening.promise;
+    const answer = service(sync(), signal);
+    await vi.waitFor(() => expect(r.openedFor).toEqual(['alice']));
+    opening.resolve('ready');
+    expect(reportOf(await answer)).toMatchObject({ result: 'synced', brain: { id: BRAIN_ID } });
+  });
+
+  test('keeps sync_folder answering that it waits, not that the brain is unusable', async () => {
+    const { r, service } = linked();
+    r.opening = new Promise(() => undefined);
+    expect(reportOf(await service(sync(20), signal))).toMatchObject({ result: 'syncing' });
+  });
+
+  const CREATION_FAILED = { kind: 'refused', code: 'brain-create-failed', retryable: true };
+
+  test('is reported failed when Cloud could not make it', async () => {
+    const { r, service } = accepting();
+    r.opening = Promise.resolve('gone');
+    expect(await service(create(true), signal)).toMatchObject(CREATION_FAILED);
+  });
+
+  test.each(['while it is waited for', 'before the call'])(
+    'is not worth another sync_folder or bind_folder once it failed %s',
+    async (when) => {
+      for (const request of [sync(), bind(true)]) {
+        const { r, service } = linked();
+        if (when === 'before the call')
+          r.brain = { ...BRAIN, status: 'failed', url: null, projectUrl: null };
+        else r.opening = Promise.resolve('gone');
+        const refusal = await service(request, signal);
+        expect(refusal).toMatchObject({ ...CREATION_FAILED, retryable: false });
+        expect(refusal).toMatchObject({ message: expect.stringContaining('create_from_folder') });
+      }
+    },
+  );
+
+  test('is reported failed, not unapproved, when that is why its folder could not be linked', async () => {
+    const { r, service } = accepting();
+    r.opening = Promise.resolve('gone');
+    r.bindAnswers = [{ ok: false, reason: 'account-changed', message: 'The account changed.' }];
+    expect(await service(create(true), signal)).toMatchObject(CREATION_FAILED);
+  });
+
+  test('is reported failed, not unapproved, when that ended its sign-in before the folder was linked', async () => {
+    const { r, service } = accepting();
+    const approved = await askForUpload(service);
+    r.opening = Promise.resolve('gone');
+    r.duringCreate = () => {
+      r.credentialAccount = 'nobody';
+    };
+    expect(await service(approved, signal)).toMatchObject(CREATION_FAILED);
+    expect(r.binds).toEqual([]);
+  });
+
+  test('is not linked to a folder that gained files nobody agreed to upload', async () => {
+    const { r, service } = accepting();
+    r.preflight = { ok: true, folder, populated: false };
+    const report = reportOf(await service(create(false), signal));
+    expect(report).toMatchObject({
+      result: 'created-not-synced',
+      failure: { code: 'upload-consent-required' },
+    });
+    expect(report.next).toContain('which everyone in its workspace can open');
+    expect(r.uploads).toEqual([]);
+  });
+
+  test('is not linked once another account is signed in', async () => {
+    const { r, service } = accepting();
+    const approved = await askForUpload(service);
+    r.duringCreate = () => {
+      r.accountId = 'bob';
+    };
+    expect(reportOf(await service(approved, signal))).toMatchObject({
+      result: 'created-not-synced',
+      failure: { needsApproval: true },
+    });
+    expect(r.binds).toEqual([]);
+  });
+});
+
+describe('confirming an upload', () => {
+  async function asked(service: ReturnType<typeof rig>['service']) {
+    const answer = await service({ ...create(false), workspaceId: 'ws1' }, signal);
+    if (answer.kind !== 'refused' || !answer.approvalId) throw new Error('no question was asked');
+    return { ...create(true), workspaceId: 'ws1', approvalId: answer.approvalId };
+  }
+
+  test('uses the address found while the question was open, without looking it up again', async () => {
+    const { r, service } = rig();
+    r.previewAnswers = [answered('notes-2')];
+    const confirmed = await asked(service);
+    expect(reportOf(await service(confirmed, signal))).toMatchObject({ result: 'synced' });
+    expect(r.previewed).toEqual(['ws1']);
+    expect(r.created).toMatchObject([{ alias: 'notes-2' }]);
+  });
+
+  test('takes another free address when that one was taken meanwhile, as the same creation', async () => {
+    const { r, service, pending } = rig();
+    r.previewAnswers = [answered('notes'), answered('notes-2')];
+    const confirmed = await asked(service);
+    r.createAnswers = [refusedCall('alias-taken', false)];
+    const recorded: (string | undefined)[] = [];
+    r.duringCreate = () => recorded.push(pending.get(folder)?.alias);
+    expect(reportOf(await service(confirmed, signal))).toMatchObject({ result: 'synced' });
+    expect(recorded).toEqual(['notes', 'notes-2']);
+    expect(r.created.map(({ alias }) => alias)).toEqual(['notes', 'notes-2']);
+    expect(new Set(r.created.map(({ idempotencyKey }) => idempotencyKey)).size).toBe(1);
+  });
+
+  test('checks the workspace while Cloud makes the brain', async () => {
+    const { r, service } = rig();
+    const confirmed = await asked(service);
+    const creating = Promise.withResolvers<void>();
+    r.duringCreate = creating.resolve;
+    r.duringWorkspaceRead = () => creating.promise;
+    expect(reportOf(await service(confirmed, signal))).toMatchObject({ result: 'synced' });
+  });
+
+  test('links the last brain the plan allows, which itself brings the workspace to its limit', async () => {
+    const { r, service } = rig();
+    const confirmed = await asked(service);
+    r.workspaces = [ACME_AT_LIMIT];
+    expect(reportOf(await service(confirmed, signal))).toMatchObject({ result: 'synced' });
+  });
+
+  test('checks the workspace again when Cloud could not be reached the first time', async () => {
+    const { r, service } = rig();
+    const confirmed = await asked(service);
+    r.workspaceAnswers = [refusedCall('cloud-unavailable', true)];
+    expect(reportOf(await service(confirmed, signal))).toMatchObject({ result: 'synced' });
+  });
+
+  test('links nothing while Cloud cannot say what the workspace is now', async () => {
+    const { r, service } = rig();
+    const confirmed = await asked(service);
+    const unreachable = refusedCall('cloud-unavailable', true);
+    r.workspaceAnswers = [unreachable, unreachable];
+    expect(reportOf(await service(confirmed, signal))).toMatchObject({
+      result: 'created-not-synced',
+      failure: { code: 'cloud-unavailable' },
+    });
+    expect(r.binds).toEqual([]);
+  });
+
+  test.each([
+    ['others can now open', [{ ...ACME, kind: 'personal' as const }]],
+    ['the account can no longer make brains in', [{ ...ACME, canCreateBrains: false }]],
+    ['is gone', []],
+  ])('links nothing to a workspace that %s', async (_case, workspaces) => {
+    const { r, service } = rig();
+    const confirmed = await asked(service);
+    r.workspaces = workspaces;
+    expect(reportOf(await service(confirmed, signal))).toMatchObject({
+      result: 'created-not-synced',
+      failure: { needsApproval: true },
+    });
+    expect(r.binds).toEqual([]);
+    expect(r.uploads).toEqual([]);
+  });
+});
+
 let gitFixture: GitFixture | undefined;
 
 afterEach(() => {
@@ -1877,13 +2108,6 @@ test('a folder recorded under a link to it is found by its real path on any disk
   ).toMatchObject({ result: 'synced', folder: linked });
 });
 
-const ACME: CloudWorkspace = {
-  id: 'ws1',
-  alias: 'acme',
-  name: 'Acme',
-  kind: 'team',
-  canCreateBrains: true,
-};
 const BETA: CloudWorkspace = {
   id: 'ws2',
   alias: 'beta',
@@ -3029,7 +3253,7 @@ test('a late refusal for a named workspace does not overwrite the workspace the 
   const release = Promise.withResolvers<void>();
   r.duringPreview = () => entered.resolve();
   r.previewGate = release.promise;
-  r.previewAnswers = [refusedCall('workspace-required', false)];
+  r.previewAnswers = [answered('notes'), refusedCall('workspace-required', false)];
   const named = service({ ...create(true), workspaceId: 'ws2' }, signal);
   await entered.promise;
   r.duringPreview = null;

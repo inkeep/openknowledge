@@ -7,7 +7,11 @@ import {
   wrappingInputRule,
 } from '@tiptap/core';
 import type { NodeType, Node as PmNode } from '@tiptap/pm/model';
-import { liftListItem as pmLiftListItem, wrapInList as pmWrapInList } from '@tiptap/pm/schema-list';
+import {
+  liftListItem as pmLiftListItem,
+  sinkListItem as pmSinkListItem,
+  wrapInList as pmWrapInList,
+} from '@tiptap/pm/schema-list';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { findWrapping } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
@@ -102,6 +106,46 @@ function toggleListKind(
     dispatch(tr);
   });
   return result;
+}
+
+function sinkListItemKeepingListKind(
+  itemType: NodeType,
+  state: EditorState,
+  dispatch: ((tr: Transaction) => void) | undefined,
+): boolean {
+  const { $from, $to } = state.selection;
+  const sunk = $from.blockRange($to, (node) => node.firstChild?.type === itemType);
+  const itemAbove = sunk?.parent.maybeChild(sunk.startIndex - 1);
+  if (!sunk || !itemAbove) return false;
+
+  return pmSinkListItem(itemType)(
+    state,
+    dispatch &&
+      ((tr) => {
+        const itemAbovePos = sunk.start - itemAbove.nodeSize;
+        const above = tr.doc.nodeAt(itemAbovePos);
+        const nested = above?.lastChild;
+        if (above && nested) {
+          const nestedPos = itemAbovePos + above.nodeSize - 1 - nested.nodeSize;
+          if (itemAbove.lastChild?.type !== sunk.parent.type) {
+            const { ordered, bulletMarker, listMarkerDelimiter } = sunk.parent.attrs;
+            tr.setNodeMarkup(nestedPos, undefined, {
+              ...nested.attrs,
+              ordered,
+              bulletMarker,
+              listMarkerDelimiter,
+            });
+          }
+          const firstSunk = nested.childCount - (sunk.endIndex - sunk.startIndex);
+          nested.forEach((_item, offset, index) => {
+            if (index >= firstSunk) {
+              tr.setNodeAttribute(nestedPos + 1 + offset, 'sourceOrdinal', null);
+            }
+          });
+        }
+        dispatch(tr);
+      }),
+  );
 }
 
 function isCheckedMarker(marker: string | undefined): boolean {
@@ -481,7 +525,9 @@ export const ListItemNode = Node.create<ListItemOptions>({
           (isNodeSelection(selection) && selection.node.type === this.type) ||
           findParentNode((node) => node.type === this.type)(selection)
         ) {
-          return this.editor.commands.sinkListItem(this.name);
+          return this.editor.commands.command(({ state, dispatch }) =>
+            sinkListItemKeepingListKind(this.type, state, dispatch),
+          );
         }
         return false;
       },

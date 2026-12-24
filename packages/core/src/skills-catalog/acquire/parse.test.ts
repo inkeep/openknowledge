@@ -42,3 +42,17 @@ describe('skillBundleContentHash', () => {
     );
   });
 });
+
+describe('parseSkillDir', () => {
+  test.each([
+    ['repeats a key', 'license: MIT\nlicense: MIT\n'],
+    ['is over 64 KiB', `notes: ${'x'.repeat(64 * 1024)}\n`],
+  ])('reads the name and description of a SKILL.md whose frontmatter %s', (_, rest) => {
+    writeFileSync(
+      join(dir, 'SKILL.md'),
+      `---\nname: demo\ndescription: Demo\n${rest}---\n\nBody.\n`,
+    );
+
+    expect(parseSkillDir(dir)).toMatchObject({ name: 'demo', description: 'Demo' });
+  });
+});

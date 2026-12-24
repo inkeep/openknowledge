@@ -14,6 +14,7 @@ import {
 import { hasBrainRuntime } from '@/lib/runtime-profile';
 
 let unavailable = false;
+let retrying = false;
 
 let pending: {
   readonly brain: string | null;
@@ -25,9 +26,10 @@ let stopWatchingHost: (() => void) | undefined;
 const windowReportListeners = new Set<(reason: 'report' | 'stopped') => void>();
 const unavailableListeners = new Set<() => void>();
 
-function setUnavailable(next: boolean): void {
-  if (unavailable === next) return;
+function setUnavailable(next: boolean, retry = false): void {
+  if (unavailable === next && retrying === retry) return;
   unavailable = next;
+  retrying = retry;
   for (const listener of unavailableListeners) listener();
 }
 
@@ -175,7 +177,16 @@ export function noteAgentHostAnswer(endpoint: OkAgentHostEndpoint | null): void 
 }
 
 export function retryAgentHost(): void {
+  if (unavailable) setUnavailable(true, true);
   windowReportTaken();
+}
+
+function agentHostRetrying(): boolean {
+  return retrying;
+}
+
+export function useAgentHostRetrying(): boolean {
+  return useSyncExternalStore(subscribeAgentHostUnavailable, agentHostRetrying, agentHostRetrying);
 }
 
 export function agentThreadEndpoint(

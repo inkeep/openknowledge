@@ -2,9 +2,9 @@ import { createRegistry } from '@inkeep/openknowledge-core/registry';
 import { Extension } from '@tiptap/core';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model';
-import { NodeSelection, Plugin, PluginKey, Selection } from '@tiptap/pm/state';
+import { Plugin, PluginKey, Selection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
-import { gapCursorAt } from './place-caret.ts';
+import { gapCursorAt, isShownSelection } from './place-caret.ts';
 
 interface NodeRange {
   from: number;
@@ -22,15 +22,6 @@ function isGroupContainer(node: ProseMirrorNode): boolean {
 
 function isGapInGroupContainer(selection: Selection): selection is GapCursor {
   return selection instanceof GapCursor && isGroupContainer(selection.$head.parent);
-}
-
-function isShownSelection(view: EditorView, selection: Selection): boolean {
-  const dom =
-    selection instanceof NodeSelection
-      ? view.nodeDOM(selection.from)
-      : view.domAtPos(selection.from).node;
-  const element = dom instanceof Element ? dom : dom?.parentElement;
-  return element?.checkVisibility() ?? false;
 }
 
 function positionPast(selection: Selection, forward: boolean): number {

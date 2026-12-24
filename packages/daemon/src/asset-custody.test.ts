@@ -1285,6 +1285,55 @@ describe('AssetCustody', () => {
     ]);
   });
 
+  test('a recovered rename redirects every page still owed the old name and leaves other link records alone', () => {
+    const chart = 'chart.png' as RelPath;
+    const chartFold = 'chart.png' as PathFold;
+    const final = 'final.png' as RelPath;
+    const record = (documentPath: string, relPath: RelPath, sha256 = SHA_A) =>
+      store.assets.recordLink(WS, { relPath, documentPath, sha256, createdMs: 1 });
+    const owedChart = (documentPath: string, relPath: RelPath) => {
+      const link = record(documentPath, relPath);
+      store.assets.planLinkFix(WS, link.relPathFold, documentPath, {
+        to: chart,
+        trigger: 'naming',
+      });
+      store.assets.relocateLinks(WS, [link], chart);
+    };
+    store.assets.claim(WS, { assetId: LOGO, relPath: chart, sha256: SHA_A, byteLength: 42 });
+    record('removed', chart);
+    store.assets.markLinksRemoved(WS, chartFold, SHA_A);
+    record('other-bytes', chart, SHA_B);
+    store.assets.relocateLinks(WS, [record('other-file', chart)], 'copy.png' as RelPath);
+    record('direct', chart);
+    owedChart('earlier', 'diagram.png' as RelPath);
+    owedChart('returning', final);
+
+    expect(
+      store.assets.recoverRenameRepairs(WS, LOGO, chart, final, [
+        { documentPath: 'refused', pageId: 'page-refused', createdMs: 2 },
+      ]),
+    ).toBe(true);
+
+    expect(store.assets.byAssetId(WS, LOGO)?.relPath).toBe(final);
+    expect(
+      new Map(
+        ['chart.png', 'copy.png', 'final.png']
+          .flatMap((name) => store.assets.linksOf(WS, name as PathFold))
+          .map((link) => [link.documentPath, [link.localPath, link.fix?.to ?? null]]),
+      ),
+    ).toEqual(
+      new Map([
+        ['removed', [chart, null]],
+        ['other-bytes', [chart, null]],
+        ['other-file', ['copy.png', null]],
+        ['direct', [final, final]],
+        ['earlier', [final, final]],
+        ['returning', [final, null]],
+        ['refused', [final, final]],
+      ]),
+    );
+  });
+
   const identity = (ino: FileId, size = 2_950, mtimeMs = 1_791_000_000_123.25): StatHints => ({
     ino,
     size,

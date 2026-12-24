@@ -14,6 +14,7 @@ const packageDirInput = process.env.OK_LINUX_PACKAGE_DIR?.trim() ?? '';
 const packageDir = packageDirInput === '' ? null : resolve(desktopRoot, packageDirInput);
 
 const PTY_PROBE_OUTPUT = 'node-pty-spawned';
+const HUNG_PROBE_TEST_TIMEOUT_MS = 5_000;
 
 interface NodePtyProbeRun {
   error: Error | null;
@@ -153,6 +154,7 @@ async function failureReport(
   [suite, name]: ProbeTest,
   env: Record<string, string>,
   signal: AbortSignal,
+  vitestArgs: readonly string[] = [],
 ): Promise<{ report: string; output: string }> {
   const vitest = join(
     dirname(createRequire(import.meta.url).resolve('vitest/package.json')),
@@ -169,6 +171,7 @@ async function failureReport(
         `${suite}(?: >)? ${name}$`,
         '--reporter=github-actions',
         '--maxWorkers=1',
+        ...vitestArgs,
       ],
       { cwd: desktopRoot, env, signal },
     );
@@ -208,6 +211,7 @@ async function expectHangReported(
     probeTest,
     { ...faultEnvironment(scratch, hangAfterPrinting(stdout, stderr)), ...env },
     signal,
+    [`--testTimeout=${HUNG_PROBE_TEST_TIMEOUT_MS}`],
   );
   expect(report, output).toMatch(/timed? ?out/i);
   expect(report, output).toContain(stdout);

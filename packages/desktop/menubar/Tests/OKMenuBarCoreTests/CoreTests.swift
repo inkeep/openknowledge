@@ -200,6 +200,9 @@ private func greetingKinds(
   defer { client.close() }
   let peer = accept(server, nil, nil)
   defer { Darwin.close(peer) }
+  var noSigPipe: Int32 = 1
+  try #require(
+    setsockopt(peer, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size)) == 0)
   var limit = timeval(tv_sec: 5, tv_usec: 0)
   setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
   client.greet(client: "tray", holding: holding, accepts: accepts) { _ in
@@ -209,7 +212,10 @@ private func greetingKinds(
   let hello = readRequests(peer, count: 1, buffer: &buffer)
   guard let id = hello.first?["id"] as? Int else { return hello.compactMap { $0["kind"] as? String } }
   let reply = Data("{\"id\":\(id),\"ok\":true,\"result\":{\"protocol\":\(Wire.protocolVersion)}}\n".utf8)
-  _ = reply.withUnsafeBytes { Darwin.write(peer, $0.baseAddress, reply.count) }
+  let (written, writeErrno) = reply.withUnsafeBytes {
+    (Darwin.write(peer, $0.baseAddress, reply.count), errno)
+  }
+  #expect(written == reply.count, "the host's reply to the greeting failed with errno \(writeErrno)")
   var after: [[String: Any]] = []
   while !after.contains(where: { $0["kind"] as? String == "subscribe" }) {
     let next = readRequests(peer, count: 1, buffer: &buffer)

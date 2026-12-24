@@ -276,9 +276,9 @@ function packagedBinding(
     const binding = { kind: 'refused', cause: nativeBindingRefusalReason(error) } as const;
     const detail = error instanceof SqliteNativeBindingError ? error.cause : error;
     const raw = detail instanceof Error ? detail.message : String(detail);
-    if (reportedRefusals.get(root) !== raw) {
+    if (report !== undefined && reportedRefusals.get(root) !== raw) {
       reportedRefusals.set(root, raw);
-      report?.(raw);
+      report(raw);
     }
     return binding;
   }

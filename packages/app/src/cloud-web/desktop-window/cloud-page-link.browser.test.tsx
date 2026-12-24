@@ -478,7 +478,9 @@ test('a window opened for the web address of a file shared with its reader waits
       endpoint.answerCloud('workspaces.brains.get', () => noSuchBrain());
       endpoint.answerCloud('brains.documents.lookup', () => SHARED_LAUNCH);
       vi.stubGlobal('WebSocket', endpoint.inputs.relaySocket);
-      onTestFinished(() => vi.unstubAllGlobals());
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
       endpoint.answerRelay((relay) => relay.join());
     },
   });

@@ -8,6 +8,8 @@ import {
   CLOUD_REPORT_PARTS,
   CLOUD_REPORT_RECORDING_PERFORMANCE_BYTES,
   type CloudDiagnosticsBridge,
+  type CloudDiagnosticsSnapshot,
+  type CloudPageBuild,
   type CloudReportDocumentHistory,
   type CloudReportMetadata,
   DOCUMENT_HISTORY_WINDOW_MS,
@@ -19,6 +21,7 @@ import {
   screenRecordingAllowedMs,
   screenRecordingHeadroomBytes,
 } from '@inkeep/openknowledge-core/bug-report-recorder';
+import { CLIENT_RUNTIME_VERSION_FALLBACK } from '@inkeep/openknowledge-core/client-version';
 import {
   bugReportRecordingZipName,
   MAX_BUG_REPORT_RECORDING_BYTES,
@@ -26,6 +29,7 @@ import {
   type OkBugReportScreenshot,
 } from '@inkeep/openknowledge-core/logger-types';
 import { scrubSecrets } from '@inkeep/openknowledge-core/logging/secret-scrub';
+import { BROWSER_RUNTIME_VERSION } from './client-version';
 import { LOCAL_DIAGNOSTIC_EXPORT_FORMAT } from './local-diagnostics/diagnostic-entry';
 
 export const CLOUD_BUG_REPORT_PATH = '/v1/diagnostics/report';
@@ -98,7 +102,7 @@ export function cloudRecordingLimits(otherPartBytes: number) {
   };
 }
 
-const NO_SNAPSHOT = { route: '/other', events: [], console: [] } as const;
+const NO_SNAPSHOT: CloudDiagnosticsSnapshot = { route: '/other', events: [], console: [] };
 
 export function screenshotBlob(screenshot: OkBugReportScreenshot): Blob {
   const [header, data = ''] = screenshot.dataUrl.split(',', 2);
@@ -210,9 +214,15 @@ function scrubbedConsoleEntry(entry: unknown): unknown {
   };
 }
 
+function numbered(build: CloudPageBuild): CloudPageBuild {
+  return BROWSER_RUNTIME_VERSION === CLIENT_RUNTIME_VERSION_FALLBACK
+    ? build
+    : { ...build, version: BROWSER_RUNTIME_VERSION };
+}
+
 function cloudReportMetadata(
   draft: CloudBugReportDraft,
-  snapshot: { readonly route: string; readonly events: readonly unknown[] },
+  snapshot: CloudDiagnosticsSnapshot,
   now: number,
 ): CloudReportMetadata {
   const { consent } = draft;
@@ -221,6 +231,7 @@ function cloudReportMetadata(
     route: snapshot.route,
     events: snapshot.events,
     consent,
+    ...(snapshot.pageBuild === undefined ? {} : { pageBuild: numbered(snapshot.pageBuild) }),
     ...(consent.contactEmail && draft.email !== null ? { email: draft.email } : {}),
     ...(consent.documentHistory && draft.document !== null
       ? {

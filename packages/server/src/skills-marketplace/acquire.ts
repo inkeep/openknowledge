@@ -188,26 +188,34 @@ function gitHubRepo(url: string): { readonly owner: string; readonly repo: strin
   return { owner, repo };
 }
 
+const SKILLS_SH_LISTING_MAX_BYTES = 16 * 1024 * 1024;
+
 async function skillsShListing(
   owner: string,
   repo: string,
   fetchImpl: typeof fetch,
 ): Promise<DiscoveredSkill[]> {
   const source = `${owner}/${repo}`;
-  const response = await fetchImpl(`https://www.skills.sh/${source}`, {
+  const failed = (error: unknown): never => {
+    throw error instanceof SkillFetchError
+      ? new SkillFetchError(
+          `The skills.sh listing for ${source} exceeds ${SKILLS_SH_LISTING_MAX_BYTES} bytes.`,
+        )
+      : unreachable(error, 'skills.sh');
+  };
+  const response = await sizeLimitedFetch(fetchImpl, {
+    fileBytes: SKILLS_SH_LISTING_MAX_BYTES,
+    totalBytes: Number.POSITIVE_INFINITY,
+  })(`https://www.skills.sh/${source}`, {
     signal: AbortSignal.timeout(TIMEOUT_MS),
-  }).catch((error: unknown) => {
-    throw unreachable(error, 'skills.sh');
-  });
+  }).catch(failed);
   if (upstreamFailed(response.status))
     throw new SkillRegistryUnreachableError(`skills.sh answered HTTP ${response.status}`);
   if (response.status === 404)
     throw new SkillNotFoundError(`skills.sh has no listing for ${source}`);
   if (!response.ok)
     throw new SkillFetchError(`skills.sh answered HTTP ${response.status} for ${source}`);
-  const page = await response.text().catch((error: unknown) => {
-    throw unreachable(error, 'skills.sh');
-  });
+  const page = await response.text().catch(failed);
   return parseSkillsShPublisherPage(page, source).map((skill) => ({
     name: skill.name,
     description: skill.description || null,

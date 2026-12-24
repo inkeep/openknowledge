@@ -504,7 +504,8 @@ export async function serveControlSocket(
           );
       return written;
     },
-    connections: () => [...live.values()].map((state) => state.connection),
+    connections: () =>
+      [...live].filter(([socket]) => !socket.destroyed).map(([, state]) => state.connection),
     close: () =>
       new Promise<void>((resolve) => {
         const cut = setTimeout(() => {

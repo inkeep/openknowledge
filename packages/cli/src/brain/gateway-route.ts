@@ -4,6 +4,7 @@ import {
   CONNECTION_TYPE_HEADER,
 } from '@inkeep/openknowledge-core/client-version';
 import { chatGatewayBearer } from '@inkeep/openknowledge-core/cloud-token-client';
+import { folderHeaderValue } from '@inkeep/openknowledge-core/public-api';
 import {
   type CallToolResult,
   type ForwardedToolCall,
@@ -74,7 +75,7 @@ export function createGatewayRoute(options: {
       new URL('/mcp', gateway.url).toString(),
       {
         authorization: `Bearer ${chatGatewayBearer(gateway.token, options.env)}`,
-        [options.clientCwdHeader]: options.startupCwd,
+        [options.clientCwdHeader]: folderHeaderValue(options.startupCwd),
         ...options.callerHeaders,
         ...(brain ? { [options.brainHeader]: encodeURIComponent(brain) } : {}),
         ...(brainId && options.brainIdHeader ? { [options.brainIdHeader]: brainId } : {}),

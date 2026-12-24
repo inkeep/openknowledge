@@ -1,10 +1,6 @@
 import type { Plugin, PluginOption } from 'vite';
 import { describe, expect, test, vi } from 'vitest';
 
-vi.mock('../../src/server/hocuspocus-plugin', () => ({
-  hocuspocusPlugin: (): Plugin => ({ name: 'hocuspocus-dev-server' }),
-}));
-
 const DECODER = 'decode-named-character-reference';
 
 interface WorkerConfig {
@@ -28,6 +24,22 @@ async function resolveWorkerDecoder(config: WorkerConfig): Promise<string | unde
   }
   return undefined;
 }
+
+test('a build never loads the development server module, which a serving Vite does', async () => {
+  const developmentServer = { name: 'hocuspocus-dev-server' };
+  const loadModule = vi.fn(() => ({ hocuspocusPlugin: () => developmentServer }));
+  vi.resetModules();
+  vi.doMock('../../src/server/hocuspocus-plugin', loadModule);
+  const { default: appConfig } = await import('../../vite.config');
+  const loadPlugins = async (command: 'build' | 'serve') => {
+    const plugins = await Promise.all(appConfig({ command, mode: 'production' }).plugins ?? []);
+    await vi.dynamicImportSettled();
+    return plugins;
+  };
+  await loadPlugins('build');
+  expect(loadModule).not.toHaveBeenCalled();
+  expect(await loadPlugins('serve')).toContain(developmentServer);
+});
 
 describe('renderer worker decoder', () => {
   test('the renderer worker build the web and the desktop ship resolves the decoder to an implementation that loads without a DOM', async () => {

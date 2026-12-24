@@ -1,13 +1,14 @@
 import { sharedExtensions } from '@inkeep/openknowledge-core/extensions/shared';
-import { screen } from '@testing-library/react';
-import { Editor } from '@tiptap/core';
+import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import { fireEvent, screen } from '@testing-library/react';
+import { type Content, Editor } from '@tiptap/core';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { Embed } from './Embed';
 import { JsxComponentHostProvider } from './jsx-host-context';
 
-function renderEmbedInEditor(editable: boolean) {
-  const editor = new Editor({ extensions: sharedExtensions, editable, content: '<p>Notes</p>' });
+function renderEmbedInEditor(editable: boolean, content: Content = '<p>Notes</p>') {
+  const editor = new Editor({ extensions: sharedExtensions, editable, content });
   onTestFinished(() => editor.destroy());
   renderWithI18n(
     <JsxComponentHostProvider
@@ -29,6 +30,7 @@ function renderEmbedInEditor(editable: boolean) {
       />
     </JsxComponentHostProvider>,
   );
+  return editor;
 }
 
 function resizeHandles(): HTMLElement[] {
@@ -46,6 +48,24 @@ describe('Embed resizing', () => {
     renderEmbedInEditor(false);
     expect(screen.getByTitle('Harvest board')).toBeTruthy();
     expect(resizeHandles()).toEqual([]);
+  });
+});
+
+describe('Embed selection', () => {
+  test('a selected embed on a page of its own stays selected when it is resized', () => {
+    const manager = new MarkdownManager({ extensions: sharedExtensions });
+    const embed = (width: string) =>
+      `<Embed src="https://board.example.invalid/harvest" title="Harvest board" width="${width}" height="200px" />\n`;
+    const editor = renderEmbedInEditor(true, manager.parse(embed('480px')));
+    editor.commands.setNodeSelection(0);
+    const rightEdge = screen.getByRole('button', { name: 'Resize r', hidden: true });
+
+    fireEvent.pointerDown(rightEdge, { clientX: 480 });
+    fireEvent.pointerMove(window, { clientX: 440 });
+    fireEvent.pointerUp(window, { clientX: 440 });
+
+    expect(manager.serialize(editor.getJSON())).toBe(embed('440px'));
+    expect(editor.state.selection.toJSON()).toEqual({ type: 'node', anchor: 0 });
   });
 });
 

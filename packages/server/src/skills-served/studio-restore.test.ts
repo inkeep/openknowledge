@@ -92,19 +92,37 @@ describe('reverting a brain skill to its install version', () => {
     }
   });
 
-  test('warns, and writes the install version as recorded, when its SKILL.md has no frontmatter to name', async () => {
+  test.each([
+    [
+      'no frontmatter to name',
+      '# Installed without frontmatter\n',
+      "The install version of trip-log's SKILL.md has no frontmatter this server can update, so it was written as recorded and its name may not match the skill.",
+    ],
+    [
+      'frontmatter that only rewriting its line endings brings under 64 KiB',
+      `---\r\nname: trip-log\r\ndescription: Use when logging.\r\nnotes:\r\n${'  - xxxxxxxx\r\n'.repeat(4700)}---\r\n# Installed\r\n`,
+      "The frontmatter of trip-log's SKILL.md is too large to edit, so the file was written unchanged and agents cannot load the skill. Fix the frontmatter at the source and update the skill, or replace this copy's SKILL.md.",
+    ],
+  ])(
+    'warns, and writes the install version as recorded, when its SKILL.md has %s',
+    async (_, skillMd, detail) => {
+      const { store, fs } = await storeOver({ [`${FOLDER}/SKILL.md`]: TWO });
+
+      const reverted = await revert(store, skillMd);
+
+      expect(reverted.warnings).toEqual([{ code: 'skill_frontmatter_not_updated', detail }]);
+      expect(await fs.readFile(`/${FOLDER}/SKILL.md`)).toBe(skillMd);
+    },
+  );
+
+  test('keeps the description of an install version whose frontmatter repeats a key', async () => {
     const { store, fs } = await storeOver({ [`${FOLDER}/SKILL.md`]: TWO });
+    const repeated = (name: string) =>
+      installed(name).replace('\n---\n', '\nlicense: MIT\nlicense: MIT\n---\n');
 
-    const reverted = await revert(store, '# Installed without frontmatter\n');
+    await revert(store, repeated('old-log'));
 
-    expect(reverted.warnings).toEqual([
-      {
-        code: 'skill_frontmatter_not_updated',
-        detail:
-          "The install version of trip-log's SKILL.md has no frontmatter this server can update, so it was written as recorded and its name may not match the skill.",
-      },
-    ]);
-    expect(await fs.readFile(`/${FOLDER}/SKILL.md`)).toBe('# Installed without frontmatter\n');
+    expect(await fs.readFile(`/${FOLDER}/SKILL.md`)).toBe(repeated('trip-log'));
   });
 
   test('revert removes local additions even when a folder replaces an installed file', async () => {

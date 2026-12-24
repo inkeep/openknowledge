@@ -190,7 +190,11 @@ export class CustodyLocalPhases implements ApprovedLocalState {
               settled.assetEtag,
             );
       case 'asset_rename':
-        return this.#assetMoved(receipt, operation.toPath);
+        return this.#assetMoved(
+          receipt,
+          operation.toPath,
+          settled.origin === 'automatic' ? operation.fromPath : null,
+        );
       case 'asset_delete':
         return this.#assetDeleted(receipt);
       case 'document_mode':
@@ -365,10 +369,20 @@ export class CustodyLocalPhases implements ApprovedLocalState {
     return 'done';
   }
 
-  #assetMoved(receipt: FolderSyncReceipt, toPath: string): LocalPhase {
+  #assetMoved(
+    receipt: FolderSyncReceipt,
+    toPath: string,
+    automaticFrom: string | null,
+  ): LocalPhase {
     const assetId = parseAssetId(receipt.item.itemId);
     if (assetId === null) return this.#retained('asset');
-    this.#host.custody.assets.move(this.#host.workspaceId, assetId, toPath as RelPath);
+    const { custody, workspaceId } = this.#host;
+    const to = toPath as RelPath;
+    if (
+      automaticFrom === null ||
+      !custody.assets.recoverRenameRepairs(workspaceId, assetId, automaticFrom, to)
+    )
+      custody.assets.move(workspaceId, assetId, to);
     this.#host.noteAssetCloudChange(assetId);
     return 'done';
   }

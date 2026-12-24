@@ -4,6 +4,7 @@ import {
   CLOUD_REPORT_MULTIPART_BYTES,
   CLOUD_REPORT_RECORDING_PERFORMANCE_BYTES,
   type CloudDiagnosticsBridge,
+  type CloudPageBuild,
 } from '@inkeep/openknowledge-core/bug-report-consent';
 import type { ScreenRecording } from '@inkeep/openknowledge-core/bug-report-recorder';
 import type { RecordingInputLog } from '@inkeep/openknowledge-core/recording-input-log';
@@ -17,6 +18,14 @@ import {
   prepareCloudBugReport,
   sendPreparedCloudBugReport,
 } from './cloud-bug-report';
+
+const built = vi.hoisted(() => ({ version: '0.0.0-unknown' }));
+vi.mock('./client-version', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./client-version')>()),
+  get BROWSER_RUNTIME_VERSION() {
+    return built.version;
+  },
+}));
 
 const NO_CONSENT: BugReportConsent = bugReportConsent([], {});
 const DETAILED: BugReportConsent = bugReportConsent(['detailedDiagnostics'], {
@@ -69,6 +78,7 @@ async function send(request: typeof fetch) {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  built.version = '0.0.0-unknown';
 });
 
 describe('sending a Cloud bug report', () => {
@@ -164,6 +174,35 @@ describe('sending a Cloud bug report', () => {
 
     expect(result).toEqual({ status: 'failed' });
     expect(warn.mock.calls[0]?.[0]).toContain('timed out');
+  });
+});
+
+describe('the build a Cloud report names', () => {
+  const commit = 'fdc7a839f35a7b51d11b70ac0d64fabe05338ee2';
+
+  async function reportedBuild(version: string, pageBuild: CloudPageBuild | undefined) {
+    built.version = version;
+    const snapshot = { ...BRIDGE.snapshot(), ...(pageBuild ? { pageBuild } : {}) };
+    const bridge = { ...BRIDGE, snapshot: () => snapshot };
+    const { body } = await prepareCloudBugReport(DRAFT, bridge, 5_000);
+    const report = JSON.parse(String(body.get('report')));
+    expect(report.route).toBe('/project');
+    return report.pageBuild;
+  }
+
+  test('is the commit and the version number of a numbered release', async () => {
+    expect(await reportedBuild('1.3.2-cloud.35057', { commit })).toEqual({
+      commit,
+      version: '1.3.2-cloud.35057',
+    });
+  });
+
+  test('is the commit alone for a build with no version number', async () => {
+    expect(await reportedBuild('0.0.0-unknown', { commit })).toEqual({ commit });
+  });
+
+  test('is left out when the served reporter names no build', async () => {
+    expect(await reportedBuild('1.3.2-cloud.35057', undefined)).toBeUndefined();
   });
 });
 

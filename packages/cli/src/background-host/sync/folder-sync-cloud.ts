@@ -1,4 +1,5 @@
 import { parseCloudBrainUrl } from '@inkeep/openknowledge-core';
+import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import {
   type BrainAudience,
   blockedOnlyBy,
@@ -9,6 +10,7 @@ import {
   decodeRefusal,
   knownBrainAudience,
   onlyCloudBrain,
+  type PublicApiErrorClassification,
   paginate,
   publicApiCallMayHaveApplied,
   publicApiChangeMayHaveApplied,
@@ -48,6 +50,11 @@ export interface CloudBrain {
   readonly status: 'pending' | 'ready' | 'suspended' | 'failed';
 }
 
+export type CreatedBrain = { readonly brainId: string } & (
+  | { readonly failed?: undefined; readonly settingUp?: CloudBrain }
+  | { readonly failed: true; readonly settingUp?: undefined }
+);
+
 export type CloudCall<T> =
   | { readonly kind: 'answered'; readonly value: T }
   | {
@@ -69,7 +76,7 @@ export interface FolderSyncCloud {
     readonly name: string;
     readonly alias: string;
     readonly idempotencyKey: string;
-  }): Promise<CloudCall<{ readonly brainId: string; readonly failed?: true }>>;
+  }): Promise<CloudCall<CreatedBrain>>;
   brain(brainId: string): Promise<CloudCall<CloudBrain>>;
 }
 
@@ -80,6 +87,10 @@ const TRANSIENT_KINDS: ReadonlySet<string> = new Set([
   'unavailable',
   'internal',
 ]);
+
+export function cloudRefusedForNow(failure: PublicApiErrorClassification): boolean {
+  return failure.source !== 'api' || TRANSIENT_KINDS.has(failure.kind);
+}
 
 function refusalOf(
   error: unknown,
@@ -110,7 +121,7 @@ function refusalOf(
     return failure.kind === 'invalid-request'
       ? refused('invalid-arguments', false)
       : refused('cloud-unavailable', true);
-  if (TRANSIENT_KINDS.has(failure.kind)) return refused('cloud-unavailable', true);
+  if (cloudRefusedForNow(failure)) return refused('cloud-unavailable', true);
   const outdated =
     failure.kind === 'client-outdated'
       ? ClientOutdatedRefusalSchema.safeParse(failure.data).data
@@ -176,6 +187,25 @@ export function folderSyncCloud(options: {
       return refusalOf(error, options.signInCode, otherCode, change);
     }
   };
+  const cloudBrain = (brain: ReturnType<typeof onlyCloudBrain>): CloudBrain => ({
+    id: brain.id,
+    name: brain.name,
+    alias: brain.alias,
+    workspaceId: brain.workspaceId,
+    workspaceAlias: brain.workspaceAlias,
+    audience: brain.audience === undefined ? null : (knownBrainAudience(brain.audience) ?? null),
+    status: brainStatus(brain.status),
+    ...(brain.status === 'pending'
+      ? {
+          url: `${options.origin}/${brain.workspaceAlias}/${brain.alias}/`,
+          projectUrl: cloudBrainBaseUrl(options.origin, brain.id),
+        }
+      : {
+          url: brain.url ?? null,
+          projectUrl:
+            brain.origin === null ? null : (parseCloudBrainUrl(brain.origin)?.projectUrl ?? null),
+        }),
+  });
   return {
     origin: options.origin,
     accountId: tokenSubject(options.token),
@@ -206,29 +236,14 @@ export function folderSyncCloud(options: {
       call(
         async () => {
           const created = await api.workspaces.brains.create(input);
-          return created.status === 'failed'
-            ? { brainId: created.id, failed: true }
-            : { brainId: created.id };
+          const { id: brainId, status } = created;
+          if (status === 'failed') return { brainId, failed: true };
+          return status === 'pending' ? { brainId, settingUp: cloudBrain(created) } : { brainId };
         },
         'brain-create-failed',
         true,
       ),
     brain: (brainId) =>
-      call(async () => {
-        const brain = onlyCloudBrain(await api.brains.get({ brainId }));
-        return {
-          id: brain.id,
-          name: brain.name,
-          alias: brain.alias,
-          workspaceId: brain.workspaceId,
-          workspaceAlias: brain.workspaceAlias,
-          audience:
-            brain.audience === undefined ? null : (knownBrainAudience(brain.audience) ?? null),
-          url: brain.url ?? null,
-          projectUrl:
-            brain.origin === null ? null : (parseCloudBrainUrl(brain.origin)?.projectUrl ?? null),
-          status: brainStatus(brain.status),
-        };
-      }),
+      call(async () => cloudBrain(onlyCloudBrain(await api.brains.get({ brainId })))),
   };
 }

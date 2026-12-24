@@ -282,7 +282,7 @@ describe('source polish never hides or skips source text', () => {
       "import { useEffect } from 'react';",
       'export function useBrowserOnly() {',
       '  useEffect(() => {',
-      "    if (typeof window !== 'undefined') return;",
+      "    vi.mock('@/components/ui/base-tooltip');",
       '  }, []);',
       '}',
       '',
@@ -305,7 +305,7 @@ describe('source polish never hides or skips source text', () => {
       `${SOURCE_POLISH_DIR}/hidden-span.ts 5:34 ${SYNTAX}`,
       `${SOURCE_POLISH_DIR}/hidden-span.ts 6:42 ${SYNTAX}`,
       `${SOURCE_POLISH_DIR}/hidden-span.ts 9:22 ${SYNTAX}`,
-      `${SOURCE_POLISH_DIR}/index.ts 4:16 ${SYNTAX}`,
+      `${SOURCE_POLISH_DIR}/index.ts 4:13 ${SYNTAX}`,
       `${SOURCE_POLISH_DIR}/tables/row-widget.ts 2:20 ${SYNTAX}`,
     ]);
     const polishFires = run.fires.filter(
@@ -331,7 +331,7 @@ describe('the editor cache surfaces never reach editor.mount() or editor.unmount
     "import { useEffect } from 'react';",
     'export function useBrowserOnly() {',
     '  useEffect(() => {',
-    "    if (typeof window !== 'undefined') return;",
+    "    vi.mock('@/components/ui/base-tooltip');",
     '  }, []);',
     '}',
   ].join('\n');
@@ -449,7 +449,7 @@ describe('the editor cache surfaces never reach editor.mount() or editor.unmount
     expect(firesOf(run, [SYNTAX]).filter((fire) => !fire.startsWith(EDITOR_CACHE))).toEqual([
       `${TIPTAP_EDITOR} 3:3 ${SYNTAX}`,
       `${TIPTAP_EDITOR} 4:3 ${SYNTAX}`,
-      `${TIPTAP_EDITOR} 11:16 ${SYNTAX}`,
+      `${TIPTAP_EDITOR} 11:13 ${SYNTAX}`,
     ]);
   });
 
@@ -498,7 +498,7 @@ describe('app source listens for native menu actions only through the local bus'
       'export const other = bridge.onMenuActionHandled(handler);',
       'export function useBrowserOnly() {',
       '  useEffect(() => {',
-      "    if (typeof window !== 'undefined') return;",
+      "    vi.mock('@/components/ui/base-tooltip');",
       '  }, []);',
       '}',
       '',
@@ -541,7 +541,7 @@ describe('app source listens for native menu actions only through the local bus'
           (fire) => fire.code === SYNTAX && !fire.message.includes('subscribeLocalMenuAction()'),
         )
         .map((fire) => `${fire.file} ${fire.line}:${fire.column}`),
-    ).toEqual([`packages/app/src/components/FileSidebar.tsx 11:16`]);
+    ).toEqual([`packages/app/src/components/FileSidebar.tsx 11:13`]);
   });
 
   test('the bus file the exemption names exists in the tree', () => {
@@ -574,7 +574,7 @@ describe('Playwright specs avoid the flake and portability classes the e2e bans 
     24: 'Pass null second',
     25: 'Pass null second',
     27: IMAGE,
-    30: "Do not use `typeof window !== 'undefined'` inside useEffect",
+    30: 'Do not mock tooltip primitives',
   };
   const specPaths = execFileSync('git', ['ls-files', '-z', `:(glob)${PLAYWRIGHT_SPEC_GLOB}`], {
     cwd: fileURLToPath(new URL('..', import.meta.url)),
@@ -700,7 +700,7 @@ describe('Playwright specs avoid the flake and portability classes the e2e bans 
       "  await page.route('**://picsum.photos/**', () => {});",
       '  await new Promise((resolve) => setTimeout(resolve, 100));',
       '  useEffect(() => {',
-      "    if (typeof window !== 'undefined') return;",
+      "    vi.mock('@/components/ui/base-tooltip');",
       '  }, []);',
       '});',
       '',
@@ -844,7 +844,7 @@ describe('a page-function module holds nothing the stringified function could re
   const SHAPE = 'page.evaluate sends a page function to the browser as its source text';
   const SECOND = 'A page-function module exports one function';
   const IMAGE = 'A remote placeholder image fails offline';
-  const WINDOW = "Do not use `typeof window !== 'undefined'` inside useEffect";
+  const TOOLTIP = 'Do not mock tooltip primitives';
   const source = [
     "import type { Page } from '@playwright/test';",
     "import { type Locator } from '@playwright/test';",
@@ -859,7 +859,7 @@ describe('a page-function module holds nothing the stringified function could re
     '  kind: Local;',
     '}',
     'export function probe(target: Page | Locator | string): Reading {',
-    '  useEffect(() => typeof window);',
+    "  vi.mock('@/components/ui/base-tooltip');",
     "  return { kind: String(target) && settleMs() > 0 && expect ? 'covers-document' : 'partial' };",
     '}',
     'export function second(): string {',
@@ -898,13 +898,13 @@ describe('a page-function module holds nothing the stringified function could re
       firesIn(MODULE)
         .filter((fire) => fire.message.includes(needle))
         .map((fire) => fire.at);
-    expect(at(WINDOW)).toEqual(['14:26']);
+    expect(at(TOOLTIP)).toEqual(['14:11']);
     expect(at(IMAGE)).toEqual(['18:10']);
   });
 
   test('leaves the other helper modules beside it alone', () => {
     expect(firesIn(NEIGHBOR)).toEqual([
-      { at: '14:26', message: expect.stringContaining(WINDOW) },
+      { at: '14:11', message: expect.stringContaining(TOOLTIP) },
       { at: '18:10', message: expect.stringContaining(IMAGE) },
     ]);
   });

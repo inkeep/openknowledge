@@ -24,6 +24,7 @@ import {
   logSourceDetected,
 } from './instrument.ts';
 import { isMarkdown } from './is-markdown.ts';
+import { isPageText } from './is-page-text.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
 import { detectCopiedLinkHref, detectLoneGfmUrl, detectLoneTrustedUrl } from './lone-url.ts';
 import { sourceFallbackFormFor } from './non-portable-render-source-fallback.ts';
@@ -144,6 +145,7 @@ function handleDropOrPaste(
     plain &&
     html &&
     isMarkdown(plain) &&
+    !isPageText(plain, html, 'wysiwyg', source) &&
     tryBranchMarkdown(view, plain, deps, 'B', source, surface)
   ) {
     logSourceDetected({ view: 'wysiwyg', branch: 'B', source });

@@ -79,6 +79,20 @@ test('a running background app answers the session, writes included, with no sec
   if (process.platform !== 'win32') expect(childrenOf(session.pid)).toEqual([]);
 }, 120_000);
 
+test('a session started in a folder with a non-Latin name runs in the brain that folder belongs to', async () => {
+  await startHost();
+  const folder = join(notes.contentRoot, '山田 太郎');
+  mkdirSync(folder);
+  const session = openSession(hostHome, '--cwd', folder);
+  await session.initialize();
+  const answer = await session.request('tools/call', {
+    name: 'exec',
+    arguments: { command: 'cat note.md' },
+  });
+  expect(answer.result?.structuredContent?.stdout).toBe('# notes\n');
+  if (process.platform !== 'win32') expect(childrenOf(session.pid)).toEqual([]);
+}, 120_000);
+
 test('with the background app closed the session still works and does not start the app', async () => {
   const session = openSession(hostHome);
   await session.initialize();

@@ -6,6 +6,7 @@ import {
   resolveDesktopProductName,
 } from '@inkeep/openknowledge-core';
 import { chatGatewayBearer } from '@inkeep/openknowledge-core/cloud-token-client';
+import { folderHeaderValue } from '@inkeep/openknowledge-core/public-api';
 import {
   type BackgroundHostPaths,
   backgroundHostPaths,
@@ -275,7 +276,7 @@ export function createCloudPipe(options: CloudPipeOptions): CloudPipe {
 
   const headers = (gateway: PipeGateway) => ({
     authorization: `Bearer ${chatGatewayBearer(gateway.token, env)}`,
-    [GATEWAY_CLIENT_CWD_HEADER]: options.startupCwd,
+    [GATEWAY_CLIENT_CWD_HEADER]: folderHeaderValue(options.startupCwd),
     [CONNECTION_TYPE_HEADER]: identity.connectionType,
     ...(selector ? { [GATEWAY_BRAIN_HEADER]: encodeURIComponent(selector) } : {}),
     ...(options.pinnedId !== undefined ? { [GATEWAY_BRAIN_ID_HEADER]: options.pinnedId } : {}),

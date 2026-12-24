@@ -97,7 +97,9 @@ function openDesktopWindow(): DesktopWindow {
   };
 }
 
-function listInputs(overrides: Partial<ThisMacBrainListInputs> = {}) {
+function listInputs(
+  overrides: Partial<Pick<ThisMacBrainListInputs, 'currentBrainId' | 'revealBrainFolder'>> = {},
+) {
   return {
     currentBrainId: null,
     openBrain: vi.fn<(brainId: string, arrival?: { readonly focus: 'files' | 'stay' }) => void>(),
@@ -108,7 +110,7 @@ function listInputs(overrides: Partial<ThisMacBrainListInputs> = {}) {
     platform: 'darwin',
     newBrain: vi.fn<() => void>(),
     ...overrides,
-  };
+  } as const;
 }
 
 function homeInputs(): ThisMacHomeScreenInputs {

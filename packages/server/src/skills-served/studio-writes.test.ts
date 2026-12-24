@@ -3587,27 +3587,132 @@ test('a project source import refuses a name whose folder holds files that are n
   expect(await rig.fs.readdir('/.agents/skills/writer')).toEqual(['notes.md']);
 });
 
-test('an inline project import still writes into a folder that holds leftover files', async () => {
-  const rig = await sourceImportRig([]);
-  await rig.fs.mkdir('/.agents/skills/writer', { recursive: true });
-  await rig.fs.writeFile('/.agents/skills/writer/notes.md', 'left over\n');
-  await rig.refresh();
-
-  const imported = await importStudioSkill(rig.store, publicSkillFetchTransports(fetch), {
-    scope: 'project',
-    source: 'acme/tools',
-    skill: 'writer',
-    files: [{ path: 'SKILL.md', text: '---\nname: writer\ndescription: Inline.\n---\n' }],
+describe('importing a bundle into a folder that holds files but no SKILL.md', () => {
+  const skillMd = '---\nname: writer\ndescription: Imported.\n---\n';
+  const files = { 'SKILL.md': skillMd, 'notes.md': 'Theirs\n' };
+  const served = (async () =>
+    Response.json({
+      files: Object.entries(files).map(([path, contents]) => ({ path, contents })),
+    })) as typeof fetch;
+  const inline = { files: Object.entries(files).map(([path, text]) => ({ path, text })) };
+  const withStoredFile = async () => ({
+    ...inline,
+    companions: [await encodeSkillCompanion('assets/raw.bin', Uint8Array.from([0, 255, 1]))],
   });
 
-  expect({
-    path: imported.path,
-    skillMd: await rig.read('.agents/skills/writer/SKILL.md'),
-    leftover: await rig.read('.agents/skills/writer/notes.md'),
-  }).toEqual({
-    path: '.agents/skills/writer/SKILL.md',
-    skillMd: '---\nname: writer\ndescription: Inline.\n---\n',
-    leftover: 'left over\n',
+  async function importOver(
+    bundle: Pick<BrainSkillImportRequest, 'files' | 'companions'>,
+    options: {
+      readonly replace?: boolean;
+      readonly folder?: 'files' | 'empty' | 'absent';
+      readonly arrives?: 'during-upload' | 'at-publish';
+      readonly localSource?: boolean;
+    } = {},
+  ) {
+    const occupy = async () => {
+      await rig.fs.mkdir('/.agents/skills/writer', { recursive: true });
+      await rig.fs.writeFile('/.agents/skills/writer/notes.md', 'Mine\n');
+      await rig.fs.writeFile('/.agents/skills/writer/extra.md', 'Only mine\n');
+    };
+    const rig = await sourceImportRig([sourceSkill('writer')], {
+      beforeRun: async (command) => {
+        const publishes =
+          bundle.companions === undefined || command.includes(" '.agents/skills/writer'");
+        if (options.arrives === 'at-publish' && publishes) await occupy();
+      },
+      writeSkillAsset: async (path, bytes) => {
+        await rig.fs.mkdir(`/${posix.dirname(path)}`, { recursive: true });
+        await rig.fs.writeFile(`/${path}`, bytes);
+        if (options.arrives === 'during-upload') await occupy();
+        await rig.refresh();
+      },
+    });
+    const folder = options.folder ?? (options.arrives === undefined ? 'files' : 'absent');
+    if (folder === 'files') await occupy();
+    if (folder === 'empty') await rig.fs.mkdir('/.agents/skills/writer', { recursive: true });
+    await rig.refresh();
+    const { localImports, ...store } = rig.store;
+    const outcome = await importStudioSkill(
+      options.localSource === true ? { ...store, localImports } : store,
+      publicSkillFetchTransports(served),
+      {
+        scope: 'project',
+        source: 'acme/tools',
+        skill: 'writer',
+        ...bundle,
+        ...(options.replace === undefined ? {} : { replace: options.replace }),
+      },
+    ).catch((error: unknown) => error);
+    return {
+      outcome,
+      folders: await rig.fs.readdir('/.agents/skills'),
+      files: await rig.fs.readdir('/.agents/skills/writer'),
+      notes: await rig.read('.agents/skills/writer/notes.md').catch(() => undefined),
+    };
+  }
+  const kept = { folders: ['writer'], files: ['extra.md', 'notes.md'], notes: 'Mine\n' };
+
+  test.each([
+    ['an inline', inline],
+    ['a marketplace', {}],
+  ])('%s import refuses the taken name and leaves the files as they were', async (_, bundle) => {
+    expect(await importOver(bundle)).toMatchObject({
+      outcome: {
+        problem: {
+          status: 409,
+          type: 'urn:openknowledge:error:document-already-exists',
+          title: expect.stringMatching(/the name writer is taken.*import with replace/s),
+        },
+      },
+      ...kept,
+    });
+  });
+
+  test('an inline import whose folder gains a file before it commits writes nothing', async () => {
+    expect(await importOver(inline, { arrives: 'at-publish' })).toMatchObject({
+      outcome: { problem: { status: 409, type: 'urn:openknowledge:error:concurrent-operation' } },
+      ...kept,
+    });
+  });
+
+  test.each([
+    ['while its stored file uploads', 'during-upload', 'document-already-exists'],
+    ['as its staged copy moves into place', 'at-publish', 'concurrent-operation'],
+  ] as const)(
+    'an import whose folder gains files %s keeps them and leaves no staged copy',
+    async (_, arrives, type) => {
+      expect(await importOver(await withStoredFile(), { arrives })).toMatchObject({
+        outcome: { problem: { status: 409, type: `urn:openknowledge:error:${type}` } },
+        ...kept,
+      });
+    },
+  );
+
+  test.each([
+    ['an inline', inline, false, ['SKILL.md', 'notes.md']],
+    ['a marketplace', {}, false, ['SKILL.md', 'notes.md']],
+    ['a local source', {}, true, ['SKILL.md', 'references']],
+  ])(
+    '%s import told to replace leaves only its own files',
+    async (_, bundle, localSource, imported) => {
+      expect(await importOver(bundle, { replace: true, localSource })).toMatchObject({
+        outcome: { path: '.agents/skills/writer/SKILL.md', created: true },
+        folders: ['writer'],
+        files: imported,
+      });
+    },
+  );
+
+  test.each([
+    ['told to replace the files', { replace: true }],
+    ['into an empty folder', { folder: 'empty' }],
+  ] as const)('a bundle with a stored file %s lands at the skill path', async (_, options) => {
+    expect(await importOver(await withStoredFile(), options)).toMatchObject({
+      outcome: { path: '.agents/skills/writer/SKILL.md', created: true },
+      folders: ['writer'],
+      files: ['SKILL.md', 'assets', 'notes.md'],
+      notes: 'Theirs\n',
+    });
   });
 });
 
@@ -5096,7 +5201,7 @@ test('a marketplace skill update whose upstream frontmatter cannot take the skil
         {
           code: 'skill_frontmatter_not_updated',
           detail:
-            'The frontmatter of writer\'s SKILL.md is too large to edit, so its name could not be set to "writer" and it was written as its source has it. Fix the frontmatter at the source, then update the skill.',
+            "The frontmatter of writer's SKILL.md is too large to edit, so the file was written unchanged and agents cannot load the skill. Fix the frontmatter at the source and update the skill, or replace this copy's SKILL.md.",
         },
       ],
     });
@@ -5853,6 +5958,7 @@ describe('moving a brain skill to .agents', () => {
     run: StudioSkillStore['run'] = async () =>
       ({ kind: 'ran', run: { exitCode: 0 } }) as ExecCallOutcome,
     copies?: StudioSkillStore['copies'],
+    assetDigests: Readonly<Record<string, string>> = {},
   ) {
     const skill: ServedSkill = {
       name: 'pdf',
@@ -5870,7 +5976,13 @@ describe('moving a brain skill to .agents', () => {
         listServedSkills: async () => [skill],
         listServedSkillsWithRevision: async () => ({ skills: [skill], revision: undefined }),
         revision: async () => undefined,
-        readServedSkill: async () => undefined,
+        readServedSkill: async (folder) => ({
+          skill,
+          files: [],
+          assets: Object.entries(assetDigests)
+            .filter(([path]) => path.startsWith(`${folder}/`))
+            .map(([path, digest]) => ({ path, size: 1, digest, kind: 'asset' })),
+        }),
         readServedSkillFile: async () => undefined,
       },
       paths: () => paths,
@@ -5989,6 +6101,18 @@ describe('moving a brain skill to .agents', () => {
       expect(ran).toEqual([]);
     },
   );
+
+  test('a copy whose stored file differs from the .agents folder when it is read is not turned into a link', async () => {
+    const { move, ran } = moveRig(linkingTwin, twin, undefined, undefined, {
+      '.agents/skills/pdf/assets/form.bin': 'sha256:one',
+      '.claude/skills/pdf/assets/form.bin': 'sha256:two',
+    });
+
+    expect(await move()).toMatchObject({
+      problem: { status: 409, type: 'urn:openknowledge:error:concurrent-operation' },
+    });
+    expect(ran).toEqual([]);
+  });
 
   test('a copy turned into a link that cannot then be forgotten reports the committed change, not a failed move', async () => {
     const lost = new Error('copies store unavailable');

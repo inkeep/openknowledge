@@ -287,15 +287,15 @@ describe('SessionsHost — launch notices', () => {
       client.showAt(null);
       noteAgentHostAnswer(null);
     });
-    const retry = page.getByRole('button', { name: 'Retry' });
-    await retry.click();
-    await expect.element(retry).toHaveFocus();
+    await page.getByRole('button', { name: 'Retry' }).click();
+    const retrying = page.getByRole('button', { name: 'Retrying' });
+    await expect.element(retrying).toHaveFocus();
     act(() => {
       noteAgentHostAnswer(endpoint);
       client.showAt(endpoint.threadUrl);
     });
     deliverRoster([current]);
-    await expect.element(retry).not.toBeInTheDocument();
+    await expect.element(retrying).not.toBeInTheDocument();
     expect(composerOf(current.threadId)).toHaveFocus();
   });
 

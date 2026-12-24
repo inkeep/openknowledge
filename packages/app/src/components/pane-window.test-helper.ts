@@ -10,7 +10,7 @@ export function openPaneWindow(
   options: Partial<
     Pick<
       BrainWindowOptions,
-      'viewport' | 'brainId' | 'documents' | 'documentText' | 'trashRetentionDays'
+      'viewport' | 'brainId' | 'documents' | 'items' | 'documentText' | 'trashRetentionDays'
     >
   > &
     Pick<BrainWindowOptions, 'terminal' | 'members' | 'answers' | 'answerRequest'> = {},

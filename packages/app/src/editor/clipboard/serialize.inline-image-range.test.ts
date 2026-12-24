@@ -23,7 +23,7 @@ vi.doMock('./clipboard-walker.ts', () => ({
   },
 }));
 
-const { createClipboardHtmlSerializer, findDescriptorRoot } = await import('./serialize.ts');
+const { createClipboardHtmlSerializer } = await import('./serialize.ts');
 
 interface FakeEl {
   classes: Set<string>;
@@ -63,7 +63,7 @@ function buildInlineZoomTopology() {
   const para = el();
   const reactRenderer = el({ classes: ['react-renderer', 'node-image'] });
   const inlineLeafWrapper = el({
-    attrs: ['data-node-view-wrapper', 'data-clipboard-inline-leaf'],
+    attrs: ['data-node-view-wrapper'],
   });
   const imageSlot = el({ classes: ['ok-image-slot'] });
   const img = el();
@@ -180,11 +180,6 @@ afterEach(() => {
 });
 
 describe('QA-005 contract — inline-image source-fallback range resolution', () => {
-  test('findDescriptorRoot: real ImageInlineZoom topology (outer .react-renderer.node-image present) is NOT a descriptor', () => {
-    const { img } = buildInlineZoomTopology();
-    expect(findDescriptorRoot(img as unknown as Element)).toBeNull();
-  });
-
   test('serializeElementMarkdown resolves the inline image atom, not the paragraph leading text run', () => {
     const { para, img } = buildInlineZoomTopology();
     const env = captureEnv(para, img);

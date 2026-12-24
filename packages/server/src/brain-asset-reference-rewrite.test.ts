@@ -46,6 +46,26 @@ function corpusOf(...args: Parameters<typeof storedCorpusOf>) {
   return { ...storedCorpusOf(...args), docRegistry: assetCatalog() };
 }
 
+type CollectedRewrite = Awaited<ReturnType<typeof collectAssetReferenceRewrites>>[number];
+
+function rewrittenText({ edit, documentPath }: CollectedRewrite, source: string): string {
+  return edit.apply(source, documentPath).markdown;
+}
+
+function headsOf(sources: Readonly<Record<string, string>>) {
+  return Object.entries(sources).map(([name, content]) => head(name, content));
+}
+
+function rewrittenTexts(
+  entries: readonly CollectedRewrite[],
+  sources: Readonly<Record<string, string>>,
+): [string, string][] {
+  return entries.map((entry) => [
+    entry.documentPath,
+    rewrittenText(entry, sources[entry.documentPath]),
+  ]);
+}
+
 describe('collectAssetReferenceRewrites', () => {
   test('folder-sync previews preserve the original wiki asset winner and project file-block target', async () => {
     const content =
@@ -78,11 +98,10 @@ describe('collectAssetReferenceRewrites', () => {
   test.each(['assets/final.png', 'archive/pic.png'])(
     'nested wiki references follow %s using the complete file catalog',
     async (toPath) => {
+      const linking =
+        '![[pic.png|Hero]]\n![[assets/pic.png]]\n<WikiEmbedFile src="../../assets/pic.png" target="assets/pic.png" />\n';
       const corpus = corpusOf([
-        head(
-          'notes/deep/page.md',
-          '![[pic.png|Hero]]\n![[assets/pic.png]]\n<WikiEmbedFile src="../../assets/pic.png" target="assets/pic.png" />\n',
-        ),
+        head('notes/deep/page.md', linking),
         head('local/page.md', '![[pic.png|Local]]\n'),
       ]);
       const pending = await collectAssetReferenceRewrites(
@@ -108,19 +127,21 @@ describe('collectAssetReferenceRewrites', () => {
         [{ fromPath: 'assets/pic.png', toPath }],
       );
       expect(pending.map(({ documentPath }) => documentPath)).toEqual(['notes/deep/page.md']);
-      expect(pending[0].markdown).toContain(`![[${toPath}]]`);
-      expect(pending[0].markdown).toContain(`target="${toPath}"`);
-      expect(pending[0].markdown).toContain(`src="../../${toPath}"`);
+      const rewritten = rewrittenText(pending[0], linking);
+      expect(rewritten).toContain(`![[${toPath}]]`);
+      expect(rewritten).toContain(`target="${toPath}"`);
+      expect(rewritten).toContain(`src="../../${toPath}"`);
     },
   );
 
   test('an embed that names a code file nearer the page stays when a stored file of that name moves', async () => {
+    const sources = {
+      'local/page.md': '![[data.json]]\n',
+      'notes/page.md': '![[assets/data.json]]\n',
+    };
     const pending = await collectAssetReferenceRewrites(
       {
-        ...storedCorpusOf([
-          head('local/page.md', '![[data.json]]\n'),
-          head('notes/page.md', '![[assets/data.json]]\n'),
-        ]),
+        ...storedCorpusOf(headsOf(sources)),
         docRegistry: {
           ...assetCatalog(['assets/data.json']),
           catalogSnapshot: () => [
@@ -133,8 +154,8 @@ describe('collectAssetReferenceRewrites', () => {
       },
       [{ fromPath: 'assets/data.json', toPath: 'assets/rows.json' }],
     );
-    expect(pending.map(({ documentPath, markdown }) => ({ documentPath, markdown }))).toEqual([
-      { documentPath: 'notes/page.md', markdown: '![[assets/rows.json]]\n' },
+    expect(rewrittenTexts(pending, sources)).toEqual([
+      ['notes/page.md', '![[assets/rows.json]]\n'],
     ]);
   });
 
@@ -237,12 +258,11 @@ describe('collectAssetReferenceRewrites', () => {
   });
 
   test('a document whose only reference is its cover is collected with the cover rewritten', async () => {
-    const pending = await collectAssetReferenceRewrites(
-      corpusOf([head('trip.md', '---\ncover: /notes/beach.png\n---\n# Trip\n')]),
-      mapping,
-    );
-    expect(pending.map((entry) => [entry.documentPath, entry.markdown, entry.rewrites])).toEqual([
-      ['trip.md', '---\ncover: /notes/dusk.png\n---\n# Trip\n', 1],
+    const sources = { 'trip.md': '---\ncover: /notes/beach.png\n---\n# Trip\n' };
+    const pending = await collectAssetReferenceRewrites(corpusOf(headsOf(sources)), mapping);
+    expect(pending.map(({ rewrites }) => rewrites)).toEqual([1]);
+    expect(rewrittenTexts(pending, sources)).toEqual([
+      ['trip.md', '---\ncover: /notes/dusk.png\n---\n# Trip\n'],
     ]);
   });
 
@@ -261,38 +281,40 @@ describe('collectAssetReferenceRewrites', () => {
     'moving %s rewrites a stored page whose only reference is the quoted cover %s',
     async (name, cover, moved) => {
       const fromPath = `docs/page.assets/${name}`;
+      const sources = { 'docs/page.md': `---\n${cover}\n---\n# Trip\n` };
       const pending = await collectAssetReferenceRewrites(
         {
-          ...storedCorpusOf([head('docs/page.md', `---\n${cover}\n---\n# Trip\n`)]),
+          ...storedCorpusOf(headsOf(sources)),
           docRegistry: assetCatalog([fromPath]),
         },
         [{ fromPath, toPath: 'docs/page.assets/renamed.png' }],
       );
-      expect(pending.map((entry) => [entry.documentPath, entry.markdown])).toEqual([
+      expect(rewrittenTexts(pending, sources)).toEqual([
         ['docs/page.md', `---\n${moved}\n---\n# Trip\n`],
       ]);
     },
   );
 
   test('a body link and a cover in one document are both rewritten', async () => {
-    const pending = await collectAssetReferenceRewrites(
-      corpusOf([head('notes/trip.md', '---\nbanner: "notes/beach.png"\n---\n![x](beach.png)\n')]),
-      mapping,
-    );
-    expect(pending.map((entry) => [entry.documentPath, entry.markdown, entry.rewrites])).toEqual([
-      ['notes/trip.md', '---\nbanner: "notes/dusk.png"\n---\n![x](dusk.png)\n', 2],
+    const sources = {
+      'notes/trip.md': '---\nbanner: "notes/beach.png"\n---\n![x](beach.png)\n',
+    };
+    const pending = await collectAssetReferenceRewrites(corpusOf(headsOf(sources)), mapping);
+    expect(pending.map(({ rewrites }) => rewrites)).toEqual([2]);
+    expect(rewrittenTexts(pending, sources)).toEqual([
+      ['notes/trip.md', '---\nbanner: "notes/dusk.png"\n---\n![x](dusk.png)\n'],
     ]);
   });
 
   test('a page that links the asset only by its percent-encoded name is still rewritten', async () => {
-    const corpus = corpusOf([
-      head('encoded.md', '![x](/notes/my%20beach.png)'),
-      head('raw.md', '![[notes/my beach.png]]'),
-    ]);
-    const pending = await collectAssetReferenceRewrites(corpus, [
+    const sources = {
+      'encoded.md': '![x](/notes/my%20beach.png)',
+      'raw.md': '![[notes/my beach.png]]',
+    };
+    const pending = await collectAssetReferenceRewrites(corpusOf(headsOf(sources)), [
       { fromPath: 'notes/my beach.png', toPath: 'notes/dusk.png' },
     ]);
-    expect(pending.map((entry) => [entry.documentPath, entry.markdown])).toEqual([
+    expect(rewrittenTexts(pending, sources)).toEqual([
       ['encoded.md', '![x](/notes/dusk.png)'],
       ['raw.md', '![[notes/dusk.png]]'],
     ]);
@@ -341,69 +363,70 @@ describe('collectAssetReferenceRewrites', () => {
     ['R&D (1).png', '![x](page.assets/R%26D%20(1).png)', '![x](page.assets/renamed.png)'],
   ])('moving %s rewrites a stored page whose only link is %s', async (name, link, moved) => {
     const fromPath = `docs/page.assets/${name}`;
+    const sources = { 'docs/page.md': `${link}\n` };
     const pending = await collectAssetReferenceRewrites(
       {
-        ...storedCorpusOf([head('docs/page.md', `${link}\n`)]),
+        ...storedCorpusOf(headsOf(sources)),
         docRegistry: assetCatalog([fromPath]),
       },
       [{ fromPath, toPath: 'docs/page.assets/renamed.png' }],
     );
-    expect(pending.map((entry) => [entry.documentPath, entry.markdown])).toEqual([
-      ['docs/page.md', `${moved}\n`],
-    ]);
+    expect(rewrittenTexts(pending, sources)).toEqual([['docs/page.md', `${moved}\n`]]);
   });
 
   test('moving a file rewrites an open page that links it the way the editor writes its name', async () => {
     const fromPath = 'docs/page.assets/R&D plan.png';
+    const open = { 'docs/page.md': '<img src="/docs/page.assets/R%26D plan.png" />\n' };
     const pending = await collectAssetReferenceRewrites(
-      {
-        ...storedCorpusOf([], {
-          'docs/page.md': '<img src="/docs/page.assets/R%26D plan.png" />\n',
-        }),
-        docRegistry: assetCatalog([fromPath]),
-      },
+      { ...storedCorpusOf([], open), docRegistry: assetCatalog([fromPath]) },
       [{ fromPath, toPath: 'docs/page.assets/renamed.png' }],
     );
-    expect(pending.map((entry) => [entry.documentPath, entry.markdown])).toEqual([
+    expect(rewrittenTexts(pending, open)).toEqual([
       ['docs/page.md', '<img src="/docs/page.assets/renamed.png" />\n'],
     ]);
   });
 
   test('moving a file rewrites an open page that links it with lowercase percent escapes', async () => {
     const fromPath = 'docs/page.assets/Noël & co.png';
+    const open = { 'docs/page.md': '![x](page.assets/No%c3%abl%20&%20co.png)\n' };
     const pending = await collectAssetReferenceRewrites(
-      {
-        ...storedCorpusOf([], {
-          'docs/page.md': '![x](page.assets/No%c3%abl%20&%20co.png)\n',
-        }),
-        docRegistry: assetCatalog([fromPath]),
-      },
+      { ...storedCorpusOf([], open), docRegistry: assetCatalog([fromPath]) },
       [{ fromPath, toPath: 'docs/page.assets/renamed.png' }],
     );
-    expect(pending.map((entry) => [entry.documentPath, entry.markdown])).toEqual([
+    expect(rewrittenTexts(pending, open)).toEqual([
       ['docs/page.md', '![x](page.assets/renamed.png)\n'],
     ]);
   });
 
   test('a resident document is judged by its live text, not by a mirror that has not caught up', async () => {
-    const corpus = corpusOf(
-      [
-        head('stale-link.md', '![x](/notes/beach.png)'),
-        head('mirror-only.md', '![x](/notes/beach.png)'),
-      ],
-      {
-        'stale-link.md': 'the link was deleted a second ago',
-        'fresh-link.md': 'just typed ![x](/notes/beach.png)',
-        __system__: '![x](/notes/beach.png)',
-      },
-    );
-    const pending = await collectAssetReferenceRewrites(corpus, mapping);
-    expect(pending.map((entry) => [entry.documentPath, entry.markdown])).toEqual([
+    const stored = {
+      'stale-link.md': '![x](/notes/beach.png)',
+      'mirror-only.md': '![x](/notes/beach.png)',
+    };
+    const open = {
+      'stale-link.md': 'the link was deleted a second ago',
+      'fresh-link.md': 'just typed ![x](/notes/beach.png)',
+      __system__: '![x](/notes/beach.png)',
+    };
+    const pending = await collectAssetReferenceRewrites(corpusOf(headsOf(stored), open), mapping);
+    expect(rewrittenTexts(pending, { ...stored, ...open })).toEqual([
       ['fresh-link.md', 'just typed ![x](/notes/dusk.png)'],
       ['mirror-only.md', '![x](/notes/dusk.png)'],
     ]);
   });
 });
+
+function openedTexts({
+  entries,
+  sessions,
+}: Awaited<ReturnType<typeof openAssetReferenceRewrites>>): Record<string, string> {
+  return Object.fromEntries(
+    entries.map(({ documentPath }, index) => [
+      documentPath,
+      sessions[index].dc.document.getText('source').toString(),
+    ]),
+  );
+}
 
 describe('openAssetReferenceRewrites', () => {
   test('rewrites the opened live document so a lagging mirror cannot revert newer edits', async () => {
@@ -427,7 +450,7 @@ describe('openAssetReferenceRewrites', () => {
       pending,
       'session-key',
     );
-    expect(opened.entries.map((entry) => [entry.documentPath, entry.markdown])).toEqual([
+    expect(rewrittenTexts(opened.entries, openedTexts(opened))).toEqual([
       ['lagging.md', '![x](/notes/dusk.png) and a newer sentence'],
     ]);
     expect(opened.sessions).toHaveLength(1);
@@ -454,12 +477,13 @@ describe('collectNamedAssetReferenceRewrites', () => {
   test.each([true, false])(
     'repairs wiki references after an external move, destination indexed: %s',
     async (destinationIndexed) => {
+      const sources = {
+        'notes/deep/page.md':
+          '![[pic.png]]\n![[assets/pic.png]]\n<WikiEmbedFile src="/assets/pic.png" target="assets/pic.png" />\n',
+        'local/page.md': '![[pic.png]]\n',
+      };
       const reader = {
-        ...readerOf({
-          'notes/deep/page.md':
-            '![[pic.png]]\n![[assets/pic.png]]\n<WikiEmbedFile src="/assets/pic.png" target="assets/pic.png" />\n',
-          'local/page.md': '![[pic.png]]\n',
-        }),
+        ...readerOf(sources),
         docRegistry: assetCatalog([
           ...(destinationIndexed ? ['assets/final.png'] : []),
           'local/pic.png',
@@ -470,31 +494,25 @@ describe('collectNamedAssetReferenceRewrites', () => {
         { fromPath: 'assets/pic.png', toPath: 'assets/final.png' },
         [storedDocumentPath('notes/deep/page.md'), storedDocumentPath('local/page.md')],
       );
-      expect(
-        collected.pending.map(({ documentPath, markdown, rewrites }) => ({
-          documentPath,
-          markdown,
-          rewrites,
-        })),
-      ).toEqual([
-        {
-          documentPath: 'notes/deep/page.md',
-          markdown:
-            '![[final.png]]\n![[assets/final.png]]\n<WikiEmbedFile src="/assets/final.png" target="assets/final.png" />\n',
-          rewrites: 4,
-        },
+      expect(collected.pending.map(({ rewrites }) => rewrites)).toEqual([4]);
+      expect(rewrittenTexts(collected.pending, sources)).toEqual([
+        [
+          'notes/deep/page.md',
+          '![[final.png]]\n![[assets/final.png]]\n<WikiEmbedFile src="/assets/final.png" target="assets/final.png" />\n',
+        ],
       ]);
       expect(collected.skipped).toEqual([{ path: 'local/page.md', reason: 'not_linked' }]);
     },
   );
 
   test('reads only the named documents, once each, and says why each one it will not rewrite is skipped', async () => {
-    const reader = readerOf({
+    const sources = {
       'trip.md': '---\ncover: /notes/beach.png\n---\n![x](/notes/beach.png)\n',
       'notes/day.md': '![x](beach.png)',
       'other/day.md': '![x](beach.png)',
       'unnamed.md': '![x](/notes/beach.png)',
-    });
+    };
+    const reader = readerOf(sources);
     const collected = await collectNamedAssetReferenceRewrites(reader, mapping[0], [
       storedDocumentPath('trip.md'),
       storedDocumentPath('other/day.md'),
@@ -503,11 +521,10 @@ describe('collectNamedAssetReferenceRewrites', () => {
       storedDocumentPath('trip.md'),
     ]);
     expect(reader.read).toEqual(['missing.md', 'notes/day.md', 'other/day.md', 'trip.md']);
-    expect(
-      collected.pending.map((entry) => [entry.documentPath, entry.markdown, entry.rewrites]),
-    ).toEqual([
-      ['notes/day.md', '![x](dusk.png)', 1],
-      ['trip.md', '---\ncover: /notes/dusk.png\n---\n![x](/notes/dusk.png)\n', 2],
+    expect(collected.pending.map(({ rewrites }) => rewrites)).toEqual([1, 2]);
+    expect(rewrittenTexts(collected.pending, sources)).toEqual([
+      ['notes/day.md', '![x](dusk.png)'],
+      ['trip.md', '---\ncover: /notes/dusk.png\n---\n![x](/notes/dusk.png)\n'],
     ]);
     expect(collected.skipped).toEqual([
       { path: 'missing.md', reason: 'not_found' },
@@ -561,7 +578,7 @@ describe('openNamedAssetReferenceRewrites', () => {
       pending,
       'session-key',
     );
-    expect(opened.entries.map((entry) => [entry.documentPath, entry.markdown])).toEqual([
+    expect(rewrittenTexts(opened.entries, openedTexts(opened))).toEqual([
       ['fine.md', '![x](/notes/dusk.png) edited'],
     ]);
     expect(opened.sessions).toHaveLength(1);

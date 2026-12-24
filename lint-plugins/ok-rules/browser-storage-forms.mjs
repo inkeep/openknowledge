@@ -9,12 +9,6 @@ export const COUNT_EVERY_SITE_ENV = 'OK_BROWSER_STORAGE_COUNT_EVERY_SITE';
 export const RAW_BROWSER_STORAGE = Object.freeze({
   globals: Object.freeze(['localStorage', 'sessionStorage']),
   events: Object.freeze(['storage']),
-  entryPoints: Object.freeze([
-    {
-      module: 'packages/app/src/lib/data/persisted-resources',
-      names: ['readPersisted', 'bindPersistedWrite'],
-    },
-  ]),
 });
 
 export const UNLISTED_PREFIX = 'Browser storage reached directly (';

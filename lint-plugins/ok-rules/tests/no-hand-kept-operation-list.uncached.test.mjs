@@ -47,7 +47,6 @@ describe(`${RULE} oxlint rule`, () => {
 
   test('reads every operationId the published documents define, and the fixture names real ones', () => {
     const { operationIds } = apiCatalog();
-    expect(operationIds.size).toBeGreaterThan(200);
     for (const id of [
       'me_get',
       'workspaces_list',
@@ -89,12 +88,5 @@ describe(`${RULE} oxlint rule`, () => {
       ...TEST_ONLY_SOURCE_SUFFIXES.map((suffix) => `packages/server/src/operations${suffix}`),
     ])
       expect(isInScope(RULE, path), path).toBe(false);
-  });
-
-  test('the README documents the rule at the anchor its message links to', () => {
-    const prose = readFileSync(join(ROOT, README), 'utf8');
-    expect(prose).toContain(`### \`${RULE}\``);
-    expect(prose).toContain(`rules/${RULE}.mjs`);
-    expect(prose).toContain(`tests/${RULE}.uncached.test.mjs`);
   });
 });

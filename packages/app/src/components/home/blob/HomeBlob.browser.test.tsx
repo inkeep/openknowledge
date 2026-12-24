@@ -104,6 +104,8 @@ async function letOut() {
 }
 
 const FRAME_MS = 1000 / 60;
+const STILL_FOR_MS = 120;
+const LONGEST_FLIGHT_MS = 10_000;
 
 let skipFrames: (ms: number) => void;
 
@@ -147,13 +149,13 @@ async function landed() {
     return `${now?.x.toFixed(1)},${now?.y.toFixed(1)},${now?.width.toFixed(1)}`;
   };
   await frames(1);
-  await expect
-    .poll(() => {
-      const before = place();
-      act(() => skipFrames(120));
-      return place() === before;
-    })
-    .toBe(true);
+  let still = false;
+  for (let flown = 0; !still && flown < LONGEST_FLIGHT_MS; flown += STILL_FOR_MS) {
+    const before = place();
+    act(() => skipFrames(STILL_FOR_MS));
+    still = place() === before;
+  }
+  expect(still).toBe(true);
 }
 
 function leanOf(figure: Element) {

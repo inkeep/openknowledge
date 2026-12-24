@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { cdp, userEvent } from 'vitest/browser';
 import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
+import { browserPoint } from '@/test-utils/chromium-touch.test-helper';
 import { type LandingHandle, type LandingOutcome, startLanding } from './landing-controller';
 import { getDocScrollState, isScrollRestoreSuppressed } from './scroll-restore-coordination';
 
@@ -121,3 +122,49 @@ test.each(['End', 'e'])(
     expect(getDocScrollState(f.documentPath)).toBeUndefined();
   },
 );
+
+test('a link pressed while the page is still landing on a heading gets the click', async () => {
+  const container = document.createElement('div');
+  const content = document.createElement('div');
+  const above = document.createElement('div');
+  const heading = document.createElement('h2');
+  const link = document.createElement('a');
+  const below = document.createElement('div');
+  container.style.cssText = 'position: relative; height: 300px; overflow: auto;';
+  above.style.height = '1000px';
+  heading.textContent = 'Section heading';
+  link.textContent = 'Other page';
+  content.append(above, heading, link, below);
+  container.append(content);
+  document.body.append(container);
+  disposers.push(() => container.remove());
+  const clicked: Array<EventTarget | null> = [];
+  container.addEventListener('click', (event) => clicked.push(event.target));
+  link.addEventListener('pointerdown', (event) => event.stopPropagation());
+  const landing = startLanding({
+    documentPath: `native-landing-${crypto.randomUUID()}`,
+    container,
+    contentColumn: content,
+    measureTarget: () => ({ top: heading.offsetTop, height: heading.offsetHeight }),
+    placement: 'top',
+    intent: 'toggle',
+    grade: 'exact',
+    landedMode: 'wysiwyg',
+  });
+  disposers.push(() => landing.cancel('superseded'));
+
+  const box = link.getBoundingClientRect();
+  const left = {
+    ...browserPoint(box.left + box.width / 2, box.top + box.height / 2),
+    button: 'left',
+    clickCount: 1,
+  } as const;
+  await cdp().send('Input.dispatchMouseEvent', { type: 'mousePressed', ...left });
+  below.style.height = '1000px';
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+  await cdp().send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...left });
+
+  expect(clicked).toEqual([link]);
+});

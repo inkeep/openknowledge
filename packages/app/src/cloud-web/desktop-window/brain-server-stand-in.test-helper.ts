@@ -3,6 +3,7 @@ import { onTestFinished } from 'vitest';
 import { getShownBrain } from '@/lib/brain-scope';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { pageExtensionOf } from '@/lib/listed-entry';
+import type { BrainFilesStandIn } from '@/test-utils/brain-files-stand-in.test-helper';
 import {
   BRAIN_SERVER_FACTS,
   brainServerReadAnswer,
@@ -19,14 +20,19 @@ export const BRAIN_SERVER = 'http://127.0.0.1:45123';
 export interface BrainServerStandInOptions {
   readonly agentThreads?: boolean;
   readonly documents?: readonly string[];
+  readonly files?: BrainFilesStandIn;
   readonly trashRetentionDays?: number;
   readonly answer?: (url: URL) => Response | undefined;
   readonly WebSocket?: typeof WebSocket;
   readonly ThreadWebSocket?: typeof WebSocket;
 }
 
-function brainServerAnswer(url: URL, options: BrainServerStandInOptions): Response {
-  const answer = options.answer?.(url);
+function brainServerAnswer(
+  url: URL,
+  init: RequestInit | undefined,
+  options: BrainServerStandInOptions,
+): Response {
+  const answer = options.answer?.(url) ?? options.files?.answer(url, init);
   if (answer !== undefined) return answer;
   const shown = getShownBrain();
   const brainApi = shown?.kind === 'local' ? `/v1/brains/${shown.brain.brainId}` : null;
@@ -72,7 +78,7 @@ export function serveBrainToThePage(options: BrainServerStandInOptions = {}): vo
   window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const target = new URL(input instanceof Request ? input.url : String(input), location.href);
     return target.origin === BRAIN_SERVER
-      ? Promise.resolve(brainServerAnswer(target, options))
+      ? Promise.resolve(brainServerAnswer(target, init, options))
       : pageFetch(input, init);
   }) as typeof fetch;
   window.WebSocket = new Proxy(PageSocket, {
@@ -110,7 +116,7 @@ export function signedOutThisComputer(
     value: ((url, init) => {
       const target = new URL(url);
       return target.origin === BRAIN_SERVER
-        ? Promise.resolve(brainServerAnswer(target, options))
+        ? Promise.resolve(brainServerAnswer(target, init, options))
         : transport(url, init);
     }) satisfies typeof transport,
   });

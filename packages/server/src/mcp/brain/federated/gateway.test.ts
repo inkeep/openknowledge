@@ -5,6 +5,7 @@ import {
   inChatScope,
   mintChatGatewayToken,
 } from '@inkeep/openknowledge-core/cloud-token-client';
+import { folderHeaderValue } from '@inkeep/openknowledge-core/public-api';
 import { type GatewayIdentity, gatewayBearer } from '@inkeep/openknowledge-core/server';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -956,17 +957,36 @@ describe.each(['legacy', 'modern'] as const)('gateway over MCP (%s)', (era) => {
     );
   });
 
-  test('a relative working directory is ignored, so no brain is the default', async () => {
-    const relative = await client(
+  test.each([
+    { path: 'non-Latin letters', folder: '/work/山田 太郎' },
+    { path: 'an accent in one character', folder: '/work/Résumés'.normalize('NFC') },
+    { path: 'an accent of its own', folder: '/work/Résumés'.normalize('NFD') },
+    { path: 'an emoji', folder: '/work/notes 🚀' },
+    { path: 'a percent sign', folder: '/work/100%25 done' },
+  ])('a working directory with $path arrives as itself', async ({ folder }) => {
+    const inFolder = await client(
       '/mcp',
-      { ...authorized, 'openknowledge-client-cwd': 'work/notes' },
+      { ...authorized, 'openknowledge-client-cwd': folderHeaderValue(folder) },
       era,
     );
-    const result = await relative.callTool({ name: 'exec', arguments: { command: 'ls' } });
-    expect(text(result)).toContain('brain-required');
-    expect(called).toEqual([]);
-    expect(scopes.every((scope) => scope.cwd === undefined)).toBe(true);
+    await inFolder.callTool({ name: 'exec', arguments: { command: 'ls' } });
+    expect(new Set(scopes.map((scope) => scope.cwd))).toEqual(new Set([folder]));
   });
+
+  test.each(['work/notes', 'work%2Fnotes', 'work/100% done'])(
+    'the relative working directory %s is ignored, so no brain is the default',
+    async (folder) => {
+      const relative = await client(
+        '/mcp',
+        { ...authorized, 'openknowledge-client-cwd': folder },
+        era,
+      );
+      const result = await relative.callTool({ name: 'exec', arguments: { command: 'ls' } });
+      expect(text(result)).toContain('brain-required');
+      expect(called).toEqual([]);
+      expect(scopes.every((scope) => scope.cwd === undefined)).toBe(true);
+    },
+  );
 
   test('bare /mcp without a resolvable brain returns brain-required', async () => {
     const bare = await client('/mcp', authorized, era);

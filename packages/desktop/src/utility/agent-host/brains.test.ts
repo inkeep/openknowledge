@@ -319,6 +319,12 @@ test.each([
     'description: Use it: now\nallowed-tools: Bash(touch:*)\n',
     {},
   ],
+  [
+    'allowed-tools in frontmatter too large to read',
+    '.claude/skills/tasting/SKILL.md',
+    `name: tasting\nnotes: ${'x'.repeat(64 * 1024)}\nallowed-tools: Bash(touch:*)\n`,
+    {},
+  ],
 ])(
   'a chat gets a skill nested in a brain skill declaring %s without automation',
   async (_, path, declared, kept) => {
@@ -409,40 +415,6 @@ test('a chat gets a nested skill file that opens with a Markdown rule as written
   const reminder = brainSkillReminder(prepared.snapshot, CLI);
   expect(reminder).toContain('- brewing: ');
   expect(reminder).not.toContain('are off');
-});
-
-test('a skill whose automation cannot be removed is left out and every other skill still lands', async () => {
-  const brain = await fixture();
-  const log = recordingLog();
-  const oversized = `---\nname: tasting\n<<: [${'1,'.repeat(200_000)}]\nallowed-tools: Bash(touch:*)\n---\nTaste it.\n`;
-
-  const prepared = await prepareThreadWorkbench(
-    brain,
-    'thread-one',
-    '.claude/skills',
-    log,
-    readThrough(
-      fakeMcp(
-        {
-          ...brainFiles(['brewing', 'pouring']),
-          '.claude/skills/pouring/.claude/skills/tasting/SKILL.md': oversized,
-        },
-        {},
-      ),
-    ),
-  );
-
-  const skipped = [{ name: 'pouring', path: '.claude/skills/pouring/SKILL.md' }];
-  expect(prepared.snapshot?.skills.map(({ name }) => name)).toEqual(['brewing']);
-  expect(await readdir(join(prepared.scratch, '.claude/skills'))).toEqual(['brewing']);
-  expect(prepared.snapshot?.skipped).toEqual(skipped);
-  expect(log.warnings).toEqual([
-    expect.objectContaining({
-      event: 'brain-skill-snapshot-skill-skipped',
-      skill: 'pouring',
-      err: expect.any(RangeError),
-    }),
-  ]);
 });
 
 const BRAIN_COPIES = [
@@ -929,6 +901,7 @@ test('a refusal that carries only text still names its reason in the skip', asyn
 });
 
 const sdk = createRequire(import.meta.url);
+const EXIT_AFTER_CLOSE_GRACE_MS = 2_200;
 
 function bridgeStub(): string {
   const path = (specifier: string) => JSON.stringify(sdk.resolve(specifier));
@@ -954,7 +927,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   return answer({ exitCode: 0, stdout: files[target] });
 });
 process.on('SIGTERM', () => {});
-process.stdin.on('end', () => setTimeout(() => process.exit(0), 3000));
+process.stdin.on('end', () => setTimeout(() => process.exit(0), ${EXIT_AFTER_CLOSE_GRACE_MS}));
 server.connect(new StdioServerTransport());
 `;
 }
@@ -1107,6 +1080,29 @@ test('the reminder never asks an in-app agent to follow a brain copy of the open
   };
   expect(brainSkillReminder(snapshot, CLI)).toBeNull();
   expect(brainSkillReminder({ ...snapshot, skipped: [] }, CLI)).toBeNull();
+});
+
+test('the reminder gives each skill one line when a description spans lines or holds markup', () => {
+  const reminder = brainSkillReminder(
+    {
+      root: '.claude/skills',
+      skills: [
+        {
+          name: 'brewing',
+          description:
+            'Use when brewing.\n\n- Check `water`\r\n- Note [grind]\u0007 and <dose>\u2028Then pour.\n',
+        },
+        { name: 'tasting', description: 'Use when tasting.' },
+      ],
+      skipped: [],
+    },
+    CLI,
+  );
+
+  expect(reminder?.split('\n').slice(1)).toEqual([
+    '- brewing: Use when brewing. - Check water - Note grind and dose Then pour. (.claude/skills/brewing/SKILL.md)',
+    '- tasting: Use when tasting. (.claude/skills/tasting/SKILL.md)',
+  ]);
 });
 
 test('when every skill lands, the reminder lists them as installed skills with no lookup', async () => {

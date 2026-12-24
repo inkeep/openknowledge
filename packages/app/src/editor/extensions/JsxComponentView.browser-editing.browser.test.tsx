@@ -10,6 +10,8 @@ import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-
 import realShotUrl from '../../../tests/stress/_fixtures/real-shot.png?url';
 import realVideoUrl from '../../../tests/stress/_fixtures/real-video.mp4?url';
 import { KeyboardNav } from '../block-ux/keyboard-nav';
+import { getDescriptor } from '../registry';
+import { focusInsertedComponent } from '../slash-command/component-items.tsx';
 import { JsxComponent } from './jsx-component';
 
 const PIXEL =
@@ -360,6 +362,158 @@ async function fileLink(): Promise<HTMLAnchorElement> {
     return link;
   });
 }
+
+describe('typing after a change to the properties of a block component', () => {
+  const FIRST_IMAGE = `<img src="${PIXEL}" alt="First" />\n\n`;
+
+  const pressEscape = () => userEvent.keyboard('{Escape}');
+  const pressEnter = () => userEvent.keyboard('{Enter}');
+  const pressDone = () => userEvent.click(page.getByRole('button', { name: 'Done' }));
+
+  function openAsAnInsertDoes(editor: Editor, componentName: string) {
+    const lastBlock = editor.state.doc.content.size - (editor.state.doc.lastChild?.nodeSize ?? 0);
+    act(() => focusInsertedComponent(editor, lastBlock, getDescriptor(componentName)));
+  }
+
+  async function openFromTheToolbar() {
+    await userEvent.hover(page.getByAltText('Shot'));
+    await userEvent.click(page.getByRole('button', { name: 'Image properties' }).last());
+  }
+
+  async function typeOnceClosed(editor: Editor, text: string) {
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(editor.view.hasFocus()).toBe(true));
+    await userEvent.keyboard(text);
+  }
+
+  test.each([
+    ['below text, inserted and closed with Escape', 'Notes\n\n', openAsAnInsertDoes, pressEscape],
+    ['below text, inserted and closed with Enter', 'Notes\n\n', openAsAnInsertDoes, pressEnter],
+    ['below text, inserted and closed with Done', 'Notes\n\n', openAsAnInsertDoes, pressDone],
+    ['below another image, inserted', FIRST_IMAGE, openAsAnInsertDoes, pressEscape],
+    ['below another image, opened from the toolbar', FIRST_IMAGE, openFromTheToolbar, pressEscape],
+    [
+      'below another image, opened from the toolbar and closed with Done',
+      FIRST_IMAGE,
+      openFromTheToolbar,
+      pressDone,
+    ],
+  ])(
+    'goes under an image %s, and replaces nothing',
+    async (_case, above, openProperties, close) => {
+      const image = (alt: string) => `<img src="${DISPLAYABLE}" alt="${alt}" />\n`;
+      const editor = mountEditor(`${above}${image('Shot')}`);
+      await expect.element(page.getByAltText('Shot')).toBeVisible();
+      await openProperties(editor, 'img');
+      await userEvent.fill(page.getByRole('textbox', { name: 'Alt' }), 'A screenshot');
+
+      await close();
+      await typeOnceClosed(editor, 'After');
+
+      expect(manager.serialize(editor.getJSON())).toBe(`${above}${image('A screenshot')}\nAfter\n`);
+    },
+  );
+
+  test('goes to the text below an image that has some, and keeps the image', async () => {
+    const image = (alt: string) => `<img src="${DISPLAYABLE}" alt="${alt}" />\n`;
+    const editor = mountEditor(`${image('Shot')}\nBelow\n`);
+    await expect.element(page.getByAltText('Shot')).toBeVisible();
+    act(() => focusInsertedComponent(editor, 0, getDescriptor('img')));
+    await userEvent.fill(page.getByRole('textbox', { name: 'Alt' }), 'A screenshot');
+
+    await pressEscape();
+    await typeOnceClosed(editor, 'After ');
+
+    expect(manager.serialize(editor.getJSON())).toBe(`${image('A screenshot')}\nAfter Below\n`);
+  });
+
+  test.each([
+    ['Enter', pressEnter],
+    ['Done', pressDone],
+  ])('goes into a callout closed with %s, and keeps its content', async (_control, close) => {
+    const editor = mountEditor('Notes\n\n<Callout title="Old">\n\nInside\n\n</Callout>\n');
+    await renderedCalloutParagraph();
+    openAsAnInsertDoes(editor, 'Callout');
+    await userEvent.fill(page.getByRole('dialog').getByRole('textbox', { name: 'Title' }), 'New');
+
+    await close();
+    await typeOnceClosed(editor, 'Typed ');
+
+    expect(manager.serialize(editor.getJSON())).toBe(
+      'Notes\n\n<Callout title="New">\n  Typed Inside\n</Callout>\n',
+    );
+  });
+
+  test.each([
+    ['at the end of the page', ''],
+    ['above another closed one', '\n<Accordion title="Next">\n  Also hidden\n</Accordion>\n'],
+    ['above an open callout', '\n<Callout>\n  Also shown\n</Callout>\n'],
+  ])('goes under a closed accordion %s, not into hidden content', async (_case, below) => {
+    const accordion = (title: string) =>
+      `Notes\n\n<Accordion title="${title}">\n  Hidden\n</Accordion>\n`;
+    const editor = mountEditor(`${accordion('Old')}${below}`);
+    await expect.element(page.getByText('Old', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('Hidden', { exact: true })).not.toBeVisible();
+    const belowNotes = editor.state.doc.child(0).nodeSize;
+    act(() => focusInsertedComponent(editor, belowNotes, getDescriptor('Accordion')));
+    await userEvent.fill(page.getByRole('dialog').getByRole('textbox', { name: 'Title' }), 'New');
+
+    await pressEnter();
+    await typeOnceClosed(editor, 'After');
+
+    expect(manager.serialize(editor.getJSON())).toBe(`${accordion('New')}\nAfter\n${below}`);
+  });
+
+  test('goes into the tab on screen, not into a hidden one', async () => {
+    const editor = mountEditor(
+      '<Tabs>\n<Tab label="One">\n\nFirst\n\n</Tab>\n<Tab label="Two">\n\nSecond\n\n</Tab>\n</Tabs>\n',
+    );
+    await expect.element(page.getByText('Second')).toBeVisible();
+    await expect.element(page.getByText('First')).not.toBeVisible();
+    openAsAnInsertDoes(editor, 'Tabs');
+
+    await pressDone();
+    await typeOnceClosed(editor, 'Typed ');
+
+    await expect.element(page.getByText('Typed Second')).toBeVisible();
+  });
+
+  test('stays at a caret that was already inside the callout', async () => {
+    const editor = mountEditor(CALLOUT);
+    const paragraph = await renderedCalloutParagraph();
+    act(() => {
+      editor.chain().focus().setTextSelection(textPosition(editor, 'Inside the')).run();
+    });
+    await userEvent.hover(paragraph);
+    await userEvent.click(page.getByRole('button', { name: 'Callout properties' }));
+
+    await pressDone();
+    await typeOnceClosed(editor, ' red');
+
+    await expect.element(page.getByText('Inside the red callout')).toBeVisible();
+  });
+
+  test.each([
+    ['changed', 'New'],
+    ['unchanged', 'Old'],
+  ])(
+    'goes under a diagram saved with its source %s, and keeps the diagram',
+    async (_case, label) => {
+      const diagram = (text: string) => `\`\`\`mermaid\nflowchart TD\n  A[${text}]\n\`\`\`\n`;
+      const editor = mountEditor(`Notes\n\n${diagram('Old')}`);
+      act(() => editor.view.focus());
+      openAsAnInsertDoes(editor, 'MermaidFence');
+      const source = page.getByRole('dialog').getByRole('textbox');
+      await expect.element(source).toBeVisible();
+      await userEvent.fill(source, `flowchart TD\n  A[${label}]`);
+
+      await userEvent.click(page.getByRole('button', { name: 'Save changes' }));
+      await typeOnceClosed(editor, 'After');
+
+      expect(manager.serialize(editor.getJSON())).toBe(`Notes\n\n${diagram(label)}\nAfter\n`);
+    },
+  );
+});
 
 describe('moving and dragging around a block component that holds no content of its own', () => {
   test('ArrowUp from a selected image moves the caret above it, and typing goes there', async () => {

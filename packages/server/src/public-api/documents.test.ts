@@ -673,7 +673,7 @@ describe('brain documents public API', () => {
 });
 
 describe('a path read of a page on disk that the brain has not taken in', () => {
-  function admittingFixture(closing: boolean) {
+  function admittingFixture(closing: boolean, authorize = GRANTED) {
     const admitted: string[] = [];
     const handler = createBrainDocumentsPublicApi({
       projectId: BRAIN_ID,
@@ -692,7 +692,7 @@ describe('a path read of a page on disk that the brain has not taken in', () => 
         folderGraph: () => [],
         recordedTimes: () => recordedAt(NAMES),
       },
-      authorize: GRANTED,
+      authorize,
       application: {
         sessionManager: { isClosingDocument: () => closing },
       } as unknown as BrainApplication,
@@ -717,6 +717,28 @@ describe('a path read of a page on disk that the brain has not taken in', () => 
     );
     expect(response.status).toBe(429);
     expect(closing.admitted).toEqual([]);
+  });
+
+  test('answers a file guest the same whether or not the document is closing', async () => {
+    const ask = async (closing: boolean) => {
+      const { handler } = admittingFixture(closing, async () => ({
+        outcome: 'resolved',
+        context: { workspaceId: 'w', actor: { kind: 'principal', id: 'guest' } },
+        resourceAccess: FILE_GUEST_ACCESS,
+      }));
+      const response = await handler(
+        new Request(`${ORIGIN}/v1/brains/local/documents/content?path=on-disk.md`, {
+          headers: { 'openknowledge-connection-type': 'cli' },
+        }),
+      );
+      return { status: response.status, body: await response.json() };
+    };
+    const open = await ask(false);
+    expect(open).toMatchObject({
+      status: 404,
+      body: { code: 'NOT_FOUND', data: { resource: 'brain' } },
+    });
+    expect(await ask(true)).toEqual(open);
   });
 });
 

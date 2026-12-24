@@ -1,6 +1,7 @@
 import { JsxComponent as BaseJsxComponent } from '@inkeep/openknowledge-core/extensions/jsx-component';
 import type { NodeViewRenderer } from '@tiptap/core';
 import { ReactNodeView, ReactNodeViewRenderer } from '@tiptap/react';
+import { ICON_GLYPH_ATTR } from '../clipboard/clipboard-sanitize.ts';
 import { GroupContainerGapCursor } from '../selection/group-container-gap-cursor.ts';
 import { componentChromePressPlugin } from './component-chrome-press';
 import { JsxComponentView } from './JsxComponentView';
@@ -30,6 +31,10 @@ export const JsxComponent = BaseJsxComponent.extend<{ documentPath: string }>({
       ...this.parent?.(),
       documentPath: '',
     };
+  },
+
+  parseHTML() {
+    return [...(this.parent?.() ?? []), { tag: `[${ICON_GLYPH_ATTR}]`, ignore: true }];
   },
 
   addExtensions() {

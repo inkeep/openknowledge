@@ -43,6 +43,7 @@ import { editorTeardownCause } from '../editor-teardown.ts';
 import { getEditorPageId, getEditorPath } from '../extensions/doc-context.ts';
 import { getEditorSingleFileMode } from '../extensions/editor-mode-context.ts';
 import { caretAfterBlock } from '../selection/place-caret.ts';
+import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
 import { mediaSrcOfAssetPath } from '../utils/media-src.ts';
 import { isYSyncTransaction, ySyncPositions } from '../ysync-positions.ts';
 import {
@@ -1175,11 +1176,11 @@ function retargetOwnUploadLink(
         props.src = `/${toPath}`;
         props.target = toPath;
       }
-      tr.setNodeMarkup(pos, null, { ...node.attrs, props, sourceDirty: true });
+      setNodeAttrsKeepingSelection(tr, pos, { ...node.attrs, props, sourceDirty: true });
       break;
     }
     case 'wikiLinkEmbed':
-      tr.setNodeMarkup(hit.pos, null, {
+      setNodeAttrsKeepingSelection(tr, hit.pos, {
         ...hit.node.attrs,
         target: toPath,
         resolvedSrc: `/${toPath}`,

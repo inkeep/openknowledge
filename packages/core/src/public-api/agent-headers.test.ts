@@ -3,11 +3,19 @@ import {
   AGENT_CONNECTION_ID_MAX_LENGTH,
   AGENT_CONNECTION_ID_PATTERN,
   AGENT_EDIT_IDENTITY_HEADERS,
+  folderHeaderValue,
   normalizeMcpClientName,
   parseAgentIdentityHeaderValues,
   SESSION_ID_HEADER,
   SESSION_NAME_HEADER,
 } from './agent-headers.ts';
+
+test.each(['/Users/José/100% done', 'C:\\Users\\José'])(
+  'the folder %s goes into a header as it is, so a background process that decodes nothing still reads it',
+  (folder) => {
+    expect(folderHeaderValue(folder)).toBe(folder);
+  },
+);
 
 describe('parseAgentIdentityHeaderValues', () => {
   test('publishes the connection ID runtime limits on every declared agent header pair', () => {

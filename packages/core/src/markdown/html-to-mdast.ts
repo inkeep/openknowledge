@@ -1,5 +1,5 @@
 import type { ElementContent, Element as HastElement, Root as HastRoot, RootContent } from 'hast';
-import type { List, Nodes as MdastNodes, Root as MdastRoot } from 'mdast';
+import type { List, Nodes as MdastNodes, Parents as MdastParents, Root as MdastRoot } from 'mdast';
 import rehypeParse from 'rehype-parse';
 import rehypeRemark, { type Options as RehypeRemarkOptions } from 'rehype-remark';
 import remarkGfm from 'remark-gfm';
@@ -81,6 +81,47 @@ function normalizeListSpread(tree: MdastRoot): void {
     }
     list.spread = list.children.some((item) => item.spread === true);
   });
+}
+
+const MARK_TYPES: ReadonlySet<string> = new Set(['strong', 'emphasis', 'delete', 'link']);
+
+function moveEdgeSpaceOutOfMarks(parent: MdastParents): void {
+  const children = parent.children.flatMap((node): MdastNodes[] => {
+    if (!('children' in node)) return [node];
+    moveEdgeSpaceOutOfMarks(node);
+    return MARK_TYPES.has(node.type) ? withEdgeSpaceOutside(node) : [node];
+  });
+  if (parent.type === 'paragraph' || parent.type === 'heading') {
+    while (children.at(-1)?.type === 'break') children.pop();
+  }
+  parent.children = children as typeof parent.children;
+}
+
+function withEdgeSpaceOutside(node: MdastParents): MdastNodes[] {
+  const pieces = node.children.flatMap(splitEdgeSpace);
+  const start = pieces.findIndex((piece) => !isInlineSpace(piece));
+  if (start < 0) return showsWhenBlank(node) ? [node] : pieces;
+  const end = pieces.findLastIndex((piece) => !isInlineSpace(piece)) + 1;
+  node.children = pieces.slice(start, end) as typeof node.children;
+  return [...pieces.slice(0, start), node, ...pieces.slice(end)];
+}
+
+function splitEdgeSpace(node: MdastNodes): MdastNodes[] {
+  if (node.type !== 'text') return [node];
+  const { value } = node;
+  const rest = value.trimStart();
+  const words = rest.trimEnd();
+  return [value.slice(0, value.length - rest.length), words, rest.slice(words.length)]
+    .filter((piece) => piece !== '')
+    .map((piece) => ({ type: 'text', value: piece }));
+}
+
+function showsWhenBlank(node: MdastParents): boolean {
+  return node.type === 'link' || (node.data !== undefined && UNDERLINE_FORM_KEY in node.data);
+}
+
+function isInlineSpace(node: MdastNodes): boolean {
+  return node.type === 'break' || (node.type === 'text' && node.value.trim() === '');
 }
 
 type RehypeRemarkHandlers = NonNullable<RehypeRemarkOptions['handlers']>;
@@ -192,6 +233,31 @@ function rehypeWrapInlineUserMentions() {
   };
 }
 
+const LIST_TAGS: ReadonlySet<string> = new Set(['ol', 'ul']);
+
+function rehypeNestListsInItems() {
+  return (tree: HastRoot) => {
+    visit(tree, 'element', (list: HastElement) => {
+      if (!LIST_TAGS.has(list.tagName)) return;
+      const children: ElementContent[] = [];
+      let item: HastElement | undefined;
+      for (const child of list.children) {
+        if (child.type !== 'element' || !LIST_TAGS.has(child.tagName)) {
+          children.push(child);
+          if (child.type === 'element') item = child.tagName === 'li' ? child : undefined;
+          continue;
+        }
+        if (!item) {
+          item = { type: 'element', tagName: 'li', properties: {}, children: [] };
+          children.push(item);
+        }
+        item.children.push(child);
+      }
+      list.children = children;
+    });
+  };
+}
+
 const underlineElementHandlers: RehypeRemarkHandlers = {
   u: underlineWrapperHandler('u'),
   ins: underlineWrapperHandler('ins'),
@@ -248,12 +314,14 @@ export function htmlToMdast(html: string, options?: HtmlToMdastOptions): MdastRo
     processor.use(plugin);
   }
 
+  processor.use(rehypeNestListsInItems);
   processor.use(rehypeWrapInlineUserMentions);
   processor.use(rehypeRemark, { handlers: underlineElementHandlers });
 
   const hastTree = options?.bounded ? boundedHtmlFragment(html) : processor.parse(html);
   const mdast = processor.runSync(hastTree) as unknown as MdastRoot;
   normalizeListSpread(mdast);
+  moveEdgeSpaceOutOfMarks(mdast);
   expandUnderlineWrappers(mdast);
   applyCanonicalSourceFormDefaults(mdast);
   return mdast;

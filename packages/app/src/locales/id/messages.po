@@ -7464,6 +7464,9 @@ msgstr "Folder terlebih dahulu"
 msgid "Folders first, nested files"
 msgstr "Folder terlebih dahulu, file bersarang"
 
+msgid "Folders in this location can't sync with a cloud brain"
+msgstr "Folder di lokasi ini tidak bisa disinkronkan dengan otak cloud"
+
 msgid "Follow {userName}"
 msgstr "Ikuti {userName}"
 
@@ -8028,6 +8031,9 @@ msgstr "Jika semuanya belum segera kembali, hubungi {supportEmail}."
 
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "Jika ikon tersembunyi di macOS 26 atau lebih baru, periksa Pengaturan Sistem > Bar Menu"
+
+msgid "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgstr "Jika file ini berisi kredensial, biarkan di sini dan hapus salinan apa pun yang ada di cloud. Jika tidak berisi kredensial dan tidak ada alat yang memerlukan nama persisnya, ganti namanya untuk menyinkronkannya."
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "Jika ini adalah otak untuk folder di perangkat ini, buka folder itu lagi dan ikuti langkah-langkah yang ditampilkan."
@@ -10679,9 +10685,6 @@ msgstr "Tidak ada yang disinkronkan ke arah mana pun sampai Anda memutuskan apa 
 msgid "Nothing syncs until these changes are reviewed."
 msgstr "Tidak ada yang disinkronkan sampai perubahan ini ditinjau."
 
-msgid "Nothing to do if it holds credentials. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "Tidak perlu melakukan apa pun jika file ini berisi kredensial. Jika tidak berisi kredensial dan tidak ada alat yang memerlukan nama persisnya, ganti namanya untuk menyinkronkannya."
-
 msgid "Nothing uploads until you confirm. The folder stays where it is and keeps syncing with the brain, so edits in either place change these files."
 msgstr "Tidak ada yang diunggah sampai Anda mengonfirmasi. Folder tetap di tempatnya dan terus disinkronkan dengan otak, jadi suntingan di mana pun mengubah file ini."
 
@@ -12184,6 +12187,9 @@ msgstr "Menerbitkan."
 
 msgid "purpose"
 msgstr "tujuan"
+
+msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
+msgstr "Letakkan dokumen Anda di folder di tempat lain, buka folder itu di OpenKnowledge, lalu pindahkan otak itu ke cloud."
 
 #. js-lingui-explicit-id
 msgid "guidance.skill.user"

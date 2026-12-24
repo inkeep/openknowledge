@@ -53,6 +53,41 @@ function nextAnimationFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
+test('a dragged column keeps its values under its heading when the last two rows are missing cells', async () => {
+  let mounted: Editor | undefined;
+  const source = [
+    '| Task | Owner | Status |',
+    '| --- | --- | --- |',
+    '| Prep | Ada |',
+    '| Draft |',
+  ].join('\n');
+  const view = renderWithI18n(
+    <TableEditor onReady={(editor) => (mounted = editor)} source={source} />,
+  );
+  onTestFinished(() => view.unmount());
+  await expect.poll(() => mounted).toBeDefined();
+  const editor = mounted as Editor;
+  await userEvent.click(page.getByText('Task', { exact: true }));
+  const handle = page.getByRole('button', { name: 'Column options', exact: true });
+  await expect.element(handle).toBeVisible();
+  const owner = page.getByText('Owner', { exact: true });
+  const { width, height } = owner.element().getBoundingClientRect();
+  await userEvent.dragAndDrop(handle, owner, {
+    targetPosition: { x: width - 4, y: height / 2 },
+    steps: 6,
+  });
+  const rows: string[][] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.type.spec.tableRole === 'row')
+      rows.push(node.children.map((cell) => cell.textContent));
+  });
+  expect(rows).toEqual([
+    ['Owner', 'Task', 'Status'],
+    ['Ada', 'Prep', ''],
+    ['', 'Draft', ''],
+  ]);
+});
+
 test('closing an Accordion hides the row and column options of the selected cell in its table, and opening it shows them again', async () => {
   let mounted: Editor | undefined;
   const view = renderWithI18n(<TableEditor onReady={(editor) => (mounted = editor)} />);

@@ -16,6 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import {
   BRAIN_DIAGNOSTIC_FILES,
@@ -75,6 +76,7 @@ import { holdFirstOpenCheck } from '../../../../node-sqlite-host/src/first-open-
 import { preSquashLedger } from '../../../../sqlite-storage/src/db/pre-squash-ledger.ts';
 import { brainCliSubprocesses } from '../../brain/subprocess.test-helper.ts';
 import { answerBrainQuestion } from '../../brain-checks/answer.ts';
+import { BRAIN_CHECK_BOUND_MS } from '../../brain-checks/ask.ts';
 import {
   type HeldBrainChecks,
   type HeldRead,
@@ -252,6 +254,14 @@ async function startAppHost(
   if (typeof started === 'string') throw new Error(`the host did not start (${started})`);
   host = started;
   return started;
+}
+
+function firstBoundEndsOnce(stuck: Promise<unknown>): () => Promise<void> {
+  let ended = false;
+  const first = stuck.then(() => {
+    ended = true;
+  });
+  return () => (ended ? delay(BRAIN_CHECK_BOUND_MS, undefined, { ref: false }) : first);
 }
 
 async function stuckFolderHost(
@@ -962,9 +972,21 @@ test('a brain whose folder does not answer is listed as unchecked with its name 
 
 test('a folder that answers after its read sends `brains`, and the read made on it lists the brain as available', async () => {
   const wiki = await folderBrain('wiki');
-  const { read, started } = await stuckFolderHost(wiki);
+  const read = await heldRead(hostHome.home);
+  heldReads.push(read);
+  const engaged = read.engaged();
+  const started = await startAppHost({
+    brainCheckHelper: STAND_IN_HELPER,
+    bound: firstBoundEndsOnce(engaged),
+    env: {
+      ...serverEnv(),
+      [STAND_IN_ENV.name]: wiki.brainId,
+      [STAND_IN_ENV.kind]: 'entry',
+      [STAND_IN_ENV.hold]: read.path,
+    },
+  });
   const value = await readEndpoint(await connect(started));
-  const held = await read.engaged();
+  const held = await engaged;
   releases.push(held.release);
   expect(await thisComputersBrains(value)).toEqual([listedFolder(wiki, { kind: 'unchecked' })]);
   const events = await eventStream(value);
@@ -1126,6 +1148,7 @@ test.for([
     };
     const workers = new Map<ChildProcess, Set<string>>();
     const measurementErrors: { pid: number | undefined; error: unknown }[] = [];
+    const { promise: locatorRead, resolve: locatorReads } = Promise.withResolvers<void>();
     const launches = tracingChannel('child_process.spawn').end;
     const remember = (event: unknown) => {
       if (!event || typeof event !== 'object' || !('process' in event)) return;
@@ -1139,6 +1162,7 @@ test.for([
       const messages = new Set<string>();
       child.on('message', (message) => {
         if (typeof message === 'string') messages.add(message);
+        if (message === locator) locatorReads();
         if (message && typeof message === 'object' && 'locatorError' in message)
           measurementErrors.push({ pid: child.pid, error: message.locatorError });
       });
@@ -1149,7 +1173,7 @@ test.for([
     onTestFinished(() => launches.unsubscribe(remember));
     const started = await startAppHost({
       brainCheckHelper: { entry, args },
-      bound: 'product',
+      bound: databaseBusy ? 'product' : firstBoundEndsOnce(locatorRead),
       env,
     });
     const client = await connect(started);

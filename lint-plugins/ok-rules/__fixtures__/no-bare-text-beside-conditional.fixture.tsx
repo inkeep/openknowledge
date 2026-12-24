@@ -258,3 +258,16 @@ export function NotLinguiSelect() {
     </div>
   );
 }
+
+// === Positive case: empty braces between the two render nothing ===
+
+// (13) The text is still what React inserts against.
+export function AfterEmptyBraces() {
+  return (
+    <Button>
+      {busy ? <Spinner /> : null}
+      {}
+      <Trans>Save</Trans>
+    </Button>
+  );
+}

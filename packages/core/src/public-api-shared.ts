@@ -19,6 +19,7 @@ export {
   type AgentIdentityHeaderValues,
   type FirstPartyLabel,
   firstPartyHeaders,
+  folderHeaderValue,
   isHeaderRepresentable,
   normalizeAgentDisplayName,
   normalizeMcpClientName,

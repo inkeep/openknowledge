@@ -33,6 +33,7 @@ test('a page address answers with the app shell whatever extension its page carr
     '/test-workspace/test-brain/~/link-77bc5d78-page.md',
     '/test-workspace/test-brain/~/notes/deck.mdx',
     '/test-workspace/test-brain/~/notes/plain',
+    '/test-workspace/test-brain/~/notes/10:30-standup.md',
   ]) {
     const response = await get(path);
     expect(response.status, path).toBe(200);
@@ -56,5 +57,42 @@ test('a page address answers with the app shell whatever extension its page carr
     const response = await get(path);
     expect(response.status, path).toBe(404);
     expect(await response.text(), path).not.toContain('id="root"');
+  }
+});
+
+test('a bundled file is served only by its own name, and any other request keeps its address for the next handler', async ({
+  onTestFinished,
+  signal,
+}) => {
+  const scratch = resolve(import.meta.dirname, '../../tmp');
+  fs.mkdirSync(scratch, { recursive: true });
+  const root = fs.mkdtempSync(join(scratch, 'shell-serve-'));
+  onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(join(root, 'assets'));
+  const bundled = 'window.app = 1;';
+  for (const name of ['app.js', 'app.js::$DATA'])
+    fs.writeFileSync(join(root, 'assets', name), bundled);
+  const serve = createShellServeMiddleware(root, { single: false });
+  const server = createServer((req, res) =>
+    serve(req, res, () => {
+      res.statusCode = 404;
+      res.end(req.url);
+    }),
+  );
+  onTestFinished(() => closeTestHttpServer(server));
+  const listening = once(server, 'listening', { signal });
+  server.listen({ port: 0, host: '127.0.0.1' });
+  await listening;
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('No HTTP address');
+  const get = (path: string) => fetch(`http://127.0.0.1:${address.port}${path}`, { signal });
+
+  const script = await get('/assets/app.js?at=10:30');
+  expect(script.status).toBe(200);
+  expect(await script.text()).toBe(bundled);
+  for (const path of ['/assets/app.js::$DATA', '/notes/10:30.png?at=10:30']) {
+    const response = await get(path);
+    expect(response.status, path).toBe(404);
+    expect(await response.text(), path).toBe(path);
   }
 });

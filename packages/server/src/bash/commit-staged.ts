@@ -391,6 +391,7 @@ export interface StagedCommitRequest {
   readonly changes: StagedChanges;
   readonly documentCondition?: DocumentMutationCondition;
   readonly deletes?: 'trash' | 'none';
+  readonly trashedFolderNames?: ExecCatalogRequest['trashedFolderNames'];
   readonly actionAccess?: BrainActionAccess;
   readonly onAuthorizedWrite?: () => void;
   readonly flash?: StagedWriteFlash;
@@ -843,6 +844,7 @@ async function commitStoredChanges(
     origin: 'exec' as const,
     ...(request.enforceStorageQuota === true ? { enforceStorageQuota: true as const } : {}),
     ...(request.deletes === undefined ? {} : { deletes: request.deletes }),
+    trashedFolderNames: request.trashedFolderNames,
     expectedFolders: request.expectedFolders,
     deletedDocs: catalog.deletedDocs.map((entry) => entry.path),
     writtenDocs: documents.flatMap(({ documentPath, baseVersion }) =>

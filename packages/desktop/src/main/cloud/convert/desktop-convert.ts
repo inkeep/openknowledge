@@ -23,7 +23,7 @@ import type {
   CloudOpenResult,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { localStateRootFor } from '@inkeep/openknowledge-core/server';
-import { retireLocalServer } from '@inkeep/openknowledge-server';
+import { retireLocalServer, unsafeFolderLocation } from '@inkeep/openknowledge-server';
 import { readExportText } from '../../../shared/convert-files.ts';
 import type { DesktopLogger } from '../../desktop-logger.ts';
 import type { FrontDoorAuth } from '../front-door-auth.ts';
@@ -193,6 +193,7 @@ export function createDesktopConvertCoordinator(
         now: Date.now,
       }),
     boundFolders: input.boundFolders,
+    unsafeLocation: (folder) => unsafeFolderLocation(folder),
     otherAppSyncing: input.otherAppSyncing,
     realpath: (path) => realpathSync(path),
     showRecoveredBrain: input.showRecoveredBrain,

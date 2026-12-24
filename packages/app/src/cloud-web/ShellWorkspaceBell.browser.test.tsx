@@ -99,6 +99,7 @@ function renderBellAt(path: string, items: NotificationItem[], options: Settings
 
 const SHARED_FILE: FileAccess = {
   kind: 'file',
+  workspaceId: 'ws_acme',
   brainId: '9d3a4e56-7f8b-4c0d-9e2f-3a4b5c6d7e8f',
   documentId: '00000000-0000-4000-8000-0000000000f1',
   path: storedDocumentPath('launch-plan.md'),
@@ -558,7 +559,6 @@ describe('invitations for you in the web shell inbox', () => {
                 brainId: offer.brainId,
                 workspaceId: offer.workspaceId,
                 guestWorkspace: {
-                  workspaceId: offer.workspaceId,
                   alias: 'studio',
                   name: 'Studio',
                 },

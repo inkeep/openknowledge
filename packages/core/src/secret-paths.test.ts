@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   isProtectedUploadSource,
   isSecretBearingFile,
+  isSecretInFolder,
   isSecretPath,
   movesIntoSecretPath,
   pathHasSecretBearingDirSegment,
@@ -44,6 +45,27 @@ const WIDENED_SECRETS = [
   'kubeconfig',
   '.htpasswd',
   '.config/gh/hosts.yml',
+  '.credentials.json',
+  '.claude/.credentials.json',
+  'credentials.toml',
+  '.cargo/credentials.toml',
+  'credentials.tfrc.json',
+  '.terraform.d/credentials.tfrc.json',
+  '.codex/auth.json',
+  '.m2/settings.xml',
+  '.m2/settings-security.xml',
+  '.gradle/gradle.properties',
+  '.claude.json',
+  '.claude/backups/.claude.json.backup.1766000000000',
+  '.terraformrc',
+  'terraform.rc',
+  '.config/mozilla/firefox/abc123.default/key4.db',
+] as const;
+
+const FILES_IN_SIGN_IN_FOLDERS = [
+  '.mozilla/firefox/abc123.default/logins.json',
+  '.mozilla/firefox/abc123.default/key4.db',
+  '.password-store/site.gpg',
 ] as const;
 
 const ADMITTED = [
@@ -63,6 +85,25 @@ const ADMITTED = [
   'docs/htpasswd-guide.md',
   '.gitignore',
   'package.json',
+  'credentials.md',
+  'locales/en/credentials.json',
+  'auth.json',
+  'locales/en/auth.json',
+  'settings.json',
+  'settings.xml',
+  'gradle.properties',
+  'gradle/wrapper/gradle-wrapper.properties',
+  'logins.json',
+  'password-store/readme.md',
+  '.cargo/config.toml',
+  'claude.json',
+  'docs/terraform.rc.md',
+  '.m2/readme.md',
+  '.claude/settings.json',
+  '.claude/skills/my-skill/SKILL.md',
+  '.codex/config.toml',
+  '.codex/skills/my-skill/SKILL.md',
+  '.codex/skills/my-skill/auth.json',
 ] as const;
 
 const ascii = (text: string) => new TextEncoder().encode(text);
@@ -106,10 +147,18 @@ describe('the always-withheld secret floor', () => {
     }
   });
 
+  test('withholds every file in a folder that holds only sign-ins', () => {
+    for (const path of FILES_IN_SIGN_IN_FOLDERS) {
+      expect(`${path}=${isSecretPath(path)}`).toBe(`${path}=true`);
+    }
+  });
+
   test('withholds every secret name in any letter case under any parent folders', () => {
     fc.assert(
       fc.property(
-        fc.constantFrom(...LONG_STANDING_SECRETS, ...WIDENED_SECRETS).chain(anyCaseOf),
+        fc
+          .constantFrom(...LONG_STANDING_SECRETS, ...WIDENED_SECRETS, ...FILES_IN_SIGN_IN_FOLDERS)
+          .chain(anyCaseOf),
         parentDirs,
         (secret, parents) => {
           expect(isSecretPath(`${parents}${secret}`)).toBe(true);
@@ -272,6 +321,17 @@ describe('a move never brings a path into the secret floor', () => {
   });
 });
 
+describe('a file judged by the folder it is synced from', () => {
+  test.each([
+    ['C:\\Users\\jane\\.codex', 'auth.json', true],
+    ['C:\\Users\\jane\\.codex', 'config.toml', false],
+    ['D:\\backup\\.mozilla\\firefox', 'abc123.default/prefs.js', true],
+    ['C:\\Users\\jane\\notes', 'auth.json', false],
+  ])('in the Windows folder %s, %s is withheld: %s', (folder, relPath, withheld) => {
+    expect(isSecretInFolder(folder, relPath)).toBe(withheld);
+  });
+});
+
 describe('a file on disk an agent asks to upload', () => {
   test.each([
     '.openknowledge',
@@ -328,6 +388,8 @@ describe('a file on disk an agent asks to upload', () => {
     '/Users/me/certs/store.p12',
     'C:\\Users\\me\\.ssh\\known_hosts',
     '/Users/me/project/.ENV',
+    '/Users/me/.codex/auth.json',
+    'C:\\Users\\me\\.m2\\settings.xml',
   ])('%s is protected', (path) => {
     expect(isProtectedUploadSource(path)).toBe(true);
   });
@@ -351,6 +413,8 @@ describe('a file on disk an agent asks to upload', () => {
     '/Users/me/Documents/Quarterly deck.key',
     '/Users/me/Documents/notes.pdf',
     'C:\\Users\\me\\Pictures\\photo.jpg',
+    '/Users/me/.codex/skills/my-skill/SKILL.md',
+    '/Users/me/project/src/auth.json',
   ])('%s is not protected', (path) => {
     expect(isProtectedUploadSource(path)).toBe(false);
   });

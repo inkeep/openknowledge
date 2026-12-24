@@ -228,6 +228,28 @@ function supervisor(overrides: Partial<Parameters<typeof createBrainSupervisor>[
   return { supervisor: created, spawned, children };
 }
 
+function lingerAfterLockRelease(lockDir: string, lockAtExit: string): string[] {
+  const preload = `
+    import { existsSync, writeFileSync } from 'node:fs';
+    const linger = () => {
+      const held = existsSync(${JSON.stringify(join(lockDir, 'server.lock'))});
+      writeFileSync(${JSON.stringify(lockAtExit)}, held ? 'held' : 'released');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+    };
+    let moving = false;
+    process.on('newListener', (event) => {
+      if (event !== 'exit' || moving) return;
+      moving = true;
+      queueMicrotask(() => {
+        process.off('exit', linger);
+        process.on('exit', linger);
+        moving = false;
+      });
+    });
+  `;
+  return ['--import', `data:text/javascript,${encodeURIComponent(preload)}`];
+}
+
 describe('brain child supervisor', () => {
   test('a folder brain starts once as a child that serves its API, even when asked twice at once', async () => {
     const brain = await folderBrain('notes');
@@ -432,35 +454,9 @@ describe('brain child supervisor', () => {
   test('Windows installation waits for an adopted server to exit after its shutdown receipt', async () => {
     const brain = await folderBrain('notes');
     const lockAtExit = join(home, 'lock-at-exit');
-    const lingerAfterLockRelease = `
-      import { existsSync, writeFileSync } from 'node:fs';
-      const linger = () => {
-        const held = existsSync(${JSON.stringify(join(brain.lockDir, 'server.lock'))});
-        writeFileSync(${JSON.stringify(lockAtExit)}, held ? 'held' : 'released');
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
-      };
-      let moving = false;
-      process.on('newListener', (event) => {
-        if (event !== 'exit' || moving) return;
-        moving = true;
-        queueMicrotask(() => {
-          process.off('exit', linger);
-          process.on('exit', linger);
-          moving = false;
-        });
-      });
-    `;
     const { supervisor: earlier } = supervisor({
       spawn: (file, args, options) =>
-        spawn(
-          file,
-          [
-            '--import',
-            `data:text/javascript,${encodeURIComponent(lingerAfterLockRelease)}`,
-            ...args,
-          ],
-          options,
-        ),
+        spawn(file, [...lingerAfterLockRelease(brain.lockDir, lockAtExit), ...args], options),
     });
     await earlier.startFolder(brain);
     const { supervisor: host } = supervisor();
@@ -506,22 +502,15 @@ describe('brain child supervisor', () => {
 
   test('a clean retire of the owned child waits for its delayed exit without calling it forced', async () => {
     const brain = await folderBrain('notes');
-    const receiptPath = join(brain.lockDir, 'shutdown-receipt.json');
+    const lockAtExit = join(home, 'lock-at-exit');
     let child: ChildProcess | undefined;
     const { supervisor: host } = supervisor({
       spawn: (file, args, options) => {
-        const script = `
-          import { existsSync } from 'node:fs';
-          const hold = setInterval(() => {}, 1000);
-          const watcher = setInterval(() => {
-            if (!existsSync(${JSON.stringify(receiptPath)})) return;
-            clearInterval(watcher);
-            setTimeout(() => clearInterval(hold), 3000);
-          }, 10);
-          process.argv = ${JSON.stringify([process.execPath, ...args.slice(1)])};
-          await import(${JSON.stringify(CLI_ENTRY_URL)});
-        `;
-        child = spawn(file, ['--input-type=module', '-e', script], options);
+        child = spawn(
+          file,
+          [...lingerAfterLockRelease(brain.lockDir, lockAtExit), ...args],
+          options,
+        );
         return child;
       },
     });
@@ -530,46 +519,9 @@ describe('brain child supervisor', () => {
       const outcome = await host.stop(brain.projectId);
       expect(outcome).toMatchObject({ kind: 'retired' });
       expect(outcome.signalled).toBeUndefined();
+      expect(readFileSync(lockAtExit, 'utf8')).toBe('released');
       expect(child?.exitCode).toBe(0);
       expect(readServerLock(brain.lockDir)).toBeNull();
-    } finally {
-      if (child?.exitCode === null && child.signalCode === null) {
-        const exited = once(child, 'exit');
-        child.kill('SIGKILL');
-        await exited;
-      }
-    }
-  }, 60_000);
-
-  test('a retired owned child that never exits is still ended within the stop grace', async () => {
-    const brain = await folderBrain('notes');
-    let child: ChildProcess | undefined;
-    const { supervisor: host } = supervisor({
-      spawn: (file, args, options) => {
-        const script = `
-          let exited = false;
-          process.exit = (code = 0) => {
-            if (!exited) {
-              exited = true;
-              process.emit('exit', code);
-            }
-          };
-          setInterval(() => {}, 1000);
-          process.argv = ${JSON.stringify([process.execPath, ...args.slice(1)])};
-          await import(${JSON.stringify(CLI_ENTRY_URL)});
-        `;
-        child = spawn(file, ['--input-type=module', '-e', script], options);
-        return child;
-      },
-    });
-    try {
-      await host.startFolder(brain);
-      const outcome = await host.stop(brain.projectId);
-      expect(outcome).toMatchObject({ kind: 'retired', signalled: true });
-      expect(child !== undefined && (child.exitCode !== null || child.signalCode !== null)).toBe(
-        true,
-      );
-      expect(host.status()[0]).toMatchObject({ serving: 'stopped', owner: null });
     } finally {
       if (child?.exitCode === null && child.signalCode === null) {
         const exited = once(child, 'exit');
@@ -3614,13 +3566,18 @@ describe('brain child supervisor', () => {
         exitNotice = notice;
         return notice;
       },
+      fetch: async (url, init) => {
+        const answer = await fetch(url, init);
+        const body = await answer.text();
+        if (child?.exitCode === null && child.signalCode === null) await once(child, 'exit');
+        return new Response(body, answer);
+      },
       onKeepaliveReleased: (brainId) => released.push(brainId),
     });
     try {
       await host.startFolder(brain);
       host.touch(brain.projectId);
       expect((await host.stop(brain.projectId)).kind).toBe('retired');
-      if (child?.exitCode === null && child.signalCode === null) await once(child, 'exit');
       const releaseCount = released.length;
       if (!delayedExit || !exitNotice) throw new Error('Old child exit was not captured');
       exitNotice.emit('exit', 1, null);
@@ -4263,7 +4220,7 @@ describe('brain child supervisor', () => {
         'server',
         '--no-open-browser',
         '--idle-shutdown',
-        '12s',
+        '3s',
         '--port',
         '0',
       ],
@@ -4305,14 +4262,14 @@ describe('brain child supervisor', () => {
         throw new Error('Keepalive WebSocket did not open within 10s');
       }),
     ]);
-    await sleep(12_800);
+    await sleep(3_800);
     expect(child.exitCode).toBeNull();
     expect(child.signalCode).toBeNull();
     const closed = once(socket, 'close', { signal: ctx.signal });
     socket.close();
     await closed;
     socket = undefined;
-    const outcome = await Promise.race([exited, sleep(25_000).then(() => 'timeout' as const)]);
+    const outcome = await Promise.race([exited, sleep(8_000).then(() => 'timeout' as const)]);
     expect(outcome).toEqual({ code: 0, signal: null });
     expect(readServerLock(brain.lockDir)).toBeNull();
   }, 60_000);

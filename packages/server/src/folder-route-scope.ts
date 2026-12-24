@@ -7,7 +7,7 @@ import {
   type RouteScope,
   type ScopeRefusal,
 } from '@inkeep/openknowledge-core/route-admit';
-import type { ReadFileHead } from '@inkeep/openknowledge-core/secret-paths';
+import { isSecretInFolder, type ReadFileHead } from '@inkeep/openknowledge-core/secret-paths';
 import { boundedErrnoCode } from '@inkeep/openknowledge-core/server';
 import {
   type ContentDiscoveryFilter,
@@ -136,6 +136,11 @@ function discoveryRouteScope(
   keepsLocal: (relPath: string) => boolean,
   headAt: (relPath: string) => ReadFileHead,
 ): FolderDiscoveryRouteScope {
+  const refusedByRules = (relPath: string, route: FileRoute): ScopeRefusal | undefined => {
+    if (route === 'file') return fileRefusal(filter, folder, relPath, keepsLocal, headAt(relPath));
+    if (isOpenKnowledgeSidecarPath(relPath)) return 'reserved-path';
+    return keepsLocal(relPath) || filter.isExcluded(relPath) ? 'ignored' : undefined;
+  };
   return {
     isDirExcluded: (relDir) => filter.isDirExcluded(relDir),
     isIgnoredByRules: (relPath, kind) =>
@@ -143,13 +148,10 @@ function discoveryRouteScope(
     isSkillFolderFile: (relPath) =>
       !keepsLocal(relPath) &&
       !isOpenKnowledgeSidecarPath(relPath) &&
+      !isSecretInFolder(folder, relPath) &&
       filter.isSkillFolderFile(relPath),
-    refusal: (relPath: string, route: FileRoute) => {
-      if (route === 'file')
-        return fileRefusal(filter, folder, relPath, keepsLocal, headAt(relPath));
-      if (isOpenKnowledgeSidecarPath(relPath)) return 'reserved-path';
-      return keepsLocal(relPath) || filter.isExcluded(relPath) ? 'ignored' : undefined;
-    },
+    refusal: (relPath, route) =>
+      refusedByRules(relPath, route) ?? (isSecretInFolder(folder, relPath) ? 'secret' : undefined),
   };
 }
 

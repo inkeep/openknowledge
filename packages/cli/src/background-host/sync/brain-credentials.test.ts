@@ -6,7 +6,7 @@ import {
   PUBLIC_API_ROUTE_NOT_FOUND_MESSAGE,
 } from '@inkeep/openknowledge-core/public-api';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createHostBrainCredentials, type HostBrainCredentials } from './brain-credentials.ts';
 
 const ORIGIN = 'https://cloud.example.com';
@@ -1252,4 +1252,159 @@ test('a deletion confirmed while a missing brain waits for its next check cancel
   credentials.brainDeleted(BRAIN);
   await vi.advanceTimersByTimeAsync(ONE_HOUR_MS);
   expect(reads).toBe(2);
+});
+
+function brainStatuses(answers: Record<string, unknown>[], requested: string[] = []): typeof fetch {
+  return (async (input: RequestInfo | URL) => {
+    requested.push(String(input instanceof Request ? input.url : input));
+    const answer = answers.length > 1 ? answers.shift() : answers[0];
+    return Response.json({ kind: 'cloud', id: BRAIN_ID, name: 'notes', role: 'owner', ...answer });
+  }) as typeof fetch;
+}
+
+describe('a brain Cloud is still setting up', () => {
+  const PENDING = { status: 'pending' };
+  const READY = { status: 'ready' };
+
+  function watching(
+    answers: Record<string, unknown>[],
+    apiToken = async () => tokenUntil(Date.now() + ONE_HOUR_MS),
+  ) {
+    vi.useFakeTimers();
+    const requested: string[] = [];
+    const announced: CloudAuthState['phase'][] = [];
+    const events = accountEvents();
+    const made = createHostBrainCredentials({
+      frontDoor: { apiToken, onAccountChange: events.onAccountChange },
+      fetch: brainStatuses(answers, requested),
+    });
+    credentials = made;
+    made.onAuthState(({ phase }) => announced.push(phase));
+    return { credentials: made, requested, announced, events };
+  }
+
+  test('gives out no sign-in until Cloud says it is ready, then does so by itself', async () => {
+    const { credentials, requested, announced } = watching([PENDING, PENDING, READY]);
+    const opened = credentials.whenOpen(BRAIN, 'principal-a');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(requested).toHaveLength(2);
+    expect(credentials.currentCredential(BRAIN)).toBeNull();
+    expect(credentials.currentPrincipal(BRAIN)).toBeNull();
+    expect(credentials.settingUpFor(BRAIN)).toBe('principal-a');
+    expect(announced).toEqual([]);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(await opened).toBe('ready');
+    expect(credentials.currentPrincipal(BRAIN)).toBe('principal-a');
+    expect(credentials.settingUpFor(BRAIN)).toBeNull();
+    expect(announced).toEqual(['authenticated']);
+  });
+
+  test('is recognized by a first read alone, as after a restart', async () => {
+    const { credentials } = watching([PENDING, READY]);
+    await credentials.ensure(BRAIN);
+    expect(credentials.settingUpFor(BRAIN)).toBe('principal-a');
+    expect(credentials.refreshFailed(BRAIN)).toBe(true);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(credentials.currentPrincipal(BRAIN)).toBe('principal-a');
+  });
+
+  test('is reported gone when Cloud could not make it, and never asked about again', async () => {
+    const { credentials, requested } = watching([PENDING, { status: 'failed' }]);
+    const gone: string[] = [];
+    credentials.onBrainDeleted((brainUrl) => gone.push(brainUrl));
+    const opened = credentials.whenOpen(BRAIN, 'principal-a');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await opened).toBe('gone');
+    expect(gone).toEqual([BRAIN]);
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS);
+    expect(requested).toHaveLength(2);
+  });
+
+  test('stops being waited for when another account signs in, whose own read decides', async () => {
+    let account = 'principal-a';
+    const { credentials, events } = watching([PENDING, READY], async () =>
+      tokenUntil(Date.now() + ONE_HOUR_MS, account),
+    );
+    const opened = credentials.whenOpen(BRAIN, 'principal-a');
+    await vi.advanceTimersByTimeAsync(250);
+    account = 'principal-b';
+    events.signIn();
+    expect(await opened).toBe('stopped');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(credentials.settingUpFor(BRAIN)).toBeNull();
+    expect(credentials.currentPrincipal(BRAIN)).toBe('principal-b');
+  });
+
+  test('stops being waited for once Cloud suspends it, and is checked again later', async () => {
+    const { credentials, announced } = watching([PENDING, { status: 'suspended' }, READY]);
+    const opened = credentials.whenOpen(BRAIN, 'principal-a');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await opened).toBe('stopped');
+    expect(credentials.settingUpFor(BRAIN)).toBeNull();
+    expect(announced).toEqual(['idle']);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(credentials.currentPrincipal(BRAIN)).toBe('principal-a');
+  });
+
+  test.each([
+    ['FORBIDDEN', 'stopped', null],
+    ['TOO_MANY_REQUESTS', 'waiting', 'principal-a'],
+  ] as const)('after a check refused as %s is %s', async (code, expected, account) => {
+    vi.useFakeTimers();
+    const made = createHostBrainCredentials({
+      frontDoor: {
+        apiToken: async () => tokenUntil(Date.now() + ONE_HOUR_MS),
+        onAccountChange: accountEvents().onAccountChange,
+      },
+      fetch: async () => {
+        const { status, headers, body } = publicApiErrorEnvelope(code, 'Cloud said no.');
+        return new Response(body, { status, headers });
+      },
+    });
+    credentials = made;
+    const outcomes: string[] = [];
+    void made.whenOpen(BRAIN, 'principal-a').then((outcome) => outcomes.push(outcome));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(outcomes).toEqual(expected === 'waiting' ? [] : [expected]);
+    expect(made.settingUpFor(BRAIN)).toBe(account);
+  });
+
+  test('is not asked about again sooner than Cloud asks', async () => {
+    vi.useFakeTimers();
+    let reads = 0;
+    const made = createHostBrainCredentials({
+      frontDoor: {
+        apiToken: async () => tokenUntil(Date.now() + ONE_HOUR_MS),
+        onAccountChange: accountEvents().onAccountChange,
+      },
+      fetch: async () => {
+        reads += 1;
+        const { status, headers, body } = publicApiErrorEnvelope('TOO_MANY_REQUESTS', 'Slow down.');
+        return new Response(body, { status, headers: { ...headers, 'retry-after': '9' } });
+      },
+    });
+    credentials = made;
+    void made.whenOpen(BRAIN, 'principal-a');
+    await vi.advanceTimersByTimeAsync(250 + 8_000);
+    expect(reads).toBe(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(reads).toBe(2);
+  });
+
+  test.each(['sign-out', 'closing'])('stops being waited for on %s', async (ending) => {
+    const { credentials, events, requested } = watching([PENDING]);
+    const opened = credentials.whenOpen(BRAIN, 'principal-a');
+    if (ending === 'sign-out') events.signOut();
+    else credentials.close();
+    expect(await opened).toBe('stopped');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(requested).toEqual([]);
+  });
+
+  test('that is already open for the account is reported ready at once', async () => {
+    const { credentials } = watching([READY]);
+    await credentials.ensure(BRAIN);
+    expect(await credentials.whenOpen(BRAIN, 'principal-a')).toBe('ready');
+    expect(credentials.currentPrincipal(BRAIN)).toBe('principal-a');
+  });
 });

@@ -6,8 +6,6 @@ import { page, userEvent } from 'vitest/browser';
 import { openPaneWindow } from '@/components/pane-window.test-helper';
 import { hasAccountSessionEnded } from '@/lib/brain-session-ended';
 import { queryClient } from '@/lib/data/query-client';
-import { sentFileChange } from '@/lib/keyed-file-change.test-helper';
-import { documentItem } from '@/test-utils/file-items.test-helper';
 import { brainDocumentSocket } from './brain-document-socket.test-helper';
 import {
   BRAIN_SERVER,
@@ -104,19 +102,14 @@ test("with nobody signed in, a window on this computer's brain connects to the b
 });
 
 test("with nobody signed in, a window on this computer's brain can still create a file", async () => {
-  const documents = ['note.md'];
   const answer = Promise.withResolvers<void>();
   onTestFinished(() => answer.resolve());
-  await openPaneWindow({
+  const { files } = await openPaneWindow({
     brainId: BRAIN_ID,
-    documents,
-    answerRequest(url, init) {
+    documents: ['note.md'],
+    answerRequest(url, init, files) {
       if (!url.pathname.endsWith('/documents') || init.method !== 'POST') return undefined;
-      const { path } = sentFileChange<{ path: string }>(init.body);
-      return answer.promise.then(() => {
-        documents.push(path);
-        return Response.json({ document: documentItem(path) }, { status: 201 });
-      });
+      return answer.promise.then(() => files.answer(url, init) ?? Response.error());
     },
   });
 
@@ -138,7 +131,7 @@ test("with nobody signed in, a window on this computer's brain can still create 
   await expect
     .element(page.getByRole('button', { name: 'Shopping.md', exact: true }))
     .toBeVisible();
-  expect(documents).toEqual(['note.md', 'Shopping.md']);
+  expect(files.listed().map((item) => item.path)).toEqual(['note.md', 'Shopping.md']);
 });
 
 test.each(['standard', 'cloud'] as const)(

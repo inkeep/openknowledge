@@ -3,17 +3,17 @@
 // `oxlint.config.ts#ignorePatterns`, and `__fixtures__/oxlint.fixtures.json`
 // re-enables the rules for the test.
 //
-// 6 positive cases (rule MUST fire): 3 empty braces and 3 comment braces.
-// 6 negative cases (rule must NOT fire). The boundary negatives are the two
+// 3 positive cases (rule MUST fire): 3 comment braces.
+// 9 negative cases (rule must NOT fire). The boundary negatives are the two
 // directives with no other place: a single biome-ignore, and a single
 // oxlint-disable-next-line directly before JSX text.
 
 declare const label: string;
 
-// === Positive cases: must fire ===
+// === Empty braces: must NOT fire ===
 
 // (1) Empty braces alone on their line.
-export function PositiveOwnLine() {
+export function NegativeOwnLine() {
   return (
     <div>
       {}
@@ -23,7 +23,7 @@ export function PositiveOwnLine() {
 }
 
 // (2) Empty braces sharing a line with siblings.
-export function PositiveSharedLine() {
+export function NegativeSharedLine() {
   return (
     <p>
       <b>x</b>{}<i>y</i>
@@ -32,9 +32,11 @@ export function PositiveSharedLine() {
 }
 
 // (3) Braces holding only whitespace are still empty.
-export function PositiveWhitespaceOnly() {
+export function NegativeWhitespaceOnly() {
   return <div>{ }</div>;
 }
+
+// === Comments: MUST fire ===
 
 // (4) A prose comment goes between props instead.
 export function PositiveProseComment() {

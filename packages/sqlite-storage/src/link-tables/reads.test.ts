@@ -1959,3 +1959,28 @@ test('orphan totals respect both link directions and implicit skill links withou
   expect(stats.bytes).toBeGreaterThan(0);
   expect(stats.bytes).toBeLessThan(32_768);
 });
+
+test('a skill whose only reference is a text file has a backlink from it and is still listed as an orphan page', async () => {
+  const data = storedDocumentPath('.agents/skills/data/SKILL.md');
+  const guide = storedDocumentPath('.agents/skills/guide/SKILL.md');
+  await createPage(data, '# Data');
+  await createPage(storedDocumentPath('.agents/skills/data/references/rows.json'), '{}');
+  await createPage(guide, '# Guide');
+  await createPage(storedDocumentPath('.agents/skills/guide/references/steps.md'), '# Steps');
+  await settle();
+  const { api, links } = measuredLinkReads();
+  expect(await linkGraphBacklinks(links)([data, guide])).toEqual(
+    new Map([
+      [data, ['.agents/skills/data/references/rows.json']],
+      [guide, ['.agents/skills/guide/references/steps.md']],
+    ]),
+  );
+  const orphans = await api.brains.links.orphans.list({
+    brainId: 'local',
+    mode: 'both',
+    limit: 10,
+    includeTotalCount: true,
+  });
+  expect(orphans.items.map(({ path }) => path)).toEqual([data]);
+  expect(orphans.totalCount).toBe(1);
+});

@@ -1,6 +1,7 @@
 import {
   classifyPublicApiError,
   createPublicApiClient,
+  knownRows,
 } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { publicApiFetch } from '@/lib/public-api-client';
@@ -8,6 +9,7 @@ import {
   installNotificationsApi,
   unreadNotifications,
 } from '@/notifications/notifications-api.test-helper';
+import { showEachTestOnPage } from './page-globals.test-helper';
 import {
   installSettingsApi,
   SETTINGS_API_ACCOUNT,
@@ -36,6 +38,8 @@ const ACME_AND_BETA = {
   ],
 };
 
+showEachTestOnPage('https://app.test/acme');
+
 let installed: SettingsApiFake | undefined;
 
 function install(...args: Parameters<typeof installSettingsApi>): SettingsApiFake {
@@ -46,7 +50,6 @@ function install(...args: Parameters<typeof installSettingsApi>): SettingsApiFak
 afterEach(() => {
   const fake = installed;
   installed = undefined;
-  vi.unstubAllGlobals();
   fake?.uninstall();
 });
 
@@ -327,7 +330,7 @@ describe('the settings API fake', () => {
         ...(await api.workspaces.members.list({ workspaceId: 'ws_acme', status: 'removed' })).items,
       ],
     };
-    const [listed] = (await api.workspaces.list({})).items;
+    const [listed] = knownRows((await api.workspaces.list({})).items);
     const leaving = await failureOf(api.workspaces.leave({ workspaceId: 'ws_acme' }));
 
     expect(roster.items.map(({ user, role, status }) => [user.id, role, status])).toEqual([
@@ -340,7 +343,7 @@ describe('the settings API fake', () => {
     expect(leaving).toMatchObject({ code: 'LAST_BRAIN_OWNER', defined: true, data: soleOwned });
 
     fake.brains.delete(BRAIN_ID);
-    expect((await api.workspaces.list({})).items[0]?.capabilities.leave).toEqual({
+    expect(knownRows((await api.workspaces.list({})).items)[0]?.capabilities.leave).toEqual({
       allowed: true,
       reasons: [],
     });
@@ -675,8 +678,13 @@ describe('usage reads in the settings API fake', () => {
     const plain = await api.workspaces.list({ sortOrder: 'asc' });
     const counted = await api.workspaces.list({ includeUsage: true, sortOrder: 'asc' });
 
-    expect(plain.items.map((workspace) => workspace.usage)).toEqual([undefined, undefined]);
-    expect(counted.items.map(({ id: workspaceId, usage }) => [workspaceId, usage])).toEqual([
+    expect(knownRows(plain.items).map((workspace) => workspace.usage)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(
+      knownRows(counted.items).map(({ id: workspaceId, usage }) => [workspaceId, usage]),
+    ).toEqual([
       [
         'ws_acme',
         {
@@ -710,8 +718,11 @@ describe('usage reads in the settings API fake', () => {
       code: 'INTERNAL_SERVER_ERROR',
       status: 500,
     });
-    expect(plain.items.map(({ id: workspaceId }) => workspaceId)).toEqual(['ws_acme', 'ws_beta']);
-    expect(recovered.items.map(({ usage }) => usage && Object.keys(usage))).toEqual([
+    expect(knownRows(plain.items).map(({ id: workspaceId }) => workspaceId)).toEqual([
+      'ws_acme',
+      'ws_beta',
+    ]);
+    expect(knownRows(recovered.items).map(({ usage }) => usage && Object.keys(usage))).toEqual([
       ['documentStorage', 'assetStorage', 'brainCount'],
       ['documentStorage', 'assetStorage', 'brainCount'],
     ]);
@@ -744,8 +755,10 @@ describe('usage reads in the settings API fake', () => {
     );
     const unreadableWithoutUsage = await api.workspaces.get({ workspaceId: 'beta' });
 
-    expect(byId).toEqual(listed.items.find(({ id: workspaceId }) => workspaceId === 'ws_acme'));
-    expect(byId.usage?.brainCount.used).toBe(1);
+    expect(byId).toEqual(
+      knownRows(listed.items).find(({ id: workspaceId }) => workspaceId === 'ws_acme'),
+    );
+    expect(byId).toMatchObject({ usage: { brainCount: { used: 1 } } });
     expect(byAlias).toEqual(byId);
     expect(plain).toEqual({ ...byId, usage: undefined });
     expect(classifyPublicApiError(joinable)).toMatchObject({ code: 'NOT_FOUND', status: 404 });
@@ -755,8 +768,8 @@ describe('usage reads in the settings API fake', () => {
       code: 'INTERNAL_SERVER_ERROR',
       status: 500,
     });
-    expect(unreadableWithoutUsage.id).toBe('ws_beta');
-    expect(unreadableWithoutUsage.usage).toBeUndefined();
+    expect(unreadableWithoutUsage).toMatchObject({ id: 'ws_beta' });
+    expect(unreadableWithoutUsage).not.toHaveProperty('usage');
     expect(fake.violations).toEqual([]);
   });
 
@@ -906,8 +919,8 @@ describe('usage reads in the settings API fake', () => {
 
     expect(listed).toEqual([[BRAIN_ID], [], []]);
     expect(
-      totals.items.find(({ id: workspaceId }) => workspaceId === 'ws_acme')?.usage?.assetStorage
-        .used,
+      knownRows(totals.items).find(({ id: workspaceId }) => workspaceId === 'ws_acme')?.usage
+        ?.assetStorage.used,
     ).toBe(8_000);
   });
 
@@ -939,6 +952,10 @@ describe('usage reads in the settings API fake', () => {
       assetStorage: { unit: 'bytes', used: 0, limit: null, status: 'within' },
       ...UNREPORTED_BRAIN_ONLY,
     };
-    expect([plain.usage, byId.usage, byAlias.usage]).toEqual([undefined, counted, counted]);
+    expect(plain).not.toHaveProperty('usage');
+    expect([byId, byAlias]).toEqual([
+      expect.objectContaining({ usage: counted }),
+      expect.objectContaining({ usage: counted }),
+    ]);
   });
 });

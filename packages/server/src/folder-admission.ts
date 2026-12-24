@@ -192,8 +192,16 @@ const SETTINGS_FOLDER_NAMES = [
   '.kube',
   '.docker',
   '.config',
+  '.cargo',
+  '.m2',
+  '.gradle',
+  '.terraform.d',
+  '.mozilla',
+  '.password-store',
   ...PRODUCT_HOME_DIR_NAMES,
 ];
+
+const SETTINGS_FOLDERS_WITH_USER_CONTENT = ['.claude', '.codex'];
 
 const MACOS_LIBRARY = 'Library';
 
@@ -207,6 +215,7 @@ function isInsideSettingsFolder(dir: string, home: string, platform: NodeJS.Plat
   const settings = new Set(
     [...SETTINGS_FOLDER_NAMES, ...(platform === 'darwin' ? [MACOS_LIBRARY] : [])].map(fold),
   );
+  const withUserContent = new Set(SETTINGS_FOLDERS_WITH_USER_CONTENT.map(fold));
   const forFiles = new Set(LIBRARY_FOLDERS_FOR_FILES.map(fold));
   if (dir.split(/[\\/]+/).some((name) => internalHomeId(fold(name)))) return true;
   const productRoots = PRODUCT_HOME_DIR_NAMES.map((name) =>
@@ -225,7 +234,9 @@ function isInsideSettingsFolder(dir: string, home: string, platform: NodeJS.Plat
     if (below === '' || below.startsWith('..') || isAbsolute(below)) return false;
     const [first, second] = below.split(/[\\/]+/).map(fold);
     if (platform === 'win32' && first === 'appdata') return true;
-    if (first === undefined || !settings.has(first)) return false;
+    if (first === undefined) return false;
+    if (withUserContent.has(first)) return second === undefined;
+    if (!settings.has(first)) return false;
     return !(first === fold(MACOS_LIBRARY) && second !== undefined && forFiles.has(second));
   });
 }

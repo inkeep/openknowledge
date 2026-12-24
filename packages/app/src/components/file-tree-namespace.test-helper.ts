@@ -227,7 +227,7 @@ function chosen<Value extends string>(
   return values.find((value) => value === asked) ?? fallback;
 }
 
-function filesOrderOfQuery(query: URLSearchParams): FilesOrder {
+export function filesOrderOfQuery(query: URLSearchParams): FilesOrder {
   return {
     group: chosen(FILE_GROUPS, query.get('group'), 'none'),
     sortBy: chosen(TREE_SORT_FIELDS, query.get('sortBy'), 'name'),
@@ -236,7 +236,9 @@ function filesOrderOfQuery(query: URLSearchParams): FilesOrder {
   };
 }
 
-function orderItemOf(item: ListedFile): FileOrderItem {
+export function orderItemOf(
+  item: Pick<ListedFile, 'kind' | 'path' | 'id' | 'updatedAt'>,
+): FileOrderItem {
   return {
     folder: item.kind === 'folder',
     path: item.path,

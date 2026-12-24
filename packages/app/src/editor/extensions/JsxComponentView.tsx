@@ -21,6 +21,7 @@ import { propToMdxJsxAttribute } from '@inkeep/openknowledge-core/registry';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { NodeViewProps } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
+import { AllSelection, NodeSelection } from '@tiptap/pm/state';
 import { NodeViewContent, NodeViewWrapper } from '@tiptap/react';
 import {
   ArrowDown,
@@ -85,7 +86,12 @@ import {
 } from '../registry/resolve-descriptor-placeholder.ts';
 import type { JsxComponentDescriptor } from '../registry/types.ts';
 import { noteRenderFailure } from '../render-failed-sources.ts';
-import { moveCaretAfterNode, placeGapCursorAfterNode } from '../selection/place-caret.ts';
+import {
+  moveCaretAfterNode,
+  moveCaretIntoNode,
+  placeGapCursorAfterNode,
+} from '../selection/place-caret.ts';
+import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
 import {
   consumeAutoOpen,
   createChildNode,
@@ -548,9 +554,9 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
     if (!elementAttrs) return;
     editedHere.current = true;
     editor.view.dispatch(
-      editor.state.tr.setNodeMarkup(
+      setNodeAttrsKeepingSelection(
+        editor.state.tr,
         elementPos,
-        null,
         attrsWithChangedProp(elementAttrs, elementDescriptor, propName, value),
       ),
     );
@@ -881,26 +887,29 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
     setPopoverOpen(true);
   };
 
-  const handleOpenChange = (open: boolean) => {
-    if (!open) settleFocusedProp();
-    if (open) setPanelFocusProp(undefined);
-    setPopoverOpen(open);
-    if (open || !isActiveDocument) return;
+  const moveCaretOffBlock = ({ intoContent }: { intoContent: boolean }) => {
+    if (!isActiveDocument) return;
     requestAnimationFrame(() => {
       try {
-        const target = resolveJsxNodeTarget(editor.state.doc, getPos, node);
-        if (target.kind !== 'current') return;
+        const target = resolveElementTarget();
+        if (typeof target === 'string') return;
         const { pos: p, node: curNode } = target;
-        const nodeEnd = p + curNode.nodeSize;
-        const selFrom = editor.state.selection.from;
-        if (selFrom < p || selFrom >= nodeEnd) return;
-        if (
-          !isSelfClosingLeaf ||
-          (!moveCaretAfterNode(editor.view, p, curNode.nodeSize) &&
-            !placeGapCursorAfterNode(editor.view, p, curNode.nodeSize))
-        ) {
-          editor.chain().setNodeSelection(p).run();
+        const { nodeSize } = curNode;
+        const { selection } = editor.state;
+        const isWholePage = selection instanceof AllSelection;
+        const isInBlock = selection.from >= p && selection.from < p + nodeSize;
+        if (!isWholePage && !isInBlock) return;
+        const moveCaretBelow = () =>
+          placeGapCursorAfterNode(editor.view, p, nodeSize) ||
+          moveCaretAfterNode(editor.view, p, nodeSize);
+        if (isSelfClosingLeaf) {
+          if (moveCaretBelow()) return;
+        } else if (intoContent) {
+          const isThisBlock = selection instanceof NodeSelection && selection.from === p;
+          if (!isWholePage && !isThisBlock) return;
+          if (moveCaretIntoNode(editor.view, p, nodeSize) || moveCaretBelow()) return;
         }
+        editor.chain().setNodeSelection(p).run();
       } catch (err) {
         if (!(err instanceof RangeError)) throw err;
         incrementJsxPopoverCloseRestoreFailed(descriptor.name);
@@ -914,6 +923,19 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
         );
       }
     });
+  };
+
+  const handleOpenChange = (open: boolean) => {
+    if (!open) settleFocusedProp();
+    if (open) setPanelFocusProp(undefined);
+    setPopoverOpen(open);
+    if (!open) moveCaretOffBlock({ intoContent: false });
+  };
+
+  const finishProperties = () => {
+    settleFocusedProp();
+    setPopoverOpen(false);
+    moveCaretOffBlock({ intoContent: true });
   };
 
   const componentHost =
@@ -1352,11 +1374,14 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
           onSave={(value) => {
             const target = resolveElementActionTarget('edit-source');
             if (!target) return;
+            moveCaretOffBlock({ intoContent: true });
             const { pos: livePos, node: curNode } = target;
             const nextAttrs = attrsWithSavedSource(curNode.attrs, editableSource.propName, value);
             if (!nextAttrs) return;
             try {
-              editor.view.dispatch(editor.state.tr.setNodeMarkup(livePos, null, nextAttrs));
+              editor.view.dispatch(
+                setNodeAttrsKeepingSelection(editor.state.tr, livePos, nextAttrs),
+              );
               markUserTyping();
             } catch (err) {
               if (!(err instanceof RangeError)) throw err;
@@ -1393,7 +1418,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
             <PropPanel
               descriptor={descriptor}
               values={primitiveProps}
-              onDismiss={() => setPopoverOpen(false)}
+              onDismiss={finishProperties}
               focusProp={panelFocusProp}
               onChange={changeProp}
               pickUploadTarget={pickUploadTarget}
@@ -1404,10 +1429,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
               type="button"
               size="sm"
               variant="ghost"
-              onClick={() => {
-                settleFocusedProp();
-                setPopoverOpen(false);
-              }}
+              onClick={finishProperties}
               className="h-7 px-3 text-xs"
             >
               <Trans>Done</Trans>

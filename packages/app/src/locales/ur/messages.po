@@ -7464,6 +7464,9 @@ msgstr "پہلے فولڈر"
 msgid "Folders first, nested files"
 msgstr "پہلے فولڈر، اندرونی فائلیں"
 
+msgid "Folders in this location can't sync with a cloud brain"
+msgstr "اس مقام کے فولڈرز کی کلاؤڈ دماغ کے ساتھ مطابقت پذیری نہیں ہو سکتی"
+
 msgid "Follow {userName}"
 msgstr "{userName} کی پیروی کریں"
 
@@ -8028,6 +8031,9 @@ msgstr "اگر سب کچھ جلد واپس نہ آئے تو {supportEmail} سے 
 
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "اگر macOS 26 یا نئے ورژن پر آئیکن چھپا ہو تو سسٹم کی ترتیبات > مینو بار دیکھیں"
+
+msgid "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgstr "اگر اس میں اسناد ہیں تو اسے یہیں رہنے دیں اور کلاؤڈ میں موجود اس کی کوئی بھی کاپی حذف کریں۔ اگر اس میں کوئی اسناد نہیں اور کسی ٹول کو اس کے بالکل یہی نام کی ضرورت نہیں، تو مطابقت پذیری کے لیے اس کا نام بدلیں۔"
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "اگر یہ اس ڈیوائس پر کسی فولڈر کا دماغ تھا تو اس فولڈر کو دوبارہ کھولیں اور دکھائے گئے مراحل پر عمل کریں۔"
@@ -10679,9 +10685,6 @@ msgstr "جب تک آپ یہ طے نہ کریں کہ ان تبدیلیوں کا �
 msgid "Nothing syncs until these changes are reviewed."
 msgstr "ان تبدیلیوں کا جائزہ لیے جانے تک کچھ بھی مطابقت پذیر نہیں ہوتا۔"
 
-msgid "Nothing to do if it holds credentials. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "اگر اس میں اسناد ہیں تو کچھ کرنے کی ضرورت نہیں۔ اگر اس میں کوئی اسناد نہیں اور کسی ٹول کو اس کے بالکل یہی نام کی ضرورت نہیں، تو مطابقت پذیری کے لیے اس کا نام بدلیں۔"
-
 msgid "Nothing uploads until you confirm. The folder stays where it is and keeps syncing with the brain, so edits in either place change these files."
 msgstr "جب تک آپ تصدیق نہ کریں، کچھ بھی اپ لوڈ نہیں ہوتا۔ فولڈر اپنی جگہ پر رہتا ہے اور دماغ کے ساتھ سنک ہوتا رہتا ہے، اس لیے کسی بھی جگہ کی گئی ترامیم انہی فائلوں کو بدلتی ہیں۔"
 
@@ -12184,6 +12187,9 @@ msgstr "شائع ہو رہا ہے۔"
 
 msgid "purpose"
 msgstr "مقصد"
+
+msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
+msgstr "اپنی دستاویزات کسی دوسری جگہ کے فولڈر میں رکھیں، اس فولڈر کو OpenKnowledge میں کھولیں، پھر اس دماغ کو کلاؤڈ میں منتقل کریں۔"
 
 #. js-lingui-explicit-id
 msgid "guidance.skill.user"

@@ -4,10 +4,18 @@ import type {
 } from '@inkeep/openknowledge-core/comments-api';
 import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import { isHiddenPath } from '@inkeep/openknowledge-core/util/doc-name';
+import { matchQuery } from '@tanstack/react-query';
 import { brainDirectoryScope as currentMentionScope } from '@/lib/brain-directory-scope';
 import { isBrainGuest } from '@/lib/brain-guest';
 import { getBrainScopeSignal, getShownBrain, registerBrainScopeReset } from '@/lib/brain-scope';
-import { isResourceFresh, loadResource, readResource, removeResource } from '@/lib/data/resource';
+import { queryClient } from '@/lib/data/query-client';
+import {
+  isResourceFresh,
+  loadResource,
+  readResource,
+  removeResource,
+  resourceFamilyKey,
+} from '@/lib/data/resource';
 import {
   candidatesWithWorkspaceAccess,
   currentMentionPeople,
@@ -222,6 +230,32 @@ function settledAnswer(
   return entry === undefined || entry.answer === 'pending' || entry.answer === 'unavailable'
     ? undefined
     : entry.answer;
+}
+
+export function subscribeMentionPerson(
+  mentionedId: () => string,
+  onAnswer: (person: CommentMentionPerson | undefined) => void,
+): () => void {
+  const stopList = queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual) return;
+    const mentionPeople = currentMentionPeople();
+    const queryKey = [...resourceFamilyKey(mentionPeople), mentionPeople.version];
+    if (matchQuery({ queryKey, exact: true }, event.query))
+      onAnswer(getCachedMentionPerson(mentionedId()));
+  });
+  let member = workspaceMembers.get(mentionedId());
+  const stopMember = subscribeWorkspaceMemberAnswers(() => {
+    const userId = mentionedId();
+    const next = workspaceMembers.get(userId);
+    if (next === member) return;
+    member = next;
+    const person = settledAnswer(member);
+    if (person && !isBrainGuest() && !getCachedMentionPerson(userId)) onAnswer(person);
+  });
+  return () => {
+    stopList();
+    stopMember();
+  };
 }
 
 export function lookupWorkspaceMember(

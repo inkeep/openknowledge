@@ -209,6 +209,63 @@ describe('joining list items', () => {
   );
 });
 
+describe('nesting list items with Tab', () => {
+  test.each<{ name: string; page: string; item: string; becomes: string }>([
+    {
+      name: 'a numbered item stays numbered',
+      page: '1. one\n2. two\n3. three',
+      item: 'two',
+      becomes: '1. one\n   1. two\n3. three\n',
+    },
+    {
+      name: 'an item keeps the marker its list is written with',
+      page: '* one\n* two',
+      item: 'two',
+      becomes: '* one\n  * two\n',
+    },
+    {
+      name: 'an item joins the list already nested there, whatever its kind',
+      page: '1. one\n   - in\n2. two',
+      item: 'two',
+      becomes: '1. one\n   - in\n   - two\n',
+    },
+    {
+      name: 'an item is numbered on from the ones already nested there',
+      page: '1. one\n   1. in\n5. two',
+      item: 'two',
+      becomes: '1. one\n   1. in\n   2. two\n',
+    },
+    {
+      name: 'the items already nested there keep their numbers',
+      page: '1. one\n   1. in\n   1. too\n2. two',
+      item: 'two',
+      becomes: '1. one\n   1. in\n   1. too\n   1. two\n',
+    },
+    {
+      name: 'an item keeps the bracket its list is numbered with',
+      page: '1) one\n2) two',
+      item: 'two',
+      becomes: '1) one\n   1) two\n',
+    },
+  ])('$name', async ({ page, item, becomes }) => {
+    const editor = openPage(page);
+    selectBetween(editor, { after: item });
+
+    await userEvent.keyboard('{Tab}');
+
+    expect(saved(editor)).toBe(becomes);
+  });
+
+  test('a selection that crosses levels nests every item it touches', async () => {
+    const editor = openPage('1. one\n2. two\n   - in\n3. three');
+    selectBetween(editor, { before: 'in' }, { after: 'three' });
+
+    await userEvent.keyboard('{Tab}');
+
+    expect(saved(editor)).toBe('1. one\n   1. two\n      - in\n   2. three\n');
+  });
+});
+
 test.each([
   ['an empty page', 'x'],
   ['a line below a nested list', '- top\n  - child\n\nx'],

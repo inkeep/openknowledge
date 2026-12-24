@@ -274,11 +274,4 @@ describe(`${RULE} oxlint rule`, () => {
       for (const name of names) expect(exported.has(name), `${module} exports ${name}`).toBe(true);
     }
   });
-
-  test('the README documents the rule at the anchor its message links to', () => {
-    const prose = readFileSync(join(ROOT, README), 'utf8');
-    expect(prose).toContain(`### \`${RULE}\``);
-    expect(prose).toContain(`rules/${RULE}.mjs`);
-    expect(prose).toContain(`tests/${RULE}.uncached.test.mjs`);
-  });
 });

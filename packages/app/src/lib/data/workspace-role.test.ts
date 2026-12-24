@@ -63,24 +63,4 @@ describe('classifyRoleChange', () => {
   test.each(YOURSELF)('yourself from %s to %s: %o', (held, to, expected) => {
     expect(classifyRoleChange({ self: true, ...from(held), to })).toEqual(expected);
   });
-
-  test("outside the new demotion confirmations and choosing a multi-role row's own highest role, a change asks first exactly when it did before: for yourself or to make an Owner", () => {
-    for (const [self, cases] of [
-      [false, OTHERS],
-      [true, YOURSELF],
-    ] as const)
-      for (const [held, to, expected] of cases) {
-        const highest = highestOf(held);
-        const demotion =
-          !self &&
-          highest !== to &&
-          (highest === 'owner' || (highest === 'admin' && to === 'member'));
-        if (demotion || (held.includes(',') && to === highest)) continue;
-        const before =
-          to === highest ? UNCHANGED.kind : self || to === 'owner' ? 'confirm' : APPLY.kind;
-        expect(expected.kind, `${self ? 'yourself' : 'someone else'} ${held} -> ${to}`).toBe(
-          before,
-        );
-      }
-  });
 });

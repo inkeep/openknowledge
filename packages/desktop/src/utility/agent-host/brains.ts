@@ -8,6 +8,7 @@ import {
   DESKTOP_PRODUCTS,
   HOSTED_CLOUD_MCP_SERVER_NAME,
   RESERVED_PROJECT_SKILL_NAME,
+  singleLineDescription,
   type TerminalCli,
 } from '@inkeep/openknowledge-core';
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
@@ -154,7 +155,7 @@ export function brainSkillReminder(
     .filter(listed)
     .map(
       ({ name, description, automationRemoved }) =>
-        `- ${name}: ${description} (${root}/${name}/SKILL.md${automationRemoved ? '; its `hooks` and `allowed-tools` are off in this session, so its commands follow the permission mode of this session' : ''})`,
+        `- ${name}: ${singleLineDescription(description)} (${root}/${name}/SKILL.md${automationRemoved ? '; its `hooks` and `allowed-tools` are off in this session, so its commands follow the permission mode of this session' : ''})`,
     );
   if (skills.length === 0 && skipped.length === 0) return null;
   const installed =

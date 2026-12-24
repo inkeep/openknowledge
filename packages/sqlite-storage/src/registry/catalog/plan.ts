@@ -64,7 +64,7 @@ import {
   sqlSetDocExecutable,
 } from './statements.ts';
 import { traceSymlinkMutation } from './symlink-telemetry.ts';
-import { sqlJoinFolderTombstone } from './trash.ts';
+import { sqlJoinFolderTombstone, sqlRenameTrashedFolder } from './trash.ts';
 
 const TWIN = Symbol('normalization twin');
 
@@ -865,10 +865,14 @@ export function planExecCatalog(
     settlers.push(() => replica.moveAsset(assetId, destination));
   }
 
+  const trashedFolderNames = new Map(
+    request.trashedFolderNames?.map(({ path, name }) => [path, name]),
+  );
   for (const folder of request.deletedFolders) {
     const source = replica.resolveFolder(folder);
     if (!source) return { ok: false, reason: 'not-found', subject: folder };
     const { folderId } = source;
+    const trashedName = trashedFolderNames.get(folder) ?? source.name;
     const uploading = replica
       .uploadsUnder(folderId, (id) => relocated.has(id))
       .find((held) => held.state === 'uploading');
@@ -896,7 +900,7 @@ export function planExecCatalog(
         removedDocs.push(row);
       if (trashLifetimeMs !== null) {
         const under = (path: string) => path.startsWith(`${folder}/`);
-        sqlJoinFolderTombstone(ctx, conn, folderId, {
+        const deletedAt = sqlJoinFolderTombstone(ctx, conn, folderId, {
           docIds: [
             ...deletedDocs
               .filter((doc) => under(doc.path) && !convertedDocs.has(doc.path))
@@ -908,6 +912,8 @@ export function planExecCatalog(
             .map((asset) => asset.assetId),
           folderIds: request.joinedRemovals?.folderIds ?? [],
         });
+        if (parked.has(folderId) || trashedName !== source.name)
+          sqlRenameTrashedFolder(ctx, conn, { folderId, deletedAt, name: trashedName });
       }
     });
     settlers.push(() => replica.removeNode(folderId));

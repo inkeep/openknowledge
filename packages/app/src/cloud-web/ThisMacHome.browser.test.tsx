@@ -316,7 +316,7 @@ describe('the empty Home', () => {
     const home = renderThisMacHome(
       thisMacHomeInputs({
         brains: [],
-        signIn: { waiting: false, browserWaiting: false, start, stopWaiting },
+        signIn: { waiting: false, browserWaiting: false, start, stopWaiting, unavailable: null },
       }),
     );
     await findHomeHeading('Welcome to OpenKnowledge');
@@ -327,7 +327,9 @@ describe('the empty Home', () => {
     signIn.focus();
     await userEvent.keyboard('{Enter}');
     expect(start).toHaveBeenCalledExactlyOnceWith();
-    home.update({ signIn: { waiting: true, browserWaiting: true, start, stopWaiting } });
+    home.update({
+      signIn: { waiting: true, browserWaiting: true, start, stopWaiting, unavailable: null },
+    });
 
     expect(page().getByRole('status').textContent).toBe('Continue in your browser to sign in');
     const cancel = page().getByRole('button', { name: 'Cancel' });
@@ -385,7 +387,13 @@ describe('the notice for an arrival', () => {
       thisMacHomeInputs({
         brains: [localBrain('wiki', 'Wiki')],
         arrival: syncedFolderArrival(),
-        signIn: { waiting: false, browserWaiting: false, start, stopWaiting: vi.fn<() => void>() },
+        signIn: {
+          waiting: false,
+          browserWaiting: false,
+          start,
+          stopWaiting: vi.fn<() => void>(),
+          unavailable: null,
+        },
       }),
     );
     await findHomeHeading('Good afternoon');
@@ -412,6 +420,7 @@ describe('the notice for an arrival', () => {
           browserWaiting: false,
           start: vi.fn<() => void>(),
           stopWaiting: vi.fn<() => void>(),
+          unavailable: null,
         },
       }),
     );
@@ -432,20 +441,24 @@ describe('the notice for an arrival', () => {
       thisMacHomeInputs({
         brains: [localBrain('wiki', 'Wiki')],
         arrival: syncedFolderArrival(),
-        signIn: { waiting: false, browserWaiting: false, start, stopWaiting },
+        signIn: { waiting: false, browserWaiting: false, start, stopWaiting, unavailable: null },
       }),
     );
     await findHomeHeading('Good afternoon');
     expect(saying('status', WAITING)).toHaveLength(0);
 
-    home.update({ signIn: { waiting: true, browserWaiting: true, start, stopWaiting } });
+    home.update({
+      signIn: { waiting: true, browserWaiting: true, start, stopWaiting, unavailable: null },
+    });
 
     expect(saying('status', WAITING)).toHaveLength(1);
     expect(noticeButtons(SYNCED)).toEqual(['Cancel', 'Dismiss']);
     await userEvent.click(noticeButton('Cancel', SYNCED));
     expect(stopWaiting).toHaveBeenCalledExactlyOnceWith();
 
-    home.update({ signIn: { waiting: false, browserWaiting: false, start, stopWaiting } });
+    home.update({
+      signIn: { waiting: false, browserWaiting: false, start, stopWaiting, unavailable: null },
+    });
 
     expect(saying('status', SYNCED)).toHaveLength(1);
     expect(saying('status', WAITING)).toHaveLength(0);
@@ -460,7 +473,7 @@ describe('the notice for an arrival', () => {
       thisMacHomeInputs({
         brains: [],
         arrival: syncedFolderArrival(),
-        signIn: { waiting: false, browserWaiting: false, start, stopWaiting },
+        signIn: { waiting: false, browserWaiting: false, start, stopWaiting, unavailable: null },
       }),
     );
     await findHomeHeading('Welcome to OpenKnowledge');
@@ -472,7 +485,9 @@ describe('the notice for an arrival', () => {
     await userEvent.click(noticeButton('Sign in', SYNCED));
     expect(start).toHaveBeenCalledExactlyOnceWith();
 
-    home.update({ signIn: { waiting: true, browserWaiting: true, start, stopWaiting } });
+    home.update({
+      signIn: { waiting: true, browserWaiting: true, start, stopWaiting, unavailable: null },
+    });
 
     expect(saying('status', WAITING)).toHaveLength(1);
     expect(screen.getAllByRole('button', { name: 'Cancel' })).toEqual([
@@ -481,7 +496,7 @@ describe('the notice for an arrival', () => {
 
     home.update({
       arrival: folderArrival('folder-not-a-brain'),
-      signIn: { waiting: false, browserWaiting: false, start, stopWaiting },
+      signIn: { waiting: false, browserWaiting: false, start, stopWaiting, unavailable: null },
     });
 
     expect(saying('status', 'Have an OpenKnowledge account?')).toHaveLength(1);
@@ -553,6 +568,7 @@ describe('the notice for an arrival', () => {
           browserWaiting: false,
           start: vi.fn<() => void>(),
           stopWaiting: vi.fn<() => void>(),
+          unavailable: null,
         },
       }),
     );
@@ -603,6 +619,7 @@ describe('the notice for an arrival', () => {
           browserWaiting: false,
           start: vi.fn<() => void>(),
           stopWaiting: vi.fn<() => void>(),
+          unavailable: null,
         },
       }),
     );
@@ -650,6 +667,7 @@ describe('dismissing the notice', () => {
           browserWaiting: false,
           start: vi.fn<() => void>(),
           stopWaiting: vi.fn<() => void>(),
+          unavailable: null,
         },
       });
       const home = renderThisMacHome(inputs);
@@ -774,7 +792,13 @@ describe('focus when the page changes under it', () => {
   });
 
   test('moves to the heading when the sign-in line goes while it holds focus', async () => {
-    const signIn = { waiting: true, browserWaiting: true, start: vi.fn(), stopWaiting: vi.fn() };
+    const signIn = {
+      waiting: true,
+      browserWaiting: true,
+      start: vi.fn(),
+      stopWaiting: vi.fn(),
+      unavailable: null,
+    };
     const home = renderThisMacHome(thisMacHomeInputs({ brains: [], signIn }));
     await findHomeHeading('Welcome to OpenKnowledge');
     page().getByRole('button', { name: 'Cancel' }).focus();
@@ -829,6 +853,7 @@ describe('keyboard focus under forced colors', () => {
           browserWaiting: false,
           start: vi.fn<() => void>(),
           stopWaiting: vi.fn<() => void>(),
+          unavailable: null,
         },
       }),
     );

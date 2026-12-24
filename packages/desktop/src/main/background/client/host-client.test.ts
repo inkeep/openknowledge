@@ -199,6 +199,20 @@ async function endBackgroundProcess(
   await server.close();
 }
 
+function servedProcessExit(): () => void {
+  let exited = false;
+  const kill = process.kill.bind(process);
+  const probes = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+    if (exited && pid === process.pid && signal === 0)
+      throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+    return kill(pid, signal);
+  });
+  onTestFinished(() => probes.mockRestore());
+  return () => {
+    exited = true;
+  };
+}
+
 function openingClient(
   launch: BackgroundHostClientDeps['launch'],
   answers: Partial<Parameters<typeof createBackgroundHostClient>[0]['answers']> = {},
@@ -657,35 +671,39 @@ describe('a start asked for while the background process drains', () => {
     expect(actions).toEqual([]);
   });
 
-  test('once an older app has stepped back for a newer process, resuming after update preparation ended a command-line process starts nothing', async () => {
-    const actions: string[] = [];
-    const newer = await serveBackgroundProcess(
-      { [HOLD_REQUEST]: () => actions.push('hold'), drain: () => actions.push('drain') },
-      '1.1.0',
-    );
-    const { host } = openingClient(
-      (trigger) => actions.push(trigger),
-      {},
-      { version: '1.0.0', replaceOtherVersion: true },
-    );
-    expect(await host.attach()).toBe('newer-host');
-    await endBackgroundProcess(newer);
-    const commandLine = await serveBackgroundProcess(
-      {
-        drain: () => {
-          actions.push('command-line drain');
-          setImmediate(() => void endBackgroundProcess(commandLine));
+  test.for(['linux', 'win32'] as const)(
+    'on %s, once an older app has stepped back for a newer process, resuming after update preparation ended a command-line process starts nothing',
+    async (platform) => {
+      const actions: string[] = [];
+      const newer = await serveBackgroundProcess(
+        { [HOLD_REQUEST]: () => actions.push('hold'), drain: () => actions.push('drain') },
+        '1.1.0',
+      );
+      const { host } = openingClient(
+        (trigger) => actions.push(trigger),
+        {},
+        { version: '1.0.0', replaceOtherVersion: true, platform },
+      );
+      expect(await host.attach()).toBe('newer-host');
+      await endBackgroundProcess(newer);
+      const reportExit = servedProcessExit();
+      const commandLine = await serveBackgroundProcess(
+        {
+          drain: () => {
+            actions.push('command-line drain');
+            setImmediate(() => void endBackgroundProcess(commandLine).then(reportExit));
+          },
         },
-      },
-      '1.1.0',
-      'cli',
-    );
+        '1.1.0',
+        'cli',
+      );
 
-    await expect(host.drainForUpdate()).resolves.toBeUndefined();
-    host.resumeAfterUpdate();
-    expect(await host.attach()).toBe('newer-host');
-    expect(actions).toEqual(['command-line drain']);
-  });
+      await expect(host.drainForUpdate()).resolves.toBeUndefined();
+      host.resumeAfterUpdate();
+      expect(await host.attach()).toBe('newer-host');
+      expect(actions).toEqual(['command-line drain']);
+    },
+  );
 
   test('an open of a local brain that meets a background process another client is draining starts it once that process has gone, and opens', async ({
     task,

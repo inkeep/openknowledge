@@ -144,6 +144,7 @@ export interface AssetPlanInput {
   readonly linkedFolds: ReadonlySet<PathFold>;
   readonly principal: string | null;
   readonly hostNames: HostNameRules;
+  readonly folder: string;
 }
 
 export const PHASE_ORDER = [
@@ -810,7 +811,8 @@ function planRows(
       continue;
     }
     if (parked.has(settlement.assetId)) continue;
-    if (cloud.kind !== 'deleted' && isRefusedInbound(cloud.record, input.hostNames)) continue;
+    if (cloud.kind !== 'deleted' && isRefusedInbound(cloud.record, input.hostNames, input.folder))
+      continue;
     const paired = pairs.get(settlement.assetId);
     if (paired !== undefined) {
       if (cloud.kind === 'deleted') {
@@ -1195,7 +1197,7 @@ function manifestMaterializations(
       if (!excludedSettlements.has(record.assetId)) continue;
       if (occupancyAt(tick, pathFold(record.path), record, 'materialize').kind !== 'free') continue;
     }
-    if (isRefusedInbound(record, input.hostNames)) continue;
+    if (isRefusedInbound(record, input.hostNames, input.folder)) continue;
     if (input.docClaimed.has(pathFold(record.path))) {
       ledger.notice('asset-path-held-by-document', record.assetId, record.path, null);
       continue;

@@ -336,6 +336,29 @@ export function describeToolPurpose(call: ToolCallFacts): string | null {
   return kindPurpose(call.toolKind);
 }
 
+const SHELL_PREFIX = /^(?:\/(?:[\w@%+=:,./-]*\/)?)?(?:ba|z)?sh[ \t]+-l?c[ \t]+/;
+const SHELL_WORD = /^(?:'[^']*'|"(?:[^"\\$`]|\\.)*"|[\w@%+=:,./\]-])+$/;
+
+function unquoteShellWord(word: string): string {
+  return word.replace(
+    /'([^']*)'|"((?:[^"\\]|\\.)*)"/g,
+    (_quoted, single?: string, double = '') => single ?? double.replace(/\\(["\\$`])/g, '$1'),
+  );
+}
+
+function shellRepeatsTitle({ toolKind, identity, title, rawInput }: ToolCallFacts): boolean {
+  if (toolKind !== 'execute' || identity !== null || title.trim() === '') return false;
+  const input = asRecord(rawInput);
+  if (input.arguments !== undefined) return false;
+  const command = stringField(input, 'command');
+  if (command === null) return false;
+  const prefix = SHELL_PREFIX.exec(command);
+  if (prefix === null) return false;
+
+  const word = command.slice(prefix[0].length);
+  return SHELL_WORD.test(word) && (word === title || unquoteShellWord(word) === title);
+}
+
 export function describeToolCall(
   call: ToolCallFacts & Pick<RenderedToolCall, 'status'>,
 ): ToolCallDisplay {
@@ -349,7 +372,7 @@ export function describeToolCall(
   const text = isCompletedGenericEdit
     ? t`Edited files`
     : (mcpServerAndTool(call.identity) ?? call.title);
-  const value = argumentValue(call.rawInput);
+  const value = shellRepeatsTitle(call) ? undefined : argumentValue(call.rawInput);
   const redundant = value !== undefined && text.includes(value);
   return {
     text,

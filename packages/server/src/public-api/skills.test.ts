@@ -1207,7 +1207,7 @@ describe('skill contract over /v1', () => {
     const selected = await answered(api.skills, route);
     expect(selected).toMatchObject({
       path: '.claude/skills/writer/SKILL.md',
-      forks: [],
+      forks: [{ path: '.agents/skills/writer/SKILL.md', folderId: '.agents/skills/writer' }],
       filePaths: ['assets/logo.png'],
       origin: null,
     });

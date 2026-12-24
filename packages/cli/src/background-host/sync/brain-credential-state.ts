@@ -1,3 +1,4 @@
+import { newBrainPollMs } from '@inkeep/openknowledge-core/cloud-constants';
 import type { CloudCredential } from '@inkeep/openknowledge-daemon/bindings';
 
 export type HeldCredential =
@@ -12,6 +13,7 @@ export type CredentialRefresh =
   | { readonly kind: 'ok' }
   | { readonly kind: 'retrying' }
   | { readonly kind: 'backoff'; readonly inMs: number }
+  | { readonly kind: 'setting-up'; readonly principal: string; readonly since: number }
   | { readonly kind: 'deleted' };
 
 export interface BrainCredentialState {
@@ -29,8 +31,10 @@ export type BrainCredentialEvent =
     }
   | {
       readonly kind: 'refresh-failed';
-      readonly reason: 'sign-in-required' | 'brain-read' | 'other';
+      readonly reason: 'sign-in-required' | 'brain-refused' | 'brain-read' | 'other';
+      readonly retryAfterMs?: number;
     }
+  | { readonly kind: 'setting-up'; readonly principal: string }
   | { readonly kind: 'reset' }
   | { readonly kind: 'deleted' };
 
@@ -43,6 +47,8 @@ export type BrainCredentialTimer =
 export const CREDENTIAL_RENEW_LEAD_MS = 60_000;
 const RETRY_MS = 30_000;
 const MAX_RETRY_MS = 10 * 60_000;
+const SETUP_WATCHED_MS = 60_000;
+const SETUP_RETRY_MS = 2_000;
 
 const NONE: HeldCredential = Object.freeze({ kind: 'none' });
 const OK: CredentialRefresh = Object.freeze({ kind: 'ok' });
@@ -70,7 +76,10 @@ export function stepBrainCredential(
       const changed = state.held.kind === 'held';
       return {
         next: { revision: state.revision + (changed ? 1 : 0), held: NONE, refresh: OK },
-        timer: state.refresh.kind === 'backoff' ? { kind: 'cancel' } : { kind: 'keep' },
+        timer:
+          state.refresh.kind === 'backoff' || state.refresh.kind === 'setting-up'
+            ? { kind: 'cancel' }
+            : { kind: 'keep' },
         announce: true,
       };
     }
@@ -90,18 +99,51 @@ export function stepBrainCredential(
       };
     }
     case 'refresh-failed': {
+      const waitedForSetup = state.refresh.kind === 'setting-up';
       if (event.reason === 'sign-in-required')
-        return { next: { ...state, refresh: OK }, timer: { kind: 'cancel' }, announce: false };
+        return {
+          next: { ...state, refresh: OK },
+          timer: { kind: 'cancel' },
+          announce: waitedForSetup,
+        };
+      if (state.refresh.kind === 'setting-up' && event.reason !== 'brain-refused') {
+        const inMs = now - state.refresh.since < SETUP_WATCHED_MS ? SETUP_RETRY_MS : RETRY_MS;
+        return {
+          next: state,
+          timer: { kind: 'retry', inMs: Math.max(inMs, event.retryAfterMs ?? 0) },
+          announce: false,
+        };
+      }
       const inMs =
-        event.reason === 'brain-read' && state.refresh.kind === 'backoff'
+        event.reason !== 'other' && state.refresh.kind === 'backoff'
           ? Math.min(state.refresh.inMs * 2, MAX_RETRY_MS)
           : RETRY_MS;
       const refresh: CredentialRefresh =
-        event.reason === 'brain-read' ? { kind: 'backoff', inMs } : { kind: 'retrying' };
+        event.reason === 'other' ? { kind: 'retrying' } : { kind: 'backoff', inMs };
       return {
         next: { ...state, refresh },
         timer: { kind: 'retry', inMs },
-        announce: false,
+        announce: waitedForSetup,
+      };
+    }
+    case 'setting-up': {
+      const { principal } = event;
+      const since =
+        state.refresh.kind === 'setting-up' && state.refresh.principal === principal
+          ? state.refresh.since
+          : now;
+      const waited = now - since;
+      return {
+        next: {
+          revision: state.revision + (state.held.kind === 'held' ? 1 : 0),
+          held: NONE,
+          refresh: { kind: 'setting-up', principal, since },
+        },
+        timer: {
+          kind: 'retry',
+          inMs: waited < SETUP_WATCHED_MS ? newBrainPollMs(waited) : RETRY_MS,
+        },
+        announce: state.held.kind === 'held',
       };
     }
     case 'reset':

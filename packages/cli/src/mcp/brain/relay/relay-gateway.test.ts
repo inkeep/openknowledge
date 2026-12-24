@@ -4,8 +4,11 @@ import { createServer, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { readChatGatewayToken } from '@inkeep/openknowledge-core/cloud-token-client';
 import {
+  answerGatewayOwnerProof,
+  CONTROL_PROTOCOL_VERSION,
   ensureGatewayToken,
   GATEWAY_DISCOVERY_VERSION,
+  GATEWAY_OWNER_PROOF_PATH,
   serveControlSocket,
 } from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
@@ -40,6 +43,17 @@ async function startStandInApp(answer: (message: Received, response: ServerRespo
   const heartbeats: unknown[] = [];
   const bearers = new Map<string | undefined, string | undefined>();
   const server = createServer(async (request, response) => {
+    if (request.url?.startsWith(`${GATEWAY_OWNER_PROOF_PATH}?`)) {
+      const proof = answerGatewayOwnerProof(request.url, {
+        ...identity,
+        token,
+        protocol: CONTROL_PROTOCOL_VERSION,
+      });
+      response
+        .writeHead(proof === null ? 400 : 200, { 'content-type': 'application/json' })
+        .end(proof);
+      return;
+    }
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks).toString() || 'null');

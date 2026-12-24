@@ -199,7 +199,7 @@ For binary files, use [`read_asset`](#read-an-asset). The shell skips binary con
 | `base-unreadable` | `false` | Read again and use the new `version` in `base`. |
 | `output-too-large` | `false` | Limit output to 512 KiB and pipes or redirects to 8 MiB. |
 | `exec-budget-exceeded` | `false` | Split the work. Narrow searches, simplify patterns or move fewer files. |
-| `asset-rename-too-many-references` | `false` | Check for more than 500 links to the asset. |
+| `asset-rename-too-many-references` | `false` | Check for more than 500 documents that link to the asset. |
 | `document-in-conflict` | `false` | Current shell commands don't return this code. See [held saves](#refusals-and-held-saves) for document edits. |
 | `links-not-ready` | `true` | Wait for indexing before moving the files. |
 | `asset-uploading` | `true` | Wait for the upload. Restart it if it stopped. |
@@ -254,7 +254,7 @@ Use `versions` to find an earlier copy of a page or text document.
 1. Call `lookup_document` with its full `path`. Use the returned `id` as `documentId`.
 2. Call `list_document` for recent edits, newest first. Copy the `version` you need.
 3. Use `get_document` to inspect its text. Check the current version before restoring.
-4. In a cloud brain, `restore_document` makes the chosen version current as a new edit. For an imported folder, use `exec` to write the text you retrieved.
+4. `restore_document` makes the chosen version current as a new edit.
 
 To keep a restore point before editing, save the `version` from an earlier `exec` read. A version ending in `.0` has no history to restore. It still works as a `base`.
 
@@ -277,7 +277,7 @@ Restoring requires edit access and updates synced folders. The `etag` checks onl
 Cloud keeps deleted items for seven days. A local folder brain keeps them for 30 days. Local deletions outside OpenKnowledge enter the trash for pages and folders, but not individual attachments.
 
 - Call `trash` with `list` to see entries and expiry times. Pass an entry's `id` as `entryId` to `get` or `restore`.
-- Restore a whole folder to recover items deleted with it. Check `restoredPath` for the actual name and location if a parent is gone or the name is taken.
+- Restore a whole folder to recover items deleted with it. Check `restoredPath` for the actual name and location if a parent is gone or the name is taken. A skill folder never takes a new name: first move or delete the skill or link now at its path.
 - `delete` permanently removes one entry. `empty` permanently removes all entries, including other people's deletions. Check `failed` for entries that remain.
 
 **Permanent deletion also removes history and comments.** Empty the trash only at the user's request. Cloud Viewers can list and read entries. Restoring requires edit access. In Cloud, deleting and emptying require the brain's `purgeTrash` capability.
@@ -332,7 +332,7 @@ An `exec` write can return link checks in `advisories`. A broken link doesn't pr
 {
   "advisories": [
     {
-      "path": "notes/plan.md",
+      "path": "/brain/notes/plan.md",
       "brokenLinks": [
         { "href": "./guides/setup", "resolvedTo": "notes/guides/setup", "reason": "no_such_document" }
       ]
@@ -358,7 +358,7 @@ Entries in `log.md` or `log.mdx` can refer to old or future pages. Preserve the 
 
 ```json
 {
-  "path": "log.md",
+  "path": "/brain/log.md",
   "brokenLinks": [],
   "brokenLinkSuppression": { "reason": "reserved-log-policy", "count": 2 }
 }
@@ -372,11 +372,11 @@ Use `skills` to manage [skills in a brain](../features/skills/cloud-brains.mdx).
 
 - `replace` writes the entire `SKILL.md`. Pass `name`, `frontmatter` with a description, and `body`. Set `createOnly: true` to protect existing skills.
 - `update` changes only the supplied `body`, `frontmatter` or `listChanges`. Use only one field per property.
-- `revert` restores an imported skill to its last import or update and deletes files added to its folder since then.
+- `revert` restores an imported skill to its last import or update and moves files added to its folder since then to the trash.
 
 For source operations, use Skills Studio or the [CLI](./cli.mdx). Hosted MCP can't reach GitHub or skills.sh. On supported local connections, `import` adds a skill, `get_upstream` checks for changes and `reimport` fetches the latest files.
 
-Reimporting can overwrite local edits and delete files removed upstream. It keeps files you added yourself: if one is in the way of a file from the source, reimport stops and names it so you can move it. Neither reimporting nor reverting changes links from other agents' skill folders.
+Reimporting can overwrite local edits and moves files removed upstream to the trash. It keeps files you added yourself: if one is in the way of a file from the source, reimport stops and names it so you can move it. Neither reimporting nor reverting changes links from other agents' skill folders.
 
 ## Brain settings
 

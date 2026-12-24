@@ -174,11 +174,4 @@ describe(`${RULE} oxlint rule`, () => {
     });
     expect(exports).toContain(STARTUP_READER.name);
   });
-
-  test('the README documents the rule at its diagnostic link', () => {
-    const prose = readFileSync(join(ROOT, README), 'utf8');
-    expect(prose).toContain(`### \`${RULE}\``);
-    expect(prose).toContain(`rules/${RULE}.mjs`);
-    expect(prose).toContain(`tests/${RULE}.uncached.test.mjs`);
-  });
 });

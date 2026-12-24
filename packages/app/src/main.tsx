@@ -75,6 +75,7 @@ import { installRelaunchStateBridge } from '@/lib/relaunch-store';
 import { requestStoragePersistence } from '@/lib/request-storage-persistence';
 import { routeQueryFocusToReturns } from '@/lib/return-refresh';
 import { installThemeColorMeta } from '@/lib/theme-color-meta';
+import { installTranslatedPageTextGuard } from '@/lib/translated-page-text';
 import { installUpdateNoticesBridge } from '@/lib/update-notices-store';
 import { installWindowControlsReserve } from '@/lib/window-controls-reserve';
 import { browserDeviceSettings } from '@/settings/root/browser-device-settings';
@@ -177,6 +178,7 @@ installRelaunchStateBridge();
 
 if (typeof window !== 'undefined' && window.okDesktop === undefined) {
   installThemeColorMeta();
+  installTranslatedPageTextGuard();
 }
 
 if (typeof window !== 'undefined') {

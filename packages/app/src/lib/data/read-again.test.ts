@@ -138,19 +138,4 @@ describe('readAgain', () => {
     await signalled;
     expect(server.reads()).toBe(1);
   });
-
-  it('is needed at the installed query library: a plain invalidation during a first load is absorbed', async () => {
-    const client = new QueryClient();
-    const server = serverHoldingRead(1);
-    const shown = show(client, server.read);
-
-    server.change(2);
-    const invalidated = client.invalidateQueries({ queryKey: KEY });
-    server.answerHeldRead();
-    await invalidated;
-
-    expect(shown.answers).toEqual([1]);
-    expect(server.reads()).toBe(1);
-    shown.stop();
-  });
 });

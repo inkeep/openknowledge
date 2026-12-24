@@ -13,12 +13,15 @@ export const SECRET_FILE_HEAD_BYTES = 4;
 export type ReadFileHead = () => Uint8Array | undefined;
 
 const SECRET_BEARING_DIRS: ReadonlySet<string> = new Set(
-  ['.ssh', '.aws', '.gnupg', '.kube', '.docker'].map(foldName),
+  ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.mozilla', '.password-store'].map(foldName),
 );
 
 const SECRET_BASENAMES: ReadonlySet<string> = new Set(
   [
     'credentials',
+    '.credentials.json',
+    'credentials.toml',
+    'credentials.tfrc.json',
     '.netrc',
     '.npmrc',
     '.pgpass',
@@ -28,6 +31,7 @@ const SECRET_BASENAMES: ReadonlySet<string> = new Set(
     '.yarnrc.yml',
     'kubeconfig',
     '.htpasswd',
+    'key4.db',
   ].map(foldName),
 );
 
@@ -48,9 +52,16 @@ const SECRET_SUFFIXES: readonly string[] = [
   '.tfstate',
 ].map(foldName);
 
-const SECRET_PATH_TAILS: readonly (readonly string[])[] = [['.config', 'gh', 'hosts.yml']].map(
-  (tail) => tail.map(foldName),
-);
+const SECRET_PATH_TAILS: readonly (readonly string[])[] = [
+  ['.config', 'gh', 'hosts.yml'],
+  ['.codex', 'auth.json'],
+  ['.m2', 'settings.xml'],
+  ['.m2', 'settings-security.xml'],
+  ['.gradle', 'gradle.properties'],
+  ['.claude.json'],
+  ['.terraformrc'],
+  ['terraform.rc'],
+].map((tail) => tail.map(foldName));
 
 const KEY_SUFFIX = '.key';
 
@@ -90,6 +101,7 @@ function isSecretBearingName(segments: readonly string[], readHead?: ReadFileHea
   const basename = segments.at(-1) ?? '';
   if (basename === '.env') return true;
   if (basename.startsWith('.env.') && !ENV_TEMPLATE_BASENAMES.has(basename)) return true;
+  if (basename.startsWith('.claude.json.')) return true;
   if (SECRET_BASENAMES.has(basename)) return true;
   if (SECRET_BASENAME_PREFIXES.some((prefix) => basename.startsWith(prefix))) return true;
   if (SECRET_SUFFIXES.some((suffix) => basename.endsWith(suffix))) return true;
@@ -123,10 +135,22 @@ const SECRET_SHORT_SUFFIX = new RegExp(
   'u',
 );
 
-const SECRET_PATH_TAIL_SHORT_NAMES = SECRET_PATH_TAILS.map(([head = '', ...rest]) => ({
-  head: shortNamePattern([head]),
-  rest,
-}));
+const SECRET_PATH_TAIL_SPELLINGS = SECRET_PATH_TAILS.map((tail) =>
+  tail.map((name) => ({ name, shortName: shortNamePattern([name]) })),
+);
+
+function endsWithSecretPathTailSpelling(segments: readonly string[]): boolean {
+  return SECRET_PATH_TAIL_SPELLINGS.some((tail) => {
+    const ending = segments.slice(-tail.length);
+    return (
+      ending.length === tail.length &&
+      tail.every(({ name, shortName }, index) => {
+        const segment = ending[index] ?? '';
+        return segment === name || shortName.test(segment);
+      })
+    );
+  });
+}
 
 export function pathHasSecretShortName(relativePath: string): boolean {
   const segments = relativePath.split('/').map(foldNameAsResolved);
@@ -136,11 +160,7 @@ export function pathHasSecretShortName(relativePath: string): boolean {
         SECRET_SHORT_NAME.test(segment) ||
         SECRET_PREFIX_SHORT_NAME.test(segment) ||
         SECRET_SHORT_SUFFIX.test(segment),
-    ) ||
-    SECRET_PATH_TAIL_SHORT_NAMES.some(({ head, rest }) => {
-      const at = segments.length - rest.length - 1;
-      return at >= 0 && head.test(segments[at] ?? '') && pathEndsWith(segments, rest);
-    })
+    ) || endsWithSecretPathTailSpelling(segments)
   );
 }
 
@@ -164,6 +184,10 @@ export function isSecretStoredFile(relativePath: string, zipContainer: boolean):
 
 export function isSecretStoredFileOrAlias(relativePath: string, zipContainer: boolean): boolean {
   return isSecretPathOrAlias(relativePath, zipContainer ? () => ZIP_LOCAL_FILE_HEAD : undefined);
+}
+
+export function isSecretInFolder(folder: string, relativePath: string): boolean {
+  return isSecretStoredFileOrAlias(`${folder.replaceAll('\\', '/')}/${relativePath}`, true);
 }
 
 const EARLIER_VERSION_HOME_NAMES = ['', '-beta', '-dev', '-cloud'].map(

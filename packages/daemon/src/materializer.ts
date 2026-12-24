@@ -1228,7 +1228,7 @@ export class Materializer {
       current !== null &&
       current.fileIdentity === record.stagedIdentity
     ) {
-      await this.#sync(paths.target);
+      await this.#sync(paths.target, record);
       record = { ...record, phase: 'published', publicationSucceeded: true };
       await this.#custody.writePublication(key, record);
     }
@@ -1439,9 +1439,17 @@ export class Materializer {
     });
   }
 
-  async #sync(path: string): Promise<void> {
-    if (this.#fs.sync) await this.#fs.sync(path);
-    else syncFileAndParents(path);
+  async #sync(path: string, record: PublicationRecord): Promise<void> {
+    try {
+      if (this.#fs.sync) await this.#fs.sync(path);
+      else syncFileAndParents(path);
+    } catch (error) {
+      if (await this.#exists(path)) throw error;
+      this.#log.warn(
+        { relPath: record.relPath, error: messageOf(error) },
+        'Did not flush a page to disk because it was gone by then',
+      );
+    }
   }
 
   async #normalizeOwnedLinks(
@@ -1479,7 +1487,7 @@ export class Materializer {
       await crossWith(permit, () =>
         (this.#fs.unlink ?? nodeUnlink)(paths[source], this.#owned(record, source, identity)),
       );
-      if (durability === 'file-and-parents') await this.#sync(paths.target);
+      if (durability === 'file-and-parents') await this.#sync(paths.target, record);
     }
     if (durability === 'download') await this.#syncDownload(paths.target);
   }
@@ -1496,7 +1504,7 @@ export class Materializer {
     if (current === null) return;
     if (!equalPublishedFiles(current, candidateObservation))
       await this.#custody.captureFile(key, record.relPath, current.bytes, 'publication-retirement');
-    await this.#sync(paths.target);
+    await this.#sync(paths.target, record);
   }
 
   async #removeArtifacts(

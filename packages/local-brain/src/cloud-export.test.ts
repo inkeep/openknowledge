@@ -708,6 +708,40 @@ test('a latest-only export keeps one attributed update per document and drops co
   expect(new TextDecoder().decode(note?.baseBytes)).toBe('# Note\n\nSecond edit.\n');
 });
 
+test("a brain kept in a tool's folder moves without the tool's sign-in file, which the review lists as staying on this computer", async () => {
+  const toolFolder = join(base, 'dotfiles/.codex');
+  await mkdir(join(base, 'dotfiles'));
+  await rename(folder, toolFolder);
+  folder = toolFolder;
+  await writeFile(join(folder, 'auth.json'), '{"token":"made-up"}\n');
+  await startRuntime();
+  await stopRuntime();
+  const options = {
+    contentDir: folder,
+    projectDir: folder,
+    stateRoot,
+    ownerLocalIds: [OWNER],
+    maxFileBytes: MOVE_LIMIT_BYTES,
+  };
+
+  const inventory = await inventoryLocalBrainForCloud(options);
+  expect(inventory.staysLocal.find((item) => item.kind === 'secret-file')?.examples).toEqual([
+    '.env',
+    'auth.json',
+  ]);
+
+  const exported = await exportLocalBrainForCloud({
+    ...options,
+    include: { history: true, comments: false, attachments: true, settings: false },
+  });
+  const moved = [
+    ...exported.seeds.map((seed) => seed.relPath),
+    ...exported.attachments.map((attachment) => attachment.relPath),
+  ];
+  expect(moved).toContain('data.json');
+  expect(moved).not.toContain('auth.json');
+});
+
 test('export leaves old comment files untouched and refuses converted folders', async () => {
   await startRuntime();
   await stopRuntime();

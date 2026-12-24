@@ -1,7 +1,7 @@
 import { createRegistry } from '@inkeep/openknowledge-core/registry';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model';
-import { Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { NodeSelection, Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 
@@ -21,6 +21,29 @@ export function moveCaretAfterNode(view: EditorView, pos: number, nodeSize: numb
   if (!forward) return false;
   view.dispatch(view.state.tr.setSelection(forward).scrollIntoView());
   return true;
+}
+
+export function isShownSelection(view: EditorView, selection: Selection): boolean {
+  const dom =
+    selection instanceof NodeSelection
+      ? view.nodeDOM(selection.from)
+      : view.domAtPos(selection.from).node;
+  const element = dom instanceof Element ? dom : dom?.parentElement;
+  return element?.checkVisibility() ?? false;
+}
+
+export function moveCaretIntoNode(view: EditorView, pos: number, nodeSize: number): boolean {
+  const { doc } = view.state;
+  let $from = doc.resolve(pos + 1);
+  for (;;) {
+    const caret = Selection.findFrom($from, 1, true);
+    if (!caret || caret.from >= pos + nodeSize) return false;
+    if (isShownSelection(view, caret)) {
+      view.dispatch(view.state.tr.setSelection(caret).scrollIntoView());
+      return true;
+    }
+    $from = doc.resolve(caret.$from.after());
+  }
 }
 
 export function gapCursorAt($pos: ResolvedPos): GapCursor | null {

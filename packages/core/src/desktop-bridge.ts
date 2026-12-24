@@ -2212,6 +2212,7 @@ export type CloudConvertBlockerReason =
   | 'name-collision'
   | 'history-without-file'
   | 'folder-already-synced'
+  | 'folder-location-refused'
   | 'folder-synced-by-other-app'
   | 'schema-mismatch';
 

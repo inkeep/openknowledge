@@ -736,7 +736,7 @@ test('going Back to a refused arrival shows the invitation that is pending now, 
   await userEvent.click(screen.getByRole('button', { name: 'Join Northwind' }));
   await settleAfterAnswer(fake, readsBefore);
   await screen.findByTestId('invitation-refused');
-  await router.navigate({ to: '/acme' });
+  await router.navigate({ href: '/acme' });
   await shownAt('/acme');
   fake.invitationsForYou = [{ ...INVITATION_TO_NORTHWIND, id: 'inv-reissued' }];
 

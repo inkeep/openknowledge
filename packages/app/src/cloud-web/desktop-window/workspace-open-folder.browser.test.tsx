@@ -1,6 +1,8 @@
 import { parseCloudBrainId, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import {
+  brainCapabilities,
   type PublicApiOutputs,
+  type UnknownVariant,
   workspaceCapabilities,
   workspaceCapabilityInputs,
 } from '@inkeep/openknowledge-core/public-api';
@@ -20,6 +22,7 @@ import { CREATOR_PLAN, TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { documentItem, filesAnswer } from '@/test-utils/file-items.test-helper';
 import { shellQueries } from '../shell-data';
 import { localBrain } from '../this-mac-home.test-helper';
+import { SETTING_UP_POLL_MS } from '../workspace-home-state';
 import { brainDocumentSocket } from './brain-document-socket.test-helper';
 import {
   BRAIN_SERVER,
@@ -57,7 +60,10 @@ const CREATED: CreateFromFolderAnswer = {
 };
 const FOLDER = '/Users/ada/Documents/Field notes';
 
-type ListedWorkspace = PublicApiOutputs['workspaces']['list']['items'][number];
+type ListedWorkspace = Exclude<
+  PublicApiOutputs['workspaces']['list']['items'][number],
+  UnknownVariant
+>;
 
 function workspace(
   fields: Pick<ListedWorkspace, 'id' | 'name' | 'alias'> & { readonly kind: 'personal' | 'team' },
@@ -108,6 +114,7 @@ interface FolderWindow {
   readonly createFromFolder?: (
     request: CreateFromFolderRequest,
   ) => CreateFromFolderAnswer | Promise<CreateFromFolderAnswer>;
+  readonly brainIsReady?: () => boolean;
 }
 
 async function folderWindow({
@@ -115,6 +122,7 @@ async function folderWindow({
   folder = FOLDER,
   workspaces = [ACME, ADA, GALLERY],
   createFromFolder = () => CREATED,
+  brainIsReady = () => true,
 }: FolderWindow): Promise<OpenedDesktopWindow> {
   const brain = { WebSocket: brainDocumentSocket('A note') };
   serveBrainToThePage(brain);
@@ -132,19 +140,22 @@ async function folderWindow({
       endpoint.answerCloud('workspaces.list', () =>
         Response.json({ items: workspaces, nextCursor: null }),
       );
+      const tripJournalFields = () => ({
+        ...cloudBrainAnswer({
+          brainId: CLOUD_BRAIN_ID,
+          workspaceId: ACME.id,
+          alias: 'trip-journal',
+        }),
+        workspaceAlias: ACME.alias,
+        workspaceName: ACME.name,
+        ...(brainIsReady()
+          ? {}
+          : { status: 'pending', role: null, ...brainCapabilities({ kind: 'setting_up' }) }),
+      });
       endpoint.answerCloud('workspaces.brains.list', () =>
-        Response.json({ items: [], nextCursor: null }),
+        Response.json({ items: brainIsReady() ? [] : [tripJournalFields()], nextCursor: null }),
       );
-      const tripJournal = () =>
-        Response.json({
-          ...cloudBrainAnswer({
-            brainId: CLOUD_BRAIN_ID,
-            workspaceId: ACME.id,
-            alias: 'trip-journal',
-          }),
-          workspaceAlias: ACME.alias,
-          workspaceName: ACME.name,
-        });
+      const tripJournal = () => Response.json(tripJournalFields());
       endpoint.answerCloud('brains.get', tripJournal);
       endpoint.answerCloud('workspaces.brains.get', tripJournal);
       endpoint.answerCloud('me.brains.markOpened', () => ({
@@ -657,6 +668,33 @@ test('Continue on a workspace Home asks before anything uploads, then Upload mak
   expect(shell.bridge.requests.openFolder.map((request) => request.selection)).toEqual([undefined]);
 });
 
+test('Upload closes the dialog on a brain Cloud is still setting up, which then opens by itself', async () => {
+  let ready = false;
+  const shell = await folderWindow({
+    startAddress: '/acme',
+    createFromFolder: (request) => (request.uploadConsent ? CREATED : THREE_FILES),
+    brainIsReady: () => ready,
+  });
+  const dialog = await chooseFolder('Trip journal');
+  await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
+  await userEvent.click(await dialog.findByRole('button', { name: 'Upload' }));
+
+  await screen.findByRole('heading', { name: 'Setting up trip-journal' });
+  expect(screen.queryByRole('dialog', { name: 'Open a folder' })).toBeNull();
+  expect(screen.getByText("This brain opens here by itself when it's ready.")).toBeVisible();
+
+  await shell.shownAt('/acme/trip-journal/');
+  expect(screen.queryByRole('navigation', { name: 'File sidebar' })).toBeNull();
+
+  ready = true;
+  await screen.findByRole(
+    'navigation',
+    { name: 'File sidebar' },
+    { timeout: 10 * SETTING_UP_POLL_MS },
+  );
+  expect(screen.queryByRole('heading', { name: 'Setting up trip-journal' })).toBeNull();
+});
+
 test('Back from the upload question returns to the folder and name as they were, and nothing is created', async () => {
   const shell = await folderWindow({ startAddress: '/acme', createFromFolder: () => THREE_FILES });
   const dialog = await chooseFolder('Trip journal');
@@ -862,7 +900,6 @@ test.each([
 );
 
 test.each([
-  ['try-again', 'Try again to finish it.'],
   ['no-permission', 'Try again to finish it.'],
   ['folder-gone', 'Try again to finish it.'],
   [

@@ -235,6 +235,7 @@ export interface ExecCallRequest {
   readonly refuseUnreadOverwrites?: boolean;
   readonly refuseUnreadableFrontmatter?: boolean;
   readonly deletes?: 'trash' | 'none';
+  readonly trashedFolderNames?: ExecCatalogRequest['trashedFolderNames'];
   readonly enforceStorageQuota?: true;
   readonly limitWrittenFiles?: true;
 }
@@ -415,6 +416,7 @@ export async function runExecShellAndSave(
         expectedHeads: request.expectedHeads,
         expectedFolders: request.expectedFolders,
         ...(request.deletes === undefined ? {} : { deletes: request.deletes }),
+        trashedFolderNames: request.trashedFolderNames,
       },
       (commit) => save(() => traceOperation('exec.commit', {}, commit), writes),
     ).finally(() => {

@@ -156,6 +156,35 @@ describe('PRD-9309 wiki asset rename semantics', () => {
     );
   });
 
+  test('a file block bare target shared by two sources follows the first', () => {
+    const moves = new Map([
+      ['a/spec.pdf', 'a/first.pdf'],
+      ['b/spec.pdf', 'b/second.pdf'],
+    ]);
+    const result = rewriteAssetReferencesForMoves(
+      '<WikiEmbedFile src="/a/spec.pdf" href="/b/spec.pdf" target="spec.pdf" />\n',
+      { from: 'notes/page', to: 'notes/page' },
+      createAssetMoveRewriteContext(moves, [...moves.keys()]),
+    );
+    expect(result.markdown).toBe(
+      '<WikiEmbedFile src="/a/first.pdf" href="/b/second.pdf" target="first.pdf" />\n',
+    );
+  });
+
+  test.each([
+    ['decomposed target follows a file named in composed form', 'NFC', 'NFD'],
+    ['composed target follows a file named in decomposed form', 'NFD', 'NFC'],
+  ] as const)('a file block %s', (_name, fileForm, targetForm) => {
+    const file = `docs/${'résumé.pdf'.normalize(fileForm)}`;
+    const target = 'résumé.pdf'.normalize(targetForm);
+    const result = rewriteAssetReferencesForMoves(
+      `<WikiEmbedFile src="/${file}" target="${target}" />\n`,
+      { from: 'notes/page', to: 'notes/page' },
+      createAssetMoveRewriteContext(new Map([[file, 'docs/cv.pdf']]), [file]),
+    );
+    expect(result.markdown).toBe('<WikiEmbedFile src="/docs/cv.pdf" target="cv.pdf" />\n');
+  });
+
   test('successive operations observe a changed catalog even when its array is reused', () => {
     const files = ['assets/pic.png'];
     const moves = new Map([['assets/pic.png', 'assets/final.png']]);

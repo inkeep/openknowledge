@@ -199,8 +199,10 @@ test('a sidebar upload whose create the cloud refused keeps its retry state in t
     getBrainScopeSignal(),
   );
 
-  await waitFor(() => expect(sidebarMark(path)).toBe('spinner'));
-  expect(openFileReads()).toBe('retrying');
+  await waitFor(() => {
+    expect(openFileReads()).toBe('retrying');
+    expect(sidebarMark(path)).toBe('spinner');
+  });
   expect(cloud.createsSent()).toBe(1);
   expect(retryWaits).toHaveLength(1);
   for (const kind of ['light', 'dark'] as const) {

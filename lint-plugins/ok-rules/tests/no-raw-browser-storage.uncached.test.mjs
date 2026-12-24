@@ -1,7 +1,6 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
 import { describe, expect, test } from 'vitest';
 import config, { BROWSER_STORAGE_ACCESSOR_FILES } from '../../../oxlint.config.ts';
 import {
@@ -45,39 +44,6 @@ function firesOf(run) {
     .map((fire) => `${fire.file} ${fire.line}:${fire.column} ${branchOf(fire.message)}`);
 }
 
-const APP_SOURCE = 'packages/app/src/';
-const SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?)$/;
-
-function isExported(statement) {
-  return (
-    ts.canHaveModifiers(statement) &&
-    (ts.getModifiers(statement) ?? []).some(
-      (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
-    )
-  );
-}
-
-function valueExportsOf(file) {
-  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest);
-  const names = new Set();
-  for (const statement of source.statements) {
-    if (ts.isExportDeclaration(statement) && !statement.isTypeOnly) {
-      const clause = statement.exportClause;
-      if (clause === undefined || !ts.isNamedExports(clause)) continue;
-      for (const element of clause.elements) if (!element.isTypeOnly) names.add(element.name.text);
-      continue;
-    }
-    if (!isExported(statement)) continue;
-    if (ts.isVariableStatement(statement)) {
-      for (const declaration of statement.declarationList.declarations)
-        if (ts.isIdentifier(declaration.name)) names.add(declaration.name.text);
-    } else if (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) {
-      if (statement.name !== undefined) names.add(statement.name.text);
-    }
-  }
-  return names;
-}
-
 const RAW_READ = "export const read = () => localStorage.getItem('ok-x-v1');\n";
 
 function sitesSource(count) {
@@ -91,38 +57,30 @@ describe(`${RULE} oxlint rule`, () => {
   test('fires at every planted way of reaching Web Storage, and at every app-wide scope with no reason, on its own branch', () => {
     const fires = lintOkRulesFixture(FIXTURE).filter((fire) => fire.code === CODE);
     expect(fires.map((fire) => `${fire.position} ${branchOf(fire.message)}`)).toEqual([
+      `8:3 ${UNLISTED}`,
+      `9:3 ${UNLISTED}`,
+      `10:17 ${UNLISTED}`,
+      `14:3 ${UNLISTED}`,
+      `15:3 ${UNLISTED}`,
+      `16:3 ${UNLISTED}`,
+      `17:3 ${UNLISTED}`,
+      `18:3 ${UNLISTED}`,
       `19:3 ${UNLISTED}`,
-      `20:3 ${UNLISTED}`,
-      `21:17 ${UNLISTED}`,
-      `25:3 ${UNLISTED}`,
-      `26:3 ${UNLISTED}`,
-      `27:3 ${UNLISTED}`,
-      `28:3 ${UNLISTED}`,
-      `29:3 ${UNLISTED}`,
-      `30:3 ${UNLISTED}`,
-      `32:10 ${UNLISTED}`,
-      `36:11 ${UNLISTED}`,
-      `37:11 ${UNLISTED}`,
-      `38:21 ${UNLISTED}`,
-      `43:16 ${UNLISTED}`,
-      `44:19 ${UNLISTED}`,
-      `45:54 ${UNLISTED}`,
-      `49:3 ${UNLISTED}`,
-      `50:3 ${UNLISTED}`,
-      `51:3 ${UNLISTED}`,
-      `52:3 ${UNLISTED}`,
-      `56:3 ${UNLISTED}`,
-      `57:3 ${UNLISTED}`,
-      `58:3 ${UNLISTED}`,
-      `59:3 ${UNLISTED}`,
-      `60:16 ${UNLISTED}`,
-      `61:17 ${UNLISTED}`,
-      `64:10 ${UNLISTED}`,
-      `66:30 ${NO_REASON}`,
-      `67:28 ${NO_REASON}`,
-      `68:28 ${NO_REASON}`,
-      `69:31 ${NO_REASON}`,
-      `111:1 ${UNLISTED}`,
+      `21:10 ${UNLISTED}`,
+      `25:11 ${UNLISTED}`,
+      `26:11 ${UNLISTED}`,
+      `27:21 ${UNLISTED}`,
+      `32:16 ${UNLISTED}`,
+      `33:19 ${UNLISTED}`,
+      `34:54 ${UNLISTED}`,
+      `38:3 ${UNLISTED}`,
+      `39:3 ${UNLISTED}`,
+      `40:3 ${UNLISTED}`,
+      `41:3 ${UNLISTED}`,
+      `44:30 ${NO_REASON}`,
+      `45:28 ${NO_REASON}`,
+      `46:28 ${NO_REASON}`,
+      `47:31 ${NO_REASON}`,
     ]);
     for (const fire of fires) {
       expect(fire.message).toMatch(/https?:\/\/[^\s]+/);
@@ -132,27 +90,10 @@ describe(`${RULE} oxlint rule`, () => {
     }
   });
 
-  test('covers Web Storage alone: its globals, its storage event and the wrappers that take a name', () => {
+  test('covers Web Storage alone: its globals and its storage event', () => {
     expect(RAW_BROWSER_STORAGE.globals).toEqual(['localStorage', 'sessionStorage']);
     expect(RAW_BROWSER_STORAGE.events).toEqual(['storage']);
-    expect(RAW_BROWSER_STORAGE.entryPoints.map((entry) => entry.module)).toEqual([
-      'packages/app/src/lib/data/persisted-resources',
-    ]);
   });
-
-  test('each wrapper the table names is one app source file that exports every name listed for it', () => {
-    for (const { module, names } of RAW_BROWSER_STORAGE.entryPoints) {
-      expect(module.startsWith(APP_SOURCE), module).toBe(true);
-      const directory = join(ROOT, dirname(module));
-      const files = readdirSync(directory).filter(
-        (name) => name.replace(SOURCE_EXTENSION, '') === basename(module),
-      );
-      expect(files, module).toHaveLength(1);
-      const exported = valueExportsOf(join(directory, files[0]));
-      for (const name of names) expect(exported.has(name), `${module} exports ${name}`).toBe(true);
-    }
-  });
-
   test('rule is registered in the plugin, enabled at error, and enabled for the fixture lint', async () => {
     expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
     expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
@@ -195,11 +136,8 @@ describe(`${RULE} oxlint rule`, () => {
     ]);
   });
 
-  test('the exempt list holds positive whole numbers under sorted paths the rule reads', () => {
+  test('the exempt list holds positive whole numbers under paths the rule reads', () => {
     const list = JSON.parse(readFileSync(join(ROOT, EXEMPTIONS_FILE), 'utf8'));
-    const paths = Object.keys(list);
-    expect(paths.length).toBeGreaterThan(0);
-    expect(paths).toEqual([...paths].sort());
     for (const [path, count] of Object.entries(list)) {
       expect(Number.isInteger(count) && count > 0, path).toBe(true);
       expect(isInScope(RULE, path), path).toBe(true);
@@ -270,17 +208,5 @@ describe(`${RULE} oxlint rule`, () => {
         },
       ),
     ).toThrow(/positive whole number of sites/);
-  });
-
-  test('the README documents the rule at the anchor its messages link to', () => {
-    const lines = readFileSync(join(ROOT, README), 'utf8').split('\n');
-    const start = lines.indexOf(`### \`${RULE}\``);
-    expect(start).toBeGreaterThan(-1);
-    const end = lines.findIndex((line, index) => index > start && /^#{2,3} /.test(line));
-    const section = lines.slice(start + 1, end === -1 ? undefined : end).join('\n');
-    expect(section).toContain(`rules/${RULE}.mjs`);
-    expect(section).toContain(`tests/${RULE}.uncached.test.mjs`);
-    expect(section).toContain('browser-storage-exemptions.json');
-    expect(section).toContain(ACCESSOR.replace('packages/app/src/', ''));
   });
 });

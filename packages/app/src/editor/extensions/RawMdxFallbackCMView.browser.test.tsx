@@ -1,15 +1,20 @@
 import { EditorView as CodeMirrorView } from '@codemirror/view';
+import { sharedExtensions as coreExtensions, MarkdownManager } from '@inkeep/openknowledge-core';
 import { RawMdxFallback } from '@inkeep/openknowledge-core/extensions/raw-mdx-fallback';
 import { act, cleanup, render, waitFor, within } from '@testing-library/react';
 import { Editor, type NodeViewProps } from '@tiptap/core';
+import { NodeSelection } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
+import { EditorContent } from '@/editor/EditorContent';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { i18n } from '@/lib/i18n';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { PersonalSettingsTestProvider } from '@/test-utils/personal-settings.test-helper';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { RawMdxFallbackView } from './RawMdxFallbackCMView';
+import { sharedExtensions } from './shared';
 
 vi.mock('@/lib/brain-listing', () => ({
   listBrainEntries: async () => ({ entries: [], truncated: false }),
@@ -180,4 +185,58 @@ test('keeps edits entered as the raw source box mounts in typing order', async (
   editor.view.dispatch(editor.state.tr.insertText('Shared edit. ', 1));
   rerender(view());
   expect(textbox.textContent).toBe(`Shared edit. ${original} EDITED`);
+});
+
+async function openPageWithSourceBox(onTestFinished: (cleanUp: () => void) => void) {
+  const manager = new MarkdownManager({
+    extensions: coreExtensions,
+    unknownComponents: 'source',
+  });
+  const source = '<UnknownWidget>\n\nInside\n\n</UnknownWidget>';
+  const editor = new Editor({
+    extensions: sharedExtensions,
+    content: manager.parse(`Before\n\n${source}\n\nAfter\n`),
+  });
+  onTestFinished(() => editor.destroy());
+  renderWithI18n(<EditorContent editor={editor} />);
+
+  await userEvent.click(page.getByText('Inside', { exact: true }));
+  await waitFor(() => expect(editor.state.selection).toBeInstanceOf(NodeSelection));
+  return {
+    expectBlocks: (blocks: string[]) =>
+      waitFor(() =>
+        expect(editor.state.doc.children.map((block) => block.textContent)).toEqual(blocks),
+      ),
+  };
+}
+
+test.for([
+  ['Backspace', '{ControlOrMeta>}a{/ControlOrMeta}{Backspace}'],
+  ['Delete', '{ControlOrMeta>}a{/ControlOrMeta}{Delete}'],
+  ['Shift+Backspace', '{ControlOrMeta>}a{/ControlOrMeta}{Shift>}{Backspace}{/Shift}'],
+  ['Backspace with Ctrl or Cmd still held', '{ControlOrMeta>}a{Backspace}{/ControlOrMeta}'],
+  ['Delete with Ctrl or Cmd still held', '{ControlOrMeta>}a{Delete}{/ControlOrMeta}'],
+])(
+  'Select All and %s empty the raw source box, not the page',
+  async ([, keys], { onTestFinished }) => {
+    const { expectBlocks } = await openPageWithSourceBox(onTestFinished);
+
+    await userEvent.keyboard(keys);
+    await expectBlocks(['Before', '', 'After']);
+
+    await userEvent.keyboard('Box');
+    await expectBlocks(['Before', 'Box', 'After']);
+  },
+);
+
+test('Select All from a menu selects the raw source box, not the page', async ({
+  onTestFinished,
+}) => {
+  const { expectBlocks } = await openPageWithSourceBox(onTestFinished);
+
+  // oxlint-disable-next-line typescript/no-deprecated -- execCommand is the only way a page can run the browser's own Select All, the command a menu runs
+  document.execCommand('selectAll');
+  await userEvent.keyboard('Box');
+
+  await expectBlocks(['Before', 'Box', 'After']);
 });

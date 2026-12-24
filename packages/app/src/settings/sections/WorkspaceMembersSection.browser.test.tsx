@@ -2044,6 +2044,7 @@ describe("WorkspaceMembersSection: a pending invitation's menu", () => {
 
     await h.user.click(actions);
     await screen.findByRole('menuitem', { name: 'Resend invite' });
+    await expect.element(page.getByRole('menu')).toHaveFocus();
     await h.user.keyboard('{Escape}');
 
     await vi.waitFor(() => expect(screen.queryByRole('menu')).toBeNull());

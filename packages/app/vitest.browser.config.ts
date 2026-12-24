@@ -85,6 +85,10 @@ const INPUT_PROFILE_BROWSER_INSTANCES = [
       'primaryPointerType=1,availablePointerTypes=1,primaryHoverType=1,availableHoverTypes=1',
   },
 ];
+const WEBGL_BROWSER_FILES = [
+  'src/components/TerminalPanel.webgl.browser.test.tsx',
+  'src/components/SessionsHost.terminal-reload-screen.browser.test.tsx',
+];
 const PARK_POINTER_SETUP_FILE = fileURLToPath(
   new URL('./tests/foundation/park-pointer.setup.ts', import.meta.url),
 );
@@ -110,7 +114,11 @@ function browserPlugins() {
   ];
 }
 
-const CHROMIUM_LAUNCH_ARGS = [...LOOPBACK_ONLY_LAUNCH_ARGS, NO_COMPILED_CODE_CACHE_LAUNCH_ARG];
+const CHROMIUM_LAUNCH_ARGS_WITH_WEBGL = [
+  ...LOOPBACK_ONLY_LAUNCH_ARGS,
+  NO_COMPILED_CODE_CACHE_LAUNCH_ARG,
+];
+const CHROMIUM_LAUNCH_ARGS = [...CHROMIUM_LAUNCH_ARGS_WITH_WEBGL, '--disable-3d-apis'];
 
 const browserOptions = {
   tsconfig: okVitestBase.tsconfig,
@@ -154,6 +162,7 @@ const browserOptions = {
             TOUCH_BROWSER_TEST_FILES,
             ...FILES_THAT_CHANGE_THE_PAGE_INPUT_OR_CLIPBOARD,
             INPUT_PROFILE_BROWSER_FILE,
+            ...WEBGL_BROWSER_FILES,
           ],
         },
         {
@@ -165,6 +174,13 @@ const browserOptions = {
             launchOptions: { args: CHROMIUM_LAUNCH_ARGS },
             contextOptions: { hasTouch: true },
           }),
+        },
+        {
+          browser: 'chromium',
+          name: 'chromium-webgl',
+          include: WEBGL_BROWSER_FILES,
+          setupFiles: [PARK_POINTER_SETUP_FILE],
+          provider: playwright({ launchOptions: { args: CHROMIUM_LAUNCH_ARGS_WITH_WEBGL } }),
         },
         ...FILES_THAT_CHANGE_THE_PAGE_INPUT_OR_CLIPBOARD.map((file) => ({
           browser: 'chromium' as const,

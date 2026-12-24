@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { dirname, posix, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ACCESSOR,
@@ -30,11 +30,7 @@ const EXEMPTIONS = parseExemptions(readFileSync(resolve(REPO_ROOT, EXEMPTIONS_FI
 
 const GLOBALS = new Set(RAW_BROWSER_STORAGE.globals);
 const EVENTS = new Set(RAW_BROWSER_STORAGE.events);
-const ENTRY_POINTS = new Map(
-  RAW_BROWSER_STORAGE.entryPoints.map(({ module, names }) => [module, new Set(names)]),
-);
 const LISTENER_METHODS = new Set(['addEventListener', 'removeEventListener']);
-const SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?)$/;
 const TYPE_NODE = /^TS(?!AsExpression$|NonNullExpression$|SatisfiesExpression$|InstantiationExpression$|TypeAssertion$)/;
 
 function stringValue(node) {
@@ -61,15 +57,6 @@ function inTypePosition(context, node) {
     if (ancestor.type === 'Program' || ancestor.type.endsWith('Statement')) return false;
   }
   return false;
-}
-
-function resolvedModule(source, filename) {
-  let path;
-  if (source.startsWith('@/')) path = `packages/app/src/${source.slice(2)}`;
-  else if (source.startsWith('./') || source.startsWith('../'))
-    path = posix.join(posix.dirname(filename), source);
-  else return source;
-  return posix.normalize(path).replace(SOURCE_EXTENSION, '');
 }
 
 function isAppWideScope(node) {
@@ -119,31 +106,6 @@ export const noRawBrowserStorage = {
       }
     }
 
-    function addEntryPointUses(declaration, names, source) {
-      for (const specifier of declaration.specifiers) {
-        if (specifier.importKind === 'type') continue;
-        const [variable] = context.sourceCode.getDeclaredVariables(specifier);
-        const references = variable?.references ?? [];
-        if (specifier.type === 'ImportNamespaceSpecifier') {
-          for (const reference of references) {
-            const parent = reference.identifier.parent;
-            if (parent?.type !== 'MemberExpression' || parent.object !== reference.identifier)
-              continue;
-            const name = memberName(parent);
-            if (names.has(name)) add(parent, `${name} from ${source}, which reaches browser storage under the name it is given`);
-          }
-          continue;
-        }
-        if (specifier.type !== 'ImportSpecifier') continue;
-        const imported = specifier.imported.type === 'Identifier' ? specifier.imported.name : specifier.imported.value;
-        if (!names.has(imported)) continue;
-        for (const reference of references) {
-          if (inTypePosition(context, reference.identifier)) continue;
-          add(reference.identifier, `${imported} from ${source}, which reaches browser storage under the name it is given`);
-        }
-      }
-    }
-
     return {
       MemberExpression(node) {
         const name = memberName(node);
@@ -183,31 +145,6 @@ export const noRawBrowserStorage = {
         if (value === undefined || !GLOBALS.has(value)) return;
         if (claimed.has(node) || inTypePosition(context, node)) return;
         add(node, `the name ${value} as a string`);
-      },
-      ImportDeclaration(node) {
-        if (node.importKind === 'type') return;
-        const names = ENTRY_POINTS.get(resolvedModule(node.source.value, filename));
-        if (names !== undefined) addEntryPointUses(node, names, node.source.value);
-      },
-      ImportExpression(node) {
-        const source = stringValue(node.source);
-        if (source !== undefined && ENTRY_POINTS.has(resolvedModule(source, filename)))
-          add(node, `a dynamic import of ${source}, whose exports reach browser storage under the name they are given`);
-      },
-      ExportNamedDeclaration(node) {
-        if (node.source === null || node.exportKind === 'type') return;
-        const names = ENTRY_POINTS.get(resolvedModule(node.source.value, filename));
-        if (names === undefined) return;
-        for (const specifier of node.specifiers) {
-          const local = specifier.local.type === 'Identifier' ? specifier.local.name : specifier.local.value;
-          if (names.has(local))
-            add(specifier, `a re-export of ${local}, which reaches browser storage under the name it is given`);
-        }
-      },
-      ExportAllDeclaration(node) {
-        if (node.exportKind === 'type') return;
-        if (ENTRY_POINTS.has(resolvedModule(node.source.value, filename)))
-          add(node, `a re-export of everything in ${node.source.value}, whose exports reach browser storage under the name they are given`);
       },
       ObjectExpression(node) {
         if (isAppWideScope(node) && !statesReason(node))

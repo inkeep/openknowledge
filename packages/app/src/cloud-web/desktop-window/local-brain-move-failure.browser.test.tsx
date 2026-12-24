@@ -48,7 +48,8 @@ beforeAll(async () => {
 
 afterEach(cleanup);
 
-type MoveEnding = Pick<CloudConvertStatus, 'stage' | 'problem' | 'message' | 'canResume'>;
+type MoveEnding = Pick<CloudConvertStatus, 'stage' | 'problem' | 'message'> &
+  Partial<Pick<CloudConvertStatus, 'canResume'>>;
 
 const READY: MoveEnding = { stage: 'ready', problem: null, message: null };
 
@@ -95,6 +96,7 @@ async function sourceWindow(
     planLimit: null,
     projectUrl: DESTINATION,
     canStop: true,
+    canResume: false,
     waiting: [],
   };
   const fail = () => {

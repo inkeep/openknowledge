@@ -1,3 +1,4 @@
+import { fmRegionSizeError } from '../bridge/frontmatter-region.ts';
 import { TAG_CHAR_PATTERN_SOURCE } from '../markdown/tag-promotion.ts';
 import { parseFrontmatterYaml } from './yaml-codec.ts';
 
@@ -26,7 +27,7 @@ function coerceCandidates(value: unknown): string[] {
 }
 
 export function extractFrontmatterTags(yaml: string): string[] {
-  if (!yaml || yaml.trim() === '') return [];
+  if (!yaml || yaml.trim() === '' || fmRegionSizeError(yaml) !== null) return [];
   const { map } = parseFrontmatterYaml(yaml);
   if (!map) return [];
   const candidates = coerceCandidates(map.tags);

@@ -7,7 +7,6 @@
   "packages/app/src/editor/use-editor-mode.ts": 3,
   "packages/app/src/lib/acp/registered-agents.ts": 3,
   "packages/app/src/lib/cloud-diagnostics-storage.ts": 1,
-  "packages/app/src/lib/data/resource.ts": 2,
   "packages/app/src/lib/doc-panel-width-store.ts": 3,
   "packages/app/src/lib/dock-arrangement-store.ts": 1,
   "packages/app/src/lib/dock-session-persistence.ts": 2,

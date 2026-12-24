@@ -64,7 +64,7 @@ import {
   STAND_IN_HELPER,
 } from '../../brain-checks/brain-checks.test-helper.ts';
 import { STAND_IN_ENV } from '../../brain-checks/stand-in.test-helper.ts';
-import { initFolderInChild } from '../../commands/init-folder.test-helper.ts';
+import { setUpBrainFolder } from '../../commands/brain-folder-location.ts';
 import { createLocalBrains } from '../../mcp/brain/local-brains.ts';
 import {
   type HeldProcess,
@@ -201,20 +201,25 @@ function folderRequestTarget(brain: ImportedLocalBrain): BrainServerTarget {
   return { kind: 'folder', folder: brain.contentRoot };
 }
 
-function initFolder(folder: string, channel = 'stable') {
-  const init = initFolderInChild(folder, { env: childEnv(channel) });
-  expect(init.status, init.stderr).toBe(0);
+async function initFolder(folder: string, channel = 'stable') {
+  const testChannel = process.env.OPENKNOWLEDGE_CHANNEL;
+  vi.stubEnv('OPENKNOWLEDGE_CHANNEL', channel);
+  try {
+    expect(await setUpBrainFolder(folder)).toMatchObject({ kind: 'ready', brainRoot: folder });
+  } finally {
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', testChannel);
+  }
 }
 
-function newFolder(name: string) {
+async function newFolder(name: string) {
   const folder = join(home, name);
   mkdirSync(folder);
   writeFileSync(join(folder, 'hello.md'), '# Hello\n');
-  initFolder(folder);
+  await initFolder(folder);
   return folder;
 }
 
-function folderOfNotes(name: string, notes: number) {
+async function folderOfNotes(name: string, notes: number) {
   const folder = join(home, name);
   mkdirSync(folder);
   for (let index = 0; index < notes; index++)
@@ -222,7 +227,7 @@ function folderOfNotes(name: string, notes: number) {
       join(folder, `note-${index}.md`),
       `# Note ${index}\n\nA line of note ${index}.\n`,
     );
-  initFolder(folder);
+  await initFolder(folder);
   return folder;
 }
 
@@ -267,8 +272,19 @@ function fakeEveryClock(): (ms: number) => void {
   };
 }
 
+const CHECK_CLOCK_RATE = 20;
+
+function runNextCheckBoundFast() {
+  const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const timeout = vi
+    .spyOn(AbortSignal, 'timeout')
+    .mockImplementationOnce((ms) => realTimeout(ms / CHECK_CLOCK_RATE));
+  onTestFinished(() => timeout.mockRestore());
+  return timeout;
+}
+
 async function importedFolder(name: string, unfinished = false): Promise<string> {
-  const folder = newFolder(name);
+  const folder = await newFolder(name);
   const brain = await openLocalBrain({
     projectDir: folder,
     folder,
@@ -645,6 +661,7 @@ describe('the start-brain-server operation', () => {
 
   test('a damaged brain can be reviewed for deletion when its integrity scan outlasts a routine check', async () => {
     const { supervisor, checks } = harness();
+    const checkBound = runNextCheckBoundFast();
     const brainId = LocalBrainRecordIdSchema.parse(randomUUID());
     const damaged = {
       kind: 'answered',
@@ -669,7 +686,7 @@ describe('the start-brain-server operation', () => {
       place: checks.place,
       checkFolder: checks.folder,
       inspect: async (_brainId, fresh, signal) => {
-        await sleep(BRAIN_CHECK_BOUND_MS + 100);
+        await sleep((2 * BRAIN_CHECK_BOUND_MS) / CHECK_CLOCK_RATE);
         return signal.aborted || fresh !== 'integrity' ? { kind: 'aborted' } : damaged;
       },
       deleted: () => {},
@@ -683,6 +700,7 @@ describe('the start-brain-server operation', () => {
       kind: 'eligible',
       cause: 'damaged',
     });
+    expect(checkBound, 'the check asked for the bound this case runs fast').toHaveBeenCalled();
   }, 60_000);
 
   test('a start by id answers stopping while a delete is still locating the brain', async () => {
@@ -824,7 +842,7 @@ describe('the start-brain-server operation', () => {
   }, 90_000);
 
   test("a folder whose brain database is gone answers project-database-missing from the server's own output", async () => {
-    const folder = newFolder('notes');
+    const folder = await newFolder('notes');
     const target = { kind: 'folder', folder } as const;
     const { start, supervisor, operation, spawned } = harness();
     readyServer(await start(target));
@@ -1033,8 +1051,8 @@ describe('the start-brain-server operation', () => {
   }, 60_000);
 
   test("another channel's server is refused, and is stopped only for the holder the person agreed to stop", async () => {
-    const folder = newFolder('shared');
-    initFolder(folder, 'beta');
+    const folder = await newFolder('shared');
+    await initFolder(folder, 'beta');
     const lockDir = resolveLockDir(folder);
     const holderChild = spawn(process.execPath, [CLI_ENTRY, 'start'], {
       cwd: folder,
@@ -1346,7 +1364,7 @@ describe('the start-brain-server operation', () => {
   }, 60_000);
 
   test("a folder brain opened by its id reuses the folder's running server and answers with the folder", async () => {
-    const folder = newFolder('docs');
+    const folder = await newFolder('docs');
     const { start, spawned, supervisor } = harness();
     const first = readyServer(await start({ kind: 'folder', folder }));
     const brainId = await reportedBrainId(first.apiOrigin);
@@ -1381,7 +1399,7 @@ describe('the start-brain-server operation', () => {
   }, 90_000);
 
   test("a folder moved to the Cloud answers with the Cloud brain from its server's own refusal on every open without pausing the brain, and is listed as ready and opens again once the move is undone", async () => {
-    const folder = newFolder('docs');
+    const folder = await newFolder('docs');
     const target = { kind: 'folder', folder } as const;
     const { start, supervisor } = harness();
     readyServer(await start(target));
@@ -1460,7 +1478,7 @@ describe('the start-brain-server operation', () => {
     expect(spawned).toHaveLength(0);
 
     rmSync(folder, { recursive: true });
-    newFolder('travel');
+    await newFolder('travel');
     const other = readyServer(await start({ kind: 'folder', folder }));
     const otherId = await reportedBrainId(other.apiOrigin);
     expect(otherId).not.toBe(brainId);
@@ -1554,7 +1572,7 @@ describe('the start-brain-server operation', () => {
   }, 90_000);
 
   test('a window that leaves a start leaves it running, and the start finishes for the window that opens the brain again', async () => {
-    const folder = newFolder('notes');
+    const folder = await newFolder('notes');
     const target = { kind: 'folder', folder } as const;
     const gate = join(home, 'gate');
     const gated = gatedServerStart(gate);
@@ -1575,7 +1593,7 @@ describe('the start-brain-server operation', () => {
     "a window that joins a start while its first import is paused hears that import's latest snapshot at once, each window hears the import on its own, and a window whose connection closed hears no more",
     async () => {
       const notes = 2000;
-      const folder = folderOfNotes('notes', notes);
+      const folder = await folderOfNotes('notes', notes);
       const target = { kind: 'folder', folder } as const;
       const { operation, spawned } = harness();
       const heard = {
@@ -1642,7 +1660,7 @@ describe('the start-brain-server operation', () => {
   );
 
   test('a folder start resumes its interrupted import by the same brain id', async () => {
-    const folder = folderOfNotes('interrupted', 2000);
+    const folder = await folderOfNotes('interrupted', 2000);
     const target = { kind: 'folder', folder } as const;
     const first = harness();
     let published: { file: string; id: string } | undefined;
@@ -1673,7 +1691,7 @@ describe('the start-brain-server operation', () => {
   }, 120_000);
 
   test("a supervised first import is reported when its server's import progress record is first seen, and again when that record goes while the server still runs, once the import's outcome is on disk", async () => {
-    const folder = newFolder('notes');
+    const folder = await newFolder('notes');
     const gate = join(home, 'import-record-gate');
     const record = () => listedImportPath(folder);
     const held = heldImportRecordRemoval(gate);
@@ -1720,7 +1738,7 @@ describe('the start-brain-server operation', () => {
 
   test("a supervised first import is not reported as ended when every clock its supervisor reads jumps past its import progress record's freshness window, as when the computer sleeps, and is reported as ended once that record goes", async () => {
     const jumpClocks = fakeEveryClock();
-    const folder = newFolder('notes');
+    const folder = await newFolder('notes');
     const gate = join(home, 'import-record-gate');
     const record = () => listedImportPath(folder);
     const held = heldImportRecordRemoval(gate);
@@ -1780,7 +1798,7 @@ describe('the start-brain-server operation', () => {
   }, 120_000);
 
   test("a supervised first import whose server could not remove its import progress record is reported as ended only once the supervisor's reads across the record's freshness window have shown nothing new, while the server still runs", async () => {
-    const folder = newFolder('notes');
+    const folder = await newFolder('notes');
     const refused = join(home, 'import-record-refused');
     const record = () => listedImportPath(folder);
     const held = refusedImportRecordRemoval(refused);
@@ -1862,7 +1880,7 @@ describe('the start-brain-server operation', () => {
     async () => {
       const jumpClocks = fakeEveryClock();
       const readyTimeoutMs = 30_000;
-      const folder = folderOfNotes('notes', 2000);
+      const folder = await folderOfNotes('notes', 2000);
       let asleep = false;
       let readsAfterWaking = 0;
       const logged: string[] = [];
@@ -1924,7 +1942,7 @@ describe('the start-brain-server operation', () => {
   );
 
   test('after a window leaves a start, a cancel by the last wait still counted stops it', async () => {
-    const folder = newFolder('notes');
+    const folder = await newFolder('notes');
     const target = { kind: 'folder', folder } as const;
     const gate = join(home, 'gate');
     const gated = gatedServerStart(gate);

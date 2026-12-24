@@ -16,7 +16,7 @@ export function ImageInlineZoomView({ node, editor }: NodeViewProps) {
   const alt = typeof rawAlt === 'string' ? rawAlt : '';
   const title = typeof rawTitle === 'string' ? rawTitle : undefined;
   return (
-    <NodeViewWrapper as="span" data-image-inline-zoom data-clipboard-inline-leaf="image">
+    <NodeViewWrapper as="span" data-image-inline-zoom>
       <BareImg src={src} alt={alt} title={title} />
     </NodeViewWrapper>
   );

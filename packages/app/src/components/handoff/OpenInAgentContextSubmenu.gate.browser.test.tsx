@@ -4,13 +4,9 @@ import { useState } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from '@/components/ui/base-dropdown-menu';
 import type { ApplyAgentConnectionsResult } from '@/lib/agent-connections';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { FileTreeRowMenu } from '../file-tree-row-menu';
 import { terminalAgentSnapshot } from '../terminal-agent-connections.test-helper';
 
 vi.doMock('next-themes', async (importOriginal) => {
@@ -76,27 +72,24 @@ function states(codexInstalled: boolean): Record<HandoffTarget, InstallState> {
 function FileTreeMenu({ codexInstalled }: { codexInstalled: boolean }) {
   const [open, setOpen] = useState(true);
   const { dispatch } = useHandoffDispatch();
+  const close = () => setOpen(false);
   return (
     <>
       <Button>File row</Button>
-      <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
-        <DropdownMenuTrigger
-          nativeButton={false}
-          render={<span aria-hidden="true" tabIndex={-1} />}
-        />
-        <DropdownMenuContent>
+      {open ? (
+        <FileTreeRowMenu onClose={close}>
           <OpenInAgentContextSubmenu
             input={input}
             installStates={states(codexInstalled)}
             isElectronHost
             dispatch={dispatch}
-            onBeforeLaunch={() => setOpen(false)}
+            onBeforeLaunch={close}
             restoreFocus={() =>
               screen.getByRole('button', { name: 'File row', hidden: true }).focus()
             }
           />
-        </DropdownMenuContent>
-      </DropdownMenu>
+        </FileTreeRowMenu>
+      ) : null}
     </>
   );
 }

@@ -1,0 +1,138 @@
+import { htmlToMdast } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
+import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
+import type { ClipboardSource } from './detect-source.ts';
+import { type ClipboardView, classifyError, logConversionFail } from './instrument.ts';
+import { isMarkdown } from './is-markdown.ts';
+
+type MdastRoot = ReturnType<typeof htmlToMdast>;
+type MdastNode = MdastRoot | MdastRoot['children'][number];
+
+const FORMATTING_TYPES: ReadonlySet<string> = new Set([
+  'heading',
+  'listItem',
+  'table',
+  'code',
+  'link',
+  'linkReference',
+  'wikiLink',
+  'strong',
+  'emphasis',
+  'delete',
+  'inlineCode',
+  'footnoteDefinition',
+  'blockquote',
+  'image',
+  'imageReference',
+  'wikiLinkEmbed',
+  'mdxJsxFlowElement',
+  'mdxJsxTextElement',
+]);
+
+export function isPageText(
+  plain: string,
+  html: string,
+  view: ClipboardView,
+  source: ClipboardSource,
+): boolean {
+  if (/data-pm-slice/i.test(html)) return false;
+  let stage: 'htmlToMdast' | 'mdManagerParse' = 'htmlToMdast';
+  try {
+    const page = htmlToMdast(html);
+    const inPage = countFormatting(page);
+    if (inPage.size === 0 || isOnlyCode(page)) return false;
+    stage = 'mdManagerParse';
+    const inText = countFormatting(
+      getSharedMarkdownManager().parseToMdast(withoutLiteralLines(plain, page)),
+    );
+    return countMissing(inPage, inText) > countMissing(inText, inPage);
+  } catch (err) {
+    logConversionFail({
+      view,
+      stage,
+      source,
+      branch: 'B',
+      reason: (err as Error)?.message ?? 'unknown',
+      errorClass: classifyError(err),
+      htmlBytes: html.length,
+    });
+    return stage === 'mdManagerParse';
+  }
+}
+
+function isOnlyCode(page: MdastRoot): boolean {
+  let onlyCode = true;
+  walk(page, (node) => {
+    if (node.type === 'text' && node.value.trim()) onlyCode = false;
+  });
+  return onlyCode;
+}
+
+function withoutLiteralLines(plain: string, page: MdastRoot): string {
+  const literalLines = new Set<string>();
+  walk(page, (node, previous) => {
+    const isUnderQuote = node.type === 'paragraph' && previous?.type === 'blockquote';
+    if (node.type !== 'code' && node.type !== 'heading' && !isUnderQuote) return;
+    for (const text of textOf(node).split('\n')) {
+      const line = text.trim();
+      if (node.type === 'code' ? line : isMarkdown(line)) literalLines.add(line);
+    }
+  });
+  return plain
+    .split('\n')
+    .filter((line) => !literalLines.has(line.trim()))
+    .join('\n');
+}
+
+function countFormatting(tree: MdastRoot): Map<string, number> {
+  const counts = new Map<string, number>();
+  const add = (kind: string) => counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  walk(tree, (node) => {
+    if (!FORMATTING_TYPES.has(node.type) || isLineNumberTable(node) || isMadeByApp(node)) return;
+    add(node.type);
+    if (node.type === 'listItem' && node.children.some((child) => child.type === 'list')) {
+      add('nestedList');
+    }
+  });
+  return counts;
+}
+
+function countMissing(from: Map<string, number>, other: Map<string, number>): number {
+  let missing = 0;
+  for (const [type, count] of from) missing += Math.max(0, count - (other.get(type) ?? 0));
+  return missing;
+}
+
+function isMadeByApp(node: MdastNode): boolean {
+  if (node.type === 'image') return /^[:\p{RI}\p{Extended_Pictographic}]/u.test(node.alt ?? '');
+  if (node.type !== 'link') return false;
+  const text = textOf(node);
+  if (!text) return !node.children.some((child) => child.type === 'image');
+  const isPlainWord = /^\p{L}+$/u.test(text);
+  return (
+    node.url.startsWith('#') || text.startsWith('@') || (!isPlainWord && node.url.includes(text))
+  );
+}
+
+function isLineNumberTable(node: MdastNode): boolean {
+  if (node.type !== 'table') return false;
+  return node.children.every(
+    (row) => row.children.filter((cell) => textOf(cell).trim()).length < 2,
+  );
+}
+
+function textOf(node: MdastNode): string {
+  if ('value' in node) return node.value;
+  return 'children' in node ? node.children.map(textOf).join('') : '';
+}
+
+function walk(
+  node: MdastNode,
+  visit: (node: MdastNode, previous?: MdastNode) => void,
+  previous?: MdastNode,
+): void {
+  visit(node, previous);
+  if (!('children' in node)) return;
+  node.children.forEach((child, index, siblings) => {
+    walk(child, visit, siblings[index - 1]);
+  });
+}

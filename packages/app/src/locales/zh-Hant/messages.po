@@ -7464,6 +7464,9 @@ msgstr "資料夾優先"
 msgid "Folders first, nested files"
 msgstr "資料夾優先，巢狀檔案"
 
+msgid "Folders in this location can't sync with a cloud brain"
+msgstr "這個位置的資料夾無法與雲端大腦同步"
+
 msgid "Follow {userName}"
 msgstr "跟隨 {userName}"
 
@@ -8028,6 +8031,9 @@ msgstr "如果稍後仍未全部還原，請聯絡 {supportEmail}。"
 
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "如果在 macOS 26 或以上版本中圖像被隱藏，請檢查「系統設定」>「選單列」"
+
+msgid "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgstr "如果其中包含憑證，請將它留在這裡，並刪除雲端的任何副本。如果其中沒有憑證，且沒有工具需要它的確切名稱，請重新命名後再同步。"
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "如果它是這部裝置上某個資料夾的大腦，請重新開啟該資料夾，並依照顯示的步驟操作。"
@@ -10679,9 +10685,6 @@ msgstr "在你決定如何處理這些變更之前，雙向都不會同步任何
 msgid "Nothing syncs until these changes are reviewed."
 msgstr "在審閱這些變更之前，不會同步任何內容。"
 
-msgid "Nothing to do if it holds credentials. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "如果其中包含憑證，則無需任何操作。如果其中沒有憑證，且沒有工具需要它的確切名稱，請重新命名後再同步。"
-
 msgid "Nothing uploads until you confirm. The folder stays where it is and keeps syncing with the brain, so edits in either place change these files."
 msgstr "在你確認之前不會上傳任何內容。資料夾會留在原處，並持續與大腦同步，因此在任一處的編輯都會修改這些檔案。"
 
@@ -12184,6 +12187,9 @@ msgstr "發布中。"
 
 msgid "purpose"
 msgstr "用途"
+
+msgid "Put your documents in a folder somewhere else, open that folder in OpenKnowledge, then move that brain to the cloud."
+msgstr "請將文件放到其他位置的資料夾中，在 OpenKnowledge 中開啟該資料夾，然後將該大腦移到雲端。"
 
 #. js-lingui-explicit-id
 msgid "guidance.skill.user"

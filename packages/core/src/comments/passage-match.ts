@@ -56,7 +56,7 @@ const TABLE_PIPE = '|';
 
 const INVISIBLE_LINE = /^(?:`{3,}[^`\n]*|~{3,}[^\n]*)$/;
 
-const INVISIBLE_RULE_LINE = /^(?:(?:[-*_][ \t]*){3,}|=+[ \t]*|[|\-: \t]*-[|\-: \t]*)$/;
+const INVISIBLE_RULE_LINE = /^(?:(?:[-*_][ \t]*){3,}|=+[ \t]*|[|: \t]*-[|\-: \t]*)$/;
 
 const INVISIBLE_LINE_WINDOW = 1024;
 

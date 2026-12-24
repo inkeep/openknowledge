@@ -140,4 +140,16 @@ describe('an asset move keeps the frontmatter it rewrites readable', () => {
       move('---\ncover: /img/a.png\ncover: /img/b.png\n---\n', { 'img/a.png': 'img/c.png' }),
     ).toBe('---\ncover: /img/c.png\ncover: /img/b.png\n---\n');
   });
+
+  test('every cover follows its asset when only one of the new names needs quotes', () => {
+    const result = move('---\ncover: /img/a.png\nbanner: /img/b.png\n---\n', {
+      'img/a.png': 'img/trip: day 2.png',
+      'img/b.png': 'img/c.png',
+    });
+
+    expect(readPageFrontmatter(result)?.map.toJSON()).toEqual({
+      cover: '/img/trip: day 2.png',
+      banner: '/img/c.png',
+    });
+  });
 });

@@ -109,7 +109,7 @@ openknowledge start
 
 `brains create_local` registers the folder as a local brain. Use `--op.source new` for an empty or missing folder. Running it again returns the existing brain. Shared settings go in `.openknowledge/config.yml` ([configuration](./configuration.mdx)).
 
-Choose a dedicated folder. OpenKnowledge refuses your home directory, drive or share roots, system and credential folders, app bundles and the Trash.
+Choose a dedicated folder. OpenKnowledge refuses your home directory, drive or share roots, system and credential folders, app bundles and the Trash. It also refuses `~/.claude` and `~/.codex` themselves, but not folders inside them.
 
 `openknowledge start` serves the nearest enclosing brain: the editor, API and MCP endpoint on one port, and it opens your browser. If a server is already running, it prints the URL and exits. Pages stay read-only until you see `Ready for editing.` If that check fails, follow [the import recovery steps](/docs/reference/local-host-upgrade#when-the-import-check-fails).
 
@@ -240,7 +240,7 @@ Run `shared_with_me list_my_shared` without `--brain`. Use `brainId` as `--brain
 ## Skills
 
 - `skills installed` lists skills across your agents. `skills list` lists a brain's skills.
-- `skills import <source>` installs a skill from skills.sh, GitHub, a Git URL or a local path. `get_upstream` checks it for changes, `reimport` refreshes it and `revert` restores a previous version.
+- `skills import <source>` installs a skill from skills.sh or GitHub. In a local brain, or with `--scope global` to install it on this computer, it also takes a Git URL or a local path. `get_upstream` checks it for changes, `reimport` refreshes it and `revert` restores a previous version.
 - `skills replace` writes `SKILL.md`; add `--op.createOnly` to avoid overwriting. `skills update` edits an existing skill.
 - `skill_registry` searches public skills with `search`, `discover`, `list` and `get`. Hosted MCP doesn't offer it.
 
@@ -256,7 +256,7 @@ Run `shared_with_me list_my_shared` without `--brain`. Use `brainId` as `--brain
 | `brains bind_folder --brain acme/wiki --op.folder PATH` | Link an existing cloud brain. One side must be empty. |
 | `brains sync_folder --brain acme/wiki` | Run one sync pass. Add `--watch` to keep syncing. |
 
-Before uploading a folder with files, the CLI shows the file count, size, workspace and who can open it. Without a terminal to ask in, it returns `upload-consent-required` with those details. Add `--op.uploadConsent`, and `--op.approvalId` when the error includes one, only after the user agrees. If `error.data.approvalExpired` is true, drop both and ask again.
+Before uploading a folder with files, the CLI shows the file count, workspace and who can open it. Without a terminal to ask in, it returns `upload-consent-required` with those details and the size. Add `--op.uploadConsent`, and `--op.approvalId` when the error includes one, only after the user agrees. If `error.data.approvalExpired` is true, drop both and ask again.
 
 - `workspace-required`: pick one of `error.data.workspaces` and pass it as `--op.workspaceId`.
 - `already-bound`: stop sync in the other app, or sign in as the account that linked the folder.
@@ -277,11 +277,11 @@ Without `--brain`, the CLI checks the folder containing the current directory, t
 | --- | --- |
 | `folder-sync status` | Show waiting files, pauses, recovery steps and any pending review. |
 | `folder-sync reconnect` | Recheck a missing folder that's back. Use **Locate folder** in the app if it moved. |
-| `folder-sync replace-root --confirm` | Accept a replacement folder at the linked path. Omit `--confirm` to preview. |
+| `folder-sync replace-root --confirm` | Accept a replacement folder at the linked path. Without `--confirm`, it explains the effect and exits `64`. |
 | `folder-sync off` | Unlink the folder. Files stay on both sides. |
 | `folder-sync on` | Resume a link, when `status` offers it. |
 
-Changes to a link, branch or review need `--generation` from `status`, so you don't act on a state that changed. `status` and `off` work when sync isn't running; the rest need it.
+For changes to a link, branch or review, pass `--generation` from `status` so the command is refused if the state changed. Without it, the command acts on the current state. `status` and plain `off` work when sync isn't running; the rest need it.
 
 ### Read sync status in scripts
 

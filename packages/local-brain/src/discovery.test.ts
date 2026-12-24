@@ -1,6 +1,7 @@
 import { fork, spawnSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import {
   chmod,
   cp,
@@ -17,7 +18,7 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { resolveDesktopProductName } from '@inkeep/openknowledge-core';
+import { resolveDesktopProductName, scrubSecrets } from '@inkeep/openknowledge-core';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
 import {
   acquireServerLock,
@@ -28,7 +29,6 @@ import {
 } from '@inkeep/openknowledge-server';
 import { resolveInstalledNativeBinding } from '@inkeep/openknowledge-sqlite-storage/db/installed-native-binding.test-helper';
 import { applyLocalBrainMigrations } from '@inkeep/openknowledge-sqlite-storage/db/migrate';
-import { currentNativeBindingTarget } from '@inkeep/openknowledge-sqlite-storage/db/native-binding';
 import { openNodeSqliteDb } from '@inkeep/openknowledge-sqlite-storage/db/open';
 import { inspectLocalStore } from '@inkeep/openknowledge-sqlite-storage/local-store-inspector';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -49,6 +49,7 @@ import {
 import { useEarlierFolderLocator } from './in-folder-locator.test-helper.ts';
 import { brainLocatorPath } from './locator.ts';
 import { type OpenLocalBrain, openLocalBrain } from './open.ts';
+import { bindingDirectory, bindingRoot } from './packaged-discovery.test-helper.ts';
 import { recordedAlias } from './recorded-alias.test-helper.ts';
 import { brainDatabasePath } from './state-root.ts';
 
@@ -1602,27 +1603,6 @@ describe('local brain names', () => {
 });
 
 describe('discovery with a packaged SQLite binding root', () => {
-  function bindingDirectory(root: string): string {
-    const target = currentNativeBindingTarget();
-    return join(root, `${target.platform}-${target.arch}-${target.runtime}-${target.abi}`);
-  }
-
-  async function bindingRoot(addon: Buffer, sha256?: string): Promise<string> {
-    const root = join(base, 'sqlite-native');
-    const directory = bindingDirectory(root);
-    await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, 'better_sqlite3.node'), addon);
-    await writeFile(
-      join(directory, 'manifest.json'),
-      JSON.stringify({
-        ...currentNativeBindingTarget(),
-        target: '24.0.0',
-        sha256: sha256 ?? createHash('sha256').update(addon).digest('hex'),
-      }),
-    );
-    return root;
-  }
-
   const workingAddon = () => readFile(resolveInstalledNativeBinding());
 
   async function importedWiki(): Promise<string> {
@@ -1638,7 +1618,7 @@ describe('discovery with a packaged SQLite binding root', () => {
 
   test('opens imported brain databases with the binding the root names, not the default lookup', async () => {
     const importedId = await importedWiki();
-    const root = await bindingRoot(Buffer.from('not a native addon'));
+    const root = await bindingRoot(base, Buffer.from('not a native addon'));
     expect(discoverLocalBrains({ stateRoot, nativeBindingRoot: root })).toEqual([
       expect.objectContaining({
         kind: 'unavailable',
@@ -1672,9 +1652,55 @@ describe('discovery with a packaged SQLite binding root', () => {
     expect(reported).toEqual([expect.stringContaining('manifest.json')]);
   });
 
+  test.for(['list', 'lookup'])(
+    'reports each refusal once and recovers with %s first',
+    (first, { task, onTestFailed }) => {
+      const result = spawnSync(
+        process.execPath,
+        [
+          join(import.meta.dirname, 'packaged-discovery.test-helper.ts'),
+          first,
+          stateRoot,
+          resolveInstalledNativeBinding(),
+        ],
+        {
+          cwd: base,
+          encoding: 'utf8',
+          timeout: task.timeout,
+          killSignal: 'SIGKILL',
+          env: testHomeEnvironment({
+            home: base,
+            environment: {
+              OPENKNOWLEDGE_CHANNEL: resolveDesktopProductName(),
+              OTEL_SDK_DISABLED: 'true',
+              PATH: process.env.PATH,
+              SystemRoot: process.env.SystemRoot,
+            },
+          }),
+        },
+      );
+      onTestFailed(() => {
+        const excerpt = (output: string | null) => {
+          const text = JSON.stringify(scrubSecrets(output ?? ''));
+          if (text.length <= 1024) return text;
+          const omission = ' ... [omitted] ... ';
+          const edge = Math.floor((1024 - omission.length) / 2);
+          return text.slice(0, edge) + omission + text.slice(-edge);
+        };
+        process.stderr.write(
+          `stdout: ${excerpt(result.stdout)}\nstderr: ${excerpt(result.stderr)}\n`,
+        );
+      });
+      expect(result.error).toBeUndefined();
+      expect(result.signal).toBeNull();
+      expect(result.status).toBe(0);
+      expect(readFileSync(join(base, 'recovered'), 'utf8')).toBe(first);
+    },
+  );
+
   test('a binding that fails integrity verification is never replaced by the default lookup', async () => {
     const importedId = await importedWiki();
-    const root = await bindingRoot(Buffer.from('tampered addon'), 'a'.repeat(64));
+    const root = await bindingRoot(base, Buffer.from('tampered addon'), 'a'.repeat(64));
     expect(discoverLocalBrains({ stateRoot, nativeBindingRoot: root })).toEqual([
       expect.objectContaining({
         kind: 'unavailable',
@@ -1687,7 +1713,7 @@ describe('discovery with a packaged SQLite binding root', () => {
 
   test('a refused binding names the brain, the packaged SQLite binding, a one-line cause and the remedy', async () => {
     await importedWiki();
-    const root = await bindingRoot(Buffer.from('addon'));
+    const root = await bindingRoot(base, Buffer.from('addon'));
     await writeFile(join(bindingDirectory(root), 'manifest.json'), JSON.stringify({}));
     const reported: string[] = [];
     const [entry] = discoverLocalBrains({
@@ -1720,7 +1746,7 @@ describe('discovery with a packaged SQLite binding root', () => {
     expect(discoverLocalBrains(options)).toEqual([
       expect.objectContaining({ kind: 'unavailable', projectId: importedId }),
     ]);
-    await bindingRoot(await workingAddon());
+    await bindingRoot(base, await workingAddon());
     expect(discoverLocalBrains(options)).toEqual([
       expect.objectContaining({ kind: 'imported', alias: 'wiki', projectId: importedId }),
     ]);
@@ -1735,7 +1761,7 @@ describe('discovery with a packaged SQLite binding root', () => {
     async (_, partial) => {
       const importedId = await importedWiki();
       const addon = await workingAddon();
-      const root = await bindingRoot(addon);
+      const root = await bindingRoot(base, addon);
       const directory = bindingDirectory(root);
       const manifest = await readFile(join(directory, 'manifest.json'));
       if (partial === 'manifest')
@@ -1779,7 +1805,7 @@ describe('discovery with a packaged SQLite binding root', () => {
   });
 
   test('refuses a binding and a binding root together, as opening a brain does', async () => {
-    const root = await bindingRoot(Buffer.from('not a native addon'));
+    const root = await bindingRoot(base, Buffer.from('not a native addon'));
     expect(() =>
       discoverLocalBrains({
         stateRoot,

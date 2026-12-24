@@ -805,8 +805,9 @@ export function parseServerListing(
   body: unknown,
   router: LaneRouter,
   hostNames: HostNameRules = HOST_NAME_RULES,
+  folder = '',
 ): ServerListing {
-  return parseServerListingWithCompleteness(body, router, hostNames).listing;
+  return parseServerListingWithCompleteness(body, router, hostNames, folder).listing;
 }
 
 function isSilentInboundFloorPath(relPath: string, storedClass: string | null): boolean {
@@ -828,7 +829,8 @@ function claimedFolds(
 export function parseServerListingWithCompleteness(
   body: unknown,
   router: LaneRouter,
-  hostNames: HostNameRules = HOST_NAME_RULES,
+  hostNames: HostNameRules,
+  folder: string,
 ): { listing: ServerListing; documentRowsComplete: boolean } {
   if (!isRecord(body) || !Array.isArray(body.items)) {
     refuseListing('no-documents');
@@ -871,7 +873,7 @@ export function parseServerListingWithCompleteness(
       }
       const record = parseAssetListingRow(row);
       if (record === null) refuseListing('malformed-asset-row');
-      if (isOnInboundFloor(record)) onInboundFloor(record.path, record.assetClass ?? null);
+      if (isOnInboundFloor(record, folder)) onInboundFloor(record.path, record.assetClass ?? null);
       else if (refusesHostName(record.path, hostNames)) unsupportedNames.push(record.path);
       assets.push(record);
       continue;
@@ -880,7 +882,7 @@ export function parseServerListingWithCompleteness(
       const path = parseRelPath(row.path);
       if (path === null || typeof row.linkTarget !== 'string' || row.linkTarget.length === 0)
         documentRowsComplete = false;
-      else if (isLinkOnInboundFloor(path)) onInboundFloor(path, null);
+      else if (isLinkOnInboundFloor(path, folder)) onInboundFloor(path, null);
       else if (refusesHostName(path, hostNames)) unsupportedNames.push(path);
       else symlinks.push({ path, target: row.linkTarget });
       continue;
@@ -896,7 +898,7 @@ export function parseServerListingWithCompleteness(
     const relPath = row.path;
     const revision = documentRevision(row);
     if (revision !== undefined) revisions.set(relPath, revision);
-    if (isOnInboundFloorPath(relPath, null)) {
+    if (isOnInboundFloorPath(relPath, null, folder)) {
       onInboundFloor(relPath, null);
       skippedPaths.push(relPath);
       continue;
@@ -1120,6 +1122,7 @@ function cloudFolderRecords(config: SyncCoordinatorConfig): CloudFolderRecords {
         pass.body,
         createLaneRouter({ scope: NAME_ONLY_SCOPE, textDocuments }),
         hostNames,
+        config.folder,
       );
       if (listing.uploads.length > 0) return { kind: 'doubt', because: 'cloud-busy' };
       if (!documentRowsComplete || listing.outsideLaneDocuments.length > 0) return unprovable;
@@ -7740,7 +7743,12 @@ export class SyncCoordinator {
       if (this.#cloudDiscovery === null && !this.#listingBackoff.admit())
         return { kind: 'inconclusive', error: new CollaborationUnavailableError(documentPath) };
       this.#cloudDiscovery ??= this.#readCountedListing((raw) =>
-        parseServerListingWithCompleteness(raw, this.#listingRouter(), this.#hostNames),
+        parseServerListingWithCompleteness(
+          raw,
+          this.#listingRouter(),
+          this.#hostNames,
+          this.#boundFolder,
+        ),
       ).then((parsed) => {
         this.#learnCloudNames(parsed.listing);
         return { ...parsed, identities: new Map<string, Promise<string | null>>() };
@@ -8646,7 +8654,7 @@ export class SyncCoordinator {
   #noteDiskLinkEvent(relPath: string): boolean {
     const entry = classifyDiskEntry(this.#boundFolder, relPath);
     if (entry.kind === 'link') {
-      if (syncedDiskLink(this.#scope, relPath) !== 'synced') return true;
+      if (syncedDiskLink(this.#boundFolder, this.#scope, relPath) !== 'synced') return true;
       this.#diskLinkPaths.add(relPath);
       if (this.#linkUnsettled(relPath)) this.#requestReconcile();
       return true;
@@ -8736,6 +8744,9 @@ export class SyncCoordinator {
     const links = this.#folderSync.links;
     const current = new Map(rows.map((row) => [pathFold(row.path), row]));
     const custody = trackManagedCopies(this.#custody.symlinks, this.#managedCopies);
+    for (const { relPath } of custody.list(this.#workspaceId))
+      if (isLinkOnInboundFloor(relPath, this.#boundFolder))
+        custody.forget(this.#workspaceId, relPath);
     const candidates = new Map<PathFold, string>();
     for (const relPath of [
       ...this.#diskLinkPaths,
@@ -9237,6 +9248,7 @@ export class SyncCoordinator {
       rawListing,
       this.#listingRouter(claimed),
       this.#hostNames,
+      this.#boundFolder,
     );
     if (await this.#handOffStoredFiles(parsed.listing, settlements, uploadFolds, claimed)) {
       claimed = claimedFolds(this.#custody.assets.settlements(this.#workspaceId), uploadFolds);
@@ -9244,6 +9256,7 @@ export class SyncCoordinator {
         rawListing,
         this.#listingRouter(claimed),
         this.#hostNames,
+        this.#boundFolder,
       );
     }
     const { listing, documentRowsComplete } = parsed;
@@ -9415,7 +9428,7 @@ export class SyncCoordinator {
       ),
       assets: listing.assets.filter(
         (asset) =>
-          !isOnInboundFloor(asset) &&
+          !isOnInboundFloor(asset, this.#boundFolder) &&
           !refusesHostName(asset.path, this.#hostNames) &&
           !refused(asset.path, 'file'),
       ),
@@ -13403,7 +13416,12 @@ export class SyncCoordinator {
   }
 
   async #fetchServerListing(): Promise<ServerListing> {
-    return parseServerListing(await this.#readListing(), this.#listingRouter(), this.#hostNames);
+    return parseServerListing(
+      await this.#readListing(),
+      this.#listingRouter(),
+      this.#hostNames,
+      this.#boundFolder,
+    );
   }
 
   async #readCountedListing<T>(parse: (raw: unknown) => T): Promise<T> {

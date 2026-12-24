@@ -3,6 +3,7 @@ import { isLoomUrl } from '@inkeep/openknowledge-core/utils/loom-embed';
 import { parseYouTubeUrl } from '@inkeep/openknowledge-core/utils/youtube-embed';
 import { useEffect, useRef } from 'react';
 import { useEditorTakesEdits } from '../document-access';
+import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
 import { authoredText } from '../utils/authored-text.ts';
 import { cssSizeValue, validateCssLength } from '../utils/validate-css-length';
 import { useJsxComponentHost } from './jsx-host-context.tsx';
@@ -109,7 +110,7 @@ export function Embed({ src, title, width, height }: EmbedProps) {
         height: `${Math.round(next.height)}px`,
       };
       editor.view.dispatch(
-        editor.state.tr.setNodeMarkup(pos, null, {
+        setNodeAttrsKeepingSelection(editor.state.tr, pos, {
           ...node.attrs,
           props: nextProps,
           sourceDirty: true,

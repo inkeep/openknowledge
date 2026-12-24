@@ -17,7 +17,7 @@ You need edit access and the desktop app. Before syncing, [exclude private files
 If the brain already has files, pick an empty folder or one it synced with before. The default path is `<home>/OpenKnowledge/<workspace>/<brain>`, and new terminal tabs open there. If you go offline or quit during the first sync, files already downloaded stay on disk and remaining downloads resume when you reconnect. During the first sync, click the folder icon in the top bar, or open **Brain settings > Folder sync**, to see how many documents and assets have uploaded or downloaded. After that, Folder sync settings show no status while files sync normally, only when something else is happening, such as a wait, a pause, a repair or a file that didn't sync. To create a cloud brain from an existing folder, see [Move to cloud](../cloud/move-to-cloud.mdx#start-with-a-folder-on-your-computer).
 
 - **Keep syncing with the window closed:** Under **Background sync**, click **Manage** and turn on the menu bar or system tray icon (or **Keep running in the background** on Linux without a tray).
-- **Supported folders:** Use a regular folder, such as inside Documents, on an APFS, ext4 or NTFS drive (avoid exFAT and FAT32 on macOS). Home directories, drive roots, system folders, app bundles, `AppData`, most of `~/Library` (except iCloud Drive and `~/Library/CloudStorage`) and credential folders are excluded.
+- **Supported folders:** Use a regular folder, such as inside Documents, on an APFS, ext4 or NTFS drive (avoid exFAT and FAT32 on macOS). Home directories, drive roots, system folders, app bundles, `AppData`, most of `~/Library` (except iCloud Drive and `~/Library/CloudStorage`) and credential folders such as `~/.ssh`, `~/.cargo` and `~/.m2` are excluded. So are `~/.claude` and `~/.codex` themselves, but you can sync a folder inside them, such as `~/.claude/skills`.
 
 ## What syncs
 
@@ -39,6 +39,10 @@ Scripts can arrive with permission to run without the usual OS download warning.
 ## Ignore rules and limits
 
 Add private files to `.gitignore` before putting them in the folder. Adding a rule won't recall an upload or remove an existing cloud copy.
+
+If a tool's sign-in file, such as `~/.codex/auth.json`, is already in the cloud, first update OpenKnowledge on every computer that syncs that folder. Then delete the file in the cloud and replace the sign-in, since anyone with access could have read it.
+
+If you already sync a `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`, `.mozilla` or `.password-store` folder, or a folder inside one, everything in it stays local, whatever the files are called. Copies already in the cloud stay there until you delete them. To sync an ordinary file from it, move the file to another synced folder.
 
 | Rule | Where it applies |
 | --- | --- |
@@ -122,7 +126,7 @@ Click the folder button in the window header and open **Folder settings** to see
     Use these steps only if OpenKnowledge asks for a fresh copy and offers **Choose new folder**. If it reports **Sync state needs repair** instead, keep your local files and saved state intact and follow the action in the warning (for example, restart after fixing access, disk space or permissions, or contact support if state is missing, damaged or refused). Keep the original folder until you've recovered your edits.
 
     1. In **Brain settings > Folder sync**, click **Choose new folder** and pick an empty folder at a different path.
-    2. Wait for the cloud copy to download, then compare both folders. Check differing files before replacing them, copy missing files or edits without copying private files, and repeat local renames or deletions in the new folder.
+    2. Wait for the cloud copy to download, then compare both folders. Check differing files before replacing them, copy missing files or edits without copying private files, and make renames and deletions again only if they never reached the cloud.
     3. Leave the new folder in place. This brain can't sync to the original path again.
   </Accordion>
 

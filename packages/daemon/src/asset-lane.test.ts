@@ -7652,6 +7652,81 @@ describe('AssetLane per-file upload events', () => {
     expect(rig.cloud.listing().map((record) => record.path)).toEqual([before]);
   });
 
+  async function stopWithRefusedPageRepair(rig: Rig): Promise<void> {
+    const before = rel('before.png');
+    const after = rel('after.png');
+    rig.seedSettled(before, bytes(104, 100));
+    rig.cloud.pages.set('notes.md', [before]);
+    rig.cloud.pageIds.set('notes.md', 'page-notes');
+    await rig.start();
+    const rename = rig.cloud.renamePath.bind(rig.cloud);
+    const answered = Promise.withResolvers<void>();
+    vi.spyOn(rig.cloud, 'renamePath').mockImplementation(async (from, to) => {
+      expect(await rename(from, to)).toEqual({ kind: 'renamed' });
+      await answered.promise;
+      return {
+        kind: 'renamed',
+        pendingRepairs: [{ path: 'notes.md', documentId: 'page-notes' }],
+      };
+    });
+    renameSync(join(rig.folder, before), join(rig.folder, after));
+    rig.lane.touch([before, after], [before]);
+    await elapse(STABILITY_MS);
+    await rig.tick();
+    await yieldUntil(() => rig.cloud.byPath(after) !== null, 'the rename never reached the cloud');
+    const stopping = rig.lane.stop();
+    answered.resolve();
+    await stopping;
+  }
+
+  test('a page repair the cloud refused is finished after a restart when the rename answer arrives during the stop', async () => {
+    useFakeClock();
+    const rig = createRig();
+    await stopWithRefusedPageRepair(rig);
+    expect(rig.cloud.pages.get('notes.md')).toEqual(['before.png']);
+
+    rig.lane = rig.newLane();
+    await rig.start();
+    await rig.settle();
+
+    expect(rig.cloud.pages.get('notes.md')).toEqual(['after.png']);
+    expect(rig.custody.pendingLinkFixes(WS)).toEqual([]);
+    expect(rig.custody.settlements(WS).map(({ relPath }) => relPath)).toEqual(['after.png']);
+  });
+
+  test('a storage failure while a stopping lane saves a renamed image is reported and does not escape the stop', async () => {
+    useFakeClock();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    onTestFinished(() => {
+      process.off('unhandledRejection', onUnhandled);
+    });
+    const warnings: object[] = [];
+    const rig = createRig({ logger: { ...SILENT, warn: (obj) => warnings.push(obj) } });
+    const db = new DatabaseSync(rig.custodyPath);
+    try {
+      db.exec(
+        `CREATE TRIGGER full_disk BEFORE INSERT ON asset_link
+         BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`,
+      );
+    } finally {
+      db.close();
+    }
+
+    await stopWithRefusedPageRepair(rig);
+    await yieldToIo();
+
+    expect(unhandled).toEqual([]);
+    expect(warnings).toContainEqual({
+      op: 'rename-remote',
+      err: expect.objectContaining({ message: 'database or disk is full' }),
+    });
+    expect(rig.custody.settlements(WS).map(({ relPath }) => relPath)).toEqual(['before.png']);
+  });
+
   test('a second offline rename after an acknowledged one leaves one pending rename, from the name the listing last showed', async () => {
     useFakeClock();
     const rig = createRig();
