@@ -29,6 +29,7 @@ import {
   consumeAnchorPreservingTopScroll,
   forgetDocScrollState,
   getDocScrollState,
+  holdScrollAnchoringOff,
   isScrollRestoreSuppressed,
   rememberDocScrollState,
   scrollFraction,
@@ -541,10 +542,9 @@ export function ScrollPreservingContainer({
         ? captureViewportAnchor(documentPath, el, viewportAnchor.current)
         : null;
     };
-    const recordScrollPosition = (event?: Event) => {
+    const recordScrollPosition = (trustedScroll: boolean) => {
       recordViewportAnchor();
       const { scrollTop } = el;
-      const trustedScroll = event?.isTrusted === true;
       const preserveAnchor =
         (trustedScroll || scrollTop > 0) && consumeAnchorPreservingTopScroll(el);
       if (!isActiveRef.current || isRestoringRef.current) return;
@@ -578,20 +578,25 @@ export function ScrollPreservingContainer({
         });
       }
     };
-    let layoutFrame = 0;
-    const onBlockLayoutChange = () => {
-      if (layoutFrame !== 0) return;
-      layoutFrame = requestAnimationFrame(() => {
-        layoutFrame = 0;
-        recordScrollPosition();
+    let recordFrame = 0;
+    let trustedScroll = false;
+    const recordInNextFrame = (event: Event) => {
+      if (event.type === 'scroll' && event.isTrusted) trustedScroll = true;
+      if (recordFrame !== 0) return;
+      recordFrame = requestAnimationFrame(() => {
+        recordFrame = 0;
+        const scrolled = trustedScroll;
+        trustedScroll = false;
+        recordScrollPosition(scrolled);
       });
     };
-    el.addEventListener('scroll', recordScrollPosition, { passive: true });
-    el.addEventListener('contentvisibilityautostatechange', onBlockLayoutChange, true);
+    // UPSTREAM(WebKit/WebKit#66714): measuring inside the scroll event can switch scroll anchoring off for good.
+    el.addEventListener('scroll', recordInNextFrame, { passive: true });
+    el.addEventListener('contentvisibilityautostatechange', recordInNextFrame, true);
     return () => {
-      el.removeEventListener('scroll', recordScrollPosition);
-      el.removeEventListener('contentvisibilityautostatechange', onBlockLayoutChange, true);
-      cancelAnimationFrame(layoutFrame);
+      el.removeEventListener('scroll', recordInNextFrame);
+      el.removeEventListener('contentvisibilityautostatechange', recordInNextFrame, true);
+      cancelAnimationFrame(recordFrame);
     };
   }, [bodyAnchorRef, documentPath]);
 
@@ -642,8 +647,7 @@ export function ScrollPreservingContainer({
     };
     isRestoringRef.current = true;
     const releaseScrollClaim = holdScrollClaim(el);
-    const priorOverflowAnchor = el.style.overflowAnchor;
-    el.style.overflowAnchor = 'none';
+    const releaseScrollAnchoring = holdScrollAnchoringOff(el);
 
     const startTs = performance.now();
     let phase2Marked = false;
@@ -675,7 +679,7 @@ export function ScrollPreservingContainer({
       done = true;
       isRestoringRef.current = false;
       releaseScrollClaim();
-      el.style.overflowAnchor = priorOverflowAnchor;
+      releaseScrollAnchoring();
       cancelAnimationFrame(raf);
       clearTimeout(safetyTimer);
       el.removeEventListener('wheel', yieldToUser);

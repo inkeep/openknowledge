@@ -278,7 +278,11 @@ function mountCaretEntry(
   caret.addEventListener('pointerleave', onLeave);
   const labelArea: LabelArea = { minTop: Number.NEGATIVE_INFINITY };
   const updateLabel = () => positionLabel(caret, label, labelArea);
-  const stopAutoUpdate = autoUpdate(caret, label, updateLabel);
+  let labelFrame = 0;
+  const stopAutoUpdate = autoUpdate(caret, label, () => {
+    cancelAnimationFrame(labelFrame);
+    labelFrame = requestAnimationFrame(updateLabel);
+  });
   return {
     caret,
     label,
@@ -289,6 +293,7 @@ function mountCaretEntry(
     stop: () => {
       elements.stop?.();
       stopAutoUpdate();
+      cancelAnimationFrame(labelFrame);
       caret.removeEventListener('pointerenter', onEnter);
       caret.removeEventListener('pointerleave', onLeave);
       caret.remove();
@@ -356,8 +361,7 @@ class CollaborationCursorOverlayView {
       if (target !== document && !(target instanceof Element && target.contains(this.view.dom))) {
         return;
       }
-      this.reconcileOverlay();
-      this.schedulePostScrollReconcile();
+      this.scheduleScrollReconcile();
     };
 
     this.resizeObserver =
@@ -387,7 +391,7 @@ class CollaborationCursorOverlayView {
 
   destroy(): void {
     this.destroyed = true;
-    this.cancelPostScrollReconcile();
+    this.cancelScrollReconcile();
     this.resizeObserver?.disconnect();
     this.awareness.off('change', this.onAwarenessChange);
     this.view.dom.removeEventListener('focusin', this.onFocusChange);
@@ -408,7 +412,7 @@ class CollaborationCursorOverlayView {
     this.layer.remove();
   }
 
-  private cancelPostScrollReconcile(): void {
+  private cancelScrollReconcile(): void {
     if (this.scrollRafOuterId !== null) {
       cancelAnimationFrame(this.scrollRafOuterId);
       this.scrollRafOuterId = null;
@@ -419,10 +423,12 @@ class CollaborationCursorOverlayView {
     }
   }
 
-  private schedulePostScrollReconcile(): void {
-    this.cancelPostScrollReconcile();
+  // UPSTREAM(WebKit/WebKit#66714): measuring inside the scroll event can switch scroll anchoring off for good.
+  private scheduleScrollReconcile(): void {
+    this.cancelScrollReconcile();
     this.scrollRafOuterId = requestAnimationFrame(() => {
       this.scrollRafOuterId = null;
+      this.reconcileOverlay();
       this.scrollRafInnerId = requestAnimationFrame(() => {
         this.scrollRafInnerId = null;
         if (!this.destroyed) this.reconcileOverlay();

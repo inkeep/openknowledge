@@ -231,6 +231,14 @@ async function waitForQuiescence(
   );
 }
 
+async function showTable(page: Parameters<typeof test>[1]['page'], index = 0): Promise<void> {
+  await page
+    .locator('.ProseMirror .tableWrapper > table')
+    .nth(index)
+    .evaluate((table) => table.scrollIntoView({ block: 'start' }));
+  await waitForQuiescence(page, SCROLL_SELECTOR);
+}
+
 async function scrollAndReadFreeze(
   page: Parameters<typeof test>[1]['page'],
   top: number,
@@ -1578,6 +1586,7 @@ test('a window resize round trip leaves an on-screen frozen header pinned under 
   await waitForActiveProviderSynced(page);
   await page.locator('table').first().waitFor({ state: 'visible' });
   await waitForQuiescence(page, SCROLL_SELECTOR);
+  await showTable(page, 1);
   const readSecondTable = (scroll: boolean) =>
     page.evaluate(
       ({ sel, scroll }) =>
@@ -1839,6 +1848,7 @@ test('the header stays pinned in a prose-heavy document', async ({
   await waitForActiveProviderSynced(page);
   await page.locator('table').first().waitFor({ state: 'attached' });
   await waitForQuiescence(page, SCROLL_SELECTOR);
+  await showTable(page);
 
   const tableDocTop = await page.evaluate((sel) => {
     const scrollEl = document.querySelector(sel) as HTMLElement;
@@ -1948,6 +1958,7 @@ for (const deviceScaleFactor of [1, 2]) {
           .poll(() => page.evaluate(() => document.documentElement.classList.contains('dark')))
           .toBe(colorScheme === 'dark');
         await expect(page.locator('.ok-agent-insert-flash')).toHaveCount(0);
+        await showTable(page);
 
         const tableDocTop = await page.evaluate((sel) => {
           const scrollEl = document.querySelector<HTMLElement>(sel);

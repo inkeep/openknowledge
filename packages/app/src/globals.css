@@ -2460,6 +2460,7 @@ body[data-editor-tab-dragging] * {
 
 .ok-table-cell-handle-layer {
   position: relative;
+  overflow-anchor: none;
   grid-row: 1;
   align-self: start;
   visibility: hidden;
@@ -4494,6 +4495,7 @@ html:not([data-color-theme]) .cm-editor .cm-selectionBackground {
   content-visibility: hidden;
   transition: content-visibility 0s 32ms allow-discrete;
   visibility: hidden;
+  overflow-anchor: none;
   contain-intrinsic-size: 0 8000px;
   position: absolute;
   inset: 0;
@@ -4547,6 +4549,7 @@ html:not([data-color-theme]) .cm-editor .cm-selectionBackground {
 .ProseMirror .ok-chunk-wrapper[data-ok-selection-block],
 .ProseMirror .ok-chunk-wrapper[data-ok-fresh-block] {
   content-visibility: visible;
+  contain-intrinsic-size: none;
   transition: none;
 }
 

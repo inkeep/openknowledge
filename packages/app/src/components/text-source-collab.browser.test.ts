@@ -8,11 +8,11 @@ import { revealCaretLabels } from '@/editor/cursor-label-visibility';
 import { i18n } from '@/lib/i18n';
 import russian from '@/locales/ru/messages.json';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
-import { editorTextForSource, textSourceCollab } from './text-source-collab';
+import { editorTextForSource, markdownSourceCollab, textSourceCollab } from './text-source-collab';
 
 withAppStylesheet();
 
-function mountTextEditor(text: string) {
+function mountTextEditor(text: string, format: 'text' | 'markdown' = 'text') {
   const localDoc = new Y.Doc();
   const ytext = localDoc.getText('source');
   ytext.insert(0, text);
@@ -43,7 +43,9 @@ function mountTextEditor(text: string) {
     state: EditorState.create({
       doc: editorTextForSource(ytext.toString()),
       extensions: [
-        textSourceCollab(ytext, localAwareness, { undoManager: new Y.UndoManager(ytext) }),
+        format === 'markdown'
+          ? markdownSourceCollab(ytext, new Y.UndoManager(ytext))
+          : textSourceCollab(ytext, localAwareness, { undoManager: new Y.UndoManager(ytext) }),
       ],
     }),
   });
@@ -74,7 +76,16 @@ function mountTextEditor(text: string) {
     )?.index;
   };
 
-  return { view, peerAwareness, peerText, peerCaretAt, publishStray, caretLabels, publishedHead };
+  return {
+    view,
+    sourceText: () => ytext.toString(),
+    peerAwareness,
+    peerText,
+    peerCaretAt,
+    publishStray,
+    caretLabels,
+    publishedHead,
+  };
 }
 
 test('the text editor translates a guest role and preserves a real name that reads Guest', async () => {
@@ -144,5 +155,44 @@ test.for<(text: Y.Text) => unknown>([
     const caret = view.dom.querySelector('.cm-ySelectionCaret');
     assert(caret);
     expect(view.posAtDOM(caret)).toBe(9);
+  },
+);
+
+test.for(['text', 'markdown'] as const)(
+  'a peer rewriting the page above and below the caret keeps it and the drawn line it is in (%s)',
+  (format) => {
+    const reading = 'The line being read';
+    const page = `Title\n\n${reading}\n\nThe end`;
+    const { view, peerText } = mountTextEditor(page, format);
+    view.dispatch({ selection: EditorSelection.cursor(page.indexOf(reading) + 4) });
+    const drawnLine = [...view.contentDOM.children].find((line) => line.textContent === reading);
+    assert(drawnLine);
+
+    const rewritten = `New title\n\nAdded above\n\n${reading}\n\nA new end`;
+    peerText.doc?.transact(() => {
+      peerText.delete(0, peerText.length);
+      peerText.insert(0, rewritten);
+    });
+
+    expect(view.state.doc.toString()).toBe(rewritten);
+    expect(view.state.selection.main.head).toBe(rewritten.indexOf(reading) + 4);
+    expect(drawnLine.isConnected).toBe(true);
+  },
+);
+
+test.for(['text', 'markdown'] as const)(
+  'typing after a peer swaps the emoji beside the caret keeps the new emoji whole (%s)',
+  (format) => {
+    const { view, sourceText, peerText } = mountTextEditor('🔴 blocked', format);
+    view.dispatch({ selection: EditorSelection.cursor(4) });
+    peerText.doc?.transact(() => {
+      peerText.delete(0, peerText.length);
+      peerText.insert(0, '🟢 done');
+    });
+
+    view.dispatch(view.state.replaceSelection('\n'));
+
+    expect(sourceText()).toBe('\n🟢 done');
+    expect(view.state.doc.toString()).toBe('\n🟢 done');
   },
 );

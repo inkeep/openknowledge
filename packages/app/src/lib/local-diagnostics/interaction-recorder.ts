@@ -242,11 +242,7 @@ function recordScrolling(): () => void {
     state.gesture = { from, generation, startedAt: now, startedAtEpoch: Date.now(), timer };
   }
 
-  const onScroll = (event: Event) => {
-    if (!isLocalDiagnosticRecording()) return;
-    const element = event.target === document ? document.scrollingElement : event.target;
-    if (!(element instanceof Element)) return;
-    const now = performance.now();
+  function recordMove(element: Element, now: number): void {
     const after = geometryOf(element);
     const state: ScrollState = states.get(element) ?? { ...after, top: 0, gesture: null };
     states.set(element, state);
@@ -254,10 +250,27 @@ function recordScrolling(): () => void {
     if (isUnclaimedDrop(element, before, after, now)) recordJump(element, before, after, now);
     continueGesture(element, state, before.top, now);
     Object.assign(state, after);
+  }
+
+  const frames = new Map<Element, number>();
+  // UPSTREAM(WebKit/WebKit#66714): measuring inside the scroll event can switch scroll anchoring off for good.
+  const onScroll = (event: Event) => {
+    if (!isLocalDiagnosticRecording()) return;
+    const element = event.target === document ? document.scrollingElement : event.target;
+    if (!(element instanceof Element) || frames.has(element)) return;
+    const now = performance.now();
+    frames.set(
+      element,
+      requestAnimationFrame(() => {
+        frames.delete(element);
+        recordMove(element, now);
+      }),
+    );
   };
   document.addEventListener('scroll', onScroll, { capture: true, passive: true });
   return () => {
     document.removeEventListener('scroll', onScroll, { capture: true });
+    for (const frame of frames.values()) cancelAnimationFrame(frame);
     stopFollowingClears();
     invalidateGestures();
   };

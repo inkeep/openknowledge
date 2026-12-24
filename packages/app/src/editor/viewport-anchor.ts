@@ -1,3 +1,4 @@
+import type { Node as PmNode } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
 import { getEditorForDoc } from './active-editor';
 import { type LandingHandle, startLanding, type TargetMetrics } from './landing-controller';
@@ -5,6 +6,7 @@ import { topmostVisiblePos } from './mode-switch-landing';
 import { getEditorView } from './utils/get-editor-view';
 
 export interface ViewportAnchor {
+  doc: PmNode;
   pos: number;
   offset: number;
 }
@@ -30,7 +32,7 @@ export function captureViewportAnchor(
   const view = editorViewForDoc(documentPath);
   if (view === null) return null;
   if (
-    previous !== null &&
+    previous?.doc === view.state.doc &&
     Math.abs(lineInView(view, container, previous.pos).top - previous.offset) <=
       KEPT_ANCHOR_TOLERANCE_PX
   ) {
@@ -40,7 +42,7 @@ export function captureViewportAnchor(
   if (pos === null) return null;
   const line = lineInView(view, container, pos);
   const lineBottom = line.top + line.height;
-  return lineBottom > -line.height ? { pos, offset: line.top } : null;
+  return lineBottom > -line.height ? { doc: view.state.doc, pos, offset: line.top } : null;
 }
 
 export function landOnViewportAnchor(

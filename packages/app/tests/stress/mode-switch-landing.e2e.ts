@@ -143,7 +143,9 @@ async function startEstimateDrift(page: Page): Promise<void> {
     };
     const stop = (): EstimateDriftReport => {
       stopDrift();
-      const wrapper = document.querySelector<HTMLElement>(wrapperSelector);
+      const wrapper = document.querySelector<HTMLElement>(
+        `${wrapperSelector}:not([data-ok-selection-block])`,
+      );
       const intrinsicHeight = wrapper
         ? getComputedStyle(wrapper).getPropertyValue('contain-intrinsic-height')
         : null;

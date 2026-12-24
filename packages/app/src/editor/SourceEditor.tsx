@@ -375,6 +375,9 @@ export function SourceEditor({
                   '&': {
                     height: '100%',
                   },
+                  '&:not(.cm-focused) .cm-scroller': {
+                    overflowAnchor: 'auto',
+                  },
                 }),
               ],
             });

@@ -39,6 +39,25 @@ export function consumeAnchorPreservingTopScroll(container: HTMLElement): boolea
   return anchorPreservingTopScrolls.delete(container);
 }
 
+// precedent #project-scope-as-one-unit app-wide: keyed by scroll container, so a project's holds go with its containers.
+const scrollAnchoringHolds = new WeakMap<HTMLElement, { count: number; prior: string }>();
+
+export function holdScrollAnchoringOff(container: HTMLElement): () => void {
+  const hold = scrollAnchoringHolds.get(container) ?? {
+    count: 0,
+    prior: container.style.overflowAnchor,
+  };
+  hold.count += 1;
+  scrollAnchoringHolds.set(container, hold);
+  container.style.overflowAnchor = 'none';
+  return () => {
+    hold.count -= 1;
+    if (hold.count > 0) return;
+    scrollAnchoringHolds.delete(container);
+    container.style.overflowAnchor = hold.prior;
+  };
+}
+
 export function rememberDocScrollState(documentPath: string, state: DocScrollState): void {
   docScrollState.delete(documentPath);
   docScrollState.set(documentPath, state);

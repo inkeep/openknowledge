@@ -21,6 +21,7 @@ import {
   type ViewUpdate,
   WidgetType,
 } from '@codemirror/view';
+import { diffLinesFast } from '@inkeep/openknowledge-core/bridge';
 import type { AwarenessUser } from '@inkeep/openknowledge-core/types/awareness';
 import { yRemoteSelectionsTheme } from 'y-codemirror.next';
 import type { Awareness } from 'y-protocols/awareness';
@@ -314,10 +315,8 @@ interface SourceRegion {
   newTo: number;
 }
 
-function changedRegions(delta: Y.YTextEvent['delta']): SourceRegion[] {
+function changedRegions(delta: Y.YTextEvent['delta'], oldIndex = 0, newIndex = 0): SourceRegion[] {
   const regions: SourceRegion[] = [];
-  let oldIndex = 0;
-  let newIndex = 0;
   for (const operation of delta) {
     if (operation.retain !== undefined) {
       oldIndex += operation.retain;
@@ -342,6 +341,21 @@ function changedRegions(delta: Y.YTextEvent['delta']): SourceRegion[] {
     newIndex += inserted;
   }
   return regions;
+}
+
+function changedLines(
+  { oldFrom, oldTo, newFrom, newTo }: SourceRegion,
+  before: SourceText,
+  after: SourceText,
+): SourceRegion[] {
+  const lines = diffLinesFast(
+    before.text.slice(oldFrom, oldTo),
+    after.text.slice(newFrom, newTo),
+  ).map(({ value, added, removed }) => {
+    if (added) return { insert: value };
+    return removed ? { delete: value.length } : { retain: value.length };
+  });
+  return changedRegions(lines, oldFrom, newFrom);
 }
 
 function editorChangesFor(
@@ -441,12 +455,12 @@ function receiveMarkdownChanges(
   after: SourceText,
   annotations: readonly Annotation<unknown>[],
 ): void {
-  let state = view.state;
-  const transactions: Transaction[] = [];
+  const changes: ChangeSpec[] = [];
+  let shift = 0;
   for (const { oldFrom, oldTo, newFrom, newTo } of regions) {
     const rightLF = before.text.charAt(oldTo) === '\n';
     const end = rightLF ? 1 : 0;
-    const from = after.editorPosition(newFrom);
+    const from = after.editorPosition(newFrom) - shift;
     let removed = before.editorPosition(oldTo + end) - before.editorPosition(oldFrom);
     let inserted = after.text.slice(newFrom, newTo + end);
     if (after.text.charAt(newFrom - 1) === '\r' && inserted.startsWith('\n'))
@@ -457,15 +471,10 @@ function receiveMarkdownChanges(
       inserted = inserted.slice(0, -1);
     }
     if (!removed && !inserted) continue;
-    const transaction = state.update({
-      changes: { from, to: from + removed, insert: inserted },
-      annotations,
-    });
-    transactions.push(transaction);
-    state = transaction.state;
+    changes.push({ from, to: from + removed, insert: inserted });
+    shift += inserted.length - removed;
   }
-  if (!transactions.length) transactions.push(state.update({ annotations }));
-  view.dispatch(transactions);
+  view.dispatch({ changes, annotations });
 }
 
 class TextSourceSync implements PluginValue {
@@ -484,7 +493,9 @@ class TextSourceSync implements PluginValue {
         Transaction.remote.of(true),
         Transaction.addToHistory.of(false),
       ];
-      const regions = changedRegions(event.delta);
+      const regions = changedRegions(event.delta).flatMap((region) =>
+        changedLines(region, before, after),
+      );
       if (binding.format === 'markdown') {
         receiveMarkdownChanges(view, regions, before, after, annotations);
         return;

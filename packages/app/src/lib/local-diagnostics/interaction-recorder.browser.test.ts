@@ -91,7 +91,9 @@ function pause(ms: number): Promise<void> {
 
 function nextScroll(element: Element): Promise<void> {
   return new Promise((resolve) =>
-    element.addEventListener('scroll', () => resolve(), { once: true }),
+    element.addEventListener('scroll', () => requestAnimationFrame(() => resolve()), {
+      once: true,
+    }),
   );
 }
 

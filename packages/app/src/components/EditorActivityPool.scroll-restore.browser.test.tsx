@@ -39,10 +39,11 @@ test('keeps the document at the top when a split pane is revealed', async ({ sig
 
   const scrollTo = (top: number) => {
     const scrolled = new Promise<number>((resolve) => {
-      scroller.addEventListener('scroll', () => resolve(scroller.scrollTop), {
-        once: true,
-        signal,
-      });
+      scroller.addEventListener(
+        'scroll',
+        () => requestAnimationFrame(() => resolve(scroller.scrollTop)),
+        { once: true, signal },
+      );
     });
     scroller.scrollTo({ top, behavior: 'instant' });
     expect(scroller.scrollTop).toBe(top);
@@ -51,6 +52,7 @@ test('keeps the document at the top when a split pane is revealed', async ({ sig
 
   expect(await scrollTo(readingPosition)).toBe(readingPosition);
   expect(getDocScrollState(documentPath)?.fraction).toBeGreaterThan(0);
+  title.dispatchEvent(new Event('contentvisibilityautostatechange'));
   expect(await scrollTo(0)).toBe(0);
 
   rerender(pane(false, 'wysiwyg', 80));
@@ -75,7 +77,8 @@ function nextScroll(scroller: HTMLElement, signal: AbortSignal) {
   return new Promise<{ top: number; trusted: boolean }>((resolve) => {
     scroller.addEventListener(
       'scroll',
-      (event) => resolve({ top: scroller.scrollTop, trusted: event.isTrusted }),
+      ({ isTrusted }) =>
+        requestAnimationFrame(() => resolve({ top: scroller.scrollTop, trusted: isTrusted })),
       { once: true, signal },
     );
   });

@@ -1,6 +1,7 @@
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render, within } from '@testing-library/react';
 import type { RefObject } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { type LandingOutcome, startLanding } from '@/editor/landing-controller';
 import {
   __resetScrollRestoreCoordination,
   acquireScrollRestoreSuppression,
@@ -122,6 +123,48 @@ describe('ScrollPreservingContainer scroll-restore suppression', () => {
     rerender(<Harness active={false} documentPath="doc-c" />);
     rerender(<Harness active documentPath="doc-c" />);
     expect(scrollerOf(container).scrollTop).toBe(500);
+  });
+
+  test('after a jump that began during the restore, the reader keeps their place when something above grows', async () => {
+    const { container } = render(
+      <div style={{ height: VIEWPORT_HEIGHT }}>
+        <ScrollPreservingContainer
+          isActive
+          documentPath="doc-d"
+          mode="wysiwyg"
+          initialScrollTop={1500}
+        >
+          <div>
+            <div data-testid="late-image" style={{ height: 100 }} />
+            <div style={{ height: 2900 }} />
+            <h2 style={{ height: 40, margin: 0 }}>Heading</h2>
+            <div style={{ height: 3000 }} />
+          </div>
+        </ScrollPreservingContainer>
+      </div>,
+    );
+    const scroller = scrollerOf(container);
+    const heading = within(container).getByRole('heading');
+    expect(scroller.scrollTop).toBe(1500);
+    const landed = Promise.withResolvers<LandingOutcome>();
+    startLanding({
+      documentPath: 'doc-d',
+      container: scroller,
+      measureTarget: () => ({ top: 3000, height: 40 }),
+      placement: 'top',
+      intent: 'toggle',
+      grade: 'exact',
+      landedMode: 'wysiwyg',
+      onOutcome: landed.resolve,
+    });
+    expect(await landed.promise).toMatchObject({ status: 'landed' });
+    await expect.poll(() => getComputedStyle(scroller).overflowAnchor).toBe('auto');
+    const place = heading.getBoundingClientRect().top;
+
+    within(container).getByTestId('late-image').style.height = '500px';
+
+    await expect.poll(() => scroller.scrollTop).toBe(3400);
+    expect(heading.getBoundingClientRect().top).toBe(place);
   });
 });
 

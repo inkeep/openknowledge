@@ -2,6 +2,7 @@ import { mark } from '@/lib/perf';
 import type { ResolveConfidence } from './mode-switch-position-resolver';
 import {
   acquireScrollRestoreSuppression,
+  holdScrollAnchoringOff,
   registerLandingScrollOwner,
   setScrollTopPreservingAnchor,
   writeLandingResult,
@@ -84,8 +85,7 @@ export function startLanding(params: StartLandingParams): LandingHandle {
     yieldsToNewLanding: params.yieldsToNewLanding,
     supersede: () => cancel('superseded'),
   });
-  const priorOverflowAnchor = container.style.overflowAnchor;
-  container.style.overflowAnchor = 'none';
+  const releaseScrollAnchoring = holdScrollAnchoringOff(container);
 
   if (transition) {
     mark('ok/mode-switch/transition', { from: transition.from, to: transition.to, grade });
@@ -131,7 +131,7 @@ export function startLanding(params: StartLandingParams): LandingHandle {
     container.removeEventListener('load', onSignal, true);
     container.removeEventListener('error', onSignal, true);
     container.removeEventListener('contentvisibilityautostatechange', onSignal, true);
-    container.style.overflowAnchor = priorOverflowAnchor;
+    releaseScrollAnchoring();
     suppression.release();
     scrollOwner.release();
   };
