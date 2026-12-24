@@ -62,7 +62,9 @@ export function componentPropWarnings(
     for (const attribute of writtenAttributes(node)) {
       const problem = propProblem(component, attribute);
       if (problem === undefined) continue;
-      problems.set(component, [...(problems.get(component) ?? []), problem]);
+      const found = problems.get(component);
+      if (found === undefined) problems.set(component, [problem]);
+      else found.push(problem);
     }
   }
   return [...problems].map(([component, found]) => ({

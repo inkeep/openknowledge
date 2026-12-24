@@ -600,6 +600,7 @@ export const UPLOAD_RECORD_END_CAUSES = [
   'member-delete',
   'folder-delete',
   'agent-hold-expired',
+  'folder-sync-expired',
   'digest-mismatch',
   'page-import',
   'door-refused',

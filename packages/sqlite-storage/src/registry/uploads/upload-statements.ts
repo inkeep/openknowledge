@@ -415,7 +415,8 @@ export function sqlCountOpenUploads(
        coalesce(sum(CASE WHEN uploaded_by = $2 AND state = 'uploading' AND agent_hold = 1
          THEN 1 ELSE 0 END), 0) AS member_agent_holds,
        count(*) AS brain
-     FROM uploads WHERE brain_id = $1 AND state IN ('uploading', 'unfinished')`,
+     FROM uploads WHERE brain_id = $1 AND state IN ('uploading', 'unfinished')
+       AND (state = 'uploading' OR sync_operation_id IS NULL)`,
     [brainId, uploadedBy],
   ).rows[0];
   return {
@@ -1190,7 +1191,10 @@ export function sqlRecordPageImport(
   );
 }
 
-export function uploadExpiryEvent(upload: UploadRecord): 'expire' | 'agent-hold-expire' {
+export function uploadExpiryEvent(
+  upload: UploadRecord,
+): 'expire' | 'agent-hold-expire' | 'folder-sync-expire' {
+  if (upload.folderSync !== undefined) return 'folder-sync-expire';
   return upload.agentHold ? 'agent-hold-expire' : 'expire';
 }
 

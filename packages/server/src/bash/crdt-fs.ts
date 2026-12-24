@@ -36,7 +36,6 @@ import {
   type FinalSegment,
   type LinkLanding,
   type LinkResolution,
-  type LinkStore,
   type LinkTree,
   resolveLinkLanding,
   resolveLinkPath,
@@ -2150,13 +2149,16 @@ export class CrdtFileSystem implements IFileSystem {
     return undefined;
   }
 
-  private originalLinkStore(): LinkStore {
+  private originalLinkTree(): LinkTree<string> {
     return {
-      linkTarget: (candidate) => this.originalLinks.get(candidate)?.target,
-      exists: (candidate) =>
-        this.originalDirs.has(candidate) ||
-        this.originalFiles.has(candidate) ||
-        this.originalAssets.has(candidate),
+      root: '',
+      lookupChild: (parent, name) => {
+        const path = joinPath(parent, name);
+        const link = this.originalLinks.get(path);
+        if (link !== undefined) return link;
+        return this.originalKindAt(path) === undefined ? undefined : { node: path };
+      },
+      targetExists: (node) => node !== undefined,
     };
   }
 
@@ -2168,7 +2170,7 @@ export class CrdtFileSystem implements IFileSystem {
 
   private resolvesAsOriginally(path: string): boolean {
     const quiet = { quiet: true };
-    const original = this.originalLinkStore();
+    const original = this.originalLinkTree();
     const landed = this.landingResolution(path, quiet);
     if (!sameResolution(landed, resolveLinkLanding(original, path))) return false;
     if (!sameResolution(this.resolveLinks(path, 'follow', quiet), resolveLinkPath(original, path)))

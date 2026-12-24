@@ -39,6 +39,7 @@ import {
   type OperandEndings,
   redirectsOutputTo,
 } from './named-operands.ts';
+import { overflowingWriter } from './overflowing-writer.ts';
 import { execSettled, type Refusal, RefusalLog } from './refusals.ts';
 import { rgNeedles } from './rg-needles.ts';
 import { SearchClock } from './search-clock.ts';
@@ -270,8 +271,6 @@ const EXEC_LIMITS = {
   maxLiveBytes: 48 * 1024 * 1024,
 } as const satisfies NonNullable<BashOptions['executionLimits']>;
 
-const OVERFLOWING_WRITER = /([\w.-]+): (?:output size limit exceeded|total output size exceeded)/;
-
 const REDIRECT_WRITER = 'redirection';
 
 const BUDGET_LIMITS = {
@@ -444,7 +443,7 @@ function overflowingWrite(
   stderr: string,
 ): string | undefined {
   const target = project.openedWriteTarget();
-  const writer = OVERFLOWING_WRITER.exec(stderr)?.[1];
+  const writer = overflowingWriter(stderr);
   if (target === undefined || writer === undefined) return undefined;
   return redirectsOutputTo(
     script,

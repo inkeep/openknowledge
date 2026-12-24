@@ -64,7 +64,9 @@ function committedTree(tree: RemoteShellTree, changes: StagedChanges) {
   ];
   for (const asset of assets) {
     const parent = parentOf(asset.path);
-    folders.set(parent, [...(folders.get(parent) ?? []), asset]);
+    const held = folders.get(parent);
+    if (held === undefined) folders.set(parent, [asset]);
+    else held.push(asset);
   }
   return {
     documentPaths,

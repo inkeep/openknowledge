@@ -179,6 +179,7 @@ export function skillFolders(
 ): SkillFolder[] {
   const byPath = new Map<string, SkillFolder>();
   const skills = new Set<string>();
+  const documentPaths = new Set<string>(snapshot.map(({ path }) => path));
   const folderOf = (path: string): SkillFolder | undefined => {
     const located = locateServedSkillPath(path);
     if (!located) return undefined;
@@ -214,7 +215,7 @@ export function skillFolders(
         folder.hasPendingAsset = true;
         continue;
       }
-      if (folder.files.some((file) => file === asset.path)) continue;
+      if (documentPaths.has(asset.path)) continue;
       folder.hasBinaryAsset = true;
       folder.assets.push(asset);
     }

@@ -8,6 +8,7 @@ export const UPLOAD_EVENT_KINDS = [
   'digest-mismatch',
   'expire',
   'agent-hold-expire',
+  'folder-sync-expire',
   'abandon',
   'discard',
   'replace-target-gone',
@@ -92,6 +93,12 @@ export const UPLOAD_TRANSITIONS: Readonly<
   },
   'agent-hold-expire': {
     uploading: discardedBy('agent-hold-expired'),
+    unfinished: stay,
+    complete: stay,
+    discarded: stay,
+  },
+  'folder-sync-expire': {
+    uploading: discardedBy('folder-sync-expired'),
     unfinished: stay,
     complete: stay,
     discarded: stay,

@@ -51,6 +51,12 @@ describe('the upload state machine', () => {
       reason: 'discarded',
       cause: 'agent-hold-expired',
     });
+    expect(decideUploadEvent('uploading', 'folder-sync-expire')).toEqual({
+      kind: 'move',
+      to: 'discarded',
+      reason: 'discarded',
+      cause: 'folder-sync-expired',
+    });
     expect(decideUploadEvent('uploading', 'abandon')).toEqual({
       kind: 'move',
       to: 'unfinished',
@@ -172,6 +178,7 @@ describe('the upload state machine', () => {
       'expire:uploading->unfinished abort=true release=true reserve=false commit=false listing=entry-changed',
       'folder-delete:unfinished->discarded abort=false release=false reserve=false commit=false listing=entry-removed',
       'folder-delete:uploading->discarded abort=true release=true reserve=false commit=false listing=entry-removed',
+      'folder-sync-expire:uploading->discarded abort=true release=true reserve=false commit=false listing=entry-removed',
       'folder-sync-release:unfinished->discarded abort=false release=false reserve=false commit=false listing=entry-removed',
       'folder-sync-release:uploading->discarded abort=true release=true reserve=false commit=false listing=entry-removed',
       'member-delete:unfinished->discarded abort=false release=false reserve=false commit=false listing=entry-removed',
@@ -203,6 +210,7 @@ describe('the upload state machine', () => {
       'expire:uploading->unfinished cause=none',
       'folder-delete:unfinished->discarded cause=folder-delete',
       'folder-delete:uploading->discarded cause=folder-delete',
+      'folder-sync-expire:uploading->discarded cause=folder-sync-expired',
       'folder-sync-release:unfinished->discarded cause=folder-sync-release',
       'folder-sync-release:uploading->discarded cause=folder-sync-release',
       'member-delete:unfinished->discarded cause=member-delete',
@@ -226,6 +234,7 @@ describe('the upload state machine', () => {
       'digest-mismatch',
       'door-refused',
       'folder-delete',
+      'folder-sync-expired',
       'folder-sync-release',
       'member-delete',
       'page-import',
@@ -248,6 +257,7 @@ describe('the upload state machine', () => {
       'door-refused',
       'expire',
       'folder-delete',
+      'folder-sync-expire',
       'folder-sync-release',
       'member-delete',
       'page-import',
