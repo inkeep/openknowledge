@@ -114,6 +114,26 @@ describe('the app scheme handler answers from the bundle only', () => {
     expect((await serve('ok-app://localhost/acme/%E0%A4')).body).toBe(MAIN_PAGE);
   });
 
+  test.each(['index.html::$DATA', 'uninstall.html::$DATA', 'assets/app.js::$DATA'])(
+    'a bundle file asked for as %s gets not found',
+    async (name) => {
+      writeFileSync(join(rig.bundle, name), 'opened under another name');
+
+      expect(await serve(`ok-app://localhost/${name}`)).toMatchObject({ status: 404, body: '' });
+      expect(await serve(`ok-app://localhost/${encodeURIComponent(name)}`)).toMatchObject({
+        status: 404,
+        body: '',
+      });
+    },
+  );
+
+  test('a page whose name carries a colon still gets the main page and its policy', async () => {
+    const served = await serve('ok-app://localhost/acme/handbook/~/notes/10:30-standup.md');
+
+    expect(served).toMatchObject({ status: 200, body: MAIN_PAGE });
+    expect(served.policy).toContain("script-src 'self'");
+  });
+
   test('a bundle file is served as itself with its content type', async () => {
     const served = await serve('ok-app://localhost/assets/app.js', {
       initiatorOrigin: 'ok-app://localhost',

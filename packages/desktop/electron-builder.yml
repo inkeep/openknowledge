@@ -33,6 +33,7 @@ files:
   - &no-renderer "!out/renderer/**"
   - &no-maps "!**/*.map"
   - "!**/node_modules/@inkeep/*/src/**"
+  - "!**/node_modules/@inkeep/*/{.env*,.dev.vars*}"
   - "!**/node_modules/**/*.{ts,mts,cts,tsx}"
   - "!**/node_modules/@inkeep/openknowledge/dist/public/**"
   - "!**/node_modules/@inkeep/openknowledge-native-config/!(index.js|package.json|native-config.*.node){,/**}"

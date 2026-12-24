@@ -1,4 +1,4 @@
-import { isAppShellAddress } from '@inkeep/openknowledge-core';
+import { APP_SHELL_ORIGIN, isAppShellAddress } from '@inkeep/openknowledge-core';
 import type { WindowTarget } from '@inkeep/openknowledge-core/shell-bridge';
 import type * as z from 'zod';
 import type { OkDesktopWindowKind } from '../../shared/bridge-contract.ts';
@@ -30,7 +30,7 @@ interface FrameIdentity {
 
 export interface AppWindowSender {
   readonly sender: { readonly id: number; readonly mainFrame: FrameIdentity | null };
-  readonly senderFrame: (FrameIdentity & { readonly url: string }) | null;
+  readonly senderFrame: (FrameIdentity & { readonly url: string; readonly origin: string }) | null;
 }
 
 export type HandedTarget = 'start' | 'event' | 'gone';
@@ -67,6 +67,11 @@ function isMainFrame(event: AppWindowSender): boolean {
   const frame = event.senderFrame;
   const main = event.sender.mainFrame;
   return frame !== null && main !== null && frame.frameTreeNodeId === main.frameTreeNodeId;
+}
+
+function isAppPage(event: AppWindowSender): boolean {
+  const frame = event.senderFrame;
+  return frame !== null && frame.origin === APP_SHELL_ORIGIN && isAppShellAddress(frame.url);
 }
 
 function showsTheApp(window: AppWindowHandle): boolean {
@@ -116,7 +121,7 @@ export function createAppWindowRegistry<W extends AppWindowHandle>(): AppWindowR
     window: (id) => windows.get(id),
     byWebContents,
     windowOf: (event) => {
-      if (!isMainFrame(event) || !isAppShellAddress(event.senderFrame?.url ?? '')) return undefined;
+      if (!isMainFrame(event) || !isAppPage(event)) return undefined;
       return byWebContents(event.sender.id);
     },
     send,

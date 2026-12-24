@@ -61,7 +61,7 @@ interface SaveRigOptions {
 function sender(frameTreeNodeId = 1): AppWindowSender {
   return {
     sender: { id: 7, mainFrame: { frameTreeNodeId: 1 } },
-    senderFrame: { frameTreeNodeId, url: APP_ADDRESS },
+    senderFrame: { frameTreeNodeId, url: APP_ADDRESS, origin: 'ok-app://localhost' },
   };
 }
 

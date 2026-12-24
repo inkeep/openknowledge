@@ -22,7 +22,7 @@ function rig(kind: 'main' | 'note' | 'terminal' | 'lone-file' = 'main') {
     null,
   );
   const states = createShellWindowStates();
-  const frame = { frameTreeNodeId: 7, url: 'ok-app://localhost/' };
+  const frame = { frameTreeNodeId: 7, url: 'ok-app://localhost/', origin: 'ok-app://localhost' };
   const event = {
     sender: { id: 101, mainFrame: frame },
     senderFrame: frame,

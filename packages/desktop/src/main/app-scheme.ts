@@ -84,7 +84,7 @@ export function createAppSchemeHandler(bundleRoot: string): AppSchemeHandler {
   }
 
   async function bundleFile(path: string | null): Promise<BundleFile | null> {
-    if (path === null) return null;
+    if (path === null || path.includes(':')) return null;
     const file = resolve(root, `.${path.toLowerCase() === MAIN_PAGE_PATH ? MAIN_PAGE_PATH : path}`);
     if (!file.startsWith(root + sep)) return null;
     const stats = await stat(file).catch(() => null);

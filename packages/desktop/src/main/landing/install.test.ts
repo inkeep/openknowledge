@@ -234,7 +234,7 @@ function installRig(options: InstallRigOptions = {}) {
 
   const senderOf = (page: PageWindow): AppWindowSender => ({
     sender: { id: page.webContents.id, mainFrame: { frameTreeNodeId: 1 } },
-    senderFrame: { frameTreeNodeId: 1, url: page.url },
+    senderFrame: { frameTreeNodeId: 1, url: page.url, origin: 'ok-app://localhost' },
   });
 
   const handler = (channel: string): Handler => {
@@ -265,7 +265,7 @@ function installRig(options: InstallRigOptions = {}) {
       handler(channel)(
         {
           sender: { id: 999, mainFrame: { frameTreeNodeId: 1 } },
-          senderFrame: { frameTreeNodeId: 1, url: APP_ADDRESS },
+          senderFrame: { frameTreeNodeId: 1, url: APP_ADDRESS, origin: 'ok-app://localhost' },
         },
         raw,
       ),

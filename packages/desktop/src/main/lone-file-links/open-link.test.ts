@@ -35,7 +35,7 @@ function windowStandIn(id: number, noteFolder?: string): WindowStandIn {
 function sender(webContentsId: number, frameTree = 1): AppWindowSender {
   return {
     sender: { id: webContentsId, mainFrame: { frameTreeNodeId: 1 } },
-    senderFrame: { frameTreeNodeId: frameTree, url: APP_ADDRESS },
+    senderFrame: { frameTreeNodeId: frameTree, url: APP_ADDRESS, origin: 'ok-app://localhost' },
   };
 }
 

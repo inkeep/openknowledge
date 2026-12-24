@@ -106,6 +106,42 @@ test.each(['mac', 'win', 'linux'])(
   },
 );
 
+test.each(['mac', 'win', 'linux'])(
+  '%s packaging leaves local environment files out of the workspace packages it ships',
+  (platform) => {
+    const fixture = makeFixture();
+    const names = [
+      'package.json',
+      'dist/index.mjs',
+      '.env',
+      '.env.local',
+      '.dev.vars',
+      '.dev.vars.local',
+    ];
+    const files = ['openknowledge', 'openknowledge-server'].flatMap((name) =>
+      writeFiles(join(fixture, 'node_modules/@inkeep', name), names),
+    );
+    const matcher = getNodeModuleFileMatcher(
+      fixture,
+      join(fixture, 'output'),
+      (value) => value,
+      config[platform],
+      { config, debugLogger: { isEnabled: false } },
+    );
+    const filter = matcher.createFilter();
+    expect(
+      files
+        .filter((file) => filter(file, statSync(file)))
+        .map((file) => portableRelative(join(fixture, 'node_modules/@inkeep'), file)),
+    ).toEqual([
+      'openknowledge/package.json',
+      'openknowledge/dist/index.mjs',
+      'openknowledge-server/package.json',
+      'openknowledge-server/dist/index.mjs',
+    ]);
+  },
+);
+
 describe('native-config runtime payload', () => {
   test('the napi target list names one binary per supported platform and arch', () => {
     expect(binaries).toContain('native-config.darwin-arm64.node');

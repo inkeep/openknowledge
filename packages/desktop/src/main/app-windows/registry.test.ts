@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { type AppWindowHandle, type AppWindowSender, createAppWindowRegistry } from './registry.ts';
 
 const APP_ADDRESS = 'ok-app://localhost/brains/b1';
+const APP_ORIGIN = 'ok-app://localhost';
 
 interface WindowStandIn extends AppWindowHandle {
   readonly sent: Array<{ channel: string; payload: unknown }>;
@@ -29,10 +30,17 @@ function windowStandIn(id: number, webContentsId: number, url = APP_ADDRESS): Wi
   return standIn;
 }
 
-function sender(webContentsId: number, frame: { tree: number; url: string }): AppWindowSender {
+function sender(
+  webContentsId: number,
+  frame: { tree: number; url: string; origin?: string },
+): AppWindowSender {
   return {
     sender: { id: webContentsId, mainFrame: { frameTreeNodeId: 1 } },
-    senderFrame: { frameTreeNodeId: frame.tree, url: frame.url },
+    senderFrame: {
+      frameTreeNodeId: frame.tree,
+      url: frame.url,
+      origin: frame.origin ?? APP_ORIGIN,
+    },
   };
 }
 
@@ -53,6 +61,17 @@ describe('the registry of app windows', () => {
     expect(registry.windowOf(sender(70, { tree: 1, url: '' }))).toBeUndefined();
     expect(registry.windowOf(sender(71, { tree: 1, url: APP_ADDRESS }))).toBeUndefined();
   });
+
+  it.each(['file://', 'null'])(
+    'refuses a main frame at the app’s address whose origin is %s',
+    (origin) => {
+      const { registry, add } = createAppWindowRegistry<WindowStandIn>();
+      const registered = add(windowStandIn(7, 70), 'main', null);
+
+      expect(registry.windowOf(sender(70, { tree: 1, url: APP_ADDRESS, origin }))).toBeUndefined();
+      expect(registry.windowOf(sender(70, { tree: 1, url: APP_ADDRESS }))).toBe(registered);
+    },
+  );
 
   it('sends only to a live registered window whose page is at the app’s address', () => {
     const { registry, add } = createAppWindowRegistry<WindowStandIn>();
