@@ -184,6 +184,17 @@ function scratchNoteAnswer(scratchNote: TerminalScratchNote | undefined) {
   return scratchNote === undefined ? {} : { scratchNote };
 }
 
+export function terminalPanelBridge(terminal: Terminal): OkDesktopBridge {
+  return {
+    terminal,
+    shell: { openExternal: async () => {} },
+    project: { checkTargetExists: async () => 'exists' },
+    config: { e2eSmoke: false },
+    accessibility: { isScreenReaderActive: () => false, onScreenReaderChanged: () => () => {} },
+    platform: 'darwin',
+  } as unknown as OkDesktopBridge;
+}
+
 export function terminalPaneAnswers(): OkDesktopBridge['terminal'] {
   const unavailable = () =>
     Promise.reject(new Error('This terminal answer does not run an agent command'));

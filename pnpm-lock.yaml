@@ -158,7 +158,7 @@ patchedDependencies:
   '@tiptap/react@3.30.5': ba0e781a191fd9bef1878a0e7e68397f1fa9b53348a3001ee6249aa209b21dd6
   '@tiptap/y-tiptap@3.0.7': 4f639b8298b9d219967d2398368035ac11cfbc009414031e1b347bec70cbd780
   '@vitest/browser@5.1.2': a00ca6215104b391293042c5dc46c15924ac8450f87be95420a6be28b5a4c815
-  '@xterm/xterm@6.0.0': 308b48f39ef61455e7c2a6c7d4c50cf2616e083ac03ea2adf47c9741d332c585
+  '@xterm/xterm@6.0.0': eca55493b44dd4ecc8681b7386e02d3c9316a91db8634c2d2a4a9228f6762efa
   chokidar@5.0.0: e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006
   electron-updater@6.8.4: 7d749ab1443aad770e1f679e2a81544c9a25e5e8ddad8bfcc0e60417088a4289
   force-graph@1.51.4: 34bcd3665678eb2fa97282609722c2fb064d862482345935513a5b5fd5385240
@@ -596,7 +596,7 @@ importers:
         version: 0.19.0
       '@xterm/xterm':
         specifier: 6.0.0
-        version: 6.0.0(patch_hash=308b48f39ef61455e7c2a6c7d4c50cf2616e083ac03ea2adf47c9741d332c585)
+        version: 6.0.0(patch_hash=eca55493b44dd4ecc8681b7386e02d3c9316a91db8634c2d2a4a9228f6762efa)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -26962,7 +26962,7 @@ snapshots:
 
   '@xterm/addon-webgl@0.19.0': {}
 
-  '@xterm/xterm@6.0.0(patch_hash=308b48f39ef61455e7c2a6c7d4c50cf2616e083ac03ea2adf47c9741d332c585)': {}
+  '@xterm/xterm@6.0.0(patch_hash=eca55493b44dd4ecc8681b7386e02d3c9316a91db8634c2d2a4a9228f6762efa)': {}
 
   '@yuku-codegen/binding-android-arm64@0.8.7':
     optional: true

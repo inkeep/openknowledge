@@ -1,21 +1,12 @@
 import { expect, test } from 'vitest';
 import { page } from 'vitest/browser';
-import { liveTerminalPaneAnswers } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
+import {
+  liveTerminalPaneAnswers,
+  terminalPanelBridge,
+} from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
 import { WHILE_DRAWN_IN_SOFTWARE } from '@/cloud-web/desktop-window/terminal-tui-screen.test-helper';
-import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { TerminalPanel } from './TerminalPanel';
-
-function bridgeTo(terminal: OkDesktopBridge['terminal']): OkDesktopBridge {
-  return {
-    terminal,
-    shell: { openExternal: async () => {} },
-    project: { checkTargetExists: async () => 'exists' },
-    config: { e2eSmoke: false },
-    accessibility: { isScreenReaderActive: () => false, onScreenReaderChanged: () => () => {} },
-    platform: 'darwin',
-  } as unknown as OkDesktopBridge;
-}
 
 function terminalScreen(): Element {
   const screen = document.querySelector('.xterm-screen');
@@ -48,7 +39,7 @@ test('the terminal panel draws with WebGL, and written text appears on its scree
   const shells = liveTerminalPaneAnswers();
   renderWithI18n(
     <div className="h-60 w-[40rem]">
-      <TerminalPanel bridge={bridgeTo(shells.terminal)} />
+      <TerminalPanel bridge={terminalPanelBridge(shells.terminal)} />
     </div>,
   );
   await expect

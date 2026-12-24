@@ -1,12 +1,14 @@
 import { act, cleanup, screen } from '@testing-library/react';
 import { useEffect } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
-import { liveTerminalPaneAnswers } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
+import {
+  liveTerminalPaneAnswers,
+  terminalPanelBridge,
+} from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
 import { resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, initializeBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { BRAIN_ID, cloudBrain, openCloudBrainWindow } from '@/lib/cloud-brain-window.test-helper';
-import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import type { CollabUrlError } from '@/lib/use-collab-url';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -25,17 +27,6 @@ function CollabErrorRecorder({ onError }: { onError: (error: CollabUrlError) => 
     if (collabLastError !== null) onError(collabLastError);
   }, [collabLastError, onError]);
   return null;
-}
-
-function desktopBridgeRunning(terminal: OkDesktopBridge['terminal']): OkDesktopBridge {
-  return {
-    terminal,
-    shell: { openExternal: async () => {} },
-    project: { checkTargetExists: async () => 'exists' },
-    config: { e2eSmoke: false },
-    accessibility: { isScreenReaderActive: () => false, onScreenReaderChanged: () => () => {} },
-    platform: 'darwin',
-  } as unknown as OkDesktopBridge;
 }
 
 beforeAll(async () => {
@@ -72,7 +63,7 @@ test('a running terminal in a desktop Cloud brain survives coming back online wh
         </>
       }
     >
-      <TerminalPanel bridge={desktopBridgeRunning(shells.terminal)} />
+      <TerminalPanel bridge={terminalPanelBridge(shells.terminal)} />
       <CollabErrorRecorder onError={recordPublished} />
     </BrainProviders>,
   );
