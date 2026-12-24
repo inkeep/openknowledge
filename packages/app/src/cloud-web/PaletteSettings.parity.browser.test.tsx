@@ -46,11 +46,6 @@ afterEach(() => {
   switchBrainScope({ brainPath: null });
 });
 
-function answerBrainSearch(url: URL): Promise<Response> | undefined {
-  if (!url.pathname.endsWith(`/v1/brains/${HANDBOOK_ID}/search`)) return undefined;
-  return Promise.resolve(Response.json({ items: [] }));
-}
-
 const CASES = [
   {
     name: 'a team brain owner with a Google picture',
@@ -86,11 +81,7 @@ test.each(CASES)(
   'for $name, the palette offers exactly the settings the brain and workspace Settings searches find',
   async ({ path, workspaces, seededBrain, account, queries }) => {
     const workspaceSettings = `/${workspaces[0].alias}/~/settings/general`;
-    const shell = renderCloudWebAt(
-      path,
-      { workspaces, brains: [seededBrain], account },
-      answerBrainSearch,
-    );
+    const shell = renderCloudWebAt(path, { workspaces, brains: [seededBrain], account });
     await shell.shownAt(path);
 
     const differences = await paletteAndSearchDifferences({

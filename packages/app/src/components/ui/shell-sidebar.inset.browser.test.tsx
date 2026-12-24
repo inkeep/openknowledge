@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { cdp, page, userEvent } from 'vitest/browser';
+import { cdp, commands, page, userEvent } from 'vitest/browser';
 import { ShellPage } from '@/cloud-web/ShellPage';
+import { movePointerOnto } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import {
   SHELL_SIDEBAR_TRANSITION_MS,
@@ -180,4 +181,94 @@ test('replacing a peeking dock with a drawer clears its raised layer before the 
   await page.viewport(1280, 800);
   await expect.element(sidebar).toHaveAttribute('data-state', 'collapsed');
   expect(hitTest(24)).toBe(layer);
+});
+
+function renderRailBesideText() {
+  onTestFinished(() => commands.parkPointerOutsideViewport());
+  renderWithI18n(
+    <ShellSidebarProvider defaultOpen={false}>
+      <ShellSidebar aria-label="Workspace">
+        <a href="#brains">Brains</a>
+      </ShellSidebar>
+      <ShellSidebarInset>
+        <textarea
+          aria-label="Page text"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') event.preventDefault();
+          }}
+        />
+        <ShellSidebarTrigger />
+      </ShellSidebarInset>
+    </ShellSidebarProvider>,
+  );
+  const dock = page.getByRole('navigation', { name: 'Workspace' }).element();
+  const text = page.getByRole('textbox', { name: 'Page text' });
+  const link = page.getByRole('link', { name: 'Brains' });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const stateAfter = (ms: number) => {
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+    return dock.getAttribute('data-state');
+  };
+  const statesOverASecond = () => Array.from({ length: 20 }, () => stateAfter(50));
+  const focusLinkFromText = async () => {
+    await userEvent.click(text);
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    await expect.element(link).toHaveFocus();
+  };
+  return { dock, text, link, stateAfter, statesOverASecond, focusLinkFromText };
+}
+
+test('the folded sidebar opens under a resting pointer or keyboard focus and folds once either leaves, and a pointer that only crosses it opens nothing', async () => {
+  const { dock, text, stateAfter, statesOverASecond, focusLinkFromText } = renderRailBesideText();
+
+  await movePointerOnto(dock);
+  expect(dock.matches(':hover')).toBe(true);
+  expect(stateAfter(50), 'while the pointer crosses').toBe('collapsed');
+  await movePointerOnto(text.element());
+  expect(new Set(statesOverASecond()), 'after the pointer crossed').toEqual(new Set(['collapsed']));
+
+  await movePointerOnto(dock);
+  expect(statesOverASecond().at(-1), 'while the pointer rests').toBe('expanded');
+  await movePointerOnto(text.element());
+  expect(stateAfter(50), 'just after the pointer slipped off').toBe('expanded');
+  expect(statesOverASecond().at(-1), 'after the pointer left').toBe('collapsed');
+
+  await focusLinkFromText();
+  expect(statesOverASecond().at(-1), 'while focus is inside').toBe('expanded');
+  await movePointerOnto(dock);
+  await movePointerOnto(text.element());
+  expect(statesOverASecond().at(-1), 'while focus stays and the pointer comes and goes').toBe(
+    'expanded',
+  );
+  await movePointerOnto(dock);
+  await userEvent.keyboard('{Tab}');
+  await expect.element(text).toHaveFocus();
+  expect(statesOverASecond().at(-1), 'while the pointer stays and focus leaves').toBe('expanded');
+  await movePointerOnto(text.element());
+  expect(statesOverASecond().at(-1), 'after both left').toBe('collapsed');
+  await focusLinkFromText();
+  expect(statesOverASecond().at(-1), 'while focus is inside again').toBe('expanded');
+  await userEvent.keyboard('{Tab}');
+  await expect.element(text).toHaveFocus();
+  expect(statesOverASecond().at(-1), 'after focus left').toBe('collapsed');
+});
+
+test('Escape folds a peeking sidebar and leaves focus where it was, on a sidebar link or in a text field of the page', async () => {
+  const { dock, text, link, statesOverASecond, focusLinkFromText } = renderRailBesideText();
+
+  await focusLinkFromText();
+  expect(statesOverASecond().at(-1)).toBe('expanded');
+  await userEvent.keyboard('{Escape}');
+  expect(dock).toHaveAttribute('data-state', 'collapsed');
+  await expect.element(link).toHaveFocus();
+
+  await userEvent.keyboard('{Tab}');
+  await expect.element(text).toHaveFocus();
+  await movePointerOnto(dock);
+  expect(statesOverASecond().at(-1)).toBe('expanded');
+  await userEvent.keyboard('{Escape}');
+  expect(dock).toHaveAttribute('data-state', 'collapsed');
+  await expect.element(text).toHaveFocus();
 });

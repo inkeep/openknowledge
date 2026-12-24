@@ -675,28 +675,63 @@ test('another tab with the old name open closes it, follows the change and moves
   expect(syncRecordNames(brain)).toEqual(['ideas']);
 });
 
-test('two draft deletions announced before another tab reads the first both reach that tab and drop their sync records', async () => {
+test('a draft deleted in one tab closes in another that has it open, where a new page of that name starts empty', async () => {
   const brain = newBrain();
-  const scope = draftScope(brain);
   await writeWhilePending(brain, 'untitled');
-  await writeWhilePending(brain, 'ideas');
-  expect(syncRecordNames(brain)).toEqual(['ideas', 'untitled']);
-  const other = createPool(brain, new Set([brain]));
-  const changes: unknown[] = [];
-  other.setOnDraftChangedElsewhere((change) => changes.push(change));
-  announceDraftChange(scope, { fromDocumentPath: 'untitled', toDocumentPath: null });
-  const first = announced(brain, 'pending-draft-change-v1');
-  announceDraftChange(scope, { fromDocumentPath: 'ideas', toDocumentPath: null });
-  const second = announced(brain, 'pending-draft-change-v1');
+  const deleting = createPool(brain, new Set([brain]));
+  const { pool: other, listeners } = withStorageListeners(() =>
+    createPool(brain, new Set([brain])),
+  );
+  const open = activeEntry(other.open('untitled'));
+  await syncPromise('untitled', open.provider);
+  expect(writtenText(open)).toBe(WRITING);
 
-  for (const event of [first, second]) window.dispatchEvent(event);
+  await deleting.discardPendingDraft('untitled');
+  const deletion = announced(brain, 'pending-draft-change-v1');
+  for (const listener of listeners) listener(deletion);
 
-  expect(changes).toEqual([
-    { fromDocumentPath: 'untitled', toDocumentPath: null, wasActive: false },
-    { fromDocumentPath: 'ideas', toDocumentPath: null, wasActive: false },
-  ]);
-  expect(syncRecordNames(brain)).toEqual([]);
+  expect(other.peek('untitled')).toBeNull();
+  const next = activeEntry(other.open('untitled'));
+  await syncPromise('untitled', next.provider);
+  expect(writtenText(next)).toBe('');
 });
+
+test.each([
+  { setup: 'is still being set up', pending: true },
+  { setup: 'is ready here already', pending: false },
+])(
+  'two draft deletions announced before another tab reads the first both reach that tab, are reported before their sync records go, and drop them, while its Brain $setup',
+  async ({ pending }) => {
+    const brain = newBrain();
+    const scope = draftScope(brain);
+    await writeWhilePending(brain, 'untitled');
+    await writeWhilePending(brain, 'ideas');
+    expect(syncRecordNames(brain)).toEqual(['ideas', 'untitled']);
+    const other = createPool(brain, new Set(pending ? [brain] : []), { serverKnown: !pending });
+    const reports = reportDraftChanges(other, brain);
+    const changes: unknown[] = [];
+    other.setOnDraftChangedElsewhere((change) => changes.push(change));
+    announceDraftChange(scope, { fromDocumentPath: 'untitled', toDocumentPath: null });
+    const first = announced(brain, 'pending-draft-change-v1');
+    announceDraftChange(scope, { fromDocumentPath: 'ideas', toDocumentPath: null });
+    const second = announced(brain, 'pending-draft-change-v1');
+
+    for (const event of [first, second]) window.dispatchEvent(event);
+
+    expect(changes).toEqual([
+      { fromDocumentPath: 'untitled', toDocumentPath: null, wasActive: false },
+      { fromDocumentPath: 'ideas', toDocumentPath: null, wasActive: false },
+    ]);
+    expect(reports).toEqual([
+      {
+        change: { fromDocumentPath: 'untitled', toDocumentPath: null },
+        recorded: ['ideas', 'untitled'],
+      },
+      { change: { fromDocumentPath: 'ideas', toDocumentPath: null }, recorded: ['ideas'] },
+    ]);
+    expect(syncRecordNames(brain)).toEqual([]);
+  },
+);
 
 function refuseReadingSyncRecords(): void {
   const getItem = Storage.prototype.getItem;

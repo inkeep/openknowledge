@@ -6,7 +6,7 @@ import {
   DESKTOP_CLOUD_SERVER,
   openDesktopWindow,
 } from './desktop-window/desktop-window.test-helper';
-import { closeShell, openShellAt } from './shell-notification-toasts.test-helper';
+import { closeShell, openShellAt, ROADMAP } from './shell-notification-toasts.test-helper';
 
 beforeEach(async () => {
   const { innerWidth, innerHeight } = window;
@@ -30,10 +30,16 @@ function pinnedAtPageTop(): Element | null {
   return element;
 }
 
-test('on a touch browser the top bar is pinned across the page top in a solid color', async () => {
-  await openShellAt('/acme');
+test('on a touch browser the top bar is pinned across the page top in a solid color, and a brain fills the screen from edge to edge', async () => {
+  await openShellAt(`/acme/${ROADMAP.alias}/`);
   const bar = await screen.findByRole('banner', { name: 'Application' });
+  const editor = await waitFor(() => {
+    const pane = document.querySelector('[data-slot="pane-card"][data-pane="editor"]');
+    if (pane === null) throw new Error('The brain shows no editor pane.');
+    return pane.getBoundingClientRect();
+  });
 
+  expect([editor.left, window.innerWidth - editor.right]).toEqual([0, 0]);
   expect(pinnedAtPageTop()).toBe(bar);
   expect(bar.getBoundingClientRect()).toMatchObject({ top: 0, width: window.innerWidth });
   expect(getComputedStyle(bar).backgroundColor).not.toMatch(/transparent|\/ |rgba/);

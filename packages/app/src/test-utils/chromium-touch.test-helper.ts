@@ -11,6 +11,9 @@ export async function tapElementCenter(element: Element, whilePressed?: () => Pr
   const box = element.getBoundingClientRect();
   const point = browserPoint(box.left + box.width / 2, box.top + box.height / 2);
   await cdp().send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-  await whilePressed?.();
-  await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  try {
+    await whilePressed?.();
+  } finally {
+    await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
 }

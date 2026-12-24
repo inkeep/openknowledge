@@ -1216,7 +1216,15 @@ test('the first file of an empty sidebar opens in the editor with its row before
   await emptySidebar(server);
 
   await page.getByRole('button', { name: 'Create your first file', exact: true }).click();
-  await nameField('Untitled.md').fill('Ideas');
+  const field = nameField('Untitled.md');
+  await expect.element(field).toBeVisible();
+  const namedRow = field.element().closest('[data-item-path]');
+  if (namedRow === null) throw new Error('The name field is not in a row');
+  expect(
+    namedRow.getBoundingClientRect().right - field.element().getBoundingClientRect().right,
+    'the room the name field leaves at the end of its row',
+  ).toBeLessThan(16);
+  await field.fill('Ideas');
   await userEvent.keyboard('{Enter}');
 
   await expect.poll(() => server.creates).toEqual(['Ideas.md']);

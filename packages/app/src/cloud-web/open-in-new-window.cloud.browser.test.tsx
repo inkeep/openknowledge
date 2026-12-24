@@ -278,7 +278,7 @@ test('on the web a Cloud row offers no Open in New Window, its card has no menu,
   expect(opened).toHaveBeenCalledWith('/acme/wiki/', '_blank', 'noopener');
 });
 
-test("on the web Open in new tab comes last in a Cloud sidebar row's menu, by right-click and by the row button, and opens that brain in a browser tab", async () => {
+test("on the web Open in new tab comes last in a Cloud sidebar row's menu, by right-click and by the row button, and opens that brain in a browser tab as a middle click does", async () => {
   const opened = vi.spyOn(window, 'open').mockReturnValue(null);
   onTestFinished(() => opened.mockRestore());
   const { shownAt } = await acmeHome({ desktop: false });
@@ -309,6 +309,17 @@ test("on the web Open in new tab comes last in a Cloud sidebar row's menu, by ri
     ['/acme/wiki/', '_blank', 'noopener'],
     ['/acme/wiki/', '_blank', 'noopener'],
   ]);
+
+  opened.mockClear();
+  const rightButtonReleasedOverTheRow = new MouseEvent('auxclick', {
+    button: 2,
+    bubbles: true,
+    composed: true,
+  });
+  sidebarBrainRow('Wiki').dispatchEvent(rightButtonReleasedOverTheRow);
+  expect(opened).not.toHaveBeenCalled();
+  await userEvent.click(sidebarBrainRowLocator('Wiki'), { button: 'middle' });
+  expect(opened.mock.calls).toEqual([['/acme/wiki/', '_blank', 'noopener']]);
   await shownAt('/acme');
 });
 

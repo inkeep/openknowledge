@@ -1,3 +1,4 @@
+import { expandTagToHierarchy, tagsMatchingPrefix } from '@inkeep/openknowledge-core';
 import { decideCustomName } from '@inkeep/openknowledge-core/account-name';
 import { cloudPageAddress } from '@inkeep/openknowledge-core/cloud-brain-url';
 import {
@@ -87,6 +88,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api-values';
 import {
   type AssetItem,
+  type DocumentItem,
   SavedThemeSchemeWriteSchema,
   savedThemeSchemeAnswer,
 } from '@inkeep/openknowledge-core/schemas/api';
@@ -117,7 +119,7 @@ import {
   BRAIN_SERVER_FACTS,
   BRAIN_SERVER_STATUS,
 } from '@/test-utils/brain-server-reads.test-helper';
-import { assetItem, documentItem } from '@/test-utils/file-items.test-helper';
+import { assetItem, documentItem, withAncestorFolders } from '@/test-utils/file-items.test-helper';
 import { memorySettingsStore } from '../../../../server/src/public-api/settings-store-contract.test-helper';
 
 type PublicWorkspace = z.input<typeof WorkspaceSchema>;
@@ -267,6 +269,9 @@ export type SettingsApiOperation =
   | 'brains.documents.lookup'
   | 'brains.documents.get'
   | 'brains.skills.list'
+  | 'brains.search'
+  | 'brains.tags.list'
+  | 'brains.tags.documents.list'
   | 'brains.bootstrap.get'
   | 'brains.server.get'
   | 'brains.server.status.get'
@@ -294,6 +299,7 @@ export type SettingsApiFailure =
       readonly data?: unknown;
       readonly message?: string;
       readonly applied?: boolean;
+      readonly retryAfterSeconds?: number;
     }
   | {
       readonly status: number;
@@ -301,6 +307,7 @@ export type SettingsApiFailure =
       readonly uncheckedData: unknown;
       readonly message?: string;
       readonly applied?: boolean;
+      readonly retryAfterSeconds?: number;
     }
   | { readonly answer: 'none'; readonly applied: boolean };
 
@@ -499,13 +506,18 @@ export interface SettingsApiStoredFile {
   readonly status?: AssetItem['status'];
 }
 
+export interface SettingsApiStoredDocument extends SettingsApiStoredFile {
+  readonly text?: string;
+  readonly tags?: readonly string[];
+}
+
 export interface SettingsApiFilesSeed {
-  readonly documents: readonly SettingsApiStoredFile[];
+  readonly documents: readonly SettingsApiStoredDocument[];
   readonly assets: readonly SettingsApiStoredFile[];
 }
 
 interface SettingsApiFilesState {
-  documents: SettingsApiStoredFile[];
+  documents: SettingsApiStoredDocument[];
   assets: SettingsApiStoredFile[];
 }
 
@@ -1022,6 +1034,21 @@ const ROUTES = {
     procedure: publicApiContract.brains.skills.list,
     method: 'GET',
     path: new RegExp(`^(?<at>.*)${BRAIN_PATH}/skills$`),
+  },
+  'brains.search': {
+    procedure: publicApiContract.brains.search,
+    method: 'QUERY',
+    path: new RegExp(`^(?<at>.*)${BRAIN_PATH}/search$`),
+  },
+  'brains.tags.list': {
+    procedure: publicApiContract.brains.tags.list,
+    method: 'GET',
+    path: new RegExp(`^(?<at>.*)${BRAIN_PATH}/tags$`),
+  },
+  'brains.tags.documents.list': {
+    procedure: publicApiContract.brains.tags.documents.list,
+    method: 'GET',
+    path: new RegExp(`^(?<at>.*)${BRAIN_PATH}/tags/documents$`),
   },
   'brains.documentShares.list': {
     procedure: publicApiContract.brains.documentShares.list,
@@ -1732,6 +1759,74 @@ function abortable(gate: Promise<void>, signal: AbortSignal | null | undefined):
       resolve();
     });
   });
+}
+
+interface PageInput {
+  readonly cursor?: string;
+  readonly limit: number;
+}
+
+type SearchInput = Pick<PublicApiInputs['brains']['search'], 'query' | 'scopes'> & {
+  readonly limit: number;
+};
+
+function searchMatches(
+  { documents = [], assets = [] }: Partial<SettingsApiFilesSeed>,
+  { query, scopes = ['document', 'content', 'asset'], limit }: SearchInput,
+) {
+  const wanted = query.toLowerCase();
+  const has = (value: string) => value.toLowerCase().includes(wanted);
+  return [
+    ...documents.flatMap(({ id, path, text = '' }) => {
+      const { title } = documentItem(path);
+      const inText = scopes.includes('content') && has(text);
+      const inName = scopes.includes('document') && (has(title) || has(path));
+      return inText || inName
+        ? [{ kind: 'document', id, path, title, snippet: inText ? text : null }]
+        : [];
+    }),
+    ...assets.flatMap(({ id, path }) =>
+      scopes.includes('asset') && has(path)
+        ? [{ kind: 'asset', id, path, title: path.split('/').at(-1), snippet: null }]
+        : [],
+    ),
+  ].slice(0, limit);
+}
+
+function tagSummaries(documents: readonly SettingsApiStoredDocument[]) {
+  const counts = new Map<string, number>();
+  for (const { tags = [] } of documents) {
+    for (const name of new Set(tags.flatMap(expandTagToHierarchy)))
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const parents = new Set(
+    [...counts.keys()].flatMap((name) => {
+      const end = name.lastIndexOf('/');
+      return end < 0 ? [] : [name.slice(0, end)];
+    }),
+  );
+  return [...counts]
+    .map(([name, count]) => ({ name, count, isLeaf: !parents.has(name) }))
+    .toSorted((a, b) => (a.name < b.name ? -1 : 1));
+}
+
+function taggedDocuments(documents: readonly SettingsApiStoredDocument[], name: string) {
+  return documents
+    .flatMap(({ id, path, tags = [] }) => {
+      const matchingTags = [...tagsMatchingPrefix(new Set(tags), name)];
+      return matchingTags.length === 0
+        ? []
+        : [{ id, path, title: documentItem(path).title, matchingTags }];
+    })
+    .toSorted((a, b) => (a.path < b.path ? -1 : 1));
+}
+
+function cursorPage<Item>(items: readonly Item[], { cursor, limit }: PageInput) {
+  const end = Number(cursor ?? 0) + limit;
+  return {
+    items: items.slice(end - limit, end),
+    nextCursor: end < items.length ? String(end) : null,
+  };
 }
 
 interface PendingHold {
@@ -2751,6 +2846,37 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
     return named === undefined ? undefined : fake.brains.get(decodeURIComponent(named));
   };
 
+  const listedFolder = (
+    operation: 'brains.files.list',
+    params: Readonly<Record<string, string>>,
+    files: readonly (DocumentItem | AssetItem)[],
+  ): Answer => {
+    const listed = withAncestorFolders(files);
+    const folders = listed.filter(({ kind }) => kind === 'folder');
+    const folder =
+      params.folderId === undefined
+        ? params.folderPath
+        : folders.find(({ id }) => id === params.folderId)?.path;
+    if (
+      (params.folderId !== undefined || params.folderPath !== undefined) &&
+      !folders.some(({ path }) => path === folder)
+    )
+      return refusal(operation, 'NOT_FOUND', 'Folder not found', { resource: 'folder' });
+    const parent = folder === undefined ? '' : `${folder}/`;
+    const items = listed.filter(
+      ({ path }) => path.startsWith(parent) && !path.slice(parent.length).includes('/'),
+    );
+    return ok({
+      status: 200,
+      headers: {},
+      body: {
+        items,
+        nextCursor: null,
+        folderRevision: JSON.stringify(items.map(({ id, path }) => [id, path])),
+      },
+    });
+  };
+
   const listedFiles = (
     operation: 'brains.files.list',
     params: Readonly<Record<string, string>>,
@@ -2774,6 +2900,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
         historyBytes: file.historyBytes,
       })),
     ];
+    if (params.recursive !== 'true') return listedFolder(operation, params, listed);
     const direction = params.sortOrder === 'desc' ? -1 : 1;
     const ordered =
       params.sortBy === 'sizeWithHistory'
@@ -3848,9 +3975,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
       case 'brains.files.list':
         return destinationBrain(params.brainId, destination) === undefined
           ? refusal(operation, 'NOT_FOUND', 'Project not found', { resource: 'brain' })
-          : params.folderId !== undefined || params.folderPath !== undefined
-            ? refusal(operation, 'NOT_FOUND', 'Folder not found', { resource: 'folder' })
-            : listedFiles(operation, params);
+          : listedFiles(operation, params);
       case 'brains.documents.content.lookup':
       case 'brains.documents.lookup':
       case 'brains.documents.get':
@@ -3892,6 +4017,38 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
         return destinationBrain(params.brainId, destination) === undefined
           ? refusal(operation, 'NOT_FOUND', 'Project not found', { resource: 'brain' })
           : ok({ items: [], nextCursor: null, etag: null, hostAliases: {} });
+      case 'brains.search': {
+        const state = destinationBrain(params.brainId, destination);
+        if (state === undefined) return refusal(operation, 'NOT_FOUND', 'Project not found');
+        const input = (await validated(
+          inputSchemaOf(operation),
+          { ...(body as object), brainId: params.brainId },
+          `${operation} input`,
+        )) as SearchInput;
+        return ok({ items: searchMatches(fake.files.get(state.brain.id) ?? {}, input) });
+      }
+      case 'brains.tags.list': {
+        const state = destinationBrain(params.brainId, destination);
+        if (state === undefined) return refusal(operation, 'NOT_FOUND', 'Project not found');
+        const input = (await validated(
+          inputSchemaOf(operation),
+          params,
+          `${operation} input`,
+        )) as PageInput;
+        const { documents = [] } = fake.files.get(state.brain.id) ?? {};
+        return ok(cursorPage(tagSummaries(documents), input));
+      }
+      case 'brains.tags.documents.list': {
+        const state = destinationBrain(params.brainId, destination);
+        if (state === undefined) return refusal(operation, 'NOT_FOUND', 'Project not found');
+        const input = (await validated(
+          inputSchemaOf(operation),
+          params,
+          `${operation} input`,
+        )) as PageInput & { readonly name: string };
+        const { documents = [] } = fake.files.get(state.brain.id) ?? {};
+        return ok(cursorPage(taggedDocuments(documents, input.name), input));
+      }
       case 'brains.update': {
         const state = fake.brains.get(params.brainId ?? '');
         if (state === undefined) return refusal(operation, 'NOT_FOUND', 'Project not found');
@@ -4287,6 +4444,10 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
         const page = pages.find((entry) => entry.id === params.pageId);
         if (page === undefined) return refusal(operation, 'NOT_FOUND', 'Page not found');
         if (operation === 'brains.site.pages.get') return ok(page);
+        const state = fake.brains.get(brainId);
+        const unpublishRefused = state && brainActionRefused(state, ['delete'], 'can_delete');
+        if (unpublishRefused)
+          return refusal(operation, 'FORBIDDEN', unpublishRefused.message, unpublishRefused.data);
         const unpublishedPage: SitePage = {
           ...page,
           status: 'unpublished',
@@ -4589,13 +4750,16 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
         throw new SettingsApiContractViolation(
           `the settings fake answered ${request.operation} outside the contract: it declares no ${failure.status}`,
         );
-      return await contractResponse(request.operation, {
+      const response = await contractResponse(request.operation, {
         kind: 'error',
         code: injected.code,
         message: failure.message ?? 'Injected failure',
         data: injected.data,
         ...(unchecked ? { unchecked } : {}),
       });
+      if (failure.retryAfterSeconds !== undefined)
+        response.headers.set('retry-after', String(failure.retryAfterSeconds));
+      return response;
     } catch (error) {
       if (error instanceof SettingsApiContractViolation) fake.violations.push(error);
       throw error;

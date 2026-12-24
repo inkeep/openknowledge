@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
+import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
 import { fadedEdges } from '../../tests/foundation/scroll-fade.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { expectHighlighted } from './switcher-search.test-helper';
@@ -141,4 +142,45 @@ test('from the keyboard, Join or create workspace comes after the last workspace
   await expectHighlighted(menu, /Workspace settings/);
   await userEvent.keyboard('{ArrowUp}');
   await expectHighlighted(menu, /Team 29/);
+});
+
+async function textIn(trigger: HTMLElement, text: string) {
+  const label = await within(trigger).findByText(text, { exact: true });
+  expect(label).toBeVisible();
+  const range = document.createRange();
+  range.selectNodeContents(label);
+  const { width } = label.getBoundingClientRect();
+  return {
+    shown: width > 0,
+    whole: range.getBoundingClientRect().width <= width,
+    lines: new Set([...range.getClientRects()].map((line) => line.top)).size,
+  };
+}
+
+test('the closed switcher shows a short plan name whole, and cuts a long one short before the workspace name and alias', async () => {
+  await page.viewport(1280, 800);
+  const plan = (name: string) => ({ id: PLAN_IDS.teamsPro, name, trial: null });
+  renderCloudWebAt('/docs', { workspaces: [{ ...DOCS, plan: plan('Creator Pro') }] });
+  const docs = await screen.findByRole('button', { name: TRIGGER });
+  await document.fonts.ready;
+  expect(await textIn(docs, 'Creator Pro')).toEqual({ shown: true, whole: true, lines: 1 });
+  cleanupCloudWeb();
+
+  const acme = { ...DOCS, name: 'Acme', plan: plan('Research and Development') };
+  renderCloudWebAt('/acme-west', {
+    workspaces: [
+      { ...acme, alias: 'acme-west' },
+      { ...acme, workspaceId: 'ws_acme_east', alias: 'acme-east' },
+    ],
+  });
+  const west = await screen.findByRole('button', {
+    name: 'Workspace: Acme (acme-west). Switch workspace',
+  });
+  expect(await textIn(west, 'Acme')).toMatchObject({ whole: true });
+  expect(await textIn(west, 'acme-west')).toMatchObject({ whole: true });
+  expect(await textIn(west, 'Research and Development')).toEqual({
+    shown: true,
+    whole: false,
+    lines: 1,
+  });
 });

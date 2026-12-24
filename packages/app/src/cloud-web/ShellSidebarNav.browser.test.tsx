@@ -32,6 +32,7 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import type { FileAccess } from './file-access';
 import type { ShellRouterContext } from './router-context';
 import { ShellSidebarNav } from './ShellSidebarNav';
+import { sidebarBrainMenuButton, sidebarBrainRowLocator } from './shell-brain-tree.test-helper';
 import { shellQueries } from './shell-data';
 import { THIS_COMPUTER_HOME_PATH } from './this-computer-paths';
 
@@ -267,6 +268,48 @@ describe("the switcher's Workspace settings item", () => {
 
     await screen.findByRole('heading', { name: 'Workspace settings' });
     expect(router.state.location.pathname).toBe('/acme/~/settings/members');
+  });
+});
+
+describe("a brain row's menu", () => {
+  const WIKI = {
+    brainId: 'b0000019-0000-4000-8000-000000000001',
+    workspaceId: ACME.workspaceId,
+    name: 'Wiki',
+    alias: 'wiki',
+  };
+
+  async function openWikiMenu() {
+    await userEvent.hover(sidebarBrainRowLocator(WIKI.name));
+    await userEvent.click(await waitFor(sidebarBrainMenuButton));
+    await screen.findByRole('menu');
+  }
+
+  test('opens the settings of its own brain while another brain is shown, at General from Settings and at People and access from Manage access', async () => {
+    const router = renderSidebarAt('/acme/handbook/', { brains: [HANDBOOK, WIKI] });
+
+    await openWikiMenu();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    await waitFor(() => expect(router.state.location.href).toBe('/acme/wiki/?settings=general'));
+
+    await router.navigate({ href: '/acme/handbook/' });
+    await openWikiMenu();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Manage access' }));
+    await waitFor(() => expect(router.state.location.href).toBe('/acme/wiki/?settings=people'));
+  });
+
+  test('offers no Manage access in a personal workspace', async () => {
+    renderSidebarAt('/acme/handbook/', {
+      workspaces: [{ ...ACME, role: 'owner', kind: 'personal' }],
+      brains: [HANDBOOK, WIKI],
+    });
+
+    await openWikiMenu();
+
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Settings',
+      'Open in new tab',
+    ]);
   });
 });
 

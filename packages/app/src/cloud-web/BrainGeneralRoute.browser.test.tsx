@@ -161,6 +161,22 @@ function pathname(h: ReturnType<typeof mountBrainSettings>): string | undefined 
   return shownAddress(h.router);
 }
 
+test('General names the brain beside Edit name, and the list of settings opens its Published pages', async () => {
+  const h = mountBrainSettings();
+  expect(await screen.findByRole('button', { name: 'Edit name' })).toHaveAccessibleDescription(
+    'Docs',
+  );
+
+  await h.user.click(
+    within(screen.getByRole('navigation', { name: 'Brain settings' })).getByRole('link', {
+      name: 'Published pages',
+    }),
+  );
+
+  await vi.waitFor(() => expect(pathname(h)).toBe('/acme/docs/?settings=published'));
+  expect(await screen.findByText('No published pages yet')).toBeVisible();
+});
+
 test('the unavailable watcher sees the page that a settings address naming no brain shows', async () => {
   const sawUnavailable = watchUnavailable();
   mountBrainSettings('/acme/unknown/?settings=general');

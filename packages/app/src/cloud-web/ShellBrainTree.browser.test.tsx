@@ -2,7 +2,10 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { queryClient } from '@/lib/data/query-client';
-import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
+import {
+  SETTINGS_API_ACCOUNT,
+  type SettingsApiBrainSeed,
+} from '@/lib/data/settings-api.test-helper';
 import { deepActiveElement } from '@/lib/focus-return';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { readIn } from './local-brain-page.test-helper';
@@ -113,6 +116,21 @@ test('a brain name too long for the sidebar shows a truncation mark over the sid
   expect(shownTruncationMark(SHORT_NAME)).toBeUndefined();
 });
 
+test('a brain name too long for the sidebar shows from its start, and pointing at the row or its menu button tells the whole name', async () => {
+  const longest = LONGER_NAMES.at(-1) ?? '';
+  await showSharedBrains([longest]);
+  const row = await waitFor(() => sidebarBrainRow(longest));
+  const start = row.querySelector('[data-truncate-content="visible"]');
+  expect(start?.textContent).toMatch(/^Architecture/);
+  expect(start?.getBoundingClientRect().width).toBeGreaterThan(nameBox(longest).width / 2);
+  expect(row).toHaveAttribute('title', longest);
+
+  await userEvent.hover(sidebarBrainRowLocator(longest));
+
+  const button = await waitFor(sidebarBrainMenuButton);
+  await waitFor(() => expect(button.closest('[title]')).toHaveAttribute('title', longest));
+});
+
 test('the resting Shared icon and the hovered menu button share the row’s trailing inset', async () => {
   await showSharedBrains([SHORT_NAME]);
   const row = await waitFor(() => sidebarBrainRow(SHORT_NAME));
@@ -215,7 +233,7 @@ const NUMBERED_BRAINS = Array.from(
   (_, index) => `Brain ${String(index + 1).padStart(2, '0')}`,
 );
 
-async function showNumberedBrains() {
+async function showNumberedBrains(seed: Pick<SettingsApiBrainSeed, 'storedBytes'> = {}) {
   const { shownAt } = renderCloudWebAt('/acme', {
     workspaces: [ACME],
     brains: NUMBERED_BRAINS.map((name, index) => ({
@@ -223,6 +241,7 @@ async function showNumberedBrains() {
       workspaceId: ACME.workspaceId,
       name,
       alias: `brain-${index}`,
+      ...seed,
     })),
   });
   await shownAt('/acme');
@@ -241,6 +260,8 @@ test('the brains list ends at its last brain, with no blank space below it', asy
 
   expect(blankSpaceBelow('Brain 30')).toBeCloseTo(0, 0);
 });
+
+const findToggle = page.getByRole('button', { name: 'Find a brain', exact: true });
 
 async function openFindABrain() {
   const sidebar = document.querySelector<HTMLElement>('[data-slot="shell-sidebar"]');
@@ -305,10 +326,23 @@ test('a Find with no matches shows no brains under No brains match, to sight or 
 
   await userEvent.keyboard('zzz');
 
-  await expect.element(page.getByText('No brains match')).toBeVisible();
+  await expect
+    .element(page.getByRole('status').filter({ hasText: 'No brains match' }))
+    .toBeVisible();
   expect(sidebarBrainNames()).not.toEqual([]);
   await expect.element(page.elementLocator(sidebarBrainRow('Brain 01'))).not.toBeInViewport();
   await expect.element(sidebarBrainRowLocator('Brain 01')).not.toBeInTheDocument();
+
+  await userEvent.keyboard('{Escape}');
+
+  await expect.element(sidebarBrainRowLocator('Brain 01')).toBeInViewport();
+  expect(sidebarBrainNames()).toEqual(NUMBERED_BRAINS);
+  await expect.element(findToggle).toHaveFocus();
+  await expect.element(findToggle).toHaveAttribute('aria-pressed', 'false');
+  await expect.element(page.getByText('No brains match')).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole('textbox', { name: 'Find a brain', exact: true }))
+    .not.toBeInTheDocument();
 });
 
 test('after a Find with no matches, Find stays focused and editing the query brings the brains back', async () => {
@@ -323,6 +357,71 @@ test('after a Find with no matches, Find stays focused and editing the query bri
   await expect.poll(sidebarBrainNames).toEqual(NUMBERED_BRAINS.slice(0, 9));
   await expect.element(sidebarBrainRowLocator('Brain 01')).toBeInViewport();
   expect(deepActiveElement()).toBe(findField.element());
+});
+
+function focusRingShown(row: HTMLElement): boolean {
+  const { outlineColor, outlineStyle, outlineWidth } = getComputedStyle(row, '::before');
+  return outlineStyle !== 'none' && outlineWidth !== '0px' && outlineColor !== 'rgba(0, 0, 0, 0)';
+}
+
+test('a brain row shows its focus ring while it has focus or is the row a typed Find opens, and not while Find is empty', async () => {
+  await showSharedBrains(['Atlas', 'Wiki']);
+  const atlas = await waitFor(() => sidebarBrainRow('Atlas'));
+  await expect.element(sidebarBrainRowLocator('Atlas')).toBeVisible();
+  expect(focusRingShown(atlas)).toBe(false);
+
+  atlas.focus();
+  await expect.poll(() => focusRingShown(atlas)).toBe(true);
+
+  await openFindABrain();
+  await expect.poll(() => focusRingShown(atlas)).toBe(false);
+
+  await userEvent.keyboard('Wiki');
+  await expect.poll(() => focusRingShown(sidebarBrainRow('Wiki'))).toBe(true);
+});
+
+test('arrow keys and resizes keep the focused brain on screen beside the checklist, and a list scrolled away from it stays where it is', async () => {
+  onTestFinished(() => page.viewport(1280, 800));
+  await showNumberedBrains({ storedBytes: { text: 0, files: 0 } });
+  const checklist = page.getByRole('heading', { name: 'Get set up' });
+  await expect.element(checklist).toBeVisible();
+  const arrowDown = async (from: string, to: string) => {
+    const steps = NUMBERED_BRAINS.indexOf(to) - NUMBERED_BRAINS.indexOf(from);
+    await userEvent.keyboard(`{ArrowDown>${steps}/}`);
+    await expect.poll(deepActiveElement).toBe(sidebarBrainRow(to));
+  };
+  const expectFocusedOnScreen = async (name: string) => {
+    await expect.element(sidebarBrainRowLocator(name)).toBeInViewport({ ratio: 1 });
+    expect(deepActiveElement()).toBe(sidebarBrainRow(name));
+  };
+  await expect.element(sidebarBrainRowLocator('Brain 18')).not.toBeInViewport();
+
+  sidebarBrainRow('Brain 01').focus();
+  await arrowDown('Brain 01', 'Brain 18');
+  await expectFocusedOnScreen('Brain 18');
+  await page.viewport(1280, 420);
+  await expectFocusedOnScreen('Brain 18');
+  await page.viewport(1280, 660);
+  await expectFocusedOnScreen('Brain 18');
+  await expect.element(checklist).toBeInViewport({ ratio: 1 });
+
+  await arrowDown('Brain 18', 'Brain 23');
+  await page.viewport(1280, 560);
+  await expectFocusedOnScreen('Brain 23');
+  await expect.element(checklist).toBeInViewport({ ratio: 1 });
+
+  await userEvent.wheel(sidebarBrainRowLocator('Brain 23'), { delta: { y: 10_000 } });
+  await expect.element(sidebarBrainRowLocator('Brain 23')).not.toBeInViewport();
+  const scrolledTo = sidebarBrainNames().find(
+    (name) => sidebarBrainRow(name).getBoundingClientRect().top > innerHeight / 3,
+  );
+  await page.viewport(1280, 420);
+  await expect
+    .element(sidebarBrainRowLocator(scrolledTo ?? 'a brain further down'))
+    .toBeInViewport({ ratio: 1 });
+  await expect.element(sidebarBrainRowLocator('Brain 23')).not.toBeInViewport();
+  expect(deepActiveElement()).toBe(sidebarBrainRow('Brain 23'));
+  expect(document.documentElement.scrollHeight).toBe(document.documentElement.clientHeight);
 });
 
 function rowDecorationText(name: string): string | null {

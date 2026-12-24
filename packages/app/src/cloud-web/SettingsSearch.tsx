@@ -112,7 +112,7 @@ export function SettingsSidebarSearch({ back }: { readonly back: ReactNode }) {
         <InputGroupAddon>
           <SearchIcon
             aria-hidden="true"
-            className="ms-0.5 me-1.25 group-data-[collapsible=icon]:mx-0"
+            className="ms-0.5 me-1.25 group-data-[collapsible=icon]:-ms-px group-data-[collapsible=icon]:me-0"
           />
         </InputGroupAddon>
         <InputGroupAddon align="inline-end">

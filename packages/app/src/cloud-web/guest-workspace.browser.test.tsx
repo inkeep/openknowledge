@@ -366,7 +366,6 @@ describe('guest workspaces', () => {
     ).toEqual([]);
   });
   test('the keyboard palette on guest Home opens a brain across workspaces while searching pages only here', async () => {
-    const searched: string[] = [];
     const launch = {
       brainId: '11111111-2222-4333-8444-555555555555',
       workspaceId: REVIEW_CREW.workspaceId,
@@ -381,27 +380,23 @@ describe('guest workspaces', () => {
       alias: 'launch',
       name: 'Spring launch',
     };
-    const shell = renderCloudWebAt(
-      '/review-crew',
-      {
-        workspaces: [ACME],
-        brains: [
-          launch,
-          studio,
-          {
-            brainId: '33333333-2222-4333-8444-555555555555',
-            workspaceId: ACME.workspaceId,
-            name: 'Launch plans',
-            alias: 'plans',
-          },
-        ],
-      },
-      (url) => {
-        if (!url.pathname.endsWith('/search')) return;
-        searched.push(url.pathname);
-        return Promise.resolve(Response.json({ items: [] }));
-      },
-    );
+    const shell = renderCloudWebAt('/review-crew', {
+      workspaces: [ACME],
+      brains: [
+        launch,
+        studio,
+        {
+          brainId: '33333333-2222-4333-8444-555555555555',
+          workspaceId: ACME.workspaceId,
+          name: 'Launch plans',
+          alias: 'plans',
+        },
+      ],
+    });
+    const searchedBrains = () =>
+      shell.fake.requests.flatMap(({ operation, params }) =>
+        operation === 'brains.search' ? [params.brainId] : [],
+      );
     await expect.element(page.getByRole('region', { name: 'Shared brains' })).toBeVisible();
     await userEvent.keyboard(`{${primaryModifierKey()}>}k{/${primaryModifierKey()}}`);
     const dialog = page.getByRole('dialog', { name: 'Search', exact: true });
@@ -411,13 +406,13 @@ describe('guest workspaces', () => {
     await expect
       .element(results.getByRole('option', { name: /Spring launch.*Review Crew/ }))
       .toBeVisible();
-    await expect.poll(() => searched).toContain(`/v1/brains/${launch.brainId}/search`);
+    await expect.poll(searchedBrains).toContain(launch.brainId);
     await results.getByRole('option', { name: /Spring launch.*Globex/ }).click();
     await shell.shownAt('/globex/launch/');
     await expect
       .poll(() => shell.fake.brains.get(studio.brainId)?.lastOpenedAt)
       .toBeTypeOf('string');
-    expect(new Set(searched)).toEqual(new Set([`/v1/brains/${launch.brainId}/search`]));
+    expect(new Set(searchedBrains())).toEqual(new Set([launch.brainId]));
     expect(
       shell.fake.requests.filter(
         (r) =>

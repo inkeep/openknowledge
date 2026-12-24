@@ -321,7 +321,44 @@ test('a confirmation keeps a page being typed in hidden, and an edit unconfirmed
   expect(screen.getByTestId('sync-status-dot').dataset.tone).toBe('red');
 });
 
-test('a new draft that takes back the name of a red page renamed and discarded before the next read turns gray, then red, then green once it saves', async () => {
+test.each([
+  { ending: 'discarded', changes: [['roadmap', null]] },
+  {
+    ending: 'renamed and discarded',
+    changes: [
+      ['roadmap', 'plan'],
+      ['plan', null],
+    ],
+  },
+] as const)(
+  'a new draft that takes back the name of a red page $ending before the next read turns gray, then red, then green once it saves',
+  async ({ changes }) => {
+    useLocalBrain();
+    renderWithI18n(<SyncStatusDot />);
+    await advance(0);
+    act(() => pool.setPending(['roadmap']));
+    await advance(300);
+    await advance(SAVE_STUCK_AFTER_MS);
+    expect(shown()).toBe('Edits not saved yet');
+
+    act(() => {
+      for (const [from, to] of changes) pool.changeDraft(from, to);
+      pool.setPending(['roadmap']);
+    });
+    await advance(300);
+    await advance(SAVING_SLOW_AFTER_MS);
+    expect(shown()).toBe('Saving…');
+
+    await advance(SAVE_STUCK_AFTER_MS - SAVING_SLOW_AFTER_MS);
+    expect(shown()).toBe('Edits not saved yet');
+
+    act(() => pool.setPending([]));
+    await advance(300);
+    expect(shown()).toBe('All edits saved');
+  },
+);
+
+test('discarding the only page whose edits are red takes the dot away and never says they were saved', async () => {
   useLocalBrain();
   renderWithI18n(<SyncStatusDot />);
   await advance(0);
@@ -331,20 +368,17 @@ test('a new draft that takes back the name of a red page renamed and discarded b
   expect(shown()).toBe('Edits not saved yet');
 
   act(() => {
-    pool.changeDraft('roadmap', 'plan');
-    pool.changeDraft('plan', null);
-    pool.setPending(['roadmap']);
+    pool.changeDraft('roadmap', null);
+    pool.setPending([]);
   });
-  await advance(300);
-  await advance(SAVING_SLOW_AFTER_MS);
-  expect(shown()).toBe('Saving…');
-
-  await advance(SAVE_STUCK_AFTER_MS - SAVING_SLOW_AFTER_MS);
-  expect(shown()).toBe('Edits not saved yet');
-
-  act(() => pool.setPending([]));
-  await advance(300);
-  expect(shown()).toBe('All edits saved');
+  const labels: (string | null)[] = [];
+  for (let elapsed = 0; elapsed < SYNC_SUCCESS_SHOWN_MS; elapsed += 100) {
+    await advance(100);
+    labels.push(shown());
+    expect(screen.getByTestId('sync-status-announcer').textContent).not.toBe('All edits saved');
+  }
+  expect(new Set(labels)).toEqual(new Set(['Edits not saved yet', null]));
+  expect(labels.at(-1)).toBeNull();
 });
 
 function loggedEvents(spy: { mock: { calls: unknown[][] } }, event: string): unknown[] {

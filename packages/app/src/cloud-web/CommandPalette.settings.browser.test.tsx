@@ -8,7 +8,7 @@ import type { SettingsApiFake, SettingsApiOperation } from '@/lib/data/settings-
 import { systemChannelState } from '@/lib/system-channel-liveness';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { brainDocumentSocket } from './desktop-window/brain-document-socket.test-helper';
-import { ACME, GLOBEX, HANDBOOK_ID, handbook } from './settings-search.test-helper';
+import { ACME, GLOBEX, handbook } from './settings-search.test-helper';
 
 const SEARCH_NAME = /^Search(\s|$)/;
 
@@ -24,11 +24,6 @@ afterEach(() => {
   cleanupCloudWeb();
   switchBrainScope({ brainPath: null });
 });
-
-function answerBrainSearch(url: URL): Promise<Response> | undefined {
-  if (!url.pathname.endsWith(`/v1/brains/${HANDBOOK_ID}/search`)) return undefined;
-  return Promise.resolve(Response.json({ items: [] }));
-}
 
 async function accessRead(fake: SettingsApiFake) {
   await expect
@@ -52,7 +47,7 @@ async function openPaletteInBrain(
   const shell = renderCloudWebAt(
     '/acme/handbook/',
     { workspaces: [ACME, GLOBEX], brains: [handbook(role)] },
-    answerBrainSearch,
+    undefined,
     prepare,
   );
   const { fake } = shell;
@@ -155,7 +150,7 @@ test('typing in the palette reads the access the pages are gated on, once, and n
   const result = palette.getByRole('option', { name: /Delete brain.*Brain › General/ });
   const settingsReads = () =>
     requestsSinceOpen()
-      .filter((request) => request.operation !== 'brains.files.list')
+      .filter(({ operation }) => operation !== 'brains.files.list' && operation !== 'brains.search')
       .map((request) => request.operation);
 
   await expect.poll(() => queryClient.isFetching()).toBe(0);

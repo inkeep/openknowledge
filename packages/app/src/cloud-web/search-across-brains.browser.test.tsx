@@ -1,0 +1,418 @@
+import { commentMentionToken } from '@inkeep/openknowledge-core/comments-api';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import {
+  PALETTE_BRAINS_SEARCH_MAX_ROWS,
+  PALETTE_BRAINS_SEARCH_PER_BRAIN,
+} from '@/components/command-palette-filters';
+import { MENTION_PAGES_SEARCH } from '@/components/command-palette-search';
+import { switchBrainScope } from '@/lib/brain-scope';
+import type {
+  SettingsApiBrainSeed,
+  SettingsApiFilesSeed,
+  SettingsApiOperation,
+  SettingsApiStoredDocument,
+} from '@/lib/data/settings-api.test-helper';
+import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
+import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
+
+const ACME = { workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' };
+const DIMA = { userId: 'usr_dima00000001', name: 'Dima Ode', email: 'dima@acme.test' };
+const LENA = { userId: 'usr_lena00000001', name: 'Lena Park', email: 'lena@acme.test' };
+const OMAR = { userId: 'usr_omar00000001', name: 'Omar Said', email: 'omar@acme.test' };
+
+type Person = typeof DIMA;
+type DocumentSeed = Pick<SettingsApiStoredDocument, 'text' | 'tags'>;
+
+interface Brain {
+  readonly seed: SettingsApiBrainSeed;
+  readonly files: SettingsApiFilesSeed;
+}
+
+function brain(
+  name: string,
+  documents: Readonly<Record<string, DocumentSeed>>,
+  people: readonly Person[] = [],
+): Brain {
+  return {
+    seed: {
+      brainId: crypto.randomUUID(),
+      workspaceId: ACME.workspaceId,
+      name,
+      alias: name.toLowerCase(),
+      audience: 'restricted',
+      people: people.map((person) => ({
+        ...person,
+        role: 'editor',
+        workspaceIds: [ACME.workspaceId],
+      })),
+    },
+    files: {
+      documents: Object.entries(documents).map(([path, document]) => ({
+        id: crypto.randomUUID(),
+        path,
+        size: 0,
+        historyBytes: 0,
+        ...document,
+      })),
+      assets: [],
+    },
+  };
+}
+
+const HANDBOOK = brain(
+  'Handbook',
+  {
+    'Roadmap.md': { tags: ['plan'] },
+    'Onboarding.md': { tags: ['hiring'], text: `Ask ${commentMentionToken(DIMA.userId)} first.` },
+  },
+  [DIMA, OMAR],
+);
+const WIKI = brain(
+  'Wiki',
+  {
+    'Roadmap.md': { tags: ['plan'] },
+    'Runbook.md': {
+      tags: ['plan', 'ops'],
+      text: `${commentMentionToken(DIMA.userId)} is on call.`,
+    },
+  },
+  [DIMA, LENA],
+);
+
+beforeEach(async () => {
+  await page.viewport(1280, 800);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  cleanupCloudWeb();
+  switchBrainScope({ brainPath: null });
+});
+
+async function openAt(path: string, brains: readonly Brain[] = [HANDBOOK, WIKI]) {
+  const shell = renderCloudWebAt(path, {
+    workspaces: [ACME],
+    brains: brains.map(({ seed }) => seed),
+    files: Object.fromEntries(brains.map(({ seed, files }) => [seed.brainId, files])),
+  });
+  await shell.shownAt(path);
+  const asked = (operation: SettingsApiOperation) =>
+    new Set(
+      shell.fake.requests.flatMap((request) =>
+        request.operation === operation
+          ? [brains.find(({ seed }) => seed.brainId === request.params.brainId)?.seed.name]
+          : [],
+      ),
+    );
+  return { ...shell, asked };
+}
+
+function searchButton() {
+  return page
+    .getByRole('banner', { name: 'Application' })
+    .getByRole('button', { name: /^Search(\s|$)/ });
+}
+
+async function openSearch(name: 'Search' | 'Workspace Command Palette') {
+  await expect.element(searchButton()).toBeEnabled();
+  await searchButton().click();
+  const dialog = page.getByRole('dialog', { name, exact: true });
+  const input = dialog.getByRole('combobox');
+  await expect.element(input).toHaveFocus();
+  const group = (heading: string) => dialog.getByRole('group', { name: heading, exact: true });
+  return {
+    dialog,
+    input,
+    group,
+    row: (heading: string, file: string) =>
+      group(heading).getByRole('option', { name: file, exact: false }),
+    badge: (value: string) =>
+      dialog.getByRole('button', { name: `Remove filter ${value}`, exact: true }),
+    note: (text: string) => dialog.getByText(text, { exact: true }),
+  };
+}
+
+const TOO_MANY_ENTRIES =
+  'This list can be incomplete, because a brain has more entries than one answer holds.';
+
+function undo() {
+  return userEvent.keyboard(`{${primaryModifierKey()}>}z{/${primaryModifierKey()}}`);
+}
+
+test('the Search button on Home and on a settings page finds settings and the pages of every brain, and opens what is picked', async () => {
+  const { shownAt } = await openAt('/acme');
+  let search = await openSearch('Search');
+
+  await userEvent.keyboard('Runbook');
+  await expect.element(search.row('Wiki', 'Runbook.md')).toBeVisible();
+  await search.input.fill('Members');
+  await search.dialog.getByRole('option', { name: /^Members/ }).click();
+  await shownAt('/acme/~/settings/members');
+
+  search = await openSearch('Search');
+  await search.input.fill('Onboarding');
+  await search.row('Handbook', 'Onboarding.md').click();
+  await shownAt('/acme/handbook/~/Onboarding.md');
+});
+
+test('By mention and By tag on Home read every brain, and Backspace and undo take the picked badge away and bring it back', async () => {
+  const { asked, shownAt } = await openAt('/acme');
+  const { dialog, input, group, row, badge, note } = await openSearch('Search');
+  const people = group('All people').getByRole('option');
+
+  await dialog.getByRole('button', { name: 'By mention' }).click();
+  await expect.element(input).toHaveAttribute('placeholder', 'Find a mention');
+  await expect
+    .element(dialog.getByRole('button', { name: 'By mention' }))
+    .toHaveAttribute('aria-pressed', 'true');
+  await expect.element(people.nth(3)).toBeVisible();
+  expect(people.elements().map((person) => person.textContent)).toEqual([
+    'Dima Odedima@acme.test',
+    'Omar Saidomar@acme.test',
+    'Samsam@example.com',
+    'Lena Parklena@acme.test',
+  ]);
+  await people.first().click();
+  await expect.element(badge(DIMA.name)).toBeVisible();
+  await expect.element(row('Handbook', 'Onboarding.md')).toBeVisible();
+  await expect.element(row('Wiki', 'Runbook.md')).toBeVisible();
+  await expect.element(dialog.getByRole('option')).toHaveLength(2);
+
+  await userEvent.keyboard('{Backspace}');
+  await expect.element(badge(DIMA.name)).not.toBeInTheDocument();
+  await expect.element(row('Wiki', 'Runbook.md')).not.toBeInTheDocument();
+  await undo();
+  await expect.element(badge(DIMA.name)).toBeVisible();
+  await expect.element(row('Wiki', 'Runbook.md')).toBeVisible();
+  await userEvent.keyboard('{Backspace}');
+
+  await dialog.getByRole('button', { name: 'In a brain' }).click();
+  await expect.element(input).toHaveAttribute('placeholder', 'Find a brain');
+  await dialog.getByRole('option', { name: /Wiki$/ }).click();
+  await expect.element(badge('Wiki')).toBeVisible();
+  await userEvent.keyboard('{Backspace}');
+  await expect.element(badge('Wiki')).not.toBeInTheDocument();
+
+  await dialog.getByRole('button', { name: 'By tag' }).click();
+  await expect.element(input).toHaveAttribute('placeholder', 'Find a tag');
+  await expect.element(group('All tags').getByRole('option')).toHaveLength(3);
+  await group('All tags').getByRole('option', { name: 'plan 3 docs' }).click();
+  await expect.element(badge('plan')).toBeVisible();
+  await expect.element(input).toHaveAttribute('placeholder', 'Search brains, pages, or settings');
+  await expect.element(row('Wiki', 'Roadmap.md')).toBeVisible();
+  await expect.element(row('Handbook', 'Roadmap.md')).toBeVisible();
+  await expect.element(dialog.getByRole('option')).toHaveLength(3);
+  expect(asked('brains.tags.list')).toEqual(new Set(['Handbook', 'Wiki']));
+  await input.fill('Roadmap');
+  await expect.element(dialog.getByRole('option')).toHaveLength(2);
+  await expect.element(note('Searching')).not.toBeInTheDocument();
+  await expect.element(dialog.getByRole('option')).toHaveLength(2);
+
+  await row('Handbook', 'Roadmap.md').click();
+  await shownAt('/acme/handbook/~/Roadmap.md');
+});
+
+test('a search of every brain that matches more pages than it lists says so above them, also while another brain still searches', async () => {
+  const quarterly = (name: string) =>
+    brain(
+      name,
+      Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`Quarterly ${index}.md`, {}])),
+    );
+  const slow = brain('Archive', {});
+  const { fake } = await openAt('/acme', [
+    slow,
+    ...['Alps', 'Baltic', 'Celtic', 'Danube', 'Etna', 'Fjord'].map(quarterly),
+  ]);
+  const answer = fake.hold('brains.search', {
+    only: ({ params }) => params.brainId === slow.seed.brainId,
+  });
+  const { dialog, input, note } = await openSearch('Search');
+  const rows = dialog.getByRole('option');
+  const notice = dialog.getByText('More pages match than this list shows.', { exact: false });
+
+  await input.fill('Quarterly');
+  await expect.element(notice).toBeInViewport({ ratio: 1 });
+  await expect.element(note('Searching')).toBeInTheDocument();
+  const listed = rows.elements().length;
+  expect(listed).toBe(PALETTE_BRAINS_SEARCH_MAX_ROWS);
+  expect(
+    fake.requests.findLast(({ operation }) => operation === 'brains.search')?.body,
+  ).toMatchObject({ limit: PALETTE_BRAINS_SEARCH_PER_BRAIN });
+  await expect.element(notice).toMatchTextContent('Type in: to search one brain');
+  expect(notice.element().querySelector('code')).toHaveAttribute('dir', 'ltr');
+  rows.last().element().scrollIntoView();
+  await expect.element(rows.last()).toBeInViewport({ ratio: 1 });
+  await expect.element(notice).toBeInViewport({ ratio: 1 });
+
+  answer.release();
+  await expect.element(note('Searching')).not.toBeInTheDocument();
+  await expect.element(rows).toHaveLength(listed);
+  await expect.element(notice).toBeInViewport({ ratio: 1 });
+});
+
+test('a search of every brain shows the pages of a ready brain while another cannot answer yet, and asks that one again after the wait it names', async () => {
+  const opening = brain('Archive', { 'Roadmap.md': {} });
+  const { fake } = await openAt('/acme', [WIKI, opening]);
+  const ofOpening = (request: { readonly params: Readonly<Record<string, string>> }) =>
+    request.params.brainId === opening.seed.brainId;
+  const asks = () =>
+    fake.requests.filter((request) => request.operation === 'brains.search' && ofOpening(request));
+  const refuse = (failure: { readonly code: string; readonly data?: unknown }) =>
+    fake.failEvery('brains.search', { status: 503, retryAfterSeconds: 60, ...failure }, ofOpening);
+  refuse({ code: 'DERIVED_INDEX_BUILDING', data: { retryAfterSeconds: 60 } });
+  const { input, row, note } = await openSearch('Search');
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'],
+  });
+
+  await input.fill('Roadmap');
+  await expect.element(row('Wiki', 'Roadmap.md')).toBeVisible();
+  await expect.poll(asks).toHaveLength(1);
+  await expect.element(note('Searching')).toBeInTheDocument();
+
+  const answerInstead = refuse({ code: 'SERVICE_UNAVAILABLE' });
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(asks()).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(40_000);
+  await expect.poll(asks).toHaveLength(2);
+  await expect.element(row('Wiki', 'Roadmap.md')).toBeVisible();
+  await expect.element(note('Searching')).toBeInTheDocument();
+
+  answerInstead();
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(asks()).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(40_000);
+  await expect.element(row('Archive', 'Roadmap.md')).toBeVisible();
+  await expect.element(row('Wiki', 'Roadmap.md')).toBeVisible();
+  await expect.element(note('Searching')).not.toBeInTheDocument();
+});
+
+test('typing in: over an open brain picks another one, and then pages, tags and people come from that brain only', async () => {
+  const { fake, asked, shownAt } = await openAt('/acme/handbook/');
+  const { dialog, input, group, row, badge, note } = await openSearch('Workspace Command Palette');
+  await expect.element(badge('Handbook')).toBeVisible();
+
+  await userEvent.keyboard('{Backspace}in:');
+  await expect.element(input).toHaveValue('');
+  await expect.element(input).toHaveAttribute('placeholder', 'Find a brain');
+  await expect
+    .element(dialog.getByRole('button', { name: 'Remove filter', exact: true }))
+    .toBeVisible();
+  await dialog.getByRole('option', { name: /Wiki$/ }).click();
+  await expect.element(badge('Wiki')).toBeVisible();
+  await expect.element(input).toHaveFocus();
+
+  const before = fake.requests.length;
+  await userEvent.keyboard('Roadmap');
+  await expect.element(row('Search in Wiki', 'Roadmap.md')).toBeVisible();
+  await expect.element(note('No matches.')).not.toBeInTheDocument();
+  await input.fill('Onboarding');
+  await expect.element(note('No matches.')).toBeVisible();
+  expect(
+    new Set(
+      fake.requests
+        .slice(before)
+        .filter(({ operation }) => operation === 'brains.search')
+        .map(({ params }) => params.brainId),
+    ),
+  ).toEqual(new Set([WIKI.seed.brainId]));
+  await input.fill('');
+
+  await dialog.getByRole('button', { name: 'By tag' }).click();
+  await expect.element(input).toHaveAttribute('placeholder', 'Find a tag');
+  const tags = group('All tags').getByRole('option');
+  await expect.element(tags).toHaveLength(2);
+  expect(tags.elements().map((tag) => tag.textContent)).toEqual(['plan2 docs', 'ops1 doc']);
+  await tags.first().click();
+  await expect.element(group('Docs tagged #plan').getByRole('option')).toHaveLength(2);
+  await expect.element(input).toHaveAttribute('placeholder', 'Search files, folders, or commands');
+  await input.fill('run');
+  await expect.element(row('Docs tagged #plan', 'Runbook.md')).toBeVisible();
+  await expect.element(group('Docs tagged #plan').getByRole('option')).toHaveLength(1);
+  expect(asked('brains.tags.documents.list')).toEqual(new Set(['Wiki']));
+  expect(
+    fake.requests.filter(({ operation }) => operation === 'brains.tags.documents.list'),
+  ).toHaveLength(1);
+
+  await input.fill('');
+  await userEvent.keyboard('{Backspace}');
+  await expect.element(badge('plan')).not.toBeInTheDocument();
+  await dialog.getByRole('button', { name: 'By mention' }).click();
+  const people = group('All people').getByRole('option');
+  await expect.element(input).toHaveAttribute('placeholder', 'Find a mention');
+  await expect
+    .element(dialog.getByRole('button', { name: 'By mention' }))
+    .toHaveAttribute('aria-pressed', 'true');
+  await expect.element(people).toHaveLength(3);
+  await expect
+    .element(group('All people').getByRole('option', { name: /^Lena Park/ }))
+    .toBeVisible();
+  await people.first().click();
+  await expect.element(group('Docs mentioning Dima Ode').getByRole('option')).toHaveLength(1);
+  expect(
+    fake.requests.findLast(({ operation }) => operation === 'brains.search')?.body,
+  ).toMatchObject(MENTION_PAGES_SEARCH);
+  await row('Docs mentioning Dima Ode', 'Runbook.md').click();
+
+  await shownAt('/acme/wiki/~/Runbook.md');
+});
+
+test('By tag over every brain counts a tag once, says when the list can be incomplete while a brain still searches, and names the brain of each page', async () => {
+  const more = Array.from({ length: 2_000 }, (_, index) => `zz-${index}`);
+  const crowded = brain('Archive', {
+    'Roadmap.md': { tags: ['plan'] },
+    ...Object.fromEntries(more.map((name) => [`${name}.md`, { tags: ['plan', name] }])),
+  });
+  const { fake, shownAt } = await openAt('/acme/handbook/', [HANDBOOK, crowded]);
+  const { dialog, input, group, row, badge, note } = await openSearch('Workspace Command Palette');
+  await expect.element(badge('Handbook')).toBeVisible();
+  await userEvent.keyboard('{Backspace}');
+  await expect.element(badge('Handbook')).not.toBeInTheDocument();
+
+  await input.fill('tag:pla');
+  const tags = group('Tags matching "pla"').getByRole('option');
+  await expect.element(tags).toHaveLength(1);
+  await expect.element(tags.first()).toHaveTextContent('plan2,002 docs');
+  await expect.element(note(TOO_MANY_ENTRIES)).toBeVisible();
+
+  const answer = fake.hold('brains.tags.documents.list', {
+    only: ({ params }) => params.brainId === HANDBOOK.seed.brainId,
+  });
+  await tags.first().click();
+  await expect.element(badge('plan')).toBeVisible();
+  await expect.element(row('Archive', 'Roadmap.md')).toBeVisible();
+  await input.fill('Roadmap');
+  await expect.element(dialog.getByRole('option')).toHaveLength(1);
+  await expect.element(note('Searching')).toBeVisible();
+  await expect.element(note(TOO_MANY_ENTRIES)).toBeVisible();
+
+  answer.release();
+  await expect.element(row('Handbook', 'Roadmap.md')).toBeVisible();
+  await expect.element(row('Archive', 'Roadmap.md')).toBeVisible();
+  await expect.element(note('Searching')).not.toBeInTheDocument();
+  await expect.element(note(TOO_MANY_ENTRIES)).toBeVisible();
+
+  await input.fill('');
+  await userEvent.keyboard('{Backspace}');
+  await expect.element(badge('plan')).not.toBeInTheDocument();
+  await expect.element(row('Archive', 'Roadmap.md')).not.toBeInTheDocument();
+  await undo();
+  await expect.element(badge('plan')).toBeVisible();
+  await expect.element(row('Archive', 'Roadmap.md')).toBeVisible();
+
+  await dialog.getByRole('button', { name: 'In a brain' }).click();
+  await dialog.getByRole('option', { name: /Archive$/ }).click();
+  await dialog.getByRole('button', { name: 'By tag' }).click();
+  await input.fill('pla');
+  await expect.element(note(TOO_MANY_ENTRIES)).toBeVisible();
+  await tags.first().click();
+  await expect.element(row('Docs tagged #plan', 'Roadmap.md')).toBeVisible();
+  await expect.element(note(TOO_MANY_ENTRIES)).toBeVisible();
+  await input.fill('no such page');
+  await expect.element(note('No matches.')).toBeVisible();
+  await expect.element(note(TOO_MANY_ENTRIES)).toBeVisible();
+  await input.fill('Roadmap');
+  await row('Docs tagged #plan', 'Roadmap.md').click();
+  await shownAt('/acme/archive/~/Roadmap.md');
+});

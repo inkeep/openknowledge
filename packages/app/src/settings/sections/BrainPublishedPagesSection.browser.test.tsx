@@ -98,6 +98,11 @@ describe('the row menu of a published page', () => {
     );
     expect(written.mock.calls).toEqual([[PAGE_URL]]);
     await vi.waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Actions for Launch plan' }),
+      ),
+    );
   });
 
   test('a refused copy says so in a red toast', async () => {
@@ -256,7 +261,7 @@ describe('unpublishing a page', () => {
     },
   );
 
-  test.each(['confirmed', 'lost', 'unreadable'])(
+  test.each(['confirmed', 'lost', 'cut off', 'unreadable'])(
     'reconciles a list refreshed before the server removes the page when the result is %s',
     async (result) => {
       const h = mountPublishedPages();
@@ -267,6 +272,8 @@ describe('unpublishing a page', () => {
       onTestFinished(() => write.release());
       if (result === 'lost')
         h.fake.failNext('brains.site.pages.unpublish', { status: 503, applied: true });
+      if (result === 'cut off')
+        h.fake.failNext('brains.site.pages.unpublish', { answer: 'none', applied: true });
       if (result === 'unreadable') h.fake.failNext('brains.site.pages.get', { status: 500 });
       await h.user.click(within(dialog).getByRole('button', { name: 'Unpublish' }));
       await write.reached;
@@ -369,16 +376,43 @@ describe('unpublishing a page', () => {
       expect(h.fake.requests.filter((r) => r.operation === 'brains.site.pages.get')).toHaveLength(
         1,
       );
+      expect(
+        h.fake.requests.filter((r) => r.operation === 'brains.site.pages.unpublish'),
+      ).toHaveLength(1);
       expect(trigger.isConnected).toBe(true);
     },
   );
 
-  test('returns focus to the row menu when Cancel closes the confirmation', async () => {
+  test('an unpublish the server refuses says so in the confirmation and keeps the page listed', async () => {
     const h = mountPublishedPages();
     const trigger = await screen.findByRole('button', { name: 'Actions for Launch plan' });
     await h.user.click(trigger);
     await h.user.click(await screen.findByRole('menuitem', { name: 'Unpublish' }));
     const dialog = await screen.findByRole('alertdialog');
+    h.fake.setBrainRole(HANDBOOK.brainId, 'viewer');
+
+    await h.user.click(within(dialog).getByRole('button', { name: 'Unpublish' }));
+
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      "You can't unpublish this page.",
+    );
+    expect(
+      h.fake.requests.filter((r) => r.operation === 'brains.site.pages.unpublish'),
+    ).toHaveLength(1);
+    await h.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(trigger).toBeVisible();
+  });
+
+  test('says what unpublishing does, and returns focus to the row menu when Cancel closes the confirmation', async () => {
+    const h = mountPublishedPages();
+    const trigger = await screen.findByRole('button', { name: 'Actions for Launch plan' });
+    await h.user.click(trigger);
+    await h.user.click(await screen.findByRole('menuitem', { name: 'Unpublish' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Unpublish Launch plan?' });
+    expect(
+      within(dialog).getByText(/^Visitors will see a not-found page within a few minutes\./),
+    ).toBeVisible();
 
     await h.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
@@ -390,11 +424,98 @@ describe('unpublishing a page', () => {
   });
 });
 
-describe('a published page row', () => {
-  test('names the path of the published document, with its extension', async () => {
-    mountPublishedPages('owner', [{ ...PAGE, documentPath: 'plans/launch-plan.md' }]);
+describe('the list of published pages', () => {
+  const HOUR_MS = 3_600_000;
+  const LENA = {
+    id: 'user_lena_00000000000000000000000',
+    name: 'Lena Park',
+    image: null,
+    email: 'lena@acme.test',
+  };
 
-    expect(await screen.findByText('plans/launch-plan.md')).toBeVisible();
+  function sitePage(title: string, hoursAgo: number, change: Partial<SitePage> = {}): SitePage {
+    const id = crypto.randomUUID();
+    return {
+      ...PAGE,
+      id,
+      url: `https://handbook-calm-river.openknowledge.page/${id}`,
+      title,
+      publishedAt: new Date(Date.now() - hoursAgo * HOUR_MS).toISOString(),
+      ...change,
+    };
+  }
+
+  test('shows the last published first, and for each page where it lives, when it was published, its state and who published it', async () => {
+    mountPublishedPages('owner', [
+      sitePage('Launch plan', 50, {
+        documentPath: 'engineering/launch-plan.md',
+        publishedBy: LENA,
+      }),
+      sitePage('Old notes', 1, { status: 'unpublished', liveSnapshotId: null, publishedBy: null }),
+      sitePage('Search relevance', 74, {
+        status: 'failed',
+        liveSnapshotId: null,
+        publishedBy: null,
+      }),
+      sitePage('Launch plan', 2, { documentPath: 'marketing/launch-plan.md' }),
+    ]);
+
+    const table = await screen.findByRole('table', { name: 'Published pages' });
+    const rows = within(table).getAllByRole('row').slice(1);
+    const shown = rows.map((row) =>
+      within(row)
+        .getAllByRole('cell')
+        .slice(0, 4)
+        .map((cell) => cell.innerText.split('\n')),
+    );
+    expect(shown).toEqual([
+      [['Launch plan', 'marketing/launch-plan.md'], ['2 hours ago'], ['Live'], ['S', 'You']],
+      [['Launch plan', 'engineering/launch-plan.md'], ['2 days ago'], ['Live'], ['L', 'Lena Park']],
+      [['Search relevance'], ['3 days ago'], ['Publish failed'], ['']],
+    ]);
+    expect(rows.map((row) => within(row).queryByRole('button') !== null)).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  test('takes the page whose menu was used offline, also after the question for another page was cancelled', async () => {
+    const pricing = sitePage('Pricing', 2);
+    const roadmap = sitePage('Roadmap', 5);
+    const h = mountPublishedPages('owner', [pricing, roadmap]);
+    const askToUnpublish = async (title: string) => {
+      await h.user.click(await screen.findByRole('button', { name: `Actions for ${title}` }));
+      await h.user.click(await screen.findByRole('menuitem', { name: 'Unpublish' }));
+      return within(await screen.findByRole('alertdialog', { name: `Unpublish ${title}?` }));
+    };
+
+    await h.user.click((await askToUnpublish('Pricing')).getByRole('button', { name: 'Cancel' }));
+    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await h.user.click(
+      (await askToUnpublish('Roadmap')).getByRole('button', { name: 'Unpublish' }),
+    );
+
+    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Actions for Pricing' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Actions for Roadmap' })).toBeNull();
+    expect(
+      h.fake.requests
+        .filter((r) => r.operation === 'brains.site.pages.unpublish')
+        .map((r) => r.params.pageId),
+    ).toEqual([roadmap.id]);
+  });
+
+  test('lets a viewer copy and open a live page while it is published again, but not unpublish it', async () => {
+    const pricing = sitePage('Pricing', 2, { status: 'publishing' });
+    const h = mountPublishedPages('viewer', [pricing]);
+
+    await h.user.click(await screen.findByRole('button', { name: 'Actions for Pricing' }));
+
+    expect(screen.getByText('Publishing')).toBeVisible();
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.map((item) => item.textContent)).toEqual(['Copy link', 'Open page']);
+    expect(items[1]).toHaveAttribute('href', pricing.url);
   });
 });
 

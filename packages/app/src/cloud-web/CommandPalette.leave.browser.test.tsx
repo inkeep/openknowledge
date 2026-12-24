@@ -1,5 +1,5 @@
 import { act, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { testUploadClient } from '@/editor/image-upload/cloud-lifecycle.test-helper';
 import {
@@ -10,7 +10,7 @@ import {
 import { brainScopeFromPath, getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import type { SettingsApiBrainSeed } from '@/lib/data/settings-api.test-helper';
 import { resetLeaveRequestsForTests } from '@/lib/leave-requests';
-import { closeShell, LAUNCH, openShellAt } from './shell-notification-toasts.test-helper';
+import { closeShell, openShellAt } from './shell-notification-toasts.test-helper';
 
 const SEARCH_NAME = /^Search(\s|$)/;
 
@@ -32,13 +32,6 @@ async function openBrainWhileUploading(moreBrains: readonly SettingsApiBrainSeed
   history.replaceState(history.state, '', PATH);
   onTestFinished(() => history.replaceState(history.state, '', runnerUrl));
   act(() => switchBrainScope(brainScopeFromPath(PATH)));
-  const network = globalThis.fetch;
-  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-    return url.pathname.endsWith(`/v1/brains/${LAUNCH.brainId}/search`)
-      ? Promise.resolve(Response.json({ items: [] }))
-      : network(input, init);
-  });
   const shell = await openShellAt(PATH, moreBrains);
   await waitFor(() => expect(shell.router.state.status).toBe('idle'));
 

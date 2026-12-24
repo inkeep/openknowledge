@@ -5,7 +5,6 @@ import { useEffect, useState } from 'react';
 import { useEarlierVersionContent } from '@/components/home/upgrade/use-earlier-version';
 import { OnboardingCard } from '@/components/OnboardingCard';
 import { SidebarMenu, SidebarMenuItem } from '@/components/ui/base-sidebar';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import {
   isOpenBrainIn,
   type OpenBrainPlace,
@@ -55,41 +54,34 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   return (
     <SidebarMenu className="hidden group-data-[collapsible=icon]:flex">
       <SidebarMenuItem>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <div
-                role="img"
-                aria-label={label}
-                data-testid="onboarding-progress-ring"
-                className="flex size-8 items-center justify-center"
-              />
-            }
-          >
-            <svg aria-hidden="true" viewBox="0 0 18 18" className="size-4.5 -rotate-90">
-              <circle
-                cx="9"
-                cy="9"
-                r="7"
-                fill="none"
-                strokeWidth="2"
-                className="stroke-muted-foreground/25"
-              />
-              <circle
-                cx="9"
-                cy="9"
-                r="7"
-                fill="none"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeDasharray={circumference}
-                strokeDashoffset={circumference * (1 - done / total)}
-                className="stroke-primary transition-[stroke-dashoffset] duration-300 motion-reduce:transition-none"
-              />
-            </svg>
-          </TooltipTrigger>
-          <TooltipContent side="right">{label}</TooltipContent>
-        </Tooltip>
+        <div
+          role="img"
+          aria-label={label}
+          data-testid="onboarding-progress-ring"
+          className="flex size-8 items-center justify-center"
+        >
+          <svg aria-hidden="true" viewBox="0 0 18 18" className="size-4.5 -rotate-90">
+            <circle
+              cx="9"
+              cy="9"
+              r="7"
+              fill="none"
+              strokeWidth="2"
+              className="stroke-muted-foreground/25"
+            />
+            <circle
+              cx="9"
+              cy="9"
+              r="7"
+              fill="none"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={circumference * (1 - done / total)}
+              className="stroke-primary transition-[stroke-dashoffset] duration-300 motion-reduce:transition-none"
+            />
+          </svg>
+        </div>
       </SidebarMenuItem>
     </SidebarMenu>
   );
