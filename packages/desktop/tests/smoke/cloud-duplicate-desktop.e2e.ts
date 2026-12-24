@@ -9,7 +9,6 @@ import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-de
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import { userDataDirFor } from './_helpers/platform-gate';
 import { expect, test } from './_helpers/smoke-test';
 
@@ -93,8 +92,6 @@ test.describe('FR11 Duplicate retirement — desktop-only surfaces', () => {
   test('the native menu Duplicate leaf greys on a report that the brain cannot duplicate, and un-greys once the page itself reports what its brain can do', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
-
     const tmpHome = realpathSync(mkdtempSync(join(tmpdir(), 'ok-cloud-dup-home-')));
     const brainDir = realpathSync(mkdtempSync(join(tmpdir(), 'ok-cloud-dup-')));
     writeFileSync(join(brainDir, 'doc.md'), '# Duplicate capability probe\n\nBody.\n');
@@ -129,8 +126,6 @@ test.describe('FR11 Duplicate retirement — desktop-only surfaces', () => {
   });
 
   test('File then Duplicate copies a targeted image', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
-
     const tmpHome = realpathSync(mkdtempSync(join(tmpdir(), 'ok-asset-dup-home-')));
     const brainDir = realpathSync(mkdtempSync(join(tmpdir(), 'ok-asset-dup-')));
     writeFileSync(join(brainDir, 'doc.md'), '# Asset duplicate probe\n\nBody.\n');

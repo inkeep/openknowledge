@@ -21,7 +21,6 @@ import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
 import { mcpStatusMarkerPath as markerPath } from './_helpers/mcp-consent.ts';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   homeEnv,
   PLATFORM_SKIP_REASON,
@@ -127,7 +126,6 @@ test.describe('M6b first-launch MCP-wiring smoke (US-010)', () => {
   test('Finish with the AI tools row ticked writes the first-run marker and a chain MCP entry in the Claude config', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const tmpHome = createTmpHome('happy');
     seedEditorDetectionDirs(tmpHome, ['.claude']);
     const window = await firstRunInBrainWindow(captureStderrFor, tmpHome);
@@ -173,7 +171,6 @@ test.describe('M6b first-launch MCP-wiring smoke (US-010)', () => {
   test('a startup environment warning in the notification tray leaves Finish on the first-run dialog clickable', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const tmpHome = createTmpHome('toast-position');
     seedEditorDetectionDirs(tmpHome, ['.claude']);
     const window = await firstRunInWindow(captureStderrFor, tmpHome, { OK_LOG_LEVEL: 'info' });
@@ -198,7 +195,6 @@ test.describe('M6b first-launch MCP-wiring smoke (US-010)', () => {
   test('Escape on the first-run dialog on Home records the skip and writes no editor config', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const tmpHome = createTmpHome('skip');
     seedEditorDetectionDirs(tmpHome, ['.claude']);
     const window = await firstRunInWindow(captureStderrFor, tmpHome);
@@ -228,7 +224,6 @@ test.describe('M6b first-launch MCP-wiring smoke (US-010)', () => {
     captureStderrFor,
   }) => {
     test.skip(WINDOWS, 'chmod-based read-only-directory injection is POSIX-only.');
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const tmpHome = createTmpHome('partial');
     seedEditorDetectionDirs(tmpHome, ['.claude', '.cursor']);
     const cursorDir = join(tmpHome, '.cursor');

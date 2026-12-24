@@ -18,7 +18,6 @@ import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-de
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -105,7 +104,6 @@ test.describe('QA extended create-new-project', () => {
   test('QA-005 a new brain gets no per-brain AI-tool settings, whatever tools are detected', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = newHome('editors');
     seedCliOnPath(home, 'cursor-agent');
     const parent = join(home, 'projects');
@@ -151,7 +149,6 @@ test.describe('QA extended create-new-project', () => {
   });
 
   test('QA-010 dialog UX: focus, location, and ARIA', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = newHome('uxshape');
     seedCliOnPath(home, 'codex');
     const parent = join(home, 'projects');
@@ -177,7 +174,6 @@ test.describe('QA extended create-new-project', () => {
   test('QA-011 + QA-016 a relaunch offers the parent folder the last brain was made in, and reopening the dialog clears the typed name', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = newHome('persist');
     const parent = join(home, 'projects-persist');
     mkdirSync(parent, { recursive: true });
@@ -228,7 +224,6 @@ test.describe('QA extended create-new-project', () => {
   test('submit with no name does not create; typing the name enables creation', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = newHome('toast-when-empty');
     const parent = join(home, 'projects-san');
     mkdirSync(parent, { recursive: true });
@@ -258,7 +253,6 @@ test.describe('QA extended create-new-project', () => {
   });
 
   test('QA-025: banner ARIA roles per severity', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = newHome('aria');
     const rootPath = join(home, 'existing-project');
     const subFolder = join(rootPath, 'sub');
@@ -281,7 +275,6 @@ test.describe('QA extended create-new-project', () => {
   });
 
   test('Enter on Submit button submits the form', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = newHome('kbd');
     const parent = join(home, 'projects-kbd');
     mkdirSync(parent, { recursive: true });
@@ -309,7 +302,6 @@ test.describe('QA extended create-new-project', () => {
   test('QA-002 clicking Open <basename> closes the dialog and moves the window to that brain', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = newHome('open-nested');
     const rootPath = join(home, 'NestedTarget');
     const subFolder = join(rootPath, 'sub');
@@ -338,7 +330,6 @@ test.describe('QA extended create-new-project', () => {
   test('PRD-7129: name resolving to a non-empty folder shows inline name-taken error', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = newHome('name-taken');
     const parent = join(home, 'projects-taken');
     const taken = join(parent, 'Notes');

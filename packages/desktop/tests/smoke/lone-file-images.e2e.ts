@@ -11,7 +11,6 @@ import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-de
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { loneFileSessionOf } from './_helpers/lone-file-window';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -207,7 +206,6 @@ test.describe('images in a lone-file window', () => {
   test("shows an image in a subfolder of the note's folder, as it shows the one beside the note", async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-lone-file-images-')));
     const note = seedNoteFolder(join(home, 'loose'));
 

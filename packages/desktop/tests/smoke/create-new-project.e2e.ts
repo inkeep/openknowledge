@@ -14,7 +14,6 @@ import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-de
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -77,7 +76,6 @@ test.describe('Create-new-project smoke', () => {
   test('creates a new project at the named location when target is free', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = newHome('free');
     const parent = join(home, 'projects-free');
     mkdirSync(parent, { recursive: true });
@@ -112,7 +110,6 @@ test.describe('Create-new-project smoke', () => {
   test('blocks creation when chosen Location is inside an existing OK project', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = newHome('nested');
     const rootPath = join(home, 'existing-project');
     const subFolder = join(rootPath, 'sub');
@@ -140,7 +137,6 @@ test.describe('Create-new-project smoke', () => {
   test('creates the named project inside a Git repository without widening its folder', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = newHome('git-subfolder');
     const repoRoot = join(home, 'website');
     mkdirSync(repoRoot, { recursive: true });
@@ -182,7 +178,6 @@ test.describe('Create-new-project smoke', () => {
   test('PRD-6649: cascade banner DOM node survives a verdict-content change of the same kind (no flicker, real Electron renderer)', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = newHome('prd6649-noflicker');
     const proj1Root = join(home, 'existing-project-1');
     const sub1 = join(proj1Root, 'sub');

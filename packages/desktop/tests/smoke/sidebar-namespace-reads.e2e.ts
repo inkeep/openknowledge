@@ -12,7 +12,6 @@ import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-de
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   homeEnv,
   PLATFORM_SKIP_REASON,
@@ -121,7 +120,6 @@ test('the desktop sidebar reads each folder once per directory revision, not aga
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
   test.skip(!PLATFORM_SUPPORTED, PLATFORM_SKIP_REASON);
   test.skip(!TARGET.exists, TARGET.missingReason);
-  test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
 
   const stamp = randomUUID().slice(0, 8);
   const userDataDir = mkdtempSync(join(tmpdir(), 'ok-pw-userdata-namespace-'));

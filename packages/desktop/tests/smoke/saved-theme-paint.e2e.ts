@@ -18,7 +18,6 @@ import {
 } from './_helpers/launch-desktop';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   openAppearanceSettings,
   personalSettingsPath,
@@ -159,7 +158,6 @@ test.describe('saved theme paint smoke', () => {
   test.skip(!TARGET.exists, TARGET.missingReason);
 
   test('this device’s saved themes paint in light and dark modes', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = seedThemeHome();
     const app = await launchApp(home);
     captureStderrFor(app, { home: home.tmpHome, cleanupDirs: [home.tmpHome, home.projectDir] });
@@ -185,7 +183,6 @@ test.describe('saved theme paint smoke', () => {
   test('palette assignments preserve the system slot and Default restores system appearance', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = seedThemeHome({
       colorThemeLight: 'default',
       colorThemeDark: 'default',

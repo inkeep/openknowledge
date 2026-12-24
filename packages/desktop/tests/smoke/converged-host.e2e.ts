@@ -49,7 +49,6 @@ import {
   recordNativeDialogsSeenByARefusal,
   recordOpenedPaths,
 } from './_helpers/os-handoff-recorders';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import { personalSettingsPath } from './_helpers/personal-settings.test-helper';
 import {
   homeEnv,
@@ -387,7 +386,6 @@ test.describe('the packaged app on the store-backed local host', () => {
   });
 
   test('creates a brain the store-backed host serves', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const sandbox = seedFreshSandbox('create');
     const parent = join(sandbox.home, 'projects');
     mkdirSync(parent, { recursive: true });
@@ -414,7 +412,6 @@ test.describe('the packaged app on the store-backed local host', () => {
   test('imports an existing folder of Markdown into a brain the store-backed host serves', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const sandbox = seedFreshSandbox('import');
     const folder = join(sandbox.home, 'existing-notes');
     mkdirSync(folder, { recursive: true });
@@ -435,7 +432,6 @@ test.describe('the packaged app on the store-backed local host', () => {
   });
 
   test('saves an edit typed in the editor to the Markdown file', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { sandbox, projectDir: brainDir } = seedNotesFolder('edit');
     const app = await launch(sandbox, { env: pickedFoldersEnv(brainDir) });
     register(captureStderrFor, app, sandbox.home);
@@ -452,7 +448,6 @@ test.describe('the packaged app on the store-backed local host', () => {
   });
 
   test('keeps an edit across an app and host restart', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { sandbox, projectDir: brainDir } = seedNotesFolder('restart');
     const first = await launch(sandbox, { env: pickedFoldersEnv(brainDir) });
     register(captureStderrFor, first, sandbox.home, false);
@@ -501,7 +496,6 @@ test.describe('the packaged app on the store-backed local host', () => {
   test('attaches a relaunched app to the host the last app left serving', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { sandbox, projectDir: brainDir } = seedNotesFolder('reattach');
     const first = await launch(sandbox, { env: pickedFoldersEnv(brainDir) });
     register(captureStderrFor, first, sandbox.home, false);
@@ -542,7 +536,6 @@ test.describe('the packaged app on the store-backed local host', () => {
   });
 
   test('shows an edit made to the file on disk', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { sandbox, projectDir: brainDir } = seedNotesFolder('external-edit');
     const app = await launch(sandbox, { env: pickedFoldersEnv(brainDir) });
     register(captureStderrFor, app, sandbox.home);
@@ -559,7 +552,6 @@ test.describe('the packaged app on the store-backed local host', () => {
   test('lets `ok mcp` discover the store-backed host that serves the brain', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const sandbox = seedFreshSandbox('mcp');
     const brainDir = seedBrain(sandbox.home, 'notes');
     const app = await launch(sandbox, { env: pickedFoldersEnv(brainDir) });
@@ -609,7 +601,6 @@ test.describe('the packaged app on the store-backed local host', () => {
     test('opens a standalone Markdown file on the store-backed host', async ({
       captureStderrFor,
     }) => {
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
       const home = seedSandboxHome('single-file');
       const sandbox = writeAppState(home);
       const notesDir = join(home, 'loose');
@@ -698,7 +689,6 @@ test.describe('the packaged app on the store-backed local host', () => {
     test('opens a linked Markdown file in a second single-file window and leaves the first on its note', async ({
       captureStderrFor,
     }) => {
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
       const home = seedSandboxHome('single-file-md-link');
       const sandbox = writeAppState(home);
       const loose = seedLooseFiles(home, {
@@ -748,7 +738,6 @@ test.describe('the packaged app on the store-backed local host', () => {
     test('hands linked attachments to the OS and refuses a blocklisted file with a message', async ({
       captureStderrFor,
     }) => {
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
       const home = seedSandboxHome('single-file-attachment-links');
       const sandbox = writeAppState(home);
       const loose = seedLooseFiles(home, {

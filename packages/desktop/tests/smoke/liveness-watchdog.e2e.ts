@@ -132,7 +132,6 @@ test.describe('liveness watchdog separates a frozen main thread from a dead one 
   test('a main thread frozen past the stall threshold, then killed, boots as blocked', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(200_000);
     const tmpHome = mkdtempSync(join(tmpdir(), 'ok-liveness-frozen-'));
     const app = await launchIsolated(tmpHome);
     captureStderrFor(app, { cleanupDirs: [tmpHome] });
@@ -163,7 +162,6 @@ test.describe('liveness watchdog separates a frozen main thread from a dead one 
   });
 
   test('a main thread killed while responsive boots as died', async ({ captureStderrFor }) => {
-    test.setTimeout(120_000);
     const tmpHome = mkdtempSync(join(tmpdir(), 'ok-liveness-died-'));
     const app = await launchIsolated(tmpHome);
     captureStderrFor(app, { cleanupDirs: [tmpHome] });
@@ -182,7 +180,6 @@ test.describe('liveness watchdog separates a frozen main thread from a dead one 
   test('Utility and renderer crashes remain recoverable before an external process-tree kill (PRD-8779)', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(200_000);
     const tmpHome = mkdtempSync(join(tmpdir(), 'ok-process-crash-chain-'));
     const utilityEntry = join(tmpHome, 'crash-utility.mjs');
     writeFileSync(

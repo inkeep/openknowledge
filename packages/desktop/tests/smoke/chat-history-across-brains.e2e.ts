@@ -21,7 +21,6 @@ import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
 import { seedMcpConsentComplete } from './_helpers/mcp-consent';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -120,7 +119,6 @@ test.describe("Chat history across a workspace's brains", () => {
   test("with P shown, a chat of Q, a brain not opened since the app started, is listed under Q, opens in the panel, takes a reply and comes back after a reload, Q's own saved tabs return on Q, and renaming and deleting Q's other chat starts no agent, while P's page stays on screen", async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const seeded = seed();
     unregisteredSeeds.add(seeded);
     const launchOptions = (...folders: readonly [string, ...string[]]) =>

@@ -16,7 +16,6 @@ import {
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { seedMcpConsentComplete } from './_helpers/mcp-consent';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -73,7 +72,6 @@ test.describe('Native Settings delivery', () => {
   test('a running signed-out main window opens its default Settings page and a named section', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { app } = await launchSettingsApp(captureStderrFor);
     const main = await waitForWindowByMode(app, 'main');
     await expect(
@@ -110,7 +108,6 @@ test.describe('Native Settings delivery', () => {
   test('launching a signed-out app with a Settings link opens Agent connections', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { app } = await launchSettingsApp(captureStderrFor, [
       'openknowledge-cloud://screen?name=settings',
     ]);
@@ -125,7 +122,6 @@ test.describe('Native Settings delivery', () => {
   test('Settings from a focused lone-file window opens Agent connections in the signed-out main window', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { app, home } = await launchSettingsApp(captureStderrFor);
     const main = await waitForWindowByMode(app, 'main');
     await expect(

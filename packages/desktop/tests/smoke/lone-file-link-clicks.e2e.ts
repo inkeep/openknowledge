@@ -29,7 +29,6 @@ import {
   recordNativeMenus,
   recordOpenedPaths,
 } from './_helpers/os-handoff-recorders';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -293,7 +292,6 @@ test.describe('links in a lone-file window', () => {
   test('opens each linked Markdown file in OpenKnowledge, in its own window or its brain', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = seedHome('ok-lone-file-md-links-');
     const loose = join(home, 'loose');
     const trips = join(loose, 'trips');
@@ -435,7 +433,6 @@ test.describe('links in a lone-file window', () => {
   test('hands linked attachments to the OS, and a modifier click or an open note acts like a plain click', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = seedHome('ok-lone-file-attachment-links-');
     const loose = join(home, 'loose');
     const trips = join(loose, 'trips');
@@ -538,7 +535,6 @@ test.describe('links in a lone-file window', () => {
   test('says why a blocked, missing or unopenable link opened nothing, and calls no linked file missing', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = seedHome('ok-lone-file-refused-links-');
     const loose = join(home, 'loose');
     const trips = join(loose, 'trips');
@@ -652,7 +648,6 @@ test.describe('links in a lone-file window', () => {
   test('a brain window keeps its folder containment and may not make the single-file request', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = seedHome('ok-lone-file-brain-containment-');
     const brain = join(home, 'project');
     seedFiles(home, {
@@ -702,7 +697,6 @@ test.describe('links in a lone-file window', () => {
   test('opens a linked file chosen from its native menu the way a click does', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = seedHome('ok-lone-file-link-menu-');
     const loose = join(home, 'loose');
     const trips = join(loose, 'trips');

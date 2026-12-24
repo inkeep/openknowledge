@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { isTestOnlySourceFile } from '../../../../../test-support/test-only-source-file.mjs';
 import { SMOKE_SCAN_ROOT } from './no-unbounded-app-close.reads';
-import { stripCommentsAndStrings } from './parse-timeouts';
 
 const SMOKE_DIR = join(__dirname, '../../../../..', SMOKE_SCAN_ROOT);
 
@@ -19,6 +18,67 @@ interface Violation {
 interface SmokeFile {
   abs: string;
   rel: string;
+}
+
+function stripCommentsAndStrings(src: string): string {
+  const out: string[] = new Array(src.length);
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (c === '/' && src[i + 1] === '/') {
+      while (i < src.length && src[i] !== '\n') {
+        out[i] = ' ';
+        i += 1;
+      }
+      continue;
+    }
+    if (c === '/' && src[i + 1] === '*') {
+      out[i] = ' ';
+      out[i + 1] = ' ';
+      i += 2;
+      while (i + 1 < src.length && !(src[i] === '*' && src[i + 1] === '/')) {
+        out[i] = src[i] === '\n' ? '\n' : ' ';
+        i += 1;
+      }
+      if (i + 1 < src.length) {
+        out[i] = ' ';
+        out[i + 1] = ' ';
+        i += 2;
+      } else {
+        if (i < src.length) {
+          out[i] = src[i] === '\n' ? '\n' : ' ';
+          i += 1;
+        }
+      }
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') {
+      const quote = c;
+      out[i] = c;
+      i += 1;
+      while (i < src.length) {
+        if (src[i] === '\\') {
+          out[i] = src[i] === '\n' ? '\n' : ' ';
+          if (i + 1 < src.length) {
+            out[i + 1] = src[i + 1] === '\n' ? '\n' : ' ';
+          }
+          i += 2;
+          continue;
+        }
+        if (src[i] === quote) {
+          out[i] = quote;
+          i += 1;
+          break;
+        }
+        out[i] = src[i] === '\n' ? '\n' : ' ';
+        i += 1;
+      }
+      continue;
+    }
+    out[i] = c;
+    i += 1;
+  }
+  return out.join('');
 }
 
 function listSmokeFiles(): SmokeFile[] {
@@ -100,7 +160,7 @@ function formatViolations(violations: Violation[]): string {
   lines.push('`closeAppBounded(proc, { gracefulMs: 5_000 })` on every registered app.');
   lines.push('Test bodies should NOT introduce an unbounded `await app.close()` ahead');
   lines.push("of the fixture teardown — Playwright runs the body's `finally` first,");
-  lines.push('and an unbounded await there hangs through the 150 s outer timeout.');
+  lines.push('and an unbounded await there hangs through the outer timeout.');
   lines.push('`closeAppBounded` REJECTS with `AppCleanupIncompleteError` when it cannot');
   lines.push('establish `close`, so a test body that calls it directly must handle that');
   lines.push('rejection: an unhandled one inside a `finally` replaces the real failure the');
@@ -175,8 +235,12 @@ describe('findViolationsInSource — detection logic', () => {
     expect(violations).toEqual([]);
   });
 
-  test('does NOT detect `await app.close()` inside a string literal', () => {
-    const src = `const docExample = "await app.close()";`;
+  test.each([
+    'const docExample = "await app.close()";',
+    "const docExample = 'await app.close()';",
+    'const docExample = `await app.close()`;',
+    "const docExample = 'the app\\'s own await app.close()';",
+  ])('does NOT detect `await app.close()` inside a string literal: %s', (src) => {
     const violations = findViolationsInSource(src, 'synthetic.e2e.ts');
     expect(violations).toEqual([]);
   });

@@ -11,7 +11,6 @@ import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
 import { openNativeDeepLink } from './_helpers/native-deep-link.test-helper.ts';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import { PLATFORM_SKIP_REASON, PLATFORM_SUPPORTED } from './_helpers/platform-gate';
 import { launchAgainInHome } from './_helpers/second-launch';
 import { expect, type SmokeFixtures, test } from './_helpers/smoke-test';
@@ -67,7 +66,6 @@ test.describe('a link opened while the app runs, handed over by open(1) on macOS
   test.skip(!TARGET.exists, TARGET.missingReason);
 
   test('moves the window showing the brain to the linked file', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const page = await followLinkIntoShownBrain(
       captureStderrFor,
       {
@@ -84,7 +82,6 @@ test.describe('a link opened while the app runs, handed over by open(1) on macOS
   test('keeps the encoded slash of a file in a folder on its way to the window showing the brain', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const page = await followLinkIntoShownBrain(
       captureStderrFor,
       {

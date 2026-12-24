@@ -23,7 +23,6 @@ import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-de
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
 import { seedMcpConsentComplete } from './_helpers/mcp-consent';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PTY_PLATFORM_SKIP_REASON,
   PTY_PLATFORM_SUPPORTED,
@@ -291,7 +290,6 @@ test.describe('Docked terminal launch — composed argv', () => {
   test('a Claude launch hands the PTY the settings payload and the prompt verbatim', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed();
     const app = await launchApp(s);
     captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
@@ -361,7 +359,6 @@ test.describe('Docked terminal launch — composed argv', () => {
       !TCSH_AVAILABLE,
       `${TCSH} is not installed on this host, so there is no tcsh login shell to launch through.`,
     );
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seedTcshLaunch();
     const app = await launchApp(s, { SHELL: TCSH });
     captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
@@ -408,7 +405,6 @@ test.describe('Docked terminal launch — composed argv', () => {
   test('a narrow file action selects Terminal and delivers its prompt to the real PTY', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed();
     const app = await launchApp(s);
     captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });

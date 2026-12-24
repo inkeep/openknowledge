@@ -6,7 +6,6 @@ import { expectCaptureHomeMatchesProcess } from './_helpers/capture-home.test-he
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import { expect, test } from './_helpers/smoke-test';
 
 const TARGET = resolveDesktopTarget();
@@ -41,7 +40,6 @@ test.describe('uninstall renderer IPC bridge smoke', () => {
   test.skip(!TARGET.exists, TARGET.missingReason);
 
   test('carries main’s screen down and the user’s intent back up', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = mkdtempSync(join(tmpdir(), 'ok-uninstall-ipc-'));
 
     const app = await launchDesktopInHome(

@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { _electron as electron } from '@playwright/test';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import { homeEnv, userDataDirFor } from './_helpers/platform-gate';
 import { expect, test } from './_helpers/smoke-test';
 
@@ -79,7 +78,6 @@ test.describe('Terminal WebGL glyphs — live Electron', () => {
   test('regular and bold terminal glyphs keep the configured font in the Electron renderer', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const tmpHome = realpathSync(mkdtempSync(join(tmpdir(), 'ok-terminal-glyphs-home-')));
     const userDataDir = userDataDirFor(tmpHome);
     mkdirSync(userDataDir, { recursive: true });

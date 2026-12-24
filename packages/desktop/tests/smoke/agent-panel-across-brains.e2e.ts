@@ -25,7 +25,6 @@ import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
 import { seedMcpConsentComplete } from './_helpers/mcp-consent';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -253,7 +252,6 @@ test.describe('The agent panel across brains and Home', () => {
   test("the open agent panel keeps P's chat as a labelled tab through brain Q and Home, sends from it on Q into P's chat, keeps a side moved on P, keeps both brains' tabs through a reload on Home, and opens a page P's restored chat links in P", async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const seeded = seed();
     unregisteredSeeds.add(seeded);
     const app = await launchDesktopInHome(

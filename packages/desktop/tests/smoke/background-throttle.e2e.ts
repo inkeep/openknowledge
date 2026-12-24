@@ -7,7 +7,6 @@ import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-de
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -27,7 +26,6 @@ test.describe('background-throttle smoke', () => {
   test('a window opts out of Chromium background throttling while words typed in it are unsent, and back in once they are', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const tmpHome = mkdtempSync(join(tmpdir(), 'ok-bg-throttle-home-'));
     const brainDir = mkdtempSync(join(tmpdir(), 'ok-bg-throttle-project-'));
     writeFileSync(join(brainDir, 'start.md'), '# Start\n\nSeed document.\n');

@@ -24,7 +24,6 @@ import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
 import { seedMcpConsentComplete } from './_helpers/mcp-consent';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -234,7 +233,6 @@ test.describe('The agent panel docked by dragging', () => {
   test("the agent panel dragged beside the terminal on brain P stays there on brain Q and Home, and fills the terminal's room where the terminal is closed", async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { page, brainP, brainQ } = await openOnBrainP(captureStderrFor, ['q', 'p']);
     await toggle(page, 'toggle-agent-panel');
     await settledDock(page, '1-p-agents-right-edge', ['editor', 'agents']);
@@ -289,7 +287,6 @@ test.describe('The agent panel docked by dragging', () => {
     test(`the agent panel dropped on the ${zone} of the editor with the terminal closed takes the same place on the next brain`, async ({
       captureStderrFor,
     }) => {
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
       const { page, brainQ } = await openOnBrainP(captureStderrFor, ['q']);
       await toggle(page, 'toggle-agent-panel');
       const before = await settledDock(page, `${zone}-1-right-edge`, ['editor', 'agents']);

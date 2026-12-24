@@ -26,7 +26,6 @@ import {
 } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { readBootLogLines, waitForWindowByMode } from './_helpers/launch-readiness';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -138,7 +137,6 @@ test.describe('When the last main window closes', () => {
     captureStderrFor,
   }) => {
     test.skip(!DARWIN, 'The Dock reopen is the macOS branch of the last-window rule.');
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { app, home } = await launchInFreshHome('ok-last-window-macos-', captureStderrFor, true);
     const main = await waitForWindowByMode(app, 'main');
 
@@ -155,11 +153,10 @@ test.describe('When the last main window closes', () => {
     );
   });
 
-  test.describe('on Windows and Linux', () => {
+  test.describe('on Windows and Linux', { tag: '@packaged' }, () => {
     test.skip(DARWIN, 'macOS keeps running with no windows; the Dock opens a new window.');
 
     test('with the icon off, the app ends', async ({ captureStderrFor }) => {
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
       const { app, home } = await launchInFreshHome(
         'ok-last-window-hidden-',
         captureStderrFor,
@@ -183,7 +180,6 @@ test.describe('When the last main window closes', () => {
     test('with the icon on, the app keeps running and a second launch opens a main window', async ({
       captureStderrFor,
     }) => {
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
       const { app, home } = await launchInFreshHome(
         'ok-last-window-shown-',
         captureStderrFor,
@@ -202,11 +198,7 @@ test.describe('When the last main window closes', () => {
 
     test('on Linux with no system tray, a start in the background opens a main window', async () => {
       test.skip(!PACKAGED_TARGET.exists, PACKAGED_TARGET.missingReason);
-      test.skip(
-        WINDOWS,
-        "Windows always has a system tray. Removing this skip means raising desktop-smoke-converged's Windows floor from 13 to 14 in the same change.",
-      );
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
+      test.skip(WINDOWS, 'Windows always has a system tray.');
       const home = mkdtempSync(join(tmpdir(), 'ok-no-tray-'));
       seedShowIcon(home, true, PACKAGED_TARGET);
       const options = launchOptionsFor(home, PACKAGED_TARGET);
@@ -280,7 +272,6 @@ test.describe('When the last main window closes', () => {
       captureStderrFor,
     }) => {
       test.skip(!PACKAGED_TARGET.exists, PACKAGED_TARGET.missingReason);
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
       const { app, home } = await launchInFreshHome(
         'ok-last-window-quit-',
         captureStderrFor,

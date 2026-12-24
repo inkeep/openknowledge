@@ -22,7 +22,6 @@ import {
 } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PTY_PLATFORM_SKIP_REASON,
   PTY_PLATFORM_SUPPORTED,
@@ -318,7 +317,6 @@ test.describe("Terminal on This Mac's Home with no brain chosen", () => {
     captureStderrFor,
   }) => {
     test.skip(WINDOWS, 'The stand-in agent CLI and the command folder on PATH are POSIX-only.');
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const seeded = seed();
     unregisteredSeeds.add(seeded);
     const { page } = await openHome(seeded, captureStderrFor);
@@ -371,7 +369,6 @@ test.describe("Terminal on This Mac's Home with no brain chosen", () => {
   test('a shell started on Home keeps running while the window shows Settings, and going Back to Home shows that same shell with its earlier output', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const seeded = seed();
     unregisteredSeeds.add(seeded);
     const { page } = await openHome(seeded, captureStderrFor);
@@ -420,7 +417,6 @@ test.describe("Terminal on This Mac's Home with no brain chosen", () => {
     captureStderrFor,
   }) => {
     test.skip(WINDOWS, 'The stand-in agent CLI and the command folder on PATH are POSIX-only.');
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const seeded = seed();
     unregisteredSeeds.add(seeded);
     const { page } = await openHome(seeded, captureStderrFor);

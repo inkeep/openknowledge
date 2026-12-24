@@ -15,7 +15,6 @@ import {
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { seedMcpConsentComplete } from './_helpers/mcp-consent';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -61,7 +60,6 @@ test.describe('a Home chat link to a Markdown file outside every brain', () => {
   });
 
   test('opens the file in a single-file window', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const seeded = seed();
     unregisteredSeeds.add(seeded);
     const app = await launchDesktopInHome(

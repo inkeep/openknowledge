@@ -25,7 +25,6 @@ import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-de
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -195,7 +194,6 @@ test.describe('Pop-out note windows on live Electron', () => {
   test('Open in New Window shows the document in a note window of its brain, full-window with reduced chrome', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('open');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -247,7 +245,6 @@ test.describe('Pop-out note windows on live Electron', () => {
   test('conversation and comments actions from a note window reach the main window showing its brain', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('handoff');
     track(s.tmpHome, s.projectDir);
     const agentDefinitionsDir = join(smokeUserHomeDir(s.tmpHome, TARGET), 'agents');
@@ -322,7 +319,6 @@ test.describe('Pop-out note windows on live Electron', () => {
   });
 
   test('edits cross both live editor UIs in one app instance', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('sync');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -344,7 +340,6 @@ test.describe('Pop-out note windows on live Electron', () => {
   });
 
   test('re-popping the same document focuses the existing window', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('dedup');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -360,7 +355,6 @@ test.describe('Pop-out note windows on live Electron', () => {
   test('New Terminal Window from a focused note window runs in its brain’s folder', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('menu');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -388,7 +382,6 @@ test.describe('Pop-out note windows on live Electron', () => {
   test('closing the last window showing a brain closes its note windows, leaving no orphan', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('cascade');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -411,7 +404,6 @@ test.describe('Pop-out note windows on live Electron', () => {
   test('a note window returns with its brain after quit and relaunch, on its document', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('restore');
     track(s.tmpHome, s.projectDir);
 

@@ -21,7 +21,6 @@ import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
 import { seedMcpConsentComplete } from './_helpers/mcp-consent';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -157,7 +156,6 @@ test.describe('Agent commands per brain', () => {
   test('commands an agent announces in one brain while another brain is shown are offered only in the brain of its chat', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const seeded = seed();
     unregisteredSeeds.add(seeded);
     const app = await launchDesktopInHome(

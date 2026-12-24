@@ -12,7 +12,6 @@ import {
 } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import { SMOKE_ENABLED, userDataDirFor } from './_helpers/platform-gate';
 import { expect, test } from './_helpers/smoke-test';
 
@@ -37,7 +36,6 @@ test.describe('C shell login environment', () => {
   test('desktop applies the socket from the login profile at startup', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'ok-csh-login-')));
     unregisteredHomes.add(home);
     writeFileSync(join(home, '.cshrc'), 'setenv SSH_AUTH_SOCK "$HOME/rc"\n');

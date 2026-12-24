@@ -13,7 +13,6 @@ import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-de
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -134,7 +133,6 @@ test.describe("a local brain's writes in a real window", () => {
   test("admits a write from the app's own page and refuses one from a sandboxed child frame in that window", async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const tmpHome = mkdtempSync(join(tmpdir(), 'ok-brain-write-home-'));
     const brainDir = mkdtempSync(join(tmpdir(), 'ok-brain-write-'));
     writeFileSync(join(brainDir, 'target.md'), '# Target\n\nUntouched.\n');
@@ -170,7 +168,6 @@ test.describe("a local brain's writes in a real window", () => {
   test('a focused editor accepts the next key after its local brain server restarts', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { page, projectDir: brainDir } = await launchWithMarkdown(
       captureStderrFor,
       '# Start\n\nSeed document.\n',
@@ -232,7 +229,6 @@ test.describe("a local brain's writes in a real window", () => {
   test('a sidebar button keeps focus moved there during a local brain server restart', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { page, projectDir: brainDir } = await launchWithMarkdown(
       captureStderrFor,
       '# Start\n\nSeed document.\n',
@@ -287,7 +283,6 @@ test.describe("a local brain's writes in a real window", () => {
   test('a restart leaves the outer editor alone when an inline editor held focus', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { page, projectDir: brainDir } = await launchWithMarkdown(
       captureStderrFor,
       '# Start\n\n<Steps>\n\n<Step>\n\nOriginal step body.\n\n</Step>\n\n</Steps>\n',
@@ -341,7 +336,6 @@ test.describe("a local brain's writes in a real window", () => {
   test('a focused Markdown source editor accepts the next key after its local brain server restarts', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { page, projectDir: brainDir } = await launchWithMarkdown(
       captureStderrFor,
       '# Start\n\nSeed document.\n',

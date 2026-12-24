@@ -24,7 +24,6 @@ import { openFolderInWindow, openNewMainWindow } from './_helpers/brain-window';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PTY_PLATFORM_SKIP_REASON,
   PTY_PLATFORM_SUPPORTED,
@@ -255,7 +254,6 @@ test.describe('Standalone terminal window — live Electron', () => {
   test('New Terminal Window opens a window with a live shell at the project root; close-last closes it', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('open-close');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -293,7 +291,6 @@ test.describe('Standalone terminal window — live Electron', () => {
   test("the drawn menu bar's New Terminal Window request opens a terminal for the sending window's project, not the focused window's", async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('drawn-bar');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -377,7 +374,6 @@ test.describe('Standalone terminal window — live Electron', () => {
   test('a terminal window adds, switches and closes its own tabs from its tab bar, the keyboard and the app menu', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('own-tabs');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -428,7 +424,6 @@ test.describe('Standalone terminal window — live Electron', () => {
   test('opening New Terminal Window twice yields two independent terminal windows', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('multi');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -452,7 +447,6 @@ test.describe('Standalone terminal window — live Electron', () => {
       test(`the close-tab shortcut closes one project tab ${context}`, async ({
         captureStderrFor,
       }) => {
-        test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
         const shortcutDeadlineAt = performance.now() + test.info().timeout;
         const s = seed('close-project-tab');
         track(s.tmpHome, s.projectDir);

@@ -52,15 +52,6 @@ export function readinessWorstCaseMs({
   }
 }
 
-export function readinessGiveUpBoundMs(options: {
-  path: ReadinessPath;
-  capMs?: number;
-  stallMs?: number;
-  pollMs?: number;
-}): number {
-  return readinessWorstCaseMs(options) + (options.pollMs ?? BOOT_LOG_POLL_MS);
-}
-
 const READINESS_PATH_BY_MODE = {
   unpackaged: 'fork',
   packaged: 'packaged',

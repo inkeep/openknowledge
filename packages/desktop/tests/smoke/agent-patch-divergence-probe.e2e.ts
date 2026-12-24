@@ -16,7 +16,6 @@ import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-de
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import { PLATFORM_SKIP_REASON, PLATFORM_SUPPORTED, SMOKE_ENABLED } from './_helpers/platform-gate';
 import { waitForEditorSelection } from './_helpers/settings-surface';
 import { expect, type SmokeFixtures, test } from './_helpers/smoke-test';
@@ -336,7 +335,6 @@ test.describe('PRD-6666 — agent-patch divergence (production-built Electron)',
   test('Variant A — human types in SAME paragraph as agent find target', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { page, origin, documentPath } = await setupElectron('A', captureStderrFor);
 
     const result = await executeRace({
@@ -371,7 +369,6 @@ test.describe('PRD-6666 — agent-patch divergence (production-built Electron)',
   test('Variant B — human types in DIFFERENT paragraph (negative control)', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { page, origin, documentPath } = await setupElectron('B', captureStderrFor);
 
     const result = await executeRace({
@@ -406,7 +403,6 @@ test.describe('PRD-6666 — agent-patch divergence (production-built Electron)',
   test('Variant C — human applies BOLD mark overlapping agent find region', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { page, origin, documentPath } = await setupElectron('C', captureStderrFor);
 
     const result = await executeRace({
@@ -443,7 +439,6 @@ test.describe('PRD-6666 — agent-patch divergence (production-built Electron)',
   test('Variant D — BURST typing (no keystroke delay) races agent-patch', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { page, origin, documentPath } = await setupElectron('D', captureStderrFor);
 
     const result = await executeRace({

@@ -24,7 +24,6 @@ import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
 import { seedMcpConsentComplete } from './_helpers/mcp-consent';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import { personalSettingsPath } from './_helpers/personal-settings.test-helper';
 import {
   PLATFORM_SKIP_REASON,
@@ -172,7 +171,6 @@ test.describe('Composer settings label', () => {
   test("the new chat label names the agent's default model, and shows an effort only once one off the default is picked", async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { page, seeded } = await launchWithSettingsAgent({}, captureStderrFor);
     await chatFromAskAi(page, seeded);
 
@@ -194,7 +192,6 @@ test.describe('Composer settings label', () => {
   test("with nothing saved, the label shows the latest chat's values, and Default or Reset forget them until a chat started afterwards reports", async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { page, seeded } = await launchWithSettingsAgent(
       { values: { model: 'haiku', effort: 'high' } },
       captureStderrFor,
@@ -249,7 +246,6 @@ test.describe('Composer settings label', () => {
   test("a pick that fails to save leaves the latest chat's values on the label", async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { page, seeded } = await launchWithSettingsAgent(
       { values: { model: 'haiku', effort: 'high' } },
       captureStderrFor,
@@ -276,7 +272,6 @@ test.describe('Composer settings label', () => {
   test('a choice removed from the settings file stops showing the value a chat started with', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { page, seeded } = await launchWithSettingsAgent({}, captureStderrFor);
     await chatFromAskAi(page, seeded);
     const { card, label } = await openNewTab(page);
@@ -303,7 +298,6 @@ test.describe('Composer settings label', () => {
   test("the agent mode row shows the latest chat's session mode, saves a pick and clears it with Default", async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { page, seeded } = await launchWithSettingsAgent(
       {
         modes: {

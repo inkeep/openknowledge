@@ -13,7 +13,6 @@ import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-de
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import { SMOKE_ENABLED, userDataDirFor } from './_helpers/platform-gate';
 import { expect, test } from './_helpers/smoke-test';
 
@@ -33,7 +32,6 @@ test.describe('the app page in a window', () => {
   test('refuses injected handlers and files outside the app, keeps its policy on every document, admits its own brain requests but not image loads, and still runs previews', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const tmpHome = mkdtempSync(join(tmpdir(), 'ok-app-page-home-'));
     const brainDir = mkdtempSync(join(tmpdir(), 'ok-app-page-'));
     writeFileSync(

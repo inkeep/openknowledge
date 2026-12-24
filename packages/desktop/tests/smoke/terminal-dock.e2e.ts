@@ -38,7 +38,6 @@ import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-de
 import { launchDesktopApp, readBootLog, waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
 import { seedMcpConsentSkipped } from './_helpers/mcp-consent.ts';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PTY_PLATFORM_SKIP_REASON,
   PTY_PLATFORM_SUPPORTED,
@@ -717,7 +716,6 @@ test.describe('Docked terminal — live Electron', () => {
   });
 
   test('first open mounts the live panel (no consent dialog)', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('default-on');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true, phaseTrace: true });
@@ -733,7 +731,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('View-menu Terminal item toggles the panel and flips label', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('toggle');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -751,7 +748,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('native Terminal placement action follows the current home', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('placement-menu');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -776,7 +772,6 @@ test.describe('Docked terminal — live Electron', () => {
   });
 
   test('Terminal header placement is symmetric', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('header-placement');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -807,7 +802,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('toggle reveals the dock and mounts the terminal inside their liveness budgets', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('perf');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -855,7 +849,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('native View Agents helper addresses its editor after another window takes focus', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('agents-target');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -880,7 +873,6 @@ test.describe('Docked terminal — live Electron', () => {
     test(`native ${item.label} helper addresses its editor after another window takes focus`, async ({
       captureStderrFor,
     }) => {
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
       const s = seed(`${item.action}-target`);
       track(s.tmpHome, s.projectDir);
       const app = await launchApp(s, { restrictPath: true });
@@ -907,7 +899,6 @@ test.describe('Docked terminal — live Electron', () => {
   }
 
   test('shell starts at project root and runs commands', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('cmd');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true });
@@ -930,7 +921,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('a window-resize storm keeps the shell responsive and settles the PTY at the fitted grid', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('resize-storm');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true });
@@ -995,7 +985,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('terminal tab strip carries no collapse or legacy dock chrome while the header Terminal button reads on', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('dock-controls');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true });
@@ -1017,7 +1006,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('the terminal lives in its own card under the editor, never in the chat pane', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('dock-edges');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true });
@@ -1038,7 +1026,6 @@ test.describe('Docked terminal — live Electron', () => {
   });
 
   test('panel exposes region + screen-reader mode + AA contrast', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('a11y');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true });
@@ -1056,7 +1043,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('Escape reaches the terminal; CmdOrCtrl+J is the no-trap exit', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('escape');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true });
@@ -1082,7 +1068,6 @@ test.describe('Docked terminal — live Electron', () => {
   });
 
   test('Ctrl+` collapses the dock from inside a focused terminal', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('ctrl-backtick');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true, phaseTrace: true });
@@ -1112,7 +1097,6 @@ test.describe('Docked terminal — live Electron', () => {
   });
 
   test('a hidden terminal is inert and gives up focus', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('inert');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true });
@@ -1139,7 +1123,6 @@ test.describe('Docked terminal — live Electron', () => {
   });
 
   test('panel height persists across reopen and reload', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('resize');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -1201,7 +1184,6 @@ test.describe('Docked terminal — live Electron', () => {
   });
 
   test('shell exit shows restart; banner hidden on exit', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('exit');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true });
@@ -1229,7 +1211,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('plain terminal stays quiet; missing Claude launch shows Get-Claude-Code banner', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('claude-missing', { pinRestrictedPath: true });
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true });
@@ -1257,7 +1238,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('Connect tools opens Claude setup and can restart the terminal afterward', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('mcp-rewire', {
       fakeClaudeTui: true,
       claudeJson: { mcpServers: { 'some-other': { command: 'noop' } } },
@@ -1341,7 +1321,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('a renderer reload preserves the open terminal and its live session', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('reload-survival');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true });
@@ -1373,7 +1352,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('the primary-modifier J shortcuts stage a new CLI tab and toggle visibility', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('stage', { fakeClaudeTui: true });
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true });
@@ -1448,7 +1426,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('the header Terminal button starts a focused shell and keeps it across a hide and show', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('header-shell');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true });
@@ -1498,7 +1475,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('the composers stay shown while the terminal is open: a page, a folder and a new tab', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('composers');
     mkdirSync(join(s.projectDir, 'notes'));
     writeFileSync(join(s.projectDir, 'notes', 'idea.md'), '# Idea\n');
@@ -1535,7 +1511,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('a running shell completes output while Terminal is hidden at the native minimum', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('narrow-shell-continuity');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true });
@@ -1626,7 +1601,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('the header pane buttons follow the View and Terminal menus', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('header-menus');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true });
@@ -1676,7 +1650,6 @@ test.describe('Docked terminal — live Electron', () => {
   test('narrow View menu Hide commands keep wide dock visibility while selecting Editor', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('narrow-view-menu');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true });

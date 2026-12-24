@@ -9,7 +9,6 @@ import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-de
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import { PLATFORM_SKIP_REASON, PLATFORM_SUPPORTED, SMOKE_ENABLED } from './_helpers/platform-gate';
 import { expect, type SmokeFixtures, test } from './_helpers/smoke-test';
 
@@ -156,7 +155,6 @@ async function runProbe(
 
 test.describe('Production-built Electron — rename divergence probe', () => {
   test('with .md extension typed', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const outcome = await runProbe('with-ext', captureStderrFor);
     expect(outcome.diskHasMarker).toBe(true);
     expect(outcome.oldFileExists).toBe(false);
@@ -165,7 +163,6 @@ test.describe('Production-built Electron — rename divergence probe', () => {
   });
 
   test('without .md extension typed (user gesture)', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const outcome = await runProbe('no-ext', captureStderrFor);
     expect(outcome.diskHasMarker).toBe(true);
     expect(outcome.oldFileExists).toBe(false);

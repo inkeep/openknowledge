@@ -19,7 +19,6 @@ import {
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { BOOT_LOG_CAP_MS, waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   homeEnv,
   PLATFORM_SKIP_REASON,
@@ -104,7 +103,6 @@ test.describe('Slidev renderer readiness smoke', () => {
   test('turning on Slidev in Plugins updates another open main window', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = mkdtempSync(join(tmpdir(), 'ok-slidev-settings-'));
     const app = await launchDesktopInHome(
       home,
@@ -136,7 +134,6 @@ test.describe('Slidev renderer readiness smoke', () => {
   test('a local brain deck presents through the managed Slidev and shows once its slide renders', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { tmpHome, projectDir: brainDir, marker } = seedDeckFolder();
     await seedOfflinePlugin(tmpHome);
     const app = await launchOnBrainFolder(tmpHome, brainDir);
@@ -156,7 +153,7 @@ test.describe('Slidev renderer readiness smoke', () => {
       await mainWindow.getByTestId('slides-toolbar-action').click();
       const slides = await presentation;
       const deckMarker = slides.getByText(marker);
-      await expect(deckMarker).toBeVisible({ timeout: 300_000 });
+      await expect(deckMarker).toBeVisible({ timeout: 180_000 });
       expect(new URL(slides.url()).origin).not.toBe(APP_SHELL_ORIGIN);
       const presentationId = await (await app.browserWindow(slides)).evaluate(
         (window: Electron.BrowserWindow) => window.id,

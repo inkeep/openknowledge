@@ -9,7 +9,6 @@ import { openFolderInWindow } from './_helpers/brain-window';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { BOOT_LOG_CAP_MS, waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   homeEnv,
   PLATFORM_SKIP_REASON,
@@ -283,10 +282,9 @@ test.describe('Windows/Linux window chrome smoke', () => {
   test.skip(DARWIN, 'macOS composes its own vibrancy/hiddenInset chrome, not this branch.');
   test.skip(!TARGET.exists, TARGET.missingReason);
 
-  test('a main window applies the non-darwin chrome: solid background, overlay controls, hidden menu bar', async ({
-    captureStderrFor,
-  }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
+  test('a main window applies the non-darwin chrome: solid background, overlay controls, hidden menu bar', {
+    tag: '@packaged',
+  }, async ({ captureStderrFor }) => {
     const tmpHome = mkdtempSync(join(tmpdir(), 'ok-window-chrome-'));
     const app = await launchApp(tmpHome);
     captureStderrFor(app, { home: tmpHome, cleanupDirs: [tmpHome] });
@@ -369,21 +367,18 @@ test.describe('Editor header drag-region smoke', () => {
   test('fullscreen releases the window-button clearance for the sidebar and history controls', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     await checkFullscreenClearance('ltr', captureStderrFor);
   });
 
   test('fullscreen releases the window-button clearance for the RTL trailing controls', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     await checkFullscreenClearance('rtl', captureStderrFor);
   });
 
   test('keeps the app header draggable, takes the workspace tab rows out of the window drag region, and keeps their controls clickable', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { tmpHome, projectDir: brainDir } = seedHomeWithBrainFolder();
     const app = await launchApp(tmpHome, pickedFoldersEnv(brainDir));
     captureStderrFor(app, { home: tmpHome, cleanupDirs: [tmpHome, brainDir] });
@@ -597,7 +592,6 @@ test.describe('Editor header drag-region smoke', () => {
   test('keeps one 44px row with the divider and pane buttons in view', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { tmpHome, projectDir: brainDir } = seedHomeWithBrainFolder();
     const app = await launchApp(tmpHome, pickedFoldersEnv(brainDir));
     captureStderrFor(app, { home: tmpHome, cleanupDirs: [tmpHome, brainDir] });

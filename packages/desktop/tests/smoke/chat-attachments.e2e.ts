@@ -346,7 +346,6 @@ test.describe('Desktop chat attachments', () => {
   test('file-manager OS paste delivers PDF, PNG and TXT by staged copies', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(210_000);
     const seeded = seed();
     const { app, page } = await launch(seeded, captureStderrFor);
     await startChat(page);
@@ -371,7 +370,6 @@ test.describe('Desktop chat attachments', () => {
   test('a file dropped after focus on Ask AI goes to the early agent, and Send uses that agent', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(210_000);
     const seeded = seed();
     const { page } = await launch(seeded, captureStderrFor);
     const composer = await focusAskAi(page);
@@ -393,7 +391,6 @@ test.describe('Desktop chat attachments', () => {
   test('a file dropped in Ask AI before it closes is removed, and the next chat cannot reach it', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(210_000);
     const seeded = seed();
     const { page } = await launch(seeded, captureStderrFor);
     const composer = await focusAskAi(page);

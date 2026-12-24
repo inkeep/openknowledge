@@ -25,7 +25,6 @@ import {
   waitForWindowByMode,
 } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -67,7 +66,6 @@ test.describe("This Mac's Home in a signed-out window", () => {
   test('a signed-out main window opens on Home, offering sign-in and the ways to start a brain or open a file, and its page sends nothing to the Cloud’s origin', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = mkdtempSync(join(tmpdir(), 'ok-this-mac-home-'));
     const app = await launchDesktopInHome(
       home,
@@ -112,7 +110,6 @@ test.describe("This Mac's Home in a signed-out window", () => {
     captureStderrFor,
   }) => {
     const startedAt = performance.now();
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { timeout: caseTimeout } = test.info();
     const startupLimit = Math.min(
       STARTUP_LIMIT_MS,

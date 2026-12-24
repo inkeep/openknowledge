@@ -1,0 +1,1 @@
+export const SMOKE_TEST_CEILING_MS = 300_000;

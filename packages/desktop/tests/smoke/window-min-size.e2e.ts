@@ -5,7 +5,6 @@ import { editorWindowMinSize } from '../../src/main/window-min-size.ts';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -26,7 +25,6 @@ test.describe('BrowserWindow min-size smoke', () => {
   test(`a main window enforces its ${MAIN_MIN_SIZE.width}x${MAIN_MIN_SIZE.height} minimum and stays resizable`, async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const tmpHome = mkdtempSync(join(tmpdir(), 'ok-window-min-'));
     const app = await launchDesktopInHome(
       tmpHome,

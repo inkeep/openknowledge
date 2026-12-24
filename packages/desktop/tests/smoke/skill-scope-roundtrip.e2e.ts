@@ -8,7 +8,6 @@ import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
 import { seedMcpConsentComplete } from './_helpers/mcp-consent';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import { expect, test } from './_helpers/smoke-test';
 
 const TARGET = resolveDesktopTarget();
@@ -22,7 +21,6 @@ test.describe('Skill scope round-trip', () => {
   test('project -> global -> project keeps the sidebar row clickable in one session', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const tmpHome = mkdtempSync(join(tmpdir(), 'ok-scope-roundtrip-home-'));
     seedMcpConsentComplete(tmpHome);
     const brainDir = mkdtempSync(join(tmpdir(), 'ok-scope-roundtrip-'));

@@ -10,7 +10,6 @@ import { openFolderInWindow } from './_helpers/brain-window';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   homeEnv,
   PLATFORM_SKIP_REASON,
@@ -103,7 +102,6 @@ test.describe('Report-a-bug entry points', () => {
   test('Help menu and palette open the dialog; create lands a zip shown in review', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { app, page, tmpHome } = await bootEditorWindow(captureStderrFor);
 
     await clickReportBugMenuItem(app);
@@ -141,7 +139,6 @@ test.describe('Report-a-bug entry points', () => {
   test('Help > Send feedback and File > New brain open their dialogs in a project window', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { app, page } = await bootEditorWindow(captureStderrFor);
 
     await clickAppMenuItem(app, page, { label: 'Send feedback…', accelerator: null });
@@ -157,7 +154,6 @@ test.describe('Report-a-bug entry points', () => {
   test('a report filed with a context menu open captures the menu', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { app, page } = await bootEditorWindow(captureStderrFor);
 
     const composeDialog = page.getByRole('dialog', { name: 'Report a bug' });

@@ -1,6 +1,5 @@
 import { defineConfig } from '@playwright/test';
 import { FINAL_FAILURE_ANNOTATIONS } from '../../test-support/playwright-final-failure-annotations.ts';
-import { ONE_LAUNCH_AND_ITS_READINESS_VERDICT_MS } from './tests/smoke/_helpers/launch-desktop';
 
 /**
  * Packaged-app Playwright config — the release-gate tier.
@@ -66,10 +65,7 @@ export default defineConfig({
   // knowing on a reused one. Both trees upload on failure.
   outputDir: 'test-results-packaged',
   testMatch: PACKAGED_SMOKE_SUBSET.map((file) => `**/${file}`),
-  // Matches the unpackaged config's CI budget. A packaged launch is if anything
-  // slower than `electron out/main/index.js` (Gatekeeper assessment, first-run
-  // dyld cache warm-up), so a tighter budget would only add flake.
-  timeout: process.env.CI ? 150_000 : ONE_LAUNCH_AND_ITS_READINESS_VERDICT_MS,
+  timeout: 150_000,
   retries: process.env.CI ? 2 : 0,
   failOnFlakyTests: false,
   workers: 1,

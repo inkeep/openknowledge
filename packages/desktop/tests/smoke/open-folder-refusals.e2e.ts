@@ -6,7 +6,6 @@ import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-de
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { openFolderAsBrain, pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -31,7 +30,6 @@ test.describe('Open Folder refuses folders that are not brains', () => {
   test('the home directory and a drive root are refused, and a folder of notes then opens', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const home = mkdtempSync(join(tmpdir(), 'ok-open-folder-refusals-'));
     const notes = join(home, 'notes');
     mkdirSync(notes);

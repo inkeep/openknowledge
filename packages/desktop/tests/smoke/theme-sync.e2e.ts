@@ -17,7 +17,6 @@ import {
 } from './_helpers/launch-desktop';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   openAppearanceSettings,
   personalSettingsPath,
@@ -44,7 +43,6 @@ test.describe('personal settings and native appearance smoke', () => {
   test('cold-launch chrome uses the stored theme and follows changes in Appearance', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const documentPath = `theme-sync-${randomUUID()}`;
     const docPath = storedDocumentPath(`${documentPath}.md`);
     const { tmpHome, projectDir: brainDir } = createTestDirs('ok-theme-sync');
@@ -90,7 +88,6 @@ test.describe('personal settings and native appearance smoke', () => {
   test('rapid theme changes in Appearance settle on the final value', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { tmpHome, projectDir: brainDir } = createTestDirs('ok-theme-sync-rapid');
     seedPersonalAppearance(tmpHome, { theme: 'light' });
     const app = await electron.launch(
@@ -136,7 +133,6 @@ test.describe('personal settings and native appearance smoke', () => {
   test('signalThemeApplied propagates reducedTransparency to vibrancy material', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const documentPath = `theme-sync-rt-${randomUUID()}`;
     const docPath = storedDocumentPath(`${documentPath}.md`);
     const { tmpHome, projectDir: brainDir } = createTestDirs('ok-theme-sync-rt');
@@ -240,7 +236,6 @@ test.describe('personal settings and native appearance smoke', () => {
     captureStderrFor,
   }) => {
     const startedAt = performance.now();
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { tmpHome, projectDir: brainDir } = createTestDirs('ok-theme-device-file');
     seedPersonalAppearance(tmpHome, { theme: 'light', language: 'en' });
     const settingsPath = personalSettingsPath(tmpHome);
@@ -288,9 +283,10 @@ test.describe('personal settings and native appearance smoke', () => {
       const testInfo = test.info();
       const timeout =
         testInfo.timeout === 0
-          ? sumOfDeclaredBoundsMs({ file: testInfo.file, line: testInfo.line })
+          ? undefined
           : Math.floor(testInfo.timeout - (performance.now() - startedAt));
-      if (timeout <= 0) throw new Error('Test deadline reached before replacing settings');
+      if (timeout !== undefined && timeout <= 0)
+        throw new Error('Test deadline reached before replacing settings');
       const python = process.env.OK_PYTHON ?? 'python.exe';
       execFileSync(python, ['-I', '-S', script, staged, settingsPath], {
         timeout,

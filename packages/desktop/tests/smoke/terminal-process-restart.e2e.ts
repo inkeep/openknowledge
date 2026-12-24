@@ -24,7 +24,6 @@ import { processIsRunning } from './_helpers/electron-cleanup';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PTY_PLATFORM_SKIP_REASON,
   PTY_PLATFORM_SUPPORTED,
@@ -264,7 +263,6 @@ test.describe('terminal process restart', () => {
   test('restores placement, relative width, tab order, and active tab in a separate Electron process', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     failIfEarlierAttemptFoundCrashDump(test.info());
     const seed = seedRestartProfile();
     const firstApp = await launchRestartProfile(seed);

@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import { SMOKE_ENABLED, userDataDirFor } from './_helpers/platform-gate';
 import { expect, test } from './_helpers/smoke-test';
 
@@ -16,7 +15,6 @@ test('discovery returns the registered Mac handler name and recognizes an absent
 }) => {
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
   test.skip(!DARWIN, 'This case checks the handler registered with macOS.');
-  test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
   const target = resolveDesktopTarget();
   expect(target.exists).toBe(true);
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'ok-protocol-home-')));

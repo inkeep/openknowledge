@@ -8,7 +8,6 @@ import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
 import { nativeDialogsShown, recordNativeDialogs } from './_helpers/os-handoff-recorders';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -94,7 +93,6 @@ test.describe('Open File on a file a brain folder leaves out', () => {
   test('shows one Cannot open this file dialog naming the brain folder that leaves it out, and opens nothing', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const fixture = unimportedBrainFolder('ok-open-file-left-out-');
     const app = await launchDesktopInHome(
       fixture.home,
@@ -133,7 +131,6 @@ test.describe('Open File on a file a brain folder leaves out', () => {
     captureStderrFor,
   }) => {
     test.skip(WINDOWS, 'The stalled git stand-in is a POSIX shell script.');
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const fixture = unimportedBrainFolder('ok-open-file-stalled-git-');
     const git = await stalledGitOnPath(fixture.home);
     try {

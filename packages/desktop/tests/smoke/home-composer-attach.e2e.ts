@@ -39,7 +39,6 @@ import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
 import { seedMcpConsentComplete } from './_helpers/mcp-consent';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -403,7 +402,6 @@ test.describe('Attachments picked on Home', () => {
   test('a file attached on Home with a brain chosen reaches the chat that brain starts, and Home keeps no copy of it', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { seeded, page, brainId } = await launchWithBrain(captureStderrFor);
     const ask = await chooseTheBrainOnHome(page);
     await attachOnHome(page, [seeded.notes]);
@@ -429,7 +427,6 @@ test.describe('Attachments picked on Home', () => {
   test('an ask the brain could not send comes back to Home with its files each time Home opens, and goes with the files left in the box', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { seeded, page, brainId } = await launchWithBrain(captureStderrFor, seedEmptyRegistry);
     const ask = await chooseTheBrainOnHome(page);
     await attachOnHome(page, [seeded.notes, seeded.plan]);
@@ -477,7 +474,6 @@ test.describe('Attachments picked on Home', () => {
   test('emptying an ask the brain could not send lets it go with its files, and an ask whose files a reload dropped asks for them again', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { seeded, page, brainId } = await launchWithBrain(captureStderrFor);
     const ask = await chooseTheBrainOnHome(page);
     await attachOnHome(page, [seeded.notes]);
@@ -545,7 +541,6 @@ test.describe('Attachments picked on Home', () => {
   test('an edited ask the brain could not send asks for its files again once it left Home', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { seeded, page, brainId } = await launchWithBrain(captureStderrFor, seedEmptyRegistry);
     const ask = await chooseTheBrainOnHome(page);
     await attachOnHome(page, [seeded.notes]);
@@ -578,7 +573,6 @@ test.describe('Attachments picked on Home', () => {
   test('files on Home are refused for an outside app before the brain opens', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { seeded, page, app } = await launchWithBrain(captureStderrFor);
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('ok:shell:detect-protocol');

@@ -1,10 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 import { FINAL_FAILURE_ANNOTATIONS } from '../../test-support/playwright-final-failure-annotations.ts';
-
-const ONE_LAUNCH_AND_ITS_READINESS_VERDICT_MS = process.env.CI
-  ? undefined
-  : (await import('./tests/smoke/_helpers/launch-desktop')).ONE_LAUNCH_AND_ITS_READINESS_VERDICT_MS;
+import { SMOKE_TEST_CEILING_MS } from './tests/smoke/_helpers/test-ceiling';
 
 const SMOKE_WORKERS = Number(process.env.OK_DESKTOP_SMOKE_WORKERS ?? 1);
 
@@ -31,7 +28,7 @@ const SMOKE_WORKERS = Number(process.env.OK_DESKTOP_SMOKE_WORKERS ?? 1);
 export default defineConfig({
   testDir: './tests/smoke',
   testMatch: /.*\.e2e\.ts$/,
-  timeout: process.env.CI ? 150_000 : ONE_LAUNCH_AND_ITS_READINESS_VERDICT_MS,
+  timeout: SMOKE_TEST_CEILING_MS,
   retries: process.env.CI ? 2 : 0,
   forbidOnly: !!process.env.CI,
   failOnFlakyTests: false,

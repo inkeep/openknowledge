@@ -33,29 +33,24 @@ export const READINESS_PATHS: readonly ReadinessPath[] = ['fork', 'packaged'];
 
 interface ReadinessCall {
   label: string;
-  source: string;
   options: ReadinessCallOptions;
 }
 
 export const READINESS_CALLS: readonly ReadinessCall[] = [
   {
     label: 'a plain call',
-    source: 'return waitForWindowByMode(app, mode);',
     options: {},
   },
   {
     label: 'a call with an inline capMs',
-    source: "waitForWindowByMode(app, 'terminal', { capMs: 60_000 })",
     options: { capMs: 60_000 },
   },
   {
     label: 'a call whose capMs falls between two polls',
-    source: `waitForWindowByMode(app, 'main', { capMs: ${BOOT_LOG_CAP_MS + 1} })`,
     options: { capMs: BOOT_LOG_CAP_MS + 1 },
   },
   {
     label: 'a call with an inline stallMs',
-    source: `waitForWindowByMode(app, 'main', { stallMs: ${2 * BOOT_LOG_STALL_MS} })`,
     options: { stallMs: 2 * BOOT_LOG_STALL_MS },
   },
 ];
@@ -236,12 +231,6 @@ function budgetDeclaredButNeverSpent(options: ReadinessCallOptions): ScriptedLau
     },
   };
 }
-
-export const SCRIPTED_LAUNCHES = [
-  stagesRenewingAsLateAsTheyCan,
-  utilityForkTheLastStageKeptAlive,
-  budgetDeclaredButNeverSpent,
-] as const;
 
 export const LAUNCH_REACHING_THE_CEILING_OF: Readonly<
   Record<ReadinessPath, (options: ReadinessCallOptions) => ScriptedLaunch>

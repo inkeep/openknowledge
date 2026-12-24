@@ -10,7 +10,6 @@ import { openFolderInWindow } from './_helpers/brain-window';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PTY_PLATFORM_SKIP_REASON,
   PTY_PLATFORM_SUPPORTED,
@@ -243,7 +242,6 @@ test.describe('Terminal clickable links — live Electron', () => {
   });
 
   test('clicking a printed URL opens it via shell.openExternal', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('url');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -267,7 +265,6 @@ test.describe('Terminal clickable links — live Electron', () => {
   test('a printed URL that the system could not open says so, and Try again opens it', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('refused');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
@@ -294,7 +291,6 @@ test.describe('Terminal clickable links — live Electron', () => {
   test('clicking a printed project document from narrow Terminal reveals it in Editor', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const s = seed('doc');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);

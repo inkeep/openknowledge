@@ -12,7 +12,6 @@ import { localBrainShownAt, openFolderInWindow } from './_helpers/brain-window';
 import { reapDetachedServers } from './_helpers/electron-cleanup';
 import { resolveDesktopTarget } from './_helpers/launch-desktop';
 import { readBootLog, waitForWindowByMode } from './_helpers/launch-readiness';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import { PLATFORM_SKIP_REASON, PLATFORM_SUPPORTED, SMOKE_ENABLED } from './_helpers/platform-gate';
 import {
   closeAppForRelaunch,
@@ -228,7 +227,6 @@ test.describe('Restoring a brain’s window at start', () => {
   test('a brain’s window open at quit comes back on that brain at the next start', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const profile = seedBrainProfile('restore-brain');
     const first = await launchOnSeededProfile(profile, {
       onLaunch: (launched) =>
@@ -244,7 +242,6 @@ test.describe('Restoring a brain’s window at start', () => {
   test('a restored window whose brain’s database is gone says the brain isn’t on this computer and drops it from recent brains', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const profile = seedBrainProfile('restore-missing-db');
     const first = await launchOnSeededProfile(profile, {
       onLaunch: (launched) =>
@@ -270,7 +267,6 @@ test.describe('Restoring a brain’s window at start', () => {
 
   test.describe('after an update from an earlier release', () => {
     test('a brain opens on its page at the next start', async ({ captureStderrFor }) => {
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
       const profile = seedBrainProfile('earlier-marker-start');
       const first = await launchForFirstOpen(profile, captureStderrFor);
       const brainId = await showBrainThenQuit(first, profile);
@@ -284,7 +280,6 @@ test.describe('Restoring a brain’s window at start', () => {
     });
 
     test('opening a brain’s folder shows the same brain', async ({ captureStderrFor }) => {
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
       const profile = seedBrainProfile('earlier-marker-folder');
       const first = await launchForFirstOpen(profile, captureStderrFor);
       const brainId = await showBrainThenQuit(first, profile);
@@ -301,7 +296,6 @@ test.describe('Restoring a brain’s window at start', () => {
     test('opening a brain’s folder that still has its import record shows the same brain', async ({
       captureStderrFor,
     }) => {
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
       const profile = seedBrainProfile('earlier-marker-record');
       const first = await launchForFirstOpen(profile, captureStderrFor);
       const brainId = await showBrainThenQuit(first, profile);
@@ -318,7 +312,6 @@ test.describe('Restoring a brain’s window at start', () => {
     test('a Cloud link in a folder’s earlier marker is ignored, and the brain opens', async ({
       captureStderrFor,
     }) => {
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
       const profile = seedBrainProfile('earlier-marker-link');
       const first = await launchForFirstOpen(profile, captureStderrFor);
       const brainId = await showBrainThenQuit(first, profile);
@@ -344,7 +337,6 @@ test.describe('Restoring a brain’s window at start', () => {
     test('an earlier marker for another brain is set aside, and the folder’s brain opens', async ({
       captureStderrFor,
     }) => {
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
       const profile = seedBrainProfile('earlier-marker-other');
       const first = await launchForFirstOpen(profile, captureStderrFor);
       const brainId = await showBrainThenQuit(first, profile);

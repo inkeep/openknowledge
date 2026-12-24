@@ -95,7 +95,6 @@ test.describe('Spelling settings — persistence and agreement on real Electron'
   test('the on/off choice and the checking languages survive a relaunch on the same profile', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(220_000);
     const profile = seedBrainProfile('spellcheck-restart', { spellCheckEnabled: true });
     const first = await openSpellingSettings(profile, {
       onLaunch: (launched) => {
@@ -149,7 +148,6 @@ test.describe('Spelling settings — persistence and agreement on real Electron'
   test('the choice reaches another brain’s window in the same profile and never leaks into a separate profile', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(240_000);
     const profile = seedBrainProfile('spellcheck-shared', { spellCheckEnabled: true });
     const secondBrain = seedExtraBrain('spellcheck-shared');
     const { app, editor } = await openSpellingSettings(profile, {
@@ -200,7 +198,6 @@ test.describe('Spelling settings — persistence and agreement on real Electron'
   test('a language write in the same already-attached window leaves a chosen Off untouched', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(220_000);
     const profile = seedBrainProfile('spellcheck-off-hold', { spellCheckEnabled: true });
     const first = await openSpellingSettings(profile, {
       onLaunch: (launched) => {
@@ -260,7 +257,6 @@ test.describe('Spelling settings — persistence and agreement on real Electron'
   test('the existing menu path and the settings switch never disagree about on/off', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(180_000);
     const profile = seedBrainProfile('spellcheck-menu-agree', { spellCheckEnabled: true });
     const { app, editor } = await openSpellingSettings(profile, {
       onLaunch: (launched) => {
@@ -310,7 +306,6 @@ test.describe('Spelling settings — persistence and agreement on real Electron'
   test('a word added to the dictionary survives a relaunch on the same profile', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(220_000);
     const profile = seedBrainProfile('spellcheck-dictionary');
     const word = `okprobe${randomUUID().replaceAll('-', '').slice(0, 12)}`;
     const first = await launchOnSeededProfile(profile, {

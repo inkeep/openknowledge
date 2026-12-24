@@ -17,7 +17,6 @@ import {
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { readBootLogLines, readyWaitsFor, waitForWindowByMode } from './_helpers/launch-readiness';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -161,7 +160,6 @@ test.describe('lone-file window lifecycle', () => {
   test('a lone-file window’s menus offer no pop-out, and keep Settings', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { app, editor } = await openLoneFile(captureStderrFor, 'ok-lone-file-menu-');
     const window = await app.browserWindow(editor);
     await window.evaluate((win) => win.focus());
@@ -187,7 +185,6 @@ test.describe('lone-file window lifecycle', () => {
   test('quitting with a lone file open removes its session folder before the app exits', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { app, tmpHome, sessionDir } = await openLoneFile(captureStderrFor, 'ok-lone-file-quit-');
     expect(existsSync(sessionDir)).toBe(true);
     const serverPid = readServerPid(sessionDir);
@@ -204,7 +201,6 @@ test.describe('lone-file window lifecycle', () => {
   });
 
   test('closing a lone-file window removes its session folder', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const { app, tmpHome, editor, sessionDir } = await openLoneFile(
       captureStderrFor,
       'ok-lone-file-close-',

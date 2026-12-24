@@ -7,7 +7,6 @@ import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-de
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import { expect, test } from './_helpers/smoke-test';
 
 const TARGET = resolveDesktopTarget();
@@ -20,7 +19,6 @@ test.describe('external-link safety-net delegation', () => {
   test('window.open(https://...) routes to shell.openExternal via safety net', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const brainDir = mkdtempSync(join(tmpdir(), 'ok-external-link-'));
     const tmpHome = mkdtempSync(join(tmpdir(), 'ok-external-link-home-'));
     mkdirSync(join(brainDir, '.openknowledge'), { recursive: true });

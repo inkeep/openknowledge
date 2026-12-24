@@ -8,7 +8,6 @@ import { waitForAgentsDockPublish } from './_helpers/dock-state-ready';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   homeEnv,
   PTY_PLATFORM_SKIP_REASON,
@@ -25,7 +24,6 @@ test.describe('terminal dock-state IPC', () => {
   test.skip(!TARGET.exists, TARGET.missingReason);
 
   test('terminal tab snapshot survives renderer reload together', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const testRoot = mkdtempSync(join(tmpdir(), 'ok-terminal-dock-state-'));
     const tmpHome = join(testRoot, 'home');
     mkdirSync(tmpHome, { recursive: true });

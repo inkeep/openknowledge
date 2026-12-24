@@ -17,7 +17,6 @@ import {
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import { personalSettingsPath } from './_helpers/personal-settings.test-helper';
 import { homeEnv, SMOKE_ENABLED } from './_helpers/platform-gate';
 import { expect, test } from './_helpers/smoke-test';
@@ -127,7 +126,6 @@ test.describe('Sidebar create and rename editability smoke', () => {
   test('successive sidebar-created files remain editable after inline rename commit', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const seed = seedBrain('editable');
     const app = await launchApp(seed);
     captureStderrFor(app, { home: seed.tmpHome, cleanupDirs: [seed.tmpHome, seed.projectDir] });
@@ -147,7 +145,6 @@ test.describe('Sidebar create and rename editability smoke', () => {
     test(`File menu New ${kind} keeps the typed name focused through a folder update`, async ({
       captureStderrFor,
     }) => {
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
       const seed = seedBrain(`menu-${kind}`);
       const app = await launchApp(seed);
       captureStderrFor(app, { home: seed.tmpHome, cleanupDirs: [seed.tmpHome, seed.projectDir] });
@@ -286,7 +283,6 @@ test.describe('Files tree choices in a brain window', () => {
   test('the View menu restores its hidden-files check after an enabled change is refused', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const seed = seedBrain('hidden-refused');
     const app = await launchApp(seed);
     captureStderrFor(app, { home: seed.tmpHome, cleanupDirs: [seed.tmpHome, seed.projectDir] });
@@ -352,7 +348,6 @@ test.describe('A brain’s windows across Restart Server', () => {
   test('a hidden-files choice is saved for the brain and reaches its other open window', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const seed = seedBrain('hidden-windows');
     writeFileSync(join(seed.projectDir, '.outline.md'), '# Outline\n');
     const app = await launchApp(seed);
@@ -393,7 +388,6 @@ test.describe('A brain’s windows across Restart Server', () => {
   test('both windows on a brain follow its server through Restart Server, and a marker typed after it reaches the file once', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const seed = seedBrain('restart');
     const app = await launchApp(seed);
     captureStderrFor(app, { home: seed.tmpHome, cleanupDirs: [seed.tmpHome, seed.projectDir] });

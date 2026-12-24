@@ -8,7 +8,6 @@ import {
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
-import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -28,7 +27,6 @@ test.describe('unpackaged single-file open', () => {
   test('opens a standalone Markdown file in its own lone-file window', async ({
     captureStderrFor,
   }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const tmpHome = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-unpackaged-open-file-')));
     const notesDir = join(tmpHome, 'notes');
     mkdirSync(notesDir);

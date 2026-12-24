@@ -16,7 +16,6 @@ import {
   UNPACKAGED_APP_FOLDER,
   UNREACHABLE_UPDATE_FEED,
 } from './desktop-target.ts';
-import { readinessGiveUpBoundMs } from './launch-readiness';
 import { mcpStatusMarkerPath, seedMcpConsentComplete } from './mcp-consent';
 import { homeEnv } from './platform-gate';
 
@@ -72,13 +71,6 @@ export interface DesktopLaunchOptions {
 }
 
 export const DEFAULT_LAUNCH_TIMEOUT_MS = 30_000;
-
-export const SETUP_BEFORE_FIRST_READINESS_WAIT_MS = 0;
-
-export const ONE_LAUNCH_AND_ITS_READINESS_VERDICT_MS =
-  DEFAULT_LAUNCH_TIMEOUT_MS +
-  readinessGiveUpBoundMs({ path: 'fork' }) +
-  SETUP_BEFORE_FIRST_READINESS_WAIT_MS;
 
 function launchArmsMcpWiring(target: DesktopTarget, env: NodeJS.ProcessEnv): boolean {
   return target.mode === 'packaged' || env.OK_M6B_FORCE === '1';
