@@ -1432,6 +1432,44 @@ describe('requests waiting on a connection that drops', () => {
   });
 });
 
+test('a closed chat that the host reopened as the connection dropped is followed on the next connection', async () => {
+  vi.useFakeTimers();
+  const { client, socket } = connectedClient();
+  const closed: ThreadInfo = { ...info, status: 'exited', archived: true, resumable: true };
+  socket.receive({ op: 'threads', threads: [closed] });
+  const resumed = track(client.resumeThread(closed.threadId, 'hello'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(socket.sent.map((frame) => frame.op)).toContain('resume');
+  socket.drop();
+  await msUntilNextSocket();
+  expect(resumed().kind).toBe('rejected');
+
+  const back = latestSocket();
+  back.open();
+  const reopened: ThreadInfo = { ...info, status: 'running' };
+  for (let roster = 0; roster < 2; roster += 1)
+    back.receive({ op: 'threads', threads: [reopened] });
+
+  expect(back.sent.filter((frame) => frame.op === 'subscribe')).toEqual([
+    { op: 'subscribe', threadId: closed.threadId, sinceSeq: 0 },
+  ]);
+});
+
+test('resuming a chat this connection followed until the host closed it asks for its history again', async () => {
+  const { client, socket } = connectedClient();
+  expect(socket.sent).toContainEqual({ op: 'subscribe', threadId: info.threadId, sinceSeq: 0 });
+  socket.receive({
+    op: 'info',
+    info: { ...info, status: 'exited', archived: true, resumable: true },
+  });
+  const sentBefore = socket.sent.length;
+
+  void client.resumeThread(info.threadId, 'hello').catch(() => {});
+  await flush();
+
+  expect(socket.sent.slice(sentBefore).map((frame) => frame.op)).toEqual(['unsubscribe', 'resume']);
+});
+
 describe('a socket closed because a frame was too large', () => {
   test('refuses the waiting new chat and resume with the too-large message, not as a drop, without marking the new chat too large, since the close names no request', async () => {
     const { client, socket } = connectedClient();

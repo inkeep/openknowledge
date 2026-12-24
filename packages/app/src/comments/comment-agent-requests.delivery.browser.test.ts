@@ -4,9 +4,9 @@ import {
   commentAgentMentionToken,
 } from '@inkeep/openknowledge-core/comments-api';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
-import { getAgentThreadClient } from '@/lib/acp/thread-client';
+import { getAgentThreadClient, ThreadChannelUnavailableError } from '@/lib/acp/thread-client';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { listCommentAgentLaunches } from './comment-agent-launches';
 import { startRequestedCommentAgents } from './comment-agent-requests';
@@ -35,7 +35,7 @@ afterEach(() => {
   switchBrainScope({ brainPath: null });
 });
 
-test('a follow-up that never left this window fails at once instead of showing as working, and starts no second chat', async () => {
+function commentRequest() {
   const commentThreadId = `thread-${crypto.randomUUID()}`;
   const requestMessageId = `${commentThreadId}-message-1`;
   const thread: CommentThread = {
@@ -77,22 +77,81 @@ test('a follow-up that never left this window fails at once instead of showing a
     lastSeq: 3,
     commentThreadId,
   };
-  vi.spyOn(console, 'error').mockImplementation(() => {});
-  show(BRAIN);
-  registerAgent({ source: 'registry', id: 'codex-acp', name: 'Codex' });
-  const client = getAgentThreadClient();
-  vi.spyOn(client, 'listThreads').mockResolvedValue([chat]);
-  vi.spyOn(client, 'refreshThreads').mockResolvedValue([chat]);
-  const prompts = vi.spyOn(client, 'promptAndConfirm').mockResolvedValue({ kind: 'not-sent' });
-  const creates = vi.spyOn(client, 'createThread');
   const launchRows = async () =>
     (await listCommentAgentLaunches())
       .filter((row) => row.threadId === commentThreadId)
       .map((row) => ({ failed: row.failed, chat: row.chat }));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  show(BRAIN);
+  registerAgent({ source: 'registry', id: 'codex-acp', name: 'Codex' });
+  return { thread, requestMessageId, chat, launchRows, client: getAgentThreadClient() };
+}
+
+test('a follow-up that never left this window fails at once instead of showing as working, and starts no second chat', async () => {
+  const { thread, requestMessageId, chat, launchRows, client } = commentRequest();
+  vi.spyOn(client, 'listThreads').mockResolvedValue([chat]);
+  vi.spyOn(client, 'refreshThreads').mockResolvedValue([chat]);
+  const prompts = vi.spyOn(client, 'promptAndConfirm').mockResolvedValue({ kind: 'not-sent' });
+  const creates = vi.spyOn(client, 'createThread');
 
   await startRequestedCommentAgents(thread, requestMessageId);
 
   await expect.poll(launchRows).toEqual([{ failed: true, chat: undefined }]);
   expect(prompts).toHaveBeenCalledTimes(1);
   expect(creates).not.toHaveBeenCalled();
+});
+
+describe('when the connection drops before the agent host answers a request', () => {
+  const dropped = () => Promise.reject(new ThreadChannelUnavailableError('channel-dropped'));
+
+  function requestInA(kind: 'new' | 'saved') {
+    const { chat, client, ...request } = commentRequest();
+    const saved: ThreadInfo = { ...chat, archived: true, resumable: true, status: 'exited' };
+    let listed = kind === 'new' ? [] : [saved];
+    vi.spyOn(client, 'listThreads').mockImplementation(async () => listed);
+    vi.spyOn(client, 'refreshThreads').mockImplementation(async () => listed);
+    return {
+      ...request,
+      chat,
+      client,
+      hostTakesIt: () => {
+        listed = [{ ...chat, status: 'running', lastSeq: chat.lastSeq + 2 }];
+        return dropped();
+      },
+    };
+  }
+
+  test.each([
+    { kind: 'new', sinceSeq: -1 },
+    { kind: 'saved', sinceSeq: 3 },
+  ] as const)(
+    'one the host took in a $kind chat counts as started, so it is not offered again',
+    async ({ kind, sinceSeq }) => {
+      const { thread, requestMessageId, chat, client, launchRows, hostTakesIt } = requestInA(kind);
+      vi.spyOn(client, 'createThread').mockImplementation(hostTakesIt);
+      vi.spyOn(client, 'resumeThread').mockImplementation(hostTakesIt);
+
+      await startRequestedCommentAgents(thread, requestMessageId);
+
+      await expect.poll(launchRows).toEqual([
+        {
+          failed: undefined,
+          chat: { chatId: chat.threadId, sinceSeq, deliveredAt: expect.any(Number) },
+        },
+      ]);
+    },
+  );
+
+  test.each(['new', 'saved'] as const)(
+    'one the host never got in a %s chat is offered again',
+    async (kind) => {
+      const { thread, requestMessageId, client, launchRows } = requestInA(kind);
+      vi.spyOn(client, 'createThread').mockImplementation(dropped);
+      vi.spyOn(client, 'resumeThread').mockImplementation(dropped);
+
+      await startRequestedCommentAgents(thread, requestMessageId);
+
+      await expect.poll(launchRows).toEqual([{ failed: true, chat: undefined }]);
+    },
+  );
 });

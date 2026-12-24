@@ -1668,6 +1668,7 @@ export class AgentThreadClient {
         ),
       );
     });
+    if (!this.openedArchived.has(threadId)) this.send({ op: 'unsubscribe', threadId });
     this.send({
       op: 'resume',
       threadId,
@@ -2042,6 +2043,10 @@ export class AgentThreadClient {
           }
           const previous = this.threads.get(info.threadId);
           const known = previous !== undefined;
+          const reopened =
+            previous?.info.archived === true &&
+            info.archived !== true &&
+            !this.subscribedOnSocket.has(info.threadId);
           const hold =
             known || info.archived === true || this.pendingDraftTabs.has(info.threadId)
               ? undefined
@@ -2076,7 +2081,7 @@ export class AgentThreadClient {
             });
           }
           if (
-            (!known || replacing) &&
+            (!known || replacing || reopened) &&
             (info.archived !== true || this.openedArchived.has(info.threadId))
           ) {
             this.send({ op: 'subscribe', threadId: info.threadId, sinceSeq: 0 });

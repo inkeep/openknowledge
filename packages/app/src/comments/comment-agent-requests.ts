@@ -28,6 +28,7 @@ import { commentPassageAttachment } from '@/lib/acp/passage-attachment';
 import {
   type AgentThreadClient,
   getAgentThreadClient,
+  ThreadChannelUnavailableError,
   ThreadCreateError,
   ThreadResumeError,
 } from '@/lib/acp/thread-client';
@@ -354,9 +355,10 @@ async function deliver(
     readonly requestedAt: number;
   },
 ): Promise<LaunchOutcome> {
+  let chat: ThreadInfo | undefined;
   try {
     const listed = await client.refreshThreads().catch(() => client.listThreads());
-    const chat = commentChatOf(listed, commentThreadId, agentId);
+    chat = commentChatOf(listed, commentThreadId, agentId);
     const continued = chat === undefined ? null : await continueChat(client, chat, message);
     if (continued === 'not-sent') return { kind: 'failed' };
     if (continued !== null) return { kind: 'started', chat: continued };
@@ -373,6 +375,11 @@ async function deliver(
     );
     return { kind: 'started', chat: { chatId: created.threadId, sinceSeq: -1 } };
   } catch (error) {
+    if (error instanceof ThreadChannelUnavailableError && error.code === 'channel-dropped') {
+      const listed = await client.refreshThreads().catch(() => []);
+      const taken = startedSince(chat, commentChatOf(listed, commentThreadId, agentId));
+      if (taken !== null) return { kind: 'started', chat: taken };
+    }
     return (error instanceof ThreadCreateError || error instanceof ThreadResumeError) &&
       error.code === 'capacity'
       ? { kind: 'capacity' }
@@ -393,6 +400,15 @@ function commentChatOf(
         info.agent.id === agentId,
     )
     .at(-1);
+}
+
+function startedSince(
+  before: ThreadInfo | undefined,
+  now: ThreadInfo | undefined,
+): CommentAgentChat | null {
+  if (now === undefined || now.archived === true) return null;
+  if (now.threadId !== before?.threadId) return { chatId: now.threadId, sinceSeq: -1 };
+  return before.archived === true ? { chatId: now.threadId, sinceSeq: before.lastSeq } : null;
 }
 
 function opensNewChat(chat: ThreadInfo): boolean {
