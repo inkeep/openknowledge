@@ -29,6 +29,7 @@ import {
   armDockRevealProbe,
   DOCK_REVEAL_BUDGET_MS,
   DOCK_REVEAL_WATCH_CEILING_MS,
+  type DockRevealWindow,
   measureDockRevealMs,
   watchForDockReveal,
 } from './_helpers/dock-reveal-latency';
@@ -171,11 +172,15 @@ async function dispatchRendererMenuAction(
     | 'toggle-agent-panel'
     | 'toggle-terminal',
   editorPage: Page,
-): Promise<void> {
-  await editorPage.evaluate(async (menuAction) => {
+): Promise<number> {
+  return editorPage.evaluate(async (menuAction) => {
     const menu = window.okDesktop?.menu;
     if (!menu) throw new Error('renderer menu bridge is unavailable');
+    const renderer: DockRevealWindow = window;
+    renderer.startDockReveal?.();
+    const dispatchedAt = performance.now();
     await menu.dispatch({ kind: 'menu-action', action: menuAction });
+    return dispatchedAt;
   }, action);
 }
 
@@ -201,10 +206,16 @@ async function captureNativeTerminalClick(
   app: ElectronApplication,
   editorPage: Page,
   kind: 'placement' | 'visibility',
-): Promise<string> {
+  measure = false,
+) {
   const targetWindowId = await focusNativeMenuWindow(app, editorPage);
   const receipt = await app.evaluate(
-    ({ BrowserWindow, Menu }, { requested, targetWindowId }) => {
+    async ({ BrowserWindow, Menu }, { requested, targetWindowId, measure }) => {
+      if (measure) {
+        await BrowserWindow.fromId(targetWindowId)?.webContents.executeJavaScript(
+          'window.startDockReveal()',
+        );
+      }
       const section = Menu.getApplicationMenu()?.items.find(
         (candidate) => candidate.label === (requested === 'placement' ? 'Terminal' : 'View'),
       );
@@ -241,6 +252,7 @@ async function captureNativeTerminalClick(
       }
       const receipt = {
         requested,
+        dispatchedAt: 0,
         targetWindowId,
         label: item.label,
         enabled: item.enabled,
@@ -259,20 +271,21 @@ async function captureNativeTerminalClick(
         if (receipt.focusedWindowId !== targetWindowId) {
           throw new Error('The native terminal menu target changed before the click');
         }
+        receipt.dispatchedAt = performance.timeOrigin + performance.now();
         item.click();
       } finally {
         for (const restore of restorations) restore();
       }
       return receipt;
     },
-    { requested: kind, targetWindowId },
+    { requested: kind, targetWindowId, measure },
   );
   await test.info().attach('terminal-dock-native-click', {
     body: JSON.stringify(receipt, null, 2),
     contentType: 'application/json',
   });
   expect(receipt.focusedWindowId).toBe(targetWindowId);
-  return receipt.label;
+  return receipt;
 }
 
 async function holdNativeMenuFocus(
@@ -304,7 +317,7 @@ async function holdNativeMenuFocus(
 
 async function clickViewTerminalItem(app: ElectronApplication, editorPage: Page): Promise<string> {
   if (process.platform === 'darwin') {
-    return captureNativeTerminalClick(app, editorPage, 'visibility');
+    return (await captureNativeTerminalClick(app, editorPage, 'visibility')).label;
   }
   await focusNativeMenuWindow(app, editorPage);
   const label = await viewTerminalLabel(app);
@@ -810,11 +823,26 @@ test.describe('Docked terminal — live Electron', () => {
 
     await waitForRendererResponsive(page);
 
+    const section = 'section[aria-label="Terminal"]';
+    const mount = await page.evaluateHandle((selector) => {
+      if (document.querySelector(selector)) throw new Error('terminal already attached');
+      let mountedAt: number | undefined;
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector(selector)) return;
+        mountedAt = performance.now();
+        observer.disconnect();
+      });
+      observer.observe(document, {
+        childList: true,
+        subtree: true,
+        attributeFilter: ['aria-label'],
+      });
+      return { read: () => mountedAt, origin: performance.timeOrigin };
+    }, section);
     const editorWindow = await app.browserWindow(page);
     const releaseNativeFocus = await holdNativeMenuFocus(app, page);
     try {
-      const t0 = await page.evaluate(() => performance.now());
-      const dockElapsed = await measureDockRevealMs({
+      const { dispatchedAt, elapsedMs: dockElapsed } = await measureDockRevealMs({
         armProbe: () => armDockRevealProbe(page, TERMINAL_UNIT_ID, DOCK_REVEAL_WATCH_CEILING_MS),
         watchForReveal: () =>
           watchForDockReveal(
@@ -827,7 +855,14 @@ test.describe('Docked terminal — live Electron', () => {
             DOCK_REVEAL_WATCH_CEILING_MS,
           ),
         triggerReveal: async () => {
-          expect(await clickViewTerminalItem(app, page)).toBe('Show Terminal');
+          if (process.platform === 'darwin') {
+            const click = await captureNativeTerminalClick(app, page, 'visibility', true);
+            expect(click.label).toBe('Show Terminal');
+            return click.dispatchedAt - (await mount.evaluate((state) => state.origin));
+          }
+          await focusNativeMenuWindow(app, page);
+          expect(await viewTerminalLabel(app)).toBe('Show Terminal');
+          return dispatchRendererMenuAction('toggle-terminal', page);
         },
       });
       console.log(`[dock-reveal] revealMs=${dockElapsed.toFixed(1)}`);
@@ -835,11 +870,18 @@ test.describe('Docked terminal — live Electron', () => {
       expect(dockElapsed).toBeLessThan(DOCK_REVEAL_BUDGET_MS);
 
       const mountBudgetMs = 15_000;
-      await page.waitForSelector('section[aria-label="Terminal"]', {
+      await page.waitForSelector(section, {
         state: 'attached',
         timeout: mountBudgetMs * 2,
       });
-      const mountElapsed = await page.evaluate((start) => performance.now() - start, t0);
+      const mountElapsed = await mount.evaluate((state, start) => {
+        const stamp = state.read();
+        if (stamp === undefined || stamp < start) {
+          throw new Error(`invalid terminal mount timestamp ${stamp} after toggle at ${start}`);
+        }
+        return stamp - start;
+      }, dispatchedAt);
+      console.log(`[dock-reveal] mountMs=${mountElapsed.toFixed(1)}`);
       expect(mountElapsed).toBeLessThan(mountBudgetMs);
     } finally {
       await releaseNativeFocus();

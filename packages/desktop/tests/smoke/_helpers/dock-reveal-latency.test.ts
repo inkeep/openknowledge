@@ -4,6 +4,7 @@ import {
   DOCK_REVEAL_BUDGET_MS,
   DOCK_REVEAL_WATCH_CEILING_MS,
   type DockRevealSample,
+  type DockRevealWindow,
   dockRevealProbe,
   measureDockRevealMs,
   readDockRevealElapsed,
@@ -86,7 +87,7 @@ describe('dock reveal measurement', () => {
   const stubSteps = (over: Partial<Parameters<typeof measureDockRevealMs>[0]> = {}) => ({
     armProbe: () => Promise.resolve(armed()),
     watchForReveal: () => Promise.resolve(ARMED_AT + REVEAL_SPAN_MS),
-    triggerReveal: () => Promise.resolve(),
+    triggerReveal: () => Promise.resolve(ARMED_AT),
     ...over,
   });
 
@@ -101,7 +102,7 @@ describe('dock reveal measurement', () => {
         },
         triggerReveal: () => {
           order.push('trigger');
-          return Promise.resolve();
+          return Promise.resolve(ARMED_AT);
         },
       }),
     );
@@ -112,10 +113,11 @@ describe('dock reveal measurement', () => {
   test('reports the stamp itself, whatever the trigger costs', async () => {
     const startedAt = Date.now();
 
-    const measured = await measureDockRevealMs(
+    const dispatchedAt = ARMED_AT + SLOW_TRIGGER_MS;
+    const { elapsedMs: measured } = await measureDockRevealMs(
       stubSteps({
-        watchForReveal: () => Promise.resolve(ARMED_AT + REVEAL_SPAN_MS),
-        triggerReveal: () => sleep(SLOW_TRIGGER_MS),
+        watchForReveal: () => Promise.resolve(dispatchedAt + REVEAL_SPAN_MS),
+        triggerReveal: () => sleep(SLOW_TRIGGER_MS).then(() => dispatchedAt),
       }),
     );
 
@@ -124,8 +126,12 @@ describe('dock reveal measurement', () => {
   });
 
   test('reports the same span whether the trigger returns promptly or late', async () => {
-    const measureWithTrigger = (triggerMs: number): Promise<number> =>
-      measureDockRevealMs(stubSteps({ triggerReveal: () => sleep(triggerMs) }));
+    const measureWithTrigger = async (triggerMs: number) => {
+      const result = await measureDockRevealMs(
+        stubSteps({ triggerReveal: () => sleep(triggerMs).then(() => ARMED_AT) }),
+      );
+      return result.elapsedMs;
+    };
 
     expect(await measureWithTrigger(0)).toBe(await measureWithTrigger(SLOW_TRIGGER_MS));
   });
@@ -166,7 +172,7 @@ describe('dock reveal measurement', () => {
           stubSteps({
             watchForReveal: () => Promise.reject(new Error('dock unit never mounted')),
             triggerReveal: () =>
-              new Promise<void>((_resolve, reject) => {
+              new Promise<number>((_resolve, reject) => {
                 setTimeout(() => reject(new Error('View menu item missing')), 0);
               }),
           }),
@@ -188,7 +194,7 @@ describe('dock reveal measurement', () => {
           stubSteps({
             watchForReveal: () =>
               Promise.reject(new Error('ended without a stamp inside its ceiling')),
-            triggerReveal: () => Promise.resolve(),
+            triggerReveal: () => Promise.resolve(ARMED_AT),
           }),
         ),
       ).rejects.toThrow(/ended without a stamp inside its ceiling/u);
@@ -213,7 +219,7 @@ describe('dock reveal measurement', () => {
           },
           triggerReveal: () => {
             triggers += 1;
-            return Promise.resolve();
+            return Promise.resolve(ARMED_AT);
           },
         }),
       ),
@@ -236,7 +242,7 @@ describe('dock reveal measurement', () => {
           },
           triggerReveal: () => {
             triggers += 1;
-            return Promise.resolve();
+            return Promise.resolve(ARMED_AT);
           },
         }),
       ),
@@ -245,9 +251,11 @@ describe('dock reveal measurement', () => {
     expect([watches, triggers]).toEqual([0, 0]);
   });
 
-  test('refuses a reveal stamped before the probe armed', () => {
+  test('refuses a reveal stamped before the toggle was dispatched', () => {
     const reading = readDockRevealElapsed(ARMED_AT, ARMED_AT - 1);
-    expect(reading.revealed === false && reading.reason).toMatch(/before the probe armed/u);
+    expect(reading.revealed === false && reading.reason).toMatch(
+      /before the toggle was dispatched/u,
+    );
   });
 
   test('refuses a non-finite stamp rather than reporting NaN as a measurement', () => {
@@ -278,6 +286,8 @@ describe('dock reveal probe in the target renderer', () => {
   test('a poll against a unit that is still not shown yields no stamp', async () => {
     const runFrame = mountFakeRenderer(neverShownUnit(), { now: ARMED_AT });
     dockRevealProbe([UNIT_ID, DOCK_REVEAL_WATCH_CEILING_MS]);
+    const renderer: DockRevealWindow = window;
+    renderer.startDockReveal?.();
 
     runFrame();
     vi.advanceTimersByTime(DOCK_REVEAL_WATCH_CEILING_MS);
@@ -290,6 +300,8 @@ describe('dock reveal probe in the target renderer', () => {
     const unit = neverShownUnit();
     const runFrame = mountFakeRenderer(unit, clock);
     dockRevealProbe([UNIT_ID, DOCK_REVEAL_WATCH_CEILING_MS]);
+    const renderer: DockRevealWindow = window;
+    renderer.startDockReveal?.();
 
     runFrame();
 
@@ -348,6 +360,8 @@ describe('dock reveal watch budget', () => {
     const unit = neverShownUnit();
     const runFrame = mountFakeRenderer(unit, clock);
     dockRevealProbe([UNIT_ID, DOCK_REVEAL_WATCH_CEILING_MS]);
+    const renderer: DockRevealWindow = window;
+    renderer.startDockReveal?.();
     clock.now += DOCK_REVEAL_WATCH_CEILING_MS;
     unit.passesCheckVisibility = true;
     unit.box = { ...SHOWN };
@@ -356,6 +370,25 @@ describe('dock reveal watch budget', () => {
     await expect(
       watchForDockReveal(readRendererWatch, UNIT_ID, DOCK_REVEAL_WATCH_CEILING_MS),
     ).rejects.toThrow(/dock-unit-terminal.*5000 ms ceiling/su);
+  });
+
+  test('starts the ceiling at the toggle, so time spent between arming and the toggle does not use it up', async () => {
+    const clock = { now: ARMED_AT };
+    const unit = neverShownUnit();
+    const runFrame = mountFakeRenderer(unit, clock);
+    dockRevealProbe([UNIT_ID, DOCK_REVEAL_WATCH_CEILING_MS]);
+    clock.now += DOCK_REVEAL_WATCH_CEILING_MS;
+    vi.advanceTimersByTime(DOCK_REVEAL_WATCH_CEILING_MS);
+    const renderer: DockRevealWindow = window;
+    renderer.startDockReveal?.();
+    clock.now += REVEAL_SPAN_MS;
+    unit.passesCheckVisibility = true;
+    unit.box = { ...SHOWN };
+    runFrame();
+
+    await expect(
+      watchForDockReveal(readRendererWatch, UNIT_ID, DOCK_REVEAL_WATCH_CEILING_MS),
+    ).resolves.toBe(ARMED_AT + DOCK_REVEAL_WATCH_CEILING_MS + REVEAL_SPAN_MS);
   });
 
   test('a read that fails after the stamp exists is not reported as a missing stamp', async () => {
