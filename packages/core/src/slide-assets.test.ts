@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { MAX_FM_REGION_BYTES } from './bridge/frontmatter-region.ts';
 import { slideImageReferences } from './slide-assets.ts';
 
 test('extracts image references and source offsets without interpreting code, math or frontmatter as images', () => {
@@ -823,4 +824,129 @@ test('resolves images on a slide after an unfinished fence and trims leading sli
     '![Lead](lead.png)',
     '![Plot][plot]',
   ]);
+});
+
+test('full, collapsed and shortcut references read slide definitions before deck definitions', () => {
+  const content = [
+    '---',
+    'slides: true',
+    '---',
+    '![Full][logo] ![Side  View][] ![plan]',
+    '',
+    '[logo]: shared.png "Shared"',
+    '[side view]: side.png',
+    '[Plan]: plan.png',
+    '',
+    '---',
+    '',
+    '![Full][LOGO] ![side view][] ![PLAN] ![Missing][none] ![Missing][] ![Missing] `![Code][logo]`',
+    '',
+    '```md',
+    '![Fence][logo]',
+    '```',
+    '',
+    '[logo]: local.png',
+    '[logo]: repeated.png',
+    '',
+    '---',
+    '',
+    '> ![Full][logo]',
+    '',
+  ].join('\n');
+  const images = slideImageReferences(content);
+  expect(
+    images.map(({ href, alt, title, start, end }) => [content.slice(start, end), href, alt, title]),
+  ).toEqual([
+    ['![Full][logo]', 'shared.png', 'Full', 'Shared'],
+    ['![Side  View][]', 'side.png', 'Side  View', null],
+    ['![plan]', 'plan.png', 'plan', null],
+    ['![Full][LOGO]', 'local.png', 'Full', null],
+    ['![side view][]', 'side.png', 'side view', null],
+    ['![PLAN]', 'plan.png', 'PLAN', null],
+    ['![Full][logo]', 'shared.png', 'Full', 'Shared'],
+  ]);
+});
+
+test.each([
+  {
+    label: 'a closing comment is a note',
+    body: 'Body <!--\n\n![Note](note.png)\n\n-->\n',
+    images: [],
+  },
+  {
+    label: 'text after a comment keeps its images',
+    body: 'Body <!--\n\n![Kept](kept.png)\n\n--> after\n',
+    images: ['kept.png'],
+  },
+  {
+    label: 'only the last of two adjacent comments is a note',
+    body: 'Body <!--\n\n![First](first.png)\n\n--><!--\n\n![Last](last.png)\n\n-->\n',
+    images: ['first.png'],
+  },
+  {
+    label: 'an opener inside an open comment does not start a second one',
+    body: 'Body <!--\n\n![Outer](outer.png)\n\nand <!--\n\n![Inner](inner.png)\n\n-->\n',
+    images: [],
+  },
+  {
+    label: 'an opener that shares its dashes with an arrow stays open',
+    body: 'Body <!-->\n\n![Note](note.png)\n\n-->\n',
+    images: [],
+  },
+  {
+    label: 'an unclosed comment keeps its images',
+    body: 'Body <!--\n\n![Open](open.png)\n',
+    images: ['open.png'],
+  },
+  {
+    label: 'an unclosed comment after a closed one keeps its images',
+    body: 'Body <!-- closed --> and <!--\n\n![Open](open.png)\n',
+    images: ['open.png'],
+  },
+])('$label', ({ body, images }) => {
+  expect(slideImageReferences(body).map((image) => image.href)).toEqual(images);
+});
+
+const titleOfBytes = (bytes: number, letter = 'x') => {
+  const width = new TextEncoder().encode(letter).byteLength;
+  const room = bytes - 'title: \n'.length;
+  return `title: ${letter.repeat(room / width)}${'x'.repeat(room % width)}\n`;
+};
+
+test.each([
+  { size: 'at the limit', yaml: titleOfBytes(MAX_FM_REGION_BYTES), images: ['photo.png'] },
+  { size: 'one byte over the limit', yaml: titleOfBytes(MAX_FM_REGION_BYTES + 1), images: [] },
+  {
+    size: 'over the limit only in bytes',
+    yaml: titleOfBytes(MAX_FM_REGION_BYTES + 2, 'é'),
+    images: [],
+  },
+])('a header $size that closes mid-line is read as a header: $images', ({ yaml, images }) => {
+  for (const opening of ['', '---\nslides: true\n---\n# First\n\n']) {
+    const content = `${opening}---\n${yaml}--- ![Photo](photo.png)\n---\n# Next\n`;
+    expect(slideImageReferences(content).map((image) => image.href)).toEqual(images);
+  }
+});
+
+test('a header over the limit that closes on its own line still leaves the slide images readable', () => {
+  const yaml = `${titleOfBytes(MAX_FM_REGION_BYTES + 1)}image: "![Header](header.png)"\n`;
+  for (const opening of ['', '---\nslides: true\n---\n# First\n\n']) {
+    const content = `${opening}---\n${yaml}---\n![Photo](photo.png)\n`;
+    const images = slideImageReferences(content);
+    expect(images.map((image) => image.href)).toEqual(['photo.png']);
+    expect(content.slice(images[0]?.start, images[0]?.end)).toBe('![Photo](photo.png)');
+  }
+});
+
+test('a first-slide header over the limit that closes on its own line does not end at an inner ---', () => {
+  const commentBody = `${'# a'.repeat(Math.ceil((MAX_FM_REGION_BYTES + 1) / 3))}\n`;
+  const cases = [
+    `---\nslides: true\n# --- old\n# ![Old](old.png)\n${commentBody}---\n![Photo](photo.png)\n`,
+    `---\ntitle: Foo --- bar\n${titleOfBytes(MAX_FM_REGION_BYTES + 1)}image: "![Header](header.png)"\n---\n![Photo](photo.png)\n`,
+  ];
+  for (const content of cases) {
+    const images = slideImageReferences(content);
+    expect(images.map((image) => image.href)).toEqual(['photo.png']);
+    expect(content.slice(images[0]?.start, images[0]?.end)).toBe('![Photo](photo.png)');
+  }
 });

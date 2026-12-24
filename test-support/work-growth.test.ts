@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { cpuTimeGrowth } from './work-growth.vitest.test-helper.ts';
+import { countVisitedElements, cpuTimeGrowth } from './work-growth.vitest.test-helper.ts';
 
 const schedulerTickMicros = 4000;
 
@@ -40,4 +40,26 @@ test('growth of a linear scan reads near its size step when the thread clock adv
 
   expect(growth).toBeGreaterThanOrEqual(step ** 0.5);
   expect(growth).toBeLessThanOrEqual(step ** 1.5);
+});
+
+test('visited elements count each list search and set insertion, then stop when the read ends', async () => {
+  const labels = ['a', 'b', 'c'];
+  const { includes } = Array.prototype;
+  const { add } = Set.prototype;
+
+  expect(
+    await countVisitedElements(() => {
+      labels.includes('c');
+      labels.includes('missing');
+      new Set(labels).has('a');
+    }),
+  ).toBe(9);
+  await expect(
+    countVisitedElements(() => {
+      throw new Error('unreadable');
+    }),
+  ).rejects.toThrow('unreadable');
+
+  expect(Array.prototype.includes).toBe(includes);
+  expect(Set.prototype.add).toBe(add);
 });

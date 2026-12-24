@@ -11,6 +11,7 @@ import {
   isInsideFence,
   type SortedRegions,
 } from './fence-regions.ts';
+import { closedHtmlComments } from './html-comments.ts';
 import { visitMdastNodes } from './mdast-visit.ts';
 
 const GUARD_OPEN = '\uE000';
@@ -41,8 +42,6 @@ export const R23_SENTINEL_ESCAPE_SUBSTITUTIONS: ReadonlyArray<{ from: string; to
   LITERAL_SENTINEL_ESCAPES.map(([from, to]) => ({ from, to }));
 
 const AUTOLINK_RE = /<([a-zA-Z][a-zA-Z0-9+.-]*:[^\s<>]+)>/g;
-
-const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g;
 
 const HTML_CLOSE_TAG_RE = /<\/([a-z][a-z0-9]*)\s*>/g;
 
@@ -434,6 +433,18 @@ function replaceLowercaseHtmlTags(
   return result + source.slice(copied);
 }
 
+function guardHtmlComments(source: string): string {
+  let result = '';
+  let copied = 0;
+  for (const { start, end } of closedHtmlComments(source)) {
+    result +=
+      source.slice(copied, start) +
+      source.slice(start, end).replaceAll('<', GUARD_OPEN).replaceAll('>', GUARD_CLOSE);
+    copied = end;
+  }
+  return result + source.slice(copied);
+}
+
 function guardAngleBrackets(
   match: string,
   offset: number,
@@ -632,9 +643,7 @@ export function protectFromMdx(source: string): string {
     }
   }
 
-  result = result.replace(HTML_COMMENT_RE, (match) => {
-    return match.replace(/</g, GUARD_OPEN).replace(/>/g, GUARD_CLOSE);
-  });
+  result = guardHtmlComments(result);
 
   const angleDestinations = indexAngleDestinations(result);
 

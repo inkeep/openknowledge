@@ -1,9 +1,13 @@
 import type { Nodes, Root } from 'mdast';
+import type { Construct } from 'micromark-util-types';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import remarkParse from 'remark-parse';
-import { unified } from 'unified';
-import { isMap, isScalar, parseDocument } from 'yaml';
+import { type Processor, unified } from 'unified';
+import { isMap, isScalar } from 'yaml';
+import { fmRegionSizeError } from './bridge/frontmatter-region.ts';
+import { parseYamlWithUniqueKeys } from './frontmatter/unique-keys.ts';
+import { closedHtmlComments, type HtmlCommentRange } from './markdown/html-comments.ts';
 
 export const SLIDE_ASSET_LIMITS = {
   count: 32,
@@ -49,8 +53,6 @@ const RE_YAML_CODEBLOCK = /^\s*```ya?ml([\s\S]*?)```/;
 const RE_LEADING_BACKTICKS = /^(\s*)(`{3,})/;
 const RE_OPEN_COMMONMARK_FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const RE_CLOSE_COMMONMARK_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
-
-const bodyParser = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
 
 export class SlideImageReferenceError extends Error {}
 
@@ -148,14 +150,31 @@ function buildSlidevFenceIndex(rawLines: readonly string[]): Map<string, MarkerB
   return buildMarkerBuckets(grouped);
 }
 
-function isValidFrontmatterYaml(source: string, allowEmpty: boolean): boolean {
-  const doc = parseDocument(source);
-  if (doc.errors.length > 0) return false;
+type FrontmatterYamlKind = 'fields' | 'empty' | 'invalid' | 'too_large';
+
+function frontmatterYamlKind(source: string): FrontmatterYamlKind {
+  if (fmRegionSizeError(source)) return 'too_large';
+  const doc = parseYamlWithUniqueKeys(source);
+  if (doc.errors.length > 0) return 'invalid';
   const contents = doc.contents;
-  if (contents === null || (isScalar(contents) && contents.value === null)) return allowEmpty;
-  if (!isMap(contents)) return false;
-  if (!allowEmpty && contents.items.length === 0) return false;
-  return contents.items.every((pair) => isScalar(pair.key) && typeof pair.key.value === 'string');
+  if (contents === null || (isScalar(contents) && contents.value === null)) return 'empty';
+  if (!isMap(contents)) return 'invalid';
+  if (contents.items.length === 0) return 'empty';
+  return contents.items.every((pair) => isScalar(pair.key) && typeof pair.key.value === 'string')
+    ? 'fields'
+    : 'invalid';
+}
+
+function headerClosesInline(inlineYaml: string, standaloneYaml: string | null): boolean {
+  const standaloneKind = standaloneYaml === null ? null : frontmatterYamlKind(standaloneYaml);
+  if (standaloneKind === 'fields') return false;
+  if (standaloneKind === 'too_large' && inlineYaml.length > 0 && !inlineYaml.endsWith('\n'))
+    return false;
+  const inlineKind =
+    standaloneKind !== null && inlineYaml === standaloneYaml
+      ? standaloneKind
+      : frontmatterYamlKind(inlineYaml);
+  return inlineKind === 'fields' || inlineKind === 'empty';
 }
 
 function splitSlideBodies(content: string): ParsedSlideBody[] {
@@ -183,21 +202,18 @@ function splitSlideBodies(content: string): ParsedSlideBody[] {
       const standaloneEnd =
         contentStart >= end ? raw.length : (lineStarts[contentStart] ?? rawEnd) - rawOffset;
       if (inlineMatter && inlineMatter[0].length < standaloneEnd) {
-        const inlineValid = isValidFrontmatterYaml(inlineMatter[1] ?? '', true);
-        if (bodies.length > 0) {
-          bodyStart = inlineValid ? inlineMatter[0].length : standaloneEnd;
-        } else {
+        let standaloneYaml: string | null = null;
+        if (bodies.length === 0) {
           const firstNl = raw.indexOf('\n');
           const closeLineStart = (lineStarts[contentStart - 1] ?? rawEnd) - rawOffset;
-          const yamlToStandalone =
+          standaloneYaml =
             firstNl !== -1 && closeLineStart > firstNl
               ? raw.slice(firstNl + 1, closeLineStart)
               : '';
-          bodyStart =
-            !isValidFrontmatterYaml(yamlToStandalone, false) && inlineValid
-              ? inlineMatter[0].length
-              : standaloneEnd;
         }
+        bodyStart = headerClosesInline(inlineMatter[1] ?? '', standaloneYaml)
+          ? inlineMatter[0].length
+          : standaloneEnd;
       } else {
         bodyStart = standaloneEnd;
       }
@@ -210,14 +226,9 @@ function splitSlideBodies(content: string): ParsedSlideBody[] {
     const afterMatter = raw.slice(bodyStart);
     const trimmedRight = afterMatter.trimEnd();
     let bodyEnd = raw.length;
-    let lastComment: RegExpExecArray | undefined;
-    for (const match of trimmedRight.matchAll(/<!--([\s\S]*?)-->/g)) lastComment = match;
-    if (
-      lastComment?.index !== undefined &&
-      lastComment.index + lastComment[0].length === trimmedRight.length
-    ) {
-      bodyEnd = bodyStart + lastComment.index;
-    }
+    let lastComment: HtmlCommentRange | undefined;
+    for (const comment of closedHtmlComments(trimmedRight)) lastComment = comment;
+    if (lastComment?.end === trimmedRight.length) bodyEnd = bodyStart + lastComment.start;
     bodies.push({
       offset: rawOffset + bodyStart,
       content: raw.slice(bodyStart, bodyEnd),
@@ -267,35 +278,56 @@ function splitSlideBodies(content: string): ParsedSlideBody[] {
   return bodies;
 }
 
-function parserWithLabels(labels: string[]) {
-  if (labels.length === 0) return bodyParser;
+class IndexedLabels extends Array<string> {
+  readonly #own = new Set<string>();
+  readonly #shared: ReadonlySet<string>;
+
+  constructor(labels: Iterable<string>, shared: ReadonlySet<string>) {
+    super();
+    this.#shared = shared;
+    for (const label of labels) this.push(label);
+  }
+
+  override push(...labels: string[]): number {
+    for (const label of labels) this.#own.add(label);
+    return super.push(...labels);
+  }
+
+  override includes(label: string): boolean {
+    return this.#own.has(label) || this.#shared.has(label);
+  }
+}
+
+const NO_LABELS: ReadonlySet<string> = new Set();
+
+function remarkIndexedLabels(this: Processor, sharedLabels: ReadonlySet<string>) {
+  const indexLabels: Construct = {
+    tokenize(_effects, _ok, nok) {
+      const { parser } = this;
+      if (!(parser.defined instanceof IndexedLabels))
+        parser.defined = new IndexedLabels(parser.defined, sharedLabels);
+      if (!(parser.gfmFootnotes instanceof IndexedLabels))
+        parser.gfmFootnotes = new IndexedLabels(parser.gfmFootnotes ?? [], NO_LABELS);
+      return nok;
+    },
+  };
+  const data = this.data();
+  data.micromarkExtensions ??= [];
+  data.micromarkExtensions.push({
+    document: { ['['.charCodeAt(0)]: indexLabels },
+    text: { [']'.charCodeAt(0)]: indexLabels },
+  });
+}
+
+function slideParser(sharedLabels: ReadonlySet<string>) {
   return unified()
     .use(remarkParse)
     .use(remarkGfm)
     .use(remarkMath)
-    .data('micromarkExtensions', [
-      {
-        text: {
-          [']'.charCodeAt(0)]: {
-            tokenize(_effects, _ok, nok) {
-              this.parser.defined = labels;
-              return nok;
-            },
-          },
-        },
-      },
-    ]);
+    .use(remarkIndexedLabels, sharedLabels);
 }
 
-function parseDefinitions(markdown: string): Map<string, ImageDefinition> {
-  const definitions = new Map<string, ImageDefinition>();
-  const tree = bodyParser.parse(markdown);
-  visit(tree, (node) => {
-    if (node.type !== 'definition' || definitions.has(node.identifier)) return;
-    definitions.set(node.identifier, { url: node.url, title: node.title ?? null });
-  });
-  return definitions;
-}
+const bodyParser = slideParser(NO_LABELS);
 
 function collectDefinitionsFromTree(tree: Root): PositionedDefinition[] {
   const definitions: PositionedDefinition[] = [];
@@ -498,27 +530,18 @@ function collectImagesWithDefinitions(
   bodies: readonly SlideBodySlice[],
   deckDefinitions: ReadonlyMap<string, ImageDefinition>,
 ): SlideImageReference[][] {
-  const deckLabelKeys = Array.from(deckDefinitions.keys(), (id) => id.toUpperCase());
-  const deckParser = parserWithLabels(deckLabelKeys);
+  const imageParser = slideParser(
+    new Set(Array.from(deckDefinitions.keys(), (id) => id.toUpperCase())),
+  );
   return bodies.map((body) => {
     const trimmed = body.content.trim();
     if (!trimmed.includes('![')) return [];
     const lead = body.content.length - body.content.trimStart().length;
-    const local = parseDefinitions(trimmed);
-    let imageParser = deckParser;
-    if (local.size > 0) {
-      const labelSet = new Set(deckLabelKeys);
-      let added = false;
-      for (const id of local.keys()) {
-        const upper = id.toUpperCase();
-        if (!labelSet.has(upper)) {
-          labelSet.add(upper);
-          added = true;
-        }
-      }
-      if (added) imageParser = parserWithLabels([...labelSet]);
-    }
     const tree = imageParser.parse(trimmed);
+    const local = new Map<string, ImageDefinition>();
+    for (const definition of collectDefinitionsFromTree(tree)) {
+      if (!local.has(definition.identifier)) local.set(definition.identifier, definition);
+    }
     const images: SlideImageReference[] = [];
     visit(tree, (node) => {
       if (node.type !== 'image' && node.type !== 'imageReference') return;

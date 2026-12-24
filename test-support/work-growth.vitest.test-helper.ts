@@ -1,5 +1,5 @@
 import type { Session } from 'node:inspector/promises';
-import { expect } from 'vitest';
+import { expect, onTestFinished } from 'vitest';
 
 interface WorkSample<T> {
   work: number;
@@ -59,6 +59,35 @@ export function cpuTimeGrowth(
       for (let i = 0; i < readsPerSmallSample; i++) readSmall();
     }) / readsPerSmallSample;
   return medianCpuMicros(readLarge) / smallWork;
+}
+
+const originalArrayIncludes = Array.prototype.includes;
+const originalSetAdd = Set.prototype.add;
+
+export async function countVisitedElements(read: () => unknown): Promise<number> {
+  let visited = 0;
+  const wrappedIncludes: typeof Array.prototype.includes = function (this: unknown[], ...args) {
+    visited += this.length;
+    return originalArrayIncludes.apply(this, args);
+  };
+  const wrappedAdd: typeof Set.prototype.add = function (this: Set<unknown>, value) {
+    visited++;
+    return originalSetAdd.call(this, value);
+  };
+  const restore = () => {
+    if (Array.prototype.includes === wrappedIncludes)
+      Array.prototype.includes = originalArrayIncludes;
+    if (Set.prototype.add === wrappedAdd) Set.prototype.add = originalSetAdd;
+  };
+  onTestFinished(restore);
+  Array.prototype.includes = wrappedIncludes;
+  Set.prototype.add = wrappedAdd;
+  try {
+    await read();
+  } finally {
+    restore();
+  }
+  return visited;
 }
 
 async function startRecording(InspectorSession: typeof Session): Promise<Session> {
