@@ -830,6 +830,15 @@ describe('the worker witness', () => {
     expect(connected).toBeGreaterThan(firstSpawn);
     expect(markOf('sessionDisconnected')).toBe(0);
 
+    const loopAtStop = performance.eventLoopUtilization();
+    const cpuAtStop = process.threadCpuUsage();
+    signal.addEventListener('abort', () => {
+      const { idle, active } = performance.eventLoopUtilization(loopAtStop);
+      const { user, system } = process.threadCpuUsage(cpuAtStop);
+      console.error(
+        `main thread since the stop, in ms: idle=${Math.round(idle)} active=${Math.round(active)} onCpu=${Math.round((user + system) / 1_000)}`,
+      );
+    });
     const stopping = handle.stop();
     const next = watchdog.start('boot-after-stop');
     handles.push(next);

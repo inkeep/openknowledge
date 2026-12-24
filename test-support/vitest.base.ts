@@ -73,7 +73,7 @@ export const okVitestBase = {
 export type SharedWorkerPool = 'forks' | 'threads';
 
 const NEEDS_OWN_WORKER =
-  /\bvi\.(?:mock|doMock|unmock|doUnmock)\(|@vitest-environment\s|from '(?:jsdom|happy-dom|node:inspector(?:\/promises)?)'/;
+  /\bvi\.(?:mock|doMock|unmock|doUnmock)\(|@vitest-environment\s|from '(?:jsdom|happy-dom|node:inspector(?:\/promises)?)'|\brequire\('node:inspector(?:\/promises)?'\)/;
 const TEST_FILE = /\.test\.(?:tsx?|mjs)$/;
 const SOURCE_FILE = /\.(?:tsx?|mjs)$/;
 const SPECIFIER_ENDINGS = ["'", ".ts'", ".mjs'"];

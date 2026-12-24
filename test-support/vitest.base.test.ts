@@ -67,6 +67,33 @@ describe('withSharedWorkers', () => {
     expect(byName.shared?.exclude).not.toContain('src/plain.test.ts');
   });
 
+  test('routes a test that requires the V8 inspector to its own worker, and leaves one that only names it shared', () => {
+    const root = packageRoot();
+    writeFileSync(
+      new URL('src/debugger.test.ts', root),
+      "new Worker(`const inspector = require('node:inspector');`, { eval: true });\ntest('x', () => {});\n",
+    );
+    writeFileSync(
+      new URL('src/watchdog.ts', root),
+      "export const workerSource = `const { Session } = require('node:inspector/promises');`;\n",
+    );
+    writeFileSync(
+      new URL('src/watchdog.test.ts', root),
+      "import { workerSource } from './watchdog.ts';\ntest('x', () => {});\n",
+    );
+    writeFileSync(
+      new URL('src/names-inspector.test.ts', root),
+      "test('x', () => expect(builtinModules).toContain('node:inspector'));\n",
+    );
+    const result = withSharedWorkers(config, { root, pool: 'forks', isolated: [] });
+    const byName = Object.fromEntries(
+      result.test.projects.map((project) => [project.test.name, project.test]),
+    );
+    const ownWorker = ['src/debugger.test.ts', 'src/watchdog.test.ts'];
+    expect(byName.isolated).toMatchObject({ include: ownWorker });
+    expect(byName.shared).toMatchObject({ exclude: ownWorker });
+  });
+
   test('routes .mjs tests by the same rules as TypeScript ones', () => {
     const root = packageRoot();
     writeFileSync(
