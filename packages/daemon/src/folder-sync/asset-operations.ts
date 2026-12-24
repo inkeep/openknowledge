@@ -811,7 +811,6 @@ function renameRefusal(reason: FolderSyncOperationRefusalReason): AssetRenameOut
   switch (reason) {
     case 'stale_version':
     case 'identity_changed':
-    case 'dependency_changed':
       return { kind: 'stale' };
     case 'invalid_name':
     case 'symlink_outside_brain':
