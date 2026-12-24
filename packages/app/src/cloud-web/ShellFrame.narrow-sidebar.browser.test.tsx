@@ -2,7 +2,6 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { recordCloseWatchers } from '@/components/ui/close-watcher.test-helper';
-import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import type { SettingsApiBrainSeed } from '@/lib/data/settings-api.test-helper';
 import {
   sidebarBrainMenuButton,
@@ -42,10 +41,7 @@ beforeEach(async () => {
   onTestFinished(() => page.viewport(innerWidth, innerHeight));
 });
 
-afterEach(async () => {
-  await closeShell();
-  act(() => switchBrainScope(getBrainScope()));
-});
+afterEach(closeShell);
 
 function trigger(): HTMLElement {
   return screen.getByRole('button', { name: 'Workspace sidebar', hidden: true });

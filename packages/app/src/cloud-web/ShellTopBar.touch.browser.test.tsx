@@ -14,9 +14,7 @@ beforeEach(async () => {
   await page.viewport(402, 874);
 });
 
-afterEach(async () => {
-  await closeShell();
-});
+afterEach(closeShell);
 
 beforeEach(() => {
   expect(matchMedia('(pointer: coarse)').matches).toBe(true);

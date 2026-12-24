@@ -3,7 +3,6 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { shownNoticeCards } from '@/components/ui/base-toast.test-helper';
-import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { routePublicApiRequests } from '@/lib/public-api-client';
 import { recordDocumentNavigations } from '@/test-utils/document-navigations.test-helper';
 import { recordLiveRegions } from '@/test-utils/live-region-frames.test-helper';
@@ -32,10 +31,7 @@ const GUIDES_PATH = `/${DOCS.alias}/${GUIDES.alias}`;
 const SWITCH_KEPT_BRAIN =
   '[brain-session] the page could not sign in to the brain, so the switch kept the open brain';
 
-afterEach(async () => {
-  await closeShell();
-  act(() => switchBrainScope(getBrainScope()));
-});
+afterEach(closeShell);
 
 function holdClassifications(...brainPaths: readonly string[]) {
   const held = new Map(

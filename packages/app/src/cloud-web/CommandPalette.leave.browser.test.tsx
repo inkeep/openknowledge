@@ -7,7 +7,7 @@ import {
   createCloudUploadQueue,
   hasPendingCloudUploads,
 } from '@/editor/image-upload/cloud-upload-queue';
-import { brainScopeFromPath, getBrainScope, switchBrainScope } from '@/lib/brain-scope';
+import { brainScopeFromPath, switchBrainScope } from '@/lib/brain-scope';
 import type { SettingsApiBrainSeed } from '@/lib/data/settings-api.test-helper';
 import { resetLeaveRequestsForTests } from '@/lib/leave-requests';
 import { closeShell, openShellAt } from './shell-notification-toasts.test-helper';
@@ -18,13 +18,7 @@ const PATH = '/acme/launch/';
 
 afterEach(resetLeaveRequestsForTests);
 
-afterEach(async () => {
-  try {
-    await closeShell();
-  } finally {
-    act(() => switchBrainScope(getBrainScope()));
-  }
-});
+afterEach(closeShell);
 
 async function openBrainWhileUploading(moreBrains: readonly SettingsApiBrainSeed[] = []) {
   await page.viewport(1280, 800);

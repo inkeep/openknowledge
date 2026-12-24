@@ -1,7 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
-import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { deepActiveElement } from '@/lib/focus-return';
 import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
 import {
@@ -41,10 +40,7 @@ beforeEach(async () => {
   await page.viewport(1280, 800);
 });
 
-afterEach(async () => {
-  await closeShell();
-  act(() => switchBrainScope(getBrainScope()));
-});
+afterEach(closeShell);
 
 function workspaceSidebar(): HTMLElement {
   const sidebar = document.querySelector<HTMLElement>('[data-slot="shell-sidebar"]');

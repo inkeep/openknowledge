@@ -1,7 +1,6 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, commands, page, userEvent } from 'vitest/browser';
-import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { deepActiveElement } from '@/lib/focus-return';
 import {
   clickWithPointer,
@@ -40,10 +39,7 @@ const workspacePicker = workspaceSidebar.getByRole('button', { name: /Switch wor
 const home = workspaceSidebar.getByRole('link', { name: 'Home', exact: true });
 const accountMenu = workspaceSidebar.getByRole('button', { name: /^Account menu for / });
 
-afterEach(async () => {
-  await closeShell();
-  act(() => switchBrainScope(getBrainScope()));
-});
+afterEach(closeShell);
 
 function sidebarExpanded(): string | null {
   return screen.getByRole('button', { name: 'Workspace sidebar' }).getAttribute('aria-expanded');

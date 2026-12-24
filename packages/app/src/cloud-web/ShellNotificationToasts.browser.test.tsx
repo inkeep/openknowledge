@@ -9,7 +9,7 @@ import {
   createCloudUploadQueue,
   hasPendingCloudUploads,
 } from '@/editor/image-upload/cloud-upload-queue';
-import { brainScopeFromPath, getBrainScope, switchBrainScope } from '@/lib/brain-scope';
+import { brainScopeFromPath, switchBrainScope } from '@/lib/brain-scope';
 import { reportBrainAccountChanged } from '@/lib/brain-session-ended';
 import { queryClient } from '@/lib/data/query-client';
 import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
@@ -37,13 +37,7 @@ beforeEach(() => {
 
 afterEach(resetLeaveRequestsForTests);
 
-afterEach(async () => {
-  try {
-    await closeShell();
-  } finally {
-    act(() => switchBrainScope(getBrainScope()));
-  }
-});
+afterEach(closeShell);
 
 function onlyToast(): HTMLElement {
   const toasts = shownNoticeCards();

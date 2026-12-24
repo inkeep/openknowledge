@@ -31,13 +31,7 @@ beforeEach(() => {
   serveLocalBrainBootstrap();
 });
 
-afterEach(async () => {
-  try {
-    await closeShell();
-  } finally {
-    switchBrainScope({ brainPath: null });
-  }
-});
+afterEach(closeShell);
 
 async function openBrainShell() {
   await page.viewport(1280, 800);

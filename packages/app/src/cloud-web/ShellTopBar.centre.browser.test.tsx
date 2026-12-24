@@ -1,19 +1,16 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { closeShell, openShellAt } from './shell-notification-toasts.test-helper';
 
 const SEARCH_NAME = /^Search(\s|$)/;
 
 beforeEach(async () => {
-  const previousScope = getBrainScope();
   const { innerWidth, innerHeight } = window;
   onTestFinished(async () => {
     try {
       await closeShell();
     } finally {
-      act(() => switchBrainScope(previousScope));
       await page.viewport(innerWidth, innerHeight);
     }
   });

@@ -5,6 +5,7 @@ import { expect, vi } from 'vitest';
 import { createShellRouter } from '@/cloud-web/router';
 import { LeaveRequestDialog } from '@/components/LeaveRequestDialog';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { switchBrainScope } from '@/lib/brain-scope';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
 import {
@@ -52,6 +53,7 @@ export async function closeShell(): Promise<void> {
     toast.clearAll();
   });
   cleanup();
+  switchBrainScope({ brainPath: null });
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   queryClient.clear();
   localStorage.clear();
