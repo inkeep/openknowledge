@@ -4,6 +4,7 @@ import { hashKey } from '@tanstack/react-query';
 import { preloadThreadView } from '@/components/acp/lazy-thread-view';
 import type { AgentThreadLaunchDetail } from '@/components/handoff/thread-launch-events';
 import { type ChatEntryPoint, clickStamp } from '@/lib/acp/chat-open-timing';
+import { changeChatOfPlace } from '@/lib/acp/chat-places';
 import { type EnabledOverrides, getEnabledOverrides } from '@/lib/acp/enabled-agents';
 import {
   type AgentThreadLaunchRequest,
@@ -19,12 +20,13 @@ import {
   type RegisteredAgent,
   subscribeToRegisteredAgents,
 } from '@/lib/acp/registered-agents';
-import type { AgentThreadClient } from '@/lib/acp/thread-client';
+import { type AgentThreadClient, getAgentThreadClient } from '@/lib/acp/thread-client';
 import {
   createThreadLaunchQueue,
   type ThreadLaunchIntent,
   type ThreadLaunchQueue,
 } from '@/lib/acp/thread-launch-queue';
+import { getShownBrain } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import { toast } from '@/lib/toast';
 import { DEVICE_SETTINGS_KEY } from '@/settings/root/device-settings';
@@ -78,7 +80,7 @@ function chooseChatAgent(requested: ChatAgentRef | null): ChatAgentRef | null {
 
 function watchChatAgent(onChange: () => void): () => void {
   const deviceSettings = hashKey(DEVICE_SETTINGS_KEY);
-  const stopAgents = subscribeToRegisteredAgents(onChange);
+  const stopAgents = subscribeToRegisteredAgents(() => onChange());
   const stopSettings = queryClient.getQueryCache().subscribe(({ query }) => {
     if (query.queryHash === deviceSettings) onChange();
   });
@@ -128,6 +130,8 @@ export interface ChatLaunches {
   readonly subscribe: (listener: () => void) => () => void;
   readonly launch: (request: ChatLaunchRequest) => Promise<ChatLaunchResult>;
   readonly serve: (host: ChatLaunchHost) => () => void;
+  readonly leave: () => void;
+  readonly comeBack: () => void;
 }
 
 export interface ChatLaunchesOptions {
@@ -142,6 +146,9 @@ export function createChatLaunches({
   const listeners = new Set<() => void>();
   let begunNonce: number | null = null;
   let host: ChatLaunchHost | null = null;
+  let sentFrom: AgentThreadLaunchRequest['owner'];
+  let afterLeaving: ChatLaunchHost | null = null;
+  let stopFinishing = () => {};
   let awaitedLaunch: Promise<unknown> | null = null;
   let draining = false;
   let drainAgain = false;
@@ -167,7 +174,7 @@ export function createChatLaunches({
   };
 
   const drainOnce = (): void => {
-    const served = host;
+    const served = afterLeaving ?? host;
     const intent = waiting();
     if (served === null || intent === null || intent.settingsPending === true) return;
     const agent = chooseChatAgent(intent.agent);
@@ -237,7 +244,10 @@ export function createChatLaunches({
   });
 
   return {
-    request: (detail) => queue.add(detail),
+    request: (detail) => {
+      sentFrom = { brain: getShownBrain(), client: getAgentThreadClient() };
+      queue.add(detail);
+    },
     waiting,
     subscribe(listener) {
       listeners.add(listener);
@@ -254,6 +264,49 @@ export function createChatLaunches({
         stopWatching();
         if (host === served) host = null;
       };
+    },
+    leave() {
+      const owner = sentFrom;
+      if (owner === undefined || queue.current() === null || afterLeaving !== null) return;
+      const stopWatching = watchChatAgent(drain);
+      const stopWaiting = queue.subscribe(() => {
+        if (queue.current() === null) stopFinishing();
+      });
+      stopFinishing = () => {
+        stopWaiting();
+        stopWatching();
+        afterLeaving = null;
+      };
+      afterLeaving = {
+        launch: (request, onSettled) => {
+          const start = (client: AgentThreadClient, placeUnreached = false) =>
+            launch({
+              ...request,
+              owner: { ...owner, client },
+              outlivesBrainSwitch: true,
+              placeUnreached,
+            });
+          const { host: place } = owner.client;
+          const launching =
+            place === undefined
+              ? start(owner.client)
+              : changeChatOfPlace(place, start).catch((error: unknown) => {
+                  console.warn('[agent-threads] the place of a sent chat was not reached', error);
+                  return start(owner.client, true);
+                });
+          void launching.then(({ kind }) => onSettled(kind));
+        },
+        openAgentSettings: () => {
+          const title = `${t`Your message wasn't sent.`} ${t`No agents enabled.`}`;
+          toast.show({ title, tone: 'error' });
+          waiting()?.onSettled?.(false, title);
+        },
+      };
+      drain();
+    },
+    comeBack() {
+      stopFinishing();
+      drain();
     },
   };
 }

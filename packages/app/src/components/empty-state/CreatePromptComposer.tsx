@@ -20,9 +20,10 @@ import { PendingImageStrip } from '@/components/acp/PendingImageStrip';
 import { Composer } from '@/components/Composer';
 import {
   clearComposerDraft,
-  clearSentComposerDraft,
   getComposerDraft,
+  sentComposerDraft,
   setComposerDraftDoc,
+  useClearSentDraft,
 } from '@/components/composer-draft-store';
 import {
   type CreateScenario,
@@ -58,6 +59,7 @@ import { useComposerAttachments } from '@/editor/use-composer-attachments';
 import { useAgentCommands } from '@/lib/acp/agent-commands';
 import { prepareChatLaunch } from '@/lib/acp/chat-launch';
 import { clickStamp } from '@/lib/acp/chat-open-timing';
+import { enabledOverridesOnTheirWay } from '@/lib/acp/enabled-agents';
 import {
   type LauncherRecipient,
   type LauncherSelection,
@@ -204,6 +206,8 @@ export function CreatePromptComposer({
   const [initialDraftDoc] = useState(() =>
     transientDraft ? undefined : (getComposerDraft().doc ?? undefined),
   );
+
+  useClearSentDraft(inputRef);
 
   const [launchError, setLaunchError] = useState<string | null>(null);
   const threadClient = useAgentThreadClient();
@@ -360,6 +364,7 @@ export function CreatePromptComposer({
     const operation = async () => {
       const carriedArrival = arrivalInInput.current;
       const before = JSON.stringify(inputRef.current?.getContent());
+      const sentDraft = sentComposerDraft(inputRef.current?.getDoc() ?? null);
       const { instruction, mentions } = inputRef.current?.getContent() ?? {
         instruction: '',
         mentions: [],
@@ -385,7 +390,10 @@ export function CreatePromptComposer({
       const attachedBefore = submission.attachments;
       await new Promise<void>((resolve) => {
         startAgentThreadForInput(input, {
-          ...(agent === null ? {} : { agent: { source: agent.source, id: agent.id } }),
+          ...(agent === null ||
+          (home === undefined && launcher.picks === 0 && enabledOverridesOnTheirWay())
+            ? {}
+            : { agent: { source: agent.source, id: agent.id } }),
           clickedAt,
           entryPoint: home === undefined ? 'empty-state' : 'home',
           onSettled: (started, message) => {
@@ -401,6 +409,7 @@ export function CreatePromptComposer({
               if (started === true) {
                 recordOnboardingUsedAgents();
                 onChatStarted?.();
+                if (inputRef.current === null) sentDraft.clear();
               }
               if (started === true && before === JSON.stringify(inputRef.current?.getContent())) {
                 if (attachedBefore !== getAttachments()) {
@@ -504,10 +513,10 @@ export function CreatePromptComposer({
     if (input === null) return;
     const carriedArrival = arrivalInInput.current;
     const before = JSON.stringify(inputRef.current?.getContent());
-    const sentDoc = inputRef.current?.getDoc() ?? null;
+    const sentDraft = sentComposerDraft(inputRef.current?.getDoc() ?? null);
     const opened = () => {
       recordOnboardingUsedAgents();
-      if (inputRef.current === null) clearSentComposerDraft(sentDoc);
+      if (inputRef.current === null) sentDraft.clear();
       else if (before === JSON.stringify(inputRef.current.getContent())) clearSentPrompt();
       if (carriedArrival !== null) endArrival(carriedArrival, before);
     };

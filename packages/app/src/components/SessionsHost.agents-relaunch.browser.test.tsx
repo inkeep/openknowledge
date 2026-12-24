@@ -7,12 +7,16 @@ import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { noteAgentHostAnswer } from '@/lib/acp/agent-host';
 import type { ChatLaunches } from '@/lib/acp/chat-launch';
+import { getEnabledOverrides, inAppEnabledKey } from '@/lib/acp/enabled-agents';
 import { passageAttachment } from '@/lib/acp/passage-attachment';
 import type { RegisteredAgent } from '@/lib/acp/registered-agents';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { readThreadDraft, stageThreadDraft } from '@/lib/acp/thread-draft-staging';
+import { queryClient } from '@/lib/data/query-client';
 import type { OkDesktopBridge, OkTerminalDockState } from '@/lib/desktop-bridge-types';
 import { toast } from '@/lib/toast';
+import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
+import { failedDeviceSettingsReadResponse } from '@/settings/root/device-settings-response.test-helper';
 import { recordLiveRegions } from '@/test-utils/live-region-frames.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { requestActiveTerminalInput } from './handoff/terminal-input-events';
@@ -105,7 +109,13 @@ vi.doMock('@/lib/restore-settle-timeout', async (importOriginal) => {
   return { ...actual, RESTORE_SETTLE_TIMEOUT_MS: 60_000 };
 });
 
+vi.mock('@/lib/acp/agent-choices-wait', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/acp/agent-choices-wait')>();
+  return { ...actual, AGENT_CHOICES_WAIT_MS: 60_000 };
+});
+
 const { SessionsHost } = await import('./SessionsHost');
+const { AGENT_CHOICES_WAIT_MS } = await import('@/lib/acp/agent-choices-wait');
 const { createChatLaunches } = await import('@/lib/acp/chat-launch');
 const { createThreadLaunchQueue } = await import('@/lib/acp/thread-launch-queue');
 
@@ -116,6 +126,10 @@ type DockWrite = {
   activeKey?: string | null;
   split?: { first: string; second: string };
 };
+
+type DeviceSettingsAnswer = Awaited<
+  ReturnType<ReturnType<typeof createDeviceSettingsFixture>['settings']['get']>
+>;
 
 const realWebSocket = globalThis.WebSocket;
 let sentFrames: Array<Record<string, unknown>> = [];
@@ -546,6 +560,194 @@ describe('SessionsHost — launch notices', () => {
     await expectLaunchError();
     const retry = expectRetryForCollision();
     await waitFor(() => expect(document.activeElement).toBe(retry));
+  });
+});
+
+describe("SessionsHost — the first chat while this computer's agent choices load", () => {
+  const OTHER = { source: 'registry', id: 'other-agent', name: 'Other' } as const;
+  const launchedAgents = () => launchAgentThread.mock.calls.map(([request]) => request.agent.id);
+
+  function turnedOff(...agents: Array<{ source: string; id: string }>): DeviceSettingsAnswer {
+    return {
+      settings: {
+        'agents.inMenus': {
+          value: Object.fromEntries(
+            agents.map(({ source, id }) => [inAppEnabledKey(source, id), false]),
+          ),
+          source: 'chosen',
+          capabilities: { change: { allowed: true, reasons: [] } },
+        },
+      },
+    };
+  }
+
+  beforeEach(() => {
+    sentFrames = [];
+    launchRosterIsHeld = true;
+    registeredAgents = [ACME, OTHER];
+    launchAgentThread.mockReset().mockReturnValue(new Promise(() => {}));
+    localStorage.clear();
+    globalThis.WebSocket = FakeThreadSocket as unknown as typeof WebSocket;
+    getAgentThreadClient().setUrl('ws://relaunch.test/collab/thread');
+  });
+
+  afterEach(() => {
+    launchRosterIsHeld = false;
+    cleanup();
+    getAgentThreadClient().setUrl(null);
+    globalThis.WebSocket = realWebSocket;
+    registeredAgents = [ACME];
+  });
+
+  async function openPanelWhileSettingsLoad(openChats: ThreadInfo[] = []) {
+    const device = createDeviceSettingsFixture(queryClient);
+    const read = Promise.withResolvers<DeviceSettingsAnswer>();
+    device.endpoint.answerLocal('device.settings.get', () => read.promise);
+    const panel = renderWithI18n(
+      <device.Wrapper>
+        <BaseToaster />
+        <AgentsPanel bridge={null} />
+      </device.Wrapper>,
+    );
+    onTestFinished(() => act(() => toast.clearAll()));
+    await act(async () => {});
+    deliverRoster(openChats);
+    if (openChats.length === 0) await screen.findByText('Starting the agent…');
+    return { ...read, leave: panel.unmount };
+  }
+
+  test('waits for the choices, then starts one chat with an agent that is on', async () => {
+    const read = await openPanelWhileSettingsLoad();
+    expect(launchedAgents()).toEqual([]);
+
+    read.resolve(turnedOff(ACME));
+
+    await waitFor(() => expect(launchedAgents()).toEqual([OTHER.id]));
+  });
+
+  test('New chat pressed during the wait starts that one chat and no second one', async () => {
+    const read = await openPanelWhileSettingsLoad();
+    const newChat = page.getByRole('button', { name: 'New chat', exact: true });
+    await newChat.click();
+    await newChat.click();
+    expect(launchedAgents()).toEqual([]);
+
+    read.resolve(turnedOff(ACME));
+
+    await waitFor(() => expect(launchedAgents()).toEqual([OTHER.id]));
+    await act(async () => {});
+    expect(launchedAgents()).toEqual([OTHER.id]);
+  });
+
+  test('New chat pressed during the wait beside an open chat starts a chat with an agent that is on', async () => {
+    const read = await openPanelWhileSettingsLoad([liveChat('open', 'Open', 1)]);
+    await waitFor(() => expect(selectedTabTitle()).toBe('Open'));
+    await page.getByRole('button', { name: 'New chat', exact: true }).click();
+    expect(launchedAgents()).toEqual([]);
+
+    read.resolve(turnedOff(ACME));
+
+    await waitFor(() => expect(launchedAgents()).toEqual([OTHER.id]));
+  });
+
+  const sendText = (text: string) =>
+    act(async () => {
+      requestActiveTerminalInput(text, { target: 'agents' });
+    });
+  const launchedDrafts = () => launchAgentThread.mock.calls.map(([request]) => request.stageDraft);
+
+  test('text sent after New chat during the wait starts its chat at once, and the wait starts no second one', async () => {
+    const read = await openPanelWhileSettingsLoad();
+    await page.getByRole('button', { name: 'New chat', exact: true }).click();
+    await sendText('Tidy this paragraph');
+    expect(launchedDrafts()).toEqual(['Tidy this paragraph']);
+
+    await act(async () => read.resolve(turnedOff(ACME)));
+    await waitFor(() => expect(getEnabledOverrides()).not.toEqual({}));
+    await act(async () => {});
+
+    expect(launchedDrafts()).toEqual(['Tidy this paragraph']);
+    expect(shownNotices()).toEqual([]);
+  });
+
+  test('a second text sent during the wait while the first one starts tells its sender that it was not sent', async () => {
+    launchAgentThread.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce('deduped');
+    await openPanelWhileSettingsLoad();
+
+    await sendText('Tidy this paragraph');
+    await sendText('Shorten the title');
+
+    expect(launchedDrafts()).toEqual(['Tidy this paragraph', 'Shorten the title']);
+    await waitFor(() =>
+      expect(shownNotices().map(({ title }) => title)).toEqual([
+        'Already starting a chat with this agent — try again in a moment.',
+      ]),
+    );
+  });
+
+  test('text sent during the wait has started its chat before the panel is left', async () => {
+    const read = await openPanelWhileSettingsLoad();
+    await sendText('Tidy this paragraph');
+
+    read.leave();
+
+    expect(launchedDrafts()).toEqual(['Tidy this paragraph']);
+  });
+
+  test('text sent during the wait has started its chat when the choices leave no agent on', async () => {
+    const read = await openPanelWhileSettingsLoad();
+    await sendText('Tidy this paragraph');
+
+    await act(async () => read.resolve(turnedOff(ACME, OTHER)));
+    await waitFor(() => expect(Object.keys(getEnabledOverrides())).toHaveLength(2));
+
+    expect(launchedDrafts()).toEqual(['Tidy this paragraph']);
+  });
+
+  test('starts without the choices when they cannot be read, and the log says so', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const device = createDeviceSettingsFixture(queryClient);
+    device.endpoint.answerLocal('device.settings.get', failedDeviceSettingsReadResponse);
+    renderWithI18n(
+      <device.Wrapper>
+        <AgentsPanel bridge={null} />
+      </device.Wrapper>,
+    );
+    await act(async () => {});
+    deliverRoster([]);
+
+    await waitFor(() => expect(launchedAgents()).toEqual([ACME.id]));
+    expect(warn.mock.calls.map(([message]) => message)).toContainEqual(
+      expect.stringContaining('agent choices unread'),
+    );
+  });
+
+  test('starts anyway once the wait for the choices is over, and the log says so', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const device = createDeviceSettingsFixture(queryClient);
+    device.endpoint.answerLocal('device.settings.get', () => new Promise(() => {}));
+    renderWithI18n(
+      <device.Wrapper>
+        <AgentsPanel bridge={null} />
+      </device.Wrapper>,
+    );
+    await act(async () => {});
+    deliverRoster([]);
+    await act(async () => vi.advanceTimersByTimeAsync(AGENT_CHOICES_WAIT_MS - 100));
+    expect(launchedAgents()).toEqual([]);
+
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+
+    expect(launchedAgents()).toEqual([ACME.id]);
+    expect(warn.mock.calls.map(([message]) => message)).toContainEqual(
+      expect.stringContaining('agent choices unread'),
+    );
   });
 });
 

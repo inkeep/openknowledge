@@ -144,6 +144,7 @@ export type AgentThreadLaunchRequest = {
   readonly stillWanted?: () => boolean;
   readonly toastOnFailure?: boolean;
   readonly outlivesBrainSwitch?: boolean;
+  readonly placeUnreached?: boolean;
 } & (
   | { readonly prompt?: string | null; readonly stageDraft?: never }
   | { readonly prompt?: never; readonly stageDraft: string | ThreadDraftContent }
@@ -177,6 +178,7 @@ export function launchAgentThread({
   toastOnFailure = true,
   owner,
   outlivesBrainSwitch,
+  placeUnreached = false,
 }: AgentThreadLaunchRequest): Promise<ThreadLaunchOutcome> {
   const launchKey = `${agent.source}:${agent.id}`;
   const { brain, client } = owner ?? {
@@ -312,7 +314,9 @@ export function launchAgentThread({
             ? { kind: 'not-sent' }
             : { kind: 'unconfirmed' },
         err instanceof ThreadChannelUnavailableError
-          ? threadChannelUnavailableCopy()
+          ? placeUnreached && !agentHostUnavailable()
+            ? undefined
+            : threadChannelUnavailableCopy()
           : (installCopy ?? t`Couldn't start the agent thread — please try again.`),
       );
     })

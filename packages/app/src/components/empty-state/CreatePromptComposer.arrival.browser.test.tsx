@@ -14,8 +14,9 @@ import { I18nProvider } from '@lingui/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { JSONContent } from '@tiptap/core';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { localBrainHref } from '@/cloud-web/this-computer-paths';
 import {
   __resetComposerDraftForTests,
@@ -170,12 +171,16 @@ function heldTerminalLaunch() {
 function renderComposer(
   terminal: Parameters<typeof TerminalLaunchProvider>[0]['value'] = null,
   scenario: CreateScenario = 'existing-repo',
+  carriedOver: Pick<
+    ComponentProps<typeof CreatePromptComposer>,
+    'seedText' | 'onTransientDraftSent'
+  > = {},
 ) {
   render(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
         <TerminalLaunchProvider value={terminal}>
-          <CreatePromptComposer scenario={scenario} />
+          <CreatePromptComposer scenario={scenario} {...carriedOver} />
         </TerminalLaunchProvider>
       </QueryClientProvider>
     </I18nProvider>,
@@ -1242,6 +1247,88 @@ describe('a prompt sent from Home', () => {
     launches[0]?.onSettled?.(true);
 
     expect(storedDraft()).toBeNull();
+  });
+
+  async function draftSentFromHomeThenLeft() {
+    setComposerDraftDoc(SAVED_DRAFT);
+    renderComposer(null, 'home');
+    await expect
+      .poll(() => (screen.getByTestId('create-with-agent') as HTMLButtonElement).disabled)
+      .toBe(false);
+    screen.getByTestId('create-with-agent').click();
+    await expect.poll(() => launches.length).toBe(1);
+    cleanup();
+  }
+
+  test('a prompt whose chat starts after its Home was left for a brain is gone from Home', async () => {
+    await draftSentFromHomeThenLeft();
+    enterCloudBrainOnDesktop();
+    const brainDraft: JSONContent = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Ask about the budget' }] }],
+    };
+    setComposerDraftDoc(brainDraft);
+
+    launches[0]?.onSettled?.(true);
+
+    expect(storedDraft()).toEqual(brainDraft);
+    switchBrainScope({ brainPath: null });
+    expect(storedDraft()).toBeNull();
+  });
+
+  test('a prompt whose chat starts after its Home was left for another Home leaves the box there', async () => {
+    await draftSentFromHomeThenLeft();
+    renderComposer(null, 'home');
+    const box = page.getByRole('textbox', { name: 'Ask an agent' });
+    await expect.element(box).toHaveTextContent('Finish the onboarding notes');
+
+    act(() => launches[0]?.onSettled?.(true));
+
+    await expect.poll(() => box.element().textContent?.trim()).toBe('');
+  });
+
+  test('a prompt edited on Home before its chat starts keeps the edit when a brain is open by then', async () => {
+    await draftSentFromHomeThenLeft();
+    const edited: JSONContent = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Finish the notes today' }] }],
+    };
+    setComposerDraftDoc(edited);
+    enterCloudBrainOnDesktop();
+
+    launches[0]?.onSettled?.(true);
+
+    switchBrainScope({ brainPath: null });
+    expect(storedDraft()).toEqual(edited);
+  });
+
+  test('a prompt whose chat starts leaves a box that holds other text as it is', async () => {
+    await draftSentFromHomeThenLeft();
+    renderComposer(null, 'home', {
+      seedText: 'Move my notes to the cloud',
+      onTransientDraftSent: () => {},
+    });
+    const box = page.getByRole('textbox', { name: 'Ask an agent' });
+    await expect.element(box).toHaveTextContent('Move my notes to the cloud');
+    expect(storedDraft()).toEqual(SAVED_DRAFT);
+
+    act(() => launches[0]?.onSettled?.(true));
+
+    expect(storedDraft()).toBeNull();
+    await expect.element(box).toHaveTextContent('Move my notes to the cloud');
+  });
+
+  test('a prompt edited on another Home before its chat starts keeps the edit', async () => {
+    await draftSentFromHomeThenLeft();
+    renderComposer(null, 'home');
+    const box = page.getByRole('textbox', { name: 'Ask an agent' });
+    await userEvent.click(box);
+    await userEvent.keyboard('{End} today');
+
+    act(() => launches[0]?.onSettled?.(true));
+
+    await expect.element(box).toHaveTextContent('Finish the onboarding notes today');
+    expect(JSON.stringify(storedDraft())).toContain('today');
   });
 
   test('a new tab opened with nothing carried over starts no chat', async () => {

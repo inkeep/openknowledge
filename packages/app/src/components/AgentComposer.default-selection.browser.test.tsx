@@ -32,6 +32,7 @@ import {
   threadAgentId,
   UNIFIED_AGENT_KEY,
 } from '@/lib/unified-agent-store';
+import { DEVICE_SETTINGS_KEY } from '@/settings/root/device-settings';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const BRAIN_DIR = '/tmp/agent-selection-fixture';
@@ -240,6 +241,37 @@ for (const surface of surfaces) {
         input: expect.objectContaining({ projectDir: BRAIN_DIR, ...surface.input }),
       },
     ]);
+  });
+}
+
+for (const surface of surfaces) {
+  test(`${surface.name} composer names an agent only when it was picked, while the agent choices are being read`, async ({
+    onTestFinished,
+  }) => {
+    registerAgent({ source: 'registry', id: 'codex-acp', name: 'Codex' });
+    void queryClient
+      .fetchQuery({ queryKey: DEVICE_SETTINGS_KEY, queryFn: () => new Promise(() => {}) })
+      .catch(() => {});
+    const asked: unknown[] = [];
+    onTestFinished(
+      subscribeToAgentThreadLaunchRequests((request) => {
+        asked.push(request.agent);
+        request.onSettled?.(false);
+      }),
+    );
+    mountComposer(surface.composer, null);
+    const send = page.getByTestId(surface.sendId);
+    await page.getByRole('textbox', { name: surface.inputName }).fill(PROMPT);
+    await expect.element(send).toHaveAccessibleName('Ask Codex');
+    await send.click();
+    await expect.poll(() => asked).toEqual([null]);
+
+    await page.getByTestId(surface.pickerId).click();
+    await page.getByRole('menuitem', { name: 'Codex', exact: true }).click();
+    await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+    await send.click();
+
+    await expect.poll(() => asked).toEqual([null, { source: 'registry', id: 'codex-acp' }]);
   });
 }
 

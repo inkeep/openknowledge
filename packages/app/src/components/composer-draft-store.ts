@@ -1,5 +1,7 @@
 import { storageName } from '@inkeep/openknowledge-core/names';
 import type { JSONContent } from '@tiptap/core';
+import { type RefObject, useEffect } from 'react';
+import type { ComposerMentionInputHandle } from '@/editor/ComposerMentionInput';
 import { composerDocHasContent } from '@/editor/composer-mention/composer-doc';
 import {
   type BrowserStorageScope,
@@ -50,7 +52,8 @@ interface LoadedDraft {
 
 // precedent #project-scope-as-one-unit app-wide: mirrors the stored Ask AI draft of whichever brain is shown, re-read when the brain changes.
 let loaded: LoadedDraft | null = null;
-const listeners = new Set<() => void>();
+type DraftListener = (sent?: JSONContent) => void;
+const listeners = new Set<DraftListener>();
 
 function load(place: DraftPlace | null): ComposerDraftState {
   const raw = place?.item.read() ?? null;
@@ -77,8 +80,8 @@ function persistDoc(place: DraftPlace | null, doc: JSONContent | null): void {
   else place?.item.remove();
 }
 
-function notify(): void {
-  for (const listener of listeners) listener();
+function notify(sent?: JSONContent): void {
+  for (const listener of listeners) listener(sent);
 }
 
 export function getComposerDraft(): ComposerDraftState {
@@ -104,14 +107,27 @@ export function clearComposerDraft(): void {
   setComposerDraftDoc(null);
 }
 
-export function clearSentComposerDraft(sent: JSONContent | null): void {
-  if (sent !== null && JSON.stringify(getComposerDraft().doc) === JSON.stringify(sent))
-    clearComposerDraft();
+export function sentComposerDraft(sent: JSONContent | null): { readonly clear: () => void } {
+  const from = draftPlace();
+  const isSent = (doc: JSONContent | null) => JSON.stringify(doc) === JSON.stringify(sent);
+  return {
+    clear() {
+      if (sent === null) return;
+      const { place, state } = ensureLoaded();
+      if (place?.owner !== from?.owner) {
+        if (isSent(load(from).doc)) from?.item.remove();
+        return;
+      }
+      if (!isSent(state.doc)) return;
+      clearComposerDraft();
+      notify(sent);
+    },
+  };
 }
 
-export function subscribeComposerDraft(listener: () => void): () => void {
+export function subscribeComposerDraft(listener: DraftListener): () => void {
   listeners.add(listener);
-  const stopBrain = subscribePageBrain(listener);
+  const stopBrain = subscribePageBrain(() => listener());
   return () => {
     listeners.delete(listener);
     stopBrain();
@@ -120,4 +136,18 @@ export function subscribeComposerDraft(listener: () => void): () => void {
 
 export function __resetComposerDraftForTests(): void {
   loaded = null;
+}
+
+export function useClearSentDraft(
+  inputRef: RefObject<Pick<ComposerMentionInputHandle, 'getDoc' | 'clear'> | null>,
+): void {
+  useEffect(
+    () =>
+      subscribeComposerDraft((sent) => {
+        const input = inputRef.current;
+        if (sent !== undefined && JSON.stringify(input?.getDoc()) === JSON.stringify(sent))
+          input?.clear();
+      }),
+    [inputRef],
+  );
 }

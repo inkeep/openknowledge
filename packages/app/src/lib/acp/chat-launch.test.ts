@@ -16,17 +16,18 @@ const createThread =
       options: CreateOptions,
     ) => Promise<ThreadInfo>
   >();
+const client = {
+  createThread,
+  subscribe: () => () => {},
+  getThread: () => null,
+  host: undefined as string | undefined,
+};
 const signalIntent = vi.fn<(agent: { source: string; id: string }) => Promise<void>>();
 const preloadThreadView = vi.fn<() => void>();
 const toastError = vi.fn<(title: string) => void>();
 
 vi.mock('@/lib/acp/thread-client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/acp/thread-client')>();
-  const client = {
-    createThread,
-    subscribe: () => () => {},
-    getThread: () => null,
-  };
   return { ...actual, getAgentThreadClient: () => client };
 });
 vi.mock('@/components/acp/lazy-thread-view', () => ({ preloadThreadView }));
@@ -63,12 +64,17 @@ vi.mock('@/lib/acp/enabled-agents', async (importOriginal) => {
 });
 
 const CLAUDE: RegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+const OTHER: RegisteredAgent = { source: 'registry', id: 'other-acp', name: 'Other Agent' };
 
 const { createChatLaunches, launchChat, prepareChatLaunch } = await import('@/lib/acp/chat-launch');
 const { createThreadLaunchQueue } = await import('@/lib/acp/thread-launch-queue');
+const { noteAgentHostAnswer } = await import('@/lib/acp/agent-host');
 const { queryClient } = await import('@/lib/data/query-client');
+const { toast } = await import('@/lib/toast');
 const { DEVICE_SETTINGS_KEY } = await import('@/settings/root/device-settings');
-const { ThreadCreateError } = await import('@/lib/acp/thread-client');
+const { ThreadChannelUnavailableError, ThreadCreateError } = await import(
+  '@/lib/acp/thread-client'
+);
 
 let agentSeq = 0;
 function nextAgent(): { source: 'registry'; id: string } {
@@ -95,6 +101,7 @@ beforeEach(() => {
   agents.registered = [];
   agents.overrides = {};
   createThread.mockReset();
+  client.host = undefined;
   signalIntent.mockReset();
   signalIntent.mockResolvedValue(undefined);
   preloadThreadView.mockReset();
@@ -279,6 +286,221 @@ describe('createChatLaunches', () => {
     queryClient.setQueryData(DEVICE_SETTINGS_KEY, {});
     await vi.waitFor(() => expect(prompts()).toEqual(['waits for the menus']));
   });
+
+  test('a chat that names no agent waits for the agent choices this computer is reading', async () => {
+    agents.registered = [CLAUDE, OTHER];
+    const read = Promise.withResolvers<object>();
+    const reading = queryClient.fetchQuery({
+      queryKey: DEVICE_SETTINGS_KEY,
+      queryFn: () => read.promise,
+    });
+    const launches = createChatLaunches();
+    const { host, started } = servingHost();
+    const stop = launches.serve(host);
+    onTestFinished(() => {
+      stop();
+      queryClient.removeQueries({ queryKey: DEVICE_SETTINGS_KEY });
+    });
+
+    launches.request(sentLaunch('waits for the choices', null));
+    expect(started).toEqual([]);
+    expect(launches.waiting()?.settingsPending).toBe(true);
+
+    agents.overrides = { [inAppEnabledKey('registry', 'claude-acp')]: false };
+    read.resolve({});
+    await reading;
+
+    await vi.waitFor(() =>
+      expect(started.map(({ request }) => request.agent.id)).toEqual(['other-acp']),
+    );
+  });
+
+  function agentChoicesNeverRead(): void {
+    void queryClient
+      .fetchQuery({ queryKey: DEVICE_SETTINGS_KEY, queryFn: () => new Promise(() => {}) })
+      .catch(() => {});
+    onTestFinished(() => queryClient.removeQueries({ queryKey: DEVICE_SETTINGS_KEY }));
+  }
+
+  test('a chat that names no agent starts after two seconds without the agent choices, and the log says so', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    agents.registered = [CLAUDE];
+    agentChoicesNeverRead();
+    const launches = createChatLaunches();
+    const { host, prompts } = servingHost();
+    onTestFinished(launches.serve(host));
+
+    launches.request(sentLaunch('waits for the choices', null));
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(prompts()).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(prompts()).toEqual(['waits for the choices']);
+    expect(warn.mock.calls.map(([message]) => message)).toEqual([
+      expect.stringContaining('agent choices unread'),
+    ]);
+  });
+
+  test('a chat that names no agent starts when the agent choices cannot be read, and the log says so', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    agents.registered = [CLAUDE];
+    const read = Promise.withResolvers<object>();
+    const reading = queryClient.fetchQuery({
+      queryKey: DEVICE_SETTINGS_KEY,
+      queryFn: () => read.promise,
+      retry: false,
+    });
+    onTestFinished(() => queryClient.removeQueries({ queryKey: DEVICE_SETTINGS_KEY }));
+    const launches = createChatLaunches();
+    const { host, prompts } = servingHost();
+    onTestFinished(launches.serve(host));
+
+    launches.request(sentLaunch('waits for the choices', null));
+    expect(prompts()).toEqual([]);
+    read.reject(new Error('unreadable'));
+    await expect(reading).rejects.toThrow('unreadable');
+
+    await vi.waitFor(() => expect(prompts()).toEqual(['waits for the choices']));
+    expect(warn.mock.calls.map(([message]) => message)).toEqual([
+      expect.stringContaining('agent choices unread'),
+    ]);
+  });
+
+  test('a panel that comes back starts the chats that still wait, and the ones asked for after that', () => {
+    const launches = createChatLaunches({ queue: noSettings() });
+    const before = servingHost();
+    const stop = launches.serve(before.host);
+    launches.request(sentLaunch('first'));
+    launches.request(sentLaunch('second'));
+    stop();
+    launches.leave();
+    const after = servingHost();
+    onTestFinished(launches.serve(after.host));
+    launches.comeBack();
+
+    before.started[0]?.settle('started');
+    launches.request(sentLaunch('third'));
+    after.started[0]?.settle('started');
+
+    expect(after.prompts()).toEqual(['second', 'third']);
+    expect(createThread).not.toHaveBeenCalled();
+  });
+
+  test('after their panel was left, chats that find no agent are given back with a notice, but one the agent settings were opened for goes on waiting', () => {
+    const NOT_SENT = "Your message wasn't sent. No agents enabled.";
+    const outcomes: unknown[] = [];
+    const sent = (prompt: string) => ({
+      ...sentLaunch(prompt, null),
+      onSettled: (started: boolean | 'forwarded', message?: string) =>
+        outcomes.push([prompt, started, message]),
+    });
+    const launches = createChatLaunches({ queue: noSettings() });
+    const { host } = servingHost();
+    const openAgentSettings = vi.fn();
+    const stop = launches.serve({ ...host, openAgentSettings });
+    launches.request(sent('led to the settings'));
+    expect(openAgentSettings).toHaveBeenCalledTimes(1);
+    stop();
+    launches.request(sent('second'));
+    launches.request(sent('third'));
+    expect(outcomes).toEqual([]);
+
+    launches.leave();
+
+    expect(outcomes).toEqual([
+      ['second', false, NOT_SENT],
+      ['third', false, NOT_SENT],
+    ]);
+    expect(toastError.mock.calls).toEqual([[NOT_SENT], [NOT_SENT]]);
+    expect(launches.waiting()?.prompt).toBe('led to the settings');
+  });
+
+  function placeCannotBeReached() {
+    client.host = 'home-of-an-unreadable-workspace';
+    const openPlace = vi.fn(async () => null);
+    vi.stubGlobal('window', { okDesktop: { agents: { openPlace } } });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    return openPlace;
+  }
+
+  test('a chat whose place cannot be reached any more is given back with a notice that does not blame the agent service, and the next one gets its turn', async () => {
+    const NOT_SENT = 'Message not sent. Your draft was kept. Reconnect and try again.';
+    const openPlace = placeCannotBeReached();
+    createThread.mockRejectedValue(new ThreadChannelUnavailableError());
+    const outcomes: unknown[] = [];
+    const sent = (prompt: string) => ({
+      ...sentLaunch(prompt),
+      onSettled: (started: boolean | 'forwarded', message?: string) =>
+        outcomes.push([prompt, started, message]),
+    });
+    const launches = createChatLaunches({ queue: noSettings() });
+    launches.request(sent('first'));
+    launches.request(sent('second'));
+
+    launches.leave();
+
+    await vi.waitFor(() =>
+      expect(outcomes).toEqual([
+        ['first', false, NOT_SENT],
+        ['second', false, NOT_SENT],
+      ]),
+    );
+    expect(openPlace).toHaveBeenCalledWith('home-of-an-unreadable-workspace');
+    expect(toastError.mock.calls).toEqual([[NOT_SENT], [NOT_SENT]]);
+  });
+
+  test.each([
+    {
+      failure: 'the agent service refuses it',
+      error: () => new ThreadCreateError('capacity', 'maximum of 8 agent threads', null),
+      hostAnswer: undefined,
+      title: "Couldn't start the agent thread — please try again.",
+      action: undefined,
+    },
+    {
+      failure: 'the agent service did not start',
+      error: () => new ThreadChannelUnavailableError(),
+      hostAnswer: null,
+      title: "The agent service didn't start. Retry, or restart the app.",
+      action: 'retry',
+    },
+  ])(
+    'a chat whose place cannot be reached keeps the usual notice when $failure',
+    async ({ error, hostAnswer, title, action }) => {
+      placeCannotBeReached();
+      if (hostAnswer !== undefined) {
+        noteAgentHostAnswer(hostAnswer);
+        onTestFinished(() => noteAgentHostAnswer({ threadUrl: '', apiBase: '', token: '' }));
+      }
+      createThread.mockRejectedValue(error());
+      const show = vi.spyOn(toast, 'show');
+      onTestFinished(() => show.mockRestore());
+      const settled = vi.fn();
+      const launches = createChatLaunches({ queue: noSettings() });
+      launches.request({ ...sentLaunch('first'), onSettled: settled });
+
+      launches.leave();
+
+      await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+      expect(
+        show.mock.calls.map(([notice]) => [
+          notice.title,
+          'actions' in notice ? notice.actions?.main.kind : undefined,
+        ]),
+      ).toEqual([[title, action]]);
+    },
+  );
 
   test('a host that stops serving starts nothing more', () => {
     const launches = createChatLaunches({ queue: noSettings() });

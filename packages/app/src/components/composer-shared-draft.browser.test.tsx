@@ -1,5 +1,5 @@
 import type { InstallState } from '@inkeep/openknowledge-core';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type { JSONContent } from '@tiptap/core';
 import { type Ref, useImperativeHandle, useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -45,12 +45,19 @@ vi.doMock('@/hooks/use-selection-context', async (importOriginal) => {
   return { ...actual, useSelectionContext: () => null };
 });
 
+type StartThread =
+  typeof import('@/components/handoff/useHandoffDispatch').startAgentThreadForInput;
+const sent: Array<Parameters<StartThread>[1]> = [];
+const startAgentThreadForInput: StartThread = (_input, opts) => {
+  sent.push(opts);
+};
+
 vi.doMock('@/components/handoff/useHandoffDispatch', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/handoff/useHandoffDispatch')>();
   return {
     ...actual,
     useHandoffDispatch: () => ({ dispatch: () => Promise.resolve({ ok: true }) }),
-    startAgentThreadForInput: () => {},
+    startAgentThreadForInput,
   };
 });
 
@@ -191,6 +198,7 @@ const { CreatePromptComposer } = await import('./empty-state/CreatePromptCompose
 const { registerAgent } = await import('@/lib/acp/registered-agents');
 
 beforeEach(() => {
+  sent.length = 0;
   window.localStorage.clear();
   __resetComposerDraftForTests();
   registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude' }, { makeDefault: true });
@@ -295,6 +303,20 @@ describe('shared draft across composer placements', () => {
 
     renderBottom();
     await waitFor(() => expect(bottomInput().value).toBe('draft a spec'));
+  });
+
+  test('a prompt whose chat starts after its bottom composer closed leaves the composer opened since', async () => {
+    const docked = renderBottom();
+    await userEvent.fill(bottomInput(), 'draft a spec');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(sent).toHaveLength(1));
+    docked.unmount();
+    renderBottom('other');
+    expect(bottomInput().value).toBe('draft a spec');
+
+    act(() => sent[0]?.onSettled?.(true));
+
+    await waitFor(() => expect(bottomInput().value).toBe(''));
   });
 });
 

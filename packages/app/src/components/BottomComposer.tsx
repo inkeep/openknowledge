@@ -7,7 +7,6 @@ import {
   type TerminalCli,
 } from '@inkeep/openknowledge-core/handoff';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
-import type { JSONContent } from '@tiptap/core';
 import { ArrowUpRight, ChevronDown, TextQuote, X } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { PendingImageStrip } from '@/components/acp/PendingImageStrip';
@@ -64,7 +63,7 @@ import { useAgentCommands } from '@/lib/acp/agent-commands';
 import { isDesktopTargetEnabled, isInAppAgentEnabled } from '@/lib/acp/agent-visibility';
 import { prepareChatLaunch } from '@/lib/acp/chat-launch';
 import { clickStamp } from '@/lib/acp/chat-open-timing';
-import { useEnabledOverrides } from '@/lib/acp/enabled-agents';
+import { enabledOverridesOnTheirWay, useEnabledOverrides } from '@/lib/acp/enabled-agents';
 import {
   enabledDesktopTargets,
   enabledTerminalClis,
@@ -100,10 +99,11 @@ import { useSettingValue } from '@/settings/root/use-setting';
 import { emitOpenAskAiComposer, subscribeToOpenAskAiComposer } from './ask-ai-composer-events';
 import {
   clearComposerDraft,
-  clearSentComposerDraft,
   getComposerDraft,
+  sentComposerDraft,
   setComposerDraftDoc,
   subscribeComposerDraft,
+  useClearSentDraft,
 } from './composer-draft-store';
 import { nextTouchedFiles } from './composer-touched-files';
 import { useDocumentEditorKind } from './use-document-editor-kind';
@@ -172,6 +172,7 @@ export function BottomComposer({
   const cardRef = useRef<HTMLDivElement>(null);
   const clampRef = useRef<(() => void) | null>(null);
 
+  useClearSentDraft(inputRef);
   const { doc: savedDraftDoc } = useSyncExternalStore(subscribeComposerDraft, getComposerDraft);
 
   const [launchError, setLaunchError] = useState<string | null>(null);
@@ -530,7 +531,7 @@ export function BottomComposer({
   const dispatchComposed = async (
     input: ReturnType<typeof buildComposerHandoffInput>,
     before: string,
-    sentDoc: JSONContent | null,
+    sentDraft: ReturnType<typeof sentComposerDraft>,
     attachedBefore: ReturnType<typeof getAttachments>,
     clickedAt: number,
   ): Promise<AgentSendOutcome> => {
@@ -549,7 +550,7 @@ export function BottomComposer({
       const sequence = ++launchSequence.current;
       return new Promise<AgentSendOutcome>((resolve) => {
         startAgentThreadForInput(input, {
-          ...(defaultThreadAgent === null
+          ...(defaultThreadAgent === null || (selectedId === null && enabledOverridesOnTheirWay())
             ? {}
             : { agent: { source: defaultThreadAgent.source, id: defaultThreadAgent.id } }),
           clickedAt,
@@ -560,7 +561,8 @@ export function BottomComposer({
               if (started === true) {
                 setLaunchError(null);
                 recordOnboardingUsedAgents();
-                if (before === JSON.stringify(inputRef.current?.getContent())) {
+                if (inputRef.current === null) sentDraft.clear();
+                else if (before === JSON.stringify(inputRef.current?.getContent())) {
                   if (attachedBefore === getAttachments()) clearComposer();
                   else if (window.okDesktop !== undefined) clearSent(attachedBefore);
                 }
@@ -613,7 +615,7 @@ export function BottomComposer({
     setPending(true);
     const opened = () => {
       recordOnboardingUsedAgents();
-      if (inputRef.current === null) clearSentComposerDraft(sentDoc);
+      if (inputRef.current === null) sentDraft.clear();
       else if (before === JSON.stringify(inputRef.current.getContent())) clearComposer();
     };
     return dispatch(resolvedTarget.id, input, {
@@ -689,7 +691,7 @@ export function BottomComposer({
     const operation = async (): Promise<AgentSendOutcome> => {
       const content = inputRef.current?.getContent() ?? { instruction: '', mentions: [] };
       const before = JSON.stringify(inputRef.current?.getContent());
-      const sentDoc = inputRef.current?.getDoc() ?? null;
+      const sentDraft = sentComposerDraft(inputRef.current?.getDoc() ?? null);
       const submission =
         window.okDesktop?.chatAttachments !== undefined ||
         window.okDesktop?.project?.checkTargetExists !== undefined
@@ -701,7 +703,7 @@ export function BottomComposer({
       return dispatchComposed(
         composeCurrentInput(submission, content),
         before,
-        sentDoc,
+        sentDraft,
         submission.attachments,
         clickedAt,
       );

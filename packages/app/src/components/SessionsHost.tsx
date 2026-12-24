@@ -65,7 +65,7 @@ import {
   prepareChatLaunchOutsideComposer,
 } from '@/lib/acp/chat-launch';
 import { clickStamp } from '@/lib/acp/chat-open-timing';
-import { useEnabledOverrides } from '@/lib/acp/enabled-agents';
+import { useEnabledOverrides, useEnabledOverridesSettled } from '@/lib/acp/enabled-agents';
 import {
   type AgentThreadLaunchRequest,
   hasInflightThreadLaunch,
@@ -800,6 +800,7 @@ export function SessionsHost({
     coldSeedTerminal && launch ? launch.nonce : null,
   );
   const seedOwedRef = useRef(false);
+  const newTabsOwedRef = useRef(0);
   const terminalLaunchBeforeSeedRef = useRef<readonly SessionDescriptor[] | null>(null);
   const seededThreadLaunchRef = useRef<{
     agentKey: string;
@@ -884,6 +885,7 @@ export function SessionsHost({
   const agentCatalog = useAgentCatalogQuery(hostThreads);
   const registeredAgents = useRegisteredAgents();
   const enabledOverrides = useEnabledOverrides();
+  const enabledOverridesSettled = useEnabledOverridesSettled();
   const enabledRegisteredAgents = enabledThreadAgents(registeredAgents, enabledOverrides);
   const defaultRegisteredAgent = useDefaultRegisteredAgent();
   const effectiveDefaultAgent = effectiveChatAgent(
@@ -1125,6 +1127,7 @@ export function SessionsHost({
         : selection.kind === 'terminal'
           ? { kind: 'terminal' }
           : { kind: 'agent', agent: null };
+  const newChatWaits = hostThreads && !enabledOverridesSettled;
   function hasNewSessionDestinationFor(kind: LauncherSelection['kind']): boolean {
     return kind !== 'none' || configureAgents !== undefined;
   }
@@ -1142,6 +1145,8 @@ export function SessionsHost({
     requestClickedAt?: number,
   ) {
     const clickedAt = requestClickedAt ?? clickStamp();
+    seedOwedRef.current = false;
+    newTabsOwedRef.current = 0;
     const tracksEmptyPane = hostThreads && sessionsRef.current.length === 0;
     const previousPendingRequest = pendingAgentLaunchRequestRef.current;
     if (tracksEmptyPane) {
@@ -1217,6 +1222,10 @@ export function SessionsHost({
   function launchSelectedNewTab() {
     if (!hasNewSessionDestination) return;
     dismissCoveringHistory();
+    if (newChatWaits) {
+      newTabsOwedRef.current = 1;
+      return;
+    }
     if (newSessionChoice.kind === 'terminal') openSession(null, null, 'user');
     else if (newSessionChoice.kind === 'cli') openNewChatSession(newSessionChoice.cli, 'user');
     else if (newSessionChoice.kind === 'agent' && newSessionChoice.agent != null) {
@@ -1230,6 +1239,7 @@ export function SessionsHost({
   }
 
   function seedOnReveal(): boolean {
+    if (newChatWaits) return false;
     if (hostThreads) {
       if (newSessionChoice.kind !== 'agent' || newSessionChoice.agent == null) return false;
       const agent = newSessionChoice.agent;
@@ -1556,12 +1566,11 @@ export function SessionsHost({
     focusStripTab(id);
     return true;
   }
-  const preferredLaunchesBeforeRestoreRef = useRef(0);
   function launchPreferredSession() {
     if (!claimsSessionKind(preferredSessionSelection.kind)) return;
     requestHostPaneReveal();
     if (!rehydrationSettled) {
-      preferredLaunchesBeforeRestoreRef.current += 1;
+      newTabsOwedRef.current += 1;
       return;
     }
     launchSelectedNewTab();
@@ -2140,9 +2149,9 @@ export function SessionsHost({
       openSessionRef.current(null, commandLaunch.id, 'user');
       terminalLaunchBeforeSeedRef.current = sessionsRef.current;
     }
-    if (preferredLaunchesBeforeRestoreRef.current > 0) {
-      while (preferredLaunchesBeforeRestoreRef.current > 0) {
-        preferredLaunchesBeforeRestoreRef.current -= 1;
+    if (newTabsOwedRef.current > 0 && !newChatWaits) {
+      while (newTabsOwedRef.current > 0) {
+        newTabsOwedRef.current -= 1;
         launchSelectedNewTabRef.current();
       }
       terminalLaunchBeforeSeedRef.current = sessionsRef.current;
@@ -2220,7 +2229,7 @@ export function SessionsHost({
       seedOwedRef.current = false;
       return;
     }
-    if (hostThreads && effectiveDefaultAgent === null) return;
+    if (newChatWaits || (hostThreads && effectiveDefaultAgent === null)) return;
     if (seedOnRevealRef.current()) seedOwedRef.current = false;
   }, [
     visible,
@@ -2229,6 +2238,7 @@ export function SessionsHost({
     rehydrationSettled,
     hostThreads,
     effectiveDefaultAgent,
+    newChatWaits,
     initialRosterThreadIds,
     openThreadTabs.length,
     hostTerminals,
@@ -2241,7 +2251,6 @@ export function SessionsHost({
     if (!hostThreads || chatLaunches === null) return;
     return chatLaunches.serve({
       launch: ({ clickedAt, onCreated: _onCreated, ...request }, onSettled) => {
-        seedOwedRef.current = false;
         void launchAgentForPaneRef.current({ ...request, onSettled }, 'user', undefined, clickedAt);
       },
       openAgentSettings: () => configureAgentsRef.current?.(),
@@ -3001,7 +3010,8 @@ export function SessionsHost({
           ? agentCatalogFailed
             ? 'agents-unavailable'
             : 'no-agents'
-          : emptyAgentLaunchState === 'idle' && waitingThreadLaunch?.settingsPending === true
+          : emptyAgentLaunchState === 'idle' &&
+              (newChatWaits || waitingThreadLaunch?.settingsPending === true)
             ? 'starting'
             : emptyAgentStateFromLaunchState(emptyAgentLaunchState));
   const showEmptyAgentState =

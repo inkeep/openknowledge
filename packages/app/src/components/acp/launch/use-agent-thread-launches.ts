@@ -11,10 +11,15 @@ export function useAgentThreadLaunches(enabled: boolean, onLaunch: () => void): 
 
   useEffect(() => {
     if (!enabled) return;
-    return subscribeToAgentThreadLaunchRequests((detail: AgentThreadLaunchDetail) => {
+    launches.comeBack();
+    const stop = subscribeToAgentThreadLaunchRequests((detail: AgentThreadLaunchDetail) => {
       reveal();
       launches.request(detail);
     });
+    return () => {
+      stop();
+      launches.leave();
+    };
   }, [enabled, launches]);
 
   return launches;

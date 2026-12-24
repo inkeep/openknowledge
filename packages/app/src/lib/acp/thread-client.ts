@@ -437,10 +437,14 @@ type PendingDraftTab = 'preparing' | ArrivalHold;
 
 export class AgentThreadClient {
   private readonly commandsScope: BrowserStorageScope | undefined;
-  private readonly host: string | undefined;
+  readonly host: AgentChatHost | undefined;
   private readonly draftsBrain: ShownBrain | null | undefined;
 
-  constructor(commandsScope?: BrowserStorageScope, host?: string, draftsBrain?: ShownBrain | null) {
+  constructor(
+    commandsScope?: BrowserStorageScope,
+    host?: AgentChatHost,
+    draftsBrain?: ShownBrain | null,
+  ) {
     this.commandsScope = commandsScope;
     this.host = host;
     this.draftsBrain = draftsBrain;

@@ -2,10 +2,11 @@ import type {
   NewChatSettingsDocument,
   ResolvedNewChatSettings,
 } from '@inkeep/openknowledge-core/acp/new-chat-settings';
-import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import type { AttachmentPart, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import type { ChatAttachmentRequest } from '@inkeep/openknowledge-core/desktop-bridge';
 import { act, cleanup, type RenderResult, screen, waitFor } from '@testing-library/react';
 import { isMacOS } from '@tiptap/core';
-import { useEffect } from 'react';
+import { Activity, useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import {
@@ -19,15 +20,20 @@ import {
 } from '@/components/handoff/terminal-launch-events';
 import { requestAgentThreadLaunch } from '@/components/handoff/thread-launch-events';
 import type { ChatAgentRef } from '@/lib/acp/new-chat-draft';
-import { getAgentThreadClient } from '@/lib/acp/thread-client';
+import {
+  bindAgentThreadAddress,
+  getAgentThreadClient,
+  switchToAgentThreadClient,
+} from '@/lib/acp/thread-client';
 import { _resetAppliedWindowView } from '@/lib/applied-window-report';
-import { switchBrainScope } from '@/lib/brain-scope';
+import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import {
   __resetLocalMenuActionBusForTests,
   emitLocalMenuAction,
 } from '@/lib/local-menu-action-bus';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { RESTORE_SETTLE_TIMEOUT_MS } from '@/lib/restore-settle-timeout';
+import { toast } from '@/lib/toast';
 import { saveStickyAgent, terminalCliId } from '@/lib/unified-agent-store';
 import { __resetViewMenuStateForTests } from '@/lib/view-menu-state-store';
 import { renderWithI18n } from '../../../../tests/foundation/render-with-i18n.test-helper';
@@ -154,24 +160,30 @@ vi.doMock('@/lib/terminal-telemetry', async (importOriginal) => {
 });
 
 const { HomeAgentChatPage } = await import('./HomeAgentChatPage');
+const { SettingsPageOpenerContext } = await import('@/components/settings/settings-page-opener');
 const { LazySessionsHost } = await import('@/components/AgentsPanel');
 const { WindowAgentPanel } = await import('@/components/window-agent-panel');
 
 const realWebSocket = globalThis.WebSocket;
 let sentFrames: Array<Record<string, unknown>> = [];
+let listedByHost: readonly ThreadInfo[] | null = null;
 
 class FakeThreadSocket {
   static OPEN = 1;
   readyState = 1;
   onopen: (() => void) | null = null;
-  onmessage: unknown = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
   onclose: unknown = null;
   onerror: unknown = null;
   constructor() {
     queueMicrotask(() => this.onopen?.());
   }
   send(raw: string): void {
-    sentFrames.push(JSON.parse(raw) as Record<string, unknown>);
+    const frame = JSON.parse(raw) as Record<string, unknown>;
+    sentFrames.push(frame);
+    if (frame.op !== 'list' || listedByHost === null) return;
+    const data = JSON.stringify({ op: 'threads', threads: listedByHost });
+    queueMicrotask(() => this.onmessage?.({ data }));
   }
   close(): void {
     this.readyState = 3;
@@ -217,7 +229,28 @@ function windowShowingHome(home: keyof typeof HOME_PLACES) {
   );
 }
 
-function homeViewThreadClient(home: keyof typeof HOME_PLACES) {
+function WindowThatOpensSettings() {
+  const [shown, setShown] = useState<'home' | 'settings'>('home');
+  const show = (view: typeof shown) => {
+    setShown(view);
+    desktop.reportView(view);
+  };
+  return (
+    <SettingsPageOpenerContext value={async () => show('settings')}>
+      <WindowAgentPanel layer={null} leaving={false} settling={false}>
+        {shown === 'home' ? (
+          homePage(0)
+        ) : (
+          <button type="button" onClick={() => show('home')}>
+            Back to Home
+          </button>
+        )}
+      </WindowAgentPanel>
+    </SettingsPageOpenerContext>
+  );
+}
+
+function homeViewThreadClient(home: keyof typeof MAIN_VIEWS) {
   return getAgentThreadClient(null, MAIN_VIEWS[home]);
 }
 
@@ -227,8 +260,8 @@ function receiveIn(home: keyof typeof HOME_PLACES, frame: Record<string, unknown
   });
 }
 
-async function openHome(threads: ThreadInfo[]): Promise<RenderResult> {
-  const view = renderWithI18n(homePage(0));
+async function openHome(threads: ThreadInfo[], page = homePage(0)): Promise<RenderResult> {
+  const view = renderWithI18n(page);
   await waitFor(() => expect(sentFrames.some((frame) => frame.op === 'list')).toBe(true));
   receive({ op: 'threads', threads });
   await answerHomeThenHostDockReads();
@@ -866,11 +899,15 @@ describe('Home agents dock', () => {
     };
   }
 
-  function agentIsSetUp(home: RenderResult): void {
+  function turnAgentOn(): void {
     registeredAgents = [ACME];
     act(() => {
       for (const listener of agentListeners) listener();
     });
+  }
+
+  function agentIsSetUp(home: RenderResult): void {
+    turnAgentOn();
     home.rerender(homePage(0));
   }
 
@@ -908,6 +945,122 @@ describe('Home agents dock', () => {
       expect(chatTabs().map((tab) => tab.chat)).toEqual(['first-chat', 'second-chat']),
     );
     expect(outcomes).toHaveLength(2);
+  });
+
+  const NOTES: AttachmentPart = {
+    kind: 'path',
+    path: '/Users/ada/uploads/notes.txt',
+    attachmentKind: 'file',
+    name: 'notes.txt',
+    sizeBytes: 5,
+  };
+
+  const SENT_WITH_NOTES = `Sort my downloads\n\n${NOTES.path}`;
+
+  const openHomePlace = async () => ({
+    view: MAIN_VIEWS.home,
+    folder: null,
+    endpoint: { threadUrl: 'ws://home-agents-dock.test/collab/thread' },
+  });
+
+  async function chatSentWhileAnotherStarts() {
+    desktop.dockMemory.home.agentPanelVisible = true;
+    const shell = await openHome([]);
+    switchToAgentThreadClient(homeThreadClient());
+    onTestFinished(() => bindAgentThreadAddress(homeThreadClient(), null));
+    const launches = recordedLaunches();
+    await waitFor(() => expect(launches.createdPrompts()).toEqual([undefined]));
+    listedByHost = [ready(liveChat('first-chat'))];
+    onTestFinished(() => {
+      listedByHost = null;
+    });
+    const reached = new Set<string>();
+    vi.stubGlobal('okDesktop', {
+      ...window.okDesktop,
+      agents: {
+        openPlace: async (host: string) => {
+          reached.add(host);
+          return openHomePlace();
+        },
+      },
+      chatAttachments: {
+        dispatch: async (request: ChatAttachmentRequest, host?: string) =>
+          host !== undefined && reached.has(host)
+            ? { ok: true, kind: request.kind }
+            : { ok: false, reason: 'not-allowed' },
+      },
+    });
+    act(() =>
+      requestAgentThreadLaunch({
+        agent: { source: ACME.source, id: ACME.id },
+        prompt: 'Sort my downloads',
+        documentPath: null,
+        titleHint: null,
+        attachments: [NOTES],
+        attachmentDraftId: 'notes-folder',
+        onSettled: (started) => launches.outcomes.push(`Sort my downloads: ${String(started)}`),
+      }),
+    );
+    expect(launches.createdPrompts(), 'chats asked for before the first one started').toEqual([
+      undefined,
+    ]);
+    return { ...launches, shell };
+  }
+
+  function showWorkspaceHome(shell: RenderResult): void {
+    shell.rerender(homePage(0, 'workspaceHome'));
+    desktop.reportView('workspaceHome');
+    act(() => switchToAgentThreadClient(homeViewThreadClient('workspaceHome')));
+  }
+
+  test('a chat sent while another starts still starts on the Home it was sent from after the window moved to another Home', async () => {
+    const { outcomes, createFrames, createdPrompts, shell } = await chatSentWhileAnotherStarts();
+    showWorkspaceHome(shell);
+
+    receiveIn('home', {
+      op: 'created',
+      reqId: createFrames()[0]?.reqId,
+      info: ready(liveChat('first-chat')),
+    });
+
+    await waitFor(() => expect(createdPrompts()).toEqual([undefined, SENT_WITH_NOTES]));
+    expect(createFrames()[1]).toMatchObject({ attachmentDraftId: 'notes-folder' });
+    expect(outcomes).toEqual([]);
+    receiveIn('home', {
+      op: 'created',
+      reqId: createFrames()[1]?.reqId,
+      info: ready(liveChat('sent-chat')),
+    });
+    await waitFor(() => expect(outcomes).toEqual(['Sort my downloads: true']));
+  });
+
+  test('a chat sent while another starts that cannot start after the window opened a brain says so', async () => {
+    const { outcomes, createFrames, createdPrompts, shell } = await chatSentWhileAnotherStarts();
+    const notices: unknown[] = [];
+    const show = vi.spyOn(toast, 'show').mockImplementation((notice) => {
+      notices.push(notice.title);
+      return 'notice';
+    });
+    onTestFinished(() => show.mockRestore());
+    shell.rerender(<p>A brain</p>);
+    switchBrainScope(getBrainScope());
+    act(() => switchToAgentThreadClient(homeViewThreadClient('brain')));
+
+    receiveIn('home', {
+      op: 'created',
+      reqId: createFrames()[0]?.reqId,
+      info: ready(liveChat('first-chat')),
+    });
+    await waitFor(() => expect(createdPrompts()).toEqual([undefined, SENT_WITH_NOTES]));
+    receiveIn('home', {
+      op: 'error',
+      code: 'capacity',
+      message: 'maximum of 8 concurrent agent threads',
+      reqId: createFrames()[1]?.reqId,
+    });
+
+    await waitFor(() => expect(outcomes).toEqual(['Sort my downloads: false']));
+    expect(notices).toEqual(["Couldn't start the agent thread — please try again."]);
   });
 
   test('a chat that failed to start and is tried again from the empty panel tells its sender both outcomes', async () => {
@@ -961,6 +1114,48 @@ describe('Home agents dock', () => {
     );
   });
 
+  test.each([
+    { when: 'while the settings are shown', backFirst: false },
+    { when: 'after the person is back on Home', backFirst: true },
+  ])(
+    'a chat whose agent settings took the place of Home starts once an agent is on $when',
+    async ({ backFirst }) => {
+      registeredAgents = [];
+      switchToAgentThreadClient(homeThreadClient());
+      onTestFinished(() => {
+        registeredAgents = [ACME];
+        bindAgentThreadAddress(homeThreadClient(), null);
+      });
+      const notices = vi.spyOn(toast, 'show');
+      onTestFinished(() => notices.mockRestore());
+      vi.stubGlobal('okDesktop', { ...window.okDesktop, agents: { openPlace: openHomePlace } });
+      await openHome([], <WindowThatOpensSettings />);
+      const { send, outcomes, createFrames, createdPrompts } = recordedLaunches();
+
+      act(() => send('Sort my downloads', null));
+      const back = await screen.findByRole('button', { name: 'Back to Home' });
+      expect(screen.queryByRole('heading', { name: 'Home' })).toBeNull();
+      if (backFirst) {
+        await userEvent.click(back);
+        await screen.findByRole('heading', { name: 'Home' });
+        await answerHomeThenHostDockReads();
+      }
+      expect(outcomes).toEqual([]);
+
+      turnAgentOn();
+
+      await waitFor(() => expect(createdPrompts()).toEqual(['Sort my downloads']));
+      receiveIn('home', {
+        op: 'created',
+        reqId: createFrames()[0]?.reqId,
+        info: liveChat('waited-for-agent'),
+      });
+      await waitFor(() => expect(outcomes).toEqual(['Sort my downloads: true']));
+      expect(createdPrompts()).toEqual(['Sort my downloads']);
+      expect(notices).not.toHaveBeenCalled();
+    },
+  );
+
   test('a chat that waited for an agent keeps its turn while it starts, and a chat sent meanwhile starts after it', async () => {
     const settingsPages = noAgentIsSetUp();
     const home = await openHome([]);
@@ -988,6 +1183,34 @@ describe('Home agents dock', () => {
     );
   });
 
+  test('a chat sent with no agent on opens the agent settings again after its page was hidden and shown under a panel that stayed', async () => {
+    const pageThatIs = (mode: 'visible' | 'hidden') => (
+      <WindowAgentPanel layer={null} leaving={false} settling={false}>
+        <Activity mode={mode}>{homePage(0)}</Activity>
+      </WindowAgentPanel>
+    );
+    const settingsPages = noAgentIsSetUp();
+    const shell = await openHome([], pageThatIs('visible'));
+    const { send, outcomes, createFrames, createdPrompts } = recordedLaunches();
+    act(() => send('Sort my downloads', null));
+    await waitFor(() => expect(settingsPages).toEqual(['agent-connections']));
+
+    shell.rerender(pageThatIs('hidden'));
+    shell.rerender(pageThatIs('visible'));
+    act(() => send('Name the largest file', null));
+
+    await waitFor(() => expect(settingsPages).toEqual(['agent-connections', 'agent-connections']));
+    expect(outcomes).toEqual([]);
+    turnAgentOn();
+    await waitFor(() => expect(createdPrompts()).toEqual(['Sort my downloads']));
+    receive({ op: 'created', reqId: createFrames()[0]?.reqId, info: liveChat('waited-first') });
+    await waitFor(() => expect(createdPrompts()).toContain('Name the largest file'));
+    receive({ op: 'created', reqId: createFrames()[1]?.reqId, info: liveChat('waited-second') });
+    await waitFor(() =>
+      expect(outcomes).toEqual(['Sort my downloads: true', 'Name the largest file: true']),
+    );
+  });
+
   test('two chats that wait for an agent each open the agent settings one time, also after a named chat started and they came back', async () => {
     const settingsPages = noAgentIsSetUp();
     const home = await openHome([]);
@@ -1009,6 +1232,10 @@ describe('Home agents dock', () => {
       expect(createdPrompts()).toEqual(['Count the folders', 'Sort my downloads']),
     );
     expect(settingsPages).toEqual(['agent-connections', 'agent-connections']);
+    receive({ op: 'created', reqId: createFrames()[1]?.reqId, info: liveChat('waited-first') });
+    await waitFor(() => expect(createdPrompts()).toContain('Name the largest file'));
+    receive({ op: 'created', reqId: createFrames()[2]?.reqId, info: liveChat('waited-second') });
+    await waitFor(() => expect(outcomes).toHaveLength(3));
   });
 
   test('a chat whose saved settings are still being read starts after that read, with what it returned, and reads them one time', async () => {

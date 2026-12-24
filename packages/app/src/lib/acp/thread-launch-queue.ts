@@ -2,6 +2,7 @@ import type { ResolvedNewChatSettings } from '@inkeep/openknowledge-core/acp/new
 import type { AttachmentPart } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { AgentThreadLaunchDetail } from '@/components/handoff/thread-launch-events';
 import { clickStamp } from '@/lib/acp/chat-open-timing';
+import { enabledOverridesRead } from '@/lib/acp/enabled-agents';
 import { newChatSettingsFor } from '@/lib/acp/held-new-chat-settings';
 import type { ChatAgentRef } from '@/lib/acp/new-chat-draft';
 
@@ -91,7 +92,7 @@ export function createThreadLaunchQueue(
       });
       const settings =
         detail.newChatSettings ??
-        (detail.agent === null ? undefined : settingsAtSend(detail.agent.id));
+        (detail.agent === null ? enabledOverridesRead() : settingsAtSend(detail.agent.id));
       const launch: QueuedLaunch = {
         nonce,
         intent:
