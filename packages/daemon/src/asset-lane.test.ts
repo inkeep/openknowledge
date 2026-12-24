@@ -3,6 +3,7 @@ import {
   appendFileSync,
   type BigIntStats,
   chmodSync,
+  chownSync,
   copyFileSync,
   existsSync,
   linkSync,
@@ -3141,6 +3142,68 @@ describe('AssetLane', () => {
     writeFileSync(join(rig.folder, 'default-mode.probe'), '', { mode: 0o644 });
     expect(modeOf('fresh.png')).toBe(modeOf('default-mode.probe'));
   });
+
+  test.skipIf(process.platform === 'win32').for([
+    { label: '0640', mode: 0o640, savedLabel: '0600', savedMode: 0o600 },
+    { label: '0664', mode: 0o664, savedLabel: '0644', savedMode: 0o644 },
+  ])(
+    'a re-download and a divergence over a file at $label that belongs to another group land at $savedLabel, so the group of the new file gets only the access everyone else had',
+    async ({ mode, savedMode }, { skip }) => {
+      useFakeClock();
+      const rig = createRig();
+      const statOf = (relPath: string) => lstatSync(join(rig.folder, relPath));
+      const shared = rig.seedSettled('shared.png', bytes(70, 50));
+      const draft = rig.seedSettled('draft.png', bytes(71, 52));
+      const mine = bytes(72, 54);
+      rig.write('draft.png', mine);
+      const { uid, gid } = statOf('shared.png');
+      const otherGroup = process.getgroups?.().find((group) => group !== gid);
+      for (const name of ['shared.png', 'draft.png']) {
+        if (otherGroup !== undefined) chownSync(join(rig.folder, name), uid, otherGroup);
+        skip(statOf(name).gid === gid, 'no file here can be given to another group');
+        chmodSync(join(rig.folder, name), mode);
+      }
+      rig.cloud.overwrite(shared.assetId, bytes(73, 56));
+      rig.cloud.overwrite(draft.assetId, bytes(74, 58));
+
+      await rig.start();
+      await rig.settle();
+
+      const sibling = rig.files().find((f) => f.startsWith('draft.png.sync-conflict-')) ?? '';
+      expect(rig.files()).toEqual(['draft.png', sibling, 'shared.png']);
+      expect(hex(rig.read('shared.png'))).toBe(hex(bytes(73, 56)));
+      expect(hex(rig.read('draft.png'))).toBe(hex(bytes(74, 58)));
+      expect(hex(rig.read(sibling))).toBe(hex(mine));
+      expect([statOf('shared.png').gid, statOf('draft.png').gid]).toEqual([gid, gid]);
+      expect(statOf('shared.png').mode & 0o777).toBe(savedMode);
+      expect(statOf('draft.png').mode & 0o777).toBe(savedMode);
+      expect(statOf(sibling).gid).toBe(otherGroup);
+      expect(statOf(sibling).mode & 0o777).toBe(mode);
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'under umask 027, a new asset lands at 0640 and a re-download keeps 0640',
+    async () => {
+      const umask = process.umask(0o027);
+      onTestFinished(() => {
+        process.umask(umask);
+      });
+      useFakeClock();
+      const rig = createRig();
+      const modeOf = (relPath: string): number => lstatSync(join(rig.folder, relPath)).mode & 0o777;
+      const known = rig.seedSettled('known.png', bytes(75, 50));
+      chmodSync(join(rig.folder, 'known.png'), 0o640);
+      rig.cloud.overwrite(known.assetId, bytes(76, 52));
+      rig.cloud.seed('fresh.png', bytes(77, 54));
+
+      await rig.start();
+      await rig.settle();
+
+      expect(hex(rig.read('known.png'))).toBe(hex(bytes(76, 52)));
+      expect([modeOf('fresh.png'), modeOf('known.png')]).toEqual([0o640, 0o640]);
+    },
+  );
 
   test('a record that carries the executable bit sets or clears it on a materialize, a re-download and a divergence', async () => {
     const umask = process.umask(0o022);

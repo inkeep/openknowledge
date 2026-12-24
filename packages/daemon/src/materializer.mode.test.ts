@@ -1,6 +1,15 @@
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import {
+  chmodSync,
+  chownSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { CustodyStore, type DocKey } from './custody-store.ts';
@@ -78,8 +87,20 @@ describe('the mode of a file the daemon publishes', () => {
     expect(permissions(target) & 0o111).toBe(0);
   });
 
+  test.skipIf(process.platform === 'win32').for([
+    { label: '022', mask: 0o022, savedLabel: '0644', mode: 0o644 },
+    { label: '027', mask: 0o027, savedLabel: '0640', mode: 0o640 },
+  ])('under umask $label, a new page has mode $savedLabel', async ({ mask, mode }) => {
+    process.umask(mask);
+    const result = await materializer().materialize(input('plain\n', 1, null, false));
+
+    expect(result.kind).toBe('settled');
+    expect(permissions(target)).toBe(mode);
+  });
+
   test.each([
     ['0755', 0o755],
+    ['0640', 0o640],
     ['0600', 0o600],
     ['0700', 0o700],
   ] as const)(
@@ -94,6 +115,55 @@ describe('the mode of a file the daemon publishes', () => {
       expect(result).not.toHaveProperty('executable');
       expect(readFileSync(target, 'utf8')).toBe('two\n');
       expect(permissions(target)).toBe(mode);
+    },
+  );
+
+  test.skipIf(process.platform === 'win32').for([
+    { label: '0640', mode: 0o640, savedLabel: '0600', savedMode: 0o600 },
+    { label: '0664', mode: 0o664, savedLabel: '0644', savedMode: 0o644 },
+  ])(
+    'a cloud edit to a file at $label that belongs to another group leaves it at $savedLabel, so the group of the new file gets only the access everyone else had',
+    async ({ mode, savedMode }, { skip }) => {
+      await materializer().materialize(input('one\n', 1, null, false));
+      const { uid, gid } = statSync(target);
+      const otherGroup = process.getgroups?.().find((group) => group !== gid);
+      if (otherGroup !== undefined) chownSync(target, uid, otherGroup);
+      skip(statSync(target).gid === gid, 'no file here can be given to another group');
+      chmodSync(target, mode);
+
+      const result = await materializer().materialize(input('two\n', 2, 'one\n', false));
+
+      expect(result.kind).toBe('settled');
+      expect(readFileSync(target, 'utf8')).toBe('two\n');
+      expect(statSync(target).gid).toBe(gid);
+      expect(permissions(target)).toBe(savedMode);
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'only the owner can read the copy of a cloud edit that waits beside the file it replaces',
+    async () => {
+      process.umask(0o022);
+      await materializer().materialize(input('one\n', 1, null, false));
+      chmodSync(target, 0o600);
+      const waiting: number[] = [];
+      const observing = materializer({
+        fsAdapter: {
+          ...daemonFsAdapter,
+          writeFile: async (path, content, options) => {
+            await daemonFsAdapter.writeFile(path, content, options);
+            const folderOfPage = dirname(target);
+            for (const name of readdirSync(folderOfPage))
+              if (name !== 'run.md') waiting.push(permissions(join(folderOfPage, name)));
+          },
+        },
+      });
+
+      await observing.materialize(input('two\n', 2, 'one\n', false));
+
+      expect(waiting).toEqual([0o600]);
+      expect(readFileSync(target, 'utf8')).toBe('two\n');
+      expect(permissions(target)).toBe(0o600);
     },
   );
 

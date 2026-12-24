@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
+  chownSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -102,14 +103,35 @@ test('replacing a file a folder of the same name took the place of answers chang
   expect(readdirSync(contentDir)).toEqual(['tool.sh']);
 });
 
-test.skipIf(process.platform === 'win32')(
-  'a replaced file keeps the permissions it had',
-  async () => {
+test.skipIf(process.platform === 'win32').for([
+  { label: '0600', mode: 0o600 },
+  { label: '0640', mode: 0o640 },
+  { label: '0755', mode: 0o755 },
+])('a replaced file with mode $label keeps it', async ({ mode }) => {
+  const { target, replace } = folderWithAFile();
+  chmodSync(target, mode);
+
+  expect(await replace(sha256(ORIGINAL))).toEqual({ ok: true });
+  expect(readFileSync(target)).toEqual(REPLACEMENT);
+  expect(statSync(target).mode & 0o777).toBe(mode);
+});
+
+test.skipIf(process.platform === 'win32').for([
+  { label: '0640', mode: 0o640, savedLabel: '0600', savedMode: 0o600 },
+  { label: '0664', mode: 0o664, savedLabel: '0644', savedMode: 0o644 },
+])(
+  'a replaced file with mode $label that belongs to another group is saved with mode $savedLabel, so the group of the new file gets only the access everyone else had',
+  async ({ mode, savedMode }, { skip }) => {
     const { target, replace } = folderWithAFile();
-    chmodSync(target, 0o755);
+    const { uid, gid } = statSync(target);
+    const otherGroup = process.getgroups?.().find((group) => group !== gid);
+    if (otherGroup !== undefined) chownSync(target, uid, otherGroup);
+    skip(statSync(target).gid === gid, 'no file here can be given to another group');
+    chmodSync(target, mode);
 
     expect(await replace(sha256(ORIGINAL))).toEqual({ ok: true });
     expect(readFileSync(target)).toEqual(REPLACEMENT);
-    expect(statSync(target).mode & 0o777).toBe(0o755);
+    expect(statSync(target).gid).toBe(gid);
+    expect(statSync(target).mode & 0o777).toBe(savedMode);
   },
 );

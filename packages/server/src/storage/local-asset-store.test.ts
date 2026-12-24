@@ -398,6 +398,31 @@ describe('LocalAssetStore', () => {
     expect(readFileSync(join(contentDir, 'docs', 'moved.png')).equals(bytes)).toBe(true);
   });
 
+  test.skipIf(process.platform === 'win32').for([
+    { label: '022', mask: 0o022, savedLabel: '0644', mode: 0o644 },
+    { label: '027', mask: 0o027, savedLabel: '0640', mode: 0o640 },
+  ])(
+    'under umask $label, a new file has mode $savedLabel, whether it is linked or copied into place',
+    async ({ mask, mode }) => {
+      const previous = process.umask(mask);
+      onTestFinished(() => {
+        process.umask(previous);
+      });
+      const bytes = Buffer.from('a new asset');
+
+      expect(await store.put('linked.png', oneShot(bytes))).toEqual({ ok: true });
+      injected.crossDeviceStagingRoot = stagingDir;
+      expect(await store.put('copied.png', restartable(bytes, stage('t6', bytes)))).toEqual({
+        ok: true,
+      });
+
+      const modes = ['linked.png', 'copied.png'].map(
+        (name) => statSync(join(contentDir, name)).mode & 0o777,
+      );
+      expect(modes).toEqual([mode, mode]);
+    },
+  );
+
   test('a cross-device finalize keeps create-if-absent: an occupied path still refuses', async () => {
     const occupant = Buffer.from('the byte sequence already at the destination');
     writeFileSync(join(contentDir, 'photo.png'), occupant);

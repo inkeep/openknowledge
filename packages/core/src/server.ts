@@ -553,7 +553,7 @@ export {
   withFileLockSync,
 } from './util/file-lock.ts';
 export { classifyHost, type HostClassification, isPublicUnicastIp } from './util/ip-classifier.ts';
-export { newFileMode, savedFileMode } from './util/replaced-file-mode.ts';
+export { newFileMode, replacedFileMode, savedFileMode } from './util/replaced-file-mode.ts';
 export { openSpawnErrorLog } from './util/spawn-error-log-open.ts';
 export { isAppleDoubleSidecarPath, isTransientName } from './util/transient-name.ts';
 export {

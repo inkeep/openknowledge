@@ -18,6 +18,14 @@ function withGroupAsOthers(mode: number): number {
   return (mode & ~GROUP_BITS) | ((mode & OTHER_BITS) << 3);
 }
 
+export function replacedFileMode(
+  replaced: { readonly mode: number; readonly gid: number },
+  newGroup: number,
+): number {
+  const mode = replaced.mode & PERMISSION_BITS;
+  return replaced.gid === newGroup ? mode : withGroupAsOthers(mode);
+}
+
 export async function savedFileMode(
   target: string,
   newMode: number,
@@ -25,10 +33,7 @@ export async function savedFileMode(
 ): Promise<number> {
   try {
     const replaced = await lstat(target);
-    if (replaced.isFile()) {
-      const mode = replaced.mode & PERMISSION_BITS;
-      return replaced.gid === newGroup ? mode : withGroupAsOthers(mode);
-    }
+    if (replaced.isFile()) return replacedFileMode(replaced, newGroup);
   } catch (error) {
     if (boundedErrnoCode(error) !== 'ENOENT') throw error;
   }

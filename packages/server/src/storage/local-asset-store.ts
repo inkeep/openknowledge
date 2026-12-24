@@ -4,7 +4,11 @@ import { type FileHandle, open, readdir, realpath, stat } from 'node:fs/promises
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { ASSET_EXTENSIONS } from '@inkeep/openknowledge-core';
-import { ASSET_PUBLISH_TEMP_STEM, atomicTempPath } from '@inkeep/openknowledge-core/server';
+import {
+  ASSET_PUBLISH_TEMP_STEM,
+  atomicTempPath,
+  replacedFileMode,
+} from '@inkeep/openknowledge-core/server';
 import { isWithinContentDir } from '../content-path.ts';
 import { classifyFilesystemErrno, type FilesystemErrnoClass } from '../fs-errno.ts';
 import {
@@ -276,7 +280,8 @@ export class LocalAssetStore implements AssetStore {
         releasePublishCopy(restaged, record);
         return { ok: false, reason: 'changed' };
       }
-      tracedChmodSync(restaged, Number(current.mode) & 0o777);
+      const replaced = { mode: Number(current.mode), gid: Number(current.gid) };
+      tracedChmodSync(restaged, replacedFileMode(replaced, statSync(restaged).gid));
       tracedRenameSync(restaged, target.absolute);
     } catch (err) {
       releasePublishCopy(restaged, record);

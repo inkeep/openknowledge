@@ -10,7 +10,11 @@ import {
   open,
 } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { type AtomicWriteFsAdapter, filesystemIdentity } from '@inkeep/openknowledge-core/server';
+import {
+  type AtomicWriteFsAdapter,
+  filesystemIdentity,
+  replacedFileMode,
+} from '@inkeep/openknowledge-core/server';
 import { publishFile, syncFileAndParents } from '@inkeep/openknowledge-native-config';
 import { carriedMode, FILE_PERMISSION_BITS } from './asset-model.ts';
 import { ensureDirectoryInRoot } from './binding-safety/root-directory.ts';
@@ -56,6 +60,8 @@ import { HOST_NAME_RULES, type HostNameRules } from './windows-names.ts';
 
 const encoder = new TextEncoder();
 const SETTLED_READ_ATTEMPTS = 3;
+const NEW_FILE_MODE = 0o644;
+const OWNER_ONLY_MODE = 0o600;
 const CREATE_WRITTEN_THROUGH =
   constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_SYNC;
 
@@ -461,12 +467,17 @@ export class Materializer {
     this.#checkAdmission(record);
     if (downloads !== null) {
       await crossWith(permit, () =>
-        this.#fs.writeFile(paths.stage, incomingBytes, { mode: 0o644, flushedByFolder: true }),
+        this.#fs.writeFile(paths.stage, incomingBytes, {
+          mode: NEW_FILE_MODE,
+          flushedByFolder: true,
+        }),
       );
       await this.#directorySyncs.sync(dirname(paths.stage));
     } else {
       await crossWith(permit, () =>
-        this.#fs.writeFile(paths.draft, incomingBytes, { mode: 0o644 }),
+        this.#fs.writeFile(paths.draft, incomingBytes, {
+          mode: input.accountedBytes === null ? NEW_FILE_MODE : OWNER_ONLY_MODE,
+        }),
       );
       try {
         await this.#publish(paths.draft, paths.stage, record, permit);
@@ -1020,12 +1031,9 @@ export class Materializer {
     if (!this.#keepsModes) return null;
     if (retained === null && record.executable !== true) return null;
     this.#checkAdmission(record);
-    if (retained === null)
-      return carriedMode(
-        Number((await crossWith(permit, () => lstat(stage))).mode) & FILE_PERMISSION_BITS,
-        true,
-      );
-    return Number((await crossWith(permit, () => lstat(capture))).mode) & FILE_PERMISSION_BITS;
+    const staged = await crossWith(permit, () => lstat(stage));
+    if (retained === null) return carriedMode(staged.mode & FILE_PERMISSION_BITS, true);
+    return replacedFileMode(await crossWith(permit, () => lstat(capture)), staged.gid);
   }
 
   async #chmodStaged(

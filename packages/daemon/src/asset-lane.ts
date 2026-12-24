@@ -24,6 +24,7 @@ import {
 } from '@inkeep/openknowledge-core/machine-transition-log';
 import {
   atomicTempPath,
+  replacedFileMode,
   statMtimeMs,
   sweepStaleAtomicTemps,
 } from '@inkeep/openknowledge-core/server';
@@ -202,7 +203,12 @@ import {
 import { HOST_NAME_RULES, type HostNameRules } from './windows-names.ts';
 
 export type DiskProbe =
-  | { readonly kind: 'file'; readonly hints: StatHints; readonly mode: number }
+  | {
+      readonly kind: 'file';
+      readonly hints: StatHints;
+      readonly mode: number;
+      readonly gid: number;
+    }
   | { readonly kind: 'absent' }
   | { readonly kind: 'symlink' }
   | { readonly kind: 'other' };
@@ -262,6 +268,7 @@ export const defaultAssetLaneFs: AssetLaneFs = {
         kind: 'file',
         hints: { ino: fileIdOf(st), size: Number(st.size), mtimeMs: statMtimeMs(st) },
         mode: Number(st.mode) & 0o7777,
+        gid: Number(st.gid),
       };
     } catch (err) {
       if (isErrno(err, 'ENOENT') || isErrno(err, 'ENOTDIR')) return { kind: 'absent' };
@@ -4670,6 +4677,15 @@ export class AssetLane {
     return (await this.#stagedFile(staging)).mode;
   }
 
+  async #keptMode(
+    staging: string,
+    replaced: Extract<DiskProbe, { kind: 'file' }>,
+    executable: boolean | undefined,
+  ): Promise<number> {
+    const { gid } = await this.#stagedFile(staging);
+    return carriedMode(replacedFileMode(replaced, gid), executable);
+  }
+
   async #stagedFile(staging: string): Promise<Extract<DiskProbe, { kind: 'file' }>> {
     const probe = await this.#fs.lstat(staging);
     if (probe.kind !== 'file') throw new Error('an asset staging copy left no file at its path');
@@ -5074,7 +5090,7 @@ export class AssetLane {
     const hints = await this.#replaceWithStaged(
       staging,
       abs,
-      carriedMode(probe.mode, record.executable),
+      await this.#keptMode(staging, probe, record.executable),
       landing,
       () => this.#assertAssetAdmitted(at, record.path),
     );
@@ -5199,7 +5215,7 @@ export class AssetLane {
     const hints = await this.#placeStaged(
       staging,
       abs,
-      carriedMode(probe.mode, record.executable),
+      await this.#keptMode(staging, probe, record.executable),
       landing,
     );
     if (hints === null) {
