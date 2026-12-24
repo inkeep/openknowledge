@@ -151,13 +151,28 @@ test('a skill moved to Global and back by another tool opens from its row again'
   await brainRow.click();
   await expect(activeEditor(page).filter({ hasText: marker })).toBeVisible({ timeout: 15_000 });
 
+  const serverLog = () =>
+    workerServer.serverLogPath === undefined
+      ? ''
+      : readFileSync(workerServer.serverLogPath, 'utf8');
   const move = async (fromScope: 'brain' | 'global', toScope: 'brain' | 'global') => {
+    const logged = serverLog().length;
     const moved = await fetch(`${workerServer.baseURL}/v1/local/skills/move-scope`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ name, fromScope, toScope }),
     });
-    expect(moved.status, await moved.text()).toBe(200);
+    const answer = await moved.text();
+    const outcome = () => serverLog().slice(logged).split('skill-move-scope.outcome')[1];
+    if (moved.status !== 200)
+      await expect
+        .poll(outcome, { timeout: 5_000 })
+        .toBeDefined()
+        .catch(() => {});
+    expect(
+      moved.status,
+      `${answer}\n${outcome()?.split('\n', 10).join('\n') ?? 'no outcome in the server log'}`,
+    ).toBe(200);
   };
   await move('brain', 'global');
   await expect(globalRow).toBeVisible({ timeout: 15_000 });

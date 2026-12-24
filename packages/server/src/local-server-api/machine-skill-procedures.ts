@@ -30,6 +30,7 @@ import { normalizeSummary } from '../agent-write-summary.ts';
 import { BrainOperationError, CommittedChangeError } from '../brain-operation-error.ts';
 import { refusalReasonFor } from '../brain-request-refusal.ts';
 import { describeFmEditError } from '../fm-edit-error.ts';
+import { storageFailureCode } from '../fs-errno.ts';
 import { knownSkillRootsFor } from '../in-place-skills.ts';
 import type { PinoLogger } from '../logger.ts';
 import type { MachineSkillCatalog } from '../machine-skill-catalog.ts';
@@ -404,7 +405,7 @@ function createMachineSkillMove(
   const recordOutcome = createSkillMoveScopeOutcomeRecorder();
   const move = async (
     input: SkillScopeMove,
-    progress: { wrote: boolean },
+    progress: { wrote: boolean; removalStage?: string },
     requestId: string | undefined,
   ): Promise<MovedSkill> => {
     const { name, fromScope, toScope } = input;
@@ -676,6 +677,9 @@ function createMachineSkillMove(
             : await operations.deleteSkill(name, undefined, {
                 expectedContentHash: source.contentHash,
                 keepLeftOut: true,
+                onStage: (stage) => {
+                  progress.removalStage = stage;
+                },
               });
         if (!deleted.ok) throw new MachineSkillStepRefusal(deleted);
       }
@@ -946,7 +950,7 @@ function createMachineSkillMove(
     };
   };
   return async (input, requestId) => {
-    const progress = { wrote: false };
+    const progress: { wrote: boolean; removalStage?: string } = { wrote: false };
     const requestContext = requestId === undefined ? {} : { requestId };
     let result: MovedSkill;
     try {
@@ -957,6 +961,8 @@ function createMachineSkillMove(
           ...requestContext,
           status: error.status,
           droppedLocationCount: error.data.droppedLocations.length,
+          stage: progress.removalStage,
+          code: storageFailureCode(error),
           message: error.message,
         });
         throw error;

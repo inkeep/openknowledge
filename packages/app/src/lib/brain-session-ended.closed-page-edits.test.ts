@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { Doc } from 'yjs';
+import { registerCommentDraftFlush } from '@/comments/comment-draft-lifecycle';
 import { ProviderPool } from '@/editor/provider-pool.test-helper';
 import { RecoveryPreservationError } from '@/editor/recovered-edits';
 import { captureRestartEdits } from '@/editor/recovered-edits-preservation';
@@ -293,7 +294,11 @@ function typeUnsent(entry: ActiveEntry, text: string): void {
 
 function openEditorOn(pool: ProviderPool): void {
   onTestFinished(
-    registerBrainSessionRecovery({ save: () => pool.prepareForNavigation(), resume: () => {} }),
+    registerBrainSessionRecovery({
+      save: () => pool.prepareForNavigation(),
+      resume: () => {},
+      unfinishedSteps: () => pool.navigationSaveSteps.list(),
+    }),
   );
 }
 
@@ -303,6 +308,58 @@ function holdClosingKeep(persistence: NonNullable<ActiveEntry['persistence']>) {
   const flush = vi.spyOn(persistence, 'flushFullState').mockReturnValueOnce(promise);
   return { flush, kept: () => resolve(), refused: (error: unknown) => reject(error) };
 }
+
+const never = () => new Promise<never>(() => {});
+
+async function pageInOpenEditor() {
+  const pool = createPool();
+  openEditorOn(pool);
+  return (await openStoredPage(pool)).persistence;
+}
+
+test.each([
+  {
+    held: 'a comment draft',
+    hold: async () => onTestFinished(registerCommentDraftFlush(never)),
+    unfinished: 'comment-drafts 10000ms',
+  },
+  {
+    held: 'a closed page’s edits',
+    hold: async () => reportRecoveryFailure(new Doc(), getBrainScopeSignal(), never),
+    unfinished: 'unkept-edits 10000ms',
+  },
+  {
+    held: 'an open page still loading',
+    hold: async () =>
+      void Object.defineProperty(await pageInOpenEditor(), 'whenSynced', { value: never() }),
+    unfinished: 'editor 10000ms, page-load 10000ms',
+  },
+  {
+    held: 'an open page still being written',
+    hold: async () =>
+      void vi.spyOn(await pageInOpenEditor(), 'flushFullState').mockImplementation(never),
+    unfinished: 'editor 10000ms, page-write 10000ms',
+  },
+])(
+  'a sign-out save that runs out of time on $held names that wait',
+  async ({ hold, unfinished }) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await hold();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+
+    const left = navigateAfterBrainSave(() => undefined, 'sign-out');
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(await left).toBe(false);
+    expect(warn).toHaveBeenCalledWith(
+      '[brain-session] saving the open brain and leaving did not finish',
+      { errorName: 'Error', failedStep: 'save', unfinished },
+    );
+  },
+);
 
 const STILL_WAITING = Symbol('still waiting');
 

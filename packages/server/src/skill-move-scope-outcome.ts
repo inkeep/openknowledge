@@ -11,6 +11,8 @@ interface SkillMoveScopeOutcomeContext {
   readonly status?: number;
   readonly instance?: string;
   readonly droppedLocationCount?: number;
+  readonly stage?: string;
+  readonly code?: string;
   readonly logLevel?: 'debug' | 'warn' | 'error';
   readonly message?: string;
 }
@@ -56,6 +58,8 @@ export function createSkillMoveScopeOutcomeRecorder(): SkillMoveScopeOutcomeReco
         sourceState: sourceState ?? null,
         retentionLedger: retentionLedger ?? null,
         droppedLocationCount: context?.droppedLocationCount ?? 0,
+        ...(context?.stage !== undefined ? { stage: context.stage } : {}),
+        ...(context?.code !== undefined ? { code: context.code } : {}),
       },
       context?.message ?? 'cross-scope skill move did not complete',
     );

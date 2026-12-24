@@ -10,7 +10,10 @@ import {
   type SpawnPty,
   setupPtyHost,
 } from '../../src/utility/pty-host.ts';
-import { createWindowsPtyStartupCoordinator } from './pty-startup-trace.test-helper.ts';
+import {
+  createWindowsPtyStartupCoordinator,
+  UnansweredInputError,
+} from './pty-startup-trace.test-helper.ts';
 import { harnessScenarioTitles } from './real-io-harness-roster.test-helper.ts';
 import {
   WINDOWS_OS_MAX_BUDGET_MS,
@@ -514,6 +517,7 @@ export async function waitForShellReady(
 export interface EvaluatedInputProbe {
   input: string;
   marker: string;
+  programRan?: () => boolean;
 }
 
 export interface EvaluatedInputOptions extends Omit<WaitOptions, 'stallMs' | 'backstopAt'> {
@@ -689,7 +693,27 @@ async function runEvaluatedInputProbe(
   const replyWait = prepareReply(firstOutputMs, () => stream.read().includes(probe.marker));
   const startedAt = performance.now();
   send(probe.input);
-  await replyWait(startedAt);
+  try {
+    await replyWait(startedAt);
+  } catch (error) {
+    if (!(error instanceof Error) || error instanceof HarnessBudgetRefusal) throw error;
+    const replied = () => stream.read().includes(probe.marker);
+    const gaveUpAt = performance.now();
+    const repliedInTime = replied();
+    throw new UnansweredInputError(error, () => {
+      const sinceMs = Math.round(performance.now() - gaveUpAt);
+      const program =
+        probe.programRan === undefined
+          ? ''
+          : `, the program it starts ${probe.programRan() ? 'had run' : 'had not run'}`;
+      const reply = repliedInTime
+        ? 'was there when the wait gave up'
+        : replied()
+          ? `came late, within ${sinceMs}ms after`
+          : `was still missing ${sinceMs}ms after`;
+      return `the input was sent ${Math.round(gaveUpAt - startedAt)}ms before the wait gave up${program}, and the reply ${reply}`;
+    });
+  }
   return { firstOutputMs, firstOutput, roundTripMs: performance.now() - startedAt };
 }
 
@@ -776,7 +800,7 @@ function createReadinessObserver(
           await waitForReadinessCondition(
             stream,
             () => shellOutputBeyondAttach(stream.read()).length > 0,
-            label,
+            `the first shell output, before the input is sent, for ${label}`,
             readiness,
             { stallMs: DEFAULT_INPUT_READY_STALL_MS, ...interval },
           );

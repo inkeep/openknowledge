@@ -17,6 +17,7 @@ export function EditorLifecycleFlush(): null {
       save: (unsent, homeDeparture) =>
         unsent === 'refused' ? pool.keepRefusedEdits() : pool.prepareForNavigation(homeDeparture),
       resume: () => pool.resumeAccountSession(),
+      unfinishedSteps: () => pool.navigationSaveSteps.list(),
     });
   }, [pool]);
 

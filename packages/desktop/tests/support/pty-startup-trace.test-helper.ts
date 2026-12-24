@@ -425,6 +425,15 @@ interface HarnessScenarioRunnerOptions {
 
 type ScenarioOutcome = 'passed' | 'failed' | 'refused';
 
+export class UnansweredInputError extends Error {
+  readonly describeNow: () => string;
+
+  constructor(cause: Error, describeNow: () => string) {
+    super(cause.message, { cause });
+    this.describeNow = describeNow;
+  }
+}
+
 export function createHarnessScenarioRunner(options: HarnessScenarioRunnerOptions) {
   const results: Array<{ name: string; outcome: ScenarioOutcome; detail?: string }> = [];
   const unrun = new Set(options.titles);
@@ -465,10 +474,12 @@ export function createHarnessScenarioRunner(options: HarnessScenarioRunnerOption
           for (const host of owned) await host.captureFailure?.();
         }
         for (const host of owned) host.snapshot();
-        results.push({ name, outcome, detail: (err as Error).message });
-        options.print(
-          `${outcome === 'refused' ? 'REFUSED' : 'FAIL'} ${name} :: ${(err as Error).message}`,
-        );
+        const detail =
+          err instanceof UnansweredInputError
+            ? `${err.message}; ${err.describeNow()}`
+            : (err as Error).message;
+        results.push({ name, outcome, detail });
+        options.print(`${outcome === 'refused' ? 'REFUSED' : 'FAIL'} ${name} :: ${detail}`);
       } finally {
         inFlight = null;
         for (const host of owned.splice(0)) host.release();

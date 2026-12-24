@@ -617,6 +617,21 @@ describe('deleting a machine skill', () => {
     );
   });
 
+  test('a delete whose skill folder cannot be set aside ends at that stage with the system error', async () => {
+    installAlpha('.agents/skills');
+    const spy = vi.spyOn(disk, 'tracedRenameSync').mockImplementation(() => {
+      throw Object.assign(new Error('resource busy or locked'), { code: 'EBUSY' });
+    });
+    onTestFinished(() => spy.mockRestore());
+    const stages: string[] = [];
+
+    await expect(
+      operations().deleteSkill('alpha', undefined, { onStage: (stage) => stages.push(stage) }),
+    ).rejects.toMatchObject({ code: 'EBUSY' });
+
+    expect(stages.at(-1)).toBe('set-aside');
+  });
+
   test('a delete refused for a same-name folder outside the editor skill folders names that folder', async () => {
     installAlpha('.agents/skills');
     const archive = join(home, '.agents/skills/archive');

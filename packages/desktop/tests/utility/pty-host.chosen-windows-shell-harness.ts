@@ -616,6 +616,7 @@ async function main(): Promise<void> {
   await runner.run(WINDOWS_POWERSHELL_CMD_PROGRAM_LOOKUP, async (deadlineAt) => {
     const token = randomUUID();
     const folder = mkdtempSync(join(tmp, 'ps1-lookup-'));
+    const ranFile = 'ok-cmd-lookup-ran';
     const binDir = mkdtempSync(join(tmp, 'ps1-lookup-path-'));
     const shim = join(binDir, `${LOOKUP_SHIM_PROGRAM}.cmd`);
     writeFileSync(shim, `@echo off\r\n${LOOKUP_PROBE_PROGRAM} %*\r\n`, 'utf8');
@@ -624,7 +625,7 @@ async function main(): Promise<void> {
     writeFileSync(join(binDir, `${LOOKUP_PROBE_PROGRAM}.cmd`), CMD_ONLY_PROGRAM_SOURCE, 'utf8');
     writeFileSync(
       join(folder, `${LOOKUP_PROBE_PROGRAM}.cmd`),
-      `@echo ${PLANTED_PROGRAM_OUTPUT}\r\n`,
+      `@type nul>${ranFile}\r\n@echo ${PLANTED_PROGRAM_OUTPUT}\r\n`,
       'utf8',
     );
     const pathKey = windowsPathKey(ENV_WITHOUT_PROGRAM_LOOKUP_SWITCH);
@@ -681,7 +682,11 @@ async function main(): Promise<void> {
     }
     await readiness.waitForEvaluatedInput(
       (data) => host.send({ type: 'input', ptyId, data }),
-      { input: `cmd /d /c ${LOOKUP_PROBE_PROGRAM}\r`, marker: PLANTED_PROGRAM_OUTPUT },
+      {
+        input: `cmd /d /c ${LOOKUP_PROBE_PROGRAM}\r`,
+        marker: PLANTED_PROGRAM_OUTPUT,
+        programRan: () => existsSync(join(folder, ranFile)),
+      },
       `a Command Prompt started from this tab runs the planted ${LOOKUP_PROBE_PROGRAM}.cmd by its bare name, under the lookup setting the tab received`,
     );
     requireNoSpawnError(host, ptyId);

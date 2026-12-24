@@ -1,11 +1,12 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import type { PtyOsObservation, PtyProcessLike } from '../../src/utility/pty-host.ts';
 import {
   createHarnessReadinessAfterCompletion,
   createHarnessReadinessObserver,
   createPtyHostProbe,
+  HARNESS_REPORT_RESERVE_MS,
   HARNESS_WINDOWS_LAUNCH_STALL_MS,
 } from '../support/pty-readiness.test-helper.ts';
 import { createHarnessScenarioRunner } from '../support/pty-startup-trace.test-helper.ts';
@@ -348,6 +349,70 @@ test('a sent readiness probe without a reply retains OS state before release', a
   } finally {
     vi.useRealTimers();
   }
+});
+
+const REPLY = 'readiness-answer';
+
+test.each([
+  {
+    reply: 'never comes',
+    programRan: false,
+    report: 'had not run, and the reply was still missing',
+  },
+  { reply: 'comes late', programRan: true, report: 'had run, and the reply came late, within' },
+  {
+    reply: 'comes just before the deadline',
+    programRan: true,
+    report: 'had run, and the reply was there when the wait gave up',
+  },
+])('an input whose reply $reply says so in the failure', async ({ reply, programRan, report }) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const query = answeringQuery();
+  const scenario = createScenario('input', HARNESS_WINDOWS_LAUNCH_STALL_MS, query.spawnQuery);
+  query.hooks.started = () => {
+    if (reply === 'comes late') scenario.output(REPLY);
+  };
+  const running = scenario.runner.run('input', async (deadlineAt) => {
+    scenario.output(`${PROLOGUE}${SHELL_TEXT}`);
+    if (reply === 'comes just before the deadline')
+      setTimeout(() => scenario.output(REPLY), HARNESS_WINDOWS_LAUNCH_STALL_MS - 1);
+    await createHarnessReadinessObserver(
+      scenario.host.streamOf(PTY_ID),
+      deadlineAt,
+      deadlineAt,
+    ).waitForEvaluatedInput(
+      (data) => scenario.host.send({ type: 'input', ptyId: PTY_ID, data }),
+      { input: 'readiness-probe\r', marker: REPLY, programRan: () => programRan },
+      'the reply',
+    );
+  });
+  await vi.advanceTimersByTimeAsync(HARNESS_WINDOWS_LAUNCH_STALL_MS + HARNESS_REPORT_RESERVE_MS);
+  await running;
+
+  expect(scenario.lines).toEqual([
+    expect.stringMatching(
+      new RegExp(
+        `the input was sent \\d+ms before the wait gave up, the program it starts ${report}`,
+      ),
+    ),
+  ]);
+});
+
+test('a shell with no output fails saying that the input was not sent', async () => {
+  const scenario = createScenario('silent shell');
+  await scenario.runner.run('silent shell', async (deadlineAt) => {
+    await createHarnessReadinessObserver(
+      scenario.host.streamOf(PTY_ID),
+      deadlineAt,
+      deadlineAt,
+    ).waitForEvaluatedInput(() => {}, { input: 'readiness-probe\r', marker: REPLY }, 'the reply');
+  });
+  expect(scenario.lines).toEqual([
+    expect.stringContaining('the first shell output, before the input is sent, for the reply'),
+  ]);
 });
 
 test('a hard timeout synchronously retains an in-flight collection deadline and its detection-time transport before release', async () => {

@@ -74,6 +74,7 @@ import { notePageCreateSettled } from '../lib/page-create-refusals';
 import { readNumericOverride } from '../lib/perf/env-override';
 import { mark } from '../lib/perf/mark';
 import { emitColdMountChild } from '../lib/perf/otel-spans';
+import { createUnfinishedSteps } from '../lib/unfinished-steps';
 import type { UnsavedWorkReport, UnsavedWorkSourceKind } from '../lib/unsaved-work';
 import {
   clearAccountBoundCopy,
@@ -726,6 +727,7 @@ export class ProviderPool {
   >();
   private readonly homeDepartures = new Set<AbortSignal>();
   private readonly departuresWithoutLocalSave = new WeakSet<ActivePoolEntry>();
+  readonly navigationSaveSteps = createUnfinishedSteps();
   private readonly providersReplaying = new Set<HocuspocusProvider>();
   private readonly replaysThatCanChangeDocument = new Set<HocuspocusProvider>();
   private onChange: PoolChangeCallback | null = null;
@@ -5470,14 +5472,14 @@ export class ProviderPool {
         return;
       }
       if (
-        (await localCopyLoadFailed(persistence)) &&
+        (await this.navigationSaveSteps.track('page-load', localCopyLoadFailed(persistence))) &&
         !this.hasPendingDeviceSaveEdits(entry, pageDoc)
       ) {
         leftWithoutLocalSave.add(entry);
         return;
       }
       try {
-        await persistence.flushFullState();
+        await this.navigationSaveSteps.track('page-write', persistence.flushFullState());
       } catch (error) {
         if (
           error instanceof ClientPersistenceClosedByBrowserError &&

@@ -782,7 +782,9 @@ describe('a global copy kept because its brain original could not be removed', (
   test('is recorded, so a retry is refused as that retained copy, not as a name collision', async () => {
     mkdirSync(join(home, '.claude', 'skills'), { recursive: true });
     const moveScope = storeMover(
-      removalFailingStore(servedAlpha('.claude/skills/alpha'), OLD_SKILL),
+      removalFailingStore(servedAlpha('.claude/skills/alpha'), OLD_SKILL, () =>
+        Promise.reject(Object.assign(new Error('Injected removal failure'), { code: 'EBUSY' })),
+      ),
     );
 
     const failed = await moveFailureOf(() => moveScope(request, undefined));
@@ -791,6 +793,7 @@ describe('a global copy kept because its brain original could not be removed', (
       'destination_retained',
       'intact',
     ]);
+    expect(outcomes.at(-1)?.[3]).toMatchObject({ code: 'EBUSY' });
     expect(JSON.parse(readFileSync(retentionLedgerPath(), 'utf8')).retained).toEqual({
       'global:alpha': {
         retainedAt: expect.any(String),

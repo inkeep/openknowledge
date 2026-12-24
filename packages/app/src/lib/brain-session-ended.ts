@@ -42,6 +42,7 @@ import {
   useAccountSessionEnded,
 } from './page-account';
 import { syncDotShowsAccountProblems } from './sync-dot-shown-status';
+import { createUnfinishedSteps } from './unfinished-steps';
 
 export {
   hasAccountSessionEnded,
@@ -116,6 +117,7 @@ export function hasReachedDeviceHome(departure: AbortSignal): boolean {
 interface BrainSessionRecovery {
   save: (unsent: UnsentBrainWork, homeDeparture?: AbortSignal) => Promise<void>;
   resume: () => void;
+  unfinishedSteps?: () => string[];
 }
 // precedent #project-scope-as-one-unit app-wide: set by the mounted project and cleared when it unmounts.
 let recovery: BrainSessionRecovery | null = null;
@@ -236,18 +238,34 @@ function keepUnkeptEdits(settled: AbortSignal): Promise<void> {
   return promise;
 }
 
+class BrainSaveTimedOut extends Error {
+  readonly unfinished: string;
+  constructor(unfinished: readonly string[]) {
+    super('Project recovery save timed out');
+    this.unfinished = unfinished.join(', ');
+  }
+}
+
+function saveFailureFields(error: unknown) {
+  return {
+    errorName: error instanceof Error ? error.name : typeof error,
+    ...(error instanceof BrainSaveTimedOut ? { unfinished: error.unfinished } : {}),
+  };
+}
+
 async function keepBrainWork(
   settled: AbortSignal,
   homeDeparture: AbortSignal | undefined,
   stopIfOver: () => void,
+  steps: ReturnType<typeof createUnfinishedSteps>,
 ): Promise<void> {
   stopIfOver();
   do {
-    await editsBeingKeptSettled();
+    await steps.track('edits-being-kept', editsBeingKeptSettled());
     stopIfOver();
-    await keepUnkeptEdits(settled);
+    await steps.track('unkept-edits', keepUnkeptEdits(settled));
     stopIfOver();
-    await settleBeforeDeviceHome(homeDeparture);
+    await steps.track('device-home', settleBeforeDeviceHome(homeDeparture));
     stopIfOver();
   } while (
     homeDeparture !== undefined &&
@@ -260,6 +278,7 @@ async function saveBrainWork(
   homeDeparture?: AbortSignal,
 ): Promise<void> {
   const settled = new AbortController();
+  const steps = createUnfinishedSteps();
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const editor = recovery;
@@ -273,17 +292,23 @@ async function saveBrainWork(
     };
     const save =
       homeDeparture === undefined
-        ? Promise.all([editor?.save(unsent), flushCommentDrafts()])
-        : flushCommentDrafts().then(() => {
+        ? Promise.all([
+            steps.track('editor', editor?.save(unsent)),
+            steps.track('comment-drafts', flushCommentDrafts()),
+          ])
+        : steps.track('comment-drafts', flushCommentDrafts()).then(() => {
             settled.signal.throwIfAborted();
             if (editor !== recovery) throw new Error('Page changed during navigation save');
-            return editor?.save(unsent, homeDeparture);
+            return steps.track('editor', editor?.save(unsent, homeDeparture));
           });
     await Promise.race([
-      save.then(() => keepBrainWork(settled.signal, homeDeparture, stopIfOver)),
+      save.then(() => keepBrainWork(settled.signal, homeDeparture, stopIfOver, steps)),
       new Promise<never>((_, reject) => {
         timeout = setTimeout(
-          () => reject(new Error('Project recovery save timed out')),
+          () =>
+            reject(
+              new BrainSaveTimedOut([...steps.list(), ...(editor?.unfinishedSteps?.() ?? [])]),
+            ),
           BRAIN_SAVE_TIMEOUT_MS,
         );
       }),
@@ -417,9 +442,7 @@ function reportSwitchSaveError(error: unknown, stale: boolean, retry: BrainSaveR
   if (!(error instanceof DeviceReplayPending))
     console.warn(
       '[brain-session] the open brain could not be saved on this device before a switch',
-      {
-        errorName: error instanceof Error ? error.name : typeof error,
-      },
+      saveFailureFields(error),
     );
   if (!stale) reportBrainSaveFailed(retry, error);
 }
@@ -433,9 +456,10 @@ async function saveBrainWorkAgain(leaving: LeavingAction | undefined): Promise<v
     await saveBrainWork();
   } catch (error) {
     if (!(error instanceof DeviceReplayPending))
-      console.warn('[brain-session] the open brain could not be saved on this device again', {
-        errorName: error instanceof Error ? error.name : typeof error,
-      });
+      console.warn(
+        '[brain-session] the open brain could not be saved on this device again',
+        saveFailureFields(error),
+      );
     if (!whileShown.aborted)
       reportBrainSaveFailed({ kind: 'save-only', leaving, requested: true }, error);
     return;
@@ -474,7 +498,7 @@ export async function navigateAfterBrainSave(
   } catch (error) {
     if (!(error instanceof DeviceReplayPending))
       console.warn('[brain-session] saving the open brain and leaving did not finish', {
-        errorName: error instanceof Error ? error.name : typeof error,
+        ...saveFailureFields(error),
         failedStep: step,
       });
     if (state.loginUrl === null) reportBrainSaveFailed({ kind: 'save-only', leaving }, error);

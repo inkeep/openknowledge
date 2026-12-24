@@ -669,6 +669,7 @@ interface MachineSkillRemoval {
   readonly ifMissing?: () => Error;
   readonly keepLeftOut?: boolean;
   readonly signal?: AbortSignal;
+  readonly onStage?: (stage: string) => void;
 }
 
 export interface MachineSkillOperations {
@@ -1071,7 +1072,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
   const deleteSkill = async (
     name: string,
     host?: string,
-    { expectedContentHash, ifMissing, keepLeftOut, signal }: MachineSkillRemoval = {},
+    { expectedContentHash, ifMissing, keepLeftOut, signal, onStage }: MachineSkillRemoval = {},
   ): Promise<MachineSkillDelete> => {
     if (!wellFormedSkillName(name) || isProtectedSkillName(name))
       return invalid('Invalid skill name.');
@@ -1086,6 +1087,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
     const modesUnrestored: string[] = [];
     const requested = expectedContentHash === undefined ? find(name, host) : undefined;
     const removal = shared.removing(async () => {
+      onStage?.('check');
       signal?.throwIfAborted();
       const scope = removalScope(name, host);
       const { rows, selected, otherSkills, candidateDirs } = scope;
@@ -1123,6 +1125,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
       let markerBefore = readInstalledSkills(home).skills[name];
       const forgets = candidateDirs.map((dir) => synced.forgetting(resolve(home, dir)));
       try {
+        onStage?.('set-aside');
         for (const dir of candidateDirs) {
           const path = resolve(home, dir);
           if (!present.has(dir) || !existsPathEntry(path)) continue;
@@ -1138,6 +1141,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
           }
         }
         if (keepLeftOut) {
+          onStage?.('left-out-check');
           leftOut = [
             ...new Set(moved.flatMap(({ path, backup }) => leftOutShownAt(backup, path))),
           ].sort();
@@ -1145,6 +1149,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
         }
         if (ifMissing && !moved.some(({ backup }) => existsSync(join(backup, 'SKILL.md'))))
           throw ifMissing();
+        onStage?.('install-record');
         const remaining =
           selected === null && otherSkills.size === 0 ? [] : scan().filter((s) => s.name === name);
         if (remaining.length === 0) {
@@ -1153,6 +1158,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
             markerBefore = removed;
             markerChanged = true;
           }
+          onStage?.('placement-record');
           await clearSkillPlacements(home, name);
         } else {
           if (markerBefore !== undefined) {
@@ -1162,6 +1168,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
             });
             markerChanged = true;
           }
+          onStage?.('placement-record');
           for (const dir of selected === null ? candidateDirs : [selected])
             await removeSkillPlacement(home, name, dir);
         }
