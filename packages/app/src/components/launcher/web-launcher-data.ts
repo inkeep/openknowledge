@@ -1,4 +1,7 @@
-import { ACCOUNT_BASES_REMOVED_AT_SIGN_OUT } from '@inkeep/openknowledge-core/cloud-constants';
+import {
+  ACCOUNT_BASES_REMOVED_AT_SIGN_OUT,
+  newBrainPollMs,
+} from '@inkeep/openknowledge-core/cloud-constants';
 import type {
   BrainAudience,
   PublicApiClient,
@@ -25,7 +28,7 @@ import { accountStorageScope } from '@/lib/storage-scope';
 import { clearBrowserAppearance } from './clear-browser-appearance';
 import { noteCreation } from './creation-watch';
 
-const CREATE_POLL_MS = 1000;
+const RETRIED_READ_WAIT_MS = 1000;
 const RETRIED_READ_WAIT_CAP_MS = 30_000;
 const UNANSWERED_PAST_BOUND_MS = 2 * 60_000;
 
@@ -341,10 +344,11 @@ async function waitForCreation(
   },
 ): Promise<CreateBrainResult> {
   const { brainId } = creation;
+  const startedAt = Date.now();
   let retriedReads = 0;
   let busySince: number | null = null;
   for (;;) {
-    let wait = CREATE_POLL_MS;
+    let wait = newBrainPollMs(Date.now() - startedAt);
     try {
       const status = await readCreation(api, brainId, options.signal);
       retriedReads = 0;
@@ -373,7 +377,7 @@ async function waitForCreation(
       }
       retriedReads += 1;
       options.onReach?.(reach);
-      wait = Math.min(CREATE_POLL_MS * 2 ** retriedReads, RETRIED_READ_WAIT_CAP_MS);
+      wait = Math.min(RETRIED_READ_WAIT_MS * 2 ** retriedReads, RETRIED_READ_WAIT_CAP_MS);
     }
     await options.sleep(wait, options.signal);
     options.signal.throwIfAborted();
@@ -445,7 +449,7 @@ async function creationOutcome(
     const issuedAt = Date.now();
     const elapsedMs = issuedAt - acceptedAt;
     const pastBound = elapsedMs > CLOUD_CREATION_SETTLES_WITHIN_MS;
-    let wait = CREATE_POLL_MS;
+    let wait = newBrainPollMs(elapsedMs);
     try {
       const status = await readCreation(api, brainId, signal);
       retriedReads = 0;
@@ -478,7 +482,7 @@ async function creationOutcome(
         }
       }
       retriedReads += 1;
-      wait = Math.min(CREATE_POLL_MS * 2 ** retriedReads, RETRIED_READ_WAIT_CAP_MS);
+      wait = Math.min(RETRIED_READ_WAIT_MS * 2 ** retriedReads, RETRIED_READ_WAIT_CAP_MS);
     }
     await creation.sleep(wait, signal);
     signal.throwIfAborted();

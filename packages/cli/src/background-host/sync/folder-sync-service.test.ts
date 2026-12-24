@@ -110,17 +110,19 @@ interface Rig {
   workspaces: CloudWorkspace[];
   workspaceAnswers: (CloudCall<readonly CloudWorkspace[]> | null)[];
   createAnswers: Awaited<ReturnType<FolderSyncCloud['createBrain']>>[];
-  creationAnswers: CloudCall<{ readonly status: 'pending' | 'succeeded' | 'failed' }>[];
+  creationAnswers: CloudCall<Pick<CloudBrain, 'status'>>[];
   brainAnswers: CloudCall<CloudBrain>[];
   brain: CloudBrain;
   duringBrainRead: (() => Promise<void>) | null;
   duringWorkspaceRead: (() => Promise<void>) | null;
   duringCreate: (() => void) | null;
   createGate: Promise<void> | null;
+  readonly previewed: string[];
   duringPreview: (() => void) | null;
   previewGate: Promise<void> | null;
   previewAnswers: CloudCall<string>[];
   duringBind?: () => void;
+  readonly credentialReads: (string | undefined)[];
   duringCredential: (() => void) | null;
   credentialGate: Promise<void> | null;
 }
@@ -134,12 +136,13 @@ const BRAIN: CloudBrain = {
   audience: 'team',
   url: `${ORIGIN}/acme/notes/`,
   projectUrl: BRAIN_URL,
-  creationFailed: false,
+  status: 'ready',
 };
 
-function rig(now = Date.now) {
+function rig(now = Date.now, pollMs: (waitedMs: number) => number = () => 1) {
   const listeners = new Set<(event: CloudFolderStateEvent) => void>();
   let current: CloudFolderState | null = null;
+  let creating = false;
   const r: Rig = {
     created: [],
     binds: [],
@@ -166,9 +169,11 @@ function rig(now = Date.now) {
     duringWorkspaceRead: null,
     duringCreate: null,
     createGate: null,
+    previewed: [],
     duringPreview: null,
     previewGate: null,
     previewAnswers: [],
+    credentialReads: [],
     duringCredential: null,
     credentialGate: null,
   };
@@ -229,7 +234,8 @@ function rig(now = Date.now) {
       await r.duringWorkspaceRead?.();
       return r.workspaceAnswers.shift() ?? answered(r.workspaces);
     },
-    previewAlias: async () => {
+    previewAlias: async (workspaceId) => {
+      r.previewed.push(workspaceId);
       r.duringPreview?.();
       if (r.previewGate !== null) await r.previewGate;
       return r.previewAnswers.shift() ?? answered('notes');
@@ -244,14 +250,17 @@ function rig(now = Date.now) {
       r.brain = { ...r.brain, workspaceId: input.workspaceId };
       r.duringCreate?.();
       if (r.createGate !== null) await r.createGate;
+      creating = true;
       return r.createAnswers.shift() ?? answered({ brainId: BRAIN_ID });
-    },
-    creation: async () => {
-      r.creationReads += 1;
-      return r.creationAnswers.shift() ?? answered({ status: 'succeeded' });
     },
     brain: async () => {
       await r.duringBrainRead?.();
+      if (creating) {
+        r.creationReads += 1;
+        const creation = r.creationAnswers.shift();
+        if (creation?.kind === 'refused') return creation;
+        if (creation !== undefined) return answered({ ...r.brain, ...creation.value });
+      }
       return r.brainAnswers.shift() ?? answered(r.brain);
     },
   };
@@ -267,18 +276,20 @@ function rig(now = Date.now) {
       bindings: () => r.bindings,
       syncing: (work) => work(),
       currentPrincipal: () => r.credentialAccount,
-      ensureCredential: async () => {
+      ensureCredential: async (_brainUrl, readAs) => {
+        r.credentialReads.push(readAs);
         r.duringCredential?.();
         if (r.credentialGate !== null) await r.credentialGate;
       },
       cloud: async () => {
         r.cloudReads += 1;
+        creating = false;
         return r.accountRefusal ?? cloud;
       },
       pending: () => store,
       lockHolder: async () => ({ pid: 4242, lockPath: '/state/locks/notes.lock' }),
       now,
-      pollMs: 1,
+      pollMs,
       quietMs: 0,
     });
   const service = start();
@@ -297,7 +308,7 @@ function refusedCall(
   code: Extract<CloudCall<never>, { kind: 'refused' }>['code'],
   retryable: boolean,
   sent: 'not-applied' | 'unknown' = 'not-applied',
-): CloudCall<never> {
+): Extract<CloudCall<never>, { kind: 'refused' }> {
   return { kind: 'refused', code, message: `refused ${code}`, sent, retryable };
 }
 
@@ -1473,6 +1484,80 @@ test('a sign-in that ends while the brain is being made is reported as itself, a
   ];
   expect(reportOf(await service(create(true), signal))).toMatchObject({ result: 'synced' });
   expect(r.creationReads).toBe(4);
+});
+
+test('a new brain is linked from the one read that finds it ready, by the account that made that read', async () => {
+  const { r, service } = rig();
+  r.creationAnswers = [answered({ status: 'pending' })];
+  expect(reportOf(await service(create(true), signal))).toMatchObject({ result: 'synced' });
+  expect(r.creationReads).toBe(2);
+  expect(r.credentialReads).toEqual(['alice']);
+});
+
+test('the time between checks of a new brain depends on how long the call has waited for it', async () => {
+  let time = 5_000;
+  const waited: number[] = [];
+  const { r, service } = rig(
+    () => time,
+    (waitedMs) => {
+      waited.push(waitedMs);
+      return 1;
+    },
+  );
+  r.creationAnswers = [answered({ status: 'pending' }), answered({ status: 'pending' })];
+  r.duringBrainRead = async () => {
+    time += 300;
+  };
+  expect(reportOf(await service(create(true), signal))).toMatchObject({ result: 'synced' });
+  expect(waited).toEqual([300, 600]);
+});
+
+test('a wait Cloud asks for is not cut short, and one longer than the call hands the brain back', async () => {
+  const { r, service } = rig();
+  const limited = refusedCall('cloud-unavailable', true);
+  r.creationAnswers = [{ ...limited, retryAfterMs: 30_000 }];
+  expect(reportOf(await service(create(true), signal))).toMatchObject({
+    result: 'created-not-synced',
+    failure: { code: 'cloud-unavailable' },
+  });
+  expect(r.creationReads).toBe(1);
+});
+
+test('a brain Cloud holds suspended is read again before the folder uses it', async () => {
+  const { r, service } = rig();
+  r.brain = { ...BRAIN, status: 'suspended' };
+  await service(create(true), signal);
+  expect(r.credentialReads).toEqual([undefined]);
+});
+
+test('the workspace named by its ID is checked while its free address is looked up', async () => {
+  const { r, service } = rig();
+  const previewed = Promise.withResolvers<void>();
+  r.duringPreview = previewed.resolve;
+  r.duringWorkspaceRead = () => previewed.promise;
+  expect(reportOf(await service({ ...create(true), workspaceId: 'ws1' }, signal))).toMatchObject({
+    result: 'synced',
+  });
+  expect(r.previewed).toEqual(['ws1']);
+});
+
+test('a workspace named by its alias has its free address looked up by its ID', async () => {
+  const { r, service } = rig();
+  r.previewAnswers = [refusedCall('invalid-arguments', false), answered('notes-2')];
+  await service({ ...create(true), workspaceId: 'acme' }, signal);
+  expect(r.previewed).toEqual(['acme', 'ws1']);
+  expect(r.created).toMatchObject([{ workspaceId: 'ws1', alias: 'notes-2' }]);
+});
+
+test('a workspace this account cannot use is refused as that, whatever its address lookup answers', async () => {
+  const { r, service } = rig();
+  r.previewAnswers = [refusedCall('cloud-unavailable', true)];
+  expect(await service({ ...create(true), workspaceId: 'ws-other' }, signal)).toMatchObject({
+    kind: 'refused',
+    code: 'workspace-required',
+    workspaces: [{ id: 'ws1', name: 'Acme' }],
+  });
+  expect(r.created).toEqual([]);
 });
 
 let gitFixture: GitFixture | undefined;

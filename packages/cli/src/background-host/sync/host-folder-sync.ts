@@ -105,7 +105,7 @@ export function hostFolderSync(options: HostFolderSyncOptions): FolderSyncServic
     manager: sync.manager,
     bindings: () => sync.bindings(),
     syncing: (work) => sync.syncing(work),
-    ensureCredential: (brainUrl) => options.credentials.ensure(brainUrl, 'manual'),
+    ensureCredential: (brainUrl, readAs) => options.credentials.ensure(brainUrl, 'manual', readAs),
     currentPrincipal: (brainUrl) => options.credentials.currentPrincipal(brainUrl),
     cloud,
     pending: sync.pending,

@@ -2,7 +2,7 @@ import type { ShellBrain } from './shell-lists';
 
 export type WorkspaceBrainsWait = 'membership' | 'restoring' | null;
 
-export const SETTING_UP_POLL_MS = 2000;
+export const SETTING_UP_POLL_MS = 1000;
 export const SETTING_UP_POLL_AFTER_FAILURE_MS = 30_000;
 
 export type WorkspaceHomeView =

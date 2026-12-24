@@ -1,4 +1,5 @@
 import { parseCloudBrainUrl } from '@inkeep/openknowledge-core';
+import { newBrainPollMs } from '@inkeep/openknowledge-core/cloud-constants';
 import type {
   CloudConvertAliasPreviewInput,
   CloudConvertAliasPreviewResult,
@@ -388,7 +389,8 @@ export async function createImportBrain(
     );
   input.onAccepted(projectId);
   const { now } = input;
-  const deadline = now() + CREATE_BRAIN_TIMEOUT_MS;
+  const acceptedAt = now();
+  const deadline = acceptedAt + CREATE_BRAIN_TIMEOUT_MS;
   let pollDelayMs = 0;
   let rateLimit: ConvertAccountRequestError | undefined;
   for (;;) {
@@ -406,7 +408,7 @@ export async function createImportBrain(
     const remainingMs = deadline - now();
     if (remainingMs <= 0) break;
     const timeout = AbortSignal.timeout(remainingMs);
-    pollDelayMs = 1_000;
+    pollDelayMs = newBrainPollMs(now() - acceptedAt);
     rateLimit = undefined;
     rateLimitResponse = undefined;
     try {

@@ -252,10 +252,14 @@ describe('createCloudBrain', () => {
     expect(await creating(client, 'Answered Wiki')).toEqual(result);
   });
 
-  it('keeps waiting through hours of a pending creation and returns the answer the server gives', async () => {
-    const threeHoursOfReads = 3 * 60 * 60;
-    let reads = 0;
-    let waited = 0;
+  it('keeps waiting through hours of a pending creation, checking quickly for ten seconds and then every second, and returns the answer the server gives', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const start = Date.now();
+    const threeHours = 3 * 60 * 60 * 1000;
+    const waits: number[] = [];
     const result = await creating(
       api({
         workspaces: {
@@ -270,21 +274,23 @@ describe('createCloudBrain', () => {
           },
         },
         brains: {
-          get: async () => {
-            reads += 1;
-            return { kind: 'cloud', status: reads > threeHoursOfReads ? 'failed' : 'pending' };
-          },
+          get: async () => ({
+            kind: 'cloud',
+            status: Date.now() - start < threeHours ? 'pending' : 'failed',
+          }),
         },
       }),
       'Long Setup',
       {
         sleep: async (ms) => {
-          waited += ms;
+          waits.push(ms);
+          vi.setSystemTime(Date.now() + ms);
         },
       },
     );
     expect(result).toEqual({ ok: false, reason: 'failed' });
-    expect(waited).toBeGreaterThanOrEqual(threeHoursOfReads * 1000);
+    expect(waits.slice(0, 40)).toEqual(Array(40).fill(250));
+    expect(new Set(waits.slice(40))).toEqual(new Set([1000]));
   });
 
   it('waits out status reads that cannot reach the server, longer each time, then returns the answer', async () => {
@@ -305,7 +311,7 @@ describe('createCloudBrain', () => {
       onReach: (next) => reach.push(next),
     });
     expect(result).toEqual({ ok: true, alias: 'offline-wiki' });
-    expect(waits).toEqual([2000, 4000, 1000]);
+    expect(waits).toEqual([2000, 4000, 250]);
     expect(reach).toEqual(['unreachable', 'unreachable', 'reachable', 'reachable']);
   });
 
@@ -337,7 +343,7 @@ describe('createCloudBrain', () => {
       });
       expect(result).toEqual({ ok: true, alias: `busy-wiki-${status}` });
       expect(statusReads).toHaveLength(5);
-      expect(waits).toEqual([1000, 2000, 4000, 1000]);
+      expect(waits).toEqual([250, 2000, 4000, 250]);
       expect(reach).toEqual(['reachable', 'reachable', 'reachable', 'reachable', 'reachable']);
     },
   );

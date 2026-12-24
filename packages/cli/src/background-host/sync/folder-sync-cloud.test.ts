@@ -79,6 +79,21 @@ test('a create Cloud rate-limits applied nothing and can be retried', async () =
   });
 });
 
+test('a rate-limited read says how long Cloud asked to wait', async () => {
+  const { status, headers, body } = publicApiErrorEnvelope('TOO_MANY_REQUESTS', 'Slow down.');
+  const cloud = folderSyncCloud({
+    origin: 'https://cloud.example',
+    token: 'synthetic-token',
+    signInCode: 'cloud-cli-sign-in-required',
+    fetch: async () => new Response(body, { status, headers: { ...headers, 'retry-after': '7' } }),
+  });
+  expect(await cloud.brain('brn_notes')).toMatchObject({
+    kind: 'refused',
+    retryable: true,
+    retryAfterMs: 7_000,
+  });
+});
+
 test('a create Cloud refuses outright is a failed creation, and a refused read is not', async () => {
   const cloud = answering('BAD_REQUEST');
   expect(await cloud.createBrain(CREATE)).toMatchObject({
@@ -86,7 +101,7 @@ test('a create Cloud refuses outright is a failed creation, and a refused read i
     code: 'brain-create-failed',
     retryable: false,
   });
-  expect(await cloud.creation('brn_notes')).toMatchObject({
+  expect(await cloud.brain('brn_notes')).toMatchObject({
     kind: 'refused',
     code: 'cloud-unavailable',
     retryable: false,
@@ -111,7 +126,7 @@ test('a workspace that no longer lists you asks for a workspace, and a missing b
     kind: 'refused',
     code: 'workspace-required',
   });
-  expect(await notFound({ resource: 'brain' }).creation('op1')).toMatchObject({
+  expect(await notFound({ resource: 'brain' }).brain('op1')).toMatchObject({
     kind: 'refused',
     code: 'cloud-brain-required',
   });
@@ -252,11 +267,13 @@ function brainRead(status: string) {
 }
 
 test.each([
-  ['pending', { status: 'pending' }],
-  ['ready', { status: 'succeeded' }],
-  ['provisioning', { status: 'pending' }],
-  ['failed', { status: 'failed' }],
-] as const)('a new brain read as %s reports its creation as %o', async (status, creation) => {
+  ['pending', 'pending'],
+  ['ready', 'ready'],
+  ['suspended', 'suspended'],
+  ['reopening', 'pending'],
+  ['provisioning', 'pending'],
+  ['failed', 'failed'],
+] as const)('one read of a new brain Cloud answers as %s finds it %s', async (answered, status) => {
   const reads: string[] = [];
   const cloud = folderSyncCloud({
     origin: 'https://cloud.example',
@@ -264,15 +281,14 @@ test.each([
     signInCode: 'cloud-cli-sign-in-required',
     fetch: async (request) => {
       reads.push(new URL(request instanceof Request ? request.url : String(request)).pathname);
-      return Response.json(brainRead(status));
+      return Response.json(brainRead(answered));
     },
   });
-  expect(await cloud.creation('brn_notes')).toEqual({ kind: 'answered', value: creation });
-  expect(reads).toEqual(['/v1/brains/brn_notes']);
   expect(await cloud.brain('brn_notes')).toMatchObject({
     kind: 'answered',
-    value: { id: 'brn_notes', creationFailed: status === 'failed' },
+    value: { id: 'brn_notes', status },
   });
+  expect(reads).toEqual(['/v1/brains/brn_notes']);
 });
 
 test.for([

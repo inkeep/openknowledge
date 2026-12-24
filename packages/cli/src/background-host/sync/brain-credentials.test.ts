@@ -87,6 +87,52 @@ test('a brain token and its subject become the folder credential once the brain 
   expect(states.at(-1)).toMatchObject({ projectUrl: BRAIN, phase: 'authenticated' });
 });
 
+test.for([
+  { readAs: 'principal-a', reads: 0 },
+  { readAs: 'principal-b', reads: 1 },
+  { readAs: undefined, reads: 1 },
+])(
+  'a brain just read by $readAs is read $reads more times before principal-a uses it',
+  async ({ readAs, reads }) => {
+    const requested: string[] = [];
+    const token = tokenUntil(NOW + 3_600_000);
+    credentials = createHostBrainCredentials({
+      frontDoor: { apiToken: async () => token },
+      fetch: brainReadFetch(requested),
+      now: () => NOW,
+    });
+    await credentials.ensure(BRAIN, 'manual', readAs);
+    expect(requested).toHaveLength(reads);
+    expect(credentials.currentPrincipal(BRAIN)).toBe('principal-a');
+    expect(credentials.currentCredential(BRAIN)).toMatchObject({ mode: 'bearer' });
+  },
+);
+
+test('a sign-in while the token of a brain just read is fetched has the brain read as the new account', async () => {
+  const events = accountEvents();
+  const requested: string[] = [];
+  const first = Promise.withResolvers<void>();
+  let asked = 0;
+  credentials = createHostBrainCredentials({
+    frontDoor: {
+      apiToken: async () => {
+        asked += 1;
+        if (asked === 1) await first.promise;
+        return tokenUntil(NOW + 3_600_000);
+      },
+      onAccountChange: events.onAccountChange,
+    },
+    fetch: brainReadFetch(requested),
+    now: () => NOW,
+  });
+  const action = credentials.ensure(BRAIN, 'manual', 'principal-a');
+  await vi.waitFor(() => expect(asked).toBe(1));
+  events.signIn();
+  first.resolve();
+  await action;
+  expect(requested).toHaveLength(1);
+});
+
 test('a signed-out account leaves no credential and announces idle', async () => {
   const states: CloudAuthState[] = [];
   credentials = createHostBrainCredentials({

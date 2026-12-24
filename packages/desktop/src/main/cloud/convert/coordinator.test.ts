@@ -2360,6 +2360,21 @@ describe('cloud convert coordinator', () => {
     expect(reads).toEqual([started, started + 60_000, started + 120_000]);
   });
 
+  test('a new brain that becomes ready is used within a quarter of a second', async () => {
+    const reads: number[] = [];
+    const rig = createRig({
+      brainReadDelay: async () => {
+        reads.push(rig.deps.now());
+      },
+      creationPendingWhile: () => rig.deps.now() < started + 3_100,
+    });
+    const started = rig.deps.now();
+    await rig.coordinator.start(rig.event, INPUT);
+    expect(await rig.settle()).toMatchObject({ stage: 'ready', projectUrl: BRAIN_URL });
+    expect(reads.at(-2)).toBeLessThan(started + 3_100);
+    expect(reads.at(-1)).toBe(started + 3_250);
+  });
+
   test('a limited provisioning read waits for Retry-After and finishes the accepted creation', async () => {
     const polls: number[] = [];
     const rig = createRig({

@@ -12,6 +12,7 @@ import {
   paginate,
   publicApiCallMayHaveApplied,
   publicApiChangeMayHaveApplied,
+  publicApiRefusalRetryAfterMs,
   readWorkspaceCapabilities,
   scopeNotFoundResource,
   whyNot,
@@ -44,7 +45,7 @@ export interface CloudBrain {
   readonly audience: BrainAudience | null;
   readonly url: string | null;
   readonly projectUrl: string | null;
-  readonly creationFailed: boolean;
+  readonly status: 'pending' | 'ready' | 'suspended' | 'failed';
 }
 
 export type CloudCall<T> =
@@ -55,11 +56,8 @@ export type CloudCall<T> =
       readonly message: string;
       readonly sent: 'not-applied' | 'unknown';
       readonly retryable: boolean;
+      readonly retryAfterMs?: number;
     };
-
-export type BrainCreation = {
-  readonly status: 'pending' | 'succeeded' | 'failed';
-};
 
 export interface FolderSyncCloud {
   readonly origin: string;
@@ -72,7 +70,6 @@ export interface FolderSyncCloud {
     readonly alias: string;
     readonly idempotencyKey: string;
   }): Promise<CloudCall<{ readonly brainId: string; readonly failed?: true }>>;
-  creation(brainId: string): Promise<CloudCall<BrainCreation>>;
   brain(brainId: string): Promise<CloudCall<CloudBrain>>;
 }
 
@@ -97,12 +94,14 @@ function refusalOf(
     ? publicApiChangeMayHaveApplied(failure)
     : publicApiCallMayHaveApplied(failure);
   const sent = mayHaveApplied ? 'unknown' : 'not-applied';
+  const retryAfterMs = publicApiRefusalRetryAfterMs(error, Date.now());
   const refused = (code: FolderSyncRefusalCode, retryable: boolean): CloudCall<never> => ({
     kind: 'refused',
     code,
     message,
     sent,
     retryable,
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
   });
   if (failure.source === 'response') return refused('cloud-unavailable', false);
   if (failure.source === 'transport' || failure.source === 'gateway')
@@ -142,6 +141,10 @@ function refusalOf(
   )
     return refused('alias-taken', false);
   return refused(otherCode, false);
+}
+
+function brainStatus(status: string): CloudBrain['status'] {
+  return status === 'ready' || status === 'suspended' || status === 'failed' ? status : 'pending';
 }
 
 export function folderSyncCloud(options: {
@@ -210,15 +213,6 @@ export function folderSyncCloud(options: {
         'brain-create-failed',
         true,
       ),
-    creation: (brainId) =>
-      call(async () => {
-        const brain = onlyCloudBrain(await api.brains.get({ brainId }));
-        if (brain.status === 'failed') return { status: 'failed' };
-        return {
-          status:
-            brain.status === 'ready' || brain.status === 'suspended' ? 'succeeded' : 'pending',
-        };
-      }),
     brain: (brainId) =>
       call(async () => {
         const brain = onlyCloudBrain(await api.brains.get({ brainId }));
@@ -233,7 +227,7 @@ export function folderSyncCloud(options: {
           url: brain.url ?? null,
           projectUrl:
             brain.origin === null ? null : (parseCloudBrainUrl(brain.origin)?.projectUrl ?? null),
-          creationFailed: brain.status === 'failed',
+          status: brainStatus(brain.status),
         };
       }),
   };

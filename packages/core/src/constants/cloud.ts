@@ -625,3 +625,9 @@ export function parseCloudContentOrigin(
     return null;
   return { origin: url.origin };
 }
+
+const NEW_BRAIN_QUICK_CHECKS_MS = 10_000;
+
+export function newBrainPollMs(waitedMs: number): number {
+  return waitedMs < NEW_BRAIN_QUICK_CHECKS_MS ? 250 : 1_000;
+}

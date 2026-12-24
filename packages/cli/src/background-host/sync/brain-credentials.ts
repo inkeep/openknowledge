@@ -30,7 +30,7 @@ export interface HostBrainCredentials {
   apiOrigin(brainUrl: string): string | null;
   currentPrincipal(brainUrl: string): string | null;
   onAuthState(listener: (state: CloudAuthState) => void): () => void;
-  ensure(brainUrl: string, trigger?: BrainReadTrigger): Promise<void>;
+  ensure(brainUrl: string, trigger?: BrainReadTrigger, readAs?: string): Promise<void>;
   refreshFailed(brainUrl: string): boolean;
   rejected(brainUrl: string): void;
   brainDeleted(brainUrl: string): void;
@@ -169,7 +169,7 @@ export function createHostBrainCredentials(
   const stillCurrent = (brainUrl: string, entry: Entry, signIns: number) =>
     !closed && !deleted(entry) && entries.get(brainUrl) === entry && entry.signIns === signIns;
 
-  const refresh = async (brainUrl: string, entry: Entry) => {
+  const refresh = async (brainUrl: string, entry: Entry, readAs?: string) => {
     const parts = parseCloudBrainUrl(brainUrl);
     if (!parts) return;
     const signIns = entry.signIns;
@@ -191,7 +191,7 @@ export function createHostBrainCredentials(
       const principal = tokenSubject(token.accessToken) ?? null;
       if (entry.state.held.kind === 'held' && entry.state.held.principal !== principal)
         apply(brainUrl, entry, { kind: 'reset' });
-      await readBrain(brainUrl, token.accessToken);
+      if (principal === null || principal !== readAs) await readBrain(brainUrl, token.accessToken);
       if (superseded()) return;
       apply(brainUrl, entry, {
         kind: 'authorized',
@@ -225,13 +225,14 @@ export function createHostBrainCredentials(
   const ensure = (
     brainUrl: string,
     trigger: BrainReadTrigger | 'timer' = 'automatic',
+    readAs?: string,
   ): Promise<void> => {
     if (closed) return Promise.resolve();
     const entry = entryFor(brainUrl);
     if (!entry.pending) {
       if (trigger === 'automatic' && entry.state.refresh.kind === 'backoff')
         return Promise.resolve();
-      track(brainUrl, entry, () => refresh(brainUrl, entry));
+      track(brainUrl, entry, () => refresh(brainUrl, entry, readAs));
     } else if (trigger === 'network-up') {
       entry.networkRecoveredDuringRead = true;
     }

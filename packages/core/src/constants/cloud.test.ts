@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { documentSourceBytes, parseCloudContentOrigin } from './cloud.ts';
+import { documentSourceBytes, newBrainPollMs, parseCloudContentOrigin } from './cloud.ts';
 
 test.each([
   ['empty', ''],
@@ -81,4 +81,8 @@ test.each([
   ],
 ])('content origin declaration from %s is refused', (_, deployment, origin) => {
   expect(parseCloudContentOrigin({ origin }, deployment)).toBeNull();
+});
+
+test('checks a new brain several times a second at first, then once a second', () => {
+  expect([0, 9_999, 10_000, 60_000].map(newBrainPollMs)).toEqual([250, 250, 1_000, 1_000]);
 });
