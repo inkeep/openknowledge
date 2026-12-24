@@ -6,6 +6,7 @@ import {
 } from '@handlewithcare/remark-prosemirror';
 import type { Node as PmNode, Schema } from '@tiptap/pm/model';
 import type { Root as MdastRoot, RootContent } from 'mdast';
+import type { Unsafe } from 'mdast-util-to-markdown';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkGfm from 'remark-gfm';
 import remarkGithubAlerts from 'remark-github-alerts';
@@ -135,6 +136,20 @@ export function createParseProcessor(opts: PipelineOptions): Processor {
   return processor.freeze();
 }
 
+const HEADING_ALT_UNSAFE: Unsafe[] = [
+  {
+    character: '`',
+    inConstruct: ['okAtxHeading', 'okSetextHeading'],
+    notInConstruct: ['reference', 'titleQuote'],
+  },
+  {
+    character: '<',
+    inConstruct: 'image',
+    notInConstruct: ['reference', 'titleQuote', 'destinationLiteral', 'destinationRaw'],
+    after: '[a-zA-Z/?!]',
+  },
+];
+
 export function createSerializeProcessor(
   opts: Pick<PipelineOptions, 'toMarkdownHandlers'>,
 ): Processor {
@@ -151,6 +166,7 @@ export function createSerializeProcessor(
       fences: true,
       rule: '-',
       join: [positionAwareBlankLineJoin],
+      unsafe: HEADING_ALT_UNSAFE,
       ...(opts.toMarkdownHandlers ? { handlers: opts.toMarkdownHandlers } : {}),
     });
   processor.freeze();

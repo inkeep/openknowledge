@@ -18,7 +18,7 @@ import { TO_MARKDOWN_EXT } from './remark-mdx-agnostic.ts';
 import { memoizedRootHandler } from './serialize-block-memo.ts';
 import { isValidSourceLiteralRaw } from './source-literal.ts';
 import { isInlineWhitespaceNumericCharRef } from './whitespace-char-ref.ts';
-import { escapeDecodedTableCellPipes } from './wiki-escape.ts';
+import { escapeDecodedTableCellPipes, escapeTableCellPipes } from './wiki-escape.ts';
 
 declare module 'mdast-util-to-markdown' {
   interface ConstructNameMap {
@@ -28,6 +28,7 @@ declare module 'mdast-util-to-markdown' {
     commentBlock: 'commentBlock';
     strikethrough: 'strikethrough';
     okAtxHeading: 'okAtxHeading';
+    okSetextHeading: 'okSetextHeading';
   }
 }
 
@@ -231,7 +232,7 @@ export const toMarkdownHandlers = {
 
     if (node.title) {
       const marker = node.data?.sourceTitleMarker ?? 'double';
-      value += tracker.move(emitLinkTitle(node.title, marker));
+      value += tracker.move(emitLinkTitle(state, node.title, marker));
     }
     value += tracker.move(')');
     exit();
@@ -296,7 +297,7 @@ export const toMarkdownHandlers = {
 
     if (node.title) {
       const titleSep = layout === 'multiline' ? '\n  ' : ' ';
-      value += tracker.move(emitLinkTitle(node.title, marker, titleSep));
+      value += tracker.move(emitLinkTitle(state, node.title, marker, titleSep));
     }
 
     exit();
@@ -389,7 +390,7 @@ export const toMarkdownHandlers = {
     }
 
     const span = `${fence}${value}${fence}`;
-    return state.stack.includes('tableCell') ? escapeDecodedTableCellPipes(span) : span;
+    return escapeCellPipes(state, span);
   },
 
   inlineMath: inlineMathHandler,
@@ -400,7 +401,9 @@ export const toMarkdownHandlers = {
     const style = node.data?.sourceStyle ?? 'atx';
     const depth = node.depth;
     if (style === 'setext' && (depth === 1 || depth === 2)) {
+      const setextExit = state.enter('okSetextHeading');
       const content = state.containerPhrasing(node, { ...info, before: '\n', after: '\n' });
+      setextExit();
       const captured = node.data?.sourceUnderlineLength;
       const underlineLength =
         typeof captured === 'number' && captured >= 1 ? captured : Math.max(content.length, 3);
@@ -490,6 +493,7 @@ export const toMarkdownHandlers = {
           ? capturedIndent
           : contentCol;
       const pad = ' '.repeat(padWidth);
+      const indentLine = (line: string, blank: boolean) => (blank ? line : `${pad}${line}`);
       const firstGap = child.checked === null || child.checked === undefined ? markerGap : ' ';
       const itemChildren = child.children ?? [];
       const firstBlockIsList = itemChildren[0]?.type === 'list';
@@ -501,12 +505,10 @@ export const toMarkdownHandlers = {
         const trailingMd = trailing.length
           ? state.containerFlow({ ...child, children: trailing }, info)
           : '';
-        const nestedIndented = nestedMd
-          .split('\n')
-          .map((l, idx) =>
-            idx === 0 ? (isTask ? `${pad}${l}` : `${marker}${firstGap}${l}`) : l ? `${pad}${l}` : l,
-          )
-          .join('\n');
+        const lead = isTask ? pad : `${marker}${firstGap}`;
+        const nestedIndented = state.indentLines(nestedMd, (l, idx, blank) =>
+          idx === 0 ? `${lead}${l}` : indentLine(l, blank),
+        );
         const parts: string[] = [];
         if (isTask) {
           parts.push(marker, '', nestedIndented);
@@ -514,19 +516,17 @@ export const toMarkdownHandlers = {
           parts.push(nestedIndented);
         }
         if (trailingMd) {
-          const trailingIndented = trailingMd
-            .split('\n')
-            .map((l) => (l ? `${pad}${l}` : l))
-            .join('\n');
+          const trailingIndented = state.indentLines(trailingMd, (l, _idx, blank) =>
+            indentLine(l, blank),
+          );
           parts.push('', trailingIndented);
         }
         indented = parts.join('\n');
       } else {
         const itemContent = state.containerFlow(child, info);
-        indented = itemContent
-          .split('\n')
-          .map((l, idx) => (idx === 0 ? `${marker}${firstGap}${l}` : l ? `${pad}${l}` : l))
-          .join('\n');
+        indented = state.indentLines(itemContent, (l, idx, blank) =>
+          idx === 0 ? `${marker}${firstGap}${l}` : indentLine(l, blank),
+        );
       }
       out.push(indented);
     }
@@ -969,18 +969,26 @@ function readsBackAsAngleAutolink(url: string): boolean {
   return ANGLE_AUTOLINK_PLAIN_URL_RE.test(url) && !WWW_LABEL_RE.test(url);
 }
 
+const TITLE_ESCAPES = {
+  single: /\\(?=[!-/:-@[-`{-~]|$)|'/g,
+  double: /\\(?=[!-/:-@[-`{-~]|$)|"/g,
+  paren: /\\(?=[!-/:-@[-`{-~]|$)|[()]/g,
+} as const;
+
+function escapeCellPipes(state: State, value: string): string {
+  return state.stack.includes('tableCell') ? escapeDecodedTableCellPipes(value) : value;
+}
+
 function emitLinkTitle(
+  state: State,
   title: string,
-  marker: 'single' | 'double' | 'paren',
+  marker: keyof typeof TITLE_ESCAPES,
   separator: string = ' ',
 ): string {
-  if (marker === 'single') {
-    return `${separator}'${title.replace(/'/g, "\\'")}'`;
-  }
-  if (marker === 'paren') {
-    return `${separator}(${title.replace(/[()]/g, '\\$&')})`;
-  }
-  return `${separator}"${title.replace(/"/g, '\\"')}"`;
+  const escaped = escapeCellPipes(state, title.replace(TITLE_ESCAPES[marker], '\\$&'));
+  if (marker === 'single') return `${separator}'${escaped}'`;
+  if (marker === 'paren') return `${separator}(${escaped})`;
+  return `${separator}"${escaped}"`;
 }
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: CommonMark ends a raw link destination at a space or an ASCII control character.
@@ -1008,7 +1016,12 @@ function emitDestination(
     return out;
   }
   const destExit = state.enter('destinationRaw');
-  const out = tracker.move(alreadyAngled ? formatLinkUrl(urlRaw) : formatRawDestination(urlRaw));
+  const raw = alreadyAngled ? formatLinkUrl(urlRaw) : formatRawDestination(urlRaw);
+  const out = tracker.move(
+    alreadyAngled && state.stack.includes('tableCell')
+      ? escapeTableCellPipes(raw)
+      : escapeCellPipes(state, raw),
+  );
   destExit();
   return out;
 }
