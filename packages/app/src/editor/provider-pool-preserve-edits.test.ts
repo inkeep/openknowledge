@@ -5272,21 +5272,31 @@ function controlReplayClaims(documentPath: string) {
     return next.promise;
   };
   const armedTimeout = (start: () => Promise<ReplayClaimResult>) => {
-    let expire: (() => void) | undefined;
-    let delay: number | undefined;
-    const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementationOnce(((
-      callback: () => void,
-      ms?: number,
-    ) => {
-      expire = callback;
-      delay = ms;
-      return 0;
-    }) as unknown as typeof setTimeout);
-    const claim = start();
-    timers.mockRestore();
+    let due: (() => void) | undefined;
+    const holdingTimers = <T>(run: () => T): T => {
+      const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+        callback: () => void,
+      ) => {
+        due = callback;
+        return 0;
+      }) as unknown as typeof setTimeout);
+      try {
+        return run();
+      } finally {
+        timers.mockRestore();
+      }
+    };
+    const claim = holdingTimers(start);
     claim.catch(() => {});
-    if (expire === undefined || delay !== replayOutbox.REPLAY_OUTBOX_TIMEOUT_MS)
-      throw new Error('Expected the claim to arm the replay outbox timeout');
+    if (due === undefined) throw new Error('Expected the claim to arm the replay outbox timeout');
+    const expire = () =>
+      holdingTimers(() => {
+        while (due !== undefined) {
+          const next = due;
+          due = undefined;
+          next();
+        }
+      });
     return { claim, expire };
   };
   const consumes = vi

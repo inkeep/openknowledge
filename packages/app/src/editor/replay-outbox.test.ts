@@ -270,6 +270,50 @@ describe('replay-outbox', () => {
     await assertion;
   });
 
+  describe('when the page itself was blocked for longer than the limit', () => {
+    async function blockedPageHandlesItsOverdueTimerFirst() {
+      const now = performance.now.bind(performance);
+      const blockedForMs = REPLAY_OUTBOX_TIMEOUT_MS * 2;
+      vi.spyOn(performance, 'now').mockImplementation(() => now() + blockedForMs);
+      await vi.advanceTimersToNextTimerAsync();
+    }
+
+    it('a consume still takes the answer the storage gave meanwhile', async () => {
+      const key = { branch: 'main', documentPath: 'doc-blocked-page', storageScope: SCOPE };
+      await writeReplayOutboxEntry(key, { delta: bytes(1), fullState: bytes(2) });
+      const deliverAnswer = holdDatabaseDiscovery();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+      const consumed = consumeReplayOutboxEntry(key).catch((error: unknown) => error);
+
+      await blockedPageHandlesItsOverdueTimerFirst();
+      await deliverAnswer();
+
+      expect(await consumed).toBe(true);
+      expect(await readReplayOutboxEntry(key)).toBeNull();
+    });
+
+    it('a consume gives up once the storage stays silent for the whole limit afterwards', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+      vi.spyOn(indexedDB, 'databases').mockReturnValue(new Promise(() => {}));
+      const ended = vi.fn();
+      const consumed = consumeReplayOutboxEntry({
+        branch: 'main',
+        documentPath: 'doc-blocked-page-silent-storage',
+        storageScope: SCOPE,
+      }).catch((error: unknown) => {
+        ended();
+        return error;
+      });
+
+      await blockedPageHandlesItsOverdueTimerFirst();
+      await vi.advanceTimersByTimeAsync(REPLAY_OUTBOX_TIMEOUT_MS - 1);
+      expect(ended).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await consumed).toBeInstanceOf(ReplayOutboxTimeoutError);
+    });
+  });
+
   for (const late of ['takes the row', 'finds the row already taken', 'aborts'] as const) {
     it(`a consume that timed out still reports the claim's real outcome when it ${late}`, async () => {
       const key = { branch: 'main', documentPath: `doc-late-${late}`, storageScope: SCOPE };

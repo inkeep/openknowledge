@@ -12,6 +12,7 @@ import {
   storedDatabaseName,
   storedDatabasesWithBase,
 } from '@/lib/browser-storage/indexed-db';
+import { withResponsiveDeadline } from '@/lib/responsive-deadline';
 
 const REPLAY_OUTBOX_BASE = 'replay-outbox-v1';
 const ENTRY_STORE_NAME = 'entry';
@@ -46,21 +47,11 @@ function withOutboxTimeout<T>(
   work: Promise<T>,
   withdraw?: () => boolean,
 ): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new ReplayOutboxTimeoutError(operation, documentPath, work, withdraw));
-    }, REPLAY_OUTBOX_TIMEOUT_MS);
-    work.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (err: unknown) => {
-        clearTimeout(timer);
-        reject(err);
-      },
-    );
-  });
+  return withResponsiveDeadline(
+    work,
+    REPLAY_OUTBOX_TIMEOUT_MS,
+    () => new ReplayOutboxTimeoutError(operation, documentPath, work, withdraw),
+  );
 }
 
 export interface ReplayOutboxEntry {
