@@ -12,7 +12,7 @@ export const ENTITY_REF_GUARD_SUBSTITUTIONS: ReadonlyArray<{ from: string; to: s
   { from: ';', to: ENTITY_REF_PUA_CLOSE },
 ];
 
-const ENTITY_REF_RE = /&(?:[A-Za-z][A-Za-z0-9]*|#[0-9]+|#[xX][0-9A-Fa-f]+);/g;
+export const ENTITY_REF_RE = /&(?:[A-Za-z][A-Za-z0-9]*|#[0-9]+|#[xX][0-9A-Fa-f]+);/g;
 
 function countPrecedingBackslashes(source: string, before: number): number {
   let bs = 0;

@@ -14,7 +14,7 @@ diff --git a/lib/mdast-util-from-prosemirror.js b/lib/mdast-util-from-prosemirro
 index 8b1d0173e7a95e5dc57d9b85b2b0a2360190fcb3..b4b68ed8ec7d7b41e5e71560359119c00fa4a067 100644
 --- a/lib/mdast-util-from-prosemirror.js
 +++ b/lib/mdast-util-from-prosemirror.js
-@@ -32,60 +32,159 @@ function createState(nodeHandlers, markHandlers) {
+@@ -32,60 +32,154 @@ function createState(nodeHandlers, markHandlers) {
          }
          return null;
      }
@@ -121,12 +121,7 @@ index 8b1d0173e7a95e5dc57d9b85b2b0a2360190fcb3..b4b68ed8ec7d7b41e5e71560359119c0
 -                        child
 -                    ]
 +    function renderSpansWithoutMarks(spans, parent) {
-+        const result = [];
-+        for (const s of spans) {
-+            const r = state.one(s.node, parent);
-+            if (r != null) result.push(r);
-+        }
-+        return result;
++        return spans.flatMap((s)=>state.one(s.node, parent) ?? []);
 +    }
 +    function hydrateMarks(spans, parent) {
 +        if (spans.length === 0) return [];

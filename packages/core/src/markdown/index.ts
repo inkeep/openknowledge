@@ -92,7 +92,7 @@ import {
 import { authoredImageUrl, normalizeDocRelativeAssetUrl } from './resolve-image-url.ts';
 import type { SerializeBlockMemo } from './serialize-block-memo.ts';
 import { emitMdxJsxTextFromNode } from './serialize-helpers.ts';
-import { isValidSourceLiteralRaw } from './source-literal.ts';
+import { splitSourceLiteral } from './source-literal.ts';
 import { flattenCellBlocks } from './table-cell-flatten.ts';
 import { toMarkdownHandlers } from './to-markdown-handlers.ts';
 import {
@@ -1837,22 +1837,25 @@ function buildPmToMdastHandlers(
   }
 
   nodeHandlers.text = (pmNode: PmNode) => {
-    const value = pmNode.text ?? '';
-    const data: NonNullable<Text['data']> = {};
-    if (pmNode.marks.some((mark) => mark.type === m.escapeMark)) {
-      data.escapedChars = Array.from(value.matchAll(/[!-/:-@[-`{-~]/g), (match) => ({
-        offset: match.index,
-        char: match[0],
-      }));
-    }
+    const text = pmNode.text ?? '';
     const literal = pmNode.marks.find((mark) => mark.type === m.sourceLiteral);
-    if (literal) {
-      const sourceRaw = literal.attrs.sourceRaw || value;
-      if (isValidSourceLiteralRaw(sourceRaw, value)) data.sourceRaw = sourceRaw;
-    }
-    const node: Text = { type: 'text', value };
-    if (Object.keys(data).length > 0) node.data = data;
-    return node;
+    const pieces = literal
+      ? splitSourceLiteral(text, literal.attrs.sourceRaw || text)
+      : [{ value: text }];
+    const isEscaped = pmNode.marks.some((mark) => mark.type === m.escapeMark);
+    return pieces.map(({ value, sourceRaw }) => {
+      const data: NonNullable<Text['data']> = {};
+      if (isEscaped) {
+        data.escapedChars = Array.from(value.matchAll(/[!-/:-@[-`{-~]/g), (match) => ({
+          offset: match.index,
+          char: match[0],
+        }));
+      }
+      if (sourceRaw !== undefined) data.sourceRaw = sourceRaw;
+      const node: Text = { type: 'text', value };
+      if (Object.keys(data).length > 0) node.data = data;
+      return node;
+    });
   };
 
   return { nodeHandlers, markHandlers };
