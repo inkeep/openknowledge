@@ -1,4 +1,4 @@
-import { lstat, open, rename, rm } from 'node:fs/promises';
+import { open, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
 import type {
@@ -8,7 +8,7 @@ import type {
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { PUBLIC_API_CLIENT_TIMEOUT_MS } from '@inkeep/openknowledge-core/public-api/contract-client';
-import { atomicTempPath } from '@inkeep/openknowledge-core/server';
+import { atomicTempPath, newFileMode, savedFileMode } from '@inkeep/openknowledge-core/server';
 import { stripNameForDownload } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { z } from 'zod';
 import type { AppWindow, AppWindowHandle, AppWindowSender } from './app-windows/registry.ts';
@@ -16,15 +16,12 @@ import type { CloudBrainIdentity } from './cloud/local-render.ts';
 import { type ShownCloudWindows, showsUnder } from './cloud/shown-cloud-windows.ts';
 import type { DesktopLogger } from './desktop-logger.ts';
 import { accountIdFor, type SignedInAccount } from './endpoint-client/account-read.ts';
-import { errnoCode } from './errno-code.ts';
 import { boundedCauseFacts } from './ipc-log.ts';
 
 type CloudFileSource = Extract<SavedFileSource, { readonly host: 'cloud' }>;
 
 const MAX_TEMP_TARGET_NAME_BYTES = 200;
 const PERMISSION_BITS = 0o777;
-const GROUP_BITS = 0o070;
-const OTHER_BITS = 0o007;
 
 interface FileSaverDeps<W extends AppWindowHandle> {
   readonly windowOf: (event: AppWindowSender) => AppWindow<W> | undefined;
@@ -167,33 +164,6 @@ function partialPathFor(target: string): string {
   return atomicTempPath(join(dirname(target), `.ok-download.${namePrefix}`));
 }
 
-async function newFileMode(target: string): Promise<number> {
-  const probe = partialPathFor(target);
-  const file = await open(probe, 'wx');
-  try {
-    return (await file.stat()).mode & PERMISSION_BITS;
-  } finally {
-    await file.close().finally(() => rm(probe, { force: true }));
-  }
-}
-
-function withGroupAsOthers(mode: number): number {
-  return (mode & ~GROUP_BITS) | ((mode & OTHER_BITS) << 3);
-}
-
-async function savedFileMode(target: string, newMode: number, newGroup: number): Promise<number> {
-  try {
-    const replaced = await lstat(target);
-    if (replaced.isFile()) {
-      const mode = replaced.mode & PERMISSION_BITS;
-      return replaced.gid === newGroup ? mode : withGroupAsOthers(mode);
-    }
-  } catch (error) {
-    if (errnoCode(error) !== 'ENOENT') throw error;
-  }
-  return newMode;
-}
-
 async function writeAtomically(
   target: string,
   body: ReadableStream<Uint8Array>,
@@ -201,7 +171,8 @@ async function writeAtomically(
   mark: ((path: string) => Promise<void>) | undefined,
   cleanupFailed: (error: unknown) => void,
 ): Promise<void> {
-  const newMode = process.platform === 'win32' ? undefined : await newFileMode(target);
+  const newMode =
+    process.platform === 'win32' ? undefined : await newFileMode(partialPathFor(target));
   const partial = partialPathFor(target);
   const file = await open(partial, 'wx', 0o600);
   try {

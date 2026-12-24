@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, open, rename, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import {
@@ -10,7 +10,6 @@ import {
 } from '@inkeep/openknowledge-core/asset-constants';
 import type { servedDigester } from '@inkeep/openknowledge-core/server';
 import { parseUploadEtag } from '@inkeep/openknowledge-core/uploads';
-import { boundedErrnoCode } from '@inkeep/openknowledge-core/util/cause-code';
 import {
   assetHrefAt,
   assetVersionHrefAt,
@@ -113,39 +112,26 @@ type AssetDownload =
       readonly saving?: true;
     };
 
-async function newFileMode(folder: string): Promise<number> {
-  const probe = join(folder, `.${randomUUID()}.mode`);
-  const handle = await open(probe, 'wx');
-  try {
-    return (await handle.stat()).mode & 0o777;
-  } finally {
-    await handle.close().finally(() => rm(probe, { force: true }));
-  }
-}
-
-async function savedFileMode(destination: string, newMode: number): Promise<number> {
-  try {
-    const replaced = await lstat(destination);
-    if (replaced.isFile()) return replaced.mode & 0o777;
-  } catch (error) {
-    if (boundedErrnoCode(error) !== 'ENOENT') throw error;
-  }
-  return newMode;
-}
-
 async function writeStaging(
   staging: string,
   chunks: AsyncIterable<Uint8Array>,
   served: () => Promise<boolean>,
   destination: string,
 ): Promise<boolean> {
-  const newMode = await newFileMode(dirname(staging));
+  const { newFileMode, savedFileMode } = await import('@inkeep/openknowledge-core/server');
+  const newMode =
+    process.platform === 'win32'
+      ? undefined
+      : await newFileMode(join(dirname(staging), `.${randomUUID()}.mode`));
   const handle = await open(staging, 'wx', 0o600);
   try {
     await handle.writeFile(chunks);
     if (!(await served())) return false;
-    const mode = await savedFileMode(destination, newMode);
-    if (((await handle.stat()).mode & 0o777) !== mode) await handle.chmod(mode);
+    if (newMode !== undefined) {
+      const written = await handle.stat();
+      const mode = await savedFileMode(destination, newMode, written.gid);
+      if ((written.mode & 0o777) !== mode) await handle.chmod(mode);
+    }
     return true;
   } finally {
     await handle.close();

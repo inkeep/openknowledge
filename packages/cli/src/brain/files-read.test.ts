@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   chmod,
+  chown,
   lstat,
   mkdir,
   mkdtemp,
@@ -1268,6 +1269,7 @@ describe.skipIf(process.platform === 'win32')('read_asset --out access settings'
   test.for([
     { label: '0600', mode: 0o600 },
     { label: '0640', mode: 0o640 },
+    { label: '0775', mode: 0o775 },
   ])(
     'over a file with mode $label, the arriving bytes are readable only by their owner and the saved file keeps mode $label',
     async ({ mode }, { signal }) => {
@@ -1286,6 +1288,32 @@ describe.skipIf(process.platform === 'win32')('read_asset --out access settings'
       expect(await readFile(file)).toEqual(Buffer.concat([FIRST, REST]));
       expect((await stat(file)).mode & 0o777).toBe(mode);
       expect(await readdir(out.path)).toEqual(['private.txt']);
+    },
+  );
+
+  test.for([
+    { label: '0640', mode: 0o640, savedLabel: '0600', savedMode: 0o600 },
+    { label: '0664', mode: 0o664, savedLabel: '0644', savedMode: 0o644 },
+  ])(
+    'over a file with mode $label that belongs to another group, the saved file has mode $savedLabel, so its group gets only the access everyone else had',
+    async ({ mode, savedMode }, { skip }) => {
+      const out = await outFolder(0o022);
+      const file = join(out.path, 'shared.txt');
+      await writeFile(file, 'what the person had before');
+      const { uid, gid } = await stat(file);
+      const otherGroup = process.getgroups?.().find((group) => group !== gid);
+      if (otherGroup !== undefined) await chown(file, uid, otherGroup);
+      skip((await stat(file)).gid === gid, 'no file here can be given to another group');
+      await chmod(file, mode);
+
+      const { saved, release } = out.download(file);
+      release();
+      const result = await saved;
+
+      expect(result.structuredContent).toMatchObject({ localPath: file });
+      expect(await readFile(file)).toEqual(Buffer.concat([FIRST, REST]));
+      expect((await stat(file)).gid).toBe(gid);
+      expect((await stat(file)).mode & 0o777).toBe(savedMode);
     },
   );
 
