@@ -319,7 +319,7 @@ const reimportLocalDeviceSkill = procedure(
     operationId: 'local_device_skills_reimport',
     summary: 'Update an imported Global skill from its source',
     description:
-      'Updates the chosen copy from its recorded source. Overwrites edits to files the source ships and keeps files you added. The preferred copy also loses files the source removed since the last import. A local folder where the source ships a file, or the reverse, answers `409` `DOCUMENT_ALREADY_EXISTS` and changes nothing. Preview with `local_device_skills_upstream_get`. No recorded source answers `400`.',
+      'Updates the chosen copy from its recorded source, overwriting edits to files it installed and keeping files you added. The preferred copy loses files the source removed since the last import. Answers `409` `DOCUMENT_ALREADY_EXISTS`, changing nothing, if a source file meets a local folder, or the reverse, or would replace a different file you added. That last check needs the preferred copy and a recorded file list; otherwise the source file wins. Preview with `local_device_skills_upstream_get`. No recorded source answers `400`.',
     tags,
   },
   {

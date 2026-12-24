@@ -74,6 +74,7 @@ import {
   insideRealSkill,
   isAdmittedMachineSkillPath,
   leftOutRecovery,
+  type MachineSkillMerge,
   type MachineSkillRefusal,
   type MachineSkillSelection,
   machineSkillForHost,
@@ -109,7 +110,7 @@ import {
   skillProjectionRoots,
 } from './skill-projection.ts';
 import { createSkillProvenance } from './skill-provenance.ts';
-import { planReimportDiff } from './skill-reimport-plan.ts';
+import { planReimportDiff, priorUpstreamFiles } from './skill-reimport-plan.ts';
 import { createLocalSkillSources, openSkillSource } from './skills-marketplace/local-sources.ts';
 import { namedSkillMissing, UNNAMED_SOURCE_SKILL } from './skills-served/local-skill-sources.ts';
 import { isSkillRefusalType } from './skills-served/skill-store-refusals.ts';
@@ -421,7 +422,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
     replace: boolean,
     target?: MachineSkillSelection,
     signal?: AbortSignal,
-    merge?: { readonly removed: readonly string[] },
+    merge?: MachineSkillMerge,
   ) => {
     const imported = await operations.importInline(
       {
@@ -500,12 +501,13 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
       skillMd,
       upstream.files.map(({ path, bytes }) => ({ relPath: path, bytes, content: null })),
     );
+    const local = { contentHash: row.contentHash, files: listSkillBundledFilePaths(absDir) };
     const plan = target.preferred
       ? planReimportDiff({
           upstreamHash: upstream.contentHash,
           upstreamFiles: upstream.files.map((file) => file.path),
           entry,
-          local: { contentHash: row.contentHash, files: listSkillBundledFilePaths(absDir) },
+          local,
         })
       : { upToDate: false, removedUpstream: [] };
     const recordCurrent = plan.upToDate;
@@ -521,6 +523,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
       upToDate,
       recordCurrent,
       removedUpstream: plan.removedUpstream,
+      installedFiles: target.preferred ? priorUpstreamFiles(entry, local) : undefined,
       localHash,
       target,
       skillMd,
@@ -1422,6 +1425,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
               upToDate,
               recordCurrent,
               removedUpstream,
+              installedFiles,
               localHash,
               target,
               skillMd,
@@ -1436,7 +1440,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
                 true,
                 target,
                 undefined,
-                { removed: removedUpstream },
+                { removed: removedUpstream, installed: installedFiles },
               );
             }
             if (!target.preferred || recordCurrent)

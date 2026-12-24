@@ -436,11 +436,14 @@ export function backupLocationsAtRemoval(
   ].join(' ');
 }
 
-function keepLocalFiles(
-  from: string,
-  to: string,
-  removed: ReadonlySet<string>,
-): string | undefined {
+export interface MachineSkillMerge {
+  readonly removed: readonly string[];
+  readonly installed: readonly string[] | undefined;
+}
+
+function keepLocalFiles(from: string, to: string, merge: MachineSkillMerge): string | undefined {
+  const removed = new Set(merge.removed);
+  const installed = merge.installed && new Set(['SKILL.md', ...merge.installed]);
   const removedPaths = new Set([...removed].map((rel) => join(from, rel)));
   const walk = (prefix: string): string | undefined => {
     for (const entry of readdirSync(join(from, prefix), { withFileTypes: true })) {
@@ -454,8 +457,13 @@ function keepLocalFiles(
         if (there === undefined) tracedMkdirSync(staged);
         const clash = walk(rel);
         if (clash !== undefined) return clash;
-      } else if (there !== undefined) continue;
-      else if (entry.isSymbolicLink()) {
+      } else if (there !== undefined) {
+        const replaceable =
+          installed === undefined ||
+          installed.has(rel) ||
+          (entry.isFile() && readFileSync(source).equals(readFileSync(staged)));
+        if (!replaceable) return rel;
+      } else if (entry.isSymbolicLink()) {
         const target = readlinkSync(source);
         if (!removedPaths.has(resolve(dirname(source), target))) tracedSymlinkSync(target, staged);
       } else if (entry.isFile()) tracedCpSync(source, staged);
@@ -681,7 +689,7 @@ export interface MachineSkillOperations {
     files: NonNullable<SkillInlineImportRequest['files']>,
     target?: MachineSkillSelection,
     signal?: AbortSignal,
-    merge?: { readonly removed: readonly string[] },
+    merge?: MachineSkillMerge,
   ): Promise<MachineSkillImport>;
   deleteSkill(
     name: string,
@@ -800,7 +808,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
     files: NonNullable<SkillInlineImportRequest['files']>,
     target?: MachineSkillSelection,
     signal?: AbortSignal,
-    merge?: { readonly removed: readonly string[] },
+    merge?: MachineSkillMerge,
   ): Promise<MachineSkillImport> => {
     const name = body.skill ?? '';
     if (!isValidAgentSkillName(name) || isReservedSkillName(name)) {
@@ -859,7 +867,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
         signal?.throwIfAborted();
         const failure = target && selectionFailure(target);
         if (failure) return failure;
-        const clash = existing && merge && keepLocalFiles(dest, tmp, new Set(merge.removed));
+        const clash = existing && merge && keepLocalFiles(dest, tmp, merge);
         if (clash)
           return occupied(
             `Updating ${escapeNameForDisplay(clash)} would replace a local file or folder. Move it and try again.`,

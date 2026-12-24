@@ -7,6 +7,7 @@ import {
   openSync,
   readFileSync,
   readlinkSync,
+  renameSync,
   rmdirSync,
   rmSync,
   symlinkSync,
@@ -1630,6 +1631,97 @@ test('a Global reimport refuses to replace a local folder at a path the source s
   });
   expect(readFileSync(join(dir, 'extra.md/inside.md'), 'utf8')).toBe('Mine');
   expect(readFileSync(join(dir, 'SKILL.md'), 'utf8')).toContain('First');
+});
+
+test('a Global reimport refuses to replace an added file at a path the source newly ships', async () => {
+  const { dir, request, skillMd, publish } = await importedGlobalBundle();
+  mkdirSync(join(dir, 'references'));
+  writeFileSync(join(dir, 'references/notes.md'), 'Mine');
+  writeFileSync(join(dir, 'guide.md'), 'Edited guide');
+  const files = ['SKILL.md', 'guide.md', 'old.md', 'references/notes.md'];
+  const contents = () => files.map((path) => readFileSync(join(dir, path), 'utf8'));
+  const before = contents();
+  publish({
+    'SKILL.md': skillMd('Second'),
+    'guide.md': 'Guide v2',
+    'references/notes.md': 'Source notes',
+  });
+  expect(await request('POST', 'writer/reimport', {})).toMatchObject({
+    status: 409,
+    body: {
+      code: 'DOCUMENT_ALREADY_EXISTS',
+      message: expect.stringContaining('references/notes.md'),
+    },
+  });
+  expect(contents()).toEqual(before);
+
+  renameSync(join(dir, 'references/notes.md'), join(dir, 'mine.md'));
+  expect(await request('POST', 'writer/reimport', {})).toMatchObject({
+    status: 200,
+    body: { updated: true },
+  });
+  expect(readFileSync(join(dir, 'references/notes.md'), 'utf8')).toBe('Source notes');
+  expect(readFileSync(join(dir, 'mine.md'), 'utf8')).toBe('Mine');
+});
+
+test('a Global reimport refuses to replace an added link whose target matches the source file', async () => {
+  const { home, dir, request, skillMd, publish } = await importedGlobalBundle();
+  const target = join(home, 'elsewhere.md');
+  writeFileSync(target, 'Source notes');
+  symlinkSync(target, join(dir, 'notes.md'));
+  publish({ 'SKILL.md': skillMd('Second'), 'guide.md': 'Guide v2', 'notes.md': 'Source notes' });
+  expect(await request('POST', 'writer/reimport', {})).toMatchObject({
+    status: 409,
+    body: { code: 'DOCUMENT_ALREADY_EXISTS', message: expect.stringContaining('notes.md') },
+  });
+  expect(readlinkSync(join(dir, 'notes.md'))).toBe(target);
+  expect(readFileSync(join(dir, 'SKILL.md'), 'utf8')).toContain('First');
+});
+
+test('a Global reimport goes ahead over a matching added file and an edited installed file', async () => {
+  const { dir, request, skillMd, publish } = await importedGlobalBundle();
+  writeFileSync(join(dir, 'notes.md'), 'Source notes');
+  writeFileSync(join(dir, 'guide.md'), 'Edited guide');
+  publish({ 'SKILL.md': skillMd('Second'), 'guide.md': 'Guide v2', 'notes.md': 'Source notes' });
+  expect(await request('POST', 'writer/reimport', {})).toMatchObject({
+    status: 200,
+    body: { updated: true },
+  });
+  expect(readFileSync(join(dir, 'SKILL.md'), 'utf8')).toContain('Second');
+  expect(readFileSync(join(dir, 'guide.md'), 'utf8')).toBe('Guide v2');
+  expect(readFileSync(join(dir, 'notes.md'), 'utf8')).toBe('Source notes');
+});
+
+test('a Global reimport takes the source file when the import recorded no file list', async () => {
+  const { home, dir, request, skillMd, publish } = await importedGlobalBundle();
+  const lockPath = provenance.skillsLockPath(home, 'global');
+  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+  const { files, localHash: _localHash, ...writer } = lock.skills.writer;
+  expect(files).toEqual(['guide.md', 'old.md']);
+  writeFileSync(lockPath, JSON.stringify({ ...lock, skills: { ...lock.skills, writer } }));
+  writeFileSync(join(dir, 'notes.md'), 'Mine');
+  publish({ 'SKILL.md': skillMd('Second'), 'guide.md': 'Guide v2', 'notes.md': 'Source notes' });
+  expect(await request('POST', 'writer/reimport', {})).toMatchObject({
+    status: 200,
+    body: { updated: true },
+  });
+  expect(readFileSync(join(dir, 'guide.md'), 'utf8')).toBe('Guide v2');
+  expect(readFileSync(join(dir, 'notes.md'), 'utf8')).toBe('Source notes');
+});
+
+test('a Global reimport of another host copy takes the source file', async () => {
+  const { home, dir, request, skillMd, publish } = await importedGlobalBundle();
+  const fork = join(home, '.claude/skills/writer');
+  mkdirSync(fork, { recursive: true });
+  writeFileSync(join(fork, 'SKILL.md'), skillMd('Hand edited'));
+  writeFileSync(join(fork, 'notes.md'), 'Mine');
+  publish({ 'SKILL.md': skillMd('Second'), 'guide.md': 'Guide v2', 'notes.md': 'Source notes' });
+  expect(await request('POST', 'writer/reimport', { host: 'claude' })).toMatchObject({
+    status: 200,
+    body: { updated: true },
+  });
+  expect(readFileSync(join(fork, 'notes.md'), 'utf8')).toBe('Source notes');
+  expect(readFileSync(join(dir, 'guide.md'), 'utf8')).toBe('Guide v1');
 });
 
 test('a reimported host copy that kept an added file reads as up to date', async () => {
