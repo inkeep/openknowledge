@@ -204,7 +204,7 @@ function tryBranchDHtml(
 ): boolean {
   let mdast: ReturnType<typeof htmlToMdast>;
   try {
-    mdast = htmlToMdast(html);
+    mdast = htmlToMdast(html, { dropComments: true });
   } catch (err) {
     logConversionFail({
       view: 'source',

@@ -195,8 +195,6 @@ function handleDropOrPaste(
   return false;
 }
 
-const HTML_COMMENT = /^\s*<!--[\s\S]*?-->\s*$/;
-
 function takeRepeatedImageFiles(
   view: EditorView,
   mdast: ClipboardMdast,
@@ -223,9 +221,6 @@ function imageCountOfImageOnlyTree(mdast: ClipboardMdast): number | null {
         break;
       case 'text':
         if (node.value.trim() !== '') return null;
-        break;
-      case 'html':
-        if (!HTML_COMMENT.test(node.value)) return null;
         break;
       case 'paragraph':
       case 'link':
@@ -431,7 +426,7 @@ function tryBranchMarkdown(
 
 function parseClipboardHtml(html: string, source: ClipboardSource): ClipboardMdast | null {
   try {
-    return htmlToMdast(html);
+    return htmlToMdast(html, { dropComments: true });
   } catch (err) {
     logConversionFail({
       view: 'wysiwyg',
