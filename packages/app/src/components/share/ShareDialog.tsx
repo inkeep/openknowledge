@@ -226,6 +226,7 @@ function ShareDialogViews({
   const { t } = useLingui();
   const failureMessage = useFailureMessage();
   const [chosen, setChosen] = useState<readonly ShareSuggestion[]>([]);
+  const [typed, setTyped] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [notEmailedLinks, setNotEmailedLinks] = useState<ReadonlyMap<string, InvitationLinkNeeded>>(
@@ -249,14 +250,18 @@ function ShareDialogViews({
       : rows.some((row) => row.kind === 'invited' || row.userId !== model.selfId),
   );
 
-  const send = async () => {
+  const send = async (recipients: readonly ShareSuggestion[]) => {
     const target = model.target;
-    if (target === null || sending || chosen.length === 0) return;
+    if (target === null || sending) return;
+    if (recipients.length === 0) {
+      inputRef.current?.focus();
+      return;
+    }
     setSending(true);
     setSendError(null);
     const delivery = shareDeliveryOf(
-      chosen,
-      chosen.some((recipient) => recipient.kind === 'email')
+      recipients,
+      recipients.some((recipient) => recipient.kind === 'email')
         ? await model.loadMembers('cached')
         : null,
     );
@@ -320,7 +325,7 @@ function ShareDialogViews({
       result.status === 'rejected' ? [{ recipient, failure: shareFailureOf(result.reason) }] : [],
     );
     const failed = rejections.map(({ recipient }) => recipient);
-    const sent = chosen.filter((recipient) => !failed.includes(recipient));
+    const sent = recipients.filter((recipient) => !failed.includes(recipient));
     const sentKeys = new Set(sent.map(recipientKey));
     setChosen((current) => current.filter((recipient) => !sentKeys.has(recipientKey(recipient))));
     setSending(false);
@@ -466,10 +471,12 @@ function ShareDialogViews({
               setChosen(next);
               setSendError(null);
             }}
+            typed={typed}
+            onTypedChange={setTyped}
             disabled={model.target === null || model.access.data === undefined}
             sending={sending}
             error={sendError}
-            onSubmit={() => void send()}
+            onSubmit={(recipients) => void send(recipients)}
           />
           <NotEmailedLinksContext value={notEmailedLinks}>
             <PeopleWithAccess
@@ -550,6 +557,8 @@ function AddPeopleField({
   inputRef,
   chosen,
   onChosenChange,
+  typed,
+  onTypedChange,
   disabled,
   sending,
   error,
@@ -559,12 +568,13 @@ function AddPeopleField({
   inputRef: Ref<HTMLInputElement>;
   chosen: readonly ShareSuggestion[];
   onChosenChange: (next: readonly ShareSuggestion[]) => void;
+  typed: string;
+  onTypedChange: (next: string) => void;
   disabled: boolean;
   sending: boolean;
   error: string | null;
-  onSubmit: () => void;
+  onSubmit: (recipients: readonly ShareSuggestion[]) => void;
 }) {
-  const [query, setQuery] = useState('');
   const context =
     model.access.data === undefined
       ? null
@@ -575,24 +585,25 @@ function AddPeopleField({
           chosen,
           selfId: model.selfId,
         };
-  const suggestions = context === null ? [] : shareSuggestions({ ...context, query });
+  const suggestions = context === null ? [] : shareSuggestions({ ...context, query: typed });
   const label = (recipient: ShareSuggestion) =>
     recipient.kind === 'account' ? recipient.name : recipient.email;
-  const commitTyped = (text: string): boolean => {
-    if (context === null) return false;
-    const typed = chooseTypedRecipients({ ...context, text });
-    if (typed === null) return false;
-    if (typed.added.length > 0) onChosenChange([...chosen, ...typed.added]);
-    setQuery(typed.left);
-    return true;
+  const chooseTyped = (text: string): readonly ShareSuggestion[] | null => {
+    const read = context === null ? null : chooseTypedRecipients({ ...context, text });
+    if (read === null) return null;
+    const next = [...chosen, ...read.added];
+    if (read.added.length > 0) onChosenChange(next);
+    onTypedChange(read.left);
+    return next;
   };
+  const invite = () => onSubmit(chooseTyped(typed) ?? chosen);
   return (
     <PeopleChipsField
       options={suggestions}
       chosen={chosen}
       onChosenChange={onChosenChange}
-      query={query}
-      onQueryChange={setQuery}
+      query={typed}
+      onQueryChange={onTypedChange}
       keyOf={recipientKey}
       labelOf={label}
       optionDisabled={(suggestion) => suggestion.access !== null}
@@ -641,10 +652,10 @@ function AddPeopleField({
           type="button"
           size="lg"
           data-testid="share-send"
-          disabled={chosen.length === 0}
+          disabled={chosen.length === 0 && typed.trim() === ''}
           aria-disabled={sending || undefined}
           className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
-          onClick={onSubmit}
+          onClick={invite}
         >
           {sending ? <Spinner aria-hidden="true" /> : null}
           <span>
@@ -652,12 +663,12 @@ function AddPeopleField({
           </span>
         </Button>
       }
-      commitTyped={commitTyped}
+      commitTyped={(text) => chooseTyped(text) !== null}
       disabled={disabled}
       inputRef={inputRef}
       hint={<AddPeopleHint chosen={chosen} />}
       error={error}
-      onSubmit={onSubmit}
+      onSubmit={invite}
     />
   );
 }

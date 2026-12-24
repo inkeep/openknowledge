@@ -1,5 +1,5 @@
 import { useLingui } from '@lingui/react/macro';
-import { type ReactNode, type Ref, useId, useState } from 'react';
+import { type ReactNode, type Ref, useId, useRef, useState } from 'react';
 import { handleChipsInputKey, handleChipsInputPaste } from '@/components/chips-input-keys';
 import { DialogFailureMessage } from '@/components/notice-message';
 import {
@@ -93,8 +93,15 @@ export function PeopleChipsField<Person>({
   const anchor = useComboboxAnchor();
   const hintId = useId();
   const errorId = useId();
+  const [open, setOpen] = useState(false);
+  const highlighted = useRef<Person | undefined>(undefined);
   const [restoredError, setRestoredError] = useState(error);
   if (restoredError !== null && restoredError !== error) setRestoredError(null);
+  const [shownError, setShownError] = useState(error);
+  if (shownError !== error) {
+    setShownError(error);
+    if (error !== null) setOpen(false);
+  }
   const fieldLabel = t`Add people by name or email`;
   return (
     <div className="flex flex-col gap-1.5">
@@ -108,10 +115,17 @@ export function PeopleChipsField<Person>({
         itemToStringLabel={labelOf}
         isItemEqualToValue={(item: Person, value: Person) => keyOf(item) === keyOf(value)}
         onValueChange={(next: Person[]) => {
-          onQueryChange('');
+          if (next.length > chosen.length) onQueryChange('');
           onChosenChange(next);
         }}
-        onInputValueChange={(next) => onQueryChange(next)}
+        onInputValueChange={(next, { reason }) => {
+          if (reason !== 'input-clear') onQueryChange(next);
+        }}
+        onItemHighlighted={(person: Person | undefined) => {
+          highlighted.current = person;
+        }}
+        open={open}
+        onOpenChange={setOpen}
         disabled={disabled}
         openOnInputClick={false}
       >
@@ -145,9 +159,18 @@ export function PeopleChipsField<Person>({
                   aria-invalid={error === null ? undefined : true}
                   placeholder={chosen.length > 0 ? t`Add more` : fieldLabel}
                   className="h-6.5 min-w-20 bg-transparent"
+                  onFocus={() => {
+                    if (query.trim() !== '') setOpen(true);
+                  }}
                   onKeyDown={(event) =>
                     handleChipsInputKey(event, query, commitTyped, () => {
-                      if (query.trim() === '' && chosen.length > 0) onSubmit();
+                      if (open && highlighted.current !== undefined) return;
+                      if (query.trim() === '') {
+                        if (chosen.length > 0) onSubmit();
+                      } else if (!commitTyped?.(query)) {
+                        event.preventBaseUIHandler();
+                        setOpen(true);
+                      }
                     })
                   }
                   onPaste={(event) => handleChipsInputPaste(event, query, commitTyped)}

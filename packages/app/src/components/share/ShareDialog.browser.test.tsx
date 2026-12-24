@@ -1819,20 +1819,83 @@ describe('sharing from the dialog', () => {
     expect(await within(dialog).findByText('Maya Chen')).toBeTruthy();
   });
 
-  test('sharing with a member and inviting a new address at once says who was shared with and who was invited', async () => {
+  test('an address typed but not entered is invited with the person chosen, and the notice says who got what', async () => {
     await renderShare(ownerWithMembers());
     const dialog = await openDialog();
     await chooseDana(dialog);
-    await userEvent.type(
+    await browserUser.type(
       within(dialog).getByRole('combobox', { name: ADD_PEOPLE }),
-      'lee@northwind.com{Enter}',
+      'lee@northwind.com',
     );
-    await userEvent.click(within(dialog).getByTestId('share-send'));
+    await browserUser.click(within(dialog).getByTestId('share-send'));
     await waitFor(() =>
       expect(titles('success')).toContain('Shared with 1 person and invited 1 other'),
     );
     expect(accessWrites()).toHaveLength(1);
     expect(api.invitations.map((invitation) => invitation.email)).toEqual(['lee@northwind.com']);
+  });
+
+  test('text that names nobody yet stays in the field with its matches or what is missing, and never hides a failure', async () => {
+    const fake = fakeShareApi({
+      role: 'owner',
+      audience: 'restricted',
+      workspaceRole: 'admin',
+      members: [SARAH, DANA, MAYA],
+      access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
+    });
+    await renderShare(fake);
+    const dialog = await openDialog();
+    await chooseDana(dialog);
+    const field = page.getByRole('combobox', { name: ADD_PEOPLE });
+    const invite = page.getByTestId('share-send');
+    await browserUser.type(field, 'maya');
+    fake.refuseNextWrite(publicApiError(400, 'BAD_REQUEST', 'Share refused'));
+    await browserUser.click(invite);
+    await expect
+      .element(page.getByTestId('share-dialog').getByRole('alert'))
+      .toHaveTextContent("Couldn't share this page. Try again.");
+    await expect.element(field).toHaveFocus();
+    await expect.element(field).toHaveAttribute('aria-expanded', 'false');
+    await browserUser.click(invite);
+
+    await waitFor(() => expect(titles('success')).toEqual(['Shared with Dana Kim']));
+    await expect.element(field).toHaveFocus();
+    await expect.element(field).toHaveValue('maya');
+    await expect.element(field).toHaveAttribute('aria-expanded', 'true');
+    await expect.element(page.getByRole('option', { name: /Maya Chen/ })).toBeVisible();
+
+    await browserUser.fill(field, 'lee@northwind');
+    await browserUser.keyboard('{Enter}');
+    await expect.element(field).toHaveAttribute('aria-expanded', 'true');
+    await expect.element(page.getByText('Keep typing an email')).toBeVisible();
+    await browserUser.tab();
+    await expect.element(field).not.toHaveFocus();
+    await expect.element(field).toHaveValue('lee@northwind');
+    await browserUser.click(invite);
+    await expect.element(field).toHaveFocus();
+    await expect.element(field).toHaveAttribute('aria-expanded', 'true');
+    await expect.element(page.getByText('Keep typing an email')).toBeVisible();
+    await browserUser.keyboard('.com');
+    await browserUser.click(page.getByTestId('share-tab-publish'));
+    await browserUser.click(page.getByTestId('share-tab-share'));
+    await browserUser.click(field);
+    await browserUser.keyboard('{Enter}');
+
+    const removeLee = page.getByRole('button', { name: 'Remove lee@northwind.com' });
+    await expect.element(removeLee).toBeInTheDocument();
+    await browserUser.type(field, 'maya');
+    await browserUser.click(
+      within(dialog).getByRole('button', { name: /^Remove lee/, hidden: true }),
+    );
+    await expect.element(removeLee).not.toBeInTheDocument();
+    await expect.element(field).toHaveValue('maya');
+    await browserUser.click(page.getByRole('option', { name: /Maya Chen/ }));
+    await expect.element(page.getByRole('button', { name: 'Remove Maya Chen' })).toBeVisible();
+    await browserUser.click(field);
+    await browserUser.keyboard('{Enter}');
+    await waitFor(() => expect(titles('success')).toContain('Shared with Maya Chen'));
+    expect(accessWrites()).toHaveLength(3);
+    expect(api.invitations).toEqual([]);
   });
 
   test('a guest typed by email is still invited when the member list cannot be read at send time', async () => {
@@ -2092,6 +2155,15 @@ describe('sharing from the dialog', () => {
     expect(within(option).getByText('Invited')).toBeTruthy();
     expect(within(option).queryByText('Has access')).toBeNull();
     expect(option.getAttribute('aria-disabled')).toBe('true');
+
+    await browserUser.click(within(dialog).getByTestId('share-send'));
+    await expect
+      .element(page.getByRole('combobox', { name: ADD_PEOPLE }))
+      .toHaveAttribute('aria-expanded', 'true');
+    await expect
+      .element(page.getByRole('option', { name: /lee@northwind\.com.*Invited/ }))
+      .toBeVisible();
+    expect(api.requests.filter((request) => !request.startsWith('GET'))).toEqual([]);
   });
 
   test('after an invite is sent, focus returns to the add-people field', async () => {
