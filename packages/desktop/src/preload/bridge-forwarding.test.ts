@@ -72,6 +72,8 @@ vi.mock('../main/desktop-logger.ts', async (importOriginal) => {
   };
 });
 
+vi.mock('./window-zoom.ts', () => ({ publishWindowZoom: () => {} }));
+
 vi.mock('electron', () => ({
   contextBridge: {
     exposeInMainWorld: (key: string, value: Record<string, unknown>) => {

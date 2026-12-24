@@ -3,6 +3,7 @@ import { page, userEvent } from 'vitest/browser';
 import { APP_HEADER_TRAFFIC_LIGHT_POSITION } from '../../../desktop/src/main/window-chrome.ts';
 import { openHeaderWindow } from './app-header-window.test-helper';
 import { openPaneDocument } from './pane-window.test-helper';
+import { titlebarReservePx } from './titlebar-reserve.test-helper';
 
 test('Files closes and reopens from the header, leaving navigation in place', async () => {
   await openHeaderWindow({
@@ -48,10 +49,7 @@ test('Files closes and reopens from the header, leaving navigation in place', as
   if (tabRow === null) throw new Error('The Files toggle has no editor tab row');
   const toggle = reopenButton.getBoundingClientRect();
   const tabs = tabRow.getBoundingClientRect();
-  const reserve = Number.parseFloat(
-    getComputedStyle(header.element()).getPropertyValue('--ok-titlebar-reserve-left'),
-  );
-  expect(reserve).toBeGreaterThan(0);
+  expect(titlebarReservePx(header.element(), 'left')).toBeGreaterThan(0);
   expect(toggle.width, 'the Files toggle in the tab row is visible').toBeGreaterThan(0);
   expect(
     toggle.top,

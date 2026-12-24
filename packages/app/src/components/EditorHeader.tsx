@@ -50,7 +50,7 @@ function ReducedChromeZones({
         data-electron-drag={isElectronHost ? '' : undefined}
         data-editor-header-leading-actions=""
         className={cn(
-          'absolute inset-y-0 left-0 z-20 flex max-w-[calc(50%-4rem)] items-center gap-1 overflow-hidden px-3',
+          'absolute inset-y-0 left-0 z-20 flex max-w-[calc(50%-4rem-var(--ok-titlebar-reserve-left,0px))] items-center gap-1 overflow-hidden px-3',
           isElectronHost && '[-webkit-app-region:drag] left-[var(--ok-titlebar-reserve-left,1rem)]',
         )}
       >

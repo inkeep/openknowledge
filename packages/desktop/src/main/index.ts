@@ -757,6 +757,7 @@ import { viewMenuWindowFor } from './view-menu-window.ts';
 import {
   applyThemeToWindow,
   buildNonDarwinChromeOpts,
+  centerTrafficLights,
   rememberWindowChromeKind,
   SINGLE_FILE_WINDOW_CHROME_KIND,
   TRAFFIC_LIGHT_POSITION,
@@ -831,17 +832,17 @@ function appRendererEntryPath(): string {
 let lastChromeColors: OkChromeColors | undefined;
 
 function refreshWindowChrome(win: BrowserWindow): void {
-  applyThemeToWindow(win, process.platform, nativeTheme.shouldUseDarkColors, lastChromeColors);
+  if (process.platform === 'darwin') centerTrafficLights(win);
+  else applyThemeToWindow(win, process.platform, nativeTheme.shouldUseDarkColors, lastChromeColors);
 }
 
-function fanOutChromeColors(): void {
-  if (process.platform === 'darwin') return;
+function refreshAllWindowsChrome(): void {
   for (const win of BrowserWindow.getAllWindows()) refreshWindowChrome(win);
 }
 
 function zoomWindow(win: BrowserWindow, zoom: WindowZoom): void {
   zoomWebContents(win.webContents, zoom);
-  fanOutChromeColors();
+  refreshAllWindowsChrome();
 }
 
 function defaultWindowFrame(): AppWindowOptions {
@@ -5162,7 +5163,7 @@ async function registerIpcHandlers() {
           applyReducedTransparency(reducedTransparencyDeps, reduced),
         applyChromeColors: (chrome) => {
           lastChromeColors = chrome;
-          fanOutChromeColors();
+          refreshAllWindowsChrome();
         },
         warn: (line) => console.warn(line),
       },
@@ -6402,8 +6403,9 @@ function bootPrimaryInstance(): void {
   app.on('browser-window-created', (_event, win) => {
     desktopProcessObservability?.observeWindow(win);
     editorViewMenuStates.trackWindow(win, refreshApplicationMenu);
-    if (process.platform !== 'darwin') {
-      win.webContents.on('did-finish-load', () => refreshWindowChrome(win));
+    win.webContents.on('did-finish-load', () => refreshWindowChrome(win));
+    if (process.platform === 'darwin') {
+      win.on('leave-full-screen', () => refreshWindowChrome(win));
     }
     win.prependListener('closed', () => {
       if (lastFocusedWindow === win) lastFocusedWindow = null;
@@ -6609,7 +6611,7 @@ function bootPrimaryInstance(): void {
       });
 
       if (process.platform !== 'darwin') {
-        nativeTheme.on('updated', fanOutChromeColors);
+        nativeTheme.on('updated', refreshAllWindowsChrome);
       }
 
       void registerAppImageDeepLinks({

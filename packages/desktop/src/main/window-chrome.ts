@@ -121,3 +121,31 @@ export function applyThemeToWindow(
     } catch {}
   }
 }
+
+interface TrafficLightPosition {
+  readonly x: number;
+  readonly y: number;
+}
+
+interface TrafficLightWindow {
+  readonly webContents: { getZoomFactor(): number };
+  isDestroyed(): boolean;
+  isFullScreen(): boolean;
+  getWindowButtonPosition(): TrafficLightPosition | null;
+  setWindowButtonPosition(position: TrafficLightPosition): void;
+}
+
+const unzoomedTrafficLightPositions = new WeakMap<TrafficLightWindow, TrafficLightPosition>();
+
+export function centerTrafficLights(win: TrafficLightWindow): void {
+  if (win.isDestroyed() || win.isFullScreen()) return;
+  const unzoomed = unzoomedTrafficLightPositions.get(win) ?? win.getWindowButtonPosition();
+  if (unzoomed === null) return;
+  unzoomedTrafficLightPositions.set(win, unzoomed);
+  const radius = TRAFFIC_LIGHT_BUTTON_HEIGHT / 2;
+  const barMiddle = (unzoomed.y + radius) * win.webContents.getZoomFactor();
+  win.setWindowButtonPosition({
+    x: unzoomed.x,
+    y: Math.max(0, Math.round(barMiddle - radius)),
+  });
+}

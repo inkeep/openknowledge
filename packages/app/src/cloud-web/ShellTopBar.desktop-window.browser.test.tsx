@@ -9,9 +9,11 @@ import {
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, expect, onTestFinished, test } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
+import { titlebarReservePx } from '@/components/titlebar-reserve.test-helper';
 import { ShellSidebarProvider } from '@/components/ui/shell-sidebar';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { APP_HEADER_TRAFFIC_LIGHT_POSITION } from '../../../desktop/src/main/window-chrome.ts';
 import { parkPointerInCorner } from '../../tests/foundation/color-contrast.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import {
@@ -22,6 +24,10 @@ import {
 import { ShellTopBar, type ShellTopBarSlotSetters } from './ShellTopBar';
 
 const TOP_BAR_LEADING_PADDING_PX = 10;
+const MACOS_WINDOW_BUTTONS_WIDTH_PX = 60;
+const WINDOW_ZOOM_FACTORS = Array.from({ length: 35 }, (_, step) =>
+  Math.min(5, Math.max(0.25, 1.2 ** ((step - 16) / 2))),
+);
 
 let stylesheet: HTMLStyleElement;
 beforeAll(async () => {
@@ -71,15 +77,34 @@ test("a desktop window's top bar moves the window from its empty areas and leave
 test("on macOS the top bar's first control starts after the window buttons' reserve", async () => {
   const bar = await openMacMainWindow();
 
-  const reserve = getComputedStyle(document.documentElement).getPropertyValue(
-    '--ok-titlebar-reserve-left',
-  );
   const [firstControl] = controlsIn(bar);
   if (firstControl === undefined) throw new Error('the top bar has no control');
   expect(firstControl.getBoundingClientRect().left - bar.getBoundingClientRect().left).toBeCloseTo(
-    Number.parseFloat(reserve) + TOP_BAR_LEADING_PADDING_PX,
+    titlebarReservePx(document.body, 'left') + TOP_BAR_LEADING_PADDING_PX,
     0,
   );
+});
+
+test('on macOS the top bar leaves the window buttons the same room on screen at every zoom step', async () => {
+  const root = document.documentElement;
+  onTestFinished(() => {
+    root.style.removeProperty('--ok-window-zoom');
+  });
+  const bar = await openMacMainWindow();
+  const [firstControl] = controlsIn(bar);
+  if (firstControl === undefined) throw new Error('the top bar has no control');
+  const startOnScreen = (zoom: number) => {
+    root.style.setProperty('--ok-window-zoom', String(zoom));
+    return zoom * (firstControl.getBoundingClientRect().left - TOP_BAR_LEADING_PADDING_PX);
+  };
+  const atFullSize = startOnScreen(1);
+  expect(atFullSize).toBeGreaterThan(
+    APP_HEADER_TRAFFIC_LIGHT_POSITION.x + MACOS_WINDOW_BUTTONS_WIDTH_PX,
+  );
+
+  for (const zoom of WINDOW_ZOOM_FACTORS) {
+    expect(startOnScreen(zoom), `at ${Math.round(zoom * 100)}%`).toBeCloseTo(atFullSize, 0);
+  }
 });
 
 test.each(['ltr', 'rtl'] as const)(
@@ -89,9 +114,7 @@ test.each(['ltr', 'rtl'] as const)(
     onTestFinished(() => root.removeAttribute('data-native-fullscreen'));
     const bar = await openMacMainWindow();
     bar.dir = direction;
-    const reserve = Number.parseFloat(
-      getComputedStyle(root).getPropertyValue('--ok-titlebar-reserve-left'),
-    );
+    const reserve = titlebarReservePx(document.body, 'left');
     expect(reserve).toBeGreaterThan(0);
     const leftmostControl = () =>
       Math.min(...controlsIn(bar).map((control) => control.getBoundingClientRect().left)) -
@@ -142,9 +165,7 @@ test("on macOS the setup back action lines up with the window buttons the way th
   });
 
   const back = await screen.findByRole('button', { name: 'Back to app' });
-  const reserve = Number.parseFloat(
-    getComputedStyle(document.documentElement).getPropertyValue('--ok-titlebar-reserve-left'),
-  );
+  const reserve = titlebarReservePx(document.body, 'left');
   expect(reserve).toBeGreaterThan(0);
   const box = back.getBoundingClientRect();
   expect(box.left).toBeCloseTo(reserve + TOP_BAR_LEADING_PADDING_PX, 0);

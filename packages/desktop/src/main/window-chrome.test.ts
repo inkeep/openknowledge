@@ -14,6 +14,7 @@ import {
   buildNonDarwinChromeOpts,
   CHROME_BG,
   CHROME_SYMBOL,
+  centerTrafficLights,
   computeTitleBarOverlay,
   rememberWindowChromeKind,
   SINGLE_FILE_WINDOW_CHROME_KIND,
@@ -258,5 +259,98 @@ describe('applyThemeToWindow', () => {
     applyThemeToWindow(win, 'linux', false, LIVE);
     expect(calls.bg).toEqual([LIVE.bg]);
     expect(calls.overlay).toEqual([computeTitleBarOverlay(false, LIVE)]);
+  });
+});
+
+describe('centerTrafficLights', () => {
+  const ZOOM_FACTORS = Array.from({ length: 35 }, (_, step) =>
+    Math.min(5, Math.max(0.25, 1.2 ** ((step - 16) / 2))),
+  );
+  const appHeader = {
+    window: 'app-header',
+    position: APP_HEADER_TRAFFIC_LIGHT_POSITION,
+    barHeight: remToPx(APP_HEADER_HEIGHT),
+  };
+  const bars = [
+    appHeader,
+    {
+      window: 'note',
+      position: noteWindowNativeChromeOptions('darwin').trafficLightPosition,
+      barHeight: remToPx(REDUCED_CHROME_HEADER_HEIGHT),
+    },
+    { window: 'terminal', position: TRAFFIC_LIGHT_POSITION, barHeight: 62 },
+  ];
+
+  function makeMacWindow(configured: { readonly x: number; readonly y: number } | undefined) {
+    const state = {
+      zoomFactor: 1,
+      fullscreen: false,
+      destroyed: false,
+      position: configured ?? null,
+    };
+    return {
+      state,
+      win: {
+        webContents: { getZoomFactor: () => state.zoomFactor },
+        isDestroyed: () => state.destroyed,
+        isFullScreen: () => state.fullscreen,
+        getWindowButtonPosition: () => state.position,
+        setWindowButtonPosition: (position: { x: number; y: number } | null) => {
+          state.position = position;
+        },
+      },
+    };
+  }
+
+  test('the zoom steps under test run from the smallest zoom to the largest through 100%', () => {
+    expect(ZOOM_FACTORS[0]).toBe(0.25);
+    expect(ZOOM_FACTORS).toContain(1);
+    expect(ZOOM_FACTORS.at(-1)).toBe(5);
+  });
+
+  test.each(bars)(
+    'the $window window keeps its buttons in the middle of the bar at every zoom step',
+    ({ position, barHeight }) => {
+      const { state, win } = makeMacWindow(position);
+      for (const zoomFactor of [...ZOOM_FACTORS, ...ZOOM_FACTORS.toReversed(), 1]) {
+        state.zoomFactor = zoomFactor;
+        centerTrafficLights(win);
+        const y = state.position?.y ?? Number.NaN;
+        expect(state.position?.x).toBe(position?.x);
+        expect(Number.isInteger(y)).toBe(true);
+        const middleOfBar = (barHeight * zoomFactor) / 2;
+        if (middleOfBar < MACOS_TRAFFIC_LIGHT_DIAMETER_PX / 2) expect(y).toBe(0);
+        else
+          expect(
+            Math.abs(y + MACOS_TRAFFIC_LIGHT_DIAMETER_PX / 2 - middleOfBar),
+          ).toBeLessThanOrEqual(0.5);
+      }
+      expect(state.position).toEqual(position);
+    },
+  );
+
+  test('a full-screen window keeps its buttons where macOS puts them until it leaves full screen', () => {
+    const { state, win } = makeMacWindow(appHeader.position);
+    state.fullscreen = true;
+    state.zoomFactor = 2;
+    centerTrafficLights(win);
+    expect(state.position).toEqual(appHeader.position);
+
+    state.fullscreen = false;
+    centerTrafficLights(win);
+    expect(state.position).toEqual({ x: 16, y: 37 });
+  });
+
+  test('a window without its own button position and a closed window are left alone', () => {
+    const native = makeMacWindow(undefined);
+    native.state.zoomFactor = 2;
+    centerTrafficLights(native.win);
+    expect(native.state.position).toBeNull();
+
+    const closed = makeMacWindow(appHeader.position);
+    closed.state.zoomFactor = 2;
+    closed.state.destroyed = true;
+    centerTrafficLights(closed.win);
+    expect(closed.state.position).toEqual(appHeader.position);
   });
 });

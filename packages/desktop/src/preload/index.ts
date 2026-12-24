@@ -119,6 +119,7 @@ import { createLocalEndpointHolder } from './local-endpoint-source.ts';
 import { createSlidesBridge } from './slides-bridge.ts';
 import { createSyncedFilesBridge } from './synced-files-bridge.ts';
 import { createUninstallBridge } from './uninstall.ts';
+import { publishWindowZoom } from './window-zoom.ts';
 
 const invoke = createInvoker(ipcRenderer);
 
@@ -1831,4 +1832,5 @@ if (isUninstallPreload(process.argv)) {
 } else if (windowKind !== undefined) {
   const desktopBridge: OkDesktopBridge = Object.assign(bridge, { windowKind });
   contextBridge.exposeInMainWorld('okDesktop', desktopBridge);
+  publishWindowZoom();
 }

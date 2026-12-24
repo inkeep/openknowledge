@@ -10,6 +10,8 @@ import { windowKindArg } from '../shared/window-kind-arg.ts';
 const exposed = new Map<string, Record<string, unknown>>();
 const invocations: Array<{ readonly channel: string; readonly args: unknown[] }> = [];
 
+vi.mock('./window-zoom.ts', () => ({ publishWindowZoom: () => {} }));
+
 vi.mock('electron', () => ({
   contextBridge: {
     exposeInMainWorld: (key: string, value: Record<string, unknown>) => {

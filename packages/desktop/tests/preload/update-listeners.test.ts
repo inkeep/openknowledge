@@ -6,6 +6,8 @@ type Listener = (event: unknown, payload: unknown) => void;
 const exposed = new Map<string, Record<string, unknown>>();
 const listeners = new Map<string, Listener[]>();
 
+vi.mock('../../src/preload/window-zoom.ts', () => ({ publishWindowZoom: () => {} }));
+
 vi.mock('electron', () => ({
   contextBridge: {
     exposeInMainWorld: (key: string, value: Record<string, unknown>) => {

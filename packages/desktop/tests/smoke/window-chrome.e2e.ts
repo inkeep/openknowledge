@@ -198,6 +198,21 @@ test.describe('Windows/Linux window chrome smoke', () => {
         const appHeader = header?.getBoundingClientRect().height ?? Number.NaN;
         return { titlebarArea, appHeader, fits: Math.abs(titlebarArea - appHeader) <= 1 };
       });
+    const sidebarToggle = main.getByRole('button', { name: 'Workspace sidebar', exact: true });
+    const toggleStartInMacLayout = () =>
+      sidebarToggle.evaluate((toggle, platformClass) => {
+        const root = document.documentElement;
+        root.classList.replace(platformClass, 'electron-platform-darwin');
+        const { left } = toggle.getBoundingClientRect();
+        root.classList.replace('electron-platform-darwin', platformClass);
+        const leadingPadding = 10;
+        return (left - leadingPadding) * window.devicePixelRatio;
+      }, `electron-platform-${process.platform}`);
+    const unzoomedStart = await toggleStartInMacLayout();
+    const pixelRatio = () => main.evaluate(() => window.devicePixelRatio);
+    const unzoomedPixelRatio = await pixelRatio();
+    const expectPageZoom = (level: number) =>
+      expect.poll(pixelRatio).toBeCloseTo(unzoomedPixelRatio * 1.2 ** level, 2);
     const zoomedSteps: Array<{ zoom: 'zoomOut' | 'zoomIn' | 'resetZoom'; level: number }> = [
       { zoom: 'zoomOut', level: -0.5 },
       { zoom: 'resetZoom', level: 0 },
@@ -207,9 +222,7 @@ test.describe('Windows/Linux window chrome smoke', () => {
     expect(await readHeights()).toEqual({ titlebarArea: 44, appHeader: 44, fits: true });
     for (const { zoom, level } of zoomedSteps) {
       await main.evaluate((role) => window.okDesktop?.menu?.dispatch({ kind: 'role', role }), zoom);
-      await expect
-        .poll(() => winHandle.evaluate((win: Electron.BrowserWindow) => win.webContents.zoomLevel))
-        .toBe(level);
+      await expectPageZoom(level);
       await expect
         .poll(readHeights, {
           message: `the window controls should stay the height of the header after ${zoom}`,
@@ -221,7 +234,22 @@ test.describe('Windows/Linux window chrome smoke', () => {
             { cause: error },
           );
         });
+      await expect
+        .poll(toggleStartInMacLayout, {
+          message: `the sidebar button should stay as far from the macOS window buttons after ${zoom}`,
+        })
+        .toBeCloseTo(unzoomedStart, 0);
     }
+    await main.evaluate(() => window.okDesktop?.menu?.dispatch({ kind: 'role', role: 'zoomOut' }));
+    await expectPageZoom(-0.5);
+    await main.reload();
+    await expectPageZoom(-0.5);
+    await expect(sidebarToggle).toBeVisible();
+    await expect
+      .poll(toggleStartInMacLayout, {
+        message: 'a page that loads zoomed out should clear the macOS window buttons',
+      })
+      .toBeCloseTo(unzoomedStart, 0);
   });
 });
 

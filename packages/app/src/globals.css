@@ -2989,7 +2989,7 @@ html.dark
 html.electron-mode {
   background-color: transparent;
   /* precedent #titlebar-reserve-for-overlays */
-  --ok-titlebar-reserve-left: 78px;
+  --ok-titlebar-reserve-left: calc(78px / var(--ok-window-zoom, 1));
 }
 
 html.electron-mode.electron-platform-win32,

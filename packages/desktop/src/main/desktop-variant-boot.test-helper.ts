@@ -9,6 +9,8 @@ import {
   type MainImportEntry,
   registerMainImportFacades,
 } from './main-facade-loader.test-helper.ts';
+import { APP_HEADER_TRAFFIC_LIGHT_POSITION } from './window-chrome.ts';
+import type { WindowZoom } from './window-zoom.ts';
 
 declare const __MAIN_IMPORTS__: MainImportEntry[];
 
@@ -26,6 +28,7 @@ export interface VariantBootObservation {
   readonly protocolCloudProjects: boolean | null;
   readonly shellWindowMainInstalled: boolean;
   readonly landingInstalled: boolean;
+  readonly macWindowButtonTops: Record<'pageLoad' | 'zoom' | 'leaveFullScreen', number>;
 }
 
 export async function runDesktopVariantBoot(
@@ -112,22 +115,44 @@ export async function runDesktopVariantBoot(
       return v === undefined ? proxy : typeof v === 'function' ? v.bind(t) : v;
     },
   });
+  const windows: MacWindow[] = [];
   class BrowserWindow extends EventEmitter {
     static getAllWindows() {
-      return [];
+      return windows;
     }
     static getFocusedWindow() {
       return null;
     }
-    static fromWebContents() {
-      return null;
+    static fromWebContents(webContents: unknown) {
+      return windows.find((win) => win.webContents === webContents) ?? null;
     }
     static fromId() {
       return null;
     }
   }
+  class MacWindow extends BrowserWindow {
+    zoomLevel = 0;
+    fullScreen = false;
+    buttonPosition: { x: number; y: number } = APP_HEADER_TRAFFIC_LIGHT_POSITION;
+    readonly webContents = Object.assign(new EventEmitter(), {
+      getZoomFactor: () => 1.2 ** this.zoomLevel,
+      getZoomLevel: () => this.zoomLevel,
+      setZoomLevel: (level: number) => {
+        this.zoomLevel = level;
+      },
+    });
+    isDestroyed = () => false;
+    isFullScreen = () => this.fullScreen;
+    getWindowButtonPosition = () => this.buttonPosition;
+    setWindowButtonPosition = (position: { x: number; y: number }) => {
+      this.buttonPosition = position;
+    };
+  }
+  const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>();
   const ipcMain = {
-    handle() {},
+    handle(channel: string, handler: (...args: unknown[]) => unknown) {
+      ipcHandlers.set(channel, handler);
+    },
     removeHandler() {},
     on() {},
   };
@@ -141,6 +166,9 @@ export async function runDesktopVariantBoot(
     ['./state-store.ts', await import('./state-store.ts')],
     ['./resolve-detached-spawn-args.ts', await import('./resolve-detached-spawn-args.ts')],
     ['./app-windows/renderer-dev-url.ts', await import('./app-windows/renderer-dev-url.ts')],
+    ['./menu-dispatch-role.ts', await import('./menu-dispatch-role.ts')],
+    ['./window-chrome.ts', await import('./window-chrome.ts')],
+    ['./window-zoom.ts', await import('./window-zoom.ts')],
   ]);
   for (const { spec, names } of __MAIN_IMPORTS__) {
     if (spec.startsWith('node:')) continue;
@@ -322,6 +350,23 @@ export async function runDesktopVariantBoot(
     ]);
     options.publishAppState(options.loadAppState());
     await options.registerIpcHandlers();
+
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    const win = new MacWindow();
+    windows.push(win);
+    app.emit('browser-window-created', {}, win);
+    const zoom = (role: WindowZoom) =>
+      ipcHandlers.get('ok:menu:dispatch')?.({ sender: win.webContents }, { kind: 'role', role });
+    win.zoomLevel = 1;
+    win.webContents.emit('did-finish-load');
+    const pageLoad = win.buttonPosition.y;
+    zoom('zoomIn');
+    const zoomed = win.buttonPosition.y;
+    win.fullScreen = true;
+    zoom('resetZoom');
+    win.fullScreen = false;
+    win.emit('leave-full-screen');
+
     return {
       variant,
       agentHostCreated,
@@ -332,6 +377,7 @@ export async function runDesktopVariantBoot(
       protocolCloudProjects: protocolCloudBrains,
       shellWindowMainInstalled,
       landingInstalled,
+      macWindowButtonTops: { pageLoad, zoom: zoomed, leaveFullScreen: win.buttonPosition.y },
     };
   } finally {
     hook.deregister();

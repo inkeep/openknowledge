@@ -10,6 +10,7 @@ import {
   openHeaderWindow,
 } from './app-header-window.test-helper';
 import { expectHeaderFont, type HeaderFont, loadHeaderFont } from './header-font.test-helper';
+import { titlebarReservePx } from './titlebar-reserve.test-helper';
 
 const brainName = 'brain';
 
@@ -105,9 +106,7 @@ function visibleLines(element: HTMLElement) {
 function measureHeader(header: HTMLElement, platform: HeaderWindowOptions['platform']) {
   const row = rectOf(header);
   const reserveSide = platform === 'darwin' ? 'left' : 'right';
-  const reserve = Number.parseFloat(
-    getComputedStyle(header).getPropertyValue(`--ok-titlebar-reserve-${reserveSide}`),
-  );
+  const reserve = titlebarReservePx(header, reserveSide);
   const controls = Array.from(
     header.querySelectorAll<HTMLElement>(
       'button, a[href], [role="menuitem"], [data-testid$="-badge"], [data-testid="header-pane-divider"]',

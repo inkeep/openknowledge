@@ -6,6 +6,8 @@ type IpcListener = (event: unknown, ...args: unknown[]) => void;
 const exposed = new Map<string, Record<string, unknown>>();
 const channelListeners = new Map<string, Set<IpcListener>>();
 
+vi.mock('./window-zoom.ts', () => ({ publishWindowZoom: () => {} }));
+
 vi.mock('electron', () => ({
   contextBridge: {
     exposeInMainWorld: (key: string, value: Record<string, unknown>) => {
