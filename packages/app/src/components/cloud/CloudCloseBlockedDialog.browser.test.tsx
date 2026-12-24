@@ -84,11 +84,15 @@ async function leaveAnyway(held: ReturnType<typeof heldWindow>): Promise<void> {
   await held.decisionSettled();
 }
 
-test('nothing is shown until main reports a blocked unload', () => {
+test('nothing is shown until main reports a blocked unload, and unmounting stops listening', () => {
   const held = heldWindow();
 
   expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(held.listening()).toBe(1);
+
+  held.view.unmount();
+
+  expect(held.listening()).toBe(0);
 });
 
 test('a blocked window close asks before closing, and leaving anyway tells main to leave', async () => {
@@ -139,22 +143,15 @@ test('a quit arriving while another unload is being asked about updates the ques
   expect(held.log).toEqual([]);
 });
 
-test('unmounting stops listening for blocked unloads', () => {
-  const held = heldWindow();
-
-  held.view.unmount();
-
-  expect(held.listening()).toBe(0);
-});
-
 test('a held link asks to leave the page, and leaving anyway follows the link once main lets it through', async () => {
   const held = heldWindow();
   window.location.assign(elsewhere);
   held.pageHoldsUnload();
   held.mainAsks({ trigger: 'navigate', replayedBy: 'page' });
 
-  const dialog = screen.getByRole('alertdialog');
-  expect(dialog.textContent).toContain('Leave this page?');
+  const dialog = screen.getByRole('alertdialog', { name: 'Leave this page?' });
+  expect(screen.getByTestId('leave-request-dialog')).toBe(dialog);
+  expect(screen.queryByTestId('cloud-close-blocked')).toBeNull();
   expect(dialog.textContent).toContain(
     "Uploads, comments, new pages or a bug report in this window aren't finished.",
   );
@@ -205,16 +202,18 @@ test('a held unload the page never announced, such as View > Reload or Back, is 
   ]);
 });
 
-test('staying keeps the page and retries nothing', async () => {
+test('staying keeps the page, retries nothing, and keeps the question worded while it closes', async () => {
   const held = heldWindow();
   window.location.assign(elsewhere);
   held.pageHoldsUnload();
   held.mainAsks({ trigger: 'navigate', replayedBy: 'page' });
 
+  const dialog = screen.getByRole('alertdialog');
   await userEvent.click(screen.getByRole('button', { name: 'Stay' }));
 
   await waitFor(() => expect(held.log).toEqual([`navigate push ${elsewhere}`, 'decide stay']));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(dialog.textContent).toContain('Leave this page?');
 });
 
 test('a navigation no unload followed is not replayed for a later unannounced hold', async () => {
@@ -298,18 +297,6 @@ test('leaving anyway retries nothing, and leaves nothing unhandled, when the dec
   expect(held.log).toEqual([`navigate push ${elsewhere}`, 'decide leave']);
 });
 
-test('the question keeps its wording while it closes', async () => {
-  const held = heldWindow();
-  held.mainAsks({ trigger: 'navigate', replayedBy: 'page' });
-  const dialog = screen.getByRole('alertdialog');
-
-  await userEvent.click(screen.getByRole('button', { name: 'Stay' }));
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-
-  expect(held.log).toEqual(['decide stay']);
-  expect(dialog.textContent).toContain('Leave this page?');
-});
-
 test('a held navigation main replays is never retried by the page, even when the page announced one', async () => {
   const held = heldWindow();
   window.location.assign(elsewhere);
@@ -366,15 +353,4 @@ test('in a window with the sync dot, a blocked window close still asks in a dial
 
   expect(screen.getByRole('alertdialog').textContent).toContain('Close this window?');
   expect(screen.queryByTestId('sync-status-leave-request')).toBeNull();
-});
-
-test('in a window without the sync dot, a held link asks through the leave question, not the close dialog', async () => {
-  const held = heldWindow();
-  held.mainAsks({ trigger: 'navigate', replayedBy: 'page' });
-
-  const dialog = await screen.findByRole('alertdialog', { name: 'Leave this page?' });
-  expect(screen.getByTestId('leave-request-dialog')).toBe(dialog);
-  expect(screen.queryByTestId('cloud-close-blocked')).toBeNull();
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Stay' }));
-  await waitFor(() => expect(held.log).toEqual(['decide stay']));
 });

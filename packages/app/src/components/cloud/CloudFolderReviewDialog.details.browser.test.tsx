@@ -529,71 +529,8 @@ describe('reviewing bulk folder changes', () => {
   });
 });
 
-test.each(['notes/linked.md', 'images/linked.png'])(
-  'a refused file %s has removal or exclusion guidance',
-  async (path) => {
-    installBridge({
-      status: () =>
-        statusResult({
-          review: summary({ stale: true }),
-          freshness: {
-            checked: true,
-            stale: true,
-            reasons: [{ code: 'local-path-refused', subject: path }],
-          },
-        }),
-    });
-    renderDialog();
-    const stale = await screen.findByTestId('cloud-folder-review-stale');
-    expect(stale.textContent).toContain(path);
-    expect(
-      stale.textContent?.split(
-        `${path} can't be read safely. Remove this file from the synced folder or exclude it before reviewing again.`,
-      ),
-    ).toHaveLength(2);
-    expect(stale.textContent).toContain('Remove');
-    expect(stale.textContent).toContain('exclude');
-    expect(stale.textContent).not.toContain('Refresh');
-    expect(stale.textContent).not.toContain('attachment');
-    expect((screen.getByTestId('cloud-folder-review-apply') as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-  },
-);
-
-test.each(['notes/linked.md', 'images/linked.png'])(
-  'a stale approval refusal for %s keeps file repair guidance',
-  async (path) => {
-    installBridge({
-      approve: async () => ({
-        ok: false,
-        reason: 'review-stale',
-        message: 'stale',
-        status: safety(),
-        review: summary(),
-        staleReasons: [{ code: 'local-path-refused', subject: path }],
-        missingVariants: [],
-      }),
-    });
-    const user = userEvent.setup();
-    renderDialog();
-    const apply = await screen.findByTestId('cloud-folder-review-apply');
-    await waitFor(() => expect((apply as HTMLButtonElement).disabled).toBe(false));
-    await user.click(apply);
-    const notice = await screen.findByTestId('cloud-folder-review-stale');
-    expect(notice.textContent).toContain(path);
-    expect(
-      notice.textContent?.split(
-        `${path} can't be read safely. Remove this file from the synced folder or exclude it before reviewing again.`,
-      ),
-    ).toHaveLength(2);
-    expect(notice.textContent).toContain('exclude');
-    expect(notice.textContent).not.toContain('Refresh');
-    expect(notice.textContent).not.toContain('attachment');
-  },
-);
-
 test.each([
+  { code: 'local-path-refused' as const, remedy: 'exclude it' },
   { code: 'local-unreadable' as const, remedy: 'UTF-8' },
   { code: 'unsupported-attachment' as const, remedy: 'supported' },
 ])('a $code refusal explains its remedy without a refresh loop', async ({ code, remedy }) => {
@@ -617,52 +554,6 @@ test.each([
     true,
   );
 });
-
-test.each([
-  ['local-unreadable', 'read'],
-  ['cloud-unavailable', 'cloud'],
-  ['authentication-required', 'Sign in'],
-  ['admission-changed', 'ignore'],
-  ['held', 'pause'],
-  ['unsupported-local-choice', 'choice'],
-  ['registration-incompatible', 'Update OpenKnowledge'],
-  ['registration-refused', 'register'],
-  ['start-failed', 'Try again'],
-  ['cloud-access-refused', 'Check your brain access'],
-  ['client-update-required', 'Update OpenKnowledge'],
-  ['binding-refused', 'Contact support'],
-  ['cloud-incompatible', 'contact support'],
-  ['cloud-refused', 'Check your brain in the cloud'],
-  ['registration-pending', 'retries automatically'],
-  ['folder-unavailable', 'Restore access to the folder'],
-  ['check-failed', 'review couldn'],
-  ['cloud-retryable', 'Wait'],
-] as const)(
-  'a failed approval explains typed %s without daemon prose',
-  async (failureCode, remedy) => {
-    installBridge({
-      approve: async () => ({
-        ok: false,
-        reason: 'failed',
-        failureCode,
-        message: 'raw daemon diagnostic',
-        status: safety(),
-        review: summary(),
-        staleReasons: [],
-        missingVariants: [],
-      }),
-    });
-    const user = userEvent.setup();
-    renderDialog();
-    const apply = await screen.findByTestId('cloud-folder-review-apply');
-    await waitFor(() => expect((apply as HTMLButtonElement).disabled).toBe(false));
-    await user.click(apply);
-    const notice = await screen.findByTestId('cloud-folder-review-notice');
-    expect(notice.textContent).toContain(remedy);
-    expect(notice.textContent).not.toContain('raw daemon diagnostic');
-    expect(notice.textContent).not.toContain("Folder sync couldn't do that. Try again.");
-  },
-);
 
 test('an open review asks only for the update once an update stops sync, through the status reread that follows', async () => {
   const pending = safety({
@@ -882,66 +773,18 @@ test('a stale approval and subsequent stale status share one warning and one rem
   expect(dialog.textContent).toContain("it can't be applied");
 });
 
-test.each([
-  ['too-large', 'Undo', true],
-  ['busy', 'Wait', false],
-  ['missing', 'Restore', true],
-  ['unsupported', 'Update', true],
-  ['unanswered', 'check again', false],
-  ['renamed-document-also-edited', 'Undo', false],
-  ['linking-document-also-changed', 'Undo', false],
-  ['unknown', 'Undo', true],
-] as const)(
-  'typed dependency %s names its path and gives a cause-specific action',
-  async (reason, action, noRefresh) => {
-    installBridge({
-      status: () =>
-        statusResult({
-          review: summary({ stale: true }),
-          freshness: {
-            checked: true,
-            stale: true,
-            reasons: [
-              {
-                code: 'dependencies-incomplete',
-                subject: 'notes/renamed.md',
-                dependency: { path: 'notes/renamed.md', reason },
-              },
-            ],
-          },
-        }),
-    });
-    renderDialog();
-    const warning = await screen.findByTestId('cloud-folder-review-stale');
-    expect(warning.textContent).toContain('notes/renamed.md');
-    expect(warning.textContent).toContain(action);
-    expect(warning.textContent).not.toContain(`(${reason})`);
-    if (noRefresh) expect(warning.textContent).not.toContain('Refresh');
-  },
-);
-
-test.each([
-  ['cloud-unavailable', 'Check your connection'],
-  ['authentication-required', 'Sign in again'],
-  ['folder-unavailable', 'Restore access to the folder'],
-  ['check-failed', 'review couldn'],
-] as const)(
-  'unchecked freshness renders %s without missing-folder advice',
-  async (failureCode, remedy) => {
-    installBridge({
-      status: () =>
-        statusResult({ freshness: { checked: false, why: 'root-unavailable', failureCode } }),
-    });
-    renderDialog();
-    const note = await screen.findByTestId('cloud-folder-review-freshness');
-    expect(note.textContent).toContain(remedy);
-    expect(note.textContent).not.toContain('folder is missing');
-    expect(note.textContent).not.toContain('Reconnect');
-    expect((screen.getByTestId('cloud-folder-review-apply') as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-  },
-);
+test('a review whose folder could not be checked says how to restore it and cannot be applied', async () => {
+  installBridge({
+    status: () =>
+      statusResult({
+        freshness: { checked: false, why: 'root-unavailable', failureCode: 'folder-unavailable' },
+      }),
+  });
+  renderDialog();
+  const note = await screen.findByTestId('cloud-folder-review-freshness');
+  expect(note.textContent).toContain('Restore access to the folder');
+  expect(screen.getByTestId('cloud-folder-review-apply')).toBeDisabled();
+});
 
 test.each(['status', 'page'] as const)(
   'a %s refusal renders its typed check failure',

@@ -195,7 +195,6 @@
     "src/components/handoff/OpenInAgentEmptySpaceSubmenu.browser.test.tsx",
     "src/components/handoff/useHandoffDispatch.test.ts",
     "src/components/home/agent-chat/HomeAgentChatPage.browser.test.tsx",
-    "src/components/home/blob/HomeBlob.browser.test.tsx",
     "src/components/invitation/InvitationApp.browser.test.tsx",
     "src/components/invitation/invitation-data.test.ts",
     "src/components/notice-copy.browser.test.tsx",

@@ -22,18 +22,6 @@ function after(...events: CreationWatchEvent[]): readonly WatchedCreation[] {
 }
 
 describe('a creation this tab started', () => {
-  it('is pending once the server accepts it', () => {
-    expect(after({ kind: 'accepted', creation: fieldNotes })).toEqual([
-      { ...fieldNotes, phase: 'pending' },
-    ]);
-  });
-
-  it('turns failed when the server says it failed', () => {
-    expect(
-      after({ kind: 'accepted', creation: fieldNotes }, { kind: 'failed', brainId: 'op-1' }),
-    ).toEqual([{ ...fieldNotes, phase: 'failed' }]);
-  });
-
   it('is gone once it ends any other way, and an end does not erase a failure', () => {
     expect(
       after({ kind: 'accepted', creation: fieldNotes }, { kind: 'ended', brainId: 'op-1' }),

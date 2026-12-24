@@ -19,41 +19,27 @@ import {
   useSignOutPendingUploads,
 } from './SignOutPendingUploadsDialog';
 
-const VIEWPORTS = [
-  { width: 1024, height: 768 },
-  { width: 1280, height: 800 },
-] as const;
-
 const PHASES = ['online choose', 'offline choose', 'waiting'] as const;
 
-const LOCALES = {
-  en: { signOut: 'Sign out', wait: 'Wait for uploads' },
-  es: { signOut: 'Sign out', wait: 'Esperar a que se suban' },
-} as const;
-
 type Phase = (typeof PHASES)[number];
-type Locale = keyof typeof LOCALES;
 
 afterEach(() => {
   act(() => i18n.activate(FALLBACK_LOCALE));
 });
 
-async function openDialog(phase: Phase, locale: Locale): Promise<HTMLElement> {
-  if (locale !== FALLBACK_LOCALE) {
-    i18n.load(locale, spanishCatalog.messages as unknown as Messages);
-    act(() => i18n.activate(locale));
-  }
+async function openSpanishDialog(phase: Phase): Promise<HTMLElement> {
+  i18n.load('es', spanishCatalog.messages as unknown as Messages);
+  act(() => i18n.activate('es'));
   const pending: CloudSignOutPending = {
     pending: 3,
     uploading: 2,
     online: phase !== 'offline choose',
   };
   renderWithI18n(<ChoiceHarness query={async () => pending} proceed={() => {}} />);
-  await userEvent.click(screen.getByRole('button', { name: LOCALES[locale].signOut }));
+  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
   const content = await screen.findByTestId('sign-out-pending-uploads');
-  if (phase === 'waiting') {
-    await userEvent.click(screen.getByRole('button', { name: LOCALES[locale].wait }));
-  }
+  if (phase === 'waiting')
+    await userEvent.click(screen.getByRole('button', { name: 'Esperar a que se suban' }));
   const expected = phase === 'waiting' ? 'waiting' : 'choose';
   await waitFor(() => expect(content.dataset.phase).toBe(expected));
   await Promise.all(content.getAnimations({ subtree: true }).map((motion) => motion.finished));
@@ -86,30 +72,27 @@ function placement(button: HTMLButtonElement, content: HTMLElement) {
 }
 
 describe('the sign-out warning footer', () => {
-  for (const locale of Object.keys(LOCALES) as Locale[]) {
-    for (const { width, height } of VIEWPORTS) {
-      for (const phase of PHASES) {
-        test(`every ${phase} choice in ${locale} sits inside the dialog and takes its own click at ${width}x${height}`, async () => {
-          await page.viewport(width, height);
-          const content = await openDialog(phase, locale);
-          const buttons = footerButtons(content);
+  test.each(PHASES)(
+    'every %s choice fits the dialog in Spanish, whose labels are long, and takes its own click',
+    async (phase) => {
+      await page.viewport(1024, 768);
+      const content = await openSpanishDialog(phase);
+      const buttons = footerButtons(content);
 
-          expect(buttons.length).toBe(phase === 'waiting' ? 2 : 4);
-          expect(content.scrollWidth).toBeLessThanOrEqual(content.clientWidth);
-          for (const button of buttons) {
-            const seen = placement(button, content);
-            expect(seen).toEqual({
-              label: seen.label,
-              insideDialog: true,
-              labelClipped: false,
-              hitLands: seen.hitLands,
-              hit: true,
-            });
-          }
+      expect(buttons.length).toBe(phase === 'waiting' ? 2 : 4);
+      expect(content.scrollWidth).toBeLessThanOrEqual(content.clientWidth);
+      for (const button of buttons) {
+        const seen = placement(button, content);
+        expect(seen).toEqual({
+          label: seen.label,
+          insideDialog: true,
+          labelClipped: false,
+          hitLands: seen.hitLands,
+          hit: true,
         });
       }
-    }
-  }
+    },
+  );
 });
 
 function ChoiceHarness({

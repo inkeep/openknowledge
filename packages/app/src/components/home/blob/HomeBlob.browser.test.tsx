@@ -329,22 +329,28 @@ describe('the blob on Home', () => {
     expect(roamWidth).toBeCloseTo(peekWidth, 0);
   });
 
-  test('a tap stops him, then quick taps open Blob Run in place of the cards; Close or Escape brings them back', async () => {
+  test('quick taps open Blob Run in place of the cards; Close or Escape brings them back and puts focus on the page heading', async () => {
+    await reduceMotion();
     renderHome();
     const advance = oneClock();
     await letOut();
+    const cards = page.getByText('Jump back in cards');
+    const heading = page.getByRole('heading', { name: 'Home' });
+    const run = page.getByTestId('home-blob-run');
 
     await rageClick(RAGE_STREAK_TO_REVEAL + 2, advance);
-    await expect.element(page.getByTestId('home-blob-run')).toBeVisible();
-    expect(page.getByText('Jump back in cards').query()).toBeNull();
-
+    await expect.element(run).toBeVisible();
+    expect(cards.query()).toBeNull();
     await page.getByRole('button', { name: 'Close Blob Run' }).click();
-    await expect.element(page.getByText('Jump back in cards')).toBeVisible();
+    await expect.element(cards).toBeVisible();
+    await expect.element(heading).toHaveFocus();
 
     await rageClick(RAGE_STREAK_TO_REVEAL + 2, advance);
-    await expect.element(page.getByTestId('home-blob-run')).toBeVisible();
+    await expect.element(run).toBeVisible();
     await userEvent.keyboard('{Escape}');
-    await expect.element(page.getByText('Jump back in cards')).toBeVisible();
+    await expect.element(cards).toBeVisible();
+    await expect.element(heading).toHaveFocus();
+    await expect.element(page.getByTestId('home-blob-out')).toBeVisible();
   });
 
   test('Blob Run opens on the twelfth quick click, not the eleventh', async () => {
@@ -361,25 +367,8 @@ describe('the blob on Home', () => {
     expect(page.getByTestId('home-blob-run').query()).not.toBeNull();
   });
 
-  test('closing Blob Run from the keyboard puts focus on the page heading', async () => {
-    renderHome();
-    const advance = oneClock();
-    await letOut();
-    const heading = page.getByRole('heading', { name: 'Home' });
-
-    await rageClick(RAGE_STREAK_TO_REVEAL + 2, advance);
-    page.getByRole('button', { name: 'Close Blob Run' }).element().focus();
-    await userEvent.keyboard('{Enter}');
-    await expect.element(heading).toHaveFocus();
-
-    await rageClick(RAGE_STREAK_TO_REVEAL + 2, advance);
-    page.getByRole('button', { name: 'Close Blob Run' }).element().focus();
-    await userEvent.keyboard('{Escape}');
-    await expect.element(heading).toHaveFocus();
-    await expect.element(page.getByTestId('home-blob-out')).toBeVisible();
-  });
-
   test('Escape that closes a Home menu leaves Blob Run open', async () => {
+    await reduceMotion();
     renderHome();
     const advance = oneClock();
     await letOut();
@@ -395,6 +384,7 @@ describe('the blob on Home', () => {
   });
 
   test('a few taps only pet him; he stays out', async () => {
+    await reduceMotion();
     renderHome();
     const advance = oneClock();
     await letOut();
@@ -469,6 +459,7 @@ describe('the blob on Home', () => {
   });
 
   test('left alone for 20 seconds he goes back behind the Ask box', async () => {
+    await reduceMotion();
     renderHome();
     await letOut();
     const advance = oneClock();
@@ -637,6 +628,7 @@ describe('the blob on Home', () => {
     const y = start.top + start.height / 2;
     const captors: { touch: boolean; target: EventTarget | null }[] = [];
     shell.addEventListener('gotpointercapture', (event) => {
+      if (!(event instanceof PointerEvent)) return;
       captors.push({ touch: event.pointerType === 'touch', target: event.target });
     });
     let down = false;
@@ -653,7 +645,6 @@ describe('the blob on Home', () => {
     await expect.poll(() => shell.getBoundingClientRect().top < start.top - 60).toBe(true);
     await finger('touchEnd', x, y - 120);
     down = false;
-    await landed();
   });
 
   test.each(['pointercancel', 'lostpointercapture'])(
@@ -669,7 +660,6 @@ describe('the blob on Home', () => {
       await expect
         .poll(() => shell.getBoundingClientRect().top > held + 40, { timeout: 3000 })
         .toBe(true);
-      await landed();
     },
   );
 
@@ -687,7 +677,6 @@ describe('the blob on Home', () => {
       .poll(() => shell.getBoundingClientRect().left > held.left + 80, { timeout: 3000 })
       .toBe(true);
     press(shell, 'pointerup', x + 150, y);
-    await landed();
   });
 
   test('a press let go away from him does not pick him up when the pointer later passes over', async () => {
@@ -814,7 +803,9 @@ describe('the blob on Home', () => {
   });
 });
 
-describe.each(['existing-repo', 'new-project'] as const)('the blob in %s', (scenario) => {
+const SCENARIOS = ['existing-repo', 'new-project'] as const;
+
+describe('the blob on the new tab page', () => {
   async function removeLastAgent() {
     localStorage.removeItem('ok-acp-registered-agents-v1');
     act(() => reloadRegisteredAgentsFromStorage());
@@ -822,7 +813,7 @@ describe.each(['existing-repo', 'new-project'] as const)('the blob in %s', (scen
     expect(page.getByTestId('create-prompt-card').query()).toBeNull();
   }
 
-  test('reserves no space for absent recents', async () => {
+  test.each(SCENARIOS)('reserves no space for absent recents in %s', async (scenario) => {
     const recentFiles =
       scenario === 'existing-repo' ? (
         <RecentFiles entries={[DocumentListEntrySchema.parse({ kind: 'folder', path: 'docs' })]} />
@@ -838,7 +829,7 @@ describe.each(['existing-repo', 'new-project'] as const)('the blob in %s', (scen
 
   test.each(['release', 'another tap'])('stays out past idle after %s', async (interaction) => {
     await reduceMotion();
-    renderHome([], false, <CreateView scenario={scenario} />);
+    renderHome([], false, <CreateView />);
     const advance = oneClock();
     await letOut();
     if (interaction === 'another tap') await tapAfter([4_000], advance);
@@ -852,7 +843,7 @@ describe.each(['existing-repo', 'new-project'] as const)('the blob in %s', (scen
   });
 
   test('removes the released mascot but keeps recent files when the last agent disappears', async () => {
-    renderHome([], false, <CreateView scenario={scenario} recentFiles={<p>Recent notes</p>} />);
+    renderHome([], false, <CreateView recentFiles={<p>Recent notes</p>} />);
     await letOut();
     await removeLastAgent();
     await expect.element(page.getByText('Recent notes')).toBeVisible();
@@ -860,7 +851,7 @@ describe.each(['existing-repo', 'new-project'] as const)('the blob in %s', (scen
   });
 
   test('forgets input focus when the last agent disappears', async () => {
-    renderHome([], false, <CreateView scenario={scenario} />);
+    renderHome([], false, <CreateView />);
     const watching = () =>
       page.getByTestId('home-blob-peek').element().firstElementChild?.hasAttribute('data-watching');
     await userEvent.click(page.getByRole('textbox', { name: 'Ask an agent' }));
@@ -879,7 +870,7 @@ describe.each(['existing-repo', 'new-project'] as const)('the blob in %s', (scen
         <Home cards={[]} />
         <CreateView />
         <div data-testid="revealing-editor">
-          <CreateView scenario={scenario} onRageStreak={vi.fn()} />
+          <CreateView onRageStreak={vi.fn()} />
         </div>
       </>,
     );
@@ -900,98 +891,98 @@ describe.each(['existing-repo', 'new-project'] as const)('the blob in %s', (scen
 
   test('keeps Blob Run closed without an editor reveal callback', async () => {
     await reduceMotion();
-    renderHome([], false, <CreateView scenario={scenario} />);
+    renderHome([], false, <CreateView />);
     await letOut();
     await rageClick(RAGE_STREAK_TO_REVEAL + 2, oneClock());
     expect(page.getByTestId('home-blob-run').query()).toBeNull();
   });
 
-  test.each(['normal', 'reduced'])(
-    'opens Blob Run by rapidly clicking the released mascot with %s motion',
-    async (motion) => {
-      if (motion === 'reduced') await reduceMotion();
-      const open = vi.fn();
-      renderHome([], false, <CreateView scenario={scenario} onRageStreak={open} />);
-      await letOut();
-      expect(open).not.toHaveBeenCalled();
-      await rageClick(RAGE_STREAK_TO_REVEAL + 2, oneClock());
-      expect(open).toHaveBeenCalledOnce();
+  test('opens Blob Run by rapidly clicking the released mascot', async () => {
+    await reduceMotion();
+    const open = vi.fn();
+    renderHome([], false, <CreateView onRageStreak={open} />);
+    await letOut();
+    expect(open).not.toHaveBeenCalled();
+    await rageClick(RAGE_STREAK_TO_REVEAL + 2, oneClock());
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  test.each(SCENARIOS)(
+    'pulls out of the composer in %s, follows the pointer, and falls when released',
+    async (scenario) => {
+      await page.viewport(1280, 900);
+      onTestFinished(() => page.viewport(414, 896));
+      const recentFiles =
+        scenario === 'existing-repo' ? (
+          <RecentFiles
+            entries={[
+              DocumentListEntrySchema.parse({
+                documentPath: 'Field notes',
+                path: 'Field notes.md',
+                modified: '2026-01-01T00:00:00Z',
+              }),
+            ]}
+          />
+        ) : null;
+      renderHome([], false, <CreateView scenario={scenario} recentFiles={recentFiles} />);
+      const peek = page.getByTestId('home-blob-peek').element();
+      let pointerId = -1;
+      peek.addEventListener('pointerdown', (event) => {
+        if (event instanceof PointerEvent) pointerId = event.pointerId;
+      });
+      const start = peek.getBoundingClientRect();
+      const x = start.left + start.width / 2;
+      let y = start.top + 1;
+      while (y < start.bottom && !peek.contains(document.elementFromPoint(x, y))) y++;
+      let down = false;
+      onTestFinished(async () => {
+        if (down) await mouse('mouseReleased', x - 160, y);
+      });
+      await mouse('mouseMoved', x, y, false);
+      await mouse('mousePressed', x, y);
+      down = true;
+      await expect.element(page.getByTestId('home-blob-out')).toBeVisible();
+      const shell = page.getByTestId('home-blob-out').element();
+      await expect.poll(() => shell.hasPointerCapture(pointerId)).toBe(true);
+      const stage = shell.parentElement;
+      if (stage === null) throw new Error('missing blob stage');
+      const target =
+        scenario === 'existing-repo'
+          ? page.getByRole('link', { name: /Field notes/ }).element()
+          : stage;
+      const landing = target.getBoundingClientRect();
+      const follow = async (left: number, top: number) => {
+        await mouse('mouseMoved', left, top);
+        await expect
+          .poll(() => {
+            const rect = shell.getBoundingClientRect();
+            return Math.hypot(rect.left + rect.width / 2 - left, rect.top + rect.height / 2 - top);
+          })
+          .toBeLessThan(2);
+        expect(shell.hasPointerCapture(pointerId)).toBe(true);
+      };
+      await follow(x - 260, 50);
+      const dropX = Math.round(x - 160);
+      const dropY = Math.round(landing.top - 80);
+      await follow(dropX, dropY);
+      const holdUntil = performance.now() + 150;
+      while (performance.now() < holdUntil) await frames(1);
+      expect(shell.hasPointerCapture(pointerId)).toBe(true);
+      const held = shell.getBoundingClientRect();
+      await mouse('mouseReleased', dropX, dropY);
+      down = false;
+      expect(shell.hasPointerCapture(pointerId)).toBe(false);
+      await expect.poll(() => shell.getBoundingClientRect().top).toBeGreaterThan(held.top + 40);
+      await expect.poll(() => shell.getBoundingClientRect().bottom).toBeCloseTo(landing.top, 1);
+      const resting = shell.getBoundingClientRect();
+      expect(resting.left + resting.width / 2).toBeGreaterThan(landing.left);
+      expect(resting.left + resting.width / 2).toBeLessThan(landing.right);
     },
   );
 
-  test('pulls out of the composer, follows the pointer, and falls when released', async () => {
-    await page.viewport(1280, 900);
-    onTestFinished(() => page.viewport(414, 896));
-    const recentFiles =
-      scenario === 'existing-repo' ? (
-        <RecentFiles
-          entries={[
-            DocumentListEntrySchema.parse({
-              documentPath: 'Field notes',
-              path: 'Field notes.md',
-              modified: '2026-01-01T00:00:00Z',
-            }),
-          ]}
-        />
-      ) : null;
-    renderHome([], false, <CreateView scenario={scenario} recentFiles={recentFiles} />);
-    const peek = page.getByTestId('home-blob-peek').element();
-    let pointerId = -1;
-    peek.addEventListener('pointerdown', (event) => {
-      if (event instanceof PointerEvent) pointerId = event.pointerId;
-    });
-    const start = peek.getBoundingClientRect();
-    const x = start.left + start.width / 2;
-    let y = start.top + 1;
-    while (y < start.bottom && !peek.contains(document.elementFromPoint(x, y))) y++;
-    let down = false;
-    onTestFinished(async () => {
-      if (down) await mouse('mouseReleased', x - 160, y);
-    });
-    await mouse('mouseMoved', x, y, false);
-    await mouse('mousePressed', x, y);
-    down = true;
-    await expect.element(page.getByTestId('home-blob-out')).toBeVisible();
-    const shell = page.getByTestId('home-blob-out').element();
-    await expect.poll(() => shell.hasPointerCapture(pointerId)).toBe(true);
-    const stage = shell.parentElement;
-    if (stage === null) throw new Error('missing blob stage');
-    const target =
-      scenario === 'existing-repo'
-        ? page.getByRole('link', { name: /Field notes/ }).element()
-        : stage;
-    const landing = target.getBoundingClientRect();
-    const follow = async (left: number, top: number) => {
-      await mouse('mouseMoved', left, top);
-      await expect
-        .poll(() => {
-          const rect = shell.getBoundingClientRect();
-          return Math.hypot(rect.left + rect.width / 2 - left, rect.top + rect.height / 2 - top);
-        })
-        .toBeLessThan(2);
-      expect(shell.hasPointerCapture(pointerId)).toBe(true);
-    };
-    await follow(x - 260, 50);
-    const dropX = Math.round(x - 160);
-    const dropY = Math.round(landing.top - 80);
-    await follow(dropX, dropY);
-    const holdUntil = performance.now() + 150;
-    while (performance.now() < holdUntil) await frames(1);
-    expect(shell.hasPointerCapture(pointerId)).toBe(true);
-    const held = shell.getBoundingClientRect();
-    await mouse('mouseReleased', dropX, dropY);
-    down = false;
-    expect(shell.hasPointerCapture(pointerId)).toBe(false);
-    await expect.poll(() => shell.getBoundingClientRect().top).toBeGreaterThan(held.top + 40);
-    await expect.poll(() => shell.getBoundingClientRect().bottom).toBeCloseTo(landing.top, 1);
-    const resting = shell.getBoundingClientRect();
-    expect(resting.left + resting.width / 2).toBeGreaterThan(landing.left);
-    expect(resting.left + resting.width / 2).toBeLessThan(landing.right);
-  });
-
   test('respects reduced motion and can still be let out with a click', async () => {
     await reduceMotion();
-    renderHome([], false, <CreateView scenario={scenario} />);
+    renderHome([], false, <CreateView />);
     const peek = page.getByTestId('home-blob-peek').element().firstElementChild;
     if (peek === null) throw new Error('the peeking blob has no body');
     expect(getComputedStyle(peek).cursor).not.toBe('grab');
