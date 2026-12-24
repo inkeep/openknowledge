@@ -7,6 +7,8 @@
   "packageManager": "pnpm@12.30.1",
   "scripts": {
     "dev": "pnpm run generate:code-pages && next dev --port 3010",
+    "ds:validate": "openstylus ds validate ./openstylus.config.ts",
+    "ds:lint": "openstylus ds lint src --design ./openstylus.config.ts --only forbidden-color-opacity",
     "build": "next build",
     "build:isolated": "node scripts/build-isolated.ts",
     "prebuild": "pnpm run validate-link",
@@ -62,6 +64,7 @@
     "fflate": "0.4.9",
     "jsdom": "^29.1.1",
     "next-validate-link": "^1.6.6",
+    "openstylus": "0.22.0",
     "schema-dts": "^2.0.0",
     "sharp": "^0.35.3",
     "tailwind-scrollbar": "^4.0.2",

@@ -153,7 +153,11 @@ export default {
       project: 'src/**',
     },
     docs: {
-      entry: ['src/**/*.test.{ts,tsx}', 'src/lib/docs-collection.isolated.ts'],
+      entry: [
+        'src/**/*.test.{ts,tsx}',
+        'src/lib/docs-collection.isolated.ts',
+        'openstylus.config.ts',
+      ],
     },
     'packages/server': {
       entry: [
@@ -162,7 +166,9 @@ export default {
         'src/bash/read-scoped-overlay-fs.type-tests.ts',
       ],
       project: 'src/**',
-      ignoreDependencies: ['@types/shell-quote'],
+      ignoreDependencies: [
+        '@types/shell-quote',
+      ],
     },
     'packages/daemon': {
       entry: ['src/**/*.test.ts', 'src/crash-daemon-entry.ts'],

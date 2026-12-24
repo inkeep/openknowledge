@@ -37,9 +37,10 @@ publicHoistPattern:
   - '@parcel/watcher'
 
 # Supply-chain cooldown: refuse npm versions published less than 3 days ago, to
-# dodge freshly-published malware. Unit = MINUTES (4320 = 3 days). Own-org
-# packages (@inkeep/*) are exempt. This replaces the retired bunfig.toml posture
-# (which expressed the same window in seconds: minimumReleaseAge = 259200).
+# dodge freshly-published malware. Unit = MINUTES (4320 = 3 days). Every version
+# of our own packages (@inkeep/*, @visimer/*, openstylus) is exempt. This replaces
+# the retired bunfig.toml posture (which expressed the same window in seconds:
+# minimumReleaseAge = 259200).
 # Corepack's exact packageManager pin is a separately reviewed toolchain
 # upgrade; pnpm's dependency cooldown does not gate that download.
 minimumReleaseAge: 4320
@@ -47,6 +48,7 @@ minimumReleaseAgeStrict: true
 minimumReleaseAgeExclude:
   - '@inkeep/*'
   - '@visimer/*'
+  - 'openstylus'
   # Emergency CVE exception (remove after 2026-12-25T09:21:13Z): hono@4.13.28
   # fixes GHSA-mw99-gmf7-9h45 (HEAD uncancelled streaming body) and prior 4.13.x
   # advisories without introducing 4.13.27's validator regression (GHSA-fp85-3h2p-83r3).
