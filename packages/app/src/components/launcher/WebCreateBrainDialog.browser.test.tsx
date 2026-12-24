@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/base-button';
 import type { CatalogWorkspace } from '@/lib/cloud-brain-catalog';
 import { pageCloudServer } from '@/lib/data/clients/web-clients';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
-import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
+import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import {
   advanceTime,
@@ -22,6 +22,7 @@ import { resetWatchedCreationsForTests } from './creation-watch';
 import { WebCreateBrainDialog } from './WebCreateBrainDialog';
 import { createCloudBrain, stopCreationFollowersForTests } from './web-launcher-data';
 
+const KIND_FROM_A_NEWER_SERVER = 'enterprise' as string as CatalogWorkspace['kind'];
 const LONGEST_WAIT_BETWEEN_CHECKS_MS = newBrainPollMs(Number.POSITIVE_INFINITY);
 
 beforeEach(() => {
@@ -51,7 +52,7 @@ const workspace = (
   canManageMembers: true,
   canManageBilling: isOwner,
   canDelete: isOwner,
-  plan: { id: PLAN_IDS.teamsPro, name: 'Teams Pro', trial: null },
+  plan: TEAMS_PRO_PLAN,
   billing: null,
   lastOpenedAt,
 });
@@ -185,17 +186,24 @@ describe('creating a brain at the plan limit', () => {
     expect(within(notice).queryByRole('link')).toBeNull();
   });
 
-  test('names the plan brain limit and links a billing manager to the Billing tab', async () => {
-    const error = await submitRefused(await createBrainError(409, 'PLAN_LIMIT', BRAIN_LIMIT), {
-      canManageBilling: true,
-    });
-    expect(error.textContent).toBe(
-      'This workspace has reached its plan limit of 3 brains. Upgrade the plan to create more. Open Billing',
-    );
-    expect(within(error).getByRole('link', { name: 'Open Billing' }).getAttribute('href')).toBe(
-      '/o1/~/settings/billing',
-    );
-  });
+  test.each([
+    { maximum: 1, limit: '1 brain' },
+    { maximum: 3, limit: '3 brains' },
+  ])(
+    'names the plan limit of $limit and links a billing manager to the Billing tab',
+    async ({ maximum, limit }) => {
+      const error = await submitRefused(
+        await createBrainError(409, 'PLAN_LIMIT', { ...BRAIN_LIMIT, maximum }),
+        { canManageBilling: true },
+      );
+      expect(error.textContent).toBe(
+        `This workspace has reached its plan limit of ${limit}. Upgrade the plan to create more. Open Billing`,
+      );
+      expect(within(error).getByRole('link', { name: 'Open Billing' }).getAttribute('href')).toBe(
+        '/o1/~/settings/billing',
+      );
+    },
+  );
 
   test('tells someone who cannot manage billing to ask a workspace owner, without a Billing link', async () => {
     const error = await submitRefused(await createBrainError(409, 'PLAN_LIMIT', BRAIN_LIMIT), {
@@ -543,7 +551,7 @@ describe('brain access at creation', () => {
   async function submitCreation(workspaceAlias: string) {
     await userEvent.fill(screen.getByLabelText('Brain name'), 'Roadmap');
     await urlShown(screen.getByRole('dialog'), `/${workspaceAlias}/roadmap`);
-    await userEvent.click(screen.getByRole('button', { name: 'Create brain', exact: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create brain' }));
   }
 
   test('creates with Team access by default on Enter in the project name', async () => {
@@ -577,7 +585,7 @@ describe('brain access at creation', () => {
     await userEvent.click(screen.getByRole('combobox', { name: 'Who has access' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Only people added' }));
     await userEvent.click(screen.getByRole('combobox', { name: 'Workspace' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'Personal', exact: true }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Personal' }));
     expect(screen.queryByRole('combobox', { name: 'Who has access' })).toBeNull();
     await submitCreation('personal');
     expect(create).toHaveBeenCalledWith(
@@ -585,13 +593,15 @@ describe('brain access at creation', () => {
       expect.anything(),
     );
     await userEvent.click(screen.getByRole('combobox', { name: 'Workspace' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'Design', exact: true }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Design' }));
     await userEvent.click(screen.getByRole('combobox', { name: 'Who has access' }));
     await screen.findByRole('option', { name: 'Everyone in Design' });
   });
 
   test('creates a restricted brain without offering access in a workspace of a kind this version does not know', async () => {
-    const create = renderCreation([{ ...workspace('lab', 'Lab', true, null), kind: 'enterprise' }]);
+    const create = renderCreation([
+      { ...workspace('lab', 'Lab', true, null), kind: KIND_FROM_A_NEWER_SERVER },
+    ]);
     expect(screen.queryByRole('combobox', { name: 'Who has access' })).toBeNull();
     await submitCreation('lab');
     expect(create).toHaveBeenCalledWith(

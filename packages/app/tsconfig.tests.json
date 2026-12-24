@@ -199,7 +199,6 @@
     "src/components/home/blob/HomeBlob.browser.test.tsx",
     "src/components/invitation/InvitationApp.browser.test.tsx",
     "src/components/invitation/invitation-data.test.ts",
-    "src/components/launcher/WebCreateBrainDialog.browser.test.tsx",
     "src/components/notice-copy.browser.test.tsx",
     "src/components/settings/ColorThemesDisclosure.browser.test.tsx",
     "src/components/settings/CustomThemeEditor.browser.test.tsx",
