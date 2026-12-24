@@ -83,8 +83,12 @@ export const toMarkdownHandlers = {
   userMention: (node: UserMentionMdast) => `<@${node.userId}>`,
   text(node, _parent, state, info) {
     if (typeof node.data?.sourceRaw === 'string') {
-      if (isValidSourceLiteralRaw(node.data.sourceRaw, node.value ?? '')) {
-        return node.data.sourceRaw;
+      const { sourceRaw } = node.data;
+      if (
+        isValidSourceLiteralRaw(sourceRaw, node.value ?? '') &&
+        !finalBackslashEscapesNext(sourceRaw, info.after)
+      ) {
+        return sourceRaw;
       }
     }
 
@@ -1045,6 +1049,10 @@ function markTypedInlineWhitespaceRefs(value: string): string {
 
 function emitsAtLineStart(emittedPrefix: string): boolean {
   return /[\r\n][\t ]*$/.test(emittedPrefix);
+}
+
+function finalBackslashEscapesNext(raw: string, after: string): boolean {
+  return /(?<!\\)(?:\\\\)*\\$/.test(raw) && /^[!-/:-@[-`{-~]/.test(after);
 }
 
 function safeText(

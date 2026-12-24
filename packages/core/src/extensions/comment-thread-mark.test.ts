@@ -231,9 +231,17 @@ describe('markdown serialization carries no thread metadata', () => {
     expect(commentRangesQuoteText(split.doc, pieces)).toBe('Invite people\nAdmin');
   });
 
-  test('serialization is byte-identical with and without the mark', () => {
-    const plain = stateFor('The quick brown fox.\n\nSecond **para**.');
-    const marked = commentThread(plain, 5, 10, 'thread-1');
+  test.each([
+    {
+      range: 'a plain word',
+      markdown: 'The quick brown fox.\n\nSecond **para**.',
+      from: 5,
+      to: 10,
+    },
+    { range: 'words that end inside bold', markdown: 'one **two three** four', from: 1, to: 8 },
+  ])('serialization is byte-identical with and without the mark on $range', (commented) => {
+    const plain = stateFor(commented.markdown);
+    const marked = commentThread(plain, commented.from, commented.to, 'thread-1');
     expect(mdManager.serialize(marked.doc.toJSON())).toBe(mdManager.serialize(plain.doc.toJSON()));
   });
 

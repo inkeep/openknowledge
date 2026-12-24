@@ -65,6 +65,7 @@ import {
 import { isSystemDoc } from './cc1-broadcast.ts';
 import { connectionTraceLinks } from './connection-trace-registry.ts';
 import { createDocCanonicalizer } from './doc-canonicalizer.ts';
+import { escapedTextBesideFormatting, readsBackAll } from './escaped-text-readback.ts';
 import { recordFrontmatterEditSurface } from './frontmatter-telemetry.ts';
 import {
   LOSS_EVENT_BACKSTOP_TRIP,
@@ -897,7 +898,10 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
    * as-computed.
    */
   const reportProducerGuardViolation = (
-    verdict: Extract<ReturnType<typeof comparePmStructural>, { equivalent: false }>,
+    verdict: {
+      readonly reason: StructuralDivergenceReason | 'escaped-text-changed';
+      readonly appliedDegrades: readonly string[];
+    },
     construct: string,
   ): void => {
     if (!telemetry.enabled) return;
@@ -929,9 +933,18 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   const runProducerGuard = (json: PmStructuralNode, body: string): void => {
     if (body === lastGuardedBody) return;
     lastGuardedBody = body;
-    if (!fragmentContainsDangerSpace(json)) return;
+    const escapedText = escapedTextBesideFormatting(json);
+    const dangerSpace = fragmentContainsDangerSpace(json);
+    if (!dangerSpace && escapedText.size === 0) return;
 
     const reparsed = mdManager.parseWithFallback(body, observerParseOpts) as PmStructuralNode;
+    if (!readsBackAll(escapedText, reparsed)) {
+      reportProducerGuardViolation(
+        { reason: 'escaped-text-changed', appliedDegrades: [] },
+        'escaped-text',
+      );
+    }
+    if (!dangerSpace) return;
     const verdict = comparePmStructural(json, reparsed, { rawSourceSide: 'expected' });
     if (verdict.equivalent || verdict.reason !== 'content-loss') return;
 

@@ -231,6 +231,59 @@ describe('Producer guard (FR6) — packaged posture logs, never throws/corrects 
     }
   });
 
+  test.each([
+    {
+      change: 'gains symbols',
+      page: 'see \\***\\*note** end\n',
+      saved: 'see \\***\\*****\\*\\*\\*\\*note** end\n',
+    },
+    { change: 'loses a character', page: 'a&amp;**&amp;b** c\n', saved: 'a\\&amp;**b** c\n' },
+    {
+      change: 'is saved as it was',
+      page: 'see \\***\\*note** end\n',
+      saved: 'see \\***\\*note** end\n',
+    },
+  ])(
+    'text next to an escaped character that $change is told by its reason, never by its words',
+    ({ page, saved }) => {
+      const { doc, xmlFragment, ytext } = createDoc();
+      const saving = new Proxy(mdManager, {
+        get: (target, prop, receiver) =>
+          prop === 'serialize'
+            ? (json: Parameters<MarkdownManager['serialize']>[0]) =>
+                target.serialize(json).replace(page, () => saved)
+            : Reflect.get(target, prop, receiver),
+      });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const cleanup = setupServerObservers(
+        baseOpts({ doc, xmlFragment, ytext, mdManager: saving, documentPath: 'escapes.md' }),
+      );
+      try {
+        seedFragment(doc, xmlFragment, page);
+
+        const violations = warn.mock.calls
+          .map((call) => String(call[0]))
+          .filter((line) => line.includes('producer-guard-violation'));
+        expect(violations.map((line) => JSON.parse(line))).toEqual(
+          saved === page
+            ? []
+            : [
+                expect.objectContaining({
+                  docName: 'escapes.md',
+                  reason: 'escaped-text-changed',
+                  construct: 'escaped-text',
+                }),
+              ],
+        );
+        expect(violations.join('')).not.toContain('note');
+        expect(ytext.toString()).toBe(saved);
+      } finally {
+        warn.mockRestore();
+        cleanup();
+      }
+    },
+  );
+
   test('a container holding a rawMdxFallback logs nothing', () => {
     const { doc, xmlFragment, ytext } = createDoc();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

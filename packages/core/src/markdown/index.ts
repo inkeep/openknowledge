@@ -1836,44 +1836,24 @@ function buildPmToMdastHandlers(
     };
   }
 
-  if (m.escapeMark) {
-    markHandlers.escapeMark = (_mark: PmMark, _parent: PmNode, children: MdastNodes[]) => {
-      for (const child of children) {
-        if (child.type === 'text' && child.value) {
-          const textChild = child as Text;
-          textChild.data ??= {};
-          textChild.data.escapedChars ??= [];
-          for (let i = 0; i < textChild.value.length; i++) {
-            textChild.data.escapedChars.push({ offset: i, char: textChild.value[i] });
-          }
-        }
-      }
-      return children.length === 1 ? children[0] : children;
-    };
-  }
-
-  if (m.sourceLiteral) {
-    markHandlers.sourceLiteral = (mark: PmMark, _parent: PmNode, children: MdastNodes[]) => {
-      const raw = typeof mark.attrs.sourceRaw === 'string' ? mark.attrs.sourceRaw : '';
-      if (children.length === 1 && children[0]?.type === 'text') {
-        const textChild = children[0] as Text;
-        const candidate = raw || textChild.value;
-        if (isValidSourceLiteralRaw(candidate, textChild.value)) {
-          textChild.data ??= {};
-          textChild.data.sourceRaw = candidate;
-        }
-        return textChild;
-      }
-      const visibleText = children
-        .filter((c): c is Text => c.type === 'text')
-        .map((c) => c.value ?? '')
-        .join('');
-      return {
-        type: 'text' as const,
-        value: visibleText || raw,
-      } as Text;
-    };
-  }
+  nodeHandlers.text = (pmNode: PmNode) => {
+    const value = pmNode.text ?? '';
+    const data: NonNullable<Text['data']> = {};
+    if (pmNode.marks.some((mark) => mark.type === m.escapeMark)) {
+      data.escapedChars = Array.from(value.matchAll(/[!-/:-@[-`{-~]/g), (match) => ({
+        offset: match.index,
+        char: match[0],
+      }));
+    }
+    const literal = pmNode.marks.find((mark) => mark.type === m.sourceLiteral);
+    if (literal) {
+      const sourceRaw = literal.attrs.sourceRaw || value;
+      if (isValidSourceLiteralRaw(sourceRaw, value)) data.sourceRaw = sourceRaw;
+    }
+    const node: Text = { type: 'text', value };
+    if (Object.keys(data).length > 0) node.data = data;
+    return node;
+  };
 
   return { nodeHandlers, markHandlers };
 }

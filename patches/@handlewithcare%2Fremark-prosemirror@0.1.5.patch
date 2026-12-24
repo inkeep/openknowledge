@@ -14,7 +14,7 @@ diff --git a/lib/mdast-util-from-prosemirror.js b/lib/mdast-util-from-prosemirro
 index 8b1d0173e7a95e5dc57d9b85b2b0a2360190fcb3..b4b68ed8ec7d7b41e5e71560359119c00fa4a067 100644
 --- a/lib/mdast-util-from-prosemirror.js
 +++ b/lib/mdast-util-from-prosemirror.js
-@@ -32,55 +32,155 @@ function createState(nodeHandlers, markHandlers) {
+@@ -32,60 +32,159 @@ function createState(nodeHandlers, markHandlers) {
          }
          return null;
      }
@@ -97,7 +97,7 @@ index 8b1d0173e7a95e5dc57d9b85b2b0a2360190fcb3..b4b68ed8ec7d7b41e5e71560359119c0
 +    }
 +    function applyMarkHandler(mark, parent, children) {
 +        const handler = state.markHandlers[mark.type.name];
-         if (!handler) return children;
+-        if (!handler) return children;
 -        return handler(firstMark, parent, children, state);
 +        const result = handler(mark, parent, children, state);
 +        // Handlers may return a single node or an array; normalize and filter null.
@@ -214,6 +214,12 @@ index 8b1d0173e7a95e5dc57d9b85b2b0a2360190fcb3..b4b68ed8ec7d7b41e5e71560359119c0
      }
      function all(pmNode) {
          return hydrateMarks(pmNode.children.map((child)=>({
+                 node: child,
+-                marks: child.marks
++                marks: child.marks.filter((mark)=>state.markHandlers[mark.type.name])
+             })), pmNode);
+     }
+     return state;
 diff --git a/lib/mdast-util-to-prosemirror.js b/lib/mdast-util-to-prosemirror.js
 index 8433f31fff4e82e5fbb0fae2bb8ba1f68cc30f35..617679158b4d2bb7dab2505e5a2ade7c8266e9c5 100644
 --- a/lib/mdast-util-to-prosemirror.js
