@@ -2099,4 +2099,40 @@ describe('renaming a draft while the Brain is being set up', () => {
     ]);
     expect(model.getItem('draft.md')).not.toBeNull();
   });
+
+  test('the copy shortcut on a draft gives the reason its menu gives, and sends nothing', async () => {
+    menuItem = { kind: 'file', path: 'draft.md' };
+    act(() => presentPendingBrain(BRAIN_ID));
+    bindPendingBrainPrincipal({
+      id: 'creator',
+      displayName: 'Creator',
+      displayEmail: 'creator@example.test',
+      display_name: 'Creator',
+      display_email: 'creator@example.test',
+      source: 'authenticated',
+      createdAt: '2026-11-15T00:00:00.000Z',
+    });
+    setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
+    recordBrainBeingSetUp('creator');
+    expect(await createPageRequest({ path: 'draft.md' })).toEqual({ ok: true, path: 'draft.md' });
+    renderWithPersonalSettings(
+      <>
+        <FileTree />
+        <BaseToaster />
+      </>,
+    );
+    await waitFor(() => expect(model.getItem('draft.md')).not.toBeNull(), {
+      timeout: FIRST_LISTING_TIMEOUT_MS,
+    });
+    const reason = 'Duplicate. Available when setup finishes.';
+    expect(screen.getByRole('menuitem', { name: reason })).toBeDisabled();
+
+    model.selectedPaths = ['draft.md'];
+    fireEvent.keyDown(screen.getByRole('tree'), { key: 'd', ctrlKey: true });
+
+    await waitFor(() =>
+      expect(shownNotices()).toEqual([{ type: 'error', title: reason, description: null }]),
+    );
+    expect(writeRequests()).toEqual([]);
+  });
 });

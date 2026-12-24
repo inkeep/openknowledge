@@ -947,7 +947,6 @@ export function EditorTabs({
   useEffect(() => {
     if (!isFocusedPane) return;
     const currentNewTabIds = new Set(newTabIds);
-    const currentVisibleTabIds = [...openTabs, ...newTabIds];
 
     function clearTabShortcutHintTimer() {
       if (tabShortcutHintTimerRef.current === null) return;
@@ -991,15 +990,12 @@ export function EditorTabs({
     }
 
     function activateTabByOffset(offset: number) {
-      if (currentVisibleTabIds.length === 0) return;
+      if (visibleTabIds.length === 0) return;
       const activeVisibleTabId = isNewTabActive ? activeNewTabId : activeTabId;
-      const activeIndex = activeVisibleTabId
-        ? currentVisibleTabIds.indexOf(activeVisibleTabId)
-        : -1;
+      const activeIndex = activeVisibleTabId ? visibleTabIds.indexOf(activeVisibleTabId) : -1;
       const baseIndex = activeIndex >= 0 ? activeIndex : 0;
-      const nextIndex =
-        (baseIndex + offset + currentVisibleTabIds.length) % currentVisibleTabIds.length;
-      activateVisibleTab(currentVisibleTabIds[nextIndex]);
+      const nextIndex = (baseIndex + offset + visibleTabIds.length) % visibleTabIds.length;
+      activateVisibleTab(visibleTabIds[nextIndex]);
     }
 
     function onKeyDown(event: globalThis.KeyboardEvent) {
@@ -1033,11 +1029,11 @@ export function EditorTabs({
       }
 
       if (sessionTabsOwnNumberKeys) return;
-      const jumpIndex = jumpTabIndexFromShortcut(event, currentVisibleTabIds.length);
+      const jumpIndex = jumpTabIndexFromShortcut(event, visibleTabIds.length);
       if (jumpIndex === null) return;
       event.preventDefault();
       revealEditorBeforeActing();
-      activateVisibleTab(currentVisibleTabIds[jumpIndex]);
+      activateVisibleTab(visibleTabIds[jumpIndex]);
     }
 
     function onKeyUp(event: globalThis.KeyboardEvent) {
@@ -1068,9 +1064,9 @@ export function EditorTabs({
     isFocusedPane,
     isNewTabActive,
     newTabIds,
-    openTabs,
     reopenClosedTab,
     resolvedPaneId,
+    visibleTabIds,
   ]);
   const forceTabCloseVisible = showTabShortcutHints;
   const selectedTabId = isNewTabActive ? activeNewTabId : activeTabId;

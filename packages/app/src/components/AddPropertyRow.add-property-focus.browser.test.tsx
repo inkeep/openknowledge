@@ -111,6 +111,36 @@ describe('AddPropertyRow — value-channel ADD gates on non-empty name AND value
     await expect.element(addButton).toBeEnabled();
   });
 
+  test('follows a list as an entry is typed, added and taken out again', async () => {
+    renderRow({ name: 'labels', type: 'list', value: [] });
+    const entry = page.getByTestId('list-chip-input');
+    const added = page.getByTestId('list-chip');
+    await expect.element(nameInput).toHaveFocus();
+    await entry.click();
+    await userEvent.keyboard('   ');
+    await expect.element(entry).toHaveValue('   ');
+    await expect.element(addButton).toBeDisabled();
+    await userEvent.keyboard('a');
+    await expect.element(addButton).toBeEnabled();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(added).toBeVisible();
+    await expect.element(addButton).toBeEnabled();
+    await userEvent.keyboard('{Backspace}');
+    await expect.element(added).not.toBeInTheDocument();
+    await expect.element(addButton).toBeDisabled();
+  });
+
+  test('one click on Add saves a text value of only spaces', async () => {
+    const onCommit = renderRow({ name: 'separator' });
+    const value = page.getByTestId('text-widget');
+    await expect.element(nameInput).toHaveFocus();
+    await value.fill('   ');
+    await expect.element(value).toHaveFocus();
+    await expect.element(addButton).toBeEnabled();
+    await addButton.click();
+    expect(onCommit).toHaveBeenCalledTimes(1);
+  });
+
   test('Enter in the VALUE field commits the property (text) — no mouse needed', async () => {
     const onCommit = renderRow({ name: 'status' });
     const input = page.getByTestId('text-widget');

@@ -336,6 +336,7 @@ import { fetchDocumentListShared } from '@/lib/documents-fetch';
 import { resolveErrorMessage } from '@/lib/error-state';
 import {
   duplicateUnavailableMessage,
+  fileOpWaitsForSetupMessage,
   gatedRowAction,
   linkOnlyDeletableMessage,
   mutationRowAction,
@@ -727,6 +728,8 @@ const FILE_TREE_UNSAFE_CSS = [
   FILE_TREE_NESTED_FILES_CSS,
   FILE_TREE_SEARCH_CSS,
 ].join('\n');
+
+const SIDEBAR_DRAG_END_EVENTS = ['drop', 'dragend', 'touchend', 'touchcancel'] as const;
 
 interface PendingCreate {
   readonly kind: 'file' | 'folder';
@@ -1715,8 +1718,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     shadow.addEventListener('dragleave', handleExternalFileDragLeave, { capture: true });
     shadow.addEventListener('drop', handleExternalFileDrop, { capture: true });
     shadow.addEventListener('dragend', clearSidebarDragInProgressSoon, { capture: true });
-    window.addEventListener('drop', clearSidebarDragInProgressSoon, true);
-    window.addEventListener('dragend', clearSidebarDragInProgressSoon, true);
+    for (const type of SIDEBAR_DRAG_END_EVENTS)
+      window.addEventListener(type, clearSidebarDragInProgressSoon, true);
     return () => {
       shadow.removeEventListener('dragstart', handleDragStart, { capture: true });
       shadow.removeEventListener('dragstart', finalizeSidebarDragStart);
@@ -1724,8 +1727,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       shadow.removeEventListener('dragleave', handleExternalFileDragLeave, { capture: true });
       shadow.removeEventListener('drop', handleExternalFileDrop, { capture: true });
       shadow.removeEventListener('dragend', clearSidebarDragInProgressSoon, { capture: true });
-      window.removeEventListener('drop', clearSidebarDragInProgressSoon, true);
-      window.removeEventListener('dragend', clearSidebarDragInProgressSoon, true);
+      for (const type of SIDEBAR_DRAG_END_EVENTS)
+        window.removeEventListener(type, clearSidebarDragInProgressSoon, true);
       clearExternalFileDropAffordance(externalFileDropTargetRef);
       if (sidebarDragClearTimerRef.current !== null) {
         clearTimeout(sidebarDragClearTimerRef.current);
@@ -1811,7 +1814,11 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     unsafeCSS: FILE_TREE_UNSAFE_CSS,
     composition: fileTreeRowMenuComposition(),
     dragAndDrop: {
-      canDrag: (paths) => paths.every(isRowRenameAvailable) && !paths.some(isPendingCreatePath),
+      canDrag: (paths) => {
+        if (!paths.every(isRowRenameAvailable) || paths.some(isPendingCreatePath)) return false;
+        sidebarDragInProgressRef.current = true;
+        return true;
+      },
       canDrop: (context) =>
         context.draggedPaths.every(isRowRenameAvailable) &&
         !busyPlaces.overlaps(
@@ -2383,8 +2390,14 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       return;
     }
     if (target.kind === 'asset' && listsDocumentAtTreePath(target.path)) return;
-    if (fileOps[fileOpForTarget('duplicate', target.kind)] !== true) {
-      toast.show({ title: duplicateUnavailableMessage(), tone: 'error' });
+    const fileOp = fileOpForTarget('duplicate', target.kind);
+    if (fileOps[fileOp] !== true) {
+      toast.show({
+        title: fileOpsWaitForSetup()
+          ? fileOpWaitsForSetupMessage(fileOp)
+          : duplicateUnavailableMessage(),
+        tone: 'error',
+      });
       return;
     }
     const sourceTreePath = targetTreePath(target);

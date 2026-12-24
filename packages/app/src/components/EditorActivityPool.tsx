@@ -74,9 +74,9 @@ import { PageHeader } from './PageHeader';
 import { type ListingRefreshOutcome, usePageList } from './PageListContext';
 import { PropertyPanel } from './PropertyPanel';
 import {
-  blockAnchorTarget,
   clampTargetToContent,
   computeRestoreTarget,
+  followBlockAnchor,
   hasLandedAt,
   hasRestoreRunway,
   isExternalScroll,
@@ -632,7 +632,7 @@ export function ScrollPreservingContainer({
     const measureFrame = (): { target: number | null; contentBottom: number | null } => {
       const contentBottom = measureContentExtent(el);
       const target =
-        blockAnchorTarget(el, saved?.block) ??
+        followBlockAnchor(el, saved?.block) ??
         computeRestoreTarget(rawTarget, bodyOffset, measureAnchor(el, bodyAnchorRef?.current));
       return {
         target:
@@ -665,7 +665,8 @@ export function ScrollPreservingContainer({
         });
       }
     }
-    let prevScrollTop = el.scrollTop;
+    const shownScrollTop = () => (el.clientHeight === 0 ? null : el.scrollTop);
+    let prevScrollTop = shownScrollTop();
 
     let done = false;
     let raf = 0;
@@ -721,7 +722,7 @@ export function ScrollPreservingContainer({
         finish();
         return;
       }
-      if (isExternalScroll(prevScrollTop, el.scrollTop)) {
+      if (prevScrollTop !== null && isExternalScroll(prevScrollTop, el.scrollTop)) {
         if (!hasLandedOnce) {
           mark('ok/scroll-restore/yielded', {
             documentPath,
@@ -751,7 +752,7 @@ export function ScrollPreservingContainer({
           hasLandedOnce = true;
         }
       }
-      prevScrollTop = el.scrollTop;
+      prevScrollTop = shownScrollTop();
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);

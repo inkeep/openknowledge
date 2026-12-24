@@ -3,7 +3,7 @@ import type { EditorView } from '@codemirror/view';
 import { type HocuspocusProvider, WebSocketStatus } from '@hocuspocus/provider';
 import type { Editor } from '@tiptap/core';
 import { yUndoPluginKey } from '@tiptap/y-tiptap';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   __consumeRenameSnapshot,
@@ -45,6 +45,8 @@ import { MAX_POOL } from './provider-pool';
 import {
   __resetScrollRestoreCoordination,
   acquireScrollRestoreSuppression,
+  getDocScrollState,
+  rememberDocScrollState,
 } from './scroll-restore-coordination';
 
 interface FakeNode {
@@ -2491,6 +2493,34 @@ describe('captureRenameSnapshots', () => {
     const snap = __consumeRenameSnapshot('to-doc');
     expect(snap?.html).toBe('<p>warm content</p>');
     expect(__consumeRenameSnapshot(h.documentPath)).toBeNull();
+  });
+
+  test('carries the reading place of a page whose editor is no longer live', () => {
+    onTestFinished(__resetScrollRestoreCoordination);
+    const readingPlace = { offset: 900, mode: 'wysiwyg', fraction: 0.4 } as const;
+    rememberDocScrollState('from-doc', readingPlace);
+
+    captureRenameSnapshots([{ fromPath: 'from-doc', toPath: 'to-doc' }]);
+
+    expect(getDocScrollState('to-doc')).toEqual(readingPlace);
+  });
+
+  test('a page read at its top drops the place an earlier page left under the new path', () => {
+    onTestFinished(__resetScrollRestoreCoordination);
+    const h = makeTiptapHarness('from-doc');
+    mountTiptapEditor({
+      documentPath: h.documentPath,
+      container: h.container as unknown as HTMLElement,
+      factory: h.factory as unknown as (el: HTMLElement) => ReturnType<typeof h.factory>,
+    });
+    seedSource(h);
+    (h.editor as unknown as { getHTML(): string }).getHTML = () => '<p>warm content</p>';
+    rememberDocScrollState('to-doc', { offset: 900, mode: 'wysiwyg', fraction: 0.4 });
+
+    captureRenameSnapshots([{ fromPath: h.documentPath, toPath: 'to-doc' }]);
+
+    expect(__consumeRenameSnapshot('to-doc')?.html).toBe('<p>warm content</p>');
+    expect(getDocScrollState('to-doc')).toBeUndefined();
   });
 
   test('skips a doc-class-changing rename — the markdown HTML has no consumer there', () => {

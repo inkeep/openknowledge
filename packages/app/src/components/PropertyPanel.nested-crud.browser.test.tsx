@@ -50,6 +50,23 @@ describe('PropertyPanel — nested CRUD (US-007)', () => {
     });
   });
 
+  test('one click on Add saves a new nested property while its value is still being typed', async () => {
+    const { readSource } = renderPanel(
+      'nested-add-one-click-doc',
+      '---\nmetadata:\n  version: "1.0.0"\n  author: Inkeep\n---\n',
+    );
+    await page.getByRole('button', { name: 'Add property to metadata', exact: true }).click();
+    await page.getByTestId('add-property-name-input').fill('license');
+    const value = page.getByRole('textbox', { name: '__add__ value', exact: true });
+    await value.fill('MIT');
+    await expect.element(value).toHaveFocus();
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+
+    await expect
+      .poll(readSource)
+      .toBe('---\nmetadata:\n  version: "1.0.0"\n  author: Inkeep\n  license: MIT\n---\n');
+  });
+
   test('deleting a nested key removes ONLY that leaf and preserves siblings', async () => {
     const { readMap } = renderPanel(
       'nested-delete-leaf-doc',

@@ -35,6 +35,7 @@ export function computeRestoreTarget(
 }
 
 export interface BlockAnchor {
+  element: WeakRef<Element>;
   index: number;
   offset: number;
 }
@@ -51,16 +52,25 @@ export function measureBlockAnchor(container: HTMLElement): BlockAnchor | undefi
   }
   const block = blocks[low];
   if (block === undefined || !block.checkVisibility()) return undefined;
-  return { index: low, offset: block.getBoundingClientRect().top - containerTop };
+  return {
+    element: new WeakRef(block),
+    index: low,
+    offset: block.getBoundingClientRect().top - containerTop,
+  };
 }
 
-export function blockAnchorTarget(
+export function followBlockAnchor(
   container: HTMLElement,
   anchor: BlockAnchor | undefined,
 ): number | null {
   if (anchor === undefined) return null;
-  const block = container.getElementsByClassName(OK_CHUNK_WRAPPER_CLASS)[anchor.index];
-  if (block === undefined || !block.checkVisibility()) return null;
+  let block = anchor.element.deref();
+  if (block === undefined || !container.contains(block)) {
+    block = container.getElementsByClassName(OK_CHUNK_WRAPPER_CLASS)[anchor.index];
+    if (block === undefined) return null;
+    anchor.element = new WeakRef(block);
+  }
+  if (!block.checkVisibility()) return null;
   const offset = block.getBoundingClientRect().top - container.getBoundingClientRect().top;
   return container.scrollTop + offset - anchor.offset;
 }

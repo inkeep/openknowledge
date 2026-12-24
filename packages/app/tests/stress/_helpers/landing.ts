@@ -109,6 +109,56 @@ export async function injectForcedEstimateError(page: Page, cvHeightPx = 400): P
   }
 }
 
+export interface ReadingPlace {
+  readonly block: string;
+  readonly top: number;
+}
+
+export async function readingPlace(page: Page): Promise<ReadingPlace | null> {
+  return page.evaluate(async (scrollSelector) => {
+    const read = () => {
+      const scroller = [...document.querySelectorAll<HTMLElement>(scrollSelector)].find((element) =>
+        element.checkVisibility({ visibilityProperty: true }),
+      );
+      if (scroller === undefined) return null;
+      const view = scroller.getBoundingClientRect();
+      for (const below of [1, 12, 40]) {
+        const caret = document.caretPositionFromPoint(view.left + view.width / 2, view.top + below);
+        const at = caret?.offsetNode;
+        const shown = (at instanceof Element ? at : at?.parentElement)?.closest(
+          'p, h1, h2, h3, .cm-line',
+        );
+        const block = shown?.textContent?.match(/\w+ ?\d+/)?.[0];
+        if (shown && block !== undefined && scroller.contains(shown))
+          return { block, top: Math.round(shown.getBoundingClientRect().top - view.top) };
+      }
+      return null;
+    };
+    const before = read();
+    for (let frame = 0; frame < 10; frame += 1) await new Promise(requestAnimationFrame);
+    const after = read();
+    return JSON.stringify(before) === JSON.stringify(after) ? after : null;
+  }, SCROLL_CONTAINER_SELECTOR);
+}
+
+export async function expectReadingPlace(
+  page: Page,
+  expected: ReadingPlace,
+  when: string,
+): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const now = await readingPlace(page);
+        return now?.block === expected.block && Math.abs(now.top - expected.top) <= 1
+          ? expected
+          : now;
+      },
+      { message: when },
+    )
+    .toEqual(expected);
+}
+
 interface SourceLandingProbe {
   materialized: boolean;
   visible: boolean;

@@ -33,7 +33,12 @@ import {
 import { unregisterFullPageCmView } from './full-page-cm-views';
 import { getMountId } from './mount-id-registry';
 import { invalidateMountPromise } from './mount-promise';
-import { scrollSuppressionHolder } from './scroll-restore-coordination';
+import {
+  forgetDocScrollState,
+  getDocScrollState,
+  rememberDocScrollState,
+  scrollSuppressionHolder,
+} from './scroll-restore-coordination';
 
 export function readEditorUndoManager(editor: Editor): { restore?: unknown } | null {
   try {
@@ -250,6 +255,9 @@ function captureSelection(editor: Editor): RenameSelectionJSON | null {
 
 export function captureRenameSnapshots(renamed: readonly RenamedDocMapping[]): void {
   for (const renamedDoc of renamed) {
+    const readingPlace = getDocScrollState(renamedDoc.fromPath);
+    if (readingPlace === undefined) forgetDocScrollState(renamedDoc.toPath);
+    else rememberDocScrollState(renamedDoc.toPath, readingPlace);
     try {
       const cachedEntry = peekTiptap(renamedDoc.fromPath);
       if (cachedEntry && !cachedEntry.editor.isDestroyed) {

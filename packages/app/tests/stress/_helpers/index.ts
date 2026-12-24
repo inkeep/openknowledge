@@ -74,9 +74,11 @@ export { waitForImageDecoded } from './image.ts';
 export {
   assertLanded,
   CHUNK_WRAPPER_SELECTOR,
+  expectReadingPlace,
   injectForcedEstimateError,
   landingMarkCount,
   readEditorCaretLine,
+  readingPlace,
   readSourceCaretHead,
   readWysiwygCaretHead,
   scrollWysiwygBlockToTop,

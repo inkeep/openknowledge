@@ -1,0 +1,189 @@
+import { expect, onTestFinished, test } from 'vitest';
+import { cdp, page, userEvent } from 'vitest/browser';
+import { browserPoint, tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
+import {
+  eventually,
+  findInTree,
+  inTree,
+  selectedRowNames,
+  treeRow,
+  treeScroller,
+  twoFrames,
+} from './file-tree-window.test-helper';
+import { openPaneWindow } from './pane-window.test-helper';
+
+const documentText = (path: string) => `The text of ${path}`;
+
+const openTabs = () => document.querySelectorAll('[data-editor-tab-sortable]').length;
+
+function centerOf(element: Element) {
+  const box = element.getBoundingClientRect();
+  return browserPoint(box.left + box.width / 2, box.top + box.height / 2);
+}
+
+function touch(type: 'touchStart' | 'touchMove' | 'touchEnd', at?: { x: number; y: number }) {
+  return cdp().send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
+}
+
+async function holdFinger(at: { x: number; y: number }, meanwhile: () => Promise<void>) {
+  await touch('touchStart', at);
+  try {
+    await meanwhile();
+  } finally {
+    await touch('touchEnd');
+  }
+}
+
+function caretOf(name: string): Element {
+  const caret = treeRow(name).element().querySelector('[data-item-section="icon"]');
+  if (caret === null) throw new Error(`${name} has no caret`);
+  return caret;
+}
+
+function look(row: Element) {
+  const name = row.querySelector('[data-item-section="content"]');
+  if (name === null) throw new Error('The row shows no name');
+  return { fill: getComputedStyle(row).backgroundColor, text: getComputedStyle(name).color };
+}
+
+async function startForcingStyles(): Promise<void> {
+  await cdp().send('DOM.enable');
+  await cdp().send('CSS.enable');
+  onTestFinished(async () => {
+    await cdp().send('CSS.disable');
+    await cdp().send('DOM.disable');
+  });
+}
+
+async function leaveHoverOn(row: Element): Promise<void> {
+  const chromium = cdp();
+  await chromium.send('DOM.getDocument', { depth: 0 });
+  const { x, y } = centerOf(row);
+  const { backendNodeId } = await chromium.send('DOM.getNodeForLocation', {
+    x: Math.round(x),
+    y: Math.round(y),
+  });
+  const { object } = await chromium.send('DOM.resolveNode', { backendNodeId });
+  const { result } = await chromium.send('Runtime.callFunctionOn', {
+    objectId: object.objectId,
+    functionDeclaration: 'function () { return this.closest(\'[role="treeitem"]\'); }',
+  });
+  if (result.objectId === undefined) throw new Error('No row lies under the touch point');
+  const { nodeId } = await chromium.send('DOM.requestNode', { objectId: result.objectId });
+  await chromium.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] });
+  expect(row.matches(':hover')).toBe(true);
+}
+
+test('holding a file and dragging it into a folder by finger moves it and opens nothing', async () => {
+  const { files } = await openPaneWindow({
+    documents: ['Overview.md', 'Packing.md', 'Trip/Plan.md'],
+    documentText,
+  });
+  const address = window.location.hash;
+  expect(openTabs()).toBe(0);
+
+  await holdFinger(centerOf(treeRow('Packing.md').element()), async () => {
+    await inTree('[data-item-path="Packing.md"][data-item-dragging="true"]');
+    await touch('touchMove', centerOf(treeRow('Trip').element()));
+    await inTree('[data-item-path="Trip/"][data-item-drag-target="true"]');
+    expect(openTabs()).toBe(0);
+  });
+
+  await eventually(() => files.listed().map((item) => item.path)).toEqual([
+    'Overview.md',
+    'Trip',
+    'Trip/Plan.md',
+    'Trip/Packing.md',
+  ]);
+  await eventually(() => findInTree('[data-item-path="Packing.md"]')).toBeNull();
+  expect(openTabs()).toBe(0);
+  expect(window.location.hash).toBe(address);
+
+  await tapElementCenter(treeRow('Overview.md').element());
+  await expect.element(page.getByText(documentText('Overview.md'), { exact: true })).toBeVisible();
+  await eventually(selectedRowNames).toEqual(['Overview.md']);
+});
+
+test('swiping through Files opens nothing and leaves no row looking picked', async () => {
+  await openPaneWindow({
+    documents: [
+      'Overview.md',
+      'Chosen/Child.md',
+      ...Array.from({ length: 16 }, (_, index) => `Folder ${index + 10}/Page.md`),
+      ...Array.from({ length: 60 }, (_, index) => `Page ${index + 10}.md`),
+    ],
+    documentText,
+  });
+  expect(matchMedia('(any-hover: none)').matches).toBe(true);
+  window.location.hash = '#/Chosen/';
+  await eventually(selectedRowNames).toEqual(['Chosen']);
+  const chosen = treeRow('Chosen').element();
+  const chosenLook = look(chosen);
+  expect(chosenLook.fill).not.toBe(look(treeRow('Folder 10').element()).fill);
+  await tapElementCenter(caretOf('Chosen'));
+  await expect.element(treeRow('Child.md')).toBeVisible();
+  expect(selectedRowNames()).toEqual(['Chosen']);
+  expect(look(chosen)).toEqual(chosenLook);
+
+  const scroller = await treeScroller();
+  const pane = scroller.getBoundingClientRect();
+  const from = { x: pane.left + pane.width / 2, y: pane.bottom - 40 };
+  const scrolled = new Promise((resolve) =>
+    scroller.addEventListener('scrollend', resolve, { once: true }),
+  );
+  await holdFinger(browserPoint(from.x, from.y), async () => {
+    for (let step = 1; step <= 12; step += 1) {
+      await touch('touchMove', browserPoint(from.x, from.y - (step * pane.height) / 36));
+      await twoFrames();
+    }
+  });
+  await scrolled;
+  const list = await inTree('[data-file-tree-virtualized-root]');
+  await eventually(() => list.hasAttribute('data-is-scrolling')).toBe(false);
+  expect(scroller.scrollTop).toBeGreaterThan(0);
+  expect(window.location.hash).toBe('#/Chosen/');
+  expect(openTabs()).toBe(1);
+
+  document.documentElement.style.setProperty('--sidebar-hover-muted-foreground', 'rgb(1, 2, 3)');
+  onTestFinished(() => {
+    document.documentElement.style.removeProperty('--sidebar-hover-muted-foreground');
+  });
+  const inView = [...scroller.querySelectorAll('[role="treeitem"]')].filter((row) => {
+    const { top, bottom } = row.getBoundingClientRect();
+    return top >= pane.top && bottom <= pane.bottom;
+  });
+  const folders = inView.filter((row) => row.getAttribute('data-item-type') === 'folder');
+  const pages = inView.filter((row) => row.getAttribute('data-item-type') === 'file');
+  const [offline, uploading, localOnly, page_] = pages;
+  const [folder] = folders;
+  if (!offline || !uploading || !localOnly || !page_ || !folder)
+    throw new Error('The swipe did not end where folders and pages show together');
+  offline.setAttribute('data-ok-offline-unavailable', '');
+  uploading.setAttribute('data-ok-upload-state', 'uploading');
+  localOnly.setAttribute('data-ok-local-only', '');
+  await startForcingStyles();
+  for (const row of [folder, page_, offline, uploading, localOnly]) {
+    const resting = look(row);
+    await leaveHoverOn(row);
+    expect(look(row), `${row.getAttribute('aria-label')} after a finger left it`).toEqual(resting);
+  }
+});
+
+test('the row whose menu is open on a touch screen stands out until the menu closes', async () => {
+  await openPaneWindow({ documents: ['Overview.md', 'Menu target.md'], documentText });
+  expect(matchMedia('(hover: hover)').matches).toBe(false);
+  const row = treeRow('Menu target.md').element();
+  const resting = look(row).fill;
+  if (!(row instanceof HTMLElement)) throw new Error('The row cannot take focus');
+  row.focus();
+
+  await userEvent.keyboard('{Shift>}{F10}{/Shift}');
+
+  const rename = page.getByRole('menuitem', { name: 'Rename', exact: true });
+  await expect.element(rename).toBeVisible();
+  expect(selectedRowNames()).toEqual([]);
+  await eventually(() => look(row).fill).not.toBe(resting);
+  await userEvent.keyboard('{Escape}');
+  await expect.element(rename).not.toBeInTheDocument();
+  await eventually(() => look(row).fill).toBe(resting);
+});

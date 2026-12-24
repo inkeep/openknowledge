@@ -601,7 +601,9 @@ export function AddPropertyRow({
   const errorId = draft.error ? `add-property-error-${errorIdBase}` : undefined;
   const valueInvalid = draft.error !== null && draft.errorField === 'value';
   const nameInputRef = useRef<HTMLInputElement>(null);
-  const isAddDisabled = draft.name.trim() === '' || isFrontmatterValueEmpty(draft.value);
+  const [holdsTypedValue, setHoldsTypedValue] = useState(false);
+  const isAddDisabled =
+    draft.name.trim() === '' || (isFrontmatterValueEmpty(draft.value) && !holdsTypedValue);
 
   function restoreNameFocus(): false {
     queueMicrotask(() => {
@@ -637,13 +639,26 @@ export function AddPropertyRow({
           onCommit={onCommit}
           onCancel={onCancel}
         />
-        <div className="min-w-0 flex-1 @max-[26rem]/prow:order-last @max-[26rem]/prow:mt-0.5 @max-[26rem]/prow:basis-full @max-[26rem]/prow:ps-[2rem]">
+        <div
+          role="presentation"
+          className="min-w-0 flex-1 @max-[26rem]/prow:order-last @max-[26rem]/prow:mt-0.5 @max-[26rem]/prow:basis-full @max-[26rem]/prow:ps-[2rem]"
+          onInput={({ target }) => {
+            if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+              const typed = draft.type === 'text' ? target.value : target.value.trim();
+              setHoldsTypedValue(typed !== '');
+            }
+          }}
+          onBlur={() => setHoldsTypedValue(false)}
+        >
           <Widget
             keyName="__add__"
             value={draft.value}
             widgetType={draft.type}
             path={ADD_ROW_PATH}
-            onCommit={onChangeValue}
+            onCommit={(next) => {
+              setHoldsTypedValue(false);
+              onChangeValue(next);
+            }}
             onSubmit={onCommit}
             onClear={() => onChangeValue(null)}
             invalid={valueInvalid}
