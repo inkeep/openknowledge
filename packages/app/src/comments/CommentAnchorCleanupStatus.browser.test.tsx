@@ -93,3 +93,25 @@ test('removes a deleted thread highlight once when the access check that held th
   expect(fixture.list).toHaveBeenCalledTimes(1);
   expect(fixture.readThread).toHaveBeenCalledTimes(1);
 });
+
+test('a deleted thread highlight stays when the editor turns read-only while the thread is being checked', async () => {
+  fixture.access = { canEdit: true, canComment: true, writeHold: null };
+  fixture.list.mockResolvedValue([NOTE]);
+  const answer = Promise.withResolvers<{ ok: false; reason: 'not-found' }>();
+  fixture.readThread.mockReturnValue(answer.promise);
+  const unset = vi.fn(() => true);
+  const editor = {
+    isDestroyed: false,
+    isEditable: true,
+    state: { doc: { markPresent: true } },
+    commands: { unsetCommentThread: unset },
+  };
+  render(<CommentAnchorCleanupStatus docId="doc" editor={editor as unknown as Editor} />);
+  await waitFor(() => expect(fixture.readThread).toHaveBeenCalledTimes(1));
+
+  editor.isEditable = false;
+  await act(async () => answer.resolve({ ok: false, reason: 'not-found' }));
+
+  expect(unset).not.toHaveBeenCalled();
+  expect(fixture.clear).not.toHaveBeenCalled();
+});

@@ -304,7 +304,9 @@ test.each([
 
 test('in the Cloud desktop app, a new private comment can ask one of your agents', async () => {
   vi.stubGlobal('fetch', async () => Response.json(brainMemberPage([])));
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const { registerAgent, reloadRegisteredAgentsFromStorage } = await import(
     '@/lib/acp/registered-agents'
   );

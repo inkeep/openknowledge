@@ -10,7 +10,7 @@ import {
   waitForActiveProviderSynced,
 } from './_helpers';
 import { WORKER_SERVER_BUDGET_TOTAL_MS } from './_helpers/fixtures.ts';
-import { launchOwnedWorkerServer } from './_helpers/reuse/owned-dev-server.ts';
+import { launchOwnedWorkerServer } from './_helpers/owned-dev-server.ts';
 
 const AGENT_ID = 'crash-fixture-agent';
 const AGENT_NAME = 'Crash fixture';
@@ -118,11 +118,7 @@ test('a tool call with a terminal reads as stopped in a chat reopened after the 
     { id: AGENT_ID, name: AGENT_NAME },
   );
 
-  const first = await launchOwnedWorkerServer({
-    label: 'chat-crash',
-    workerServerEnv: {},
-    serving: { kind: 'dev-server' },
-  });
+  const first = await launchOwnedWorkerServer({ label: 'chat-crash' });
   try {
     registerAgent(first.contentDir);
     await openAgentsPane(page, first.baseURL);
@@ -145,8 +141,6 @@ test('a tool call with a terminal reads as stopped in a chat reopened after the 
 
     const second = await launchOwnedWorkerServer({
       label: 'chat-crash-restart',
-      workerServerEnv: {},
-      serving: { kind: 'dev-server' },
       restartIn: first,
     });
     try {

@@ -1,3 +1,4 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { Transform } from '@tiptap/pm/transform';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -68,7 +69,7 @@ async function readSource(editor: TestClient, peer: TestClient) {
   await server.settleLocalFiles();
   return {
     live,
-    saved: await server.readStoredHead(editor.documentPath),
+    saved: await server.readStoredHead(storedDocumentPath(editor.documentPath)),
     editingPeer: editor.ytext.toString(),
     readingPeer: peer.ytext.toString(),
   };

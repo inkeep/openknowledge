@@ -144,7 +144,9 @@ class Generator {
   private linksEmitted = 0;
   private sectionIndex = 0;
 
-  constructor(private readonly spec: SyntheticDocSpec) {
+  private readonly spec: SyntheticDocSpec;
+  constructor(spec: SyntheticDocSpec) {
+    this.spec = spec;
     this.rng = mulberry32(spec.seed);
   }
 

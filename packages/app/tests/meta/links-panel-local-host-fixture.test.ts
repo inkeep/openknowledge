@@ -1,3 +1,4 @@
+import { knownRows } from '@inkeep/openknowledge-core/public-api';
 import { BacklinksSuccessSchema, FilePageSchema } from '@inkeep/openknowledge-core/schemas/api';
 import { describe, expect, test } from 'vitest';
 import { brainListingUrl } from '../brain-listing.test-helper';
@@ -44,7 +45,7 @@ describe('the recorded local host the Links tab DOM test serves', () => {
     await withHarnessLocalHost(LINKS_PANEL_FOLDER, async ({ port }) => {
       const response = await cliFetch(brainListingUrl(port));
       expect(response.status).toBe(200);
-      const listed = FilePageSchema.parse(await response.json()).items;
+      const listed = knownRows(FilePageSchema.parse(await response.json()).items);
       expect(listed.map(fileItemFacts)).toEqual(RECORDED_FILE_ITEMS.map(fileItemFacts));
       expect(
         LINKED_TEXT_DOCUMENTS.map(({ documentPath }) => {

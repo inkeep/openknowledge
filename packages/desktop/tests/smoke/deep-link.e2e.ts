@@ -12,6 +12,8 @@ import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
 import { openNativeDeepLink } from './_helpers/native-deep-link.test-helper.ts';
 import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
+import { PLATFORM_SKIP_REASON, PLATFORM_SUPPORTED } from './_helpers/platform-gate';
+import { launchAgainInHome } from './_helpers/second-launch';
 import { expect, type SmokeFixtures, test } from './_helpers/smoke-test';
 
 const TARGET = resolveDesktopTarget();
@@ -24,28 +26,28 @@ async function followLinkIntoShownBrain(
   files: Readonly<Record<string, string>>,
   doc: DocumentPath,
 ): Promise<Page> {
-  const tmpHome = realpathSync(mkdtempSync(join(tmpdir(), 'ok-deep-link-home-')));
-  const brainDir = realpathSync(mkdtempSync(join(tmpdir(), 'ok-deep-link-')));
+  const tmpHome = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-deep-link-home-')));
+  const brainDir = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-deep-link-')));
   for (const [name, body] of Object.entries(files)) {
     mkdirSync(dirname(join(brainDir, name)), { recursive: true });
     writeFileSync(join(brainDir, name), body);
   }
 
-  const app = await launchDesktopInHome(
-    tmpHome,
-    desktopLaunchOptions({
-      target: TARGET,
-      args: [`--user-data-dir=${join(tmpHome, 'electron-userdata')}`],
-      timeout: 30_000,
-      env: pickedFoldersEnv(brainDir),
-    }),
-  );
+  const options = desktopLaunchOptions({
+    target: TARGET,
+    args: [`--user-data-dir=${join(tmpHome, 'electron-userdata')}`],
+    timeout: 30_000,
+    env: pickedFoldersEnv(brainDir),
+  });
+  const app = await launchDesktopInHome(tmpHome, options);
   captureStderrFor(app, { home: tmpHome, cleanupDirs: [brainDir, tmpHome] });
   await expectCaptureHomeMatchesProcess(app);
 
   const page = await waitForWindowByMode(app, 'main');
   const { brainId } = await openFolderInWindow(page, brainDir);
-  await openNativeDeepLink(app, brainOpenLink(brainDir, doc), test.info().timeout);
+  const link = brainOpenLink(brainDir, doc);
+  if (DARWIN) await openNativeDeepLink(app, link, test.info().timeout);
+  else await launchAgainInHome(tmpHome, options, [link]);
 
   await expect
     .poll(() => decodeURIComponent(new URL(page.url()).hash), {
@@ -59,14 +61,12 @@ async function followLinkIntoShownBrain(
 
 test.describe.configure({ lock: '-exclusive-' });
 
-test.describe('deep-link warm-start smoke (M4 US-009 / AC7)', () => {
+test.describe('a link opened while the app runs, handed over by open(1) on macOS and by a second launch on Windows and Linux', () => {
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
-  test.skip(!DARWIN, 'This smoke delivers the link through macOS open(1) and Launch Services.');
+  test.skip(!PLATFORM_SUPPORTED, PLATFORM_SKIP_REASON);
   test.skip(!TARGET.exists, TARGET.missingReason);
 
-  test('open(1) shell-out post-launch moves the window showing the brain to the linked file path', async ({
-    captureStderrFor,
-  }) => {
+  test('moves the window showing the brain to the linked file', async ({ captureStderrFor }) => {
     test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
     const page = await followLinkIntoShownBrain(
       captureStderrFor,
@@ -81,7 +81,7 @@ test.describe('deep-link warm-start smoke (M4 US-009 / AC7)', () => {
     });
   });
 
-  test('open(1) shell-out with a nested documentPath round-trips the encoded slash into the window showing the brain', async ({
+  test('keeps the encoded slash of a file in a folder on its way to the window showing the brain', async ({
     captureStderrFor,
   }) => {
     test.setTimeout(sumOfDeclaredBoundsMs(test.info()));

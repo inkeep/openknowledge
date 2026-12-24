@@ -109,7 +109,7 @@ const SYNC_STOPS = [
   },
   {
     change: 'the sync agent stops',
-    stop: (host: DesktopCloudHost) => host.setAgent('stopped'),
+    stop: (host: DesktopCloudHost) => host.setAgent('could-not-start'),
     resume: (host: DesktopCloudHost) => host.setAgent('running'),
   },
 ] as const;

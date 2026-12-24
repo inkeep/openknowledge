@@ -1,3 +1,4 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { cleanup, screen, within } from '@testing-library/react';
@@ -36,6 +37,7 @@ function fileOnlyAccess(principalId: string): FileAccess {
     workspaceId: 'review-crew',
     brainId: '11111111-2222-4333-8444-555555555555',
     documentId: '22222222-2222-4333-8444-555555555555',
+    path: storedDocumentPath(DOC_NAME),
     documentPath: DOC_NAME,
     docExt: '.md',
     principalId,

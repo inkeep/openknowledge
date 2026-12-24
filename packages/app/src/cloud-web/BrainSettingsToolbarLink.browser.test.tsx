@@ -1,3 +1,4 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import {
   createMemoryHistory,
@@ -22,6 +23,7 @@ const SHARED_FILE: FileAccess = {
   kind: 'file',
   brainId: 'prj_private',
   documentId: '00000000-0000-4000-8000-0000000000f1',
+  path: storedDocumentPath('launch-plan.md'),
   documentPath: 'launch-plan',
   docExt: '.md',
   principalId: 'usr_settings',

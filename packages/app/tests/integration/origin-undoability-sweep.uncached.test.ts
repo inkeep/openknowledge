@@ -42,7 +42,7 @@ const ORIGIN_UNDO_CONTRACT: Record<string, UndoRow> = {
     undo: 'system-not-undoable',
     clearsSourceUndoOnModeReturn: true,
     why: 'Timeline restore rewrites body + fragment as a paired write; deliberately not client-undoable, and it stales pre-rollback client undo items. The paired write reaches Y.Text(source), so one landing while source mode is inactive clears the source undo history on return.',
-    contract: 'undo-after-rollback.test.ts, source-undo-mode-flip.test.ts',
+    contract: 'editor-undo.browser.test.ts, source-undo-mode-flip.test.ts',
   },
   EMPTY_FRAGMENT_SEED_ORIGIN: {
     undo: 'system-not-undoable',
@@ -77,13 +77,13 @@ const ORIGIN_UNDO_CONTRACT: Record<string, UndoRow> = {
     undo: 'no-undo-manager',
     clearsSourceUndoOnModeReturn: true,
     why: 'Frontmatter property-panel write to the YAML region of Y.Text; single-root, captured by no editor UndoManager, and one landing while source mode is inactive clears the source undo history on return.',
-    contract: 'write-surface-undo-exclusion.test.ts, source-undo-mode-flip.test.ts',
+    contract: 'editor-undo.browser.test.ts, source-undo-mode-flip.test.ts',
   },
   SOURCE_PASTE_ORIGIN: {
     undo: 'no-undo-manager',
     clearsSourceUndoOnModeReturn: true,
     why: 'Chunked large source-mode paste writing Y.Text(source) directly, bypassing CM6 dispatch; captured by no editor UndoManager. Issued only from the source view paste handler, but the chunked insert yields per animation frame, so a tail chunk can land after a mode flip and clear the source undo history on return.',
-    contract: 'write-surface-undo-exclusion.test.ts, source-undo-mode-flip.test.ts',
+    contract: 'editor-undo.browser.test.ts, source-undo-mode-flip.test.ts',
   },
   UNDO_TRACKED_LOCAL_ORIGIN: {
     undo: 'client-editor-um',
@@ -94,7 +94,8 @@ const ORIGIN_UNDO_CONTRACT: Record<string, UndoRow> = {
     undo: 'replay-not-undoable',
     clearsSourceUndoOnModeReturn: true,
     why: 'Recovery replay of buffered updates onto a recycled provider. The replayed bytes are durable but not Cmd+Z-undoable — post-recycle, the last pre-hiccup edits are recovery machinery, not a fresh user action. The replay reaches Y.Text(source), so one landing while source mode is inactive clears the source undo history on return.',
-    contract: 'undo-recycle-reset.test.ts, source-undo-mode-flip.test.ts',
+    contract:
+      'provider-pool-replay-diverged.test.ts, editor-undo.browser.test.ts, source-undo-mode-flip.test.ts',
   },
 };
 

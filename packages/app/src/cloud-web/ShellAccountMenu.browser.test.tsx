@@ -1,3 +1,4 @@
+import type { BrainKey } from '@inkeep/openknowledge-core/names';
 import type { SignOutAnswer } from '@inkeep/openknowledge-core/shell-bridge';
 import { I18nProvider } from '@lingui/react';
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -224,7 +225,7 @@ describe('signing out from the account menu', () => {
   test("ends this account's unfinished comments on this device, and keeps other accounts'", async () => {
     const scopeFor = (principalId: string) => ({
       backendId: window.location.origin,
-      brainKey: 'wsp_acme',
+      brainKey: 'wsp_acme' as BrainKey,
       principalId,
       branch: 'main',
     });
@@ -314,7 +315,7 @@ describe('signing out from a desktop window', () => {
   test("clears this account's comment drafts only once main confirms the sign-out, then leaves", async () => {
     const scope = {
       backendId: window.location.origin,
-      brainKey: 'wsp_acme',
+      brainKey: 'wsp_acme' as BrainKey,
       principalId: 'account-ada',
       branch: 'main',
     };

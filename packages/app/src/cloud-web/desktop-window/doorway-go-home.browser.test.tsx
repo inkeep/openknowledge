@@ -1,7 +1,8 @@
 import { cleanup, screen } from '@testing-library/react';
-import { afterEach, expect, onTestFinished, test } from 'vitest';
+import { afterEach, expect, test } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { DESKTOP_CLOUD_SERVER, openDesktopWindow } from './desktop-window.test-helper';
 
 afterEach(() => {
@@ -10,9 +11,7 @@ afterEach(() => {
 });
 
 test("signed in with the Cloud unreachable, the doorway's Go to Home reaches This Mac's Home", async () => {
-  const defaults = queryClient.getDefaultOptions();
-  queryClient.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, retryDelay: 0 } });
-  onTestFinished(() => queryClient.setDefaultOptions(defaults));
+  retryReadsAtOnce();
   const window = await openDesktopWindow({
     windowKind: 'main',
     prepare: (endpoint) => {

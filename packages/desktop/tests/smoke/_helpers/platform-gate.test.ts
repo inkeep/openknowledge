@@ -544,7 +544,7 @@ describe('listSpecFiles — corpus enumeration', () => {
 });
 
 describe('diffRoster — falsifiability', () => {
-  const darwinSpec = 'deep-link.e2e.ts';
+  const darwinSpec = 'registered-protocol-handler.e2e.ts';
   const nestedGateSpec = 'last-window.e2e.ts';
   const exclusionGateSpec = 'window-chrome.e2e.ts';
   const rosterAsDerived = (): Record<string, string[]> =>

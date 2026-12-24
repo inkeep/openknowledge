@@ -1,4 +1,5 @@
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { LOCAL_ENDPOINT_CAPABILITY_HEADER } from '@inkeep/openknowledge-core/local-api';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import {
@@ -879,7 +880,9 @@ describe('brain API operations', () => {
       .mockResolvedValueOnce(page(['beta'], null, 'v2'))
       .mockResolvedValueOnce(page(['alpha'], 'after-alpha', 'v2'))
       .mockResolvedValueOnce(page(['beta', 'gamma'], null, 'v2'));
-    onTestFinished(() => brains.skills.list.mockReset());
+    onTestFinished(() => {
+      brains.skills.list.mockReset();
+    });
 
     const listed = SkillsListResponseSchema.parse(await (await callBrainSkills('list')).json());
     expect(listed.skills.map(({ name }) => name)).toEqual(['alpha', 'beta', 'gamma']);
@@ -904,7 +907,9 @@ describe('brain API operations', () => {
         hostAliases: {},
       };
     });
-    onTestFinished(() => brains.skills.list.mockReset());
+    onTestFinished(() => {
+      brains.skills.list.mockReset();
+    });
 
     const listed = SkillsListResponseSchema.parse(await (await callBrainSkills('list')).json());
     expect(listed.skills.map(({ name }) => name)).toEqual(['alpha', 'beta']);
@@ -917,7 +922,9 @@ describe('brain API operations', () => {
       etag: null,
       hostAliases: {},
     });
-    onTestFinished(() => brains.skills.list.mockReset());
+    onTestFinished(() => {
+      brains.skills.list.mockReset();
+    });
 
     await expect(callBrainSkills('list')).rejects.toThrow(
       "This version of OpenKnowledge cannot read the server's answer.",
@@ -1584,7 +1591,7 @@ describe('brain API operations', () => {
       .mockResolvedValueOnce({ document: planMetadata('old.md') });
     brains.documents.get.mockResolvedValueOnce(planMetadata('moved.md'));
     const created = vi.fn(() => true);
-    const result = await createNewPage('old.md', {
+    const result = await createNewPage(storedDocumentPath('old.md'), {
       signal: new AbortController().signal,
       send: (path, callerManagedKey, recovering) =>
         createPageRequest({ path }, undefined, { callerManagedKey, recovering }),
@@ -1872,7 +1879,9 @@ describe('brain API operations', () => {
         hint: null,
       },
     };
-    onTestFinished(() => brains.documents.versions.restore.mockReset());
+    onTestFinished(() => {
+      brains.documents.versions.restore.mockReset();
+    });
     brains.documents.versions.restore.mockResolvedValueOnce(restored);
 
     const response = await callBrainFiles('restoreVersion', {
@@ -1913,7 +1922,9 @@ describe('brain API operations', () => {
     connection.failure = new BrainApiUnavailableError('no-client');
     const cloudOffline = await sendRestore();
     connection.failure = undefined;
-    onTestFinished(() => brains.documents.versions.restore.mockReset());
+    onTestFinished(() => {
+      brains.documents.versions.restore.mockReset();
+    });
     brains.documents.versions.restore.mockRejectedValueOnce(
       publicApiCallNotSent(
         new Error(
@@ -1978,7 +1989,9 @@ describe('brain API operations', () => {
       moved: true,
       symlinkedHosts: ['claude'],
     });
-    onTestFinished(() => brains.skills.moveToAgents.mockReset());
+    onTestFinished(() => {
+      brains.skills.moveToAgents.mockReset();
+    });
     const moved = await callBrainSkills('moveToAgents', {
       body: { scope: 'project', name: 'demo', host: 'claude', source: 'agents' },
     });
@@ -2963,7 +2976,9 @@ describe('brain API operations', () => {
     'undoes %j as %j steps of the session under the document ID its path looks up',
     async (selection, steps) => {
       const idempotencyKey = crypto.randomUUID();
-      onTestFinished(() => brains.documents.undo.mockReset());
+      onTestFinished(() => {
+        brains.documents.undo.mockReset();
+      });
       brains.documents.undo.mockResolvedValueOnce({
         undoneSteps: 1,
         undone: true,
@@ -3092,7 +3107,9 @@ describe('brain API operations', () => {
           signal.addEventListener('abort', () => reject(signal.reason));
         }),
     );
-    onTestFinished(() => brains.skills.import.mockReset());
+    onTestFinished(() => {
+      brains.skills.import.mockReset();
+    });
     const response = callBrainSkills('importEach', {
       body: { scope: 'project', source: 'o/r', skills: ['a', 'b'] },
       signal: controller.signal,
@@ -3105,7 +3122,9 @@ describe('brain API operations', () => {
 
   it('updates each named skill through the brain API and counts the missing and source-gone ones as not found', async () => {
     const reimport = brains.skills.reimport;
-    onTestFinished(() => reimport.mockReset());
+    onTestFinished(() => {
+      reimport.mockReset();
+    });
     reimport
       .mockResolvedValueOnce(
         reimported('a', 'o/r', {
@@ -3168,7 +3187,9 @@ describe('brain API operations', () => {
 
   it('names the server refusal on each skill whose update failed', async () => {
     const reimport = brains.skills.reimport;
-    onTestFinished(() => reimport.mockReset());
+    onTestFinished(() => {
+      reimport.mockReset();
+    });
     reimport
       .mockRejectedValueOnce(
         await reimportRefused(400, 'Could not fetch source.', {
@@ -3209,7 +3230,9 @@ describe('brain API operations', () => {
 
   it('stops a bulk update at a refusal for the whole request and says why each later skill did not run', async () => {
     const reimport = brains.skills.reimport;
-    onTestFinished(() => reimport.mockReset());
+    onTestFinished(() => {
+      reimport.mockReset();
+    });
     reimport
       .mockResolvedValueOnce(reimported('a', 'o/r', { updated: true }))
       .mockRejectedValueOnce(await serverRefused('permission', { permission: 'can_edit' }))

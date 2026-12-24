@@ -1,6 +1,9 @@
 import { sharedExtensions as coreExtensions, MarkdownManager } from '@inkeep/openknowledge-core';
-import { Editor, type JSONContent } from '@tiptap/core';
+import { Editor, type Extensions, getSchema, type JSONContent } from '@tiptap/core';
+import Collaboration from '@tiptap/extension-collaboration';
+import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { describe, expect, onTestFinished, test } from 'vitest';
+import * as Y from 'yjs';
 import { sharedExtensions } from './shared';
 
 const mdManager = new MarkdownManager({ extensions: coreExtensions });
@@ -28,14 +31,14 @@ function pristineCalloutDoc(): JSONContent {
   };
 }
 
-function mountEditor(content: JSONContent): Editor {
+function mountEditor(options: { content?: JSONContent; extensions?: Extensions }): Editor {
   const container = document.createElement('div');
   document.body.appendChild(container);
   onTestFinished(() => container.remove());
   const editor = new Editor({
     element: container,
-    content,
-    extensions: sharedExtensions,
+    content: options.content,
+    extensions: [...sharedExtensions, ...(options.extensions ?? [])],
     editable: true,
   });
   onTestFinished(() => editor.destroy());
@@ -76,7 +79,7 @@ function calloutSourceDirty(editor: Editor): boolean {
 
 describe('interior-content edit flips sourceDirty and re-derives serialization', () => {
   test('an in-place interior edit flips sourceDirty and the serializer re-derives fresh bytes', () => {
-    const editor = mountEditor(pristineCalloutDoc());
+    const editor = mountEditor({ content: pristineCalloutDoc() });
     expect(calloutSourceDirty(editor)).toBe(false);
 
     const { interiorTextPos } = locateCalloutInterior(editor);
@@ -90,9 +93,26 @@ describe('interior-content edit flips sourceDirty and re-derives serialization',
   });
 
   test('serialize stays on the verbatim-sourceRaw fast path when the interior is untouched', () => {
-    const editor = mountEditor(pristineCalloutDoc());
+    const editor = mountEditor({ content: pristineCalloutDoc() });
     expect(calloutSourceDirty(editor)).toBe(false);
     const serialized = mdManager.serialize(editor.getJSON());
     expect(serialized.trim()).toBe(CALLOUT_SOURCE_RAW.trim());
+  });
+
+  test('an interior edit is shared in one update that already carries the flip, so no old text is saved in between', () => {
+    const shared = new Y.Doc();
+    onTestFinished(() => shared.destroy());
+    const fragment = shared.getXmlFragment('default');
+    prosemirrorJSONToYXmlFragment(getSchema(sharedExtensions), pristineCalloutDoc(), fragment);
+    const editor = mountEditor({ extensions: [Collaboration.configure({ document: shared })] });
+    const { interiorTextPos } = locateCalloutInterior(editor);
+    const sent: string[] = [];
+    shared.on('update', () => sent.push(fragment.toString()));
+
+    expect(editor.commands.insertContentAt(interiorTextPos, 'ZZZ')).toBe(true);
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain('ZZZ');
+    expect(sent[0]).toContain('sourceDirty="true"');
   });
 });

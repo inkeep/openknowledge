@@ -67,7 +67,7 @@ beforeEach(() => {
     documentIndex: documentIndexOf(new Set([storedDocumentPath('docs/note.md')]), true),
   });
   setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true }, true);
+  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true });
   page = new Editor({ element: document.createElement('div'), extensions: sharedExtensions });
   registerEditor('docs/note.md', page);
 });

@@ -9,7 +9,7 @@ describe('test-only source files', () => {
   test.each([
     'module.test.ts',
     'module.test.tsx',
-    'module.dom.test.tsx',
+    'module.browser.test.tsx',
     'module.uncached.test.ts',
     'module.test-helper.ts',
     'module.test-helper.tsx',

@@ -58,7 +58,7 @@ function sessionProvider(
     websocket: { WebSocketPolyfill: Socket },
     liveness,
   });
-  const provider = createCollaborationProvider({ url, name }, session);
+  const provider = createCollaborationProvider({ name }, session);
   provider.on('destroy', () => session.dispose());
   providers.push(provider);
   return provider;

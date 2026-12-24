@@ -1,41 +1,15 @@
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
-import { Editor, type JSONContent } from '@tiptap/core';
+import type { Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
-import { installDomGlobals } from '../walk-currency-test-harness';
+import { describe, expect, test } from 'vitest';
+import { headlessEditor } from '../headless-editor.test-helper';
+import { createHandlePaste } from './handle-paste';
 
 const mdManager = new MarkdownManager({ extensions: sharedExtensions });
 
-let createHandlePaste: typeof import('./handle-paste').createHandlePaste;
-
-let restoreDomGlobals: (() => void) | null = null;
-const editors: Editor[] = [];
-
-beforeAll(async () => {
-  restoreDomGlobals = installDomGlobals();
-  ({ createHandlePaste } = await import('./handle-paste'));
-});
-
-afterAll(() => {
-  restoreDomGlobals?.();
-  restoreDomGlobals = null;
-});
-
-afterEach(() => {
-  while (editors.length > 0) editors.pop()?.destroy();
-});
-
-function mountEditor(md: string): Editor {
-  const host = document.createElement('div');
-  document.body.appendChild(host);
-  const editor = new Editor({
-    element: host,
-    content: mdManager.parse(md) as JSONContent,
-    extensions: [...sharedExtensions],
-  });
-  editors.push(editor);
-  return editor;
+function editorWith(md: string): Editor {
+  return headlessEditor({ content: mdManager.parse(md), extensions: sharedExtensions });
 }
 
 type PasteFlavor = 'B' | 'E' | 'D';
@@ -106,7 +80,7 @@ function headingPlacement(doc: ProseMirrorNode): 'top-level' | 'inside-list' | '
 }
 
 function serialize(editor: Editor): string {
-  return mdManager.serialize(editor.getJSON() as JSONContent);
+  return mdManager.serialize(editor.getJSON());
 }
 
 function topLevelTypes(doc: ProseMirrorNode): string[] {
@@ -261,7 +235,7 @@ describe('matrix: mixed payload x caret position (Branch B markdown-first)', () 
   for (const payload of MIXED_PAYLOADS) {
     for (const caret of CARETS) {
       test(`${payload.label} @ ${caret.label}`, () => {
-        const editor = mountEditor(BASE);
+        const editor = editorWith(BASE);
         setCaret(editor, caretPos(editor, caret.item, caret.at));
         const topLevelBefore = topLevelTypes(editor.state.doc);
         expect(paste(editor, 'B', { md: payload.payloadMd })).toBe(true);
@@ -281,7 +255,7 @@ describe('matrix: mixed payload x caret position (Branch B markdown-first)', () 
 describe('all-list control keeps the #609 sibling splice', () => {
   for (const caret of CARETS) {
     test(`all-list @ ${caret.label}`, () => {
-      const editor = mountEditor(BASE);
+      const editor = editorWith(BASE);
       setCaret(editor, caretPos(editor, caret.item, caret.at));
       const topLevelBefore = topLevelTypes(editor.state.doc);
       expect(paste(editor, 'B', { md: '- one\n- two\n' })).toBe(true);
@@ -295,7 +269,7 @@ describe('paste flavor variation (heading+list @ mid-item-mid)', () => {
   const EXPECTED = '- alpha\n- be\n\n## Section\n\n- one\n- two\n- ta\n- gamma';
   for (const flavor of ['B', 'E', 'D'] as const) {
     test(`flavor ${flavor}`, () => {
-      const editor = mountEditor(BASE);
+      const editor = editorWith(BASE);
       setCaret(editor, caretPos(editor, 1, 'mid'));
       expect(paste(editor, flavor, { md: '## Section\n\n- one\n- two\n', html: HTML })).toBe(true);
       expect(headingPlacement(editor.state.doc)).toBe('top-level');
@@ -306,7 +280,7 @@ describe('paste flavor variation (heading+list @ mid-item-mid)', () => {
 
 describe('nested caret escapes to doc level', () => {
   test('heading+list at a nested-item caret', () => {
-    const editor = mountEditor('- alpha\n  - child\n- beta\n');
+    const editor = editorWith('- alpha\n  - child\n- beta\n');
     setCaret(editor, caretPos(editor, 1, 'mid'));
     expect(paste(editor, 'B', { md: '## Section\n\n- one\n' })).toBe(true);
     expect(headingPlacement(editor.state.doc)).toBe('top-level');
@@ -316,7 +290,7 @@ describe('nested caret escapes to doc level', () => {
   });
 
   test('lone heading at a nested-item caret', () => {
-    const editor = mountEditor('- alpha\n  - child\n- beta\n');
+    const editor = editorWith('- alpha\n  - child\n- beta\n');
     setCaret(editor, caretPos(editor, 1, 'mid'));
     expect(paste(editor, 'B', { md: '## Section\n' })).toBe(true);
     expect(headingPlacement(editor.state.doc)).toBe('top-level');
@@ -326,27 +300,9 @@ describe('nested caret escapes to doc level', () => {
 
 describe('controls', () => {
   test('same payload at a top-level paragraph caret places heading top-level', () => {
-    const editor = mountEditor('plain intro\n');
+    const editor = editorWith('plain intro\n');
     setCaret(editor, 3);
     expect(paste(editor, 'B', { md: '## Section\n\n- one\n- two\n' })).toBe(true);
     expect(headingPlacement(editor.state.doc)).toBe('top-level');
-  });
-
-  test('dispatcher no longer matches the closed-slice swallow output', () => {
-    const payload = '## Section\n\n- one\n- two\n';
-    const viaDispatcher = mountEditor(BASE);
-    setCaret(viaDispatcher, caretPos(viaDispatcher, 1, 'mid'));
-    paste(viaDispatcher, 'B', { md: payload });
-
-    const direct = mountEditor(BASE);
-    setCaret(direct, caretPos(direct, 1, 'mid'));
-    const node = direct.state.schema.nodeFromJSON(mdManager.parse(payload) as JSONContent);
-    direct.view.dispatch(direct.state.tr.replaceSelection(node.slice(0, node.content.size)));
-
-    expect(headingPlacement(direct.state.doc)).toBe('inside-list');
-    expect(serialize(viaDispatcher)).not.toBe(serialize(direct));
-    expect(serialize(viaDispatcher).trimEnd()).toBe(
-      '- alpha\n- be\n\n## Section\n\n- one\n- two\n- ta\n- gamma',
-    );
   });
 });

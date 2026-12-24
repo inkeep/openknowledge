@@ -190,7 +190,7 @@ describe('TimelineContent — recorded edits', () => {
 });
 
 describe('TimelineContent — restoring an earlier version', () => {
-  test('restoring an earlier version (with later edits) confirms, then restores that version', async () => {
+  test('restoring an earlier version (with later edits) confirms, and Cancel changes nothing and leaves the row ready to restore that version', async () => {
     const earlierVersion = 'c'.repeat(40);
     const rollbackBodies: unknown[] = [];
     globalThis.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -219,7 +219,11 @@ describe('TimelineContent — restoring an earlier version', () => {
     await waitFor(() => expect(screen.getByText('Bob')).toBeTruthy());
 
     fireEvent.click(screen.getAllByTestId('timeline-entry-restore')[1]);
+    fireEvent.click(await screen.findByTestId('timeline-entry-restore-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('timeline-entry-restore-confirm')).toBeNull());
+    expect(rollbackBodies).toHaveLength(0);
 
+    fireEvent.click(screen.getAllByTestId('timeline-entry-restore')[1]);
     const confirm = await screen.findByTestId('timeline-entry-restore-confirm');
     expect(rollbackBodies).toHaveLength(0);
 

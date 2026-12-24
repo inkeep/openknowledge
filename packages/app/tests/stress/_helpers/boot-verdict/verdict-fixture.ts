@@ -1,4 +1,3 @@
-import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Browser } from '@playwright/test';
@@ -6,16 +5,6 @@ import { test as stressTest, type WorkerServer } from '../fixtures.ts';
 import { declareSetupNonResult } from '../setup-non-result.ts';
 
 const INJECT_BOOT_FAILURE = pathToFileURL(join(import.meta.dirname, 'inject-boot-failure.ts')).href;
-
-function requireRunDir(): string {
-  const runDir = process.env.OK_BOOT_VERDICT_RUN_DIR;
-  if (runDir === undefined) {
-    throw new Error(
-      'OK_BOOT_VERDICT_RUN_DIR is unset; run these cases through verdict-run.config.ts',
-    );
-  }
-  return runDir;
-}
 
 function unlaunchedBrowser(): Browser {
   return new Proxy(Object.create(null) as Browser, {
@@ -26,7 +15,7 @@ function unlaunchedBrowser(): Browser {
 }
 
 function undialledWorkerServer(): WorkerServer {
-  return { port: 0, baseURL: 'http://127.0.0.1:0', contentDir: requireRunDir() };
+  return { port: 0, baseURL: 'http://127.0.0.1:0', contentDir: import.meta.dirname };
 }
 
 const verdictTest = stressTest.extend({
@@ -72,7 +61,3 @@ export const setupRecoveredOnRetryTest = verdictTest.extend({
     { scope: 'worker' },
   ],
 });
-
-export function recordBodyRan(caseName: string, detail = ''): void {
-  appendFileSync(join(requireRunDir(), `body-ran.${caseName}`), `${process.pid} ${detail}\n`);
-}

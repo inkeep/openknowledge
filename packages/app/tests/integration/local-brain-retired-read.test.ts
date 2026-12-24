@@ -2,6 +2,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DocumentContentSchema } from '@inkeep/openknowledge-core';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, expect, test } from 'vitest';
 import { runTeardownPhases } from '../stress/_helpers/teardown-fs.ts';
 import {
@@ -80,7 +81,7 @@ test('a read never answers from a retired resident once its name holds a replace
   if (registry === undefined || files === undefined || persistence === undefined)
     throw new Error('the store-backed host exposes no local project');
   if (lifetimes === undefined) throw new Error('the host has no resident lifetimes');
-  const originalId = registry.idForPath('page.md');
+  const originalId = registry.idForPath(storedDocumentPath('page.md'));
   if (originalId === undefined) throw new Error('page has no document id');
 
   const tab = await createTestClient(server.port, 'page.md', {
@@ -107,19 +108,19 @@ test('a read never answers from a retired resident once its name holds a replace
   ]);
   expect(server.hocuspocus.documents.get('page.md')).toBe(resident);
   expect(lifetimes.binding(resident, 'page.md').kind).toBe('ended');
-  expect(registry.idForPath('page.md')).toBeUndefined();
+  expect(registry.idForPath(storedDocumentPath('page.md'))).toBeUndefined();
 
   expect(await readContent(server, 'page.md')).toEqual({ status: 404 });
 
   writeFileSync(join(server.contentDir, 'page.md'), REPLACEMENT);
   await files.reconcile().catch(() => undefined);
-  const replacementId = registry.idForPath('page.md');
+  const replacementId = registry.idForPath(storedDocumentPath('page.md'));
   if (replacementId === undefined) throw new Error('the replacement has no document id');
   expect(replacementId).not.toBe(originalId);
   expect(server.hocuspocus.documents.get('page.md')).toBe(resident);
   expect(resident.isDestroyed).toBe(false);
   expect(resident.getText('source').toString()).toBe(ORIGINAL);
-  const stored = await persistence.readStoredHead('page.md');
+  const stored = await persistence.readStoredHead(storedDocumentPath('page.md'));
   expect(stored.ok ? stored.content : undefined).toBe(REPLACEMENT);
 
   const answer = await readContent(server, 'page.md');
@@ -151,7 +152,7 @@ test('a warmed link graph reads the replacement stored head for a replaced name 
   const persistence = server.localBrain?.storage.collaborationPersistence;
   if (registry === undefined || files === undefined || persistence === undefined)
     throw new Error('the store-backed host exposes no local project');
-  const originalId = registry.idForPath('page.md');
+  const originalId = registry.idForPath(storedDocumentPath('page.md'));
   if (originalId === undefined) throw new Error('page has no document id');
 
   const tab = await createTestClient(server.port, 'page.md', {
@@ -171,11 +172,11 @@ test('a warmed link graph reads the replacement stored head for a replaced name 
 
   writeFileSync(join(server.contentDir, 'page.md'), LINKED_REPLACEMENT);
   await files.reconcile().catch(() => undefined);
-  const replacementId = registry.idForPath('page.md');
+  const replacementId = registry.idForPath(storedDocumentPath('page.md'));
   if (replacementId === undefined) throw new Error('the replacement has no document id');
   expect(replacementId).not.toBe(originalId);
   expect(server.hocuspocus.documents.get('page.md')).toBe(resident);
-  const stored = await persistence.readStoredHead('page.md');
+  const stored = await persistence.readStoredHead(storedDocumentPath('page.md'));
   expect(stored.ok ? stored.content : undefined).toBe(LINKED_REPLACEMENT);
   await server.settleLocalFiles();
   const rescanned = await fetch(`http://127.0.0.1:${server.port}/api/test-rescan-backlinks`, {

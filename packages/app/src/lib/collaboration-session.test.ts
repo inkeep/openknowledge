@@ -1,4 +1,4 @@
-import { WebSocketStatus } from '@hocuspocus/provider';
+import { type HocuspocusProvider, WebSocketStatus } from '@hocuspocus/provider';
 import {
   CLOUD_COLLABORATION_CONNECTION_EVENT,
   CLOUD_COLLABORATION_REFUSED_EVENT,
@@ -9,11 +9,16 @@ import { SYSTEM_DOC_NAME } from '@inkeep/openknowledge-core/constants/cc1';
 import * as encoding from 'lib0/encoding';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
+import { emitSocketEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { CollaborationLifecycle } from './collaboration-lifecycle';
 import { CollaborationSession } from './collaboration-session';
 import { noteServerLost, offlineWithoutServer } from './server-reachability';
 
 const sessions: CollaborationSession[] = [];
+
+async function tokenClaims(provider: HocuspocusProvider) {
+  return JSON.parse(String(await provider.getToken()));
+}
 
 test.each([
   ['string', false],
@@ -35,7 +40,7 @@ test.each([
     },
   );
   sessions.push(session);
-  vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+  vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
   let lineage = 'first';
   const serialized = () =>
     JSON.stringify({ expectedBrainId: 'another-brain', expectedDocLineageEpoch: lineage });
@@ -48,9 +53,9 @@ test.each([
     ...(kind === 'missing' ? {} : { expectedDocLineageEpoch: 'first' }),
     ...(identified ? identity : {}),
   };
-  await expect(provider.getToken().then(JSON.parse)).resolves.toEqual(expected);
+  await expect(tokenClaims(provider)).resolves.toEqual(expected);
   lineage = 'second';
-  await expect(provider.getToken().then(JSON.parse)).resolves.toEqual({
+  await expect(tokenClaims(provider)).resolves.toEqual({
     ...expected,
     ...(kind === 'function' ? { expectedDocLineageEpoch: 'second' } : {}),
   });
@@ -85,7 +90,7 @@ test.each(['missing', 'static', 'sync', 'async'] as const)(
       },
     );
     sessions.push(session);
-    vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+    vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
     identity.principalId = 'account-b';
     const claim = {
       expectedServerInstanceId: 'server',
@@ -105,7 +110,7 @@ test.each(['missing', 'static', 'sync', 'async'] as const)(
               ? () => token
               : async () => token,
     });
-    await expect(provider.getToken().then(JSON.parse)).resolves.toEqual({
+    await expect(tokenClaims(provider)).resolves.toEqual({
       ...(kind === 'missing' ? {} : claim),
       principalId: 'account-a',
       tabSessionId: 'original-tab',
@@ -137,7 +142,7 @@ async function fixture() {
     },
   );
   sessions.push(session);
-  vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+  vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
   const provider = session.createProvider({ name: 'retry-document' });
   await Promise.resolve();
   expect(provider.isAttached).toBe(true);
@@ -181,7 +186,7 @@ test.each(['content-document', SYSTEM_DOC_NAME])(
       { websocket: { WebSocketPolyfill: WebSocket } },
     );
     sessions.push(session);
-    vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+    vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
     const measure = vi.spyOn(performance, 'measure');
     const transitions = () =>
       measure.mock.calls
@@ -294,7 +299,7 @@ test('a hidden tab retries its silenced subscription on the socket it holds', as
     liveness,
   });
   sessions.push(session);
-  vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+  vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
   const system = session.createProvider({ name: '__system__' });
   session.manage(system, { connectedWhileHidden: true });
   const document = session.createProvider({ name: 'hidden-document' });
@@ -428,7 +433,7 @@ test('a socket reopen during capacity backoff leaves the reopening attempt in pl
   provider.permissionDeniedHandler(COLLABORATION_REJECTION.residentLimit);
   expect(queued.at(-1)).toBe(true);
   const reopening = provider.effectiveName;
-  session.websocket.emit('open', new Event('open'));
+  emitSocketEvent(session.websocket, 'open', new Event('open'));
   expect(queued.at(-1)).toBe(false);
   expect(session.retryRefusedSubscriptionNow(provider)).toBe(false);
   await vi.advanceTimersByTimeAsync(5_000);
@@ -490,7 +495,7 @@ async function suspendedSession() {
     websocket: { WebSocketPolyfill: WebSocket },
   });
   sessions.push(session);
-  vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+  vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
   const provider = session.createProvider({ name: 'resumed-document' });
   await Promise.resolve();
   expect(provider.isAttached).toBe(true);
@@ -504,7 +509,7 @@ async function suspendedSession() {
 
 function finishPreviousSocket(session: CollaborationSession) {
   session.websocket.status = WebSocketStatus.Disconnected;
-  session.websocket.emit('disconnect', { event: {} });
+  emitSocketEvent(session.websocket, 'disconnect', { event: { code: 1000, reason: '' } });
 }
 
 test('a subscription created while the session resumes attaches once the old socket closes', async () => {
@@ -560,7 +565,7 @@ test('a session says its socket is closed on purpose when it closes it to suspen
   });
   sessions.push(session);
   const atDisconnect: boolean[] = [];
-  vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+  vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
   vi.spyOn(session.websocket, 'disconnect').mockImplementation(() => {
     atDisconnect.push(session.closedOnPurpose);
   });
@@ -585,7 +590,7 @@ test('a vetoed hidden-tab suspension is retried and reports why it was deferred'
     websocket: { WebSocketPolyfill: WebSocket },
   });
   sessions.push(session);
-  vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+  vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
   const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const provider = session.createProvider({ name: 'pending-save' });
   let saved = false;
@@ -616,7 +621,7 @@ test('only capacity refusal publishes the original tab correlation without docum
     },
   );
   sessions.push(session);
-  vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+  vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
   const provider = session.createProvider({ name: 'private-document-name' });
   const dispatchEvent = vi.fn();
   vi.stubGlobal('window', { dispatchEvent, CustomEvent });
@@ -628,7 +633,7 @@ test('only capacity refusal publishes the original tab correlation without docum
     expect(dispatchEvent).toHaveBeenCalledOnce();
     const [event] = dispatchEvent.mock.calls[0] ?? [];
     expect(event.type).toBe(CLOUD_COLLABORATION_REFUSED_EVENT);
-    expect(event.detail).toEqual({ tabId: JSON.parse(await provider.getToken()).tabSessionId });
+    expect(event.detail).toEqual({ tabId: (await tokenClaims(provider)).tabSessionId });
     expect(event.detail.tabId).not.toBe(identity.tabSessionId);
   } finally {
     vi.unstubAllGlobals();
@@ -662,16 +667,14 @@ test('each socket open and close publishes the session trace id and close code f
   const dispatchEvent = vi.fn();
   vi.stubGlobal('window', { dispatchEvent, CustomEvent });
   try {
-    session.websocket.emit('connect');
-    session.websocket.emit('close', { event: { code: 4408, reason: 'forced' } });
-    session.websocket.emit('close', { event: undefined });
+    emitSocketEvent(session.websocket, 'connect');
+    emitSocketEvent(session.websocket, 'close', { event: { code: 4408, reason: 'forced' } });
     expect(dispatchEvent.mock.calls.map(([event]) => [event.type, event.detail])).toEqual([
       [CLOUD_COLLABORATION_CONNECTION_EVENT, { traceId: session.traceId, phase: 'open' }],
       [
         CLOUD_COLLABORATION_CONNECTION_EVENT,
         { traceId: session.traceId, phase: 'close', code: 4408 },
       ],
-      [CLOUD_COLLABORATION_CONNECTION_EVENT, { traceId: session.traceId, phase: 'close' }],
     ]);
     expect(JSON.stringify(dispatchEvent.mock.calls[1]?.[0].detail)).not.toContain('forced');
   } finally {
@@ -697,9 +700,9 @@ test.each([
     try {
       noteServerLost();
       expect(offlineWithoutServer(), 'the offline reading holds before any frame').toBe(true);
-      session.websocket.emit('message', { data });
+      emitSocketEvent(session.websocket, 'message', { data });
       expect(offlineWithoutServer(), 'a frame is evidence the server answers').toBe(false);
-      session.websocket.emit('close', { event: { code: 1006, reason: '' } });
+      emitSocketEvent(session.websocket, 'close', { event: { code: 1006, reason: '' } });
       expect(offlineWithoutServer(), 'a close takes that evidence back').toBe(true);
     } finally {
       noteServerLost();

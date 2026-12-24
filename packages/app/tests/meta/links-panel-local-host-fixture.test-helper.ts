@@ -1,8 +1,8 @@
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import type {
   BacklinksSuccess,
-  FileEntry,
   ForwardLinksSuccess,
+  ListedFile,
 } from '@inkeep/openknowledge-core/schemas/api';
 
 const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -49,7 +49,7 @@ const recordedDocument = (
   title: string,
   documentType: 'markdown' | 'text',
   size: number,
-): FileEntry => ({
+): ListedFile => ({
   kind: 'document',
   id: generateResourceId('document'),
   brainId: generateResourceId('brain'),
@@ -63,7 +63,7 @@ const recordedDocument = (
   executable: false,
 });
 
-export const RECORDED_FILE_ITEMS: readonly FileEntry[] = [
+export const RECORDED_FILE_ITEMS: readonly ListedFile[] = [
   {
     kind: 'asset',
     id: generateResourceId('asset'),
@@ -140,23 +140,15 @@ export const RECORDED_FORWARD_LINKS: ReadonlyMap<string, ForwardLinksSuccess> = 
   [...RECORDED_BACKLINKS.keys()].map((path) => [path, { items: [], nextCursor: null, assets: [] }]),
 );
 
-function withoutHistory<Facts extends { readonly historyBytes: unknown }>(facts: Facts) {
-  const { historyBytes: _historyBytes, ...rest } = facts;
-  return rest;
-}
-
-export function fileItemFacts(item: FileEntry) {
-  const {
-    id: _id,
-    brainId: _brainId,
-    createdAt: _createdAt,
-    updatedAt: _updatedAt,
-    ...facts
-  } = item;
-  const stored = 'historyBytes' in facts ? withoutHistory(facts) : facts;
-  if (stored.kind !== 'document') return stored;
-  const { version: _version, ...documentFacts } = stored;
-  return documentFacts;
+export function fileItemFacts({
+  id: _id,
+  brainId: _brainId,
+  createdAt: _createdAt,
+  updatedAt: _updatedAt,
+  ...facts
+}: ListedFile) {
+  const omitted = facts.kind === 'document' ? ['historyBytes', 'version'] : ['historyBytes'];
+  return Object.fromEntries(Object.entries(facts).filter(([name]) => !omitted.includes(name)));
 }
 
 export function backlinkFacts(response: BacklinksSuccess) {

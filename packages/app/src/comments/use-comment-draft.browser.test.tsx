@@ -1,4 +1,5 @@
 import {
+  type BrainKey,
   type CloudBrainId,
   type DeviceBrainId,
   parseCloudBrainId,
@@ -66,7 +67,7 @@ function showCloudBrain(): void {
 async function draftsUnder(backendId: string, workspaceId: string): Promise<string[]> {
   const session = await openCommentDraftSession({
     backendId,
-    brainKey: workspaceId,
+    brainKey: workspaceId as BrainKey,
     principalId: 'me',
     branch: 'main',
   });
@@ -141,7 +142,7 @@ describe('automatic comment recovery', () => {
     expect(result.current).toEqual(first);
     expect(result.current).toMatchObject({
       backendId: `local/${BRAIN_ID}`,
-      brainKey: `local/${BRAIN_ID}`,
+      brainKey: `local/${BRAIN_ID}` as BrainKey,
     });
   });
 
@@ -157,7 +158,7 @@ describe('automatic comment recovery', () => {
     expect(result.current).toEqual(first);
     expect(result.current).toMatchObject({
       backendId: 'https://app.openknowledge.com',
-      brainKey: `https%3A%2F%2Fapp.openknowledge.com/b/${CLOUD_BRAIN_ID}`,
+      brainKey: `https%3A%2F%2Fapp.openknowledge.com/b/${CLOUD_BRAIN_ID}` as BrainKey,
     });
   });
 
@@ -166,7 +167,7 @@ describe('automatic comment recovery', () => {
     const { result } = renderHook(useCommentDraftScope);
     expect(result.current).toMatchObject({
       backendId: `local/${OTHER_BRAIN_ID}`,
-      brainKey: `local/${OTHER_BRAIN_ID}`,
+      brainKey: `local/${OTHER_BRAIN_ID}` as BrainKey,
     });
   });
 

@@ -1,10 +1,13 @@
 import { screen, waitFor } from '@testing-library/react';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
+import { commands } from 'vitest/browser';
+import type { AssetVersion } from '@/editor/components/asset-upload-view';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { LoadingImage } from './loading-image';
 
-const PIXEL =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+const PIXEL_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+const PIXEL = `data:image/png;base64,${PIXEL_BASE64}`;
 
 function renderInColumn(width: number, height: number): { column: HTMLElement; slot: HTMLElement } {
   renderWithI18n(
@@ -69,4 +72,64 @@ test('shows an error for an image with no source', async () => {
       'undisplayable',
     ),
   );
+});
+
+describe('an image requested under its content version', () => {
+  const known = (version: string): AssetVersion => ({ kind: 'known', version });
+  const image = () => screen.getByTestId('image-slot').querySelector('img');
+  const skeleton = () => screen.queryByTestId('image-loading-skeleton');
+
+  test('that is gone names the file as the person knows it, without the version', () => {
+    renderWithI18n(
+      <LoadingImage
+        src="/assets/ghost.png"
+        version={known('ab12')}
+        alt=""
+        targetExistence="missing"
+      />,
+    );
+
+    const placeholder = screen.getByRole('img', { name: 'Image not found: /assets/ghost.png' });
+    expect(placeholder.textContent).toBe('Image not found/assets/ghost.png');
+    expect(screen.getByTitle('/assets/ghost.png')).toBeTruthy();
+  });
+
+  test('waits on its loading state, and asks for nothing, until the version is known', () => {
+    const { rerender } = renderWithI18n(
+      <LoadingImage src="/assets/pic.png" version={{ kind: 'awaiting-listing' }} alt="" />,
+    );
+    expect(image()).toBeNull();
+    expect(skeleton()).not.toBeNull();
+    expect(screen.getByTestId('image-slot')).not.toHaveAttribute('data-image-error');
+
+    rerender(<LoadingImage src="/assets/pic.png" version={known('ab12')} alt="" />);
+
+    expect(image()?.getAttribute('src')).toBe('/assets/pic.png?v=ab12');
+    expect(skeleton()).not.toBeNull();
+  });
+
+  test('stays on screen while a newer version of the file loads', async () => {
+    await commands.servePathBytes({
+      pathname: '/assets/pic.png',
+      contentType: 'image/png',
+      body: { base64: PIXEL_BASE64 },
+    });
+    onTestFinished(() => commands.stopServingPathBytes());
+    const shown = () => {
+      const img = image();
+      return img !== null && !img.hidden && getComputedStyle(img).opacity === '1';
+    };
+    const { rerender } = renderWithI18n(
+      <LoadingImage src="/assets/pic.png" version={known('1')} alt="" />,
+    );
+    await expect.poll(shown).toBe(true);
+    const newer = new Promise((resolve) => image()?.addEventListener('load', resolve));
+
+    rerender(<LoadingImage src="/assets/pic.png" version={known('2')} alt="" />);
+
+    expect(image()?.getAttribute('src')).toBe('/assets/pic.png?v=2');
+    expect({ shown: shown(), skeleton: skeleton() }).toEqual({ shown: true, skeleton: null });
+    await newer;
+    expect({ shown: shown(), skeleton: skeleton() }).toEqual({ shown: true, skeleton: null });
+  });
 });

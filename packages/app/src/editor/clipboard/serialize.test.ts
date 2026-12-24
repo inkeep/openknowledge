@@ -564,6 +564,28 @@ describe('serializeCellSelectionAsText — spreadsheet clipboard convention', ()
     const text = serializeCellSelectionAsText(state.selection as CellSelection);
     expect(text).toBe('H1\na\nc');
   });
+
+  test.each([
+    ['a line break', 'left<br>right', '"left\nright"'],
+    ['a tab', 'left\tright', '"left\tright"'],
+    ['a double quote', 'say "hi"', '"say ""hi"""'],
+  ])('a cell holding %s is quoted, so it stays one spreadsheet cell', (_what, cell, quoted) => {
+    const tableSchema = getSchema(sharedExtensions);
+    const source = `| H1 | H2 |\n| --- | --- |\n| ${cell} | plain |`;
+    const doc = tableSchema.nodeFromJSON(
+      new MarkdownManager({ extensions: sharedExtensions }).parse(source),
+    );
+    const cells: number[] = [];
+    doc.descendants((node, pos) => {
+      if (node.type.name === 'tableCell') cells.push(pos);
+    });
+    const [first, last] = cells;
+    if (first === undefined || last === undefined) throw new Error('The table has no body cells');
+
+    const text = serializeCellSelectionAsText(CellSelection.create(doc, first, last));
+
+    expect(text).toBe(`${quoted}\tplain`);
+  });
 });
 
 describe('createClipboardTextSerializer — CellSelection routing decision', () => {

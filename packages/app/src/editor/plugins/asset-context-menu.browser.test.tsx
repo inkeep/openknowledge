@@ -33,6 +33,10 @@ import {
   folderItem,
 } from '@/test-utils/file-items.test-helper';
 import { stubApiRoutes } from '../../../tests/foundation/api-routes.test-helper';
+import {
+  advanceTime,
+  makeTimeSkippable,
+} from '../../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { OK_CHUNK_WRAPPER_CLASS } from '../extensions/chunk-wrapper-decoration';
 import { setEditorPath } from '../extensions/doc-context';
@@ -542,9 +546,7 @@ function recordLinkPreviewWhileMenuOpen(previewName: RegExp): () => string {
 }
 
 function restThePointer(): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, RESTING_PAST_THE_LINK_PREVIEW_HOVER_DELAY_MS);
-  });
+  return advanceTime(RESTING_PAST_THE_LINK_PREVIEW_HOVER_DELAY_MS);
 }
 
 async function clickWhereTheItemIs(menu: HTMLElement, name: string): Promise<void> {
@@ -984,6 +986,7 @@ describe('wiki-link menu opened by a right-click near the bottom of a cloud wind
 
 describe('wiki-link menu left open while the pointer rests past the link preview hover delay, in a cloud window whose folder sync runs', () => {
   test('under default motion, a menu opened by right-clicking the basename link [[install]] near the bottom-right corner, where it opens above the pointer and shifts left over it, keeps the link preview closed while the pointer rests still, and a click on Reveal in Finder reveals the linked document', async () => {
+    makeTimeSkippable();
     await emulateMotionPreference('no-preference');
     const host = installSyncedCloudWindow();
     const { root, plain } = await mountSyncedEditor(MARKDOWN_WITH_EVERY_LINK_KIND);
@@ -1006,6 +1009,7 @@ describe('wiki-link menu left open while the pointer rests past the link preview
   });
 
   test('under default motion, a menu opened by right-clicking the basename link [[install]] near the bottom-right corner closes on one Escape after the pointer rests still, and focus returns to the link', async () => {
+    makeTimeSkippable();
     await emulateMotionPreference('no-preference');
     installSyncedCloudWindow();
     const { root, plain } = await mountSyncedEditor(MARKDOWN_WITH_EVERY_LINK_KIND);
@@ -1026,6 +1030,7 @@ describe('wiki-link menu left open while the pointer rests past the link preview
   });
 
   test('a menu opened below the pointer on the exact-path link [[guides/install]] keeps the link preview closed while the pointer goes back onto the link and rests, and a click on Open in default app opens the linked document', async () => {
+    makeTimeSkippable();
     await emulateMotionPreference('no-preference');
     const host = installSyncedCloudWindow();
     const { root, chip, plain } = await mountSyncedEditor(MARKDOWN_WITH_EVERY_LINK_KIND);
@@ -1048,6 +1053,7 @@ describe('wiki-link menu left open while the pointer rests past the link preview
   });
 
   test('a menu opened below the pointer on the exact-path link [[guides/install]] keeps the preview of the basename link [[install]] closed while the pointer rests on that other link, and one Escape closes the menu', async () => {
+    makeTimeSkippable();
     await emulateMotionPreference('no-preference');
     installSyncedCloudWindow();
     const { root, chip, plain } = await mountSyncedEditor(MARKDOWN_WITH_EVERY_LINK_KIND);
@@ -1067,6 +1073,7 @@ describe('wiki-link menu left open while the pointer rests past the link preview
   });
 
   test('under reduced motion, a menu opened by right-clicking the already focused basename link [[install]] near the bottom-right corner as the pointer arrives keeps the link preview closed while the pointer rests, and a click on Reveal in Finder reveals the linked document', async () => {
+    makeTimeSkippable();
     await emulateMotionPreference('reduce');
     const host = installSyncedCloudWindow();
     const { root } = await mountSyncedEditor(MARKDOWN_WITH_EVERY_LINK_KIND);

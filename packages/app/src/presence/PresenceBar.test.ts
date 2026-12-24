@@ -19,7 +19,6 @@ function human(clientId: number, principalId?: string): HumanParticipant {
       tabId: `tab-${clientId}`,
       principalId,
     },
-    mode: 'wysiwyg',
     tabCount: 1,
     currentDoc: 'one.md',
     lastActiveAt: 100,

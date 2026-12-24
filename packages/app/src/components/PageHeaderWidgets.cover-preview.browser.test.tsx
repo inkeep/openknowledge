@@ -12,6 +12,7 @@ import {
   DISK_FILE_OPS_CAPABILITIES,
   setFileOpsCapabilities,
 } from '@/lib/file-ops-capability-store';
+import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 type UploadResult = Awaited<ReturnType<typeof uploadFile>>;
@@ -48,7 +49,7 @@ const servedImage = (pathname: string) => ({
 });
 
 beforeEach(async () => {
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true }, true);
+  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true });
   await commands.servePathBytes(
     servedImage('/previous-cover.png'),
     servedImage('/uploaded-cover.png'),
@@ -69,9 +70,8 @@ afterEach(async () => {
 
 function pageWithCover(cover: string): HocuspocusProvider {
   const provider = new HocuspocusProvider({
-    url: 'ws://127.0.0.1:1/collab',
+    ...UNCONNECTED_SOCKET,
     name: `cover-preview-${crypto.randomUUID()}`,
-    autoConnect: false,
   });
   providers.push(provider);
   provider.document.transact(() => {

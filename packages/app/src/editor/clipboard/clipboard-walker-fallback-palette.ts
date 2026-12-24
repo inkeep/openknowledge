@@ -1,9 +1,5 @@
 import type { Node as PmNode } from '@tiptap/pm/model';
-import {
-  classifyUrlPortability,
-  isSafeWalkerUrl,
-  type UrlPortabilityReason,
-} from './clipboard-sanitize.ts';
+import { classifyUrlPortability, isSafeWalkerUrl } from './clipboard-sanitize.ts';
 import {
   classifyError,
   logWalkerUrlClassifierFailed,
@@ -23,21 +19,6 @@ export const TYPE_TO_TONE: Record<string, { color: string; bg: string }> = {
 export function toneForType(type: string): { color: string; bg: string } {
   return Object.hasOwn(TYPE_TO_TONE, type) ? TYPE_TO_TONE[type] : TYPE_TO_TONE.note;
 }
-
-export const PALETTE_DESCRIPTOR_NAMES = [
-  'Callout',
-  'img',
-  'video',
-  'audio',
-  'Accordion',
-  'GFMCallout',
-  'CommonMarkImage',
-  'HtmlDetailsAccordion',
-  'Math',
-  'DollarMath',
-  'MathFence',
-  'MermaidFence',
-] as const;
 
 function calloutPalette(props: Record<string, unknown>): Element {
   const type = typeof props.type === 'string' ? props.type : 'note';
@@ -67,11 +48,6 @@ function accordionPalette(props: Record<string, unknown>): Element {
   return details;
 }
 
-export function paletteUrlReason(rawUrl: string): UrlPortabilityReason | null {
-  const result = classifyUrlPortability(rawUrl);
-  return result.portable ? null : result.reason;
-}
-
 function buildPaletteSourceFallback(sourceText: string): Element {
   const pre = document.createElement('pre');
   pre.className = 'mdx-component';
@@ -87,9 +63,9 @@ function maybeSwapPaletteUrl(
   sourceText: string,
 ): Element | null {
   if (src === '') return null;
-  let reason: UrlPortabilityReason | null;
+  let portability: ReturnType<typeof classifyUrlPortability>;
   try {
-    reason = paletteUrlReason(src);
+    portability = classifyUrlPortability(src);
   } catch (err) {
     const errorClass = classifyError(err);
     logWalkerUrlClassifierFailed({
@@ -100,12 +76,12 @@ function maybeSwapPaletteUrl(
     });
     return null;
   }
-  if (reason === null) return null;
+  if (portability.portable) return null;
   logWalkerUrlSourceEmitted({
     view: 'wysiwyg',
     tag,
     class: 'mdx-component',
-    reason,
+    reason: portability.reason,
   });
   return buildPaletteSourceFallback(sourceText);
 }

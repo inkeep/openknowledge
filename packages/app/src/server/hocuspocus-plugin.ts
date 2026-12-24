@@ -32,7 +32,7 @@ import {
 } from '@inkeep/openknowledge-server';
 import { createMachineSkillCatalog } from '@inkeep/openknowledge-server/machine-skill-catalog';
 import type { Plugin, ViteDevServer } from 'vite';
-import { type AssetRouting, routeAssets } from './asset-routing.ts';
+import { routeAssets } from './asset-routing.ts';
 import {
   applyDevServerChannel,
   devServerCliArgs,
@@ -62,11 +62,9 @@ const ISOLATED_STATE_ROOT: { readonly stateRoot?: string } = isTestIsolated
 let exitHandlerRegistered = false;
 let latestLockDir: string | null = null;
 
-type OkServerHost = Pick<ViteDevServer, 'httpServer' | 'middlewares'>;
-
 type RuntimeTeardowns = Set<() => Promise<void>>;
 
-function publishServerLock(server: OkServerHost, lockDir: string): void {
+function publishServerLock(server: ViteDevServer, lockDir: string): void {
   server.httpServer?.once('listening', () => {
     const address = server.httpServer?.address();
     if (address && typeof address !== 'string')
@@ -85,12 +83,11 @@ function publishServerLock(server: OkServerHost, lockDir: string): void {
 }
 
 async function attachStoreBackedHost(
-  server: OkServerHost,
+  server: ViteDevServer,
   brainDir: string,
-  assetRouting: AssetRouting,
   localOpCliArgs: readonly string[] | undefined,
   activeRuntimeTeardowns: RuntimeTeardowns,
-): Promise<() => Promise<void>> {
+): Promise<void> {
   const httpServer = server.httpServer;
   if (!(httpServer instanceof Server))
     throw new Error('The store-backed host requires a Vite HTTP/1 listener.');
@@ -184,7 +181,7 @@ async function attachStoreBackedHost(
   const threads = acpThreadManager;
   publishServerLock(server, brain.lockDir);
   server.middlewares.use(attachment.middleware);
-  server.middlewares.use(routeAssets(assetRouting, attachment.serveContent));
+  server.middlewares.use(routeAssets(attachment.serveContent));
   let teardownPromise: Promise<void> | undefined;
   const teardown = (): Promise<void> => {
     teardownPromise ??= (async () => {
@@ -216,7 +213,6 @@ async function attachStoreBackedHost(
     void teardown().catch((err) => log.error({ err }, 'HTTP close fallback teardown failed'));
   });
   log.info({ contentDir: CONTENT_DIR }, 'Store-backed host ready on /collab');
-  return teardown;
 }
 
 export function hocuspocusPlugin(): Plugin {
@@ -233,39 +229,15 @@ export function hocuspocusPlugin(): Plugin {
       if (errors.length > 0) throw new AggregateError(errors, 'Hocuspocus Vite teardown failed');
     },
     async configureServer(server) {
-      await attachOkServer(server, { kind: 'dev-server' }, activeRuntimeTeardowns);
-    },
-  };
-}
-
-export function prebuiltHocuspocusPlugin(): Plugin {
-  const activeRuntimeTeardowns: RuntimeTeardowns = new Set();
-  return {
-    name: 'hocuspocus:prebuilt',
-    apply: 'serve',
-    async configurePreviewServer(server) {
-      const teardown = await attachOkServer(
-        server,
-        { kind: 'prebuilt', bundleDir: resolve(server.config.root, server.config.build.outDir) },
-        activeRuntimeTeardowns,
-      );
-      const closePreview = server.close.bind(server);
-      server.close = async () => {
-        const results = await Promise.allSettled([closePreview(), teardown()]);
-        const errors = results
-          .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-          .map((result) => result.reason);
-        if (errors.length > 0) throw new AggregateError(errors, 'Prebuilt preview close failed');
-      };
+      await attachOkServer(server, activeRuntimeTeardowns);
     },
   };
 }
 
 async function attachOkServer(
-  server: OkServerHost,
-  assetRouting: AssetRouting,
+  server: ViteDevServer,
   activeRuntimeTeardowns: RuntimeTeardowns,
-): Promise<() => Promise<void>> {
+): Promise<void> {
   await Promise.all([...activeRuntimeTeardowns].map((teardown) => teardown()));
   applyDevServerChannel(process.env);
   const localOpCliArgs = devServerCliArgs(BRAIN_ROOT, process.env);
@@ -284,10 +256,9 @@ async function attachOkServer(
     console.info(`[collab] configureServer invocation=1 pid=${process.pid}`);
   }
 
-  return attachStoreBackedHost(
+  await attachStoreBackedHost(
     server,
     TEST_BRAIN_DIR ?? (isTestIsolated ? CONTENT_DIR : BRAIN_ROOT),
-    assetRouting,
     localOpCliArgs,
     activeRuntimeTeardowns,
   );

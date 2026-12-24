@@ -1,4 +1,8 @@
-import { type DeviceBrainId, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
+import {
+  type BrainKey,
+  type DeviceBrainId,
+  parseDeviceBrainId,
+} from '@inkeep/openknowledge-core/names';
 import type { Messages } from '@lingui/core';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -69,7 +73,7 @@ afterEach(() => {
 function openPropertyDraftSession() {
   return openCommentDraftSession({
     backendId: `local/${brainId}`,
-    brainKey: `local/${brainId}`,
+    brainKey: `local/${brainId}` as BrainKey,
     principalId: 'property-author',
     branch: 'main',
   });

@@ -244,7 +244,9 @@ test.each(['partially_applied', 'destination_retained'] as const)(
           : new Response(null, { status: 404 }),
       ),
     );
-    onTestFinished(() => vi.unstubAllGlobals());
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
 
     answers[1]?.settle({
       ok: false,

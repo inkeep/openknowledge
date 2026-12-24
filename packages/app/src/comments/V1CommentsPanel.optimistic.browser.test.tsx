@@ -153,7 +153,8 @@ beforeAll(() => {
       '/v1/local/comments/mention-candidates'
       ? Promise.resolve(
           Response.json({
-            candidates: [],
+            items: [],
+            nextCursor: null,
             people: [],
             peopleComplete: false,
           } satisfies LocalApiOutputs['comments']['mentionCandidates']['list']),
@@ -317,7 +318,7 @@ test('reopening shows the thread open with its highlight and rail marker before 
   expect(resolve).toHaveProperty('disabled', true);
   expect(card('alpha').getAttribute('aria-busy')).toBe('true');
   fireEvent.click(resolve);
-  expect(fixture.updateThread).toHaveBeenCalledOnce();
+  expect(fixture.updateThread.mock.calls).toEqual([['alpha', { status: 'open' }]]);
 
   fixture.listThreads.mockResolvedValue(listed([thread('alpha'), thread('beta')]));
   answer.resolve({ ok: true, value: thread('alpha') });

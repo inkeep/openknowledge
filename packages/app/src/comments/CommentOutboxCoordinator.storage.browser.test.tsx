@@ -1,11 +1,12 @@
 import { refreshedOutboxPosts } from './comment-outbox-refresh.test-helper';
 import { drainIndexedDbAfterEachTest } from './comment-outbox-teardown.test-helper';
 import 'fake-indexeddb/auto';
+import type { BrainKey } from '@inkeep/openknowledge-core/names';
 import { cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
 const fixture = vi.hoisted(() => ({
-  scope: { backendId: '', brainKey: '', principalId: 'me', branch: 'main' },
+  scope: { backendId: '', brainKey: '' as BrainKey, principalId: 'me', branch: 'main' },
   apply: vi.fn(),
 }));
 vi.mock('./use-comment-draft', () => ({ useCommentDraftScope: () => fixture.scope }));
@@ -47,7 +48,7 @@ afterEach(() => {
 async function queueReply() {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID(),
+    brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'me',
     branch: 'main',
   };

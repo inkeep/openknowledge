@@ -1,0 +1,158 @@
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { beforeAll, expect, test } from 'vitest';
+
+const APP_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const VITEST_CLI = fileURLToPath(new URL('vitest.mjs', import.meta.resolve('vitest/package.json')));
+const CONFIG = 'tests/foundation/fixtures/browser-guards/vitest.config.ts';
+const RUN_LIMIT_MS = 60_000;
+
+interface ReportedFile {
+  readonly name: string;
+  readonly message: string;
+  readonly assertionResults: readonly {
+    readonly title: string;
+    readonly status: string;
+    readonly failureMessages: readonly string[];
+  }[];
+}
+
+let output = '';
+let files: ReadonlyMap<string, ReportedFile>;
+
+function runPlantedFaults(directory: string, report: string): Promise<string> {
+  const { DEBUG: _debug, VITEST_MAX_WORKERS: _maxWorkers, ...inherited } = process.env;
+  return new Promise((resolve, reject) => {
+    execFile(
+      process.execPath,
+      [
+        VITEST_CLI,
+        'run',
+        `--config=${CONFIG}`,
+        '--reporter=default',
+        '--reporter=json',
+        `--outputFile.json=${report}`,
+      ],
+      {
+        cwd: APP_ROOT,
+        env: {
+          ...inherited,
+          NO_COLOR: '1',
+          FORCE_COLOR: '0',
+          OK_BROWSER_GUARDS_CACHE_DIR: join(directory, 'node_modules', '.vite'),
+        },
+        maxBuffer: 16 * 1024 * 1024,
+        timeout: RUN_LIMIT_MS,
+      },
+      (error, stdout, stderr) => {
+        const printed = `${stdout}\n${stderr}`;
+        if (error !== null && typeof error.code !== 'number') {
+          reject(new Error(`The planted browser faults did not run to the end:\n${printed}`));
+        } else {
+          resolve(printed);
+        }
+      },
+    );
+  });
+}
+
+beforeAll(async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'ok-browser-guards-'));
+  try {
+    const report = join(directory, 'report.json');
+    output = await runPlantedFaults(directory, report);
+    const { testResults } = JSON.parse(readFileSync(report, 'utf8')) as {
+      testResults: ReportedFile[];
+    };
+    files = new Map(testResults.map((file) => [basename(file.name, '.fixture.ts'), file]));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, RUN_LIMIT_MS + 10_000);
+
+function reported(name: string): ReportedFile {
+  const file = files.get(name);
+  if (file === undefined) throw new Error(`The run did not report ${name}:\n${output}`);
+  return file;
+}
+
+function verdicts(name: string): Record<string, string> {
+  return Object.fromEntries(
+    reported(name).assertionResults.map(({ title, status, failureMessages }) => [
+      title,
+      status === 'passed' ? status : (failureMessages.join('\n').split('\n')[0] ?? ''),
+    ]),
+  );
+}
+
+test('a request to a host outside loopback fails the test that made it, even when the test caught the error or made it in its teardown', () => {
+  expect(verdicts('01-outside-request')).toEqual({
+    'a request to a host outside loopback whose error the test catches': expect.stringMatching(
+      /reaches only loopback hosts, and this test requested http:\/\/localhost\.:\d+\/\./,
+    ),
+    'requests a host outside loopback in its own onTestFinished': expect.stringContaining(
+      'this test requested https://network-guard.example/teardown.json.',
+    ),
+    'requests nothing after a test that did': 'passed',
+  });
+});
+
+test('a database that cannot be deleted after a test fails that test', () => {
+  expect(verdicts('02-undeletable-database')).toEqual({
+    'a database a worker keeps open cannot be deleted after the test': expect.stringContaining(
+      'IndexedDB held-by-worker could not be deleted',
+    ),
+  });
+});
+
+test('a public API request that no fake answers fails the test that made it, or its file when no test did', () => {
+  const unanswered = (operation: string) =>
+    expect.stringMatching(
+      new RegExp(`While this test ran, the page requested GET \\S+ \\(${operation}\\), which no`),
+    );
+  expect(verdicts('03-unanswered-public-api')).toEqual({
+    'ends while the first request of its file is still on its way':
+      unanswered('me_notifications_list'),
+    'renders, then requests an operation that its installed fake hands on':
+      unanswered('brains_comments_list'),
+    'removes its fake and then requests an operation': unanswered('me_sessions_list'),
+    'requests an operation in its own onTestFinished': unanswered('me_sessions_list'),
+    'requests an operation its fake answers, and finds nothing the failing tests rendered':
+      'passed',
+    'makes no request of its own': 'passed',
+  });
+  expect(reported('03-unanswered-public-api').message).toMatch(
+    /^Outside any test, the page requested GET \/v1\/me\/notifications \(me_notifications_list\), which no/,
+  );
+});
+
+test('a file gets its own mocks and clean storage after a file that loaded the real modules and left storage behind', () => {
+  expect(verdicts('04-real-modules')).toEqual({
+    'loads the real source module and the real dependency': 'passed',
+  });
+  expect(verdicts('05-mocks-after-real-modules')).toEqual({
+    'mocks replace a source module and a dependency that the file before it loaded': 'passed',
+    'a source module that the file before it loaded comes from the browser cache': 'passed',
+    'starts without the web storage and database that the file before it left': 'passed',
+  });
+});
+
+test('an uncaught error fails the run and is named even while a test replaces WebSocket', () => {
+  expect(verdicts('06-error-while-websocket-replaced')).toEqual({
+    'an error nothing catches is thrown while the test replaces WebSocket': 'passed',
+  });
+  expect(output).toMatch(/Unhandled Errors?[\s\S]*^Error: thrown while WebSocket is replaced$/m);
+});
+
+test('a dependency Vite finds mid-run fails the run, naming the dependency and where to add it', () => {
+  expect(verdicts('07-unlisted-dependency')).toEqual({
+    'a module the dependency scan cannot see loads a dependency': 'passed',
+  });
+  expect(output).toMatch(
+    /Unhandled Errors?[\s\S]*^Error: .*dependencies outside its initial bundle: ok-unlisted-optimizer-fixture\b/m,
+  );
+  expect(output).toContain('optimizeDeps.include in packages/app/vitest.browser.config.ts');
+});

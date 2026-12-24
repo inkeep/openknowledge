@@ -21,6 +21,7 @@ import { CommentsAwaitingDocument, useAwaitingRemovals } from './CommentsAwaitin
 import { CommentsAwaitingDocumentSender } from './CommentsAwaitingDocumentSender';
 import { useCommentsAwaitingDocument } from './comment-awaiting-document';
 import { openCommentDraftSession, queueCommentAwaitingDocument } from './comment-draft-repository';
+import { wakeAndSettle } from './comment-outbox-scheduler.test-helper';
 import { setCommentsAvailable } from './provider';
 import { useCommentDraftScope } from './use-comment-draft';
 import { V1CommentSelectionAffordance } from './V1CommentSelectionAffordance';
@@ -73,6 +74,10 @@ vi.mock('../editor/mentions/mention-discovery', async (importOriginal) => ({
   loadMentionPeople: async () => [],
   loadMentionPages: async () => [],
 }));
+vi.mock(import('./machines/outbox-scheduler-machine'), async (importOriginal) => {
+  const { recordSchedulerSteps } = await import('./comment-outbox-scheduler.test-helper');
+  return recordSchedulerSteps(await importOriginal());
+});
 vi.mock('./v1-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./v1-store')>()),
   getLoadedCommentsScopes: () => [],
@@ -251,11 +256,6 @@ async function commentOnPassage(editor: Editor, text: string): Promise<void> {
   await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Add a comment' })).toBeNull());
 }
 
-async function settle(): Promise<void> {
-  window.dispatchEvent(new Event('focus'));
-  await new Promise((resolve) => setTimeout(resolve, 300));
-}
-
 test('a comment posted before the page has a document id shows as sending, then sends once when the id arrives', async () => {
   const { editor, connect } = openPage();
   const view = renderWithI18n(app(editor, null));
@@ -265,7 +265,7 @@ test('a comment posted before the page has a document id shows as sending, then 
   const card = await screen.findByRole('article');
   expect(card.textContent).toContain('Sending');
   expect(card.textContent).toContain('Written while connecting');
-  await settle();
+  await wakeAndSettle();
   expect(await sentComments()).toEqual([]);
 
   connect();
@@ -273,7 +273,7 @@ test('a comment posted before the page has a document id shows as sending, then 
 
   await waitFor(async () => expect(await sentComments()).toHaveLength(1));
   await waitFor(() => expect(screen.queryByRole('article')).toBeNull());
-  await settle();
+  await wakeAndSettle();
   expect(await sentComments()).toEqual([
     expect.objectContaining({
       documentId: DOC_ID,
@@ -294,7 +294,7 @@ test('a comment posted before the document id sends once the id arrives while th
   connect();
 
   await waitFor(async () => expect(await sentComments()).toHaveLength(1));
-  await settle();
+  await wakeAndSettle();
   expect(await sentComments()).toEqual([
     expect.objectContaining({
       documentId: DOC_ID,
@@ -316,14 +316,14 @@ test('a comment queued before the document id survives a reload and sends once w
   const reloaded = renderWithI18n(app(after.editor, null));
   const card = await screen.findByRole('article');
   expect(card.textContent).toContain('Kept across a reload');
-  await settle();
+  await wakeAndSettle();
   expect(await sentComments()).toEqual([]);
 
   after.connect();
   reloaded.rerender(app(after.editor, DOC_ID));
 
   await waitFor(async () => expect(await sentComments()).toHaveLength(1));
-  await settle();
+  await wakeAndSettle();
   expect(await sentComments()).toEqual([
     expect.objectContaining({
       documentId: DOC_ID,
@@ -349,7 +349,7 @@ test('a comment whose selected text is deleted before the document id arrives is
   view.rerender(app(editor, DOC_ID));
 
   await waitFor(async () => expect(await sentComments()).toHaveLength(1));
-  await settle();
+  await wakeAndSettle();
   expect(await sentComments()).toEqual([
     expect.objectContaining({
       documentId: DOC_ID,
@@ -374,7 +374,7 @@ test('a comment posted before the branch is known still sends once the branch an
   view.rerender(app(editor, DOC_ID));
 
   await waitFor(async () => expect(await sentComments()).toHaveLength(1));
-  await settle();
+  await wakeAndSettle();
   expect(await sentComments()).toEqual([
     expect.objectContaining({ documentId: DOC_ID, body: 'Written before the branch loaded' }),
   ]);
@@ -392,8 +392,8 @@ test('a comment written on one branch is not sent while another branch is shown,
   });
   connect();
   view.rerender(app(editor, DOC_ID));
-  await settle();
-  await settle();
+  await wakeAndSettle();
+  await wakeAndSettle();
   expect(await sentComments()).toEqual([]);
 
   act(() => {
@@ -402,7 +402,7 @@ test('a comment written on one branch is not sent while another branch is shown,
   });
 
   await waitFor(async () => expect(await sentComments()).toHaveLength(1));
-  await settle();
+  await wakeAndSettle();
   expect(await sentComments()).toEqual([
     expect.objectContaining({ documentId: DOC_ID, body: 'Written on main' }),
   ]);
@@ -421,8 +421,8 @@ test('a comment queued in one brain is never sent to the brain shown next, and g
   first.connect();
   view.rerender(app(first.editor, DOC_ID));
   await waitFor(() => expect(screen.queryByRole('article')).toBeNull());
-  await settle();
-  await settle();
+  await wakeAndSettle();
+  await wakeAndSettle();
 
   expect(await sentComments()).toEqual([]);
 
@@ -436,7 +436,7 @@ test('a comment queued in one brain is never sent to the brain shown next, and g
   renderWithI18n(app(reopened.editor, DOC_ID));
 
   await waitFor(async () => expect(await sentComments()).toHaveLength(1));
-  await settle();
+  await wakeAndSettle();
   const sent = await sentComments();
   expect(sent).toEqual([
     expect.objectContaining({ documentId: DOC_ID, body: 'Belongs to the first brain' }),
@@ -447,7 +447,7 @@ test('a comment queued in one brain is never sent to the brain shown next, and g
 test('a page of the brain shown before a switch never sends a comment written in the brain shown next', async () => {
   const stale = openPage();
   const view = renderWithI18n(app(null, null));
-  await settle();
+  await wakeAndSettle();
 
   act(() => {
     switchBrainScope({ brainPath: `/projects/${BRAIN_B}` });
@@ -466,9 +466,18 @@ test('a page of the brain shown before a switch never sends a comment written in
   await screen.findByRole('article');
 
   stale.connect();
-  await settle();
-  await settle();
+  await wakeAndSettle();
+  await wakeAndSettle();
 
   expect(await sentComments()).toEqual([]);
   expect(screen.getByRole('article').textContent).toContain('Written in the brain shown next');
+
+  const own = openPage();
+  own.connect();
+  view.rerender(app(own.editor, DOC_ID));
+  await waitFor(async () => expect(await sentComments()).toHaveLength(1));
+  await wakeAndSettle();
+  const sent = await sentComments();
+  expect(sent).toEqual([expect.objectContaining({ body: 'Written in the brain shown next' })]);
+  expect(sent[0]?.path).toContain(BRAIN_B);
 });

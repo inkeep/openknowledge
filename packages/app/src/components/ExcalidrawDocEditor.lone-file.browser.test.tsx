@@ -6,6 +6,7 @@ import * as Y from 'yjs';
 import { serializeScene } from '@/lib/excalidraw-scene.ts';
 import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
+import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { ExcalidrawDocEditor } from './ExcalidrawDocEditor';
 
@@ -97,10 +98,9 @@ afterEach(() => {
 
 function providerFor(document: Y.Doc): { document: Y.Doc; provider: HocuspocusProvider } {
   const provider = new HocuspocusProvider({
-    url: 'ws://127.0.0.1:1',
+    ...UNCONNECTED_SOCKET,
     name: 'board.excalidraw',
     document,
-    autoConnect: false,
   });
   disposers.push(() => {
     provider.destroy();

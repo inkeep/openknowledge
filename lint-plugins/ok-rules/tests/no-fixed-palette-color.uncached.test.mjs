@@ -48,7 +48,6 @@ describe(`${RULE} oxlint rule`, () => {
         'packages/plugin/src/**/*.tsx',
         '!**/*.test.ts',
         '!**/*.test.tsx',
-        '!**/*.dom.test.tsx',
         '!**/*.test-helper.ts',
         '!**/*.test-helper.tsx',
         FIXTURE,

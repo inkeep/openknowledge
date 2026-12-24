@@ -61,7 +61,9 @@ describe('isPseudoLocaleRequested', () => {
 
     const env = import.meta.env;
     const originalProd = env.PROD;
-    onTestFinished(() => Reflect.set(env, 'PROD', originalProd));
+    onTestFinished(() => {
+      Reflect.set(env, 'PROD', originalProd);
+    });
     expect(Reflect.set(env, 'PROD', true)).toBe(true);
     expect(isPseudoLocaleRequested()).toBe(false);
   });

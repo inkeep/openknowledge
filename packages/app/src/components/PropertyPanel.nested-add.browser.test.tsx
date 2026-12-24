@@ -3,6 +3,7 @@ import { readFmMap } from '@inkeep/openknowledge-core';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { PropertyProvider } from './PropertyContext';
 import { PropertyPanel } from './PropertyPanel';
@@ -11,9 +12,8 @@ const providers: HocuspocusProvider[] = [];
 
 function makeProvider(documentPath: string): HocuspocusProvider {
   const provider = new HocuspocusProvider({
-    url: 'ws://127.0.0.1:1',
+    ...UNCONNECTED_SOCKET,
     name: documentPath,
-    autoConnect: false,
   });
   providers.push(provider);
   return provider;

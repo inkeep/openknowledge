@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { GIT_INDEX_LOCK } from '@inkeep/openknowledge-core/git-repository';
 import { afterEach, expect, test } from 'vitest';
 import { runTeardownPhases } from '../stress/_helpers/teardown-fs.ts';
@@ -64,7 +65,7 @@ test('a real busy git fence leaves a pending retirement untouched and a real ste
   const files = server.localBrain?.files;
   if (registry === undefined || files === undefined)
     throw new Error('the store-backed host exposes no local project');
-  const originalId = registry.idForPath('page.md');
+  const originalId = registry.idForPath(storedDocumentPath('page.md'));
   if (originalId === undefined) throw new Error('page has no document id');
 
   const tab = await createTestClient(server.port, 'page.md', {

@@ -982,7 +982,9 @@ describe('FileTreeListingController when the tab is resumed', () => {
     const tree = harness({ failProbes, connection: cloudConnection().connection });
     await loadTree(tree);
     vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
 
     failProbes.value = true;
     await tree.controller.recover();

@@ -42,9 +42,7 @@ export function resolveViteSeedDir(): string | undefined {
     pointer = readFileSync(VITE_E2E_SEED_POINTER, 'utf-8');
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') {
-      return existsSync(VITE_E2E_SEED_DIR) ? VITE_E2E_SEED_DIR : undefined;
-    }
+    if (code === 'ENOENT') return undefined;
     throw new Error(
       `the vite seed pointer ${VITE_E2E_SEED_POINTER} could not be read (${code ?? String(err)})`,
       { cause: err },

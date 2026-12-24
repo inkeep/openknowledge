@@ -113,6 +113,54 @@ describe('page Timeline restore controls for each brain role', () => {
   );
 });
 
+describe('page Timeline diff restore', () => {
+  test.each([
+    {
+      dismissal: 'Cancel',
+      dismiss: () => userEvent.click(screen.getByTestId('timeline-diff-restore-cancel')),
+    },
+    { dismissal: 'Escape', dismiss: () => userEvent.keyboard('{Escape}') },
+  ])(
+    '$dismissal in the confirmation restores nothing and keeps the diff open, and confirming after it restores the version on screen',
+    async ({ dismiss }) => {
+      const restore = await openDiff(1);
+      await userEvent.click(restore);
+      await screen.findByRole('dialog');
+
+      await dismiss();
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.getByTestId('timeline-diff-pane')).toBeTruthy();
+      expect(rollback.requests()).toBe(0);
+
+      await userEvent.click(restore);
+      await userEvent.click(await screen.findByTestId('timeline-diff-restore-confirm'));
+
+      await waitFor(() =>
+        expect(rollback.restored()).toEqual([
+          { documentPath: 'notes.md', version: 'b'.repeat(40) },
+        ]),
+      );
+    },
+  );
+
+  test('a restore answered after its diff was closed leaves the diff the person opened next alone', async () => {
+    await userEvent.click(await openDiff(0));
+    await waitFor(() => expect(rollback.requests()).toBe(1));
+    await userEvent.click(screen.getByTestId('timeline-diff-close'));
+    await waitFor(() => expect(screen.queryByTestId('timeline-diff-pane')).toBeNull());
+    await userEvent.click(screen.getAllByTestId('timeline-entry-open')[1]);
+    const restoreNext = await screen.findByTestId('timeline-diff-restore');
+
+    rollback.resolve(Response.json({ success: true }));
+    rollback.rearm();
+
+    await userEvent.click(restoreNext);
+    expect(await screen.findByTestId('timeline-diff-restore-confirm')).toBeTruthy();
+    expect(getTimelineDiffSnapshot()?.version).toBe('b'.repeat(40));
+  });
+});
+
 describe('page Timeline diff restore keyboard focus', () => {
   for (const index of [0, 1]) {
     test(`the ${index === 0 ? 'direct' : 'confirmed'} restore retains focus, ignores duplicates and permits retry`, async () => {

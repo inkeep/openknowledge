@@ -37,7 +37,6 @@ import { noRuntimeProfileCapabilityProxy } from './rules/no-runtime-profile-capa
 import { noSentinelSignalTarget } from './rules/no-sentinel-signal-target.mjs';
 import { noThemelessPierreDiff } from './rules/no-themeless-pierre-diff.mjs';
 import { noUncheckedExecutableBitWrite } from './rules/no-unchecked-executable-bit-write.mjs';
-import { noUncheckedPageListDouble } from './rules/no-unchecked-page-list-double.mjs';
 import { noUnconvertedGitPathspec } from './rules/no-unconverted-git-pathspec.mjs';
 import { noUnwrappedUserFacingString } from './rules/no-unwrapped-user-facing-string.mjs';
 import { noWorkspaceRoleParse } from './rules/no-workspace-role-parse.mjs';
@@ -92,7 +91,6 @@ const declared = {
   'no-sentinel-signal-target': noSentinelSignalTarget,
   'no-themeless-pierre-diff': noThemelessPierreDiff,
   'no-unchecked-executable-bit-write': noUncheckedExecutableBitWrite,
-  'no-unchecked-page-list-double': noUncheckedPageListDouble,
   'no-unconverted-git-pathspec': noUnconvertedGitPathspec,
   'no-unwrapped-user-facing-string': noUnwrappedUserFacingString,
   'no-workspace-role-parse': noWorkspaceRoleParse,

@@ -18,7 +18,7 @@ describe('Markdown Source after a peer joins a CR and an LF without changing the
     ytext.insert(0, 'a\rb');
     const parent = document.createElement('div');
     document.body.appendChild(parent);
-    const { view, destroy } = mountSourceUndoEditor({ ytext, wiring: 'production', parent });
+    const { view, destroy } = mountSourceUndoEditor({ ytext, parent });
     cleanups.push(() => {
       destroy();
       parent.remove();

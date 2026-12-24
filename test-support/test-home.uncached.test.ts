@@ -116,7 +116,6 @@ test('shared server launcher owns its native child homes', async () => {
         ],
       },
     },
-    command: null,
     reapMs: 1,
     stopMs: 2,
   });

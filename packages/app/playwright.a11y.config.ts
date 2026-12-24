@@ -43,10 +43,7 @@ const isCI = !!process.env.CI;
 export default defineConfig({
   outputDir: 'test-results/a11y',
   testDir: './tests/a11y',
-  globalSetup: [
-    './tests/stress/_helpers/i18n-catalog-compile.ts',
-    './tests/stress/_helpers/prebuilt/prebuilt-dev-setup.ts',
-  ],
+  globalSetup: './tests/stress/_helpers/i18n-catalog-compile.ts',
   testMatch: /.*\.e2e\.ts$/,
   timeout: 120_000,
   expect: { timeout: EXPECT_TIMEOUT_MS },
@@ -73,6 +70,6 @@ export default defineConfig({
     headless: true,
     video: { mode: 'retain-on-failure', size: { width: 1280, height: 720 } },
     trace: 'on-first-retry',
-    screenshot: 'only-on-failure',
+    screenshot: 'off',
   },
 });

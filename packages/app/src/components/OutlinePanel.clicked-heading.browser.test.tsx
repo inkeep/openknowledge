@@ -1,5 +1,6 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { sharedExtensions as coreExtensions, MarkdownManager } from '@inkeep/openknowledge-core';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, waitFor, within } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
@@ -51,6 +52,7 @@ const SHARED_FILE: FileAccess = {
   workspaceId: 'review-crew',
   brainId: '11111111-2222-4333-8444-555555555555',
   documentId: '22222222-2222-4333-8444-555555555555',
+  path: storedDocumentPath(DOC_NAME),
   documentPath: DOC_NAME,
   docExt: '.md',
   principalId: 'principal-guest',

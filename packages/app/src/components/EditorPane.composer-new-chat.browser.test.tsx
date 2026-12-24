@@ -180,7 +180,10 @@ describe('a prompt sent from the Ask composer while a chat is open in the Agents
         .slice(sentFrom)
         .filter((frame) => frame.op === 'create');
       expect(creates).toHaveLength(1);
-      expect(creates[0]).toMatchObject({ agent: { source: CLAUDE.source, id: CLAUDE.id } });
+      expect(creates[0]).toMatchObject({
+        agent: { source: CLAUDE.source, id: CLAUDE.id },
+        clickLead: { msToCreateCall: expect.any(Number), msToCreateFrame: expect.any(Number) },
+      });
       expect(creates[0]?.prompt).toContain(COMPOSER_PROMPT);
       expect(agentPanel().getByRole('tab').elements()).toHaveLength(2);
     },
@@ -257,7 +260,7 @@ test.each([
         closedThreadIds.push(frame.threadId);
         const roster: ThreadServerFrame = {
           op: 'threads',
-          threads: [{ ...openChat, status: 'closed', archived: true }],
+          threads: [{ ...openChat, status: 'exited', archived: true }],
         };
         queueMicrotask(() =>
           this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(roster) })),
@@ -918,22 +921,6 @@ function createFrames(server: BrainThreadServer, sentFrom = 0) {
     .slice(sentFrom)
     .filter((frame) => frame.op === 'create');
 }
-
-const A_CLICK_LEAD = { msToCreateCall: expect.any(Number), msToCreateFrame: expect.any(Number) };
-
-describe('the time since the click that a new chat sends with its create frame', () => {
-  test('is sent for a prompt sent from the Ask composer', async () => {
-    const server = await openBrainWithChatOpen();
-    await openPaneDocument();
-    const sentFrom = server.received().length;
-
-    await sendFromAskComposer();
-
-    const creates = createFrames(server, sentFrom);
-    expect(creates).toHaveLength(1);
-    expect(creates[0]?.clickLead).toEqual(A_CLICK_LEAD);
-  });
-});
 
 async function openBrainWithChatSettingsReadHeld(): Promise<{
   server: BrainThreadServer;

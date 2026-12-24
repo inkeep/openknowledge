@@ -2,6 +2,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HocuspocusProvider } from '@hocuspocus/provider';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { runTeardownPhases } from '../stress/_helpers/teardown-fs.ts';
@@ -101,7 +102,7 @@ test('a vetoed retirement is reported, stays unattachable and is retried by ever
   const lifetimes = server.localBrain?.storage.collaborationPersistence.residentLifetimes;
   if (registry === undefined || files === undefined || lifetimes === undefined)
     throw new Error('the store-backed host exposes no local project');
-  const originalId = registry.idForPath('page.md');
+  const originalId = registry.idForPath(storedDocumentPath('page.md'));
   if (originalId === undefined) throw new Error('page has no document id');
 
   const tab = await createTestClient(server.port, 'page.md', {
@@ -129,7 +130,7 @@ test('a vetoed retirement is reported, stays unattachable and is retried by ever
     }),
   ]);
   expect(attemptsOf(vetoed, 'page.md')).toBeGreaterThanOrEqual(1);
-  expect(registry.idForPath('page.md')).toBeUndefined();
+  expect(registry.idForPath(storedDocumentPath('page.md'))).toBeUndefined();
   expect(server.hocuspocus.documents.get('page.md')).toBe(resident);
   expect(resident.isDestroyed).toBe(false);
   expect(lifetimes.binding(resident, 'page.md').kind).toBe('ended');
@@ -173,7 +174,7 @@ test('a vetoed retirement is reported, stays unattachable and is retried by ever
   writeFileSync(join(server.contentDir, 'page.md'), 'B\n');
   const recreated = await files.reconcile();
   expect(recreated.pendingRetirements).toEqual({ retired: [], blocked: [] });
-  const recreatedId = registry.idForPath('page.md');
+  const recreatedId = registry.idForPath(storedDocumentPath('page.md'));
   if (recreatedId === undefined) throw new Error('the recreated page has no document id');
   expect(recreatedId).not.toBe(originalId);
 
@@ -183,7 +184,7 @@ test('a vetoed retirement is reported, stays unattachable and is retried by ever
   const page = server.hocuspocus.documents.get('page.md');
   expect(page).not.toBe(resident);
   expect(page?.isDestroyed).toBe(false);
-  expect(registry.idForPath('page.md')).toBe(recreatedId);
+  expect(registry.idForPath(storedDocumentPath('page.md'))).toBe(recreatedId);
 
   const after = await files.reconcile();
   expect(after.pendingRetirements).toEqual({ retired: [], blocked: [] });
@@ -199,7 +200,7 @@ test('a retirement vetoed every time stays reported and blocked without destruct
   const lifetimes = server.localBrain?.storage.collaborationPersistence.residentLifetimes;
   if (registry === undefined || files === undefined || lifetimes === undefined)
     throw new Error('the store-backed host exposes no local project');
-  const originalId = registry.idForPath('page.md');
+  const originalId = registry.idForPath(storedDocumentPath('page.md'));
   if (originalId === undefined) throw new Error('page has no document id');
 
   const tab = await createTestClient(server.port, 'page.md', {
@@ -223,7 +224,7 @@ test('a retirement vetoed every time stays reported and blocked without destruct
   writeFileSync(join(server.contentDir, 'later.md'), 'later\n');
   const progressed = await files.reconcile();
   expect(progressed.namespaceChanges).toEqual([]);
-  expect(registry.idForPath('later.md')).toEqual(expect.any(String));
+  expect(registry.idForPath(storedDocumentPath('later.md'))).toEqual(expect.any(String));
   expect(progressed.pendingRetirements?.retired).toEqual([]);
   expect(progressed.pendingRetirements?.blocked).toEqual([
     expect.objectContaining({ name: 'page.md', docId: originalId }),

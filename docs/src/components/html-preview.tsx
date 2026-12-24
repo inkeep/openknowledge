@@ -3,9 +3,7 @@
 import { useTheme } from 'next-themes';
 import { useEffect, useRef, useState } from 'react';
 import { PREVIEW_HEIGHT_MESSAGE, PREVIEW_THEME_MESSAGE } from '@/lib/html-preview-protocol';
-
-const MAX_PREVIEW_HEIGHT_PX = 5000;
-const WIDTH_ROUNDING_PX = 1;
+import { reserveMeasuredHeight } from '@/lib/html-preview-reservation';
 
 interface PreviewProps {
   id: string;
@@ -44,34 +42,12 @@ function PreviewFrame({ id, reserve }: PreviewProps) {
   useEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
-    let width = frame.clientWidth;
-    let closestOffset = Number.POSITIVE_INFINITY;
+    const reserveHeight = reserveMeasuredHeight(frame);
 
     const onMessage = (event: MessageEvent) => {
       if (!isPreviewHeightMessage(event, frame.contentWindow)) return;
       setFrameLoaded(true);
-      const { height, width: measuredWidth } = event.data;
-      if (
-        typeof measuredWidth !== 'number' ||
-        Math.abs(measuredWidth - frame.clientWidth) > WIDTH_ROUNDING_PX ||
-        typeof height !== 'number' ||
-        !Number.isFinite(height) ||
-        height <= 0
-      )
-        return;
-      if (width !== frame.clientWidth) {
-        width = frame.clientWidth;
-        closestOffset = Number.POSITIVE_INFINITY;
-        frame.style.minHeight = '';
-      }
-      const offset = Math.abs(measuredWidth - width);
-      if (offset > closestOffset) return;
-      if (offset < closestOffset) {
-        closestOffset = offset;
-        frame.style.minHeight = '';
-      }
-      const measured = Math.min(Math.ceil(height), MAX_PREVIEW_HEIGHT_PX);
-      if (measured > frame.clientHeight) frame.style.minHeight = `${measured}px`;
+      reserveHeight(event.data);
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);

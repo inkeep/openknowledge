@@ -30,8 +30,12 @@ vi.mock('@/App', () => ({
   },
 }));
 
-const ATLAS = parseDeviceBrainId('5f3b2a1c-0d9e-4c8b-a7f6-1e2d3c4b5a69');
-if (ATLAS === undefined) throw new Error('the fixture brain id was refused');
+function issued<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error('a fixture value was refused');
+  return value;
+}
+
+const ATLAS = issued(parseDeviceBrainId('5f3b2a1c-0d9e-4c8b-a7f6-1e2d3c4b5a69'));
 const BRAIN_SERVER = 'http://127.0.0.1:47001';
 
 afterEach(() => {

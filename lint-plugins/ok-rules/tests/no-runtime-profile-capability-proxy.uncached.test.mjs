@@ -149,7 +149,7 @@ describe(`${RULE} oxlint rule`, () => {
     for (const path of [
       ...ALLOWLISTED,
       'packages/app/src/lib/runtime-profile.test.ts',
-      'packages/app/src/components/DocPanel.dom.test.tsx',
+      'packages/app/src/components/DocPanel.browser.test.tsx',
     ]) {
       expect(isInScope(RULE, path), path).toBe(false);
     }

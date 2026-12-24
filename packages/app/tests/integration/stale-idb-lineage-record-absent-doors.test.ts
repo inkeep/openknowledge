@@ -1,6 +1,7 @@
 import './idb-preload';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import {
@@ -137,7 +138,7 @@ async function stageStaleRowsAndReseed(opts: {
   await pollUntil(
     () =>
       getServerState(server, documentPath) === null &&
-      server.readLineage(documentPath) === undefined,
+      server.readLineage(storedDocumentPath(documentPath)) === undefined,
     20_000,
     100,
   );

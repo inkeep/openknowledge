@@ -94,7 +94,7 @@ describe('unverified binary approval', () => {
       />,
     );
     const bounds = screen
-      .getByRole('button', { name: 'Trust source and continue', exact: true })
+      .getByRole('button', { name: 'Trust source and continue' })
       .getBoundingClientRect();
     expect(bounds.top).toBeGreaterThanOrEqual(0);
     expect(bounds.bottom).toBeLessThanOrEqual(window.innerHeight);

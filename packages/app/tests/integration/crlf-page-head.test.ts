@@ -1,6 +1,7 @@
 import { ok } from 'node:assert/strict';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { OBSERVER_SYNC_ORIGIN, readObservedBridgeState } from '@inkeep/openknowledge-server';
 import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -530,7 +531,7 @@ test.for(storedPages.flatMap((page) => ['older', 'current'].map((state) => ({ ..
     }
     await page.unload();
     await server.settleLocalFiles();
-    const storedWrites = () => server.readStoredWrites(page.name);
+    const storedWrites = () => server.readStoredWrites(storedDocumentPath(page.name));
     const beforeOpen = await storedWrites();
     expect(beforeOpen.length).toBeGreaterThan(0);
     const fileVersion = () => {
@@ -540,7 +541,9 @@ test.for(storedPages.flatMap((page) => ['older', 'current'].map((state) => ({ ..
     const initialFile = fileVersion();
     await page.visit(async (editor, peer) => {
       await page.check('opened', [editor, peer], source, 2);
-      expect.soft(await server.readStoredHead(page.name), 'stored source on open').toBe(source);
+      expect
+        .soft(await server.readStoredHead(storedDocumentPath(page.name)), 'stored source on open')
+        .toBe(source);
       expect.soft(fileVersion(), 'file unchanged on open').toEqual(initialFile);
       const sessions = (await storedWrites()).map((row) => row.session);
       const previous = beforeOpen.map((row) => row.session);
@@ -554,7 +557,12 @@ test.for(storedPages.flatMap((page) => ['older', 'current'].map((state) => ({ ..
       }
       editLaterParagraph(editor);
       await page.check('edited', [editor, peer], edited, 2);
-      expect.soft(await server.readStoredHead(page.name), 'stored source after edit').toBe(edited);
+      expect
+        .soft(
+          await server.readStoredHead(storedDocumentPath(page.name)),
+          'stored source after edit',
+        )
+        .toBe(edited);
     });
     await page.unload();
     await server.settleLocalFiles();
@@ -562,7 +570,9 @@ test.for(storedPages.flatMap((page) => ['older', 'current'].map((state) => ({ ..
     const editedFile = fileVersion();
     await page.visit(async (editor, peer) => {
       await page.check('reopened', [editor, peer], edited, 2);
-      expect.soft(await server.readStoredHead(page.name), 'reopened stored source').toBe(edited);
+      expect
+        .soft(await server.readStoredHead(storedDocumentPath(page.name)), 'reopened stored source')
+        .toBe(edited);
       expect.soft(await storedWrites(), 'reopening added no update').toEqual(beforeReopen);
       expect.soft(fileVersion(), 'file unchanged on reopen').toEqual(editedFile);
     });
@@ -578,12 +588,12 @@ test.for([
     const page = filePage(source);
     await server.settleLocalFiles();
     await page.unload();
-    const before = await server.readStoredWrites(page.name);
+    const before = await server.readStoredWrites(storedDocumentPath(page.name));
     expect(before.length).toBeGreaterThan(0);
     await page.visit(async (editor, peer) => {
       await page.check('open', [editor, peer], source, leading);
-      expect(await server.readStoredHead(page.name)).toBe(source);
-      expect(await server.readStoredWrites(page.name)).toEqual(before);
+      expect(await server.readStoredHead(storedDocumentPath(page.name))).toBe(source);
+      expect(await server.readStoredWrites(storedDocumentPath(page.name))).toEqual(before);
     });
   },
 );
@@ -605,11 +615,13 @@ async function olderMixedPage(source: string, deleted = 3) {
   }
   await page.unload();
   await server.settleLocalFiles();
-  const beforeOpen = (await server.readStoredWrites(page.name)).map((row) => row.session);
+  const beforeOpen = (await server.readStoredWrites(storedDocumentPath(page.name))).map(
+    (row) => row.session,
+  );
   const expectHeadRepaired = async () =>
     expect
       .soft(
-        (await server.readStoredWrites(page.name)).map((row) => row.session),
+        (await server.readStoredWrites(storedDocumentPath(page.name))).map((row) => row.session),
         'writes through first attach',
       )
       .toEqual(['residual-derive', ...beforeOpen]);
@@ -645,7 +657,9 @@ test.for(['fresh', 'repaired'])(
       await server.settleLocalFiles();
       expect.soft(editor.ytext.toString(), 'editing peer').toBe(edited);
       expect.soft(peer.ytext.toString(), 'receiving peer').toBe(edited);
-      expect.soft(await server.readStoredHead(page.name), 'durable source').toBe(edited);
+      expect
+        .soft(await server.readStoredHead(storedDocumentPath(page.name)), 'durable source')
+        .toBe(edited);
       expect.soft(readFileSync(page.path), 'projected file').toEqual(Buffer.from(edited));
       await expect.poll(() => readObservedBridgeState(document), { timeout: 5000 }).toBe('clean');
     });
@@ -673,7 +687,9 @@ test('opening an older recovered page that kept two of its three mixed head para
   const initialFile = fileVersion();
   await page.visit(async (editor, peer) => {
     await page.check('opened', [editor, peer], source, 3);
-    expect.soft(await server.readStoredHead(page.name), 'stored source on open').toBe(source);
+    expect
+      .soft(await server.readStoredHead(storedDocumentPath(page.name)), 'stored source on open')
+      .toBe(source);
     expect.soft(fileVersion(), 'file unchanged on open').toEqual(initialFile);
     await expectHeadRepaired();
     editLaterParagraph(editor);

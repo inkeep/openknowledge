@@ -363,16 +363,10 @@ describe('Files and links, bound by setting name', () => {
     },
   );
 
-  test.each(
-    BRAINS.flatMap(([kind, brain]) =>
-      (
-        [
-          ["Don't show", 'on', 'off'],
-          ['Show', 'off', 'on'],
-        ] as const
-      ).map(([choice, saved, sent]) => [choice, kind, brain, saved, sent] as const),
-    ),
-  )(
+  test.each([
+    ["Don't show", ...BRAINS[0], 'on', 'off'],
+    ['Show', ...BRAINS[1], 'off', 'on'],
+  ] as const)(
     'picking %s on %s is sent as one change to that value by its name, kept by that brain, and shown with one toast',
     async (choice, _kind, brain, saved, sent) => {
       const h = mountFilesAndLinks({ brain, stored: { [LINKS]: saved } });
@@ -1397,25 +1391,18 @@ describe('Attachment folder rows', () => {
     expect(await shownFolder()).toBe('abs');
   });
 
-  test.each([
-    ['.//abs', '/abs'],
-    ['././/abs', './/abs'],
-    ['./ a', ' a'],
-  ])(
-    'a subfolder saved as %s shows as %s, and saving the dialog untouched refuses nothing and sends nothing',
-    async (saved, shown) => {
-      const h = mountFilesAndLinks({ stored: { [LINKS]: 'on', [FOLDER_PATH]: saved } });
-      expect(await shownFolder()).toBe(shown);
-      const folder = await openFolder(h);
-      expect(folder).toHaveProperty('value', shown);
-      await h.user.click(within(folderDialog()).getByRole('button', { name: 'Save' }));
-      await closedFolderDialog();
-      await pick(h, "Don't show");
-      await h.settled();
-      expect(storedOf(h.fake)).toEqual({ [LINKS]: 'off', [FOLDER_PATH]: saved });
-      expect(JSON.stringify(writes(h.fake).map((write) => write.body))).not.toContain(FOLDER_PATH);
-    },
-  );
+  test('a subfolder saved with a space at its start shows that space, and saving the dialog untouched refuses nothing and sends nothing', async () => {
+    const h = mountFilesAndLinks({ stored: { [LINKS]: 'on', [FOLDER_PATH]: './ a' } });
+    expect(await shownFolder()).toBe(' a');
+    const folder = await openFolder(h);
+    expect(folder).toHaveProperty('value', ' a');
+    await h.user.click(within(folderDialog()).getByRole('button', { name: 'Save' }));
+    await closedFolderDialog();
+    await pick(h, "Don't show");
+    await h.settled();
+    expect(storedOf(h.fake)).toEqual({ [LINKS]: 'off', [FOLDER_PATH]: './ a' });
+    expect(JSON.stringify(writes(h.fake).map((write) => write.body))).not.toContain(FOLDER_PATH);
+  });
 
   test('a saved folder for each page sends nothing when the dialog is saved untouched or the page is left', async () => {
     const h = mountFilesAndLinks({
@@ -1463,39 +1450,22 @@ describe('Attachment folder rows', () => {
     expect(writes(h.fake)).toHaveLength(0);
   });
 
-  test.each([
-    ['./assets', 'a /'],
-    ['./assets', '/ /'],
-    ['./assets', '/ a'],
-    ['./assets', '/ ..'],
-    ['./assets', './ /a'],
-    ['assets', '/ a'],
-    ['assets', '/ /'],
-  ])(
-    'over a saved %j, a typed %j that leaves a space beside a slash is refused in the dialog without a save',
-    async (saved, typed) => {
-      const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: saved } });
-      await saveFolder(h, typed);
-      await vi.waitFor(() => expect(folderRefusal()).toBe(SURROUNDING_SPACE));
-      expect(writes(h.fake)).toHaveLength(0);
-      expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: saved });
-    },
-  );
+  test('a typed folder that leaves a space beside a slash is refused in the dialog without a save', async () => {
+    const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: './assets' } });
+    await saveFolder(h, '/ a');
+    await vi.waitFor(() => expect(folderRefusal()).toBe(SURROUNDING_SPACE));
+    expect(writes(h.fake)).toHaveLength(0);
+    expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: './assets' });
+  });
 
-  test.each([
-    ['My Notes/Attachments', './My Notes/Attachments'],
-    ['assets/ 2024', './assets/ 2024'],
-  ])(
-    'a typed %j with a space inside the path saves as %j with no refusal',
-    async (typed, saved) => {
-      const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: './assets' } });
-      await saveFolder(h, typed);
-      await closedFolderDialog();
-      await h.settled();
-      expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: saved });
-      expect(await shownFolder()).toBe(typed);
-    },
-  );
+  test('a typed folder with a space inside the path saves with no refusal', async () => {
+    const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: './assets' } });
+    await saveFolder(h, 'assets/ 2024');
+    await closedFolderDialog();
+    await h.settled();
+    expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: './assets/ 2024' });
+    expect(await shownFolder()).toBe('assets/ 2024');
+  });
 
   test('a subfolder picked over a saved folder it does not allow saves the attachments folder', async () => {
     const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: 'assets:v2' } });

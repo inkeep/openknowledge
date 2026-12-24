@@ -37,9 +37,6 @@ const moduleDispatch = vi.fn<typeof import('@/lib/handoff/dispatch').dispatchHan
   ok: true,
 }));
 const recordHandoff = vi.fn(async () => undefined);
-vi.doMock('@/lib/config-context', () => ({
-  useConfigContext: () => ({ merged: null }),
-}));
 vi.doMock('@/lib/handoff/dispatch', () => ({ dispatchHandoff: moduleDispatch }));
 vi.doMock('@/lib/handoff/telemetry', () => ({ recordHandoff }));
 

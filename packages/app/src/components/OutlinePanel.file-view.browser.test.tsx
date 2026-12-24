@@ -1,4 +1,5 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -74,6 +75,7 @@ const SHARED_FILE: FileAccess = {
   workspaceId: 'review-crew',
   brainId: '11111111-2222-4333-8444-555555555555',
   documentId: '22222222-2222-4333-8444-555555555555',
+  path: storedDocumentPath(DOC_PATH),
   documentPath: DOC_PATH,
   docExt: '.md',
   principalId: 'principal-guest',

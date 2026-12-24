@@ -100,7 +100,7 @@ test('opening and closing the terminal keeps the new-tab composer and its draft'
   expect(ask.element()).toBe(composer);
 });
 
-test('a local brain terminal keeps running behind Brain settings and comes back with its output, taking input', async () => {
+test('a local brain terminal keeps running behind Brain settings and comes back with its output, taking input until its tab is closed', async () => {
   const shells = await openLocalBrainTerminal();
   shells.print('live-terminal-1', 'printed before settings\r\n');
   await expectTerminalTreeToContain('printed before settings');
@@ -118,6 +118,10 @@ test('a local brain terminal keeps running behind Brain settings and comes back 
   await runningTerminal();
   await typeIntoTerminal('a');
   await expect.poll(() => shells.requests.input).toEqual([['live-terminal-1', 'a']]);
+
+  await page.getByRole('button', { name: 'Close Terminal 1' }).click();
+
+  await expect.poll(() => shells.requests.kill).toEqual(['live-terminal-1']);
 });
 
 test('an agent CLI running behind Brain settings is not launched again on return', async () => {
@@ -202,36 +206,18 @@ test('a program in a background terminal tab whose dock got shorter before Brain
   expect(shells.requests.kill).toEqual([]);
 });
 
-test('a terminal brought back from Brain settings still ends when its tab is closed', async () => {
+test('a shell that ends before Brain settings opens shows as ended on return, with no shell started in its place', async () => {
   const shells = await openLocalBrainTerminal();
+  const ended = page.getByRole('alert').filter({ hasText: 'The terminal session ended.' });
+  shells.exitShell('live-terminal-1', 0);
+  await expect.element(ended).toBeVisible();
+
   await visitBrainSettingsAndTrash();
   await backToBrain();
-  expect(shells.requests.adopt).toEqual([]);
-  await runningTerminal();
 
-  await page.getByRole('button', { name: 'Close Terminal 1' }).click();
-
-  await expect.poll(() => shells.requests.kill).toEqual(['live-terminal-1']);
+  await expect.element(ended).toBeVisible();
+  expect(shells.requests.create).toHaveLength(1);
 });
-
-test.each(['before Brain settings opens', 'behind Brain settings'] as const)(
-  'a shell that ends %s shows as ended on return, with no shell started in its place',
-  async (when) => {
-    const shells = await openLocalBrainTerminal();
-    const ended = page.getByRole('alert').filter({ hasText: 'The terminal session ended.' });
-    if (when === 'before Brain settings opens') {
-      shells.exitShell('live-terminal-1', 0);
-      await expect.element(ended).toBeVisible();
-    }
-
-    await visitBrainSettingsAndTrash();
-    if (when === 'behind Brain settings') shells.exitShell('live-terminal-1', 0);
-    await backToBrain();
-
-    await expect.element(ended).toBeVisible();
-    expect(shells.requests.create).toHaveLength(1);
-  },
-);
 
 test('a shell that exits with an error behind Brain settings shows its exit code on return', async () => {
   const shells = await openLocalBrainTerminal();

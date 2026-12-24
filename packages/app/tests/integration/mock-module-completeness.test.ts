@@ -80,7 +80,7 @@ function scanPlainTestFactories(
   const scan: FactoryScan = { scanned: [], factories: 0, exempted: [], violations: [] };
   for (const file of fs.readdirSync(sourceRoot, { recursive: true, encoding: 'utf8' })) {
     if (!matchesGlob(file, MOCK_SCAN_GLOB)) continue;
-    if (/\.(?:browser|dom)\.test\.tsx?$/.test(file)) continue;
+    if (/\.browser\.test\.tsx?$/.test(file)) continue;
     const abs = join(sourceRoot, file);
     const rel = posixRelative(packageRoot, abs);
     scan.scanned.push(rel);
@@ -119,7 +119,7 @@ function plainTestFilesUnder(packageRoot: string): string[] {
   })
     .filter((entry) => !entry.isDirectory() && isTestOnlySourceFile(entry.name, 'vitest'))
     .map((entry) => posixRelative(packageRoot, join(entry.parentPath, entry.name)))
-    .filter((rel) => !/\.(?:browser|dom)\.test\.tsx?$/.test(rel))
+    .filter((rel) => !/\.browser\.test\.tsx?$/.test(rel))
     .filter((rel) => !rel.split('/').some((segment) => segment.startsWith('.')))
     .sort();
 }
@@ -183,7 +183,6 @@ describe('the walk, on a fixture package', () => {
       'src/root.test.ts': partial,
       'src/nested/deep/inner.test.tsx': partial,
       'src/compliant.test.ts': spread,
-      'src/view.dom.test.tsx': partial,
       'src/view.browser.test.tsx': partial,
       'src/.cache/hidden.test.ts': partial,
       'src/shared.test-helper.ts': partial,

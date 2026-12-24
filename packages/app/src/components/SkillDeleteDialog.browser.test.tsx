@@ -121,6 +121,7 @@ describe('the skill delete dialog', () => {
       skill({
         origin: {
           source: '/Users/x/.claude/plugins/cache/inkeep-team-skills/eng/1.2.709/skills/alpha',
+          publisher: null,
           skill: 'alpha',
           autoUpdate: false,
           importedAt: '2026-11-01T00:00:00.000Z',

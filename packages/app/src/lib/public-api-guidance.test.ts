@@ -6,6 +6,7 @@ import {
   unknownSharingGuidance,
   unknownTeamGeneralAccessGuidance,
   unknownWorkspaceGuidance,
+  unreadableAnswerGuidance,
 } from './public-api-guidance';
 
 afterEach(() => {
@@ -55,6 +56,16 @@ describe('guidance for a refusal because this version is too old', () => {
     vi.stubGlobal('window', { okDesktop: bridge });
     expect(clientOutdatedGuidance()).toBe(guidance);
   });
+});
+
+test.each([
+  ['the web app', undefined, 'Reload the page to get the latest version.'],
+  ['the desktop app', {}, 'Update the OpenKnowledge desktop app, then try again.'],
+])('guidance for an answer this version cannot read, in %s', (_host, bridge, next) => {
+  vi.stubGlobal('window', { okDesktop: bridge });
+  expect(unreadableAnswerGuidance()).toBe(
+    `This version of OpenKnowledge cannot read the server's answer. ${next}`,
+  );
 });
 
 test('self-managed guidance comes from the first frame', () => {

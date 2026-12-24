@@ -55,12 +55,8 @@ function linguiPackageRoot(): { packageRoot: string; resolvedEntry: string } {
   return { packageRoot: join(dirname(resolvedEntry), '..'), resolvedEntry };
 }
 
-export function linguiBinEntry(): string {
+function linguiBinEntry(): string {
   const { packageRoot, resolvedEntry } = linguiPackageRoot();
-  return linguiBinEntryFrom(packageRoot, resolvedEntry);
-}
-
-export function linguiBinEntryFrom(packageRoot: string, resolvedEntry: string): string {
   const manifestPath = join(packageRoot, 'package.json');
   let manifest: { version?: string; bin?: Record<string, string> };
   try {
@@ -78,7 +74,7 @@ export function linguiBinEntryFrom(packageRoot: string, resolvedEntry: string): 
   return join(packageRoot, declared);
 }
 
-export function describeCompileFailure(compiled: CompileOutcome): string {
+function describeCompileFailure(compiled: CompileOutcome): string {
   const err = compiled.error;
   if (errnoOf(err) === 'ETIMEDOUT')
     return `lingui compile did not finish within ${COMPILE_TIMEOUT_MS}ms and was killed`;

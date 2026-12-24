@@ -15,10 +15,7 @@ import { testHomeEnvironment } from '../../../../test-support/test-home-environm
 import { initFolderInChild } from '../../../cli/src/commands/init-folder.test-helper.ts';
 import { holdServerLogTail, SERVER_LOG_TAIL_LINES } from '../stress/_helpers/fixtures.ts';
 import { waitForProductionShellEndpoint } from '../stress/_helpers/production-shell-readiness.ts';
-import {
-  PRODUCTION_SHELL_ENV,
-  productionShellLaunch,
-} from '../stress/_helpers/production-shell-server.ts';
+import { productionShellLaunch } from '../stress/_helpers/production-shell-server.ts';
 import { APP_PACKAGE_ROOT } from '../stress/_helpers/seed-key.ts';
 import {
   closeServerLog,
@@ -143,7 +140,7 @@ async function acquireProductionShellLifetime({
   const shell = productionShellLaunch(requestedPort);
   const launch: WorkerServerLaunch = {
     request: { ...request, candidatePort: requestedPort },
-    workerServerEnv: { [PRODUCTION_SHELL_ENV]: '1' },
+    workerServerEnv: {},
     sandbox,
     viteCacheDir,
     serverLog: { path: serverLog.path, fd: 1 },
@@ -151,7 +148,6 @@ async function acquireProductionShellLifetime({
       kind: 'production-shell',
       launch: { ...shell, args: [CLI_SOURCE_ENTRY, ...shell.args.slice(1)] },
     },
-    command: null,
     reapMs: STOP_ALLOWANCE.reapMs,
     stopMs: STOP_ALLOWANCE.stopMs,
   };

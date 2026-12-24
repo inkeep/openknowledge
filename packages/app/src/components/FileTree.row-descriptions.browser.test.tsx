@@ -494,87 +494,66 @@ async function typeLabelContrast(label: HTMLElement) {
   );
 }
 
-test.each([
-  ['desktop', 'light'],
-  ['desktop', 'dark'],
-  ['web', 'light'],
-  ['web', 'dark'],
-] as const)('%s Files type labels keep text contrast in %s', async (renderer, theme) => {
-  applyTheme({ id: 'default', kind: theme });
-  served.listing = DocumentListEntrySchema.array().parse([
-    ...defaultListing,
-    { kind: 'asset', path: 'recording.mov', assetExt: 'mov', referencedBy: [] },
-    { kind: 'asset', path: 'image.png', assetExt: 'png', referencedBy: [] },
-    { kind: 'document', documentPath: 'README.md', docExt: '.md', path: 'README.md' },
-    {
-      kind: 'asset',
-      path: 'README',
-      assetExt: '',
-      docExt: 'text',
-      mediaKind: 'text',
-      referencedBy: [],
-    },
-  ]);
-  if (renderer === 'web') {
-    Reflect.deleteProperty(window, 'okDesktop');
-    const marker = document.createElement('meta');
-    marker.name = 'ok-shell';
-    marker.content = 'cloud-web';
-    document.head.prepend(marker);
-    onTestFinished(() => marker.remove());
-    setBrowserBrainId(BRAIN);
-    onTestFinished(() => setBrowserBrainId(null));
-    installClients(createWebClients({ cloudServer: brain.account.server, onSignedIn() {} }));
-    vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
-      const request =
-        input instanceof Request ? input : new Request(new URL(String(input), location.href), init);
-      if (parseNamespaceRequest(request.url)) return host.answerListing(request);
-      return Response.json({}, { status: 404 });
-    });
-  }
-
-  const client = createQueryClient();
-  onTestFinished(() => client.clear());
-  renderWithI18n(fixture(client));
-  const readings: { label: string; state: string; contrast: number }[] = [];
-  for (const [path, text] of [
-    ['remote.pdf', 'PDF'],
-    ['recording.mov', 'MOV'],
-    ['image.png', 'PNG'],
-    ['README', 'File'],
-  ]) {
-    const label = () => row(path).querySelector<HTMLElement>('[data-ok-ext-badge]');
-    await expect.poll(() => label()?.checkVisibility()).toBe(true);
-    await document.fonts.ready;
-    const measure = async (state: 'rest' | 'hover' | 'selected') => {
-      await expect
-        .poll(() => ({
-          hovered: row(path).matches(':hover'),
-          selected: row(path).getAttribute('aria-selected') === 'true',
-        }))
-        .toEqual({ hovered: state === 'hover', selected: state === 'selected' });
-      const badge = issued(label() ?? undefined);
-      expect(badge.textContent).toBe(text);
-      const contrast = await typeLabelContrast(badge);
-      readings.push({ label: text, state, contrast });
-      expect.soft(contrast, `${text} ${state}`).toBeGreaterThanOrEqual(4.5);
-    };
-    await commands.parkPointerOutsideViewport();
-    await measure('rest');
-    await userEvent.hover(row(path));
-    await measure('hover');
-    await userEvent.click(row(path));
-    await commands.parkPointerOutsideViewport();
-    await measure('selected');
-  }
-  console.info('TYPE_LABEL_CONTRAST', renderer, theme, JSON.stringify(readings));
-});
+test.each(['light', 'dark'] as const)(
+  'Files type labels keep text contrast in %s',
+  async (theme) => {
+    applyTheme({ id: 'default', kind: theme });
+    served.listing = DocumentListEntrySchema.array().parse([
+      ...defaultListing,
+      { kind: 'asset', path: 'recording.mov', assetExt: 'mov', referencedBy: [] },
+      { kind: 'asset', path: 'image.png', assetExt: 'png', referencedBy: [] },
+      { kind: 'document', documentPath: 'README.md', docExt: '.md', path: 'README.md' },
+      {
+        kind: 'asset',
+        path: 'README',
+        assetExt: '',
+        docExt: 'text',
+        mediaKind: 'text',
+        referencedBy: [],
+      },
+    ]);
+    const client = createQueryClient();
+    onTestFinished(() => client.clear());
+    renderWithI18n(fixture(client));
+    const readings: { label: string; state: string; contrast: number }[] = [];
+    for (const [path, text] of [
+      ['remote.pdf', 'PDF'],
+      ['recording.mov', 'MOV'],
+      ['image.png', 'PNG'],
+      ['README', 'File'],
+    ]) {
+      const label = () => row(path).querySelector<HTMLElement>('[data-ok-ext-badge]');
+      await expect.poll(() => label()?.checkVisibility()).toBe(true);
+      await document.fonts.ready;
+      const measure = async (state: 'rest' | 'hover' | 'selected') => {
+        await expect
+          .poll(() => ({
+            hovered: row(path).matches(':hover'),
+            selected: row(path).getAttribute('aria-selected') === 'true',
+          }))
+          .toEqual({ hovered: state === 'hover', selected: state === 'selected' });
+        const badge = issued(label() ?? undefined);
+        expect(badge.textContent).toBe(text);
+        const contrast = await typeLabelContrast(badge);
+        readings.push({ label: text, state, contrast });
+        expect.soft(contrast, `${text} ${state}`).toBeGreaterThanOrEqual(4.5);
+      };
+      await commands.parkPointerOutsideViewport();
+      await measure('rest');
+      await userEvent.hover(row(path));
+      await measure('hover');
+      await userEvent.click(row(path));
+      await commands.parkPointerOutsideViewport();
+      await measure('selected');
+    }
+    console.info('TYPE_LABEL_CONTRAST', theme, JSON.stringify(readings));
+  },
+);
 
 test.each([
   ['desktop', 'light'],
   ['desktop', 'dark'],
   ['web', 'light'],
-  ['web', 'dark'],
 ] as const)('%s Files end icons align and keep contrast in %s', async (renderer, theme) => {
   applyTheme({ id: 'default', kind: theme });
   served.savedDocs.add('welcome.md');

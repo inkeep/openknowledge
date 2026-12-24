@@ -35,7 +35,7 @@ test('a modified skill keeps its source by Ask AI and folds its pane actions at 
       source: sourceName,
       publisher: null,
       skill: null,
-      marketplaceUrl: null,
+      autoUpdate: null,
       importedAt: '2026-11-01T00:00:00.000Z',
     },
     modified: true,
@@ -116,11 +116,19 @@ test('a modified skill keeps its source by Ask AI and folds its pane actions at 
   await expect.element(inlineUpdate).toBeEnabled();
   inlineUpdate.element().focus();
   const width = 383;
-  await page.viewport(1440, 900);
+  let windowWidth = 1440;
+  await page.viewport(windowWidth, 900);
   await expect.element(skillFooter).toBeVisible();
-  const difference = width - pane.element().getBoundingClientRect().width;
-  if (Math.abs(difference) >= 1) await page.viewport(Math.round(1440 + 2 * difference), 900);
-  await expect.poll(() => Math.round(pane.element().getBoundingClientRect().width)).toBe(width);
+  await expect
+    .poll(async () => {
+      const paneWidth = pane.element().getBoundingClientRect().width;
+      if (Math.abs(width - paneWidth) >= 1) {
+        windowWidth = Math.round(windowWidth + 2 * (width - paneWidth));
+        await page.viewport(windowWidth, 900);
+      }
+      return Math.round(paneWidth);
+    })
+    .toBe(width);
 
   const more = splitGroup.getByRole('button', { name: 'More actions' });
   await expect.element(more).toHaveFocus();

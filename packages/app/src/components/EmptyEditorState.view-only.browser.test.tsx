@@ -69,7 +69,7 @@ afterEach(() => {
 function openCloudBrain(agentThreads = false) {
   setBrainRuntime(true);
   setAdvertisedServerCapabilities({
-    brainCapabilities: { localFs: false, localGit: false },
+    brainCapabilities: { localFs: false },
     agentThreads,
   });
   setBrowserBrainId('11111111-2222-4333-8444-555555555555');

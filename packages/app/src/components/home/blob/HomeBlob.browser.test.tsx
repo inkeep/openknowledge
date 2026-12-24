@@ -103,20 +103,56 @@ async function letOut() {
   await expect.element(page.getByTestId('home-blob-out')).toBeVisible();
 }
 
+const FRAME_MS = 1000 / 60;
+
+let skipFrames: (ms: number) => void;
+
+function skippableFrames() {
+  const request = window.requestAnimationFrame.bind(window);
+  const cancel = window.cancelAnimationFrame.bind(window);
+  const due = new Map<number, FrameRequestCallback>();
+  let ahead = 0;
+  const requested = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    const id = request((now) => {
+      due.delete(id);
+      callback(now + ahead);
+    });
+    due.set(id, callback);
+    return id;
+  });
+  const cancelled = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+    due.delete(id);
+    cancel(id);
+  });
+  onTestFinished(() => {
+    requested.mockRestore();
+    cancelled.mockRestore();
+  });
+  return (ms: number) => {
+    for (let skipped = 0; skipped < ms; skipped += FRAME_MS) {
+      ahead += FRAME_MS;
+      for (const [id, callback] of Array.from(due)) {
+        if (!due.delete(id)) continue;
+        cancel(id);
+        callback(Number(document.timeline.currentTime) + ahead);
+      }
+    }
+  };
+}
+
 async function landed() {
   const shell = page.getByTestId('home-blob-out').element();
-  let previous = '';
+  const place = () => {
+    const now = shell.querySelector('svg')?.getBoundingClientRect();
+    return `${now?.x.toFixed(1)},${now?.y.toFixed(1)},${now?.width.toFixed(1)}`;
+  };
+  await frames(1);
   await expect
-    .poll(
-      () => {
-        const now = shell.querySelector('svg')?.getBoundingClientRect();
-        const here = `${now?.x.toFixed(1)},${now?.y.toFixed(1)},${now?.width.toFixed(1)}`;
-        const still = here === previous;
-        previous = here;
-        return still;
-      },
-      { interval: 120, timeout: 5000 },
-    )
+    .poll(() => {
+      const before = place();
+      act(() => skipFrames(120));
+      return place() === before;
+    })
     .toBe(true);
 }
 
@@ -231,6 +267,7 @@ beforeEach(() => {
   i18n.load('en', {});
   i18n.activate('en');
   query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  skipFrames = skippableFrames();
 });
 
 afterEach(() => {

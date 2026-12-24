@@ -1,26 +1,16 @@
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
-import { Editor, type JSONContent } from '@tiptap/core';
+import type { Editor } from '@tiptap/core';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import { AllSelection } from '@tiptap/pm/state';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
+import { headlessEditor } from '../headless-editor.test-helper';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub';
 import { createHandlePaste } from './handle-paste';
 
 const mdManager = new MarkdownManager({ extensions: sharedExtensions });
 
-const editors: Editor[] = [];
-
-afterEach(() => {
-  while (editors.length > 0) editors.pop()?.destroy();
-});
-
 function emptyNote(): Editor {
-  const editor = new Editor({
-    content: mdManager.parse('') as JSONContent,
-    extensions: [...sharedExtensions],
-  });
-  editors.push(editor);
-  return editor;
+  return headlessEditor({ content: mdManager.parse(''), extensions: sharedExtensions });
 }
 
 interface ClipboardImage {

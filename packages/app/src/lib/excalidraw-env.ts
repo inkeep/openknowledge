@@ -7,8 +7,5 @@ declare global {
 }
 
 if (typeof window !== 'undefined' && window.EXCALIDRAW_ASSET_PATH === undefined) {
-  window.EXCALIDRAW_ASSET_PATH =
-    window.location.protocol === 'file:'
-      ? new URL('excalidraw-assets/', window.location.href).href
-      : '/excalidraw-assets/';
+  window.EXCALIDRAW_ASSET_PATH = '/excalidraw-assets/';
 }

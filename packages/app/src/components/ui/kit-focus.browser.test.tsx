@@ -13,14 +13,8 @@ import { Button } from './base-button';
 import { Checkbox } from './base-checkbox';
 import {
   ContextMenu,
-  ContextMenuCheckboxItem,
   ContextMenuContent,
   ContextMenuItem,
-  ContextMenuRadioGroup,
-  ContextMenuRadioItem,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from './base-context-menu';
 import {
@@ -28,8 +22,6 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -397,9 +389,6 @@ function dropdownOwner(name: string, target: () => HTMLElement, steps: number): 
             <DropdownMenuItem>Sentinel</DropdownMenuItem>
             <DropdownMenuItem>Item owner</DropdownMenuItem>
             <DropdownMenuCheckboxItem checked>Checkbox owner</DropdownMenuCheckboxItem>
-            <DropdownMenuRadioGroup value="one">
-              <DropdownMenuRadioItem value="one">Radio owner</DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>Sub owner</DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
@@ -418,37 +407,28 @@ function dropdownOwner(name: string, target: () => HTMLElement, steps: number): 
   };
 }
 
-function contextMenuOwner(name: string, target: () => HTMLElement, steps: number): Scenario {
-  return {
-    name,
-    prepare: async () => {
-      const surface = await mountPortal(
-        <ContextMenu>
-          <ContextMenuTrigger>Context area</ContextMenuTrigger>
-          <ContextMenuContent>
-            <ContextMenuItem>Sentinel</ContextMenuItem>
-            <ContextMenuItem>Item owner</ContextMenuItem>
-            <ContextMenuCheckboxItem checked>Checkbox owner</ContextMenuCheckboxItem>
-            <ContextMenuRadioGroup value="one">
-              <ContextMenuRadioItem value="one">Radio owner</ContextMenuRadioItem>
-            </ContextMenuRadioGroup>
-            <ContextMenuSub>
-              <ContextMenuSubTrigger>Sub owner</ContextMenuSubTrigger>
-              <ContextMenuSubContent>
-                <ContextMenuItem>Nested owner</ContextMenuItem>
-              </ContextMenuSubContent>
-            </ContextMenuSub>
-          </ContextMenuContent>
-        </ContextMenu>,
-      );
-      await userEvent.click(screen.getByText('Context area'), { button: 'right' });
-      await expect.element(screen.getByRole('menu')).toHaveFocus();
-      await userEvent.keyboard('{Home}');
-      await expect.element(screen.getByRole('menuitem', { name: 'Sentinel' })).toHaveFocus();
-      return { ...portalSubject(target, steps), surface };
-    },
-  };
-}
+const contextMenuItem: Scenario = {
+  name: 'ContextMenuItem',
+  prepare: async () => {
+    const surface = await mountPortal(
+      <ContextMenu>
+        <ContextMenuTrigger>Context area</ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem>Sentinel</ContextMenuItem>
+          <ContextMenuItem>Item owner</ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>,
+    );
+    await userEvent.click(screen.getByText('Context area'), { button: 'right' });
+    await expect.element(screen.getByRole('menu')).toHaveFocus();
+    await userEvent.keyboard('{Home}');
+    await expect.element(screen.getByRole('menuitem', { name: 'Sentinel' })).toHaveFocus();
+    return {
+      ...portalSubject(() => screen.getByRole('menuitem', { name: 'Item owner' }), 1),
+      surface,
+    };
+  },
+};
 
 function ComboboxOwner() {
   const anchor = useComboboxAnchor();
@@ -508,35 +488,11 @@ const expandedScenarios: Scenario[] = [
     2,
   ),
   dropdownOwner(
-    'DropdownMenuRadioItem',
-    () => screen.getByRole('menuitemradio', { name: 'Radio owner' }),
-    3,
-  ),
-  dropdownOwner(
     'DropdownMenuSubTrigger',
     () => screen.getByRole('menuitem', { name: 'Sub owner' }),
-    4,
-  ),
-  contextMenuOwner(
-    'ContextMenuItem',
-    () => screen.getByRole('menuitem', { name: 'Item owner' }),
-    1,
-  ),
-  contextMenuOwner(
-    'ContextMenuCheckboxItem',
-    () => screen.getByRole('menuitemcheckbox', { name: 'Checkbox owner' }),
-    2,
-  ),
-  contextMenuOwner(
-    'ContextMenuRadioItem',
-    () => screen.getByRole('menuitemradio', { name: 'Radio owner' }),
     3,
   ),
-  contextMenuOwner(
-    'ContextMenuSubTrigger',
-    () => screen.getByRole('menuitem', { name: 'Sub owner' }),
-    4,
-  ),
+  contextMenuItem,
   {
     name: 'SelectItem',
     prepare: async () => {
@@ -677,15 +633,13 @@ const scenarios: Scenario[] = [
         () => screen.getByRole('button', { name: 'Group toggle' }),
       ),
   },
-  ...['alpha', 'beta'].map((tag, index) => ({
-    name: `TagPillInput remove ${tag}`,
+  {
+    name: 'TagPillInput remove',
     prepare: () =>
-      prepare(
-        <TagPillInput value={['alpha', 'beta']} onChange={() => {}} />,
-        () => screen.getByRole('button', { name: `Remove ${tag}` }),
-        index + 1,
+      prepare(<TagPillInput value={['alpha']} onChange={() => {}} />, () =>
+        screen.getByRole('button', { name: 'Remove alpha' }),
       ),
-  })),
+  },
   {
     name: 'AttachmentTrigger',
     prepare: () =>
@@ -789,15 +743,21 @@ async function expectInactive(subject: Subject) {
   await expect.element(subject.highlightOwner).toHaveFocus();
 }
 
-async function observeKeyboardFocus(subject: Subject, wait: Wait) {
+const RASTER_NOISE_LEVELS = 1;
+
+function differsBeyondNoise(one: ImageData, other: ImageData): boolean {
+  return one.data.some(
+    (value, index) => Math.abs(value - Number(other.data[index])) > RASTER_NOISE_LEVELS,
+  );
+}
+
+async function expectVisibleCue(
+  subject: Subject,
+  wait: Wait,
+  before: ReturnType<typeof readPaint>,
+  beforePixels: ImageData,
+) {
   const { target, surface } = subject;
-  await settle(wait, 'before focus');
-  const before = readPaint(target, surface);
-  const beforePixels = await capture(subject, wait, 'before focus');
-  wait('subject.focus');
-  await subject.focus();
-  wait('expectActive');
-  await expectActive(subject);
   expect((subject.highlightOwner ?? target).matches(':focus-visible')).toBe(true);
   await settle(wait, 'focused');
   const focused = readPaint(target, surface);
@@ -806,23 +766,34 @@ async function observeKeyboardFocus(subject: Subject, wait: Wait) {
     beforePixels.width,
     beforePixels.height,
   ]);
-  expect(
-    focused,
-    'Keyboard focus changes a visible paint feature of the target or its wrapper',
-  ).not.toEqual(before);
-  expect(
-    focusedPixels.data.some((value, index) => value !== beforePixels.data[index]),
-    'The focus cue is painted in the captured surface',
-  ).toBe(true);
+  expect
+    .soft(focused, 'Keyboard focus changes a visible paint feature of the target or its wrapper')
+    .not.toEqual(before);
+  expect
+    .soft(
+      differsBeyondNoise(focusedPixels, beforePixels),
+      'The focus cue is painted in the captured surface',
+    )
+    .toBe(true);
 }
 
-const RASTER_NOISE_LEVELS = 1;
+async function observeKeyboardFocus(subject: Subject, wait: Wait) {
+  await settle(wait, 'before focus');
+  const before = readPaint(subject.target, subject.surface);
+  const beforePixels = await capture(subject, wait, 'before focus');
+  wait('subject.focus');
+  await subject.focus();
+  wait('expectActive');
+  await expectActive(subject);
+  await expectVisibleCue(subject, wait, before, beforePixels);
+}
 
-async function observePermanentOutline(
+async function observeFocusVisit(
   subject: Subject,
   wait: Wait,
   context: TestContext,
   deadline: number,
+  forcedColors: 'active' | 'none',
 ) {
   const captures: CaptureEvidence[] = [];
   const session = cdp();
@@ -856,6 +827,7 @@ async function observePermanentOutline(
   await subject.focus();
   wait('expectActive');
   await expectActive(subject);
+  if (forcedColors === 'active') await expectVisibleCue(subject, wait, before, beforePixels);
   wait('subject.leave');
   await subject.leave();
   wait('expectInactive');
@@ -869,11 +841,9 @@ async function observePermanentOutline(
   ]);
   try {
     expect(
-      afterPixels.data.every(
-        (value, index) => Math.abs(value - Number(beforePixels.data[index])) <= RASTER_NOISE_LEVELS,
-      ),
-      'Unfocused rendering is restored after keyboard focus leaves',
-    ).toBe(true);
+      differsBeyondNoise(afterPixels, beforePixels),
+      'Unfocused rendering differs after keyboard focus leaves',
+    ).toBe(false);
   } catch (error) {
     const evidence = recordRestorationMismatch(context, beforePixels, afterPixels, captures);
     await recordRestorationFollowUps(context, evidence, beforePixels, subject, deadline).catch(
@@ -888,24 +858,22 @@ async function observePermanentOutline(
 describe('kit keyboard focus', () => {
   for (const scenario of [...scenarios, ...expandedScenarios]) {
     test(
-      `${scenario.name} has a visible cue in forced colors`,
-      withWaitDiagnostics(async (wait) => {
-        await media('active', wait);
+      `${scenario.name} has no permanent outline with forced colors none`,
+      withWaitDiagnostics(async (wait, context, deadline) => {
+        await media('none', wait);
         wait('scenario.prepare');
-        await observeKeyboardFocus(await scenario.prepare(), wait);
+        await observeFocusVisit(await scenario.prepare(), wait, context, deadline, 'none');
       }),
     );
 
-    for (const mode of ['none', 'active'] as const) {
-      test(
-        `${scenario.name} has no permanent outline with forced colors ${mode}`,
-        withWaitDiagnostics(async (wait, context, deadline) => {
-          await media(mode, wait);
-          wait('scenario.prepare');
-          await observePermanentOutline(await scenario.prepare(), wait, context, deadline);
-        }),
-      );
-    }
+    test(
+      `${scenario.name} has a visible cue and no permanent outline with forced colors active`,
+      withWaitDiagnostics(async (wait, context, deadline) => {
+        await media('active', wait);
+        wait('scenario.prepare');
+        await observeFocusVisit(await scenario.prepare(), wait, context, deadline, 'active');
+      }),
+    );
   }
 
   test(

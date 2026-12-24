@@ -44,30 +44,32 @@ export function restoreRefusal(type: keyof typeof RESTORE_REFUSALS): Response {
 }
 
 const RESTORE_ENTRIES: readonly TimelineEntry[] = [
-  editEntry('a'.repeat(40), 'Ada'),
-  editEntry('b'.repeat(40), 'Bea'),
+  { ...editEntry('a'.repeat(40), 'Ada'), previousVersion: 'b'.repeat(40) },
+  { ...editEntry('b'.repeat(40), 'Bea'), previousVersion: 'c'.repeat(40) },
 ];
 
 export interface RollbackHarness {
   readonly requests: () => number;
-  readonly answer: (input: RequestInfo | URL) => Promise<Response>;
+  readonly restored: () => readonly unknown[];
+  readonly answer: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   readonly resolve: (response: Response) => void;
   readonly rearm: () => void;
 }
 
 export function createRollbackHarness(): RollbackHarness {
   let pending = Promise.withResolvers<Response>();
-  let requests = 0;
+  const bodies: unknown[] = [];
   return {
-    requests: () => requests,
-    answer(input) {
+    requests: () => bodies.length,
+    restored: () => bodies,
+    answer(input, init) {
       const metadata = documentMetadataAnswer(input);
       if (metadata !== null) return Promise.resolve(metadata);
       if (listsDocumentVersions(input)) {
         return Promise.resolve(Response.json({ items: RESTORE_ENTRIES, nextCursor: null }));
       }
       if (String(input).includes('brain:restoreVersion')) {
-        requests += 1;
+        bodies.push(JSON.parse(String(init?.body)));
         return pending.promise;
       }
       return Promise.resolve(new Response(null, { status: 404 }));

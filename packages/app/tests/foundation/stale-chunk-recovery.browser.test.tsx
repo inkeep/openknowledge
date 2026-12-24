@@ -8,7 +8,6 @@ import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { DocumentErrorBoundary } from '@/components/DocumentErrorBoundary';
 import { RegionErrorBoundary } from '@/components/RegionErrorBoundary';
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
-import { CHUNK_RECOVERY_BOUNDARIES } from '../meta/chunk-recovery-boundaries.manifest.ts';
 import { renderWithI18n } from './render-with-i18n.test-helper';
 
 const CHUNK_LOAD_FAILURES = [
@@ -117,63 +116,65 @@ function makeWebkitSpaFallbackError(): Error {
   return failureFixture('webkit-spa-fallback-html').makeError();
 }
 
-const BOUNDARY_RENDERERS: Record<string, (children: ReactNode) => ReactElement> = {
-  'app-root': (children) => <AppErrorBoundary>{children}</AppErrorBoundary>,
-  document: (children) => (
-    <DocumentErrorBoundary activePath="alpha.md" onRecycle={() => {}}>
-      {children}
-    </DocumentErrorBoundary>
-  ),
-  region: (children) => (
-    <RegionErrorBoundary title="Couldn't display this panel">{children}</RegionErrorBoundary>
-  ),
-  comments: (children) => <CommentsBoundary>{children}</CommentsBoundary>,
-  'comments-panel': (children) => <CommentsPanelBoundary>{children}</CommentsPanelBoundary>,
-};
+type Wrap = (children: ReactNode) => ReactElement;
 
-const SUITE_PATH = 'tests/foundation/stale-chunk-recovery.browser.test.tsx';
+const underAppRoot: Wrap = (children) => <AppErrorBoundary>{children}</AppErrorBoundary>;
 
-const SURFACE_OWNING_BOUNDARY_IDS = CHUNK_RECOVERY_BOUNDARIES.filter(
-  (entry) => entry.testPath === SUITE_PATH && entry.surfaceOwning,
-).map((entry) => entry.id);
+const BOUNDARIES: readonly { id: string; reloads: boolean; wrap: Wrap }[] = [
+  { id: 'app-root', reloads: true, wrap: underAppRoot },
+  {
+    id: 'document',
+    reloads: true,
+    wrap: (children) => (
+      <DocumentErrorBoundary activePath="alpha.md" onRecycle={() => {}}>
+        {children}
+      </DocumentErrorBoundary>
+    ),
+  },
+  {
+    id: 'region',
+    reloads: true,
+    wrap: (children) => (
+      <RegionErrorBoundary title="Couldn't display this panel">{children}</RegionErrorBoundary>
+    ),
+  },
+  {
+    id: 'comments',
+    reloads: false,
+    wrap: (children) => <CommentsBoundary>{children}</CommentsBoundary>,
+  },
+  {
+    id: 'comments-panel',
+    reloads: true,
+    wrap: (children) => <CommentsPanelBoundary>{children}</CommentsPanelBoundary>,
+  },
+];
 
-const SUITE_BOUNDARY_IDS = CHUNK_RECOVERY_BOUNDARIES.filter(
-  (entry) => entry.testPath === SUITE_PATH,
-).map((entry) => entry.id);
-
-function renderUnderBoundary(boundaryId: string, children: ReactNode): void {
-  const wrap = BOUNDARY_RENDERERS[boundaryId];
-  if (!wrap) throw new Error(`no renderer registered for boundary "${boundaryId}"`);
-  renderWithI18n(wrap(children));
-}
-
-async function mountRejectingChunk(
-  boundaryId: string,
-  makeError: () => Error,
-): Promise<HTMLElement> {
+async function mountRejectingChunk(wrap: Wrap, makeError: () => Error): Promise<Element> {
   const Chunk = lazy(() => Promise.reject(makeError()));
-  renderUnderBoundary(
-    boundaryId,
-    <Suspense fallback={<span data-testid="chunk-pending">pending</span>}>
-      <Chunk />
-    </Suspense>,
+  renderWithI18n(
+    wrap(
+      <Suspense fallback={<span data-testid="chunk-pending">pending</span>}>
+        <Chunk />
+      </Suspense>,
+    ),
   );
   const alert = page.getByRole('alert');
   await expect.element(alert).toBeInTheDocument();
   return alert.element();
 }
 
-async function mountThrowingChild(boundaryId: string, message: string): Promise<HTMLElement> {
+async function mountThrowingChild(wrap: Wrap, message: string): Promise<Element> {
   function Throwing(): ReactElement {
     throw new Error(message);
   }
-  renderUnderBoundary(boundaryId, <Throwing />);
+  renderWithI18n(wrap(<Throwing />));
   const alert = page.getByRole('alert');
   await expect.element(alert).toBeInTheDocument();
   return alert.element();
 }
 
-function templateOf(alert: HTMLElement, rawMessage: string): string {
+function templateOf(alert: Element, rawMessage: string): string {
   return (alert.textContent ?? '').split(rawMessage).join('<error-message>');
 }
 
@@ -220,7 +221,7 @@ describe('a rejected build-chunk import', () => {
     '$id: the app-shell boundary offers a recovery that loads the page',
     async ({ makeError }) => {
       const navigations = catchPageNavigations();
-      await mountRejectingChunk('app-root', makeError);
+      await mountRejectingChunk(underAppRoot, makeError);
 
       await page.getByRole('button', { name: 'Reload', exact: true }).click();
 
@@ -255,7 +256,7 @@ describe('a rejected build-chunk import', () => {
 
   test('an ordinary render crash keeps the generic shell treatment and navigates nowhere', async () => {
     const navigations = catchPageNavigations();
-    const alert = await mountThrowingChild('app-root', GENERIC_CRASH_MESSAGE);
+    const alert = await mountThrowingChild(underAppRoot, GENERIC_CRASH_MESSAGE);
 
     expect(alert.getAttribute('data-slot')).toBe('app-error-boundary');
     expect(alert.textContent).toContain("Couldn't display this tab");
@@ -268,7 +269,7 @@ describe('a rejected build-chunk import', () => {
   test('repeated chunk failures in one session never reload the page unattended', async () => {
     const navigations = catchPageNavigations();
     for (let occurrence = 0; occurrence < 3; occurrence += 1) {
-      await mountRejectingChunk('app-root', makeStaleChunkError);
+      await mountRejectingChunk(underAppRoot, makeStaleChunkError);
       if (occurrence < 2) cleanup();
     }
 
@@ -280,30 +281,26 @@ describe('a rejected build-chunk import', () => {
 });
 
 describe('chunk-error classification across every mountable boundary', () => {
-  test('this suite mounts exactly the boundaries the manifest assigns to it', () => {
-    expect(Object.keys(BOUNDARY_RENDERERS).sort()).toEqual([...SUITE_BOUNDARY_IDS].sort());
-  });
-
-  test.each(SUITE_BOUNDARY_IDS)(
-    '%s: a stale chunk reads differently from an ordinary crash',
-    async (boundaryId) => {
+  test.each(BOUNDARIES)(
+    '$id: a stale chunk reads differently from an ordinary crash',
+    async ({ wrap }) => {
       const chunkError = makeStaleChunkError();
-      const chunkAlert = await mountRejectingChunk(boundaryId, () => chunkError);
+      const chunkAlert = await mountRejectingChunk(wrap, () => chunkError);
       const chunkTemplate = templateOf(chunkAlert, chunkError.message);
       cleanup();
 
-      const genericAlert = await mountThrowingChild(boundaryId, GENERIC_CRASH_MESSAGE);
+      const genericAlert = await mountThrowingChild(wrap, GENERIC_CRASH_MESSAGE);
       const genericTemplate = templateOf(genericAlert, GENERIC_CRASH_MESSAGE);
 
       expect(chunkTemplate).not.toBe(genericTemplate);
     },
   );
 
-  test.each(SURFACE_OWNING_BOUNDARY_IDS)(
-    '%s: a stale chunk offers a recovery that loads the page',
-    async (boundaryId) => {
+  test.each(BOUNDARIES.filter(({ reloads }) => reloads))(
+    '$id: a stale chunk offers a recovery that loads the page',
+    async ({ wrap }) => {
       const navigations = catchPageNavigations();
-      await mountRejectingChunk(boundaryId, makeStaleChunkError);
+      await mountRejectingChunk(wrap, makeStaleChunkError);
 
       await page.getByRole('button', { name: 'Reload', exact: true }).click();
 
@@ -311,21 +308,21 @@ describe('chunk-error classification across every mountable boundary', () => {
     },
   );
 
-  test.each(SUITE_BOUNDARY_IDS)(
-    '%s: the WebKit SPA-fallback chunk failure reads the same as any other stale chunk',
-    async (boundaryId) => {
+  test.each(BOUNDARIES)(
+    '$id: the WebKit SPA-fallback chunk failure reads the same as any other stale chunk',
+    async ({ wrap }) => {
       const staleError = makeStaleChunkError();
-      const staleAlert = await mountRejectingChunk(boundaryId, () => staleError);
+      const staleAlert = await mountRejectingChunk(wrap, () => staleError);
       const staleTemplate = templateOf(staleAlert, staleError.message);
       expect(staleTemplate.length).toBeGreaterThan(0);
       cleanup();
 
-      const genericAlert = await mountThrowingChild(boundaryId, GENERIC_CRASH_MESSAGE);
+      const genericAlert = await mountThrowingChild(wrap, GENERIC_CRASH_MESSAGE);
       const genericTemplate = templateOf(genericAlert, GENERIC_CRASH_MESSAGE);
       cleanup();
 
       const mimeError = makeWebkitSpaFallbackError();
-      const mimeAlert = await mountRejectingChunk(boundaryId, () => mimeError);
+      const mimeAlert = await mountRejectingChunk(wrap, () => mimeError);
       const mimeTemplate = templateOf(mimeAlert, mimeError.message);
 
       expect(mimeTemplate).not.toBe(genericTemplate);

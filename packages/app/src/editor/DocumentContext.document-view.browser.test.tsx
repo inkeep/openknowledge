@@ -197,7 +197,6 @@ beforeAll(() => {
     createWebClients({
       cloudServer: SERVER,
       onSignedIn: () => {},
-      holdsAccountSettings: () => false,
     }),
   );
 });
@@ -233,7 +232,9 @@ beforeEach(() => {
         : undefined;
     return answer === undefined ? beneath(input, init) : Promise.resolve(Response.json(answer));
   });
-  onTestFinished(() => vi.stubGlobal('fetch', beneath));
+  onTestFinished(() => {
+    vi.stubGlobal('fetch', beneath);
+  });
   enterBrain({
     brain: {
       host: 'cloud',

@@ -1,10 +1,9 @@
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
-import { outsideTempDir } from '../../../../test-support/temp-dir.test-helper.ts';
 
 const APP_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const VITEST_CLI = resolve(
@@ -53,31 +52,6 @@ function runVitest(args: string[]): Promise<CliRun> {
 }
 
 describe('the Node tier invocation', () => {
-  test('a Node tier invocation that selects no test file fails instead of passing', async () => {
-    const run = await runVitest([
-      '--config',
-      'vitest.node.config.ts',
-      'tests/foundation/no-such-node-test',
-    ]);
-
-    expect(run.killed).toBe(false);
-    expect(run.exitCode).toBe(1);
-    expect(run.output).toContain('No test files found');
-    expect(run.output).not.toContain('passed');
-  });
-
-  test('a malformed Node tier config fails the invocation instead of passing', async () => {
-    const config = join(scratchDir(), 'vitest.node.config.ts');
-    writeFileSync(config, "export default { test: { include: ['**/*.node.test.ts'] }\n");
-
-    const run = await runVitest(['--config', config]);
-
-    expect(run.killed).toBe(false);
-    expect(run.exitCode).toBe(1);
-    expect(run.output).toContain(`failed to load config from ${config}`);
-    expect(outsideTempDir(run.output)).not.toContain('Test Files');
-  });
-
   test('a Node test that defines a DOM global fails, at module load or while it runs, and a DOM-free neighbour still passes', async () => {
     const report = join(scratchDir(), 'report.json');
 

@@ -31,9 +31,6 @@ vi.doMock('@/components/PropertyContext', () => ({
   PropertyProvider: ({ children }: { children: ReactNode }) => children,
   useProperties: () => ({ requestAddProperty: () => {} }),
 }));
-vi.doMock('@/lib/config-provider', () => ({
-  useConfigContext: () => ({ projectBinding: null }),
-}));
 vi.doMock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => docCtx,
   useOptionalDocumentContext: () => null,
@@ -43,9 +40,6 @@ vi.doMock('@/editor/DocumentContext', () => ({
 vi.doMock('@/hooks/use-document-stats', () => ({ useDocumentStats: () => null }));
 vi.doMock('@/hooks/use-selection-stats', () => ({ useSelectionStats: () => null }));
 vi.doMock('@/hooks/use-conflicts', () => ({ useDocConflict: () => null }));
-vi.doMock('@/hooks/use-doc-panel-layout', () => ({
-  useDocPanelLayout: () => ({ layout: 'panel', autoCollapse: false }),
-}));
 vi.doMock('@/presence/use-sync-status', () => ({ useSyncStatus: () => 'synced' }));
 vi.doMock('@/components/EditorSkeleton', () => ({
   EditorSkeleton: () => <div data-testid="editor-skeleton" />,

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { COLLABORATION_REJECTION, LINEAGE_EPOCH_KEY } from '@inkeep/openknowledge-core';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { readCopyRows, writeRowsAsAnotherTab } from './another-tab-copy.test-helper';
 import {
   clientPersistenceDbName,
@@ -60,7 +61,7 @@ async function openSyncedPage(pool: ProviderPool, documentPath: string, page: Ui
   entry.observerCleanup = () => {};
   Y.applyUpdate(entry.provider.document, page, entry.provider);
   entry.provider.unsyncedChanges = 0;
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
   await expect.poll(() => entry.persistence).not.toBeNull();
   await expect(entry.persistence?.whenSynced).resolves.toBe('loaded');
   return entry;
@@ -270,10 +271,10 @@ test('a page whose edits the server refused keeps them as one recovery copy, and
   const otherTab = openTab();
   const mine = await openSyncedPage(thisTab, documentPath, page);
   await openSyncedPage(otherTab, documentPath, page);
-  mine.provider.emit('synced', { state: true });
+  emitProviderEvent(mine.provider, 'synced', { state: true });
   mine.provider.document.getText('source').insert(0, 'Refused line.\n');
   mine.provider.unsyncedChanges = 1;
-  mine.provider.emit('authenticationFailed', {
+  emitProviderEvent(mine.provider, 'authenticationFailed', {
     reason: COLLABORATION_REJECTION.editAccessRequired,
   });
 
@@ -312,12 +313,12 @@ test('a page refused while its copy is still being checked never writes the refu
   expect(mine.persistence).toBeNull();
   Y.applyUpdate(mine.provider.document, page, mine.provider);
   mine.provider.unsyncedChanges = 0;
-  mine.provider.emit('synced', { state: true });
+  emitProviderEvent(mine.provider, 'synced', { state: true });
   await openSyncedPage(openTab(), documentPath, page);
-  mine.provider.emit('synced', { state: true });
+  emitProviderEvent(mine.provider, 'synced', { state: true });
   mine.provider.document.getText('source').insert(0, 'Refused line.\n');
   mine.provider.unsyncedChanges = 1;
-  mine.provider.emit('authenticationFailed', {
+  emitProviderEvent(mine.provider, 'authenticationFailed', {
     reason: COLLABORATION_REJECTION.editAccessRequired,
   });
   expect(mine.persistence).toBeNull();
@@ -348,7 +349,7 @@ function receiveNewVersion(entry: ActiveEntry) {
   entry.observerCleanup = () => {};
   Y.applyUpdate(entry.provider.document, serverPage('New.\n', 'lineage-two'), entry.provider);
   entry.provider.unsyncedChanges = 0;
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
 }
 
 async function reopenedAfter(pool: ProviderPool, documentPath: string, previous: ActiveEntry) {
@@ -375,7 +376,7 @@ test("a tab that reopens a page on its new version keeps a stale tab's write out
   const theirs = await openSyncedPage(otherTab, documentPath, page);
   const lineageMismatches = recoveryEvents('ok-doc-lineage-mismatch', documentPath);
 
-  theirs.provider.emit('authenticationFailed', { reason: 'doc-lineage-mismatch' });
+  emitProviderEvent(theirs.provider, 'authenticationFailed', { reason: 'doc-lineage-mismatch' });
   const reopened = await reopenedAfter(otherTab, documentPath, theirs);
   await expect.poll(() => peeks.length).toBe(1);
   await expect(peeks[0]).resolves.toBeNull();
@@ -407,7 +408,7 @@ test("a tab that opens a page from its recorded version keeps a stale tab's late
   const movedTab = openTab();
   const stale = await openSyncedPage(staleTab, documentPath, page);
   const moved = await openSyncedPage(movedTab, documentPath, page);
-  moved.provider.emit('authenticationFailed', { reason: 'doc-lineage-mismatch' });
+  emitProviderEvent(moved.provider, 'authenticationFailed', { reason: 'doc-lineage-mismatch' });
   const onNewVersion = await reopenedAfter(movedTab, documentPath, moved);
   receiveNewVersion(onNewVersion);
   await expect.poll(() => onNewVersion.serverCopyStored).toBe(true);

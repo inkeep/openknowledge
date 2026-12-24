@@ -33,6 +33,7 @@ import {
 import { brainUsageAt } from '@/lib/brain-usage.test-helper';
 import { createQueryClient, queryClient } from '@/lib/data/query-client';
 import { invalidateChannelResources } from '@/lib/data/resource';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { resetWorkspaceStorageNoticeForTests } from '@/lib/workspace-storage-notice';
@@ -280,8 +281,7 @@ async function openBanner(): Promise<HTMLElement> {
 
 function retryingAtOnce(ui: ReactElement): ReactElement {
   const client = createQueryClient();
-  const defaults = client.getDefaultOptions();
-  client.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, retryDelay: 0 } });
+  retryReadsAtOnce(client);
   return <QueryClientProvider client={client}>{ui}</QueryClientProvider>;
 }
 

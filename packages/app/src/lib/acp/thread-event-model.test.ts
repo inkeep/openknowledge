@@ -15,7 +15,7 @@ function ev(event: ThreadEvent): ThreadEvent {
 }
 
 describe('buildThreadRenderModel', () => {
-  test('the delivery notice identifies the skipped copy of a same-named attachment', ({
+  test('the delivery notice names a skipped file and says when an image went only as its path', ({
     onTestFinished,
   }) => {
     const previous = i18n.locale;
@@ -33,11 +33,22 @@ describe('buildThreadRenderModel', () => {
           refusedPath: '/before/notes.md',
           ts: 1,
         }),
+        ev({
+          kind: 'attachment_dropped',
+          attachmentKind: 'image',
+          reason: 'image-path-only',
+          ts: 2,
+        }),
       ],
       null,
     );
     expect(model.items).toMatchObject([
       { kind: 'notice', tone: 'error', text: 'Skipped /before/notes.md. Attach the file again.' },
+      {
+        kind: 'notice',
+        tone: 'info',
+        text: "This agent can't view images inline. The file path was sent.",
+      },
     ]);
   });
 

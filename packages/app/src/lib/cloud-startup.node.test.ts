@@ -27,8 +27,10 @@ class FakeSocket extends EventTarget {
   readyState = 0;
   binaryType = 'blob';
   closed = false;
-  constructor(readonly url: string) {
+  readonly url: string;
+  constructor(url: string) {
     super();
+    this.url = url;
     sockets.push(this);
   }
   close() {

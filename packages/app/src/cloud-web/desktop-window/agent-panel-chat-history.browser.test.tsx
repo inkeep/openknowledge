@@ -311,8 +311,11 @@ test("a closed chat, and Home's chat, open the same way, and closing Q's only ta
   expect(framesTo(opened.servers.q, 'close')).toEqual([]);
 });
 
-test("a chat already open as a tab is selected, marked and kept from deletion, whether it is P's or Q's", async () => {
+test("a chat already open as a tab is selected, marked and kept from deletion, whether it is P's or Q's, and an open chat of Q without a tab here says to open it first", async () => {
   const opened = await openHistoryOnP();
+  await expect
+    .element(history().getByRole('button', { name: 'Delete Q plans' }))
+    .toHaveAccessibleDescription('Open this chat, then close its tab to delete it');
   await row('Q old').click();
   await expect.element(tab('Q old')).toHaveAttribute('aria-selected', 'true');
 
@@ -374,43 +377,39 @@ test("renaming and deleting Q's chat from P's Chat history reach Q alone, and op
   expect(opened.reportedTabs().at(-1)?.held).toEqual([P_HOST]);
 });
 
-test.for([
-  ['refused', 'refused'],
-  ['failed', 'failed'],
-] as const)(
-  "when main has %s Q's place, opening, renaming and deleting Q's chat each say so and leave the panel as it was",
-  async ([, answer]) => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    onTestFinished(() => warn.mockRestore());
-    const opened = await openHistoryOnP();
-    opened.answerPlaces(answer);
+test("when main has refused or failed Q's place, opening, renaming and deleting Q's chat each say so and leave the panel as it was", async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => warn.mockRestore());
+  const opened = await openHistoryOnP();
+  opened.answerPlaces('refused');
 
-    await row('Q old').click();
-    await expect
-      .poll(() => shownNoticeCards().map((card) => card.textContent))
-      .toEqual([expect.stringContaining("Couldn't open the chat. Try again.")]);
-    await expect.element(row('Q old')).toBeVisible();
+  await row('Q old').click();
+  await expect
+    .poll(() => shownNoticeCards().map((card) => card.textContent))
+    .toEqual([expect.stringContaining("Couldn't open the chat. Try again.")]);
+  await expect.element(row('Q old')).toBeVisible();
 
-    await row('Q old').hover();
-    await history().getByRole('button', { name: 'Rename Q old' }).click();
-    await userEvent.fill(page.getByTestId('agent-thread-history-rename-input'), 'Q renamed');
-    await userEvent.keyboard('{Enter}');
-    await expect.element(page.getByText("Couldn't rename the chat. Try again.")).toBeVisible();
-    await expect.element(row('Q old')).toBeVisible();
+  opened.answerPlaces('failed');
+  await row('Q old').hover();
+  await history().getByRole('button', { name: 'Rename Q old' }).click();
+  await userEvent.fill(page.getByTestId('agent-thread-history-rename-input'), 'Q renamed');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(page.getByText("Couldn't rename the chat. Try again.")).toBeVisible();
+  await expect.element(row('Q old')).toBeVisible();
 
-    await row('Q old').hover();
-    await history().getByRole('button', { name: 'Delete Q old' }).click();
-    const confirm = page.getByRole('alertdialog', { name: 'Delete chat?' });
-    await confirm.getByRole('button', { name: 'Delete' }).click();
-    await expect.element(confirm.getByRole('alert')).toMatchTextContent(/Couldn't delete the chat/);
-    await confirm.getByRole('button', { name: 'Cancel' }).click();
-    await leaveHistory();
-    expect(shownTabs()).toEqual(['P notes']);
-    await expect.element(tab('P notes')).toHaveAttribute('aria-selected', 'true');
-    expect(opened.servers.q.received()).toEqual([]);
-    expect(opened.reportedTabs().at(-1)?.held).toEqual([P_HOST]);
-  },
-);
+  opened.answerPlaces('refused');
+  await row('Q old').hover();
+  await history().getByRole('button', { name: 'Delete Q old' }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Delete chat?' });
+  await confirm.getByRole('button', { name: 'Delete' }).click();
+  await expect.element(confirm.getByRole('alert')).toMatchTextContent(/Couldn't delete the chat/);
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await leaveHistory();
+  expect(shownTabs()).toEqual(['P notes']);
+  await expect.element(tab('P notes')).toHaveAttribute('aria-selected', 'true');
+  expect(opened.servers.q.received()).toEqual([]);
+  expect(opened.reportedTabs().at(-1)?.held).toEqual([P_HOST]);
+});
 
 test('a chat of Q whose agent host is gone says it could not open, and Q is let go', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -428,19 +427,31 @@ test('a chat of Q whose agent host is gone says it could not open, and Q is let 
   await expect.poll(() => opened.reportedTabs().at(-1)?.held).toEqual([P_HOST]);
 });
 
-test('a chat started in Q by another window opens here when this window already holds Q', async () => {
+test('chats started in Q by another window open and are renamed here when this window already holds Q', async () => {
   const opened = await openHistoryOnP();
   await row('Q old').click();
   await expect.element(tab('Q old')).toHaveAttribute('aria-selected', 'true');
-  const elsewhere = thread('q-elsewhere', 'Q elsewhere', 'open');
-  opened.servers.q.startedElsewhere(elsewhere);
-  mainListsChats(listOf({ ...WORLD, q: chats(...WORLD.q.threads, elsewhere) }));
+  const startElsewhere = (started: ThreadInfo) => {
+    opened.servers.q.startedElsewhere(started);
+    mainListsChats(listOf({ ...WORLD, q: chats(...opened.servers.q.threads) }));
+  };
+  startElsewhere(thread('q-elsewhere', 'Q elsewhere', 'open'));
 
   await openHistory();
   await row('Q elsewhere').click();
-
   await expect.element(tab('Q elsewhere')).toHaveAttribute('aria-selected', 'true');
   expect(shownTabs()).toEqual(['P notes', 'Q old', 'Q elsewhere']);
+
+  startElsewhere(thread('q-ended', 'Q ended', 'closed'));
+  await openHistory();
+  await row('Q ended').hover();
+  await history().getByRole('button', { name: 'Rename Q ended' }).click();
+  await userEvent.fill(page.getByTestId('agent-thread-history-rename-input'), 'Q renamed');
+  await userEvent.keyboard('{Enter}');
+  await expect
+    .poll(() => opened.servers.q.threads.find(({ threadId }) => threadId === 'q-ended')?.title)
+    .toBe('Q renamed');
+  await expect.element(row('Q renamed')).toBeVisible();
   expect(shownNoticeCards()).toEqual([]);
   expect(opened.openedPlaces()).toEqual([Q_HOST]);
 });
@@ -757,27 +768,6 @@ test.for(['closed', 'open as a tab here'] as const)(
   },
 );
 
-test('a chat of Q that another window started can be renamed while this window already holds Q', async () => {
-  const opened = await openHistoryOnP();
-  await row('Q old').click();
-  await expect.element(tab('Q old')).toHaveAttribute('aria-selected', 'true');
-  const elsewhere = thread('q-elsewhere', 'Q elsewhere', 'closed');
-  opened.servers.q.startedElsewhere(elsewhere);
-  mainListsChats(listOf({ ...WORLD, q: chats(...WORLD.q.threads, elsewhere) }));
-
-  await openHistory();
-  await row('Q elsewhere').hover();
-  await history().getByRole('button', { name: 'Rename Q elsewhere' }).click();
-  await userEvent.fill(page.getByTestId('agent-thread-history-rename-input'), 'Q renamed');
-  await userEvent.keyboard('{Enter}');
-
-  await expect
-    .poll(() => opened.servers.q.threads.find(({ threadId }) => threadId === 'q-elsewhere')?.title)
-    .toBe('Q renamed');
-  await expect.element(row('Q renamed')).toBeVisible();
-  expect(shownNoticeCards()).toEqual([]);
-});
-
 test("P's list follows what another window does to P's closed chats, and a chat started there opens", async () => {
   const p = [
     thread('p-chat', 'P notes', 'open'),
@@ -841,13 +831,6 @@ test("choosing P's chat while Q's is still opening leaves Q's chat unopened", as
   expect(opened.servers.q.openSocketUrls()).toEqual([]);
   expect(shownTabs()).toEqual(['P notes']);
   expect(opened.reportedTabs().at(-1)?.held).toEqual([P_HOST]);
-});
-
-test('a chat of Q that is still open but has no tab here says to open it before deleting it', async () => {
-  await openHistoryOnP();
-  await expect
-    .element(history().getByRole('button', { name: 'Delete Q plans' }))
-    .toHaveAccessibleDescription('Open this chat, then close its tab to delete it');
 });
 
 async function showChatsFrom(name: string) {

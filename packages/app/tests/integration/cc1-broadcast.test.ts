@@ -375,7 +375,6 @@ describe('CC1 broadcast — L1 integration', () => {
       url: `ws://127.0.0.1:${server.port}/collab`,
       name: SYSTEM_DOC_NAME,
       document: doc,
-      connect: true,
       onStateless: ({ payload }) => {
         try {
           const parsed = JSON.parse(payload) as CC1DerivedViewPayload;

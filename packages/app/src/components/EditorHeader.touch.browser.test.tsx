@@ -48,8 +48,6 @@ async function openTouchCloudSharedFile(
   vi.stubGlobal('__OK_EDITOR_MODE__', 'wysiwyg');
   vi.stubGlobal('WebSocket', brainDocumentSocket(content));
   onTestFinished(cleanupCloudWeb);
-  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  onTestFinished(() => cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false }));
   await page.viewport(390, 844);
   renderCloudWebAt(path, {}, undefined, (fake) => {
     fake.replaceEveryAnswer('brains.documents.lookup', {
@@ -141,8 +139,6 @@ test('a Cloud brain member can reach Share, both sidebars and the folded actions
 
   const { group, share } = await openShareableCloudPage();
   await page.getByText('A page to share.', { exact: true }).hover();
-  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  onTestFinished(() => cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false }));
   await page.viewport(390, 844);
   await expect.element(share).toBeVisible();
   expect(matchMedia('(pointer: coarse) and (hover: none)').matches).toBe(true);
@@ -243,8 +239,6 @@ test('touch Find opens the selected split page inline and from More actions whil
   const neighborTab = page.getByRole('button', { name: 'neighbor.md', exact: true });
   const neighborPane = page.getByRole('region', { name: 'pane 1', exact: true });
   await expect.element(neighbor).toBeVisible();
-  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  onTestFinished(() => cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false }));
   await expect.element(find).toBeEnabled();
   expect(matchMedia('(pointer: coarse)').matches).toBe(true);
   expect(window.innerWidth).toBeGreaterThanOrEqual(768);
@@ -325,8 +319,6 @@ test('the phone actions row folds the Studio commands and Find into More actions
   await expect.element(move).toBeVisible();
   await expect.element(group.getByRole('button', { name: 'Update', exact: true })).toBeEnabled();
   const wideViewport = { width: window.innerWidth, height: window.innerHeight };
-  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  onTestFinished(() => cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false }));
   await page.viewport(390, 844);
   const more = group.getByRole('button', { name: 'More actions' });
   await expect.element(more).toBeVisible();

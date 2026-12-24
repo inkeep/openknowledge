@@ -59,7 +59,6 @@ export const okVitestBase = {
       ...configDefaults.exclude,
       '**/*.spec.*',
       '**/*.e2e.*',
-      '**/*.dom.test.ts?(x)',
       '**/*.browser.test.ts?(x)',
       '**/*.node.test.ts?(x)',
       ...UNCACHED_TEST_GLOBS,
@@ -73,7 +72,7 @@ export const okVitestBase = {
 export type SharedWorkerPool = 'forks' | 'threads';
 
 const NEEDS_OWN_WORKER =
-  /\bvi\.(?:mock|doMock|unmock|doUnmock)\(|@vitest-environment\s|from '(?:jsdom|happy-dom|node:inspector(?:\/promises)?)'|\brequire\('node:inspector(?:\/promises)?'\)/;
+  /\bvi\.(?:mock|doMock|unmock|doUnmock)\(|from 'node:inspector(?:\/promises)?'|\brequire\('node:inspector(?:\/promises)?'\)/;
 const TEST_FILE = /\.test\.(?:tsx?|mjs)$/;
 const SOURCE_FILE = /\.(?:tsx?|mjs)$/;
 const SPECIFIER_ENDINGS = ["'", ".ts'", ".mjs'"];

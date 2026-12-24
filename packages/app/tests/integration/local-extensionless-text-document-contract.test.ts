@@ -1,3 +1,4 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { describe, expect, test } from 'vitest';
 import { fileEntryToTreePath } from '../../src/components/file-tree-adapter';
 import { isDocumentEntry, toFileEntries } from '../../src/components/file-tree-utils';
@@ -89,7 +90,7 @@ describe('extensionless text files on the local host', () => {
       const response = await createPageRequest(probe.port, { path: 'docs/README.md' });
       expect(response.status, await response.text()).toBeLessThan(300);
       const registry = probe.server.localBrain.storage.docRegistry;
-      const id = registry.idForPath('docs/README.md');
+      const id = registry.idForPath(storedDocumentPath('docs/README.md'));
       expect(id === undefined ? undefined : registry.pathForId(id)).toBe('docs/README.md');
       const connection =
         await probe.server.serverInstance.hocuspocus.openDirectConnection('docs/README.md');

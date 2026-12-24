@@ -4,6 +4,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import type { CloudConnection } from '@/lib/cloud-connection';
+import {
+  emitProviderEvent,
+  emitSocketEvent,
+  UNCONNECTED_SOCKET,
+} from '@/test-utils/hocuspocus-provider.test-helper';
 import { CollaborationLifecycle } from '../lib/collaboration-lifecycle';
 import { CollaborationSession } from '../lib/collaboration-session';
 import { ClientOutdatedError, SyncPageSizeError } from './document-refusals';
@@ -51,16 +56,15 @@ const providers: HocuspocusProvider[] = [];
 
 function makeProvider(documentPath: string): HocuspocusProvider {
   const provider = new HocuspocusProvider({
-    url: 'ws://localhost:1/collab',
+    ...UNCONNECTED_SOCKET,
     name: documentPath,
-    autoConnect: false,
   });
   providers.push(provider);
   return provider;
 }
 
 function closeBeforeSync(provider: HocuspocusProvider, code = 1006): void {
-  provider.emit('close', { event: { code, reason: 'offline', wasClean: false } });
+  emitProviderEvent(provider, 'close', { event: { code, reason: 'offline', wasClean: false } });
 }
 
 function settledOutcome(promise: Promise<void>): { settled: boolean; error: unknown } {
@@ -84,10 +88,12 @@ function stubCloudWindow(): void {
     dispatchEvent() {},
     removeEventListener() {},
     CustomEvent: class {
-      constructor(
-        readonly type: string,
-        readonly init?: { detail?: unknown },
-      ) {}
+      readonly type: string;
+      readonly init?: { detail?: unknown };
+      constructor(type: string, init?: { detail?: unknown }) {
+        this.type = type;
+        this.init = init;
+      }
     },
   });
 }
@@ -113,7 +119,7 @@ describe('opening a document from its saved copy when the server is unreachable'
       new CollaborationLifecycle(),
       { websocket: { WebSocketPolyfill: WebSocket } },
     );
-    vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+    vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
     try {
       const provider = session.createProvider({ name: 'superseded-local-copy-timeout' });
       providers.push(provider);
@@ -124,13 +130,13 @@ describe('opening a document from its saved copy when the server is unreachable'
       const event = { code: 1006, reason: '', wasClean: false };
 
       await vi.advanceTimersByTimeAsync(30_000);
-      session.websocket.emit('close', { event });
-      provider.emit('close', { event });
+      emitSocketEvent(session.websocket, 'close', { event });
+      emitProviderEvent(provider, 'close', { event });
       ready.resolve(false);
       await vi.advanceTimersByTimeAsync(3_000);
 
       expect(outcome.settled).toBe(false);
-      provider.emit('synced', { state: true });
+      emitProviderEvent(provider, 'synced', { state: true });
       await expect(opened).resolves.toBeUndefined();
     } finally {
       session.dispose();
@@ -360,7 +366,7 @@ describe('opening a document with no saved copy', () => {
     await Promise.resolve();
     expect(state.settled).toBe(false);
 
-    provider.emit('synced', { state: true });
+    emitProviderEvent(provider, 'synced', { state: true });
 
     await expect(opened).resolves.toBeUndefined();
   });
@@ -510,7 +516,9 @@ test.each(['offline', 'slow-server'] as const)(
     const local = syncPromise(name, provider);
     await vi.advanceTimersByTimeAsync(0);
     await expect(local).resolves.toBeUndefined();
-    provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.documentOpenTooLarge });
+    emitProviderEvent(provider, 'authenticationFailed', {
+      reason: COLLABORATION_REJECTION.documentOpenTooLarge,
+    });
     const refused = syncPromise(name, provider);
     await expect(refused).rejects.toBeInstanceOf(SyncPageSizeError);
     expect(refused).not.toBe(local);
@@ -518,9 +526,9 @@ test.each(['offline', 'slow-server'] as const)(
     expect(provider.document).toBe(doc);
     expect(doc.getText('source').toString()).toBe('Saved copy with an unsent edit\n');
     expect(provider.unsyncedChanges).toBe(unsynced);
-    provider.emit('authenticated', { scope: 'read-write' });
+    emitProviderEvent(provider, 'authenticated', { scope: 'read-write' });
     const recovered = syncPromise(name, provider);
-    provider.emit('synced', { state: true });
+    emitProviderEvent(provider, 'synced', { state: true });
     await expect(recovered).resolves.toBeUndefined();
     expect(syncPromiseHasResolved(name)).toBe(true);
     expect(provider.document).toBe(doc);

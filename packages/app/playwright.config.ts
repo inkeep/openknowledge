@@ -54,16 +54,13 @@ const traceSnapshotsOff = process.env.OK_E2E_TRACE_SNAPSHOTS === 'off';
  * ratio keeps every host running the topology the budgets were measured
  * against, instead of a machine-dependent one.
  */
-export const LOGICAL_CPUS_PER_WORKER = 4;
+const LOGICAL_CPUS_PER_WORKER = 4;
 
 /**
  * Worker count for a host with `logicalCpus` logical CPUs, at the density
  * above. Never returns 0 — any host with fewer than
  * 2 × LOGICAL_CPUS_PER_WORKER (8) logical CPUs runs the suite on a single
  * worker, serially.
- * Exported (with `LOGICAL_CPUS_PER_WORKER`) so the density contract is
- * pinned by `tests/meta/playwright-worker-density.test.ts` rather than
- * re-derived by a reader.
  */
 export function resolveWorkerCount(logicalCpus: number): number {
   return Math.max(1, Math.floor(logicalCpus / LOGICAL_CPUS_PER_WORKER));
@@ -90,8 +87,6 @@ export default defineConfig({
     // mid-test reload storms were the suite's dominant cross-cutting flake
     // class. Fail-open: a failed warm build logs and falls back to cold boots.
     './tests/stress/_helpers/global-warm-cache.ts',
-    './tests/stress/_helpers/reuse/reuse-run.ts',
-    './tests/stress/_helpers/prebuilt/prebuilt-dev-setup.ts',
   ],
   timeout: 120_000,
   // Web-first assertions poll until this budget, not Playwright's 5s default.
@@ -152,6 +147,6 @@ export default defineConfig({
     // bound storage growth.
     video: { mode: 'retain-on-failure', size: { width: 1280, height: 720 } },
     trace: traceSnapshotsOff ? { mode: 'on-first-retry', snapshots: false } : 'on-first-retry',
-    screenshot: 'only-on-failure',
+    screenshot: 'off',
   },
 });

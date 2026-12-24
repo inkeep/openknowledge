@@ -13,6 +13,10 @@ import { expectPageListDoublesToConform } from '@/components/page-list-contract.
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { documentIndexOf } from '@/editor/document-index';
 import { tabIdForNavigationTarget } from '@/editor/editor-tabs';
+import {
+  isLinkValidationVisible,
+  resetLinkValidationPolicyForTest,
+} from '@/editor/link-validation-policy';
 import { setBrowserBrainEntryAccess } from '@/lib/brain-capabilities';
 import { brainAnswerFor, brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { switchBrainScope } from '@/lib/brain-scope';
@@ -614,6 +618,20 @@ describe('App runtime wiring', () => {
 
       expect((await screen.findByTestId('command-palette')).getAttribute('data-open')).toBe('true');
     });
+  });
+
+  test("the project's own choice to hide broken links reaches its editors", async () => {
+    const settings = installSettingsApi({
+      brainSettings: { local: { stored: { 'validation.links': 'off' } } },
+    });
+    onTestFinished(() => settings.uninstall());
+    resetLinkValidationPolicyForTest();
+    onTestFinished(resetLinkValidationPolicyForTest);
+    expect(isLinkValidationVisible()).toBe(true);
+
+    renderApp();
+
+    await expect.poll(isLinkValidationVisible).toBe(false);
   });
 
   test('a desktop host without PTY capability keeps terminal launching disabled', () => {

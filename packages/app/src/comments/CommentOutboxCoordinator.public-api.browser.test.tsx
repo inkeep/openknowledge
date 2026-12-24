@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const fixture = vi.hoisted(() => ({
-  scope: { backendId: '', brainKey: '', principalId: '', branch: 'main' },
+  scope: { backendId: '', brainKey: '' as BrainKey, principalId: '', branch: 'main' },
   refresh: vi.fn(() => refreshedOutboxPosts(fixture.scope)),
   attachAnchor: vi.fn(),
   releaseAnchor: vi.fn(),
@@ -26,7 +26,7 @@ vi.mock('./v1-lifecycle', () => ({
   releasePendingCommentAnchor: fixture.releaseAnchor,
 }));
 
-import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
+import { type BrainKey, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { resourceIdFromUuid } from '@inkeep/openknowledge-core/resource-ids';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
@@ -44,27 +44,19 @@ import {
   subscribeCommentDraftChanges,
   updateCommentOutbox,
 } from './comment-draft-repository';
-import type {
-  OutboxSchedulerEventKind,
-  stepOutboxScheduler,
-} from './machines/outbox-scheduler-machine';
+import {
+  outboxPassesEnded,
+  resetSchedulerSteps,
+  schedulerSteps,
+  waitForOutboxToSettle,
+  wakeAndSettle,
+  wakeOutbox,
+} from './comment-outbox-scheduler.test-helper';
 import { setCommentsAvailable } from './provider';
 
-const schedulerSteps: (ReturnType<typeof stepOutboxScheduler> & {
-  event: OutboxSchedulerEventKind;
-})[] = [];
 vi.mock(import('./machines/outbox-scheduler-machine'), async (importOriginal) => {
-  const machine = await importOriginal();
-  return {
-    ...machine,
-    stepOutboxScheduler(state, event) {
-      const step = machine.stepOutboxScheduler(state, event);
-      if (state === machine.OUTBOX_SCHEDULER_IDLE || state === schedulerSteps.at(-1)?.next) {
-        schedulerSteps.push({ ...step, event: event.kind });
-      }
-      return step;
-    },
-  };
+  const { recordSchedulerSteps } = await import('./comment-outbox-scheduler.test-helper');
+  return recordSchedulerSteps(await importOriginal());
 });
 
 const COMMENTS_PATH = '/v1/brains/local/comments';
@@ -159,7 +151,7 @@ function redirected(response: Response): Response {
 async function queueReply() {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID(),
+    brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'me',
     branch: 'main',
   };
@@ -188,7 +180,7 @@ async function queueReply() {
 async function queueAnchoredComment({ writesMark = true }: { writesMark?: boolean } = {}) {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID(),
+    brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'me',
     branch: 'main',
   };
@@ -232,28 +224,6 @@ async function onlyRecord(
   return record;
 }
 
-async function waitForOutboxToSettle(): Promise<void> {
-  await waitFor(
-    () => {
-      const step = schedulerSteps.at(-1);
-      expect(['idle', 'gated']).toContain(step?.next.kind);
-      expect(step?.effect).not.toEqual({ kind: 'arm', delay: 0 });
-    },
-    { timeout: 3000 },
-  );
-}
-
-function wakeOutbox(event: 'focus' | 'online'): void {
-  const before = schedulerSteps.length;
-  window.dispatchEvent(new Event(event));
-  expect(schedulerSteps.slice(before).map((step) => step.event)).toContain('resumed');
-}
-
-async function wakeAndSettle(event: 'focus' | 'online' = 'focus'): Promise<void> {
-  wakeOutbox(event);
-  await waitForOutboxToSettle();
-}
-
 function pathOf(input: RequestInfo | URL): string {
   return new URL(String(input instanceof Request ? input.url : input)).pathname;
 }
@@ -283,7 +253,7 @@ async function sentOperationIds(): Promise<string[]> {
 async function queueEdit() {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID(),
+    brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'me',
     branch: 'main',
   };
@@ -318,7 +288,7 @@ function operationCalls(): number {
 drainIndexedDbAfterEachTest();
 
 beforeEach(() => {
-  schedulerSteps.length = 0;
+  resetSchedulerSteps();
   setCommentsAvailable(true);
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -909,7 +879,7 @@ test('posts a reply whose answer carries a message shape this build does not kno
 test('posts the valid record beside one this build cannot read, and logs the unreadable one once', async () => {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID(),
+    brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'me',
     branch: 'main',
   };
@@ -1331,7 +1301,7 @@ test('dismissing an unconfirmed anchored comment removes it at once and releases
 test('an unconfirmed edit whose message was changed again later settles as absent and is never resent over the newer text', async () => {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID(),
+    brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'me',
     branch: 'main',
   };
@@ -1858,7 +1828,7 @@ test('signing back in sends the paused comments until the API refuses one with 4
 async function queueCreate() {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID(),
+    brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'me',
     branch: 'main',
   };
@@ -1957,8 +1927,9 @@ test('an answer that arrives after the window lost its claim to a newer window i
   render(<CommentOutboxCoordinator />);
   await waitFor(() => expect(requests()).toEqual([`PATCH ${EDIT_PATH}`, `GET ${THREAD_PATH}`]));
 
+  expect(outboxPassesEnded()).toBe(0);
   answerPost(apiAnswer(503, 'SERVICE_UNAVAILABLE'));
-  await new Promise((resolve) => setTimeout(resolve, 250));
+  await waitFor(() => expect(outboxPassesEnded()).toBe(1));
   expect((await onlyRecord(session))?.status).toBe('attempting');
   answerRead(Response.json(editedThread));
 
@@ -1988,8 +1959,7 @@ test('a focus while a pass is sending runs another pass right after it', async (
 
   render(<CommentOutboxCoordinator />);
   await waitFor(() => expect(operationCalls()).toBe(1));
-  window.dispatchEvent(new Event('focus'));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  wakeOutbox('focus');
   answerFirst(Response.json(applied));
 
   await waitFor(async () => expect(await listCommentOutbox(session)).toEqual([]));
@@ -1999,18 +1969,25 @@ test('a focus while a pass is sending runs another pass right after it', async (
 test('two windows working one outbox send each queued comment once and count one try for it', async () => {
   const session = await queueReply();
   await queueSecondReply(session);
-  fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+  const answers: ((response: Response) => void)[] = [];
+  fetchMock.mockImplementation(() => {
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    answers.push(resolve);
+    return promise;
+  });
 
   render(<CommentOutboxCoordinator />);
   render(<CommentOutboxCoordinator />);
 
   await waitFor(() => expect(operationCalls()).toBe(2));
-  window.dispatchEvent(new Event('focus'));
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  wakeOutbox('focus');
+  expect((await listCommentOutbox(session)).map((record) => record.attempts)).toEqual([1, 1]);
+  for (const answer of answers) answer(Response.json(applied));
 
+  await waitFor(async () => expect(await listCommentOutbox(session)).toEqual([]));
+  await waitForOutboxToSettle();
   expect(operationCalls()).toBe(2);
   expect(new Set(await sentOperationIds()).size).toBe(2);
-  expect((await listCommentOutbox(session)).map((record) => record.attempts)).toEqual([1, 1]);
 });
 
 test.each([

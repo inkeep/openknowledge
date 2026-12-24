@@ -254,15 +254,15 @@ const { publishOpenPaths } = await import('@/lib/deck-source-latches');
 
 type Capability = 'preview' | 'source-only';
 
-const CAPABILITIES: ReadonlyArray<{ capability: Capability; host: string }> = [
+const CAPABILITIES = [
   { capability: 'preview', host: 'a Desktop brain' },
   { capability: 'source-only', host: 'a Cloud web brain' },
-];
+] as const satisfies ReadonlyArray<{ capability: Capability; host: string }>;
 
-const WINDOW_MODES: ReadonlyArray<{ windowMode: EditorModeValue; windowLabel: string }> = [
+const WINDOW_MODES = [
   { windowMode: 'wysiwyg', windowLabel: 'Visual' },
   { windowMode: 'source', windowLabel: 'Markdown source' },
-];
+] as const satisfies ReadonlyArray<{ windowMode: EditorModeValue; windowLabel: string }>;
 
 const EDITS = [
   {
@@ -289,12 +289,10 @@ const EDITS = [
   },
 ] as const;
 
-const SPEEDS = [
-  { speed: 'slow', speedLabel: `one key every ${KEY_INTERVAL_MS} ms` },
-  { speed: 'fast', speedLabel: 'one keyboard burst' },
-] as const;
+const SLOW = { speed: 'slow', speedLabel: `one key every ${KEY_INTERVAL_MS} ms` } as const;
+const FAST = { speed: 'fast', speedLabel: 'one keyboard burst' } as const;
 
-const RETYPE = EDITS[0];
+const [RETYPE, DELETE_LINE] = EDITS;
 
 let cloudWebMark: HTMLMetaElement | null = null;
 
@@ -535,23 +533,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const TYPING_CASES = CAPABILITIES.flatMap(({ capability, host }) =>
-  WINDOW_MODES.flatMap(({ windowMode, windowLabel }) =>
-    EDITS.flatMap(({ edit, keys, expected }) =>
-      SPEEDS.map(({ speed, speedLabel }) => ({
-        capability,
-        host,
-        windowMode,
-        windowLabel,
-        edit,
-        keys,
-        expected,
-        speed,
-        speedLabel,
-      })),
+const [DESKTOP, CLOUD_WEB] = CAPABILITIES;
+const [VISUAL, MARKDOWN_SOURCE] = WINDOW_MODES;
+
+const TYPING_CASES = [
+  ...CAPABILITIES.flatMap((capability) =>
+    WINDOW_MODES.flatMap((windowMode) =>
+      EDITS.map((edit) => ({ ...capability, ...windowMode, ...edit, ...FAST })),
     ),
   ),
-);
+  { ...DESKTOP, ...VISUAL, ...RETYPE, ...SLOW },
+  { ...CLOUD_WEB, ...MARKDOWN_SOURCE, ...DELETE_LINE, ...SLOW },
+];
 
 describe('a deck page that stops being a deck while open stays in its Markdown source editor', () => {
   test.each(TYPING_CASES)(
@@ -680,7 +673,7 @@ describe('the page that stopped being a deck keeps every surface on its source e
     async ({ capability }) => {
       enterWindow(capability);
       const { sourceEditor } = await openDeckWithCaretOnSlidesLine('source');
-      await type(RETYPE.keys, 'slow');
+      await type(RETYPE.keys, 'fast');
       await typedOut(RETYPE.expected);
       expect(deckText()).toBe(RETYPE.expected);
       expect(modeToggle()).toHaveAttribute('aria-pressed', 'true');

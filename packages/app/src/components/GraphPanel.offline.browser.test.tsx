@@ -133,7 +133,7 @@ describe.each(modes)('$mode offline loading', ({ mode, empty }) => {
     await mount();
     await screen.findByText(OFFLINE, {}, AFTER_ONE_RETRY);
     expect(screen.getByRole('button', { name: /Notes/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Try again', exact: true })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.queryByText('No results')).toBeNull();
     const offlineNotice = screen.getByText(OFFLINE);
     const pending = Promise.withResolvers<Response>();
@@ -151,7 +151,7 @@ describe.each(modes)('$mode offline loading', ({ mode, empty }) => {
     );
     expect(screen.getByText(OFFLINE)).toBe(offlineNotice);
     expect(offlineNotice.isConnected).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Try again', exact: true })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     failure = null;
     pending.resolve(Response.json({ nodes: [SKILL_NODE], links: [], truncated: false }));
     await screen.findByRole('button', { name: /Team skill/ });

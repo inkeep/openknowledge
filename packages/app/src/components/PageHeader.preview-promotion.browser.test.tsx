@@ -3,6 +3,7 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { subscribePreviewTabPromotion } from '@/editor/preview-tab-promotion';
+import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { PageHeader } from './PageHeader';
 
@@ -21,9 +22,8 @@ afterEach(cleanup);
 
 function makeProvider(documentPath: string): HocuspocusProvider {
   const provider = new HocuspocusProvider({
-    url: 'ws://127.0.0.1:1/collab',
+    ...UNCONNECTED_SOCKET,
     name: documentPath,
-    autoConnect: false,
   });
   onTestFinished(() => provider.destroy());
   provider.document

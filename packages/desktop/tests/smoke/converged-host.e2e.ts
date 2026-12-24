@@ -58,6 +58,7 @@ import {
   SMOKE_ENABLED,
   userDataDirFor,
 } from './_helpers/platform-gate';
+import { launchAgainInHome } from './_helpers/second-launch';
 import { seedFiles } from './_helpers/seed-files';
 import { editorBody, openBrainDocument } from './_helpers/settings-surface';
 import { expect, type SmokeFixtures, test } from './_helpers/smoke-test';
@@ -158,19 +159,22 @@ function linkInNote(editor: Page, href: string) {
   return editorBody(editor).getByRole('link', { name: `Link: ${href}`, exact: true });
 }
 
-function launch(
-  sandbox: SandboxHome,
-  options: { args?: string[]; env?: SmokeLaunchEnv } = {},
-): Promise<ElectronApplication> {
-  return launchDesktopInHome(
-    sandbox.home,
-    desktopLaunchOptions({
-      target: TARGET,
-      args: [`--user-data-dir=${sandbox.userDataDir}`, ...(options.args ?? [])],
-      env: { ...homeEnv(sandbox.home), OK_DESKTOP_E2E_SMOKE: '1', ...options.env },
-      localHostSandbox: true,
-    }),
-  );
+interface LaunchInput {
+  readonly args?: string[];
+  readonly env?: SmokeLaunchEnv;
+}
+
+function launchOptionsFor(sandbox: SandboxHome, input: LaunchInput) {
+  return desktopLaunchOptions({
+    target: TARGET,
+    args: [`--user-data-dir=${sandbox.userDataDir}`, ...(input.args ?? [])],
+    env: { ...homeEnv(sandbox.home), OK_DESKTOP_E2E_SMOKE: '1', ...input.env },
+    localHostSandbox: true,
+  });
+}
+
+function launch(sandbox: SandboxHome, input: LaunchInput = {}): Promise<ElectronApplication> {
+  return launchDesktopInHome(sandbox.home, launchOptionsFor(sandbox, input));
 }
 
 function brainLocalDir(brainDir: string, home: string): string {
@@ -613,12 +617,15 @@ test.describe('the packaged app on the store-backed local host', () => {
       const filePath = join(notesDir, 'standalone.md');
       writeFileSync(filePath, '# Standalone note\n\nOpened on its own.\n');
 
-      const app = await launch(sandbox, { env: { TMPDIR: home, TMP: home, TEMP: home } });
+      const env = { TMPDIR: home, TMP: home, TEMP: home };
+      const app = await launch(sandbox, { env });
       register(captureStderrFor, app, home);
       await waitForWindowByMode(app, 'main');
-      await app.evaluate(({ app: electronApp }, file) => {
-        electronApp.emit('open-file', { preventDefault() {} }, file);
-      }, filePath);
+      if (process.platform === 'darwin')
+        await app.evaluate(({ app: electronApp }, file) => {
+          electronApp.emit('open-file', { preventDefault() {} }, file);
+        }, filePath);
+      else await launchAgainInHome(home, launchOptionsFor(sandbox, { env }), [filePath]);
 
       const editor = await waitForWindowByMode(app, 'lone-file', { capMs: 45_000 });
       const session = await loneFileSessionOf(editor);

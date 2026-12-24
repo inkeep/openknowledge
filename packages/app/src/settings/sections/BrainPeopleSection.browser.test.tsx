@@ -1432,7 +1432,6 @@ describe('Brain People and access', () => {
   test('when making the brain private is refused, the message gives the refusal, not a retry', async () => {
     const h = mountPeople(docs({ people: [{ ...CY, role: null }] }));
     const dialog = await openMakePrivate(h);
-    await keep(h, dialog, 'Cy', 'Editor');
     h.fake.failNext('brains.audience.switch', { status: 403 });
     await h.user.click(within(dialog).getByRole('button', { name: 'Make private' }));
     expect((await within(dialog).findByRole('alert')).textContent).toBe(
@@ -1443,7 +1442,6 @@ describe('Brain People and access', () => {
   test('when making the brain private is blocked, the message says the brain needs a fix', async () => {
     const h = mountPeople(docs({ people: [{ ...CY, role: null }] }));
     const dialog = await openMakePrivate(h);
-    await keep(h, dialog, 'Cy', 'Editor');
     h.fake.failNext('brains.audience.switch', {
       status: 409,
       data: { reason: 'brain_access_blocked', retryable: false },

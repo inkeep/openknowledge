@@ -34,7 +34,9 @@ test('the first recovery attempt opens the selected uncached document on the rec
       location: new URL(`http://127.0.0.1:${listener.port}/workspace/brain`),
     }),
   );
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
 
   let beforeSocketOpen: (() => void) | undefined;
   class Socket extends WebSocket {

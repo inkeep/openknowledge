@@ -135,7 +135,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
       });
     renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode, exact: true }));
+    await userEvent.click(screen.getByRole('button', { name: mode }));
     await screen.findByRole('button', { name: /Team guide/ });
     expect(screen.queryByRole('button', { name: /Unused builtin/ })).toBeNull();
   });
@@ -149,7 +149,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
       });
     renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode, exact: true }));
+    await userEvent.click(screen.getByRole('button', { name: mode }));
     await screen.findByRole('button', { name: /Referenced builtin/ });
     expect(screen.getByRole('button', { name: /Team guide/ })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Hide skill nodes' }));
@@ -163,7 +163,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
     graphFailure = new Error('Graph classification unavailable');
     renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode, exact: true }));
+    await userEvent.click(screen.getByRole('button', { name: mode }));
     await screen.findByText(
       mode === 'Hubs'
         ? 'No hub pages yet. Hubs appear once pages accumulate inbound graph links.'
@@ -175,7 +175,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
   test('keeps cached skill classification usable after a failed refresh', async () => {
     renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode, exact: true }));
+    await userEvent.click(screen.getByRole('button', { name: mode }));
     await screen.findByRole('button', { name: /Team guide/ });
     graphResponse = Promise.resolve(
       Response.json(
@@ -199,7 +199,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
     graphFailure = new Error('Graph classification unavailable');
     renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode, exact: true }));
+    await userEvent.click(screen.getByRole('button', { name: mode }));
     await screen.findByText(
       "Couldn't load skill pages. Try again or hide skill nodes.",
       {},
@@ -216,7 +216,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
     window.localStorage.setItem('ok-graph-fullscreen-skill-nodes-v1', 'false');
     renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode, exact: true }));
+    await userEvent.click(screen.getByRole('button', { name: mode }));
     await screen.findByText('No results');
     expect(screen.queryByRole('button', { name: /Team guide/ })).toBeNull();
   });
@@ -224,7 +224,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
   test('hides skill pages and references when skills are off, and restores them when on', async () => {
     renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode, exact: true }));
+    await userEvent.click(screen.getByRole('button', { name: mode }));
     await screen.findByRole('button', { name: /Team guide/ });
     await screen.findByRole('button', { name: /Personal guide/ });
     await screen.findByRole('button', { name: /Skill reference/ });
@@ -245,7 +245,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
   test('hides unused built-in bundles while retaining referenced and custom skills', async () => {
     renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode, exact: true }));
+    await userEvent.click(screen.getByRole('button', { name: mode }));
     await screen.findByRole('button', { name: /Referenced builtin/ });
     expect(screen.queryByRole('button', { name: /Unused builtin/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Unused reference/ })).toBeNull();
@@ -277,7 +277,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
       />,
     );
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode, exact: true }));
+    await userEvent.click(screen.getByRole('button', { name: mode }));
     await userEvent.click(await screen.findByRole('button', { name: /Destination/ }));
     expect(window.location.hash).toBe('#/docs/Destination.md');
     expect(requested).toHaveBeenCalledWith('docs/Destination.md');
@@ -306,7 +306,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
         />,
       );
       await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-      await userEvent.click(screen.getByRole('button', { name: mode, exact: true }));
+      await userEvent.click(screen.getByRole('button', { name: mode }));
       await userEvent.click(await screen.findByRole('button', { name: /Destination/ }));
       await waitFor(() =>
         expect(screen.queryByRole('button', { name: 'Collapse graph' })).toBeNull(),
@@ -321,7 +321,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
     graphFailure = new Error('Graph classification unavailable');
     renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode, exact: true }));
+    await userEvent.click(screen.getByRole('button', { name: mode }));
     await screen.findByRole('alert', {}, { timeout: 4000 });
     const firstAlert = screen.getByRole('alert');
     const pending = Promise.withResolvers<Response>();
@@ -329,7 +329,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
       vi.mocked(fetch).mock.calls.filter(([input]) => brainApiRoute(input) === 'links/graph')
         .length;
     const requestsBefore = graphRequestCount();
-    screen.getByRole('button', { name: 'Try again', exact: true }).focus();
+    screen.getByRole('button', { name: 'Try again' }).focus();
     const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
       if (
         event.type !== 'updated' ||
@@ -339,7 +339,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
         return;
       unsubscribe();
       graphResponse = pending.promise;
-      screen.getByRole('button', { name: 'Try again', exact: true }).click();
+      screen.getByRole('button', { name: 'Try again' }).click();
     });
     try {
       graphResponse = Promise.resolve(
@@ -352,9 +352,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
         invalidateChannelResources(['graph']);
         await vi.waitFor(() => expect(graphRequestCount()).toBe(requestsBefore + 2));
       });
-      expect(screen.getByRole('button', { name: 'Retrying', exact: true })).toBe(
-        document.activeElement,
-      );
+      expect(screen.getByRole('button', { name: 'Retrying' })).toBe(document.activeElement);
       expect(screen.getByRole('alert')).toBe(firstAlert);
       pending.resolve(
         Response.json(
@@ -362,7 +360,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
           { status: 500 },
         ),
       );
-      await screen.findByRole('button', { name: 'Try again', exact: true });
+      await screen.findByRole('button', { name: 'Try again' });
       expect(screen.getByRole('alert')).not.toBe(firstAlert);
     } finally {
       unsubscribe();
@@ -376,7 +374,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
       graphFailure = new Error('Graph classification unavailable');
       renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
       await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-      await userEvent.click(screen.getByRole('button', { name: mode, exact: true }));
+      await userEvent.click(screen.getByRole('button', { name: mode }));
       await screen.findByText(
         "Couldn't load skill pages. Try again or hide skill nodes.",
         {},
@@ -393,12 +391,12 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
       const requestsBeforeBackground = graphRequestCount();
       const background = Promise.withResolvers<Response>();
       graphResponse = background.promise;
-      screen.getByRole('button', { name: 'Try again', exact: true }).focus();
+      screen.getByRole('button', { name: 'Try again' }).focus();
       await act(async () => {
         invalidateChannelResources(['graph']);
         await vi.waitFor(() => expect(graphRequestCount()).toBe(requestsBeforeBackground + 1));
       });
-      const backgroundRetry = screen.getByRole('button', { name: 'Try again', exact: true });
+      const backgroundRetry = screen.getByRole('button', { name: 'Try again' });
       expect(document.activeElement).toBe(backgroundRetry);
       expect(screen.getByRole('alert')).toBe(firstAlert);
       background.resolve(
@@ -412,7 +410,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
       });
       const settledAlert = screen.getByRole('alert');
       expect(settledAlert).toBe(firstAlert);
-      expect(screen.getByRole('button', { name: 'Try again', exact: true })).toBe(backgroundRetry);
+      expect(screen.getByRole('button', { name: 'Try again' })).toBe(backgroundRetry);
       expect(document.activeElement).toBe(backgroundRetry);
       const pending = Promise.withResolvers<Response>();
       graphResponse = pending.promise;
@@ -423,9 +421,9 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
           await vi.waitFor(() => expect(graphRequestCount()).toBe(requestsBeforeManual + 1));
         });
       }
-      await userEvent.click(screen.getByRole('button', { name: 'Try again', exact: true }));
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
       await vi.waitFor(() => expect(graphRequestCount()).toBe(requestsBeforeManual + 1));
-      const retrying = await screen.findByRole('button', { name: 'Retrying', exact: true });
+      const retrying = await screen.findByRole('button', { name: 'Retrying' });
       expect(retrying.getAttribute('aria-disabled')).toBe('true');
       expect(document.activeElement).toBe(retrying);
       const requestsBeforeEnter = graphRequestCount();
@@ -438,7 +436,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
         invalidateChannelResources(['graph']);
         await vi.waitFor(() => expect(graphRequestCount()).toBe(requestsBeforeReplacement + 1));
       });
-      expect(screen.getByRole('button', { name: 'Retrying', exact: true })).toBe(retrying);
+      expect(screen.getByRole('button', { name: 'Retrying' })).toBe(retrying);
       expect(document.activeElement).toBe(retrying);
       expect(screen.getByRole('alert')).toBe(settledAlert);
       pending.resolve(Response.json(EMPTY_GRAPH));
@@ -448,7 +446,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
           { status: 500 },
         ),
       );
-      const tryAgain = await screen.findByRole('button', { name: 'Try again', exact: true });
+      const tryAgain = await screen.findByRole('button', { name: 'Try again' });
       expect(document.activeElement).toBe(tryAgain);
       expect(screen.getByRole('alert')).not.toBe(settledAlert);
       const listsBeforeRetry = vi
@@ -484,7 +482,7 @@ describe('fullscreen Hubs with a target no page exists at', () => {
     ];
     renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Hubs', exact: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Hubs' }));
 
     const written = await screen.findByRole('button', { name: /Destination/ });
     expect(within(written).queryByText('Not written yet')).toBeNull();
@@ -510,7 +508,7 @@ describe('fullscreen Hubs with a folder target', () => {
     ];
     renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Hubs', exact: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Hubs' }));
 
     const folder = await screen.findByRole('button', { name: 'guides Folder 3' });
     expect(within(folder).getAllByText('guides')).toHaveLength(1);

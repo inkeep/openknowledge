@@ -1,7 +1,7 @@
-import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { z } from 'zod';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '../brain-capabilities';
 import { brainDirectoryScope } from '../brain-directory-scope';
@@ -21,19 +21,7 @@ import {
 beforeEach(() => {
   localStorage.clear();
   setBrowserBrainId('project-a');
-  bindBrowserBrainPrincipal({
-    id: 'ada',
-    display_name: 'ada',
-    display_email: '',
-    source: 'authenticated',
-    createdAt: '2026-10-01T00:00:00.000Z',
-    ...brainCapabilities({
-      kind: 'role',
-      standing: 'member',
-      role: 'editor',
-      workspaceReadOnly: false,
-    }),
-  });
+  bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'ada'));
 });
 
 afterEach(() => {
@@ -222,19 +210,7 @@ const localNotes = defineResource<string[]>({
 function openLocalWebUi(brainId: string): void {
   setBrowserBrainId(null);
   setBrowserBrainId(brainId);
-  bindBrowserBrainPrincipal({
-    id: 'local-user',
-    display_name: 'local-user',
-    display_email: '',
-    source: 'authenticated',
-    createdAt: '2026-11-16T00:00:00.000Z',
-    ...brainCapabilities({
-      kind: 'role',
-      standing: 'member',
-      role: 'editor',
-      workspaceReadOnly: false,
-    }),
-  });
+  bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'local-user'));
 }
 
 test('on the local web UI a cached value is kept under the brain its server named, with nothing installed', async () => {

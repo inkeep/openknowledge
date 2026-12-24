@@ -10,7 +10,6 @@ import {
   createMp4Buffer,
   createPngBuffer,
   deleteBrainPath,
-  escapeRegExp,
   expect,
   test,
   uploadStored,
@@ -289,14 +288,14 @@ function expectInsertedBetweenBravoAndCharlie(
 }
 
 function expectOwnBlockBetweenBravoAndCharlie(text: string, seed: Seed, line: RegExp): void {
-  const id = escapeRegExp(seed.id);
+  const id = RegExp.escape(seed.id);
   expect(text).toMatch(
     new RegExp(`(?:^|\\n)Bravo ${id}\\n\\n(?:${line.source})\\n\\nCharlie ${id}(?:\\n|$)`),
   );
 }
 
 function mediaLine(element: string, name: string): RegExp {
-  return new RegExp(`<${element}\\s+src="/?${escapeRegExp(name)}"[^\\n<>]*>`);
+  return new RegExp(`<${element}\\s+src="/?${RegExp.escape(name)}"[^\\n<>]*>`);
 }
 
 interface BodyItem {
@@ -315,7 +314,7 @@ function assetItem(kind: string, extension: string, bytes: (salt: string) => Buf
     kind,
     rowLabel: name,
     itemName: name,
-    shape: (seed) => new RegExp(`<${element}\\s+src="/?${escapeRegExp(name(seed))}"`),
+    shape: (seed) => new RegExp(`<${element}\\s+src="/?${RegExp.escape(name(seed))}"`),
     line: (seed) => mediaLine(element, name(seed)),
     create: async (_api, contentDir, seed) => {
       ownedContentPaths.push(join(contentDir, name(seed)));
@@ -335,8 +334,8 @@ function attachmentItem(
     kind,
     rowLabel: name,
     itemName: name,
-    shape: (seed) => new RegExp(`!\\[\\[${escapeRegExp(name(seed))}(\\|[^\\]]*)?\\]\\]`),
-    line: (seed) => new RegExp(`!\\[\\[${escapeRegExp(name(seed))}(\\|[^\\]\\n]*)?\\]\\]`),
+    shape: (seed) => new RegExp(`!\\[\\[${RegExp.escape(name(seed))}(\\|[^\\]]*)?\\]\\]`),
+    line: (seed) => new RegExp(`!\\[\\[${RegExp.escape(name(seed))}(\\|[^\\]\\n]*)?\\]\\]`),
     create: async (_api, contentDir, seed) => {
       ownedContentPaths.push(join(contentDir, name(seed)));
       await writeFile(join(contentDir, name(seed)), bytes(seed.id));
@@ -351,7 +350,8 @@ function relativeLinkItem(
   bytes: (salt: string) => Buffer,
 ): BodyItem {
   const name = (seed: Seed) => `sidebar-drop-${slug}-${seed.id}.${extension}`;
-  const link = (seed: Seed) => `\\[${escapeRegExp(name(seed))}\\]\\(${escapeRegExp(name(seed))}\\)`;
+  const link = (seed: Seed) =>
+    `\\[${RegExp.escape(name(seed))}\\]\\(${RegExp.escape(name(seed))}\\)`;
   return {
     kind,
     rowLabel: name,
@@ -370,9 +370,9 @@ const pageItem: BodyItem = {
   rowLabel: (seed) => `sidebar-drop-page-${seed.id}.md`,
   itemName: (seed) => `sidebar-drop-page-${seed.id}`,
   shape: (seed) =>
-    new RegExp(`(?<!!)\\[\\[${escapeRegExp(`sidebar-drop-page-${seed.id}`)}(\\|[^\\]]*)?\\]\\]`),
+    new RegExp(`(?<!!)\\[\\[${RegExp.escape(`sidebar-drop-page-${seed.id}`)}(\\|[^\\]]*)?\\]\\]`),
   line: (seed) =>
-    new RegExp(`\\[\\[${escapeRegExp(`sidebar-drop-page-${seed.id}`)}(\\|[^\\]\\n]*)?\\]\\]`),
+    new RegExp(`\\[\\[${RegExp.escape(`sidebar-drop-page-${seed.id}`)}(\\|[^\\]\\n]*)?\\]\\]`),
   create: async (api, _contentDir, seed) => {
     await api.createPage(`sidebar-drop-page-${seed.id}.md`);
     await api.replaceDoc(`sidebar-drop-page-${seed.id}`, `# Page ${seed.id}\n`);
@@ -442,7 +442,7 @@ for (const { mode, item } of BODY_CASES) {
     expect((await dropRecord(page)).highlighted).toBe(false);
     expect(uploads).toEqual([]);
     expect(await openTabCount(page)).toBe(tabsBefore);
-    await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(seed.target)}\\.md$`));
+    await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(seed.target)}\\.md$`));
   });
 }
 
@@ -473,7 +473,7 @@ for (const mode of ['rich', 'source'] as const) {
     await releaseDrag(page);
     expect(await dropRecord(page)).toMatchObject({ lineShown: false, highlighted: false });
     expect(await openTabCount(page)).toBe(tabsBefore);
-    await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(seed.target)}\\.md$`));
+    await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(seed.target)}\\.md$`));
     if (mode === 'source') expect(await sourceText(page)).toBe(textBefore);
     if (mode === 'rich') expect(await visibleEditor(page).innerText()).toBe(editorTextBefore);
   });
@@ -499,7 +499,7 @@ test('a sidebar page dropped on the tab strip opens in a tab without an editor d
   expect((await dropRecord(page)).lineShown).toBe(false);
 
   await page.mouse.up();
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(dragged)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(dragged)}\\.md$`));
   await expect(visibleEditor(page).getByText(dragged)).toBeVisible();
 });
 
@@ -519,7 +519,7 @@ test('a sidebar folder dropped on the tab strip opens its folder view', async ({
   await expectDragOverZone(page, 'tab-strip');
 
   await page.mouse.up();
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(folder)}/$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(folder)}/$`));
 });
 
 test('a sidebar page dragged over the tab strip highlights the strip until the drop', async ({
@@ -541,7 +541,7 @@ test('a sidebar page dragged over the tab strip highlights the strip until the d
   await expect(highlightedStrip).toHaveCount(1);
 
   await page.mouse.up();
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(dragged)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(dragged)}\\.md$`));
   await expect(highlightedStrip).toHaveCount(0);
 });
 
@@ -620,7 +620,7 @@ test('a sidebar page released over the page composer shows no highlight, changes
   await releaseDrag(page);
   expect(await dropRecord(page)).toMatchObject({ lineShown: false, highlighted: false });
   expect(await openTabCount(page)).toBe(tabsBefore);
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(seed.target)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(seed.target)}\\.md$`));
   expect(await sourceText(page)).toBe(textBefore);
   expect(await composer.innerText()).toBe(composerTextBefore);
 });
@@ -634,7 +634,7 @@ const NO_EDITOR_PANES = [
     name: 'an asset view',
     open: (page: Page, seed: Seed) => sidebarRow(page, imageItem.rowLabel(seed)).click(),
     expectOpen: (page: Page, seed: Seed) =>
-      expect(page).toHaveURL(new RegExp(`${escapeRegExp(imageItem.rowLabel(seed))}$`)),
+      expect(page).toHaveURL(new RegExp(`${RegExp.escape(imageItem.rowLabel(seed))}$`)),
   },
   {
     name: 'a folder view',
@@ -672,7 +672,7 @@ for (const pane of NO_EDITOR_PANES) {
     expect((await dropRecord(page)).lineShown).toBe(false);
 
     await page.mouse.up();
-    await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(dragged)}\\.md$`));
+    await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(dragged)}\\.md$`));
     await expect(visibleEditor(page).getByText(dragged)).toBeVisible();
   });
 }
@@ -706,14 +706,14 @@ test('an OS image file dropped on the page body in rich mode uploads and inserts
   await cdp.send('Input.dispatchDragEvent', { type: 'drop', x: to.x, y: to.y, data });
 
   const src = `${seed.target}.assets/${fileName}`;
-  const shape = new RegExp(`<img\\s+src="/?${escapeRegExp(src)}"`);
+  const shape = new RegExp(`<img\\s+src="/?${RegExp.escape(src)}"`);
   await expect.poll(() => sourceText(page)).toMatch(shape);
   const text = await sourceText(page);
   expectInsertedBetweenBravoAndCharlie(text, seed, shape, fileName);
   expectOwnBlockBetweenBravoAndCharlie(text, seed, mediaLine('img', src));
   expect(uploads.length).toBeGreaterThan(0);
   await stored;
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(seed.target)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(seed.target)}\\.md$`));
 });
 
 const FOLDER_DROP_MESSAGE =
@@ -782,7 +782,7 @@ test('an OS folder dropped beside an image on the page body is refused while the
   await expect(page.getByText(FOLDER_DROP_MESSAGE)).toBeVisible();
   await stored;
   const src = `${seed.target}.assets/${fileName}`;
-  const shape = new RegExp(`<img\\s+src="/?${escapeRegExp(src)}"`);
+  const shape = new RegExp(`<img\\s+src="/?${RegExp.escape(src)}"`);
   await expect.poll(() => sourceText(page)).toMatch(shape);
   const text = await sourceText(page);
   expectInsertedBetweenBravoAndCharlie(text, seed, shape, fileName);
@@ -1071,7 +1071,7 @@ for (const boundary of BOUNDARY_CASES) {
     expect((await dropRecord(page)).highlighted).toBe(false);
     expect(uploads).toEqual([]);
     expect(await openTabCount(page)).toBe(tabsBefore);
-    await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(seed.target)}\\.md$`));
+    await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(seed.target)}\\.md$`));
   });
 }
 
@@ -1314,7 +1314,7 @@ test('releasing a sidebar page as the unknown card preview is removed inserts it
     expect((await dropRecord(page)).highlighted).toBe(false);
     expect(uploads).toEqual([]);
     expect(await openTabCount(page)).toBe(tabsBefore);
-    await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(seed.target)}\\.md$`));
+    await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(seed.target)}\\.md$`));
   } finally {
     releaseImport();
     await page.unrouteAll({ behavior: 'wait' });

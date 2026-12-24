@@ -35,7 +35,10 @@ test('reads buffered long tasks in arrival order after navigation', async () => 
   ];
   const observe = vi.fn();
   class Observer {
-    constructor(private readonly report: (list: { getEntries(): LongTaskRecord[] }) => void) {}
+    private readonly report: (list: { getEntries(): LongTaskRecord[] }) => void;
+    constructor(report: (list: { getEntries(): LongTaskRecord[] }) => void) {
+      this.report = report;
+    }
 
     observe(options: PerformanceObserverInit) {
       observe(options);

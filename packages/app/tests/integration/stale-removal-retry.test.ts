@@ -2,6 +2,7 @@ import './idb-preload';
 import { renameSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Extension } from '@hocuspocus/server';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, expect, test } from 'vitest';
 import { ProviderPool } from '../../src/editor/provider-pool.test-helper';
 import { getCollaborationLifecycle } from '../../src/lib/collaboration-lifecycle';
@@ -128,7 +129,7 @@ test('a subscription authenticated before its page was renamed is refused at att
   );
   await scenario.finishDeletion();
   expect(scenario.lineage()).toBeUndefined();
-  expect(scenario.server.readLineage(movedName)?.docId).toBe(original?.docId);
+  expect(scenario.server.readLineage(storedDocumentPath(movedName))?.docId).toBe(original?.docId);
 
   authentication.release();
 
@@ -138,6 +139,6 @@ test('a subscription authenticated before its page was renamed is refused at att
     reason: `rename-redirect:${movedName}`,
   });
   expect(scenario.lineage()).toBeUndefined();
-  expect(scenario.server.readLineage(movedName)).toEqual(original);
+  expect(scenario.server.readLineage(storedDocumentPath(movedName))).toEqual(original);
   expect(await scenario.snapshot()).toMatchObject({ disk: null, listed: false });
 });

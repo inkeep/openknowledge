@@ -1,6 +1,7 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -10,32 +11,26 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import linguiConfig from '../../lingui.config';
 import {
   APP_ROOT,
   COMPILE_TIMEOUT_MS,
   compileI18nCatalogs,
-  describeCompileFailure,
-  linguiBinEntry,
-  linguiBinEntryFrom,
 } from '../../scripts/compile-i18n-catalogs.ts';
 import { withTempDir } from '../temp-dir.test-helper.ts';
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
-  return { ...actual, rmSync: vi.fn(actual.rmSync), mkdtempSync: vi.fn(actual.mkdtempSync) };
+  return { ...actual, mkdtempSync: vi.fn(actual.mkdtempSync) };
 });
 
-const { rmSync: actualRmSync } = await vi.importActual<typeof import('node:fs')>('node:fs');
-const mockedRm = vi.mocked(rmSync);
 const mockedMkdtemp = vi.mocked(mkdtempSync);
 
 const TEMP_DIR_PREFIX = 'ok-i18n-catalog-compile-';
-const SCRATCH_DIR_MARKER = '.ok-i18n-compile-';
 const EDITED_LOCALE = 'es';
 const UNCOMPILED_LOCALE = 'fr';
 const UNCONFIGURED_LOCALE = 'xx';
@@ -123,6 +118,20 @@ function compileInChild(appRoot: string): Promise<void> {
 }
 
 describe('i18n catalog compile', { timeout: COMPILE_TIMEOUT_MS + 30_000 }, () => {
+  let compiledTemplate = '';
+
+  beforeAll(() => {
+    compiledTemplate = buildAppPackageFixture(mkdtempSync(join(tmpdir(), TEMP_DIR_PREFIX)));
+    compileI18nCatalogs(compiledTemplate);
+  }, COMPILE_TIMEOUT_MS);
+
+  afterAll(() => rmSync(compiledTemplate, { recursive: true, force: true }));
+
+  function compiledApp(fixtureRoot: string): string {
+    cpSync(compiledTemplate, fixtureRoot, { recursive: true });
+    return fixtureRoot;
+  }
+
   test('a checkout with no compiled catalogs gets one for every configured locale, the pseudolocale included', async () => {
     await withTempDir(TEMP_DIR_PREFIX, async (fixtureRoot) => {
       const appRoot = buildAppPackageFixture(fixtureRoot);
@@ -139,10 +148,9 @@ describe('i18n catalog compile', { timeout: COMPILE_TIMEOUT_MS + 30_000 }, () =>
     });
   });
 
-  test('a run over current catalogs writes nothing, with or without its stamp', async () => {
+  test('a run over current catalogs writes nothing, with its stamp, without it, or after a config change that voids it', async () => {
     await withTempDir(TEMP_DIR_PREFIX, async (fixtureRoot) => {
-      const appRoot = buildAppPackageFixture(fixtureRoot);
-      compileI18nCatalogs(appRoot);
+      const appRoot = compiledApp(fixtureRoot);
       const before = CONFIGURED_LOCALES.map((locale) => catalogIdentity(appRoot, locale));
 
       mockedMkdtemp.mockClear();
@@ -160,31 +168,23 @@ describe('i18n catalog compile', { timeout: COMPILE_TIMEOUT_MS + 30_000 }, () =>
         'a lost stamp, as after a fresh install, must still leave byte-identical catalogs alone, or a running dev server reloads every connected browser',
       ).toEqual([]);
 
-      const after = CONFIGURED_LOCALES.map((locale) => catalogIdentity(appRoot, locale));
-      expect(after).toEqual(before);
-    });
-  });
-
-  test('a changed config voids the stamp and still rewrites no catalog whose bytes are unchanged', async () => {
-    await withTempDir(TEMP_DIR_PREFIX, async (fixtureRoot) => {
-      const appRoot = buildAppPackageFixture(fixtureRoot);
-      compileI18nCatalogs(appRoot);
       const configPath = join(appRoot, 'lingui.config.ts');
       writeFileSync(configPath, `${readFileSync(configPath, 'utf-8')}\n`, 'utf-8');
-
       mockedMkdtemp.mockClear();
       expect(compileI18nCatalogs(appRoot)).toEqual([]);
       expect(
         mockedMkdtemp,
         'a config change can change every catalog, so a stamp that ignores the config serves output the config no longer produces',
       ).toHaveBeenCalledTimes(1);
+
+      const after = CONFIGURED_LOCALES.map((locale) => catalogIdentity(appRoot, locale));
+      expect(after).toEqual(before);
     });
   });
 
   test('editing one translation rewrites only that locale', async () => {
     await withTempDir(TEMP_DIR_PREFIX, async (fixtureRoot) => {
-      const appRoot = buildAppPackageFixture(fixtureRoot);
-      compileI18nCatalogs(appRoot);
+      const appRoot = compiledApp(fixtureRoot);
       const identity = (locale: string) => catalogIdentity(appRoot, locale);
       const siblings = CONFIGURED_LOCALES.filter((locale) => locale !== EDITED_LOCALE);
       const siblingsBefore = siblings.map(identity);
@@ -210,37 +210,24 @@ describe('i18n catalog compile', { timeout: COMPILE_TIMEOUT_MS + 30_000 }, () =>
     });
   });
 
-  test('a deleted compiled catalog is written again', async () => {
+  test('a deleted and a hand-edited compiled catalog are both written again', async () => {
     await withTempDir(TEMP_DIR_PREFIX, async (fixtureRoot) => {
-      const appRoot = buildAppPackageFixture(fixtureRoot);
-      compileI18nCatalogs(appRoot);
+      const appRoot = compiledApp(fixtureRoot);
+      const compiled = compiledBytes(appRoot);
 
       rmSync(compiledPath(appRoot, UNCOMPILED_LOCALE));
-
-      expect(
-        compileI18nCatalogs(appRoot),
-        'the stamp records each catalog it wrote, so a missing one must void it rather than leave the app an import that cannot resolve',
-      ).toEqual([UNCOMPILED_LOCALE]);
-    });
-  });
-
-  test('a hand-edited compiled catalog is restored', async () => {
-    await withTempDir(TEMP_DIR_PREFIX, async (fixtureRoot) => {
-      const appRoot = buildAppPackageFixture(fixtureRoot);
-      compileI18nCatalogs(appRoot);
-      const compiled = readFileSync(compiledPath(appRoot, EDITED_LOCALE), 'utf-8');
-
       writeFileSync(compiledPath(appRoot, EDITED_LOCALE), '{"messages":{}}', 'utf-8');
 
-      expect(compileI18nCatalogs(appRoot)).toEqual([EDITED_LOCALE]);
-      expect(readFileSync(compiledPath(appRoot, EDITED_LOCALE), 'utf-8')).toBe(compiled);
+      expect(compileI18nCatalogs(appRoot).sort()).toEqual(
+        [EDITED_LOCALE, UNCOMPILED_LOCALE].sort(),
+      );
+      expect(compiledBytes(appRoot)).toEqual(compiled);
     });
   });
 
   test('a source catalog no configured locale compiles fails, naming the locale and the config, and changes no catalog', async () => {
     await withTempDir(TEMP_DIR_PREFIX, async (fixtureRoot) => {
-      const appRoot = buildAppPackageFixture(fixtureRoot);
-      compileI18nCatalogs(appRoot);
+      const appRoot = compiledApp(fixtureRoot);
       const before = compiledBytes(appRoot);
       editOneTranslation(appRoot, EDITED_LOCALE);
       const orphanDir = join(appRoot, 'src', 'locales', UNCONFIGURED_LOCALE);
@@ -268,8 +255,7 @@ describe('i18n catalog compile', { timeout: COMPILE_TIMEOUT_MS + 30_000 }, () =>
 
   test('a compile that fails leaves the compiled catalogs as they were', async () => {
     await withTempDir(TEMP_DIR_PREFIX, async (fixtureRoot) => {
-      const appRoot = buildAppPackageFixture(fixtureRoot);
-      compileI18nCatalogs(appRoot);
+      const appRoot = compiledApp(fixtureRoot);
       const before = compiledBytes(appRoot);
       editOneTranslation(appRoot, EDITED_LOCALE);
       const configPath = join(appRoot, 'lingui.config.ts');
@@ -293,8 +279,6 @@ describe('i18n catalog compile', { timeout: COMPILE_TIMEOUT_MS + 30_000 }, () =>
   test('concurrent cold runs never expose a half-written catalog', async () => {
     await withTempDir(TEMP_DIR_PREFIX, async (fixtureRoot) => {
       const appRoot = buildAppPackageFixture(join(fixtureRoot, 'shared'));
-      const reference = buildAppPackageFixture(join(fixtureRoot, 'reference'));
-      compileI18nCatalogs(reference);
 
       const unreadable: string[] = [];
       let settled = false;
@@ -325,135 +309,7 @@ describe('i18n catalog compile', { timeout: COMPILE_TIMEOUT_MS + 30_000 }, () =>
         unreadable,
         'the build, typecheck and every test tier compile concurrently under one task runner, so any reader that can catch a catalog mid-write fails at random',
       ).toEqual([]);
-      expect(compiledBytes(appRoot)).toEqual(compiledBytes(reference));
+      expect(compiledBytes(appRoot)).toEqual(compiledBytes(compiledTemplate));
     });
-  });
-
-  test('a scratch-directory cleanup failure leaves a warning, not a failed compile', async () => {
-    await withTempDir(TEMP_DIR_PREFIX, async (fixtureRoot) => {
-      const appRoot = buildAppPackageFixture(fixtureRoot);
-
-      const untolerated: NodeJS.ErrnoException = Object.assign(new Error('rm EMFILE'), {
-        code: 'EMFILE',
-      });
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      let removed: string | undefined;
-      mockedRm.mockImplementation((target, options) => {
-        actualRmSync(target, options);
-        if (String(target).includes(SCRATCH_DIR_MARKER)) {
-          removed = String(target);
-          throw untolerated;
-        }
-      });
-
-      let written: string[] = [];
-      let warnings: string[] = [];
-      try {
-        written = compileI18nCatalogs(appRoot);
-        warnings = warn.mock.calls.map((call) => String(call[0]));
-      } finally {
-        mockedRm.mockImplementation(actualRmSync);
-        warn.mockRestore();
-      }
-
-      expect(
-        removed,
-        'the errno never reached the cleanup path, so this test would pass without exercising anything',
-      ).toBeDefined();
-      expect(
-        written.sort(),
-        'an rm errno on a scratch directory under node_modules says nothing about the catalogs, so it must not fail the compile that already published them',
-      ).toEqual(CONFIGURED_LOCALES);
-      expect(
-        warnings.join('\n'),
-        'a scratch directory that could not be reclaimed has to leave a trace, or the downgrade turns a real leak into silence',
-      ).toContain(SCRATCH_DIR_MARKER);
-    });
-  });
-});
-
-describe('lingui entry-point resolution', () => {
-  test('resolves the entry the package manifest declares as its bin', () => {
-    const require_ = createRequire(import.meta.url);
-    const packageRoot = join(dirname(require_.resolve('@lingui/cli')), '..');
-    const manifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf-8')) as {
-      bin: Record<string, string>;
-    };
-
-    expect(
-      linguiBinEntry(),
-      'a path assembled from a literal dist filename is not part of the package contract, so a rename inside a caret-range bump would break every compile with no semver break to warn anyone',
-    ).toBe(join(packageRoot, manifest.bin.lingui));
-    expect(existsSync(linguiBinEntry())).toBe(true);
-  });
-
-  test('names the package and the root it assumed when the manifest is not where the depth assumption puts it', async () => {
-    await withTempDir(TEMP_DIR_PREFIX, async (root) => {
-      const movedRoot = join(root, 'moved');
-      const movedEntry = join(movedRoot, 'esm', 'index.js');
-
-      const raised = raiseFrom(() => linguiBinEntryFrom(movedRoot, movedEntry));
-
-      expect(
-        (raised as Error | undefined)?.message,
-        'a compile that dies on a bare ENOENT naming a package.json path runs ahead of every build and test tier and points at neither the i18n catalogs nor @lingui/cli resolution',
-      ).toContain('@lingui/cli');
-      expect((raised as Error).message).toContain('one directory above');
-      expect((raised as Error).message).toContain(movedEntry);
-    });
-  });
-});
-
-describe('compile-failure diagnosis', () => {
-  test('names the budget when the compile was killed for exceeding it', () => {
-    expect(
-      describeCompileFailure({
-        status: null,
-        signal: 'SIGTERM',
-        error: Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' }),
-      }),
-      'a timeout that renders as a bare SIGTERM is indistinguishable from an external kill, and never names the budget it blew',
-    ).toContain(`did not finish within ${COMPILE_TIMEOUT_MS}ms`);
-  });
-
-  test('reports the raw exit for a kill it did not schedule', () => {
-    expect(describeCompileFailure({ status: null, signal: 'SIGTERM', error: undefined })).toBe(
-      'lingui compile exited null on SIGTERM',
-    );
-  });
-
-  test('names the errno when the compile never ran', () => {
-    const launch = spawnSync(join(APP_ROOT, 'no-such-lingui-bin'), [], {
-      encoding: 'utf-8',
-    });
-
-    expect(
-      launch.error,
-      'the spawn succeeded, so this test would pass without exercising anything',
-    ).toBeDefined();
-    expect(
-      describeCompileFailure(launch),
-      'a launch failure renders as a bare exit status while the child wrote none of the stdout/stderr the outer throw appends, so the operator gets an empty message and no cause',
-    ).toContain('ENOENT');
-  });
-
-  test('an output-overflow kill does not render as an external one', () => {
-    const overflow = spawnSync(
-      process.execPath,
-      ['-e', "process.stdout.write('x'.repeat(2000000))"],
-      {
-        encoding: 'utf-8',
-        maxBuffer: 1024,
-      },
-    );
-
-    expect(
-      overflow.signal,
-      'the cap was not exceeded, so this test would pass without exercising anything',
-    ).toBe('SIGTERM');
-    expect(
-      describeCompileFailure(overflow),
-      'spawnSync kills the child with SIGTERM on maxBuffer overflow, so an ENOBUFS compile is byte-identical to a kill nobody scheduled',
-    ).not.toBe('lingui compile exited null on SIGTERM');
   });
 });

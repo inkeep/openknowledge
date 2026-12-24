@@ -119,7 +119,9 @@ test('hiding a pooled viewer releases its known lease and removes executable con
 
 test('locking a visible window pauses routine checks and keeps the preview lease alive', async () => {
   vi.useFakeTimers();
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   let locked = false;
   const onChange = vi.fn<(listener: (locked: boolean) => void) => () => void>();
   vi.stubGlobal('okDesktop', {

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, servedEntryScriptRoute, test } from './_helpers';
+import { expect, servedModuleRoute, test } from './_helpers';
 
 const STORAGE_KEY = 'ok-language-v1';
 
@@ -19,8 +19,12 @@ async function seedLanguageCache(page: Page, entry: CachedLanguage): Promise<voi
 }
 
 async function gotoWithoutApp(page: Page): Promise<void> {
-  await page.route(servedEntryScriptRoute(), (route) => route.abort());
-  await page.goto('/', { waitUntil: 'commit' });
+  const isAppEntry = servedModuleRoute('src/main.tsx');
+  await page.route(isAppEntry, (route) => route.abort());
+  await Promise.all([
+    page.waitForEvent('requestfailed', (request) => isAppEntry(new URL(request.url()))),
+    page.goto('/', { waitUntil: 'commit' }),
+  ]);
 }
 
 test.describe('language first paint', () => {

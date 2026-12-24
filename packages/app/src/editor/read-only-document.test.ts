@@ -39,7 +39,7 @@ describe('read-only document binding', () => {
       { websocket: { WebSocketPolyfill: WebSocket } },
     );
     resources.push(() => session.dispose());
-    const connect = vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+    const connect = vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
     const persistenceFactory = vi.fn();
     const pool = new ProviderPool(1, {
       session,
@@ -68,7 +68,7 @@ describe('read-only document binding', () => {
       getCollaborationLifecycle(),
       { websocket: { WebSocketPolyfill: WebSocket } },
     );
-    vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+    vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
     resources.push(() => session.dispose());
     const pool = new ProviderPool(1, { session, readOnlyDocument: source });
     resources.push(() => pool.dispose());
@@ -94,7 +94,7 @@ test('read-only live subscriptions rejoin after hibernation but detach on perman
   const session = new CollaborationSession('ws://localhost:1/collab', getCollaborationLifecycle(), {
     websocket: { WebSocketPolyfill: WebSocket },
   });
-  vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+  vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
   const onRejected = vi.fn();
   const pool = new ProviderPool(1, {
     session,
@@ -126,7 +126,7 @@ test('a renamed read-only subscription redirects without granting a second subsc
   const session = new CollaborationSession('ws://localhost:1/collab', getCollaborationLifecycle(), {
     websocket: { WebSocketPolyfill: WebSocket },
   });
-  vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+  vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
   resources.push(() => session.dispose());
   const onRenameRedirect = vi.fn();
   const onRejected = vi.fn();
@@ -174,7 +174,7 @@ test.each([
         websocket: { WebSocketPolyfill: WebSocket },
       },
     );
-    vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+    vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
     resources.push(() => session.dispose());
     const onRejected = vi.fn();
     const pool = new ProviderPool(1, {
@@ -197,7 +197,7 @@ test('a serialized permission denial detaches and asks the stable file admission
   const session = new CollaborationSession('ws://localhost:1/collab', getCollaborationLifecycle(), {
     websocket: { WebSocketPolyfill: WebSocket },
   });
-  vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+  vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
   resources.push(() => session.dispose());
   const onRejected = vi.fn();
   const pool = new ProviderPool(1, {

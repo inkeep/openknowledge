@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { isDocumentListed } from '../brain-listing.test-helper';
 import {
@@ -68,13 +69,14 @@ describe('a file recreated at its path while the deleted document is still being
         'the first document',
       );
       await publicationsSettle(server, 'the first document to be published');
-      const deletedId = brain.storage.docRegistry.idForPath(documentPath);
+      const deletedId = brain.storage.docRegistry.idForPath(storedDocumentPath(documentPath));
       expect(deletedId).toBeDefined();
 
       let listedWhileUnloading: boolean | undefined;
       server.beforeResidentUnload((name) => {
         if (name === documentPath && listedWhileUnloading === undefined) {
-          listedWhileUnloading = brain.storage.docRegistry.idForPath(documentPath) !== undefined;
+          listedWhileUnloading =
+            brain.storage.docRegistry.idForPath(storedDocumentPath(documentPath)) !== undefined;
           writeFileSync(filePath, recreated, 'utf-8');
         }
       });
@@ -93,7 +95,9 @@ describe('a file recreated at its path while the deleted document is still being
         25,
         'the recreated document listed',
       );
-      expect(brain.storage.docRegistry.idForPath(documentPath)).not.toBe(deletedId);
+      expect(brain.storage.docRegistry.idForPath(storedDocumentPath(documentPath))).not.toBe(
+        deletedId,
+      );
 
       const reader = await createTestClient(server.port, documentPath);
       cleanups.push(() => reader.cleanup());

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
 import { APP_PACKAGE_ROOT } from '../stress/_helpers/server-process.ts';
@@ -12,6 +12,19 @@ async function serverProcessFor(seedDir: string) {
   vi.resetModules();
   try {
     return await import('../stress/_helpers/server-process.ts');
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
+}
+
+async function seedPublisherFor(seedDir: string) {
+  vi.stubEnv('OK_TEST_VITE_SEED_DIR', seedDir);
+  vi.resetModules();
+  try {
+    const { publishSeed } = await import('../stress/_helpers/global-warm-cache.ts');
+    const { resolveViteSeedDir } = await import('../stress/_helpers/server-process.ts');
+    return { publishSeed, resolveViteSeedDir };
   } finally {
     vi.unstubAllEnvs();
     vi.resetModules();
@@ -34,13 +47,30 @@ describe('vite seed pointer resolution', () => {
     });
   });
 
-  test('without a pointer, the legacy seed directory is used when it exists and nothing otherwise', async () => {
+  test('without a pointer there is no seed', async () => {
     await withTempDir(TEMP_DIR_PREFIX, async (dir) => {
-      const seedDir = join(dir, 'seed');
-      const resolveSeed = await seedResolverFor(seedDir);
+      const resolveSeed = await seedResolverFor(join(dir, 'seed'));
       expect(resolveSeed()).toBeUndefined();
-      mkdirSync(seedDir);
-      expect(resolveSeed()).toBe(seedDir);
+    });
+  });
+
+  test('publishing a new seed leaves the one a worker may still be copying in place', async () => {
+    await withTempDir(TEMP_DIR_PREFIX, async (dir) => {
+      const { publishSeed, resolveViteSeedDir } = await seedPublisherFor(join(dir, 'seed'));
+      const build = (name: string) => {
+        const built = join(dir, name);
+        mkdirSync(built);
+        writeFileSync(join(built, 'dependency.js'), name);
+        return built;
+      };
+      publishSeed(build('first'));
+      const beingCopied = resolveViteSeedDir() ?? '';
+
+      publishSeed(build('second'));
+
+      expect(readFileSync(join(beingCopied, 'dependency.js'), 'utf8')).toBe('first');
+      const current = resolveViteSeedDir() ?? '';
+      expect(readFileSync(join(current, 'dependency.js'), 'utf8')).toBe('second');
     });
   });
 

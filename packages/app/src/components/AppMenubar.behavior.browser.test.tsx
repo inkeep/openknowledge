@@ -217,7 +217,7 @@ describe('File menu duplication', () => {
     'offers Duplicate for a document on %s',
     async (_name, storeOwnsIdentity, capabilities) => {
       setStoreOwnsDocIdentity(storeOwnsIdentity);
-      setFileOpsCapabilities(capabilities, storeOwnsIdentity);
+      setFileOpsCapabilities(capabilities);
       installBridge('linux', rendererSnapshot(brainWindow('linux')));
       renderMenubar();
       const menu = within(await openMenu('File'));
@@ -243,7 +243,7 @@ describe('File menu duplication', () => {
     'explains why Duplicate is disabled for %s',
     async (_name, activeTarget, storeOwnsIdentity, capabilities) => {
       setStoreOwnsDocIdentity(storeOwnsIdentity);
-      setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, ...capabilities }, storeOwnsIdentity);
+      setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, ...capabilities });
       installBridge('linux', rendererSnapshot(brainWindow('linux', { activeTarget })));
       renderMenubar();
       const menu = within(await openMenu('File'));

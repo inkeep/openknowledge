@@ -7,7 +7,10 @@ import { stubApiRoutes } from '../foundation/api-routes.test-helper';
 export function withEmptyFileList() {
   beforeEach(({ onTestFinished }) => {
     const previous = latestDocumentListRequest();
-    stubApiRoutes({ '/v1/brains/local/files': () => filePageAnswer([]) });
+    stubApiRoutes({
+      '/v1/brains/local/files': () => filePageAnswer([]),
+      '/v1/brains/local/tags': () => Response.json({ items: [], nextCursor: null }),
+    });
     onTestFinished(() => {
       vi.unstubAllGlobals();
     });

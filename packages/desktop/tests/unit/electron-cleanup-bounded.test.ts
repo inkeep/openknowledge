@@ -109,7 +109,7 @@ describe('closeAppBounded — bounded-time process-group reap', () => {
     const kill = mockKill(proc);
 
     const start = Date.now();
-    await closeAppBounded(proc as unknown as ChildProcess, {
+    const ending = await closeAppBounded(proc as unknown as ChildProcess, {
       gracefulMs: 5_000,
       kill,
       platform: 'linux',
@@ -119,14 +119,15 @@ describe('closeAppBounded — bounded-time process-group reap', () => {
     expect(elapsed).toBeLessThan(500);
     expect(proc.killCalls).toEqual([]);
     expect(proc.exitCode).toBe(0);
+    expect(ending.how).toBe('ended-when-asked');
   });
 
-  test('hung process → after gracefulMs, force-kills process group with SIGKILL', async () => {
+  test('hung process → after gracefulMs, force-kills process group with SIGKILL and says so', async () => {
     const proc = makeProc(12345);
     const kill = mockKill(proc);
 
     const start = Date.now();
-    await closeAppBounded(proc as unknown as ChildProcess, {
+    const ending = await closeAppBounded(proc as unknown as ChildProcess, {
       gracefulMs: 200,
       kill,
       platform: 'linux',
@@ -140,6 +141,7 @@ describe('closeAppBounded — bounded-time process-group reap', () => {
     expect(firstKill).toBeDefined();
     expect(firstKill?.pid).toBe(-12345);
     expect(firstKill?.signal).toBe('SIGKILL');
+    expect(ending.how).toBe('killed');
   });
 
   test('hung process on win32 → tree-kills via taskkill, never the negated PID', async () => {
@@ -322,10 +324,12 @@ describe('closeAppBounded — bounded-time process-group reap', () => {
     expect(killCalls.length).toBe(killsAfterFirst);
 
     proc.fireExit(0);
-    await expect(closeAppBounded(proc as unknown as ChildProcess, opts)).resolves.toBeUndefined();
+    await expect(closeAppBounded(proc as unknown as ChildProcess, opts)).resolves.toMatchObject({
+      how: 'killed',
+    });
   });
 
-  test('idempotency — second call after kill is a no-op', async () => {
+  test('idempotency — second call after kill signals nothing and still says the app was killed', async () => {
     const proc = makeProc(44444);
     const kill = mockKill(proc);
 
@@ -337,13 +341,14 @@ describe('closeAppBounded — bounded-time process-group reap', () => {
     const killCountAfterFirst = proc.killCalls.length;
     expect(killCountAfterFirst).toBe(1);
 
-    await closeAppBounded(proc as unknown as ChildProcess, {
+    const second = await closeAppBounded(proc as unknown as ChildProcess, {
       gracefulMs: 100,
       kill,
       platform: 'linux',
     });
 
     expect(proc.killCalls.length).toBe(killCountAfterFirst);
+    expect(second.how).toBe('killed');
   });
 
   test('exited at first sight with stdio a descendant still holds is not closure', async () => {
@@ -398,10 +403,6 @@ describe('closeAppBounded — bounded-time process-group reap', () => {
     await pending;
 
     expect(resolved).toBe(true);
-  });
-
-  test('null proc → no-op (safe to call when capture failed before assignment)', async () => {
-    await expect(closeAppBounded(null, { gracefulMs: 5_000 })).resolves.toBeUndefined();
   });
 
   test('REGRESSION (PR #677): cleanup never touches the wrapper, so disposed channels cannot crash it', async () => {

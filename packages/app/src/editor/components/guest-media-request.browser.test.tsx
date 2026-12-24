@@ -1,3 +1,4 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
@@ -50,6 +51,7 @@ test.each([
         workspaceId: 'review-crew',
         brainId: 'project-id',
         documentId: 'document-id',
+        path: storedDocumentPath('shared.md'),
         documentPath: 'shared',
         docExt: '.md',
         principalId: 'guest-id',
@@ -86,6 +88,7 @@ test.each([
         workspaceId: 'review-crew',
         brainId: 'project-id',
         documentId: 'document-id',
+        path: storedDocumentPath('shared.md'),
         documentPath: 'shared',
         docExt: '.md',
         principalId: 'guest-id',

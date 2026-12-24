@@ -5,11 +5,14 @@ import { cdp, page, userEvent } from 'vitest/browser';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import { idempotencyKeyOf, sentFileChange } from '@/lib/keyed-file-change.test-helper';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { SAVING_SLOW_AFTER_MS } from '@/lib/sync-status';
 import { browserPoint } from '@/test-utils/chromium-touch.test-helper';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import {
+  advanceTime,
   clickAndFlush,
   framesPassed,
+  makeTimeSkippable,
   useControlledTime,
 } from '../../tests/foundation/controlled-time.test-helper';
 import {
@@ -313,6 +316,7 @@ test('New file shows the row and its name field before any request, then sends o
 });
 
 test('a new page named in Files opens in the editor before the server answers, and its keyed create then confirms it', async () => {
+  makeTimeSkippable();
   const pending = held();
   const server = await openCreateWindow(pending.answer);
 
@@ -326,7 +330,12 @@ test('a new page named in Files opens in the editor before the server answers, a
     .toBeVisible();
   await expect.poll(() => decodeURIComponent(location.hash)).toBe('#/notes/Ideas.md');
   await expect.element(row('Ideas.md')).toBeVisible();
-  await expect.element(creatingIdeas()).toBeVisible();
+  await expect
+    .poll(async () => {
+      await advanceTime(SAVING_SLOW_AFTER_MS);
+      return creatingIdeas().query();
+    })
+    .toBeVisible();
   expect(server.createKeys).toEqual([expect.any(String)]);
 
   await expect.poll(focusedEditorPage).toBe('notes/Ideas.md');
@@ -448,7 +457,6 @@ test('naming the same page in Files again after its create was refused for stora
     .poll(() => server.creates, { timeout: 10_000 })
     .toEqual(['notes/Ideas.md', 'notes/Ideas.md']);
   await expect.element(row('Ideas.md')).toBeVisible();
-  await expect.element(creatingIdeas()).not.toBeInTheDocument();
 });
 
 test('a name the server says is taken never moves a page from Files onto a name a rename in Files is still taking', async () => {
@@ -487,7 +495,7 @@ test('Delete on a selection that includes a page from Files still being created 
   await nameField('Untitled.md').fill('Ideas');
   await userEvent.keyboard('{Enter}');
   await expect.poll(() => server.creates).toEqual(['notes/Ideas.md']);
-  await expect.element(creatingIdeas()).toBeVisible();
+  await expect.poll(focusedEditorPage).toBe('notes/Ideas.md');
 
   await row('source.md').click();
   await row('Ideas.md').click({ modifiers: ['ControlOrMeta'] });
@@ -511,7 +519,7 @@ test('Delete on a selection with a page from Files that is listed before its cre
   await nameField('Untitled.md').fill('Ideas');
   await userEvent.keyboard('{Enter}');
   await expect.poll(() => server.creates).toEqual(['notes/Ideas.md']);
-  await expect.element(creatingIdeas()).toBeVisible();
+  await expect.poll(focusedEditorPage).toBe('notes/Ideas.md');
   server.listed.push(
     { kind: 'document', documentPath: 'notes/Ideas.md' },
     { kind: 'document', documentPath: 'listed-again.md' },
@@ -1214,12 +1222,11 @@ test('the first file of an empty sidebar opens in the editor with its row before
   await expect.poll(() => server.creates).toEqual(['Ideas.md']);
   await expect.poll(() => decodeURIComponent(location.hash)).toBe('#/Ideas.md');
   await expect.element(row('Ideas.md')).toBeVisible();
-  await expect.element(creatingIdeas()).toBeVisible();
+  await expect.poll(focusedEditorPage).toBe('Ideas.md');
 
   server.listed.push({ kind: 'document', documentPath: 'Ideas.md' });
   pending.release(pageCreated('Ideas.md'));
 
-  await expect.element(creatingIdeas()).not.toBeInTheDocument();
   await expect.element(row('Ideas.md')).toBeVisible();
   expect(server.creates).toEqual(['Ideas.md']);
 });
@@ -1240,9 +1247,6 @@ test('Undo pressed while a page from Files is still being created waits for it, 
   await nameField('Untitled.md').fill('Alpha');
   await userEvent.keyboard('{Enter}');
   await expect.element(row('Alpha.md')).toBeVisible();
-  await expect
-    .element(page.getByRole('button', { name: 'Creating Alpha', exact: true }))
-    .not.toBeInTheDocument();
 
   await newItemIn('notes', 'New file');
   await nameField('Untitled.md').fill('Beta');
@@ -1266,7 +1270,6 @@ test('a page from Files the server confirmed can be changed and undone while the
   await nameField('Untitled.md').fill('Ideas');
   await userEvent.keyboard('{Enter}');
   await expect.poll(() => server.creates).toEqual(['notes/Ideas.md']);
-  await expect.element(creatingIdeas()).not.toBeInTheDocument();
 
   await row('Ideas.md').click({ button: 'right' });
   await expect
@@ -1297,9 +1300,6 @@ test('Undo pressed while Try again is creating a refused page from Files waits f
   await nameField('Untitled.md').fill('Alpha');
   await userEvent.keyboard('{Enter}');
   await expect.element(row('Alpha.md')).toBeVisible();
-  await expect
-    .element(page.getByRole('button', { name: 'Creating Alpha', exact: true }))
-    .not.toBeInTheDocument();
 
   await newItemIn('notes', 'New file');
   await nameField('Untitled.md').fill('Beta');

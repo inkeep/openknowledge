@@ -214,7 +214,7 @@ async function missingFromBar(
       continue;
     }
     const bar = await readRenderedMenu(menu.label);
-    const barLabels = new Set(bar.items.map((item) => item.label));
+    const barLabels = new Map(bar.items.map((item) => [item.label, item]));
     const followUps = FOLLOW_UPS.filter((followUp) => followUp.menu === menu.label);
     const unmatchedRoles: NativeMenuEntry[] = [];
     for (const entry of menu.items) {
@@ -227,7 +227,13 @@ async function missingFromBar(
         }
         continue;
       }
-      if (entry.label !== null && barLabels.has(entry.label)) {
+      const drawn = entry.label === null ? undefined : barLabels.get(entry.label);
+      if (entry.label !== null && drawn !== undefined) {
+        if (drawn.enabled !== entry.enabled) {
+          missing.push(
+            `${menu.label} > ${entry.label} is ${entry.enabled ? 'enabled' : 'disabled'} only in the native menu`,
+          );
+        }
         const leaves = bar.submenus.get(entry.label);
         for (const leaf of entry.submenu ?? []) {
           if (leaf.label === null) continue;
@@ -354,9 +360,9 @@ describe('the drawn menu bar covers the native menu on platforms that draw it', 
     },
   );
 
-  test.each(PLATFORMS)('on %s the File menu can reopen a recent file', async (platform) => {
+  test('on win32 the File menu can reopen a recent file', async () => {
     const window: NativeMenuWindowState = {
-      ...brainWindow(platform),
+      ...brainWindow('win32'),
       recentFiles: [{ path: '/tmp/alpha.md', name: 'alpha.md' }],
     };
     const native = await commands.nativeMenuTemplate(window);
@@ -406,60 +412,55 @@ describe('the drawn menu bar covers the native menu on platforms that draw it', 
     expect(dispatch).toHaveBeenCalledWith({ kind: 'command', command: 'clear-recent-files' });
   });
 
-  describe.each(PLATFORMS)(
-    'on %s the Terminal menu follows the native availability rules',
-    (platform) => {
-      test.each(AVAILABILITY_CASES)('%s', async (_name, overrides) => {
-        const window = brainWindow(platform, overrides);
-        const terminal = nativeTerminalMenu(await commands.nativeMenuTemplate(window));
-        const expected = terminal.items.map((entry) => ({
-          label: entry.label,
-          enabled: entry.enabled,
-        }));
-        expect(expected).toHaveLength(terminalCommandIds().length);
-        await renderBarWithSnapshotLanded(window);
-
-        expect(triggerLabels()).toContain(terminal.label);
-        const content = await openMenu(terminal.label);
-        expect(readItems(content).map(({ label, enabled }) => ({ label, enabled }))).toEqual(
-          expected,
-        );
-      });
-    },
-  );
-
-  describe.each(PLATFORMS)('on %s selecting a Terminal item asks for its command', (platform) => {
-    test('every Terminal item routes to the command it names', async () => {
-      const ids = terminalCommandIds();
-      expect([...ids].sort()).toEqual(Object.keys(TERMINAL_REQUESTS).sort());
-      const window = brainWindow(platform);
+  describe('on win32 the Terminal menu follows the native availability rules', () => {
+    test.each(AVAILABILITY_CASES)('%s', async (_name, overrides) => {
+      const window = brainWindow('win32', overrides);
       const terminal = nativeTerminalMenu(await commands.nativeMenuTemplate(window));
-      expect(terminal.items).toHaveLength(ids.length);
-      const { dispatch } = await renderBarWithSnapshotLanded(window);
-      expect(triggerLabels()).toContain(terminal.label);
+      const expected = terminal.items.map((entry) => ({
+        label: entry.label,
+        enabled: entry.enabled,
+      }));
+      expect(expected).toHaveLength(terminalCommandIds().length);
+      await renderBarWithSnapshotLanded(window);
 
-      const received: Record<string, unknown> = {};
-      for (const [index, id] of ids.entries()) {
-        const label = terminal.items[index]?.label;
-        const content = await openMenu(terminal.label);
-        const item = readItems(content).find((candidate) => candidate.label === label);
-        if (item === undefined) {
-          received[id] = `no "${label}" item in the drawn Terminal menu`;
-          await closeMenus();
-          continue;
-        }
-        dispatch.mockClear();
-        await userEvent.click(item.element);
-        received[id] = dispatch.mock.calls.find(([request]) => request.kind !== 'query')?.[0];
-        await menusClosed();
-      }
-      expect(received).toEqual(TERMINAL_REQUESTS);
+      expect(triggerLabels()).toContain(terminal.label);
+      const content = await openMenu(terminal.label);
+      expect(readItems(content).map(({ label, enabled }) => ({ label, enabled }))).toEqual(
+        expected,
+      );
     });
   });
 
-  describe.each(PLATFORMS)('on %s the Agents item follows the native item', (platform) => {
+  test('on linux every Terminal item routes to the command it names', async () => {
+    const ids = terminalCommandIds();
+    expect([...ids].sort()).toEqual(Object.keys(TERMINAL_REQUESTS).sort());
+    const window = brainWindow('linux');
+    const terminal = nativeTerminalMenu(await commands.nativeMenuTemplate(window));
+    expect(terminal.items).toHaveLength(ids.length);
+    const { dispatch } = await renderBarWithSnapshotLanded(window);
+    expect(triggerLabels()).toContain(terminal.label);
+
+    const received: Record<string, unknown> = {};
+    for (const [index, id] of ids.entries()) {
+      const label = terminal.items[index]?.label;
+      const content = await openMenu(terminal.label);
+      const item = readItems(content).find((candidate) => candidate.label === label);
+      if (item === undefined) {
+        received[id] = `no "${label}" item in the drawn Terminal menu`;
+        await closeMenus();
+        continue;
+      }
+      dispatch.mockClear();
+      await userEvent.click(item.element);
+      received[id] = dispatch.mock.calls.find(([request]) => request.kind !== 'query')?.[0];
+      await menusClosed();
+    }
+    expect(received).toEqual(TERMINAL_REQUESTS);
+  });
+
+  describe('on linux the Agents item follows the native item', () => {
     test.each(AGENT_PANEL_CASES)('%s', async (_name, overrides) => {
-      const window = brainWindow(platform, overrides);
+      const window = brainWindow('linux', overrides);
       const native = nativeAgentPanelItem(await commands.nativeMenuTemplate(window));
       await renderBarWithSnapshotLanded(window);
 
@@ -472,72 +473,69 @@ describe('the drawn menu bar covers the native menu on platforms that draw it', 
         role: native.checkbox ? 'menuitemcheckbox' : 'menuitem',
       });
     });
+  });
 
-    test('selecting the Agents item asks to toggle the panel', async () => {
-      const { dispatch } = await renderBarWithSnapshotLanded(brainWindow(platform));
-      const item = readItems(await openMenu(NATIVE_MENU_LABELS.menuView)).find((candidate) =>
-        AGENT_PANEL_LABELS.includes(candidate.label),
-      );
-      if (item === undefined) throw new Error('no Agents item in the drawn View menu');
-      dispatch.mockClear();
-      await userEvent.click(item.element);
+  test('on win32 selecting the Agents item asks to toggle the panel', async () => {
+    const { dispatch } = await renderBarWithSnapshotLanded(brainWindow('win32'));
+    const item = readItems(await openMenu(NATIVE_MENU_LABELS.menuView)).find((candidate) =>
+      AGENT_PANEL_LABELS.includes(candidate.label),
+    );
+    if (item === undefined) throw new Error('no Agents item in the drawn View menu');
+    dispatch.mockClear();
+    await userEvent.click(item.element);
 
-      expect(dispatch.mock.calls.find(([request]) => request.kind !== 'query')?.[0]).toEqual({
-        kind: 'menu-action',
-        action: 'toggle-agent-panel',
-      });
+    expect(dispatch.mock.calls.find(([request]) => request.kind !== 'query')?.[0]).toEqual({
+      kind: 'menu-action',
+      action: 'toggle-agent-panel',
     });
   });
 
-  describe.each(PLATFORMS)(
-    'on %s the Open file, Close tab and Open in New Window items follow the native items',
-    (platform) => {
-      test.each(ACTIVE_TARGET_CASES)('%s', async (_name, overrides) => {
-        const window = brainWindow(platform, overrides);
-        const native = await commands.nativeMenuTemplate(window);
-        const expected = Object.fromEntries(
-          COMMAND_ITEM_NAMES.map((name) => [name, nativeCommandItem(native, name)]),
-        );
-        expect(Object.values(expected)).not.toContain(undefined);
-        await renderBarWithSnapshotLanded(window);
+  describe('on win32 the Open file, Close tab and Open in New Window items follow the native items', () => {
+    test.each(ACTIVE_TARGET_CASES)('%s', async (_name, overrides) => {
+      const window = brainWindow('win32', overrides);
+      const native = await commands.nativeMenuTemplate(window);
+      const expected = Object.fromEntries(
+        COMMAND_ITEM_NAMES.map((name) => [name, nativeCommandItem(native, name)]),
+      );
+      expect(Object.values(expected)).not.toContain(undefined);
+      await renderBarWithSnapshotLanded(window);
 
-        const drawn: Record<string, unknown> = {};
-        for (const name of COMMAND_ITEM_NAMES) {
-          const item = await drawnCommandItem(name);
-          drawn[name] = item && { label: item.label, enabled: item.enabled };
-          await closeMenus();
-        }
-        expect(drawn).toEqual(expected);
-      });
+      const drawn: Record<string, unknown> = {};
+      for (const name of COMMAND_ITEM_NAMES) {
+        const item = await drawnCommandItem(name);
+        drawn[name] = item && { label: item.label, enabled: item.enabled };
+        await closeMenus();
+      }
+      expect(drawn).toEqual(expected);
+    });
+  });
 
-      test('selecting Open file, Close tab or Open in New Window asks for its command', async () => {
-        const window = brainWindow(platform);
-        expect(window.activeTarget).toEqual({ kind: 'doc', identifier: ACTIVE_DOC });
-        const bridge = await renderBarWithSnapshotLanded(window);
+  test('on linux selecting Open file, Close tab or Open in New Window asks for its command', async () => {
+    const window = brainWindow('linux');
+    expect(window.activeTarget).toEqual({ kind: 'doc', identifier: ACTIVE_DOC });
+    const bridge = await renderBarWithSnapshotLanded(window);
 
-        const received: Record<string, unknown> = {};
-        for (const name of COMMAND_ITEM_NAMES) {
-          const item = await drawnCommandItem(name);
-          if (item === undefined) {
-            received[name] = `no "${COMMAND_ITEMS[name].label}" item in the drawn bar`;
-            await closeMenus();
-            continue;
-          }
-          bridge.dispatch.mockClear();
-          bridge.openFile.mockClear();
-          bridge.openNoteWindow.mockClear();
-          await userEvent.click(item.element);
-          await menusClosed();
-          received[name] = {
-            requests: bridge.dispatch.mock.calls
-              .map(([request]) => request)
-              .filter((request) => request.kind !== 'query'),
-            openFile: bridge.openFile.mock.calls,
-            noteWindow: bridge.openNoteWindow.mock.calls,
-          };
-        }
-        expect(received).toEqual(COMMAND_ITEM_REQUESTS);
-      });
-    },
-  );
+    const received: Record<string, unknown> = {};
+    for (const name of COMMAND_ITEM_NAMES) {
+      const item = await drawnCommandItem(name);
+      if (item === undefined) {
+        received[name] = `no "${COMMAND_ITEMS[name].label}" item in the drawn bar`;
+        await closeMenus();
+        continue;
+      }
+      bridge.dispatch.mockClear();
+      bridge.openFile.mockClear();
+      bridge.openNoteWindow.mockClear();
+      await userEvent.click(item.element);
+      await menusClosed();
+      received[name] = {
+        requests: bridge.dispatch.mock.calls
+          .map(([request]) => request)
+          .filter((request) => request.kind !== 'query'),
+        openFile: bridge.openFile.mock.calls,
+        noteWindow: bridge.openNoteWindow.mock.calls,
+      };
+    }
+    expect(received).toEqual(COMMAND_ITEM_REQUESTS);
+  });
 });

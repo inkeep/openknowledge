@@ -128,15 +128,6 @@ vi.doMock('@lingui/react/macro', () => ({
   }),
 }));
 
-vi.doMock('@/lib/config-provider', () => ({
-  useConfigContext: () => ({
-    projectConfig: null,
-    projectLocalConfig: null,
-    projectLocalSynced: false,
-    projectSynced: false,
-  }),
-}));
-
 vi.doMock('@/lib/use-brain', () => ({
   useBrain: () => ({ contentDir: '/tmp/project', pathSeparator: '/' }),
 }));

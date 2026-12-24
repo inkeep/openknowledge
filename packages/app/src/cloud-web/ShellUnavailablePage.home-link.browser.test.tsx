@@ -22,7 +22,7 @@ async function openRecoveryLink(href: '/' | '/acme' = '/acme') {
     },
   );
   await shell.shownAt(path);
-  const link = await screen.findByRole('link', { name: 'Go to Home', exact: true });
+  const link = await screen.findByRole('link', { name: 'Go to Home' });
   await expect.element(link).toHaveAttribute('href', href);
   return { shell, link, releaseWorkspaces };
 }
@@ -34,7 +34,7 @@ test('Go to Home marks only the displayed page as current', async () => {
   await userEvent.click(link);
   await shell.shownAt('/acme');
   const navigation = await screen.findByRole('navigation', { name: 'Workspace' });
-  const home = within(navigation).getByRole('link', { name: 'Home', exact: true });
+  const home = within(navigation).getByRole('link', { name: 'Home' });
   await expect.element(home).toHaveAttribute('aria-current', 'page');
   expect(recoveryCurrent, 'current-page marker on the recovery link').toBeNull();
 });

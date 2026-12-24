@@ -43,7 +43,7 @@ function appendNodeOption(options: string | undefined, option: string): string {
     .join(' ');
 }
 
-function publishSeed(buildDir: string): void {
+export function publishSeed(buildDir: string): void {
   const seedParent = dirname(VITE_E2E_SEED_DIR);
   const publishedDir = join(seedParent, `.vite-e2e-seed-published-${process.pid}-${randomUUID()}`);
   const pointerTemp = join(seedParent, `.vite-e2e-seed-pointer-${process.pid}-${randomUUID()}`);

@@ -1,0 +1,269 @@
+import type { AttachmentPart, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { act } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { stageThreadDraftContent } from '@/lib/acp/thread-draft-staging';
+import {
+  echoThread,
+  framesOf,
+  mountThread,
+  nextFrame,
+  receive,
+  resetThreadView,
+  threadRoot,
+} from './thread-view-socket.test-helper';
+
+vi.mock('@/editor/DocumentContext', () => ({
+  useDocumentContext: () => ({ systemProvider: null, activePath: null }),
+  useOptionalDocumentContext: () => ({ systemProvider: null, activePath: null }),
+}));
+
+afterEach(resetThreadView);
+
+const composer = page.getByRole('textbox', { name: 'Message Echo' });
+const VIAS = {
+  Send: { control: 'agent-thread-send', op: 'prompt' },
+  'Steer now': { control: 'agent-thread-steer', op: 'steer' },
+} as const;
+
+const NOTES: AttachmentPart = {
+  kind: 'blob',
+  path: '/Downloads/notes.txt',
+  name: 'notes.txt',
+  mimeType: 'text/plain',
+  data: 'original',
+  textPayload: true,
+  sizeBytes: 8,
+};
+const REFERENCE: AttachmentPart = {
+  kind: 'project-file',
+  path: 'notes/reference.md',
+  name: 'Reference',
+};
+const REVIEW = {
+  type: 'doc',
+  content: [
+    {
+      type: 'paragraph',
+      content: [
+        { type: 'text', text: 'Review this ' },
+        {
+          type: 'composerMention',
+          attrs: { path: 'notes/reference.md', label: 'Reference', mentionKind: 'file' },
+        },
+      ],
+    },
+  ],
+};
+const EMPTY = { type: 'doc', content: [{ type: 'paragraph' }] };
+
+function fileChecks(): {
+  readonly waiting: () => number;
+  hold(): void;
+  answer(result: 'exists' | 'missing'): void;
+} {
+  let holding = false;
+  let answer: 'exists' | 'missing' = 'exists';
+  const waiting: Array<(result: 'exists' | 'missing') => void> = [];
+  vi.stubGlobal('okDesktop', {
+    project: {
+      checkTargetExists: () =>
+        holding
+          ? new Promise<'exists' | 'missing'>((resolve) => waiting.push(resolve))
+          : Promise.resolve(answer),
+    },
+  });
+  return {
+    waiting: () => waiting.length,
+    hold: () => {
+      holding = true;
+    },
+    answer: (result) => {
+      holding = false;
+      answer = result;
+      for (const resolve of waiting.splice(0)) resolve(result);
+    },
+  };
+}
+
+async function openRunningThread(): Promise<ThreadInfo> {
+  const info = echoThread({ status: 'running' });
+  mountThread(info, [{ kind: 'turn_started', ts: 1 }]);
+  await receive({
+    op: 'threads',
+    threads: [info],
+    attachmentCapabilities: { pathOnly: true, projectFiles: true, sendAcknowledgements: true },
+  });
+  await expect.element(composer).toBeInTheDocument();
+  return info;
+}
+
+function draft(
+  info: ThreadInfo,
+  doc: typeof REVIEW | typeof EMPTY,
+  attachments: AttachmentPart[],
+): Promise<void> {
+  return act(async () => {
+    stageThreadDraftContent(info.threadId, { doc, attachments });
+  });
+}
+
+function accept(reqId: string): Promise<void> {
+  return receive({ op: 'message_accepted', reqId });
+}
+
+async function settled(): Promise<void> {
+  await expect.poll(() => threadRoot().getAttribute('data-composer-send-state')).toBe('idle');
+}
+
+test.for([
+  { via: 'Send', during: 'the file check' },
+  { via: 'Send', during: 'the wait for an answer' },
+  { via: 'Steer now', during: 'the file check' },
+  { via: 'Steer now', during: 'the wait for an answer' },
+] as const)(
+  'a message sent with $via goes once, and text typed during $during stays for the next one',
+  async ({ via, during }) => {
+    const { control, op } = VIAS[via];
+    const checks = fileChecks();
+    const info = await openRunningThread();
+    await draft(info, REVIEW, [NOTES]);
+    if (during === 'the file check') checks.hold();
+
+    await page.getByTestId(control).click();
+    if (during === 'the file check') await expect.poll(() => checks.waiting()).toBe(1);
+    else await nextFrame(op, 1);
+    await expect
+      .element(page.getByTestId('composer-submission-status'))
+      .toHaveTextContent('Sending');
+    await expect
+      .element(page.getByTestId('composer-submission-status'))
+      .toHaveAttribute('role', 'status');
+    if (via === 'Send') {
+      await composer.click();
+      await userEvent.keyboard('{Enter}');
+    } else await page.getByTestId(control).click();
+    await composer.fill('Newer text');
+    await act(async () => checks.answer('exists'));
+
+    const reqId = await nextFrame(op, 1);
+    expect(framesOf(op)[0]?.content).toContain('Review this');
+    expect(framesOf(op)[0]?.attachments).toEqual([REFERENCE, NOTES]);
+    await accept(reqId);
+    await settled();
+    expect(framesOf(op)).toHaveLength(1);
+    await expect.element(composer).toHaveTextContent('Newer text');
+
+    await page.getByTestId(control).click();
+    const next = await nextFrame(op, 2);
+    expect(framesOf(op)[1]).toMatchObject({ content: 'Newer text' });
+    await accept(next);
+    await expect.element(composer).toHaveTextContent('');
+  },
+);
+
+test('a message left with nothing to send, because its only file is gone, does not block the next one', async () => {
+  const checks = fileChecks();
+  const info = await openRunningThread();
+  await draft(info, EMPTY, [NOTES]);
+  checks.answer('missing');
+
+  await page.getByTestId('agent-thread-send').click();
+  await expect
+    .element(page.getByRole('alert'))
+    .toMatchTextContent('This file is no longer available. Attach it again.');
+  await settled();
+  expect(framesOf('prompt')).toHaveLength(0);
+
+  checks.answer('exists');
+  await draft(info, REVIEW, [NOTES]);
+  await page.getByTestId('agent-thread-send').click();
+  await accept(await nextFrame('prompt', 1));
+  await expect.element(composer).toHaveTextContent('');
+});
+
+test.for([
+  {
+    changed: 'text',
+    next: {
+      doc: {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Steer instead' }] }],
+      },
+      attachments: [],
+    },
+    sent: { content: 'Steer instead' },
+  },
+  {
+    changed: 'files',
+    next: { attachments: [NOTES] },
+    sent: { content: expect.stringContaining('Review this'), attachments: [REFERENCE, NOTES] },
+  },
+])(
+  'Steer now takes a draft whose $changed changed while the earlier message waits for its answer',
+  async ({ next, sent }) => {
+    const info = await openRunningThread();
+    await draft(info, REVIEW, []);
+    await page.getByTestId('agent-thread-send').click();
+    const waiting = await nextFrame('prompt', 1);
+
+    await act(async () => {
+      stageThreadDraftContent(info.threadId, next);
+    });
+    await page.getByTestId('agent-thread-steer').click();
+    await page.getByTestId('agent-thread-steer').click();
+    await accept(waiting);
+
+    const steered = await nextFrame('steer', 1);
+    expect(framesOf('steer')[0]).toMatchObject(sent);
+    await accept(steered);
+    await expect.element(composer).toHaveTextContent('');
+    await settled();
+    expect(framesOf('steer')).toHaveLength(1);
+    expect(framesOf('prompt')).toHaveLength(1);
+  },
+);
+
+test.for(['Send', 'Steer now'] as const)(
+  'a file taken off while %s is still checking it does not go with the message',
+  async (via) => {
+    const { control, op } = VIAS[via];
+    const checks = fileChecks();
+    const info = await openRunningThread();
+    await draft(info, REVIEW, [NOTES]);
+    checks.hold();
+    await page.getByTestId(control).click();
+    await expect.poll(() => checks.waiting()).toBe(1);
+
+    await page.getByRole('button', { name: 'Remove notes.txt' }).click();
+    await act(async () => checks.answer('exists'));
+
+    await nextFrame(op, 1);
+    expect(framesOf(op)[0]?.content).toContain('Review this');
+    expect(framesOf(op)[0]?.attachments).toEqual([REFERENCE]);
+  },
+);
+
+test('Steer now and Send pressed on one draft send it once', async () => {
+  const checks = fileChecks();
+  const info = await openRunningThread();
+  await draft(info, REVIEW, [NOTES]);
+  checks.hold();
+  const press = async () => {
+    await page.getByTestId('agent-thread-steer').click();
+    await composer.click();
+    await userEvent.keyboard('{Enter}');
+  };
+
+  await press();
+  expect(checks.waiting()).toBe(1);
+  await act(async () => checks.answer('exists'));
+  const reqId = await nextFrame('steer', 1);
+  await press();
+
+  await accept(reqId);
+  await expect.element(composer).toHaveTextContent('');
+  await settled();
+  expect(framesOf('steer')).toHaveLength(1);
+  expect(framesOf('prompt')).toHaveLength(0);
+});

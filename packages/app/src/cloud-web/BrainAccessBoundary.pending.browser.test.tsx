@@ -56,8 +56,11 @@ const ready: BrainAccessClassification = {
     origin: null,
     url: null,
     collabUrl: null,
+    kind: 'cloud',
     createdAt: '2026-09-01T09:00:00.000Z',
     updatedAt: '2026-10-02T10:30:00.000Z',
+    lastOpenedAt: null,
+    owners: [],
     ...brainCapabilities({
       kind: 'role',
       standing: 'member',
@@ -194,6 +197,8 @@ test('when the Brain is ready, the permissions its setup answered for count for 
       collabUrl: null,
       createdAt: '2026-09-01T09:00:00.000Z',
       updatedAt: '2026-10-02T10:30:00.000Z',
+      lastOpenedAt: null,
+      owners: [],
       ...(answeredReady
         ? brainCapabilities({
             kind: 'role',

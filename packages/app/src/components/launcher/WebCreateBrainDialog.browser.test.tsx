@@ -1,5 +1,6 @@
+import { newBrainPollMs } from '@inkeep/openknowledge-core/cloud-constants';
 import { createPublicApiClient, type PublicApiClient } from '@inkeep/openknowledge-core/public-api';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -10,13 +11,23 @@ import { pageCloudServer } from '@/lib/data/clients/web-clients';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
+import {
+  advanceTime,
+  makeTimeSkippable,
+} from '../../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { ALIAS_PREVIEW_DELAY_MS } from './brain-url-preview';
 import { CREATION_STATUS_DELAY_MS } from './creation-attempt';
 import { resetWatchedCreationsForTests } from './creation-watch';
 import { WebCreateBrainDialog } from './WebCreateBrainDialog';
 import { createCloudBrain, stopCreationFollowersForTests } from './web-launcher-data';
 
-beforeEach(() => installShellClients());
+const LONGEST_WAIT_BETWEEN_CHECKS_MS = newBrainPollMs(Number.POSITIVE_INFINITY);
+
+beforeEach(() => {
+  makeTimeSkippable();
+  installShellClients();
+});
 
 afterEach(() => {
   cleanup();
@@ -79,6 +90,7 @@ const previewAlias = {
 };
 
 async function urlShown(container: HTMLElement, path: string) {
+  await advanceTime(ALIAS_PREVIEW_DELAY_MS);
   const publicHost = new URL(pageCloudServer()).host;
   await waitFor(() =>
     expect(within(container).getByTestId('web-create-url').textContent).toBe(
@@ -281,13 +293,15 @@ describe('while a brain is being created', () => {
     await expect.element(submit).toBeEnabled();
     expect(dialog.queryByRole('button', { name: 'Cancel' })).toBeNull();
     expect(dialog.getAllByRole('button', { name: 'Close' })).toHaveLength(2);
+    await advanceTime(CREATION_STATUS_DELAY_MS);
     await expect
-      .element(dialog.getByTestId('web-create-status'), { timeout: 5000 })
+      .element(dialog.getByTestId('web-create-status'))
       .toHaveTextContent(
         "Setting up Roadmap. You can close this window; Roadmap is already in your workspace, marked as setting up until it's ready.",
       );
 
     settled = 'failed';
+    await advanceTime(LONGEST_WAIT_BETWEEN_CHECKS_MS);
     const error = await dialog.findByTestId('web-create-error', {}, { timeout: 5000 });
     expect(error.textContent).toBe("We couldn't create Roadmap. Try again.");
     expect(dialog.getByRole('textbox', { name: 'Brain name' })).toHaveProperty('value', 'Roadmap');
@@ -327,7 +341,7 @@ describe('while a brain is being created', () => {
     await userEvent.fill(dialog.getByRole('textbox', { name: 'Brain name' }), 'Roadmap');
     await urlShown(dialogElement, '/o1/roadmap');
     await userEvent.click(dialog.getByRole('button', { name: 'Create brain' }));
-    await act(() => new Promise((resolve) => setTimeout(resolve, CREATION_STATUS_DELAY_MS)));
+    await advanceTime(CREATION_STATUS_DELAY_MS);
 
     expect(dialog.getByTestId('web-create-status').textContent).toBe('');
 
@@ -431,6 +445,10 @@ describe('a busy answer while a brain is being created', () => {
     await urlShown(dialogElement, '/o1/roadmap');
     await userEvent.click(dialog.getByRole('button', { name: 'Create brain' }));
 
+    await expect.poll(() => statusReads).toBe(1);
+    await advanceTime(LONGEST_WAIT_BETWEEN_CHECKS_MS);
+    await expect.poll(() => statusReads).toBe(2);
+    await advanceTime(2 * LONGEST_WAIT_BETWEEN_CHECKS_MS);
     await expect.poll(() => statusReads, { timeout: 10_000 }).toBe(3);
     await expect
       .element(dialog.getByTestId('web-create-status'))

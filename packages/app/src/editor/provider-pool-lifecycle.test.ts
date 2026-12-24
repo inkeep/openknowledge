@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { CollaborationLifecycle } from '../lib/collaboration-lifecycle';
 import { createClientPersistence, UNKNOWN_BRANCH_SENTINEL } from './client-persistence';
 import { ProviderPool } from './provider-pool.test-helper';
@@ -45,7 +46,7 @@ describe('provider pool suspension', () => {
     const entry = pool.open('dirty');
     if (!entry) throw new Error('expected entry');
     entry.provider.document.getText('source').insert(0, 'keep me');
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     lifecycle.setHidden(true);
     await vi.advanceTimersByTimeAsync(100);
     expect(lifecycle.isSuspended).toBe(false);

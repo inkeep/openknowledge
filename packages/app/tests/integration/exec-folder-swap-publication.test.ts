@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import type { Document } from '@hocuspocus/server';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { afterEach, expect, test } from 'vitest';
 import * as Y from 'yjs';
@@ -108,8 +109,8 @@ test('a folder swap committed but not yet published neither serves nor attaches 
   const server = await startSwapServer();
   const registry = server.localBrain?.storage.docRegistry;
   if (registry === undefined) throw new Error('the store-backed host exposes no registry');
-  const fromA = registry.idForPath('a/page.md');
-  const fromB = registry.idForPath('b/page.md');
+  const fromA = registry.idForPath(storedDocumentPath('a/page.md'));
+  const fromB = registry.idForPath(storedDocumentPath('b/page.md'));
   expect(fromA).toEqual(expect.any(String));
   expect(fromB).toEqual(expect.any(String));
   expect(fromA).not.toBe(fromB);
@@ -142,8 +143,8 @@ test('a folder swap committed but not yet published neither serves nor attaches 
 
   expect(await folderOf(server, fromA)).toEqual(['b']);
   expect(await folderOf(server, fromB)).toEqual(['a']);
-  expect(registry.idForPath('a/page.md')).toBe(fromA);
-  expect(registry.idForPath('b/page.md')).toBe(fromB);
+  expect(registry.idForPath(storedDocumentPath('a/page.md'))).toBe(fromA);
+  expect(registry.idForPath(storedDocumentPath('b/page.md'))).toBe(fromB);
 
   const midHold = await readContent(server, 'a/page.md');
   expect(midHold).toMatchObject({
@@ -162,8 +163,8 @@ test('a folder swap committed but not yet published neither serves nor attaches 
 
   replay.release();
   expect((await executing).isError).not.toBe(true);
-  expect(registry.idForPath('a/page.md')).toBe(fromB);
-  expect(registry.idForPath('b/page.md')).toBe(fromA);
+  expect(registry.idForPath(storedDocumentPath('a/page.md'))).toBe(fromB);
+  expect(registry.idForPath(storedDocumentPath('b/page.md'))).toBe(fromA);
 
   const published = await readContent(server, 'a/page.md');
   expect(published).toMatchObject({ status: 200, body: { content: 'B\n' } });

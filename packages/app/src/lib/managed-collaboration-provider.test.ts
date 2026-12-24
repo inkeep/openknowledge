@@ -1,4 +1,8 @@
-import { type HocuspocusProvider, WebSocketStatus } from '@hocuspocus/provider';
+import {
+  type HocuspocusProvider,
+  type HocuspocusProviderWebsocketConfiguration,
+  WebSocketStatus,
+} from '@hocuspocus/provider';
 import { CollaborationLiveness } from '@inkeep/openknowledge-core/collaboration-liveness';
 import { afterEach, describe, expect, type TestContext, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
@@ -19,11 +23,11 @@ const providers: HocuspocusProvider[] = [];
 const servers: TestServer[] = [];
 
 function makeProvider(
-  options: CollaborationProviderConfiguration,
+  options: CollaborationProviderConfiguration & HocuspocusProviderWebsocketConfiguration,
   lifecycle: CollaborationLifecycle,
   liveness?: CollaborationLiveness,
 ): HocuspocusProvider {
-  const session = new CollaborationSession('url' in options ? options.url : '', lifecycle, {
+  const session = new CollaborationSession(options.url, lifecycle, {
     websocket: options,
     liveness,
   });

@@ -27,7 +27,7 @@ interface TabSummary {
 const SLOT_SELECTOR =
   ':scope > .component-children > [data-node-view-content-react] > .react-renderer';
 
-export function readTabSlots(root: HTMLElement): TabSummary[] {
+function readTabSlots(root: HTMLElement): TabSummary[] {
   const renderers = Array.from(root.querySelectorAll<HTMLElement>(SLOT_SELECTOR));
   return renderers.map((r, i) => {
     const tabEl = r.querySelector<HTMLElement>('[data-tab-label]');
@@ -70,7 +70,7 @@ function slotsNow(root: HTMLElement, shown: TabSummary[]): TabSummary[] {
   return unchanged ? shown : now;
 }
 
-export function findNthTabGearButton(root: HTMLElement, index: number): HTMLButtonElement | null {
+function findNthTabGearButton(root: HTMLElement, index: number): HTMLButtonElement | null {
   const renderers = Array.from(root.querySelectorAll<HTMLElement>(SLOT_SELECTOR));
   const target = renderers[index];
   if (!target) return null;

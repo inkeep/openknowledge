@@ -124,7 +124,7 @@ describe('PropPanel — a Desktop drop through the prop upload control', () => {
   beforeEach(() => {
     changes = [];
     window.history.replaceState(null, '', '/#/docs/note.md');
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true }, true);
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true });
     host = installDesktopCloudHost({ bound: true });
     host.answer({ ok: true, path: LOCAL, deduped: false });
     enterBrain({

@@ -610,7 +610,7 @@ test('an Owner can reach General from Members during another membership change',
     .element(page.getByRole('table', { name: 'Members' }).getByText(PERSON))
     .toBeVisible();
   const nav = within(screen.getByRole('navigation', { name: 'Workspace' }));
-  expect(nav.getByRole('link', { name: 'Members', exact: true })).toBeVisible();
+  expect(nav.getByRole('link', { name: 'Members' })).toBeVisible();
   expect(nav.getAllByRole('link').map((link) => link.getAttribute('href'))).toContain(GENERAL);
   const general = page.getByRole('link', { name: 'General', exact: true });
   await general.click();
@@ -673,7 +673,7 @@ function pendingMemberCapabilities(whoseChange: 'own' | 'another member') {
 function openDuringAnotherMembersChange(path: string) {
   return renderCloudWebAt(
     path,
-    { workspaces: [{ ...WORKSPACE, role: 'member' }], brainsList: [] },
+    { workspaces: [{ ...WORKSPACE, role: 'member' }] },
     undefined,
     (fake) => {
       fake.workspaces = fake.workspaces.map((entry) => ({
@@ -715,8 +715,8 @@ test('an unaffected Member keeps the ordinary General navigation and direct-page
     .element(page.getByRole('table', { name: 'Members' }).getByText(PERSON))
     .toBeVisible();
   const nav = within(screen.getByRole('navigation', { name: 'Workspace' }));
-  expect(nav.getByRole('link', { name: 'Members', exact: true })).toBeVisible();
-  expect(nav.queryByRole('link', { name: 'General', exact: true })).toBeNull();
+  expect(nav.getByRole('link', { name: 'Members' })).toBeVisible();
+  expect(nav.queryByRole('link', { name: 'General' })).toBeNull();
   act(() => shell.router.history.push(GENERAL));
   await shell.shownAt(GENERAL);
   await expect
@@ -729,7 +729,7 @@ test('switching from a pending workspace shows the other workspace’s own empty
   const destination = '/beta';
   const shell = renderCloudWebAt(
     HOME,
-    { workspaces: [{ ...WORKSPACE, role: 'member' }, beta], brainsList: [] },
+    { workspaces: [{ ...WORKSPACE, role: 'member' }, beta] },
     undefined,
     (fake) => {
       fake.workspaces = fake.workspaces.map((entry) =>

@@ -3,9 +3,10 @@ import {
   parseCloudServer,
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
-import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, expect, test, vi } from 'vitest';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { isAppUpdateRequired, resetAppUpdateRequiredForTests } from '../lib/app-update-required';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '../lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '../lib/brain-scope';
@@ -67,19 +68,7 @@ function stubDesktopWindow(brainKind: 'cloud' | 'local') {
     });
   }
   setBrowserBrainId(BRAIN_ID);
-  bindBrowserBrainPrincipal({
-    id: 'account-a',
-    display_name: 'A',
-    display_email: '',
-    source: 'synthesized',
-    createdAt: '2026-10-10T00:00:00.000Z',
-    ...brainCapabilities({
-      kind: 'role',
-      standing: 'member',
-      role: 'editor',
-      workspaceReadOnly: false,
-    }),
-  });
+  bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'account-a'));
 }
 
 function stubBrowserWindow() {
@@ -93,19 +82,7 @@ function stubBrowserWindow() {
     dispatchEvent: vi.fn(() => true),
   });
   setBrowserBrainId(BRAIN_ID);
-  bindBrowserBrainPrincipal({
-    id: 'account-a',
-    display_name: 'A',
-    display_email: '',
-    source: 'synthesized',
-    createdAt: '2026-10-10T00:00:00.000Z',
-    ...brainCapabilities({
-      kind: 'role',
-      standing: 'member',
-      role: 'editor',
-      workspaceReadOnly: false,
-    }),
-  });
+  bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'account-a'));
 }
 
 function openDocument() {
@@ -134,7 +111,7 @@ test('a Desktop cloud editor refused as too old reports that the app must be upd
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   stubDesktopWindow('cloud');
   const entry = openDocument();
-  entry.provider.emit('authenticationFailed', { reason: 'client-outdated' });
+  emitProviderEvent(entry.provider, 'authenticationFailed', { reason: 'client-outdated' });
   expect(isAppUpdateRequired()).toBe(true);
   expect(warn.mock.calls.map(([line]) => String(line))).toContain(
     JSON.stringify({
@@ -149,21 +126,21 @@ test('a browser cloud editor refused as too old reports that the page must be up
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   stubBrowserWindow();
   const entry = openDocument();
-  entry.provider.emit('authenticationFailed', { reason: 'client-outdated' });
+  emitProviderEvent(entry.provider, 'authenticationFailed', { reason: 'client-outdated' });
   expect(isAppUpdateRequired()).toBe(true);
 });
 
 test('other refusals do not report an app update', () => {
   stubDesktopWindow('cloud');
   const entry = openDocument();
-  entry.provider.emit('authenticationFailed', { reason: 'temporarily-unavailable' });
+  emitProviderEvent(entry.provider, 'authenticationFailed', { reason: 'temporarily-unavailable' });
   expect(isAppUpdateRequired()).toBe(false);
 });
 
 test('a local Desktop window leaves the refusal alone', () => {
   stubDesktopWindow('local');
   const entry = openDocument();
-  entry.provider.emit('authenticationFailed', { reason: 'client-outdated' });
+  emitProviderEvent(entry.provider, 'authenticationFailed', { reason: 'client-outdated' });
   expect(isAppUpdateRequired()).toBe(false);
 });
 

@@ -1,4 +1,4 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SESSION_ID_HEADER, SESSION_NAME_HEADER } from '@inkeep/openknowledge-core/public-api';
 import { DocumentSchema } from '@inkeep/openknowledge-core/schemas/api';
@@ -9,7 +9,6 @@ import { writeDocumentAt } from '../../write-document.test-helper.ts';
 import { resetContentToFixtureBaseline } from './content-reset.ts';
 import { coverageFixture, type E2eCoverage } from './e2e-coverage/e2e-coverage.ts';
 import { gotoWhileLoadProgresses, requireDeadlineAt } from './load-progress.ts';
-import { type WorkerServing, workerServingFor } from './prebuilt/prebuilt-serving.ts';
 import {
   type ProductionShellStartup,
   waitForProductionShellReady,
@@ -17,9 +16,9 @@ import {
 import {
   initProductionShellContent,
   type ProductionShellLaunch,
+  type WorkerServing,
+  workerServingFor,
 } from './production-shell-server.ts';
-import { checkServerLease, leaseWorkerServer, type ServerLease } from './reuse/lease-fixture.ts';
-import { assertServesExpectedHost } from './served-host.ts';
 import {
   type BoundViteEndpoint,
   beginViteStartup,
@@ -181,13 +180,11 @@ export interface ApiHelpers {
 type WorkerFixtures = {
   workerServer: WorkerServer;
   workerServerEnv: Record<string, string>;
-  serverLease: ServerLease | undefined;
 };
 
 type TestFixtures = {
   api: ApiHelpers;
   workerContent: Pick<ReturnType<typeof observeWorkerContentRequests>, 'watchRequestContext'>;
-  serverLeaseCheck: undefined;
   e2eCoverage: E2eCoverage;
 };
 
@@ -195,139 +192,19 @@ export { WORKER_SERVER_BUDGET_RESERVES, WORKER_SERVER_BUDGET_TOTAL_MS };
 
 const API_CALL_TIMEOUT_MS = 30_000;
 
-export function isReserveTable(value: unknown): value is Readonly<Record<string, number>> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const entries = Object.entries(value as Record<string, unknown>);
-  return (
-    entries.length > 0 &&
-    entries.every(([, ms]) => typeof ms === 'number' && Number.isFinite(ms) && ms > 0)
-  );
-}
+const FIRST_LOAD_STALL_MS = (WORKER_SERVER_BUDGET_RESERVES.warmupGoto * 3) / 4;
 
-function describeRejectedReserves(reserves: unknown): string {
-  if (Array.isArray(reserves)) return 'it is an array rather than a table of named shares';
-  if (typeof reserves !== 'object' || reserves === null) {
-    return `it is ${String(reserves)} rather than a table of named shares`;
-  }
-  const entries = Object.entries(reserves as Record<string, unknown>);
-  if (entries.length === 0) return 'it names no share at all';
-  const rejected = entries
-    .filter(([, ms]) => !(typeof ms === 'number' && Number.isFinite(ms) && ms > 0))
-    .map(([key, ms]) => `${key}=${String(ms)}`);
-  return `these shares are not positive finite millisecond counts: ${rejected.join(', ')}`;
-}
+const WORKER_SERVER_READINESS_BUDGET_MS =
+  WORKER_SERVER_BUDGET_TOTAL_MS -
+  Object.values(WORKER_SERVER_BUDGET_RESERVES).reduce((sum, ms) => sum + ms, 0);
 
-export function resolveReadinessBudgetMs(
-  totalMs: number,
-  reserves: Readonly<Record<string, number>>,
-): number {
-  if (!isReserveTable(reserves)) {
-    throw new Error(
-      `worker-server fixture budget cannot derive a readiness share from these reserves, because a share that is not a positive finite number grows the residual instead of shrinking it: ${describeRejectedReserves(reserves)}`,
-    );
-  }
-  const reservedMs = Object.values(reserves).reduce((sum, ms) => sum + ms, 0);
-  const readinessMs = totalMs - reservedMs;
-  if (!(readinessMs > 0)) {
-    throw new Error(
-      `worker-server fixture budget of ${totalMs}ms leaves no readiness share: its named reserves already claim ${reservedMs}ms`,
-    );
-  }
-  return readinessMs;
-}
-
-const FIRST_LOAD_STALL_SHARE_OF_NAVIGATION = 3 / 4;
-
-export function resolveFirstLoadStallMs(navigationShareMs: number): number {
-  return navigationShareMs * FIRST_LOAD_STALL_SHARE_OF_NAVIGATION;
-}
-
-export interface BudgetPhase {
-  readonly name: string;
-  readonly reserveMs: number;
-  spentMs: number;
-}
-
-export function openBudgetPhase(name: string, reserveMs: number): BudgetPhase {
-  return { name, reserveMs: requireBoundMs(reserveMs, `budget phase "${name}"`), spentMs: 0 };
-}
-
-export async function spendOnBudgetPhase<T>(
-  phase: BudgetPhase,
-  work: () => T | Promise<T>,
-): Promise<T> {
-  const startedAt = Date.now();
-  try {
-    return await work();
-  } finally {
-    phase.spentMs += Date.now() - startedAt;
-  }
-}
-
-export function budgetPhaseOverrunMessage(phase: BudgetPhase, residue: string): string | undefined {
-  if (phase.spentMs <= phase.reserveMs) return undefined;
-  return `worker-server fixture phase "${phase.name}" spent ${phase.spentMs}ms against the ${phase.reserveMs}ms reserve it declares, borrowing ${phase.spentMs - phase.reserveMs}ms of the ${WORKER_SERVER_BUDGET_TOTAL_MS}ms slot every other phase shares: ${residue}`;
-}
-
-export type BudgetReserveKey = keyof typeof WORKER_SERVER_BUDGET_RESERVES;
-
-export const PHASES_SPENT_BY_SETUP = [
-  'apiConfig',
-  'collabSync',
-  'warmupGoto',
-  'warmupVisible',
-  'setupOverhead',
-] as const satisfies readonly BudgetReserveKey[];
-
-export const PHASES_LEFT_AFTER_SETUP: readonly BudgetReserveKey[] = (
-  Object.keys(WORKER_SERVER_BUDGET_RESERVES) as BudgetReserveKey[]
-).filter((key) => !(PHASES_SPENT_BY_SETUP as readonly string[]).includes(key));
-
-const RESERVED_AFTER_SETUP_MS = PHASES_LEFT_AFTER_SETUP.reduce(
-  (sum, key) => sum + WORKER_SERVER_BUDGET_RESERVES[key],
-  0,
-);
+const RESERVED_AFTER_SETUP_MS =
+  WORKER_SERVER_BUDGET_RESERVES.devServerReap + WORKER_SERVER_BUDGET_RESERVES.teardown;
 
 export const WORKER_SERVER_SETUP_STARVATION_LINE_MS =
   WORKER_SERVER_BUDGET_TOTAL_MS - RESERVED_AFTER_SETUP_MS;
 
-const SETUP_STARVATION_LINE_NAME = `the worker-server fixture's ${WORKER_SERVER_SETUP_STARVATION_LINE_MS}ms setup starvation line, which keeps the last ${RESERVED_AFTER_SETUP_MS}ms of its ${WORKER_SERVER_BUDGET_TOTAL_MS}ms slot for the ${PHASES_LEFT_AFTER_SETUP.join(' and ')} phases`;
-
-function budgetSlotStarvationMessage(elapsedMs: number, residue: string): string | undefined {
-  if (elapsedMs <= WORKER_SERVER_SETUP_STARVATION_LINE_MS) return undefined;
-  return `worker-server fixture setup reached ${elapsedMs}ms of the ${WORKER_SERVER_BUDGET_TOTAL_MS}ms slot, which leaves less than the ${RESERVED_AFTER_SETUP_MS}ms the ${PHASES_LEFT_AFTER_SETUP.join(' and ')} phases it has not run yet reserve between them: ${residue}`;
-}
-
-export function reportBudgetOverrun(
-  phase: BudgetPhase,
-  workerIndex: number,
-  residue: string,
-): string | undefined {
-  const message = budgetPhaseOverrunMessage(phase, residue);
-  if (message === undefined) return undefined;
-  const tagged = `[fixture w${workerIndex}] ${message}`;
-  console.warn(tagged);
-  return tagged;
-}
-
-export function refuseStarvedBudgetSlot(
-  phase: BudgetPhase,
-  elapsedMs: number,
-  residue: string,
-): void {
-  const starvation = budgetSlotStarvationMessage(elapsedMs, residue);
-  if (starvation === undefined) return;
-  const borrowed = budgetPhaseOverrunMessage(phase, residue);
-  throw new Error(starvation + (borrowed === undefined ? '' : `\n${borrowed}`));
-}
-
-const SETUP_OVERHEAD_PHASE_NAME = 'setup overhead';
-const TEARDOWN_PHASE_NAME = 'teardown';
-
-const WORKER_SERVER_READINESS_BUDGET_MS = resolveReadinessBudgetMs(
-  WORKER_SERVER_BUDGET_TOTAL_MS,
-  WORKER_SERVER_BUDGET_RESERVES,
-);
+const SETUP_STARVATION_LINE_NAME = `the worker-server fixture's ${WORKER_SERVER_SETUP_STARVATION_LINE_MS}ms setup starvation line, which keeps the last ${RESERVED_AFTER_SETUP_MS}ms of its ${WORKER_SERVER_BUDGET_TOTAL_MS}ms slot for teardown`;
 
 export async function checkApiConfig(baseURL: string, timeoutMs: number): Promise<void> {
   requireBoundMs(timeoutMs, 'checkApiConfig');
@@ -399,8 +276,7 @@ export async function waitForServerReady(started: StartedWorkerServer): Promise<
         WORKER_SERVER_READINESS_BUDGET_MS,
         probeServedEndpoint,
       );
-    case 'dev-server':
-    case 'prebuilt': {
+    case 'dev-server': {
       const endpoint = await waitForBoundViteEndpoint(pending, WORKER_SERVER_READINESS_BUDGET_MS);
       await probeServedEndpoint(endpoint);
       return endpoint;
@@ -468,26 +344,21 @@ async function closeBeforeDeadline(
 export async function warmupAppFirstLoad(
   browser: import('@playwright/test').Browser,
   baseURL: string,
-  overhead: BudgetPhase,
   deadlineAt: number,
 ): Promise<void> {
   requireDeadlineAt(deadlineAt, 'warmupAppFirstLoad');
-  const context = await spendOnBudgetPhase(overhead, () =>
-    settleBeforeDeadline(
-      deadlineAt,
-      'browser.newContext',
-      () => browser.newContext(),
-      closeReportingFailure,
-    ),
+  const context = await settleBeforeDeadline(
+    deadlineAt,
+    'browser.newContext',
+    () => browser.newContext(),
+    closeReportingFailure,
   );
   try {
-    const page = await spendOnBudgetPhase(overhead, () =>
-      settleBeforeDeadline(deadlineAt, 'context.newPage', () => context.newPage()),
-    );
+    const page = await settleBeforeDeadline(deadlineAt, 'context.newPage', () => context.newPage());
     await gotoWhileLoadProgresses(
       page,
       `${baseURL}/`,
-      resolveFirstLoadStallMs(WORKER_SERVER_BUDGET_RESERVES.warmupGoto),
+      FIRST_LOAD_STALL_MS,
       deadlineAt,
       SETUP_STARVATION_LINE_NAME,
     );
@@ -497,7 +368,7 @@ export async function warmupAppFirstLoad(
         .waitFor({ state: 'visible', timeout: WORKER_SERVER_BUDGET_RESERVES.warmupVisible }),
     );
   } finally {
-    await spendOnBudgetPhase(overhead, () => closeBeforeDeadline(context, deadlineAt));
+    await closeBeforeDeadline(context, deadlineAt);
   }
 }
 
@@ -623,16 +494,8 @@ export interface StartedWorkerServer {
   serving: WorkerServing;
 }
 
-function setupResidueOf(started: StartedWorkerServer): string {
-  const port = started.pending.request.candidatePort;
-  const portChoice = port === 0 ? 'automatic port assignment' : `candidate port ${port}`;
-  return `the detached ${started.serving.kind} process started with ${portChoice}, the sandbox ${started.sandbox.root} holding its content dir and the vite cache dir ${started.viteCacheDir} are reaped and removed by whichever of the failure path and the teardown path this worker reaches`;
-}
-
 export const test = base.extend<TestFixtures, WorkerFixtures>({
   workerServerEnv: [{}, { scope: 'worker', option: true }],
-  serverLease: [leaseWorkerServer, { scope: 'worker', timeout: WORKER_SERVER_BUDGET_TOTAL_MS }],
-  serverLeaseCheck: [checkServerLease, { auto: true }],
   e2eCoverage: [coverageFixture, { auto: true }],
   workerContent: [
     async ({ workerServer, browser, e2eCoverage: _coverage }, use) => {
@@ -696,21 +559,8 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     await e2eCoverage.collectPage(page);
   },
   workerServer: [
-    async ({ workerServerEnv, browser, serverLease }, use, workerInfo) => {
-      if (serverLease?.kind === 'leased') {
-        const requestLog = workerContentRequestLog(serverLease.server.contentDir);
-        if (!existsSync(requestLog))
-          throw new Error(
-            `Leased worker server ${serverLease.server.baseURL} did not load the content request recorder: ${requestLog} does not exist. Restart the reuse supervisor so the servers it starts load tests/stress/_helpers/worker-content-request-recorder.cjs.`,
-          );
-        await use(serverLease.server);
-        return;
-      }
+    async ({ workerServerEnv, browser }, use, workerInfo) => {
       const fixtureStartedAt = Date.now();
-      const setupOverhead = openBudgetPhase(
-        SETUP_OVERHEAD_PHASE_NAME,
-        WORKER_SERVER_BUDGET_RESERVES.setupOverhead,
-      );
       const releaseSetupResources: Array<() => void | Promise<void>> = [];
       let serverLogTail: ServerLogTail | undefined;
       let started: StartedWorkerServer | undefined;
@@ -718,81 +568,65 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
       let endpoint: BoundViteEndpoint;
 
       try {
-        started = await spendOnBudgetPhase(setupOverhead, async () => {
-          const request = createViteStartupRequest('127.0.0.1');
-          releaseSetupResources.push(() => request.dispose());
+        const request = createViteStartupRequest('127.0.0.1');
+        releaseSetupResources.push(() => request.dispose());
 
-          const sandbox = createWorkerSandbox(`ok-w${workerInfo.workerIndex}-`);
-          releaseSetupResources.push(() => removeAllDuringTeardown(sandbox.root));
+        const sandbox = createWorkerSandbox(`ok-w${workerInfo.workerIndex}-`);
+        releaseSetupResources.push(() => removeAllDuringTeardown(sandbox.root));
 
-          const viteCacheDir = prepareViteCacheDir(`w${workerInfo.workerIndex}`);
-          releaseSetupResources.push(() => removeAllDuringTeardown(viteCacheDir));
+        const viteCacheDir = prepareViteCacheDir(`w${workerInfo.workerIndex}`);
+        releaseSetupResources.push(() => removeAllDuringTeardown(viteCacheDir));
 
-          seedRequiredFixtureFiles(sandbox.contentDir);
-          const servingRequest = {
-            ...request,
-            candidatePort: 0,
-          };
-          const serving = workerServingFor(workerServerEnv, process.env, servingRequest);
-          const launchRequest = serving.kind === 'production-shell' ? servingRequest : request;
-          if (serving.kind === 'production-shell') initProductionShellContent(sandbox.contentDir);
+        seedRequiredFixtureFiles(sandbox.contentDir);
+        const servingRequest = {
+          ...request,
+          candidatePort: 0,
+        };
+        const serving = workerServingFor(workerServerEnv, servingRequest.candidatePort);
+        const launchRequest = serving.kind === 'production-shell' ? servingRequest : request;
+        if (serving.kind === 'production-shell') initProductionShellContent(sandbox.contentDir);
 
-          const serverLog = openServerLog(`w${workerInfo.workerIndex}`);
-          releaseSetupResources.push(() => closeServerLog(serverLog));
-          serverLogTail = holdServerLogTail(
-            serverLog,
-            serving.kind === 'production-shell' ? 'full' : 'tail',
-          );
+        const serverLog = openServerLog(`w${workerInfo.workerIndex}`);
+        releaseSetupResources.push(() => closeServerLog(serverLog));
+        serverLogTail = holdServerLogTail(
+          serverLog,
+          serving.kind === 'production-shell' ? 'full' : 'tail',
+        );
 
-          const proc = spawnWorkerDevServer(
-            launchRequest,
-            { ...workerServerEnv, OK_TEST_ENABLE_ROUTES: '1' },
-            sandbox,
-            viteCacheDir,
-            serverLog,
-            serving,
-          );
-          ownedProc = proc;
-          releaseSetupResources.push(() =>
-            stopWorkerServer(proc, WORKER_SERVER_BUDGET_RESERVES.devServerReap),
-          );
+        const proc = spawnWorkerDevServer(
+          launchRequest,
+          { ...workerServerEnv, OK_TEST_ENABLE_ROUTES: '1' },
+          sandbox,
+          viteCacheDir,
+          serverLog,
+          serving,
+        );
+        ownedProc = proc;
+        releaseSetupResources.push(() =>
+          stopWorkerServer(proc, WORKER_SERVER_BUDGET_RESERVES.devServerReap),
+        );
 
-          proc.on('error', (err) => {
-            console.error(`[fixture w${workerInfo.workerIndex}] spawn error:`, err);
-          });
-
-          return {
-            pending: beginViteStartup(launchRequest, proc),
-            sandbox,
-            viteCacheDir,
-            serverLog,
-            proc,
-            serving,
-          };
+        proc.on('error', (err) => {
+          console.error(`[fixture w${workerInfo.workerIndex}] spawn error:`, err);
         });
 
-        const residue = setupResidueOf(started);
-        reportBudgetOverrun(setupOverhead, workerInfo.workerIndex, residue);
+        started = {
+          pending: beginViteStartup(launchRequest, proc),
+          sandbox,
+          viteCacheDir,
+          serverLog,
+          proc,
+          serving,
+        };
 
         endpoint = await waitForServerReady(started);
-        assertServesExpectedHost(
-          { ...process.env, ...workerServerEnv },
-          started.sandbox.contentDir,
-        );
         await warmupAppFirstLoad(
           browser,
           endpoint.baseURL,
-          setupOverhead,
           fixtureStartedAt + WORKER_SERVER_SETUP_STARVATION_LINE_MS,
         );
-        reportBudgetOverrun(setupOverhead, workerInfo.workerIndex, residue);
-        refuseStarvedBudgetSlot(setupOverhead, Date.now() - fixtureStartedAt, residue);
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
-        const borrowed = budgetPhaseOverrunMessage(
-          setupOverhead,
-          'this failure reaps the dev server and removes the dirs the setup had created',
-        );
         let drainFailure: string | undefined;
         try {
           await runTeardownPhases(...[...releaseSetupResources].reverse());
@@ -815,7 +649,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         serverLogTail?.close();
         declareSetupNonResult(base.info(), reason);
         throw new Error(
-          `${reason}${borrowed === undefined ? '' : `\n${borrowed}`}${drainFailure === undefined ? '' : `\n${drainFailure}`}\n${tail}`,
+          `${reason}${drainFailure === undefined ? '' : `\n${drainFailure}`}\n${tail}`,
         );
       }
 
@@ -830,27 +664,19 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         ...(serving.kind === 'production-shell' ? { launch: serving.launch } : {}),
       });
 
-      const teardown = openBudgetPhase(TEARDOWN_PHASE_NAME, WORKER_SERVER_BUDGET_RESERVES.teardown);
       await completeWorkerServerRelease(proc, async () => {
         try {
           await stopWorkerServer(proc, WORKER_SERVER_BUDGET_RESERVES.devServerReap);
         } finally {
-          await spendOnBudgetPhase(teardown, () => {
-            closeServerLog(serverLog);
-            removeAllDuringTeardown(
-              serverLog.path,
-              sandbox.root,
-              viteCacheDir,
-              pending.request.receiptDir,
-            );
-          });
+          closeServerLog(serverLog);
+          removeAllDuringTeardown(
+            serverLog.path,
+            sandbox.root,
+            viteCacheDir,
+            pending.request.receiptDir,
+          );
         }
       });
-      reportBudgetOverrun(
-        teardown,
-        workerInfo.workerIndex,
-        `the dev server was reaped and ${serverLog.path}, ${sandbox.root}, ${viteCacheDir} and ${pending.request.receiptDir} were removed before this report`,
-      );
     },
     { scope: 'worker', timeout: WORKER_SERVER_BUDGET_TOTAL_MS },
   ],

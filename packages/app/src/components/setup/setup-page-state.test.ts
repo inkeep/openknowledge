@@ -1,6 +1,6 @@
 import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { describe, expect, test } from 'vitest';
-import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
+import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import {
   INITIAL_SETUP_PAGE,
   type SetupPageEvent,
@@ -32,7 +32,7 @@ const WORKSPACE: CreatedWorkspace = {
   id: 'w-team',
   name: 'Acme',
   alias: 'acme',
-  plan: { id: PLAN_IDS.teamsPro, name: 'Teams Pro', trial: null },
+  plan: TEAMS_PRO_PLAN,
   membershipApplied: true,
   companyAccessDomain: null,
 };

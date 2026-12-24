@@ -5,7 +5,6 @@ import { OPENKNOWLEDGE_BRAIN_MARKER, OPENKNOWLEDGE_DIR } from '@inkeep/openknowl
 import type { Page } from '@playwright/test';
 import {
   createPngBuffer,
-  escapeRegExp,
   expect,
   test,
   uniqueAssetName,
@@ -96,7 +95,7 @@ test.describe('Attachment folder path variables', () => {
 
     await expect
       .poll(() => sourceText(page), { timeout: 10_000 })
-      .toMatch(new RegExp(escapeRegExp(`meeting.assets/${assetName}`)));
+      .toMatch(new RegExp(RegExp.escape(`meeting.assets/${assetName}`)));
     await stored;
     expect(existsSync(join(workerServer.contentDir, folder, 'meeting.assets', assetName))).toBe(
       true,

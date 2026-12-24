@@ -2,21 +2,12 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core';
-import { brainSettingsFile, LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
+import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import * as actualHost from '@inkeep/openknowledge-node-sqlite-host';
 import * as actualLocalFolder from '@inkeep/openknowledge-node-sqlite-host/local-folder';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterEach, expect, test, vi } from 'vitest';
 import { testAuthorityRegistryPath } from '../../../../test-support/server-authority-registry.test-helper.ts';
-import {
-  checkApiConfig,
-  REQUIRED_FIXTURE_DOC_NAMES,
-  seedRequiredFixtureFiles,
-  WORKER_SERVER_BUDGET_RESERVES,
-} from '../../tests/stress/_helpers/fixtures.ts';
-import { freshSlotResidue } from '../../tests/stress/_helpers/reuse/fresh-slot.ts';
-import { resetLeasedSlot } from '../../tests/stress/_helpers/reuse/lease-fixture.ts';
-import { checkCollabSync } from '../../tests/stress/_helpers/server-process.ts';
 import { createWorkerSandbox } from '../../tests/stress/_helpers/worker-sandbox.ts';
 
 const roots: string[] = [];
@@ -155,34 +146,29 @@ test('the store-backed Vite host serves project settings from the project config
   });
 });
 
-test('the store-backed Vite host restores a fresh slot after a brain settings write', async () => {
-  const { root, contentDir } = createWorkerSandbox('ok-vite-reuse-');
+test('the store-backed Vite host in a test sandbox forgets saved brain settings on a server reset', async () => {
+  const { root, contentDir } = createWorkerSandbox('ok-vite-reset-');
   roots.push(root);
-  seedRequiredFixtureFiles(contentDir);
-  const baseURL = await startStoreBackedVite(root, contentDir, {
-    afterBrainStarted: async (brain) => {
-      await brain.opening;
-    },
-  });
-  const port = Number(new URL(baseURL).port);
-  await checkApiConfig(baseURL, WORKER_SERVER_BUDGET_RESERVES.apiConfig);
-  await checkCollabSync(port, WORKER_SERVER_BUDGET_RESERVES.collabSync);
-  expect(freshSlotResidue(contentDir, REQUIRED_FIXTURE_DOC_NAMES), 'fresh boot').toEqual([]);
-
-  const settings = { 'content.attachmentFolderPath': '/assets' };
-  const changed = await fetch(`${baseURL}/v1/brains/local/settings`, {
+  const base = await startStoreBackedVite(root, contentDir);
+  const headers = { 'content-type': 'application/json', 'openknowledge-connection-type': 'cli' };
+  const readSettings = async () =>
+    (await fetch(`${base}/v1/brains/local/settings`, { headers })).json();
+  const changed = await fetch(`${base}/v1/brains/local/settings`, {
     method: 'PATCH',
-    headers: { 'content-type': 'application/json', 'openknowledge-connection-type': 'cli' },
-    body: JSON.stringify({ set: settings }),
+    headers,
+    body: JSON.stringify({ set: { 'content.attachmentFolderPath': '/assets' } }),
   });
   expect(changed.status, await changed.text()).toBe(200);
-  expect(await brainSettingsFile(contentDir).load(Object.keys(settings))).toMatchObject({
-    kind: 'stored',
-    values: settings,
+  expect(await readSettings()).toMatchObject({
+    settings: { 'content.attachmentFolderPath': { value: '/assets' } },
   });
 
-  await resetLeasedSlot({ baseURL, contentDir, port });
-  expect(freshSlotResidue(contentDir, REQUIRED_FIXTURE_DOC_NAMES)).toEqual([]);
+  const reset = await fetch(`${base}/api/test-reset?scope=server`, { method: 'POST' });
+
+  expect(reset.status, await reset.clone().text()).toBe(200);
+  expect(await readSettings()).toMatchObject({
+    settings: { 'content.attachmentFolderPath': { source: 'default' } },
+  });
 });
 
 test('the store-backed Vite host in a test sandbox resets a document through the E2E test hooks', async () => {

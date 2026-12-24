@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { constants } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { prebuiltServerCommand, type WorkerServing } from './prebuilt/prebuilt-serving.ts';
+import type { WorkerServing } from './production-shell-server.ts';
 import {
   APP_PACKAGE_ROOT,
   requireBoundMs,
@@ -112,10 +112,6 @@ export function acquireWorkerServer(
   stopCapMs: number,
 ): WorkerServerProcess {
   const allowance = workerServerStopAllowance(stopCapMs);
-  const command =
-    serving.kind === 'prebuilt'
-      ? prebuiltServerCommand(request.host, serving, join(APP_PACKAGE_ROOT, '..', '..'))
-      : null;
   const launch: WorkerServerLaunch = {
     request,
     workerServerEnv,
@@ -123,7 +119,6 @@ export function acquireWorkerServer(
     viteCacheDir,
     serverLog: { path: serverLog.path, fd: 1 },
     serving,
-    command,
     reapMs: allowance.reapMs,
     stopMs: allowance.stopMs,
   };

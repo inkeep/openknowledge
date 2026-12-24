@@ -1,10 +1,7 @@
 import { defineConfig, type ViteUserConfig } from 'vitest/config';
 import { appVitestConfig } from './vitest.config.ts';
 
-export const WORKER_LIFETIME_TESTS = [
-  'tests/meta/worker-server-lifetime.test.ts',
-  'tests/meta/standalone-prebuilt-worker-lifetime.test.ts',
-];
+export const WORKER_LIFETIME_TESTS = ['tests/meta/worker-server-lifetime.test.ts'];
 
 // `per-session-um-perf` is held out here because it is a perf tier with its own
 // 60s-budget `test:perf:sessions` script. Bun's

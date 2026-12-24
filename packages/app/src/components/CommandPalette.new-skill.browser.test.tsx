@@ -108,7 +108,7 @@ beforeEach(() => {
     return beneath(input, init);
   });
   skills.startAttempt();
-  setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true, localGit: false } });
+  setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true } });
 });
 
 afterEach(() => {

@@ -49,7 +49,9 @@ test('unsubscribes from the bus on unmount', () => {
   const unsubscribe = vi.fn();
   const onMenuAction = vi.fn(() => unsubscribe);
   vi.stubGlobal('okDesktop', { onMenuAction });
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
 
   const { unmount } = renderWithI18n(<FeedbackMenuTrigger />);
   expect(onMenuAction).toHaveBeenCalledExactlyOnceWith(expect.any(Function));

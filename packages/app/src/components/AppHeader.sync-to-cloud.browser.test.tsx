@@ -51,10 +51,6 @@ vi.mock('@/lib/brain-capabilities', async () => {
 
 vi.mock('@/components/AppMenubar', () => ({ AppMenubar: () => null }));
 
-vi.mock('@/components/ProjectSwitcher', () => ({
-  ProjectSwitcher: () => <div data-testid="project-switcher" />,
-}));
-
 vi.mock('@/components/NavigationHistoryControls', () => ({
   NavigationHistoryControls: () => null,
 }));
@@ -121,7 +117,6 @@ function renderHeader() {
 function moveToCloudInHeader() {
   return within(screen.getByRole('banner', { name: 'Application' })).queryByRole('button', {
     name: 'Move to cloud',
-    exact: true,
   });
 }
 

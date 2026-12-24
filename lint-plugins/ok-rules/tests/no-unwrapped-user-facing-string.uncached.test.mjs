@@ -108,7 +108,6 @@ describe(`${RULE} oxlint rule`, () => {
         '!packages/desktop/src/main/**',
         '!**/*.test.ts',
         '!**/*.test.tsx',
-        '!**/*.dom.test.tsx',
         '!**/*.stories.tsx',
         FIXTURE,
       ].sort(),

@@ -592,12 +592,12 @@ async function revealAssetFolder() {
 
 function setStoreWithoutDuplicate(): void {
   setStoreOwnsDocIdentity(true);
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false }, true);
+  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
 }
 
 function setServerWithoutAssetDuplicate(): void {
   const { assetDuplicate: _omitted, ...withoutAssetDuplicate } = DISK_FILE_OPS_CAPABILITIES;
-  setFileOpsCapabilities(withoutAssetDuplicate, false);
+  setFileOpsCapabilities(withoutAssetDuplicate);
 }
 
 const ASSET_COPY_RESPONSE = {
@@ -705,10 +705,11 @@ describe('FileTree duplicate action runtime behavior', () => {
   test('an asset row greys the verb the server refuses and keeps the one it grants', async () => {
     menuItem = { kind: 'file', path: 'images/logo.png' };
     act(() =>
-      setFileOpsCapabilities(
-        { ...DISK_FILE_OPS_CAPABILITIES, assetRename: false, assetDelete: true },
-        true,
-      ),
+      setFileOpsCapabilities({
+        ...DISK_FILE_OPS_CAPABILITIES,
+        assetRename: false,
+        assetDelete: true,
+      }),
     );
     renderFileTree();
     await revealAssetFolder();
@@ -734,7 +735,7 @@ describe('FileTree duplicate action runtime behavior', () => {
     delete withoutAssetVerbs.assetRename;
     delete withoutAssetVerbs.assetDelete;
     delete withoutAssetVerbs.assetDuplicate;
-    act(() => setFileOpsCapabilities(withoutAssetVerbs as FileOpsCapabilities, true));
+    act(() => setFileOpsCapabilities(withoutAssetVerbs as FileOpsCapabilities));
     renderFileTree();
     await revealAssetFolder();
 

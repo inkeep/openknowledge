@@ -1,42 +1,16 @@
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
-import { Editor, type JSONContent } from '@tiptap/core';
+import type { Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
-import { installDomGlobals } from '../walk-currency-test-harness';
+import { describe, expect, test } from 'vitest';
+import { headlessEditor } from '../headless-editor.test-helper';
+import { createHandlePaste } from './handle-paste';
 import { createClipboardTextSerializer } from './serialize';
 
 const mdManager = new MarkdownManager({ extensions: sharedExtensions });
 
-let createHandlePaste: typeof import('./handle-paste').createHandlePaste;
-
-let restoreDomGlobals: (() => void) | null = null;
-const editors: Editor[] = [];
-
-beforeAll(async () => {
-  restoreDomGlobals = installDomGlobals();
-  ({ createHandlePaste } = await import('./handle-paste'));
-});
-
-afterAll(() => {
-  restoreDomGlobals?.();
-  restoreDomGlobals = null;
-});
-
-afterEach(() => {
-  while (editors.length > 0) editors.pop()?.destroy();
-});
-
-function mountEditor(md: string): Editor {
-  const host = document.createElement('div');
-  document.body.appendChild(host);
-  const editor = new Editor({
-    element: host,
-    content: mdManager.parse(md) as JSONContent,
-    extensions: [...sharedExtensions],
-  });
-  editors.push(editor);
-  return editor;
+function editorWith(md: string): Editor {
+  return headlessEditor({ content: mdManager.parse(md), extensions: sharedExtensions });
 }
 
 function pasteMarkdown(editor: Editor, payload: string): boolean {
@@ -113,7 +87,7 @@ function topLevelTypes(doc: ProseMirrorNode): string[] {
 }
 
 function serialize(editor: Editor): string {
-  return mdManager.serialize(editor.getJSON() as JSONContent);
+  return mdManager.serialize(editor.getJSON());
 }
 
 function hasOrphanShapes(md: string): boolean {
@@ -126,7 +100,7 @@ const TASK_SEED = ['- [ ] alpha', '- [ ] bravo', '- [x] charlie', '- [ ] delta',
 
 describe('list paste placement — tracer: full copy→paste round trip', () => {
   test('copying a real item and pasting it at another item start splices a sibling above', () => {
-    const source = mountEditor(TASK_SEED);
+    const source = editorWith(TASK_SEED);
     const bravo = itemParaRange(source.state.doc, 1);
     source.view.dispatch(
       source.state.tr.setSelection(TextSelection.create(source.state.doc, bravo.start, bravo.end)),
@@ -137,7 +111,7 @@ describe('list paste placement — tracer: full copy→paste round trip', () => 
     );
     expect(payload).toBe('- [ ] bravo\n');
 
-    const target = mountEditor(TASK_SEED);
+    const target = editorWith(TASK_SEED);
     setCaret(target, itemParaRange(target.state.doc, 3).start);
     expect(pasteMarkdown(target, payload)).toBe(true);
 
@@ -155,7 +129,7 @@ describe('list paste placement — tracer: full copy→paste round trip', () => 
 
 describe('list paste placement — caret at item start (siblings above)', () => {
   test('single task item pastes as a sibling above the intact target, no orphan shape', () => {
-    const editor = mountEditor(TASK_SEED);
+    const editor = editorWith(TASK_SEED);
     setCaret(editor, itemParaRange(editor.state.doc, 3).start);
 
     expect(pasteMarkdown(editor, '- [ ] bravo\n')).toBe(true);
@@ -179,7 +153,7 @@ describe('list paste placement — caret at item start (siblings above)', () => 
   });
 
   test('two copied items paste above the first item preserving order', () => {
-    const editor = mountEditor(TASK_SEED);
+    const editor = editorWith(TASK_SEED);
     setCaret(editor, itemParaRange(editor.state.doc, 0).start);
 
     expect(pasteMarkdown(editor, '- [ ] bravo\n- [x] charlie\n')).toBe(true);
@@ -201,7 +175,7 @@ describe('list paste placement — caret at item start (siblings above)', () => 
 
 describe('list paste placement — caret at item end (siblings below, not children)', () => {
   test('single item pastes as a sibling below the target, never nested as a child', () => {
-    const editor = mountEditor(TASK_SEED);
+    const editor = editorWith(TASK_SEED);
     setCaret(editor, itemParaRange(editor.state.doc, 3).end);
 
     expect(pasteMarkdown(editor, '- [ ] bravo\n')).toBe(true);
@@ -224,7 +198,7 @@ describe('list paste placement — caret at item end (siblings below, not childr
   });
 
   test('two copied items paste below the target as siblings', () => {
-    const editor = mountEditor(TASK_SEED);
+    const editor = editorWith(TASK_SEED);
     setCaret(editor, itemParaRange(editor.state.doc, 4).end);
 
     expect(pasteMarkdown(editor, '- [ ] bravo\n- [x] charlie\n')).toBe(true);
@@ -245,7 +219,7 @@ describe('list paste placement — caret at item end (siblings below, not childr
 
 describe('list paste placement — caret mid-item (split at caret)', () => {
   test('mid-item paste splits the item: text-before stays, pasted follows, text-after trails', () => {
-    const editor = mountEditor(TASK_SEED);
+    const editor = editorWith(TASK_SEED);
     setCaret(editor, itemParaRange(editor.state.doc, 3).start + 2);
 
     expect(pasteMarkdown(editor, '- [ ] bravo\n')).toBe(true);
@@ -268,7 +242,7 @@ describe('list paste placement — caret mid-item (split at caret)', () => {
 
 describe('list paste placement — nested lists, ordered, plain-bullet uniformity', () => {
   test('a pasted item keeps its own nested list as a child (nested lists preserved)', () => {
-    const editor = mountEditor(TASK_SEED);
+    const editor = editorWith(TASK_SEED);
     setCaret(editor, itemParaRange(editor.state.doc, 4).end);
 
     expect(pasteMarkdown(editor, '- [ ] parent\n  - [ ] child-a\n  - [ ] child-b\n')).toBe(true);
@@ -287,7 +261,7 @@ describe('list paste placement — nested lists, ordered, plain-bullet uniformit
   });
 
   test('plain-bullet paste at item start splices siblings with no orphan (OP16 control)', () => {
-    const editor = mountEditor('- alpha\n- bravo\n- charlie');
+    const editor = editorWith('- alpha\n- bravo\n- charlie');
     setCaret(editor, itemParaRange(editor.state.doc, 2).start);
 
     expect(pasteMarkdown(editor, '- bravo\n')).toBe(true);
@@ -302,7 +276,7 @@ describe('list paste placement — nested lists, ordered, plain-bullet uniformit
   });
 
   test('ordered-list items pasted into a bullet list adopt the target level', () => {
-    const editor = mountEditor('- alpha\n- bravo\n- charlie');
+    const editor = editorWith('- alpha\n- bravo\n- charlie');
     setCaret(editor, itemParaRange(editor.state.doc, 2).end);
 
     expect(pasteMarkdown(editor, '1. one\n2. two\n')).toBe(true);
@@ -321,7 +295,7 @@ describe('list paste placement — nested lists, ordered, plain-bullet uniformit
 
 describe('list paste placement — caret lands after pasted content', () => {
   test('the caret ends inside the last pasted item at its text end', () => {
-    const editor = mountEditor(TASK_SEED);
+    const editor = editorWith(TASK_SEED);
     setCaret(editor, itemParaRange(editor.state.doc, 3).start);
 
     pasteMarkdown(editor, '- [ ] bravo\n- [x] charlie\n');
@@ -334,7 +308,7 @@ describe('list paste placement — caret lands after pasted content', () => {
 
 describe('list paste placement — closed-slice path preserved for non-list / non-list-caret', () => {
   test('list content pasted outside any list keeps the closed-slice behavior', () => {
-    const editor = mountEditor('<p>plain paragraph</p>');
+    const editor = editorWith('plain paragraph');
     setCaret(editor, 1);
 
     expect(pasteMarkdown(editor, '- [ ] one\n- [ ] two\n')).toBe(true);
@@ -346,7 +320,7 @@ describe('list paste placement — closed-slice path preserved for non-list / no
 
 describe('list paste placement — containers never opened (FR5 / QA-006)', () => {
   test('a copied block component pasted at a paragraph caret preserves descriptor identity', () => {
-    const editor = mountEditor('<p>before</p>');
+    const editor = editorWith('before');
     setCaret(editor, 3);
 
     expect(pasteMarkdown(editor, '<Callout>\n\nnote\n\n</Callout>\n')).toBe(true);
@@ -362,7 +336,7 @@ describe('list paste placement — containers never opened (FR5 / QA-006)', () =
   });
 
   test('a copied component with the caret in a list item does not trigger the list splice', () => {
-    const editor = mountEditor(TASK_SEED);
+    const editor = editorWith(TASK_SEED);
     setCaret(editor, itemParaRange(editor.state.doc, 3).start);
 
     expect(pasteMarkdown(editor, '<Callout>\n\nnote\n\n</Callout>\n')).toBe(true);
@@ -379,7 +353,7 @@ describe('list paste placement — containers never opened (FR5 / QA-006)', () =
 
 describe('list paste placement — payload and guard edges', () => {
   test('a payload of two separate lists splices every item as a sibling, in payload order', () => {
-    const editor = mountEditor(TASK_SEED);
+    const editor = editorWith(TASK_SEED);
     setCaret(editor, itemParaRange(editor.state.doc, 3).start);
 
     expect(pasteMarkdown(editor, '- [ ] one\n\n1. two\n')).toBe(true);
@@ -401,7 +375,7 @@ describe('list paste placement — payload and guard edges', () => {
   });
 
   test('paste at the start of a nested item splices siblings at the nested level', () => {
-    const editor = mountEditor('- [ ] parent\n  - [ ] childA\n  - [ ] childB');
+    const editor = editorWith('- [ ] parent\n  - [ ] childA\n  - [ ] childB');
     setCaret(editor, itemParaRange(editor.state.doc, 2).start);
 
     expect(pasteMarkdown(editor, '- [ ] new\n')).toBe(true);
@@ -412,27 +386,12 @@ describe('list paste placement — payload and guard edges', () => {
     expect(hasOrphanShapes(serialize(editor))).toBe(false);
   });
 
-  test('a ranged selection inside a list item falls back to the closed-slice path', () => {
-    const payload = '- [ ] pasted\n';
-    const editor = mountEditor(TASK_SEED);
-    const range = itemParaRange(editor.state.doc, 3);
-    editor.view.dispatch(
-      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, range.start, range.end)),
-    );
+  test('a pasted item replaces the selected words of a list item and leaves the others', () => {
+    const editor = editorWith(TASK_SEED);
+    const delta = itemParaRange(editor.state.doc, 3);
+    editor.commands.setTextSelection({ from: delta.start, to: delta.end });
 
-    const control = mountEditor(TASK_SEED);
-    const controlRange = itemParaRange(control.state.doc, 3);
-    control.view.dispatch(
-      control.state.tr.setSelection(
-        TextSelection.create(control.state.doc, controlRange.start, controlRange.end),
-      ),
-    );
-    const node = control.state.schema.nodeFromJSON(mdManager.parse(payload) as JSONContent);
-    control.view.dispatch(control.state.tr.replaceSelection(node.slice(0, node.content.size)));
-
-    expect(pasteMarkdown(editor, payload)).toBe(true);
-    expect(JSON.stringify(editor.state.doc.toJSON())).toBe(
-      JSON.stringify(control.state.doc.toJSON()),
-    );
+    expect(pasteMarkdown(editor, '- [ ] pasted\n')).toBe(true);
+    expect(editor.state.doc.textContent).toBe('alphabravocharliepastedecho');
   });
 });

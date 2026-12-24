@@ -213,15 +213,10 @@ test('a Cloud brain member reaches Share first and learns the audience at both t
 
 test('open tabs stay in place when a Cloud permission refresh removes Share', async () => {
   const chapters = Array.from({ length: 12 }, (_, index) => `chapter-${index + 1}`);
-  const { fake } = await openShareableCloudPage({
-    additionalPages: chapters,
+  const { fake, group, share } = await openShareableCloudPage({
+    openPages: chapters,
     brain: { ...handbook('editor'), audience: 'restricted' },
   });
-  for (const name of chapters) {
-    await page.getByRole('treeitem', { name: `${name}.md`, exact: true }).dblClick();
-  }
-  const group = page.getByRole('group', { name: 'pane 1 chapter-12', exact: true });
-  const share = group.getByRole('button', { name: /^Share(?:\.|$)/ });
   const download = group.getByRole('button', { name: 'Copy page', exact: true });
   await expect.element(share).toBeVisible();
   await expect.element(download).toBeVisible();

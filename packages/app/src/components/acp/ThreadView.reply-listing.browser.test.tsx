@@ -25,7 +25,6 @@ function listingOf(...documentPaths: string[]): BrainListing {
       isSymlink: false,
       targetPath: null,
     })),
-    truncated: false,
   };
 }
 

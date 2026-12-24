@@ -213,7 +213,7 @@ describe('EditorTabTargetMenuItems — reveal in a window with no local filesyst
 
 describe('EditorTabTargetMenuItems — a browser tab with no desktop bridge', () => {
   const advertiseLocalFs = (localFs: boolean) =>
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs, localGit: false } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs } });
 
   afterEach(() => {
     __resetServerCapabilitiesStoreForTests();
@@ -295,7 +295,7 @@ describe('EditorTabTargetMenuItems — a cloud window whose folder sync is on an
     renderMenu(docTarget('notes/meeting.md'));
     expect(await screen.findByRole('menuitem', { name: 'Reveal in Finder' })).toBeTruthy();
 
-    act(() => host?.setAgent('stopped'));
+    act(() => host?.setAgent('could-not-start'));
     await waitFor(() =>
       expect(screen.queryByRole('menuitem', { name: 'Reveal in Finder' })).toBeNull(),
     );
@@ -313,7 +313,11 @@ describe('EditorTabTargetMenuItems — a cloud window whose folder sync is on an
 
   test.for<[string, Parameters<typeof installDesktopCloudHost>[0], 'bind' | 'run']>([
     ['folder sync is off', { bound: false, agent: 'running', platform: 'darwin' }, 'bind'],
-    ['the sync agent is not running', { bound: true, agent: 'stopped', platform: 'darwin' }, 'run'],
+    [
+      'the sync agent is not running',
+      { bound: true, agent: 'could-not-start', platform: 'darwin' },
+      'run',
+    ],
   ])(
     'while %s the tab offers no Reveal until sync is on and running',
     async ([, options, start]) => {

@@ -1,9 +1,9 @@
 import { sharedExtensions } from '@inkeep/openknowledge-core/extensions/shared';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
-import { Editor } from '@tiptap/core';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection, type Selection } from '@tiptap/pm/state';
-import { describe, expect, onTestFinished, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
+import { headlessEditor } from '../headless-editor.test-helper';
 import { JsxComponent } from './jsx-component';
 
 const manager = new MarkdownManager({ extensions: sharedExtensions });
@@ -12,15 +12,13 @@ const IMAGE_BETWEEN_PARAGRAPHS =
   'Paragraph above\n\n<img src="missing.png" alt="Pixel" />\n\nParagraph below\n';
 
 function caretPlacedInsideTheImage(editable: boolean): { selection: Selection; imagePos: number } {
-  const editor = new Editor({
+  const { state } = headlessEditor({
     extensions: sharedExtensions.map((extension) =>
       extension.name === 'jsxComponent' ? JsxComponent : extension,
     ),
     content: manager.parse(IMAGE_BETWEEN_PARAGRAPHS),
     editable,
   });
-  onTestFinished(() => editor.destroy());
-  const state = editor.state.reconfigure({ plugins: editor.extensionManager.plugins });
   let imagePos = -1;
   state.doc.forEach((node, offset) => {
     if (node.type.name === 'jsxComponent' && node.attrs.componentName === 'img') imagePos = offset;

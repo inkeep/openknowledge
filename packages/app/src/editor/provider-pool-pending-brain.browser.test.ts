@@ -14,6 +14,7 @@ import * as Y from 'yjs';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients } from '@/lib/data/clients/web-clients';
 import { listPendingWriting } from '@/lib/pending-brain-recovery';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { writeAccountBoundCopy } from './account-bound-copy-io';
 import { clientPersistenceDbName, UNKNOWN_BRANCH_SENTINEL } from './client-persistence';
 import {
@@ -226,7 +227,7 @@ function receiveFromServer(entry: ActiveEntry, documentPath: string) {
   server.destroy();
   entry.provider.onMessage(new MessageEvent('message', { data: toUint8Array(encoder).buffer }));
   entry.provider.unsyncedChanges = 0;
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
 }
 
 beforeEach(() => {
@@ -488,7 +489,7 @@ async function holdOpen(namespace: string, documentPath: string): Promise<IDBDat
 }
 
 function withStorageListeners(create: () => ProviderPool) {
-  const listeners: Array<(event?: Event) => void> = [];
+  const listeners: EventListener[] = [];
   const add = globalThis.addEventListener.bind(globalThis);
   const spy = vi
     .spyOn(globalThis, 'addEventListener')

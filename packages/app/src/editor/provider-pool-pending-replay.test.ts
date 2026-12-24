@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { waitForSavedWork } from '../lib/install-stale-tab-reload-prompt';
 import { UNKNOWN_BRANCH_SENTINEL } from './client-persistence';
 import { ProviderPool } from './provider-pool.test-helper';
@@ -44,7 +45,7 @@ function openSynced(pool: ProviderPool, documentPath: string) {
   const entry = pool.open(documentPath);
   if (!entry) throw new Error('expected entry');
   entry.observerCleanup = () => {};
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
   return entry;
 }
 
@@ -115,7 +116,7 @@ describe('ProviderPool pending replay', () => {
     await wait(20);
     expect(done).toBe(false);
     entry.provider.unsyncedChanges = 0;
-    entry.provider.emit('unsyncedChanges', { number: 0 });
+    emitProviderEvent(entry.provider, 'unsyncedChanges', { number: 0 });
 
     await expect(waiting).resolves.toBe('saved');
   });

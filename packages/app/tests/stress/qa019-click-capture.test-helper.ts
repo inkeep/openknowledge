@@ -1,9 +1,8 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Locator } from '@playwright/test';
-import { E2E_PAGE_MODULES_SOURCE } from '../../src/build/prebuilt-dev-contract.ts';
 import type * as PageModules from '../../src/test-utils/e2e-page-modules.ts';
-import { test as base, servedModuleUrl } from './_helpers';
+import { test as base, E2E_PAGE_MODULES_URL } from './_helpers';
 
 interface QA019ClickCapture {
   arm(chip: Locator, label: string): Promise<void>;
@@ -145,7 +144,7 @@ export const test = base.extend<{ qa019Capture: QA019ClickCapture }>({
                 }
                 emit({ type: 'armed', state: state() });
               },
-              { moduleUrl: servedModuleUrl(E2E_PAGE_MODULES_SOURCE), label, prefix },
+              { moduleUrl: E2E_PAGE_MODULES_URL, label, prefix },
             );
           },
         });

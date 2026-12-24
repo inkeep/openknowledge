@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { LINEAGE_EPOCH_KEY } from '@inkeep/openknowledge-core';
 import { afterEach, expect, test, vi } from 'vitest';
 import { CollaborationLifecycle } from '@/lib/collaboration-lifecycle';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { PendingDocumentSync } from './pending-document-sync';
 import { ProviderPool } from './provider-pool.test-helper';
 import { __resetSyncPromiseCache } from './sync-promise';
@@ -36,7 +37,7 @@ function syncFromServer(pool: ProviderPool, documentPath: string, text: string) 
   entry.provider.document.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'lineage-one');
   entry.provider.document.getText('source').insert(0, text);
   entry.provider.unsyncedChanges = 0;
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
 }
 
 afterEach(() => {

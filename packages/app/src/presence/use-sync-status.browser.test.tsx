@@ -4,6 +4,10 @@ import { I18nProvider } from '@lingui/react';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import {
+  emitProviderEvent,
+  UNCONNECTED_SOCKET,
+} from '@/test-utils/hocuspocus-provider.test-helper';
+import {
   type ForcedCloseStep,
   HALF_OPEN_FORCED_CLOSE_AND_RESYNC,
 } from './half-open-forced-close-events.test-helper';
@@ -25,9 +29,10 @@ const shownStatus = () => screen.getByTestId('sync-status').textContent;
 
 async function deliver(provider: HocuspocusProvider, step: ForcedCloseStep): Promise<void> {
   act(() => {
-    if (step.event === 'status') provider.emit('status', { status: step.status });
-    else if (step.event === 'disconnect') provider.emit('disconnect', { event: {} });
-    else provider.emit('synced', { state: step.state });
+    if (step.event === 'status') emitProviderEvent(provider, 'status', { status: step.status });
+    else if (step.event === 'disconnect')
+      emitProviderEvent(provider, 'disconnect', { event: { code: 4408, reason: 'forced' } });
+    else emitProviderEvent(provider, 'synced', { state: step.state });
   });
   await waitFor(() => expect(shownStatus()).toBe(step.shows));
 }
@@ -35,9 +40,8 @@ async function deliver(provider: HocuspocusProvider, step: ForcedCloseStep): Pro
 async function arrangeForcedCloseAndReconnect(): Promise<void> {
   const documentPath = `forced-close-${crypto.randomUUID()}`;
   const provider = new HocuspocusProvider({
-    url: 'ws://127.0.0.1:1/collab',
+    ...UNCONNECTED_SOCKET,
     name: documentPath,
-    autoConnect: false,
   });
   providers.push(provider);
   render(

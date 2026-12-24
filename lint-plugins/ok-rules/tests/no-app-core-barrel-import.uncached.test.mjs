@@ -180,7 +180,7 @@ describe(`${RULE} oxlint rule`, () => {
     expect(visitorsFor('packages/app/src/server/hocuspocus-plugin.ts')).toContain(
       'ImportDeclaration',
     );
-    expect(visitorsFor('packages/app/src/components/HelpPopover.dom.test.tsx')).toEqual([]);
+    expect(visitorsFor('packages/app/src/components/HelpPopover.browser.test.tsx')).toEqual([]);
     expect(visitorsFor('packages/server/src/write-advisory-links.ts')).toEqual([]);
   });
 

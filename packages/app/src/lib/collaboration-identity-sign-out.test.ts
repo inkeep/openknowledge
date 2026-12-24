@@ -1,6 +1,6 @@
-import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { expect, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { createTestServer } from '../../tests/integration/test-harness';
 import { CollaborationLifecycle } from './collaboration-lifecycle';
 import { CollaborationSession } from './collaboration-session';
@@ -28,20 +28,8 @@ test('another tab signing out withdraws before local recovery and navigates only
     CustomEvent: globalThis.CustomEvent,
   });
   setBrowserBrainId(brainId);
-  bindBrowserBrainPrincipal({
-    id: 'account-a',
-    display_name: 'A',
-    display_email: '',
-    source: 'synthesized',
-    createdAt: '2026-10-05T00:00:00.000Z',
-    ...brainCapabilities({
-      kind: 'role',
-      standing: 'member',
-      role: 'editor',
-      workspaceReadOnly: false,
-    }),
-  });
-  setControlPlaneLinks({ workspaceId: 'ws-1', signOutUrl: '/sign-out', loginUrl: '/login' });
+  bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'account-a'));
+  setControlPlaneLinks({ workspaceId: 'ws-1', signOutUrl: '/auth/sign-out', loginUrl: '/login' });
   const server = await createTestServer();
   const session = new CollaborationSession(`${server.wsUrl}/collab`, new CollaborationLifecycle(), {
     websocket: {

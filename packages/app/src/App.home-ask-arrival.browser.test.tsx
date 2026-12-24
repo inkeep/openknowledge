@@ -142,14 +142,6 @@ vi.doMock('@/components/NewItemDialog', async (importOriginal) => {
   return { ...actual, isNewItemShortcut: () => false, NewItemDialog: () => null };
 });
 
-vi.doMock('@/components/ui/sidebar', async (importOriginal) => {
-  const actual = await importOriginal<object>();
-  return {
-    ...actual,
-    SidebarProvider: ({ children }: { children: ReactNode }) => <section>{children}</section>,
-  };
-});
-
 const { useDocumentContext } = await import('@/editor/DocumentContext');
 const { CreatePromptComposer } = await import('@/components/empty-state/CreatePromptComposer');
 

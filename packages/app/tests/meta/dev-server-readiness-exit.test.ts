@@ -1,7 +1,13 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { afterEach, describe, expect, test } from 'vitest';
-import { getFreePort, waitForHttpReady } from '../stress/_helpers/server-process.ts';
+import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
+import {
+  beginViteStartup,
+  createViteStartupRequest,
+  getFreePort,
+  waitForBoundViteEndpoint,
+  waitForHttpReady,
+} from '../stress/_helpers/server-process.ts';
 
 const NEVER_READY_BUDGET_MS = 1_500;
 const EXIT_DETECTION_BUDGET_MS = 10_000;
@@ -57,4 +63,14 @@ describe('waitForHttpReady', () => {
       `did not become ready within ${NEVER_READY_BUDGET_MS}ms`,
     );
   });
+});
+
+test('waitForBoundViteEndpoint reports a dev command that stays alive and never publishes its port', async () => {
+  const request = createViteStartupRequest('127.0.0.1');
+  onTestFinished(() => request.dispose());
+  const pending = beginViteStartup(request, spawnNode('setTimeout(() => {}, 60_000)'));
+
+  await expect(waitForBoundViteEndpoint(pending, NEVER_READY_BUDGET_MS)).rejects.toThrow(
+    'did not publish an endpoint within its readiness budget',
+  );
 });

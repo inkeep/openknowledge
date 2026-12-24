@@ -149,12 +149,12 @@ describe('installClientLogForwarder', () => {
   test('drops the queue when the server reports no local files, and forwards once it does', () => {
     const submitSpy = makeSubmitSpy();
     const { con } = install(submitSpy);
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: false, localGit: false } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: false } });
     con.warn('dropped');
     handle?.flushNow();
     expect(submitSpy).not.toHaveBeenCalled();
 
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true, localGit: false } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true } });
     con.warn('forwarded');
     handle?.flushNow();
     expect(submitSpy).toHaveBeenCalledTimes(1);

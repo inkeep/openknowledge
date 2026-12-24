@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { UNKNOWN_BRANCH_SENTINEL } from './client-persistence';
 import { ProviderPool } from './provider-pool.test-helper';
 import { readReplayOutboxEntry, writeReplayOutboxEntry } from './replay-outbox';
@@ -69,7 +70,7 @@ describe('ProviderPool cross-tab replay claim', () => {
     const entryB = tabB.open(documentPath);
     if (!entryB) throw new Error('expected entry for tab B');
     entryB.observerCleanup = () => {};
-    entryB.provider.emit('synced', { state: true });
+    emitProviderEvent(entryB.provider, 'synced', { state: true });
     expect(
       await waitFor(() => entryB.provider.document.getText('source').toString() === marker),
     ).toBe(true);
@@ -83,7 +84,7 @@ describe('ProviderPool cross-tab replay claim', () => {
 
     entryA.provider.document.getText('source').insert(0, marker);
 
-    entryA.provider.emit('synced', { state: true });
+    emitProviderEvent(entryA.provider, 'synced', { state: true });
     expect(await waitFor(() => tabA.__test_hasBufferedUpdate(documentPath) === false)).toBe(true);
     expect(entryA.provider.document.getText('source').toString()).toBe(marker);
   });
@@ -105,8 +106,8 @@ describe('ProviderPool cross-tab replay claim', () => {
     entryA.observerCleanup = () => {};
     entryB.observerCleanup = () => {};
 
-    entryA.provider.emit('synced', { state: true });
-    entryB.provider.emit('synced', { state: true });
+    emitProviderEvent(entryA.provider, 'synced', { state: true });
+    emitProviderEvent(entryB.provider, 'synced', { state: true });
     expect(
       await waitFor(
         () =>
@@ -140,7 +141,7 @@ describe('ProviderPool cross-tab replay claim', () => {
     entry.observerCleanup = () => {};
     pool.__test_seedBufferedUpdate(documentPath, delta, { fullState, durable: false });
 
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
     expect(
       await waitFor(() => entry.provider.document.getText('source').toString() === marker),

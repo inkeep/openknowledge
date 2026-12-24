@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { DOCUMENT_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { getMetrics, isPairedWriteOrigin } from '@inkeep/openknowledge-server';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
@@ -202,7 +203,8 @@ async function outsideWriteOutcome(
   const prefix = prefixOf(op.marker);
   const path = join(server.contentDir, documentPath);
   for (let settles = 1; ; settles++) {
-    if ((await server.readStoredHead(documentPath))?.includes(prefix) === true) return 'live';
+    if ((await server.readStoredHead(storedDocumentPath(documentPath)))?.includes(prefix) === true)
+      return 'live';
     if (getMetrics().reconcileCheckFailed > checkFailedBefore) return 'check-failed';
     const onDisk = readFileSync(path, 'utf-8').includes(prefix);
     if (!onDisk || settles === OUTSIDE_WRITE_SETTLES)

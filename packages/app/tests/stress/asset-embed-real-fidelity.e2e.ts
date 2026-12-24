@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { uploadOverV1 } from '@inkeep/openknowledge-server/testing';
 import type { Page } from '@playwright/test';
 import {
-  escapeRegExp,
   expect,
   test,
   uniqueAssetName,
@@ -155,7 +154,7 @@ test.describe('asset-embed — real-fidelity byte-identity', () => {
     await dropAndWaitForUpload(page, mp4, mp4Name, 'video/mp4');
     await expect
       .poll(async () => await getSourceText(page), { timeout: 10_000 })
-      .toMatch(new RegExp(`<video\\s+src="/?${escapeRegExp(`${assetDir}/${mp4Name}`)}"`));
+      .toMatch(new RegExp(`<video\\s+src="/?${RegExp.escape(`${assetDir}/${mp4Name}`)}"`));
     const text = await getSourceText(page);
     expect(text).not.toMatch(/controls(=|\s|\/>|>)/);
     const onDisk = await waitForDiskFile(workerServer.contentDir, `${assetDir}/${mp4Name}`);
@@ -172,7 +171,7 @@ test.describe('asset-embed — real-fidelity byte-identity', () => {
     await dropAndWaitForUpload(page, mp3, mp3Name, 'audio/mpeg');
     await expect
       .poll(async () => await getSourceText(page), { timeout: 10_000 })
-      .toMatch(new RegExp(`<audio\\s+src="/?${escapeRegExp(`${assetDir}/${mp3Name}`)}"`));
+      .toMatch(new RegExp(`<audio\\s+src="/?${RegExp.escape(`${assetDir}/${mp3Name}`)}"`));
     const text = await getSourceText(page);
     expect(text).not.toMatch(/controls(=|\s|\/>|>)/);
     const onDisk = await waitForDiskFile(workerServer.contentDir, `${assetDir}/${mp3Name}`);
@@ -214,7 +213,7 @@ test.describe('asset-embed — real-fidelity byte-identity', () => {
     await dropAndWaitForUpload(page, svg, svgName, 'image/svg+xml');
     await expect
       .poll(async () => await getSourceText(page), { timeout: 10_000 })
-      .toMatch(new RegExp(`<img\\s+src="/?${escapeRegExp(`${assetDir}/${svgName}`)}"`));
+      .toMatch(new RegExp(`<img\\s+src="/?${RegExp.escape(`${assetDir}/${svgName}`)}"`));
 
     const onDisk = await waitForDiskFile(workerServer.contentDir, `${assetDir}/${svgName}`);
     expect(sha256(onDisk)).toBe(expectedSha);
@@ -291,7 +290,7 @@ test.describe('asset-embed — real-fidelity byte-identity', () => {
     await dropAndWaitForUpload(page, png, pngName, 'image/png');
     await expect
       .poll(async () => await getSourceText(page), { timeout: 10_000 })
-      .toMatch(new RegExp(`<img\\s+src="/?${escapeRegExp(`${assetDir}/${pngName}`)}"`));
+      .toMatch(new RegExp(`<img\\s+src="/?${RegExp.escape(`${assetDir}/${pngName}`)}"`));
 
     await dropFileBytesIntoEditor(page, png, pngName, 'image/png');
 
@@ -301,7 +300,7 @@ test.describe('asset-embed — real-fidelity byte-identity', () => {
           const t = await getSourceText(page);
           return (
             t.match(
-              new RegExp(`<img\\s+[^>]*src="/?${escapeRegExp(`${assetDir}/${pngName}`)}"`, 'g'),
+              new RegExp(`<img\\s+[^>]*src="/?${RegExp.escape(`${assetDir}/${pngName}`)}"`, 'g'),
             ) ?? []
           ).length;
         },

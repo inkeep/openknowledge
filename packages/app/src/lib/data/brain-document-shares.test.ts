@@ -28,7 +28,9 @@ test.each([
   '%s on a later page restarts the shares at page one and discards grants already read',
   async (code, status) => {
     vi.stubGlobal('window', { location: { origin: 'https://app.test' } });
-    onTestFinished(() => vi.unstubAllGlobals());
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     const scope = { accountId: 'user_me', brainId: 'brn_01jcx3r7m8e9fq2v5w6yz0abcd' };
     const row = share('00000000-0000-4000-8000-000000000001', '2026-12-04T19:00:44Z');
     const revoked = share('00000000-0000-4000-8000-000000000002', '2026-12-04T19:00:43Z');

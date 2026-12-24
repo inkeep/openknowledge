@@ -328,7 +328,9 @@ test('a Move to Trash whose connection drops after it was sent keeps the row awa
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     throw new TypeError('Failed to fetch');
   });
-  onTestFinished(() => vi.restoreAllMocks());
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
   const releaseListings = server.holdListings();
 
   await moveToTrash('source.md');

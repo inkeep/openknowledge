@@ -62,6 +62,7 @@ import { RawMdxFallback } from '@/editor/extensions/raw-mdx-fallback';
 import { SourceEditor } from '@/editor/SourceEditor';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { okPierreTheme } from '@/lib/pierre-theme';
+import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import { sourceDiffFixture } from '@/test-utils/source-diff-worker.test-helper';
 import { stubApiRoutes } from './api-routes.test-helper';
@@ -155,10 +156,9 @@ function providerWithText(name: string, text: string) {
   const document = new Y.Doc();
   document.getText('source').insert(0, text);
   const provider = new HocuspocusProvider({
-    url: 'ws://127.0.0.1:1',
+    ...UNCONNECTED_SOCKET,
     name,
     document,
-    autoConnect: false,
   });
   disposers.push(() => {
     provider.destroy();

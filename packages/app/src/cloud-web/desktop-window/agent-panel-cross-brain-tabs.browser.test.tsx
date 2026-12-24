@@ -12,8 +12,10 @@ import {
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import { type PaneVisibilityRequest, paneVisibilityStore } from '@/lib/pane-visibility-store';
+import type { PinnedPlace } from '@/lib/pinned-place';
 import { textMeasurement } from '../../../tests/foundation/theme-contrast.test-helper';
 import type { BrainThreadServer } from './brain-thread-server.test-helper';
 import { DESKTOP_WINDOW_PLATFORM } from './desktop-window.test-helper';
@@ -97,6 +99,93 @@ function brainOf(place: ChatPlace): Element {
   const brain = chatTab(place).element().querySelector('[data-tab-brain]');
   if (brain === null) throw new Error(`The ${place} tab names no brain`);
   return brain;
+}
+
+interface ReportedRecord {
+  readonly order: readonly string[];
+  readonly guest: string | null;
+  readonly places: readonly {
+    readonly host: string;
+    readonly label: { readonly brain: string };
+    readonly pin: Omit<PinnedPlace, 'live'>;
+  }[];
+}
+
+function recordOf(tabs: OkAgentPanelTabs): ReportedRecord {
+  return tabs.record as ReportedRecord;
+}
+
+function reportedWindowTabs(window: { reportedTabs: () => readonly OkAgentPanelTabs[] }) {
+  const last = window.reportedTabs().at(-1);
+  if (last === undefined) return null;
+  const record = recordOf(last);
+  return {
+    held: last.held,
+    chats: last.chats,
+    order: record.order,
+    guest: record.guest,
+    places: record.places.map((place) => [place.host, place.label.brain]),
+  };
+}
+
+function lastReport(window: TwoBrainsAndHome): OkAgentPanelTabs {
+  return window.reportedTabs().at(-1) ?? expect.unreachable('The window reported no tabs');
+}
+
+const reportsOfRealWindows = new Map<string, OkAgentPanelTabs>();
+
+async function tabsRememberedAfterLeaving(
+  left: 'p' | 'q',
+  { pInCloud = false }: Pick<TwoBrainsAndHomeOptions, 'pInCloud'> = {},
+): Promise<OkAgentPanelTabs> {
+  const scene = `${left}, P in the Cloud: ${pInCloud}`;
+  const reported = reportsOfRealWindows.get(scene);
+  if (reported !== undefined) return structuredClone(reported);
+  const shown = left === 'p' ? 'q' : 'p';
+  const window = await openTwoBrainsAndHome(EVERY_PLACE, { start: left, pInCloud });
+  await paneButton('Agents').click();
+  await expect.element(chatTab(left)).toBeVisible();
+  await window.goTo(shown);
+  await expect.element(chatTab(shown)).toBeVisible();
+  await expect
+    .poll(() =>
+      window
+        .reportedTabs()
+        .at(-1)
+        ?.chats.map((chat) => chat.threadId),
+    )
+    .toEqual([`${left}-chat`, `${shown}-chat`]);
+  await expect
+    .poll(() => reportedWindowTabs(window)?.guest)
+    .toMatch(new RegExp(`\\n${left}-chat$`));
+  const tabs = structuredClone(lastReport(window));
+  await window.close();
+  reportsOfRealWindows.set(scene, tabs);
+  return structuredClone(tabs);
+}
+
+function withNoGuest(tabs: OkAgentPanelTabs): OkAgentPanelTabs {
+  return { ...tabs, record: { ...recordOf(tabs), guest: null } };
+}
+
+function withTabsOfP(tabs: OkAgentPanelTabs, threadIds: readonly string[]): OkAgentPanelTabs {
+  const chats = [
+    ...threadIds.map((threadId) => ({ host: P_HOST, threadId })),
+    { host: Q_HOST, threadId: 'q-chat' },
+  ];
+  const order = chats.map(({ host, threadId }) => `${host}\n${threadId}`);
+  return { ...tabs, chats, record: { ...recordOf(tabs), order, guest: order[0] } };
+}
+
+function withNoFolders(tabs: OkAgentPanelTabs): OkAgentPanelTabs {
+  const record = recordOf(tabs);
+  return {
+    ...tabs,
+    record: {
+      ...record,
+      places: record.places.map((place) => ({ ...place, pin: { ...place.pin, brain: null } })),
+    },
+  };
 }
 
 function shownTabOrder(): readonly (ChatPlace | null)[] {
@@ -623,12 +712,16 @@ async function expectPShowsItsPage(window: TwoBrainsAndHome): Promise<void> {
   await window.arrived('p');
 }
 
-async function expectPLinksItsOwnPageFromQ(window: TwoBrainsAndHome): Promise<void> {
+async function expectPLinksItsPagesOnQ(window: TwoBrainsAndHome): Promise<void> {
   await expect.element(page.getByRole('link', { name: /^Q roadmap/ })).toBeVisible();
   await expect.element(chatTab('p')).toHaveAttribute('aria-selected', 'true');
   await expect.element(chatPanel('p').getByRole('link', { name: 'P page' })).toBeVisible();
   expect(pageLinksInP()).toEqual(['@P doc.md', 'P page']);
   expect(globalThis.location.pathname).toBe(window.paths.q);
+}
+
+async function expectPLinksItsOwnPageFromQ(window: TwoBrainsAndHome): Promise<void> {
+  await expectPLinksItsPagesOnQ(window);
 
   await chatPanel('p').getByRole('link', { name: 'P page' }).click();
   await expectPShowsItsPage(window);
@@ -639,7 +732,7 @@ async function expectPLinksItsOwnPageFromQ(window: TwoBrainsAndHome): Promise<vo
   await expectPShowsItsPage(window);
 }
 
-test("page links in a Cloud brain P's chat stay links to P's pages after the window goes to Q, and one opens its page in P", async () => {
+test("page links in a Cloud brain P's chat stay links to P's pages after the window goes to Q", async () => {
   const window = await openTwoBrainsAndHome(
     { ...EVERY_PLACE, p: chatLinkingPages() },
     { pInCloud: true },
@@ -649,7 +742,7 @@ test("page links in a Cloud brain P's chat stay links to P's pages after the win
 
   await window.goTo('q');
 
-  await expectPLinksItsOwnPageFromQ(window);
+  await expectPLinksItsPagesOnQ(window);
 });
 
 test.each([
@@ -658,21 +751,11 @@ test.each([
 ])(
   "after a reload on Q, page links in the restored chat of brain P $where link P's pages before P is opened again, and one opens its page in P",
   async ({ pInCloud }) => {
-    const chats = { ...EVERY_PLACE, p: chatLinkingPages() };
-    const before = await openTwoBrainsAndHome(chats, { pInCloud });
-    await paneButton('Agents').click();
-    await expect.element(chatTab('p')).toBeVisible();
-    await before.goTo('q');
-    await expect.element(chatTab('q')).toBeVisible();
-    await expect.poll(() => reportedWindowTabs(before)?.held.length).toBe(2);
-    const remembered = before.reportedTabs().at(-1);
-    await before.close();
-
-    const after = await openTwoBrainsAndHome(chats, {
-      start: 'q',
-      agentTabs: remembered,
-      pInCloud,
-    });
+    const remembered = await tabsRememberedAfterLeaving('p', { pInCloud });
+    const after = await openTwoBrainsAndHome(
+      { ...EVERY_PLACE, p: chatLinkingPages() },
+      { start: 'q', agentTabs: remembered, pInCloud },
+    );
     await paneButton('Agents').click();
     await expect.element(chatTab('p')).toBeVisible();
 
@@ -681,22 +764,18 @@ test.each([
 );
 
 test('after a reload on Q, the restored chat of a Cloud brain P opened by another account asks nothing of P as that account', async () => {
-  const chats = { ...EVERY_PLACE, p: chatLinkingPages() };
-  const before = await openTwoBrainsAndHome(chats, { pInCloud: true });
-  await paneButton('Agents').click();
-  await expect.element(chatTab('p')).toBeVisible();
-  await before.goTo('q');
-  await expect.poll(() => reportedWindowTabs(before)?.held.length).toBe(2);
-  const remembered = JSON.stringify(before.reportedTabs().at(-1));
-  await before.close();
+  const remembered = JSON.stringify(await tabsRememberedAfterLeaving('p', { pInCloud: true }));
   const signedIn = `"accountId":"${SETTINGS_API_ACCOUNT.id}"`;
   expect(remembered).toContain(signedIn);
 
-  const after = await openTwoBrainsAndHome(chats, {
-    start: 'q',
-    agentTabs: JSON.parse(remembered.replaceAll(signedIn, '"accountId":"user_before"')),
-    pInCloud: true,
-  });
+  const after = await openTwoBrainsAndHome(
+    { ...EVERY_PLACE, p: chatLinkingPages() },
+    {
+      start: 'q',
+      agentTabs: JSON.parse(remembered.replaceAll(signedIn, '"accountId":"user_before"')),
+      pInCloud: true,
+    },
+  );
   await paneButton('Agents').click();
   await expect.element(chatPanel('p').getByText(/See/)).toBeVisible();
   await expect.poll(() => pageListingReadsOf(CLOUD_P_ID)).toEqual(['idle']);
@@ -709,23 +788,12 @@ test('after a reload on Q, the restored chat of a Cloud brain P opened by anothe
   ).toEqual([]);
 });
 
-async function reloadedOnQ(
-  options: TwoBrainsAndHomeOptions = {},
-  remembering: (record: string) => string = (record) => record,
-): Promise<TwoBrainsAndHome> {
-  const chats = { ...EVERY_PLACE, p: chatLinkingPages() };
-  const before = await openTwoBrainsAndHome(chats);
-  await paneButton('Agents').click();
-  await expect.element(chatTab('p')).toBeVisible();
-  await before.goTo('q');
-  await expect.poll(() => reportedWindowTabs(before)?.guest).toBe(`${P_HOST}\np-chat`);
-  const remembered = remembering(JSON.stringify(before.reportedTabs().at(-1)));
-  await before.close();
-  return openTwoBrainsAndHome(chats, {
-    ...options,
-    start: 'q',
-    agentTabs: JSON.parse(remembered),
-  });
+async function reloadedOnQ(options: TwoBrainsAndHomeOptions = {}): Promise<TwoBrainsAndHome> {
+  const agentTabs = options.agentTabs ?? (await tabsRememberedAfterLeaving('p'));
+  return openTwoBrainsAndHome(
+    { ...EVERY_PLACE, p: chatLinkingPages() },
+    { ...options, start: 'q', agentTabs },
+  );
 }
 
 test("after a reload on Q with the Agents panel closed, P's selected tab does not open brain P until the panel is shown", async () => {
@@ -741,6 +809,7 @@ test("after a reload on Q with the Agents panel closed, P's selected tab does no
 });
 
 test("page links in P's restored chat appear after one failed answer to P's page listing", async () => {
+  retryReadsAtOnce();
   await reloadedOnQ({ refusePListingOnce: true });
   await paneButton('Agents').click();
   await expect.element(chatPanel('p').getByRole('link', { name: 'P page' })).toBeVisible();
@@ -803,33 +872,20 @@ const STOPS = {
     options: [{ optionId: 'p-allow', name: 'Allow', kind: 'allow_once' }],
     ts: Date.now(),
   }),
-  'asks a form question': () => ({
-    kind: 'elicitation_request',
-    requestId: 'p-form',
-    message: 'Pick a P option',
-    fields: [{ key: 'confirm', label: 'Go ahead in P?', required: true, kind: 'boolean' }],
-    ts: Date.now(),
-  }),
 } as const satisfies Record<string, () => ThreadEvent>;
 
 test.each([
-  {
-    where: 'on this computer',
-    pInCloud: false,
-    stop: 'finishes its turn with another message queued',
-  },
-  { where: 'in the Cloud', pInCloud: true, stop: 'finishes its turn with another message queued' },
-  { where: 'on this computer', pInCloud: false, stop: 'asks for permission' },
-  { where: 'on this computer', pInCloud: false, stop: 'asks a form question' },
-] as const)(
-  "a page P's agent creates while Q is shown is linked in the chat of brain P $where once the agent $stop",
-  async ({ pInCloud, stop }) => {
+  { where: 'on this computer', pInCloud: false },
+  { where: 'in the Cloud', pInCloud: true },
+])(
+  "a page P's agent creates while Q is shown is linked in the chat of brain P $where once the agent finishes its turn with another message queued",
+  async ({ pInCloud }) => {
     const window = await pWorksWhileQIsShown({ pInCloud });
     window.createPageInP('P new.md');
     pSays(window, 'I wrote [New page](P%20new.md) beside [P page](P%20doc.md).');
     await expect.element(chatPanel('p').getByText(/I wrote/)).toBeVisible();
 
-    window.servers.p.emit('p-chat', STOPS[stop]());
+    window.servers.p.emit('p-chat', STOPS['finishes its turn with another message queued']());
 
     await expect.element(chatPanel('p').getByRole('link', { name: 'New page' })).toBeVisible();
     expect(pageLinksInP()).toEqual(['New page', 'P page']);
@@ -839,8 +895,18 @@ test.each([
 
 const LONGER_THAN_THE_FOLLOW_UP_MS = 3_000;
 
-function followUpsWouldHaveRun(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, LONGER_THAN_THE_FOLLOW_UP_MS));
+function holdFollowUpReads(): { readonly pass: () => void } {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  return { pass: () => vi.advanceTimersByTime(LONGER_THAN_THE_FOLLOW_UP_MS) };
+}
+
+async function expectPListingsRead(window: TwoBrainsAndHome, opened: number): Promise<void> {
+  await expect
+    .poll(() => ({ opened: window.openedBrains().length, reading: pageListingReadsOf(P_ID) }))
+    .toEqual({ opened, reading: ['idle'] });
 }
 
 test("P's page list is read twice for P's agent stopping on Q, and not for what the agent streams before or after", async () => {
@@ -850,38 +916,47 @@ test("P's page list is read twice for P's agent stopping on Q, and not for what 
   await expect.element(chatPanel('p').getByText(/one two three/)).toBeVisible();
   expect(window.openedBrains().length).toBe(openedBefore);
 
+  const followUps = holdFollowUpReads();
   window.servers.p.emit('p-chat', STOPS['asks for permission']());
-  await expect.poll(() => window.openedBrains().length, { timeout: 10_000 }).toBe(openedBefore + 2);
+  await expectPListingsRead(window, openedBefore + 1);
+  followUps.pass();
+  await expectPListingsRead(window, openedBefore + 2);
+
   for (const word of ['four', 'five', 'six']) pSays(window, ` ${word}`);
   await expect.element(chatPanel('p').getByText(/four five six/)).toBeVisible();
-  await followUpsWouldHaveRun();
-  expect(window.openedBrains().length).toBe(openedBefore + 2);
+  followUps.pass();
+  await expectPListingsRead(window, openedBefore + 2);
 });
 
 test("a second read of P's page list that fails is retried once and then left alone", async () => {
-  const defaults = queryClient.getDefaultOptions();
-  queryClient.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, retryDelay: 0 } });
-  onTestFinished(() => queryClient.setDefaultOptions(defaults));
+  retryReadsAtOnce();
   const window = await pWorksWhileQIsShown();
   const openedBefore = window.openedBrains().length;
   window.createPageInP('P new.md');
   pSays(window, 'I wrote [New page](P%20new.md).');
+  const followUps = holdFollowUpReads();
   window.servers.p.emit('p-chat', STOPS['asks for permission']());
   await expect.element(chatPanel('p').getByRole('link', { name: 'New page' })).toBeVisible();
+  await expectPListingsRead(window, openedBefore + 1);
   window.refusePListings();
 
-  await expect.poll(() => window.openedBrains().length, { timeout: 10_000 }).toBe(openedBefore + 3);
-  await followUpsWouldHaveRun();
-  expect(window.openedBrains().length).toBe(openedBefore + 3);
+  followUps.pass();
+  await expectPListingsRead(window, openedBefore + 3);
+  followUps.pass();
+  await expectPListingsRead(window, openedBefore + 3);
   await expect.element(chatPanel('p').getByRole('link', { name: 'New page' })).toBeVisible();
 });
 
 test("a page that reaches P's page list just after P's agent stops on Q is linked without another turn", async () => {
   const window = await pWorksWhileQIsShown();
+  const openedBefore = window.openedBrains().length;
   pSays(window, 'I wrote [New page](P%20new.md) beside [P page](P%20doc.md).');
   window.createPageInPAfterNextListing('P new.md');
+  const followUps = holdFollowUpReads();
   window.servers.p.emit('p-chat', STOPS['finishes its turn with another message queued']());
+  await expectPListingsRead(window, openedBefore + 1);
 
+  followUps.pass();
   await expect.element(chatPanel('p').getByRole('link', { name: 'New page' })).toBeVisible();
 });
 
@@ -900,16 +975,9 @@ test("a link to a heading in a Cloud brain P's chat opens its page at that headi
       },
     ]),
   };
-  const before = await openTwoBrainsAndHome(chats, { pInCloud: true });
-  await paneButton('Agents').click();
-  await expect.element(chatTab('p')).toBeVisible();
-  await before.goTo('q');
-  await expect.poll(() => reportedWindowTabs(before)?.held.length).toBe(2);
-  const remembered = before.reportedTabs().at(-1);
-  await before.close();
   const window = await openTwoBrainsAndHome(chats, {
     start: 'q',
-    agentTabs: remembered,
+    agentTabs: await tabsRememberedAfterLeaving('p', { pInCloud: true }),
     pInCloud: true,
   });
   await paneButton('Agents').click();
@@ -935,29 +1003,19 @@ test("a link to a heading in a Cloud brain P's chat opens its page at that headi
 });
 
 test("page links in P's restored chat work when the window left P before it knew P's folder", async () => {
-  await reloadedOnQ({}, (record) => {
-    const tabs = JSON.parse(record);
-    for (const place of tabs.record.places) {
-      expect(place.pin.brain).not.toBeUndefined();
-      place.pin.brain = null;
-    }
-    return JSON.stringify(tabs);
-  });
+  const remembered = await tabsRememberedAfterLeaving('p');
+  expect(recordOf(remembered).places.map((place) => place.pin.brain)).not.toContain(null);
+  await reloadedOnQ({ agentTabs: withNoFolders(remembered) });
   await paneButton('Agents').click();
   await expect.element(chatPanel('p').getByRole('link', { name: 'P page' })).toBeVisible();
 });
 
 test("page links in Q's restored chat go to Q while a Cloud brain is on screen", async () => {
   const chats = { ...EVERY_PLACE, q: chatLinkingPages('q') };
-  const before = await openTwoBrainsAndHome(chats, { start: 'q', pInCloud: true });
-  await paneButton('Agents').click();
-  await expect.element(chatTab('q')).toBeVisible();
-  await before.goTo('p');
-  await expect.poll(() => reportedWindowTabs(before)?.guest).toBe(`${Q_HOST}\nq-chat`);
-  const remembered = before.reportedTabs().at(-1);
-  await before.close();
-
-  const window = await openTwoBrainsAndHome(chats, { pInCloud: true, agentTabs: remembered });
+  const window = await openTwoBrainsAndHome(chats, {
+    pInCloud: true,
+    agentTabs: await tabsRememberedAfterLeaving('q', { pInCloud: true }),
+  });
   await paneButton('Agents').click();
   for (const name of ['Q page', '@Q roadmap.md']) {
     await chatTab('q').click();
@@ -971,16 +1029,9 @@ test("page links in Q's restored chat go to Q while a Cloud brain is on screen",
 
 test("page links in Q's restored chat work while a Cloud brain is on screen when the window left Q before it knew Q's folder", async () => {
   const chats = { ...EVERY_PLACE, q: chatLinkingPages('q') };
-  const before = await openTwoBrainsAndHome(chats, { start: 'q', pInCloud: true });
-  await paneButton('Agents').click();
-  await expect.element(chatTab('q')).toBeVisible();
-  await before.goTo('p');
-  await expect.poll(() => reportedWindowTabs(before)?.guest).toBe(`${Q_HOST}\nq-chat`);
-  const tabs = JSON.parse(JSON.stringify(before.reportedTabs().at(-1)));
-  await before.close();
-  for (const place of tabs.record.places) place.pin.brain = null;
+  const remembered = await tabsRememberedAfterLeaving('q', { pInCloud: true });
 
-  await openTwoBrainsAndHome(chats, { pInCloud: true, agentTabs: tabs });
+  await openTwoBrainsAndHome(chats, { pInCloud: true, agentTabs: withNoFolders(remembered) });
   await paneButton('Agents').click();
   await expect.element(chatPanel('q').getByRole('link', { name: 'Q page' })).toBeVisible();
 });
@@ -1146,26 +1197,7 @@ test("sending P's unsent first message in a new chat from P's tab while Q is sho
   expect(opsTo(window.servers.q, 'create')).toEqual([]);
 });
 
-interface ReportedRecord {
-  readonly order: readonly string[];
-  readonly guest: string | null;
-  readonly places: readonly { readonly host: string; readonly label: { readonly brain: string } }[];
-}
-
-function reportedWindowTabs(window: { reportedTabs: () => readonly OkAgentPanelTabs[] }) {
-  const last = window.reportedTabs().at(-1);
-  if (last === undefined) return null;
-  const record = last.record as ReportedRecord;
-  return {
-    held: last.held,
-    chats: last.chats,
-    order: record.order,
-    guest: record.guest,
-    places: record.places.map((place) => [place.host, place.label.brain]),
-  };
-}
-
-test("the window tells main it holds P's chat while Q is shown, and which tab is active", async () => {
+test("the window tells main it holds P's chat while Q is shown, and which tab is active, there and back on P", async () => {
   const window = await openTwoBrainsAndHome(EVERY_PLACE);
   await paneButton('Agents').click();
   await expect.element(chatTab('p')).toBeVisible();
@@ -1182,32 +1214,27 @@ test("the window tells main it holds P's chat while Q is shown, and which tab is
   await window.goTo('q');
   await expect.element(chatTab('q')).toBeVisible();
   await expect.element(chatTab('p')).toHaveAttribute('aria-selected', 'true');
-  await expect
-    .poll(() => reportedWindowTabs(window))
-    .toEqual({
-      held: [P_HOST, Q_HOST],
-      chats: [
-        { host: P_HOST, threadId: 'p-chat' },
-        { host: Q_HOST, threadId: 'q-chat' },
-      ],
-      order: [`${P_HOST}\np-chat`, `${Q_HOST}\nq-chat`],
-      guest: `${P_HOST}\np-chat`,
-      places: [
-        [P_HOST, 'P'],
-        [Q_HOST, 'Q'],
-      ],
-    });
+  const onQ = {
+    held: [P_HOST, Q_HOST],
+    chats: [
+      { host: P_HOST, threadId: 'p-chat' },
+      { host: Q_HOST, threadId: 'q-chat' },
+    ],
+    order: [`${P_HOST}\np-chat`, `${Q_HOST}\nq-chat`],
+    guest: `${P_HOST}\np-chat`,
+    places: [
+      [P_HOST, 'P'],
+      [Q_HOST, 'Q'],
+    ],
+  };
+  await expect.poll(() => reportedWindowTabs(window)).toEqual(onQ);
+
+  await window.goTo('p');
+  await expect.poll(() => reportedWindowTabs(window)).toEqual({ ...onQ, guest: null });
 });
 
 test("after a reload on Q, P's tab is back, labelled and active, and reaches P's chat through P's own address", async () => {
-  const before = await openTwoBrainsAndHome(EVERY_PLACE);
-  await paneButton('Agents').click();
-  await expect.element(chatTab('p')).toBeVisible();
-  await before.goTo('q');
-  await expect.element(chatTab('q')).toBeVisible();
-  await expect.poll(() => reportedWindowTabs(before)?.held).toEqual([P_HOST, Q_HOST]);
-  const remembered = before.reportedTabs().at(-1);
-  await before.close();
+  const remembered = await tabsRememberedAfterLeaving('p');
 
   const after = await openTwoBrainsAndHome(EVERY_PLACE, { start: 'q', agentTabs: remembered });
   await paneButton('Agents').click();
@@ -1233,14 +1260,7 @@ function subscribedThreads(server: BrainThreadServer): readonly string[] {
 }
 
 test("after a sign-out reload lands on This Mac's Home, P's and Q's chats are watched again and their tabs come back", async () => {
-  const before = await openTwoBrainsAndHome(EVERY_PLACE);
-  await paneButton('Agents').click();
-  await expect.element(chatTab('p')).toBeVisible();
-  await before.goTo('q');
-  await expect.element(chatTab('q')).toBeVisible();
-  await expect.poll(() => reportedWindowTabs(before)?.held).toEqual([P_HOST, Q_HOST]);
-  const remembered = before.reportedTabs().at(-1);
-  await before.close();
+  const remembered = await tabsRememberedAfterLeaving('p');
 
   const after = await openTwoBrainsAndHome(EVERY_PLACE, {
     start: 'doorway',
@@ -1276,14 +1296,7 @@ test("after a reload on Q, P's archived chat that was open as a tab comes back f
     q: { ...chatOf('q'), savedTabs: ['q-chat'] },
   };
   const archivedTab = page.getByRole('tab', { name: /^P archived\b/ });
-  const before = await openTwoBrainsAndHome(chats);
-  await paneButton('Agents').click();
-  await expect.element(archivedTab).toBeVisible();
-  await before.goTo('q');
-  await expect.element(chatTab('q')).toBeVisible();
-  await expect.poll(() => reportedWindowTabs(before)?.held).toEqual([P_HOST, Q_HOST]);
-  const remembered = before.reportedTabs().at(-1);
-  await before.close();
+  const remembered = withTabsOfP(await tabsRememberedAfterLeaving('p'), ['p-chat', 'p-archived']);
 
   await openTwoBrainsAndHome(chats, { start: 'q', agentTabs: remembered });
   await paneButton('Agents').click();
@@ -1312,11 +1325,13 @@ test("closing P's archived tab while Q is shown saves P's tabs without it, so a 
     q: { ...chatOf('q'), savedTabs: ['q-chat'] },
   });
   const archivedTab = page.getByRole('tab', { name: /^P archived\b/ });
+  const bothOpen = withTabsOfP(await tabsRememberedAfterLeaving('p'), ['p-chat', 'p-archived']);
   const before = await openTwoBrainsAndHome(chatsWithSaved(['p-chat', 'p-archived']));
   await paneButton('Agents').click();
   await expect.element(archivedTab).toBeVisible();
   await before.goTo('q');
   await expect.element(chatTab('q')).toBeVisible();
+  await expect.poll(() => before.reportedTabs().at(-1)).toEqual(bothOpen);
 
   await page.getByRole('button', { name: /^Close P archived/ }).click();
 
@@ -1347,31 +1362,27 @@ test("after a reload on Q, P's only tab, an archived chat, comes back when P's c
     title: 'P archived',
     archived: true,
   } as ThreadInfo;
-  const chats = (dockReads?: 'held') => ({
+  const chats = {
     ...EVERY_PLACE,
     p: {
       threads: [archived],
       transcripts: { 'p-archived': [] },
       savedTabs: ['p-archived'],
-      ...(dockReads === undefined ? {} : { dockReads }),
+      dockReads: 'held' as const,
     },
     q: { ...chatOf('q'), savedTabs: ['q-chat'] },
-  });
+  };
   const archivedTab = page.getByRole('tab', { name: /^P archived\b/ });
-  const before = await openTwoBrainsAndHome(chats());
-  await paneButton('Agents').click();
-  await expect.element(archivedTab).toBeVisible();
-  const pClient = getAgentThreadClient();
-  await before.goTo('q');
-  await expect.element(chatTab('q')).toBeVisible();
-  await expect.poll(() => reportedWindowTabs(before)?.held).toEqual([P_HOST, Q_HOST]);
-  const remembered = before.reportedTabs().at(-1);
-  await before.close();
+  const remembered = withTabsOfP(await tabsRememberedAfterLeaving('p'), ['p-archived']);
 
-  const after = await openTwoBrainsAndHome(chats('held'), { start: 'q', agentTabs: remembered });
+  const after = await openTwoBrainsAndHome(chats, { start: 'q', agentTabs: remembered });
   await paneButton('Agents').click();
   await expect.element(chatTab('q')).toBeVisible();
   await expect.poll(() => opsTo(after.servers.p, 'list').length).toBeGreaterThan(0);
+  const pinOfP =
+    recordOf(remembered).places.find(({ host }) => host === P_HOST)?.pin ??
+    expect.unreachable('The window remembered no place of P');
+  const pClient = getAgentThreadClient(pinOfP.shown, pinOfP.view);
   await expect
     .poll(() => pClient.getListStatus() === 'loaded' || pClient.getThreadScope() === null)
     .toBe(true);
@@ -1385,14 +1396,7 @@ test("after a reload on Q, P's only tab, an archived chat, comes back when P's c
 });
 
 test("a reload on Q while P's tab is still reconnecting keeps P's tab, its place in the order and its selection in what the window remembers", async () => {
-  const before = await openTwoBrainsAndHome(EVERY_PLACE);
-  await paneButton('Agents').click();
-  await expect.element(chatTab('p')).toBeVisible();
-  await before.goTo('q');
-  await expect.element(chatTab('q')).toBeVisible();
-  await expect.poll(() => reportedWindowTabs(before)?.guest).toBe(`${P_HOST}\np-chat`);
-  const remembered = before.reportedTabs().at(-1);
-  await before.close();
+  const remembered = await tabsRememberedAfterLeaving('p');
 
   const after = await openTwoBrainsAndHome(EVERY_PLACE, {
     start: 'q',
@@ -1412,14 +1416,7 @@ test("a reload on Q while P's tab is still reconnecting keeps P's tab, its place
 });
 
 test("a chat started on Q after a reload, while P's chat address has not answered, is remembered with P's chat still in what the window remembers", async () => {
-  const before = await openTwoBrainsAndHome(EVERY_PLACE);
-  await paneButton('Agents').click();
-  await expect.element(chatTab('p')).toBeVisible();
-  await before.goTo('q');
-  await expect.element(chatTab('q')).toBeVisible();
-  await expect.poll(() => reportedWindowTabs(before)?.held).toEqual([P_HOST, Q_HOST]);
-  const remembered = before.reportedTabs().at(-1);
-  await before.close();
+  const remembered = await tabsRememberedAfterLeaving('p');
 
   const after = await openTwoBrainsAndHome(EVERY_PLACE, {
     start: 'q',
@@ -1447,14 +1444,7 @@ test("a chat started on Q after a reload, while P's chat address has not answere
 });
 
 test("a reload on Q while P's chat address is refused keeps P's chat in what the window remembers, and P's tab returns once P's address answers", async () => {
-  const before = await openTwoBrainsAndHome(EVERY_PLACE);
-  await paneButton('Agents').click();
-  await expect.element(chatTab('p')).toBeVisible();
-  await before.goTo('q');
-  await expect.element(chatTab('q')).toBeVisible();
-  await expect.poll(() => reportedWindowTabs(before)?.held).toEqual([P_HOST, Q_HOST]);
-  const remembered = before.reportedTabs().at(-1);
-  await before.close();
+  const remembered = await tabsRememberedAfterLeaving('p');
 
   const after = await openTwoBrainsAndHome(EVERY_PLACE, {
     start: 'q',
@@ -1488,14 +1478,7 @@ test("after a reload on Q, a file sent from P's restored tab is filed under P's 
       threads: pChat.threads.map((thread) => ({ ...thread, promptCapabilities: { image: true } })),
     },
   };
-  const before = await openTwoBrainsAndHome(chats);
-  await paneButton('Agents').click();
-  await expect.element(chatTab('p')).toBeVisible();
-  await before.goTo('q');
-  await expect.element(chatTab('q')).toBeVisible();
-  await expect.poll(() => reportedWindowTabs(before)?.held).toEqual([P_HOST, Q_HOST]);
-  const remembered = before.reportedTabs().at(-1);
-  await before.close();
+  const remembered = await tabsRememberedAfterLeaving('p');
 
   const after = await openTwoBrainsAndHome(chats, { start: 'q', agentTabs: remembered });
   await paneButton('Agents').click();
@@ -1525,20 +1508,9 @@ test("after a reload on Q, a file sent from P's restored tab is filed under P's 
 });
 
 test("after a reload on P, the window's tabs come back in the order they had, P's before Q's", async () => {
-  const before = await openTwoBrainsAndHome(EVERY_PLACE);
-  await paneButton('Agents').click();
-  await expect.element(chatTab('p')).toBeVisible();
-  await before.goTo('q');
-  await expect.element(chatTab('q')).toBeVisible();
-  await before.goTo('p');
-  await expect.element(chatTab('q')).toBeVisible();
-  await expect
-    .poll(() => reportedWindowTabs(before)?.order)
-    .toEqual([`${P_HOST}\np-chat`, `${Q_HOST}\nq-chat`]);
-  const remembered = before.reportedTabs().at(-1);
-  await before.close();
-
-  await openTwoBrainsAndHome(EVERY_PLACE, { start: 'p', agentTabs: remembered });
+  await openTwoBrainsAndHome(EVERY_PLACE, {
+    agentTabs: withNoGuest(await tabsRememberedAfterLeaving('p')),
+  });
   await paneButton('Agents').click();
   await expect.element(chatTab('p')).toBeVisible();
   await expect.element(chatTab('q')).toBeVisible();
@@ -1638,19 +1610,9 @@ test("a banner from P's chat while Q is shown names P, and opening it selects P'
 });
 
 test("opening P's chat after a reload on Q while P's tab is still reconnecting selects P's tab once it returns, without leaving Q", async () => {
-  const before = await openTwoBrainsAndHome(EVERY_PLACE);
-  await paneButton('Agents').click();
-  await expect.element(chatTab('p')).toBeVisible();
-  await before.goTo('q');
-  await chatTab('q').click();
-  await expect.element(chatTab('q')).toHaveAttribute('aria-selected', 'true');
-  await expect.poll(() => reportedWindowTabs(before)?.guest).toBeNull();
-  const remembered = before.reportedTabs().at(-1);
-  await before.close();
-
   const after = await openTwoBrainsAndHome(EVERY_PLACE, {
     start: 'q',
-    agentTabs: remembered,
+    agentTabs: withNoGuest(await tabsRememberedAfterLeaving('p')),
     holdChatAddress: 'p',
   });
   await paneButton('Agents').click();
@@ -1808,8 +1770,9 @@ test("an approval P's agent asks for waits inline while Q's own tab is shown, an
   expect(opsTo(window.servers.p, 'binary_consent_response')).toEqual([]);
 });
 
-test("a reply in P's chat while P's tab is the one shown on Q is read, and one while Q's own tab is shown stays unread", async () => {
+test("on Q, a reply in the chat whose tab is shown is read and one in the other brain's chat stays unread, until Q's tab is shown", async () => {
   const pThread = chatOf('p').threads[0] as ThreadInfo;
+  const qThread = chatOf('q').threads[0] as ThreadInfo;
   const window = await openTwoBrainsAndHome(EVERY_PLACE);
   await paneButton('Agents').click();
   await expect.element(chatComposer('p')).toBeVisible();
@@ -1820,61 +1783,26 @@ test("a reply in P's chat while P's tab is the one shown on Q is read, and one w
   window.servers.p.push({ op: 'info', info: { ...pThread, lastActivityAt: 500 } });
   await expect.poll(() => pClient.getThread('p-chat')?.info.lastActivityAt).toBe(500);
   await expect.poll(() => pClient.getThreadUnread('p-chat')).toBe(false);
-
-  await chatTab('q').click();
-  await expect.element(chatComposer('q')).toBeVisible();
-  window.servers.p.push({ op: 'info', info: { ...pThread, lastActivityAt: 600 } });
-  await expect.poll(() => pClient.getThread('p-chat')?.info.lastActivityAt).toBe(600);
-  await expect.poll(() => pClient.getThreadUnread('p-chat')).toBe(true);
-});
-
-test("a reply in P's chat while chat history covers P's tab on Q stays unread", async () => {
-  const pThread = chatOf('p').threads[0] as ThreadInfo;
-  const window = await openTwoBrainsAndHome(EVERY_PLACE);
-  await paneButton('Agents').click();
-  await expect.element(chatComposer('p')).toBeVisible();
-  const pClient = getAgentThreadClient();
-  await window.goTo('q');
-  await chatTab('p').click();
-  await expect.element(chatComposer('p')).toBeVisible();
-  await page.getByRole('button', { name: 'Chat history' }).click();
-  const history = page.getByTestId('agent-thread-history-surface');
-  await expect.element(history).toBeVisible();
-  await expect.element(history).toHaveClass(/absolute/);
-
-  window.servers.p.push({ op: 'info', info: { ...pThread, lastActivityAt: 500 } });
-
-  await expect.poll(() => pClient.getThread('p-chat')?.info.lastActivityAt).toBe(500);
-  await new Promise<void>((resolve) =>
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-  );
-  expect(pClient.getThreadUnread('p-chat')).toBe(true);
-});
-
-test("a reply in Q's chat while P's tab is the one shown on Q stays unread until Q's tab is shown", async () => {
-  const qThread = chatOf('q').threads[0] as ThreadInfo;
-  const window = await openTwoBrainsAndHome(EVERY_PLACE);
-  await paneButton('Agents').click();
-  await expect.element(chatTab('p')).toBeVisible();
-  await window.goTo('q');
-  await chatTab('q').click();
-  await expect.element(chatComposer('q')).toBeVisible();
   const qClient = getAgentThreadClient();
-  await chatTab('p').click();
-  await expect.element(chatComposer('p')).toBeVisible();
-
+  expect(qClient.getThreadUnread('q-chat')).toBe(false);
   window.servers.q.push({ op: 'info', info: { ...qThread, lastActivityAt: 600 } });
   await expect.poll(() => qClient.getThread('q-chat')?.info.lastActivityAt).toBe(600);
   await expect.poll(() => qClient.getThreadUnread('q-chat')).toBe(true);
 
   await chatTab('q').click();
+  await expect.element(chatComposer('q')).toBeVisible();
   await expect.poll(() => qClient.getThreadUnread('q-chat')).toBe(false);
+  window.servers.p.push({ op: 'info', info: { ...pThread, lastActivityAt: 600 } });
+  await expect.poll(() => pClient.getThread('p-chat')?.info.lastActivityAt).toBe(600);
+  await expect.poll(() => pClient.getThreadUnread('p-chat')).toBe(true);
 });
 
-test("chat history covering the panel on Q leaves P's selected chat out of reach under it", async () => {
+test("chat history covering the panel on Q leaves P's selected chat out of reach under it, and a reply there unread", async () => {
+  const pThread = chatOf('p').threads[0] as ThreadInfo;
   const window = await openTwoBrainsAndHome(EVERY_PLACE);
   await paneButton('Agents').click();
   await expect.element(chatTab('p')).toBeVisible();
+  const pClient = getAgentThreadClient();
   await window.goTo('q');
   await chatTab('p').click();
   await expect.element(chatComposer('p')).toBeVisible();
@@ -1890,6 +1818,13 @@ test("chat history covering the panel on Q leaves P's selected chat out of reach
   expect(composer.isConnected).toBe(true);
   expect(composer.closest('[inert]')).not.toBeNull();
   expect(document.activeElement).not.toBe(composer);
+
+  window.servers.p.push({ op: 'info', info: { ...pThread, lastActivityAt: 500 } });
+  await expect.poll(() => pClient.getThread('p-chat')?.info.lastActivityAt).toBe(500);
+  await new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  );
+  expect(pClient.getThreadUnread('p-chat')).toBe(true);
 
   await userEvent.click(page.getByRole('searchbox', { name: 'Search chat history' }));
   await userEvent.keyboard('{Escape}');

@@ -4,17 +4,24 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { ShareReceiveMissPanel } from './ShareReceiveMissPanel';
 
 test.each([
-  ['doc', 'Document notes/plan could not be found.'],
-  ['folder', 'Folder notes/plan could not be found.'],
-] as const)('a missing %s offers local navigation', async (kind, description) => {
+  {
+    nav: { kind: 'doc', path: 'notes/plan' },
+    description: 'Document notes/plan could not be found.',
+  },
+  {
+    nav: { kind: 'folder', path: 'notes/plan' },
+    description: 'Folder notes/plan could not be found.',
+  },
+] as const)('a missing $nav.kind offers local navigation', async ({ nav, description }) => {
   const { href } = window.location;
   const state: unknown = window.history.state;
   onTestFinished(() => window.history.replaceState(state, '', href));
   window.history.replaceState(state, '', '#/other/');
 
-  renderWithI18n(<ShareReceiveMissPanel nav={{ kind, path: 'notes/plan' }} />);
-  const browse = page.getByRole('button', { name: 'Browse folder', description });
+  renderWithI18n(<ShareReceiveMissPanel nav={nav} />);
+  const browse = page.getByRole('button', { name: 'Browse folder' });
   await expect.element(browse).toHaveFocus();
+  await expect.element(browse).toHaveAccessibleDescription(description);
   await browse.click();
   expect(window.location.hash).toBe('#/notes/');
 });

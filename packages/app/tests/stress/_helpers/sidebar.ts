@@ -1,6 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect } from './fixtures.ts';
-import { escapeRegExp } from './regexp.ts';
 import { testDocumentPath } from './test-document-path.ts';
 
 const TREE_SCROLL = '[data-slot="collapsible-content"] [data-file-tree-virtualized-scroll]';
@@ -181,7 +180,7 @@ export async function createFolderViaSidebar(page: Page, name: string): Promise<
 
   await expect(sidebarTreeItem(page, name)).toBeVisible({ timeout: CREATE_CONVERGED_TIMEOUT });
   await expectActiveEditorTab(page, `${name}/`);
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(name)}/$`), {
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(name)}/$`), {
     timeout: CREATE_CONVERGED_TIMEOUT,
   });
 }
@@ -197,7 +196,7 @@ export async function createFileViaSidebar(page: Page, name: string): Promise<vo
     timeout: CREATE_CONVERGED_TIMEOUT,
   });
   await expectActiveEditorTab(page, `${name}.md`);
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(name)}\\.md$`), {
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(name)}\\.md$`), {
     timeout: CREATE_CONVERGED_TIMEOUT,
   });
 }

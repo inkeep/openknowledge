@@ -85,7 +85,9 @@ function movedLinksTab() {
 }
 
 function stopListingAndPush(path: string) {
-  const unsubscribe = subscribeToDocumentsChanged(invalidateChannelResources);
+  const unsubscribe = subscribeToDocumentsChanged((channels) =>
+    invalidateChannelResources(channels),
+  );
   onTestFinished(unsubscribe);
   servedItems = RECORDED_FILE_ITEMS.filter((item) => item.path !== path);
   expect(servedItems).toHaveLength(RECORDED_FILE_ITEMS.length - 1);

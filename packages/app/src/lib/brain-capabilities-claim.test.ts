@@ -85,8 +85,6 @@ test('only a shown local brain or a pinned browser-local brain supplies the clai
   enterBrain({
     brain: { host: 'device', brainId: issued(parseDeviceBrainId(FIRST)) },
     server: 'http://127.0.0.1:5173',
-    name: 'First brain',
-    folder: '/fixture/first',
   });
   expect(getCollaborationBrainId(false, desktop)).toBe(FIRST);
   expect(getCollaborationBrainId(true, desktop)).toBeUndefined();

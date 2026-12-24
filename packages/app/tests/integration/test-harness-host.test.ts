@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -242,7 +243,9 @@ describe('the integration harness boots the store-backed host', () => {
       'Typed through the harness.',
     );
     await server.settleLocalFiles();
-    expect(await server.readMirroredHead(documentPath)).toContain('Typed through the harness.');
+    expect(await server.readMirroredHead(storedDocumentPath(documentPath))).toContain(
+      'Typed through the harness.',
+    );
     const afterCheckpoint = `after-checkpoint-${crypto.randomUUID()}`;
     client.doc.transact(() => {
       client.ytext.insert(client.ytext.length, `\n${afterCheckpoint}\n`);
@@ -256,7 +259,9 @@ describe('the integration harness boots the store-backed host', () => {
           .includes(afterCheckpoint) === true,
     );
     await server.settleLocalFiles();
-    expect(await server.readMirroredHead(documentPath)).toContain(afterCheckpoint);
+    expect(await server.readMirroredHead(storedDocumentPath(documentPath))).toContain(
+      afterCheckpoint,
+    );
   });
 
   test('test-reset empties the named document', async () => {

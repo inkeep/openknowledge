@@ -94,7 +94,7 @@ const { EditorTabs } = await import('./EditorTabs');
 function serveCloudBrainWithoutLocalFilesOrAgentChats(role: 'editor' | 'viewer') {
   setBrainRuntime(true);
   setAdvertisedServerCapabilities({
-    brainCapabilities: { localFs: false, localGit: false },
+    brainCapabilities: { localFs: false },
     agentThreads: false,
   });
   setBrowserBrainId('11111111-2222-4333-8444-555555555555');

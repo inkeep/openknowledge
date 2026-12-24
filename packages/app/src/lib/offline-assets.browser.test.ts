@@ -187,7 +187,9 @@ function heldBody(): {
 
 function holdClock(): void {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
 }
 
 async function refusalReadsSettled(): Promise<void> {

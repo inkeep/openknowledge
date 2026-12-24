@@ -4,6 +4,7 @@ import type {
 } from '@inkeep/openknowledge-core/shell-bridge';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { toast } from '@/lib/toast';
@@ -429,7 +430,7 @@ describe('CreateBrainDialog runtime wiring', () => {
     });
   });
 
-  test('while the create is in flight the busy guard blocks dialog dismissal until it settles', async () => {
+  test('a double click on Create asks for one brain, and the dialog cannot be dismissed until that create settles', async () => {
     const stub = makeBridge();
     let releaseCreate: () => void = () => {};
     stub.setCreateImpl(() => {
@@ -437,13 +438,13 @@ describe('CreateBrainDialog runtime wiring', () => {
       releaseCreate = resolve;
       return promise;
     });
-    const { onOpenChange } = await renderDialog(stub);
+    const { onOpenChange, createCalls, checkCalls } = await renderDialog(stub);
     await waitForLocationHydrate();
 
     await typeBrainName(BRAIN_NAME);
     await waitForSubmitEnabled();
-    fireEvent.click(screen.getByTestId('create-submit'));
-
+    await waitFor(() => expect(checkCalls).toHaveLength(1));
+    await page.getByTestId('create-submit').dblClick();
     await waitFor(() => {
       expect((screen.getByTestId('create-submit') as HTMLButtonElement).disabled).toBe(true);
     });
@@ -456,5 +457,6 @@ describe('CreateBrainDialog runtime wiring', () => {
     await waitFor(() => {
       expect(onOpenChange).toHaveBeenCalledWith(false);
     });
+    expect(createCalls).toHaveLength(1);
   });
 });

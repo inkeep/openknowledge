@@ -26,7 +26,7 @@ function mountMarkdown(source: string): Rig {
   ytext.insert(0, source);
   const parent = document.createElement('div');
   document.body.appendChild(parent);
-  const { view, destroy } = mountSourceUndoEditor({ ytext, wiring: 'production', parent });
+  const { view, destroy } = mountSourceUndoEditor({ ytext, parent });
   cleanups.push(() => {
     destroy();
     parent.remove();
@@ -76,7 +76,7 @@ describe('Markdown Source Redo restores the selection the person had when Undo b
     expect(view.state.doc.toString()).toBe('p\naXbc!');
     expect(selectedText(view)).toBe('b');
 
-    runSourceUndo(view, 'production');
+    runSourceUndo(view);
     expect(ytext.toString()).toBe('p\r\naXbc');
     runSourceRedo(view);
     expect(ytext.toString()).toBe('p\r\naXbc!');
@@ -91,7 +91,7 @@ describe('Markdown Source Redo restores the selection the person had when Undo b
     typeInSource(view, '!');
     selectForwards(view, 'b');
 
-    runSourceUndo(view, 'production');
+    runSourceUndo(view);
     expect(ytext.toString()).toBe('p\r\nabc');
     insertXBeforeB(doc);
     expect(ytext.toString()).toBe('p\r\naXbc');
@@ -112,7 +112,7 @@ describe('Markdown Source Redo restores the selection the person had when Undo b
     expect(view.state.doc.toString()).toBe('a\nb!');
     expect(selectedText(view)).toBe('\n');
 
-    runSourceUndo(view, 'production');
+    runSourceUndo(view);
     expect(ytext.toString()).toBe('a\r\nb');
     runSourceRedo(view);
     expect(ytext.toString()).toBe('a\r\nb!');
@@ -127,7 +127,7 @@ describe('Markdown Source Redo restores the selection the person had when Undo b
     typeInSource(view, '!');
     selectForwards(view, '\n');
 
-    runSourceUndo(view, 'production');
+    runSourceUndo(view);
     expect(ytext.toString()).toBe('a\nb');
     joinCrBeforeLineFeed(doc);
     expect(ytext.toString()).toBe('a\r\nb');
@@ -145,7 +145,7 @@ describe('Markdown Source Redo restores the selection the person had when Undo b
     typeInSource(view, '!');
     selectBackwards(view, '\n');
 
-    runSourceUndo(view, 'production');
+    runSourceUndo(view);
     expect(ytext.toString()).toBe('a\nb');
     joinCrBeforeLineFeed(doc);
     expect(ytext.toString()).toBe('a\r\nb');
@@ -169,7 +169,7 @@ describe('Markdown Source Redo restores the selection the person had when Undo b
     expect(selectedText(view)).toBe('YZ');
     const whenUndoBegan = selectionOf(view);
 
-    runSourceUndo(view, 'production');
+    runSourceUndo(view);
     runSourceRedo(view);
 
     expect(selectionOf(view)).toEqual(whenUndoBegan);

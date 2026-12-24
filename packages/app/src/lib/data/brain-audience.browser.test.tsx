@@ -22,6 +22,7 @@ import {
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { initializeBrainScope } from '@/lib/brain-scope';
 import { loadShareBrain, shareAccountClients } from '@/lib/share/share-reads';
+import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { brainActionOptions, brainAudienceChange } from './brain-actions';
 import { queryClient } from './query-client';
 import type { SettingsLayerScope } from './settings-keys';
@@ -152,11 +153,10 @@ for (const scenario of scenarios) {
     onTestFinished(() => document.destroy());
     document.getMap('lifecycle').set(LINEAGE_DOC_ID_KEY, DOCUMENT_ID);
     const provider = new HocuspocusProvider({
-      url: 'ws://example.invalid',
+      ...UNCONNECTED_SOCKET,
       name: 'launch-plan',
       document,
       awareness: null,
-      autoConnect: false,
     });
     onTestFinished(() => provider.destroy());
     render(

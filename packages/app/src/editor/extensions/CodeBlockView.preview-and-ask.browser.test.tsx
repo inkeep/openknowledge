@@ -215,7 +215,7 @@ describe('HTML preview links', () => {
       act(() => paneVisibilityStore.publish(initial));
     }
     expect(ready()).toBe('true');
-    const copy = within(container).getByRole('button', { name: 'Copy', exact: true });
+    const copy = within(container).getByRole('button', { name: 'Copy' });
     await userEvent.click(copy);
     await within(copy).findByText("Couldn't copy");
     open.scrollIntoView({ block: 'center' });

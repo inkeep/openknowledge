@@ -33,10 +33,10 @@ const extensions = sharedExtensions.map((extension) =>
 
 let tabsEditor: Editor | null = null;
 
-function TabsEditor({ withBlockControls }: { withBlockControls: boolean }) {
+function TabsEditor({ source, withBlockControls }: { source: string; withBlockControls: boolean }) {
   const editor = useEditor({
     extensions: withBlockControls ? appExtensions : extensions,
-    content: manager.parse(SOURCE),
+    content: manager.parse(source),
     immediatelyRender: false,
     onCreate: ({ editor: created }) => {
       tabsEditor = created;
@@ -74,15 +74,17 @@ function appendTabFromAnotherPerson(label: string) {
 
 function TabsDocument({
   shown = true,
+  source = SOURCE,
   withBlockControls = false,
 }: {
   shown?: boolean;
+  source?: string;
   withBlockControls?: boolean;
 }) {
   return (
     <ParkingActivity visible={shown}>
       <EditorDocumentActivityProvider active documentPath="tabs-example.md">
-        <TabsEditor withBlockControls={withBlockControls} />
+        <TabsEditor source={source} withBlockControls={withBlockControls} />
       </EditorDocumentActivityProvider>
     </ParkingActivity>
   );
@@ -195,6 +197,73 @@ test("the tab this person adds from the block's + handle is the one selected", a
   await nextFrame();
   await nextFrame();
   await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
+});
+
+const NESTED = {
+  callout: '<Callout type="info">\nBring a laptop.\n</Callout>',
+  steps: '<Steps>\n<Step>\nInstall it.\n</Step>\n<Step>\nOpen it.\n</Step>\n</Steps>',
+  tabs: '<Tabs>\n<Tab label="Intel">\nFor Intel.\n</Tab>\n<Tab label="Apple">\nFor Apple.\n</Tab>\n</Tabs>',
+};
+
+function stripsOfPills(): string[][] {
+  return Array.from(document.querySelectorAll('[role="tablist"]'), (strip) =>
+    Array.from(strip.querySelectorAll('[role="tab"]'), (pill) => pill.textContent ?? ''),
+  );
+}
+
+test.each([
+  {
+    name: 'a Callout inside a tab adds no pill',
+    source: `<Tabs>\n<Tab label="Mac">\n${NESTED.callout}\n</Tab>\n<Tab label="Web">\nIn a browser.\n</Tab>\n</Tabs>`,
+    innermost: 'Bring a laptop.',
+    strips: [['Mac', 'Web']],
+  },
+  {
+    name: 'a Callout and Steps inside one tab add no pill',
+    source: `<Tabs>\n<Tab label="Mac">\n${NESTED.callout}\n\n${NESTED.steps}\n</Tab>\n<Tab label="Web">\nIn a browser.\n</Tab>\n</Tabs>`,
+    innermost: 'Open it.',
+    strips: [['Mac', 'Web']],
+  },
+  {
+    name: 'Tabs inside a tab keep their own pills',
+    source: `<Tabs>\n<Tab label="Mac">\n${NESTED.tabs}\n</Tab>\n<Tab label="Web">\nIn a browser.\n</Tab>\n</Tabs>`,
+    innermost: 'For Apple.',
+    strips: [
+      ['Mac', 'Web'],
+      ['Intel', 'Apple'],
+    ],
+  },
+  {
+    name: 'a block that is not a Tab still gets a pill, numbered by its place',
+    source: `<Tabs>\n<Tab label="Mac">\nOn a Mac.\n</Tab>\n${NESTED.callout}\n</Tabs>`,
+    innermost: 'Bring a laptop.',
+    strips: [['Mac', 'Tab 2']],
+  },
+])('$name', async ({ source, innermost, strips }) => {
+  renderWithI18n(<TabsDocument source={source} />);
+  await expect.element(page.getByText(innermost)).toBeInTheDocument();
+
+  await expect.poll(stripsOfPills).toEqual(strips);
+  await nextFrame();
+  await nextFrame();
+  expect(stripsOfPills()).toEqual(strips);
+});
+
+test('clicking the selected pill of a block that is not a Tab opens the settings of that block', async () => {
+  renderWithI18n(
+    <TabsDocument
+      source={`<Tabs>\n<Tab label="Mac">\nOn a Mac.\n</Tab>\n${NESTED.callout}\n</Tabs>`}
+      withBlockControls
+    />,
+  );
+  const pill = page.getByRole('tab', { name: 'Tab 2' });
+  await expect.element(pill).toHaveAttribute('aria-selected', 'true');
+
+  await userEvent.click(pill);
+
+  await expect
+    .element(page.getByRole('button', { name: 'Callout properties', includeHidden: true }))
+    .toHaveAttribute('aria-expanded', 'true');
 });
 
 test('a link to the Tabs group selects its first panel', async () => {

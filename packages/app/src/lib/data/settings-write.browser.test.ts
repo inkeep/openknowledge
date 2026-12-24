@@ -67,7 +67,6 @@ function install(): SettingsApiFake {
         name: 'Docs',
         alias: 'docs',
         role: 'editor',
-        config: { validation: { links: 'on' } },
       },
     ],
   });

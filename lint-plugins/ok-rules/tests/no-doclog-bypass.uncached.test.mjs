@@ -138,7 +138,7 @@ describe(`${RULE} oxlint rule`, () => {
       'packages/sqlite-storage/src/persistence/payloads.ts',
       ...MIGRATION_BUNDLES,
       ...LOG_SEEDING_HELPERS,
-      'packages/app/src/components/TimelinePanel.dom.test.tsx',
+      'packages/app/src/components/TimelinePanel.browser.test.tsx',
     ]) {
       expect(isInScope(RULE, path), path).toBe(false);
     }

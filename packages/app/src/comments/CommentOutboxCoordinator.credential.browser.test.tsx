@@ -1,7 +1,11 @@
 import { refreshedOutboxPosts } from './comment-outbox-refresh.test-helper';
 import { drainIndexedDbAfterEachTest } from './comment-outbox-teardown.test-helper';
 import 'fake-indexeddb/auto';
-import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
+import {
+  type BrainKey,
+  parseCloudBrainId,
+  parseCloudServer,
+} from '@inkeep/openknowledge-core/names';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { resetBrainApiReportsForTests } from '@/lib/brain-api-support';
@@ -15,7 +19,7 @@ import {
 } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 
 const fixture = vi.hoisted(() => ({
-  scope: { backendId: '', brainKey: '', principalId: '', branch: 'main' },
+  scope: { backendId: '', brainKey: '' as BrainKey, principalId: '', branch: 'main' },
 }));
 vi.mock('./use-comment-draft', () => ({ useCommentDraftScope: () => fixture.scope }));
 vi.mock('./v1-store', () => ({
@@ -100,7 +104,7 @@ function desktopCloudWindow(): LocalEndpointStandIn {
 async function queueReplies(count: number) {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: `${CLOUD_ORIGIN}/projects/${BRAIN_ID}`,
+    brainKey: `${CLOUD_ORIGIN}/projects/${BRAIN_ID}` as BrainKey,
     principalId: 'me',
     branch: 'main',
   };
@@ -136,7 +140,7 @@ function queueReply() {
 async function queueEdit() {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: `${CLOUD_ORIGIN}/projects/${BRAIN_ID}`,
+    brainKey: `${CLOUD_ORIGIN}/projects/${BRAIN_ID}` as BrainKey,
     principalId: 'me',
     branch: 'main',
   };

@@ -5,7 +5,10 @@ import { type CopyImageEnv, copyImage } from './copy-image.ts';
 const REQUEST = { src: 'http://localhost:5173/assets/pic.jpg' };
 
 class FakeClipboardItem {
-  constructor(readonly items: Record<string, Blob>) {}
+  readonly items: Record<string, Blob>;
+  constructor(items: Record<string, Blob>) {
+    this.items = items;
+  }
 }
 
 function env(overrides: Partial<CopyImageEnv> = {}): CopyImageEnv {

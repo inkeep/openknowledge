@@ -2428,12 +2428,12 @@ describe('a client the window holds while another place is shown', () => {
     bindAgentThreadAddress(a, A_URL);
     const socketA = latestSocket();
     socketA.open();
-    socketA.receive({ op: 'threads', threads: [{ ...readyThread, status: 'working' }] });
+    socketA.receive({ op: 'threads', threads: [{ ...readyThread, status: 'running' }] });
     bindAgentThreadAddress(b, B_URL);
     latestSocket().open();
     const withFiles: ThreadInfo = { ...second, attachmentDraftId: DRAFT_ID };
 
-    socketA.receive({ op: 'threads', threads: [{ ...readyThread, status: 'working' }, withFiles] });
+    socketA.receive({ op: 'threads', threads: [{ ...readyThread, status: 'running' }, withFiles] });
     await flush();
     expect(requests.filter((request) => request.kind === 'associate')).toEqual([]);
 
@@ -2466,12 +2466,12 @@ describe('a client the window holds while another place is shown', () => {
     bindAgentThreadAddress(a, A_URL);
     const socketA = latestSocket();
     socketA.open();
-    socketA.receive({ op: 'threads', threads: [{ ...readyThread, status: 'working' }] });
+    socketA.receive({ op: 'threads', threads: [{ ...readyThread, status: 'running' }] });
     bindAgentThreadAddress(b, B_URL);
     latestSocket().open();
     const withFiles: ThreadInfo = { ...second, attachmentDraftId: DRAFT_ID };
 
-    socketA.receive({ op: 'threads', threads: [{ ...readyThread, status: 'working' }, withFiles] });
+    socketA.receive({ op: 'threads', threads: [{ ...readyThread, status: 'running' }, withFiles] });
     await flush();
     expect(associations).toEqual([]);
     bindAgentThreadAddress(a, A_URL);

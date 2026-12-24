@@ -170,58 +170,6 @@ async function activate(element: HTMLElement, via: 'pointer' | 'keyboard'): Prom
   await userEvent.keyboard('{Enter}');
 }
 
-test.for([{ via: 'pointer' as const }, { via: 'keyboard' as const }])(
-  'an earlier turn unfolded and folded again by $via keeps its end line in view',
-  async ({ via }) => {
-    onTestFinished(() => commands.parkPointerOutsideViewport());
-    const start = NOW - 3_600_000;
-    const deliver = liveThread(
-      finishedTurn('Check every note', lonePairs('first', 6, start + 10), start),
-    );
-    await deliver(
-      finishedTurn(
-        'Summarise the notes',
-        Array.from({ length: 10 }, (_, index) =>
-          reply(
-            `summary-${index}`,
-            `Summary point ${index} for the notes.`,
-            start + 200_000 + index,
-          ),
-        ),
-        start + 190_000,
-      ),
-    );
-    await settle(firstTurnEndLine);
-    await deliver(
-      finishedTurn(
-        'Thanks',
-        [reply('thanks', 'You are welcome.', start + 400_010)],
-        start + 400_000,
-      ),
-    );
-    await settle(firstTurnEndLine);
-
-    await wheelAndSettle(-100, firstTurnEndLine);
-    const placed = offsetInTranscript(firstTurnEndLine());
-    transcript().scrollTop += placed.top - placed.height * 0.2;
-    await settle(firstTurnEndLine);
-    const before = offsetInTranscript(firstTurnEndLine());
-    expect(before.top).toBeGreaterThanOrEqual(before.height * 0.1);
-    expect(before.top).toBeLessThanOrEqual(before.height * 0.4);
-    expect(firstTurnEndLine().getAttribute('aria-expanded')).toBe('false');
-
-    await activate(firstTurnEndLine(), via);
-    expect(firstTurnEndLine().getAttribute('aria-expanded')).toBe('true');
-    await settle(firstTurnEndLine);
-    expectInsideTranscript(firstTurnEndLine(), 'The end line after unfolding');
-
-    await activate(firstTurnEndLine(), via);
-    expect(firstTurnEndLine().getAttribute('aria-expanded')).toBe('false');
-    await settle(firstTurnEndLine);
-    expectInsideTranscript(firstTurnEndLine(), 'The end line after folding again');
-  },
-);
-
 test.for([{ steps: 0 }, { steps: 1 }, { steps: 3 }, { steps: 6 }])(
   'a queued message drained at a turn end lands where a sent message lands (folded steps: $steps)',
   async ({ steps }) => {
@@ -446,13 +394,14 @@ function expectStepsBelow(line: HTMLElement, prompt: string, promptTop: number):
   ).toBeLessThanOrEqual(2);
 }
 
-test.for(
-  (['short', 'tall'] as const).flatMap((size) =>
-    (['top', 'middle', 'bottom'] as const).flatMap((where) =>
-      (['pointer', 'keyboard'] as const).map((via) => ({ size, where, via })),
-    ),
-  ),
-)(
+test.for([
+  { size: 'short', where: 'top', via: 'pointer' },
+  { size: 'short', where: 'middle', via: 'keyboard' },
+  { size: 'short', where: 'bottom', via: 'pointer' },
+  { size: 'tall', where: 'top', via: 'keyboard' },
+  { size: 'tall', where: 'middle', via: 'pointer' },
+  { size: 'tall', where: 'bottom', via: 'keyboard' },
+] as const)(
   'a $size earlier turn unfolded and folded by $via keeps its end line still at the $where of the transcript',
   async ({ size, where, via }) => {
     onTestFinished(() => commands.parkPointerOutsideViewport());

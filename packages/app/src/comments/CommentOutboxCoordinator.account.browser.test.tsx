@@ -1,12 +1,13 @@
-import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { refreshedOutboxPosts } from './comment-outbox-refresh.test-helper';
 import { drainIndexedDbAfterEachTest } from './comment-outbox-teardown.test-helper';
 import 'fake-indexeddb/auto';
+import type { BrainKey } from '@inkeep/openknowledge-core/names';
 import { cleanup, render, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 
 const fixture = vi.hoisted(() => ({
-  scope: { backendId: '', brainKey: '', principalId: '', branch: 'main' },
+  scope: { backendId: '', brainKey: '' as BrainKey, principalId: '', branch: 'main' },
   refresh: vi.fn(() => refreshedOutboxPosts(fixture.scope)),
 }));
 vi.mock('./use-comment-draft', () => ({ useCommentDraftScope: () => fixture.scope }));
@@ -22,6 +23,10 @@ vi.mock('./v1-lifecycle', () => ({
   attachPendingCommentAnchor: vi.fn(),
   releasePendingCommentAnchor: vi.fn(),
 }));
+vi.mock(import('./machines/outbox-scheduler-machine'), async (importOriginal) => {
+  const { recordSchedulerSteps } = await import('./comment-outbox-scheduler.test-helper');
+  return recordSchedulerSteps(await importOriginal());
+});
 
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import {
@@ -39,6 +44,7 @@ import {
   openCommentDraftSession,
   saveCommentDraft,
 } from './comment-draft-repository';
+import { wakeAndSettle } from './comment-outbox-scheduler.test-helper';
 
 drainIndexedDbAfterEachTest();
 
@@ -99,7 +105,7 @@ async function answerLikeTheBrainWorker(
 async function openAccountASession(): Promise<CommentDraftSession> {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID(),
+    brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'account-a',
     branch: 'main',
   };
@@ -135,34 +141,11 @@ async function queueReply(): Promise<CommentDraftSession> {
   return session;
 }
 
-async function focusAndSettle(): Promise<void> {
-  const online = vi.spyOn(navigator, 'onLine', 'get');
-  try {
-    window.dispatchEvent(new Event('focus'));
-    await waitFor(() => expect(online).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  } finally {
-    online.mockRestore();
-  }
-}
-
 beforeAll(() => {
   window.history.replaceState(null, '', `/projects/${BRAIN_ID}/`);
   vi.stubGlobal('fetch', vi.fn(answerLikeTheBrainWorker));
   setBrowserBrainId(BRAIN_ID);
-  bindBrowserBrainPrincipal({
-    id: 'account-a',
-    display_name: 'A',
-    display_email: '',
-    source: 'synthesized',
-    createdAt: '2026-09-21T00:00:00.000Z',
-    ...brainCapabilities({
-      kind: 'role',
-      standing: 'member',
-      role: 'editor',
-      workspaceReadOnly: false,
-    }),
-  });
+  bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'account-a'));
   installClientFetchWrapper({
     onBrainAccountChanged: reportBrainAccountChanged,
     onBrainAuthorized: reportBrainSessionRestored,
@@ -191,8 +174,8 @@ test('sends nothing while the account question is open, even when the window reg
   const session = await queueReply();
 
   render(<CommentOutboxCoordinator />);
-  await focusAndSettle();
-  await focusAndSettle();
+  await wakeAndSettle();
+  await wakeAndSettle();
 
   expect(server.operations).toEqual([]);
   expect((await listCommentOutbox(session))[0]?.status).toBe('queued');
@@ -216,7 +199,7 @@ test('holds a comment the Worker refuses with 409 principal_mismatch, because it
     }),
   );
   expect(brainAccountChangePending()).toBe(true);
-  await focusAndSettle();
+  await wakeAndSettle();
   expect(server.operations).toEqual(['account-a']);
   expect((await listCommentOutbox(session))[0]?.status).toBe('blocked');
 
@@ -244,7 +227,7 @@ test('checks the account question before each queued comment, so a batch stops s
     expect(records.filter((record) => record.status === 'queued')).toHaveLength(1);
     expect(records.filter((record) => record.status === 'confirmed')).toHaveLength(1);
   });
-  await focusAndSettle();
+  await wakeAndSettle();
   expect(server.operations).toEqual(['account-a']);
   const held = (await listCommentOutbox(session)).find((record) => record.status === 'queued');
   expect(held).toMatchObject({ status: 'queued', attempts: 0 });

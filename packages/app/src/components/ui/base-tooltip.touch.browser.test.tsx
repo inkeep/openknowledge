@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, onTestFinished, test } from 'vitest';
-import { cdp, page, userEvent } from 'vitest/browser';
+import { afterEach, expect, test } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { Button } from './base-button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './base-tooltip';
 
@@ -17,10 +17,6 @@ async function nextFrames(count: number): Promise<void> {
 }
 
 test('on a touch screen, keyboard focus opens a tooltip and focus that follows a touch does not', async () => {
-  onTestFinished(async () => {
-    await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false });
-  });
-  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
   expect(matchMedia('(pointer: coarse)').matches).toBe(true);
   render(
     <TooltipProvider>

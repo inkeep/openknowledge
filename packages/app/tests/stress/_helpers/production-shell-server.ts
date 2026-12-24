@@ -4,14 +4,25 @@ import { initFolderInChild } from '../../../../cli/src/commands/init-folder.test
 import { APP_PACKAGE_ROOT } from './seed-key.ts';
 import { workerServerHome } from './worker-server-command.ts';
 
-export const PRODUCTION_SHELL_ENV = 'OK_TEST_PRODUCTION_SHELL';
-
 const CLI_ENTRY = join(APP_PACKAGE_ROOT, '../cli/dist/cli.mjs');
 
 export interface ProductionShellLaunch {
   mode: 'production';
   command: string;
   args: readonly string[];
+}
+
+export type WorkerServing =
+  | { readonly kind: 'dev-server' }
+  | { readonly kind: 'production-shell'; readonly launch: ProductionShellLaunch };
+
+export function workerServingFor(
+  workerServerEnv: Readonly<Record<string, string>>,
+  candidatePort: number,
+): WorkerServing {
+  return workerServerEnv.OK_TEST_PRODUCTION_SHELL === '1'
+    ? { kind: 'production-shell', launch: productionShellLaunch(candidatePort) }
+    : { kind: 'dev-server' };
 }
 
 export function productionShellLaunch(port: number): ProductionShellLaunch {

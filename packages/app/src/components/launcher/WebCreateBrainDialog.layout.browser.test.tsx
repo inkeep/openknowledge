@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest
 import { commands, page, userEvent } from 'vitest/browser';
 import { installShellClients } from '@/cloud-web/shell-data';
 import type { CatalogWorkspace } from '@/lib/cloud-brain-catalog';
-import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
+import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { WebCreateBrainDialog } from './WebCreateBrainDialog';
 
@@ -36,7 +36,7 @@ const acme: CatalogWorkspace = {
   canManageMembers: true,
   canManageBilling: true,
   canDelete: true,
-  plan: { id: PLAN_IDS.teamsPro, name: 'Teams Pro', trial: null },
+  plan: TEAMS_PRO_PLAN,
   billing: null,
   lastOpenedAt: null,
 };

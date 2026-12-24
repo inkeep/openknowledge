@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, onTestFinished, test } from 'vitest';
-import { cdp, page } from 'vitest/browser';
+import { afterEach, expect, test } from 'vitest';
+import { page } from 'vitest/browser';
 import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { expectNothingHighlighted } from './switcher-search.test-helper';
@@ -19,8 +19,6 @@ afterEach(() => {
 });
 
 test('on a phone, a tap opens the switcher with no row highlighted and only the current workspace marked', async () => {
-  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  onTestFinished(() => cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false }));
   await page.viewport(390, 844);
   await waitFor(() => expect(window.matchMedia('(width < 48rem)').matches).toBe(true));
   renderCloudWebAt('/docs', { workspaces: [ACME, DOCS, GLOBEX] });

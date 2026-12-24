@@ -1,7 +1,5 @@
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
-import { docTabId, editorTabSessionItem, writeEditorTabSession } from '@/editor/editor-tabs';
-import { localBrainScope } from '@/editor/stored-names.test-helper';
 import { hashFromStudioPath } from '@/lib/doc-hash';
 import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
 import {
@@ -9,45 +7,8 @@ import {
   filesListedAt,
   isFileListRequest,
 } from '@/test-utils/file-items.test-helper';
-import { type BrainWindowOptions, openBrainWindow } from './brain-window.test-helper';
-
-async function openBrainWindowWithTabs(
-  options: Pick<BrainWindowOptions, 'viewport' | 'documents' | 'answerRequest'>,
-  openDocuments: readonly string[],
-  activeDocument: string,
-  textDocuments: readonly string[] = [],
-) {
-  const brainId = crypto.randomUUID();
-  const session = editorTabSessionItem(localBrainScope(brainId));
-  onTestFinished(() => {
-    session?.remove();
-  });
-  await openBrainWindow({
-    ...options,
-    brainId,
-    beforeStart() {
-      const paneId = 'pane-1';
-      writeEditorTabSession(session, {
-        updatedAt: null,
-        focusedPaneId: paneId,
-        panes: [
-          {
-            id: paneId,
-            openTabs: openDocuments.map(docTabId),
-            pinnedTabIds: [],
-            textTabIds: textDocuments.map(docTabId),
-            activeTabId: docTabId(activeDocument),
-            size: 100,
-          },
-        ],
-      });
-    },
-  });
-  const tab = page.getByRole('button', { name: activeDocument, exact: true });
-  const element = await tab.findElement();
-  expect(element.closest('[data-editor-tab-sortable]')?.getAttribute('aria-current')).toBe('page');
-  return tab;
-}
+import { openBrainWindow } from './brain-window.test-helper';
+import { openBrainWindowWithTabs } from './brain-window-tabs.test-helper';
 
 async function splitOffNeighbor(current: Locator) {
   await page.getByRole('treeitem', { name: 'neighbor.md', exact: true }).dblClick();
@@ -65,14 +26,12 @@ test('all thirteen tabs stay in place when Properties hides', async () => {
     vi.unstubAllGlobals();
   });
   const documents = Array.from({ length: 13 }, (_, i) => `chapter-${i + 1}.md`);
-  await openBrainWindow({
-    viewport: { width: 1900, height: 900 },
-    documents: [...documents, 'neighbor.md'],
-  });
-  for (const path of documents) {
-    await page.getByRole('treeitem', { name: path, exact: true }).dblClick();
-  }
-  await splitOffNeighbor(page.getByRole('button', { name: 'chapter-13.md', exact: true }));
+  const restored = await openBrainWindowWithTabs(
+    { viewport: { width: 1900, height: 900 }, documents: [...documents, 'neighbor.md'] },
+    documents,
+    'chapter-13.md',
+  );
+  await splitOffNeighbor(restored);
   const panel = page.getByRole('button', { name: /^(Show|Hide) panel \(/ });
   if (panel.element().getAttribute('aria-expanded') === 'true') await panel.click();
   const group = page.getByRole('group', { name: 'pane 1 chapter-13' });
@@ -379,33 +338,34 @@ test('checking for and applying a skill update keeps the tabs in place', async (
   onTestFinished(() => check.resolve());
   let available = true;
   let checking = false;
-  await openBrainWindow({
-    viewport: { width: 1440, height: 900 },
-    documents: [...chapters, skillDoc],
-    answerRequest: (url) => {
-      if (url.pathname.endsWith('/skills/review/upstream')) {
-        checking = true;
-        return check.promise.then(() =>
-          Response.json({
-            updateAvailable: available,
-            source,
-            localBody: null,
-            upstreamBody: null,
-          }),
-        );
-      }
-      if (url.pathname.endsWith('/skills/review/reimport')) {
-        const applied = Response.json({ updated: available, source, warnings: [] });
-        available = false;
-        return applied;
-      }
-      if (url.pathname.endsWith('/skills'))
-        return skillList(brainSkill({ path: skillDoc, origin: importedFrom(source) }));
+  await openBrainWindowWithTabs(
+    {
+      viewport: { width: 1440, height: 900 },
+      documents: [...chapters, skillDoc],
+      answerRequest: (url) => {
+        if (url.pathname.endsWith('/skills/review/upstream')) {
+          checking = true;
+          return check.promise.then(() =>
+            Response.json({
+              updateAvailable: available,
+              source,
+              localBody: null,
+              upstreamBody: null,
+            }),
+          );
+        }
+        if (url.pathname.endsWith('/skills/review/reimport')) {
+          const applied = Response.json({ updated: available, source, warnings: [] });
+          available = false;
+          return applied;
+        }
+        if (url.pathname.endsWith('/skills'))
+          return skillList(brainSkill({ path: skillDoc, origin: importedFrom(source) }));
+      },
     },
-  });
-  for (const path of chapters) {
-    await page.getByRole('treeitem', { name: path, exact: true }).dblClick();
-  }
+    chapters,
+    'chapter-12.md',
+  );
   window.location.hash = hashFromStudioPath(skillDoc);
   const group = page.getByRole('group', { name: 'pane 1 review' });
   await expect.element(group.getByRole('button', { name: 'New file in this skill' })).toBeVisible();

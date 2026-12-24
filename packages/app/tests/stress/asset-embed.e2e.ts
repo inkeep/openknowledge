@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import {
   createPngBuffer,
-  escapeRegExp,
   expect,
   test,
   uniqueAssetName,
@@ -69,7 +68,7 @@ test.describe('asset-embed — drop UX (SPEC §6 FR-1, FR-1a, FR-2, FR-8)', () =
   let documentPath: string;
   let runId: string;
   let tinyPng: number[];
-  const assetSrc = (name: string) => escapeRegExp(`${documentPath}.assets/${name}`);
+  const assetSrc = (name: string) => RegExp.escape(`${documentPath}.assets/${name}`);
 
   test.beforeEach(async ({ page, api }) => {
     runId = randomUUID().slice(0, 8);

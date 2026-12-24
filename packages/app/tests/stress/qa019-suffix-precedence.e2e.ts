@@ -2,16 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { E2E_PAGE_MODULES_SOURCE } from '../../src/build/prebuilt-dev-contract.ts';
 import type { PageListCacheSnapshot } from '../../src/editor/page-list-cache';
 import type * as PageModules from '../../src/test-utils/e2e-page-modules.ts';
 import { isBrainTreeListing, readListedDocumentNames } from '../brain-listing.test-helper';
 import {
   deleteBrainPath,
   documentContentUrl,
+  E2E_PAGE_MODULES_URL,
   expect,
-  runsOnConvergedHost,
-  servedModuleUrl,
   toggleMode,
   waitForActiveProviderSynced,
 } from './_helpers';
@@ -174,10 +172,6 @@ test('QA-019: exact / one-suffix-stripped / original-fuzzy precedence agrees acr
   expect(existsSync(join(workerServer.contentDir, `sub-${K}/q.md`))).toBe(false);
   const rescan = await fetch(`${baseURL}/api/test-rescan-files`, { method: 'POST' });
   expect(rescan.ok).toBe(true);
-  if (!runsOnConvergedHost()) {
-    const backlinkRescan = await fetch(`${baseURL}/api/test-rescan-backlinks`, { method: 'POST' });
-    expect(backlinkRescan.ok).toBe(true);
-  }
 
   await expect
     .poll(() => pageNames(baseURL), { timeout: 30_000 })
@@ -591,7 +585,7 @@ test('QA-019: an unchanged completed listing settles a missing-target click', as
       attempt: cache.pageListRefreshInFlightAttempt(),
       moduleUrl,
     };
-  }, servedModuleUrl(E2E_PAGE_MODULES_SOURCE));
+  }, E2E_PAGE_MODULES_URL);
   const beforeClick = await beforePublication.evaluate(
     (state, sourceName) => ({
       sourcePresent: state.snapshot?.pages.has(sourceName),

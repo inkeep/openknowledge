@@ -1,5 +1,5 @@
 import { LinkFidelity } from '@inkeep/openknowledge-core';
-import { Editor, type Extensions, isiOS, isMacOS } from '@tiptap/core';
+import { Editor, type Extensions, isiOS, isMacOS, type JSONContent } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import StarterKit from '@tiptap/starter-kit';
 import { yUndoPluginKey } from '@tiptap/y-tiptap';
@@ -20,10 +20,15 @@ export function mountLightEditor(options: { content?: string; extensions: Extens
   });
 }
 
-export function mountAppEditor(): Editor {
+export function mountAppEditor(content?: JSONContent): Editor {
   const host = document.createElement('div');
   document.body.appendChild(host);
-  const editor = new Editor({ element: host, extensions: sharedExtensions, editable: true });
+  const editor = new Editor({
+    element: host,
+    content,
+    extensions: sharedExtensions,
+    editable: true,
+  });
   editor.view.focus();
   return editor;
 }
@@ -51,28 +56,6 @@ export function readUndoManager(editor: Editor): Y.UndoManager | null {
     editor.state,
   );
   return pluginState?.undoManager ?? null;
-}
-
-export function firstLinkHref(editor: Editor): string | null {
-  let href: string | null = null;
-  editor.state.doc.descendants((node) => {
-    if (href !== null) return false;
-    const link = node.marks.find((m) => m.type.name === 'link');
-    if (link && typeof link.attrs.href === 'string') href = link.attrs.href;
-    return undefined;
-  });
-  return href;
-}
-
-export function firstLinkAttrs(editor: Editor): Record<string, unknown> | null {
-  let attrs: Record<string, unknown> | null = null;
-  editor.state.doc.descendants((node) => {
-    if (attrs !== null) return false;
-    const link = node.marks.find((m) => m.type.name === 'link');
-    if (link) attrs = link.attrs;
-    return undefined;
-  });
-  return attrs;
 }
 
 function shortcutToKeydownEvent(shortcut: string): KeyboardEvent {
@@ -117,12 +100,13 @@ export function pressEditorKey(
   return { handled: event.defaultPrevented, docMoved: editor.state.doc !== before };
 }
 
-export function linkHrefs(editor: Editor): string[] {
-  const hrefs = new Set<string>();
-  editor.state.doc.descendants((node) => {
-    for (const m of node.marks) {
-      if (m.type.name === 'link' && typeof m.attrs.href === 'string') hrefs.add(m.attrs.href);
-    }
+export function textPosition(editor: Editor, text: string): number {
+  let position: number | undefined;
+  editor.state.doc.descendants((node, pos) => {
+    if (position !== undefined || !node.isText) return;
+    const offset = node.textContent.indexOf(text);
+    if (offset !== -1) position = pos + offset;
   });
-  return [...hrefs];
+  if (position === undefined) throw new Error(`Missing text: ${JSON.stringify(text)}`);
+  return position;
 }

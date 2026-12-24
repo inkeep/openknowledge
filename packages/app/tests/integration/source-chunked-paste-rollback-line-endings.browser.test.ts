@@ -28,7 +28,7 @@ function mountSource(initial: string): MountedSource {
   ytext.insert(0, initial);
   const parent = document.createElement('div');
   document.body.appendChild(parent);
-  const { view, destroy } = mountSourceUndoEditor({ ytext, wiring: 'production', parent });
+  const { view, destroy } = mountSourceUndoEditor({ ytext, parent });
   cleanups.push(() => {
     destroy();
     parent.remove();

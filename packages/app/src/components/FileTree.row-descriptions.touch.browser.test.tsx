@@ -70,12 +70,12 @@ async function finishTap(element: Element, whilePressed?: () => Promise<void>) {
 }
 
 test('on a touch screen a reduced-motion spinner stays still beside the row menu button, which opens the status', async () => {
-  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  onTestFinished(() => cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false }));
   await cdp().send('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
   });
-  onTestFinished(() => cdp().send('Emulation.setEmulatedMedia', { features: [] }));
+  onTestFinished(async () => {
+    await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+  });
   served.listing = DocumentListEntrySchema.array().parse([
     { kind: 'asset', path: 'draft.pdf', assetExt: 'pdf', referencedBy: [], state: 'uploading' },
   ]);
@@ -160,8 +160,6 @@ test('tapping an invalid name explains it without ending the rename', async () =
   expect(bindBrowserBrainPrincipal(brainPrincipalFor('editor', brain.account.accountId))).toBe(
     true,
   );
-  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  onTestFinished(() => cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false }));
   const queries = createQueryClient();
   onTestFinished(() => queries.clear());
   renderWithI18n(fixture(queries));

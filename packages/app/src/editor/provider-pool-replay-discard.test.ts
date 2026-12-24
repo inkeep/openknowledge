@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { UNKNOWN_BRANCH_SENTINEL } from './client-persistence';
 import { ProviderPool } from './provider-pool.test-helper';
 import { readReplayOutboxEntry, writeReplayOutboxEntry } from './replay-outbox';
@@ -73,7 +74,7 @@ describe('ProviderPool replay-buffer discard reaches the durable mirror', () => 
     const reopened = pool.open(documentPath);
     if (!reopened) throw new Error('expected reopened entry');
     reopened.observerCleanup = () => {};
-    reopened.provider.emit('synced', { state: true });
+    emitProviderEvent(reopened.provider, 'synced', { state: true });
     await vi.waitFor(
       () => expect(reopened.provider.document.getText('source').toString()).toBe(marker),
       { timeout: 2_000 },
@@ -94,7 +95,7 @@ describe('ProviderPool replay-buffer discard reaches the durable mirror', () => 
 
     vi.spyOn(indexedDB, 'databases').mockRejectedValue(new Error('databases() unavailable'));
 
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
     expect(
       await waitFor(() => entry.provider.document.getText('source').toString() === marker),
@@ -121,7 +122,7 @@ describe('ProviderPool replay-buffer discard reaches the durable mirror', () => 
 
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     pool.close(documentPath);
 
     await vi.waitFor(() => {

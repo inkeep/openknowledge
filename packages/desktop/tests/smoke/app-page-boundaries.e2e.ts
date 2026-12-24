@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,10 +18,17 @@ import { SMOKE_ENABLED, userDataDirFor } from './_helpers/platform-gate';
 import { expect, test } from './_helpers/smoke-test';
 
 const TARGET = resolveDesktopTarget();
+let endedByFixture: ChildProcess | undefined;
 
 test.describe('the app page in a window', () => {
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
   test.skip(!TARGET.exists, TARGET.missingReason);
+
+  test.afterAll('the app quits when the fixture asks, before the fixture would kill it', () => {
+    if (endedByFixture === undefined) return;
+    const { exitCode, signalCode } = endedByFixture;
+    expect({ exitCode, signalCode }).toEqual({ exitCode: 0, signalCode: null });
+  });
 
   test('refuses injected handlers and files outside the app, keeps its policy on every document, admits its own brain requests but not image loads, and still runs previews', async ({
     captureStderrFor,
@@ -52,6 +60,7 @@ test.describe('the app page in a window', () => {
       }),
     );
     captureStderrFor(app, { home: tmpHome, cleanupDirs: [brainDir, tmpHome] });
+    endedByFixture = app.process();
     const page = await waitForWindowByMode(app, 'main');
     const { origin } = await openFolderInWindow(page, brainDir, storedDocumentPath('note.md'));
 

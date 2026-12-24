@@ -13,6 +13,7 @@ const fixture = vi.hoisted(() => ({
   deleteAnchored: vi.fn(),
   save: vi.fn(async () => {}),
   clear: vi.fn(async () => {}),
+  marked: true,
 }));
 
 vi.mock('./use-comment-draft', async (importOriginal) => ({
@@ -57,7 +58,7 @@ vi.mock('./v1-lifecycle', async (importOriginal) => ({
   deleteAnchoredCommentThread: fixture.deleteAnchored,
   deriveCommentThreadAnchorStates: (_editor: Editor, threads: readonly CommentThread[]) =>
     threads.map((thread) => ({ thread, anchorState: 'attached', anchorText: 'quote' })),
-  commentMarkCleanupNeeded: () => true,
+  commentMarkCleanupNeeded: () => fixture.marked,
   locateCommentThreadRanges: () => [],
   isReadOnlyCommentEditor: (await importOriginal<typeof import('./v1-lifecycle')>())
     .isReadOnlyCommentEditor,
@@ -122,6 +123,7 @@ function renderPanel(isEditable: boolean) {
 beforeEach(() => {
   fixture.snapshot = { status: 'ready', threads: [attached], refreshing: false, failure: null };
   fixture.refresh.mockImplementation(async () => fixture.snapshot);
+  fixture.marked = true;
   fixture.deleteAnchored.mockResolvedValue({ ok: true, threadId: 'attached' });
 });
 
@@ -148,4 +150,32 @@ test('a read-only editor keeps the highlight cleanup it saved for an editable se
   await waitFor(() => expect(fixture.answered).toHaveBeenCalledWith('applied'));
   expect(fixture.save).toHaveBeenCalledWith({}, 'doc_01m7p56r9wf3jtg6dpvx1et023', 'attached');
   expect(fixture.clear).not.toHaveBeenCalled();
+});
+
+test('a delete the server may have applied keeps the highlight cleanup it saved', async () => {
+  fixture.deleteAnchored.mockResolvedValue({
+    ok: false,
+    stage: 'thread-delete',
+    failure: { ok: false, reason: 'unconfirmed', status: 504, source: 'api' },
+  });
+  renderPanel(true);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete thread' }));
+
+  await waitFor(() => expect(fixture.answered).toHaveBeenCalledWith('unconfirmed'));
+  expect(fixture.save).toHaveBeenCalledWith({}, 'doc_01m7p56r9wf3jtg6dpvx1et023', 'attached');
+  expect(fixture.clear).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert').textContent).toBe(
+    'Could not confirm the change. Check the latest comments before trying again.',
+  );
+});
+
+test('deleting a thread that has no highlight saves no cleanup', async () => {
+  fixture.marked = false;
+  renderPanel(false);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete thread' }));
+
+  await waitFor(() => expect(fixture.answered).toHaveBeenCalledWith('applied'));
+  expect(fixture.save).not.toHaveBeenCalled();
 });

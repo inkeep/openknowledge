@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ElectronApplication, JSHandle, Page } from '@playwright/test';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { openFolderInWindow } from './_helpers/brain-window';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
@@ -14,55 +14,17 @@ import {
   SMOKE_ENABLED,
   userDataDirFor,
 } from './_helpers/platform-gate';
+import { editorBody } from './_helpers/settings-surface';
 import { expect, test } from './_helpers/smoke-test';
 
 const TARGET = resolveDesktopTarget();
-
-async function readBackgroundThrottling(app: ElectronApplication, page: Page): Promise<boolean> {
-  const winHandle: JSHandle = await app.browserWindow(page);
-  return winHandle.evaluate((win: unknown) => {
-    const w = win as { webContents: { backgroundThrottling: boolean } };
-    return w.webContents.backgroundThrottling;
-  });
-}
-
-interface ThrottleSignal {
-  hasPendingWork: boolean;
-}
-
-async function pushSignal(page: Page, signal: ThrottleSignal): Promise<void> {
-  await page.evaluate((s) => {
-    window.okDesktop?.editor.notifyBackgroundThrottle(s);
-  }, signal);
-}
-
-async function pushAndExpectThrottling(
-  app: ElectronApplication,
-  page: Page,
-  signal: ThrottleSignal,
-  expected: boolean,
-  label: string,
-): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        await pushSignal(page, signal);
-        return readBackgroundThrottling(app, page);
-      },
-      {
-        timeout: 10_000,
-        message: `${label}: expected webContents.backgroundThrottling === ${expected} after pushing ${JSON.stringify(signal)}`,
-      },
-    )
-    .toBe(expected);
-}
 
 test.describe('background-throttle smoke', () => {
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
   test.skip(!PLATFORM_SUPPORTED, PLATFORM_SKIP_REASON);
   test.skip(!TARGET.exists, TARGET.missingReason);
 
-  test('a window holding unsynced work opts out of Chromium background throttling until it is clean', async ({
+  test('a window opts out of Chromium background throttling while words typed in it are unsent, and back in once they are', async ({
     captureStderrFor,
   }) => {
     test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
@@ -82,25 +44,40 @@ test.describe('background-throttle smoke', () => {
     captureStderrFor(app, { home: tmpHome, cleanupDirs: [tmpHome, brainDir] });
 
     const mainWindow = await waitForWindowByMode(app, 'main');
-    await openFolderInWindow(mainWindow, brainDir);
+    await openFolderInWindow(mainWindow, brainDir, storedDocumentPath('start.md'));
+    const editor = editorBody(mainWindow);
+    await editor.getByText('Seed document.').click();
 
+    const nativeWindow = await app.browserWindow(mainWindow);
     await expect
-      .poll(() => readBackgroundThrottling(app, mainWindow), {
-        timeout: 10_000,
-        message: 'baseline: expected the OS default (backgroundThrottling === true)',
-      })
+      .poll(() =>
+        nativeWindow.evaluate(
+          ({ webContents }: Electron.BrowserWindow) => webContents.backgroundThrottling,
+        ),
+      )
       .toBe(true);
-
-    await pushAndExpectThrottling(app, mainWindow, { hasPendingWork: true }, false, 'pending work');
-
-    await pushAndExpectThrottling(app, mainWindow, { hasPendingWork: false }, true, 'work drained');
-
-    await pushAndExpectThrottling(
-      app,
-      mainWindow,
-      { hasPendingWork: true },
-      false,
-      're-armed pending work',
+    const throttling = await nativeWindow.evaluateHandle(
+      ({ webContents }: Electron.BrowserWindow) => {
+        const seen = [webContents.backgroundThrottling];
+        const setBackgroundThrottling = webContents.setBackgroundThrottling.bind(webContents);
+        webContents.setBackgroundThrottling = (allowed) => {
+          setBackgroundThrottling(allowed);
+          seen.push(webContents.backgroundThrottling);
+        };
+        return seen;
+      },
     );
+
+    await mainWindow.keyboard.press('7');
+    await expect(editor).toContainText('7');
+    await expect
+      .poll(
+        async () => {
+          const seen = await throttling.jsonValue();
+          return { before: seen[0], wentOff: seen.includes(false), now: seen.at(-1) };
+        },
+        { message: 'throttling goes off while the typed character is unsent, then on again' },
+      )
+      .toEqual({ before: true, wentOff: true, now: true });
   });
 });

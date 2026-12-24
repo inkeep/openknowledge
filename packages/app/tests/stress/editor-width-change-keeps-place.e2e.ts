@@ -1,11 +1,10 @@
 import type { Locator, Page } from '@playwright/test';
-import { E2E_PAGE_MODULES_SOURCE } from '../../src/build/prebuilt-dev-contract.ts';
 import type * as PageModules from '../../src/test-utils/e2e-page-modules.ts';
 import {
   type ApiHelpers,
+  E2E_PAGE_MODULES_URL,
   expect,
   landingMarkCount,
-  servedModuleUrl,
   test,
   toggleMode,
   waitForActiveProviderSynced,
@@ -93,7 +92,7 @@ async function waitForScrollerFree(page: Page) {
           const { isScrollRestoreSuppressed }: typeof PageModules = await import(pageModules);
           return isScrollRestoreSuppressed(name);
         },
-        { name: docPath(), pageModules: servedModuleUrl(E2E_PAGE_MODULES_SOURCE) },
+        { name: docPath(), pageModules: E2E_PAGE_MODULES_URL },
       ),
     )
     .toBe(false);

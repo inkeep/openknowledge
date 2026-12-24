@@ -2,7 +2,7 @@ import type { CatalogSkill, SkillsListEntry } from '@inkeep/openknowledge-core';
 import { describe, expect, test } from 'vitest';
 import { bucketForDetected, bucketForSkill, bucketKey } from './skill-provenance-bucket';
 
-function skill(origin?: SkillsListEntry['origin']): SkillsListEntry {
+function skill(origin?: Partial<SkillsListEntry['origin']>): SkillsListEntry {
   return {
     name: 'example',
     scope: 'project',

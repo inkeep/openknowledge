@@ -2,6 +2,7 @@ import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { drainIndexedDbAfterEachTest } from './comment-outbox-teardown.test-helper';
 import 'fake-indexeddb/auto';
 import type { CommentThread } from '@inkeep/openknowledge-core/comments-api';
+import type { BrainKey } from '@inkeep/openknowledge-core/names';
 import { resourceIdFromUuid } from '@inkeep/openknowledge-core/resource-ids';
 import {
   act,
@@ -15,7 +16,7 @@ import { useRef } from 'react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 
 const fixture = vi.hoisted(() => ({
-  scope: { backendId: '', brainKey: '', principalId: 'me', branch: 'main' },
+  scope: { backendId: '', brainKey: '' as BrainKey, principalId: 'me', branch: 'main' },
 }));
 vi.mock('./use-comment-draft', () => ({ useCommentDraftScope: () => fixture.scope }));
 vi.mock('./v1-lifecycle', () => ({
@@ -187,7 +188,7 @@ async function mountPausedApplication(app: RenderResult) {
 async function queueReply() {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: currentCommentsScope(null).workspaceId ?? crypto.randomUUID(),
+    brainKey: (currentCommentsScope(null).workspaceId ?? crypto.randomUUID()) as BrainKey,
     principalId: 'me',
     branch: 'main',
   };

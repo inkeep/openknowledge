@@ -4,10 +4,6 @@ import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
 import { listingOf } from '@/lib/brain-listing.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
-vi.doMock('@/lib/config-provider', () => ({
-  useConfigContext: () => ({ merged: null, projectLocalSynced: true, projectLocalBinding: null }),
-}));
-
 const listBrainEntries =
   vi.fn<(query: BrainListingQuery, signal?: AbortSignal) => Promise<BrainListing>>();
 vi.doMock('@/lib/brain-listing', () => ({ listBrainEntries }));
@@ -299,7 +295,7 @@ describe('a stored text file over the 512 KiB editing limit offers the Download 
       .toEqual([{ name: 'poetry.lock', source: { host: 'cloud', path: 'poetry.lock' } }]);
     expect(host.syncedOpens).toEqual([]);
 
-    host.setAgent('stopped');
+    host.setAgent('could-not-start');
     await expect
       .poll(notes)
       .toEqual([expect.stringContaining('Download it,'), expect.stringContaining('Download it,')]);

@@ -70,11 +70,14 @@ function makeFetchMock() {
 class StubItem {
   expanded = false;
   selected = false;
-  constructor(
-    readonly path: string,
-    private readonly directory: boolean,
-    private readonly onChange: () => void = () => {},
-  ) {}
+  readonly path: string;
+  private readonly directory: boolean;
+  private readonly onChange: () => void;
+  constructor(path: string, directory: boolean, onChange: () => void = () => {}) {
+    this.path = path;
+    this.directory = directory;
+    this.onChange = onChange;
+  }
   getPath() {
     return this.path;
   }

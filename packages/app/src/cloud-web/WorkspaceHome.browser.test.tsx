@@ -1,3 +1,4 @@
+import { newBrainPollMs } from '@inkeep/openknowledge-core/cloud-constants';
 import {
   type BrainServer,
   brainCapabilities,
@@ -5,10 +6,11 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { notifyManager } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, assert, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { recheckBrainAccess } from '@/lib/brain-admission';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import {
   SETTINGS_API_ACCOUNT,
   type SettingsApiFake,
@@ -19,6 +21,7 @@ import {
   arrivalOf,
   recordLiveRegions,
 } from '@/test-utils/live-region-frames.test-helper';
+import { advanceTime, makeTimeSkippable } from '../../tests/foundation/controlled-time.test-helper';
 import {
   cleanupCloudWeb,
   renderCloudWebAt,
@@ -28,6 +31,8 @@ import { findOpenedBrain } from './opened-brain.test-helper';
 import { sidebarBrainRow, sidebarBrainRowLocator } from './shell-brain-tree.test-helper';
 import { shellQueries } from './shell-data';
 import { SETTING_UP_POLL_AFTER_FAILURE_MS, SETTING_UP_POLL_MS } from './workspace-home-state';
+
+beforeEach(() => retryReadsAtOnce());
 
 async function showAtDesktopWidth(): Promise<void> {
   const { innerWidth, innerHeight } = window;
@@ -460,6 +465,7 @@ function creationServer(brain: NewBrain) {
 type CreationServer = ReturnType<typeof creationServer>;
 
 function renderHomeCreating(brain: NewBrain, options: SettingsApiOptions = ACME_EMPTY) {
+  makeTimeSkippable();
   const server = creationServer(brain);
   const shell = renderCloudWebAt('/acme', options, server.answer);
   server.listedWhenCreated(shell.fake);
@@ -498,9 +504,10 @@ function refuseToStorePendingBrains() {
   });
 }
 
-function finishBrain(fake: SettingsApiFake, brain: NewBrain, server: CreationServer) {
+async function finishBrain(fake: SettingsApiFake, brain: NewBrain, server: CreationServer) {
   listBrain(fake, brain, 'ready');
   act(() => server.settle('succeeded'));
+  await advanceTime(newBrainPollMs(Number.POSITIVE_INFINITY));
 }
 
 async function submitBrain(brain: NewBrain) {
@@ -787,6 +794,10 @@ function spyOnReportedErrors() {
 
 describe('a workspace whose brains are reopening after the account came back', () => {
   test('says the brains are being restored on the Home and in the sidebar, then lists them once they reopen without showing an empty workspace in between', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const notes = newBrain('Notes');
     const { fake, shownAt } = renderCloudWebAt('/acme', ACME_EMPTY, undefined, (seeded) =>
       reopenBrain(seeded, notes),
@@ -800,9 +811,11 @@ describe('a workspace whose brains are reopening after the account came back', (
     expect(home().queryByRole('button', { name: /New brain/ })).toBeNull();
     expect(home().queryByRole('link', { name: notes.name })).toBeNull();
     expect(sidebarText('No brains yet.')).toEqual([]);
+    await brainListSettled();
     const shown = recordShownText();
 
     finishReopening(fake);
+    await act(() => vi.advanceTimersByTimeAsync(SETTING_UP_POLL_MS));
 
     await waitFor(() => expect(home().getByRole('link', { name: notes.name })).toBeTruthy(), {
       timeout: LIST_READ_AGAIN_WITHIN_MS,
@@ -842,6 +855,10 @@ describe('a workspace whose brains are reopening after the account came back', (
   });
 
   test('says who to contact on the Home as soon as the brains are being restored, from a polite live region that was empty for a frame, reports no error, and drops the line once they reopen', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const reported = spyOnReportedErrors();
     const events = recordLiveRegions();
     const notes = newBrain('Notes');
@@ -865,7 +882,9 @@ describe('a workspace whose brains are reopening after the account came back', (
       home().getByRole('link', { name: 'support@openknowledge.com' }).getAttribute('href'),
     ).toBe('mailto:support@openknowledge.com');
 
+    await brainListSettled();
     finishReopening(fake);
+    await act(() => vi.advanceTimersByTimeAsync(SETTING_UP_POLL_MS));
     await waitFor(() => expect(home().getByRole('link', { name: notes.name })).toBeTruthy(), {
       timeout: LIST_READ_AGAIN_WITHIN_MS,
     });
@@ -1010,7 +1029,7 @@ describe('creating a brain from a workspace Home', () => {
     await shownAt('/acme');
     await userEvent.click(await findHomeAction(/New brain/));
     const openCreatedBrain = async () => {
-      finishBrain(fake, brain, server);
+      await finishBrain(fake, brain, server);
       await findOpenedBrain(brain, { timeout: LIST_READ_AGAIN_WITHIN_MS });
     };
 
@@ -1044,7 +1063,7 @@ describe('creating a brain from a workspace Home', () => {
     await waitFor(() => expect(server.creations).toHaveLength(1));
     let brainRead = fake.hold('brains.get', { phase: 'request' });
 
-    finishBrain(fake, brain, server);
+    await finishBrain(fake, brain, server);
     let heldRead = await brainRead.reached;
     while (heldRead.url.endsWith(`/v1/brains/${brain.brainId}`)) {
       const setupRead = brainRead;
@@ -1075,7 +1094,7 @@ describe('creating a brain from a workspace Home', () => {
     await arriveInNewBrain(router, dialog, brain);
     expect(server.creations).toHaveLength(1);
 
-    finishBrain(fake, brain, server);
+    await finishBrain(fake, brain, server);
     expect(await findOpenedBrain(brain, { timeout: LIST_READ_AGAIN_WITHIN_MS })).toBeTruthy();
     expect(router.state.location.pathname).toBe(`/acme/${brain.alias}/`);
   });
@@ -1097,6 +1116,10 @@ describe('creating a brain from a workspace Home', () => {
   });
 
   test('a brain setting up on a Home shows as ready without a reload once the server finishes it', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const brain = newBrain('Roadmap');
     const { fake, shownAt } = renderCloudWebAt('/acme', {
       workspaces: [ACME],
@@ -1118,8 +1141,10 @@ describe('creating a brain from a workspace Home', () => {
     });
     await shownAt('/acme');
     await waitFor(() => expect(home().getByText('Setting up')).toBeTruthy());
+    await brainListSettled();
 
     listBrain(fake, brain, 'ready');
+    await act(() => vi.advanceTimersByTimeAsync(SETTING_UP_POLL_MS));
 
     await waitFor(() => expect(home().queryByText('Setting up')).toBeNull(), {
       timeout: LIST_READ_AGAIN_WITHIN_MS,
@@ -1186,9 +1211,10 @@ async function leaveWhileSettingUp(brain: NewBrain) {
 
 const SETUP_FAILURE_READ_WITHIN = { timeout: 3_000 };
 
-function failSetup(fake: SettingsApiFake, brain: NewBrain, server: CreationServer) {
+async function failSetup(fake: SettingsApiFake, brain: NewBrain, server: CreationServer) {
   fake.brains.delete(brain.brainId);
   act(() => server.settle('failed'));
+  await advanceTime(SETTING_UP_POLL_MS);
 }
 
 describe('a brain whose setup fails after its creator was taken into it', () => {
@@ -1196,7 +1222,7 @@ describe('a brain whose setup fails after its creator was taken into it', () => 
     const brain = newBrain('Field Notes');
     const { router, fake, server } = await leaveWhileSettingUp(brain);
 
-    failSetup(fake, brain, server);
+    await failSetup(fake, brain, server);
 
     await waitFor(
       () => expect(home().getByText("Couldn't set up")).toBeTruthy(),
@@ -1240,7 +1266,7 @@ describe('a brain whose setup fails after its creator was taken into it', () => 
   test('leaves the Home and the sidebar when it is dismissed, keeping focus on the Home heading', async () => {
     const brain = newBrain('Lab Book');
     const { fake, server } = await leaveWhileSettingUp(brain);
-    failSetup(fake, brain, server);
+    await failSetup(fake, brain, server);
     await waitFor(
       () => expect(home().getByText("Couldn't set up")).toBeTruthy(),
       SETUP_FAILURE_READ_WITHIN,
@@ -1264,7 +1290,7 @@ describe('a brain whose setup fails after its creator was taken into it', () => 
     await arriveInNewBrain(shell.router, dialog, brain);
     act(() => focused().focus());
 
-    failSetup(shell.fake, brain, shell.server);
+    await failSetup(shell.fake, brain, shell.server);
 
     const failed = await screen.findByRole(
       'heading',
@@ -1326,7 +1352,7 @@ describe('a brain whose setup fails after its creator was taken into it', () => 
     await userEvent.click(within(again).getByRole('button', { name: 'Create brain' }));
     await arriveInNewBrain(router, again, brain);
 
-    finishBrain(fake, brain, server);
+    await finishBrain(fake, brain, server);
 
     expect(await findOpenedBrain(brain, { timeout: LIST_READ_AGAIN_WITHIN_MS })).toBeTruthy();
   });

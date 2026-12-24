@@ -370,7 +370,7 @@ async function waitForWorkspace() {
 
 function setStoreWithoutDuplicate(): void {
   setStoreOwnsDocIdentity(true);
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false }, true);
+  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
 }
 
 function pressDeleteOnSource(): void {

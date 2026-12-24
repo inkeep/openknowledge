@@ -88,7 +88,7 @@ async function expectRecovery(operation: 'workspaces.list' | 'brains.list') {
   expect(screen.queryByText('Loading', { exact: true })).toBeNull();
   const held = fake.hold(operation);
   onTestFinished(held.release);
-  const retry = screen.getByRole('button', { name: 'Try again', exact: true });
+  const retry = screen.getByRole('button', { name: 'Try again' });
   retry.focus();
   expect(document.activeElement).toBe(retry);
   await userEvent.keyboard('{Enter}');

@@ -192,6 +192,13 @@ async function renameSourceFromItsTab(name: string): Promise<void> {
   await page.getByRole('button', { name: 'Save', exact: true }).click();
 }
 
+function emitRenameOfSource(name: string): void {
+  emitFileTreeMenuActionRename(
+    { kind: 'doc', target: 'source.md', documentPath: 'source.md' },
+    name,
+  );
+}
+
 beforeEach(() => {
   const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   return () => online.mockRestore();
@@ -201,7 +208,7 @@ test('while a rename waits for its answer, another page can be duplicated and it
   const pending = held();
   const server = await openSideBySideWindow({ move: pending.answer });
 
-  await renameSourceFromItsTab('renamed.md');
+  emitRenameOfSource('renamed.md');
   await expect.poll(() => server.moves).toHaveLength(1);
 
   await openRowMenu('other.md');
@@ -223,7 +230,7 @@ test('while a rename waits for its answer, another page can be renamed inline an
     move: answerEachMove([first.answer, second.answer]),
   });
 
-  await renameSourceFromItsTab('renamed.md');
+  emitRenameOfSource('renamed.md');
   await expect.poll(() => server.moves).toHaveLength(1);
 
   await renameInline('other.md', 'moved-aside.md');
@@ -267,7 +274,7 @@ test('a row being renamed shows it is busy and offers no other change until its 
   const pending = held();
   const server = await openSideBySideWindow({ move: pending.answer });
 
-  await renameSourceFromItsTab('renamed.md');
+  emitRenameOfSource('renamed.md');
   await expect.poll(() => server.moves).toHaveLength(1);
 
   await expect.element(row('renamed.md')).toHaveAttribute('aria-busy', 'true');
@@ -288,7 +295,7 @@ test('a refused rename stops showing its row as busy', async () => {
   const pending = held();
   const server = await openSideBySideWindow({ move: pending.answer });
 
-  await renameSourceFromItsTab('renamed.md');
+  emitRenameOfSource('renamed.md');
   await expect.poll(() => server.moves).toHaveLength(1);
   await expect.element(row('renamed.md')).toHaveAttribute('aria-busy', 'true');
 
@@ -303,7 +310,7 @@ test('a rename that gets no answer stops showing its row as busy once it says it
   const pending = heldThenUnanswered();
   const server = await openSideBySideWindow({ move: pending.answer });
 
-  await renameSourceFromItsTab('renamed.md');
+  emitRenameOfSource('renamed.md');
   await expect.poll(() => server.moves).toHaveLength(1);
   await expect.element(row('renamed.md')).toHaveAttribute('aria-busy', 'true');
 

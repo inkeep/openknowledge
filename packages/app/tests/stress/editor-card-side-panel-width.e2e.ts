@@ -13,7 +13,6 @@ import {
   expect,
   ownsItsCentre,
   routeBrainMutation,
-  runsOnConvergedHost,
   selectText,
   test,
   waitForActiveProviderSynced,
@@ -33,14 +32,11 @@ test.afterEach(({ workerServer }, testInfo) => {
 
 const RESTORE_VERSION_ROUTE =
   /\/v1\/brains\/[^/]+\/documents\/[^/]+\/versions\/[^/?]+\/restore(?:\?|$)/;
-const refusedOnHost = (status: number, code: string, message: string) =>
-  runsOnConvergedHost()
-    ? {
-        status,
-        contentType: 'application/json',
-        json: { code, message, data: {} },
-      }
-    : { status, contentType: 'application/problem+json', json: { title: message, status } };
+const refusal = (status: number, code: string, message: string) => ({
+  status,
+  contentType: 'application/json',
+  json: { code, message, data: {} },
+});
 const AGENTS_HEADER_BUTTON = 'header-pane-button-agents';
 const BOOT_TIMEOUT_MS = 30_000;
 const DRAG_PX = 150;
@@ -2734,7 +2730,7 @@ test('failed Links page creation keeps the information cover usable', async ({
   const unrouteCreate = await routeBrainMutation(page, 'create-page', (route) => {
     failedCreates += 1;
     return route.fulfill(
-      refusedOnHost(507, 'INSUFFICIENT_STORAGE', 'Not enough storage to create the page'),
+      refusal(507, 'INSUFFICIENT_STORAGE', 'Not enough storage to create the page'),
     );
   });
   const create = cover.getByRole('button', { name: /Missing page:.*Click to create/ });
@@ -3506,7 +3502,7 @@ test('Timeline Restore confirmation and failure keep the information cover avail
   await page.route(RESTORE_VERSION_ROUTE, (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     failedRestores += 1;
-    return route.fulfill(refusedOnHost(503, 'SERVICE_UNAVAILABLE', 'Service unavailable'));
+    return route.fulfill(refusal(503, 'SERVICE_UNAVAILABLE', 'Service unavailable'));
   });
   await older.getByTestId('timeline-entry-restore').click();
   await page.getByTestId('timeline-entry-restore-confirm').click();

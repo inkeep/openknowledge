@@ -658,6 +658,61 @@ describe('batched event delivery', () => {
       lastActivityAt: 1,
     });
   });
+
+  const later = Date.now() + 60_000;
+  const beforeThisClient = 5;
+  test.each<{ said: string; event: ThreadEvent; counts: boolean }>([
+    {
+      said: 'a turn that ended',
+      event: { kind: 'turn_ended', stopReason: 'end_turn', ts: later },
+      counts: true,
+    },
+    {
+      said: 'a permission request',
+      event: {
+        kind: 'permission_request',
+        requestId: 'r1',
+        toolCall: { toolCallId: 'c1', title: 'Edit' },
+        options: [],
+        ts: later,
+      },
+      counts: true,
+    },
+    {
+      said: 'a form question',
+      event: {
+        kind: 'elicitation_request',
+        requestId: 'r1',
+        message: 'Pick one',
+        fields: [],
+        ts: later,
+      },
+      counts: true,
+    },
+    { said: 'a turn that started', event: { kind: 'turn_started', ts: later }, counts: false },
+    {
+      said: 'streamed text',
+      event: {
+        kind: 'session_update',
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: 'working' },
+        },
+        ts: later,
+      },
+      counts: false,
+    },
+    {
+      said: 'a turn that ended long ago',
+      event: { kind: 'turn_ended', stopReason: 'end_turn', ts: beforeThisClient },
+      counts: false,
+    },
+  ])('$said counts as the agent stopping: $counts', ({ event, counts }) => {
+    const { client, frame } = makeClient();
+    frame({ op: 'event', threadId: 't1', seq: 0, event });
+    expect(client.getThread('t1')?.events).toEqual([event]);
+    expect(client.getLastStopAt()).toBe(counts ? later : 0);
+  });
 });
 
 describe('queue edit settlement', () => {

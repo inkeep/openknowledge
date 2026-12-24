@@ -21,6 +21,7 @@ import { localBrainScope, TEST_LOCAL_BRAIN_ID } from '@/editor/stored-names.test
 import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
 import { rememberBrowserLocalBrainId } from '@/lib/brain-scope';
 import { clearDocRefusedForStorage, markDocRefusedForStorage } from '@/lib/brain-storage-store';
+import { notifyConnectionRecovered } from '@/lib/connectivity-retry';
 import { queryClient } from '@/lib/data/query-client';
 import type { SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { rememberNewDocumentIntent } from '@/lib/new-doc-intent';
@@ -756,8 +757,10 @@ describe('the New file shortcut', () => {
     await renderApp();
 
     await pressNewFileShortcut();
+    await waitFor(() => expect(creates).toHaveLength(1));
+    act(() => notifyConnectionRecovered());
 
-    await waitFor(() => expect(creates).toHaveLength(2), { timeout: 10_000 });
+    await waitFor(() => expect(creates).toHaveLength(2));
     const [first] = creates;
     expect(first?.key).toEqual(expect.any(String));
     expect(creates.map(({ path, key }) => ({ path, key }))).toEqual([

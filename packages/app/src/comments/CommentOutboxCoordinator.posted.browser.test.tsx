@@ -6,6 +6,7 @@ import {
   type CommentThread,
   commentOperationTarget,
 } from '@inkeep/openknowledge-core/comments-api';
+import type { BrainKey } from '@inkeep/openknowledge-core/names';
 import { type Span, type SpanOptions, type Tracer, trace } from '@opentelemetry/api';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
@@ -13,7 +14,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { CommentsSnapshot } from './v1-store';
 
 const fixture = vi.hoisted(() => ({
-  scope: { backendId: '', brainKey: '', principalId: 'me', branch: 'main' },
+  scope: { backendId: '', brainKey: '' as BrainKey, principalId: 'me', branch: 'main' },
   apply: vi.fn(),
   readMessages: vi.fn(),
   refresh: vi.fn(),
@@ -154,7 +155,7 @@ function holdReads(): { readonly settle: (snapshot: CommentsSnapshot) => void } 
 async function openSession(): Promise<Session> {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID(),
+    brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'me',
     branch: 'main',
   };

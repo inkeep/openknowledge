@@ -1,4 +1,5 @@
 import type { CommentThread } from '@inkeep/openknowledge-core/comments-api';
+import type { BrainKey } from '@inkeep/openknowledge-core/names';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import type { CommentsFailure, CommentsResult } from './v1-client';
@@ -174,7 +175,7 @@ describe('load lifecycle', () => {
     deviceList.scope = {
       backendId: 'server',
       principalId: 'principal-1',
-      brainKey: 'brain',
+      brainKey: 'brain' as BrainKey,
       generation: 0,
     };
     deviceList.read = restored.promise;
@@ -218,7 +219,7 @@ describe('load lifecycle', () => {
       id: 'thread-2',
       visibility: 'private',
       status: 'resolved',
-      createdAt: 2000,
+      createdAt: '1970-01-01T00:00:02.000Z',
       messages: [
         {
           brainId: FIXTURE_BRAIN_ID,
@@ -731,7 +732,7 @@ describe('scope changes', () => {
 });
 
 describe('a thread this tab just posted', () => {
-  const posted = thread({ id: 'thread-posted', createdAt: 3000 });
+  const posted = thread({ id: 'thread-posted', createdAt: '1970-01-01T00:00:03.000Z' });
   const listed = thread();
 
   test('shows in its document and the brain list, not in another document, before any list carries it', async () => {
@@ -1229,7 +1230,9 @@ describe('a thread that leaves the list', () => {
     const scope = { workspaceId: null, docId: 'doc_01m7p56r9wf3jtg6dpvx1et023' };
     listCommentThreads.mockResolvedValue({ ok: true, value: [thread()] });
     await store.refreshCommentThreads(scope);
-    store.showPostedCommentThread(thread({ id: 'thread-posted', createdAt: 3000 }));
+    store.showPostedCommentThread(
+      thread({ id: 'thread-posted', createdAt: '1970-01-01T00:00:03.000Z' }),
+    );
     bus.emitOpenThread('thread-posted');
 
     await store.refreshCommentThreads(scope);

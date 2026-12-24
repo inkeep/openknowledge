@@ -33,6 +33,7 @@ import {
   SMOKE_ENABLED,
   userDataDirFor,
 } from './_helpers/platform-gate';
+import { launchAgainInHome } from './_helpers/second-launch';
 import { expect, type SmokeFixtures, test } from './_helpers/smoke-test';
 
 const TARGET = resolveDesktopTarget();
@@ -83,34 +84,6 @@ async function launchInFreshHome(
   const app = await launchDesktopInHome(home, launchOptionsFor(home, target));
   captureStderrFor(app, { home, cleanupDirs: [home] });
   return { app, home };
-}
-
-async function launchAgainOnProfile(home: string): Promise<void> {
-  const options = launchOptionsFor(home);
-  const executable =
-    options.executablePath ?? (createRequire(import.meta.url)('electron') as string);
-  const second = spawn(executable, options.args, {
-    env: desktopLaunchOptionsInHome(home, options).env,
-    stdio: 'ignore',
-  });
-  let ended: { readonly code: number | null } | { readonly error: string } | undefined;
-  second.once('exit', (code) => {
-    ended = { code };
-  });
-  second.once('error', (error) => {
-    ended = { error: error.message };
-  });
-  try {
-    await expect
-      .poll(() => ended, {
-        timeout: DEFAULT_LAUNCH_TIMEOUT_MS,
-        message: 'the second launch neither handed over nor ended',
-      })
-      .toBeDefined();
-  } finally {
-    if (second.exitCode === null && second.signalCode === null) second.kill();
-  }
-  expect(ended).toEqual({ code: 0 });
 }
 
 async function closeShownWindow(app: ElectronApplication, page: Page): Promise<void> {
@@ -224,7 +197,7 @@ test.describe('When the last main window closes', () => {
         .toEqual([{ action: 'stay', sessionEnding: false, showIcon: true }]);
       expect(await openWindowCount(app)).toBe(0);
 
-      await nextMainWindow(app, () => launchAgainOnProfile(home));
+      await nextMainWindow(app, () => launchAgainInHome(home, launchOptionsFor(home)));
     });
 
     test('on Linux with no system tray, a start in the background opens a main window', async () => {

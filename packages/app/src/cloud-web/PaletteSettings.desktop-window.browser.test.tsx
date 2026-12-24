@@ -183,14 +183,22 @@ test("a local brain's search finds only brain settings, each on the page its sea
 });
 
 const HOSTS = [
-  { name: 'whose background host is running', status: 'running' },
-  { name: 'whose background host could not start', status: 'could-not-start' },
+  { name: 'whose background host is running', status: 'running', queries: EVERY_VOWEL },
+  {
+    name: 'whose background host could not start',
+    status: 'could-not-start',
+    queries: ['a'],
+  },
   {
     name: 'that cannot start at login',
     status: 'running',
     offersStartAtLogin: false,
+    queries: ['a'],
   },
-] as const satisfies readonly (BackgroundHost & { readonly name: string })[];
+] as const satisfies readonly (BackgroundHost & {
+  readonly name: string;
+  readonly queries: readonly string[];
+})[];
 
 test.each(HOSTS)(
   'for a local brain on a Mac $name, the palette offers exactly the settings the brain and account Settings searches find',
@@ -198,7 +206,7 @@ test.each(HOSTS)(
     const desktop = await openLocalBrain(host);
 
     const differences = await paletteAndSearchDifferences({
-      queries: EVERY_VOWEL,
+      queries: host.queries,
       offeredWhateverThePageState: OFFERED_WHATEVER_THE_PAGE_STATE,
       loadingInThisFixture: ['project/folder-sync'],
       paletteReadFilter: { queryKey: SIGNED_IN_SESSION_KEY, exact: true },

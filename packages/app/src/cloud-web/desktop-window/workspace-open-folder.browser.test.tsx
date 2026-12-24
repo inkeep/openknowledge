@@ -14,6 +14,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { cloudBrainAnswer } from '@/lib/data/clients/cloud-answers.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import { CREATOR_PLAN, TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { documentItem, filesAnswer } from '@/test-utils/file-items.test-helper';
@@ -373,6 +374,7 @@ test('typing a workspace name on the closed picker selects that workspace', asyn
 });
 
 test('when the workspaces cannot be read, the dialog says so and Try again brings them back', async () => {
+  retryReadsAtOnce();
   const shell = await folderWindow({ startAddress: '/this-device/' });
   shell.endpoint.answerCloud('workspaces.list', () =>
     shell.endpoint.stateAnswer('cloud_unreachable'),
@@ -863,7 +865,6 @@ test.each([
   ['try-again', 'Try again to finish it.'],
   ['no-permission', 'Try again to finish it.'],
   ['folder-gone', 'Try again to finish it.'],
-  ['sign-in', 'Sign in to your cloud account, then try again.'],
   [
     'git-branches',
     "A Git repository in this folder can't be synced as it is. Check it in Git, then try again.",

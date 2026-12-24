@@ -603,7 +603,7 @@ async function revealAssetFolder() {
 
 function setStoreWithoutDuplicate(): void {
   setStoreOwnsDocIdentity(true);
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false }, true);
+  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
 }
 
 const CLOUD_FILE_OPS_WITH_DUPLICATE = {
@@ -614,12 +614,12 @@ const CLOUD_FILE_OPS_WITH_DUPLICATE = {
 
 function setStoreWithDuplicate(): void {
   setStoreOwnsDocIdentity(true);
-  setFileOpsCapabilities(CLOUD_FILE_OPS_WITH_DUPLICATE, true);
+  setFileOpsCapabilities(CLOUD_FILE_OPS_WITH_DUPLICATE);
 }
 
 function setServerWithoutAssetDuplicate(): void {
   const { assetDuplicate: _omitted, ...withoutAssetDuplicate } = DISK_FILE_OPS_CAPABILITIES;
-  setFileOpsCapabilities(withoutAssetDuplicate, false);
+  setFileOpsCapabilities(withoutAssetDuplicate);
 }
 
 const ASSET_COPY_RESPONSE = {
@@ -952,10 +952,7 @@ describe('FileTree duplicate action runtime behavior', () => {
   test('an asset row renames inline and moves by drag on the asset grant alone when the server refuses document rename', async () => {
     menuItem = { kind: 'file', path: 'images/logo.png' };
     act(() =>
-      setFileOpsCapabilities(
-        { ...DISK_FILE_OPS_CAPABILITIES, rename: false, assetRename: true },
-        true,
-      ),
+      setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, rename: false, assetRename: true }),
     );
     renderFileTree();
     await revealAssetFolder();
@@ -1792,7 +1789,7 @@ describe('FileTree duplicate action runtime behavior', () => {
   });
 
   test('row menu Copy path hides Full path in a browser tab on a server without local files', async () => {
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: false, localGit: false } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: false } });
     renderFileTree();
 
     await openRowMenu();

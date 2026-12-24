@@ -815,7 +815,9 @@ test('a restore whose answer was lost, after the path held no file and then held
     shouldAdvanceTime: true,
     shouldClearNativeTimers: true,
   });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
 
   await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
   await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());

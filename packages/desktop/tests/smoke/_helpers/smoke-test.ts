@@ -10,6 +10,7 @@ import {
   settleAppProductReads,
   startAppProductRead,
 } from './app-product';
+import { type AppTrace, attachAppTraces, recordAppTrace } from './app-trace';
 import {
   BackgroundHostNotClosedError,
   startedSince,
@@ -77,6 +78,7 @@ export const test = baseTest.extend<SmokeFixtures>({
     const cleanupDirs: string[] = [];
     const apps: ElectronApplication[] = [];
     const windowEvidence: WindowEvidenceRecorder[] = [];
+    const traces: AppTrace[] = [];
     const homes = new Set<string>();
     const startedInCase = startedSince(Date.now());
     const jobProduct = builtVariantProduct();
@@ -86,6 +88,7 @@ export const test = baseTest.extend<SmokeFixtures>({
       procs.push(captureAppProcess(app));
       apps.push(app);
       windowEvidence.push(recordWindowEvidence(app));
+      traces.push(recordAppTrace(app));
       productReads.push(startAppProductRead(app));
       if (opts?.home !== undefined) {
         rememberLaunchHome(app, opts.home);
@@ -101,7 +104,10 @@ export const test = baseTest.extend<SmokeFixtures>({
     await attachDomStateOnFailure(testInfo, apps);
     const attemptFailed =
       testInfo.status !== 'skipped' && testInfo.status !== testInfo.expectedStatus;
-    if (attemptFailed) await attachWindowEvidence(testInfo, windowEvidence);
+    if (attemptFailed) {
+      await attachWindowEvidence(testInfo, windowEvidence);
+      await attachAppTraces(testInfo, traces);
+    }
     const hostHomes = isolatedHomesOf(homes, settledReads);
     const hostErrors: Error[] = [];
     const sameHostError = (error: Error) =>
@@ -115,16 +121,14 @@ export const test = baseTest.extend<SmokeFixtures>({
     for (const app of apps) {
       void app.evaluate(({ app }) => app.quit()).catch(() => {});
     }
-    const { unclosed, survivors, closedAfterServerRelease } = await closeAppsThenAwaitServerRelease(
-      procs,
-      cleanupDirs,
-      {
+    const { endings, unclosed, survivors, closedAfterServerRelease } =
+      await closeAppsThenAwaitServerRelease(procs, cleanupDirs, {
         gracefulMs: 5_000,
         releaseDetachedHosts: async () => {
           recordHostErrors(await stopBackgroundHosts(hostHomes, 'quit', startedInCase));
         },
-      },
-    );
+      });
+    for (const ending of endings) console.log(ending);
     recordHostErrors(await stopBackgroundHosts(hostHomes, 'quit', startedInCase));
     for (const { pid, waitedMs } of closedAfterServerRelease) {
       console.log(

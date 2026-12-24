@@ -320,13 +320,7 @@ describe('fetchApiConfig', () => {
 
   it('tells a brain still importing its content apart from other unavailable answers', async () => {
     stubFetch(async () => {
-      const refused = publicApiErrorEnvelope(
-        'BRAIN_IMPORTING',
-        'This brain is still being set up',
-        {
-          defined: true,
-        },
-      );
+      const refused = publicApiErrorEnvelope('BRAIN_IMPORTING', 'This brain is still being set up');
       const headers = new Headers(refused.headers);
       headers.set('retry-after', '5');
       return new Response(refused.body, { status: refused.status, headers });

@@ -1147,6 +1147,7 @@ test('a recovered draft omits the removed current page until the open file chang
   await userEvent.type(composer(), 'Without context');
   await userEvent.click(screen.getByRole('button', { name: "Don't send plan" }));
   expect(screen.queryByTestId('agent-thread-open-file')).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(composer()));
   const client = getAgentThreadClient();
   act(() => {
     client.retireEndpoint();
@@ -1166,6 +1167,16 @@ test('a recovered draft omits the removed current page until the open file chang
   act(() => openPage('notes/other.md'));
   await deliver(fresh, ready);
   expect(screen.getByTestId('agent-thread-open-file').textContent).toContain('other');
+  await userEvent.type(composer(), 'About this page');
+  await userEvent.click(screen.getByTestId('agent-thread-send'));
+  const second = await nextFrame('prompt', 2);
+  expect(framesOf('prompt')[1]?.attachments).toEqual([
+    { kind: 'project-file', path: 'notes/other.md', name: 'other', open: true },
+  ]);
+  await receive({ op: 'message_accepted', reqId: second });
+  act(() => openPage('notes/plan.md'));
+  await deliver(fresh, { ...ready, ts: 5 });
+  expect(screen.getByTestId('agent-thread-open-file').textContent).toContain('plan');
 });
 
 test.for([

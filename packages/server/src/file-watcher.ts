@@ -3893,7 +3893,6 @@ type RecoveryPublicMutations = GeneralMutationRecord & {
   hashEffects: Map<string, string | null>;
 };
 
-/* WARN: LEASE_RESET_MS in packages/app/tests/stress/_helpers/reuse/lease-fixture.ts must exceed this bound plus the rest of a slot reset. */
 export const INTERIM_SETTLE_NO_PROGRESS_MS = 20_000;
 
 interface RecoveryDriverDeps {

@@ -8,7 +8,6 @@ import {
   type ApiHelpers,
   expect,
   placeCaretAtEndOfText,
-  runsOnConvergedHost,
   test,
   waitForActiveProviderSynced,
 } from './_helpers';
@@ -810,8 +809,6 @@ test('a page move rewrites a whole angle destination with an escaped bracket', a
     await mkdir(existing, { recursive: true });
     await writeFile(join(existing, 'Board.md'), 'Page Board\n');
     expect((await page.request.post('/api/test-rescan-files')).ok()).toBe(true);
-    if (!runsOnConvergedHost())
-      expect((await page.request.post('/api/test-rescan-backlinks')).ok()).toBe(true);
     await page.goto(`/#/${home}.md`);
     await waitForActiveProviderSynced(page);
 

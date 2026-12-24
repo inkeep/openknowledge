@@ -516,7 +516,9 @@ describe('Home agents dock in a desktop window', () => {
     const warnSpy = vi.spyOn(console, 'warn');
     onTestFinished(() => warnSpy.mockRestore());
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     desktop.reportView('workspaceHome');
     const shell = renderWithI18n(windowShowingHome('workspaceHome'));
     act(() => emitLocalMenuAction('toggle-agent-panel'));
@@ -730,7 +732,9 @@ describe('Home agents dock in a desktop window', () => {
     await openHome([]);
     const createFrames = () => sentFrames.filter((frame) => frame.op === 'create');
 
-    await expect.poll(() => createFrames().length, 'chats started by the load').toBe(1);
+    await expect
+      .poll(() => createFrames().length, { message: 'chats started by the load' })
+      .toBe(1);
     expect(createFrames()[0]).toMatchObject({ agent: { source: ACME.source, id: ACME.id } });
     receive({ op: 'created', reqId: createFrames()[0]?.reqId, info: liveChat('loaded-chat') });
     await expectChatPanelShown('loaded-chat', 'after the load');
@@ -791,7 +795,9 @@ describe('Home agents dock', () => {
     await waitFor(() =>
       expect(agentsPanel().inert, 'agents panel inert after the toggle').toBe(false),
     );
-    await expect.poll(() => createFrames().length, 'chats started by the toggle').toBe(1);
+    await expect
+      .poll(() => createFrames().length, { message: 'chats started by the toggle' })
+      .toBe(1);
     expect(createFrames()[0]).toMatchObject({ agent: { source: ACME.source, id: ACME.id } });
     receive({ op: 'created', reqId: createFrames()[0]?.reqId, info: liveChat('opened-chat') });
     await expectChatPanelShown('opened-chat', 'after the toggle');

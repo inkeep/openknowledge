@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   agentPatchRequest,
@@ -132,8 +133,9 @@ describe('createInspectableServer local-brain mode', () => {
       const response = await edit(server.port, documentPath);
       expect(response.status, await response.text()).toBe(200);
       expect(await count()).toBeGreaterThan(before);
-      const stored =
-        await server.localBrain.storage.collaborationPersistence.readStoredHead(documentPath);
+      const stored = await server.localBrain.storage.collaborationPersistence.readStoredHead(
+        storedDocumentPath(documentPath),
+      );
       expect(stored?.ok).toBe(true);
       if (stored?.ok) expect(stored.content).toContain(expected);
       server = await server.gracefulRestartOnSamePort();

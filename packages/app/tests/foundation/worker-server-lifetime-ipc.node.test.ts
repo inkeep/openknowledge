@@ -18,7 +18,7 @@ afterEach(() => {
   for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function unadmittedPrebuiltLaunch(): { launch: WorkerServerLaunch; owned: string[] } {
+function devServerLaunch(): { launch: WorkerServerLaunch; owned: string[] } {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'ok-lifetime-ipc-')));
   scratchDirs.push(scratch);
   const sandboxRoot = join(scratch, 'sandbox');
@@ -41,8 +41,7 @@ function unadmittedPrebuiltLaunch(): { launch: WorkerServerLaunch; owned: string
       sandbox,
       viteCacheDir,
       serverLog: { path: serverLogPath, fd: 1 },
-      serving: { kind: 'prebuilt', outputDir: join(scratch, 'prebuilt') },
-      command: null,
+      serving: { kind: 'dev-server' },
       ...workerServerStopAllowance(STOP_CAP_MS),
     },
     owned: [sandbox.root, viteCacheDir, request.receiptDir, serverLogPath],
@@ -67,8 +66,8 @@ function spawnOwner(launch: unknown, preload: readonly string[] = []) {
 
 describe('a worker server lifetime owner whose caller is gone', () => {
   test('a failed IPC send does not crash the owner, and the disconnect still runs its teardown', async () => {
-    const { launch, owned } = unadmittedPrebuiltLaunch();
-    const { owner, exited, stderr } = spawnOwner(launch, [FAILING_SEND]);
+    const { launch, owned } = devServerLaunch();
+    const { owner, exited, stderr } = spawnOwner({ ...launch, stopMs: undefined }, [FAILING_SEND]);
     const sendFailed = new Promise<void>((resolve) => {
       owner.stderr?.on('data', () => {
         if (stderr().includes('failing ipc send: launch-error')) resolve();
@@ -85,7 +84,7 @@ describe('a worker server lifetime owner whose caller is gone', () => {
 
 describe('a worker server lifetime owner given a launch without its stop allowance', () => {
   test('refuses the launch before starting a leader, and the disconnect still runs its teardown', async () => {
-    const { launch, owned } = unadmittedPrebuiltLaunch();
+    const { launch, owned } = devServerLaunch();
     const { owner, exited, stderr } = spawnOwner({ ...launch, stopMs: undefined });
     const messages: unknown[] = [];
     const stopped = new Promise<void>((resolve) => {

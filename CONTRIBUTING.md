@@ -151,7 +151,7 @@ pnpm run format       # format (Biome)
 pnpm run lint         # lint (oxlint and Biome)
 pnpm run typecheck    # TypeScript
 pnpm run test         # tests
-env VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB=100000 VITEST_CHROMIUM_GC_FORCE=1 pnpm --dir packages/app run test:browser  # app browser suite, separate from check
+pnpm --dir packages/app run test:browser  # app browser suite, separate from check
 pnpm run build        # build workspace packages
 pnpm run check        # lint + build + typecheck + test (including uncached tests)
 pnpm run check:drift:guards  # generated files, tool and CLI contracts, toolchain pins (separate from `check`)
@@ -166,7 +166,7 @@ Run a single package's scripts from its directory, e.g. `cd packages/app && pnpm
 
 This repo does not use code comments, and `pnpm run lint` enforces that. It inverts the usual open-source norm, so it catches most first-time contributors by surprise. Put the explanation in a name, a type, a test, your commit message, or the PR body instead.
 
-A short allowlist survives: directives a tool parses (`biome-ignore lint/style/noVar: reason`, `@ts-expect-error the fixture is deliberately malformed`, `@vitest-environment jsdom`, `/// <reference types="vite/client" />`, `SPDX-License-Identifier: GPL-3.0-or-later`), JSDoc carrying `@deprecated` (the audit-tag class is empty in this repo and admits nothing), and comments that BEGIN with one of three contract markers: `STOP: a cross-file contract a reader must not break`, `WARN: a sibling that silently drifts if this changes`, or `UPSTREAM(electron/electron#19920): a code shape forced on us from outside this repo`.
+A short allowlist survives: directives a tool parses (`biome-ignore lint/style/noVar: reason`, `@ts-expect-error the fixture is deliberately malformed`, `/// <reference types="vite/client" />`, `SPDX-License-Identifier: GPL-3.0-or-later`), JSDoc carrying `@deprecated` (the audit-tag class is empty in this repo and admits nothing), and comments that BEGIN with one of three contract markers: `STOP: a cross-file contract a reader must not break`, `WARN: a sibling that silently drifts if this changes`, or `UPSTREAM(electron/electron#19920): a code shape forced on us from outside this repo`.
 
 If lint stops you, the diagnostic names the class of comment, the fix, and links to [`lint-plugins/no-comments/README.md`](./lint-plugins/no-comments/README.md) for the full policy and allowed forms. Deleting it is usually the right answer.
 

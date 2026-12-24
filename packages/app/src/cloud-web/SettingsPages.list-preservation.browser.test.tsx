@@ -79,7 +79,7 @@ async function expectPendingList(operation: 'workspaces.list' | 'brains.list') {
   });
   expect(screen.getByText('Loading', { exact: true })).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Try again', exact: true })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   held.release();
   await expect
     .element(page.getByRole('region', { name: 'Brain details', exact: true }))

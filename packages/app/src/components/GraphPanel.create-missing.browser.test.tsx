@@ -198,14 +198,14 @@ test('opening another document keeps its selection until the host completes navi
       anchor: 'linked-heading',
     }),
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Open', exact: true }));
+  await userEvent.click(screen.getByRole('button', { name: 'Open' }));
   expect(window.location.hash).toBe('#/docs/Other.md#linked-heading');
   expect(destination).toHaveBeenCalledWith('docs/Other.md', expect.any(Function));
 
   rerender(panel('docs/Other.md'));
 
   const selected = screen.getByRole('status', { name: 'Selected graph item' });
-  expect(within(selected).getByRole('button', { name: 'Open', exact: true })).toBeTruthy();
+  expect(within(selected).getByRole('button', { name: 'Open' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Back to document view' })).toBeNull();
   act(() => ready?.());
   expect(window.location.hash).toBe('#/docs/Other.md#linked-heading');
@@ -288,7 +288,7 @@ test('a repeated activation while creation is pending sends one request and keep
   expect(create).toHaveBeenCalledTimes(1);
   expect(within(selected).getByText('Creating page')).toBeTruthy();
   expect(button.getAttribute('aria-disabled')).toBe('true');
-  expect(screen.getByRole('button', { name: 'Create page', exact: true })).toBe(button);
+  expect(screen.getByRole('button', { name: 'Create page' })).toBe(button);
   expect(button.getAttribute('aria-busy')).toBe('true');
   expect(button.querySelector('[data-icon="inline-start"]')?.getAttribute('aria-hidden')).toBe(
     'true',

@@ -6,7 +6,7 @@ import { TextLinkButton } from '@/components/ui/text-link';
 import { cn } from '@/lib/utils';
 import type { AliasPreviewResult } from './web-launcher-data';
 
-const ALIAS_PREVIEW_DELAY_MS = 250;
+export const ALIAS_PREVIEW_DELAY_MS = 250;
 
 export const URL_LINE_HEIGHT = 'min-h-5';
 

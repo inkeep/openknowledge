@@ -1,15 +1,14 @@
 import { BRAIN_ID_QUERY_PARAM } from '@inkeep/openknowledge-core/public-api';
 import type { Page, Response } from '@playwright/test';
-import { escapeRegExp } from './regexp.ts';
 
-const NAMED_BRAIN_QUERY = String.raw`\?${escapeRegExp(BRAIN_ID_QUERY_PARAM)}=[^&#?]+(?:&v=[^&#?]+)?`;
+const NAMED_BRAIN_QUERY = String.raw`\?${RegExp.escape(BRAIN_ID_QUERY_PARAM)}=[^&#?]+(?:&v=[^&#?]+)?`;
 
 export function assetPathOf(src: string): string {
   return src.replace(new RegExp(`${NAMED_BRAIN_QUERY}$`), '');
 }
 
 export function assetSrcPattern(path: string): RegExp {
-  return new RegExp(`${escapeRegExp(path)}${NAMED_BRAIN_QUERY}$`);
+  return new RegExp(`${RegExp.escape(path)}${NAMED_BRAIN_QUERY}$`);
 }
 
 const UPLOAD_COMPLETE = /\/v1\/brains\/[^/]+\/uploads\/[^/]+\/complete$/;

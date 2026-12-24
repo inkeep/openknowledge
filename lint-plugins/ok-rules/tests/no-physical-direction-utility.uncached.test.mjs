@@ -53,7 +53,6 @@ describe(`${RULE} oxlint rule`, () => {
         '!packages/app/src/editor/**',
         '!packages/app/src/components/ui/**',
         '!**/*.test.tsx',
-        '!**/*.dom.test.tsx',
         FIXTURE,
       ].sort(),
     );

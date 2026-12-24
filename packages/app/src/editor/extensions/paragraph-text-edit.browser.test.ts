@@ -14,7 +14,7 @@ function mount(onDeregister?: (id: string) => void) {
     extensions: [
       BridgeIdPlugin,
       createBareHtmlImageDecoration('notes/today'),
-      GfmAutolink.configure({ isActiveEditor: () => true }),
+      GfmAutolink,
       Extension.create({
         name: 'paragraphDecorations',
         addProseMirrorPlugins() {
@@ -26,6 +26,7 @@ function mount(onDeregister?: (id: string) => void) {
       }),
     ],
   });
+  editor.view.focus();
   const host = editor.view.dom.parentElement;
   onTestFinished(() => {
     editor.destroy();

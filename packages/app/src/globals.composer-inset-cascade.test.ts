@@ -363,7 +363,7 @@ describe('full-page CodeMirror surfaces reserve the Ask AI composer height', () 
         'surface here is a Tailwind arbitrary value in a `className` (`pb-[var(' +
         `${INSET_VAR},0px)]\`), and this repo already carries about thirty arbitrary-value ` +
         '`var()` classes, so the bypass is house style rather than hypothetical. Tailwind compiles ' +
-        'those to CSS at build time and jsdom never applies the result, so no runtime assertion ' +
+        'those to CSS at build time and no Node test applies the result, so no assertion here ' +
         'can reach them and a source scan is the only place this is checkable. Move the rule into ' +
         'globals.css and register it in `COMPOSER_INSET_RULES`, or allowlist the file above if it ' +
         'publishes the variable rather than consuming it',

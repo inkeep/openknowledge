@@ -26,6 +26,7 @@ import { getBrainScope } from '@/lib/brain-scope';
 import { accountSignInHref, registerBrainSessionRecovery } from '@/lib/brain-session-ended';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import {
   isManagedHashHistoryState,
@@ -65,12 +66,6 @@ const LAUNCH = '/acme/team-plans/~/plans/launch.md';
 
 function pageAt(path: string): WindowTarget {
   return { kind: 'cloud-page', server: DESKTOP_CLOUD_SERVER, path };
-}
-
-function readsWithoutWaiting(): void {
-  const defaults = queryClient.getDefaultOptions();
-  queryClient.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, retryDelay: 0 } });
-  onTestFinished(() => queryClient.setDefaultOptions(defaults));
 }
 
 function signedIn(endpoint: LocalEndpointStandIn): void {
@@ -206,7 +201,7 @@ function addressShown(): string {
 }
 
 async function openAt(path: string, prepare = signedIn) {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const window = await openDesktopWindow({
     windowKind: 'main',
     startTarget: pageAt(path),
@@ -442,7 +437,7 @@ test('a running window handed the web address of a page whose brain answers that
 });
 
 test('a window opened for the web address of a file shared with its reader asks about that file once', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   let asked = 0;
   await openDesktopWindow({
     windowKind: 'main',
@@ -474,7 +469,7 @@ function shownBrainPaths(window: {
 }
 
 test('a window opened for the web address of a file shared with its reader waits at that brain while the file opens, and tells main that it shows the brain once the file shows', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const window = await openDesktopWindow({
     windowKind: 'main',
     startTarget: pageAt(LAUNCH),
@@ -503,7 +498,7 @@ test('a window opened for the web address of a file shared with its reader waits
 });
 
 test('a window opened for the web address of a file whose lookup refuses never tells main that it shows that brain', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const window = await openDesktopWindow({
     windowKind: 'main',
     startTarget: pageAt(LAUNCH),
@@ -1610,7 +1605,7 @@ test('a window opened for the web address of a page whose account cannot be read
 });
 
 test('a window opened for the web address of a page whose brain answers that the session ended offers sign-in there', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const navigations = catchPageNavigations();
   const window = await openDesktopWindow({
     windowKind: 'main',

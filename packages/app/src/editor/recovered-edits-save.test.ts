@@ -74,7 +74,7 @@ function makePool() {
   const pool = new ProviderPool(3, 'ws://localhost:1/collab', {
     storageNamespace: scope.namespace,
   });
-  vi.spyOn(pool.session.websocket, 'connect').mockResolvedValue();
+  vi.spyOn(pool.session.websocket, 'connect').mockResolvedValue(undefined);
   pools.push(pool);
   pool.setRecoveryDocumentCreation({ editorOpenByteLimit: null });
   return pool;

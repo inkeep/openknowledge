@@ -205,7 +205,7 @@ function leafOf(documentPath: string): string | undefined {
 
 export function pageSummaryOf(
   provider: FrontmatterDocProvider,
-  editor: Editor | null,
+  editor: Pick<Editor, 'isDestroyed' | 'state'> | null,
   documentPath: string,
   untitled: string,
   nameOf: NameOf,

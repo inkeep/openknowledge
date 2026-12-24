@@ -6,9 +6,9 @@ import {
   clientVersionHeaders,
 } from '@inkeep/openknowledge-core/client-version';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import type { Page } from '@playwright/test';
+import type { Frame, Page } from '@playwright/test';
 import { z } from 'zod';
-import { openFolderInWindow, showLocalBrain } from './_helpers/brain-window';
+import { openFolderInWindow } from './_helpers/brain-window';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
@@ -72,13 +72,6 @@ function writeRequest(origin: string, documentId: string, content: string): Page
   );
 }
 
-function createRequest(origin: string, documentPath: string, content: string): PageRequest {
-  return pageRequest(`${origin}/v1/brains/local/documents`, {
-    path: `${documentPath}.md`,
-    content,
-  });
-}
-
 function writeFromPage(page: Page, request: PageRequest): Promise<number> {
   return page.evaluate(
     async ({ url, headers, body }) => (await fetch(url, { method: 'POST', headers, body })).status,
@@ -86,21 +79,31 @@ function writeFromPage(page: Page, request: PageRequest): Promise<number> {
   );
 }
 
-function framedWriteDocument(request: PageRequest): string {
-  const attempt = [
-    `fetch(${JSON.stringify(request.url)}, { method: 'POST', headers: ${JSON.stringify(request.headers)}, body: ${JSON.stringify(request.body)} })`,
-    "  .then((response) => { document.getElementById('attempt').textContent = 'answered ' + response.status; })",
-    "  .catch(() => { document.getElementById('attempt').textContent = 'refused'; });",
-  ].join('\n');
-  return [
-    '# Framed write',
-    '',
-    '```html preview',
-    '<div id="attempt">waiting</div>',
-    `<script>${attempt}</script>`,
-    '```',
-    '',
-  ].join('\n');
+async function openSandboxedFrame(page: Page): Promise<Frame> {
+  const element = await page.evaluateHandle(async () => {
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.srcdoc = '<p>A frame that no preview policy covers</p>';
+    const loaded = new Promise((settle) => frame.addEventListener('load', settle, { once: true }));
+    document.body.append(frame);
+    await loaded;
+    return frame;
+  });
+  const frame = await element.asElement()?.contentFrame();
+  if (frame === null || frame === undefined) throw new Error('the sandboxed frame has no document');
+  return frame;
+}
+
+async function blindWriteFromFrame(page: Page, frame: Frame, request: PageRequest) {
+  const answered = page.waitForResponse(
+    (response) => response.url() === request.url && response.frame() === frame,
+    { timeout: 15_000 },
+  );
+  const origin = await frame.evaluate(async ({ url, body }) => {
+    await fetch(url, { method: 'POST', mode: 'no-cors', body });
+    return window.origin;
+  }, request);
+  return { origin, status: (await answered).status() };
 }
 
 async function launchWithMarkdown(
@@ -146,11 +149,7 @@ test.describe("a local brain's writes in a real window", () => {
     );
     captureStderrFor(app, { home: tmpHome, cleanupDirs: [brainDir, tmpHome] });
     const page = await waitForWindowByMode(app, 'main');
-    const { brainId, origin } = await openFolderInWindow(
-      page,
-      brainDir,
-      storedDocumentPath('target.md'),
-    );
+    const { origin } = await openFolderInWindow(page, brainDir, storedDocumentPath('target.md'));
 
     const targetId = (await servedDocument(origin, 'target')).document.id;
     expect(await writeFromPage(page, writeRequest(origin, targetId, FROM_THE_PAGE))).toBe(200);
@@ -158,17 +157,13 @@ test.describe("a local brain's writes in a real window", () => {
       .poll(() => readServedDocument(origin, 'target'), { timeout: 15_000 })
       .toContain(FROM_THE_PAGE);
 
-    const framed = writeRequest(origin, targetId, FROM_THE_FRAME);
-    const placed = createRequest(origin, 'framed', framedWriteDocument(framed));
-    expect(await writeFromPage(page, placed)).toBe(201);
-    await showLocalBrain(page, brainId, storedDocumentPath('framed.md'));
-    const attempt = page.frameLocator('iframe[title="HTML preview"]').locator('#attempt');
-    await expect(attempt).not.toHaveText('waiting', { timeout: 30_000 });
+    const frame = await openSandboxedFrame(page);
+    expect(
+      await blindWriteFromFrame(page, frame, writeRequest(origin, targetId, FROM_THE_FRAME)),
+    ).toEqual({ origin: 'null', status: 403 });
 
     const target = await readServedDocument(origin, 'target');
-    expect(target, `the framed write ended as: ${await attempt.textContent()}`).not.toContain(
-      FROM_THE_FRAME,
-    );
+    expect(target).not.toContain(FROM_THE_FRAME);
     expect(target).toContain(FROM_THE_PAGE);
   });
 

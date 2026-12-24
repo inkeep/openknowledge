@@ -217,7 +217,7 @@ test.each([
     await opened.shownAt(`/this-device/${BRAIN_ID}/`);
     expect(opened.router.state.location.search).toEqual({ settings: 'preferences' });
     await expect.element(page.getByRole('heading', { name: 'Files and links' })).toBeVisible();
-    await expect.poll(() => player.paused, `${kind} behind local Settings`).toBe(true);
+    await expect.poll(() => player.paused, { message: `${kind} behind local Settings` }).toBe(true);
     const coveredPosition = player.currentTime;
     await userEvent.keyboard('{Escape}');
     await expect.element(page.getByTestId('brain-settings-dialog')).not.toBeInTheDocument();

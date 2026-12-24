@@ -152,7 +152,9 @@ test('every page of notices is shown, not only the first', async () => {
 
 test('a page that fails once is asked for again within the same read, and every page is shown', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   serverNotices = [notice('n-1', 'notes'), notice('n-2', 'notes'), notice('n-3', 'plans')];
   pageSize = 2;
@@ -192,7 +194,9 @@ test('a page that fails in a way asking again would not mend is asked for once, 
 
 test('a read whose later page keeps failing keeps the notices shown before beside the ones it read, and the next sync-status read shows the whole list', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   serverNotices = [notice('n-old', 'plans')];
   pageSize = 2;

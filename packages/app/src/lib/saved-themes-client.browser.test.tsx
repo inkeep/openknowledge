@@ -65,7 +65,8 @@ function resource(id: string, name: string, version = 'r1', variant: 'dark' | 'l
     schemaVersion: 1 as const,
     id,
     etag: `"local.${id}.${version}"`,
-    scheme: scheme(name, variant),
+    scheme: { ...scheme(name, variant), author: null },
+    createdAt: '2026-10-01T00:00:00.000Z',
   };
 }
 
@@ -617,10 +618,7 @@ describe('a saved theme change whose answer never arrived', () => {
 describe('SavedThemesProvider updateTheme', () => {
   test('sends the listed etag and shows the updated scheme', async () => {
     await renderWithOcean();
-    updateSettingsTheme.mockResolvedValue({
-      ...resource('saved-ocean', 'Ocean revised', 'r2'),
-      scheme: scheme('Ocean revised', 'light'),
-    });
+    updateSettingsTheme.mockResolvedValue(resource('saved-ocean', 'Ocean revised', 'r2', 'light'));
 
     let result: unknown;
     await act(async () => {
@@ -705,10 +703,7 @@ describe('SavedThemesProvider updateTheme', () => {
   test('keeps an optimistic update when its follow-up list request fails', async () => {
     silenceWarnings();
     await renderWithOcean();
-    updateSettingsTheme.mockResolvedValue({
-      ...resource('saved-ocean', 'Ocean revised', 'r2'),
-      scheme: scheme('Ocean revised', 'light'),
-    });
+    updateSettingsTheme.mockResolvedValue(resource('saved-ocean', 'Ocean revised', 'r2', 'light'));
     listSettingsThemes.mockImplementation(() => failure('unavailable', 503));
 
     await act(async () => {

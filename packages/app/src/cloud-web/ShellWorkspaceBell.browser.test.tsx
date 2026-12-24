@@ -1,3 +1,4 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import {
@@ -100,6 +101,7 @@ const SHARED_FILE: FileAccess = {
   kind: 'file',
   brainId: '9d3a4e56-7f8b-4c0d-9e2f-3a4b5c6d7e8f',
   documentId: '00000000-0000-4000-8000-0000000000f1',
+  path: storedDocumentPath('launch-plan.md'),
   documentPath: 'launch-plan',
   docExt: '.md',
   principalId: 'usr_bell',

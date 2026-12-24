@@ -130,7 +130,9 @@ test('a writer you stopped following from its avatar does not start following ag
   followAs(FOLLOWER);
   onTestFinished(() => switchBrainScope({ brainPath: null }));
   vi.stubGlobal('localStorage', { getItem: () => null });
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const edit = { agentId: 'agent-api-caller-a1', threadId: 'thread-1', principalId: FOLLOWER };
   expect(mayFollowAgentEdit(agentFlashFollowWriter(edit))).toBe(true);
 

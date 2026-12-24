@@ -336,6 +336,19 @@ describe('Image — target-existence wiring', () => {
     expect(slot.getAttribute('data-image-error')).toBeNull();
     expect(screen.queryByTestId('image-loading-skeleton')).not.toBeNull();
   });
+
+  test('deleting the target of an image on screen says "not found" in its place', () => {
+    seedInventory(['images/live.png', 'images/other.png']);
+    const { container, rerender } = render(<Image src="/images/live.png" alt="" />);
+    fireEvent.load(container.querySelector('img') as HTMLImageElement);
+    expect(screen.getByTestId('image-slot').getAttribute('data-image-error')).toBeNull();
+
+    seedInventory(['images/other.png']);
+    rerender(<Image src="/images/live.png" alt="" />);
+
+    expect(screen.getByRole('img', { name: 'Image not found: /images/live.png' })).toBeVisible();
+    expect(container.querySelector('img')?.hidden).toBe(true);
+  });
 });
 
 expectPageListDoublesToConform('useOptionalPageList');

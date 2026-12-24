@@ -41,7 +41,9 @@ describe('Agent connections', () => {
   });
 
   test('the copy button is labelled and copies the MCP address', async () => {
-    onTestFinished(() => vi.restoreAllMocks());
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
     const clipboardWrite = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     const h = mountAgentConnections();
     const connect = await section();

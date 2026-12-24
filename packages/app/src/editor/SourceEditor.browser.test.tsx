@@ -194,6 +194,7 @@ describe('SourceEditor host contract', () => {
       workspaceId: 'review-team',
       brainId: '11111111-2222-4333-8444-555555555555',
       documentId: '22222222-2222-4333-8444-555555555555',
+      path: storedDocumentPath(documentPath),
       documentPath,
       docExt: '.md',
       principalId: 'principal-editor',

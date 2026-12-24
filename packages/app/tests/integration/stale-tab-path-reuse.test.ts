@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { LINEAGE_EPOCH_KEY } from '@inkeep/openknowledge-core';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { getMetrics, resetMetrics } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
@@ -241,7 +242,7 @@ describe('a tab still holding a replaced document reconnects at the reused path 
     const filePath = join(server.contentDir, documentPath);
     await seedThroughBrain(server, documentPath);
     const registry = server.localBrain?.storage.docRegistry;
-    const replacedEpoch = registry?.currentEpochForPath?.(documentPath);
+    const replacedEpoch = registry?.currentEpochForPath?.(storedDocumentPath(documentPath));
     expect(typeof replacedEpoch).toBe('string');
 
     const tab = await openTabThenGoOffline(server.port, documentPath);
@@ -252,7 +253,7 @@ describe('a tab still holding a replaced document reconnects at the reused path 
     await pollUntil(async () => !(await isDocumentListed(server.port, documentPath)), 20_000, 50);
     writeFileSync(filePath, SUCCESSOR, 'utf-8');
     await pollUntil(() => isDocumentListed(server.port, documentPath), 20_000, 50);
-    const successorEpoch = registry?.currentEpochForPath?.(documentPath);
+    const successorEpoch = registry?.currentEpochForPath?.(storedDocumentPath(documentPath));
     expect(successorEpoch).not.toBe(replacedEpoch);
 
     const serverText = () =>
@@ -265,7 +266,7 @@ describe('a tab still holding a replaced document reconnects at the reused path 
       tab,
     });
     expect(epoch).toBe(successorEpoch);
-    expect(registry?.currentEpochForPath?.(documentPath)).toBe(successorEpoch);
+    expect(registry?.currentEpochForPath?.(storedDocumentPath(documentPath))).toBe(successorEpoch);
     expect(count(serverText(), STALE_TAB_EDIT)).toBe(0);
   }, 90_000);
 
@@ -288,7 +289,11 @@ describe('a tab still holding a replaced document reconnects at the reused path 
       serverText,
       tab,
     });
-    expect(epoch).toBe(server.localBrain?.storage.docRegistry.currentEpochForPath?.(documentPath));
+    expect(epoch).toBe(
+      server.localBrain?.storage.docRegistry.currentEpochForPath?.(
+        storedDocumentPath(documentPath),
+      ),
+    );
   }, 90_000);
 
   test('a tab of the same document reconnects with its offline edit and is not refused', async () => {

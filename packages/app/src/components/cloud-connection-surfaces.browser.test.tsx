@@ -21,6 +21,7 @@ import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { createQueryClient } from '@/lib/data/query-client';
+import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
 
@@ -284,9 +285,8 @@ test('an open page that has not answered keeps the one state slow after the list
   const listing = Promise.withResolvers<void>();
   listingGate = listing.promise;
   const provider = new HocuspocusProvider({
-    url: 'ws://localhost:1/collab',
+    ...UNCONNECTED_SOCKET,
     name: 'welcome',
-    autoConnect: false,
   });
   onTestFinished(() => provider.destroy());
   docContext.activeProvider = provider;

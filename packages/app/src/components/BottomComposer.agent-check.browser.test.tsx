@@ -72,8 +72,6 @@ function installDesktop(
       ? {
           brain: { host: 'device', brainId: issued(parseDeviceBrainId(BRAIN_ID)) },
           server: 'http://127.0.0.1:4100',
-          name: 'project',
-          folder: '/tmp/project',
         }
       : {
           brain: {

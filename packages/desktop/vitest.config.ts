@@ -9,7 +9,7 @@ import { okVitestBase, withSharedWorkers } from '../../test-support/vitest.base.
  * Spreads the shared workspace base (`development` export-condition pin, 30s
  * timeout, node environment). Desktop tests exercise the Electron main /
  * utility processes and never touch a DOM, so the base `node` environment is
- * correct — no jsdom project.
+ * correct.
  *
  * The include adds `**\/*.test.mjs`: the base glob is `**\/*.test.ts?(x)`, so
  * on its own it would miss any suite written as `.mjs` — e.g. the guards that

@@ -200,7 +200,8 @@ describe('saved theme variant', () => {
     schemaVersion: 1 as const,
     id: 'saved-dusk',
     etag: '"dusk"',
-    scheme: { name: 'Dusk', variant, palette: palette(background, text) },
+    scheme: { name: 'Dusk', author: null, variant, palette: palette(background, text) },
+    createdAt: '2026-10-01T00:00:00.000Z',
   });
 
   test('a variant this build does not know is read from the palette', () => {

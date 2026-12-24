@@ -79,7 +79,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function armReplay(serverContent: string): { documentPath: string; ytext: Y.Text } {
+function armReplay(serverContent: string): { ytext: Y.Text; undoManager: Y.UndoManager } {
   const documentPath = `pp-diverged-${randomUUID()}`;
   const { delta, fullState } = buildTwoSurfaceState(BASE_MD, BUFFERED_MD);
   pool = new ProviderPool(3, DUMMY_WS);
@@ -88,9 +88,10 @@ function armReplay(serverContent: string): { documentPath: string; ytext: Y.Text
   entry.observerCleanup = () => {};
   const ytext = entry.provider.document.getText('source');
   ytext.insert(0, serverContent);
+  const undoManager = new Y.UndoManager(ytext);
   pool.__test_seedBufferedUpdate(documentPath, delta, { fullState, durable: false });
   entry.provider.emit('synced', { state: true });
-  return { documentPath, ytext };
+  return { ytext, undoManager };
 }
 
 describe('content-level replay against content the server has moved past', () => {
@@ -116,6 +117,20 @@ describe('content-level replay against content the server has moved past', () =>
     expect(ytext.toString()).toContain(BUFFERED_MARKER);
     expect(emittedEvents(warn)).not.toContain('ok-buffer-replay-diverged');
   });
+});
+
+it.each([
+  { how: 'spliced into an unchanged page', serverContent: BASE_MD },
+  { how: 'merged into a page that moved on', serverContent: MOVED_MD },
+])('Undo does not take back unsynced words $how', async ({ serverContent }) => {
+  const { ytext, undoManager } = armReplay(serverContent);
+  await vi.waitFor(() => {
+    expect(ytext.toString()).toContain(BUFFERED_MARKER);
+  });
+
+  undoManager.undo();
+
+  expect(ytext.toString()).toContain(BUFFERED_MARKER);
 });
 
 describe('content-level replay of an edit the comparator cannot see', () => {

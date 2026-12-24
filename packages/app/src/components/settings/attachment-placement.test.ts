@@ -1,0 +1,47 @@
+import { describe, expect, test } from 'vitest';
+import {
+  attachmentFolderTextFromPath,
+  attachmentModeFromPath,
+  editedAttachmentFolderPathProblem,
+  editedAttachmentPath,
+} from './attachment-placement';
+
+function typedOver(saved: string, typed: string) {
+  const path = editedAttachmentPath(saved, attachmentModeFromPath(saved), typed);
+  return { path, problem: editedAttachmentFolderPathProblem(path) };
+}
+
+describe('the Folder box of a saved attachment folder', () => {
+  test.each([
+    ['.//abs', '/abs'],
+    ['././/abs', './/abs'],
+    ['./ a', ' a'],
+    ['./My Notes', 'My Notes'],
+    ['assets', 'assets'],
+  ])('%j shows as %j, and left as it is it keeps the saved path', (saved, shown) => {
+    expect(attachmentFolderTextFromPath(saved)).toBe(shown);
+    expect(editedAttachmentPath(saved, attachmentModeFromPath(saved), shown)).toBe(saved);
+  });
+
+  test.each([
+    ['./assets', 'a /'],
+    ['./assets', '/ /'],
+    ['./assets', '/ a'],
+    ['./assets', '/ ..'],
+    ['./assets', './ /a'],
+    ['assets', '/ a'],
+    ['assets', '/ /'],
+  ])('over a saved %j, a typed %j is refused for the space beside its slash', (saved, typed) => {
+    expect(typedOver(saved, typed).problem).toEqual({ kind: 'surrounding-space' });
+  });
+
+  test.each([
+    ['./assets', 'My Notes/Attachments', './My Notes/Attachments'],
+    ['./assets', 'assets/ 2024', './assets/ 2024'],
+    ['./assets', '/abs', './abs'],
+    ['assets', 'My Notes/Attachments', 'My Notes/Attachments'],
+    ['assets', 'assets/', 'assets'],
+  ])('over a saved %j, a typed %j saves as %j', (saved, typed, path) => {
+    expect(typedOver(saved, typed)).toEqual({ path, problem: null });
+  });
+});

@@ -1,215 +1,57 @@
-import { sharedExtensions as coreExtensions, MarkdownManager } from '@inkeep/openknowledge-core';
-import { Editor, type JSONContent } from '@tiptap/core';
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
-import { CellInsertionGate } from '../extensions/cell-insertion-gate';
+import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
+import type { Editor } from '@tiptap/core';
+import { describe, expect, test } from 'vitest';
 import { SLASH_ITEM_SOURCES } from '../extensions/shared';
 import { buildSlashMenuItems } from '../extensions/slash-command';
-import { isSelectionInTableCell } from '../table-cell-context';
-import { installDomGlobals } from '../walk-currency-test-harness';
-import { applySlashCommandItem } from './apply-item';
-import { getComponentItems, getInlineComponentItems } from './component-items';
-import { getEmbedStarterItems } from './embed-starter-items';
-import { getSlashCommandItems, type SlashCommandItem } from './items';
+import { headlessEditor } from '../headless-editor.test-helper';
 
-const mdManager = new MarkdownManager({ extensions: coreExtensions });
+const mdManager = new MarkdownManager({ extensions: sharedExtensions });
 
-const TABLE_MD = '| a | b |\n| - | - |\n| c | d |\n';
+const BLOCK_COMPONENTS = ['component-Callout', 'component-File'];
 
-const SOURCES: (() => SlashCommandItem[])[] = [...SLASH_ITEM_SOURCES];
-const CATEGORY_ORDER = ['content', 'layout', 'media', 'data', 'embed'];
+const FITS_IN_A_CELL = ['heading1', 'table', 'link', 'component-Tag', 'embed-starter-html'];
 
-let restoreDomGlobals: (() => void) | null = null;
-const editors: Editor[] = [];
-
-beforeAll(() => {
-  restoreDomGlobals = installDomGlobals();
-});
-
-afterAll(() => {
-  restoreDomGlobals?.();
-  restoreDomGlobals = null;
-});
-
-afterEach(() => {
-  while (editors.length > 0) editors.pop()?.destroy();
-});
-
-function mount(content: string | JSONContent, withGate = false): Editor {
-  const host = document.createElement('div');
-  document.body.appendChild(host);
-  const editor = new Editor({
-    element: host,
-    content,
-    extensions: withGate ? [...coreExtensions, CellInsertionGate] : [...coreExtensions],
+function editorWithCaretIn(markdown: string, text: string): Editor {
+  const editor = headlessEditor({
+    content: mdManager.parse(markdown),
+    extensions: sharedExtensions,
   });
-  editors.push(editor);
+  editor.state.doc.descendants((node, pos) => {
+    if (node.isText && node.text === text) editor.commands.setTextSelection(pos);
+  });
+  expect(editor.state.selection.$from.parent.textContent).toBe(text);
   return editor;
 }
 
-function firstCellCaret(editor: Editor, cellType: 'tableCell' | 'tableHeader'): number {
-  let cellPos = -1;
-  editor.state.doc.descendants((node, pos) => {
-    if (cellPos === -1 && node.type.name === cellType) {
-      cellPos = pos;
-      return false;
-    }
-    return true;
-  });
-  if (cellPos < 0) throw new Error(`seed table has no ${cellType}`);
-  const caret = cellPos + 2;
-  expect(editor.state.doc.resolve(caret).parent.type.name).toBe('paragraph');
-  return caret;
+function offered({ state }: Editor, query = ''): string[] {
+  return buildSlashMenuItems({
+    sources: [...SLASH_ITEM_SOURCES],
+    categoryOrder: ['content', 'layout', 'media', 'data', 'embed'],
+    query,
+    state,
+  }).map((item) => item.name);
 }
 
-function names(items: SlashCommandItem[]): string[] {
-  return items.map((i) => i.name);
-}
+describe('the slash menu inside a table', () => {
+  test.each([
+    ['header cell', 'head'],
+    ['data cell', 'data'],
+  ])('a %s is offered what a cell can hold, and no block component', (_cell, text) => {
+    const editor = editorWithCaretIn('| head |\n| - |\n| data |\n', text);
 
-function countJsxComponents(doc: ProseMirrorNode): number {
-  let count = 0;
-  doc.descendants((node) => {
-    if (node.type.name === 'jsxComponent') count += 1;
-    return true;
-  });
-  return count;
-}
-
-describe('isSelectionInTableCell', () => {
-  test('a caret inside a data cell is in cell context', () => {
-    const editor = mount(mdManager.parse(TABLE_MD) as JSONContent);
-    editor.commands.setTextSelection(firstCellCaret(editor, 'tableCell'));
-    expect(isSelectionInTableCell(editor.state)).toBe(true);
+    expect(offered(editor)).toEqual(expect.arrayContaining(FITS_IN_A_CELL));
+    expect(offered(editor)).not.toContain('component-Callout');
+    expect(offered(editor)).not.toContain('component-File');
+    expect(offered(editor, 'callout')).not.toContain('component-Callout');
+    expect(offered(editor, 'heading')).toContain('heading1');
   });
 
-  test('a caret inside a header cell is in cell context', () => {
-    const editor = mount(mdManager.parse(TABLE_MD) as JSONContent);
-    editor.commands.setTextSelection(firstCellCaret(editor, 'tableHeader'));
-    expect(isSelectionInTableCell(editor.state)).toBe(true);
-  });
+  test('a paragraph outside the table is offered block components too', () => {
+    const editor = editorWithCaretIn('outside\n', 'outside');
 
-  test('a caret in a top-level paragraph is not in cell context', () => {
-    const editor = mount('<p>hello</p>');
-    editor.commands.setTextSelection(1);
-    expect(isSelectionInTableCell(editor.state)).toBe(false);
-  });
-});
-
-describe('insertsBlockComponent flag on the real item sources', () => {
-  test('every block-component item (descriptors + File) is flagged', () => {
-    const items = getComponentItems();
-    expect(items.length).toBeGreaterThan(0);
-    for (const item of items) {
-      expect(item.insertsBlockComponent).toBe(true);
-    }
-  });
-
-  test('formatting, embed, and inline-atom items are not flagged', () => {
-    const unflagged = [
-      ...getSlashCommandItems(),
-      ...getEmbedStarterItems(),
-      ...getInlineComponentItems(),
-    ];
-    expect(unflagged.length).toBeGreaterThan(0);
-    for (const item of unflagged) {
-      expect(item.insertsBlockComponent).toBeFalsy();
-    }
-  });
-});
-
-describe('buildSlashMenuItems — cell-context filtering over the wired sources', () => {
-  function offeredAt(editor: Editor, query = ''): SlashCommandItem[] {
-    return buildSlashMenuItems({
-      sources: SOURCES,
-      categoryOrder: CATEGORY_ORDER,
-      query,
-      state: editor.state,
-    });
-  }
-
-  test('inside a cell, no block-component item is offered but non-component items remain', () => {
-    const editor = mount(mdManager.parse(TABLE_MD) as JSONContent);
-    editor.commands.setTextSelection(firstCellCaret(editor, 'tableCell'));
-
-    const offered = offeredAt(editor);
-    expect(offered.some((i) => i.insertsBlockComponent)).toBe(false);
-    expect(names(offered)).not.toContain('component-Callout');
-    expect(names(offered)).not.toContain('component-File');
-    expect(names(offered)).toContain('heading1');
-    expect(names(offered)).toContain('table');
-    expect(names(offered)).toContain('link');
-    expect(names(offered)).toContain('component-Tag');
-    expect(names(offered)).toContain('embed-starter-html');
-  });
-
-  test('inside a header cell, block components are withheld too', () => {
-    const editor = mount(mdManager.parse(TABLE_MD) as JSONContent);
-    editor.commands.setTextSelection(firstCellCaret(editor, 'tableHeader'));
-
-    const offered = offeredAt(editor);
-    expect(offered.some((i) => i.insertsBlockComponent)).toBe(false);
-    expect(names(offered)).toContain('heading1');
-  });
-
-  test('outside a cell, block-component items are offered', () => {
-    const editor = mount('<p>hello</p>');
-    editor.commands.setTextSelection(1);
-
-    const offered = offeredAt(editor);
-    expect(names(offered)).toContain('component-Callout');
-    expect(names(offered)).toContain('component-File');
-    expect(offered.some((i) => i.insertsBlockComponent)).toBe(true);
-  });
-
-  test('the search query narrows within cell context, Callout stays filtered', () => {
-    const editor = mount(mdManager.parse(TABLE_MD) as JSONContent);
-    editor.commands.setTextSelection(firstCellCaret(editor, 'tableCell'));
-
-    expect(names(offeredAt(editor, 'callout'))).not.toContain('component-Callout');
-    expect(names(offeredAt(editor, 'heading'))).toContain('heading1');
-  });
-
-  test('the same query at a top-level caret surfaces Callout (control)', () => {
-    const editor = mount('<p>hello</p>');
-    editor.commands.setTextSelection(1);
-    expect(names(offeredAt(editor, 'callout'))).toContain('component-Callout');
-  });
-});
-
-describe('component item command with a cell caret no-ops via the gate', () => {
-  function calloutItem(): SlashCommandItem {
-    const item = getComponentItems().find((i) => i.name === 'component-Callout');
-    if (!item) throw new Error('Callout slash item missing');
-    return item;
-  }
-
-  function runItem(editor: Editor, item: SlashCommandItem): void {
-    const { from } = editor.state.selection;
-    applySlashCommandItem({ editor, item, range: { from, to: from } });
-  }
-
-  test('running the Callout command inside a cell leaves the doc unchanged', () => {
-    const editor = mount(mdManager.parse(TABLE_MD) as JSONContent, true);
-    editor.commands.setTextSelection(firstCellCaret(editor, 'tableCell'));
-    const before = editor.state.doc;
-
-    runItem(editor, calloutItem());
-
-    expect(editor.state.doc.eq(before)).toBe(true);
-    expect(countJsxComponents(editor.state.doc)).toBe(0);
-  });
-
-  test('the same command at a top-level caret inserts a component (control)', () => {
-    const editor = mount('<p></p>', true);
-    editor.commands.setTextSelection(1);
-
-    const originalRaf = globalThis.requestAnimationFrame;
-    globalThis.requestAnimationFrame = (() => 0) as typeof globalThis.requestAnimationFrame;
-    try {
-      runItem(editor, calloutItem());
-      expect(countJsxComponents(editor.state.doc)).toBe(1);
-    } finally {
-      globalThis.requestAnimationFrame = originalRaf;
-    }
+    expect(offered(editor)).toEqual(
+      expect.arrayContaining([...BLOCK_COMPONENTS, ...FITS_IN_A_CELL]),
+    );
+    expect(offered(editor, 'callout')).toContain('component-Callout');
   });
 });

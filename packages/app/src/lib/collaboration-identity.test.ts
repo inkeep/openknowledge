@@ -1,6 +1,6 @@
-import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, expect, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { createTestServer } from '../../tests/integration/test-harness';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from './app-update-required';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from './brain-capabilities';
@@ -24,19 +24,7 @@ async function fixture() {
   const server = await createTestServer();
   cleanup.push(() => server.cleanup());
   setBrowserBrainId(crypto.randomUUID());
-  bindBrowserBrainPrincipal({
-    id: 'account-a',
-    display_name: 'A',
-    display_email: '',
-    source: 'synthesized',
-    createdAt: '2026-10-05T00:00:00.000Z',
-    ...brainCapabilities({
-      kind: 'role',
-      standing: 'member',
-      role: 'editor',
-      workspaceReadOnly: false,
-    }),
-  });
+  bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'account-a'));
   vi.stubGlobal('window', {
     dispatchEvent: () => true,
     CustomEvent: globalThis.CustomEvent,

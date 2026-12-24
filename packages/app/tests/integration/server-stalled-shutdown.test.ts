@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -45,7 +45,14 @@ test(
         await server.exited;
       });
       const phase = 'host.close';
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const shutdown = server.shutdown();
+      shutdown.catch(() => undefined);
+      await vi.waitFor(() => expect(existsSync(reached)).toBe(true), { timeout: 10_000 });
+      await vi.advanceTimersByTimeAsync(RESTART_SHUTDOWN_TIMEOUT_MS);
       await expect(shutdown).rejects.toThrow('Restart server shutdown timed out');
       expect(await server.exited).toEqual({ code: null, signal: 'SIGKILL' });
       expect(readFileSync(reached, 'utf8')).toBe(`${server.pid}:${phase}`);

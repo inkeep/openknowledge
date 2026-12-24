@@ -33,7 +33,6 @@ describe('read-blind server accepts instrumented clients', () => {
       name: `test-${crypto.randomUUID()}.md`,
       document: doc,
       token: buildAuthToken('page', null, null),
-      connect: true,
     });
     provider.on('authenticationFailed', () => {
       authFailed = true;

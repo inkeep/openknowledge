@@ -21,7 +21,7 @@ import { installSettingsApi, SETTINGS_API_ACCOUNT } from '@/lib/data/settings-ap
 import { ListedWorkspace } from '@/lib/data/settings-section-harness.test-helper';
 import { createSameOriginSettingsWriteHost } from '@/lib/data/settings-write-host.test-helper';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
-import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
+import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { toast } from '@/lib/toast';
 import { BrainGeneralSection } from '@/settings/sections/BrainGeneralSection';
 import { WorkspaceGeneralSection } from '@/settings/sections/WorkspaceGeneralSection';
@@ -236,7 +236,7 @@ test('desktop New brain previews and announces the public address', async () => 
           canManageMembers: true,
           canManageBilling: true,
           canDelete: true,
-          plan: { id: PLAN_IDS.teamsPro, name: 'Teams Pro', trial: null },
+          plan: TEAMS_PRO_PLAN,
           billing: null,
           lastOpenedAt: null,
         },

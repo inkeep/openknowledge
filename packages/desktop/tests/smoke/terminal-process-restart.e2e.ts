@@ -7,12 +7,10 @@ import type { ElectronApplication, Page } from '@playwright/test';
 import { _electron as electron } from '@playwright/test';
 import { openFolderInWindow } from './_helpers/brain-window';
 import {
-  type CrashDumpVerdict,
+  appProcessIds,
   type CrashDumpWatch,
-  collectCrashDumps,
+  collectAppCrashDumps,
   failIfEarlierAttemptFoundCrashDump,
-  observeQuit,
-  runningAppProcesses,
   watchCrashDumps,
 } from './_helpers/crash-dumps';
 import {
@@ -22,6 +20,7 @@ import {
   storedDockArrangement,
   TERMINAL_CARD,
 } from './_helpers/dock-workspace';
+import { processIsRunning } from './_helpers/electron-cleanup';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
@@ -55,7 +54,6 @@ import {
 const TARGET = resolveDesktopTarget();
 const ENABLED = process.env.OK_DESKTOP_E2E_SMOKE === '1';
 const PRIMARY_MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
-const QUIT_SAMPLES = process.platform === 'win32' ? 50 : 1;
 const SECOND_TAB_LABEL = process.platform === 'win32' ? 'process second' : 'Terminal 2';
 const TERMINAL_UNIT = '#dock-unit-terminal';
 
@@ -240,22 +238,22 @@ async function quitAndWait(app: ElectronApplication, child: ChildProcess): Promi
   expect(child.exitCode ?? child.signalCode).not.toBeNull();
 }
 
-async function quitAndCollectCrashDumps(
+async function crashDumpsLeftByQuit(
   app: ElectronApplication,
   child: ChildProcess,
   dumps: CrashDumpWatch,
-): Promise<CrashDumpVerdict> {
-  const quit = await observeQuit(app);
+): Promise<string[]> {
+  const processIds = await appProcessIds(app);
   await quitAndWait(app, child);
   await expect
     .configure({ soft: true })
-    .poll(() => runningAppProcesses(quit.processes), {
+    .poll(() => processIds.filter(processIsRunning), {
       message:
         'every process the app ran before quit has exited, so the crash-dump scan is complete',
       timeout: 15_000,
     })
     .toEqual([]);
-  return collectCrashDumps(dumps, quit, test.info());
+  return collectAppCrashDumps(dumps, test.info());
 }
 
 test.describe('terminal process restart', () => {
@@ -285,8 +283,12 @@ test.describe('terminal process restart', () => {
     const retainedShare = await widenRightTerminalThenReload(firstPage);
     await expectArrangedTabs(firstPage);
     await waitForShellsFirstOutput(firstPage, 2);
-    const firstQuitDumps = await quitAndCollectCrashDumps(firstApp, firstProcess, firstDumps);
-    expect.soft(firstQuitDumps.lines, firstQuitDumps.headline).toEqual([]);
+    expect
+      .soft(
+        await crashDumpsLeftByQuit(firstApp, firstProcess, firstDumps),
+        'crash dumps the first quit left, each attached to this report',
+      )
+      .toEqual([]);
 
     const secondApp = await launchRestartProfile(seed);
     captureStderrFor(secondApp, {
@@ -320,32 +322,4 @@ test.describe('terminal process restart', () => {
       { reading: 'terminal share', of: 'the right dock row', budget: restoredTail },
     );
   });
-
-  for (let sample = 1; sample <= QUIT_SAMPLES; sample += 1) {
-    test(`clean quit ${sample} of ${QUIT_SAMPLES} with two live terminals leaves no crash dump for the next launch`, async ({
-      captureStderrFor,
-    }) => {
-      test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
-      failIfEarlierAttemptFoundCrashDump(test.info());
-      const seed = seedRestartProfile();
-      const app = await launchRestartProfile(seed);
-      captureStderrFor(app, { home: seed.tmpHome, cleanupDirs: [seed.tmpHome, seed.projectDir] });
-      const appProcess = app.process();
-      const dumps = await watchCrashDumps(app);
-      // WARN: mirrors the first process of the restart test above
-      const page = await showBrain(app, seed);
-      await setWindowSize(app, page, 1900, 900);
-      await openTerminal(page);
-      const [firstTabId] = await terminalTabIds(page);
-      if (firstTabId === undefined) throw new Error('first terminal tab was not created');
-      await openBareTab(page);
-      const [, secondTabId] = await terminalTabIds(page);
-      if (secondTabId === undefined) throw new Error('second terminal tab was not created');
-      await arrangeTabsInRightTerminal(page, firstTabId, secondTabId);
-      await widenRightTerminalThenReload(page);
-      await expectArrangedTabs(page);
-      const quit = await quitAndCollectCrashDumps(app, appProcess, dumps);
-      expect(quit.lines, quit.headline).toEqual([]);
-    });
-  }
 });

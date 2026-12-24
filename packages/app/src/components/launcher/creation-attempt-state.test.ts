@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogWorkspace } from '@/lib/cloud-brain-catalog';
-import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
+import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import {
   type CreationAttemptEvent,
   type CreationAttemptState,
@@ -21,7 +21,7 @@ const workspace: CatalogWorkspace = {
   canManageMembers: true,
   canManageBilling: true,
   canDelete: true,
-  plan: { id: PLAN_IDS.teamsPro, name: 'Teams Pro', trial: null },
+  plan: TEAMS_PRO_PLAN,
   billing: null,
   lastOpenedAt: null,
 };

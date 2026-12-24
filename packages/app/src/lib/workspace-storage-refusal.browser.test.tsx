@@ -609,7 +609,7 @@ describe('after a storage refusal', () => {
       documentIndex: documentIndexOf(new Set([storedDocumentPath('notes/plan.md')]), true),
     });
     onTestFinished(__resetPageListCacheForTests);
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true }, true);
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true });
     onTestFinished(__resetFileOpsCapabilityStoreForTests);
     const { container } = renderWithI18n(
       <PageCoverWidget keyName="cover" value="" onCommit={() => {}} />,
@@ -627,7 +627,9 @@ describe('after a storage refusal', () => {
     ['upload', 'assetStorage', 'uploads', ASSETS_REFUSED],
   ] as const)('%s', (action, limit, endpoint, description) => {
     async function returnAfterRefusal(hasRoom: boolean) {
-      onTestFinished(() => vi.unstubAllGlobals());
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
       const refused = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const request = new Request(input, init);
         const url = new URL(request.url);

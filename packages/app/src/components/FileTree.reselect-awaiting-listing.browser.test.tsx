@@ -72,12 +72,6 @@ vi.doMock('@/components/PageListContext', () => ({
 vi.doMock('./FileSidebarProvider', () => ({
   useFileSidebar: () => ({ notifySidebarFileSelected: vi.fn(() => {}) }),
 }));
-vi.doMock('@/lib/config-provider', () => ({
-  useConfigContext: () => ({
-    projectLocalBinding: null,
-    merged: { appearance: { sidebar: {} } },
-  }),
-}));
 vi.doMock('./handoff/useInstalledAgents', () => ({ useInstalledAgents: () => ({ states: {} }) }));
 vi.doMock('./handoff/useHandoffDispatch', () => ({
   buildFolderHandoffInput: () => null,

@@ -33,7 +33,6 @@ async function reply(shown: 'local' | 'cloud' = 'cloud') {
       documentItem('Guide/Agenda.md'),
       documentItem('Archive/Agenda.md'),
     ]),
-    truncated: false,
   });
   const text = [
     '[Day One](Guide/Day%20One.md)',

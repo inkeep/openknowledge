@@ -2,10 +2,7 @@ import {
   parseThreadClientFrame,
   type ThreadInfo,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import type {
-  ChatAttachmentRequest,
-  OkDesktopBridge,
-} from '@inkeep/openknowledge-core/desktop-bridge';
+import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { commands, userEvent } from 'vitest/browser';
@@ -16,10 +13,9 @@ import {
 } from '@/components/handoff/thread-launch-events';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { attachmentChipEvidence } from '@/editor/composer-drop.test-helper';
+import { attachmentChipEvidence, storeChannel } from '@/editor/composer-drop.test-helper';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { AgentThreadClient } from '@/lib/acp/thread-client';
-import type { WireChatAttachmentRequest } from '../../tests/foundation/chat-attachment-store.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 vi.doMock('@/components/handoff/OpenInAgentMenuItem', async (importOriginal) => {
@@ -90,15 +86,6 @@ type DesktopDouble = {
 function installDesktop(double: DesktopDouble): void {
   Object.defineProperty(window, 'okDesktop', { configurable: true, writable: true, value: double });
 }
-
-function toWire(request: ChatAttachmentRequest): WireChatAttachmentRequest {
-  return request.kind === 'stage' ? { ...request, bytes: Array.from(request.bytes) } : request;
-}
-
-const storeChannel: NonNullable<OkDesktopBridge['chatAttachments']> = {
-  dispatch: (request) =>
-    commands.chatAttachmentStore({ kind: 'dispatch', request: toWire(request) }),
-};
 
 function dropFileOn(target: Element, file: File): void {
   const dataTransfer = new DataTransfer();

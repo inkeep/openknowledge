@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
-import { cdp, page } from 'vitest/browser';
+import { page } from 'vitest/browser';
 import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
 import {
   DESKTOP_CLOUD_SERVER,
@@ -18,13 +18,9 @@ afterEach(async () => {
   await closeShell();
 });
 
-async function enableTouch(): Promise<void> {
-  onTestFinished(async () => {
-    await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false });
-  });
-  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+beforeEach(() => {
   expect(matchMedia('(pointer: coarse)').matches).toBe(true);
-}
+});
 
 function pinnedAtPageTop(): Element | null {
   let element = document.elementFromPoint(window.innerWidth / 2, 2);
@@ -35,7 +31,6 @@ function pinnedAtPageTop(): Element | null {
 }
 
 test('on a touch browser the top bar is pinned across the page top in a solid color', async () => {
-  await enableTouch();
   await openShellAt('/acme');
   const bar = await screen.findByRole('banner', { name: 'Application' });
 
@@ -45,7 +40,6 @@ test('on a touch browser the top bar is pinned across the page top in a solid co
 });
 
 test('on a touch browser the open drawer reaches the page top in the top bar color', async () => {
-  await enableTouch();
   await openShellAt('/acme');
   const bar = await screen.findByRole('banner', { name: 'Application' });
 
@@ -59,7 +53,6 @@ test('on a touch browser the open drawer reaches the page top in the top bar col
 });
 
 test('a desktop window on a touch screen leaves the top bar unpinned', async () => {
-  await enableTouch();
   await openDesktopWindow({
     windowKind: 'main',
     prepare: (endpoint) => {

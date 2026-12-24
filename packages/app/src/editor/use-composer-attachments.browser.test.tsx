@@ -560,6 +560,45 @@ test('a staged file whose share stops answering before it is copied for Send is 
   );
 });
 
+test('a pasted file whose bytes can no longer be read when it is copied for Send is refused by name, and the others stay', async () => {
+  i18n.load('en', {});
+  i18n.activate('en');
+  window.okDesktop = {
+    getPathForFile: () => null,
+    config: { cloudProject: null },
+    chatAttachments: stagingBridge(),
+  } as unknown as OkDesktopBridge;
+  const folder = await navigator.storage.getDirectory();
+  const source = await folder.getFileHandle('source.pdf', { create: true });
+  const writer = await source.createWritable();
+  await writer.write('original');
+  await writer.close();
+  const { result } = renderDesktopAttachments();
+  await act(async () =>
+    result.current.ingestFiles([
+      new File(['healthy'], 'healthy.pdf', { type: 'application/pdf' }),
+      await source.getFile(),
+    ]),
+  );
+  expect(result.current.pendingAttachments.map((part) => part.name)).toEqual([
+    'healthy.pdf',
+    'source.pdf',
+  ]);
+  result.current.takeDraftId();
+  await folder.removeEntry('source.pdf');
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  await act(async () => {
+    await expect(result.current.prepareSubmission()).resolves.toBeNull();
+  });
+
+  expect(result.current.refusedAttachments).toMatchObject([
+    { name: 'source.pdf', reason: "Couldn't read source.pdf." },
+  ]);
+  expect(result.current.pendingAttachments.map((part) => part.name)).toEqual(['healthy.pdf']);
+  expect(logged.mock.calls).toEqual([[expect.any(String), { kind: 'read-failed' }]]);
+});
+
 test('a file that cannot be prepared when an open chat sends holds the message back and says why', async () => {
   i18n.load('en', {});
   i18n.activate('en');
@@ -1505,9 +1544,11 @@ test('missing paths become refused and an unavailable Desktop probe still permit
     ),
   );
   let ready: readonly unknown[] | null = [];
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
   await act(async () => {
     ready = await result.current.prepareToSend();
   });
+  expect(warned.mock.calls).toEqual([[expect.any(String), { kind: 'file-missing' }]]);
   expect(seen).toEqual(['gone.pdf', 'private.pdf']);
   expect(ready).toMatchObject([{ path: stagedPathOf('private.pdf') }]);
   expect(result.current.refusedAttachments).toMatchObject([

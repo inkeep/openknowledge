@@ -1,4 +1,4 @@
-import { parseCloudServer } from '@inkeep/openknowledge-core/names';
+import { type BrainKey, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients } from '@/lib/data/clients/web-clients';
@@ -18,7 +18,7 @@ const CLOUD_BACKEND = location.origin;
 const LOCAL_BRAIN_BACKEND = 'local/3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 
 function scopeOf(backendId: string, principalId: string, brainKey: string): CommentDraftScope {
-  return { backendId, brainKey, principalId, branch: 'main' };
+  return { backendId, brainKey: brainKey as BrainKey, principalId, branch: 'main' };
 }
 
 async function saveDraft(scope: CommentDraftScope, body: string): Promise<void> {

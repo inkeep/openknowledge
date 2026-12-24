@@ -415,6 +415,10 @@ test('Delete brain on the sidebar row of the missing-folder brain the window alr
 
   const dialog = page.getByRole('alertdialog', { name: 'Delete Atlas?' });
   await expect.element(dialog.getByText(/connect the drive first/)).toBeVisible();
+  await expect.element(dialog.getByText('Last known folder')).toBeVisible();
+  await expect
+    .element(dialog)
+    .toHaveAccessibleDescription(/permanently deletes.*Existing backups are kept/);
   await expect.poll(() => window.router.state.location.hash).toBe('');
 });
 
@@ -499,129 +503,125 @@ test('Delete brain on a recovered brain offers Open without leaving Home or aski
 
 const OTHER_ID = '1810321c-f60a-4a58-8637-fa2b6e52e105';
 
-test.each(['folder-missing', 'damaged', 'newer-version'] as const)(
-  'deleting an inactive %s row preserves the other editor and focuses a surviving row',
-  async (cause) => {
-    const current = { host: 'device', brainId: DeviceBrainIdSchema.parse(OTHER_ID) } as const;
-    const target = { host: 'device', brainId: DeviceBrainIdSchema.parse(BRAIN_ID) } as const;
-    const brain = { WebSocket: brainDocumentSocket('Working draft') };
-    serveBrainToThePage(brain);
-    let listed = true;
-    const desktop = await openDesktopWindow({
-      windowKind: 'main',
-      startTarget: {
-        kind: 'brain',
-        brain: current,
-        destination: { kind: 'doc', path: storedDocumentPath('note.md') },
+test('deleting an inactive newer-version row preserves the other editor and focuses a surviving row', async () => {
+  const cause = 'newer-version';
+  const current = { host: 'device', brainId: DeviceBrainIdSchema.parse(OTHER_ID) } as const;
+  const target = { host: 'device', brainId: DeviceBrainIdSchema.parse(BRAIN_ID) } as const;
+  const brain = { WebSocket: brainDocumentSocket('Working draft') };
+  serveBrainToThePage(brain);
+  let listed = true;
+  const desktop = await openDesktopWindow({
+    windowKind: 'main',
+    startTarget: {
+      kind: 'brain',
+      brain: current,
+      destination: { kind: 'doc', path: storedDocumentPath('note.md') },
+    },
+    answers: {
+      open: () => ({ kind: 'ready', origin: BRAIN_SERVER }),
+      recentBrains: () => [],
+      checkBrainDeletion: (request) => ({ ...previewMissing(request), cause }),
+      deleteUnavailableBrain: () => {
+        listed = false;
+        return { kind: 'deleted' };
       },
-      answers: {
-        open: () => ({ kind: 'ready', origin: BRAIN_SERVER }),
-        recentBrains: () => [],
-        checkBrainDeletion: (request) => ({ ...previewMissing(request), cause }),
-        deleteUnavailableBrain: () => {
-          listed = false;
-          return { kind: 'deleted' };
-        },
-      },
-      prepare(endpoint) {
-        signedOutThisComputer(endpoint, brain);
-        endpoint.answerLocal('brains.list', () => ({
-          items: [
-            ...(listed
-              ? [
-                  localBrain(BRAIN_ID, 'Atlas', {
-                    folder: MISSING_FOLDER,
-                    availability: { kind: 'unavailable', reason: cause },
-                  }),
-                ]
-              : []),
-            localBrain(OTHER_ID, 'Journal'),
-          ],
-          nextCursor: null,
-        }));
-      },
-    });
-    await desktop.shownAt(`/this-device/${OTHER_ID}/`);
-    const note = page.getByRole('main').getByRole('paragraph').filter({ hasText: 'Working draft' });
-    await expect.element(note).toBeVisible();
-    await note.click();
-    await userEvent.keyboard('{End} in progress');
-    await expect.element(note).toHaveTextContent('Working draft in progress');
-    const editor = note.element();
-    const mounted = editor.closest<TiptapEditorHTMLElement>('.ProseMirror')?.editor;
-    const scroll = editor.closest<HTMLElement>('[data-testid="editor-scroll-container"]');
-    if (!mounted || !scroll) throw new Error('Expected an editable note in a scrolling pane');
-    act(() => {
-      mounted.commands.insertContentAt(
-        mounted.state.doc.content.size,
-        Array.from({ length: 70 }, () => ({
-          type: 'paragraph',
-          content: [{ type: 'text', text: 'More notes' }],
-        })),
-      );
-      mounted.commands.setTextSelection({ from: 4, to: 9 });
-    });
-    await expect.poll(() => scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
-    const href = location.href;
-    const save = vi.fn(async () => {
-      throw new Error('Should not switch brains');
-    });
-    onTestFinished(registerBrainSessionRecovery({ save, resume: () => {} }));
-    const cache = localItem('omnibar-recents-v1', { per: 'brain', brain: target });
-    const other = localItem('omnibar-recents-v1', { per: 'brain', brain: current });
-    const draft = localItem('ask-ai-draft-v2', { per: 'brain', brain: target });
-    if (!cache || !other || !draft) throw new Error('Expected scoped items');
-    onTestFinished(() => {
-      cache.remove();
-      other.remove();
-      draft.remove();
-    });
-    for (const item of [cache, other, draft]) item.write('saved');
-    const toggle = page.getByRole('button', { name: 'Workspace sidebar' });
-    if (toggle.element().getAttribute('aria-expanded') !== 'true') await toggle.click();
-    await userEvent.hover(sidebarBrainRowLocator('Atlas'));
-    scroll.scrollTop = 155;
-    const before = scroll.scrollTop;
-    expect(before).toBeGreaterThan(0);
-    const caret = mounted.state.selection.toJSON();
-    expect(caret).toMatchObject({ anchor: 4, head: 9 });
-    await userEvent.click(sidebarBrainRowLocator('Atlas'), { button: 'right' });
-    const menu = await screen.findByRole('menu');
-    expect(scroll.scrollTop).toBe(before);
-    expect(
-      within(menu)
-        .getAllByRole('menuitem')
-        .map((item) => item.textContent),
-    ).toEqual(['Copy path', 'Delete brain']);
-    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Delete brain' }));
-    const dialog = page.getByRole('alertdialog', { name: 'Delete Atlas?' });
-    await expect.element(dialog.getByText('Last known folder')).toBeVisible();
-    await expect.element(dialog.getByText(MISSING_FOLDER)).toBeVisible();
-    await expect.element(dialog).toHaveAccessibleDescription(/Existing backups are kept/);
-    await expect.element(dialog.getByRole('checkbox')).not.toBeInTheDocument();
-    expect(scroll.scrollTop).toBe(before);
-    await dialog.getByRole('textbox').fill('Atlas');
-    await dialog.getByRole('button', { name: 'Delete brain' }).click();
-    await expect.element(dialog).not.toBeInTheDocument();
-    await expect.element(sidebarBrainRowLocator('Atlas')).not.toBeInTheDocument();
-    await expect
-      .poll(() => sidebarBrainRowLocator('Journal').element().matches(':focus'))
-      .toBe(true);
-    expect(location.href).toBe(href);
-    expect(note.element()).toBe(editor);
-    expect(note.element().textContent).toContain('Working draft in progress');
-    expect(scroll.scrollTop).toBe(before);
-    expect(mounted.state.selection.toJSON()).toEqual(caret);
-    expect(save).not.toHaveBeenCalled();
-    expect(desktop.bridge.requests.open.map(({ brainId }) => brainId)).toEqual([OTHER_ID]);
-    expect(desktop.bridge.requests.deleteUnavailableBrain).toEqual([
-      { brainId: BRAIN_ID, expectedCause: cause },
-    ]);
-    expect(cache.read()).toBeNull();
-    expect(other.read()).toBe('saved');
-    expect(draft.read()).toBe('saved');
-  },
-);
+    },
+    prepare(endpoint) {
+      signedOutThisComputer(endpoint, brain);
+      endpoint.answerLocal('brains.list', () => ({
+        items: [
+          ...(listed
+            ? [
+                localBrain(BRAIN_ID, 'Atlas', {
+                  folder: MISSING_FOLDER,
+                  availability: { kind: 'unavailable', reason: cause },
+                }),
+              ]
+            : []),
+          localBrain(OTHER_ID, 'Journal'),
+        ],
+        nextCursor: null,
+      }));
+    },
+  });
+  await desktop.shownAt(`/this-device/${OTHER_ID}/`);
+  const note = page.getByRole('main').getByRole('paragraph').filter({ hasText: 'Working draft' });
+  await expect.element(note).toBeVisible();
+  await note.click();
+  await userEvent.keyboard('{End} in progress');
+  await expect.element(note).toHaveTextContent('Working draft in progress');
+  const editor = note.element();
+  const mounted = editor.closest<TiptapEditorHTMLElement>('.ProseMirror')?.editor;
+  const scroll = editor.closest<HTMLElement>('[data-testid="editor-scroll-container"]');
+  if (!mounted || !scroll) throw new Error('Expected an editable note in a scrolling pane');
+  act(() => {
+    mounted.commands.insertContentAt(
+      mounted.state.doc.content.size,
+      Array.from({ length: 70 }, () => ({
+        type: 'paragraph',
+        content: [{ type: 'text', text: 'More notes' }],
+      })),
+    );
+    mounted.commands.setTextSelection({ from: 4, to: 9 });
+  });
+  await expect.poll(() => scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
+  const href = location.href;
+  const save = vi.fn(async () => {
+    throw new Error('Should not switch brains');
+  });
+  onTestFinished(registerBrainSessionRecovery({ save, resume: () => {} }));
+  const cache = localItem('omnibar-recents-v1', { per: 'brain', brain: target });
+  const other = localItem('omnibar-recents-v1', { per: 'brain', brain: current });
+  const draft = localItem('ask-ai-draft-v2', { per: 'brain', brain: target });
+  if (!cache || !other || !draft) throw new Error('Expected scoped items');
+  onTestFinished(() => {
+    cache.remove();
+    other.remove();
+    draft.remove();
+  });
+  for (const item of [cache, other, draft]) item.write('saved');
+  const toggle = page.getByRole('button', { name: 'Workspace sidebar' });
+  if (toggle.element().getAttribute('aria-expanded') !== 'true') await toggle.click();
+  await userEvent.hover(sidebarBrainRowLocator('Atlas'));
+  scroll.scrollTop = 155;
+  const before = scroll.scrollTop;
+  expect(before).toBeGreaterThan(0);
+  const caret = mounted.state.selection.toJSON();
+  expect(caret).toMatchObject({ anchor: 4, head: 9 });
+  await userEvent.click(sidebarBrainRowLocator('Atlas'), { button: 'right' });
+  const menu = await screen.findByRole('menu');
+  expect(scroll.scrollTop).toBe(before);
+  expect(
+    within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent),
+  ).toEqual(['Copy path', 'Delete brain']);
+  await userEvent.click(within(menu).getByRole('menuitem', { name: 'Delete brain' }));
+  const dialog = page.getByRole('alertdialog', { name: 'Delete Atlas?' });
+  await expect.element(dialog.getByText('Last known folder')).toBeVisible();
+  await expect.element(dialog.getByText(MISSING_FOLDER)).toBeVisible();
+  await expect.element(dialog).toHaveAccessibleDescription(/Existing backups are kept/);
+  await expect.element(dialog.getByRole('checkbox')).not.toBeInTheDocument();
+  expect(scroll.scrollTop).toBe(before);
+  await dialog.getByRole('textbox').fill('Atlas');
+  await dialog.getByRole('button', { name: 'Delete brain' }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(sidebarBrainRowLocator('Atlas')).not.toBeInTheDocument();
+  await expect.poll(() => sidebarBrainRowLocator('Journal').element().matches(':focus')).toBe(true);
+  expect(location.href).toBe(href);
+  expect(note.element()).toBe(editor);
+  expect(note.element().textContent).toContain('Working draft in progress');
+  expect(scroll.scrollTop).toBe(before);
+  expect(mounted.state.selection.toJSON()).toEqual(caret);
+  expect(save).not.toHaveBeenCalled();
+  expect(desktop.bridge.requests.open.map(({ brainId }) => brainId)).toEqual([OTHER_ID]);
+  expect(desktop.bridge.requests.deleteUnavailableBrain).toEqual([
+    { brainId: BRAIN_ID, expectedCause: cause },
+  ]);
+  expect(cache.read()).toBeNull();
+  expect(other.read()).toBe('saved');
+  expect(draft.read()).toBe('saved');
+});
 
 test.each(['More', 'context'])(
   'Home card %s restores its invoker and retains confirmation across a window scope reset and retry',

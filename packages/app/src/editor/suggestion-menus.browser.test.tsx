@@ -18,11 +18,15 @@ import { CommentMentionInput } from '../comments/CommentMentionInput';
 import { SuggestionInput } from './components/SuggestionInput';
 import { ComposerMentionMenu } from './composer-mention/ComposerMentionMenu';
 import { ComposerSlashMenu } from './composer-mention/ComposerSlashMenu';
-import { mentionItemKey as composerMentionItemKey } from './composer-mention/composer-mention';
-import { tagItemKey } from './extensions/tag-suggestion';
-import { wikiLinkItemKey } from './extensions/wiki-link-suggestion';
+import {
+  type MentionItem as ComposerMentionItem,
+  mentionItemKey as composerMentionItemKey,
+} from './composer-mention/composer-mention';
+import { type TagSuggestionItem, tagItemKey } from './extensions/tag-suggestion';
+import { type WikiLinkSuggestionItem, wikiLinkItemKey } from './extensions/wiki-link-suggestion';
 import { LinkPathSuggestionInput } from './link-path-suggestions';
 import { MentionSuggestionMenu, mentionItemKey } from './mentions/MentionSuggestionMenu';
+import type { SlashCommandItem } from './slash-command/items';
 import { SlashCommandMenu } from './slash-command/SlashCommandMenu';
 import { suggestionMenuProps } from './suggestion-menu/suggestion-menu-props.test-helper';
 import { TagSuggestionMenu } from './tag-suggestion/TagSuggestionMenu';
@@ -55,7 +59,7 @@ const PICKERS: PickerKind[] = [
     icons: true,
     open: shown(
       <SlashCommandMenu
-        {...suggestionMenuProps(
+        {...suggestionMenuProps<SlashCommandItem>(
           [
             { name: 'plain', label: PLAIN, icon: Pilcrow, category: 'basic', command: noop },
             { name: 'target', label: TARGET, icon: Heading2, category: 'basic', command: noop },
@@ -75,7 +79,7 @@ const PICKERS: PickerKind[] = [
     icons: true,
     open: shown(
       <WikiLinkSuggestionMenu
-        {...suggestionMenuProps(
+        {...suggestionMenuProps<WikiLinkSuggestionItem>(
           [
             { kind: 'page', documentPath: 'notes/plain-row.md', title: PLAIN },
             { kind: 'page', documentPath: 'notes/target-row.md', title: TARGET },
@@ -94,7 +98,7 @@ const PICKERS: PickerKind[] = [
     icons: false,
     open: shown(
       <WikiLinkSuggestionMenu
-        {...suggestionMenuProps(
+        {...suggestionMenuProps<WikiLinkSuggestionItem>(
           [
             { kind: 'anchor', documentPath: 'notes', level: 3, text: PLAIN, slug: 'plain-row' },
             { kind: 'anchor', documentPath: 'notes', level: 2, text: TARGET, slug: 'target-row' },
@@ -113,7 +117,7 @@ const PICKERS: PickerKind[] = [
     icons: false,
     open: shown(
       <TagSuggestionMenu
-        {...suggestionMenuProps(
+        {...suggestionMenuProps<TagSuggestionItem>(
           [
             { kind: 'tag', value: PLAIN, count: 3, isLeaf: true },
             { kind: 'tag', value: TARGET, count: 12, isLeaf: true },
@@ -132,7 +136,7 @@ const PICKERS: PickerKind[] = [
     icons: false,
     open: shown(
       <TagSuggestionMenu
-        {...suggestionMenuProps(
+        {...suggestionMenuProps<TagSuggestionItem>(
           [
             { kind: 'tag', value: PLAIN, count: 3, isLeaf: true },
             { kind: 'create', value: TARGET },
@@ -216,7 +220,7 @@ const PICKERS: PickerKind[] = [
     icons: true,
     open: shown(
       <ComposerMentionMenu
-        {...suggestionMenuProps(
+        {...suggestionMenuProps<ComposerMentionItem>(
           [
             {
               documentPath: 'notes/plain-row.md',

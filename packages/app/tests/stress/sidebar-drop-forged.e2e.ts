@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { escapeRegExp, expect, test, waitForActiveProviderSynced } from './_helpers';
+import { expect, test, waitForActiveProviderSynced } from './_helpers';
 
 const EDITOR = '.ProseMirror:not(.composer-prosemirror)';
 const ANY_DROP_LINE =
@@ -236,7 +236,7 @@ for (const mode of ['rich', 'source'] as const) {
       expect(textAfter).not.toContain(`missing-${seed.id}`);
       expect(textAfter).not.toContain(plainText);
       expect(textAfter).toBe(textBefore);
-      await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(seed.target)}\\.md$`));
+      await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(seed.target)}\\.md$`));
     });
   }
 }

@@ -108,7 +108,7 @@ test('restoring Agents in the wide layout keeps focus on its header button', asy
   expect(blurred).toBe(false);
 });
 
-test('opening Terminal with its shortcut after a resize round trip focuses the input', async () => {
+test('opening a hidden Terminal with its shortcut, and moving it to an edge from the palette, each after a resize round trip, focuses the input', async () => {
   const { innerWidth, innerHeight } = window;
   onTestFinished(() => page.viewport(innerWidth, innerHeight));
   expect(matchMedia('(pointer: fine)').matches).toBe(true);
@@ -132,21 +132,7 @@ test('opening Terminal with its shortcut after a resize round trip focuses the i
   await userEvent.keyboard('{Control>}{Backquote}{/Control}');
   await expect.element(input).toBeVisible();
   await expect.element(input).toHaveFocus();
-});
 
-test('moving a hidden Terminal to an edge from the palette after a resize round trip focuses the input', async () => {
-  const { innerWidth, innerHeight } = window;
-  onTestFinished(() => page.viewport(innerWidth, innerHeight));
-  expect(matchMedia('(pointer: fine)').matches).toBe(true);
-  const { terminal } = trackedTerminalPaneAnswers();
-  await openPaneWindow({ terminal });
-  await openPaneDocument();
-  const button = paneButton('Terminal');
-  const editor = paneButton('Editor');
-  const input = page.getByRole('textbox', { name: 'Terminal input' });
-  await button.click();
-  await expect.element(input).toHaveFocus();
-  await page.viewport(744, 900);
   await editor.click();
   await expect.element(button).toHaveAttribute('aria-pressed', 'false');
   await page.viewport(900, 900);

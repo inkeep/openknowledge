@@ -186,7 +186,6 @@ beforeEach(() => {
     createWebClients({
       cloudServer: pageCloudServer(),
       onSignedIn: () => {},
-      holdsAccountSettings: () => false,
     }),
   );
 });

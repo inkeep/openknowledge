@@ -40,6 +40,9 @@ describe('skillOriginUrl', () => {
       skillOriginUrl(
         {
           source: '/Users/test/.claude/plugins/cache/acme/ponytail-audit/1.0.0',
+          publisher: null,
+          skill: null,
+          autoUpdate: null,
           marketplaceUrl: 'https://github.com/acme/ponytail-plugin',
           importedAt: '2026-07-24T12:00:00.000Z',
         },
@@ -55,6 +58,7 @@ describe('skillOriginUrl', () => {
           source: 'inkeep/open-knowledge-skills',
           publisher: 'inkeep',
           skill: 'open-knowledge-discovery',
+          autoUpdate: null,
           importedAt: '2026-07-30T12:00:00.000Z',
         },
         'open-knowledge-discovery',
@@ -69,6 +73,7 @@ describe('skillOriginUrl', () => {
           source: 'open.feishu.cn',
           publisher: 'open.feishu.cn',
           skill: 'lark-attendance',
+          autoUpdate: null,
           importedAt: '2026-07-30T12:00:00.000Z',
         },
         'lark-attendance',
@@ -79,7 +84,13 @@ describe('skillOriginUrl', () => {
   test('falls back to the GitHub repo when the import recorded no publisher', () => {
     expect(
       skillOriginUrl(
-        { source: 'acme/toolkit', importedAt: '2026-07-30T12:00:00.000Z' },
+        {
+          source: 'acme/toolkit',
+          publisher: null,
+          skill: null,
+          autoUpdate: null,
+          importedAt: '2026-07-30T12:00:00.000Z',
+        },
         'widget-audit',
       ),
     ).toBe('https://github.com/acme/toolkit');

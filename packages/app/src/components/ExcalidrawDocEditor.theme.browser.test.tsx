@@ -7,6 +7,7 @@ import { cssColorToHex } from '@/lib/css-color-to-hex';
 import { readBoard, serializeScene } from '@/lib/excalidraw-scene.ts';
 import { applyExcalidrawSourcePlan, planExcalidrawSourceUpdate } from '@/lib/excalidraw-source.ts';
 import { readTokenColors } from '@/lib/theme-token-colors';
+import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import {
   applyTheme,
@@ -46,10 +47,9 @@ function seededDocument(storedAppState: Record<string, unknown> = {}): Y.Doc {
 
 function openBoard(document: Y.Doc): HTMLElement {
   const provider = new HocuspocusProvider({
-    url: 'ws://127.0.0.1:1',
+    ...UNCONNECTED_SOCKET,
     name: 'board.excalidraw',
     document,
-    autoConnect: false,
   });
   disposers.push(() => provider.destroy());
   const { getByTestId } = renderWithI18n(

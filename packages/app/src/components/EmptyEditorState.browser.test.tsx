@@ -231,7 +231,7 @@ describe('EmptyEditorState in an embedded host', () => {
 function serveHost(localFs: boolean): void {
   setBrainRuntime(true);
   setAdvertisedServerCapabilities({
-    brainCapabilities: { localFs, localGit: false },
+    brainCapabilities: { localFs },
     agentThreads: false,
   });
 }
@@ -280,7 +280,7 @@ describe('EmptyEditorState by what the host serves', () => {
   test('a host without local files that runs agent chats shows the composer', async () => {
     setBrainRuntime(true);
     setAdvertisedServerCapabilities({
-      brainCapabilities: { localFs: false, localGit: false },
+      brainCapabilities: { localFs: false },
       agentThreads: true,
     });
     render(<EmptyEditorState />);

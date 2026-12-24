@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { LINEAGE_EPOCH_KEY } from '@inkeep/openknowledge-core';
 import { parseHocuspocusAuthToken } from '@inkeep/openknowledge-server';
 import { afterEach, expect, test, vi } from 'vitest';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { ProviderPool } from './provider-pool.test-helper';
 import { readRecoveredEdits } from './recovered-edits';
 import { cloudBrainScope } from './stored-names.test-helper';
@@ -44,15 +46,17 @@ async function cacheWhileOnline(documentPath: string, text: string) {
   entry.provider.document.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'lineage-one');
   entry.provider.document.getText('source').insert(0, text);
   entry.provider.unsyncedChanges = 0;
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
   await expect.poll(() => entry.persistence).not.toBeNull();
   await entry.persistence?.whenSynced;
   await entry.persistence?.flushFullState();
   pool.dispose();
 }
 
-function closeBeforeSync(entry: { provider: { emit: (event: string, data: unknown) => void } }) {
-  entry.provider.emit('close', { event: { code: 1006, reason: 'offline', wasClean: false } });
+function closeBeforeSync(entry: { provider: HocuspocusProvider }) {
+  emitProviderEvent(entry.provider, 'close', {
+    event: { code: 1006, reason: 'offline', wasClean: false },
+  });
 }
 
 afterEach(() => {

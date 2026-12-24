@@ -10,6 +10,7 @@ import {
 import { afterEach, expect, test, vi } from 'vitest';
 import { messageYjsSyncStep2 } from 'y-protocols/sync';
 import * as Y from 'yjs';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { clientPersistenceDbName, UNKNOWN_BRANCH_SENTINEL } from './client-persistence';
 import { ProviderPool } from './provider-pool.test-helper';
 import { readRecoveredEdits } from './recovered-edits';
@@ -91,7 +92,7 @@ function receivePageFromServer(entry: ActiveEntry) {
   entry.provider.document.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'lineage-one');
   entry.provider.document.getText('source').insert(0, PAGE);
   entry.provider.unsyncedChanges = 0;
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
 }
 
 function receivePageFrameFromServer(entry: ActiveEntry, documentPath: string) {
@@ -107,7 +108,7 @@ function receivePageFrameFromServer(entry: ActiveEntry, documentPath: string) {
   server.destroy();
   entry.provider.onMessage(new MessageEvent('message', { data: toUint8Array(encoder).buffer }));
   entry.provider.unsyncedChanges = 0;
-  if (!entry.hasSynced) entry.provider.emit('synced', { state: true });
+  if (!entry.hasSynced) emitProviderEvent(entry.provider, 'synced', { state: true });
 }
 
 async function closeBeforeLocalCopyIsCreated(edit?: string) {
@@ -195,7 +196,9 @@ test('a page closed while this device was still creating its local copy opens of
   expect(await offline.listLocalCopies()).toContain(documentPath);
   const reopened = activeEntry(offline.open(documentPath));
   const opened = syncPromise(documentPath, reopened.provider);
-  reopened.provider.emit('close', { event: { code: 1006, reason: 'offline', wasClean: false } });
+  emitProviderEvent(reopened.provider, 'close', {
+    event: { code: 1006, reason: 'offline', wasClean: false },
+  });
 
   await expect(opened).resolves.toBeUndefined();
   expect(reopened.provider.document.getText('source').toString()).toBe(PAGE);

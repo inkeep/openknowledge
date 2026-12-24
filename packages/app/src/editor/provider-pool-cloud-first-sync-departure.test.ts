@@ -184,7 +184,9 @@ test('a Cloud page whose first sync reply arrived but is not yet acknowledged ca
   socket.receive(serverSyncFrame(address, messageYjsSyncStep2, Y.encodeStateAsUpdate(server)));
   socket.receive(serverSyncFrame(address, messageYjsSyncStep1, Y.encodeStateVector(server)));
 
-  await expect.poll(() => entry.hasSynced, 'the server sent its first sync reply').toBe(true);
+  await expect
+    .poll(() => entry.hasSynced, { message: 'the server sent its first sync reply' })
+    .toBe(true);
   expect(
     socket.sentKinds().filter((kind) => kind === SYNC_FRAME).length,
     'the page answered the server with its own state',
@@ -209,7 +211,9 @@ test('a Cloud page left while the server has not acknowledged its first sync kee
   socket.receive(serverSyncFrame(address, messageYjsSyncStep2, Y.encodeStateAsUpdate(server)));
   socket.receive(serverSyncFrame(address, messageYjsSyncStep1, Y.encodeStateVector(server)));
 
-  await expect.poll(() => entry.hasSynced, 'the server sent its first sync reply').toBe(true);
+  await expect
+    .poll(() => entry.hasSynced, { message: 'the server sent its first sync reply' })
+    .toBe(true);
   expect(entry.provider.unsyncedChanges, 'the server has not acknowledged the reply').toBe(1);
   expect(entry.persistence, 'the local copy is not attached yet').toBeNull();
   expect(entry.provider.document.getText('source').toString()).toBe('written on another device');
@@ -237,7 +241,9 @@ test('a Cloud page left while the server has not acknowledged its first sync sti
 
   socket.receive(serverSyncFrame(address, messageYjsSyncStep2, Y.encodeStateAsUpdate(server)));
   socket.receive(serverSyncFrame(address, messageYjsSyncStep1, Y.encodeStateVector(server)));
-  await expect.poll(() => entry.hasSynced, 'the server sent its first sync reply').toBe(true);
+  await expect
+    .poll(() => entry.hasSynced, { message: 'the server sent its first sync reply' })
+    .toBe(true);
   expect(entry.persistence, 'the local copy is not attached yet').toBeNull();
   const released = watchRelease(entry.provider);
 
@@ -262,7 +268,9 @@ test('a Cloud page whose local copy cannot open can be left during its first syn
   failLocalCopyOpens(localCopyName(entry.documentPath));
   releaseStoredCopyLookup();
 
-  await expect.poll(() => entry.persistence, 'the local copy was attached').not.toBeNull();
+  await expect
+    .poll(() => entry.persistence, { message: 'the local copy was attached' })
+    .not.toBeNull();
   await expect(
     entry.persistence?.whenSynced,
     'the local copy could not open',
@@ -283,7 +291,9 @@ async function openCloudPageWhoseLocalCopyTheBrowserClosed() {
   const { pool, entry, socket, releaseStoredCopyLookup } = await openCloudPageInFirstSync();
   const connections = captureLocalCopyConnections(entry.documentPath);
   releaseStoredCopyLookup();
-  await expect.poll(() => entry.persistence, 'the local copy was attached').not.toBeNull();
+  await expect
+    .poll(() => entry.persistence, { message: 'the local copy was attached' })
+    .not.toBeNull();
   await expect(entry.persistence?.whenSynced).resolves.toBe('loaded');
   expect(connections, 'the local copy opened one connection').toHaveLength(1);
 
@@ -293,7 +303,9 @@ async function openCloudPageWhoseLocalCopyTheBrowserClosed() {
   const address = entry.provider.effectiveName;
   socket.receive(serverSyncFrame(address, messageYjsSyncStep2, Y.encodeStateAsUpdate(server)));
   socket.receive(serverSyncFrame(address, messageYjsSyncStep1, Y.encodeStateVector(server)));
-  await expect.poll(() => entry.hasSynced, 'the server sent its first sync reply').toBe(true);
+  await expect
+    .poll(() => entry.hasSynced, { message: 'the server sent its first sync reply' })
+    .toBe(true);
 
   await Promise.all(
     connections.map((connection) => {
@@ -312,7 +324,9 @@ async function openCloudPageWhoseLocalCopyCannotOpen() {
   const { pool, entry, releaseStoredCopyLookup } = await openCloudPageInFirstSync();
   failLocalCopyOpens(localCopyName(entry.documentPath));
   releaseStoredCopyLookup();
-  await expect.poll(() => entry.persistence, 'the local copy was attached').not.toBeNull();
+  await expect
+    .poll(() => entry.persistence, { message: 'the local copy was attached' })
+    .not.toBeNull();
   await expect(
     entry.persistence?.whenSynced,
     'the local copy could not open',
@@ -418,7 +432,9 @@ test('a Cloud page left before its local copy attached saves text typed after th
 
   await expect(pool.prepareForNavigation()).resolves.toBeUndefined();
   releaseStoredCopyLookup();
-  await expect.poll(() => entry.persistence, 'the local copy was attached').not.toBeNull();
+  await expect
+    .poll(() => entry.persistence, { message: 'the local copy was attached' })
+    .not.toBeNull();
   await expect(entry.persistence?.whenSynced).resolves.toBe('loaded');
 
   entry.provider.document.getText('source').insert(0, 'typed after the local copy attached');
@@ -489,7 +505,9 @@ async function openDevicePageWhoseLocalCopyCannotOpen() {
   const page = await openDevicePageInFirstSync();
   failLocalCopyOpens(page.copyName);
   page.releaseStoredCopyLookup();
-  await expect.poll(() => page.entry.persistence, 'the local copy was attached').not.toBeNull();
+  await expect
+    .poll(() => page.entry.persistence, { message: 'the local copy was attached' })
+    .not.toBeNull();
   await expect(
     page.entry.persistence?.whenSynced,
     'the local copy could not open',
@@ -649,7 +667,9 @@ test('a Cloud page left before its local copy attached closes without a recovery
   await expect(pool.prepareForNavigation()).resolves.toBeUndefined();
   failLocalCopyOpens(localCopyName(entry.documentPath));
   releaseStoredCopyLookup();
-  await expect.poll(() => entry.persistence, 'the local copy was attached').not.toBeNull();
+  await expect
+    .poll(() => entry.persistence, { message: 'the local copy was attached' })
+    .not.toBeNull();
   await expect(
     entry.persistence?.whenSynced,
     'the local copy could not open',

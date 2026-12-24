@@ -109,7 +109,10 @@ function browserPage(path = `/projects/${rawBrainId}/`, localStorage = memorySto
       return true;
     },
     Event: class {
-      constructor(readonly type: string) {}
+      readonly type: string;
+      constructor(type: string) {
+        this.type = type;
+      }
     },
   };
 }

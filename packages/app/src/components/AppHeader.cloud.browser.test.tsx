@@ -1,3 +1,4 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { I18nProvider } from '@lingui/react';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -133,6 +134,7 @@ const SHARED_FILE: FileAccess = {
   workspaceId: 'review-team',
   brainId: BRAIN_ID,
   documentId: '22222222-2222-4333-8444-555555555555',
+  path: storedDocumentPath('docs/notes.md'),
   documentPath: 'docs/notes',
   docExt: '.md',
   principalId: 'principal-guest',

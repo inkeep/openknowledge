@@ -4,6 +4,7 @@ import { parseHocuspocusAuthToken } from '@inkeep/openknowledge-server';
 import { afterEach, expect, test, vi } from 'vitest';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { CollaborationLifecycle } from '../lib/collaboration-lifecycle';
 import { clientPersistenceDbName, UNKNOWN_BRANCH_SENTINEL } from './client-persistence';
 import { ProviderPool } from './provider-pool.test-helper';
@@ -29,7 +30,7 @@ async function open(pool: ProviderPool, documentPath: string) {
   if (entry?.kind !== 'active') throw new Error('Expected active document');
   entry.observerCleanup = () => {};
   entry.provider.document.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'lineage-one');
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
   await expect.poll(() => entry.persistence).not.toBeNull();
   await entry.persistence?.whenSynced;
   return entry;
@@ -127,7 +128,7 @@ test('principal mismatch disconnects without deleting pending account data', asy
   entry.provider.document.getText('source').insert(0, 'pending');
   const mismatch = vi.fn();
   pool.setOnPrincipalMismatch(mismatch);
-  entry.provider.emit('authenticationFailed', { reason: 'principal_mismatch' });
+  emitProviderEvent(entry.provider, 'authenticationFailed', { reason: 'principal_mismatch' });
   expect(mismatch).toHaveBeenCalledOnce();
   expect(entry.provider.document.getText('source').toString()).toBe('pending');
   await expect(pool.prepareForNavigation()).resolves.toBeUndefined();
@@ -229,7 +230,7 @@ test('recreated cloud documents do not hydrate previous lineage edits', async ({
   );
 
   entry.provider.document.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'lineage-two');
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
   const replacement = await vi.waitFor(() => {
     const current = freshPool.entries.get(documentPath);
     if (current?.kind !== 'active' || current === entry) {
@@ -250,7 +251,7 @@ test('restoring the original account reconnects the same pending document only o
   const connect = vi.spyOn(pool.session, 'attach').mockImplementation(() => {});
   pool.resumeAccountSession();
   expect(connect).not.toHaveBeenCalled();
-  entry.provider.emit('authenticationFailed', { reason: 'principal_mismatch' });
+  emitProviderEvent(entry.provider, 'authenticationFailed', { reason: 'principal_mismatch' });
   pool.resumeAccountSession();
   pool.resumeAccountSession();
   expect(connect).toHaveBeenCalledOnce();
@@ -273,7 +274,7 @@ test('account restoration during suspension reconnects its retained document onl
   const entry = await open(pool, `suspended-restore-${randomUUID()}`);
   const document = entry.provider.document;
   document.getText('source').insert(0, 'pending before account switch');
-  entry.provider.emit('authenticationFailed', { reason: 'principal_mismatch' });
+  emitProviderEvent(entry.provider, 'authenticationFailed', { reason: 'principal_mismatch' });
   lifecycle.suspendNow();
   await expect.poll(() => lifecycle.isSuspended).toBe(true);
 
@@ -298,7 +299,7 @@ test('a cloud tab re-authenticates claiming the document lineage it last synced'
   expect((await claim())?.expectedDocLineageEpoch).toBeUndefined();
 
   entry.provider.document.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'lineage-one');
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
 
   expect(await claim()).toMatchObject({
     principalId: 'account-a',
@@ -313,7 +314,7 @@ test('a cloud tab names the document ID its page holds whenever it authenticates
   if (entry?.kind !== 'active') throw new Error('Expected active document');
   entry.observerCleanup = () => {};
   const claim = async () => parseHocuspocusAuthToken(await entry.provider.getToken());
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
   expect((await claim())?.expectedDocumentId).toBeUndefined();
 
   entry.provider.document.getMap('lifecycle').set(LINEAGE_DOC_ID_KEY, 'document-one');

@@ -48,10 +48,12 @@ const DOCUMENTS: FileEntry[] = [
 class StubItem {
   expanded = false;
   selected = false;
-  constructor(
-    readonly path: string,
-    private readonly directory: boolean,
-  ) {}
+  readonly path: string;
+  private readonly directory: boolean;
+  constructor(path: string, directory: boolean) {
+    this.path = path;
+    this.directory = directory;
+  }
   getPath() {
     return this.path;
   }

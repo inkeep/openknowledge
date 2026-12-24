@@ -12,7 +12,6 @@ import {
   answerExampleSite,
   createBrainSkill,
   deleteBrainSkill,
-  escapeRegExp,
   expect,
   routeBrainMutation,
   settleFrames,
@@ -344,7 +343,7 @@ test('fullscreen graph exposes Explore, Orphans, Hubs, and a visible orphan togg
   await expect(orphanPanel.getByRole('button', { name: fixtures.beta })).toBeVisible();
 
   await orphanPanel.getByRole('button', { name: fixtures.gamma }).click();
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(fixtures.gamma)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(fixtures.gamma)}\\.md$`));
   await expect(getExpandedGraphIndicator(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Gamma', exact: true })).toBeVisible();
 
@@ -359,7 +358,7 @@ test('fullscreen graph exposes Explore, Orphans, Hubs, and a visible orphan togg
   const hubsPanel = page.locator('section').filter({ has: page.getByText('Top linked pages') });
   await expect(hubsPanel.getByRole('button', { name: fixtures.beta })).toBeVisible();
   await hubsPanel.getByRole('button', { name: fixtures.beta }).click();
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(fixtures.beta)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(fixtures.beta)}\\.md$`));
   await expect(getExpandedGraphIndicator(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Beta', exact: true })).toBeVisible();
 
@@ -380,7 +379,7 @@ test('fullscreen graph selects a document before explicitly opening it', async (
   await waitForGraphNode(page, fixtures.betaPath);
 
   expect(await clickGraphDoc(page, fixtures.betaPath)).toBe(true);
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(fixtures.alpha)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(fixtures.alpha)}\\.md$`));
 
   const selectedDoc = page.getByLabel('Selected graph item', { exact: true });
   await expect(selectedDoc).toBeVisible();
@@ -391,7 +390,7 @@ test('fullscreen graph selects a document before explicitly opening it', async (
 
   await selectedDoc.getByRole('button', { name: 'Open' }).click();
   await expect(getExpandedGraphIndicator(page)).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(fixtures.beta)}\\.md#deep-link$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(fixtures.beta)}\\.md#deep-link$`));
 });
 
 test('fullscreen graph selecting the active document shows the already-open state', async ({
@@ -419,7 +418,7 @@ test('fullscreen graph selecting the active document shows the already-open stat
   await expect(returnToDocument).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(getExpandedGraphIndicator(page)).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(fixtures.alpha)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(fixtures.alpha)}\\.md$`));
   await expect(page.getByRole('heading', { name: 'Alpha', exact: true })).toBeVisible();
   await expect(page.getByLabel('Expand graph', { exact: true })).toBeFocused();
 });
@@ -478,7 +477,7 @@ test('fullscreen graph edge clicks clear selection on the first try', async ({
     force: true,
   });
   await waitForGraphClickDispatch(page);
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(fixtures.alpha)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(fixtures.alpha)}\\.md$`));
 
   const selectedDoc = page.getByLabel('Selected graph item', { exact: true });
   await expect(selectedDoc).toBeVisible();
@@ -597,7 +596,7 @@ test('docked graph clicks still navigate immediately with anchor-preserving hash
   const point = await hoverGraphNodeWithTooltip(page, fixtures.betaPath, 'Beta');
   await getGraphSurface(page).click({ position: point });
   await waitForGraphClickDispatch(page);
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(fixtures.beta)}\\.md#deep-link$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(fixtures.beta)}\\.md#deep-link$`));
 });
 
 async function fetchLinkGraphNodes(baseURL: string) {
@@ -874,10 +873,10 @@ test('fullscreen folder selection describes and opens its overview', async ({ pa
   await expect(selected).toContainText('Open folder overview');
   await expect(selected).not.toContainText('this document');
   await waitForGraphClickDispatch(page);
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(source)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(source)}\\.md$`));
   await selected.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(getExpandedGraphIndicator(page)).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(folder)}/?$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(folder)}/?$`));
 });
 
 for (const mode of ['docked', 'fullscreen', 'after-hubs', 'hidden-skills'] as const) {
@@ -960,7 +959,7 @@ for (const mode of ['docked', 'fullscreen', 'after-hubs', 'hidden-skills'] as co
       }
       await expect(getExpandedGraphIndicator(page)).toHaveCount(mode === 'fullscreen' ? 1 : 0);
       await waitForGraphClickDispatch(page);
-      await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(source)}\\.md$`));
+      await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(source)}\\.md$`));
       await page.screenshot({ path: testInfo.outputPath('create-first.png') });
       if (mode === 'after-hubs') {
         await page.getByLabel('Expand graph', { exact: true }).click();
@@ -989,7 +988,7 @@ for (const mode of ['docked', 'fullscreen', 'after-hubs', 'hidden-skills'] as co
         );
         await expect(selected.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
         await waitForGraphNodeClickPoint(page, testDocumentPath(missing));
-        await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(source)}\\.md$`));
+        await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(source)}\\.md$`));
         await test.step('Create and open a revealed skill reference', async () => {
           await page.getByLabel('Collapse graph', { exact: true }).click();
           await waitForGraphSimulationSettled(page);
@@ -997,7 +996,7 @@ for (const mode of ['docked', 'fullscreen', 'after-hubs', 'hidden-skills'] as co
           await getGraphSurface(page).click({ position: fromCardPoint });
           await selected.getByRole('button', { name: 'Create page', exact: true }).click();
           await expect(getExpandedGraphIndicator(page)).toHaveCount(0);
-          await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(fromCard)}\\.md$`));
+          await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(fromCard)}\\.md$`));
           const updated = await writeBrainSkillFile(
             workerServer.baseURL,
             skillName,
@@ -1020,7 +1019,7 @@ for (const mode of ['docked', 'fullscreen', 'after-hubs', 'hidden-skills'] as co
       }
       await selected.getByRole('button', { name: 'Create page', exact: true }).click();
       await expect(getExpandedGraphIndicator(page)).toHaveCount(0);
-      await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(missing)}\\.md$`));
+      await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(missing)}\\.md$`));
       await expect(
         page.getByRole('treeitem', { name: `${missing}.md`, exact: true }),
       ).toBeVisible();
@@ -1059,7 +1058,7 @@ test('docked graph external pointer clicks open the link once', async ({ page, a
   await waitForGraphClickDispatch(page);
   expect(await opens.jsonValue()).toEqual(['https://example.com/docs']);
   await expect(await popup).toHaveURL('https://example.com/docs');
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(fixtures.alpha)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(fixtures.alpha)}\\.md$`));
 });
 
 test('docked missing-node creation can be dismissed without opening the target', async ({
@@ -1089,7 +1088,7 @@ test('docked missing-node creation can be dismissed without opening the target',
     if (dismissal !== 'background') {
       await expect(page.getByLabel('Expand graph', { exact: true })).toBeFocused();
     }
-    await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(source)}\\.md$`));
+    await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(source)}\\.md$`));
     await expect(getExpandedGraphIndicator(page)).toHaveCount(0);
     await expect(page.getByRole('treeitem', { name: `${missing}.md`, exact: true })).toHaveCount(0);
   }
@@ -1113,13 +1112,13 @@ test('docked creation failure keeps the compact card and supports retry', async 
   await expect(
     selected.getByRole('button', { name: 'Create page', exact: true }),
   ).not.toHaveAttribute('aria-disabled', 'true');
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(source)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(source)}\\.md$`));
   await expect(getExpandedGraphIndicator(page)).toHaveCount(0);
   await unrouteCreate();
   await page.getByRole('button', { name: 'Close toast', exact: true }).click();
   await expect(failure).toHaveCount(0);
   await selected.getByRole('button', { name: 'Create page', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(missing)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(missing)}\\.md$`));
   await expect(page.getByRole('treeitem', { name: `${missing}.md`, exact: true })).toBeVisible();
 });
 
@@ -1170,7 +1169,7 @@ for (const interruption of ['dismiss', 'navigate'] as const) {
       await settleFrames(page);
       await expect(selected).toBeVisible();
       await expect(page).toHaveURL(
-        new RegExp(`#/${escapeRegExp(interruption === 'dismiss' ? source : other)}\\.md$`),
+        new RegExp(`#/${RegExp.escape(interruption === 'dismiss' ? source : other)}\\.md$`),
       );
       await expect(getExpandedGraphIndicator(page)).toHaveCount(1);
     } finally {
@@ -1211,7 +1210,7 @@ test('reclicking a compact missing node keeps its pending creation and open', as
     await getGraphSurface(page).click({ position: samePoint });
     await expect(selected.getByRole('button', { name: 'Create page', exact: true })).toBeFocused();
     release.resolve();
-    await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(missing)}\\.md$`));
+    await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(missing)}\\.md$`));
     await expect(page.getByRole('treeitem', { name: `${missing}.md`, exact: true })).toBeVisible();
   } finally {
     release.resolve();
@@ -1303,7 +1302,7 @@ test('Tab reaches the docked graph and chooses its first item, the arrow keys mo
   const popup = page.waitForEvent('popup');
   await page.keyboard.press('Enter');
   await expect(await popup).toHaveURL('https://example.com/docs');
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(fixtures.alpha)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(fixtures.alpha)}\\.md$`));
 });
 
 test('Enter on a page chosen from the keyboard of the docked graph goes to that page, and Escape before it chooses nothing', async ({
@@ -1321,12 +1320,12 @@ test('Enter on a page chosen from the keyboard of the docked graph goes to that 
   await expect(chosenGraphItem(page)).toHaveCount(0);
   await page.keyboard.press('Enter');
   await settleFrames(page);
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(fixtures.alpha)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(fixtures.alpha)}\\.md$`));
 
   await page.keyboard.press('ArrowRight');
   await chooseGraphItem(page, 'Beta');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(fixtures.beta)}\\.md#deep-link$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(fixtures.beta)}\\.md#deep-link$`));
 });
 
 test('Tab alone brings the first item of the docked graph to the middle of the graph, and so does each arrow key', async ({
@@ -1423,7 +1422,7 @@ test('a middle click on another page of the docked graph leaves the open page wh
   await getGraphSurface(page).click({ position: point, button: 'middle' });
   await waitForGraphClickDispatch(page);
 
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(fixtures.alpha)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(fixtures.alpha)}\\.md$`));
   expect(page.context().pages()).toHaveLength(1);
 });
 
@@ -1451,7 +1450,7 @@ test('in the expanded graph Tab selects the first item, the arrow keys select th
   await page.keyboard.press('Enter');
 
   await expect(getExpandedGraphIndicator(page)).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(fixtures.beta)}\\.md#deep-link$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(fixtures.beta)}\\.md#deep-link$`));
 });
 
 test('an item of the expanded graph whose card closes is no longer the item that Enter opens', async ({
@@ -1472,7 +1471,7 @@ test('an item of the expanded graph whose card closes is no longer the item that
   await settleFrames(page);
 
   await expect(getExpandedGraphIndicator(page)).toBeVisible();
-  await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(fixtures.alpha)}\\.md$`));
+  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(fixtures.alpha)}\\.md$`));
 });
 
 test('Open link from the keyboard on a web node of the expanded graph keeps the graph expanded and keeps focus on Open link', async ({

@@ -1,6 +1,5 @@
 export { getRequestListener as fetchRequestListener } from '@hono/node-server';
 export type { Principal } from '@inkeep/openknowledge-core';
-export { TEST_LOOP_CORE_MARKER } from '@inkeep/openknowledge-core';
 export type { BrainPublicApiFamily } from '@inkeep/openknowledge-core/public-api/brain-routes';
 export {
   GitDirAccessError,
@@ -397,7 +396,6 @@ export {
   answerUndispatchedPublicApi,
   brainPublicApiBoundary,
 } from './http/brain-http-boundary.ts';
-export { SHELL_BUNDLE_PREFIXES } from './http/content-dispatch.ts';
 export { type ErrorAnswerRecord, writeErrorAnswer } from './http/error-answer-writer.ts';
 export {
   type ApiProblemRecordOptions,
@@ -971,7 +969,6 @@ export {
   spansPreviousPath,
 } from './telemetry-file-sink.ts';
 export { createOtelLogStream } from './telemetry-logs.ts';
-export { TEST_LOOP_SERVER_MARKER } from './test-loop-marker.ts';
 export { recordHistoryRead } from './timeline-telemetry.ts';
 export {
   initToleranceTelemetryWriter,

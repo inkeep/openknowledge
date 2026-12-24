@@ -1,5 +1,6 @@
 import { OFFLINE_SHELL_CACHE_NAME } from '@inkeep/openknowledge-core/cloud-constants';
 import {
+  type BrainKey,
   type CloudAccountRef,
   parseCloudBrainId,
   parseCloudServer,
@@ -297,7 +298,7 @@ test("sign out deletes this account's comment drafts and keeps another account's
   const workspaceId = crypto.randomUUID();
   const scopeOf = (principalId: string) => ({
     backendId: cloudAccountRef(principalId).server,
-    brainKey: workspaceId,
+    brainKey: workspaceId as BrainKey,
     principalId,
   });
   const bodies = async (principalId: string) =>

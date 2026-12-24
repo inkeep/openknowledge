@@ -154,22 +154,40 @@ test.each([
   ['a Markdown link', '[Plans](https://example.com/plans)', 'link', 'Link'],
   ['a wiki link', '[[https://example.com/plans]]', 'button', 'Wiki link'],
 ] as const)(
-  'in the desktop app, Shift-click on %s to a web address asks for a new window',
+  'in the desktop app, a click on %s to a web address opens it outside the app, and Shift, Cmd or Ctrl asks for a new window',
   async (_name, markdown, role, kind) => {
     const openExternal = vi.fn(async () => {});
     vi.stubGlobal('okDesktop', { shell: { openExternal } });
     mountLinkInEditor(undefined, `Old link: ${markdown}`);
     const link = page.getByRole(role, { name: `${kind}: https://example.com/plans`, exact: true });
 
-    await userEvent.keyboard('{Shift>}');
     await userEvent.click(link);
-    await userEvent.keyboard('{/Shift}');
+    await userEvent.click(link, { modifiers: ['Shift'] });
+    await userEvent.click(link, { modifiers: ['ControlOrMeta'] });
 
     await expect
       .poll(() => openExternal.mock.calls)
-      .toEqual([['https://example.com/plans', { newWindow: true }]]);
+      .toEqual([
+        ['https://example.com/plans'],
+        ['https://example.com/plans', { newWindow: true }],
+        ['https://example.com/plans', { newWindow: true }],
+      ]);
   },
 );
+
+test('in the web app, a click on a wiki link to a web address opens it in a new tab', async () => {
+  const openTab = vi.fn(() => null);
+  vi.stubGlobal('open', openTab);
+  mountLinkInEditor(undefined, 'Old link: [[https://example.com/plans]]');
+
+  await userEvent.click(
+    page.getByRole('button', { name: 'Wiki link: https://example.com/plans', exact: true }),
+  );
+
+  await expect
+    .poll(() => openTab.mock.calls)
+    .toEqual([['https://example.com/plans', '_blank', 'noopener,noreferrer']]);
+});
 
 test('in the desktop app, Shift+Enter on a focused wiki link to a web address asks for a new window', async () => {
   const openExternal = vi.fn(async () => {});

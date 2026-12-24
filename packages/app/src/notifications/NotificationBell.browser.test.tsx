@@ -22,6 +22,7 @@ import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -339,6 +340,7 @@ beforeEach(() => {
   runnerUrl = location.href;
   principal = { id: 'account-sam', display_name: 'Sam', display_email: 'sam@example.com' };
   api = installNotificationsApi();
+  retryReadsAtOnce();
 });
 
 afterEach(async () => {
@@ -518,7 +520,7 @@ describe('the brain window bell', () => {
     api.failCount = true;
     api.items = unreadNotifications(5);
     act(() => refreshNotifications());
-    await waitFor(() => expect(api.countRequests.length).toBe(2));
+    await waitFor(() => expect(api.countRequests.length).toBe(3));
     await settleRequests();
     expect(screen.getByRole('button', { name: 'Inbox (2 unread)' })).toBeTruthy();
   });

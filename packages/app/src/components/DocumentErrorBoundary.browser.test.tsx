@@ -18,6 +18,10 @@ import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { CollaborationLifecycle } from '@/lib/collaboration-lifecycle';
 import { CollaborationSession } from '@/lib/collaboration-session';
 import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
+import {
+  emitProviderEvent,
+  UNCONNECTED_SOCKET,
+} from '@/test-utils/hocuspocus-provider.test-helper';
 import { ReportWindow } from '@/test-utils/report-window.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
@@ -133,7 +137,9 @@ describe('DocumentErrorBoundary', () => {
 
   function capacityRefusedPage(documentPath: string, provider: HocuspocusProvider) {
     syncPromiseModule.trackSyncFailure(documentPath, provider);
-    provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.residentLimit });
+    emitProviderEvent(provider, 'authenticationFailed', {
+      reason: COLLABORATION_REJECTION.residentLimit,
+    });
     onTestFinished(() => syncPromiseModule.__resetSyncPromiseCache());
     const recycle = vi.fn();
     const page = (
@@ -164,9 +170,8 @@ describe('DocumentErrorBoundary', () => {
         openBrowserCloudPage();
       }
       const provider = new HocuspocusProvider({
-        url: 'ws://localhost:1/collab',
+        ...UNCONNECTED_SOCKET,
         name: 'busy-project.md',
-        autoConnect: false,
       });
       onTestFinished(() => provider.destroy());
       const { recycle, ui } = capacityRefusedPage('busy-project.md', provider);
@@ -180,12 +185,14 @@ describe('DocumentErrorBoundary', () => {
       expect(screen.queryByRole('button', { name: 'Restart server' })).toBeNull();
 
       await act(async () =>
-        provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.residentLimit }),
+        emitProviderEvent(provider, 'authenticationFailed', {
+          reason: COLLABORATION_REJECTION.residentLimit,
+        }),
       );
       expect(screen.getByRole('region', { name: 'Brain is at capacity' })).toBe(waiting);
 
       await act(async () => {
-        provider.emit('authenticated', { scope: 'read-write' });
+        emitProviderEvent(provider, 'authenticated', { scope: 'read-write' });
         provider.synced = true;
       });
 
@@ -202,7 +209,7 @@ describe('DocumentErrorBoundary', () => {
       'ws://localhost:1/collab',
       new CollaborationLifecycle(),
     );
-    vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+    vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
     const provider = session.createProvider({ name: 'busy-project.md' });
     onTestFinished(() => {
       provider.destroy();
@@ -231,7 +238,7 @@ describe('DocumentErrorBoundary', () => {
       'ws://localhost:1/collab',
       new CollaborationLifecycle(),
     );
-    vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+    vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
     const provider = session.createProvider({ name: 'busy-project.md' });
     onTestFinished(() => {
       provider.destroy();
@@ -277,7 +284,7 @@ describe('DocumentErrorBoundary', () => {
       'ws://localhost:1/collab',
       new CollaborationLifecycle(),
     );
-    vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+    vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
     const provider = session.createProvider({ name: 'busy-project.md' });
     onTestFinished(() => {
       provider.destroy();
@@ -319,9 +326,8 @@ describe('DocumentErrorBoundary', () => {
 
   test('a page waiting for room is announced in the pane, announces its open, and hands focus on from Retry now', async () => {
     const provider = new HocuspocusProvider({
-      url: 'ws://localhost:1/collab',
+      ...UNCONNECTED_SOCKET,
       name: 'notes/busy-project.md',
-      autoConnect: false,
     });
     onTestFinished(() => provider.destroy());
     const { page } = capacityRefusedPage('notes/busy-project.md', provider);
@@ -349,7 +355,7 @@ describe('DocumentErrorBoundary', () => {
 
     screen.getByRole('button', { name: 'Retry now' }).focus();
     await act(async () => {
-      provider.emit('authenticated', { scope: 'read-write' });
+      emitProviderEvent(provider, 'authenticated', { scope: 'read-write' });
       provider.synced = true;
     });
 
@@ -360,9 +366,8 @@ describe('DocumentErrorBoundary', () => {
 
   test('a page that opened while its pane was hidden announces the open, not the wait, when shown again', async () => {
     const provider = new HocuspocusProvider({
-      url: 'ws://localhost:1/collab',
+      ...UNCONNECTED_SOCKET,
       name: 'notes/busy-project.md',
-      autoConnect: false,
     });
     onTestFinished(() => provider.destroy());
     const { page } = capacityRefusedPage('notes/busy-project.md', provider);
@@ -389,7 +394,7 @@ describe('DocumentErrorBoundary', () => {
 
     await act(async () => view.rerender(<Pane mode="hidden">{page}</Pane>));
     await act(async () => {
-      provider.emit('authenticated', { scope: 'read-write' });
+      emitProviderEvent(provider, 'authenticated', { scope: 'read-write' });
       provider.synced = true;
     });
     expect(announcer.textContent).toBe('The document will reopen automatically.');
@@ -401,9 +406,8 @@ describe('DocumentErrorBoundary', () => {
 
   test('a page that opened while its pane was hidden but lost its connection before being shown does not announce an open', async () => {
     const provider = new HocuspocusProvider({
-      url: 'ws://localhost:1/collab',
+      ...UNCONNECTED_SOCKET,
       name: 'notes/busy-project.md',
-      autoConnect: false,
     });
     onTestFinished(() => provider.destroy());
     const { page } = capacityRefusedPage('notes/busy-project.md', provider);
@@ -429,7 +433,7 @@ describe('DocumentErrorBoundary', () => {
 
     await act(async () => view.rerender(<Pane mode="hidden">{page}</Pane>));
     await act(async () => {
-      provider.emit('authenticated', { scope: 'read-write' });
+      emitProviderEvent(provider, 'authenticated', { scope: 'read-write' });
       provider.synced = true;
     });
     await act(async () => {
@@ -444,9 +448,8 @@ describe('DocumentErrorBoundary', () => {
 
   test('a refusal in a pane the person is not using leaves their focus where it is', async () => {
     const provider = new HocuspocusProvider({
-      url: 'ws://localhost:1/collab',
+      ...UNCONNECTED_SOCKET,
       name: 'busy-project.md',
-      autoConnect: false,
     });
     onTestFinished(() => provider.destroy());
     const { page } = capacityRefusedPage('busy-project.md', provider);
@@ -475,8 +478,10 @@ describe('DocumentErrorBoundary', () => {
     otherEditor.focus();
 
     await act(async () => {
-      provider.emit('authenticated', { scope: 'read-write' });
-      provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.projectOpenFailed });
+      emitProviderEvent(provider, 'authenticated', { scope: 'read-write' });
+      emitProviderEvent(provider, 'authenticationFailed', {
+        reason: COLLABORATION_REJECTION.projectOpenFailed,
+      });
     });
 
     expect(await screen.findByRole('alert')).toBeTruthy();
@@ -503,9 +508,8 @@ describe('DocumentErrorBoundary', () => {
 
   test('a refusal in the selected pane leaves focus on the control the person moved to', async () => {
     const provider = new HocuspocusProvider({
-      url: 'ws://localhost:1/collab',
+      ...UNCONNECTED_SOCKET,
       name: 'busy-project.md',
-      autoConnect: false,
     });
     onTestFinished(() => provider.destroy());
     const view = await act(async () =>
@@ -523,9 +527,8 @@ describe('DocumentErrorBoundary', () => {
 
   test('selecting a pane already waiting for room leaves focus on the control the person is on', async () => {
     const provider = new HocuspocusProvider({
-      url: 'ws://localhost:1/collab',
+      ...UNCONNECTED_SOCKET,
       name: 'busy-project.md',
-      autoConnect: false,
     });
     onTestFinished(() => provider.destroy());
     const { page } = capacityRefusedPage('busy-project.md', provider);
@@ -603,9 +606,8 @@ describe('DocumentErrorBoundary', () => {
     const onRecycle = vi.fn((_documentPath: string) => {});
     const onNavigateBack = vi.fn((_previousPath: string) => {});
     const provider = new HocuspocusProvider({
-      url: 'ws://localhost:1/collab',
+      ...UNCONNECTED_SOCKET,
       name: 'alpha.md',
-      autoConnect: false,
     });
     onTestFinished(() => {
       provider.destroy();
@@ -705,9 +707,8 @@ describe('DocumentErrorBoundary', () => {
           setDesktopBridge({ ...bridge, bugReport: window.okDesktop?.bugReport });
         }
         const provider = new HocuspocusProvider({
-          url: 'ws://localhost:1/collab',
+          ...UNCONNECTED_SOCKET,
           name: path,
-          autoConnect: false,
         });
         onTestFinished(() => provider.destroy());
         const failure =
@@ -949,9 +950,8 @@ describe('document connection recovery', () => {
 
   test('invalidates the rejected sync promise before automatically re-entering DocumentBoundary', async () => {
     const provider = new HocuspocusProvider({
-      url: 'ws://localhost:1/collab',
+      ...UNCONNECTED_SOCKET,
       name: 'cached-error',
-      autoConnect: false,
     });
     syncPromiseModule.__test_armPendingRejection('cached-error', 'predisconnect');
     try {
@@ -1023,9 +1023,8 @@ describe('document connection recovery', () => {
 
   test('a page refused for capacity on reconnect waits for room and opens once a retry gets it, with no second recycle', async () => {
     const provider = new HocuspocusProvider({
-      url: 'ws://localhost:1/collab',
+      ...UNCONNECTED_SOCKET,
       name: 'busy-project.md',
-      autoConnect: false,
     });
     onTestFinished(() => provider.destroy());
     onTestFinished(() => syncPromiseModule.__resetSyncPromiseCache());
@@ -1040,7 +1039,9 @@ describe('document connection recovery', () => {
     }
     const recycle = vi.fn(() => {
       const syncing = syncPromiseModule.syncPromise('busy-project.md', provider);
-      provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.residentLimit });
+      emitProviderEvent(provider, 'authenticationFailed', {
+        reason: COLLABORATION_REJECTION.residentLimit,
+      });
       return syncing;
     });
     renderWithI18n(
@@ -1062,7 +1063,7 @@ describe('document connection recovery', () => {
     expect(recycle).toHaveBeenCalledOnce();
 
     await act(async () => {
-      provider.emit('authenticated', { scope: 'read-write' });
+      emitProviderEvent(provider, 'authenticated', { scope: 'read-write' });
       provider.synced = true;
     });
     expect(screen.getByTestId('recovered-document').textContent).toBe('Loaded');
@@ -1091,9 +1092,8 @@ describe('document connection recovery', () => {
       );
     }
     const provider = new HocuspocusProvider({
-      url: 'ws://localhost:1/collab',
+      ...UNCONNECTED_SOCKET,
       name: 'retry-awaits-sync',
-      autoConnect: false,
     });
     try {
       renderWithI18n(

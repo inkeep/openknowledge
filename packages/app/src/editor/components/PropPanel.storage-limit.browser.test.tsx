@@ -74,7 +74,7 @@ function listOpenNote() {
 }
 
 beforeEach(() => {
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true }, true);
+  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true });
   listOpenNote();
 });
 

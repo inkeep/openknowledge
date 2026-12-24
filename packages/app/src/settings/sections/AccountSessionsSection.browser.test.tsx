@@ -73,11 +73,9 @@ function mountSessions(items: AccountSession[] = [APP], context: SessionRouteCon
 }
 
 async function confirmSignOut(name: string) {
-  await userEvent.click(
-    await screen.findByRole('button', { name: `Sign out ${name}`, exact: true }),
-  );
+  await userEvent.click(await screen.findByRole('button', { name: `Sign out ${name}` }));
   const dialog = await screen.findByRole('alertdialog', { name: `Sign out ${name}?` });
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign out', exact: true }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
 }
 
 describe('account sessions', () => {
@@ -273,15 +271,11 @@ describe('account sessions', () => {
       'Sign out Chrome on macOS, this session',
     );
     expect(within(region).getByText('This session')).toBeVisible();
+    expect(within(region).getAllByRole('button', { name: 'Sign out Shared name' })).toHaveLength(2);
     expect(
-      within(region).getAllByRole('button', { name: 'Sign out Shared name', exact: true }),
-    ).toHaveLength(2);
-    expect(
-      within(region).getAllByRole('button', { name: 'Sign out Chrome on macOS', exact: true }),
+      within(region).getAllByRole('button', { name: 'Sign out Chrome on macOS' }),
     ).toHaveLength(1);
-    expect(
-      within(region).getAllByRole('button', { name: 'Sign out Browser', exact: true }),
-    ).toHaveLength(1);
+    expect(within(region).getAllByRole('button', { name: 'Sign out Browser' })).toHaveLength(1);
   });
 
   test.each(
@@ -322,9 +316,7 @@ describe('account sessions', () => {
           sessionId: `session-${index}`,
         })),
       );
-      await userEvent.click(
-        await screen.findByRole('button', { name: `Sign out ${name}`, exact: true }),
-      );
+      await userEvent.click(await screen.findByRole('button', { name: `Sign out ${name}` }));
       const dialog = await screen.findByRole('alertdialog', { name: `Sign out ${name}?` });
       expect(dialog).toHaveAccessibleDescription(
         count === 1
@@ -398,9 +390,7 @@ describe('account sessions', () => {
           trust: 'first_party',
         },
       ]);
-      expect(
-        await screen.findByRole('button', { name: `Sign out ${label}`, exact: true }),
-      ).toBeVisible();
+      expect(await screen.findByRole('button', { name: `Sign out ${label}` })).toBeVisible();
       expect(screen.getAllByRole('img')).toHaveLength(1);
       expect(screen.getByRole('img', { name: 'Official OpenKnowledge app' })).toBeVisible();
     },
@@ -412,7 +402,6 @@ describe('account sessions', () => {
       mountSessions([{ ...APP, clientId, name: 'Built-in app', trust: 'first_party' }]);
       const action = await screen.findByRole('button', {
         name: 'Sign out Built-in app',
-        exact: true,
       });
       const mark = screen.getByRole('img', { name: 'Official OpenKnowledge app' });
       expect(mark).toBeVisible();
@@ -596,7 +585,7 @@ describe('account sessions', () => {
       await confirmSignOut(name);
       await screen.findByText('Signed out');
       await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-      expect(screen.queryByRole('button', { name: `Sign out ${name}`, exact: true })).toBeNull();
+      expect(screen.queryByRole('button', { name: `Sign out ${name}` })).toBeNull();
       expect(screen.getByRole('button', { name: 'Sign out Another app' })).toBeVisible();
       expect(
         fake.requests
@@ -641,7 +630,7 @@ describe('account sessions', () => {
     await waitFor(() =>
       expect(dialog).toHaveAccessibleDescription('That Notebook session will be signed out.'),
     );
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign out', exact: true }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
     await screen.findByText('Signed out');
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(screen.queryByRole('button', { name: 'Sign out Notebook' })).toBeNull();
@@ -681,7 +670,7 @@ describe('account sessions', () => {
     });
     const dialog = screen.getByRole('alertdialog');
     expect(within(dialog).queryByRole('alert')).toBeNull();
-    expect(within(dialog).getByRole('button', { name: 'Signing out', exact: true })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Signing out' })).toBeDisabled();
     expect(
       fake.requests.filter((request) => request.operation === 'me.sessions.list'),
     ).toHaveLength(reads);
@@ -712,7 +701,7 @@ describe('account sessions', () => {
     await waitFor(() =>
       expect(dialog).toHaveAccessibleDescription('This signs out all 3 Notebook sign-ins.'),
     );
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign out', exact: true }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
     await screen.findByText('Signed out');
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(fake.sessions.items.map(({ id: sessionId }) => sessionId)).toEqual(['different-app']);

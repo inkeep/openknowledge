@@ -91,7 +91,13 @@ const imported: SkillsListEntry = {
   installed: true,
   hosts: ['claude'],
   hubOffered: true,
-  origin: { source: 'acme/skills', importedAt: '2026-09-01T00:00:00.000Z' },
+  origin: {
+    source: 'acme/skills',
+    publisher: null,
+    skill: null,
+    autoUpdate: null,
+    importedAt: '2026-09-01T00:00:00.000Z',
+  },
   modified: true,
   revertable: true,
 };

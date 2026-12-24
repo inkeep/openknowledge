@@ -15,6 +15,7 @@ import { switchBrainScope } from '@/lib/brain-scope';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
 import { installSettingsApi, SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
+import { emitSocketEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { BrainAccessBoundary } from './BrainAccessBoundary';
 import type { BrainAccessClassification } from './brain-access';
@@ -133,8 +134,11 @@ async function mount(fromMember = false) {
       origin: null,
       url: null,
       collabUrl: null,
+      kind: 'cloud',
       createdAt: '2026-09-01T09:00:00.000Z',
       updatedAt: '2026-10-02T10:30:00.000Z',
+      lastOpenedAt: null,
+      owners: [],
       ...brainCapabilities({
         kind: 'role',
         standing: 'member',
@@ -223,7 +227,7 @@ test.each([
     });
     rig.get.mockImplementation((input, options) => api.brains.documents.get(input, options));
     const { session } = await mount();
-    act(() => session.websocket.emit('close', { event }));
+    act(() => emitSocketEvent(session.websocket, 'close', { event }));
     await screen.findByText('Unavailable: refused');
     expect(screen.queryByText('Shared document content')).toBeNull();
     expect(requests).toHaveLength(1);
@@ -235,7 +239,7 @@ test('an authorization-change close keeps the shared file when its stable-ID per
   rig.get.mockResolvedValue(fileAnswer);
   const { session } = await mount();
   act(() =>
-    session.websocket.emit('close', {
+    emitSocketEvent(session.websocket, 'close', {
       event: { code: 1008, reason: 'Project authorization changed' },
     }),
   );
@@ -256,7 +260,7 @@ test('an authorization-change close follows an extension-only rename to the path
   });
   const { session } = await mount();
   act(() =>
-    session.websocket.emit('close', {
+    emitSocketEvent(session.websocket, 'close', {
       event: { code: 1008, reason: 'Project authorization changed' },
     }),
   );

@@ -1,6 +1,7 @@
 import { WebSocketStatus } from '@hocuspocus/provider';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { refusedStatus } from '@/test-utils/brain-server-reads.test-helper';
+import { emitSocketEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { setBrowserBrainId } from './brain-capabilities';
 import { installClientFetchWrapper } from './client-fetch';
 import { CollaborationLifecycle } from './collaboration-lifecycle';
@@ -88,8 +89,8 @@ async function refuseAndAwaitItsReading(request: HeldRequest, status: number): P
 function sessionOnSocketOpenedNow(): CollaborationSession {
   const session = new CollaborationSession('ws://127.0.0.1:1/collab', new CollaborationLifecycle());
   sessions.push(session);
-  vi.spyOn(session.websocket, 'connect').mockResolvedValue();
-  session.websocket.emit('status', { status: WebSocketStatus.Connecting });
+  vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
+  emitSocketEvent(session.websocket, 'status', { status: WebSocketStatus.Connecting });
   return session;
 }
 
@@ -135,7 +136,7 @@ test('a frame on a socket opened before the browser reported going offline is no
   await expect
     .poll(
       () => {
-        session.websocket.emit('message', { data: '1' });
+        emitSocketEvent(session.websocket, 'message', { data: '1' });
         return sentBy(held, false).length;
       },
       { message: 'frames on the earlier socket after the request failed' },
@@ -156,22 +157,22 @@ test('frames ask the server one request at a time, and not again after it answer
 
   browserReportsGoingOffline();
   const asked = await pageReachesNetwork(held, 1);
-  session.websocket.emit('message', { data: '1' });
-  session.websocket.emit('message', { data: '1' });
+  emitSocketEvent(session.websocket, 'message', { data: '1' });
+  emitSocketEvent(session.websocket, 'message', { data: '1' });
   expect(await pageRequestsOnceCallerReachesNetwork(held), 'frames while the page is asking').toBe(
     1,
   );
 
   await refuseAndAwaitItsReading(asked, 503);
-  session.websocket.emit('message', { data: '1' });
+  emitSocketEvent(session.websocket, 'message', { data: '1' });
   expect(await pageRequestsOnceCallerReachesNetwork(held), 'a frame after a refusal').toBe(1);
   expect(offlineWithoutServer(), 'after a refusal').toBe(true);
 
   browserReportsGoingOffline();
   await pageReachesNetwork(held, 2);
 
-  session.websocket.emit('close', { event: { code: 1006, reason: '' } });
-  session.websocket.emit('status', { status: WebSocketStatus.Connecting });
-  session.websocket.emit('message', { data: '1' });
+  emitSocketEvent(session.websocket, 'close', { event: { code: 1006, reason: '' } });
+  emitSocketEvent(session.websocket, 'status', { status: WebSocketStatus.Connecting });
+  emitSocketEvent(session.websocket, 'message', { data: '1' });
   expect(offlineWithoutServer(), 'a frame on a socket opened after the report').toBe(false);
 });

@@ -61,7 +61,9 @@ function stubSkillLists(readBrainSkills: () => Promise<Response>): void {
     if (url.pathname !== '/api/skills') return beneath(input, init);
     return Promise.resolve(emptySkillList());
   });
-  onTestFinished(() => vi.stubGlobal('fetch', beneath));
+  onTestFinished(() => {
+    vi.stubGlobal('fetch', beneath);
+  });
 }
 
 describe('SkillPathLinks on the Cloud web app', () => {

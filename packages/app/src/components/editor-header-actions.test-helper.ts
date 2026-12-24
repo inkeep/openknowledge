@@ -5,6 +5,10 @@ import { type Locator, locators, page } from 'vitest/browser';
 import { cleanupCloudWeb, renderCloudWebAt } from '@/cloud-web/cloud-web-shell.test-helper';
 import { brainDocumentSocket } from '@/cloud-web/desktop-window/brain-document-socket.test-helper';
 import { ACME, HANDBOOK_ID, handbook } from '@/cloud-web/settings-search.test-helper';
+import { docTabId, editorTabSessionItem, writeEditorTabSession } from '@/editor/editor-tabs';
+import { cloudBrainScope } from '@/editor/stored-names.test-helper';
+import { pageCloudServer } from '@/lib/data/clients/web-clients';
+import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import { BRAIN_SERVER_FACTS } from '@/test-utils/brain-server-reads.test-helper';
 import { documentItem, filePage } from '@/test-utils/file-items.test-helper';
 import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
@@ -34,12 +38,12 @@ export const box = (locator: Locator) => locator.element().getBoundingClientRect
 export async function openShareableCloudPage({
   withNeighbor = false,
   importedSkill = false,
-  additionalPages = [],
+  openPages = [],
   brain = handbook('owner'),
 }: {
   withNeighbor?: boolean;
   importedSkill?: boolean;
-  additionalPages?: readonly string[];
+  openPages?: readonly string[];
   brain?: ReturnType<typeof handbook>;
 } = {}) {
   const docPath = 'launch-plan.md';
@@ -87,7 +91,7 @@ export async function openShareableCloudPage({
       size: 16,
       modified: '2026-12-01T00:00:00Z',
     },
-    ...additionalPages.map((name) => ({
+    ...openPages.map((name) => ({
       kind: 'document' as const,
       documentPath: `${name}.md`,
       docExt: '.md',
@@ -122,6 +126,23 @@ export async function openShareableCloudPage({
   const listed = documents.map((doc) =>
     DocumentListEntrySchema.parse({ ...doc, modified: doc.modified ?? undefined }),
   );
+  if (openPages.length > 0) {
+    const session = editorTabSessionItem(
+      cloudBrainScope(SETTINGS_API_ACCOUNT.id, HANDBOOK_ID, pageCloudServer()),
+    );
+    onTestFinished(() => {
+      session?.remove();
+    });
+    const paneId = 'pane-1';
+    const openTabs = openPages.map((name) => docTabId(`${name}.md`));
+    writeEditorTabSession(session, {
+      updatedAt: null,
+      focusedPaneId: paneId,
+      panes: [
+        { id: paneId, openTabs, pinnedTabIds: [], activeTabId: openTabs[0] ?? null, size: 100 },
+      ],
+    });
+  }
   const { fake } = renderCloudWebAt(
     path,
     { workspaces: [ACME], brains: [brain] },

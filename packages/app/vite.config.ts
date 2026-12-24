@@ -19,7 +19,6 @@ import { e2eCoverageDir } from './src/build/e2e-coverage-contract';
 import { e2eCoveragePlugin } from './src/build/e2e-coverage-plugin';
 import { excalidrawSubsetWorkerPlugin } from './src/build/excalidraw-subset-worker-plugin';
 import { mermaidLayoutPlugin } from './src/build/mermaid-layout-plugin.ts';
-import { PREBUILT_OUT_DIR_ENV } from './src/build/prebuilt-dev-contract';
 import { prepaintScriptPlugin } from './src/build/prepaint-script-plugin';
 import { rejectionLoopGuardPlugin } from './src/build/rejection-loop-guard-plugin';
 import { startupChunkSizePlugin } from './src/build/startup-chunk-size-plugin';
@@ -117,10 +116,6 @@ const baseConfig = (rendererPlugins: PluginOption[]): UserConfig => ({
       ? []
       : [
           testServerStartupPlugin(startupRequest),
-          import(new URL('./src/build/test-loop-marker-plugin.ts', import.meta.url).href).then(
-            ({ testLoopMarkerPlugin }: typeof import('./src/build/test-loop-marker-plugin')) =>
-              testLoopMarkerPlugin(),
-          ),
           ...(e2eCoverageDir(process.env) === undefined
             ? []
             : [e2eCoveragePlugin(join(import.meta.dirname, '../..'))]),
@@ -267,9 +262,6 @@ export function browserSentryConfig({ mode, command }: ConfigEnv): UserConfig {
           filesToDeleteAfterUpload: [
             join(import.meta.dirname, 'dist/**/*.map'),
             join(import.meta.dirname, 'dist-dev/**/*.map'),
-            ...(environment[PREBUILT_OUT_DIR_ENV]
-              ? [join(environment[PREBUILT_OUT_DIR_ENV], '**/*.map')]
-              : []),
           ],
         },
       }),

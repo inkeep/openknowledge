@@ -6,12 +6,12 @@ import {
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import {
-  brainCapabilities,
   classifyPublicApiError,
   createPublicApiClient,
   PUBLIC_API_BRAIN_NOT_FOUND_MESSAGE,
 } from '@inkeep/openknowledge-core/public-api';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { isAppUpdateRequired, resetAppUpdateRequiredForTests } from './app-update-required';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from './brain-capabilities';
@@ -573,19 +573,7 @@ describe('account-bound project requests', () => {
     const { calls } = stubWindowFetch();
     Object.assign(window.location, { pathname: '/my-workspace/my-project/' });
     setBrowserBrainId('12345678-1234-4234-8234-123456789012');
-    bindBrowserBrainPrincipal({
-      id: 'account-a',
-      display_name: 'A',
-      display_email: '',
-      source: 'synthesized',
-      createdAt: '2026-09-21T00:00:00.000Z',
-      ...brainCapabilities({
-        kind: 'role',
-        standing: 'member',
-        role: 'editor',
-        workspaceReadOnly: false,
-      }),
-    });
+    bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'account-a'));
     installClientFetchWrapper();
     await window.fetch('/api/skills');
     await window.fetch('/api/skills', {
@@ -596,21 +584,7 @@ describe('account-bound project requests', () => {
     expect(header(calls[0], 'openknowledge-expected-principal-id')).toBe('account-a');
     expect(header(calls[1], 'openknowledge-expected-principal-id')).toBe('account-b');
     expect(calls[2]).toEqual({ input: 'http://localhost:5173/v1/me/settings', init: accountInit });
-    expect(
-      bindBrowserBrainPrincipal({
-        id: 'account-b',
-        display_name: 'B',
-        display_email: '',
-        source: 'synthesized',
-        createdAt: '2026-09-21T00:00:00.000Z',
-        ...brainCapabilities({
-          kind: 'role',
-          standing: 'member',
-          role: 'editor',
-          workspaceReadOnly: false,
-        }),
-      }),
-    ).toBe(false);
+    expect(bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'account-b'))).toBe(false);
   });
 
   test('reports account changes without treating stale success as recovery, then accepts a fresh same-account success', async () => {
@@ -910,19 +884,7 @@ describe('public API requests', () => {
 
   function bindPrincipal() {
     setBrowserBrainId('12345678-1234-4234-8234-123456789012');
-    bindBrowserBrainPrincipal({
-      id: 'account-a',
-      display_name: 'A',
-      display_email: '',
-      source: 'synthesized',
-      createdAt: '2026-09-21T00:00:00.000Z',
-      ...brainCapabilities({
-        kind: 'role',
-        standing: 'member',
-        role: 'editor',
-        workspaceReadOnly: false,
-      }),
-    });
+    bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'account-a'));
   }
 
   test('sends a brain call at its own URL with the version and account headers of /api/*', async () => {

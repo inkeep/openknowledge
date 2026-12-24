@@ -8,6 +8,7 @@ import { getCollaborationLiveness } from '@/lib/collaboration-liveness-runtime';
 import { CollaborationSession } from '@/lib/collaboration-session';
 import { watchBoard } from '@/lib/excalidraw-presence';
 import { tracedSocketUrl } from '@/lib/fake-collab-socket.test-helper';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { acquireLiveDocProvider, disposeLiveDocPool, type LiveDocPoolEntry } from './live-doc-pool';
 
 const TRACED_TAB_SOCKET_URL = tracedSocketUrl('wss://cloud.test/projects/p/collab');
@@ -34,7 +35,7 @@ test('resuming an embedded document requires a fresh sync while retaining its ca
   if (!acquired.ok) throw new Error('expected live document');
   const { entry } = acquired;
   entry.ySource.insert(0, 'cached preview');
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
   lifecycle.setHidden(true);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(entry.suspended).toBe(true);
@@ -42,7 +43,7 @@ test('resuming an embedded document requires a fresh sync while retaining its ca
   expect(entry.suspended).toBe(false);
   expect(entry.synced).toBe(false);
   expect(entry.ySource.toString()).toBe('cached preview');
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
   expect(entry.synced).toBe(true);
   session.dispose();
 });
@@ -108,15 +109,15 @@ test('a transport close marks a synced embed unsynced and an unsynced report nev
   const acquired = acquireLiveDocProvider('closed-embed', session);
   if (!acquired.ok) throw new Error('expected live document');
   const { entry } = acquired;
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
   expect(entry.synced).toBe(true);
   const onSynced = vi.fn();
   const onResuming = vi.fn();
   entry.subscribe({ onUpdate: () => {}, onSynced, onResuming });
-  entry.provider.emit('close', { event: { code: 1006 } });
+  emitProviderEvent(entry.provider, 'close', { event: { code: 1006, reason: '' } });
   expect(entry.synced).toBe(false);
   expect(onResuming).toHaveBeenCalledOnce();
-  entry.provider.emit('synced', { state: false });
+  emitProviderEvent(entry.provider, 'synced', { state: false });
   expect(entry.synced).toBe(false);
   expect(onSynced).not.toHaveBeenCalled();
   session.dispose();
@@ -132,7 +133,7 @@ test('an embedded document under the hibernation cadence publishes no presence o
   if (!acquired.ok) throw new Error('expected live document');
   const { provider } = acquired.entry;
 
-  expect(JSON.parse(await provider.getToken())).toEqual({
+  expect(JSON.parse(String(await provider.getToken()))).toEqual({
     ...browserClientVersionTokenFields(),
     collaborationRoleHint: 'live-embed',
   });

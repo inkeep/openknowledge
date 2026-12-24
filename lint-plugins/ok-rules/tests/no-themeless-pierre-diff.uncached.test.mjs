@@ -52,13 +52,7 @@ describe(`${RULE} oxlint rule`, () => {
 
   test('its scope table still carries every include and exclude the rule depends on', () => {
     expect(readRuleScope(REPO_ROOT, RULE).sort()).toEqual(
-      [
-        'packages/app/src/**/*.tsx',
-        '!**/*.test.tsx',
-        '!**/*.dom.test.tsx',
-        '!**/*.test-helper.tsx',
-        FIXTURE,
-      ].sort(),
+      ['packages/app/src/**/*.tsx', '!**/*.test.tsx', '!**/*.test-helper.tsx', FIXTURE].sort(),
     );
   });
 });

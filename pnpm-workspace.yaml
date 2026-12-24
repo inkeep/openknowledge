@@ -295,6 +295,7 @@ patchedDependencies:
   '@tiptap/extension-drag-handle@3.30.5': patches/@tiptap%2Fextension-drag-handle@3.30.5.patch
   '@tiptap/react@3.30.5': patches/@tiptap%2Freact@3.30.5.patch
   '@tiptap/y-tiptap@3.0.7': patches/@tiptap%2Fy-tiptap@3.0.7.patch
+  '@vitest/browser@5.1.2': patches/@vitest__browser@5.1.2.patch
   '@xterm/xterm@6.0.0': patches/@xterm%2Fxterm@6.0.0.patch
   'chokidar@5.0.0': patches/chokidar@5.0.0.patch
   'cmdk@1.1.1': patches/cmdk@1.1.1.patch

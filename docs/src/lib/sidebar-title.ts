@@ -7,5 +7,5 @@ export function withSidebarTitle(node: PageTree.Item, sidebarTitle: string): Doc
 }
 
 export function docsSidebarLabel(item: DocsPageTreeItem) {
-  return item.sidebarTitle?.trim() || item.name;
+  return item.sidebarTitle ?? item.name;
 }

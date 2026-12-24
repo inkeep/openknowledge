@@ -608,156 +608,52 @@
       ],
       "outputs": ["test-results/vitest-test.json", "test-results/vitest-test.provenance.json"]
     },
-    "test:dom": {
-      "dependsOn": ["^build"],
-      "cache": true,
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/test-support/**",
-        "../core/src/**/*.ts",
-        "../server/src/**/*.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachments.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachment-source.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/opened-file-real-path.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachment-ipc.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/errno-code.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/cloud/quarantine.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/check-target-exists.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/plain-absolute-path.ts",
-        "$TURBO_ROOT$/packages/desktop/src/preload/chat-attachment-bridge.ts",
-        "$TURBO_ROOT$/packages/desktop/src/shared/ipc-invoke.ts",
-        "$TURBO_ROOT$/packages/desktop/src/shared/ipc-handler.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/menu.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/view-menu-state.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/menu-translator.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/native-menu-snapshot.test-helper.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/window-min-size.ts",
-        "$TURBO_ROOT$/packages/desktop/tsconfig.json"
-      ],
-      "outputs": [
-        "test-results/vitest-test-dom.json",
-        "test-results/vitest-test-dom.provenance.json"
-      ]
-    },
-    "test:dom:shard1": {
-      "dependsOn": ["^build"],
-      "cache": true,
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/test-support/**",
-        "../core/src/**/*.ts",
-        "../server/src/**/*.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachments.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachment-source.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/opened-file-real-path.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachment-ipc.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/errno-code.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/cloud/quarantine.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/check-target-exists.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/plain-absolute-path.ts",
-        "$TURBO_ROOT$/packages/desktop/src/preload/chat-attachment-bridge.ts",
-        "$TURBO_ROOT$/packages/desktop/src/shared/ipc-invoke.ts",
-        "$TURBO_ROOT$/packages/desktop/src/shared/ipc-handler.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/menu.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/view-menu-state.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/menu-translator.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/native-menu-snapshot.test-helper.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/window-min-size.ts",
-        "$TURBO_ROOT$/packages/desktop/tsconfig.json"
-      ],
-      "outputs": [
-        "test-results/vitest-test-dom-shard1.json",
-        "test-results/vitest-test-dom-shard1.provenance.json"
-      ]
-    },
-    "test:dom:shard2": {
-      "dependsOn": ["^build"],
-      "cache": true,
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/test-support/**",
-        "../core/src/**/*.ts",
-        "../server/src/**/*.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachments.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachment-source.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/opened-file-real-path.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachment-ipc.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/errno-code.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/cloud/quarantine.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/check-target-exists.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/plain-absolute-path.ts",
-        "$TURBO_ROOT$/packages/desktop/src/preload/chat-attachment-bridge.ts",
-        "$TURBO_ROOT$/packages/desktop/src/shared/ipc-invoke.ts",
-        "$TURBO_ROOT$/packages/desktop/src/shared/ipc-handler.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/menu.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/view-menu-state.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/menu-translator.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/native-menu-snapshot.test-helper.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/window-min-size.ts",
-        "$TURBO_ROOT$/packages/desktop/tsconfig.json"
-      ],
-      "outputs": [
-        "test-results/vitest-test-dom-shard2.json",
-        "test-results/vitest-test-dom-shard2.provenance.json"
-      ]
-    },
-    "test:dom:shard3": {
-      "dependsOn": ["^build"],
-      "cache": true,
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/test-support/**",
-        "../core/src/**/*.ts",
-        "../server/src/**/*.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachments.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachment-source.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/opened-file-real-path.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachment-ipc.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/errno-code.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/cloud/quarantine.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/check-target-exists.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/plain-absolute-path.ts",
-        "$TURBO_ROOT$/packages/desktop/src/preload/chat-attachment-bridge.ts",
-        "$TURBO_ROOT$/packages/desktop/src/shared/ipc-invoke.ts",
-        "$TURBO_ROOT$/packages/desktop/src/shared/ipc-handler.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/menu.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/view-menu-state.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/menu-translator.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/native-menu-snapshot.test-helper.ts",
-        "$TURBO_ROOT$/packages/desktop/src/main/window-min-size.ts",
-        "$TURBO_ROOT$/packages/desktop/tsconfig.json"
-      ],
-      "outputs": [
-        "test-results/vitest-test-dom-shard3.json",
-        "test-results/vitest-test-dom-shard3.provenance.json"
-      ]
-    },
     "test:browser": {
       "dependsOn": ["^build"],
       "cache": false,
-      "passThroughEnv": [
-        "VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB",
-        "VITEST_CHROMIUM_GC_FORCE",
-        "DEBUG"
-      ]
+      "passThroughEnv": ["DEBUG"]
+    },
+    "@inkeep/openknowledge-app#test:browser": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/test-support/**",
+        "$TURBO_ROOT$/packages/desktop/src/main/about-info.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachment-source.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/chat-attachments.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/cloud/asset-status-relay.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/cloud/quarantine.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/desktop-logger.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/dialog-helpers.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/errno-code.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/error-dialog.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/menu-translator.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/menu.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/native-menu-snapshot.test-helper.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/opened-file-real-path.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/plain-absolute-path.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/restore-focus.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/url-scheme.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/view-menu-state.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/window-chrome.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/window-min-size.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/window-zoom.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/windows-drive-root.ts",
+        "$TURBO_ROOT$/packages/desktop/src/shared/desktop-variant.ts",
+        "$TURBO_ROOT$/packages/desktop/src/shared/release-links.ts"
+      ],
+      "passThroughEnv": ["DEBUG"]
     },
     "@inkeep/openknowledge-app#test:browser:part1": {
       "dependsOn": ["^build"],
       "cache": false,
-      "passThroughEnv": [
-        "VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB",
-        "VITEST_CHROMIUM_GC_FORCE",
-        "DEBUG"
-      ]
+      "passThroughEnv": ["DEBUG"]
     },
     "@inkeep/openknowledge-app#test:browser:part2": {
       "dependsOn": ["^build"],
       "cache": false,
-      "passThroughEnv": [
-        "VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB",
-        "VITEST_CHROMIUM_GC_FORCE",
-        "DEBUG"
-      ]
+      "passThroughEnv": ["DEBUG"]
     },
     "test:node": {
       "dependsOn": ["^build"],
@@ -1105,11 +1001,7 @@
       "cache": false,
       "inputs": [],
       "command": ["pnpm"],
-      "passThroughEnv": [
-        "VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB",
-        "VITEST_CHROMIUM_GC_FORCE",
-        "DEBUG"
-      ]
+      "passThroughEnv": ["DEBUG"]
     },
     "vitest:selected:fidelity": {
       "cache": false,
@@ -1120,13 +1012,12 @@
     "test:e2e": {
       "dependsOn": ["^build", "build"],
       "cache": false,
-      "passThroughEnv": ["OK_TEST_E2E_SERVING", "OK_E2E_COVERAGE_DIR", "OK_E2E_TRACE_SNAPSHOTS"]
+      "passThroughEnv": ["OK_E2E_COVERAGE_DIR", "OK_E2E_TRACE_SNAPSHOTS"]
     },
     "@inkeep/openknowledge-app#test:e2e": {
       "dependsOn": ["^build", "build", "@inkeep/openknowledge#build"],
       "cache": false,
       "passThroughEnv": [
-        "OK_TEST_E2E_SERVING",
         "OK_E2E_COVERAGE_DIR",
         "OK_E2E_TRACE_SNAPSHOTS",
         "OK_PLAYWRIGHT_REJECTED_CASES_FILE"
@@ -1149,13 +1040,11 @@
     },
     "test:a11y": {
       "dependsOn": ["^build"],
-      "cache": false,
-      "passThroughEnv": ["OK_TEST_E2E_SERVING"]
+      "cache": false
     },
     "@inkeep/openknowledge-app#test:a11y": {
       "dependsOn": ["^build", "build"],
-      "cache": false,
-      "passThroughEnv": ["OK_TEST_E2E_SERVING"]
+      "cache": false
     },
     "test:perf:bench": {
       "dependsOn": [],

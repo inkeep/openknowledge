@@ -7,6 +7,10 @@ import {
   SLOW_ANSWER_GRACE_MS,
 } from '@/lib/cloud-connection';
 import { fakeBrowserNetwork, fakeCloudSocket } from '@/lib/cloud-connection.test-helper';
+import {
+  emitProviderEvent,
+  UNCONNECTED_SOCKET,
+} from '@/test-utils/hocuspocus-provider.test-helper';
 import { getCollector } from '../lib/perf/collector';
 
 const connection = vi.hoisted(() => {
@@ -39,8 +43,8 @@ vi.mock('@/lib/cloud-connection', async (importOriginal) => ({
 
 vi.mock('@/lib/collaboration-session', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/collaboration-session')>()),
-  isPhysicalCollaborationClose: (_provider: unknown, event: object | undefined) =>
-    event !== undefined,
+  isPhysicalCollaborationClose: (_provider: unknown, event: { code: number }) =>
+    event.code === 1006,
 }));
 
 const {
@@ -59,20 +63,19 @@ const providers: HocuspocusProvider[] = [];
 
 function makeProvider(documentPath: string): HocuspocusProvider {
   const provider = new HocuspocusProvider({
-    url: 'ws://localhost:1/collab',
+    ...UNCONNECTED_SOCKET,
     name: documentPath,
-    autoConnect: false,
   });
   providers.push(provider);
   return provider;
 }
 
 function dropTransport(provider: HocuspocusProvider): void {
-  provider.emit('close', { event: { code: 1006, reason: '', wasClean: false } });
+  emitProviderEvent(provider, 'close', { event: { code: 1006, reason: '', wasClean: false } });
 }
 
 function closeDocument(provider: HocuspocusProvider): void {
-  provider.emit('close', {});
+  emitProviderEvent(provider, 'close', { event: { code: 1000, reason: '' } });
 }
 
 function rejectMarksSince(before: number): Array<Record<string, unknown>> {
@@ -163,7 +166,7 @@ describe('a page with no saved copy keeps its skeleton until the connection is o
       expect(outcome.settled).toBe(false);
 
       provider.configuration.websocketProvider.status = WebSocketStatus.Connected;
-      provider.emit('synced', { state: true });
+      emitProviderEvent(provider, 'synced', { state: true });
       await expect(opened).resolves.toBeUndefined();
     },
   );
@@ -371,7 +374,9 @@ describe("the open page's awaited answer", () => {
     await vi.advanceTimersByTimeAsync(SLOW_ANSWER_GRACE_MS);
     expect(monitor.current()).toBe('slow');
 
-    provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.documentOpenTooLarge });
+    emitProviderEvent(provider, 'authenticationFailed', {
+      reason: COLLABORATION_REJECTION.documentOpenTooLarge,
+    });
 
     expect(monitor.current()).toBe('synced');
   });
@@ -380,7 +385,9 @@ describe("the open page's awaited answer", () => {
     const { monitor } = connectedMonitor();
     const provider = makeProvider('refused-first');
     trackSyncFailure('refused-first', provider);
-    provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.documentNotText });
+    emitProviderEvent(provider, 'authenticationFailed', {
+      reason: COLLABORATION_REJECTION.documentNotText,
+    });
     watchPage(provider, monitor);
 
     await vi.advanceTimersByTimeAsync(SLOW_ANSWER_GRACE_MS);

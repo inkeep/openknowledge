@@ -1,10 +1,4 @@
-import { SHELL_BUNDLE_PREFIXES } from '@inkeep/openknowledge-server';
-import sirv from 'sirv';
 import type { Connect } from 'vite';
-
-export type AssetRouting =
-  | { readonly kind: 'dev-server' }
-  | { readonly kind: 'prebuilt'; readonly bundleDir: string };
 
 const PUBLIC_DIR_FILES: ReadonlySet<string> = new Set([
   '/favicon.svg',
@@ -34,25 +28,8 @@ function servedByViteDevServer(url: string): boolean {
 }
 
 export function routeAssets(
-  routing: AssetRouting,
   assetMiddleware: Connect.NextHandleFunction,
 ): Connect.NextHandleFunction {
-  if (routing.kind === 'dev-server') {
-    return (req, res, next) =>
-      servedByViteDevServer(req.url ?? '') ? next() : assetMiddleware(req, res, next);
-  }
-  const bundle = sirv(routing.bundleDir, { dev: true, etag: true });
-  return (req, res, next) => {
-    const path = req.url?.split('?')[0] ?? '';
-    if (PUBLIC_DIR_FILES.has(path)) return next();
-    if (!SHELL_BUNDLE_PREFIXES.some((prefix) => path.startsWith(prefix))) {
-      return assetMiddleware(req, res, next);
-    }
-    bundle(req, res, () =>
-      assetMiddleware(req, res, () => {
-        res.statusCode = 404;
-        res.end();
-      }),
-    );
-  };
+  return (req, res, next) =>
+    servedByViteDevServer(req.url ?? '') ? next() : assetMiddleware(req, res, next);
 }

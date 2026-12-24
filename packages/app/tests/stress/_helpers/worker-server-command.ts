@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { testHomeEnvironment } from '../../../../../test-support/test-home-environment.test-helper.ts';
-import type { PrebuiltServerCommand, WorkerServing } from './prebuilt/prebuilt-serving.ts';
+import type { WorkerServing } from './production-shell-server.ts';
 import { APP_PACKAGE_ROOT } from './seed-key.ts';
 import type { ServerLog, ViteStartupRequest } from './server-process.ts';
 import type { WorkerSandbox } from './worker-sandbox.ts';
@@ -50,14 +50,8 @@ export interface WorkerServerLaunch {
   readonly viteCacheDir: string;
   readonly serverLog: ServerLog;
   readonly serving: WorkerServing;
-  readonly command: PrebuiltServerCommand | null;
   readonly reapMs: number;
   readonly stopMs: number;
-}
-
-function admittedCommand(command: PrebuiltServerCommand | null): PrebuiltServerCommand {
-  if (command === null) throw new Error('prebuilt worker server has no admitted command');
-  return command;
 }
 
 export function isWorkerServerStopAllowance({
@@ -93,36 +87,8 @@ export function spawnWorkerServerCommand({
   sandbox,
   viteCacheDir,
   serving,
-  command,
 }: WorkerServerLaunch): ChildProcess {
   switch (serving.kind) {
-    case 'prebuilt': {
-      const admitted = admittedCommand(command);
-      return spawn('pnpm', [...admitted.args], {
-        cwd: APP_PACKAGE_ROOT,
-        env: withContentRequestRecorder(
-          testHomeEnvironment({
-            home: workerServerHome(sandbox.contentDir),
-            environment: {
-              ...process.env,
-              ...workerServerEnv,
-              ...request.environment,
-              ...admitted.env,
-              OK_TEST_CONTENT_DIR: sandbox.contentDir,
-              OK_TEST_STATE_ROOT: sandbox.stateRoot,
-              OK_TEST_ACP_AGENTS_FILE: testAgentsFile(sandbox),
-              OK_TEST_ACP_REGISTRY_FILE: testRegistryFile(sandbox.contentDir),
-              ...loopbackBypassesProxy(process.env),
-              OK_TEST_VITE_CACHE_DIR: viteCacheDir,
-              OK_TEST_SKIP_I18N_COMPILE: '1',
-              OK_TEST_GIT_ENABLED: '1',
-              NO_COLOR: process.env.NO_COLOR ?? '1',
-            },
-          }),
-        ),
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-    }
     case 'production-shell':
       return spawn(serving.launch.command, [...serving.launch.args], {
         cwd: sandbox.contentDir,

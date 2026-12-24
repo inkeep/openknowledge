@@ -12,6 +12,7 @@ import {
 import { brainScopeFromPath, getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { reportBrainAccountChanged } from '@/lib/brain-session-ended';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import { resetPageActivity } from '@/lib/input-modality';
@@ -792,12 +793,6 @@ test('Shared with you rereads when a file shared with you arrives, even from a w
   expect(shownNoticeCards()).toHaveLength(0);
 });
 
-function retryAtOnce(): void {
-  const defaults = queryClient.getDefaultOptions();
-  queryClient.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, retryDelay: 0 } });
-  onTestFinished(() => queryClient.setDefaultOptions(defaults));
-}
-
 function sharedFilesQuery() {
   return queryClient.getQueryCache().findAll({
     predicate: ({ queryKey }) => queryKey.includes('shared-files'),
@@ -826,7 +821,7 @@ async function openShellWithSharedFilesRead() {
 }
 
 test('a share toast still shows when the Shared with you reread it triggers is paused offline', async () => {
-  retryAtOnce();
+  retryReadsAtOnce();
   const shell = await openShellWithSharedFilesRead();
   onTestFinished(() => onlineManager.setOnline(true));
   const connection = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
@@ -844,7 +839,7 @@ test('a share toast still shows when the Shared with you reread it triggers is p
 });
 
 test('a share toast waits for a Shared with you reread paused while the window is hidden, and opens the file', async () => {
-  retryAtOnce();
+  retryReadsAtOnce();
   const shell = await openShellWithSharedFilesRead();
   shell.settings.sharedFilePages = [
     [

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
+import { buildSeededPatternDProvider, fakeClipboard } from '../pattern-d-provider.test-helper';
 import { buildPatternDConstructorOptions } from '../TiptapEditor';
-import { buildSeededPatternDProvider, fakeClipboard } from '../walk-currency-test-harness';
 
 type WysiwygEditorProps = NonNullable<
   ReturnType<typeof buildPatternDConstructorOptions>['editorProps']

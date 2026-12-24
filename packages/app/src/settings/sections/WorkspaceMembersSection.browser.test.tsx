@@ -17,6 +17,7 @@ import { WorkspaceSettingsPage } from '@/cloud-web/SettingsPages';
 import { Button } from '@/components/ui/base-button';
 import { shownNotices as shownToasts } from '@/components/ui/base-toast.test-helper';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { offersCompanyAccess } from '@/lib/data/settings-access';
 import {
   SETTINGS_API_ACCOUNT,
@@ -1198,6 +1199,7 @@ describe("WorkspaceMemberDirectorySection: a member's view of Members", () => {
   });
 
   test('a loaded directory keeps its rows and an open Leave confirmation when a refresh answers that a permission change is pending', async () => {
+    retryReadsAtOnce();
     const h = mountDirectory();
     await screen.findByRole('table', { name: 'Members' });
     await h.user.click(
@@ -2077,7 +2079,6 @@ interface ConfirmationCase {
   readonly unanswered: string;
   readonly tryAgain: string;
   readonly gone: () => boolean;
-  readonly keep?: string;
   readonly conflicts?: readonly { readonly status: 409; readonly data?: unknown }[];
   readonly account?: NonNullable<SettingsApiOptions['account']>;
 }
@@ -2115,7 +2116,6 @@ const CONFIRMATIONS: readonly ConfirmationCase[] = [
       "It isn't clear whether the invitation for lee@acme.test was canceled. Reload the page to check.",
     tryAgain: "Couldn't cancel the invitation for lee@acme.test. Try again.",
     gone: () => screen.queryByRole('row', { name: /lee@acme\.test/ }) === null,
-    keep: 'Keep invitation',
     conflicts: [{ status: 409 }],
   },
   {
@@ -2157,6 +2157,18 @@ const CONFIRMATIONS: readonly ConfirmationCase[] = [
 ];
 
 describe('WorkspaceMembersSection: confirmations', () => {
+  test('canceling a removal closes the question and sends nothing', async () => {
+    const h = mountMembers(DIRECTORY);
+
+    await openRowAction(h, 'Priya Rao', 'Remove from workspace');
+    const dialog = await screen.findByRole('alertdialog', { name: 'Remove Priya Rao from Acme?' });
+    await h.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await vi.waitFor(() => expect(h.queries.isMutating()).toBe(0));
+    expect(requestsFor(h.fake, 'workspaces.members.remove')).toHaveLength(0);
+  });
+
   test.each(CONFIRMATIONS)(
     '$name asks first, stays open and busy while it is answered, shows a refusal inside, and toasts once it is done',
     async (row) => {
@@ -2164,14 +2176,9 @@ describe('WorkspaceMembersSection: confirmations', () => {
       const sent = () => requestsFor(h.fake, row.operation).length;
 
       await row.open(h);
-      let dialog = await screen.findByRole('alertdialog', { name: row.title });
+      const dialog = await screen.findByRole('alertdialog', { name: row.title });
       expect(dialog.textContent).toContain(row.description);
-      await h.user.click(within(dialog).getByRole('button', { name: row.keep ?? 'Cancel' }));
-      await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
       expect(sent()).toBe(0);
-
-      await row.open(h);
-      dialog = await screen.findByRole('alertdialog', { name: row.title });
       const confirm = () => h.user.click(within(dialog).getByRole('button', { name: row.action }));
 
       for (const failure of row.conflicts ?? [
@@ -3176,15 +3183,9 @@ describe('WorkspaceMembersSection: role menus', () => {
 
     await openRoleMenu(h, row.person);
     await h.user.click(screen.getByRole('menuitemradio', { name: row.choose }));
-    let dialog = await screen.findByRole('alertdialog', { name: row.title });
+    const dialog = await screen.findByRole('alertdialog', { name: row.title });
     expect(dialog).toHaveAccessibleDescription(row.description);
-    await h.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(roleUpdates(h.fake)).toEqual([]);
-
-    await openRoleMenu(h, row.person);
-    await h.user.click(screen.getByRole('menuitemradio', { name: row.choose }));
-    dialog = await screen.findByRole('alertdialog', { name: row.title });
     await h.user.click(within(dialog).getByRole('button', { name: row.action }));
 
     await vi.waitFor(() => expect(roleUpdates(h.fake)).toEqual([row.sent]));

@@ -217,7 +217,9 @@ describe('MermaidView controls', () => {
     const { default: Panzoom } =
       await vi.importActual<typeof import('@panzoom/panzoom')>('@panzoom/panzoom');
     createPanzoom.mockImplementation(Panzoom);
-    onTestFinished(() => createPanzoom.mockReset());
+    onTestFinished(() => {
+      createPanzoom.mockReset();
+    });
 
     const { MermaidWysiwygEditor } = await import('@visimer/core');
     const setCode = vi.spyOn(MermaidWysiwygEditor.prototype, 'setCode');
@@ -407,7 +409,9 @@ describe('MermaidView controls', () => {
     const { default: Panzoom } =
       await vi.importActual<typeof import('@panzoom/panzoom')>('@panzoom/panzoom');
     createPanzoom.mockImplementation(Panzoom);
-    onTestFinished(() => createPanzoom.mockReset());
+    onTestFinished(() => {
+      createPanzoom.mockReset();
+    });
 
     const fonts = Promise.withResolvers<FontFaceSet>();
     const fontStatus = vi.spyOn(document.fonts, 'status', 'get').mockReturnValue('loading');
@@ -439,7 +443,9 @@ describe('MermaidView controls', () => {
     renderMermaid
       .mockImplementationOnce(async (id) => renderGraph(id, wideWidth))
       .mockImplementationOnce(async (id) => renderGraph(id, narrowWidth));
-    onTestFinished(() => renderMermaid.mockReset());
+    onTestFinished(() => {
+      renderMermaid.mockReset();
+    });
     const { container } = render(
       <div style={{ width: hostWidth, height: 320 }}>
         <MermaidView chart={chart} />

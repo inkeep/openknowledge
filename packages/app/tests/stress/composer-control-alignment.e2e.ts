@@ -29,7 +29,7 @@ const WHY = [
   '',
   'The row is items-end so the buttons stay beside the last line of a grown prompt, which means',
   'equal heights are what produce equal centres. Only a browser tier reads the compiled',
-  'stylesheet: the jsdom suite mocks the input and loads no CSS, so nothing there can see this.',
+  'stylesheet: a Node test loads no CSS, so nothing there can see this.',
 ].join('\n');
 
 async function openAskAiComposer(page: Page, api: ApiHelpers): Promise<void> {

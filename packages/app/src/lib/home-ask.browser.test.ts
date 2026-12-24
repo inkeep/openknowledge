@@ -42,7 +42,9 @@ describe('a prompt carried from Home', () => {
   });
 
   test('names the in-app agent it asks and the moment Home sent it on this page clock', () => {
-    onTestFinished(() => vi.restoreAllMocks());
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
     const now = vi.spyOn(performance, 'now').mockReturnValue(1_250);
     rememberHomeAsk(ASK);
     const ask = peekHomeAsk('/acme/field-notes/') ?? expect.unreachable();

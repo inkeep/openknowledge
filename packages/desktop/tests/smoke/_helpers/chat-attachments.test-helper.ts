@@ -281,6 +281,11 @@ export async function dropPathFile(page: Page, composer: Locator, path: string):
       return transfer;
     });
     try {
+      const pathTheAppReads = await transfer.evaluate((dropped) => {
+        const file = dropped.files[0];
+        return file === undefined ? null : (window.okDesktop?.getPathForFile?.(file) ?? null);
+      });
+      expect(pathTheAppReads, 'the dropped file reaches the page with its path on disk').toBe(path);
       await composer.dispatchEvent('drop', { dataTransfer: transfer });
     } finally {
       await transfer.dispose();

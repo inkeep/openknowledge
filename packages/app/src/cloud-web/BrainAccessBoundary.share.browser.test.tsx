@@ -51,8 +51,11 @@ function memberAs(role: Exclude<FakeRole, 'guest'>): Member {
       url: null,
       collabUrl: null,
       audience: 'restricted',
+      kind: 'cloud',
       createdAt: '2026-09-01T09:00:00.000Z',
       updatedAt: '2026-10-02T10:30:00.000Z',
+      lastOpenedAt: null,
+      owners: [],
       ...brainCapabilities({ kind: 'role', standing: 'member', role, workspaceReadOnly: false }),
     },
   };

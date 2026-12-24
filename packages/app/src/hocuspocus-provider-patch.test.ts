@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 
 const PACKAGE_NAME = '@hocuspocus/provider';
 const PATCH_FILE = '@hocuspocus__provider@4.7.1.patch';
@@ -123,9 +124,8 @@ describe('@hocuspocus/provider forced-close patch verification', () => {
 
   test('the synced setter emits only on the false-to-true edge', () => {
     const provider = new HocuspocusProvider({
-      url: 'ws://localhost:1/collab',
+      ...UNCONNECTED_SOCKET,
       name: `edge-gate-${Date.now()}`,
-      autoConnect: false,
     });
     try {
       const seen: unknown[] = [];
@@ -143,7 +143,9 @@ describe('@hocuspocus/provider forced-close patch verification', () => {
 
   test('a closed provider websocket runs its queued reconnect', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const { socket, connect } = closedProviderSocket();
 
     try {
@@ -159,7 +161,9 @@ describe('@hocuspocus/provider forced-close patch verification', () => {
 
   test('a destroyed provider websocket does not run a queued reconnect', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const baseline = vi.getTimerCount();
     const { socket, connect } = closedProviderSocket();
     const constructed = vi.getTimerCount();

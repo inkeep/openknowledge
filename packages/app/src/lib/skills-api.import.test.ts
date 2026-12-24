@@ -49,7 +49,9 @@ describe('importSkill', () => {
   });
 
   test('reads the rule an earlier server names in its old spelling', async () => {
-    onTestFinished(() => brain.callBrainSkills.mockReset());
+    onTestFinished(() => {
+      brain.callBrainSkills.mockReset();
+    });
     brain.callBrainSkills.mockResolvedValue(
       new Response(JSON.stringify({ title: 'Invalid skill bundle.', detail: 'metadata-invalid' }), {
         status: 400,

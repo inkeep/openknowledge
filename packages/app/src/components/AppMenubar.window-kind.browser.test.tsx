@@ -7,6 +7,7 @@ import { renderWithI18n as render } from '../../tests/foundation/render-with-i18
 import { AppMenubar } from './AppMenubar';
 
 const viewMenuSnapshot = {
+  localFs: true,
   spellCheckEnabled: true,
   showDevToolsMenu: false,
   canCheckForUpdates: false,
@@ -73,8 +74,7 @@ describe('the drawn app menu bar by desktop window kind', () => {
   test.each(['cloud', 'standard'] as const)(
     'a lone-file window on the %s launcher disables Show Agents, since its file has no agent host',
     async (launcher) => {
-      const dispatch = installBridge('win32', 'lone-file', launcher);
-      dispatch.mockResolvedValue({ ...viewMenuSnapshot, localFs: true });
+      installBridge('win32', 'lone-file', launcher);
       renderMenubar();
       await userEvent.click(screen.getByRole('menuitem', { name: 'View' }));
 

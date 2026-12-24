@@ -299,7 +299,6 @@ test('a Cloud tab sends account and brain requests to its own origin without a l
     createWebClients({
       cloudServer: subject.account.server,
       onSignedIn() {},
-      holdsAccountSettings: () => false,
     }),
   );
   enterBrain({ brain: subject, name: 'Cloud' });

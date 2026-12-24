@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { UNKNOWN_BRANCH_SENTINEL } from './client-persistence';
 import { ProviderPool } from './provider-pool.test-helper';
 import { readReplayOutboxEntry, writeReplayOutboxEntry } from './replay-outbox';
@@ -55,7 +56,7 @@ describe('QA-001 crash-window sweep (occurrence-count oracle, ratified consume-f
     const entry = pool.open(documentPath);
     if (!entry) throw new Error('expected entry');
     entry.observerCleanup = () => {};
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
     await waitFor(() => entry.provider.document.getText('source').toString().includes(marker));
     const src = entry.provider.document.getText('source').toString();
@@ -85,7 +86,7 @@ describe('QA-001 crash-window sweep (occurrence-count oracle, ratified consume-f
     const entry = pool.open(documentPath);
     if (!entry) throw new Error('expected entry');
     entry.observerCleanup = () => {};
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
     let consumed = false;
     for (let i = 0; i < 60 && !consumed; i += 1) {
@@ -114,8 +115,8 @@ describe('QA-001 crash-window sweep (occurrence-count oracle, ratified consume-f
     const entry = pool.open(documentPath);
     if (!entry) throw new Error('expected entry');
     entry.observerCleanup = () => {};
-    entry.provider.emit('synced', { state: true });
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
     await waitFor(() => entry.provider.document.getText('source').toString().includes(marker));
     await wait(80);
@@ -136,7 +137,7 @@ describe('QA-001 crash-window sweep (occurrence-count oracle, ratified consume-f
     const e1 = pool.open(documentPath);
     if (!e1) throw new Error('expected e1');
     e1.observerCleanup = () => {};
-    e1.provider.emit('synced', { state: true });
+    emitProviderEvent(e1.provider, 'synced', { state: true });
     await waitFor(() => e1.provider.document.getText('source').toString().includes(marker));
     expect(count(e1.provider.document.getText('source').toString(), marker)).toBe(1);
     pool.dispose();
@@ -145,7 +146,7 @@ describe('QA-001 crash-window sweep (occurrence-count oracle, ratified consume-f
     const e2 = pool.open(documentPath);
     if (!e2) throw new Error('expected e2');
     e2.observerCleanup = () => {};
-    e2.provider.emit('synced', { state: true });
+    emitProviderEvent(e2.provider, 'synced', { state: true });
     await wait(80);
     expect(count(e2.provider.document.getText('source').toString(), marker)).toBe(0);
     expect(

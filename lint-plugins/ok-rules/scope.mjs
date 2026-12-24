@@ -45,12 +45,7 @@ export const WORKSPACE_ROLE_READING_MODULES = [
   'packages/app/src/settings/sections/AccountWorkspacesSection.tsx',
 ];
 
-const UI_SOURCE_EXCLUSIONS = [
-  '!**/*.test.tsx',
-  '!**/*.dom.test.tsx',
-  '!**/*.test-helper.tsx',
-  '!**/*.stories.tsx',
-];
+const UI_SOURCE_EXCLUSIONS = ['!**/*.test.tsx', '!**/*.test-helper.tsx', '!**/*.stories.tsx'];
 
 const CLOUD_WEB_UI_SOURCES = [
   ...CLOUD_WEB_UI_FOLDERS.map((folder) => `${folder}/**/*.tsx`),
@@ -449,14 +444,12 @@ export const RULE_SCOPES = {
     '!packages/app/src/editor/**',
     '!packages/app/src/components/ui/**',
     '!**/*.test.tsx',
-    '!**/*.dom.test.tsx',
     '!**/*.test-helper.tsx',
     'lint-plugins/ok-rules/__fixtures__/no-raw-html-interactive-element.fixture.tsx',
   ],
   'no-themeless-pierre-diff': [
     'packages/app/src/**/*.tsx',
     '!**/*.test.tsx',
-    '!**/*.dom.test.tsx',
     '!**/*.test-helper.tsx',
     'lint-plugins/ok-rules/__fixtures__/no-themeless-pierre-diff.fixture.tsx',
   ],
@@ -471,7 +464,6 @@ export const RULE_SCOPES = {
     '!packages/desktop/src/main/**',
     '!**/*.test.ts',
     '!**/*.test.tsx',
-    '!**/*.dom.test.tsx',
     '!**/*.stories.tsx',
     'lint-plugins/ok-rules/__fixtures__/no-unwrapped-user-facing-string.fixture.tsx',
   ],
@@ -482,7 +474,6 @@ export const RULE_SCOPES = {
     '!packages/app/src/editor/**',
     '!packages/app/src/components/ui/**',
     '!**/*.test.tsx',
-    '!**/*.dom.test.tsx',
     'lint-plugins/ok-rules/__fixtures__/no-physical-direction-utility.fixture.tsx',
   ],
   'no-fixed-palette-color': [
@@ -494,7 +485,6 @@ export const RULE_SCOPES = {
     'packages/plugin/src/**/*.tsx',
     '!**/*.test.ts',
     '!**/*.test.tsx',
-    '!**/*.dom.test.tsx',
     '!**/*.test-helper.ts',
     '!**/*.test-helper.tsx',
     'lint-plugins/ok-rules/__fixtures__/no-fixed-palette-color.fixture.tsx',
@@ -506,7 +496,6 @@ export const RULE_SCOPES = {
     'packages/plugin/src/**/*.tsx',
     '!**/*.test.ts',
     '!**/*.test.tsx',
-    '!**/*.dom.test.tsx',
     '!**/*.test-helper.ts',
     '!**/*.test-helper.tsx',
     'lint-plugins/ok-rules/__fixtures__/no-native-renderer-dialog.fixture.tsx',
@@ -516,7 +505,6 @@ export const RULE_SCOPES = {
     'packages/app/src/**/*.tsx',
     '!**/*.test.ts',
     '!**/*.test.tsx',
-    '!**/*.dom.test.tsx',
     '!**/*.test-helper.ts',
     '!**/*.test-helper.tsx',
     'lint-plugins/ok-rules/__fixtures__/no-raw-error-toast.fixture.tsx',
@@ -527,14 +515,6 @@ export const RULE_SCOPES = {
     ),
     ...TEST_ONLY_SOURCE_SUFFIXES.map((suffix) => `!**/*${suffix}`),
     'lint-plugins/ok-rules/__fixtures__/no-raw-browser-storage.fixture.tsx',
-  ],
-  'no-unchecked-page-list-double': [
-    'packages/app/src/**/*.dom.test.ts',
-    'packages/app/src/**/*.dom.test.tsx',
-    'packages/app/tests/**/*.dom.test.ts',
-    'packages/app/tests/**/*.dom.test.tsx',
-    'lint-plugins/ok-rules/__fixtures__/no-unchecked-page-list-double.fixture.tsx',
-    'lint-plugins/ok-rules/__fixtures__/no-unchecked-page-list-double.unpinned.fixture.tsx',
   ],
   'no-direct-capability-read': [
     'packages/*/src/**/*.ts',

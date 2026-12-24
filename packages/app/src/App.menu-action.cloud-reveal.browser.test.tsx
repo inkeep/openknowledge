@@ -105,22 +105,6 @@ vi.doMock('@/components/navigation-targets', async (importOriginal) => ({
   withLargeFileOpenGuard: (target: NavigationTarget) => target,
 }));
 
-const brainLocalBindingStub = { patch: () => ({ ok: true as const }) };
-vi.doMock('@/lib/config-provider', () => ({
-  ConfigProvider: PassThrough,
-  useConfigContext: () => ({
-    merged: null,
-    projectLocalBinding: brainLocalBindingStub,
-    projectLocalSynced: true,
-  }),
-}));
-
-vi.doMock('@/lib/config-context', () => ({
-  useConfigContext: () => ({ merged: null }),
-  useSettingsLoadingReason: () => null,
-  useSettingsUnavailableReason: () => null,
-}));
-
 vi.doMock('@/components/handoff/TerminalLaunchContext', () => ({
   TerminalLaunchProvider: PassThrough,
   useTerminalLaunch: () => null,
@@ -151,16 +135,10 @@ vi.doMock('@/editor/BackgroundThrottleReporter', () => ({
 }));
 vi.doMock('@/editor/StaleTabReloadPrompt', () => ({ StaleTabReloadPrompt: () => null }));
 vi.doMock('@/components/CommandPalette', () => ({ CommandPalette: () => null }));
-vi.doMock('@/components/AuthModal', () => ({ AuthModal: () => null }));
 vi.doMock('@/components/NewItemDialog', () => ({
   isNewItemShortcut: () => false,
   NewItemDialog: () => null,
 }));
-vi.doMock('@/lib/share/clone-controller', () => ({ createCloneController: () => ({}) }));
-vi.doMock('@/lib/transports/auth-query-transport', () => ({
-  httpAuthQueryTransport: () => ({}),
-}));
-vi.doMock('@/lib/transports/clone-transport', () => ({ httpCloneTransport: () => ({}) }));
 
 vi.doMock('@/components/EditorPane', async () => {
   const { useState } = await import('react');

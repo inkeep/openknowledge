@@ -5,7 +5,7 @@ import { TEXT_DOC_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core';
 import { uploadOverV1 } from '@inkeep/openknowledge-server/testing';
 import type { Locator, Page } from '@playwright/test';
 import { listingEntryPath, readBrainListing } from '../brain-listing.test-helper';
-import { createSizedPngBuffer, escapeRegExp, expect, test, uniqueAssetName } from './_helpers';
+import { createSizedPngBuffer, expect, test, uniqueAssetName } from './_helpers';
 
 const SIDEBAR = '[data-slot="sidebar-container"]';
 
@@ -127,7 +127,7 @@ test.describe('an image file opened in the asset viewer is drawn', () => {
     await folderRow.click();
     await expect(folderRow).toHaveAttribute('aria-expanded', 'true');
     await treeRow(page, name).click();
-    await expect(page).toHaveURL(new RegExp(`#/__asset__/${escapeRegExp(`${folder}/${name}`)}$`));
+    await expect(page).toHaveURL(new RegExp(`#/__asset__/${RegExp.escape(`${folder}/${name}`)}$`));
 
     expect(await expectDrawnInViewer(page, name)).toEqual({ naturalWidth: 64, naturalHeight: 64 });
   });
@@ -216,7 +216,7 @@ test.describe('an image file opened in the asset viewer is drawn', () => {
       .getByRole('img', { name, exact: true })
       .getAttribute('src');
     expect(drawnFrom, 'the viewer draws the SVG from its asset address').toMatch(
-      new RegExp(`^${escapeRegExp(assetAddress)}(?:&etag=[^&#]+)?$`),
+      new RegExp(`^${RegExp.escape(assetAddress)}(?:&etag=[^&#]+)?$`),
     );
     await page.goto(new URL(drawnFrom ?? '', page.url()).href);
     expect(svgSignals()).toEqual({ requests: [], dialogs: [] });
@@ -280,7 +280,7 @@ test.describe('an address naming a listed SVG opens its file preview', () => {
 
     await page.goto(`/#/${name}`);
 
-    await expect(page).toHaveURL(new RegExp(`#/__asset__/${escapeRegExp(name)}$`));
+    await expect(page).toHaveURL(new RegExp(`#/__asset__/${RegExp.escape(name)}$`));
     expect(await expectDrawnInViewer(page, name)).toEqual({ naturalWidth: 64, naturalHeight: 64 });
   });
 
@@ -309,7 +309,7 @@ test.describe('an address naming a listed SVG opens its file preview', () => {
       window.location.hash = address;
     }, `#/${path}`);
 
-    await expect(page).toHaveURL(new RegExp(`#/__asset__/${escapeRegExp(path)}$`));
+    await expect(page).toHaveURL(new RegExp(`#/__asset__/${RegExp.escape(path)}$`));
     expect(await expectDrawnInViewer(page, name)).toEqual({ naturalWidth: 64, naturalHeight: 64 });
   });
 
@@ -335,7 +335,7 @@ test.describe('an address naming a listed SVG opens its file preview', () => {
     await page.goto(`/#/${name}`);
 
     await expect(page.getByTestId('not-text-note').filter({ visible: true })).toContainText(name);
-    await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(name)}$`));
+    await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(name)}$`));
   });
 });
 
@@ -355,7 +355,7 @@ test.describe('an address naming a listed PNG opens its file preview', () => {
 
     await page.goto(`/#/${name}`);
 
-    await expect(page).toHaveURL(new RegExp(`#/__asset__/${escapeRegExp(name)}$`));
+    await expect(page).toHaveURL(new RegExp(`#/__asset__/${RegExp.escape(name)}$`));
     expect(await expectDrawnInViewer(page, name)).toEqual({ naturalWidth: 64, naturalHeight: 64 });
   });
 });

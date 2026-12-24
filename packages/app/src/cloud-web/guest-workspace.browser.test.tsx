@@ -752,12 +752,15 @@ describe('same-named workspaces in the switcher', () => {
 
   test.each(SAME_NAMED_GUEST_FILES)(
     'the switcher button identifies the selected guest workspace for $title',
-    async ({ workspaceAlias: alias, title, path }) => {
+    async ({ workspaceAlias: alias, title, url }) => {
       const home = `/${alias}`;
       const shell = renderCloudWebAt(home, memberOfAcmeSharedWith(SAME_NAMED_GUEST_FILES));
       await shell.shownAt(home);
       const cards = within(await screen.findByRole('region', { name: 'Shared pages' }));
-      expect(await cards.findByRole('link', { name: title })).toHaveAttribute('href', path);
+      expect(await cards.findByRole('link', { name: title })).toHaveAttribute(
+        'href',
+        new URL(url).pathname,
+      );
 
       const trigger = await screen.findByRole('button', { name: /Switch workspace/ });
       expectGuestDestination(trigger, alias);
@@ -886,9 +889,7 @@ describe('a guest in settings', () => {
     expect(screen.getByRole('link', { name: 'Go to Home' }).getAttribute('href')).toBe(
       '/review-crew',
     );
-    const workspacePages = within(
-      await screen.findByRole('list', { name: 'Workspace', exact: true }),
-    );
+    const workspacePages = within(await screen.findByRole('list', { name: 'Workspace' }));
     expect(workspacePages.getByRole('link', { name: 'Storage' })).toBeTruthy();
     expect(workspacePages.queryByRole('link', { name: 'Brains' })).toBeNull();
   });

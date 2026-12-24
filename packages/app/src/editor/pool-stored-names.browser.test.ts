@@ -1,6 +1,7 @@
 import type { LoneFileDigest, ScopedStorageScope } from '@inkeep/openknowledge-core/names';
 import { afterEach, describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { createClientPersistence, listAccountBoundCopies } from './client-persistence';
 import { pendingDocumentsRecords } from './pending-document-sync';
 import {
@@ -224,7 +225,7 @@ describe("the pool's records of a brain", () => {
     if (entry?.kind !== 'active') throw new Error('expected an active page');
     entry.observerCleanup = () => {};
     entry.provider.document.getMap('lifecycle').set('epoch', 'epoch-one');
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
     expect(
       JSON.parse(window.localStorage.getItem(`${LOCAL}:doc-lineage-epochs-v1`) ?? 'null'),
@@ -281,7 +282,7 @@ describe("the pool's records of a brain", () => {
     if (entry?.kind !== 'active') throw new Error('expected an active page');
     entry.observerCleanup = () => {};
     entry.provider.document.getMap('lifecycle').set('epoch', 'epoch-one');
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     entry.provider.document.getText('source').insert(0, 'Typed here.');
 
     await expect(pool.closeAndClearPersistence('notes/plan')).rejects.toBeInstanceOf(

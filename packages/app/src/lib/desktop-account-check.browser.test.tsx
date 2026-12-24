@@ -1,14 +1,18 @@
-import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { refreshedOutboxPosts } from '@/comments/comment-outbox-refresh.test-helper';
 import { drainIndexedDbAfterEachTest } from '@/comments/comment-outbox-teardown.test-helper';
 import 'fake-indexeddb/auto';
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
-import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
+import {
+  type BrainKey,
+  parseCloudBrainId,
+  parseCloudServer,
+} from '@inkeep/openknowledge-core/names';
 import { cleanup, render, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 
 const fixture = vi.hoisted(() => ({
-  scope: { backendId: '', brainKey: '', principalId: '', branch: 'main' },
+  scope: { backendId: '', brainKey: '' as BrainKey, principalId: '', branch: 'main' },
 }));
 vi.mock('@/comments/use-comment-draft', () => ({ useCommentDraftScope: () => fixture.scope }));
 vi.mock('@/comments/v1-store', () => ({
@@ -129,19 +133,7 @@ beforeAll(() => {
     name: 'Cloud brain',
   });
   setBrowserBrainId(RAW_BRAIN_ID);
-  bindBrowserBrainPrincipal({
-    id: 'account-a',
-    display_name: 'A',
-    display_email: '',
-    source: 'synthesized',
-    createdAt: '2026-09-21T00:00:00.000Z',
-    ...brainCapabilities({
-      kind: 'role',
-      standing: 'member',
-      role: 'editor',
-      workspaceReadOnly: false,
-    }),
-  });
+  bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'account-a'));
   setCommentsAvailable(true);
 });
 
@@ -198,7 +190,7 @@ test('a reply written in a Desktop cloud window after Desktop switched accounts 
 test('a queued comment replayed by a Desktop cloud window after Desktop switched accounts is held for the account it was queued under', async () => {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID(),
+    brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'account-a',
     branch: 'main',
   };

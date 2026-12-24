@@ -1,5 +1,6 @@
 import { access, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { expect, test } from 'vitest';
 import {
   createTreePlaceholder,
@@ -75,7 +76,7 @@ function requestedPath(creation: (typeof CREATIONS)[number]): string {
 
 function registeredPath(probe: LocalHostProbe, path: string): string | undefined {
   const registry = probe.server.localBrain.storage.docRegistry;
-  const id = registry.idForPath(path);
+  const id = registry.idForPath(storedDocumentPath(path));
   return id === undefined ? undefined : registry.pathForId(id);
 }
 

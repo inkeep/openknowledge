@@ -1,3 +1,4 @@
+import type { BrainKey } from '@inkeep/openknowledge-core/names';
 import { describe, expect, test, vi } from 'vitest';
 import { switchBrainScope } from '@/lib/brain-scope';
 import {
@@ -22,7 +23,7 @@ import { rewriteStoredDraft, storedDraftsForAccount } from './stored-comment-dra
 function scope(): CommentDraftScope {
   return {
     backendId: crypto.randomUUID(),
-    brainKey: 'workspace',
+    brainKey: 'workspace' as BrainKey,
     principalId: 'alice',
     branch: 'main',
   };
@@ -339,7 +340,7 @@ describe('comment draft repository', () => {
     for (const other of [
       { ...identity, backendId: 'other' },
       { ...identity, principalId: 'bob' },
-      { ...identity, brainKey: 'other' },
+      { ...identity, brainKey: 'other' as BrainKey },
       { ...identity, branch: 'other' },
     ]) {
       expect(await loadCommentDraft(await openCommentDraftSession(other), input.id)).toBeNull();

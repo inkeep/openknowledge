@@ -523,6 +523,9 @@ describe('every other menu and list row, under forced colors', () => {
 
         await highlight(PLAIN);
         if (kind.icons) expectIconsVisible(TARGET, `${label} plain row`);
+        expect(getComputedStyle(row(TARGET)).outlineStyle, `${label}: resting row outline`).toBe(
+          'none',
+        );
 
         await highlight(TARGET);
         expect(

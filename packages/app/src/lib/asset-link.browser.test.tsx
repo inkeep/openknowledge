@@ -32,6 +32,7 @@ import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabi
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { useLocalRenderFile } from '@/lib/local-render';
 import { listOfflineAssets, saveOfflineAsset } from '@/lib/offline-assets';
 import { assetIdOf, versionIdOf, writtenBy } from '@/test-utils/asset-versions-fetch.test-helper';
@@ -1263,12 +1264,6 @@ function offlineOnceALinkReadSchedulesItsRetry(): void {
   });
 }
 
-function retriesWithoutBackoff(): void {
-  const defaults = queryClient.getDefaultOptions();
-  queryClient.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, retryDelay: 0 } });
-  onTestFinished(() => queryClient.setDefaultOptions(defaults));
-}
-
 function queryUpdatesRenderInMicrotasks(): void {
   notifyManager.setScheduler(queueMicrotask);
   onTestFinished(() => notifyManager.setScheduler(defaultScheduler));
@@ -1392,7 +1387,7 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
     ]);
     await savedOnThisComputer(path, version);
     listFiles(listedAt(path, version));
-    retriesWithoutBackoff();
+    retryReadsAtOnce();
     offlineOnceALinkReadSchedulesItsRetry();
 
     const view = renderWithI18n(<BareImg src={`/${path}`} alt="Photo" />);
@@ -1420,7 +1415,7 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
     ]);
     await savedOnThisComputer(path, version);
     listFiles(listedAt(path, version));
-    retriesWithoutBackoff();
+    retryReadsAtOnce();
     offlineOnceALinkReadSchedulesItsRetry();
 
     const view = renderWithI18n(<BareImg src={`/${path}`} alt="Photo" />);
@@ -1448,7 +1443,7 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
     ]);
     await savedOnThisComputer(path, version);
     listFiles(listedAt(path, version));
-    retriesWithoutBackoff();
+    retryReadsAtOnce();
     offlineOnceALinkReadSchedulesItsRetry();
     const view = renderWithI18n(<BareImg src={`/${path}`} alt="Photo" />);
     await waitFor(() => expect(linkRead().state.fetchStatus).toBe('paused'));
@@ -1475,7 +1470,7 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
     await savedOnThisComputer(path, version);
     listFiles(listedAt(path, version));
     expect(await filesRowOffersOffline(path, version)).toBe(true);
-    retriesWithoutBackoff();
+    retryReadsAtOnce();
     offlineOnceALinkReadSchedulesItsRetry();
 
     const view = renderWithI18n(<AssetPreview assetPath={path} mediaKind="image" />);
@@ -1512,7 +1507,7 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
         assetVersions: new Map([[listedPath, version]]),
       }),
     );
-    retriesWithoutBackoff();
+    retryReadsAtOnce();
     offlineOnceALinkReadSchedulesItsRetry();
 
     const view = renderWithI18n(<BareImg src={`/${authoredPath}`} alt="Photo" />);
@@ -1538,7 +1533,7 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
     await savedOnThisComputer(path, version);
     expect((await listOfflineAssets()).get(path)).toBe(version);
     listFiles(listedAt('media/kept.png', '"media/kept.png@v-1"'));
-    retriesWithoutBackoff();
+    retryReadsAtOnce();
     offlineOnceALinkReadSchedulesItsRetry();
 
     const view = renderWithI18n(<BareImg src={`/${path}`} alt="Photo" />);
@@ -1565,7 +1560,7 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
     await savedOnThisComputer(path, version);
     expect((await listOfflineAssets()).get(path)).toBe(version);
     listFiles(listedAt('media/kept.png', '"media/kept.png@v-1"'));
-    retriesWithoutBackoff();
+    retryReadsAtOnce();
     offlineOnceALinkReadSchedulesItsRetry();
 
     const view = renderWithI18n(<AssetPreview assetPath={path} mediaKind="image" />);

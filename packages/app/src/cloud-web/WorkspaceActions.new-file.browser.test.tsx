@@ -44,7 +44,6 @@ const HANDBOOK_BRAIN: ShellBrain = {
   description: '',
   alias: 'handbook',
   audience: 'team',
-  role: 'editor',
   capabilities: capabilitiesOf('editor'),
   availability: 'ready',
   lastOpenedAt: null,
@@ -162,8 +161,8 @@ describe('New file on workspace Home', () => {
 
   test('lists only the brains the person can add files to, leaving out one they can only view', async () => {
     renderHome([
-      { ...HANDBOOK_BRAIN, role: 'viewer', capabilities: capabilitiesOf('viewer') },
-      { ...ROADMAP_BRAIN, role: 'editor', capabilities: capabilitiesOf('editor') },
+      { ...HANDBOOK_BRAIN, capabilities: capabilitiesOf('viewer') },
+      { ...ROADMAP_BRAIN, capabilities: capabilitiesOf('editor') },
     ]);
 
     await userEvent.click(await screen.findByRole('button', { name: 'New file' }));

@@ -665,7 +665,9 @@ test.each(['reduce', 'no-preference'] as const)(
     await cdp().send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-reduced-motion', value: motion }],
     });
-    onTestFinished(() => cdp().send('Emulation.setEmulatedMedia', { features: [] }));
+    onTestFinished(async () => {
+      await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+    });
     expect(matchMedia(`(prefers-reduced-motion: ${motion})`).matches).toBe(true);
     installBridge();
     const device = startupDevice({ chosen: 'off', system: 'not_registered' });

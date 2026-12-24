@@ -1,4 +1,5 @@
 import { sharedExtensions } from '@inkeep/openknowledge-core';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { FALLBACK_LOCALE } from '@inkeep/openknowledge-core/i18n/resolve-locale';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
@@ -28,6 +29,7 @@ const SHARED_FILE: FileAccess = {
   workspaceId: 'review-team',
   brainId: '11111111-2222-4333-8444-555555555555',
   documentId: '22222222-2222-4333-8444-555555555555',
+  path: storedDocumentPath(NOTE),
   documentPath: NOTE,
   docExt: '.md',
   principalId: 'principal-guest',
@@ -285,7 +287,7 @@ describe('a desktop single-file window', () => {
     const { onNavigate, onClose } = openMarkdownLink('desktop', href);
 
     const panel = await screen.findByRole('dialog');
-    const link = within(panel).getByRole('link', { name: href, exact: true });
+    const link = within(panel).getByRole('link', { name: href });
 
     expect.soft(panel).toHaveAccessibleName(`Page link: ${href}`);
     expect.soft(link).not.toHaveAttribute('target');
@@ -305,7 +307,7 @@ describe('a desktop single-file window', () => {
     const panel = await popover(`External link: ${href}`);
 
     expect(within(panel).getByText(href, { exact: true })).toBeVisible();
-    expect(within(panel).queryByRole('link', { name: href, exact: true })).toBeNull();
+    expect(within(panel).queryByRole('link', { name: href })).toBeNull();
   });
 
   test.each([

@@ -70,7 +70,7 @@ vi.mock('./v1-lifecycle', async (importOriginal) => ({
   setCommentThreadStatus: fixture.setStatus,
 }));
 
-import { emitOpenThread } from './thread-bus';
+import { emitOpenThread, getOpenThread } from './thread-bus';
 import { V1CommentsPanel } from './V1CommentsPanel';
 
 function thread(): CommentThread {
@@ -105,12 +105,12 @@ function thread(): CommentThread {
   };
 }
 
-function panel() {
+function panel({ isEditable = true }: { isEditable?: boolean } = {}) {
   return (
     <V1CommentsPanel
       docId="doc_01m7p56r9wf3jtg6dpvx1et023"
       documentPath="notes.md"
-      editor={{ on: () => {}, off: () => {}, isEditable: true } as unknown as Editor}
+      editor={{ on: () => {}, off: () => {}, isEditable } as unknown as Editor}
       principalId="principal-me"
     />
   );
@@ -238,7 +238,7 @@ test('a re-placing the editor refuses is reported as a failed card action', asyn
   );
 });
 
-test('Re-place with no text selected says to select text first, under the button, until the next try', async () => {
+test('Re-place with no text selected says to select text first, under the button, until the next try places it and opens the thread', async () => {
   fixture.anchorState = 'context-lost';
   fixture.reattach.mockReturnValueOnce({ ok: false, reason: 'invalid-selection' });
   renderWithI18n(panel());
@@ -249,6 +249,7 @@ test('Re-place with no text selected says to select text first, under the button
   const hint = await within(card()).findByText('Select text in the page, then try again.');
   expect(hint.closest('[role="status"]')).not.toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
+  expect(getOpenThread()).toBeNull();
 
   fixture.reattach.mockReturnValueOnce({ ok: true });
   fireEvent.click(replace);
@@ -257,4 +258,31 @@ test('Re-place with no text selected says to select text first, under the button
     expect(within(card()).queryByText('Select text in the page, then try again.')).toBeNull(),
   );
   expect(fixture.reattach).toHaveBeenCalledTimes(2);
+  expect(getOpenThread()).toBe('thread-1');
+});
+
+test('a reader is not offered Re-place, because the page cannot take the change', () => {
+  fixture.anchorState = 'context-lost';
+  const view = renderWithI18n(panel());
+  expect(within(card()).getByRole('button', { name: 'Re-place on selected text' })).toBeTruthy();
+
+  view.rerender(panel({ isEditable: false }));
+
+  expect(within(card()).queryByRole('button', { name: 'Re-place on selected text' })).toBeNull();
+});
+
+test('a change refused because this page is out of date says to reload, not to try again', async () => {
+  fixture.setStatus.mockResolvedValue({
+    ok: false,
+    reason: 'client-outdated',
+    status: 409,
+    source: 'api',
+  });
+  renderWithI18n(panel());
+
+  fireEvent.click(within(card()).getByRole('button', { name: 'Resolve' }));
+
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'Reload the page to keep working with this brain.',
+  );
 });

@@ -1,3 +1,4 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
@@ -87,6 +88,7 @@ const FILE_ACCESS: FileAccess = {
   workspaceId: 'review-team',
   brainId: BRAIN_ID,
   documentId: '22222222-2222-4333-8444-555555555555',
+  path: storedDocumentPath(PAGE),
   documentPath: PAGE,
   docExt: '.md',
   principalId: 'principal-reader',
@@ -165,6 +167,7 @@ function openEntry(state: ClientState, documentPath: string, document: Y.Doc) {
     poolEventId: `pool-${documentPath}`,
     lastAccessedAt: 1,
   });
+  return provider;
 }
 
 async function mount(state: ClientState, documentPath: string, isSourceMode = false) {
@@ -189,14 +192,14 @@ async function mount(state: ClientState, documentPath: string, isSourceMode = fa
 async function openPage(state: ClientState) {
   enter(state);
   const document = pageDocument();
-  openEntry(state, PAGE, document);
+  const provider = openEntry(state, PAGE, document);
   await mount(state, PAGE);
   const editor = await waitFor(() => {
     const element = window.document.querySelector<HTMLElement>('.ProseMirror');
     expect(element?.textContent).toContain(BODY);
     return element as HTMLElement;
   });
-  return { document, editor };
+  return { document, editor, provider };
 }
 
 function pageText(document: Y.Doc): string {
@@ -617,6 +620,28 @@ test('a Brain Viewer sees an edit that arrives from a saved copy or another pers
   remote.getXmlFragment('default').insert(1, [paragraph]);
   Y.applyUpdate(document, Y.encodeStateAsUpdate(remote), { savedCopy: true });
   await waitFor(() => expect(editor.textContent).toContain('Added by an editor'));
+});
+
+test('a file view shows live edits and refuses every change made in it', async () => {
+  stubConflicts();
+  const { document, editor, provider } = await openPage('file view');
+  const mounted = getEditorForDoc(PAGE);
+  if (mounted === null) throw new Error('The page editor did not mount');
+  const remote = new Y.Doc();
+  created.push(remote);
+  Y.applyUpdate(remote, Y.encodeStateAsUpdate(document));
+  const paragraph = new Y.XmlElement('paragraph');
+  paragraph.insert(0, [new Y.XmlText('Added by the owner')]);
+  remote.getXmlFragment('default').insert(1, [paragraph]);
+
+  act(() => mounted.commands.insertContent('refused before'));
+  Y.applyUpdate(document, Y.encodeStateAsUpdate(remote), provider);
+  await waitFor(() => expect(editor.textContent).toContain('Added by the owner'));
+  act(() => mounted.commands.insertContent('refused after'));
+
+  expect(editor.textContent).toContain(BODY);
+  expect(editor.textContent).not.toContain('refused');
+  expect(pageText(document)).toBe(pageText(remote));
 });
 
 test('a re-read principal for the same person replaces their access', () => {

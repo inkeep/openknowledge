@@ -78,7 +78,12 @@ export function taskkillTree(pid: number): Promise<TaskkillOutcome> {
   });
 }
 
+type AppEnding =
+  | { readonly how: 'already-ended' }
+  | { readonly how: 'ended-when-asked' | 'killed'; readonly waitedMs: number };
+
 const closedAt = new WeakMap<ChildProcess, number>();
+const endings = new WeakMap<ChildProcess, AppEnding>();
 const watched = new WeakSet<ChildProcess>();
 const incomplete = new WeakMap<ChildProcess, AppCleanupIncompleteError>();
 
@@ -164,7 +169,7 @@ function collectServerLocks(dir: string, depth: number, out: Map<string, ServerL
   }
 }
 
-function probeFindsProcess(pid: number): boolean {
+export function processIsRunning(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -179,7 +184,7 @@ function stillPending(record: ServerLockRecord): ServerLockRecord[] {
   if (lock.kind === 'names' && record.pid !== undefined && lock.pid !== record.pid) return [];
   const pid = record.pid === undefined && lock.kind === 'names' ? lock.pid : record.pid;
   if (pid === undefined) return [record];
-  return probeFindsProcess(pid) ? [{ lockPath: record.lockPath, pid }] : [];
+  return processIsRunning(pid) ? [{ lockPath: record.lockPath, pid }] : [];
 }
 
 function readLockAddress(lockPath: string): { port: number; url?: string; pid?: number } | null {
@@ -400,38 +405,59 @@ export class AppCleanupIncompleteError extends Error {
   }
 }
 
-export async function closeAppBounded(
-  proc: ChildProcess | null,
-  opts: CloseAppBoundedOpts = {},
-): Promise<void> {
-  if (proc === null) return;
+function recordEnding(
+  proc: ChildProcess,
+  waitedMs: number,
+  attempts: readonly KillAttempt[],
+): AppEnding {
+  const signalled = attempts.some(({ lever }) => lever === 'group-kill' || lever === 'taskkill');
+  const ending = { how: signalled ? 'killed' : 'ended-when-asked', waitedMs } as const;
+  endings.set(proc, ending);
+  return ending;
+}
 
+function describeAppEnding(proc: ChildProcess, ending: AppEnding): string {
+  const facts = [
+    `pid=${proc.pid ?? 'unknown'}`,
+    `how=${ending.how}`,
+    ...(ending.how === 'already-ended' ? [] : [`waitedMs=${ending.waitedMs}`]),
+    `exitCode=${String(proc.exitCode)}`,
+    `signal=${proc.signalCode ?? 'none'}`,
+  ];
+  return `[app-end] ${facts.join(' ')}`;
+}
+
+export async function closeAppBounded(
+  proc: ChildProcess,
+  opts: CloseAppBoundedOpts = {},
+): Promise<AppEnding> {
   watchForClose(proc);
-  if (hasClosed(proc)) return;
+  if (hasClosed(proc)) return endings.get(proc) ?? { how: 'already-ended' };
   const prior = incomplete.get(proc);
   if (prior !== undefined) throw prior;
 
   const gracefulMs = opts.gracefulMs ?? 5_000;
   const reapMs = opts.postKillReapMs ?? POST_KILL_REAP_MS;
 
+  const attempts: KillAttempt[] = [];
   const gracefulStartedAt = Date.now();
   await waitForClose(proc, gracefulMs);
   const gracefulWaitMs = Date.now() - gracefulStartedAt;
-  if (hasClosed(proc)) return;
+  if (hasClosed(proc)) return recordEnding(proc, gracefulWaitMs, attempts);
 
   const escalationDeadline = Date.now() + KILL_ATTEMPTS * (TASKKILL_TIMEOUT_MS + reapMs);
-  const attempts: KillAttempt[] = [];
   for (let round = 0; round < KILL_ATTEMPTS; round += 1) {
     const attempt = await escalate(proc, opts);
     attempts.push(attempt);
-    if (hasClosed(proc)) return;
+    if (hasClosed(proc)) return recordEnding(proc, gracefulWaitMs, attempts);
     if (attempt.lever === 'no-pid') break;
     const remainingMs = escalationDeadline - Date.now();
     if (remainingMs <= 0) break;
     await waitForClose(proc, Math.min(reapMs, remainingMs));
-    if (hasClosed(proc)) return;
+    if (hasClosed(proc)) return recordEnding(proc, gracefulWaitMs, attempts);
   }
 
+  recordEnding(proc, gracefulWaitMs, attempts);
   const failure = new AppCleanupIncompleteError(proc, attempts, gracefulWaitMs);
   incomplete.set(proc, failure);
   throw failure;
@@ -446,15 +472,17 @@ export async function closeAppsThenAwaitServerRelease(
     releaseDetachedHosts?: () => Promise<void>;
   },
 ): Promise<{
+  endings: string[];
   unclosed: Error[];
   survivors: ServerLockRecord[];
   closedAfterServerRelease: { pid: number; waitedMs: number }[];
 }> {
   const { serverReleaseWindowMs, releaseDetachedHosts, ...closeOpts } = opts;
+  const endings: string[] = [];
   const failedFirstClose: { proc: ChildProcess; failure: Error }[] = [];
   for (const proc of procs) {
     try {
-      await closeAppBounded(proc, closeOpts);
+      endings.push(describeAppEnding(proc, await closeAppBounded(proc, closeOpts)));
     } catch (error) {
       failedFirstClose.push({
         proc,
@@ -479,6 +507,7 @@ export async function closeAppsThenAwaitServerRelease(
     await waitForClose(proc, Math.max(0, closeDeadline - Date.now()));
     const closedAtMs = closedAt.get(proc);
     if (closedAtMs !== undefined) {
+      endings.push(describeAppEnding(proc, await closeAppBounded(proc)));
       if (proc.pid !== undefined) {
         closedAfterServerRelease.push({
           pid: proc.pid,
@@ -489,7 +518,7 @@ export async function closeAppsThenAwaitServerRelease(
       unclosed.push(failure);
     }
   }
-  return { unclosed, survivors, closedAfterServerRelease };
+  return { endings, unclosed, survivors, closedAfterServerRelease };
 }
 
 export function cleanupIncompleteReport(

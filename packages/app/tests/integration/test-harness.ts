@@ -41,6 +41,7 @@ import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-versio
 import { createLocalApiClient } from '@inkeep/openknowledge-core/local-api';
 import {
   BrainBootstrapSchema,
+  type PublicApiOutputs,
   SESSION_ID_HEADER,
   SESSION_NAME_HEADER,
 } from '@inkeep/openknowledge-core/public-api';
@@ -1635,25 +1636,9 @@ export type DocumentVersionQuery = {
   readonly cursor?: string;
 };
 
-export interface DocumentVersionItem {
-  version: string;
-  previousVersion: string | null;
-  startedAt: string;
-  endedAt: string;
-  rename: { from: string; to: string } | null;
-  contributors: Array<{
-    id: string;
-    name: string;
-    onBehalfOf: string | null;
-    summaries: string[];
-    colorSeed?: string;
-  }>;
-}
+export type DocumentVersionPage = PublicApiOutputs['brains']['documents']['versions']['list'];
 
-export interface DocumentVersionPage {
-  items: DocumentVersionItem[];
-  nextCursor: string | null;
-}
+export type DocumentVersionItem = DocumentVersionPage['items'][number];
 
 export interface PublicApiErrorBody {
   code: string;

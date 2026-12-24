@@ -238,7 +238,7 @@ describe(`${RULE} oxlint rule`, () => {
 
   test('test files are out of scope', () => {
     for (const path of [
-      'packages/app/src/components/AssetPreview.stored-text.dom.test.tsx',
+      'packages/app/src/components/AssetPreview.stored-text.browser.test.tsx',
     ]) {
       expect(isInScope(RULE, path), path).toBe(false);
     }

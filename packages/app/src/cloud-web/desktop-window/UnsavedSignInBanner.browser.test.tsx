@@ -65,7 +65,9 @@ afterEach(async () => {
 
 test('a sign-in this computer could not save shows the Keychain notice as a warning toast that stays until it is closed', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const { hideAndShowAgain } = openMainWindow(() => false);
 
   const banner = await vi.waitFor(async () => {

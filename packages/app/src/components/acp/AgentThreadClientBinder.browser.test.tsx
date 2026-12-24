@@ -75,7 +75,9 @@ class ThreadServerStandIn {
   onclose: ((event?: { code: number }) => void) | null = null;
   onerror: (() => void) | null = null;
 
-  constructor(readonly url: string) {
+  readonly url: string;
+  constructor(url: string) {
+    this.url = url;
     ThreadServerStandIn.opened.push(this);
     queueMicrotask(() => {
       this.readyState = ThreadServerStandIn.OPEN;

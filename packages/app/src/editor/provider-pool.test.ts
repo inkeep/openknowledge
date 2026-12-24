@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Compartment } from '@codemirror/state';
+import type { HocuspocusProvider } from '@hocuspocus/provider';
 import {
   COLLABORATION_REJECTION,
   LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT,
@@ -11,6 +12,7 @@ import { documentSavesRefusedNotice } from '@inkeep/openknowledge-core/document-
 import { parseHocuspocusAuthToken } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { buildAuthToken } from '../lib/auth-token';
 import {
   bindBrowserBrainPrincipal,
@@ -430,10 +432,10 @@ describe('ProviderPool unsynced-work signal', () => {
     const stop = pool.addUnsyncedWorkListener(() => {
       calls++;
     });
-    entry.provider.emit('unsyncedChanges', { number: 1 });
+    emitProviderEvent(entry.provider, 'unsyncedChanges', { number: 1 });
     expect(calls).toBe(1);
     stop();
-    entry.provider.emit('unsyncedChanges', { number: 2 });
+    emitProviderEvent(entry.provider, 'unsyncedChanges', { number: 2 });
     expect(calls).toBe(1);
   });
 });
@@ -524,7 +526,7 @@ describe('ProviderPool disconnect recycling', () => {
     pool.setActive('doc1');
 
     const originalProvider = entry.provider;
-    originalProvider.emit('disconnect', {
+    emitProviderEvent(originalProvider, 'disconnect', {
       event: { code: 1006, reason: 'startup offline', wasClean: false },
     });
 
@@ -538,8 +540,8 @@ describe('ProviderPool disconnect recycling', () => {
     pool.setActive('doc1');
 
     const originalProvider = entry.provider;
-    originalProvider.emit('synced', { state: true });
-    originalProvider.emit('disconnect', {
+    emitProviderEvent(originalProvider, 'synced', { state: true });
+    emitProviderEvent(originalProvider, 'disconnect', {
       event: { code: 1006, reason: 'server restart', wasClean: false },
     });
 
@@ -570,10 +572,10 @@ describe('ProviderPool disconnect recycling', () => {
     const originalProvider = foo.provider;
     const source = originalProvider.document.getText('source');
     source.insert(0, '# Foo\n\nLarge synced body\n');
-    originalProvider.emit('synced', { state: true });
+    emitProviderEvent(originalProvider, 'synced', { state: true });
     originalProvider.unsyncedChanges = 0;
 
-    originalProvider.emit('disconnect', {
+    emitProviderEvent(originalProvider, 'disconnect', {
       event: { code: 1006, reason: 'server restart', wasClean: false },
     });
     pool.setActive('bar');
@@ -601,9 +603,9 @@ describe('ProviderPool disconnect recycling', () => {
     pool.setActive('doc1');
 
     const originalProvider = entry.provider;
-    originalProvider.emit('synced', { state: true });
+    emitProviderEvent(originalProvider, 'synced', { state: true });
     originalProvider.unsyncedChanges = 1;
-    originalProvider.emit('disconnect', {
+    emitProviderEvent(originalProvider, 'disconnect', {
       event: { code: 1006, reason: 'offline', wasClean: false },
     });
 
@@ -617,8 +619,8 @@ describe('ProviderPool disconnect recycling', () => {
     pool.setActive('doc1');
 
     const staleProvider = entry.provider;
-    staleProvider.emit('synced', { state: true });
-    staleProvider.emit('status', { status: 'disconnected' });
+    emitProviderEvent(staleProvider, 'synced', { state: true });
+    emitProviderEvent(staleProvider, 'status', { status: 'disconnected' });
     expect(entry.syncState).toBe('disconnected');
 
     const reopened = pool.open('doc1');
@@ -636,8 +638,8 @@ describe('ProviderPool disconnect recycling', () => {
     if (!background) throw new Error('expected entry');
 
     const staleProvider = background.provider;
-    staleProvider.emit('synced', { state: true });
-    staleProvider.emit('status', { status: 'disconnected' });
+    emitProviderEvent(staleProvider, 'synced', { state: true });
+    emitProviderEvent(staleProvider, 'status', { status: 'disconnected' });
 
     const reopened = pool.open('doc2');
     expect(reopened?.provider).not.toBe(staleProvider);
@@ -651,9 +653,9 @@ describe('ProviderPool disconnect recycling', () => {
     pool.setActive('doc1');
 
     const originalProvider = entry.provider;
-    originalProvider.emit('synced', { state: true });
+    emitProviderEvent(originalProvider, 'synced', { state: true });
     originalProvider.unsyncedChanges = 1;
-    originalProvider.emit('status', { status: 'disconnected' });
+    emitProviderEvent(originalProvider, 'status', { status: 'disconnected' });
 
     expect(pool.open('doc1')?.provider).toBe(originalProvider);
   });
@@ -691,7 +693,7 @@ describe('ProviderPool setupObservers init-throw recovery (S4)', () => {
     const origError = console.error;
     console.error = errorSpy;
 
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
     console.error = origError;
 
@@ -733,7 +735,7 @@ describe('ProviderPool setupObservers init-throw recovery (S4)', () => {
     const errorSpy = vi.fn(() => {});
     const origError = console.error;
     console.error = errorSpy;
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     console.error = origError;
 
     expect(pool.entries.get('doc1')?.bridgeSetupFailed).toBe(true);
@@ -761,10 +763,10 @@ describe('ProviderPool setupObservers init-throw recovery (S4)', () => {
     if (!entry2) throw new Error('expected entry2');
     onChangeCalls = 0;
 
-    entry2.provider.emit('synced', { state: true });
+    emitProviderEvent(entry2.provider, 'synced', { state: true });
     entry2.provider.unsyncedChanges = 0;
 
-    entry2.provider.emit('disconnect', {
+    emitProviderEvent(entry2.provider, 'disconnect', {
       event: { code: 1006, reason: 'server restart', wasClean: false },
     });
 
@@ -796,13 +798,13 @@ describe('ProviderPool setupObservers init-throw recovery (S4)', () => {
     entry.syncState = 'synced';
     entry.provider.unsyncedChanges = 0;
 
-    entry.provider.emit('disconnect', {
+    emitProviderEvent(entry.provider, 'disconnect', {
       event: { code: 1006, reason: 'server restart', wasClean: false },
     });
     expect(entry.pendingRecycleTimer).not.toBeNull();
     const _originalTimer = entry.pendingRecycleTimer;
 
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     expect(entry.pendingRecycleTimer).toBeNull();
 
     expect(pool.has('doc1')).toBe(true);
@@ -1017,7 +1019,7 @@ describe('ProviderPool server-instance-ID claim (US-001)', () => {
 
     const entry = pool.open('doc1');
     if (!entry) throw new Error('expected entry');
-    const claim: unknown = JSON.parse(await entry.provider.getToken());
+    const claim: unknown = JSON.parse(String(await entry.provider.getToken()));
     expect(claim).toMatchObject({ principalId: 'p-1', tabSessionId: 's-1' });
     expect(claim).not.toHaveProperty('expectedBranch');
   });
@@ -1039,7 +1041,9 @@ describe('ProviderPool server-instance-ID claim (US-001)', () => {
       const entry = pool.open('doc1');
       if (!entry) throw new Error('expected entry');
       pool.setActive('doc1');
-      entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+      emitProviderEvent(entry.provider, 'authenticationFailed', {
+        reason: 'server-instance-mismatch',
+      });
       await pool.awaitMismatchSettled();
 
       const next = pool.open('doc2');
@@ -1177,7 +1181,7 @@ describe('ProviderPool doc-lineage epoch records', () => {
 
     entry.provider.document.getMap('lifecycle').set('epoch', 'epoch-live');
     entry.provider.document.getMap('lifecycle').set('docId', 'document-live');
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
     const raw = store.get(ENVELOPE_KEY);
     if (raw === undefined) throw new Error('expected envelope written to storage');
@@ -1221,7 +1225,7 @@ describe('ProviderPool doc-lineage epoch records', () => {
     const warnSpy = vi.fn(() => {});
     const origWarn = console.warn;
     console.warn = warnSpy;
-    entry.provider.emit('authenticationFailed', { reason: 'doc-lineage-mismatch' });
+    emitProviderEvent(entry.provider, 'authenticationFailed', { reason: 'doc-lineage-mismatch' });
     await vi.waitFor(() => {
       expect(pool.peek(documentPath)).not.toBeNull();
       expect(pool.peek(documentPath)).not.toBe(entry);
@@ -1269,10 +1273,10 @@ describe('ProviderPool doc-lineage epoch records', () => {
     const deletedEntry = pool.open(deletedDoc);
     if (!renamedEntry || !deletedEntry) throw new Error('expected entries');
 
-    renamedEntry.provider.emit('authenticationFailed', {
+    emitProviderEvent(renamedEntry.provider, 'authenticationFailed', {
       reason: `rename-redirect:${renamedDoc}-new`,
     });
-    deletedEntry.provider.emit('authenticationFailed', { reason: 'doc-deleted' });
+    emitProviderEvent(deletedEntry.provider, 'authenticationFailed', { reason: 'doc-deleted' });
 
     const raw = store.get(ENVELOPE_KEY);
     if (raw === undefined) throw new Error('expected envelope still present');
@@ -1294,7 +1298,7 @@ describe('ProviderPool doc-lineage epoch records', () => {
       const entryA = brainA.open(documentPath);
       if (!entryA) throw new Error('expected entry');
       entryA.provider.document.getMap('lifecycle').set('epoch', 'epoch-project-a');
-      entryA.provider.emit('synced', { state: true });
+      emitProviderEvent(entryA.provider, 'synced', { state: true });
       expect(store.get(lineageEpochsName(BRAIN_A_ID))).toContain('epoch-project-a');
     } finally {
       brainA.dispose();
@@ -1372,7 +1376,7 @@ describe('ProviderPool stored-state validation spine', () => {
       expect(entry.persistence).toBeNull();
 
       entry.provider.document.getMap('lifecycle').set('epoch', 'epoch-live');
-      entry.provider.emit('synced', { state: true });
+      emitProviderEvent(entry.provider, 'synced', { state: true });
 
       const replaced = await waitFor(
         () => pool.peek(documentPath) !== null && pool.peek(documentPath) !== entry,
@@ -1408,7 +1412,7 @@ describe('ProviderPool stored-state validation spine', () => {
       const entry = pool.open(documentPath);
       if (!entry) throw new Error('expected entry');
 
-      entry.provider.emit('synced', { state: true });
+      emitProviderEvent(entry.provider, 'synced', { state: true });
 
       const replaced = await waitFor(
         () => pool.peek(documentPath) !== null && pool.peek(documentPath) !== entry,
@@ -1452,7 +1456,7 @@ describe('ProviderPool stored-state validation spine', () => {
     const entry = pool.open(documentPath);
     if (!entry) throw new Error('expected entry');
     serverSetsEpoch(entry.provider, 'epoch-live');
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
     await awaitAttachedPersistence(entry);
     expect(persistenceFactory).toHaveBeenCalledTimes(1);
@@ -1497,7 +1501,7 @@ describe('ProviderPool stored-state validation spine', () => {
     expect(entry.persistence).toBeNull();
 
     entry.provider.document.getMap('lifecycle').set('epoch', 'epoch-x');
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     await awaitAttachedPersistence(entry);
     expect(persistenceFactory).toHaveBeenCalledTimes(1);
   });
@@ -1524,7 +1528,7 @@ describe('ProviderPool stored-state validation spine', () => {
     const first = pool.open(documentPath);
     if (!first) throw new Error('expected first entry');
     serverSetsEpoch(first.provider, 'epoch-x');
-    first.provider.emit('synced', { state: true });
+    emitProviderEvent(first.provider, 'synced', { state: true });
     pool.close(documentPath);
     pool.setExpectedServerInstanceId(TEST_SERVER_INSTANCE_ID);
 
@@ -1537,7 +1541,7 @@ describe('ProviderPool stored-state validation spine', () => {
     await wait(20);
     expect(flushSpy).not.toHaveBeenCalled();
     serverSetsEpoch(entry.provider, 'epoch-x');
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     const flushed = await waitFor(() => flushSpy.mock.calls.length === 1, 2_000);
     expect(flushed).toBe(true);
   });
@@ -1654,7 +1658,7 @@ describe('ProviderPool stored-state validation spine', () => {
       const entry = pool.open(documentPath);
       if (!entry) throw new Error('expected entry');
       entry.provider.document.getMap('lifecycle').set('epoch', 'epoch-live');
-      entry.provider.emit('synced', { state: true });
+      emitProviderEvent(entry.provider, 'synced', { state: true });
 
       const emitted = await waitFor(
         () => warns.lines().some((line) => line.includes('ok-client-persistence-attach-failed')),
@@ -1700,7 +1704,7 @@ describe('ProviderPool stored-state validation spine', () => {
       const entry = pool.open(documentPath);
       if (!entry) throw new Error('expected entry');
       await awaitAttachedPersistence(entry);
-      entry.provider.emit('synced', { state: true });
+      emitProviderEvent(entry.provider, 'synced', { state: true });
 
       const emitted = await waitFor(
         () => warns.lines().some((line) => line.includes('ok-client-persistence-attach-failed')),
@@ -1747,7 +1751,7 @@ describe('ProviderPool stored-state validation spine', () => {
       const entry = pool.open(documentPath);
       if (!entry) throw new Error('expected entry');
       await awaitAttachedPersistence(entry);
-      entry.provider.emit('synced', { state: true });
+      emitProviderEvent(entry.provider, 'synced', { state: true });
       await new Promise((resolve) => setTimeout(resolve, 0));
 
       expect(entry.hasSynced).toBe(true);
@@ -1773,7 +1777,7 @@ describe("ProviderPool authenticationFailed handling (US-002 / 'server-instance-
     pool.setActive('doc1');
     const originalProvider = e1.provider;
 
-    e1.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+    emitProviderEvent(e1.provider, 'authenticationFailed', { reason: 'server-instance-mismatch' });
     await pool.awaitMismatchSettled();
 
     expect(pool.has('doc1')).toBe(true);
@@ -1791,7 +1795,9 @@ describe("ProviderPool authenticationFailed handling (US-002 / 'server-instance-
     if (!entry) throw new Error('expected entry');
     pool.setActive('doc1');
 
-    entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
+      reason: 'server-instance-mismatch',
+    });
 
     const claimCleared = await waitFor(() => {
       const replaced = pool.entries.get('doc1');
@@ -1812,7 +1818,7 @@ describe("ProviderPool authenticationFailed handling (US-002 / 'server-instance-
       if (!entry) throw new Error('expected entry');
       pool.setActive('busy-project');
       const promise = syncPromise('busy-project', entry.provider);
-      entry.provider.emit('authenticationFailed', {
+      emitProviderEvent(entry.provider, 'authenticationFailed', {
         reason: COLLABORATION_REJECTION.residentLimit,
       });
       await expect(promise).rejects.toBeInstanceOf(SyncCapacityError);
@@ -1834,7 +1840,7 @@ describe("ProviderPool authenticationFailed handling (US-002 / 'server-instance-
     pool.setActive('doc1');
     const originalProvider = entry.provider;
 
-    entry.provider.emit('authenticationFailed', { reason: 'permission-denied' });
+    emitProviderEvent(entry.provider, 'authenticationFailed', { reason: 'permission-denied' });
 
     expect(pool.getActive()?.provider).toBe(originalProvider);
     const resolved = originalProvider.configuration.token as unknown;
@@ -1850,7 +1856,9 @@ describe("ProviderPool authenticationFailed handling (US-002 / 'server-instance-
       if (!entry) throw new Error('expected entry');
       pool.setActive('doc1');
 
-      entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+      emitProviderEvent(entry.provider, 'authenticationFailed', {
+        reason: 'server-instance-mismatch',
+      });
       const firstRecycled = await waitFor(() => {
         const postFirstEntry = pool.entries.get('doc1');
         return postFirstEntry !== undefined && postFirstEntry.provider !== entry.provider;
@@ -1870,7 +1878,9 @@ describe("ProviderPool authenticationFailed handling (US-002 / 'server-instance-
       });
       expect(epochSignals.length).toBe(1);
 
-      postFirstProvider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+      emitProviderEvent(postFirstProvider, 'authenticationFailed', {
+        reason: 'server-instance-mismatch',
+      });
       await wait(0);
       const epochAfterSecond = warnSpy.mock.calls.filter(([first]) => {
         if (typeof first !== 'string') return false;
@@ -1908,7 +1918,9 @@ describe("ProviderPool authenticationFailed handling (US-002 / 'server-instance-
     syncPromise('doc1', entry.provider).catch(() => {});
     expect(__syncPromiseCacheSize()).toBe(1);
 
-    entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
+      reason: 'server-instance-mismatch',
+    });
 
     expect(__syncPromiseCacheSize()).toBe(0);
     expect(pool.getServerRestartRecoveryState()).toMatchObject({
@@ -1930,7 +1942,7 @@ describe("ProviderPool authenticationFailed handling (US-002 / 'server-instance-
     const replacement = pool.getActive();
     if (!replacement) throw new Error('expected replacement');
     replacement.observerCleanup = () => {};
-    replacement.provider.emit('synced', { state: true });
+    emitProviderEvent(replacement.provider, 'synced', { state: true });
 
     expect(pool.getServerRestartRecoveryState()).toEqual({ kind: 'idle' });
     __resetSyncPromiseCache();
@@ -1948,7 +1960,9 @@ describe("ProviderPool authenticationFailed handling (US-002 / 'server-instance-
       const originalProvider = entry.provider;
       persistence.clearData = vi.fn(() => Promise.reject(new Error('idb blocked')));
 
-      entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+      emitProviderEvent(entry.provider, 'authenticationFailed', {
+        reason: 'server-instance-mismatch',
+      });
       await pool.awaitMismatchSettled();
 
       expect(pool.getActive()?.provider).toBe(originalProvider);
@@ -2004,7 +2018,9 @@ describe("ProviderPool authenticationFailed handling (US-002 / 'server-instance-
       pool.setActive('doc1');
       persistence.clearData = vi.fn(() => new Promise<void>(() => {}));
 
-      entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+      emitProviderEvent(entry.provider, 'authenticationFailed', {
+        reason: 'server-instance-mismatch',
+      });
       await pool.awaitMismatchSettled();
 
       expect(pool.getServerRestartRecoveryState()).toMatchObject({
@@ -2077,7 +2093,9 @@ describe('ProviderPool epoch-transition observation', () => {
       const originalProvider = entry.provider;
 
       pool.setExpectedServerInstanceId('server-new');
-      originalProvider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+      emitProviderEvent(originalProvider, 'authenticationFailed', {
+        reason: 'server-instance-mismatch',
+      });
       await pool.awaitMismatchSettled();
 
       expect(countRecycles(infoSpy)).toBe(1);
@@ -2097,7 +2115,9 @@ describe('ProviderPool epoch-transition observation', () => {
       if (!entry) throw new Error('expected entry');
       pool.setActive('doc1');
 
-      entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+      emitProviderEvent(entry.provider, 'authenticationFailed', {
+        reason: 'server-instance-mismatch',
+      });
       pool.setExpectedServerInstanceId('server-new');
       await pool.awaitMismatchSettled();
 
@@ -2181,9 +2201,13 @@ describe('ProviderPool epoch-transition observation', () => {
       if (!e2) throw new Error('expected entry');
 
       const recyclesBefore = countRecycles(infoSpy);
-      e2.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+      emitProviderEvent(e2.provider, 'authenticationFailed', {
+        reason: 'server-instance-mismatch',
+      });
       expect(pool.isMismatchRecycleInFlight()).toBe(true);
-      e1.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+      emitProviderEvent(e1.provider, 'authenticationFailed', {
+        reason: 'server-instance-mismatch',
+      });
       await pool.awaitMismatchSettled();
 
       expect(countRecycles(infoSpy) - recyclesBefore).toBe(1);
@@ -2218,7 +2242,9 @@ describe('ProviderPool epoch-transition observation', () => {
     if (!entry) throw new Error('expected entry');
     pool.setActive('doc1');
 
-    entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
+      reason: 'server-instance-mismatch',
+    });
     expect(pool.isMismatchRecycleInFlight()).toBe(true);
     pool.dispose();
 
@@ -2331,7 +2357,7 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
     syncPromise('doc1', entry.provider).catch(() => {});
     expect(__syncPromiseCacheSize()).toBe(1);
 
-    entry.provider.emit('disconnect', {
+    emitProviderEvent(entry.provider, 'disconnect', {
       event: { code: 1006, reason: 'server restart', wasClean: false },
     });
 
@@ -2360,7 +2386,7 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
     if (!entry) throw new Error('expected entry');
     const p = syncPromise('doc1', entry.provider);
 
-    entry.provider.emit('close', {
+    emitProviderEvent(entry.provider, 'close', {
       event: { code: 1006, reason: 'network drop', wasClean: false },
     });
 
@@ -2378,7 +2404,7 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
 
     const CLOSES = 15;
     for (let i = 0; i < CLOSES; i++) {
-      entry.provider.emit('close', {
+      emitProviderEvent(entry.provider, 'close', {
         event: { code: 4205, reason: 'Reset Connection', wasClean: true },
       });
       await Promise.resolve();
@@ -2400,7 +2426,7 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {});
 
       for (let i = 0; i < 3; i++) {
-        entry.provider.emit('close', {
+        emitProviderEvent(entry.provider, 'close', {
           event: { code: 4205, reason: 'project-storage-full', wasClean: true },
         });
       }
@@ -2410,7 +2436,7 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
       vi.advanceTimersByTime(60_000);
       expect(sendTokenSpy).toHaveBeenCalledTimes(1);
 
-      entry.provider.emit('unsyncedChanges', { number: 0 });
+      emitProviderEvent(entry.provider, 'unsyncedChanges', { number: 0 });
       expect(isDocRefusedForStorage('doc1')).toBe(false);
     } finally {
       vi.useRealTimers();
@@ -2429,7 +2455,7 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
         .mockImplementation(() => Promise.resolve());
       vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-      entry.provider.emit('close', {
+      emitProviderEvent(entry.provider, 'close', {
         event: { code: 4205, reason: 'brain-storage-full', wasClean: true },
       });
       expect(isDocRefusedForStorage('doc1')).toBe(true);
@@ -2453,7 +2479,7 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
         .spyOn(entry.provider, 'sendToken')
         .mockImplementation(() => Promise.resolve());
       const refuse = () =>
-        entry.provider.emit('close', {
+        emitProviderEvent(entry.provider, 'close', {
           event: { code: 4205, reason: 'saves-refused-storage-full', wasClean: true },
         });
 
@@ -2471,7 +2497,7 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
       );
       expect(dismissDocumentSaveNotice).not.toHaveBeenCalled();
 
-      entry.provider.emit('unsyncedChanges', { number: 0 });
+      emitProviderEvent(entry.provider, 'unsyncedChanges', { number: 0 });
       expect(dismissDocumentSaveNotice).toHaveBeenCalledWith('doc1');
       refuse();
       await vi.advanceTimersByTimeAsync(5_000);
@@ -2491,8 +2517,12 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
       .mockImplementation(() => Promise.resolve());
 
     for (let i = 0; i < 15; i++) {
-      entry.provider.emit('close', { event: { code: 1006, reason: '', wasClean: false } });
-      entry.provider.emit('close', { event: { code: 1006, wasClean: false } });
+      emitProviderEvent(entry.provider, 'close', {
+        event: { code: 1006, reason: '', wasClean: false },
+      });
+      emitProviderEvent(entry.provider, 'close', {
+        event: { code: 1006, reason: '', wasClean: false },
+      });
       await Promise.resolve();
       await Promise.resolve();
     }
@@ -2509,7 +2539,9 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
       .mockImplementation(() => Promise.resolve());
 
     for (let i = 0; i < 15; i++) {
-      entry.provider.emit('close', { event: { code: 4408, reason: 'forced', wasClean: false } });
+      emitProviderEvent(entry.provider, 'close', {
+        event: { code: 4408, reason: 'forced', wasClean: false },
+      });
       await Promise.resolve();
       await Promise.resolve();
     }
@@ -2527,7 +2559,7 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
       .mockImplementation(() => Promise.resolve());
 
     for (let i = 0; i < 15; i++) {
-      entry.provider.emit('close', {
+      emitProviderEvent(entry.provider, 'close', {
         event: { code: 1000, reason: COLLABORATION_REJECTION.residentLimit },
       });
       await Promise.resolve();
@@ -2546,7 +2578,7 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
       .spyOn(entry.provider, 'sendToken')
       .mockImplementation(() => Promise.resolve());
 
-    entry.provider.emit('close', {
+    emitProviderEvent(entry.provider, 'close', {
       event: { code: 4408, reason: 'Connection Timeout', wasClean: true },
     });
     await Promise.resolve();
@@ -2561,7 +2593,9 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
     if (!entry) throw new Error('expected entry');
     const gate = syncPromise('doc1', entry.provider);
 
-    entry.provider.emit('close', { event: { code: 4408, reason: 'forced', wasClean: false } });
+    emitProviderEvent(entry.provider, 'close', {
+      event: { code: 4408, reason: 'forced', wasClean: false },
+    });
 
     await expect(gate).rejects.toBeInstanceOf(PreSyncDisconnectError);
   });
@@ -2575,7 +2609,7 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
       .mockImplementation(() => Promise.resolve());
 
     const fireClose = async () => {
-      entry.provider.emit('close', {
+      emitProviderEvent(entry.provider, 'close', {
         event: { code: 4205, reason: 'Reset Connection', wasClean: true },
       });
       await Promise.resolve();
@@ -2586,12 +2620,12 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
     const afterCeiling = sendTokenSpy.mock.calls.length;
     expect(afterCeiling).toBeLessThanOrEqual(6);
 
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     await Promise.resolve();
     for (let i = 0; i < 10; i++) await fireClose();
     expect(sendTokenSpy).toHaveBeenCalledTimes(afterCeiling);
 
-    entry.provider.emit('unsyncedChanges', { number: 0 });
+    emitProviderEvent(entry.provider, 'unsyncedChanges', { number: 0 });
     for (let i = 0; i < 10; i++) await fireClose();
     expect(sendTokenSpy.mock.calls.length).toBeGreaterThan(afterCeiling);
   });
@@ -2608,7 +2642,7 @@ describe('ProviderPool syncPromise lifecycle integration (F15)', () => {
 
     try {
       for (let i = 0; i < 20; i++) {
-        entry.provider.emit('close', {
+        emitProviderEvent(entry.provider, 'close', {
           event: { code: 4205, reason: 'Reset Connection', wasClean: true },
         });
         await Promise.resolve();
@@ -2753,7 +2787,7 @@ describe('US-003 (cap-calibration-probes): observer-fire counter for M5', () => 
     const peer = new Y.Doc();
     peer.getText('source').insert(0, 'y');
     Y.applyUpdate(entry.provider.document, Y.encodeStateAsUpdate(peer), entry.provider);
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     expect(hasFireCountEntry('doc-recycle')).toBe(true);
 
     pool.recycle('doc-recycle');
@@ -2831,7 +2865,7 @@ describe('ProviderPool → V2 editor cache eviction coupling (Critical #2)', () 
         destroy: vi.fn(() => {}),
         document: { destroy: vi.fn(() => {}) } as unknown as import('yjs').Doc,
         awareness: null,
-      }) as unknown as import('@hocuspocus/provider').HocuspocusProvider;
+      }) as unknown as HocuspocusProvider;
     const fakeYDoc = { destroy: vi.fn(() => {}) } as unknown as import('yjs').Doc;
     const fakeYText = { toString: () => '' } as unknown as import('yjs').Text;
 
@@ -2891,7 +2925,7 @@ describe('ProviderPool → V2 editor cache eviction coupling (Critical #2)', () 
         destroy: vi.fn(() => {}),
         document: { destroy: vi.fn(() => {}) } as unknown as import('yjs').Doc,
         awareness: null,
-      }) as unknown as import('@hocuspocus/provider').HocuspocusProvider;
+      }) as unknown as HocuspocusProvider;
     const fakeYDoc = { destroy: vi.fn(() => {}) } as unknown as import('yjs').Doc;
     const fakeYText = { toString: () => '' } as unknown as import('yjs').Text;
     cacheModule.mountTiptapEditor({
@@ -2935,7 +2969,7 @@ describe('ProviderPool → V2 editor cache eviction coupling (Critical #2)', () 
         destroy: vi.fn(() => {}),
         document: { destroy: vi.fn(() => {}) } as unknown as import('yjs').Doc,
         awareness: null,
-      }) as unknown as import('@hocuspocus/provider').HocuspocusProvider;
+      }) as unknown as HocuspocusProvider;
     const makeFakeEditor = () => {
       const dom = makeFakeNode();
       return {
@@ -3118,7 +3152,7 @@ describe('ProviderPool client-persistence attachment (US-003)', () => {
     entry.hasSynced = true;
     entry.syncState = 'synced';
     entry.provider.unsyncedChanges = 0;
-    entry.provider.emit('disconnect', {
+    emitProviderEvent(entry.provider, 'disconnect', {
       event: { code: 1006, reason: 'server restart', wasClean: false },
     });
     await vi.waitFor(() => expect(order).toHaveLength(2), { timeout: 2_000 });
@@ -3289,7 +3323,7 @@ describe('ProviderPool client-persistence attachment (US-003)', () => {
     p1.clearData = clearSpy1;
     p2.clearData = clearSpy2;
 
-    e1.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+    emitProviderEvent(e1.provider, 'authenticationFailed', { reason: 'server-instance-mismatch' });
     await pool.awaitMismatchSettled();
 
     expect(clearSpy1).toHaveBeenCalledTimes(1);
@@ -3329,7 +3363,7 @@ describe('ProviderPool client-persistence attachment (US-003)', () => {
     p2.clearData = clearFail;
     p3.clearData = clearOk2;
 
-    e1.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+    emitProviderEvent(e1.provider, 'authenticationFailed', { reason: 'server-instance-mismatch' });
     await pool.awaitMismatchSettled();
 
     expect(clearOk1).toHaveBeenCalledTimes(1);
@@ -3363,7 +3397,9 @@ describe('ProviderPool client-persistence attachment (US-003)', () => {
     pool.setActive(kept);
     const providerOfOldServer = keptEntry.provider;
 
-    keptEntry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+    emitProviderEvent(keptEntry.provider, 'authenticationFailed', {
+      reason: 'server-instance-mismatch',
+    });
     await pool.awaitMismatchSettled();
 
     expect(stuckCopy.clearData).toHaveBeenCalledOnce();
@@ -3394,7 +3430,7 @@ describe('ProviderPool client-persistence attachment (US-003)', () => {
     pa.clearData = vi.fn(async () => {});
     pb.clearData = vi.fn(() => new Promise<void>(() => {}));
 
-    ea.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+    emitProviderEvent(ea.provider, 'authenticationFailed', { reason: 'server-instance-mismatch' });
     await pool.awaitMismatchSettled();
 
     const postActive = pool.entries.get(docActive);
@@ -3407,7 +3443,7 @@ describe('ProviderPool client-persistence attachment (US-003)', () => {
       clearFailureReason: 'clear-data-timeout',
     });
 
-    postActive.provider.emit('synced', { state: true });
+    emitProviderEvent(postActive.provider, 'synced', { state: true });
 
     expect(pool.getServerRestartRecoveryState()).toMatchObject({
       kind: 'failed',
@@ -3669,7 +3705,7 @@ describe('ProviderPool buffer-and-replay (US-004)', () => {
     entry.observerCleanup = () => {};
     expect(entry.lastServerSyncedSV).toBeNull();
 
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     expect(entry.lastServerSyncedSV).toBeInstanceOf(Uint8Array);
   });
 
@@ -3876,7 +3912,9 @@ describe('ProviderPool handleServerInstanceMismatch baseline-selection', () => {
       entry.lastDiskAckedSV = svAfterAAA;
       entry.lastServerSyncedSV = svAfterAAABBB;
 
-      entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+      emitProviderEvent(entry.provider, 'authenticationFailed', {
+        reason: 'server-instance-mismatch',
+      });
       await pool.awaitMismatchSettled();
 
       const noBaselineSkipped = warnSpy.mock.calls.filter(([first]) => {
@@ -3922,7 +3960,9 @@ describe('ProviderPool handleServerInstanceMismatch baseline-selection', () => {
     entry.lastServerSyncedSV = svAfterAAA;
     expect(entry.lastDiskAckedSV).toBeNull();
 
-    entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
+      reason: 'server-instance-mismatch',
+    });
     await pool.awaitMismatchSettled();
 
     const buffered = pool.__test_getBufferedUpdate(documentPath);
@@ -3946,7 +3986,9 @@ describe('ProviderPool handleServerInstanceMismatch baseline-selection', () => {
       expect(entry.lastServerSyncedSV).toBeNull();
       expect(entry.lastDiskAckedSV).toBeNull();
 
-      entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+      emitProviderEvent(entry.provider, 'authenticationFailed', {
+        reason: 'server-instance-mismatch',
+      });
       await pool.awaitMismatchSettled();
 
       expect(pool.__test_getBufferedUpdate(documentPath)).toBeUndefined();
@@ -4001,7 +4043,9 @@ describe('ProviderPool structured mismatch telemetry', () => {
       const svDisk = cp.captureStateVector(entry.provider.document);
       entry.lastDiskAckedSV = svDisk;
 
-      entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+      emitProviderEvent(entry.provider, 'authenticationFailed', {
+        reason: 'server-instance-mismatch',
+      });
       await pool.awaitMismatchSettled();
 
       const neo = pool.entries.get(documentPath);
@@ -4009,7 +4053,7 @@ describe('ProviderPool structured mismatch telemetry', () => {
 
       neo.observerCleanup = () => {};
       pool.__test_seedBufferedUpdate(documentPath, new Uint8Array([255, 0, 254]));
-      neo.provider.emit('synced', { state: true });
+      emitProviderEvent(neo.provider, 'synced', { state: true });
 
       await vi.waitFor(
         () =>
@@ -4074,7 +4118,9 @@ describe('ProviderPool structured mismatch telemetry', () => {
       if (!entry) throw new Error('expected entry');
       pool.setActive(documentPath);
 
-      entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+      emitProviderEvent(entry.provider, 'authenticationFailed', {
+        reason: 'server-instance-mismatch',
+      });
       await pool.awaitMismatchSettled();
 
       const epochCalls = warnSpy.mock.calls
@@ -4295,7 +4341,7 @@ describe('ProviderPool authenticationFailed: rename-redirect / doc-deleted', () 
     pool.setOnRenameRedirect((args) => synced.push(args.hadSynced));
     const entry = pool.open('doc-from');
     if (!entry) throw new Error('expected entry');
-    (entry.provider as { emit: (e: string, p: unknown) => void }).emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     emit(entry, 'rename-redirect:doc-to');
     expect(synced).toEqual([true]);
   });
@@ -4346,13 +4392,12 @@ describe('ProviderPool authenticationFailed: rename-redirect / doc-deleted', () 
     pool = new ProviderPool(3, DUMMY_WS);
     const entry = pool.open('doc-close');
     if (!entry) throw new Error('expected entry');
-    const provider = entry.provider as {
-      sendToken: () => Promise<void>;
-      emit: (e: string, p: unknown) => void;
-    };
+    const { provider } = entry;
     const sendTokenSpy = vi.spyOn(provider, 'sendToken').mockResolvedValue();
     sendTokenSpy.mockClear();
-    provider.emit('close', { event: { code: 1000, reason: 'Server closed the connection' } });
+    emitProviderEvent(provider, 'close', {
+      event: { code: 1000, reason: 'Server closed the connection' },
+    });
     expect(sendTokenSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -4360,10 +4405,7 @@ describe('ProviderPool authenticationFailed: rename-redirect / doc-deleted', () 
     pool = new ProviderPool(3, DUMMY_WS);
     const entry = pool.open('doc-warn');
     if (!entry) throw new Error('expected entry');
-    const provider = entry.provider as {
-      sendToken: () => Promise<void>;
-      emit: (e: string, p: unknown) => void;
-    };
+    const { provider } = entry;
     const sendTokenSpy = vi
       .spyOn(provider, 'sendToken')
       .mockRejectedValue(new Error('synthetic transport-closed failure'));
@@ -4374,7 +4416,7 @@ describe('ProviderPool authenticationFailed: rename-redirect / doc-deleted', () 
       warns.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
     };
     try {
-      provider.emit('close', { event: { code: 1000, reason: 'rename-driven' } });
+      emitProviderEvent(provider, 'close', { event: { code: 1000, reason: 'rename-driven' } });
       await waitFor(
         () => warns.some((w) => w.includes('ok-provider-server-driven-close-reauth-failed')),
         500,
@@ -4394,16 +4436,13 @@ describe('ProviderPool authenticationFailed: rename-redirect / doc-deleted', () 
     pool = new ProviderPool(3, DUMMY_WS);
     const entry = pool.open('doc-burst');
     if (!entry) throw new Error('expected entry');
-    const provider = entry.provider as {
-      sendToken: () => Promise<void>;
-      emit: (e: string, p: unknown) => void;
-    };
+    const { provider } = entry;
     const neverResolve = new Promise<void>(() => {});
     const sendTokenSpy = vi.spyOn(provider, 'sendToken').mockReturnValue(neverResolve);
     sendTokenSpy.mockClear();
-    provider.emit('close', { event: { code: 1000, reason: 'first' } });
-    provider.emit('close', { event: { code: 1000, reason: 'second' } });
-    provider.emit('close', { event: { code: 1000, reason: 'third' } });
+    emitProviderEvent(provider, 'close', { event: { code: 1000, reason: 'first' } });
+    emitProviderEvent(provider, 'close', { event: { code: 1000, reason: 'second' } });
+    emitProviderEvent(provider, 'close', { event: { code: 1000, reason: 'third' } });
     expect(sendTokenSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -4471,9 +4510,9 @@ test.each([
       if (!entry) throw new Error('Expected entry');
       pool.setActive(documentPath);
       await Promise.resolve();
-      entry.provider.emit('synced', { state: true });
+      emitProviderEvent(entry.provider, 'synced', { state: true });
       entry.provider.document.getText('source').insert(0, 'Refused 😀 source');
-      entry.provider.emit('authenticationFailed', { reason });
+      emitProviderEvent(entry.provider, 'authenticationFailed', { reason });
       expect(entry.provider.isAttached).toBe(false);
 
       await expect.poll(() => pool.entries.get(documentPath)?.provider).not.toBe(entry.provider);
@@ -4514,11 +4553,11 @@ describe('a socket closed because a message was too large', () => {
     try {
       const { namespace, documentPath, entry } = openPage('message-too-big');
       await Promise.resolve();
-      entry.provider.emit('synced', { state: true });
+      emitProviderEvent(entry.provider, 'synced', { state: true });
       const pasted = 'p'.repeat(LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT + 1);
       entry.provider.document.getText('source').insert(0, pasted);
 
-      entry.provider.emit('close', { event: { code: MESSAGE_TOO_BIG, reason: '' } });
+      emitProviderEvent(entry.provider, 'close', { event: { code: MESSAGE_TOO_BIG, reason: '' } });
 
       expect(entry.provider.isAttached).toBe(false);
       await expect.poll(() => pool.entries.get(documentPath)?.provider).not.toBe(entry.provider);
@@ -4539,7 +4578,7 @@ describe('a socket closed because a message was too large', () => {
   test('a page whose unsent edit fits the message limit only without the frame around it keeps the edit as a recovery copy', async () => {
     const { namespace, documentPath, entry } = openPage('message-frame-too-big');
     await Promise.resolve();
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     const document = entry.provider.document;
     const syncedState = Y.encodeStateVector(document);
     const probe = new Y.Doc();
@@ -4554,7 +4593,7 @@ describe('a socket closed because a message was too large', () => {
       LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT,
     );
 
-    entry.provider.emit('close', { event: { code: MESSAGE_TOO_BIG, reason: '' } });
+    emitProviderEvent(entry.provider, 'close', { event: { code: MESSAGE_TOO_BIG, reason: '' } });
 
     expect(entry.provider.isAttached).toBe(false);
     await expect.poll(() => pool.entries.get(documentPath)?.provider).not.toBe(entry.provider);
@@ -4569,7 +4608,7 @@ describe('a socket closed because a message was too large', () => {
     const pasted = 'u'.repeat(LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT + 1);
     entry.provider.document.getText('source').insert(0, pasted);
 
-    entry.provider.emit('close', { event: { code: MESSAGE_TOO_BIG, reason: '' } });
+    emitProviderEvent(entry.provider, 'close', { event: { code: MESSAGE_TOO_BIG, reason: '' } });
 
     expect(entry.provider.isAttached).toBe(false);
     await expect.poll(() => pool.entries.get(documentPath)?.provider).not.toBe(entry.provider);
@@ -4587,7 +4626,7 @@ describe('a socket closed because a message was too large', () => {
     const pasted = 'w'.repeat(LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT + 1);
     source.insert(0, pasted);
 
-    entry.provider.emit('close', { event: { code: MESSAGE_TOO_BIG, reason: '' } });
+    emitProviderEvent(entry.provider, 'close', { event: { code: MESSAGE_TOO_BIG, reason: '' } });
 
     expect(entry.provider.isAttached).toBe(false);
     await expect.poll(() => pool.entries.get(documentPath)?.provider).not.toBe(entry.provider);
@@ -4606,10 +4645,10 @@ describe('a socket closed because a message was too large', () => {
     entry.provider.document
       .getText('source')
       .insert(0, 's'.repeat(LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT + 1));
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     entry.provider.document.getText('source').insert(0, 'Typed beside a large paste');
 
-    entry.provider.emit('close', { event: { code: MESSAGE_TOO_BIG, reason: '' } });
+    emitProviderEvent(entry.provider, 'close', { event: { code: MESSAGE_TOO_BIG, reason: '' } });
 
     expect(entry.provider.isAttached).toBe(true);
     expect(pool.entries.get(documentPath)?.provider).toBe(entry.provider);
@@ -4631,12 +4670,12 @@ describe('a socket closed because a message was too large', () => {
     onCloudBrain();
     const { namespace, documentPath, entry } = openPage('cloud-message-fits');
     await Promise.resolve();
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     entry.provider.document
       .getText('source')
       .insert(0, 'c'.repeat(LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT + 1));
 
-    entry.provider.emit('close', { event: { code: MESSAGE_TOO_BIG, reason: '' } });
+    emitProviderEvent(entry.provider, 'close', { event: { code: MESSAGE_TOO_BIG, reason: '' } });
 
     expect(entry.provider.isAttached).toBe(true);
     expect(pool.entries.get(documentPath)?.provider).toBe(entry.provider);
@@ -4647,11 +4686,11 @@ describe('a socket closed because a message was too large', () => {
     onCloudBrain();
     const { namespace, documentPath, entry } = openPage('cloud-message-too-big');
     await Promise.resolve();
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     const pasted = 'k'.repeat(CLOUD_REQUEST_MAX_BYTES + 1);
     entry.provider.document.getText('source').insert(0, pasted);
 
-    entry.provider.emit('close', { event: { code: MESSAGE_TOO_BIG, reason: '' } });
+    emitProviderEvent(entry.provider, 'close', { event: { code: MESSAGE_TOO_BIG, reason: '' } });
 
     expect(entry.provider.isAttached).toBe(false);
     await expect.poll(() => pool.entries.get(documentPath)?.provider).not.toBe(entry.provider);
@@ -4663,12 +4702,12 @@ describe('a socket closed because a message was too large', () => {
   test('a page with a large unsent edit stays on the connection when the socket closes for another reason', async () => {
     const { namespace, documentPath, entry } = openPage('dropped-large');
     await Promise.resolve();
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     entry.provider.document
       .getText('source')
       .insert(0, 'd'.repeat(LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT + 1));
 
-    entry.provider.emit('close', { event: { code: 1006, reason: '' } });
+    emitProviderEvent(entry.provider, 'close', { event: { code: 1006, reason: '' } });
 
     expect(entry.provider.isAttached).toBe(true);
     expect(pool.entries.get(documentPath)?.provider).toBe(entry.provider);
@@ -4707,11 +4746,11 @@ describe('a person whose edit access changes while a page is open', () => {
     if (!entry) throw new Error('Expected entry');
     pool.setActive(documentPath);
     await Promise.resolve();
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     expect(canEditDocument(entry.provider)).toBe(true);
     entry.provider.document.getText('source').insert(0, 'Typed before the role changed');
 
-    entry.provider.emit('authenticationFailed', {
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
       reason: COLLABORATION_REJECTION.editAccessRequired,
     });
 
@@ -4742,11 +4781,11 @@ describe('a person whose edit access changes while a page is open', () => {
     if (!entry) throw new Error('Expected entry');
     pool.setActive(documentPath);
     await Promise.resolve();
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     expect(canEditDocument(entry.provider)).toBe(true);
     entry.provider.document.getText('source').insert(0, 'Typed before the workspace locked');
 
-    entry.provider.emit('authenticationFailed', {
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
       reason: `${COLLABORATION_REJECTION.editAccessRequired}:workspace_read_only`,
     });
 
@@ -4776,9 +4815,9 @@ describe('a person whose edit access changes while a page is open', () => {
     const entry = pool.open(documentPath);
     if (!entry) throw new Error('Expected entry');
     await Promise.resolve();
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
-    entry.provider.emit('authenticationFailed', {
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
       reason: COLLABORATION_REJECTION.editAccessRequired,
     });
 
@@ -4803,7 +4842,7 @@ describe('a person whose edit access changes while a page is open', () => {
     await Promise.resolve();
     entry.provider.document.getText('source').insert(0, 'Typed while reconnecting');
 
-    entry.provider.emit('authenticated', { scope: 'readonly' });
+    emitProviderEvent(entry.provider, 'authenticated', { scope: 'readonly' });
 
     await expect.poll(() => pool.entries.get(documentPath)?.provider).not.toBe(entry.provider);
     const reopened = pool.entries.get(documentPath);
@@ -4830,7 +4869,7 @@ describe('a person whose edit access changes while a page is open', () => {
     await Promise.resolve();
     expect(canEditDocument(entry.provider)).toBe(false);
 
-    entry.provider.emit('authenticated', { scope: 'read-write' });
+    emitProviderEvent(entry.provider, 'authenticated', { scope: 'read-write' });
 
     await expect.poll(() => pool.entries.get(documentPath)?.provider).not.toBe(entry.provider);
     const reopened = pool.entries.get(documentPath);
@@ -4850,7 +4889,7 @@ describe('a person whose edit access changes while a page is open', () => {
     if (!entry) throw new Error('Expected entry');
     await Promise.resolve();
 
-    entry.provider.emit('authenticated', { scope: 'readonly' });
+    emitProviderEvent(entry.provider, 'authenticated', { scope: 'readonly' });
 
     await Promise.resolve();
     expect(refreshEditAccess).not.toHaveBeenCalled();
@@ -4872,7 +4911,7 @@ describe('a person whose edit access changes while a page is open', () => {
       await Promise.resolve();
       expect(canEditDocument(entry.provider)).toBe(false);
 
-      entry.provider.emit('authenticated', { scope: 'read-write' });
+      emitProviderEvent(entry.provider, 'authenticated', { scope: 'read-write' });
       setBrainOpenState(BRAIN_OPEN);
 
       await Promise.resolve();
@@ -4897,9 +4936,9 @@ describe('a person whose edit access changes while a page is open', () => {
     const entry = pool.open(documentPath);
     if (!entry) throw new Error('Expected entry');
     await Promise.resolve();
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
-    entry.provider.emit('authenticationFailed', {
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
       reason: COLLABORATION_REJECTION.editAccessRequired,
     });
 
@@ -4925,11 +4964,11 @@ describe('a person whose edit access changes while a page is open', () => {
       if (!entry) throw new Error('Expected entry');
       pool.setActive(documentPath);
       await Promise.resolve();
-      entry.provider.emit('synced', { state: true });
+      emitProviderEvent(entry.provider, 'synced', { state: true });
       expect(canEditDocument(entry.provider)).toBe(false);
       entry.provider.document.getText('source').insert(0, 'Typed in a drawing');
 
-      entry.provider.emit('authenticationFailed', {
+      emitProviderEvent(entry.provider, 'authenticationFailed', {
         reason: COLLABORATION_REJECTION.editAccessRequired,
       });
 
@@ -4961,9 +5000,9 @@ describe('a person whose edit access changes while a page is open', () => {
     if (!entry) throw new Error('Expected entry');
     pool.setActive(documentPath);
     await Promise.resolve();
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     entry.provider.document.getText('source').insert(0, 'Typed in a drawing');
-    entry.provider.emit('authenticationFailed', {
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
       reason: COLLABORATION_REJECTION.editAccessRequired,
     });
     expect(refreshEditAccess).toHaveBeenCalledTimes(1);
@@ -4997,11 +5036,13 @@ test('a live capacity refusal keeps the page attached with its pending edits and
     const entry = pool.open(documentPath);
     if (!entry) throw new Error('Expected entry');
     await Promise.resolve();
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     entry.provider.document.getText('source').insert(0, 'Typed while the project is full');
     expect(entry.provider.isAttached).toBe(true);
 
-    entry.provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.residentLimit });
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
+      reason: COLLABORATION_REJECTION.residentLimit,
+    });
 
     expect(entry.provider.isAttached).toBe(true);
     expect(pool.entries.get(documentPath)?.provider).toBe(entry.provider);
@@ -5026,8 +5067,8 @@ test.each([
   const entry = pool.open(uniquePath('clean-refusal'));
   if (!entry) throw new Error('Expected entry');
   await Promise.resolve();
-  entry.provider.emit('synced', { state: true });
-  entry.provider.emit('authenticationFailed', { reason });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
+  emitProviderEvent(entry.provider, 'authenticationFailed', { reason });
   expect(entry.provider.isAttached).toBe(true);
   expect(pool.entries.get(entry.documentPath)?.provider).toBe(entry.provider);
 });
@@ -5040,12 +5081,14 @@ test("edits typed after a text document's connection closes are kept for recover
   });
   const entry = pool.open(`src/${uniquePath('closed-connection')}.ts`);
   if (!entry) throw new Error('Expected entry');
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
 
-  entry.provider.emit('close', { event: { code: 1000, reason: '' } });
-  entry.provider.emit('status', { status: 'connecting' });
+  emitProviderEvent(entry.provider, 'close', { event: { code: 1000, reason: '' } });
+  emitProviderEvent(entry.provider, 'status', { status: 'connecting' });
   entry.provider.document.getText('source').insert(0, 'typed while reconnecting');
-  entry.provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.documentNotText });
+  emitProviderEvent(entry.provider, 'authenticationFailed', {
+    reason: COLLABORATION_REJECTION.documentNotText,
+  });
 
   await expect
     .poll(() => recoveryCopiesOf(namespace, entry.documentPath))
@@ -5063,13 +5106,15 @@ test("a deletion typed after a text document's connection closes is kept for rec
   const entry = pool.open(`src/${uniquePath('closed-connection-delete')}.ts`);
   if (!entry) throw new Error('Expected entry');
   entry.provider.document.getText('source').insert(0, 'kept text and removed text');
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
 
-  entry.provider.emit('close', { event: { code: 1000, reason: '' } });
-  entry.provider.emit('status', { status: 'connecting' });
+  emitProviderEvent(entry.provider, 'close', { event: { code: 1000, reason: '' } });
+  emitProviderEvent(entry.provider, 'status', { status: 'connecting' });
   entry.provider.document.getText('source').delete(13, 13);
   entry.provider.forceSync();
-  entry.provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.documentNotText });
+  emitProviderEvent(entry.provider, 'authenticationFailed', {
+    reason: COLLABORATION_REJECTION.documentNotText,
+  });
 
   await expect
     .poll(() => recoveryCopiesOf(namespace, entry.documentPath))
@@ -5081,11 +5126,13 @@ test('a text file first opened while its sync handshake is pending and refused a
   pool = new ProviderPool(3, DUMMY_WS);
   const entry = pool.open(`${uniquePath('binary')}.txt`);
   if (!entry) throw new Error('Expected entry');
-  entry.provider.emit('status', { status: 'connecting' });
+  emitProviderEvent(entry.provider, 'status', { status: 'connecting' });
   entry.provider.forceSync();
   expect(entry.provider.hasUnsyncedChanges).toBe(true);
 
-  entry.provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.documentNotText });
+  emitProviderEvent(entry.provider, 'authenticationFailed', {
+    reason: COLLABORATION_REJECTION.documentNotText,
+  });
 
   expect(entry.collaborationError).toBeInstanceOf(SyncNotTextError);
 });
@@ -5096,12 +5143,14 @@ test('an open file replaced by bytes that are not text with nothing typed falls 
   const entry = pool.open(`src/${uniquePath('replaced-clean')}.ts`);
   if (!entry) throw new Error('Expected entry');
   entry.provider.document.getText('source').insert(0, 'saved text');
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
 
-  entry.provider.emit('close', { event: { code: 1000, reason: '' } });
-  entry.provider.emit('status', { status: 'connecting' });
+  emitProviderEvent(entry.provider, 'close', { event: { code: 1000, reason: '' } });
+  emitProviderEvent(entry.provider, 'status', { status: 'connecting' });
   entry.provider.forceSync();
-  entry.provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.documentNotText });
+  emitProviderEvent(entry.provider, 'authenticationFailed', {
+    reason: COLLABORATION_REJECTION.documentNotText,
+  });
 
   expect(entry.collaborationError).toBeInstanceOf(SyncNotTextError);
 });
@@ -5112,10 +5161,12 @@ test('a page refused access before it ever synced shows the access card instead 
   const entry = pool.open(uniquePath('refused-at-connect'));
   if (!entry) throw new Error('Expected entry');
 
-  entry.provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.permissionDenied });
+  emitProviderEvent(entry.provider, 'authenticationFailed', {
+    reason: COLLABORATION_REJECTION.permissionDenied,
+  });
 
   expect(entry.collaborationError).toBeInstanceOf(SyncAccessError);
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
   expect(entry.collaborationError).toBeUndefined();
 });
 
@@ -5148,7 +5199,9 @@ test('text typed into a saved copy before its connect is refused, by someone who
   const documentPath = uniquePath('refused-copy');
   const entry = openSavedCopyTypedInTheEditor(documentPath);
 
-  entry.provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.permissionDenied });
+  emitProviderEvent(entry.provider, 'authenticationFailed', {
+    reason: COLLABORATION_REJECTION.permissionDenied,
+  });
 
   expect(entry.collaborationError).toBeInstanceOf(SyncAccessError);
   await expect
@@ -5169,7 +5222,7 @@ test('text typed into a saved copy before its connect is refused, by someone who
   if (reopened?.kind !== 'active') throw new Error('Expected the refused page to reopen');
   expect(refreshEditAccess).toHaveBeenCalledTimes(1);
 
-  reopened.provider.emit('authenticationFailed', {
+  emitProviderEvent(reopened.provider, 'authenticationFailed', {
     reason: COLLABORATION_REJECTION.permissionDenied,
   });
 
@@ -5189,7 +5242,9 @@ test('text typed into a saved copy stays in the page when a refused connect turn
   const documentPath = uniquePath('refused-transient');
   const entry = openSavedCopyTypedInTheEditor(documentPath);
 
-  entry.provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.permissionDenied });
+  emitProviderEvent(entry.provider, 'authenticationFailed', {
+    reason: COLLABORATION_REJECTION.permissionDenied,
+  });
   accessCheck.resolve({ canEdit: true, canComment: true });
   await accessCheck.promise;
   await wait(0);
@@ -5217,7 +5272,7 @@ test('text typed into a saved copy stays in the page without an access check whe
   const documentPath = uniquePath('open-failed-copy');
   const entry = openSavedCopyTypedInTheEditor(documentPath);
 
-  entry.provider.emit('authenticationFailed', {
+  emitProviderEvent(entry.provider, 'authenticationFailed', {
     reason: COLLABORATION_REJECTION.documentOpenFailed,
   });
   accessCheck.resolve({ canEdit: false, canComment: false });
@@ -5241,9 +5296,11 @@ test('a page refused access after it synced keeps showing what the server sent',
   pool = new ProviderPool(3, DUMMY_WS);
   const entry = pool.open(uniquePath('refused-after-sync'));
   if (!entry) throw new Error('Expected entry');
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
 
-  entry.provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.permissionDenied });
+  emitProviderEvent(entry.provider, 'authenticationFailed', {
+    reason: COLLABORATION_REJECTION.permissionDenied,
+  });
 
   expect(entry.collaborationError).toBeUndefined();
 });
@@ -5253,10 +5310,12 @@ test('an open text document refused as not text falls to the file view', async (
   pool = new ProviderPool(3, DUMMY_WS);
   const entry = pool.open(`src/${uniquePath('not-text')}.ts`);
   if (!entry) throw new Error('Expected entry');
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
   expect(entry.collaborationError).toBeUndefined();
 
-  entry.provider.emit('authenticationFailed', { reason: COLLABORATION_REJECTION.documentNotText });
+  emitProviderEvent(entry.provider, 'authenticationFailed', {
+    reason: COLLABORATION_REJECTION.documentNotText,
+  });
 
   expect(entry.collaborationError).toBeInstanceOf(SyncNotTextError);
 });
@@ -5270,9 +5329,9 @@ test.each([
     pool = new ProviderPool(3, DUMMY_WS);
     const entry = pool.open(documentPath());
     if (!entry) throw new Error('Expected entry');
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
-    entry.provider.emit('authenticationFailed', {
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
       reason: COLLABORATION_REJECTION.editAccessRequired,
     });
 
@@ -5297,12 +5356,12 @@ test('a refused mixed source insertion and visual deletion keeps both divergent 
     paragraph.insert(0, [content]);
     document.getXmlFragment('default').push([paragraph]);
   }
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
   entry.lastServerSyncedSV = Y.encodeStateVector(document);
   document.getText('source').insert(0, 'Inserted source line.\n');
   document.getXmlFragment('default').delete(1, 1);
   const source = document.getText('source').toString();
-  entry.provider.emit('authenticationFailed', {
+  emitProviderEvent(entry.provider, 'authenticationFailed', {
     reason: COLLABORATION_REJECTION.documentOpenTooLarge,
   });
   await expect
@@ -5323,11 +5382,11 @@ test.each([
     pool = new ProviderPool(3, DUMMY_WS);
     const entry = pool.open(uniquePath('reconnect-refused'));
     if (!entry) throw new Error('Expected entry');
-    entry.provider.emit('synced', { state: true });
-    entry.provider.emit('status', { status: 'disconnected' });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
+    emitProviderEvent(entry.provider, 'status', { status: 'disconnected' });
     entry.provider.document.getText('source').insert(0, 'Offline text');
-    entry.provider.emit('status', { status: 'connecting' });
-    entry.provider.emit('authenticationFailed', { reason });
+    emitProviderEvent(entry.provider, 'status', { status: 'connecting' });
+    emitProviderEvent(entry.provider, 'authenticationFailed', { reason });
     expect(pool.entries.get(entry.documentPath)?.provider).toBe(entry.provider);
     if (expectedError === undefined) expect(entry.collaborationError).toBeUndefined();
     else expect(entry.collaborationError).toBeInstanceOf(refusals[expectedError]);
@@ -5355,9 +5414,9 @@ test('a live refusal whose recovery copy cannot be saved leaves the page disconn
     if (entry?.kind !== 'active') throw new Error('Expected an active entry');
     pool.setActive(documentPath);
     await (await awaitAttachedPersistence(entry)).whenSynced;
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     entry.provider.document.getText('source').insert(0, 'private refused source');
-    entry.provider.emit('authenticationFailed', {
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
       reason: COLLABORATION_REJECTION.documentOpenTooLarge,
     });
 

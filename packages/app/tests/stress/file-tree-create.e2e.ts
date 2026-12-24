@@ -20,7 +20,6 @@ import {
   readDiagnosticBody,
   readServerLogSlice,
   routeBrainMutation,
-  runsOnConvergedHost,
   test,
 } from './_helpers';
 
@@ -29,22 +28,11 @@ type DeleteKind = 'file' | 'folder';
 const INJECTED_DELETE_FAILURE = 'Injected delete failure';
 
 function injectedDeleteFailure() {
-  if (runsOnConvergedHost()) {
-    const { status, headers, body } = publicApiErrorEnvelope(
-      'INTERNAL_SERVER_ERROR',
-      INJECTED_DELETE_FAILURE,
-    );
-    return { status, headers, body };
-  }
-  return {
-    status: 500,
-    contentType: 'application/json',
-    body: JSON.stringify({ ok: false, error: INJECTED_DELETE_FAILURE }),
-  };
-}
-
-function deleteFailureToast(): string {
-  return runsOnConvergedHost() ? INJECTED_DELETE_FAILURE : 'Failed to delete path';
+  const { status, headers, body } = publicApiErrorEnvelope(
+    'INTERNAL_SERVER_ERROR',
+    INJECTED_DELETE_FAILURE,
+  );
+  return { status, headers, body };
 }
 
 async function deletePathIfExists(baseURL: string, kind: DeleteKind, path: string): Promise<void> {
@@ -1157,7 +1145,7 @@ test.describe('FileTree bulk delete with a partial failure', () => {
           .click();
 
         if (scenario.failure === 'response') {
-          await page.getByText(deleteFailureToast()).first().waitFor();
+          await page.getByText(INJECTED_DELETE_FAILURE).first().waitFor();
           await page.getByText(`Not moved to the Trash: ${secondDoc}.md.`).waitFor();
         } else {
           await page

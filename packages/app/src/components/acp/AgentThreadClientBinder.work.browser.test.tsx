@@ -101,7 +101,9 @@ async function setupHosts() {
   });
   const banner = vi.fn(async () => {});
   vi.spyOn(document, 'hasFocus').mockReturnValue(false);
-  onTestFinished(() => vi.restoreAllMocks());
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
   Object.defineProperty(window, 'okDesktop', {
     configurable: true,
     value: {

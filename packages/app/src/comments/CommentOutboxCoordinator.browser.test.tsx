@@ -1,4 +1,3 @@
-import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { resourceIdFromUuid } from '@inkeep/openknowledge-core/resource-ids';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { refreshedOutboxPosts } from './comment-outbox-refresh.test-helper';
@@ -6,9 +5,10 @@ import { drainIndexedDbAfterEachTest } from './comment-outbox-teardown.test-help
 import 'fake-indexeddb/auto';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 
 const fixture = vi.hoisted(() => ({
-  scope: { backendId: '', brainKey: '', principalId: '', branch: 'main' },
+  scope: { backendId: '', brainKey: '' as BrainKey, principalId: '', branch: 'main' },
   apply: vi.fn(),
   read: vi.fn(),
   attachAnchor: vi.fn(),
@@ -47,6 +47,10 @@ vi.mock('./v1-lifecycle', () => ({
   attachPendingCommentAnchor: fixture.attachAnchor,
   releasePendingCommentAnchor: vi.fn(),
 }));
+vi.mock(import('./machines/outbox-scheduler-machine'), async (importOriginal) => {
+  const { recordSchedulerSteps } = await import('./comment-outbox-scheduler.test-helper');
+  return recordSchedulerSteps(await importOriginal());
+});
 
 import {
   type CommentThread,
@@ -54,7 +58,11 @@ import {
   commentAgentMentionToken,
   serializeCommentDraft,
 } from '@inkeep/openknowledge-core/comments-api';
-import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
+import {
+  type BrainKey,
+  parseCloudBrainId,
+  parseCloudServer,
+} from '@inkeep/openknowledge-core/names';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
@@ -70,6 +78,7 @@ import {
   openCommentDraftSession,
   saveCommentDraft,
 } from './comment-draft-repository';
+import { waitForOutboxToSettle, wakeAndSettle } from './comment-outbox-scheduler.test-helper';
 
 drainIndexedDbAfterEachTest();
 
@@ -91,7 +100,7 @@ afterEach(() => {
 async function queueOfflineReply(): Promise<Awaited<ReturnType<typeof openCommentDraftSession>>> {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID(),
+    brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'me',
     branch: 'main',
   };
@@ -172,7 +181,7 @@ test('posts a comment held by an offline reading once the server answers a reque
 test('attaches the selected text of a posted comment before refreshing the threads, then forgets the comment on this device', async () => {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID(),
+    brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'me',
     branch: 'main',
   };
@@ -221,7 +230,7 @@ test('attaches the selected text of a posted comment before refreshing the threa
 test('a lost POST response retries the queued comment', async () => {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID(),
+    brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'me',
     branch: 'main',
   };
@@ -268,7 +277,7 @@ test('a lost POST response retries the queued comment', async () => {
 test('a comment the app has no credential to send stays queued, not paused for sign-in or failed', async () => {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID(),
+    brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'me',
     branch: 'main',
   };
@@ -314,7 +323,7 @@ test('a comment the app has no credential to send stays queued, not paused for s
   );
   expect(await screen.findByText('Queued to post')).toBeTruthy();
   expect(screen.queryByText('Posting paused; access or connection needs attention.')).toBeNull();
-  await new Promise((resolve) => setTimeout(resolve, 250));
+  await waitForOutboxToSettle();
   expect(fixture.apply).toHaveBeenCalledTimes(1);
 });
 
@@ -337,7 +346,7 @@ async function queueReply(value: {
 }> {
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID(),
+    brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'me',
     branch: 'main',
   };
@@ -440,19 +449,7 @@ function runAgentsInThisWindow(): void {
     brain: { host: 'cloud', account: { server, accountId: 'me' }, workspaceId: 'wsp_1', brainId },
     name: 'Pricing',
   });
-  bindBrowserBrainPrincipal({
-    id: 'me',
-    display_name: 'me',
-    display_email: '',
-    source: 'authenticated',
-    createdAt: '2026-10-01T00:00:00.000Z',
-    ...brainCapabilities({
-      kind: 'role',
-      standing: 'member',
-      role: 'editor',
-      workspaceReadOnly: false,
-    }),
-  });
+  bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'me'));
   registerAgent({ source: 'registry', id: 'codex-acp', name: 'Codex' });
 }
 
@@ -642,8 +639,7 @@ test('a window that cannot run agents leaves a comment asking for one to a windo
       (await listCommentOutbox(session)).map((record) => record.operation.operationId),
     ).toEqual([operationId]),
   );
-  window.dispatchEvent(new Event('focus'));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await wakeAndSettle();
   expect(fixture.apply).toHaveBeenCalledTimes(1);
   expect(fixture.startedChats).toEqual([]);
 });

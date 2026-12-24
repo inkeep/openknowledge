@@ -8,7 +8,7 @@ declare module 'vitest/browser' {
   }
 }
 
-export const buildAppStylesheet: BrowserCommand<[]> = async () => {
+async function buildStylesheet(): Promise<string> {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const output = await build({
     root,
@@ -35,4 +35,12 @@ export const buildAppStylesheet: BrowserCommand<[]> = async () => {
   return typeof stylesheet.source === 'string'
     ? stylesheet.source
     : new TextDecoder().decode(stylesheet.source);
+}
+
+let builtForThisRun: Promise<string> | undefined;
+
+export const buildAppStylesheet: BrowserCommand<[]> = ({ project }) => {
+  if (project.vitest.config.watch) return buildStylesheet();
+  builtForThisRun ??= buildStylesheet();
+  return builtForThisRun;
 };

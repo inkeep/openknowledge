@@ -76,7 +76,7 @@ export interface PendingBrainFollowerOwner {
   readonly stop: () => void;
 }
 
-const RECHECK_FIRST_WAIT_MS = 2000;
+export const RECHECK_FIRST_WAIT_MS = 2000;
 const RECHECK_WAIT_CAP_MS = 30_000;
 
 interface RecheckPace {

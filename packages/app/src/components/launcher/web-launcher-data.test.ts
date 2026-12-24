@@ -7,7 +7,7 @@ import { kebabAlias } from '@inkeep/openknowledge-core/public-api-alias';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { CatalogWorkspace } from '@/lib/cloud-brain-catalog';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
-import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
+import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { resetWatchedCreationsForTests, watchedCreations } from './creation-watch';
 import {
@@ -28,7 +28,7 @@ const workspace: CatalogWorkspace = {
   canManageMembers: true,
   canManageBilling: true,
   canDelete: true,
-  plan: { id: PLAN_IDS.teamsPro, name: 'Teams Pro', trial: null },
+  plan: TEAMS_PRO_PLAN,
   billing: null,
   lastOpenedAt: null,
 };

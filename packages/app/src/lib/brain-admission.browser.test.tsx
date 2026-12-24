@@ -1,5 +1,6 @@
 import { COLLABORATION_CLOSE_REASON } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { emitSocketEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import {
   brainAdmissionAllowed,
   brainSyncPausedForAccess,
@@ -58,7 +59,7 @@ test('a file grant keeps its transport when brain admission is refused, but stop
 test('holds transport immediately on authorization refusal and reclassifies again after a later refusal', async () => {
   const recheck = vi.fn(async () => {});
   const session = fixture(recheck);
-  session.websocket.emit('close', {
+  emitSocketEvent(session.websocket, 'close', {
     event: { code: 1008, reason: COLLABORATION_CLOSE_REASON.authorizationChanged },
   });
   expect(brainAdmissionAllowed()).toBe(false);
@@ -66,7 +67,7 @@ test('holds transport immediately on authorization refusal and reclassifies agai
   await recheckBrainAccess();
   releaseBrainAdmission();
   expect(brainAdmissionAllowed()).toBe(true);
-  session.websocket.emit('close', {
+  emitSocketEvent(session.websocket, 'close', {
     event: { code: 1008, reason: COLLABORATION_CLOSE_REASON.authorizationChanged },
   });
   await recheckBrainAccess();
@@ -88,8 +89,8 @@ test('coalesces simultaneous rechecks', async () => {
 test('reclassifies a reconnected socket', async () => {
   const recheck = vi.fn(async () => {});
   const session = fixture(recheck);
-  session.websocket.emit('open', {});
-  session.websocket.emit('open', {});
+  emitSocketEvent(session.websocket, 'open', new Event('open'));
+  emitSocketEvent(session.websocket, 'open', new Event('open'));
   await recheckBrainAccess();
   expect(recheck).toHaveBeenCalledTimes(1);
 });
@@ -97,7 +98,7 @@ test('a socket from the previous brain cannot withdraw the current brain', () =>
   const recheck = vi.fn(async () => {});
   const session = fixture(recheck);
   switchBrainScope({ brainPath: '/team/next' });
-  session.websocket.emit('close', {
+  emitSocketEvent(session.websocket, 'close', {
     event: { code: 1008, reason: COLLABORATION_CLOSE_REASON.authorizationChanged },
   });
   expect(brainAdmissionAllowed()).toBe(true);
@@ -116,13 +117,13 @@ test('socket reopen respects freshness and a policy close bypasses it', async ()
   const recheck = vi.fn(async () => {});
   const session = fixture(recheck);
   noteBrainAccessChecked('/team/project', 'confirmed');
-  session.websocket.emit('open', {});
-  session.websocket.emit('open', {});
+  emitSocketEvent(session.websocket, 'open', new Event('open'));
+  emitSocketEvent(session.websocket, 'open', new Event('open'));
   expect(recheck).not.toHaveBeenCalled();
   now += 10_001;
-  session.websocket.emit('open', {});
+  emitSocketEvent(session.websocket, 'open', new Event('open'));
   await vi.waitFor(() => expect(recheck).toHaveBeenCalledOnce());
-  session.websocket.emit('close', { event: { code: 1008 } });
+  emitSocketEvent(session.websocket, 'close', { event: { code: 1008, reason: '' } });
   await vi.waitFor(() => expect(recheck).toHaveBeenCalledTimes(2));
 });
 test('a fresh entry check quiets a passive recheck in the brain it checked, not in another', async () => {

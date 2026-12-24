@@ -1,83 +1,52 @@
-import { LinkFidelity, MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
-import { Editor, Extension } from '@tiptap/core';
-import { NodeSelection, TextSelection } from '@tiptap/pm/state';
-import StarterKit from '@tiptap/starter-kit';
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
+import { type Editor, Extension } from '@tiptap/core';
+import { NodeSelection } from '@tiptap/pm/state';
+import { describe, expect, test } from 'vitest';
 import { markIdentityKey, markIdentityPlugin } from '../extensions/mark-identity';
-import { installDomGlobals } from '../walk-currency-test-harness';
+import { headlessEditor } from '../headless-editor.test-helper';
 import { resolveAddLinkShortcutAction, shouldShowBubbleMenu } from './bubble-menu-state';
 
 const mdManager = new MarkdownManager({ extensions: sharedExtensions });
 
-let restoreDomGlobals: (() => void) | null = null;
-
-beforeAll(() => {
-  restoreDomGlobals = installDomGlobals();
-});
-
-afterAll(() => {
-  restoreDomGlobals?.();
-  restoreDomGlobals = null;
-});
-
-const MarkIdentityForTest = Extension.create({
-  name: 'markIdentityForTest',
+const TracksLinks = Extension.create({
+  name: 'tracksLinks',
   addProseMirrorPlugins() {
     return [markIdentityPlugin({ markTypes: ['link'] })];
   },
 });
 
-const editors: Editor[] = [];
-
-afterEach(() => {
-  for (const editor of editors.splice(0)) editor.destroy();
-});
-
-function makeEditor(content: string, opts: { withIdentity?: boolean } = {}): Editor {
-  const host = document.createElement('div');
-  document.body.appendChild(host);
-  const editor = new Editor({
-    element: host,
-    content,
-    extensions: [
-      StarterKit.configure({ link: false }),
-      LinkFidelity.configure({ autolink: false }),
-      ...(opts.withIdentity ? [MarkIdentityForTest] : []),
-    ],
+function editorWith(markdown: string): Editor {
+  return headlessEditor({
+    content: mdManager.parse(markdown),
+    extensions: [...sharedExtensions, TracksLinks],
   });
-  editors.push(editor);
-  return editor;
 }
 
 function select(editor: Editor, from: number, to: number = from): void {
-  editor.view.dispatch(
-    editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from, to)),
-  );
+  editor.commands.setTextSelection({ from, to });
 }
 
 describe('resolveAddLinkShortcutAction', () => {
   test('routes a non-empty text selection to the popover', () => {
-    const editor = makeEditor('<p>hello world</p>');
+    const editor = editorWith('hello world');
     select(editor, 1, 6);
     expect(resolveAddLinkShortcutAction(editor)).toEqual({ kind: 'open-popover' });
   });
 
   test('routes a cross-block text selection to the popover', () => {
-    const editor = makeEditor('<p>one</p><p>two</p>');
+    const editor = editorWith('one\n\ntwo');
     select(editor, 2, 7);
     expect(resolveAddLinkShortcutAction(editor)).toEqual({ kind: 'open-popover' });
   });
 
   test('falls through on a collapsed caret outside any link', () => {
-    const editor = makeEditor('<p>hello world</p>');
+    const editor = editorWith('hello world');
     select(editor, 3);
     expect(resolveAddLinkShortcutAction(editor)).toBeNull();
   });
 
   test("routes a caret inside a tracked link to that link's edit surface", () => {
-    const editor = makeEditor('<p>see <a href="https://example.com">docs</a> now</p>', {
-      withIdentity: true,
-    });
+    const editor = editorWith('see [docs](https://example.com) now');
     select(editor, 6);
 
     const identity = markIdentityKey.getState(editor.state);
@@ -90,20 +59,14 @@ describe('resolveAddLinkShortcutAction', () => {
     });
   });
 
-  test('falls through on a caret inside a link when mark identity is not installed', () => {
-    const editor = makeEditor('<p>see <a href="https://example.com">docs</a> now</p>');
-    select(editor, 6);
-    expect(resolveAddLinkShortcutAction(editor)).toBeNull();
-  });
-
   test('falls through inside a code block', () => {
-    const editor = makeEditor('<pre><code>const x = 1</code></pre>');
+    const editor = editorWith('```\nconst x = 1\n```');
     select(editor, 2, 6);
     expect(resolveAddLinkShortcutAction(editor)).toBeNull();
   });
 
   test('falls through on a whitespace-only selection', () => {
-    const editor = makeEditor('<p></p>');
+    const editor = editorWith('');
     editor.view.dispatch(editor.state.tr.insertText('a   b', 1, 1));
     select(editor, 2, 5);
     expect(resolveAddLinkShortcutAction(editor)).toBeNull();
@@ -111,18 +74,6 @@ describe('resolveAddLinkShortcutAction', () => {
 });
 
 describe('shouldShowBubbleMenu — text held in attributes', () => {
-  function makeRichEditor(md: string): Editor {
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const editor = new Editor({
-      element: host,
-      content: mdManager.parse(md),
-      extensions: sharedExtensions,
-    });
-    editors.push(editor);
-    return editor;
-  }
-
   function selectNode(editor: Editor, typeName: string): void {
     let target: number | null = null;
     editor.state.doc.descendants((node, pos) => {
@@ -136,28 +87,26 @@ describe('shouldShowBubbleMenu — text held in attributes', () => {
   }
 
   test('opens over an inline atom, which carries the marks the bar applies', () => {
-    const editor = makeRichEditor('A [[page]] word.');
+    const editor = editorWith('A [[page]] word.');
     selectNode(editor, 'wikiLink');
     expect(shouldShowBubbleMenu({ editor })).toBe(true);
   });
 
   test('does NOT open over a mermaid diagram', () => {
-    const editor = makeRichEditor('```mermaid\ngraph TD;\n  A-->B;\n```');
+    const editor = editorWith('```mermaid\ngraph TD;\n  A-->B;\n```');
     selectNode(editor, 'jsxComponent');
     expect(shouldShowBubbleMenu({ editor })).toBe(false);
   });
 
   test('does NOT open over a math block', () => {
-    const editor = makeRichEditor('$$\nx = 1\n$$');
+    const editor = editorWith('$$\nx = 1\n$$');
     selectNode(editor, 'jsxComponent');
     expect(shouldShowBubbleMenu({ editor })).toBe(false);
   });
 
   test('still opens over an ordinary text selection', () => {
-    const editor = makeRichEditor('Just ordinary words.');
-    editor.view.dispatch(
-      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 5)),
-    );
+    const editor = editorWith('Just ordinary words.');
+    select(editor, 1, 5);
     expect(shouldShowBubbleMenu({ editor })).toBe(true);
   });
 });

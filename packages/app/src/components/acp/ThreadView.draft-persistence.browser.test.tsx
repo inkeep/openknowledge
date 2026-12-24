@@ -2,7 +2,8 @@ import type { ThreadEvent, ThreadInfo } from '@inkeep/openknowledge-core/acp/thr
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { I18nProvider } from '@lingui/react';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
-import type { JSONContent } from '@tiptap/core';
+import type { JSONContent, TiptapEditorHTMLElement } from '@tiptap/core';
+import { undoDepth } from '@tiptap/pm/history';
 import { type ReactNode, StrictMode, useSyncExternalStore } from 'react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -101,6 +102,33 @@ async function typeAndSave(threadId: string, text: string): Promise<void> {
     vi.useRealTimers();
   }
   expect(savedText(threadId)).toContain(text);
+}
+
+const UNDO_STEPS_BEFORE_TRIMMING = 120;
+const PAUSE_THAT_ENDS_AN_UNDO_STEP_MS = 600;
+
+function composerEditor() {
+  const { editor } = composer() as TiptapEditorHTMLElement;
+  if (editor === undefined) throw new Error('The chat input has no editor');
+  return editor;
+}
+
+function undoSteps(): number {
+  return Number(undoDepth(composerEditor().state));
+}
+
+function startNextUndoStep(): void {
+  vi.setSystemTime(Date.now() + PAUSE_THAT_ENDS_AN_UNDO_STEP_MS);
+}
+
+function insertAsSeparateUndoSteps(text: string): void {
+  const { view } = composerEditor();
+  act(() => {
+    for (const character of text) {
+      startNextUndoStep();
+      view.dispatch(view.state.tr.insertText(character));
+    }
+  });
 }
 
 const earlierMessage: ThreadEvent = { kind: 'user_message', content: 'Earlier question', ts: 1 };
@@ -3048,22 +3076,18 @@ test('undoing a deletion that triggers ProseMirror history trimming still keeps 
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   try {
     await userEvent.click(composer());
-    let now = Date.now();
-    for (let index = 0; index < 120; index += 1) {
-      now += 600;
-      vi.setSystemTime(now);
-      await userEvent.keyboard('a');
-    }
+    insertAsSeparateUndoSteps('a'.repeat(UNDO_STEPS_BEFORE_TRIMMING));
+    expect(undoSteps()).toBe(UNDO_STEPS_BEFORE_TRIMMING);
     await act(() => vi.runOnlyPendingTimersAsync());
-    expect(savedText(info.threadId)).toContain('a'.repeat(120));
+    expect(savedText(info.threadId)).toContain('a'.repeat(UNDO_STEPS_BEFORE_TRIMMING));
 
     shouldRefuse = true;
-    now += 600;
-    vi.setSystemTime(now);
+    startNextUndoStep();
     await userEvent.keyboard('{Backspace}');
-    expect(composer().textContent).toBe('a'.repeat(119));
+    expect(composer().textContent).toBe('a'.repeat(UNDO_STEPS_BEFORE_TRIMMING - 1));
+    expect(undoSteps()).toBeLessThan(UNDO_STEPS_BEFORE_TRIMMING);
     await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
-    expect(composer().textContent).toBe('a'.repeat(120));
+    expect(composer().textContent).toBe('a'.repeat(UNDO_STEPS_BEFORE_TRIMMING));
     await userEvent.keyboard('{End} oversized trim undo');
     await act(() => vi.runOnlyPendingTimersAsync());
   } finally {
@@ -3071,7 +3095,7 @@ test('undoing a deletion that triggers ProseMirror history trimming still keeps 
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(savedText(info.threadId)).toContain('a'.repeat(120));
+  expect(savedText(info.threadId)).toContain('a'.repeat(UNDO_STEPS_BEFORE_TRIMMING));
   expect(savedText(info.threadId)).not.toContain('oversized trim undo');
 });
 
@@ -3308,7 +3332,7 @@ test('a delayed peer storage event arriving after the newer local save was prune
   expect(savedText(info.threadId)).toContain('Saved before peer and prune');
 });
 
-test('undoing a select-all Backspace at depth 120 when Tiptap appends normalization keeps the saved draft recoverable', async () => {
+test('undoing a select-all Backspace that triggers history trimming when Tiptap appends normalization keeps the saved draft recoverable', async () => {
   showBrain('Atlas');
   const info = mountSentChat();
   const setItem = Storage.prototype.setItem;
@@ -3330,24 +3354,22 @@ test('undoing a select-all Backspace at depth 120 when Tiptap appends normalizat
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   try {
     await userEvent.click(composer());
-    let now = Date.now();
-    for (let index = 0; index < 120; index += 1) {
-      now += 600;
-      vi.setSystemTime(now);
-      await userEvent.keyboard('b');
-    }
+    insertAsSeparateUndoSteps('b'.repeat(UNDO_STEPS_BEFORE_TRIMMING));
+    expect(undoSteps()).toBe(UNDO_STEPS_BEFORE_TRIMMING);
     await act(() => vi.runOnlyPendingTimersAsync());
-    expect(savedText(info.threadId)).toContain('b'.repeat(120));
+    expect(savedText(info.threadId)).toContain('b'.repeat(UNDO_STEPS_BEFORE_TRIMMING));
 
     shouldRefuse = true;
-    now += 600;
-    vi.setSystemTime(now);
+    startNextUndoStep();
     const fullText = composer().querySelector('p')?.firstChild ?? expect.unreachable('text node');
-    act(() => window.getSelection()?.setBaseAndExtent(fullText, 0, fullText, 120));
+    act(() =>
+      window.getSelection()?.setBaseAndExtent(fullText, 0, fullText, UNDO_STEPS_BEFORE_TRIMMING),
+    );
     await userEvent.keyboard('{Backspace}');
     expect(composer().textContent).toBe('');
+    expect(undoSteps()).toBeLessThan(UNDO_STEPS_BEFORE_TRIMMING);
     await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
-    expect(composer().textContent).toBe('b'.repeat(120));
+    expect(composer().textContent).toBe('b'.repeat(UNDO_STEPS_BEFORE_TRIMMING));
     await userEvent.keyboard('{End} oversized clear undo');
     await act(() => vi.runOnlyPendingTimersAsync());
   } finally {
@@ -3355,7 +3377,7 @@ test('undoing a select-all Backspace at depth 120 when Tiptap appends normalizat
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(savedText(info.threadId)).toContain('b'.repeat(120));
+  expect(savedText(info.threadId)).toContain('b'.repeat(UNDO_STEPS_BEFORE_TRIMMING));
   expect(savedText(info.threadId)).not.toContain('oversized clear undo');
 });
 

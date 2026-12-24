@@ -320,7 +320,7 @@ test('leaving the open workspace from the Workspaces result lands in a workspace
   const workspaces = pageNamed(await resultsSettled(), 'You › Workspaces');
   await userEvent.click(within(workspaces).getByRole('button', { name: 'Leave Acme' }));
   const dialog = await screen.findByRole('alertdialog', { name: 'Leave Acme?' });
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Leave', exact: true }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Leave' }));
 
   await shell.shownAt('/globex');
 });

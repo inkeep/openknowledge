@@ -4,6 +4,8 @@ import type {
   OkDesktopBridge,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { screen } from '@testing-library/react';
+import { commands } from 'vitest/browser';
+import type { WireChatAttachmentRequest } from '../../tests/foundation/chat-attachment-store.test-helper';
 
 export const STAGED_DRAFT_ID = '93770000-0000-4000-8000-0000000000aa';
 
@@ -52,23 +54,21 @@ export function stagingBridge(
   };
 }
 
+function toWire(request: ChatAttachmentRequest): WireChatAttachmentRequest {
+  return request.kind === 'stage' ? { ...request, bytes: Array.from(request.bytes) } : request;
+}
+
+export const storeChannel: NonNullable<OkDesktopBridge['chatAttachments']> = {
+  dispatch: (request) =>
+    commands.chatAttachmentStore({ kind: 'dispatch', request: toWire(request) }),
+};
+
 const DROP_TEST_PNG_BYTES = [0x89, 0x50, 0x4e, 0x47];
 export const DROP_TEST_PNG_BASE64 = btoa(String.fromCharCode(...DROP_TEST_PNG_BYTES));
 export const DROP_TEST_FILE_NAME = 'drop-me.png';
 
 export function makeImageFile(name = DROP_TEST_FILE_NAME) {
   return new File([new Uint8Array(DROP_TEST_PNG_BYTES)], name, { type: 'image/png' });
-}
-
-export function makeFilesDataTransfer(files: readonly File[]) {
-  return {
-    types: ['Files'],
-    files,
-    items: files.map((file) => ({ kind: 'file', type: file.type, getAsFile: () => file })),
-    dropEffect: 'none',
-    effectAllowed: 'all',
-    getData: () => '',
-  };
 }
 
 function escapeForRegExp(value: string) {

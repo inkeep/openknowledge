@@ -427,19 +427,27 @@ describe('composed transcript: delivery shape does not change what is drawn', ()
     expect(fromHistory).toEqual(arrived);
   });
 
-  test('a replayed warning draws its card but announces nothing, unlike a live one', async () => {
-    const announcer = () => screen.getByTestId('agent-thread-warning-announcer');
+  test('warnings replayed in several frames draw their cards in silence, and the next live one is the first announced', async () => {
+    const [shortened, live, summaryOnly] = fixture.candidates;
+    render(<ThreadView info={openThread({ lastSeq: 1 })} />);
+    const announcer = screen.getByTestId('agent-thread-warning-announcer');
+    const spoken: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records)
+        for (const node of record.addedNodes) spoken.push(node.textContent ?? '');
+    });
+    observer.observe(announcer, { childList: true });
+    onTestFinished(() => observer.disconnect());
 
-    render(<ThreadView info={openThread({ lastSeq: 0 })} />);
-    pushEvents([sourceEvents()[2]], 0);
-    expect(noticeCards()).toHaveLength(1);
-    expect(announcer().textContent).toBe('');
-    cleanup();
+    pushEvents([su(shortened.update)], 0);
+    pushEvents([su(summaryOnly.update)], 1);
+    expect(noticeCards()).toHaveLength(2);
 
-    render(<ThreadView info={openThread({ lastSeq: -1 })} />);
-    pushEvent(sourceEvents()[2], 0);
-    expect(noticeCards()).toHaveLength(1);
-    await waitFor(() => expect(announcer().textContent).toContain('Codex reported:'));
+    pushEvent(su(live.update), 2);
+    expect(noticeCards()).toHaveLength(3);
+    const announcement = `Codex reported: ${live.update.content.text.trim().split('\n')[0]}`;
+    await waitFor(() => expect(announcer.textContent).toBe(announcement));
+    expect(spoken.filter((text) => text !== '')).toEqual([announcement]);
   });
 });
 

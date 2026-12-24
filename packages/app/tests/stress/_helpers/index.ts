@@ -26,7 +26,6 @@ export {
 } from './card-surface.ts';
 export { simulateCopyAndRead, simulateCutAndRead } from './clipboard.ts';
 export { resetContentToFixtureBaseline } from './content-reset.ts';
-export { runsOnConvergedHost } from './converged-host.ts';
 export {
   armDeferredHostingGate,
   armRawMdxHandoffGate,
@@ -103,13 +102,6 @@ export {
   setHeaderPane,
   stubAgentCatalog,
 } from './pane-layout.ts';
-export {
-  appSourcesIn,
-  servedEntryScriptRoute,
-  servedModuleCarrierRoute,
-  servedModuleRoute,
-  servedModuleUrl,
-} from './prebuilt/served-modules.ts';
 export { openPropPanel } from './prop-panel.ts';
 export {
   installClockAfterSync,
@@ -118,8 +110,8 @@ export {
   waitForActiveProviderSynced,
   waitForSystemProviderSynced,
 } from './provider.ts';
-export { escapeRegExp } from './regexp.ts';
 export { matchIsWithinReadableScrollport } from './scrollport.ts';
+export { E2E_PAGE_MODULES_URL, servedModuleRoute } from './served-modules.ts';
 export {
   type BoundViteEndpoint,
   beginViteStartup,

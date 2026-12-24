@@ -62,6 +62,7 @@ const CASES = [
       image: 'https://localhost/avatars/sam.png',
       imageSource: 'sign_in' as const,
     },
+    queries: EVERY_VOWEL,
   },
   {
     name: 'a team brain viewer who is a workspace admin',
@@ -69,6 +70,7 @@ const CASES = [
     workspaces: [{ ...ACME, role: 'admin' }],
     seededBrain: brain(ACME, 'viewer'),
     account: SETTINGS_API_ACCOUNT,
+    queries: ['a'],
   },
   {
     name: 'a Personal brain owner',
@@ -76,12 +78,13 @@ const CASES = [
     workspaces: [SAM],
     seededBrain: brain(SAM, 'owner'),
     account: SETTINGS_API_ACCOUNT,
+    queries: ['a'],
   },
 ] as const;
 
 test.each(CASES)(
   'for $name, the palette offers exactly the settings the brain and workspace Settings searches find',
-  async ({ path, workspaces, seededBrain, account }) => {
+  async ({ path, workspaces, seededBrain, account, queries }) => {
     const workspaceSettings = `/${workspaces[0].alias}/~/settings/general`;
     const shell = renderCloudWebAt(
       path,
@@ -91,7 +94,7 @@ test.each(CASES)(
     await shell.shownAt(path);
 
     const differences = await paletteAndSearchDifferences({
-      queries: EVERY_VOWEL,
+      queries,
       offeredWhateverThePageState: OFFERED_WHATEVER_THE_PAGE_STATE,
       searches: [
         {

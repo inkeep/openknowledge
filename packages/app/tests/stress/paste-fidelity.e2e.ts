@@ -973,7 +973,7 @@ test.describe('FR-11 fallback: oversized text/html falls through to text/plain',
   }) => {
     const warnings: string[] = [];
     page.on('console', (msg) => {
-      if (msg.type() === 'warning' || msg.type() === 'warn' || msg.type() === 'log') {
+      if (msg.type() === 'warning' || msg.type() === 'log') {
         warnings.push(msg.text());
       }
     });

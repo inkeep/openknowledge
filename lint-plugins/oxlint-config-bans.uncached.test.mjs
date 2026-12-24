@@ -228,7 +228,7 @@ describe('app surfaces reach the hand-off primitives only through useHandoffDisp
       '',
     ].join('\n'),
     'packages/app/src/lib/handoff/targets.ts': dispatch,
-    'packages/app/src/components/FileSidebar.dom.test.tsx': dispatch,
+    'packages/app/src/components/FileSidebar.browser.test.tsx': dispatch,
     'packages/app/src/lib/handoff-fixtures.test-helper.ts': dispatch,
   });
 
@@ -508,7 +508,7 @@ describe('app source listens for native menu actions only through the local bus'
       'export {};',
       '',
     ].join('\n'),
-    'packages/app/src/components/FileSidebar.menu-action.dom.test.tsx': listener,
+    'packages/app/src/components/FileSidebar.menu-action.browser.test.tsx': listener,
     'packages/app/src/components/NavigatorApp.settings.test-helper.tsx': listener,
     [APP_BRIDGE_OBSERVER]: listener,
     [EDITOR_CACHE]: `${EDITOR_CACHE_IMPLEMENTATIONS.map((name) => `export function ${name}() {}`).join('\n')}\n${listener}`,

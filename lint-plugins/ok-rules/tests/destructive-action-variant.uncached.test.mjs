@@ -54,7 +54,6 @@ describe(`${RULE} oxlint rule`, () => {
       [
         ...CLOUD_WEB_UI_FILES.map((files) => `${files}/*.tsx`),
         '!**/*.test.tsx',
-        '!**/*.dom.test.tsx',
         '!**/*.test-helper.tsx',
         '!**/*.stories.tsx',
         FIXTURE,

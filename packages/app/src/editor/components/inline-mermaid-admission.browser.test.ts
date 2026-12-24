@@ -32,7 +32,9 @@ test('removing a stalled chart admits the newly visible chart after scrolling', 
   await first.promise;
   expect(started).toEqual([removed]);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   scroller.scrollTop = scroller.scrollHeight;
   expect(previous.getBoundingClientRect().bottom).toBeLessThan(
     scroller.getBoundingClientRect().top,

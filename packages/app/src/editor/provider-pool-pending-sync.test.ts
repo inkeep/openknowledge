@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { ScopedStorageScope } from '@inkeep/openknowledge-core/names';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import {
   createdPath,
   createPageRequest,
@@ -108,7 +110,7 @@ function cutNetwork() {
 async function serverText(documentPath: string) {
   const resident = server.hocuspocus.documents.get(documentPath);
   if (resident) return resident.getText('source').toString();
-  return server.readStoredHead(documentPath);
+  return server.readStoredHead(storedDocumentPath(documentPath));
 }
 
 test('cloud prewarms stay local until selected while the foreground document keeps syncing', async () => {
@@ -162,7 +164,7 @@ test('cached offline edits drain one background document at a time beside the mo
   const foregroundName = await createPage();
   const backgroundNames = await Promise.all(Array.from({ length: 4 }, () => createPage()));
   const foreground = await open(pool, foregroundName);
-  const background = [];
+  const background: Awaited<ReturnType<typeof open>>[] = [];
   for (const documentPath of backgroundNames) background.push(await open(pool, documentPath));
   pool.setVisiblePaths(new Set([foregroundName]));
   pool.setActive(foregroundName);
@@ -655,7 +657,7 @@ test('background sync does not reconnect a document the server refused as too ol
   const pool = await createPool();
   const x = await createPage();
   const entry = await open(pool, x);
-  entry.provider.emit('authenticationFailed', { reason: 'client-outdated' });
+  emitProviderEvent(entry.provider, 'authenticationFailed', { reason: 'client-outdated' });
   await expect.poll(() => entry.provider.isAttached).toBe(false);
   const attach = vi.spyOn(pool.session, 'attach');
   entry.provider.document.getText('source').insert(0, 'edit made after the refusal');

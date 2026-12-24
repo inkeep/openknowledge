@@ -1,15 +1,21 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import {
+  parseThreadClientFrame,
+  type ThreadClientFrame,
+  type ThreadInfo,
+} from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { registerChatAttachmentIpc } from '../../../../desktop/src/main/chat-attachment-ipc.ts';
 import { attachmentSourcesHere } from '../../../../desktop/src/main/chat-attachment-source.ts';
 import { createChatAttachments } from '../../../../desktop/src/main/chat-attachments.ts';
 import { createChatAttachmentBridge } from '../../../../desktop/src/preload/chat-attachment-bridge.ts';
 import { createInvoker } from '../../../../desktop/src/shared/ipc-invoke.ts';
+import { launchAgentThread } from './launch-agent-thread';
 import { unsentFilesOwner } from './restage-attachments';
-import { AgentThreadClient } from './thread-client';
+import { AgentThreadClient, getAgentThreadClient } from './thread-client';
 
 type IpcMain = Parameters<typeof registerChatAttachmentIpc>[0]['ipc'];
 type IpcMainInvokeEvent = Parameters<
@@ -47,7 +53,17 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-async function stagedThread(owner = 't1') {
+const info: ThreadInfo = {
+  threadId: 't1',
+  agent: { id: 'test', name: 'Test', source: 'custom' },
+  lastSeq: -1,
+  status: 'ready',
+  createdAt: 1,
+  lastActivityAt: 1,
+  title: 'Thread',
+};
+
+function desktopChannel(now: () => number = Date.now) {
   const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
   const event = {} as IpcMainInvokeEvent;
   const ipc = {
@@ -56,7 +72,7 @@ async function stagedThread(owner = 't1') {
   } as unknown as IpcMain;
   registerChatAttachmentIpc({
     ipc,
-    attachments: createChatAttachments({ home, sources: attachmentSourcesHere }),
+    attachments: createChatAttachments({ home, now, sources: attachmentSourcesHere }),
     placeOfSender: () => ({ shown: 'local:project', holds: () => false }),
   });
   const renderer = {
@@ -68,25 +84,32 @@ async function stagedThread(owner = 't1') {
   } as unknown as IpcRenderer;
   const bridge = createChatAttachmentBridge(createInvoker(renderer));
   vi.stubGlobal('window', { okDesktop: { chatAttachments: bridge } });
-  const draft = await bridge.dispatch({ kind: 'create', threadId: owner });
-  if (!draft.ok || draft.kind !== 'create') throw new Error('no thread folder');
+  return bridge;
+}
+
+async function stagedFile(
+  bridge: ReturnType<typeof desktopChannel>,
+  { name, bytes, threadId }: { name: string; bytes: number[]; threadId?: string },
+) {
+  const draft = await bridge.dispatch({ kind: 'create', threadId });
+  if (!draft.ok || draft.kind !== 'create') throw new Error('no attachment folder');
   const file = await bridge.dispatch({
     kind: 'stage',
     draftId: draft.draftId,
-    name: 'screenshot.png',
-    bytes: new Uint8Array([1]),
+    name,
+    bytes: new Uint8Array(bytes),
   });
   if (!file.ok || file.kind !== 'stage') throw new Error('no staged file');
+  return { path: file.path, draftId: draft.draftId, directory: draft.directory };
+}
+
+async function stagedThread(owner = 't1') {
+  const file = await stagedFile(desktopChannel(), {
+    name: 'screenshot.png',
+    bytes: [1],
+    threadId: owner,
+  });
   client.setUrl('ws://project/collab/thread');
-  const info: ThreadInfo = {
-    threadId: 't1',
-    agent: { id: 'test', name: 'Test', source: 'custom' },
-    lastSeq: -1,
-    status: 'ready',
-    createdAt: 1,
-    lastActivityAt: 1,
-    title: 'Thread',
-  };
   client.receiveServerFrame(JSON.stringify({ op: 'threads', threads: [info] }));
   return { path: file.path, info };
 }
@@ -117,4 +140,191 @@ test('a refused deletion or a brain retarget cannot erase another live thread at
   client.setUrl('ws://another-project/collab/thread');
   client.receiveServerFrame(JSON.stringify({ op: 'threads', threads: [] }));
   expect(existsSync(file.path)).toBe(true);
+});
+
+describe('starting a chat on Desktop', () => {
+  const agent = { source: 'custom', id: 'test' } as const;
+  const DAY_AND_A_BIT_MS = 25 * 60 * 60 * 1000;
+
+  function connect(): void {
+    client.setUrl('ws://project/collab/thread');
+    client.receiveServerFrame(
+      JSON.stringify({
+        op: 'threads',
+        threads: [],
+        attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1024 * 1024 },
+      }),
+    );
+  }
+
+  function creates(): Extract<ThreadClientFrame, { op: 'create' }>[] {
+    return Socket.current.sent
+      .map(parseThreadClientFrame)
+      .filter((frame) => frame !== null)
+      .filter((frame) => frame.op === 'create');
+  }
+
+  async function answerCreate(count: number, made: ThreadInfo) {
+    await expect.poll(() => creates().length).toBe(count);
+    const frame = creates()[count - 1];
+    client.receiveServerFrame(JSON.stringify({ op: 'created', reqId: frame?.reqId, info: made }));
+    return frame;
+  }
+
+  test('a chat the agent host made has started even when its folder cannot be tied to it, and the chat list ties it after a restart', async () => {
+    const bridge = desktopChannel();
+    const dispatch = bridge.dispatch.bind(bridge);
+    const tied: boolean[] = [];
+    vi.spyOn(bridge, 'dispatch').mockImplementation(async (request) => {
+      const result: Awaited<ReturnType<typeof dispatch>> =
+        request.kind === 'associate' && tied.length === 0
+          ? { ok: false, reason: 'storage-failed' }
+          : await dispatch(request);
+      if (request.kind === 'associate') tied.push(result.ok);
+      return result;
+    });
+    connect();
+    const first = client.createThread({ agent, prompt: 'first' });
+    const frame = await answerCreate(1, info);
+    await expect(first).resolves.toMatchObject({ threadId: 't1' });
+    expect(tied).toEqual([false]);
+    const next = client.createThread({ agent, prompt: 'next' });
+    await answerCreate(2, { ...info, threadId: 't2' });
+    await expect(next).resolves.toMatchObject({ threadId: 't2' });
+    expect(creates().map(({ prompt }) => prompt)).toEqual(['first', 'next']);
+
+    client.setUrl(null);
+    client = new AgentThreadClient();
+    connect();
+    const listed = { ...info, attachmentDraftId: frame?.attachmentDraftId };
+    client.receiveServerFrame(JSON.stringify({ op: 'threads', threads: [listed] }));
+    await expect.poll(() => tied).toEqual([false, true, true]);
+    expect(await dispatch({ kind: 'create', threadId: 't1' })).toMatchObject({
+      ok: true,
+      draftId: frame?.attachmentDraftId,
+    });
+    expect(creates()).toEqual([]);
+  });
+
+  test('a listed chat whose folder has expired does not hold up a new chat', async () => {
+    const bridge = desktopChannel();
+    connect();
+    const first = client.createThread({ agent, prompt: 'first' });
+    const frame = await answerCreate(1, info);
+    await first;
+    await bridge.dispatch({ kind: 'delete-thread', threadId: 't1' });
+    const dispatch = vi.spyOn(bridge, 'dispatch');
+
+    const expired = { ...info, attachmentDraftId: frame?.attachmentDraftId };
+    client.receiveServerFrame(JSON.stringify({ op: 'threads', threads: [expired] }));
+    await expect
+      .poll(() => dispatch.mock.settledResults)
+      .toMatchObject([{ type: 'fulfilled', value: { ok: false } }]);
+
+    const next = client.createThread({ agent, prompt: 'next' });
+    await answerCreate(2, { ...info, threadId: 't2' });
+    await expect(next).resolves.toMatchObject({ threadId: 't2' });
+  });
+
+  test('a home whose OpenKnowledge folder is a link still starts a chat, and the log names no path', async () => {
+    const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'ok-relocated-home-')));
+    onTestFinished(() => rmSync(elsewhere, { recursive: true, force: true }));
+    symlinkSync(elsewhere, openKnowledgeUserHomeDir(home));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    desktopChannel();
+    connect();
+
+    const launched = client.createThread({ agent, prompt: 'A new chat' });
+    const frame = await answerCreate(1, info);
+
+    await expect(launched).resolves.toMatchObject({ threadId: 't1' });
+    expect(frame).toMatchObject({ prompt: 'A new chat' });
+    expect(frame?.attachmentDraftId).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.any(String), { kind: 'unsafe-path' });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(home);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(elsewhere);
+  });
+
+  test('a message whose staged folder vanished is not sent, and the person is told the draft was kept', async () => {
+    client = getAgentThreadClient();
+    const swept = await stagedFile(desktopChannel(), { name: 'swept.pdf', bytes: [1, 2, 3] });
+    connect();
+    rmSync(swept.directory, { recursive: true });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => error.mockRestore());
+    const onFailure = vi.fn();
+
+    const outcome = await launchAgentThread({
+      agent,
+      prompt: 'Read the attachment',
+      attachments: [
+        { kind: 'path', path: swept.path, name: 'swept.pdf', attachmentKind: 'file', sizeBytes: 3 },
+      ],
+      attachmentDraftId: swept.draftId,
+      onFailure,
+    });
+
+    expect(outcome).toBe('failed');
+    expect(onFailure).toHaveBeenCalledWith(
+      'Attachments could not be prepared. Your draft was kept. Try again.',
+      { kind: 'attachments-unavailable' },
+    );
+    expect(creates()).toEqual([]);
+  });
+
+  test('a chat refused before it leaves keeps its never-sent files eligible for the draft sweep', async () => {
+    let clock = Date.UTC(2026, 0, 1);
+    const now = () => clock;
+    const file = await stagedFile(desktopChannel(now), { name: 'never-sent.pdf', bytes: [1, 2] });
+    connect();
+
+    await expect(
+      client.createThread({
+        agent,
+        prompt: 'x'.repeat(1024 * 1024),
+        attachmentDraftId: file.draftId,
+      }),
+    ).rejects.toThrow('Message too large');
+
+    expect(creates()).toEqual([]);
+    clock += DAY_AND_A_BIT_MS;
+    await createChatAttachments({ home, now, sources: attachmentSourcesHere }).sweep();
+    expect(existsSync(file.path)).toBe(false);
+  });
+
+  test.for([
+    { saved: 'without a delivery id, as older versions did', deliveryId: undefined },
+    { saved: 'with its delivery id', deliveryId: crypto.randomUUID() },
+  ])(
+    'a retry refused before it leaves keeps the files of an earlier message that may have arrived, held $saved',
+    async ({ deliveryId }) => {
+      let clock = Date.UTC(2026, 0, 1);
+      const now = () => clock;
+      const bridge = desktopChannel(now);
+      const file = await stagedFile(bridge, { name: 'unresolved.pdf', bytes: [4, 5] });
+      const { draftId } = file;
+      expect(await bridge.dispatch({ kind: 'retain', draftId, deliveryId })).toMatchObject({
+        ok: true,
+      });
+      connect();
+
+      await expect(
+        client.createThread({
+          agent,
+          prompt: 'x'.repeat(1024 * 1024),
+          attachmentDraftId: draftId,
+        }),
+      ).rejects.toThrow('Message too large');
+
+      expect(creates()).toEqual([]);
+      expect(await bridge.dispatch({ kind: 'discard', draftId })).toMatchObject({
+        ok: false,
+        reason: 'not-allowed',
+      });
+      clock += DAY_AND_A_BIT_MS;
+      await createChatAttachments({ home, now, sources: attachmentSourcesHere }).sweep();
+      expect([...readFileSync(file.path)]).toEqual([4, 5]);
+    },
+  );
 });

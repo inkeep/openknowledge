@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Document, Extension } from '@hocuspocus/server';
 import { DocumentContentSchema, ForwardLinksSuccessSchema } from '@inkeep/openknowledge-core';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { expect, vi } from 'vitest';
 import { identifiedLineageOfLoadedDoc } from '../../../server/src/doc-lineage-guard.ts';
 import { resetMetrics } from '../../../server/src/metrics.ts';
@@ -153,7 +154,7 @@ export async function startDeletionScenario(
     };
   };
 
-  const lineage = () => running.readLineage(documentPath);
+  const lineage = () => running.readLineage(storedDocumentPath(documentPath));
 
   const lineageCommitted = (from: ReturnType<typeof lineage>) => {
     const committed = Promise.withResolvers<NonNullable<ReturnType<typeof lineage>>>();

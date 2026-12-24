@@ -305,7 +305,9 @@ describe('tooltip motion', () => {
     };
     document.addEventListener('animationstart', recordAnimation, true);
     onTestFinished(() => document.removeEventListener('animationstart', recordAnimation, true));
-    onTestFinished(() => cdp().send('Emulation.setEmulatedMedia', { features: [] }));
+    onTestFinished(async () => {
+      await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+    });
     const prefer = (value: 'no-preference' | 'reduce') =>
       cdp().send('Emulation.setEmulatedMedia', {
         features: [{ name: 'prefers-reduced-motion', value }],

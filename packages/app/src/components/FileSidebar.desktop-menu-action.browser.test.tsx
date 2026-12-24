@@ -57,11 +57,6 @@ const treeCalls = {
   expandAll: vi.fn(() => {}),
   startCreating: vi.fn((_kind: 'file' | 'folder', _parentDir: string) => {}),
 };
-const brainLocalPatch = vi.fn((_patch: unknown) => ({ ok: true as const }));
-const brainLocalBindingStub = { patch: brainLocalPatch };
-const DEFAULT_MERGED_CONFIG = { appearance: { sidebar: { showHiddenFiles: false } } };
-let mergedConfig: { appearance?: { sidebar?: Record<string, boolean> } } = DEFAULT_MERGED_CONFIG;
-let brainLocalSynced = true;
 let menuActionCallback: ((action: MenuAction) => void) | null = null;
 
 vi.doMock('@/lib/perf', () => ({
@@ -154,14 +149,6 @@ vi.doMock('@/editor/DocumentContext', () => ({
     activeTarget: use(ActiveTargetContext),
   }),
   isBlobRunnerNewTabId: () => false,
-}));
-
-vi.doMock('@/lib/config-provider', () => ({
-  useConfigContext: () => ({
-    projectLocalBinding: brainLocalBindingStub,
-    projectLocalSynced: brainLocalSynced,
-    merged: mergedConfig,
-  }),
 }));
 
 const workspaceStub = {
@@ -317,8 +304,6 @@ describe('FileSidebar menu-action runtime routing', () => {
     menuActionCallback = null;
     workspace = workspaceStub;
     activeTarget = ACTIVE_TARGET;
-    mergedConfig = DEFAULT_MERGED_CONFIG;
-    brainLocalSynced = true;
     noAgentsInstalled = false;
     if (typeof localStorage !== 'undefined') localStorage.clear();
     reloadRegisteredAgentsFromStorage();
@@ -331,7 +316,6 @@ describe('FileSidebar menu-action runtime routing', () => {
       openInstallUrlMock,
       toastInfoMock,
       toastErrorMock,
-      brainLocalPatch,
       treeCalls.collapseAll,
       treeCalls.expandAll,
       treeCalls.startCreating,
@@ -414,7 +398,7 @@ describe('FileSidebar menu-action runtime routing', () => {
   });
 
   test('duplicate menu action hands an asset to the FileTree even on a server without document Duplicate', async () => {
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false }, true);
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
     const imageTarget = {
       kind: 'asset',
       target: 'images/logo.png',
@@ -489,16 +473,13 @@ describe('FileSidebar menu-action runtime routing', () => {
   });
 
   test('rename and move-to-trash menu actions admit an asset by the asset grants and a document by the document grants', async () => {
-    setFileOpsCapabilities(
-      {
-        ...DISK_FILE_OPS_CAPABILITIES,
-        rename: false,
-        delete: false,
-        assetRename: true,
-        assetDelete: true,
-      },
-      true,
-    );
+    setFileOpsCapabilities({
+      ...DISK_FILE_OPS_CAPABILITIES,
+      rename: false,
+      delete: false,
+      assetRename: true,
+      assetDelete: true,
+    });
     const imageTarget = {
       kind: 'asset',
       target: 'images/logo.png',
@@ -526,10 +507,11 @@ describe('FileSidebar menu-action runtime routing', () => {
       expect(renamed).toEqual([imageTarget]);
       expect(deleted).toEqual([imageTarget]);
 
-      setFileOpsCapabilities(
-        { ...DISK_FILE_OPS_CAPABILITIES, assetRename: false, assetDelete: false },
-        true,
-      );
+      setFileOpsCapabilities({
+        ...DISK_FILE_OPS_CAPABILITIES,
+        assetRename: false,
+        assetDelete: false,
+      });
       await waitFor(() => expect(menuActionCallback).not.toBeNull());
       menuActionCallback?.('rename' as MenuAction);
       menuActionCallback?.('move-to-trash' as MenuAction);

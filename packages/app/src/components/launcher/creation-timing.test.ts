@@ -9,7 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initializeBrainScope } from '@/lib/brain-scope';
 import type { CatalogWorkspace } from '@/lib/cloud-brain-catalog';
-import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
+import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { type CreationHandle, startCreationAttempt } from './creation-attempt';
 import {
   beginCreationTiming,
@@ -35,7 +35,7 @@ const workspace: CatalogWorkspace = {
   canManageMembers: true,
   canManageBilling: true,
   canDelete: true,
-  plan: { id: PLAN_IDS.teamsPro, name: 'Teams Pro', trial: null },
+  plan: TEAMS_PRO_PLAN,
   billing: null,
   lastOpenedAt: null,
 };

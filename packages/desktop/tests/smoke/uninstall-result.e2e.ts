@@ -80,10 +80,12 @@ test.afterEach(() => {
   }
 });
 
-function closeOrRecord(proc: Parameters<typeof closeAppBounded>[0]): Promise<void> {
-  return closeAppBounded(proc).catch((error: unknown) => {
+async function closeOrRecord(proc: Parameters<typeof closeAppBounded>[0]): Promise<void> {
+  try {
+    await closeAppBounded(proc);
+  } catch (error) {
     cleanupFailures.push(error instanceof Error ? error.message : String(error));
-  });
+  }
 }
 
 test.describe('isolated uninstall completion', () => {
@@ -370,7 +372,7 @@ ${success ? `rm '${state}'` : 'exit 31'}
           await closed;
         }
         await closeOrRecord(parent);
-        await closeOrRecord(helper);
+        if (helper !== null) await closeOrRecord(helper);
         await browser?.close().catch(() => {});
       }
     });

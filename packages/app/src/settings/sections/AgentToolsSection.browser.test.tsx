@@ -329,7 +329,9 @@ test('a failed read offers Try again, keeps focus during the attempt, and return
 test('a timed-out read stops checking and still accepts its late answer', async () => {
   const pending = Promise.withResolvers<ReturnType<typeof connectionAnswer>>();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   mountSettingsSection(() => (
     <AgentToolsSection installed={noInstalledTools} applyConnections={() => pending.promise} />
   ));

@@ -10,8 +10,7 @@ import {
 } from '@tanstack/react-router';
 import { cleanup, screen, within } from '@testing-library/react';
 import type { CSSProperties } from 'react';
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { cdp } from 'vitest/browser';
+import { afterEach, expect, test, vi } from 'vitest';
 import { ShellSidebarProvider } from '@/components/ui/shell-sidebar';
 import { queryClient } from '@/lib/data/query-client';
 import { installSettingsApi, type SettingsApiFake } from '@/lib/data/settings-api.test-helper';
@@ -86,10 +85,6 @@ test.each([
 ])(
   'on a touch screen the top bar keeps a $count unread badge on its bell and inside the header',
   async ({ count, label }) => {
-    onTestFinished(async () => {
-      await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false });
-    });
-    await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
     expect(matchMedia('(pointer: coarse)').matches).toBe(true);
     renderTopBarWithUnread(count);
     const bell = await screen.findByRole('button', { name: label });

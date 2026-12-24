@@ -10,12 +10,17 @@ import { clientPersistenceDbName, UNKNOWN_BRANCH_SENTINEL } from '@/editor/clien
 import { getShownBrain } from '@/lib/brain-scope';
 import { openStoredDatabase, storedDatabaseExists } from '@/lib/browser-storage/indexed-db';
 import { BRAIN_ID } from '@/lib/cloud-brain-window.test-helper';
+import { CONVERT_STATUS_POLL_MS } from '@/lib/cloud-convert';
 import { cloudBrainAnswer } from '@/lib/data/clients/cloud-answers.test-helper';
 import type { CloudConvertStatus } from '@/lib/desktop-bridge-types';
 import { answerAsAnEmptyCloudBrain } from '@/lib/desktop-cloud-host.test-helper';
 import type { FakeCollabSocket } from '@/lib/fake-collab-socket.test-helper';
 import { brainStorageScope } from '@/lib/storage-scope';
 import { BRAIN_SERVER_FACTS } from '@/test-utils/brain-server-reads.test-helper';
+import {
+  advanceTime,
+  makeTimeSkippable,
+} from '../../../tests/foundation/controlled-time.test-helper';
 import { openBrainSettingsSection } from '../brain-settings-navigation';
 import { localBrain } from '../this-mac-home.test-helper';
 import { brainDocumentSocket } from './brain-document-socket.test-helper';
@@ -57,6 +62,7 @@ async function sourceWindow(
   ending: MoveEnding = ANOTHER_IMPORT,
   reopen: BrainOpenAnswer | Promise<BrainOpenAnswer> = REFUSAL,
 ) {
+  makeTimeSkippable();
   const source = localBrain(crypto.randomUUID(), READY_PREVIEW.projectName, {
     folder: READY_PREVIEW.folder,
   });
@@ -157,6 +163,7 @@ async function sourceWindow(
     },
     async retryFromAnotherWindow() {
       status = { ...uploading, stage: 'failed', problem: 'local-busy', canStop: false };
+      await advanceTime(CONVERT_STATUS_POLL_MS);
       await expect.element(page.getByTestId('add-to-cloud-failed')).toBeVisible();
       uploading = { ...uploading, attemptId: crypto.randomUUID() };
       status = uploading;
@@ -272,6 +279,7 @@ test.each(['already ready', 'poll', 'resume'] as const)(
         .toBeVisible();
       source.finishMove();
       if (when === 'resume') await resume.click();
+      else await advanceTime(CONVERT_STATUS_POLL_MS);
       await expect.element(page.getByTestId('add-to-cloud-ready')).toBeVisible();
       await page.getByTestId('add-to-cloud-close').click();
     }

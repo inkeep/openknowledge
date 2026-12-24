@@ -7,20 +7,27 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { setEditorDocument } from '../editor/extensions/doc-context.ts';
 import { sharedExtensions } from '../editor/extensions/shared.ts';
-import type { CommentsResult } from './v1-client.ts';
+import type { CommentsFailure, CommentsResult } from './v1-client.ts';
 import {
   attachPendingCommentAnchor,
+  type CapturedCommentSelection,
   captureCommentSelection,
+  commentMarkCleanupNeeded,
   commentRangeCannotHoldMark,
   commentTextTarget,
   createAnchoredCommentThread,
+  deleteAnchoredCommentThread,
   deriveCommentThreadAnchorStates,
   locateCommentThreadRanges,
+  locateQuotedCommentRange,
   reattachCommentThread,
   registerPendingCommentAnchor,
+  releasePendingCommentAnchor,
 } from './v1-lifecycle.ts';
 
 const ALT = 'Architecture diagram';
+const PASSAGE = 'selected words';
+const SENTENCE = `Before the ${PASSAGE} and after.`;
 const thread: CommentThread = {
   brainId: FIXTURE_BRAIN_ID,
   id: 'thread-1',
@@ -85,15 +92,36 @@ function imageEditor(): { editor: Editor; range: { from: number; to: number } } 
   return { editor, range: { from, to: from + image.nodeSize } };
 }
 
-function apiReturning(onCreate: () => void = () => {}) {
+function apiReturning(
+  onCreate: () => void = () => {},
+  onDelete: () => CommentsResult<string> = () => ({ ok: true, value: thread.id }),
+) {
   return {
     create: vi.fn(async (): Promise<CommentsResult<CommentThread>> => {
       onCreate();
       return { ok: true, value: thread };
     }),
-    delete: vi.fn(),
+    delete: vi.fn(async (): Promise<CommentsResult<string>> => onDelete()),
     update: vi.fn(),
   };
+}
+
+function editorWithSelectedPassage(): { editor: Editor; selection: CapturedCommentSelection } {
+  const editor = editorFor(SENTENCE);
+  const from = SENTENCE.indexOf(PASSAGE) + 1;
+  editor.commands.setTextSelection({ from, to: from + PASSAGE.length });
+  const selection = captureCommentSelection(editor);
+  if (selection === null) throw new Error('Expected a valid selection.');
+  return { editor, selection };
+}
+
+function requestFor(selection: CapturedCommentSelection) {
+  return { docId: 'doc-1', visibility: 'shared', body: 'Please check this.', selection } as const;
+}
+
+function markedText(editor: Editor): string | null {
+  const range = findCommentThreadRange(editor.state.doc, thread.id);
+  return range && editor.state.doc.textBetween(range.from, range.to);
 }
 
 function editorWithSelectedCode() {
@@ -338,4 +366,261 @@ test('marks the passage of a queued comment after earlier text moved it', () => 
 
   const range = findCommentThreadRange(editor.state.doc, 'thread-1');
   expect(editor.state.doc.textBetween(range?.from ?? 0, range?.to ?? 0)).toBe(passage);
+  expect(attachPendingCommentAnchor('operation-shifted', 'thread-2')).toBe('missing');
 });
+
+test('creates the thread from the words around the selection, then marks exactly those words', async () => {
+  const { editor, selection } = editorWithSelectedPassage();
+  const api = apiReturning(() => expect(markedText(editor)).toBeNull());
+
+  expect(await createAnchoredCommentThread(editor, requestFor(selection), api)).toEqual({
+    ok: true,
+    thread,
+  });
+
+  expect(api.create).toHaveBeenCalledWith({
+    docId: 'doc-1',
+    target: { kind: 'text', quote: PASSAGE, prefix: 'Before the ', suffix: ' and after.' },
+    visibility: 'shared',
+    body: 'Please check this.',
+  });
+  expect(markedText(editor)).toBe(PASSAGE);
+});
+
+test('creates no thread for an empty selection', async () => {
+  const api = apiReturning();
+
+  expect(
+    await createAnchoredCommentThread(
+      editorFor(SENTENCE),
+      requestFor({ from: 2, to: 2, text: '' }),
+      api,
+    ),
+  ).toEqual({ ok: false, stage: 'selection', reason: 'invalid-selection' });
+  expect(api.create).not.toHaveBeenCalled();
+});
+
+test.each([
+  {
+    during: 'the words changed',
+    act: (editor: Editor, { from, to }: CapturedCommentSelection) =>
+      editor.commands.insertContentAt({ from, to }, 'changed'),
+    reason: 'selection-changed',
+  },
+  {
+    during: 'the page closed',
+    act: (editor: Editor) => editor.destroy(),
+    reason: 'editor-unavailable',
+  },
+])(
+  'keeps the posted thread and says its words are lost when $during while it posted',
+  async ({ act, reason }) => {
+    const { editor, selection } = editorWithSelectedPassage();
+    const api = apiReturning(() => act(editor, selection));
+
+    expect(await createAnchoredCommentThread(editor, requestFor(selection), api)).toEqual({
+      ok: false,
+      stage: 'anchor',
+      reason,
+      thread,
+    });
+    expect(api.delete).not.toHaveBeenCalled();
+  },
+);
+
+test('posts a comment once when it is submitted twice before the first answer', async () => {
+  const { editor, selection } = editorWithSelectedPassage();
+  const api = apiReturning();
+
+  const answers = await Promise.all([
+    createAnchoredCommentThread(editor, requestFor(selection), api),
+    createAnchoredCommentThread(editor, requestFor(selection), api),
+  ]);
+
+  expect(answers).toEqual([
+    { ok: true, thread },
+    { ok: true, thread },
+  ]);
+  expect(api.create).toHaveBeenCalledTimes(1);
+});
+
+test('leaves the page unmarked when a refused queued comment later reports a thread', () => {
+  const { editor, selection } = editorWithSelectedPassage();
+  registerPendingCommentAnchor('operation-refused', editor, selection);
+  releasePendingCommentAnchor('operation-refused');
+
+  expect(attachPendingCommentAnchor('operation-refused', thread.id)).toBe('missing');
+  expect(markedText(editor)).toBeNull();
+});
+
+test('deleting a thread removes its mark and keeps the words', async () => {
+  const { editor } = editorWithSelectedPassage();
+  editor.commands.setCommentThread(thread.id);
+  const api = apiReturning(undefined, () => {
+    expect(markedText(editor)).toBe(PASSAGE);
+    return { ok: true, value: thread.id };
+  });
+
+  expect(await deleteAnchoredCommentThread(editor, thread.id, api)).toEqual({
+    ok: true,
+    threadId: thread.id,
+  });
+  expect(api.delete).toHaveBeenCalledWith(thread.id);
+  expect(markedText(editor)).toBeNull();
+  expect(editor.state.doc.textContent).toBe(SENTENCE);
+});
+
+test('a thread that could not be deleted keeps its mark', async () => {
+  const { editor } = editorWithSelectedPassage();
+  editor.commands.setCommentThread(thread.id);
+  const failure: CommentsFailure = {
+    ok: false,
+    reason: 'unavailable',
+    status: 503,
+    source: 'api',
+  };
+
+  expect(
+    await deleteAnchoredCommentThread(
+      editor,
+      thread.id,
+      apiReturning(undefined, () => failure),
+    ),
+  ).toEqual({ ok: false, stage: 'thread-delete', failure });
+  expect(markedText(editor)).toBe(PASSAGE);
+});
+
+test('says the mark was left behind when the page closes while its thread is deleted', async () => {
+  const { editor } = editorWithSelectedPassage();
+  editor.commands.setCommentThread(thread.id);
+
+  expect(
+    await deleteAnchoredCommentThread(
+      editor,
+      thread.id,
+      apiReturning(undefined, () => {
+        editor.destroy();
+        return { ok: true, value: thread.id };
+      }),
+    ),
+  ).toEqual({
+    ok: false,
+    stage: 'anchor-remove',
+    threadId: thread.id,
+    reason: 'editor-unavailable',
+  });
+});
+
+const ANCHORLESS_TARGETS: Parameters<typeof presentCommentTarget>[0][] = [
+  { kind: 'property', key: 'status', path: [] },
+  { kind: 'document' },
+];
+
+test.each(ANCHORLESS_TARGETS)('a comment on a $kind is never lost for want of a mark', (target) => {
+  const onTarget: CommentThread = { ...thread, target: presentCommentTarget(target) };
+
+  expect(deriveCommentThreadAnchorStates(editorFor(SENTENCE), [onTarget])).toEqual([
+    { thread: onTarget, anchorState: 'attached', anchorText: null },
+  ]);
+});
+
+test('finds a quoted passage again after earlier text moves it', () => {
+  const { editor, selection } = editorWithSelectedPassage();
+  const target = presentCommentTarget(commentTextTarget(editor, selection));
+  editor.commands.insertContentAt(1, 'New start. ');
+
+  const range = locateQuotedCommentRange(editor.state.doc, { ...thread, target });
+
+  expect(range && editor.state.doc.textBetween(range.from, range.to)).toBe(PASSAGE);
+});
+
+test('sends no quote for a passage too long to post', () => {
+  const passage = 'x'.repeat(1_048_576);
+  const editor = editorFor('');
+  editor.commands.setContent({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: passage }] }],
+  });
+  const selection = captureCommentSelection(editor, { from: 1, to: 1 + passage.length });
+  if (selection === null) throw new Error('Expected a valid selection.');
+
+  expect(commentTextTarget(editor, selection)).toEqual({ kind: 'text' });
+});
+
+test('needs mark cleanup on delete only for an editable page or a thread with a mark', () => {
+  const { editor } = editorWithSelectedPassage();
+  editor.commands.setCommentThread(thread.id);
+
+  expect(commentMarkCleanupNeeded(editor, 'thread-2')).toBe(true);
+  editor.setEditable(false);
+  expect(commentMarkCleanupNeeded(editor, thread.id)).toBe(true);
+  expect(commentMarkCleanupNeeded(editor, 'thread-2')).toBe(false);
+});
+
+const VIEW_ONLY_ACTIONS: readonly {
+  readonly action: string;
+  readonly marked: boolean;
+  act(
+    editor: Editor,
+    selection: CapturedCommentSelection,
+    api: ReturnType<typeof apiReturning>,
+  ): unknown;
+  readonly answer: unknown;
+}[] = [
+  {
+    action: 'posting a comment',
+    marked: false,
+    act: (editor, selection, api) =>
+      createAnchoredCommentThread(editor, requestFor(selection), api),
+    answer: { ok: true, thread },
+  },
+  {
+    action: 'placing a lost comment again',
+    marked: false,
+    act: (editor) => reattachCommentThread(editor, thread.id),
+    answer: { ok: false, reason: 'editor-read-only' },
+  },
+  {
+    action: 'deleting a marked thread',
+    marked: true,
+    act: (editor, _selection, api) => deleteAnchoredCommentThread(editor, thread.id, api),
+    answer: { ok: true, threadId: thread.id },
+  },
+];
+
+test.each(VIEW_ONLY_ACTIONS)(
+  '$action never changes a page its reader can only view',
+  async ({ marked, act, answer }) => {
+    const { editor, selection } = editorWithSelectedPassage();
+    if (marked) editor.commands.setCommentThread(thread.id);
+    editor.setEditable(false);
+    const changes = countDocumentChanges(editor);
+
+    const api = apiReturning();
+    expect(await act(editor, selection, api)).toEqual(answer);
+    if (marked) expect(api.delete).toHaveBeenCalledWith(thread.id);
+
+    expect(changes()).toBe(0);
+    expect(markedText(editor)).toBe(marked ? PASSAGE : null);
+  },
+);
+
+test.each([
+  { where: 'where it was', textBefore: '' },
+  { where: 'after earlier text moved its words', textBefore: 'New start. ' },
+])(
+  'a queued comment that posts once the page is view-only leaves it unmarked, $where',
+  ({ textBefore }) => {
+    const { editor, selection } = editorWithSelectedPassage();
+    registerPendingCommentAnchor('operation-view-only', editor, selection);
+    if (textBefore) editor.commands.insertContentAt(1, textBefore);
+    editor.setEditable(false);
+    const changes = countDocumentChanges(editor);
+
+    expect(attachPendingCommentAnchor('operation-view-only', thread.id)).toBe('read-only');
+    expect(attachPendingCommentAnchor('operation-view-only', thread.id)).toBe('missing');
+
+    expect(changes()).toBe(0);
+    expect(markedText(editor)).toBeNull();
+  },
+);

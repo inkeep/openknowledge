@@ -904,7 +904,7 @@ describe('FileTree rows for Desktop drops the listing does not know yet', () => 
   });
 
   test('duplicating a page keeps the pending rows beside it', async () => {
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: true }, true);
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: true });
     listedDocuments = [
       ...listedDocuments,
       { kind: 'document', documentPath: 'README.md', docExt: '.md', size: 1, modified: MODIFIED },
@@ -1094,7 +1094,7 @@ describe('FileTree rows for Desktop drops the listing does not know yet', () => 
 
   test('files dropped on the tree show as uploading rows before the daemon reports them, and keep the row until it does', async () => {
     host = installDesktopCloudHost({ bound: true });
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true }, true);
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true });
     await renderTreeWith('logo.png');
     await waitFor(() => expect(host?.statusListenerCount()).toBe(1));
     const dropped = new DataTransfer();
@@ -1143,7 +1143,7 @@ describe('FileTree rows for Desktop drops the listing does not know yet', () => 
   test('a dropped file the Desktop writes as a page leaves no uploading row behind', async () => {
     host = installDesktopCloudHost({ bound: true });
     host.answer({ ok: true, path: 'notes.md', deduped: false, page: true });
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true }, true);
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true });
     await renderTreeWith('logo.png');
     const dropped = new DataTransfer();
     dropped.items.add(new File(['# Notes'], 'notes.md', { type: 'text/markdown' }));

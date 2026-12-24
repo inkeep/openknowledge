@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { PromptCapabilities } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { AgentSessionManager } from '@inkeep/openknowledge-server';
 import {
   AcpRegistry,
@@ -51,17 +50,6 @@ export const QUICK_AGENT: ScriptedAgent = {
 `,
 };
 
-export const ECHO_AGENT: ScriptedAgent = {
-  id: 'echo-agent',
-  prompt: `
-  notify({
-    sessionUpdate: 'agent_message_chunk',
-    content: { type: 'text', text: 'SAW:' + JSON.stringify(msg.params.prompt) },
-  });
-  finish();
-`,
-};
-
 export const CRASHING_AGENT: ScriptedAgent = {
   id: 'crashing-agent',
   prompt: `
@@ -74,11 +62,7 @@ export const CRASHING_AGENT: ScriptedAgent = {
 `,
 };
 
-function agentScript(
-  promptBody: string,
-  promptCapabilities?: PromptCapabilities,
-  resumable = false,
-): string {
+function agentScript(promptBody: string): string {
   return `
 const write = (msg) => process.stdout.write(JSON.stringify(msg) + '\\n');
 let nextId = 1000;
@@ -119,7 +103,7 @@ process.stdin.on('data', (chunk) => {
     }
     const reply = (result) => write({ jsonrpc: '2.0', id: msg.id, result });
     if (msg.method === 'initialize') {
-      reply({ protocolVersion: 1, agentCapabilities: ${JSON.stringify({ ...(promptCapabilities === undefined ? {} : { promptCapabilities }), ...(resumable ? { sessionCapabilities: { resume: {} } } : {}) })} });
+      reply({ protocolVersion: 1, agentCapabilities: {} });
     } else if (msg.method === 'session/new') {
       reply({ sessionId: 'sess-1' });
     } else if (msg.method === 'session/cancel') {
@@ -226,7 +210,6 @@ export interface RealAgentHost {
   readonly deliveredFrames: readonly DeliveredFrame[];
   connect(): AgentThreadClient;
   dropConnections(): void;
-  restart(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -234,20 +217,12 @@ export async function startRealAgentHost(options: {
   readonly agents: readonly ScriptedAgent[];
   readonly brainSkillSourceDir?: null;
   readonly permissionTimeoutMs?: number;
-  readonly globalDir?: string;
-  readonly log?: ReturnType<typeof getLogger>;
-  readonly promptCapabilities?: PromptCapabilities;
-  readonly resumable?: boolean;
 }): Promise<RealAgentHost> {
   if (boundManager !== null) throw new Error('an agent host is already running');
-  const hostLog = options.log ?? log;
   const dirs = [0, 1].map(() => mkdtempSync(join(tmpdir(), 'real-agent-host-')));
   const [contentDir, localDir] = dirs as [string, string];
   for (const agent of options.agents) {
-    writeFileSync(
-      join(localDir, `${agent.id}.mjs`),
-      agentScript(agent.prompt, options.promptCapabilities, options.resumable),
-    );
+    writeFileSync(join(localDir, `${agent.id}.mjs`), agentScript(agent.prompt));
   }
   writeFileSync(
     join(localDir, 'acp-agents.json'),
@@ -260,31 +235,29 @@ export async function startRealAgentHost(options: {
       })),
     ),
   );
-  const makeManager = () =>
-    new AcpThreadManager({
-      attachmentSources: 'project',
-      contentDir,
+  const manager = new AcpThreadManager({
+    attachmentSources: 'project',
+    contentDir,
+    localDir,
+    projectSkillSourceDir: options.brainSkillSourceDir,
+    testAgentsFile: join(localDir, 'acp-agents.json'),
+    globalDir: null,
+    registry: new AcpRegistry({
       localDir,
-      projectSkillSourceDir: options.brainSkillSourceDir,
-      testAgentsFile: join(localDir, 'acp-agents.json'),
-      globalDir: options.globalDir ?? null,
-      registry: new AcpRegistry({
-        localDir,
-        log: hostLog,
-        fetchImpl: (async () => {
-          throw new Error('offline test');
-        }) as typeof fetch,
-      }),
-      sessionManager: fakeSessionManager,
-      isExcludedPath: () => false,
-      isIgnoredPath: () => false,
-      log: hostLog,
-      resolveLoginShellPath: async () => null,
-      ...(options.permissionTimeoutMs === undefined
-        ? {}
-        : { permissionTimeoutMs: options.permissionTimeoutMs }),
-    });
-  let manager = makeManager();
+      log,
+      fetchImpl: (async () => {
+        throw new Error('offline test');
+      }) as typeof fetch,
+    }),
+    sessionManager: fakeSessionManager,
+    isExcludedPath: () => false,
+    isIgnoredPath: () => false,
+    log,
+    resolveLoginShellPath: async () => null,
+    ...(options.permissionTimeoutMs === undefined
+      ? {}
+      : { permissionTimeoutMs: options.permissionTimeoutMs }),
+  });
   await manager.init();
   boundManager = manager;
   vi.stubGlobal('WebSocket', BridgedSocket);
@@ -293,24 +266,16 @@ export async function startRealAgentHost(options: {
   deliveredFrames.length = 0;
 
   return {
-    get manager() {
-      return manager;
-    },
+    manager,
     deliveredFrames,
-    connect(client = new AgentThreadClient()) {
+    connect() {
+      const client = new AgentThreadClient();
       client.setUrl(SOCKET_URL);
       clients.push(client);
       return client;
     },
     dropConnections() {
       for (const socket of openSockets) socket.close();
-    },
-    async restart() {
-      for (const client of clients) client.setUrl(null);
-      await manager.destroy();
-      manager = makeManager();
-      await manager.init();
-      boundManager = manager;
     },
     async close() {
       for (const client of clients) client.setUrl(null);

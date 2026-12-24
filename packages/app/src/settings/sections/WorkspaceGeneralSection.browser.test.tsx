@@ -398,7 +398,9 @@ describe('Workspace details', () => {
   });
 
   test('the URL row shows the workspace address with the support line, and copies it', async () => {
-    onTestFinished(() => vi.restoreAllMocks());
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
     const clipboardWrite = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     const h = mountWorkspaceGeneral();
     await editButton();

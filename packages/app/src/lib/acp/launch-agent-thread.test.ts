@@ -434,6 +434,18 @@ test('a launch that fails after its brain was left shows nothing and still logs 
   expect(toastError).not.toHaveBeenCalled();
 });
 
+test('a refused launch logs its kind and not the reason, which can name a private file', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  onTestFinished(() => logged.mockRestore());
+  createThread.mockRejectedValueOnce(
+    new ThreadCreateError('spawn-failed', 'Cannot read /Downloads/private.pdf', null),
+  );
+
+  expect(await launchAgentThread({ agent: nextAgent(), prompt: 'prompt' })).toBe('failed');
+
+  expect(logged.mock.calls).toEqual([[expect.any(String), { kind: 'thread-launch-failed' }]]);
+});
+
 test('a chat holds its first message as soon as it is created, before its launch settles', async () => {
   const created = startedThread('held-at-creation');
   const settled = Promise.withResolvers<typeof created>();

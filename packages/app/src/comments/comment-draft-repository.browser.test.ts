@@ -1,4 +1,5 @@
 import {
+  type BrainKey,
   type CloudAccountRef,
   parseCloudServer,
   parseDeviceBrainId,
@@ -38,11 +39,16 @@ const MARKER_OF_USR_12 =
   'ok@https%3A%2F%2Fapp.openknowledge.com/a/usr_12:comment-drafts-cleanup-v1';
 
 function cloudScope(principalId: string, brainKey: string): CommentDraftScope {
-  return { backendId: SERVER, brainKey, principalId, branch: 'main' };
+  return { backendId: SERVER, brainKey: brainKey as BrainKey, principalId, branch: 'main' };
 }
 
 function localScope(principalId: string, brainKey: string): CommentDraftScope {
-  return { backendId: `local/${LOCAL_BRAIN}`, brainKey, principalId, branch: 'main' };
+  return {
+    backendId: `local/${LOCAL_BRAIN}`,
+    brainKey: brainKey as BrainKey,
+    principalId,
+    branch: 'main',
+  };
 }
 
 function accountOf(scope: CommentDraftScope): CloudAccountRef {
@@ -145,7 +151,7 @@ describe('signing an account out of its comment drafts', () => {
   test('explicit sign-out purges all account workspaces and invalidates existing writers only', async () => {
     const identity = newAccountScope();
     const first = await openCommentDraftSession(identity);
-    const second = await openCommentDraftSession({ ...identity, brainKey: 'second' });
+    const second = await openCommentDraftSession({ ...identity, brainKey: 'second' as BrainKey });
     const bob = await openCommentDraftSession({ ...identity, principalId: 'bob' });
     const input = draft();
     await Promise.all([
@@ -164,7 +170,7 @@ describe('signing an account out of its comment drafts', () => {
     ).toEqual([]);
     expect(
       await freshRuntime.listCommentDrafts(
-        await freshRuntime.openCommentDraftSession({ ...identity, brainKey: 'second' }),
+        await freshRuntime.openCommentDraftSession({ ...identity, brainKey: 'second' as BrainKey }),
       ),
     ).toEqual([]);
     expect((await loadCommentDraft(bob, input.id))?.value.body).toBe('Hello');

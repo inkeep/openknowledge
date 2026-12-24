@@ -1,4 +1,5 @@
 import type { HeadingEntry } from '@inkeep/openknowledge-core';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { FALLBACK_LOCALE } from '@inkeep/openknowledge-core/i18n/resolve-locale';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, screen, within } from '@testing-library/react';
@@ -47,6 +48,7 @@ const SHARED_FILE: FileAccess = {
   workspaceId: 'review-team',
   brainId: '11111111-2222-4333-8444-555555555555',
   documentId: '22222222-2222-4333-8444-555555555555',
+  path: storedDocumentPath(NOTE),
   documentPath: NOTE,
   docExt: '.md',
   principalId: 'principal-guest',

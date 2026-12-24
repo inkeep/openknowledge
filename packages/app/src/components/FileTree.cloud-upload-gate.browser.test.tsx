@@ -563,7 +563,7 @@ function openAt(pathname: string): void {
 
 function offerUpload(upload: boolean): void {
   __resetFileOpsCapabilityStoreForTests();
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload }, true);
+  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload });
 }
 
 function lifecycleCalls(): string[] {
@@ -645,7 +645,7 @@ describe('FileTree empty-tree external file drop is gated on the upload capabili
       expect(fetchUrls.length).toBeGreaterThan(0);
       expect(uploadedFileNames).toEqual([]);
 
-      act(() => setFileOpsCapabilities(DISK_FILE_OPS_CAPABILITIES, true));
+      act(() => setFileOpsCapabilities(DISK_FILE_OPS_CAPABILITIES));
       const reported = Promise.withResolvers<void>();
       const reportSuccess = vi
         .fn(() => reported.resolve())
@@ -1219,7 +1219,7 @@ describe('FileTree asks for the brain folder only from a server with local files
 
   test('a brain without local files never asks for the local brain, which it does not serve', async () => {
     setBrainRuntime(true);
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: false, localGit: false } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: false } });
     await renderEmptyTreeAt(CLOUD_BRAIN_PATHNAME);
 
     await waitFor(() => expect(fetchUrls.length).toBeGreaterThan(0));
@@ -1229,9 +1229,7 @@ describe('FileTree asks for the brain folder only from a server with local files
   test('a server is asked for the local brain once it reports local files', async () => {
     await renderEmptyTreeAt(LOCAL_PATHNAME);
     expect(fetchUrls.filter((url) => /\/v1\/brains\/[^/]+$/.test(url))).toEqual([]);
-    act(() =>
-      setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true, localGit: false } }),
-    );
+    act(() => setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true } }));
 
     await waitFor(() => expect(fetchUrls).toContain(`${window.location.origin}/v1/brains/local`));
   });

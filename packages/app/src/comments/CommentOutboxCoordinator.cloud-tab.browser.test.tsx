@@ -1,13 +1,14 @@
 import { refreshedOutboxPosts } from './comment-outbox-refresh.test-helper';
 import { drainIndexedDbAfterEachTest } from './comment-outbox-teardown.test-helper';
 import 'fake-indexeddb/auto';
+import type { BrainKey } from '@inkeep/openknowledge-core/names';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainScopeFromPath, initializeBrainScope } from '@/lib/brain-scope';
 
 const fixture = vi.hoisted(() => ({
-  scope: { backendId: '', brainKey: '', principalId: '', branch: 'main' },
+  scope: { backendId: '', brainKey: '' as BrainKey, principalId: '', branch: 'main' },
 }));
 vi.mock('./use-comment-draft', () => ({ useCommentDraftScope: () => fixture.scope }));
 vi.mock('./v1-store', () => ({
@@ -95,7 +96,7 @@ test('a cloud tab keeps a queued comment until its brain id loads, then posts it
   initializeBrainScope(brainScopeFromPath(window.location.pathname));
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: `/projects/${BRAIN_ID}`,
+    brainKey: `/projects/${BRAIN_ID}` as BrainKey,
     principalId: 'me',
     branch: 'main',
   };

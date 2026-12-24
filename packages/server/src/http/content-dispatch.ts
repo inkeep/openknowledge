@@ -11,7 +11,7 @@ import { admitRequestSurface } from './http-app.ts';
 
 type ServingMiddleware = (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
 
-export const SHELL_BUNDLE_PREFIXES = ['/assets/', '/excalidraw-assets/'] as const;
+const SHELL_BUNDLE_PREFIXES = ['/assets/', '/excalidraw-assets/'] as const;
 
 export interface ContentDispatchOptions {
   contentAssetMiddleware?: ServingMiddleware;

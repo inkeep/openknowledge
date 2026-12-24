@@ -18,7 +18,6 @@ export function connectSystemDoc(port: number): {
     url: `ws://127.0.0.1:${port}/collab`,
     name: SYSTEM_DOC_NAME,
     document: doc,
-    connect: true,
     onStateless: ({ payload }) => {
       let raw: unknown;
       try {

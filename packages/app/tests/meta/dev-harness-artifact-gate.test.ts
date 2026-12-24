@@ -79,21 +79,8 @@ describe('the emitted-artifact scanner', () => {
   });
 });
 
-describe('the gate runs when the artifact is produced', () => {
-  const scripts = (
-    JSON.parse(readFileSync(join(APP_ROOT, 'package.json'), 'utf8')) as {
-      scripts: Record<string, string>;
-    }
-  ).scripts;
-
-  test('the production build invokes it', () => {
-    expect(scripts.build).toContain('check:no-dev-harness');
-    expect(scripts['check:no-dev-harness']).toContain('check-dev-harness-absent.mjs');
-  });
-
-  test('it runs after the bundler, not before', () => {
-    expect(scripts.build.indexOf('vite build')).toBeLessThan(
-      scripts.build.indexOf('check:no-dev-harness'),
-    );
-  });
+test('the production build ends by scanning what it emitted', () => {
+  const { scripts } = JSON.parse(readFileSync(join(APP_ROOT, 'package.json'), 'utf8'));
+  expect(scripts.build).toMatch(/vite build && pnpm run check:no-dev-harness$/);
+  expect(scripts['check:no-dev-harness']).toBe('node scripts/check-dev-harness-absent.mjs');
 });

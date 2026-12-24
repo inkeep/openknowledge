@@ -101,7 +101,7 @@ describe('the dev server routes the public API namespace to the server', () => {
           const body = (await response.json()) as { items: Array<{ path?: string }> };
           return body.items.map((entry) => entry.path);
         },
-        { timeout: 20_000, intervals: [100, 250, 500] },
+        { timeout: 20_000, interval: 250 },
       )
       .toContain('quartz-note.md');
   });

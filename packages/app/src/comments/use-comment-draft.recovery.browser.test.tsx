@@ -260,10 +260,10 @@ test('restored edit compares the original with a fresh read and requires review 
       'my unfinished edit',
     ),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await screen.findByText('Check the latest message before saving your changes again.');
   expect(screen.getByText('remote edit', { selector: 'p' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() =>
     expect(fixtures.enqueue).toHaveBeenCalledWith(
       expect.anything(),

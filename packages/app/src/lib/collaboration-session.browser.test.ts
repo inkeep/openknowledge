@@ -4,6 +4,7 @@ import {
   chooseRecording,
   installBrowserRecorder,
 } from '@/settings/root/browser-device-settings.test-helper';
+import { emitSocketEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { CollaborationLifecycle } from './collaboration-lifecycle';
 import { CollaborationSession } from './collaboration-session';
 import type { LocalDiagnosticEntry } from './local-diagnostics/diagnostic-entry';
@@ -23,7 +24,7 @@ beforeEach(async () => {
   await chooseRecording(true);
   uninstall = installBrowserRecorder();
   session = new CollaborationSession('ws://localhost:1/collab', new CollaborationLifecycle());
-  vi.spyOn(session.websocket, 'connect').mockResolvedValue();
+  vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
 });
 
 afterEach(async () => {
@@ -76,9 +77,9 @@ test('a refusal is recorded by its known reason, and any other reason as other',
 });
 
 test('each socket open and close is recorded once, with the trace id and only a contract close code', async () => {
-  session.websocket.emit('connect');
-  session.websocket.emit('close', { event: { code: 1006, reason: '' } });
-  session.websocket.emit('close', { event: { code: 1, reason: '' } });
+  emitSocketEvent(session.websocket, 'connect');
+  emitSocketEvent(session.websocket, 'close', { event: { code: 1006, reason: '' } });
+  emitSocketEvent(session.websocket, 'close', { event: { code: 1, reason: '' } });
 
   const { entries } = await recorded();
   const traceId = expect.stringMatching(/^[0-9a-f]{32}$/);

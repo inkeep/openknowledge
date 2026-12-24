@@ -632,7 +632,7 @@ beforeEach(() => {
   model.items.clear();
   model.listeners.clear();
   __resetFileOpsCapabilityStoreForTests();
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true }, true);
+  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   serveBrainListing();
 });

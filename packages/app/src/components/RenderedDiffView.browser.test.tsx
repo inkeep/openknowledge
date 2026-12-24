@@ -171,18 +171,27 @@ describe('RenderedDiffView', () => {
   });
 
   test.each([
-    ['name', '<Mirror src="specs/shared-intro" name="overview" />', 'specs/shared-intro#overview'],
     [
-      'the older anchor spelling',
+      'a Mirror with a name',
+      '<Mirror src="specs/shared-intro" name="overview" />',
+      'specs/shared-intro#overview',
+    ],
+    [
+      'a Mirror with the older anchor spelling',
       '<Mirror src="specs/shared-intro" anchor="overview" />',
       'specs/shared-intro#overview',
     ],
-    ['a numeric name', '<Mirror src="specs/shared-intro" name={7} />', 'specs/shared-intro#7'],
-    ['a numeric src', '<Mirror src={42} name="overview" />', '42#overview'],
+    [
+      'a Mirror with a numeric name',
+      '<Mirror src="specs/shared-intro" name={7} />',
+      'specs/shared-intro#7',
+    ],
+    ['a Mirror with a numeric src', '<Mirror src={42} name="overview" />', '42#overview'],
+    ['a whiteboard', '<Excalidraw src="/boards/plan.excalidraw" />', '/boards/plan.excalidraw'],
   ])(
-    'a Mirror written with %s renders as a static reference to its source, not a live embed',
-    async (_spelling, mirror, target) => {
-      const pane = await mountDiff('Intro.', `Intro.\n\n${mirror}`);
+    '%s renders as a static reference to its source, not a live embed of what it holds today',
+    async (_block, source, target) => {
+      const pane = await mountDiff('Intro.', `Intro.\n\n${source}`);
 
       const reference = await waitFor(() => {
         const el = pane.querySelector('.ok-diff-ins-block [data-diff-jsx-reference]');
@@ -192,6 +201,19 @@ describe('RenderedDiffView', () => {
       expect(reference.textContent).toContain(target);
     },
   );
+
+  test('a whiteboard the change removed is a static reference too', async () => {
+    const pane = await mountDiff(
+      'Intro.\n\n<Excalidraw src="/boards/plan.excalidraw" />',
+      'Intro.',
+    );
+
+    await waitFor(() =>
+      expect(
+        pane.querySelector('[data-diff-deleted] [data-diff-jsx-reference]')?.textContent,
+      ).toContain('/boards/plan.excalidraw'),
+    );
+  });
 
   test.each([
     [

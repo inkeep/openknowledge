@@ -440,7 +440,9 @@ describe('page content dragged onto a self-closing block lands beside it', () =>
       },
     ]);
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-    onTestFinished(() => vi.restoreAllMocks());
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
     host.answer({ ok: true, path: STAGED, deduped: false });
     const editor = mount(`<img src="${SHOT}" />\n\nKept text stays selected\n`);
     const target = await laidOut(editor, (dom) => dom.querySelector(`img[src="${SHOT}"]`));

@@ -26,8 +26,6 @@ test('a stationary touch on a tab reveals its folder above the existing path act
   });
   await openSpec('east');
 
-  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  onTestFinished(() => cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false }));
   await page.viewport(820, 1180);
   const tab = specTab('east');
   await expect.element(tab).toBeVisible();

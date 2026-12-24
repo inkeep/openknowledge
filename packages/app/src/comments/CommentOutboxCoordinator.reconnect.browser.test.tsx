@@ -2,12 +2,13 @@ import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { drainIndexedDbAfterEachTest } from './comment-outbox-teardown.test-helper';
 import 'fake-indexeddb/auto';
 import type { CommentOperation, CommentThread } from '@inkeep/openknowledge-core/comments-api';
+import type { BrainKey } from '@inkeep/openknowledge-core/names';
 import { DerivedViewChannelSchema } from '@inkeep/openknowledge-core/schemas/cc1';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 
 const fixture = vi.hoisted(() => ({
-  scope: { backendId: '', brainKey: '', principalId: 'me', branch: 'main' },
+  scope: { backendId: '', brainKey: '' as BrainKey, principalId: 'me', branch: 'main' },
 }));
 vi.mock('./use-comment-draft', () => ({ useCommentDraftScope: () => fixture.scope }));
 vi.mock('./v1-lifecycle', () => ({
@@ -246,7 +247,7 @@ beforeEach(async () => {
   await refreshCommentThreads({ workspaceId: crypto.randomUUID(), docId: 'reset' });
   fixture.scope = {
     backendId: crypto.randomUUID(),
-    brainKey: currentCommentsScope(null).workspaceId ?? crypto.randomUUID(),
+    brainKey: (currentCommentsScope(null).workspaceId ?? crypto.randomUUID()) as BrainKey,
     principalId: 'me',
     branch: 'main',
   };

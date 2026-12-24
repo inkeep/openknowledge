@@ -7,7 +7,6 @@ import {
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import {
-  brainCapabilities,
   classifyPublicApiError,
   isAccountDeactivatedRefusal,
   isPublicApiScopeEnded,
@@ -15,6 +14,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { ACCOUNT_SETTINGS, createSettingsService } from '@inkeep/openknowledge-core/settings';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { memorySettingsStore } from '../../../server/src/public-api/settings-store-contract.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from './brain-capabilities';
@@ -626,19 +626,7 @@ describe('public API requests through the installed client fetch wrapper', () =>
 
   function bindPrincipal() {
     setBrowserBrainId(BRAIN_ID);
-    bindBrowserBrainPrincipal({
-      id: 'account-a',
-      display_name: 'A',
-      display_email: '',
-      source: 'synthesized',
-      createdAt: '2026-09-21T00:00:00.000Z',
-      ...brainCapabilities({
-        kind: 'role',
-        standing: 'member',
-        role: 'editor',
-        workspaceReadOnly: false,
-      }),
-    });
+    bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'account-a'));
   }
 
   function unauthorized(): Response {

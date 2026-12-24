@@ -49,7 +49,6 @@ describe(`${RULE} oxlint rule`, () => {
       [
         'packages/app/src/**/*.tsx',
         '!**/*.test.tsx',
-        '!**/*.dom.test.tsx',
         '!**/*.test-helper.tsx',
         '!**/*.stories.tsx',
         FIXTURE,

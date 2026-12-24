@@ -20,7 +20,9 @@ let observers: FakeObserver[];
 class FakeObserver {
   static supportedEntryTypes: readonly string[] = ['long-animation-frame', 'longtask'];
   observed: string | null = null;
-  constructor(readonly callback: (list: { getEntries(): PerformanceEntry[] }) => void) {
+  readonly callback: (list: { getEntries(): PerformanceEntry[] }) => void;
+  constructor(callback: (list: { getEntries(): PerformanceEntry[] }) => void) {
+    this.callback = callback;
     observers.push(this);
   }
   observe({ type }: { type: string }): void {

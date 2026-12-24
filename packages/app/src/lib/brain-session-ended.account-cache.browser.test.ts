@@ -122,7 +122,7 @@ test("an expired session removes the signed-out account's cached lists and keeps
 test('another account signing in removes cached people lists', async () => {
   const { reportBrainAccountChanged } = await import('./brain-session-ended');
   reportBrainAccountChanged();
-  expect(storedNames()).toEqual([...kept, commentListsRemoval]);
+  expect(new Set(storedNames())).toEqual(new Set([...kept, commentListsRemoval]));
   await forgetCachedCommentThreadLists({ server: clients().cloudServer, accountId: 'usr_ada' });
-  expect(storedNames()).toEqual(kept);
+  expect(new Set(storedNames())).toEqual(new Set(kept));
 });

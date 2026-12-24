@@ -202,12 +202,12 @@ describe('command palette availability in a browser tab with no desktop bridge',
   });
 
   test.each(WEB_LOCAL_FS_IDS)('%s stays available against a server with local files', (id) => {
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true, localGit: false } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true } });
     expect(availableWebIds('local')).toContain(id);
   });
 
   test.each(WEB_LOCAL_FS_IDS)('%s disappears against a server without local files', (id) => {
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: false, localGit: false } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: false } });
     expect(availableWebIds('cloud')).not.toContain(id);
   });
 
@@ -218,7 +218,7 @@ describe('command palette availability in a browser tab with no desktop bridge',
     'Open graph against a server without local files follows a link graph of %s',
     (linkGraph, available) => {
       setAdvertisedServerCapabilities({
-        brainCapabilities: { localFs: false, localGit: false },
+        brainCapabilities: { localFs: false },
         linkGraph,
       });
       expect(availableWebIds('cloud').includes('open-graph')).toBe(available);
@@ -226,12 +226,12 @@ describe('command palette availability in a browser tab with no desktop bridge',
   );
 
   test('the local web editor omits Show hidden files', () => {
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true, localGit: false } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true } });
     expect(availableWebIds('local')).not.toContain('toggle-show-hidden-files');
   });
 
   test('the Cloud web app offers Show hidden files', () => {
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: false, localGit: false } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: false } });
     expect(availableWebIds('cloud')).toContain('toggle-show-hidden-files');
   });
 });

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { isPagePath } from '../../../src/lib/listed-entry.ts';
 import { BrainListingError, readListedDocumentNames } from '../../brain-listing.test-helper.ts';
 import { brainFileActions } from './brain-mutation-requests.ts';
-import { REQUIRED_FIXTURE_DOC_NAMES, REQUIRED_FIXTURE_ENTRY_NAMES } from './fixtures.ts';
+import { REQUIRED_FIXTURE_ENTRY_NAMES } from './fixtures.ts';
 
 async function deletePathIfExists(
   baseURL: string,
@@ -17,53 +17,28 @@ async function deletePathIfExists(
   );
 }
 
-async function removeEntriesOutside(
-  baseURL: string,
-  contentDir: string,
-  folder: string,
-  preserved: ReadonlySet<string>,
-): Promise<void> {
-  for (const entry of readdirSync(join(contentDir, folder), { withFileTypes: true })) {
-    if (entry.name.startsWith('.')) continue;
-    if (preserved.has(entry.name)) continue;
-    const path = folder === '' ? entry.name : `${folder}/${entry.name}`;
-    if (entry.isDirectory()) {
-      await deletePathIfExists(baseURL, 'folder', path);
-      continue;
-    }
-    if (isPagePath(path)) {
-      await deletePathIfExists(baseURL, 'file', path);
-      continue;
-    }
-    rmSync(join(contentDir, path), { recursive: true, force: true });
-  }
-}
-
 export async function resetContentToFixtureBaseline(
   baseURL: string,
   contentDir: string,
 ): Promise<void> {
   const preserved = new Set<string>(REQUIRED_FIXTURE_ENTRY_NAMES);
-  await removeEntriesOutside(baseURL, contentDir, '', preserved);
+  for (const entry of readdirSync(contentDir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue;
+    if (preserved.has(entry.name)) continue;
+    if (entry.isDirectory()) {
+      await deletePathIfExists(baseURL, 'folder', entry.name);
+      continue;
+    }
+    if (isPagePath(entry.name)) {
+      await deletePathIfExists(baseURL, 'file', entry.name);
+      continue;
+    }
+    rmSync(join(contentDir, entry.name), { recursive: true, force: true });
+  }
   for (const path of await listedDocumentPaths(baseURL)) {
     if (path.startsWith('.')) continue;
     if (preserved.has(path) || preserved.has(path.split('/')[0] ?? '')) continue;
     await deletePathIfExists(baseURL, 'file', path);
-  }
-}
-
-export async function resetFixtureFolders(baseURL: string, contentDir: string): Promise<void> {
-  const preservedByFolder = new Map<string, Set<string>>();
-  for (const path of REQUIRED_FIXTURE_DOC_NAMES) {
-    const slash = path.lastIndexOf('/');
-    if (slash === -1) continue;
-    const folder = path.slice(0, slash);
-    const preserved = preservedByFolder.get(folder) ?? new Set<string>();
-    preserved.add(path.slice(slash + 1));
-    preservedByFolder.set(folder, preserved);
-  }
-  for (const [folder, preserved] of preservedByFolder) {
-    await removeEntriesOutside(baseURL, contentDir, folder, preserved);
   }
 }
 

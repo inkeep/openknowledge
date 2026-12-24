@@ -35,10 +35,6 @@ interface LinkifyCandidate {
   text: string;
 }
 
-interface GfmAutolinkPluginOptions {
-  isActiveEditor?: (view: EditorView) => boolean;
-}
-
 function detectCandidates(doc: ProseMirrorNode, transform: Transform): LinkifyCandidate[] {
   const results: LinkifyCandidate[] = [];
   for (const { newRange } of getChangedRanges(transform)) {
@@ -80,9 +76,7 @@ function detectCandidates(doc: ProseMirrorNode, transform: Transform): LinkifyCa
   return results;
 }
 
-function gfmAutolinkPlugin(options: GfmAutolinkPluginOptions = {}): Plugin {
-  const isActiveEditor = options.isActiveEditor ?? ((view: EditorView) => view.hasFocus());
-
+function gfmAutolinkPlugin(): Plugin {
   let boundView: EditorView | null = null;
   let scheduled = false;
   const pending: LinkifyCandidate[] = [];
@@ -93,7 +87,7 @@ function gfmAutolinkPlugin(options: GfmAutolinkPluginOptions = {}): Plugin {
     const candidates = pending.splice(0, pending.length);
     if (!view || view.isDestroyed) return;
     if (view.composing) return;
-    if (!isActiveEditor(view)) return;
+    if (!view.hasFocus()) return;
 
     const markType = view.state.schema.marks[LINK_MARK];
     if (!markType) return;
@@ -150,7 +144,7 @@ function gfmAutolinkPlugin(options: GfmAutolinkPluginOptions = {}): Plugin {
       const docChanged = transactions.some((tr) => tr.docChanged) && !oldState.doc.eq(newState.doc);
       if (!docChanged) return null;
 
-      if (!boundView || !isActiveEditor(boundView)) return null;
+      if (!boundView?.hasFocus()) return null;
 
       const transform = single ?? combineTransactionSteps(oldState.doc, [...transactions]);
       const candidates = detectCandidates(newState.doc, transform);
@@ -166,20 +160,10 @@ function gfmAutolinkPlugin(options: GfmAutolinkPluginOptions = {}): Plugin {
   });
 }
 
-export interface GfmAutolinkOptions {
-  isActiveEditor?: (view: EditorView) => boolean;
-}
-
-export const GfmAutolink = Extension.create<GfmAutolinkOptions>({
+export const GfmAutolink = Extension.create({
   name: 'gfmAutolink',
 
-  addOptions() {
-    return {
-      isActiveEditor: undefined,
-    };
-  },
-
   addProseMirrorPlugins() {
-    return [gfmAutolinkPlugin({ isActiveEditor: this.options.isActiveEditor })];
+    return [gfmAutolinkPlugin()];
   },
 });

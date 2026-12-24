@@ -6,7 +6,7 @@ import {
   expect,
   installDeferredHostingGate,
   releaseDeferredHostingGate,
-  servedModuleCarrierRoute,
+  servedModuleRoute,
   waitForActiveProviderSynced,
 } from './_helpers';
 
@@ -25,7 +25,7 @@ const test = base.extend<{
     let schedulerArmed = false;
     const armImport = () =>
       page.route(
-        servedModuleCarrierRoute('src/editor/extensions/RawMdxFallbackCMView.tsx'),
+        servedModuleRoute('src/editor/extensions/RawMdxFallbackCMView.tsx'),
         async (route) => {
           held = true;
           await released;

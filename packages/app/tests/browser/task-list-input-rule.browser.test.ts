@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { describe, expect, test } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { pressEditorKey } from '../../src/editor/editor-rig.test-helper';
 import { withEmptyFileList } from './editor-files.test-helper';
 import { mountEditor, typeChunk, typeText } from './input-rules.test-helper';
@@ -125,21 +126,6 @@ describe('task list input rules', () => {
     });
   });
 
-  test.each(['- ', '[x] '])(
-    'Backspace right after %j dissolves the wrapped item back to a paragraph',
-    (typed) => {
-      const editor = mountEditor();
-      typeText(editor, typed);
-      expect(firstListItem(editor)).not.toBeNull();
-
-      const { handled } = pressEditorKey(editor, 'Backspace');
-
-      expect(handled).toBe(true);
-      expect(firstListItem(editor)).toBeNull();
-      expect(editor.state.doc.firstChild?.type.name).toBe('paragraph');
-    },
-  );
-
   test.each(['- [x] ', '- [ ] '])(
     'Backspace right after %j un-ticks the item but leaves the bullet',
     (typed) => {
@@ -156,4 +142,26 @@ describe('task list input rules', () => {
       expect(pressEditorKey(editor, 'Backspace').handled).toBe(false);
     },
   );
+});
+
+test.each([
+  '- ',
+  '1. ',
+  '[x] ',
+  '# ',
+  '> ',
+  '*** ',
+  '**bold**',
+  '`code`',
+  '![a](https://e.com/i.png)',
+])('Backspace right after %j is converted gives back exactly what was typed', async (typed) => {
+  const editor = mountEditor();
+  const blocks = () => editor.getJSON().content?.map(({ type, content }) => ({ type, content }));
+  const asTyped = [{ type: 'paragraph', content: [{ type: 'text', text: typed }] }];
+  typeText(editor, typed);
+  expect(blocks()).not.toEqual(asTyped);
+
+  await userEvent.keyboard('{Backspace}');
+
+  expect(blocks()).toEqual(asTyped);
 });

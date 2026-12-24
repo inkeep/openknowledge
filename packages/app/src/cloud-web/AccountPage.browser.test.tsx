@@ -299,6 +299,7 @@ describe("the account page's settings sidebar", () => {
 function darkScheme(name: string, colorPrefix: string) {
   return {
     name,
+    author: null,
     variant: 'dark' as const,
     palette: Object.fromEntries(
       BASE16_SLOTS.map((slot, index) => [

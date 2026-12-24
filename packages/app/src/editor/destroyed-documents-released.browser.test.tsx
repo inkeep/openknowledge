@@ -17,6 +17,7 @@ import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients } from '@/lib/data/clients/web-clients';
 import { brainServerReadAnswer } from '@/test-utils/brain-server-reads.test-helper';
 import { filePageAnswer } from '@/test-utils/file-items.test-helper';
+import { emitSocketEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { __test_waitForIndexedDbIdle } from '../../tests/foundation/browser-storage-lifecycle';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { docTabId } from './editor-tabs';
@@ -169,8 +170,10 @@ async function openCloudBrain(surfaces: Surfaces) {
     if (method === 'GET' && pathname.endsWith(`/v1/brains/${RAW_BRAIN_ID}/skills`))
       return Promise.resolve(
         Response.json({
-          skills: [],
-          truncated: false,
+          etag: null,
+          hostAliases: {},
+          items: [],
+          nextCursor: null,
         } satisfies PublicApiOutputs['brains']['skills']['list']),
       );
     return beneath(input, init);
@@ -223,7 +226,7 @@ async function dropAndRecoverTheConnection(documentPath: string): Promise<void> 
   if (provider === undefined) throw new Error(`${documentPath} has no provider in the pool`);
   act(() => {
     provider.onClose();
-    provider.configuration.websocketProvider.emit('status', { status: 'disconnected' });
+    emitSocketEvent(provider.configuration.websocketProvider, 'status', { status: 'disconnected' });
   });
   await waitFor(() => expect(current().syncState).toBe('disconnected'));
   act(() => {

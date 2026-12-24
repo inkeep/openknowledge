@@ -61,7 +61,7 @@ The rule does NOT catch:
 
 For copy the rule cannot see, `pnpm run report:long-strings` lists every message in the English catalog over the same budgets, longest first, with the `file:line` of each use. `--words <n>` and `--sentences <n>` change the budgets, `--path <prefix>` keeps the messages used under one directory, given relative to `packages/app` (`--path src/settings`), and `--json` prints them for another tool. A `--path` that no message is used under exits 2 instead of printing an empty report.
 
-Included: `packages/app/src/cloud-web/**/*.tsx`, `packages/app/src/routes/**/*.tsx`, `packages/app/src/settings/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/microcopy-length.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.dom.test.tsx`, `**/*.test-helper.tsx`, `**/*.stories.tsx`. That is the Cloud web UI. Its folders are `CLOUD_WEB_UI_FOLDERS` in [`scope.mjs`](scope.mjs), the same list `oxlint.config.ts` builds `CLOUD_WEB_UI_FILES` from for the shadcn rules; the other settings rules below share it, except [`primary-sibling-variant`](#primary-sibling-variant), which covers the whole app.
+Included: `packages/app/src/cloud-web/**/*.tsx`, `packages/app/src/routes/**/*.tsx`, `packages/app/src/settings/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/microcopy-length.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.test-helper.tsx`, `**/*.stories.tsx`. That is the Cloud web UI. Its folders are `CLOUD_WEB_UI_FOLDERS` in [`scope.mjs`](scope.mjs), the same list `oxlint.config.ts` builds `CLOUD_WEB_UI_FILES` from for the shadcn rules; the other settings rules below share it, except [`primary-sibling-variant`](#primary-sibling-variant), which covers the whole app.
 
 Rule: [`microcopy-length.mjs`](rules/microcopy-length.mjs). Fixture: [`microcopy-length.fixture.tsx`](__fixtures__/microcopy-length.fixture.tsx). Test: [`microcopy-length.uncached.test.mjs`](tests/microcopy-length.uncached.test.mjs).
 
@@ -78,7 +78,7 @@ The rule does NOT catch:
 - primaries that are visually adjacent but sit in different parents (each wrapped in its own element), or are rendered by a child component.
 - other components that render a primary button, such as `ConfirmationAction` with `variant="default"`.
 
-Included: `packages/app/src/cloud-web/**/*.tsx`, `packages/app/src/routes/**/*.tsx`, `packages/app/src/settings/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-adjacent-primary-buttons.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.dom.test.tsx`, `**/*.test-helper.tsx`, `**/*.stories.tsx`.
+Included: `packages/app/src/cloud-web/**/*.tsx`, `packages/app/src/routes/**/*.tsx`, `packages/app/src/settings/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-adjacent-primary-buttons.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.test-helper.tsx`, `**/*.stories.tsx`.
 
 Rule: [`no-adjacent-primary-buttons.mjs`](rules/no-adjacent-primary-buttons.mjs). Fixture: [`no-adjacent-primary-buttons.fixture.tsx`](__fixtures__/no-adjacent-primary-buttons.fixture.tsx). Test: [`no-adjacent-primary-buttons.uncached.test.mjs`](tests/no-adjacent-primary-buttons.uncached.test.mjs).
 
@@ -101,7 +101,7 @@ The rule does NOT catch:
 - a text button nested inside another element of the row, such as a `Tooltip` around it: that element's children form a row of their own, which has no primary.
 - buttons rendered from a list, as in `items.map(...)`.
 
-Included: `packages/app/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/primary-sibling-variant.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.dom.test.tsx`, `**/*.test-helper.tsx`, `**/*.stories.tsx`.
+Included: `packages/app/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/primary-sibling-variant.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.test-helper.tsx`, `**/*.stories.tsx`.
 
 Rule: [`primary-sibling-variant.mjs`](rules/primary-sibling-variant.mjs). Fixture: [`primary-sibling-variant.fixture.tsx`](__fixtures__/primary-sibling-variant.fixture.tsx). Test: [`primary-sibling-variant.uncached.test.mjs`](tests/primary-sibling-variant.uncached.test.mjs).
 
@@ -122,7 +122,7 @@ The rule does NOT catch:
 - a hand-rolled card whose classes are not a static string (`cn(...)`, a template with expressions, a variable), or whose border is spelled another way (`border-2`, `ring-1`).
 - a bordered chip or divider: `rounded-md border`, `border-b`, `border-dashed` without `border`, and a rounded fill without a border are not cards.
 
-Included: `packages/app/src/cloud-web/**/*.tsx`, `packages/app/src/routes/**/*.tsx`, `packages/app/src/settings/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-nested-card.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.dom.test.tsx`, `**/*.test-helper.tsx`, `**/*.stories.tsx`.
+Included: `packages/app/src/cloud-web/**/*.tsx`, `packages/app/src/routes/**/*.tsx`, `packages/app/src/settings/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-nested-card.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.test-helper.tsx`, `**/*.stories.tsx`.
 
 Rule: [`no-nested-card.mjs`](rules/no-nested-card.mjs). Fixture: [`no-nested-card.fixture.tsx`](__fixtures__/no-nested-card.fixture.tsx). Test: [`no-nested-card.uncached.test.mjs`](tests/no-nested-card.uncached.test.mjs).
 
@@ -142,7 +142,7 @@ The rule does NOT catch:
 - icon-only buttons, which have no visible label, even with an `aria-label` that names a destructive verb.
 - destructive wording beyond the three verbs (Discard, Erase, Clear, Cancel subscription), and labels in another component.
 
-Included: `packages/app/src/cloud-web/**/*.tsx`, `packages/app/src/routes/**/*.tsx`, `packages/app/src/settings/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/destructive-action-variant.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.dom.test.tsx`, `**/*.test-helper.tsx`, `**/*.stories.tsx`.
+Included: `packages/app/src/cloud-web/**/*.tsx`, `packages/app/src/routes/**/*.tsx`, `packages/app/src/settings/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/destructive-action-variant.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.test-helper.tsx`, `**/*.stories.tsx`.
 
 Rule: [`destructive-action-variant.mjs`](rules/destructive-action-variant.mjs). Fixture: [`destructive-action-variant.fixture.tsx`](__fixtures__/destructive-action-variant.fixture.tsx). Test: [`destructive-action-variant.uncached.test.mjs`](tests/destructive-action-variant.uncached.test.mjs).
 
@@ -157,7 +157,7 @@ The rule does NOT catch:
 - an input rendered by a component that is itself placed in a settings row, in this file or another.
 - a raw `<input>`, which `no-raw-html-interactive-element` already rejects.
 
-Included: `packages/app/src/cloud-web/**/*.tsx`, `packages/app/src/routes/**/*.tsx`, `packages/app/src/settings/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-inline-settings-text-input.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.dom.test.tsx`, `**/*.test-helper.tsx`, `**/*.stories.tsx`.
+Included: `packages/app/src/cloud-web/**/*.tsx`, `packages/app/src/routes/**/*.tsx`, `packages/app/src/settings/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-inline-settings-text-input.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.test-helper.tsx`, `**/*.stories.tsx`.
 
 Rule: [`no-inline-settings-text-input.mjs`](rules/no-inline-settings-text-input.mjs). Fixture: [`no-inline-settings-text-input.fixture.tsx`](__fixtures__/no-inline-settings-text-input.fixture.tsx). Test: [`no-inline-settings-text-input.uncached.test.mjs`](tests/no-inline-settings-text-input.uncached.test.mjs).
 
@@ -179,7 +179,7 @@ The rule does NOT catch:
 
 **Scope** (`RULE_SCOPES['settings-nav-button']` in [`scope.mjs`](scope.mjs)): the settings and management screens only. The empty-state and error-page links elsewhere in the Cloud web app, such as Go to Home, are not covered.
 
-Included: `packages/app/src/settings/**/*.tsx`, `packages/app/src/cloud-web/Settings*.tsx`, `packages/app/src/cloud-web/Billing*.tsx`, `lint-plugins/ok-rules/__fixtures__/settings-nav-button.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.dom.test.tsx`, `**/*.test-helper.tsx`, `**/*.stories.tsx`.
+Included: `packages/app/src/settings/**/*.tsx`, `packages/app/src/cloud-web/Settings*.tsx`, `packages/app/src/cloud-web/Billing*.tsx`, `lint-plugins/ok-rules/__fixtures__/settings-nav-button.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.test-helper.tsx`, `**/*.stories.tsx`.
 
 Rule: [`settings-nav-button.ts`](rules/settings-nav-button.ts). Fixture: [`settings-nav-button.fixture.tsx`](__fixtures__/settings-nav-button.fixture.tsx). Test: [`settings-nav-button.uncached.test.ts`](tests/settings-nav-button.uncached.test.ts).
 
@@ -191,7 +191,7 @@ UI primitives discipline. Forbids raw JSX `<button>`, `<input>`, `<textarea>`, `
 
 - `!packages/app/src/editor/**` — ProseMirror NodeViews + editor chrome legitimately render raw HTML for measurement / PM-managed DOM. The exemption matches the existing `a11y/useSemanticElements` suppressions scattered through the editor subtree.
 - `!packages/app/src/components/ui/**` — these files ARE the shadcn primitive wrappers; they MUST render raw HTML by definition.
-- `!**/*.test.tsx` + `!**/*.dom.test.tsx` + `!**/*.test-helper.tsx` — test fixtures and shared test doubles aren't user-facing UI.
+- `!**/*.test.tsx` + `!**/*.test-helper.tsx` — test fixtures and shared test doubles aren't user-facing UI.
 
 **Pre-rule backlog (ratchet pattern).** Files that pre-date the rule and use raw `<button>` / `<input>` / `<textarea>` carry a file-level `// oxlint-disable ok/no-raw-html-interactive-element -- pre-rule backlog — ...` comment at the top of the file. The comment list across the codebase IS the visible migration backlog — review treats each `oxlint-disable` file header as a backlog marker, not a free pass. Drain by migrating the file to shadcn primitives, then deleting the suppression header (the rule starts firing again immediately, so a partial migration that misses a raw `<button>` fails the gate).
 
@@ -201,9 +201,9 @@ The rule does NOT catch:
 - Raw `<a>` used as an action — anchor-as-button is governed by Biome's built-in `a11y/useSemanticElements` + the codebase's existing button-vs-anchor conventions.
 - Other interactive primitives (`<dialog>`, `<details>`, `<summary>`) where the team hasn't yet committed to a shadcn-only contract.
 
-**Scope** (`RULE_SCOPES['no-raw-html-interactive-element']` in [`scope.mjs`](scope.mjs)). Scoped to packages/{app,desktop,plugin}/src/**/*.tsx — production UI surfaces. Exemptions: - packages/app/src/editor/** — ProseMirror NodeViews + chrome legitimately render raw HTML for measurement / PM-managed DOM (matches the existing a11y/useSemanticElements suppressions in editor/*). - packages/app/src/components/ui/** — these ARE the shadcn primitive wrappers; they must render raw HTML by definition. - *.test.tsx / *.dom.test.tsx / *.test-helper.tsx — test fixtures and shared test doubles aren't user-facing UI. Pre-rule backlog (files outside the exemptions that pre-date the rule) is annotated via `// oxlint-disable ok/no-raw-html-interactive-element --` at the top of each offender file — the comment list is the visible migration backlog. New files cannot opt out: PR review treats the suppression header as a backlog marker, not a free pass.
+**Scope** (`RULE_SCOPES['no-raw-html-interactive-element']` in [`scope.mjs`](scope.mjs)). Scoped to packages/{app,desktop,plugin}/src/**/*.tsx — production UI surfaces. Exemptions: - packages/app/src/editor/** — ProseMirror NodeViews + chrome legitimately render raw HTML for measurement / PM-managed DOM (matches the existing a11y/useSemanticElements suppressions in editor/*). - packages/app/src/components/ui/** — these ARE the shadcn primitive wrappers; they must render raw HTML by definition. - *.test.tsx / *.test-helper.tsx — test fixtures and shared test doubles aren't user-facing UI. Pre-rule backlog (files outside the exemptions that pre-date the rule) is annotated via `// oxlint-disable ok/no-raw-html-interactive-element --` at the top of each offender file — the comment list is the visible migration backlog. New files cannot opt out: PR review treats the suppression header as a backlog marker, not a free pass.
 
-Included: `packages/app/src/**/*.tsx`, `packages/desktop/src/**/*.tsx`, `packages/plugin/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-raw-html-interactive-element.fixture.tsx`. Excluded: `packages/app/src/editor/**`, `packages/app/src/components/ui/**`, `**/*.test.tsx`, `**/*.dom.test.tsx`, `**/*.test-helper.tsx`.
+Included: `packages/app/src/**/*.tsx`, `packages/desktop/src/**/*.tsx`, `packages/plugin/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-raw-html-interactive-element.fixture.tsx`. Excluded: `packages/app/src/editor/**`, `packages/app/src/components/ui/**`, `**/*.test.tsx`, `**/*.test-helper.tsx`.
 
 Rule: [`lint-plugins/ok-rules/rules/no-raw-html-interactive-element.mjs`](rules/no-raw-html-interactive-element.mjs). Fixture: [`lint-plugins/ok-rules/__fixtures__/no-raw-html-interactive-element.fixture.tsx`](__fixtures__/no-raw-html-interactive-element.fixture.tsx). Test: [`lint-plugins/ok-rules/tests/no-raw-html-interactive-element.uncached.test.mjs`](tests/no-raw-html-interactive-element.uncached.test.mjs). See [PRECEDENTS.md #lint-rules-are-oxlint-plugins](../../PRECEDENTS.md#custom-lint-enforcement) for the custom-rule convention.
 
@@ -227,7 +227,7 @@ Runtime complement: `packages/app/src/components/ActivityPanelDiffView.browser.t
 
 **Scope** (`RULE_SCOPES['no-themeless-pierre-diff']` in [`scope.mjs`](scope.mjs)). @pierre/diffs render contract. Every construction site passes an explicit theme and renders unified. Scoped to production .tsx under packages/app/src; the fixture is opted in so its deliberate violations are what the rule's fixture test counts.
 
-Included: `packages/app/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-themeless-pierre-diff.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.dom.test.tsx`, `**/*.test-helper.tsx`.
+Included: `packages/app/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-themeless-pierre-diff.fixture.tsx`. Excluded: `**/*.test.tsx`, `**/*.test-helper.tsx`.
 
 Rule: [`lint-plugins/ok-rules/rules/no-themeless-pierre-diff.mjs`](rules/no-themeless-pierre-diff.mjs). Fixture: [`lint-plugins/ok-rules/__fixtures__/no-themeless-pierre-diff.fixture.tsx`](__fixtures__/no-themeless-pierre-diff.fixture.tsx). Test: [`lint-plugins/ok-rules/tests/no-themeless-pierre-diff.uncached.test.mjs`](tests/no-themeless-pierre-diff.uncached.test.mjs).
 
@@ -441,7 +441,7 @@ The rule does NOT catch:
 
 **Scope** is defined in [`RULE_SCOPES`](scope.mjs). It includes plain TypeScript because helpers publish toasts outside components. The rule excludes shadcn primitives, whose attributes carry props, as well as tests and Storybook stories, which do not ship.
 
-Included: `packages/app/src/**/*.ts`, `packages/app/src/**/*.tsx`, `packages/desktop/src/**/*.ts`, `packages/desktop/src/**/*.tsx`, `packages/plugin/src/**/*.ts`, `packages/plugin/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-unwrapped-user-facing-string.fixture.tsx`. Excluded: `packages/app/src/components/ui/**`, `packages/desktop/src/main/**`, `**/*.test.ts`, `**/*.test.tsx`, `**/*.dom.test.tsx`, `**/*.stories.tsx`.
+Included: `packages/app/src/**/*.ts`, `packages/app/src/**/*.tsx`, `packages/desktop/src/**/*.ts`, `packages/desktop/src/**/*.tsx`, `packages/plugin/src/**/*.ts`, `packages/plugin/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-unwrapped-user-facing-string.fixture.tsx`. Excluded: `packages/app/src/components/ui/**`, `packages/desktop/src/main/**`, `**/*.test.ts`, `**/*.test.tsx`, `**/*.stories.tsx`.
 
 Rule: [`lint-plugins/ok-rules/rules/no-unwrapped-user-facing-string.mjs`](rules/no-unwrapped-user-facing-string.mjs). Fixture: [`lint-plugins/ok-rules/__fixtures__/no-unwrapped-user-facing-string.fixture.tsx`](__fixtures__/no-unwrapped-user-facing-string.fixture.tsx). Test: [`lint-plugins/ok-rules/tests/no-unwrapped-user-facing-string.uncached.test.mjs`](tests/no-unwrapped-user-facing-string.uncached.test.mjs). See [PRECEDENTS.md #lint-rules-are-oxlint-plugins](../../PRECEDENTS.md#custom-lint-enforcement) for the custom-rule convention.
 
@@ -456,8 +456,6 @@ Reading-direction discipline. Chrome layout takes its side from the reading dire
 - **`inset-x-*` is already logical.** Tailwind v4 compiles `inset-x-0` to `inset-inline: 0`. It is absent from the pattern for that reason, not as a carve-out.
 - **`left-1/2` is the centering anchor.** It exists to be cancelled by the `-translate-x-1/2` beside it, and at 50% the offset is symmetric, so it centers correctly in both directions; `start-1/2` would flip the anchor while the translate kept pulling the same way. The pattern requires a delimiter after a numeric value, which leaves every fractional inset alone — all 10 `left-1/2` sites in the tree carry that translate.
 
-**Scoped** (see the rule's `RULE_SCOPES` entry in [`scope.mjs`](scope.mjs)) to `packages/{app,desktop,plugin}/src/**/*.tsx`. `.tsx` only: the single branch matches a JSX attribute, so a `.ts` glob would be dead scope rather than extra coverage. Exemptions as negative `!`-globs: `!packages/app/src/editor/**` (ProseMirror and CodeMirror own their DOM and take per-string direction from the text rather than from the chrome), `!packages/app/src/components/ui/**` (shadcn primitives are regenerated by `shadcn add`, so an edit there is overwritten on the next pull), and `!**/*.test.tsx` / `!**/*.dom.test.tsx`.
-
 **Pre-rule backlog (ratchet pattern).** File-level `oxlint-disable ok/no-physical-direction-utility` headers mark the remaining backlog. Find the current headers under [Suppression](#suppression). Drain a file by swapping `ml`/`mr` for `ms`/`me`, `pl`/`pr` for `ps`/`pe`, and `left`/`right` for `start`/`end`, then delete the header. The rule fires on any covered utility left behind.
 
 The rule does NOT catch:
@@ -467,9 +465,7 @@ The rule does NOT catch:
 - **CSS declarations** — `margin-left:` in `globals.css` (25 sites) or inside a `unsafeCSS` template literal (6, all in the file-tree and skill-cluster shadow styles). A `language css` plugin would reach the stylesheet — verified working in Biome 2.4.15 — but not the template literals, and 24 of the 25 stylesheet sites style the editor or the rendered document, surfaces this rule exempts anyway. One chrome site remains: `.tabs-strip-add`.
 - **Physical `border-*`, `rounded-*`, and `text-left`/`text-right`** — real direction hazards, outside this rule's margin/padding/inset scope.
 
-**Scope** (`RULE_SCOPES['no-physical-direction-utility']` in [`scope.mjs`](scope.mjs)). Reading-direction discipline. The rule's only branch matches a JSX attribute, so the scope is `.tsx` alone — a `.ts` glob would be dead scope, not extra coverage. Exemptions: - packages/app/src/editor/** — ProseMirror/CodeMirror own their DOM and take per-string direction from the text rather than from the chrome (matches the no-raw-html-interactive-element exemption). - packages/app/src/components/ui/** — shadcn primitives are regenerated by `shadcn add`, so an edit here is overwritten on the next pull. - *.test.tsx / *.dom.test.tsx — fixtures aren't rendered chrome.
-
-Included: `packages/app/src/**/*.tsx`, `packages/desktop/src/**/*.tsx`, `packages/plugin/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-physical-direction-utility.fixture.tsx`. Excluded: `packages/app/src/editor/**`, `packages/app/src/components/ui/**`, `**/*.test.tsx`, `**/*.dom.test.tsx`.
+**Scope and exemptions:** `RULE_SCOPES['no-physical-direction-utility']` in [`scope.mjs`](scope.mjs).
 
 Rule: [`lint-plugins/ok-rules/rules/no-physical-direction-utility.mjs`](rules/no-physical-direction-utility.mjs). Fixture: [`lint-plugins/ok-rules/__fixtures__/no-physical-direction-utility.fixture.tsx`](__fixtures__/no-physical-direction-utility.fixture.tsx). Test: [`lint-plugins/ok-rules/tests/no-physical-direction-utility.uncached.test.mjs`](tests/no-physical-direction-utility.uncached.test.mjs). See [PRECEDENTS.md #lint-rules-are-oxlint-plugins](../../PRECEDENTS.md#custom-lint-enforcement) for the custom-rule convention.
 
@@ -683,26 +679,6 @@ The fixture pairs 15 violations with adjacent negatives. The self-test also plan
 
 Rule: [`no-hand-rolled-test-file-suffix.mjs`](rules/no-hand-rolled-test-file-suffix.mjs). Fixture: [`no-hand-rolled-test-file-suffix.fixture.tsx`](__fixtures__/no-hand-rolled-test-file-suffix.fixture.tsx). Test: [`no-hand-rolled-test-file-suffix.uncached.test.mjs`](tests/no-hand-rolled-test-file-suffix.uncached.test.mjs).
 
-### `no-unchecked-page-list-double`
-
-An app dom test that mocks `PageListContext` hands its consumers a page-list double in place of `PageListProvider`. The contract that double stands in for, `PageListContextValue` in [`PageListContext.tsx`](../../packages/app/src/components/PageListContext.tsx), is not exported, and test files sit outside the app's tsc program, so no compiler checks a double against it. A field added to the contract then reaches none of the hand-written doubles, and a consumer that reads the field throws when a test renders it with one. The check that does see those doubles is `expectPageListDoublesToConform(...)` in [`page-list-contract.test-helper.ts`](../../packages/app/src/components/page-list-contract.test-helper.ts): it renders each hook it is given after every test and fails the file when a value misses a declared field or holds the wrong kind. It covers only the hooks a file names, so this rule requires the name for every hook the file doubles. The fix is the one the message names: "build the double with pageListDouble and name each doubled hook in expectPageListDoublesToConform(...)". `pageListDouble` lives in [`page-list-double.test-helper.ts`](../../packages/app/src/components/page-list-double.test-helper.ts), which app tsc compiles against the contract.
-
-**What counts as a mock.** A `vi.mock`, `vi.doMock`, `vitest.mock` or `vitest.doMock` call whose first argument is a string, or `import()` of a string, whose last path segment is `PageListContext`, with or without a `.ts` or `.tsx` extension. `@/components/PageListContextMenu` and other modules that export a `usePageList` of their own do not count.
-
-**What counts as doubling a hook.** A `usePageList` or `useOptionalPageList` key anywhere inside the mock's inline factory. A factory passed by reference, or no factory at all, counts as doubling both, because the rule cannot see what it returns. A factory whose only key is `PageListProvider` doubles neither hook, and neither do hooks a factory spreads in from `importOriginal()`, which are the real ones. The two names mirror the oracle's closed `PageListHook` union, so a third page-list hook needs both updated.
-
-**What counts as a pin.** A string argument of an `expectPageListDoublesToConform(...)` call anywhere in the same file. The rule reports once per mock, on the mock call, naming the doubled hooks no pin names.
-
-The rule does NOT catch a mock whose module argument is a variable, a template literal or a path with a query suffix, or a hook supplied through a spread object. It does not check what a double holds: the pin and `pageListDouble`'s type check do that. A pin called through a namespace import, or with a hook name held in a variable, is not read, so the rule fires on a file that is in fact pinned; name the hook as a string literal in a direct call.
-
-Scoped to the app dom tier because the pin renders the hook with `renderHook` and needs jsdom. No unit-tier test mocks `PageListContext`.
-
-Included: `packages/app/src/**/*.dom.test.ts`, `packages/app/src/**/*.dom.test.tsx`, `packages/app/tests/**/*.dom.test.ts`, `packages/app/tests/**/*.dom.test.tsx`, `lint-plugins/ok-rules/__fixtures__/no-unchecked-page-list-double.fixture.tsx`, `lint-plugins/ok-rules/__fixtures__/no-unchecked-page-list-double.unpinned.fixture.tsx`.
-
-The first fixture pins `useOptionalPageList` and pairs three mocks that double `usePageList` with five adjacent shapes that must not fire. The second plants the pre-fix mock of `asset-local-render.dom.test.tsx`, a hoisted `useOptionalPageList` double in a file with no pin, and must fire exactly once.
-
-Rule: [`lint-plugins/ok-rules/rules/no-unchecked-page-list-double.mjs`](rules/no-unchecked-page-list-double.mjs). Fixtures: [`lint-plugins/ok-rules/__fixtures__/no-unchecked-page-list-double.fixture.tsx`](__fixtures__/no-unchecked-page-list-double.fixture.tsx), [`lint-plugins/ok-rules/__fixtures__/no-unchecked-page-list-double.unpinned.fixture.tsx`](__fixtures__/no-unchecked-page-list-double.unpinned.fixture.tsx). Test: [`lint-plugins/ok-rules/tests/no-unchecked-page-list-double.uncached.test.mjs`](tests/no-unchecked-page-list-double.uncached.test.mjs). See [PRECEDENTS.md #lint-rules-are-oxlint-plugins](../../PRECEDENTS.md#custom-lint-enforcement) for the custom-rule convention.
-
 ### `no-doclog-bypass`
 
 DocLog is the only TypeScript writer of the update log (`doc_updates`, `doc_update_chunks`) and keyframes (`doc_keyframes`, `doc_keyframe_chunks`), and the only reader of a document head. The rule reports three bypasses outside it:
@@ -853,7 +829,7 @@ Theme discipline. Chrome colors come from the active theme, so a custom or bundl
 
 The rule does NOT catch hex, `rgb()` or `oklch()` literals, or colors in stylesheets.
 
-Included: `packages/app/src/**/*.ts`, `packages/app/src/**/*.tsx`, `packages/desktop/src/**/*.ts`, `packages/desktop/src/**/*.tsx`, `packages/plugin/src/**/*.ts`, `packages/plugin/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-fixed-palette-color.fixture.tsx`. Excluded: `**/*.test.ts`, `**/*.test.tsx`, `**/*.dom.test.tsx`, `**/*.test-helper.ts`, `**/*.test-helper.tsx`.
+Included: `packages/app/src/**/*.ts`, `packages/app/src/**/*.tsx`, `packages/desktop/src/**/*.ts`, `packages/desktop/src/**/*.tsx`, `packages/plugin/src/**/*.ts`, `packages/plugin/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-fixed-palette-color.fixture.tsx`. Excluded: `**/*.test.ts`, `**/*.test.tsx`, `**/*.test-helper.ts`, `**/*.test-helper.tsx`.
 
 Rule: [`no-fixed-palette-color.mjs`](rules/no-fixed-palette-color.mjs). Fixture: [`no-fixed-palette-color.fixture.tsx`](__fixtures__/no-fixed-palette-color.fixture.tsx). Test: [`no-fixed-palette-color.uncached.test.mjs`](tests/no-fixed-palette-color.uncached.test.mjs).
 
@@ -919,7 +895,7 @@ The scope is the renderer packages, `packages/app/src` and `packages/plugin/src`
 
 The rule does NOT catch a dialog function taken by reference and called later (`const ask = window.confirm; ask(...)`), a computed member (`window['confirm']`), or a call through another alias of the global object.
 
-Included: `packages/app/src/**/*.ts`, `packages/app/src/**/*.tsx`, `packages/plugin/src/**/*.ts`, `packages/plugin/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-native-renderer-dialog.fixture.tsx`. Excluded: `**/*.test.ts`, `**/*.test.tsx`, `**/*.dom.test.tsx`, `**/*.test-helper.ts`, `**/*.test-helper.tsx`.
+Included: `packages/app/src/**/*.ts`, `packages/app/src/**/*.tsx`, `packages/plugin/src/**/*.ts`, `packages/plugin/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-native-renderer-dialog.fixture.tsx`. Excluded: `**/*.test.ts`, `**/*.test.tsx`, `**/*.test-helper.ts`, `**/*.test-helper.tsx`.
 
 Rule: [`no-native-renderer-dialog.mjs`](rules/no-native-renderer-dialog.mjs). Fixture: [`no-native-renderer-dialog.fixture.tsx`](__fixtures__/no-native-renderer-dialog.fixture.tsx). Test: [`no-native-renderer-dialog.uncached.test.mjs`](tests/no-native-renderer-dialog.uncached.test.mjs).
 
@@ -956,7 +932,7 @@ Read the heuristic in both directions: an error-named variable that already hold
 
 Remove a file’s entry or suppression once its notices give a localized reason and the appropriate next step. Any technical detail still needed belongs in the details disclosure or bug report.
 
-Included: `packages/app/src/**/*.ts`, `packages/app/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-raw-error-toast.fixture.tsx`. Excluded: `**/*.test.ts`, `**/*.test.tsx`, `**/*.dom.test.tsx`, `**/*.test-helper.ts`, `**/*.test-helper.tsx`.
+Included: `packages/app/src/**/*.ts`, `packages/app/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-raw-error-toast.fixture.tsx`. Excluded: `**/*.test.ts`, `**/*.test.tsx`, `**/*.test-helper.ts`, `**/*.test-helper.tsx`.
 
 Rule: [`no-raw-error-toast.mjs`](rules/no-raw-error-toast.mjs). Fixture: [`no-raw-error-toast.fixture.tsx`](__fixtures__/no-raw-error-toast.fixture.tsx). Test: [`no-raw-error-toast.uncached.test.mjs`](tests/no-raw-error-toast.uncached.test.mjs).
 

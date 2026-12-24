@@ -706,7 +706,9 @@ test('a person mentioned in a reply keeps the same chip when the list takes over
     'fetch',
     vi.fn(async () => Response.json({ candidates: [], people: [], peopleComplete: false })),
   );
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const draft = { body: 'Alex, can you check?', mentions: [{ userId: person, start: 0, end: 4 }] };
   const operation: CommentOperation = {
     kind: 'reply',

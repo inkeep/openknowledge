@@ -88,3 +88,18 @@ test('a sent message links the files and folders it mentions, as the composer sh
   );
   expect(within(message).queryByRole('link', { name: '@other.png' })).toBeNull();
 });
+
+test('a sent message shows the page that was open as the current page, not as a mention', async () => {
+  mountThread([
+    {
+      kind: 'user_message',
+      content: "What's on this page?",
+      attachments: [{ kind: 'project-file', path: 'notes/index.md', name: 'index', open: true }],
+      ts: 1,
+    },
+  ]);
+  const message = await screen.findByTestId('agent-thread-user-message');
+
+  expect(within(message).getByText('index · Current page')).toBeInTheDocument();
+  expect(within(message).queryByText('@index')).toBeNull();
+});

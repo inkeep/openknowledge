@@ -1,44 +1,32 @@
+import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { playwright } from '@vitest/browser-playwright';
-import type { Plugin } from 'vite';
 import svgr from 'vite-plugin-svgr';
-import { configDefaults, defineConfig, type ViteUserConfig } from 'vitest/config';
+import { defineConfig, type ViteUserConfig } from 'vitest/config';
 import { durationSequence } from '../../test-support/duration-sequencer.ts';
 import { okVitestBase } from '../../test-support/vitest.base.ts';
 import { mermaidLayoutPlugin } from './src/build/mermaid-layout-plugin.ts';
 import { agentThreadHosts } from './tests/foundation/agent-thread-hosts.test-helper.ts';
-import { withCommandObservation } from './tests/foundation/browser-command-observer.ts';
-import {
-  BROWSER_OPTIMIZE_DEPS_INCLUDE,
-  dependencyReloadGuard,
-} from './tests/foundation/browser-dependency-optimizer.ts';
-import { runBrowserFixture } from './tests/foundation/browser-fixture-command.ts';
+import { dependencyReloadGuard } from './tests/foundation/browser-dependency-optimizer.ts';
+import { collectGarbageEveryFiftyFiles } from './tests/foundation/browser-garbage-collection.ts';
 import { lazyLoadTargets } from './tests/foundation/browser-lazy-warmup.ts';
 import {
   installNetworkGuard,
   LOOPBACK_ONLY_LAUNCH_ARGS,
   takeBlockedNetworkRequests,
 } from './tests/foundation/browser-network-guard.ts';
-import {
-  BROWSER_PRODUCT_MODULE_EXCLUDES,
-  browserCiValue,
-  browserNodeSubstitutes,
-} from './tests/foundation/browser-node-compat.ts';
 import { servePathBytes, stopServingPathBytes } from './tests/foundation/browser-path-bytes.ts';
 import {
   cacheSourceModulesForRun,
   NO_COMPILED_CODE_CACHE_LAUNCH_ARG,
 } from './tests/foundation/browser-source-cache.ts';
+import { keepSourceMapsOnTheServerForRun } from './tests/foundation/browser-source-maps.ts';
 import {
   readSystemClipboard,
   writeSystemClipboard,
 } from './tests/foundation/browser-system-clipboard.ts';
 import { buildAppStylesheet } from './tests/foundation/build-app-stylesheet.ts';
 import { chatAttachmentStore } from './tests/foundation/chat-attachment-store.test-helper.ts';
-import {
-  chromiumGcLaunchEnvGuard,
-  readChromiumGcLaunchEnv,
-} from './tests/foundation/chromium-gc-launch-env.ts';
 import { nativeMenuTemplate } from './tests/foundation/native-menu-template.test-helper.ts';
 import { sentryPageLoad } from './tests/foundation/sentry-page-load-command.ts';
 import { RENDERER_DEDUPE } from './vite.dedupe.ts';
@@ -50,10 +38,12 @@ import { APP_SVGR_OPTIONS } from './vite.svgr.ts';
 const srcDir = fileURLToPath(new URL('./src/', import.meta.url));
 const appRoot = fileURLToPath(new URL('./', import.meta.url));
 
-const BROWSER_FILE_BRIDGE_ROOTS = [
-  srcDir,
-  fileURLToPath(new URL('./tests/', import.meta.url)),
-  fileURLToPath(new URL('../../test-support/', import.meta.url)),
+const MODULES_THE_REACT_COMPILER_SKIPS = [
+  /[/\\]node_modules[/\\]/,
+  /\.(?:test|test-helper)\.[cm]?[jt]sx?(?:$|\?)/,
+  /[/\\]packages[/\\]app[/\\]tests[/\\]/,
+  /[/\\]packages[/\\]app[/\\]src[/\\]test-utils[/\\]/,
+  /[/\\]test-support[/\\]/,
 ];
 
 export const APP_BROWSER_SETUP_FILES = [
@@ -62,89 +52,14 @@ export const APP_BROWSER_SETUP_FILES = [
 ];
 
 const BROWSER_TEST_FILES = '**/*.browser.test.ts?(x)';
-const ISOLATED_BROWSER_INSTANCES = [
-  { name: 'chromium-clipboard-notice-copy', file: 'src/components/notice-copy.browser.test.tsx' },
-  {
-    name: 'chromium-clipboard-toast-gestures',
-    file: 'src/components/ConnectingBanner.lifecycle.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-toast-stack',
-    file: 'src/components/ui/base-toast.stack.browser.test.tsx',
-  },
-  { name: 'chromium-touch-emulation', file: 'src/comments/CommentMarginRail.browser.test.tsx' },
-  {
-    name: 'chromium-touch-emulation-comment-card',
-    file: 'src/comments/V1ThreadCard.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-brain-row-menu',
-    file: 'src/cloud-web/ShellBrainList.find-row-menu.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-files',
-    file: 'src/components/FileTree.row-descriptions.touch.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-upload-actions',
-    file: 'src/editor/components/asset-upload-actions.editor.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-graph-drag',
-    file: 'src/components/force-graph-touch-drag.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-tooltip',
-    file: 'src/components/ui/base-tooltip.touch.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-property-row',
-    file: 'src/components/property-row-touch.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-skills-menu',
-    file: 'src/components/SkillsTree.touch-menu.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-bell-badge',
-    file: 'src/cloud-web/ShellWorkspaceBell.touch.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-top-bar',
-    file: 'src/cloud-web/ShellTopBar.touch.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-workspace-switcher',
-    file: 'src/cloud-web/WorkspaceSwitcher.touch.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-app-header-window',
-    file: 'src/components/AppHeader.touch-window.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-app-header-menu-fill',
-    file: 'src/components/AppHeader.touch-menu-fill.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-editor-header',
-    file: 'src/components/EditorHeader.touch.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-editor-tabs',
-    file: 'src/components/EditorTabs.touch.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-editor-find',
-    file: 'src/components/EditorArea.touch.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-composer-settings',
-    file: 'src/components/ComposerSettingsTrigger.touch.browser.test.tsx',
-  },
-  {
-    name: 'chromium-touch-emulation-trailing-affordance',
-    file: 'src/editor/extensions/trailing-affordance.browser.test.ts',
-  },
+const TOUCH_BROWSER_TEST_FILES = '**/*.touch.browser.test.ts?(x)';
+const FILES_THAT_CHANGE_THE_PAGE_INPUT_OR_CLIPBOARD = [
+  'src/components/notice-copy.browser.test.tsx',
+  'src/components/ConnectingBanner.lifecycle.browser.test.tsx',
+  'src/comments/CommentMarginRail.browser.test.tsx',
+  'src/comments/V1ThreadCard.browser.test.tsx',
+  'src/components/AppHeader.touch-menu-fill.browser.test.tsx',
+  'src/editor/extensions/trailing-affordance.browser.test.ts',
 ];
 const INPUT_PROFILE_BROWSER_FILE =
   'src/components/acp/ThreadView.message-actions-input.browser.test.tsx';
@@ -179,20 +94,18 @@ const BROWSER_TEST_EXCLUDES = [
   '.excalidraw-assets-staging-*',
 ];
 
-function browserPlugins(...launchGuards: Plugin[]) {
+function browserPlugins() {
   return [
     mermaidLayoutPlugin(),
     ...okVitestBase.plugins,
-    ...launchGuards,
     dependencyReloadGuard(),
     cacheSourceModulesForRun(),
+    keepSourceMapsOnTheServerForRun(),
     devDomFreeParserAliasPlugin(),
-    browserCiValue(process.env),
-    browserNodeSubstitutes(BROWSER_FILE_BRIDGE_ROOTS),
     svgr(APP_SVGR_OPTIONS),
     ...rendererTransforms({
       ...RENDERER_REACT_OPTIONS,
-      exclude: [...BROWSER_PRODUCT_MODULE_EXCLUDES],
+      exclude: MODULES_THE_REACT_COMPILER_SKIPS,
     }),
   ];
 }
@@ -206,7 +119,7 @@ const browserOptions = {
     alias: [{ find: /^@\//, replacement: srcDir }, ...rendererShikiShimAliases(appRoot)],
     dedupe: [...RENDERER_DEDUPE],
   },
-  optimizeDeps: { force: true, include: [...BROWSER_OPTIMIZE_DEPS_INCLUDE] },
+  optimizeDeps: { force: true },
   test: {
     sequence: durationSequence(new URL('./', import.meta.url), {
       companionShare: 0.01,
@@ -223,17 +136,13 @@ const browserOptions = {
     exclude: BROWSER_TEST_EXCLUDES,
     setupFiles: APP_BROWSER_SETUP_FILES,
     globalSetup: [fileURLToPath(new URL('./scripts/compile-i18n-catalogs.ts', import.meta.url))],
-    reporters: [...configDefaults.reporters, 'json'],
-    outputFile: { json: 'test-results/vitest-browser.json' },
     isolate: true,
     browser: {
       enabled: true,
       importMapMocks: true,
       traceView: 'off',
       dependencySourcemaps: process.env.CI === 'true' ? false : undefined,
-      provider: withCommandObservation(
-        playwright({ launchOptions: { args: CHROMIUM_LAUNCH_ARGS } }),
-      ),
+      provider: playwright({ launchOptions: { args: CHROMIUM_LAUNCH_ARGS } }),
       headless: true,
       screenshotFailures: false,
       instances: [
@@ -242,13 +151,24 @@ const browserOptions = {
           setupFiles: [PARK_POINTER_SETUP_FILE],
           exclude: [
             ...BROWSER_TEST_EXCLUDES,
-            ...ISOLATED_BROWSER_INSTANCES.map(({ file }) => file),
+            TOUCH_BROWSER_TEST_FILES,
+            ...FILES_THAT_CHANGE_THE_PAGE_INPUT_OR_CLIPBOARD,
             INPUT_PROFILE_BROWSER_FILE,
           ],
         },
-        ...ISOLATED_BROWSER_INSTANCES.map(({ name, file }) => ({
+        {
+          browser: 'chromium',
+          name: 'chromium-touch',
+          include: [TOUCH_BROWSER_TEST_FILES],
+          setupFiles: [PARK_POINTER_SETUP_FILE],
+          provider: playwright({
+            launchOptions: { args: CHROMIUM_LAUNCH_ARGS },
+            contextOptions: { hasTouch: true },
+          }),
+        },
+        ...FILES_THAT_CHANGE_THE_PAGE_INPUT_OR_CLIPBOARD.map((file) => ({
           browser: 'chromium' as const,
-          name,
+          name: `chromium-${basename(file).replace(/\.browser\.test\.tsx?$/, '')}`,
           include: [file],
         })),
         ...INPUT_PROFILE_BROWSER_INSTANCES.map(({ name, blinkSettings }) => ({
@@ -256,19 +176,17 @@ const browserOptions = {
           name,
           include: [INPUT_PROFILE_BROWSER_FILE],
           setupFiles: [PARK_POINTER_SETUP_FILE],
-          provider: withCommandObservation(
-            playwright({
-              launchOptions: {
-                args: [...CHROMIUM_LAUNCH_ARGS, `--blink-settings=${blinkSettings}`],
-              },
-            }),
-          ),
+          provider: playwright({
+            launchOptions: {
+              args: [...CHROMIUM_LAUNCH_ARGS, `--blink-settings=${blinkSettings}`],
+            },
+          }),
         })),
       ],
       commands: {
         parkPointerOutsideViewport: ({ page }) => page.mouse.move(-1, -1),
         sentryPageLoad,
-        runBrowserFixture,
+        collectGarbageEveryFiftyFiles,
         installNetworkGuard,
         takeBlockedNetworkRequests,
         servePathBytes,
@@ -287,21 +205,12 @@ const browserOptions = {
 export const appBrowserVitestConfig = {
   ...browserOptions,
   get plugins() {
-    return browserPlugins(chromiumGcLaunchEnvGuard());
+    return browserPlugins();
   },
 } satisfies ViteUserConfig;
 
-export default defineConfig(() => {
-  const launch = readChromiumGcLaunchEnv(process.env);
-  if (!launch.ok) {
-    return {
-      ...browserOptions,
-      plugins: [...okVitestBase.plugins, chromiumGcLaunchEnvGuard(launch)],
-    };
-  }
-  return {
-    ...browserOptions,
-    plugins: browserPlugins(),
-    server: { warmup: { clientFiles: lazyLoadTargets(srcDir) } },
-  };
-});
+export default defineConfig(() => ({
+  ...browserOptions,
+  plugins: browserPlugins(),
+  server: { warmup: { clientFiles: lazyLoadTargets(srcDir) } },
+}));

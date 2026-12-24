@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import type { Extension } from '@hocuspocus/server';
 import { LINEAGE_EPOCH_KEY } from '@inkeep/openknowledge-core';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { ProviderPool } from '../../src/editor/provider-pool.test-helper';
@@ -43,7 +44,7 @@ async function bootLocal(): Promise<InspectableServer> {
 function registered(server: InspectableServer, documentPath: string): boolean {
   const brain = server.localBrain;
   if (brain === undefined) throw new Error('server booted without a local project');
-  return brain.storage.docRegistry.idForPath(documentPath) !== undefined;
+  return brain.storage.docRegistry.idForPath(storedDocumentPath(documentPath)) !== undefined;
 }
 
 function typeKeystrokes(fragment: Y.XmlFragment, text: string): void {
@@ -136,7 +137,9 @@ describe('typing into a page that does not exist yet in a local brain', () => {
         'Created from the graph\n',
       );
       expect(registered(server, documentPath)).toBe(true);
-      const epoch = server.localBrain?.storage.docRegistry.currentEpochForPath(documentPath);
+      const epoch = server.localBrain?.storage.docRegistry.currentEpochForPath(
+        storedDocumentPath(documentPath),
+      );
       await pollUntil(
         () => document.getMap('lifecycle').get(LINEAGE_EPOCH_KEY) === epoch,
         5_000,

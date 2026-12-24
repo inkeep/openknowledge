@@ -357,16 +357,6 @@ vi.doMock('./FileSidebarProvider', async (importOriginal) => {
     useFileSidebar: () => ({ notifySidebarFileSelected: () => {} }),
   };
 });
-vi.doMock('@/hooks/use-folder-config', async (importOriginal) => {
-  const actual = await importOriginal<object>();
-  return {
-    ...actual,
-    useFolderConfig: () => ({
-      state: { status: 'ready', data: { folder: { templates_available: [] } } },
-      refresh: () => {},
-    }),
-  };
-});
 vi.doMock('./handoff/useInstalledAgents', async (importOriginal) => {
   const actual = await importOriginal<object>();
   return {

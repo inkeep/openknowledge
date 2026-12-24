@@ -413,7 +413,9 @@ describe('createBugReportController', () => {
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
     });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const pending = Promise.withResolvers<OkBugReportScreenshot>();
     onTestFinished(() => pending.resolve(SCREENSHOT));
     const log = installCapture(() => pending.promise);

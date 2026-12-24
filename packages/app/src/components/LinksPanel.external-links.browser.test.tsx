@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { resolveLinkTargetIntent } from '@/components/link-target-intent';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
 import { LINT_NAV_EVENT } from '@/editor/lint-nav';
+import { consumePendingSourceNavigation } from '@/editor/source-editor-navigation';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
@@ -27,6 +28,7 @@ let opened: unknown[][];
 let linked: string;
 let forwardItems: readonly unknown[] | null;
 let forwardAssets: readonly unknown[] | undefined;
+let failing: ReadonlyMap<string, string>;
 let createdPath: string;
 
 beforeEach(() => {
@@ -34,13 +36,21 @@ beforeEach(() => {
   linked = MAIL;
   forwardItems = null;
   forwardAssets = [];
+  failing = new Map();
   createdPath = '';
   pageListState.current = null;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === 'brain:createPage') return Response.json({ documentPath: createdPath });
-      switch (brainApiRoute(input)) {
+      const route = brainApiRoute(input);
+      const failure = failing.get(route ?? '');
+      if (failure !== undefined)
+        return Response.json(
+          { code: 'SERVICE_UNAVAILABLE', message: failure },
+          { status: 503, headers: { 'Retry-After': '0' } },
+        );
+      switch (route) {
         case 'links/forward':
           return Response.json({
             items: forwardItems ?? [{ kind: 'external', url: linked, title: linked }],
@@ -277,7 +287,7 @@ test('unfamiliar assets do not make the assets section look empty', async () => 
   expect(screen.queryByText('This page references no assets.')).toBeNull();
 });
 
-test('a file the server reports as untracked shows as a file that exists and goes to its reference', async () => {
+test('files that exist, are gone or were left out on purpose each say so, and a click goes to the reference', async () => {
   forwardAssets = [
     { kind: 'generated' },
     {
@@ -291,6 +301,19 @@ test('a file the server reports as untracked shows as a file that exists and goe
       target: 'gone.png',
       reason: 'no_such_asset',
       references: [{ role: 'image', line: 6, column: 0 }],
+    },
+    {
+      kind: 'resolved',
+      target: 'assets/logo.png',
+      id: 'ast_logo',
+      path: 'assets/logo.png',
+      references: [{ role: 'image', line: 7, column: 0 }],
+    },
+    {
+      kind: 'missing',
+      target: 'ignored/draft.png',
+      reason: 'excluded',
+      references: [{ role: 'image', line: 8, column: 0 }],
     },
   ];
   const navigations: unknown[] = [];
@@ -306,16 +329,46 @@ test('a file the server reports as untracked shows as a file that exists and goe
         name: 'Missing image gone.png, line 7. Go to reference.',
       }),
     ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Image assets/logo.png, line 8. Go to reference.' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', {
+        name: 'Excluded image ignored/draft.png, line 9. Go to reference.',
+      }),
+    ).toBeTruthy();
     expect(screen.getAllByText('Missing')).toHaveLength(1);
+    expect(screen.getAllByText('Excluded')).toHaveLength(1);
     expect(screen.queryByText('Unresolvable')).toBeNull();
     fireEvent.click(row);
     expect(navigations).toEqual([
       expect.objectContaining({ documentPath: 'notes.md', line: 5, column: 3 }),
     ]);
+    expect(consumePendingSourceNavigation('notes.md')).toEqual({
+      kind: 'lint',
+      detail: expect.objectContaining({ documentPath: 'notes.md', line: 5, column: 3 }),
+    });
   } finally {
     window.removeEventListener(LINT_NAV_EVENT, onNav);
   }
 });
+
+test.each([
+  { route: 'links/backlinks', failed: ['Backlinks'], counted: ['Outgoing 1', 'Assets 0'] },
+  { route: 'links/forward', failed: ['Outgoing', 'Assets'], counted: ['Backlinks 0'] },
+])(
+  'when $route cannot be read, $failed say so with no count, and the other sections keep theirs',
+  async ({ route, failed, counted }) => {
+    failing = new Map([[route, 'The link index is not ready']]);
+    renderWithI18n(<LinksPanel documentPath="notes.md" />);
+
+    await waitFor(() =>
+      expect(screen.getAllByText('The link index is not ready')).toHaveLength(failed.length),
+    );
+    for (const name of [...failed, ...counted])
+      expect(await screen.findByRole('button', { name })).toBeVisible();
+  },
+);
 
 test('a missing board embed reads as a missing board and offers no page to create', async () => {
   forwardItems = [{ kind: 'missing_document', target: 'board.excalidraw', anchor: null }];

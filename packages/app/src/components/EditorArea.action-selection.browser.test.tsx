@@ -2,6 +2,7 @@ import { type ComponentProps, use } from 'react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page } from 'vitest/browser';
 import { BRAIN_NOTE_TEXT, openBrainWindow } from './brain-window.test-helper';
+import { openBrainWindowWithTabs } from './brain-window-tabs.test-helper';
 
 const renderGate = vi.hoisted(() => ({
   hold: null as { documentPath: string; entered: () => void; release: Promise<void> } | null,
@@ -140,10 +141,11 @@ test('each visible pane exports its own page and projecting a pane removes the o
 
 test('crowded tabs leave room between New tab and page actions on either side of 30rem', async () => {
   const documents = Array.from({ length: 6 }, (_, i) => `chapter-${i + 1}.md`);
-  await openBrainWindow({ viewport: { width: 1440, height: 900 }, documents });
-  for (const path of documents) {
-    await page.getByRole('treeitem', { name: path, exact: true }).dblClick();
-  }
+  await openBrainWindowWithTabs(
+    { viewport: { width: 1440, height: 900 }, documents },
+    documents,
+    'chapter-6.md',
+  );
   const newTab = button('New tab');
   const group = page.getByRole('group', { name: 'pane 1 chapter-6' });
   const exportPage = group.getByRole('button', exportButton);

@@ -59,7 +59,7 @@ describe('no-config-dir-literal oxlint rule', () => {
     for (const path of [
       'packages/core/src/constants/openknowledge-dir.ts',
       'packages/server/src/boot.test.ts',
-      'packages/app/src/components/FileTree.dom.test.tsx',
+      'packages/app/src/components/FileTree.browser.test.tsx',
       'packages/server/src/test-support.test-helper.ts',
       'packages/app/tests/integration/test-harness.ts',
       'packages/desktop/tests/smoke/_helpers/launch-readiness.ts',

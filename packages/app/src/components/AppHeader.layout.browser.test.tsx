@@ -40,11 +40,14 @@ vi.mock('@/components/HelpPopover', () => ({
 
 const PANE_HIDDEN: PaneVisibility = { open: false, onScreen: false };
 
-function setElectronHost(options: { platform?: string; menu?: boolean } = {}) {
+function setElectronHost(
+  options: { platform?: string; menu?: boolean; instanceLabel?: string } = {},
+) {
   Object.defineProperty(window, 'okDesktop', {
     configurable: true,
     value: {
       platform: options.platform,
+      instanceLabel: options.instanceLabel,
       menu: options.menu ? { dispatch: async () => null } : undefined,
       config: {
         mode: 'editor',
@@ -58,15 +61,27 @@ function setElectronHost(options: { platform?: string; menu?: boolean } = {}) {
   });
 }
 
-function publishPanes(editor: PaneVisibility | null = null) {
+function publishPanes(
+  editor: PaneVisibility | null = null,
+  { terminal = true }: { terminal?: boolean } = {},
+) {
   act(() => {
-    paneVisibilityStore.publish({ editor, agents: PANE_HIDDEN, terminal: PANE_HIDDEN });
+    paneVisibilityStore.publish({
+      editor,
+      agents: PANE_HIDDEN,
+      terminal: terminal ? PANE_HIDDEN : null,
+    });
   });
 }
 
-function renderHeader(onOpenSearch: () => void = () => {}) {
+function renderHeader(
+  onOpenSearch: () => void = () => {},
+  { width = 1280, reserve }: { width?: number; reserve?: { left?: number; right?: number } } = {},
+) {
   const frame = document.createElement('div');
-  frame.style.width = '1280px';
+  frame.style.width = `${width}px`;
+  frame.style.setProperty('--ok-titlebar-reserve-left', `${reserve?.left ?? 0}px`);
+  frame.style.setProperty('--ok-titlebar-reserve-right', `${reserve?.right ?? 0}px`);
   document.body.append(frame);
   const view = renderWithI18n(
     <QueryClientProvider client={queryClient}>
@@ -102,6 +117,37 @@ function trailingInOrder(): HTMLElement[] {
 
 function overflowTrigger(): HTMLElement | null {
   return screen.queryByTestId('header-overflow-actions-trigger');
+}
+
+async function nextFrame(): Promise<void> {
+  await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+}
+
+async function readEachFrame<Reading>(read: () => Reading): Promise<Reading[]> {
+  await nextFrame();
+  const readings: Reading[] = [];
+  for (let frame = 0; frame < 5; frame += 1) {
+    await nextFrame();
+    readings.push(read());
+  }
+  return readings;
+}
+
+function narrowestWidth(holds: (width: number) => boolean): number {
+  let fails = 200;
+  let passes = 2400;
+  expect(holds(fails), 'at the narrowest width tried').toBe(false);
+  expect(holds(passes), 'at the widest width tried').toBe(true);
+  while (passes - fails > 1) {
+    const middle = Math.floor((fails + passes) / 2);
+    if (holds(middle)) passes = middle;
+    else fails = middle;
+  }
+  return passes;
+}
+
+function windowRegion(element: Element): string {
+  return getComputedStyle(element).getPropertyValue('-webkit-app-region');
 }
 
 afterEach(() => {
@@ -277,4 +323,108 @@ test('on a very narrow header search shrinks to its icon only after the actions 
   });
   await expect.poll(searchHasLabel).toBe(true);
   await expect.poll(overflowTrigger).toBeNull();
+});
+
+test('on Windows the build label gives way before the actions fold, and no width flickers between the two or runs under the window buttons', async () => {
+  const WINDOW_BUTTONS = 138;
+  setElectronHost({ platform: 'win32', instanceLabel: 'wt-header' });
+  publishPanes();
+  const read = () => {
+    const label = group('leading').querySelector('[data-instance-badge-label]');
+    const header = screen.getByRole('banner');
+    return {
+      label: label !== null && label.getBoundingClientRect().width > 1,
+      folded: overflowTrigger() !== null,
+      underWindowButtons:
+        screen.getByRole('button', { name: 'Agents' }).getBoundingClientRect().right >
+        header.getBoundingClientRect().left + header.offsetWidth - WINDOW_BUTTONS,
+    };
+  };
+  const firstPaintAt = (width: number) => {
+    const { frame, view } = renderHeader(undefined, { width, reserve: { right: WINDOW_BUTTONS } });
+    const reading = read();
+    view.unmount();
+    frame.remove();
+    return reading;
+  };
+  firstPaintAt(1280);
+  await document.fonts.ready;
+  const labelled = narrowestWidth((width) => firstPaintAt(width).label);
+  const inline = narrowestWidth((width) => !firstPaintAt(width).folded);
+  expect(inline, 'the actions stay out at widths where only the label gave way').toBeLessThan(
+    labelled,
+  );
+
+  const roomy = { label: true, folded: false, underWindowButtons: false };
+  const iconOnly = { label: false, folded: false, underWindowButtons: false };
+  const folded = { label: false, folded: true, underWindowButtons: false };
+  expect([labelled, labelled - 1, inline, inline - 1].map(firstPaintAt)).toEqual([
+    roomy,
+    iconOnly,
+    iconOnly,
+    folded,
+  ]);
+
+  const { frame } = renderHeader(undefined, { width: 1280, reserve: { right: WINDOW_BUTTONS } });
+  for (const [width, expected] of [
+    [labelled, roomy],
+    [labelled - 1, iconOnly],
+    [inline, iconOnly],
+    [inline - 1, folded],
+    [inline - 60, folded],
+    [inline, iconOnly],
+    [1280, roomy],
+  ] as const) {
+    act(() => {
+      frame.style.width = `${width}px`;
+    });
+    expect(await readEachFrame(read), `each frame at ${width}px`).toEqual(
+      Array.from({ length: 5 }, () => expected),
+    );
+  }
+});
+
+test('a pane button that leaves gives its room back to the actions, and one that arrives takes it, without another resize', async () => {
+  publishPanes();
+  renderHeader();
+  await document.fonts.ready;
+  cleanup();
+  const foldedAt = (width: number) => {
+    const { frame, view } = renderHeader(undefined, { width });
+    const reading = overflowTrigger() !== null;
+    view.unmount();
+    frame.remove();
+    return reading;
+  };
+  const width = narrowestWidth((candidate) => !foldedAt(candidate)) - 1;
+  renderHeader(undefined, { width });
+  const folded = () => overflowTrigger() !== null;
+  const always = (reading: boolean) => Array.from({ length: 5 }, () => reading);
+  expect(await readEachFrame(folded)).toEqual(always(true));
+
+  publishPanes(null, { terminal: false });
+
+  expect(await readEachFrame(folded)).toEqual(always(false));
+
+  publishPanes();
+
+  expect(await readEachFrame(folded)).toEqual(always(true));
+});
+
+test("a lone-file window moves by its header, whose controls stay clickable and clear of the window's own buttons", () => {
+  shell.singleFile = true;
+  setElectronHost({ platform: 'win32', instanceLabel: 'wt-header' });
+  publishPanes({ open: true, onScreen: true });
+  renderHeader(undefined, { reserve: { left: 80, right: 138 } });
+
+  const header = screen.getByRole('banner', { name: 'Application' });
+  const badge = screen.getByTestId('instance-badge');
+  const controls = [badge, ...header.querySelectorAll('button, a')];
+  expect(windowRegion(header)).toBe('drag');
+  expect(controls.length).toBeGreaterThan(3);
+  expect(controls.map(windowRegion)).toEqual(controls.map(() => 'no-drag'));
+  const bar = header.getBoundingClientRect();
+  const boxes = controls.map((control) => control.getBoundingClientRect());
+  expect(Math.min(...boxes.map((box) => box.left))).toBeGreaterThanOrEqual(bar.left + 80);
+  expect(Math.max(...boxes.map((box) => box.right))).toBeLessThanOrEqual(bar.right - 138);
 });

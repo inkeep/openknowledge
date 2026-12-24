@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import type { ClientPersistenceProvider } from './client-persistence';
 import { ProviderPool } from './provider-pool.test-helper';
 
@@ -88,7 +89,7 @@ describe('ProviderPool background flush-on-hide', () => {
     const entry = openEntry(pool, documentPath);
     pool.setActive(documentPath);
     await waitFor(() => entry.provider.isAttached);
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     const forceSyncSpy = vi.spyOn(entry.provider, 'forceSync').mockImplementation(() => {});
 
     pool.resyncOnVisible();
@@ -102,7 +103,7 @@ describe('ProviderPool background flush-on-hide', () => {
     const entry = openEntry(pool, documentPath);
     pool.setActive(documentPath);
     await waitFor(() => entry.provider.isAttached);
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     pool.session.detach(entry.provider);
     expect(entry.provider.isAttached).toBe(false);
     expect(entry.provider.unsyncedChanges).toBe(0);
@@ -141,8 +142,8 @@ describe('ProviderPool background flush-on-hide', () => {
     const documentPath = uniquePath();
     const entry = openEntry(pool, documentPath);
     pool.setActive(documentPath);
-    entry.provider.emit('synced', { state: true });
-    entry.provider.emit('status', { status: 'disconnected' });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
+    emitProviderEvent(entry.provider, 'status', { status: 'disconnected' });
 
     expect(entry.provider.unsyncedChanges).toBe(0);
 
@@ -201,7 +202,9 @@ describe('ProviderPool background flush-on-hide', () => {
     forceSyncSpy.mockClear();
     flushSpy.mockClear();
 
-    entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
+      reason: 'server-instance-mismatch',
+    });
 
     pool.flushOnHide();
 
@@ -229,7 +232,9 @@ describe('ProviderPool background flush-on-hide', () => {
     });
 
     try {
-      expect(() => entry.provider.emit('unsyncedChanges', { number: 1 })).not.toThrow();
+      expect(() =>
+        emitProviderEvent(entry.provider, 'unsyncedChanges', { number: 1 }),
+      ).not.toThrow();
       expect(reachedSecond).toBe(1);
       expect(
         warn.mock.calls.some(([arg]) =>
@@ -250,7 +255,7 @@ describe('ProviderPool background flush-on-hide', () => {
     const entry = openEntry(pool, documentPath);
     pool.setActive(documentPath);
     await awaitPersistence(entry);
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
     const forceSyncSpy = vi.spyOn(entry.provider, 'forceSync').mockImplementation(() => {});
 
@@ -258,7 +263,9 @@ describe('ProviderPool background flush-on-hide', () => {
     expect(forceSyncSpy).toHaveBeenCalledTimes(1);
     forceSyncSpy.mockClear();
 
-    entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
+      reason: 'server-instance-mismatch',
+    });
 
     pool.resyncOnVisible();
 

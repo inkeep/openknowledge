@@ -1,0 +1,58 @@
+import { sharedExtensions as coreExtensions } from '@inkeep/openknowledge-core/extensions/shared';
+import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import { type Editor, EditorContent, useEditor } from '@tiptap/react';
+import { useState } from 'react';
+import { expect, onTestFinished } from 'vitest';
+import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
+import { sharedExtensions } from '../extensions/shared';
+import { createEditorClipboard } from './editor-clipboard';
+
+export const markdown = new MarkdownManager({ extensions: coreExtensions });
+
+function ClipboardEditor({
+  source,
+  onReady,
+}: {
+  source: string;
+  onReady: (editor: Editor) => void;
+}) {
+  const [clipboard] = useState(() => createEditorClipboard({}));
+  const editor = useEditor({
+    extensions: sharedExtensions,
+    immediatelyRender: true,
+    content: markdown.parse(source),
+    editorProps: clipboard.editorProps,
+    onCreate: ({ editor }) => {
+      clipboard.attach(editor.view);
+      onReady(editor);
+    },
+  });
+  return <EditorContent editor={editor} />;
+}
+
+export async function mountClipboardEditor(source: string) {
+  let mounted: Editor | undefined;
+  const render = renderWithPersonalSettings(
+    <ClipboardEditor
+      source={source}
+      onReady={(editor) => {
+        mounted = editor;
+      }}
+    />,
+  );
+  onTestFinished(() => render.unmount());
+  await expect.poll(() => mounted?.view.dom.isConnected).toBe(true);
+  const editor = mounted;
+  if (!editor) throw new Error('The clipboard editor did not mount');
+  return editor;
+}
+
+export function dispatchClipboardEvent(
+  editor: Editor,
+  kind: 'copy' | 'cut' | 'paste',
+  clipboardData: DataTransfer,
+) {
+  const event = new ClipboardEvent(kind, { clipboardData, bubbles: true, cancelable: true });
+  editor.view.dom.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+}

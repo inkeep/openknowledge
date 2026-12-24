@@ -666,7 +666,7 @@ beforeEach(() => {
   setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
   setBrainRuntime(true);
   setStoreOwnsDocIdentity(true);
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: false }, true);
+  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: false });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
 });
 

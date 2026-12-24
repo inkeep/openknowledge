@@ -62,7 +62,7 @@ function holdOpenBrain() {
       cloudServer: issued(parseCloudServer('https://cloud.example')),
       ...endpoint.inputs,
       fetch: async (input, init) => {
-        const { origin, pathname } = new URL(input instanceof Request ? input.url : input);
+        const { origin, pathname } = new URL(input);
         if (origin !== LOCAL_BRAIN.server) return endpoint.inputs.fetch(input, init);
         if (pathname !== `/v1/brains/${BRAIN_ID}`) throw new Error(`unexpected read ${pathname}`);
         return answer.promise;

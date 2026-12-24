@@ -95,3 +95,25 @@ test.each([
     expect(await databaseNames()).toEqual([]);
   },
 );
+
+test('an upgrade still waiting for an open connection does not hold up the reset', async () => {
+  await openDatabase(KEPT_OPEN);
+  const upgrade = indexedDB.open(KEPT_OPEN, 2);
+  await new Promise((resolve) => upgrade.addEventListener('blocked', resolve));
+  expect(upgrade.readyState).toBe('pending');
+
+  await expect(__test_deleteAllDatabases()).resolves.toBeUndefined();
+
+  expect(upgrade.readyState).toBe('done');
+  expect(await databaseNames()).toEqual([]);
+});
+
+test('an open that fails does not hold up the reset', async () => {
+  const newer = indexedDB.open(KEPT_OPEN, 2);
+  await new Promise((resolve) => newer.addEventListener('success', resolve));
+  await expect(openDatabase(KEPT_OPEN)).rejects.toMatchObject({ name: 'VersionError' });
+
+  await expect(__test_deleteAllDatabases()).resolves.toBeUndefined();
+
+  expect(await databaseNames()).toEqual([]);
+});

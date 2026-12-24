@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { createPngBuffer, escapeRegExp, expect, recordDirectoryReads, test } from './_helpers';
+import { createPngBuffer, expect, recordDirectoryReads, test } from './_helpers';
 
 const PAGED_CHILD_COUNT = 450;
 const EXPAND_TO_VISIBLE_BUDGET_MS = 3_000;
@@ -17,13 +17,13 @@ function uniqueStamp(): string {
 
 function fileRow(page: Page, filename: string) {
   return page.getByRole('treeitem', {
-    name: new RegExp(`^${escapeRegExp(filename)}(?:\\s|$)`),
+    name: new RegExp(`^${RegExp.escape(filename)}(?:\\s|$)`),
   });
 }
 
 function folderRow(page: Page, folderName: string) {
   return page.getByRole('treeitem', {
-    name: new RegExp(`^${escapeRegExp(folderName)}/?(?:\\s|$)`),
+    name: new RegExp(`^${RegExp.escape(folderName)}/?(?:\\s|$)`),
   });
 }
 

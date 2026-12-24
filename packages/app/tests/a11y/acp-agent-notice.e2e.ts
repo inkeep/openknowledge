@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
-import { expect, servedModuleUrl, test, threadRosterDelivered } from '../stress/_helpers';
+import { expect, test, threadRosterDelivered } from '../stress/_helpers';
 
 interface EnvelopeFixture {
   agents: Record<string, { source: string; id: string; name: string }>;
@@ -119,7 +119,7 @@ async function mountThread(
 ): Promise<MountedThread> {
   await page.evaluate(async (moduleUrl) => {
     await import(moduleUrl);
-  }, servedModuleUrl('src/components/acp/ThreadView.tsx'));
+  }, '/src/components/acp/ThreadView.tsx');
 
   const threadId = await page.evaluate(
     ({ agent, payload, mode }) => {

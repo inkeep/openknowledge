@@ -8,6 +8,7 @@ import { readShellQuery, shellQueries } from '@/cloud-web/shell-data';
 import { NORTHWIND_SHARED_FILE } from '@/cloud-web/workspace-join.test-helper';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import {
   installSettingsApi,
   SETTINGS_API_ACCOUNT,
@@ -293,13 +294,17 @@ describe('choosing new Owners while leaving', () => {
   }
 
   test('a failed brain list keeps Leave off and says so, and Try again loads the brains', async () => {
+    retryReadsAtOnce();
     const h = mountMembers(HANDING_OVER, [HANDBOOK]);
     await brainListCached(h);
     const restore = h.fake.failEvery('brains.list', { status: 503 });
     onTestFinished(restore);
+    const failing = h.fake.hold('brains.list', { phase: 'request' });
+    onTestFinished(failing.release);
     await chooseLeave(h.user);
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText('Loading brains')).toBeVisible();
+    failing.release();
     expect(
       await within(dialog).findByText("Brains couldn't be loaded.", {}, { timeout: 10_000 }),
     ).toBeVisible();

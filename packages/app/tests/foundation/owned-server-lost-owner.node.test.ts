@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { launchOwnedWorkerServer } from '../stress/_helpers/reuse/owned-dev-server.ts';
+import { launchOwnedWorkerServer } from '../stress/_helpers/owned-dev-server.ts';
 import { APP_PACKAGE_ROOT } from '../stress/_helpers/seed-key.ts';
 
 const LABEL = 'lost-owner-s0';
@@ -37,11 +37,7 @@ describe('an owned server whose lifetime owner is lost before it releases', () =
       process.env.TMPDIR = tmp;
       process.env.NODE_OPTIONS = `--require=${join(root, 'no-such-preload.cjs')}`;
 
-      const failure = await launchOwnedWorkerServer({
-        label: LABEL,
-        workerServerEnv: {},
-        serving: { kind: 'dev-server' },
-      }).then(
+      const failure = await launchOwnedWorkerServer({ label: LABEL }).then(
         () => undefined,
         (error: unknown) => error,
       );
@@ -49,6 +45,7 @@ describe('an owned server whose lifetime owner is lost before it releases', () =
       expect(failure).toBeInstanceOf(Error);
       const lines = (failure as Error).message.split('\n');
       expect(lines[0]).toBe(LIFETIME_LOSS);
+      expect(lines[1]).toBe('--- dev server log tail ---');
       expect(lines.at(-1)).toBe(
         `--- cleanup after this failure did not complete: ${LIFETIME_LOSS} ---`,
       );

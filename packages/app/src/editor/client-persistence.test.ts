@@ -1085,7 +1085,9 @@ function pageVersion(epoch: string | null, text: string): Uint8Array {
 function captureLostWriteReports(): () => Record<string, unknown>[] {
   const warnedBefore = Reflect.get(globalThis, '__okYdbWriteWarned');
   Reflect.deleteProperty(globalThis, '__okYdbWriteWarned');
-  onTestFinished(() => Reflect.set(globalThis, '__okYdbWriteWarned', warnedBefore));
+  onTestFinished(() => {
+    Reflect.set(globalThis, '__okYdbWriteWarned', warnedBefore);
+  });
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   onTestFinished(() => warn.mockRestore());
   return () =>
@@ -1179,7 +1181,9 @@ describe('a local copy another tab clears', () => {
     await otherTab.whenSynced;
     const lostWriteReports = captureLostWriteReports();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     for (let i = 0; i < PREFERRED_TRIM_SIZE; i += 1) doc.getText('source').insert(0, 'x');
     expect(vi.getTimerCount()).toBe(1);
 

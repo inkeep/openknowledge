@@ -10,7 +10,10 @@ import { getSchema } from '@tiptap/core';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
-import { followPendingBrain } from '@/components/launcher/pending-brain-follower';
+import {
+  followPendingBrain,
+  RECHECK_FIRST_WAIT_MS,
+} from '@/components/launcher/pending-brain-follower';
 import { createClientPersistence, UNKNOWN_BRANCH_SENTINEL } from '@/editor/client-persistence';
 import { sharedExtensions } from '@/editor/extensions/shared';
 import { pageCloudServer } from '@/lib/data/clients/web-clients';
@@ -28,12 +31,14 @@ import {
 import { listPendingWriting } from '@/lib/pending-brain-recovery';
 import { routeQueryFocusToReturns } from '@/lib/return-refresh';
 import { cloudBrainStorageScope } from '@/lib/storage-scope';
+import { advanceTime, makeTimeSkippable } from '../../tests/foundation/controlled-time.test-helper';
 import {
   cleanupCloudWeb,
   prepareCloudWebPage,
   renderCloudWebAt,
 } from './cloud-web-shell.test-helper';
 import { accountApiOf, shellQueries } from './shell-data';
+import { SETTING_UP_POLL_MS } from './workspace-home-state';
 
 routeQueryFocusToReturns(focusManager);
 
@@ -185,6 +190,7 @@ function phaseOfSaved(): string | undefined {
 }
 
 async function homeAfterRefusedRead() {
+  makeTimeSkippable();
   await writeDuringSetup('Notes from the field.\n');
   const refusedReads = watchRefusedReads();
   const { fake, shownAt } = renderCloudWebAt('/acme', { workspaces: [ACME], brains: [HANDBOOK] });
@@ -221,10 +227,15 @@ const FRESH_READS = [
   },
 ] as const;
 
-async function freshListRead(fake: SettingsApiFake, send: () => Promise<unknown>) {
+async function freshListRequest(fake: SettingsApiFake, send: () => Promise<unknown>) {
   const listed = listReads(fake);
   await send();
   await waitFor(() => expect(listReads(fake)).toBeGreaterThan(listed));
+}
+
+async function freshListRead(fake: SettingsApiFake, send: () => Promise<unknown>) {
+  await freshListRequest(fake, send);
+  await advanceTime(RECHECK_FIRST_WAIT_MS);
 }
 
 describe('Home in the same window, once the workspace can be read again after the status of a brain being set up could not be', () => {
@@ -309,6 +320,7 @@ describe('Home in the same window, once the workspace can be read again after th
 });
 
 async function homeWithPageLoadReadOut() {
+  makeTimeSkippable();
   await writeDuringSetup('Notes from the field.\n');
   const refusedReads = watchRefusedReads();
   const pageLoadReads: ReturnType<SettingsApiFake['hold']>[] = [];
@@ -350,13 +362,14 @@ function joiningWorkspace(fake: SettingsApiFake): () => void {
 
 async function answerListWhileStatusReadIsOut(fake: SettingsApiFake, send: () => Promise<unknown>) {
   const answered = listAnswers();
-  await freshListRead(fake, send);
+  await freshListRequest(fake, send);
   await waitFor(() => expect(listAnswers()).toBeGreaterThan(answered));
   expect(statusReads(fake)).toBe(1);
 }
 
 async function expectWritingOfferedBack(fake: SettingsApiFake, refusedReads: () => number) {
   await waitFor(() => expect(refusedReads()).toBe(1));
+  await advanceTime(RECHECK_FIRST_WAIT_MS);
   expect(
     await screen.findByRole(
       'button',
@@ -373,11 +386,9 @@ describe('Home in the same window, when the workspace list answers again while a
     const { fake, refusedReads, pageLoadRead } = await homeWithPageLoadReadOut();
     expect(listAnswers()).toBe(1);
 
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     pageLoadRead.release();
-    await vi.waitFor(() => expect(refusedReads()).toBe(1));
-    await vi.runOnlyPendingTimersAsync();
-    vi.useRealTimers();
+    await waitFor(() => expect(refusedReads()).toBe(1));
+    await advanceTime(RECHECK_FIRST_WAIT_MS);
     const laterList = fake.hold('brains.list');
     await FRESH_READS[0].send();
     await laterList.reached;
@@ -404,6 +415,7 @@ describe('Home in the same window, when the workspace list answers again while a
   test.each(FRESH_READS)(
     'offers the writing back when setup failed and the read begun on creating the brain could not tell, once $name',
     async ({ send }) => {
+      makeTimeSkippable();
       prepareCloudWebPage();
       await keepWriting('Notes from the field.\n');
       const refusedReads = watchRefusedReads();
@@ -432,6 +444,7 @@ describe('Home in the same window, when the workspace list answers again while a
   );
 
   test('offers the writing back when setup failed and the page-load read could not tell, once joining the workspace finishes while that read is out', async () => {
+    makeTimeSkippable();
     await writeDuringSetup('Notes from the field.\n');
     const refusedReads = watchRefusedReads();
     const pageLoadReads: ReturnType<SettingsApiFake['hold']>[] = [];
@@ -453,6 +466,7 @@ describe('Home in the same window, when the workspace list answers again while a
     expect(statusReads(fake)).toBe(1);
 
     finishJoining();
+    await advanceTime(SETTING_UP_POLL_MS);
     await waitFor(() => expect(home().getByRole('link', { name: HANDBOOK.name })).toBeTruthy(), {
       timeout: OUTCOME_WITHIN_MS,
     });

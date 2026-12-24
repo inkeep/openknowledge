@@ -13,18 +13,13 @@ const editorLoad = vi.hoisted(() => Promise.withResolvers<void>());
 
 vi.mock(import('./RawMdxFallbackCMView'), async (importOriginal) => {
   const actual = await importOriginal();
-  const { createElement, use } = await import('react');
-  return {
-    ...actual,
-    RawMdxFallbackView: (props: Parameters<typeof actual.RawMdxFallbackView>[0]) => {
-      use(editorLoad.promise);
-      return createElement(actual.RawMdxFallbackView, props);
-    },
-  };
+  await editorLoad.promise;
+  return actual;
 });
 
 test('keeps the first keystroke after returning to a raw editor that loaded while parked', async ({
   onTestFinished,
+  task,
 }) => {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     if (brainApiRoute(input) === 'tags') return Response.json({ items: [] });
@@ -84,7 +79,7 @@ test('keeps the first keystroke after returning to a raw editor that loaded whil
     () => {
       expect(editorDom.querySelector('.raw-mdx-fallback-cm')).not.toBeNull();
     },
-    { container: editorDom },
+    { container: editorDom, timeout: task.timeout },
   );
   expect(editorDom.isConnected).toBe(false);
 

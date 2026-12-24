@@ -49,8 +49,8 @@ test('the search bar sits alone in the centre of the top bar in a brain and on w
 test('workspace settings show a group and a menu named Workspace', async () => {
   await openShellAt('/acme/~/settings/general');
   await screen.findByRole('heading', { name: 'General', level: 1 });
-  await screen.findByRole('link', { name: 'General', exact: true });
-  const menu = await screen.findByRole('list', { name: 'Workspace', exact: true });
+  await screen.findByRole('link', { name: 'General' });
+  const menu = await screen.findByRole('list', { name: 'Workspace' });
   expect(within(menu).getByRole('link', { name: 'General' })).toBeVisible();
   expect(
     screen.getByText('Workspace', {

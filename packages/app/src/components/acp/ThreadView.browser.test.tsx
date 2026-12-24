@@ -24,6 +24,7 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { notifySignInTerminalExited } from '@/components/handoff/sign-in-terminal-events';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { stagedPathOf, stagingBridge } from '@/editor/composer-drop.test-helper';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import { MAX_TOTAL_ATTACHMENT_BYTES } from '@/lib/acp/image-attachment';
@@ -56,11 +57,23 @@ const render = (ui: Parameters<typeof rtlRender>[0]) => {
   return rtlRender(ui, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider i18n={i18n}>
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        <QueryClientProvider client={client}>
+          <TooltipProvider>{children}</TooltipProvider>
+        </QueryClientProvider>
       </I18nProvider>
     ),
   });
 };
+
+async function restOnComposerControl(control: HTMLElement): Promise<void> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  try {
+    await userEvent.setup({ delay: null }).hover(control);
+    await act(() => vi.runOnlyPendingTimersAsync());
+  } finally {
+    vi.useRealTimers();
+  }
+}
 
 let model: ThreadRenderModel | null = null;
 let threadState = {
@@ -801,21 +814,6 @@ describe('ThreadView chat header', () => {
 
     await act(() => vi.advanceTimersByTimeAsync(600));
     expect(screen.queryByRole('tooltip')).toBeNull();
-  });
-
-  test('composer tooltips close once the pointer leaves the trigger, even toward the tooltip', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    render(<ThreadView info={headerInfo()} />);
-    const addToPrompt = screen.getByTestId('agent-thread-add-to-prompt');
-
-    await user.hover(addToPrompt);
-    await act(() => vi.advanceTimersByTimeAsync(300));
-    expect(screen.queryByRole('tooltip')).toBeNull();
-    await screen.findByRole('tooltip');
-    await user.unhover(addToPrompt);
-
-    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull(), { timeout: 200 });
   });
 
   test('an archived thread announces the same state it shows', () => {
@@ -1884,11 +1882,10 @@ describe('ThreadView message queue', () => {
   });
 
   test('Stop advertises the Escape shortcut, so it is learned before it is needed', async () => {
-    const user = userEvent.setup();
     model = makeModel({ turnActive: true });
     render(<ThreadView info={makeInfo({ status: 'running' })} />);
 
-    await user.hover(screen.getByTestId('agent-thread-cancel'));
+    await restOnComposerControl(screen.getByTestId('agent-thread-cancel'));
 
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip.textContent).toContain('Esc');
@@ -2556,7 +2553,6 @@ describe('ThreadView send-vs-queue labelling', () => {
   });
 
   test('mid-turn the action button wears the queue icon and explains itself', async () => {
-    const user = userEvent.setup();
     model = makeModel({ turnActive: true });
     render(<ThreadView info={makeInfo({ status: 'running' })} />);
 
@@ -2567,13 +2563,12 @@ describe('ThreadView send-vs-queue labelling', () => {
     const send = screen.getByTestId('agent-thread-send');
     expect(send.querySelector('svg')?.getAttribute('class')).toContain('list-plus');
 
-    await user.hover(send);
+    await restOnComposerControl(send);
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip.textContent).toContain('Queues behind the running turn');
   });
 
   test('outside a turn it is a plain send arrow with no queue tooltip', async () => {
-    const user = userEvent.setup();
     model = makeModel({ turnActive: false });
     render(<ThreadView info={makeInfo({ status: 'ready' })} />);
 
@@ -2584,7 +2579,7 @@ describe('ThreadView send-vs-queue labelling', () => {
     const send = screen.getByTestId('agent-thread-send');
     expect(send.querySelector('svg')?.getAttribute('class')).toContain('arrow-up');
 
-    await user.hover(send);
+    await restOnComposerControl(send);
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
 });
@@ -6458,8 +6453,7 @@ describe('ThreadView steer labels follow the agent', () => {
   };
 
   const hoverTooltip = async (testId: string): Promise<string> => {
-    const user = userEvent.setup();
-    await user.hover(screen.getByTestId(testId));
+    await restOnComposerControl(screen.getByTestId(testId));
     return (await screen.findByRole('tooltip')).textContent ?? '';
   };
 

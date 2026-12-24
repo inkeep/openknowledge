@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { describe, expect, test } from 'vitest';
 import {
   fileTreeOpening,
@@ -34,7 +35,7 @@ const PAIRS = [
 
 function registeredPath(probe: LocalHostProbe, path: string): string | undefined {
   const registry = probe.server.localBrain.storage.docRegistry;
-  const id = registry.idForPath(path);
+  const id = registry.idForPath(storedDocumentPath(path));
   return id === undefined ? undefined : registry.pathForId(id);
 }
 

@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { configDefaults, defineConfig, type ViteUserConfig } from 'vitest/config';
+import { defineConfig, type ViteUserConfig } from 'vitest/config';
 import { okVitestBase } from '../../test-support/vitest.base.ts';
 
 export const APP_NODE_SETUP_FILES = [
@@ -20,8 +20,6 @@ export const appNodeVitestConfig = {
       '.excalidraw-assets-staging-*',
     ],
     setupFiles: APP_NODE_SETUP_FILES,
-    reporters: [...configDefaults.reporters, 'json'],
-    outputFile: { json: 'test-results/vitest-node.json' },
   },
 } satisfies ViteUserConfig;
 

@@ -25,6 +25,7 @@ import { registerBrainSessionRecovery } from '@/lib/brain-session-ended';
 import { clients } from '@/lib/data/clients/installed-clients';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import { answerAsAnEmptyCloudBrain } from '@/lib/desktop-cloud-host.test-helper';
 import { pageExtensionOf } from '@/lib/listed-entry';
@@ -66,12 +67,6 @@ afterEach(async () => {
   }
 });
 
-function readsWithoutWaiting(): void {
-  const defaults = queryClient.getDefaultOptions();
-  queryClient.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, retryDelay: 0 } });
-  onTestFinished(() => queryClient.setDefaultOptions(defaults));
-}
-
 function signedInThisComputer(endpoint: LocalEndpointStandIn): void {
   endpoint.answerLocal('account.get', () => ({
     kind: 'signed_in',
@@ -111,7 +106,7 @@ function refused(): Response {
 }
 
 test('a window opened for a Cloud brain this account cannot open shows that the brain is not available, and keeps the brain as its place', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const window = await openDesktopWindow({
     windowKind: 'main',
     startTarget: { kind: 'brain', brain: TEAM_PLANS },
@@ -137,7 +132,7 @@ test('a window opened for a Cloud brain this account cannot open shows that the 
 });
 
 test('a window opened for a Cloud brain logs how long finding the brain took and what it found', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const info = vi.spyOn(console, 'info');
   onTestFinished(() => info.mockRestore());
   const window = await openDesktopWindow({
@@ -159,7 +154,7 @@ test('a window opened for a Cloud brain logs how long finding the brain took and
 });
 
 test('a window that cannot say who is signed in logs why the account read failed', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const info = vi.spyOn(console, 'info');
   onTestFinished(() => info.mockRestore());
   const window = await openDesktopWindow({
@@ -184,7 +179,7 @@ test('a window that cannot say who is signed in logs why the account read failed
 });
 
 test('a target naming a page of a Cloud brain this account cannot open says the page is not available', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const window = await openDesktopWindow({
     windowKind: 'main',
     startTarget: {
@@ -207,7 +202,7 @@ test('a target naming a page of a Cloud brain this account cannot open says the 
 });
 
 test('a Cloud brain on another Cloud server is not available, and the window asks no Cloud about it', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const elsewhere = {
     ...TEAM_PLANS,
     server: issued(parseCloudServer('https://other-cloud.example')),
@@ -230,7 +225,7 @@ test('a Cloud brain on another Cloud server is not available, and the window ask
 });
 
 test('when the Cloud cannot be reached the window says it could not open the brain, and keeps the brain as its place', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const window = await openDesktopWindow({
     windowKind: 'main',
     startTarget: { kind: 'brain', brain: TEAM_PLANS },
@@ -257,7 +252,7 @@ test('when the Cloud cannot be reached the window says it could not open the bra
 test.each(['main', 'note'] as const)(
   'when the first brain read is unreadable and this build is under the release floor, a %s window offers the update once',
   async (windowKind) => {
-    readsWithoutWaiting();
+    retryReadsAtOnce();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const verdict = Promise.withResolvers<void>();
     const floorReads: string[] = [];
@@ -293,7 +288,7 @@ test.each(['main', 'note'] as const)(
 );
 
 test('when this computer cannot say who is signed in the window says the account could not be loaded, never that it is signed out', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const window = await openDesktopWindow({
     windowKind: 'main',
     startTarget: { kind: 'brain', brain: TEAM_PLANS },
@@ -313,7 +308,7 @@ test('when this computer cannot say who is signed in the window says the account
 });
 
 test('a brain that could not read the account opens when the account read later answers', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const window = await openDesktopWindow({
     windowKind: 'main',
     startTarget: { kind: 'brain', brain: TEAM_PLANS },
@@ -336,7 +331,7 @@ test('a brain that could not read the account opens when the account read later 
 });
 
 test('a brain that could not read the account opens when the background process comes back while an account retry is still reading', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const window = await openDesktopWindow({
     windowKind: 'main',
     startTarget: { kind: 'brain', brain: TEAM_PLANS },
@@ -371,7 +366,7 @@ test('a brain that could not read the account opens when the background process 
 });
 
 test('a brain that could not read the account opens once the account is readable when the background process was already running', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const window = await openDesktopWindow({
     windowKind: 'main',
     startTarget: { kind: 'brain', brain: TEAM_PLANS },
@@ -439,7 +434,7 @@ function teamPlansRecord() {
 }
 
 test('a desktop guest opens a brain by ID without a workspace membership or browser link', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const desktop = await openDesktopWindow({
     windowKind: 'main',
     startTarget: { kind: 'brain', brain: TEAM_PLANS },
@@ -524,7 +519,7 @@ const Q4_REVIEW = { kind: 'doc', path: storedDocumentPath('plans/q4 review.md') 
 
 test('a window opened for a Cloud brain this account can open goes to the brain at the document, leaving no step behind in its history', async () => {
   const initialHistoryLength = globalThis.window.history.length;
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const window = await openDesktopWindow({
     windowKind: 'main',
     startTarget: { kind: 'brain', brain: TEAM_PLANS, destination: Q4_REVIEW },
@@ -541,7 +536,7 @@ test('a window opened for a Cloud brain this account can open goes to the brain 
 });
 
 test('a running window handed a Cloud brain it can show moves there in place, never through the address by identity', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const window = await openDesktopWindow({
     windowKind: 'main',
     prepare: (endpoint) => {
@@ -562,7 +557,7 @@ test('a running window handed a Cloud brain it can show moves there in place, ne
 });
 
 test("a target naming a document in the Cloud brain a window already shows keeps that brain's page mounted", async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const window = await openDesktopWindow({
     windowKind: 'main',
     startTarget: { kind: 'brain', brain: TEAM_PLANS },
@@ -587,7 +582,7 @@ test("a target naming a document in the Cloud brain a window already shows keeps
 });
 
 test('a target naming no destination in the Cloud brain a window shows at a document leaves the window at that document', async () => {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const window = await openDesktopWindow({
     windowKind: 'main',
     startTarget: { kind: 'brain', brain: TEAM_PLANS },
@@ -614,7 +609,7 @@ test('a target naming no destination in the Cloud brain a window shows at a docu
 async function openDuringInitialSelection(
   selection: 'saved-page' | 'readme' | 'removed-attachment' | 'remapped-document' = 'saved-page',
 ) {
-  readsWithoutWaiting();
+  retryReadsAtOnce();
   const { id: userId } = SETTINGS_API_ACCOUNT;
   const previousTab = docTabId('before-kill.md');
   const restoringAttachment =

@@ -5,9 +5,7 @@ import type { Page } from '@playwright/test';
 import {
   assetPathOf,
   createPngBuffer,
-  escapeRegExp,
   expect,
-  runsOnConvergedHost,
   test,
   uniqueAssetName,
   uploadStored,
@@ -65,8 +63,6 @@ async function dropFileIntoEditor(
   );
 }
 
-const BOARD_LINK_STATE = runsOnConvergedHost() ? 'resolved' : 'asset';
-
 const ownedContentPaths: string[] = [];
 
 test.afterEach(() => {
@@ -92,7 +88,7 @@ async function clickLinkAndExpectBoard(
   await page.goto(`/#/${documentPath}.md`);
   await waitForProvider(page);
   await page.waitForSelector('.ProseMirror:not(.composer-prosemirror)');
-  await expect(page.locator(`[data-resolution-state="${BOARD_LINK_STATE}"]`).first()).toBeVisible({
+  await expect(page.locator(`[data-resolution-state="resolved"]`).first()).toBeVisible({
     timeout: 10_000,
   });
 
@@ -417,7 +413,7 @@ test.describe('asset-click dispatcher — P9 E2E scenarios (SPEC 2026-04-23)', (
     await expect.poll(async () => await getSourceText(page), { timeout: 5_000 }).toContain(m4vName);
     const text = await getSourceText(page);
     expect(text).toMatch(
-      new RegExp(`<video\\s+src="/docs/sub-[^/]+/notes\\.assets/${escapeRegExp(m4vName)}"`),
+      new RegExp(`<video\\s+src="/docs/sub-[^/]+/notes\\.assets/${RegExp.escape(m4vName)}"`),
     );
     expect(text).not.toMatch(/controls(=|\s|\/>|>)/);
 
@@ -425,7 +421,7 @@ test.describe('asset-click dispatcher — P9 E2E scenarios (SPEC 2026-04-23)', (
     await videoEl.waitFor({ state: 'visible', timeout: 5_000 });
     const src = await videoEl.getAttribute('src');
     expect(assetPathOf(src ?? '')).toMatch(
-      new RegExp(`^/docs/sub-[^/]+/notes\\.assets/${escapeRegExp(m4vName)}$`),
+      new RegExp(`^/docs/sub-[^/]+/notes\\.assets/${RegExp.escape(m4vName)}$`),
     );
 
     await stored;

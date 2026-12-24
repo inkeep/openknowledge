@@ -96,7 +96,7 @@ const unreachable: CommentsResult<readonly CommentThread[]> = {
   ok: false,
   reason: 'unreachable',
   status: null,
-  source: 'network',
+  source: 'transport',
 };
 
 afterEach(() => {

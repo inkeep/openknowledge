@@ -300,11 +300,9 @@ const OTHER_SOURCE_ROWS: readonly Row[] = [
 
 const DONE = 'done';
 
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 const rowText = ({ label, preview }: Row): RegExp =>
   new RegExp(
-    `^${escapeRegExp([label, ...(preview === undefined ? [] : [preview])].join(''))}(?:\\d+(?:ms|s))?${escapeRegExp(DONE)}$`,
+    `^${RegExp.escape([label, ...(preview === undefined ? [] : [preview])].join(''))}(?:\\d+(?:ms|s))?${RegExp.escape(DONE)}$`,
   );
 
 async function expectRows(surface: Locator, rows: readonly Row[]): Promise<void> {

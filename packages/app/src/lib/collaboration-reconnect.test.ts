@@ -20,7 +20,9 @@ class FakeSocket {
   readyState = 0;
   private readonly listeners = new Map<string, Set<Listener>>();
 
-  constructor(readonly url: string) {
+  readonly url: string;
+  constructor(url: string) {
+    this.url = url;
     FakeSocket.created.push(this);
   }
 
@@ -225,7 +227,7 @@ describe('cloud collaboration reconnects', () => {
       });
       sessions.push(session);
       const provider = createCollaborationProvider(
-        { url: COLLAB_URL, name: 'all-hands', document: new Y.Doc() },
+        { name: 'all-hands', document: new Y.Doc() },
         session,
       );
       providers.push(provider);

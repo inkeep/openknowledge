@@ -4,6 +4,7 @@ import { forceCloseDatabase } from 'fake-indexeddb';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { getBrainScopeSignal, switchBrainScope } from '@/lib/brain-scope';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import {
   ClientPersistenceClosedByBrowserError,
   clientPersistenceDbName,
@@ -52,7 +53,7 @@ function receivePageFromServer(entry: ActiveEntry, text: string) {
   entry.provider.document.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'lineage-one');
   entry.provider.document.getText('source').insert(0, text);
   entry.provider.unsyncedChanges = 0;
-  entry.provider.emit('synced', { state: true });
+  emitProviderEvent(entry.provider, 'synced', { state: true });
 }
 
 async function saveOnThisDevice(documentPath: string, text: string) {
@@ -346,7 +347,7 @@ test('a synced page too large for the restart buffer keeps its copy when the ser
   expect(entry.hasSynced).toBe(true);
   expect(persistence?.synced).toBe(false);
 
-  entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+  emitProviderEvent(entry.provider, 'authenticationFailed', { reason: 'server-instance-mismatch' });
   await pool.awaitMismatchSettled();
 
   await expect(persistence?.whenSynced).resolves.toBe('ended-before-load');

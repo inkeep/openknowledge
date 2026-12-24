@@ -219,7 +219,7 @@ describe('account Workspaces', () => {
     ).toBeVisible();
     expect(leaveRequests(fake)).toHaveLength(0);
     const held = fake.hold('workspaces.leave');
-    await user.click(within(dialog).getByRole('button', { name: 'Leave', exact: true }));
+    await user.click(within(dialog).getByRole('button', { name: 'Leave' }));
     expect(await within(dialog).findByRole('button', { name: 'Leaving' })).toHaveAttribute(
       'aria-busy',
       'true',
@@ -246,7 +246,7 @@ describe('account Workspaces', () => {
     const dialog = await screen.findByRole('alertdialog', { name: 'Leave Member team?' });
     fake.failNext('workspaces.leave', { answer: 'none', applied: true });
 
-    await user.click(within(dialog).getByRole('button', { name: 'Leave', exact: true }));
+    await user.click(within(dialog).getByRole('button', { name: 'Leave' }));
 
     expect(await screen.findByText(exactTextContent('You left Member team'))).toBeVisible();
     await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
@@ -273,7 +273,7 @@ describe('account Workspaces', () => {
       applied: true,
     });
 
-    await user.click(within(dialog).getByRole('button', { name: 'Leave', exact: true }));
+    await user.click(within(dialog).getByRole('button', { name: 'Leave' }));
 
     expect(await screen.findByText(exactTextContent('You left Member team'))).toBeVisible();
     expect(leaveRequests(fake)).toHaveLength(1);
@@ -289,7 +289,7 @@ describe('account Workspaces', () => {
       fake.requests.filter((request) => request.operation === 'workspaces.list').length;
     const before = listReads();
 
-    await user.click(within(dialog).getByRole('button', { name: 'Leave', exact: true }));
+    await user.click(within(dialog).getByRole('button', { name: 'Leave' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       "It isn't clear whether you left this workspace. Reload the page to check.",
@@ -352,7 +352,7 @@ describe('account Workspaces', () => {
     const before = sharedFileReads();
     fake.failNext('workspaces.leave', { answer: 'none', applied: false });
 
-    await user.click(within(dialog).getByRole('button', { name: 'Leave', exact: true }));
+    await user.click(within(dialog).getByRole('button', { name: 'Leave' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       "It isn't clear whether you left this workspace. Reload the page to check.",
@@ -387,7 +387,7 @@ describe('account Workspaces', () => {
         if (brain === undefined) throw new Error('prj_shared is not seeded');
         brain.people = [];
       }
-      await user.click(within(confirm).getByRole('button', { name: 'Leave', exact: true }));
+      await user.click(within(confirm).getByRole('button', { name: 'Leave' }));
       const remedy = await screen.findByRole('dialog', { name: "You can't leave Owner team yet" });
       expect(leaveRequests(fake)).toHaveLength(1);
       if (kind === 'workspace') {
@@ -458,7 +458,7 @@ describe('account Workspaces', () => {
     await user.click(await screen.findByRole('button', { name: 'Leave Owner team' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Leave Owner team?' });
     change(fake);
-    await user.click(within(dialog).getByRole('button', { name: 'Leave', exact: true }));
+    await user.click(within(dialog).getByRole('button', { name: 'Leave' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(message);
     expect(leaveRequests(fake)).toHaveLength(1);
     expect(screen.getByRole('group', { name: 'Owner team', hidden: true })).toBeVisible();

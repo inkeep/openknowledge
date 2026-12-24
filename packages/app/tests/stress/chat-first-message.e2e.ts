@@ -4,13 +4,12 @@ import type {
   ThreadServerFrame,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { Locator, Page } from '@playwright/test';
-import { E2E_PAGE_MODULES_SOURCE } from '../../src/build/prebuilt-dev-contract.ts';
 import type * as PageModules from '../../src/test-utils/e2e-page-modules.ts';
 import {
   type ApiHelpers,
+  E2E_PAGE_MODULES_URL,
   expect,
   NAMED_THREAD_SOCKET_URL,
-  servedModuleUrl,
   test,
   type WorkerServer,
   waitForActiveProviderSynced,
@@ -195,7 +194,7 @@ test('the not-sent bar follows a language change while nothing else about it cha
     await page.evaluate(async (moduleUrl) => {
       const { dynamicActivate }: typeof PageModules = await import(moduleUrl);
       await dynamicActivate('fr');
-    }, servedModuleUrl(E2E_PAGE_MODULES_SOURCE));
+    }, E2E_PAGE_MODULES_URL);
 
     await expect(unsent).toContainText('Votre message n’a pas été envoyé.');
     await expect(page.getByTestId('agent-thread-unsent-first-message-status')).toContainText(

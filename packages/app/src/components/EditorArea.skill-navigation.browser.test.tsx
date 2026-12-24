@@ -262,7 +262,7 @@ describe.each(['sqlite', 'cloud-in-electron'] as const)(
       await waitFor(() => expect(sourceBytes()).toBe(draft));
     });
 
-    test('Preview does not reopen or focus obsolete prose find', async () => {
+    test('find in the source view belongs to its editor, and Preview does not reopen or focus obsolete prose find', async () => {
       await openStored();
       await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
       await page.getByRole('textbox', { name: 'Find in file' }).fill('Stored');
@@ -271,6 +271,10 @@ describe.each(['sqlite', 'cloud-in-electron'] as const)(
       expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
       await userEvent.keyboard('{Enter}');
       await waitFor(() => expect(sourceBytes()).toBe(stored));
+      expect(screen.queryByRole('textbox', { name: 'Find in file' })).toBeNull();
+      await page.getByRole('textbox').click();
+      await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
+      expect(screen.getByRole('textbox', { name: 'Find' })).toHaveFocus();
       expect(screen.queryByRole('textbox', { name: 'Find in file' })).toBeNull();
       await page.getByRole('button', { name: 'Preview', exact: true }).click();
       await screen.findByRole('heading', { name: 'Stored' });

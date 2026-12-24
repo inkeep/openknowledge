@@ -167,7 +167,7 @@ function created(local: string, reserved: string): void {
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/#/docs/note.md');
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true }, true);
+  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true });
 });
 
 afterEach(async () => {

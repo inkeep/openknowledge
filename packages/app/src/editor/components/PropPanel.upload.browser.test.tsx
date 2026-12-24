@@ -257,7 +257,7 @@ describe('PropPanel — the cloud upload control follows what the server admits'
   }
 
   test('with both a restriction and a validation error, the description is announced in the rendered order', () => {
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: false }, true);
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: false });
     const container = renderSrcAt(CLOUD_PATHNAME, ALLOWED_VIDEO_MIME_TYPES, {
       src: 'https://example.com/clip.txt',
     });
@@ -297,7 +297,7 @@ describe('PropPanel — the cloud upload control follows what the server admits'
   ] as const)(
     'a server that refuses uploads names the restriction for a %s src and offers no control',
     ([, accept]) => {
-      setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: false }, true);
+      setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: false });
       const container = renderSrcAt(CLOUD_PATHNAME, accept);
       expect(container.querySelector('[data-prop-upload-trigger]')).toBeNull();
       const field = container.querySelector('input#prop-src');
@@ -341,7 +341,7 @@ describe('PropPanel — a prop upload in a Web tab that went offline', () => {
       pagesBySlug: new Map(),
       documentIndex: documentIndexOf(new Set([storedDocumentPath('docs/note.md')]), true),
     });
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true }, true);
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true });
     page = new Editor({ element: document.createElement('div'), extensions: sharedExtensions });
     registerEditor('docs/note.md', page);
   });

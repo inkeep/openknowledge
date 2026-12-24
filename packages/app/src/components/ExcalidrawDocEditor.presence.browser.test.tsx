@@ -10,6 +10,7 @@ import { retainBrainHumanPresence } from '@/editor/human-presence-activity';
 import { serializeScene } from '@/lib/excalidraw-scene.ts';
 import { publishFollow } from '@/presence/follow-target-store';
 import type { AwarenessUser } from '@/presence/identity';
+import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { ExcalidrawDocEditor } from './ExcalidrawDocEditor';
 
@@ -66,10 +67,9 @@ function seedBoard(): string {
 
 function providerFor(document: Y.Doc, name: string): HocuspocusProvider {
   const provider = new HocuspocusProvider({
-    url: 'ws://127.0.0.1:1',
+    ...UNCONNECTED_SOCKET,
     name,
     document,
-    autoConnect: false,
   });
   disposers.push(() => provider.destroy());
   return provider;
@@ -296,10 +296,9 @@ describe('two people with the same board open', () => {
 
   test('a board is present across the brain only while it is the active document', async () => {
     const system = new HocuspocusProvider({
-      url: 'ws://127.0.0.1:1',
+      ...UNCONNECTED_SOCKET,
       name: '__system__',
       document: new Y.Doc(),
-      autoConnect: false,
     });
     disposers.push(() => system.destroy());
     const contextFor = (activePath: string) => ({
@@ -347,10 +346,9 @@ describe('two people with the same board open', () => {
 
   test('a board already open beside a page keeps its presence when focus moves to it', async () => {
     const system = new HocuspocusProvider({
-      url: 'ws://127.0.0.1:1',
+      ...UNCONNECTED_SOCKET,
       name: '__system__',
       document: new Y.Doc(),
-      autoConnect: false,
     });
     disposers.push(() => system.destroy());
     const boardDoc = new Y.Doc();

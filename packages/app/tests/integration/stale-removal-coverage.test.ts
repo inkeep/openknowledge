@@ -1,4 +1,5 @@
 import type { Extension } from '@hocuspocus/server';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, expect, test } from 'vitest';
 import { runTeardownPhases } from '../stress/_helpers/teardown-fs.ts';
 import { startDeletionScenario } from './stale-delete-recreation.test-helper.ts';
@@ -51,7 +52,7 @@ test('a recreation admitted during the final unload hook survives the older remo
   expect(replacement).toEqual({ docId: expect.any(String), epoch: expect.any(String) });
   expect(replacement?.docId).not.toBe(originalLineage?.docId);
   expect(replacement?.epoch).not.toBe(originalLineage?.epoch);
-  expect(await scenario.server.readStoredHead(scenario.documentPath)).toBe('');
+  expect(await scenario.server.readStoredHead(storedDocumentPath(scenario.documentPath))).toBe('');
   expect(await scenario.readDocument()).toMatchObject({
     content: '',
     document: { id: replacement?.docId },

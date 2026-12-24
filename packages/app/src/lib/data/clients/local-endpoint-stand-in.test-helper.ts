@@ -424,7 +424,12 @@ export function createLocalEndpointStandIn(): LocalEndpointStandIn {
     const error = publicApiErrorEnvelope('BAD_REQUEST', 'Invalid brain settings change');
     return new Response(error.body, { status: error.status, headers: error.headers });
   });
-  answers.set('local:device.skills.list', () => ({ items: [], etag: null, hostAliases: {} }));
+  answers.set('local:device.skills.list', () => ({
+    items: [],
+    nextCursor: null,
+    etag: null,
+    hostAliases: {},
+  }));
   answers.set('local:device.detectedSkills.list', () => ({ items: [] }));
   answers.set('local:device.startAtLogin.get', () => ({ chosen: 'off', system: 'not_registered' }));
   answers.set('local:device.settings.get', () => device.read());

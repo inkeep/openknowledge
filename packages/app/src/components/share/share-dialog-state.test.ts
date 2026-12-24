@@ -12,7 +12,7 @@ import {
 
 const DANA: RemovableShareRow = {
   kind: 'added',
-  etag: '"grant_1"',
+  grantEtag: '"grant_1"',
   userId: 'usr_dana',
   name: 'Dana Kim',
   email: 'dana@example.test',

@@ -1819,7 +1819,7 @@ describe('ReportBugDialog skipping review for inkeep.com accounts', () => {
     const log = installBridge({ cloudServer: CLOUD_SERVER });
     signInAs('usr_inkeep', 'taylor@inkeep.com');
     await renderDialog({
-      agentChat: { threadId: 'thread-1', title: 'Table sync issue', agent: { id: 'claude-acp' } },
+      agentChat: { threadId: 'thread-1', title: 'Table sync issue' },
     });
 
     await userEvent.click(checkbox(SKIP_COMPOSE));

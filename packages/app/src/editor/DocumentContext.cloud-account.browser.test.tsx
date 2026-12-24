@@ -26,6 +26,7 @@ import {
 import { CollaborationSession } from '@/lib/collaboration-session';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients } from '@/lib/data/clients/web-clients';
+import { emitSocketEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { docTabId } from './editor-tabs';
 
@@ -225,14 +226,14 @@ test('a refusal after a session restore still holds the real document session', 
       beginBrainSessionSignOut();
       cancelBrainSessionSignOut();
     });
-    expect(session).toBeDefined();
+    const { websocket } = session ?? expect.unreachable('the brain opened no session');
     act(() =>
-      session?.websocket.emit('close', {
+      emitSocketEvent(websocket, 'close', {
         event: { code: 1008, reason: COLLABORATION_CLOSE_REASON.authorizationChanged },
       }),
     );
     await waitFor(() => expect(brainAdmissionAllowed()).toBe(false));
-    expect(session?.websocket.shouldConnect).toBe(false);
+    expect(websocket.shouldConnect).toBe(false);
   } finally {
     spy.mockRestore();
   }

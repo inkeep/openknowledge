@@ -36,6 +36,7 @@ import { initializeBrainScope } from '@/lib/brain-scope';
 import { brainSettingsSearch } from '@/lib/brain-settings-address';
 import { queryClient, refreshReads } from '@/lib/data/query-client';
 import { invalidateChannelResources, resourceFamilyKey } from '@/lib/data/resource';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { documentAccess, useShareBrain } from '@/lib/share/share-reads';
 import { type Notice, type NoticeTone, toast } from '@/lib/toast';
 import spanishCatalog from '@/locales/es/messages.json';
@@ -235,7 +236,7 @@ function failAccessAfterWrite(fake: FakeShareApi, write: string, failedReads = 2
       const response = await fake.fetch(request);
       if (`${request.method} ${path}` === write) {
         const unavailable = publicApiError(503, 'SERVICE_UNAVAILABLE', 'Access is still applying');
-        unavailable.headers.set('Retry-After', '1');
+        unavailable.headers.set('Retry-After', '0');
         fake.failNextRead('access', unavailable, failedReads);
         statuses.push(response.status);
       } else if (statuses.length > 0 && request.method === 'GET' && path === ACCESS_PATH) {
@@ -292,12 +293,15 @@ async function sendFromPageLeft(
         await letWriteFinish.promise;
         const response = await fake.fetch(request);
         accepted = response.status === 200;
-        if (accepted && accessRead === 'fails')
-          fake.failNextRead(
-            'access',
-            publicApiError(503, 'SERVICE_UNAVAILABLE', 'Access is still applying'),
-            2,
+        if (accepted && accessRead === 'fails') {
+          const unavailable = publicApiError(
+            503,
+            'SERVICE_UNAVAILABLE',
+            'Access is still applying',
           );
+          unavailable.headers.set('Retry-After', '0');
+          fake.failNextRead('access', unavailable, 2);
+        }
         return response;
       }
       if (
@@ -722,6 +726,7 @@ describe('who gets Share and who gets Copy link', () => {
   test('in a public brain a failed brain member list says so, and Try again reads it again', async () => {
     principal.id = SARAH.userId;
     const fake = publicBrain();
+    retryReadsAtOnce();
     fake.failNextRead('members', new Response(null, { status: 503 }), 2);
     await renderShare(fake);
     const dialog = await openDialog();
@@ -737,7 +742,11 @@ describe('who gets Share and who gets Copy link', () => {
   test('in a public brain a failed workspace list says so instead of showing stored roles as final, and Try again reads it again', async () => {
     principal.id = SARAH.userId;
     const fake = publicBrain();
-    fake.failNextRead('workspaces', new Response(null, { status: 503 }), 2);
+    fake.failNextRead(
+      'workspaces',
+      new Response(null, { status: 503, headers: { 'Retry-After': '0' } }),
+      2,
+    );
     await renderShare(fake);
     const dialog = await openDialog();
     expect(

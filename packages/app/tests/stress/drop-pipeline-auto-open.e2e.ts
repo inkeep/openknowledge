@@ -3,7 +3,6 @@ import {
   createMp3Buffer,
   createMp4Buffer,
   createPngBuffer,
-  escapeRegExp,
   expect,
   test,
   uniqueAssetName,
@@ -106,7 +105,7 @@ test.describe('Drop pipeline does not auto-open the descriptor PropPanel', () =>
 
       await expect
         .poll(async () => await getSourceText(page), { timeout: 5_000 })
-        .toMatch(new RegExp(escapeRegExp(assetName)));
+        .toMatch(new RegExp(RegExp.escape(assetName)));
 
       await expect(page.locator('[data-prop-panel]')).toBeHidden({
         timeout: PROP_PANEL_TIMEOUT,

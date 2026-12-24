@@ -24,8 +24,16 @@ test('a rejected report import after document recovery leaves contact, withdraws
   onTestFinished(() => {
     session.off('Fetch.requestPaused', hold);
   });
+  await session.send('Network.enable');
+  await session.send('Network.setCacheDisabled', { cacheDisabled: true });
+  onTestFinished(async () => {
+    await session.send('Network.setCacheDisabled', { cacheDisabled: false });
+    await session.send('Network.disable');
+  });
   await session.send('Fetch.enable', { patterns: [{ urlPattern: '*/ReportBugDialogBody.tsx*' }] });
-  onTestFinished(() => session.send('Fetch.disable'));
+  onTestFinished(async () => {
+    await session.send('Fetch.disable');
+  });
   const claimed = () => document.documentElement.hasAttribute(CLOUD_REPORT_APP_ATTRIBUTE);
   const report = page.getByRole('button', { name: 'Report a bug' });
   const contact = page.getByRole('link', { name: 'support@openknowledge.com' });

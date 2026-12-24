@@ -1,6 +1,5 @@
-import { E2E_PAGE_MODULES_SOURCE } from '../../src/build/prebuilt-dev-contract.ts';
 import type * as PageModules from '../../src/test-utils/e2e-page-modules.ts';
-import { expect, servedModuleUrl, test } from './_helpers';
+import { E2E_PAGE_MODULES_URL, expect, test } from './_helpers';
 
 test('painted comment rings on media retain their sRGB contrast in both default modes', async ({
   page,
@@ -62,7 +61,7 @@ test('painted comment rings on media retain their sRGB contrast in both default 
       root.className = originalClass;
       surface.remove();
     }
-  }, servedModuleUrl(E2E_PAGE_MODULES_SOURCE));
+  }, E2E_PAGE_MODULES_URL);
   const luminance = (rgb: number[]) =>
     rgb.reduce((sum, value, index) => {
       const channel = value / 255;

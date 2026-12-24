@@ -82,7 +82,7 @@ describe(`${RULE} oxlint rule`, () => {
       'packages/core/src/public-api/brain-content-schemas.ts',
       'packages/core/src/local-api/agents.ts',
       'packages/server/scripts/cloud-tool-contract.ts',
-      'packages/app/tests/foundation/fixtures/public-api-answered.fixture.ts',
+      'packages/app/tests/foundation/fixtures/browser-guards/03-unanswered-public-api.fixture.ts',
       'packages/app/test-support/api.ts',
       'packages/cli/src/background-host/testing/contending-host.test-helper.mjs',
       'packages/server/src/operations.test.mjs',

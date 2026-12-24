@@ -212,6 +212,10 @@ test('plain toggle from WYSIWYG to source keeps the anchor block in view without
   expect(await readSourceCaretHead(page), 'plain toggle moved the source selection').toBe(0);
 
   await assertLanded(page, { mode: 'source', targetText: anchor, placement: 'top' });
+  await expect(
+    assertLanded(page, { mode: 'source', targetText: 'OKBLK-absent-marker', placement: 'top' }),
+    'the source landing check accepted a target that is not there',
+  ).rejects.toThrow(/not in the document/);
 });
 
 test('plain toggle from source back to WYSIWYG keeps the anchor block in view without touching the selection', async ({
@@ -249,6 +253,10 @@ test('plain toggle from source back to WYSIWYG keeps the anchor block in view wi
     decoyMarker: blockMarker(0),
     placement: 'top',
   });
+  await expect(
+    assertLanded(page, { mode: 'wysiwyg', targetMarker: blockMarker(9999) }),
+    'the visual landing check accepted a target that is not there',
+  ).rejects.toThrow(/not in the DOM/);
 });
 
 test('a second entry into source mode still holds the landing against the composer bottom-pin', async ({

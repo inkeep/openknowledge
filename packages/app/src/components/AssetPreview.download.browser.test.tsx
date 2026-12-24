@@ -8,10 +8,6 @@ import { toast } from '@/lib/toast';
 import { assetRoutePath } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
-vi.doMock('@/lib/config-provider', () => ({
-  useConfigContext: () => ({ merged: null, projectLocalSynced: true, projectLocalBinding: null }),
-}));
-
 const listBrainEntries =
   vi.fn<(query: BrainListingQuery, signal?: AbortSignal) => Promise<BrainListing>>();
 vi.doMock('@/lib/brain-listing', () => ({ listBrainEntries }));

@@ -171,7 +171,7 @@ async function pressFind() {
 }
 
 function findInput() {
-  return screen.queryByRole('textbox', { name: 'Find', exact: true });
+  return screen.queryByRole('textbox', { name: 'Find' });
 }
 
 function docPanelSourceModes() {

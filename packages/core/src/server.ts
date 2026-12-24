@@ -446,7 +446,6 @@ export {
   isInsideTestSandbox,
   LOCAL_HOST_SANDBOX_MARKER,
   LOCATOR_VERSION_CEILING,
-  type LocalHostKind,
   type LocatorVersionCeiling,
   localStateRoot,
   localStateRootFor,

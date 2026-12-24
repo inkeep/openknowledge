@@ -9,6 +9,7 @@ import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabi
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { readBoard, serializeScene } from '@/lib/excalidraw-scene.ts';
 import { applyExcalidrawSourcePlan, planExcalidrawSourceUpdate } from '@/lib/excalidraw-source.ts';
+import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { ExcalidrawDocEditor } from './ExcalidrawDocEditor';
 
@@ -39,10 +40,9 @@ function seededDocument(): Y.Doc {
 
 function openBoard(state: ClientState, document: Y.Doc): HTMLElement {
   const provider = new HocuspocusProvider({
-    url: 'ws://127.0.0.1:1',
+    ...UNCONNECTED_SOCKET,
     name: 'board.excalidraw',
     document,
-    autoConnect: false,
   });
   disposers.push(() => provider.destroy());
   if (state === 'file view') markReadOnlyDocumentProvider(provider);

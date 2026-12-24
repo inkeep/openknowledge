@@ -1,7 +1,10 @@
 import type { OkTerminalDockState } from '@inkeep/openknowledge-core/desktop-bridge';
 import { expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { trackedTerminalPaneAnswers } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
+import {
+  liveTerminalPaneAnswers,
+  trackedTerminalPaneAnswers,
+} from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
 import { openPaneDocument, openPaneWindow } from './pane-window.test-helper';
 
 const SAVED_AT_QUIT: OkTerminalDockState = {
@@ -270,4 +273,35 @@ test('a tab opened with Claude is saved with that launch so a relaunch can offer
       return last?.terminalSnapshot.tabs;
     })
     .toEqual([expect.objectContaining({ launch: { kind: 'cli', cli: 'claude' } })]);
+});
+
+const ONE_TERMINAL: OkTerminalDockState = { terminalVisible: true, agentPanelVisible: false };
+
+test('a program running in a terminal names its tab', async () => {
+  const shells = liveTerminalPaneAnswers();
+  await openPaneWindow({
+    terminal: { ...shells.terminal, getDockState: async () => ONE_TERMINAL },
+  });
+  await expect.poll(() => shells.requests.start).toEqual(['live-terminal-1']);
+  await expect.element(page.getByRole('tab', { name: 'Terminal 1', exact: true })).toBeVisible();
+
+  shells.print('live-terminal-1', '\x1b]0;vim plan.md\x07');
+
+  await expect.element(page.getByRole('tab', { name: 'vim plan.md', exact: true })).toBeVisible();
+});
+
+test('a terminal that cannot start here closes from its own notice', async () => {
+  const { terminal } = trackedTerminalPaneAnswers({ dockState: async () => ONE_TERMINAL });
+  await openPaneWindow({
+    terminal: { ...terminal, create: async () => ({ ok: false, reason: 'no-project' }) },
+  });
+  const notice = page.getByRole('alert').filter({ hasText: "a terminal can't start here" });
+  await expect.element(notice).toBeVisible();
+
+  await notice.getByRole('button', { name: 'Close terminal' }).click();
+
+  await expect.element(notice).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole('tab', { name: 'Terminal 1', exact: true }))
+    .not.toBeInTheDocument();
 });

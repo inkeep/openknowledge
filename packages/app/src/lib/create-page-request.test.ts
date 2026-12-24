@@ -1,7 +1,7 @@
-import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { takePagesCreatedHere } from '@/editor/pages-created-here';
 import { installWebStorageInNode } from '@/editor/stored-names.test-helper';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from './brain-capabilities';
 import { brainPrincipalOverStorageLimit } from './brain-role-principal.test-helper';
 import { getBrainScope, switchBrainScope } from './brain-scope';
@@ -342,19 +342,7 @@ describe('page creation through brain authorization', () => {
       location: { origin: 'https://cloud.example', pathname: '/my-workspace/my-project/' },
     });
     setBrowserBrainId('12345678-1234-4234-8234-123456789012');
-    bindBrowserBrainPrincipal({
-      id: 'account-a',
-      display_name: 'A',
-      display_email: '',
-      source: 'synthesized',
-      createdAt: '2026-09-21T00:00:00.000Z',
-      ...brainCapabilities({
-        kind: 'role',
-        standing: 'member',
-        role: 'editor',
-        workspaceReadOnly: false,
-      }),
-    });
+    bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'account-a'));
     const onBrainUnauthorized = vi.fn();
     const onBrainAuthorized = vi.fn();
     const onBrainAccountChanged = vi.fn();

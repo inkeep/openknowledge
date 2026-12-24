@@ -924,7 +924,7 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     const title = await screen.findByRole('heading', {
       name: /Docs deleted.*Contact support before trying again/,
     });
-    expect(title).not.toHaveTextContent('restart');
+    expect(title).not.toMatchTextContent(/restart/i);
     expect(deleted).toHaveBeenCalledOnce();
   });
 

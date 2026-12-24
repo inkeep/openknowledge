@@ -1,4 +1,8 @@
-import { type DeviceBrainId, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
+import {
+  type BrainKey,
+  type DeviceBrainId,
+  parseDeviceBrainId,
+} from '@inkeep/openknowledge-core/names';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -76,7 +80,7 @@ test.each([
   expect(queued).toBe(true);
   const session = await openCommentDraftSession({
     backendId: `local/${brainId}`,
-    brainKey: `local/${brainId}`,
+    brainKey: `local/${brainId}` as BrainKey,
     principalId: 'outbox-author',
     branch: 'main',
   });

@@ -8,7 +8,11 @@ installClients(
     endpoint: {
       current: () => ({
         state: 'available',
-        endpoint: { origin: window.location.origin, capability: 'e2e' },
+        endpoint: {
+          origin: window.location.origin,
+          capability: 'e2e',
+          offersStartAtLogin: false,
+        },
       }),
       subscribe: () => () => {},
     },

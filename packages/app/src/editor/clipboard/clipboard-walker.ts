@@ -83,6 +83,7 @@ export const ATTR_BLOCKLIST: ReadonlySet<string> = new Set([
   'data-range-selected',
   'contenteditable',
   'data-pm-slice',
+  'data-comment-thread',
 ]);
 
 export interface ComputedStyleLike {

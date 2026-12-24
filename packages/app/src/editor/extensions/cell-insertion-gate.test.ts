@@ -1,18 +1,17 @@
 import { sharedExtensions as coreExtensions, MarkdownManager } from '@inkeep/openknowledge-core';
-import { Editor, type JSONContent } from '@tiptap/core';
+import type { Editor, JSONContent } from '@tiptap/core';
 import { Fragment, type Node as ProseMirrorNode, Slice } from '@tiptap/pm/model';
 import { dropPoint, ReplaceAroundStep } from '@tiptap/pm/transform';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
-import { installDomGlobals } from '../walk-currency-test-harness';
+import { describe, expect, test } from 'vitest';
+import { createHandlePaste } from '../clipboard/handle-paste';
+import { headlessEditor } from '../headless-editor.test-helper';
 import { CellInsertionGate } from './cell-insertion-gate';
 
 const mdManager = new MarkdownManager({
   extensions: coreExtensions,
   unknownComponents: 'source',
 });
-
-let createHandlePaste: typeof import('../clipboard/handle-paste').createHandlePaste;
 
 function fakeDT(data: Record<string, string>): ClipboardEvent {
   return {
@@ -28,41 +27,12 @@ const TABLE_MD = '| a | b |\n| - | - |\n| c | d |\n';
 
 const CELL_NODES = new Set(['tableCell', 'tableHeader']);
 
-let restoreDomGlobals: (() => void) | null = null;
-const editors: Editor[] = [];
-
-beforeAll(async () => {
-  restoreDomGlobals = installDomGlobals();
-  ({ createHandlePaste } = await import('../clipboard/handle-paste'));
-});
-
-afterAll(() => {
-  restoreDomGlobals?.();
-  restoreDomGlobals = null;
-});
-
-afterEach(() => {
-  while (editors.length > 0) editors.pop()?.destroy();
-});
-
-function mountGateEditor(content?: string | JSONContent): Editor {
-  const host = document.createElement('div');
-  document.body.appendChild(host);
-  const editor = new Editor({
-    element: host,
-    content,
-    extensions: [...coreExtensions, CellInsertionGate],
-  });
-  editors.push(editor);
-  return editor;
+function gatedEditor(content: JSONContent): Editor {
+  return headlessEditor({ content, extensions: [...coreExtensions, CellInsertionGate] });
 }
 
-function mountEditor(content?: string | JSONContent): Editor {
-  const host = document.createElement('div');
-  document.body.appendChild(host);
-  const editor = new Editor({ element: host, content, extensions: [...coreExtensions] });
-  editors.push(editor);
-  return editor;
+function editorWithTable(): Editor {
+  return gatedEditor(mdManager.parse(TABLE_MD));
 }
 
 function componentJSON(): JSONContent {
@@ -116,7 +86,7 @@ function countJsxComponents(doc: ProseMirrorNode): number {
 }
 
 function tableJsonWithComponentInCell(): JSONContent {
-  const json = mdManager.parse(TABLE_MD) as JSONContent;
+  const json = mdManager.parse(TABLE_MD);
   const inject = (node: JSONContent): boolean => {
     if (node.type === 'tableCell') {
       node.content = [componentJSON()];
@@ -132,48 +102,34 @@ function tableJsonWithComponentInCell(): JSONContent {
 }
 
 describe('cell-insertion gate — command routes refuse component-into-cell', () => {
-  test('insertContent of a component with the caret in a cell leaves the doc unchanged', () => {
-    const editor = mountGateEditor(mdManager.parse(TABLE_MD) as JSONContent);
+  test.each<[string, (editor: Editor, caret: number) => void]>([
+    [
+      'insertContent at the caret',
+      (editor, caret) =>
+        editor.chain().setTextSelection(caret).insertContent(componentJSON()).run(),
+    ],
+    [
+      'insertContentAt a cell position',
+      (editor, caret) => editor.commands.insertContentAt(caret, componentJSON()),
+    ],
+    [
+      'insertJsxComponent at the caret',
+      (editor, caret) =>
+        editor.chain().setTextSelection(caret).insertJsxComponent('<Callout>note</Callout>').run(),
+    ],
+  ])('%s leaves the doc unchanged', (_route, insert) => {
+    const editor = editorWithTable();
     const before = editor.state.doc;
 
-    editor
-      .chain()
-      .setTextSelection(firstDataCellCaret(editor))
-      .insertContent(componentJSON())
-      .run();
+    insert(editor, firstDataCellCaret(editor));
 
     expect(editor.state.doc.eq(before)).toBe(true);
-    expect(hasComponentInCell(editor.state.doc)).toBe(false);
-  });
-
-  test('insertContentAt targeting a cell position leaves the doc unchanged', () => {
-    const editor = mountGateEditor(mdManager.parse(TABLE_MD) as JSONContent);
-    const before = editor.state.doc;
-
-    editor.commands.insertContentAt(firstDataCellCaret(editor), componentJSON());
-
-    expect(editor.state.doc.eq(before)).toBe(true);
-    expect(hasComponentInCell(editor.state.doc)).toBe(false);
-  });
-
-  test('insertJsxComponent with the caret in a cell leaves the doc unchanged', () => {
-    const editor = mountGateEditor(mdManager.parse(TABLE_MD) as JSONContent);
-    const before = editor.state.doc;
-
-    editor
-      .chain()
-      .setTextSelection(firstDataCellCaret(editor))
-      .insertJsxComponent('<Callout>note</Callout>')
-      .run();
-
-    expect(editor.state.doc.eq(before)).toBe(true);
-    expect(hasComponentInCell(editor.state.doc)).toBe(false);
   });
 });
 
 describe('cell-insertion gate — permitted transactions', () => {
   test('the same component inserts normally at a top-level caret (control)', () => {
-    const editor = mountGateEditor('<p>hello</p>');
+    const editor = gatedEditor(mdManager.parse('hello'));
 
     editor.chain().setTextSelection(1).insertContent(componentJSON()).run();
 
@@ -182,17 +138,17 @@ describe('cell-insertion gate — permitted transactions', () => {
   });
 
   test('ordinary text typing at a top-level caret is never filtered', () => {
-    const editor = mountGateEditor('<p>hello</p>');
+    const editor = gatedEditor(mdManager.parse('hello'));
     const before = editor.state.doc;
 
-    editor.chain().setTextSelection(3).insertContent('X').run();
+    editor.chain().setTextSelection(3).insertContent({ type: 'text', text: 'X' }).run();
 
     expect(editor.state.doc.eq(before)).toBe(false);
     expect(editor.state.doc.textContent).toContain('X');
   });
 
   test('a component-into-cell transaction carrying ySync meta is applied, not filtered', () => {
-    const editor = mountGateEditor(mdManager.parse(TABLE_MD) as JSONContent);
+    const editor = editorWithTable();
 
     editor
       .chain()
@@ -208,7 +164,7 @@ describe('cell-insertion gate — permitted transactions', () => {
   });
 
   test('typing inside an existing component-in-cell (legacy state) is not filtered', () => {
-    const editor = mountGateEditor(tableJsonWithComponentInCell());
+    const editor = gatedEditor(tableJsonWithComponentInCell());
     expect(hasComponentInCell(editor.state.doc)).toBe(true);
     const before = editor.state.doc;
 
@@ -222,7 +178,7 @@ describe('cell-insertion gate — permitted transactions', () => {
     });
     const interiorCaret = componentPos + 2;
 
-    editor.chain().setTextSelection(interiorCaret).insertContent('Z').run();
+    editor.chain().setTextSelection(interiorCaret).insertContent({ type: 'text', text: 'Z' }).run();
 
     expect(editor.state.doc.eq(before)).toBe(false);
     expect(editor.state.doc.textContent).toContain('Z');
@@ -238,7 +194,7 @@ describe('cell-insertion gate — paste route refuses component-into-cell', () =
   };
 
   test('pasting a block component with the caret in a cell claims the event and leaves the doc unchanged', () => {
-    const editor = mountGateEditor(mdManager.parse(TABLE_MD) as JSONContent);
+    const editor = editorWithTable();
     editor.commands.setTextSelection(firstDataCellCaret(editor));
     const before = editor.state.doc;
 
@@ -250,7 +206,7 @@ describe('cell-insertion gate — paste route refuses component-into-cell', () =
   });
 
   test('a mixed paste (component plus surrounding markdown) at a cell caret is refused whole', () => {
-    const editor = mountGateEditor(mdManager.parse(TABLE_MD) as JSONContent);
+    const editor = editorWithTable();
     editor.commands.setTextSelection(firstDataCellCaret(editor));
     const before = editor.state.doc;
 
@@ -266,7 +222,7 @@ describe('cell-insertion gate — paste route refuses component-into-cell', () =
   });
 
   test('the same component paste at a top-level caret inserts normally (control)', () => {
-    const editor = mountGateEditor('<p></p>');
+    const editor = gatedEditor(mdManager.parse(''));
     editor.commands.setTextSelection(1);
 
     const handled = pasteInto(editor, COMPONENT_CLIPBOARD);
@@ -277,7 +233,7 @@ describe('cell-insertion gate — paste route refuses component-into-cell', () =
   });
 
   test('pasting plain multi-block markdown without a component into a cell is not blocked', () => {
-    const editor = mountGateEditor(mdManager.parse(TABLE_MD) as JSONContent);
+    const editor = editorWithTable();
     editor.commands.setTextSelection(firstDataCellCaret(editor));
     const before = editor.state.doc;
 
@@ -293,12 +249,12 @@ describe('cell-insertion gate — paste route refuses component-into-cell', () =
 
 describe('cell-insertion gate — drop and nested-table routes', () => {
   test('an internal drag-move of a top-level component onto a cell is refused; the component stays at origin', () => {
-    const tableDoc = mdManager.parse(TABLE_MD) as JSONContent;
+    const tableDoc = mdManager.parse(TABLE_MD);
     const seed: JSONContent = {
       type: 'doc',
       content: [...(tableDoc.content ?? []), componentJSON()],
     };
-    const editor = mountGateEditor(seed);
+    const editor = gatedEditor(seed);
     const before = editor.state.doc;
     expect(countJsxComponents(before)).toBe(1);
     expect(hasComponentInCell(before)).toBe(false);
@@ -330,7 +286,7 @@ describe('cell-insertion gate — drop and nested-table routes', () => {
   });
 
   test('inserting a table whose cell already holds a component is refused (nested shape)', () => {
-    const editor = mountGateEditor('<p>hi</p>');
+    const editor = gatedEditor(mdManager.parse('hi'));
     const before = editor.state.doc;
 
     editor.chain().setTextSelection(1).insertContent(tableJsonWithComponentInCell()).run();
@@ -369,12 +325,12 @@ describe('cell-insertion gate — drop and nested-table routes', () => {
       );
     };
 
-    const control = mountEditor(seed);
+    const control = headlessEditor({ content: seed, extensions: coreExtensions });
     const controlTr = control.state.tr.step(buildWrapStep(control.state.doc));
     control.view.dispatch(controlTr);
     expect(hasComponentInCell(control.state.doc)).toBe(true);
 
-    const editor = mountGateEditor(seed);
+    const editor = gatedEditor(seed);
     const before = editor.state.doc;
     const tr = editor.state.tr.step(buildWrapStep(editor.state.doc));
     editor.view.dispatch(tr);

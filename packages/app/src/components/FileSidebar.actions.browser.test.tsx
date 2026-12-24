@@ -353,10 +353,7 @@ test.each([
   async ({ name, path }) => {
     const { created } = installWindow({ bound: false, agent: 'running' });
     onTestFinished(__resetFileOpsCapabilityStoreForTests);
-    setFileOpsCapabilities(
-      { ...DISK_FILE_OPS_CAPABILITIES, duplicate: false, upload: false },
-      true,
-    );
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false, upload: false });
     mountSidebar();
 
     await expect.element(toolbar().getByRole('button', { name, exact: true })).toBeEnabled();
@@ -393,7 +390,7 @@ test.each([
 
 test.each([
   { label: 'folder sync is off', bound: false, agent: 'running' },
-  { label: 'the sync agent is stopped', bound: true, agent: 'stopped' },
+  { label: 'the sync agent is stopped', bound: true, agent: 'could-not-start' },
   { label: 'the sync agent is starting', bound: true, agent: 'connecting' },
 ] as const)('Reveal stays disabled with "No workspace" while $label', async ({ bound, agent }) => {
   const { host } = installWindow({ bound, agent });
@@ -428,7 +425,7 @@ test('Reveal follows folder sync turning off and the agent stopping while its me
   await expect.element(unavailable).toBeDisabled();
   host.setBound(true);
   await expect.element(enabled).toBeEnabled();
-  host.setAgent('stopped');
+  host.setAgent('could-not-start');
   await expect.element(unavailable).toBeDisabled();
 
   expect(unavailable.element()).toBe(originalItem);

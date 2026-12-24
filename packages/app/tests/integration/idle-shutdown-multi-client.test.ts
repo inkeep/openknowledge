@@ -96,7 +96,6 @@ test('closing spawning editor leaves sibling editor connected; idle-shutdown fir
     url: `ws://127.0.0.1:${port}/collab`,
     name: docA,
     document: yDocA,
-    autoConnect: true,
   });
   onTestFinished(() => {
     if (!yDocA.isDestroyed) {
@@ -109,7 +108,6 @@ test('closing spawning editor leaves sibling editor connected; idle-shutdown fir
     url: `ws://127.0.0.1:${port}/collab`,
     name: docB,
     document: yDocB,
-    autoConnect: true,
   });
   onTestFinished(() => {
     if (!yDocB.isDestroyed) {

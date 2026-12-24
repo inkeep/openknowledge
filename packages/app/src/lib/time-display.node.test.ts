@@ -128,7 +128,9 @@ describe('formatDuration', () => {
   });
 
   test('reads the same where Intl.DurationFormat is missing', () => {
-    onTestFinished(() => vi.unstubAllGlobals());
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     vi.stubGlobal('Intl', Object.create(Intl, { DurationFormat: { value: undefined } }));
 
     expect(formatDuration(45_000, 'en')).toBe('45s');

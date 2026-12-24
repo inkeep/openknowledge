@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { UNKNOWN_BRANCH_SENTINEL } from './client-persistence';
 import { ProviderPool } from './provider-pool.test-helper';
 import { readReplayOutboxEntry, writeReplayOutboxEntry } from './replay-outbox';
@@ -60,7 +61,7 @@ describe('ProviderPool durable replay outbox', () => {
     const entry = pool.open(documentPath);
     if (!entry) throw new Error('expected entry');
     entry.observerCleanup = () => {};
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
     const recovered = await waitFor(() =>
       entry.provider.document.getText('source').toString().includes(marker),
@@ -88,7 +89,7 @@ describe('ProviderPool durable replay outbox', () => {
     const entry = pool.open(documentPath);
     if (!entry) throw new Error('expected entry');
     entry.observerCleanup = () => {};
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     await waitFor(() => entry.provider.document.getText('source').toString().includes(marker));
     pool.dispose();
 
@@ -96,7 +97,7 @@ describe('ProviderPool durable replay outbox', () => {
     const entry2 = pool.open(documentPath);
     if (!entry2) throw new Error('expected entry2');
     entry2.observerCleanup = () => {};
-    entry2.provider.emit('synced', { state: true });
+    emitProviderEvent(entry2.provider, 'synced', { state: true });
     await wait(80);
     expect(entry2.provider.document.getText('source').toString()).toBe('');
     expect(
@@ -124,8 +125,8 @@ describe('ProviderPool durable replay outbox', () => {
 
     vi.mocked(readReplayOutboxEntry).mockClear();
 
-    entry.provider.emit('synced', { state: true });
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
     const recovered = await waitFor(() =>
       entry.provider.document.getText('source').toString().includes(marker),
@@ -153,7 +154,7 @@ describe('ProviderPool durable replay outbox', () => {
     const entry = pool.open(documentPath);
     if (!entry) throw new Error('expected entry');
     entry.observerCleanup = () => {};
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
     let consumed = false;
     for (let i = 0; i < 60 && !consumed; i += 1) {
@@ -189,7 +190,7 @@ describe('ProviderPool durable replay outbox brain scoping', () => {
     const entry = pool.open(documentPath);
     if (!entry) throw new Error('expected entry');
     entry.observerCleanup = () => {};
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
     const recovered = await waitFor(() =>
       entry.provider.document.getText('source').toString().includes(marker),
@@ -211,7 +212,7 @@ describe('ProviderPool durable replay outbox brain scoping', () => {
     if (!entry) throw new Error('expected entry');
     entry.observerCleanup = () => {};
     vi.mocked(readReplayOutboxEntry).mockClear();
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
 
     const replayRan = await waitFor(() =>
       vi
@@ -240,10 +241,12 @@ describe('ProviderPool durable replay outbox brain scoping', () => {
     if (!entry) throw new Error('expected entry');
     entry.observerCleanup = () => {};
     pool.setActive(documentPath);
-    entry.provider.emit('synced', { state: true });
+    emitProviderEvent(entry.provider, 'synced', { state: true });
     entry.provider.document.getText('source').insert(0, `parked-${randomUUID()}`);
 
-    entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
+      reason: 'server-instance-mismatch',
+    });
     await pool.awaitMismatchSettled();
 
     expect(
@@ -308,7 +311,9 @@ describe('ProviderPool durable replay outbox brain scoping', () => {
       if (typeof line === 'string') warned.push(line);
     });
     try {
-      entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+      emitProviderEvent(entry.provider, 'authenticationFailed', {
+        reason: 'server-instance-mismatch',
+      });
       await pool.awaitMismatchSettled();
     } finally {
       warnSpy.mockRestore();

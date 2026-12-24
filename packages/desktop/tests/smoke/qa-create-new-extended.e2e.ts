@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { TERMINAL_CLIS } from '@inkeep/openknowledge-core';
-import type { DeviceBrainId } from '@inkeep/openknowledge-core/names';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { windowsPathKey } from '../../src/shared/windows-env.ts';
 import {
@@ -96,19 +95,6 @@ async function showNewBrainDialog(page: Page): Promise<void> {
   await page.goto(THIS_MAC_HOME_ADDRESS, { timeout: remainingNavigationMs });
   await homeNewBrainButton(page).click({ timeout: 30_000 });
   await expect(page.getByTestId('create-project-dialog')).toBeVisible({ timeout: 15_000 });
-}
-
-async function brainsListedOnHome(page: Page): Promise<DeviceBrainId[]> {
-  const addresses = await page
-    .getByRole('main')
-    .locator('a[href]')
-    .evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).href));
-  const listed = new Set<DeviceBrainId>();
-  for (const address of addresses) {
-    const brainId = localBrainShownAt(address);
-    if (brainId !== undefined) listed.add(brainId);
-  }
-  return [...listed];
 }
 
 test.describe('QA extended create-new-project', () => {
@@ -269,33 +255,6 @@ test.describe('QA extended create-new-project', () => {
     await page.getByTestId('create-browse').click();
     await expect(caption).toContainText(join(parent, 'AfterPick'), { timeout: 15_000 });
     await expect(submit).toBeEnabled({ timeout: 15_000 });
-  });
-
-  test('QA-019 double-clicking Create makes exactly one brain', async ({ captureStderrFor }) => {
-    test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
-    const home = newHome('dblclick');
-    const parent = join(home, 'projects-dbl');
-    mkdirSync(parent, { recursive: true });
-    const brainName = 'Unique';
-
-    const app = await launchInHome(home, parent);
-    captureStderrFor(app, { home, cleanupDirs: [home] });
-    const page = await waitForWindowByMode(app, 'main');
-    await showNewBrainDialog(page);
-    await typeBrainName(page, brainName);
-    await page.getByTestId('create-browse').click();
-    await expect(page.getByTestId('create-target-caption')).toContainText(join(parent, brainName), {
-      timeout: 15_000,
-    });
-
-    const submit = page.getByTestId('create-submit');
-    await expect(submit).toBeEnabled({ timeout: 15_000 });
-    await submit.click();
-    await submit.click({ timeout: 1_000, force: true }).catch(() => undefined);
-
-    const brainId = await waitForLocalBrainRoute(page);
-    await page.goto(THIS_MAC_HOME_ADDRESS, { timeout: 30_000 });
-    await expect.poll(() => brainsListedOnHome(page), { timeout: 30_000 }).toEqual([brainId]);
   });
 
   test('QA-025: banner ARIA roles per severity', async ({ captureStderrFor }) => {

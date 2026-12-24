@@ -23,7 +23,6 @@ test.describe('multi-agent presence — single-row PresenceBar (FR-9)', () => {
     await api.writeAsAgent('previous', '# earlier edit', {
       agentId: agentId('previous'),
       agentName: 'Claude',
-      clientName: 'claude-code',
     });
     const url = `${baseURL}/v1/local/metrics/agent-presence`;
     const before = await fetch(url);
@@ -88,7 +87,6 @@ test.describe('multi-agent presence — single-row PresenceBar (FR-9)', () => {
     await api.writeAsAgent(docFoo, '# Claude was here', {
       agentId: claudeId,
       agentName: 'Claude',
-      clientName: 'claude-code',
     });
     await expect
       .poll(
@@ -97,7 +95,6 @@ test.describe('multi-agent presence — single-row PresenceBar (FR-9)', () => {
             await api.writeAsAgent(docFoo, '# Cursor was here', {
               agentId: cursorId,
               agentName: 'Cursor',
-              clientName: 'cursor',
             });
             return true;
           } catch (error) {
@@ -142,12 +139,10 @@ test.describe('multi-agent presence — single-row PresenceBar (FR-9)', () => {
     await api.writeAsAgent(docFoo, '# Claude on foo', {
       agentId: agentId('claude-foo'),
       agentName: 'Claude',
-      clientName: 'claude-code',
     });
     await api.writeAsAgent(docBar, '# Cursor on bar', {
       agentId: agentId('cursor-bar'),
       agentName: 'Cursor',
-      clientName: 'cursor',
     });
 
     await expect
@@ -199,12 +194,10 @@ test.describe('multi-agent presence — single-row PresenceBar (FR-9)', () => {
       await api.writeAsAgent(docFoo, '# Claude on foo', {
         agentId: agentId('claude-nav-foo'),
         agentName: 'Claude',
-        clientName: 'claude-code',
       });
       await api.writeAsAgent(docBar, '# Cursor on bar', {
         agentId: cursorBarId,
         agentName: 'Cursor',
-        clientName: 'cursor',
       });
 
       await expect(crossDocAvatar).toBeVisible({ timeout: 10_000 });
@@ -224,7 +217,6 @@ test.describe('multi-agent presence — single-row PresenceBar (FR-9)', () => {
     await api.writeAsAgent(docBar, '# Cursor on bar, edited again', {
       agentId: cursorBarId,
       agentName: 'Cursor',
-      clientName: 'cursor',
     });
     await expect.poll(() => page.url()).toContain(`#/${docBar}.md`);
     await expect(
@@ -253,7 +245,6 @@ test.describe('multi-agent presence — single-row PresenceBar (FR-9)', () => {
     await api.writeAsAgent(firstPage, '# Cursor on the initial page', {
       agentId: cursorBarId,
       agentName: 'Cursor',
-      clientName: 'cursor',
     });
 
     const crossDocAvatar = bar.locator(
@@ -269,7 +260,6 @@ test.describe('multi-agent presence — single-row PresenceBar (FR-9)', () => {
     await api.writeAsAgent(docBar, '# Cursor on the next page', {
       agentId: cursorBarId,
       agentName: 'Cursor',
-      clientName: 'cursor',
     });
     await expect.poll(() => page.url()).toContain(`#/${docBar}.md`);
   });

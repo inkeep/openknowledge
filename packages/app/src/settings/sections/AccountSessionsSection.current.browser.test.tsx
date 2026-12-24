@@ -2,6 +2,7 @@ import {
   CLOUD_WEB_SHELL_META_CONTENT,
   LAUNCHER_SHELL_META_NAME,
 } from '@inkeep/openknowledge-core/launcher-shell';
+import type { BrainKey } from '@inkeep/openknowledge-core/names';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -62,7 +63,7 @@ test('uses normal browser sign-out for this session, reports a refusal, then sig
   const otherAccount = `other-${crypto.randomUUID()}`;
   const scopeOf = (principalId: string) => ({
     backendId: location.origin,
-    brainKey: workspaceId,
+    brainKey: workspaceId as BrainKey,
     principalId,
   });
   const bodies = async (principalId: string) =>
@@ -167,7 +168,7 @@ test('asks before signing out with unacknowledged writing, allows staying, then 
   expect(requests).toEqual([]);
   await userEvent.click(action);
   const confirmed = await screen.findByRole('alertdialog');
-  await userEvent.click(within(confirmed).getByRole('button', { name: 'Sign out', exact: true }));
+  await userEvent.click(within(confirmed).getByRole('button', { name: 'Sign out' }));
   await waitFor(() =>
     expect(navigations.map(({ url }) => url)).toEqual([new URL('/', location.origin).href]),
   );

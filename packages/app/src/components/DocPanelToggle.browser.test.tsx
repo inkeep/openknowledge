@@ -46,7 +46,9 @@ describe('DocPanelToggle', () => {
     document.head.append(stylesheet);
     onTestFinished(() => stylesheet.remove());
     vi.stubGlobal('okDesktop', { config: { mode: 'editor' } });
-    onTestFinished(() => vi.unstubAllGlobals());
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
 
     renderToggle();
 

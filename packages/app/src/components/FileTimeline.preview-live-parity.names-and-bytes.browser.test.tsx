@@ -17,10 +17,6 @@ import {
 } from '@/test-utils/asset-versions-fetch.test-helper';
 import { localApiRoute, publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 
-vi.doMock('@/lib/config-provider', () => ({
-  useConfigContext: () => ({ merged: null, projectLocalSynced: true, projectLocalBinding: null }),
-}));
-
 const listBrainEntries =
   vi.fn<(query: BrainListingQuery, signal?: AbortSignal) => Promise<BrainListing>>();
 vi.doMock('@/lib/brain-listing', () => ({ listBrainEntries }));

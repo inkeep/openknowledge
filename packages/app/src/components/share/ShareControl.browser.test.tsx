@@ -519,7 +519,7 @@ test.each(['owner'] as const)(
     );
     await requested.promise;
     await userEvent.click(await screen.findByTestId('share-control'));
-    const copy = await screen.findByRole('button', { name: 'Copy link', exact: true });
+    const copy = await screen.findByRole('button', { name: 'Copy link' });
     expect(copy).toBeDisabled();
     expect(clipboard.writes).toEqual([]);
     workspace.resolve();
@@ -561,7 +561,7 @@ test.each([
     </I18nProvider>,
   );
   await userEvent.click(await screen.findByTestId('share-control'));
-  const copy = await screen.findByRole('button', { name: 'Copy link', exact: true });
+  const copy = await screen.findByRole('button', { name: 'Copy link' });
   await waitFor(() => expect(copy).toBeEnabled());
   await userEvent.click(copy);
   await waitFor(() =>
@@ -632,7 +632,7 @@ test('a Desktop viewer gets neither Share nor Copy link once its access is known
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 
   expect(screen.queryByTestId('share-control')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Copy link', exact: true })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
   view.rerender(sharePage(document, 'menu'));
   await page.getByRole('button', { name: 'More actions' }).click();
   const menu = page.getByRole('menu');

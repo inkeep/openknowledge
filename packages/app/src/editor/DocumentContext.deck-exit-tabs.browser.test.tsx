@@ -188,7 +188,6 @@ beforeAll(() => {
     createWebClients({
       cloudServer: SERVER,
       onSignedIn: () => {},
-      holdsAccountSettings: () => false,
     }),
   );
 });

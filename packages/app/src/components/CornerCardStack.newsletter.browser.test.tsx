@@ -11,7 +11,9 @@ test('Stay in the loop shows only the email field, then thanks and Follow us on 
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
     String(input).endsWith('/api/subscribe') ? subscribe() : realFetch(input, init),
   );
-  onTestFinished(() => vi.restoreAllMocks());
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
   await openCornerWindow();
   const card = cornerRegion().getByRole('region', { name: 'Stay in the loop', exact: true });
   await expect.element(card).toBeVisible();

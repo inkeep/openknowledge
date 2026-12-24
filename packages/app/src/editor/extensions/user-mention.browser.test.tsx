@@ -1,5 +1,4 @@
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
-import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { type Content, Editor, type Extensions } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -18,6 +17,7 @@ import {
 import { commands, page, userEvent } from 'vitest/browser';
 import { __resetCommentsAvailabilityForTests, setCommentsAvailable } from '@/comments/provider';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -599,19 +599,7 @@ const LOCAL_BRAIN = '11111111-2222-4333-8444-555555555555';
 function reloadWithPersistedName(displayName: string): void {
   setBrowserBrainId(null);
   setBrowserBrainId(LOCAL_BRAIN);
-  bindBrowserBrainPrincipal({
-    id: 'ada',
-    display_name: 'Ada',
-    display_email: '',
-    source: 'authenticated',
-    createdAt: '2026-10-01T00:00:00.000Z',
-    ...brainCapabilities({
-      kind: 'role',
-      standing: 'member',
-      role: 'editor',
-      workspaceReadOnly: false,
-    }),
-  });
+  bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'ada'));
   const savedAt = Date.now() - 10 * 60_000;
   localStorage.setItem(
     `ok@local/${LOCAL_BRAIN}:cache-v1:mention-people:4`,

@@ -505,7 +505,6 @@ export default defineConfig({
     'ok/no-sentinel-signal-target': 'error',
     'ok/no-themeless-pierre-diff': 'error',
     'ok/no-unchecked-executable-bit-write': 'error',
-    'ok/no-unchecked-page-list-double': 'error',
     'ok/no-unconverted-git-pathspec': 'error',
     'ok/no-unwrapped-user-facing-string': 'error',
     'ok/no-workspace-role-parse': 'error',

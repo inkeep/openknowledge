@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './_helpers/fixtures.ts';
-import { servedModuleRoute } from './_helpers/prebuilt/served-modules.ts';
 import { waitForActiveProviderSynced } from './_helpers/provider.ts';
+import { servedModuleRoute } from './_helpers/served-modules.ts';
 
 const PHONE = { width: 440, height: 763 } as const;
 const ZOOMED_PHONE = { width: 230, height: 436 } as const;

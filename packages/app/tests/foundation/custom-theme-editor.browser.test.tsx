@@ -317,7 +317,7 @@ describe('CustomThemeEditor under the real Lingui runtime', () => {
     await driver.click(view.getByRole('button', { name: /^Select base0A / }));
 
     const announced = recordStatusTexts();
-    await driver.click(view.getByRole('button', { name: 'Copy', exact: true }));
+    await driver.click(view.getByRole('button', { name: 'Copy' }));
 
     await vi.waitFor(() => expect(announced).toContain('Copied'));
     expect(write).toHaveBeenCalledWith('#ffb454');
@@ -330,7 +330,7 @@ describe('CustomThemeEditor under the real Lingui runtime', () => {
     await driver.click(view.getByRole('button', { name: /^Select base0A / }));
     const hex = view.getByRole<HTMLInputElement>('textbox', { name: 'base0A hex value' });
 
-    await driver.click(view.getByRole('button', { name: 'Copy', exact: true }));
+    await driver.click(view.getByRole('button', { name: 'Copy' }));
 
     await vi.waitFor(() => expect(failureLine()).toMatchTextContent(MANUAL_COPY_INSTRUCTION));
     expect(document.activeElement).toBe(hex);

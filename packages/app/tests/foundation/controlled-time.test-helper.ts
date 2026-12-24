@@ -8,6 +8,16 @@ export function useControlledTime(): void {
   });
 }
 
+export function makeTimeSkippable(): void {
+  vi.useFakeTimers({
+    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    shouldAdvanceTime: true,
+  });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+}
+
 export async function framesPassed(signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
   await act(

@@ -94,7 +94,9 @@ test('a page shared with a guest offers neither the Ask AI box nor the Agents bu
       socket.receive(LOCAL_ENDPOINT_RELAY_JOINED_MESSAGE),
     ),
   );
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
 
   await openDesktopWindow({
     windowKind: 'main',

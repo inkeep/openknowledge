@@ -128,7 +128,6 @@ function createProvider(): { provider: HocuspocusProvider; doc: Y.Doc; destroy: 
     url: WS_URL,
     name: 'test-doc',
     document: doc,
-    connect: true,
     token: JSON.stringify({ clientConnectionType: 'browser' }),
   });
 

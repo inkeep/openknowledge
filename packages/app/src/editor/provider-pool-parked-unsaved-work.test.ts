@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { COLLABORATION_REJECTION } from '@inkeep/openknowledge-core/cloud-request-headers';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { ScopedStorageScope } from '@inkeep/openknowledge-core/names';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import {
   createdPath,
   createPageRequest,
@@ -83,7 +85,7 @@ async function createPage(content: string) {
 async function serverText(documentPath: string) {
   const resident = server.hocuspocus.documents.get(documentPath);
   if (resident) return resident.getText('source').toString();
-  return server.readStoredHead(documentPath);
+  return server.readStoredHead(storedDocumentPath(documentPath));
 }
 
 async function openTwoMounted(pool: ProviderPool) {
@@ -118,7 +120,9 @@ async function closeUntilReopenIsDeferred(entry: OpenedPage) {
     .poll(
       () => {
         if (!entry.serverDrivenCloseReauthInFlight)
-          entry.provider.emit('close', { event: { code: 1000, reason: 'Reset Connection' } });
+          emitProviderEvent(entry.provider, 'close', {
+            event: { code: 1000, reason: 'Reset Connection' },
+          });
         return entry.provider.isAttached;
       },
       { timeout: 5_000 },

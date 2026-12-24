@@ -48,7 +48,13 @@ function imported(name: string, state: { modified: boolean }): SkillsListEntry {
     description: '',
     installed: true,
     hosts: ['agents'],
-    origin: { source: 'acme/skills', importedAt: '2026-11-01T00:00:00.000Z' },
+    origin: {
+      source: 'acme/skills',
+      publisher: null,
+      skill: null,
+      autoUpdate: null,
+      importedAt: '2026-11-01T00:00:00.000Z',
+    },
     modified: state.modified,
     revertable: true,
   };

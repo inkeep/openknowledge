@@ -187,7 +187,9 @@ async function openReportingWindow({ Wrapper }: ReturnType<typeof filesSettingsF
     configurable: true,
     value: { editor: { notifyViewMenuStateChanged: reported } },
   });
-  onTestFinished(() => Reflect.deleteProperty(window, 'okDesktop'));
+  onTestFinished(() => {
+    Reflect.deleteProperty(window, 'okDesktop');
+  });
   render(
     <I18nProvider i18n={i18n}>
       <Wrapper>

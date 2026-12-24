@@ -30,7 +30,10 @@ const MISSING_COPY_REFUSALS = [
 
 const SYNC_STOPS = [
   { change: 'the folder is unlinked', apply: (host: DesktopCloudHost) => host.setBound(false) },
-  { change: 'the sync agent stops', apply: (host: DesktopCloudHost) => host.setAgent('stopped') },
+  {
+    change: 'the sync agent stops',
+    apply: (host: DesktopCloudHost) => host.setAgent('could-not-start'),
+  },
 ] as const;
 
 type Notice = readonly ['info' | 'error', string];

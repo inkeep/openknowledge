@@ -47,7 +47,7 @@ describe('device brain settings control and editor policy share the settings ser
       await expectPolicy(savedLabel, savedVisible);
 
       await h.user.click(screen.getByRole('combobox', { name: 'Broken internal links' }));
-      await h.user.click(await screen.findByRole('option', { name: changedLabel, exact: true }));
+      await h.user.click(await screen.findByRole('option', { name: changedLabel }));
       await h.settled();
       await expectPolicy(changedLabel, changedVisible);
       expect(h.fake.brainSettings.get('local')).toMatchObject({

@@ -205,7 +205,9 @@ describe('EditorPane session-panel wiring', () => {
         }
       },
     );
-    onTestFinished(() => vi.unstubAllGlobals());
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     showCloudBrain(BRAIN_A);
     const client = getAgentThreadClient();
     onTestFinished(() => client.setUrl(null));

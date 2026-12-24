@@ -3025,7 +3025,10 @@ describe('/collab/thread attachment contracts', () => {
           }),
         );
       }
-      const chunk = (await echo).events.find(
+      const echoed = await echo;
+      if (op === 'prompt' || op === 'steer')
+        expect(socket.frames).toContainEqual({ op: 'message_accepted', reqId: 'send-path' });
+      const chunk = echoed.events.find(
         (event) =>
           event.kind === 'session_update' &&
           event.update.sessionUpdate === 'agent_message_chunk' &&
@@ -3076,7 +3079,7 @@ describe('/collab/thread attachment contracts', () => {
     socket.close();
   });
 
-  test('a dropped contained part produces a replayable bounded event and no path in logs or prompt', async () => {
+  test('a dropped contained part and an image sent as its path produce replayable bounded events and no path in logs', async () => {
     const localDir = tmp();
     const contentDir = tmp();
     writeFixtureAgent(localDir, 'echo-blocks');
@@ -3099,30 +3102,52 @@ describe('/collab/thread attachment contracts', () => {
       ),
     );
     const nonce = 'nonce-private-attachment-name.pdf';
+    const image = 'nonce-private-image-name.png';
     socket.emit(
       JSON.stringify({
         op: 'prompt',
         threadId: info.threadId,
         reqId: 'drop',
         content: 'inspect it',
-        attachments: [{ kind: 'file', path: `../${nonce}`, name: nonce }],
+        attachments: [
+          { kind: 'file', path: `../${nonce}`, name: nonce },
+          {
+            kind: 'image',
+            path: `/Downloads/${image}`,
+            name: image,
+            mimeType: 'image/png',
+            data: 'AAAA',
+          },
+        ],
       }),
     );
     const echoed = (await echo).events.filter((event) => event.kind === 'session_update');
     expect(JSON.stringify(echoed)).not.toContain(nonce);
     expect(
-      socket.frames.flatMap((frame) => (frame.op === 'events' ? frame.events : [])),
-    ).toContainEqual({
-      kind: 'attachment_dropped',
-      attachmentKind: 'file',
-      reason: 'path-refused',
-      ts: expect.any(Number),
-    });
+      socket.frames
+        .flatMap((frame) => (frame.op === 'events' ? frame.events : []))
+        .filter((event) => event.kind === 'attachment_dropped'),
+    ).toEqual([
+      {
+        kind: 'attachment_dropped',
+        attachmentKind: 'file',
+        reason: 'path-refused',
+        ts: expect.any(Number),
+      },
+      {
+        kind: 'attachment_dropped',
+        attachmentKind: 'image',
+        reason: 'image-path-only',
+        ts: expect.any(Number),
+      },
+    ]);
     await waitStatus(manager, info.threadId, 'ready');
     await logger.flushFileSink();
     const logs = readFileSync(logsCurrentPath(localDir), 'utf8');
     expect(logs).toContain('dropped attachment parts');
     expect(logs).not.toContain(nonce);
+    expect(logs).toContain('inline image omitted');
+    expect(logs).not.toContain(image);
     await manager.closeThread(info.threadId);
     socket.close();
     const restarted = makeManager(contentDir, localDir);

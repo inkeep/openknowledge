@@ -36,7 +36,7 @@ function documentEditor(): { editor: Editor; dispatch: ReturnType<typeof vi.fn> 
 }
 
 test('a drop or paste on a server without uploads is refused once before any editor mutation or request', async () => {
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: false }, true);
+  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: false });
   const { editor, dispatch } = documentEditor();
   const notify = vi.spyOn(toast, 'show');
   const fetch = vi.spyOn(globalThis, 'fetch');
@@ -54,7 +54,7 @@ test('a drop or paste on a server without uploads is refused once before any edi
 });
 
 test('a server that accepts uploads admits a drop or paste without a toast', () => {
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true }, true);
+  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true });
   const { editor } = documentEditor();
   const notify = vi.spyOn(toast, 'show');
 
@@ -84,7 +84,7 @@ test('while the Brain is being set up, a drop or paste is refused with the setup
 });
 
 test('single-file mode keeps its own refusal ahead of the upload capability', () => {
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: false }, true);
+  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: false });
   const { editor } = documentEditor();
   setEditorSingleFileMode(editor, true);
   const notify = vi.spyOn(toast, 'show');
@@ -98,7 +98,7 @@ test('single-file mode keeps its own refusal ahead of the upload capability', ()
 });
 
 test('a read-only editor refuses uploads before requests or document mutations', async () => {
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true }, true);
+  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true });
   const { editor, dispatch } = documentEditor();
   Object.defineProperty(editor, 'isEditable', { value: false });
   const fetch = vi.spyOn(globalThis, 'fetch');

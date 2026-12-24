@@ -11,6 +11,7 @@ import {
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from 'y-protocols/sync';
 import * as Y from 'yjs';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { CollaborationLifecycle } from '../lib/collaboration-lifecycle';
 import { CollaborationSession } from '../lib/collaboration-session';
 import { fakeCollabSockets } from '../lib/fake-collab-socket.test-helper';
@@ -259,7 +260,7 @@ test('an edit refused after the server settled earlier typing keeps one recovery
   typeParagraph(client, ' Refused edit.');
   expect(entry.provider.unsyncedChanges).toBe(1);
 
-  entry.provider.emit('authenticationFailed', {
+  emitProviderEvent(entry.provider, 'authenticationFailed', {
     reason: COLLABORATION_REJECTION.editAccessRequired,
   });
 
@@ -300,7 +301,7 @@ test('a page replaced by another version after offline edits in both editors kee
   replacement.getText('source').insert(0, 'Replacement page.\n');
   typeParagraph(replacement, 'Replacement page.');
   sendFromServer(entry, messageYjsSyncStep2, Y.encodeStateAsUpdate(replacement));
-  entry.provider.emit('authenticationFailed', { reason: 'doc-lineage-mismatch' });
+  emitProviderEvent(entry.provider, 'authenticationFailed', { reason: 'doc-lineage-mismatch' });
   await expect.poll(() => pool.entries.get(documentPath)?.provider).not.toBe(entry.provider);
 
   const copies = await recoveredCopies(documentPath);

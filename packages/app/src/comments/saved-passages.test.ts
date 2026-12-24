@@ -101,7 +101,7 @@ describe('saved passages', () => {
     reader.sync([thread('uncovered')], scope);
     await settle('uncovered', answered('uncovered', current('text')));
 
-    reader.sync([thread('uncovered', { updatedAt: 5000 })], scope);
+    reader.sync([thread('uncovered', { updatedAt: '1970-01-01T00:00:05.000Z' })], scope);
 
     expect(read).toHaveBeenCalledTimes(1);
   });

@@ -61,15 +61,15 @@ afterEach(() => {
 
 describe('brain capability predicates', () => {
   test('a browser tab reads local FS from what its server advertises', () => {
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true, localGit: true } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true } });
     expect(hasLocalFs(HOSTS.browserLocal())).toBe(true);
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: false, localGit: false } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: false } });
     expect(hasLocalFs(HOSTS.browserLocal())).toBe(false);
   });
 
   test('a store-backed folder host keeps local files', () => {
     setBrainRuntime(true);
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true, localGit: false } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true } });
     expect(hasLocalFs(HOSTS.browserLocal())).toBe(true);
   });
 
@@ -86,10 +86,10 @@ describe('brain capability predicates', () => {
   });
 
   test('a Desktop window has local files exactly when it shows a brain on this computer, over any advertisement', () => {
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true, localGit: true } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true } });
     expect(hasLocalFs(DESKTOP_PAGE_SHOWING_NO_BRAIN)).toBe(false);
     expect(hasLocalFs(HOSTS.desktopCloud())).toBe(false);
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: false, localGit: false } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: false } });
     expect(hasLocalFs(HOSTS.desktopFolder())).toBe(true);
     expect(hasLocalFs(HOSTS.desktopLoneFile())).toBe(true);
   });
@@ -106,7 +106,7 @@ describe('the link graph', () => {
   });
 
   test('an older server that answers without the field keeps the host default', () => {
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true, localGit: true } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true } });
     expect(hasLinkGraph(HOSTS.browserLocal())).toBe(true);
     expect(hasLinkGraph(HOSTS.desktopFolder())).toBe(true);
     expect(hasLinkGraph(HOSTS.browserCloud())).toBe(false);
@@ -160,7 +160,7 @@ describe('whether the server serves search', () => {
 
   test('a server that omits the field keeps search on every host', () => {
     setBrainRuntime(true);
-    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true, localGit: true } });
+    setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true } });
     for (const host of [
       HOSTS.browserLocal(),
       HOSTS.browserCloud(),

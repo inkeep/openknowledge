@@ -3,6 +3,7 @@ import { act } from '@testing-library/react';
 import { afterEach, assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import {
   SETTINGS_API_ACCOUNT,
   type SettingsApiBrainSeed,
@@ -23,6 +24,7 @@ beforeEach(async () => {
   onTestFinished(() => page.viewport(innerWidth, innerHeight));
   await page.viewport(1280, 800);
 });
+beforeEach(() => retryReadsAtOnce());
 afterEach(cleanupCloudWeb);
 
 const workspace = { workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' };

@@ -90,7 +90,7 @@ test.describe('FR11 Duplicate retirement — desktop-only surfaces', () => {
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
   test.skip(!TARGET.exists, TARGET.missingReason);
 
-  test('the native menu Duplicate leaf greys when the renderer pushes store-owned identity, and un-greys when it is withdrawn', async ({
+  test('the native menu Duplicate leaf greys on a report that the brain cannot duplicate, and un-greys once the page itself reports what its brain can do', async ({
     captureStderrFor,
   }) => {
     test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
@@ -122,12 +122,7 @@ test.describe('FR11 Duplicate retirement — desktop-only surfaces', () => {
       .poll(async () => (await readNativeDuplicate(app))?.enabled, { timeout: 30_000 })
       .toBe(false);
 
-    await page.evaluate((capabilities) => {
-      window.okDesktop?.editor?.notifyServerCapabilitiesChanged?.({
-        storeOwnsDocIdentity: false,
-        fileOps: capabilities,
-      });
-    }, ALL_FILE_OPS_CAPABILITIES);
+    await page.reload();
     await expect
       .poll(async () => (await readNativeDuplicate(app))?.enabled, { timeout: 30_000 })
       .toBe(true);

@@ -77,7 +77,13 @@ test('a local frame refusal leaves the rich composer and attachment visible in C
     content: [
       {
         type: 'paragraph',
-        content: [{ type: 'text', text: 'Keep this exact instruction' }],
+        content: [
+          { type: 'text', text: 'Keep this exact instruction ' },
+          {
+            type: 'composerMention',
+            attrs: { path: 'notes/reference.md', label: 'Reference', mentionKind: 'file' },
+          },
+        ],
       },
     ],
   };
@@ -98,11 +104,12 @@ test('a local frame refusal leaves the rich composer and attachment visible in C
   );
   const composer = screen.getByRole('textbox', { name: 'Message Echo' });
   expect(composer.textContent).toContain('Keep this exact instruction');
+  expect(composer.querySelector('[data-composer-mention="notes/reference.md"]')).not.toBeNull();
   const beforeHtml = composer.innerHTML;
   fireEvent.click(screen.getByTestId('agent-thread-send'));
   const notice = await screen.findByRole('alert');
   expect(notice.textContent).toContain('Message too large');
-  expect(composer.textContent).toContain('Keep this exact instruction');
+  expect(notice.textContent).toContain('Your draft was kept');
   expect(composer.innerHTML).toBe(beforeHtml);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Remove Passage' })).toBeDefined());
   expect(notice.getBoundingClientRect().height).toBeGreaterThan(0);
@@ -113,6 +120,10 @@ test('a local frame refusal leaves the rich composer and attachment visible in C
   );
   const pending = sent.map(parseThreadClientFrame).find((frame) => frame?.op === 'prompt');
   if (pending?.op !== 'prompt') throw new Error('No pending send');
+  expect(pending.content).toContain('Keep this exact instruction');
+  expect(pending.attachments).toEqual([
+    { kind: 'file', path: 'notes/reference.md', name: 'Reference' },
+  ]);
   await act(async () =>
     stageThreadDraftContent(info.threadId, {
       doc: {
@@ -139,7 +150,7 @@ test('a local frame refusal leaves the rich composer and attachment visible in C
   query.clear();
 });
 
-test('replayed path chips and inline thumbnails remain visible and open their preview in Chromium', async () => {
+test('replayed file chips and inline thumbnails remain visible and open their preview in Chromium', async () => {
   i18n.load('en', {});
   i18n.activate('en');
   vi.stubGlobal('WebSocket', Socket);
@@ -191,6 +202,14 @@ test('replayed path chips and inline thumbnails remain visible and open their pr
             mimeType: 'image/png',
             data,
           },
+          {
+            kind: 'blob',
+            name: 'embedded-notes.txt',
+            mimeType: 'text/plain',
+            textPayload: true,
+            data: 'Embedded text',
+            sizeBytes: 13,
+          },
         ],
       },
       { kind: 'attachment_dropped', reason: 'file-unavailable', attachmentKind: 'file', ts: 2 },
@@ -218,6 +237,7 @@ test('replayed path chips and inline thumbnails remain visible and open their pr
   const chip = screen.getByText('@outside-report.pdf');
   expect(chip.getBoundingClientRect().width).toBeGreaterThan(0);
   expect(chip.closest('[title]')?.getAttribute('title')).toBe('/missing/outside-report.pdf');
+  expect(screen.getByText('embedded-notes.txt').getBoundingClientRect().width).toBeGreaterThan(0);
   const image = screen.getByRole<HTMLImageElement>('img', { name: 'original-large.png' });
   await waitFor(() => expect(image.naturalWidth).toBe(20));
   expect(image.getBoundingClientRect().height).toBeGreaterThan(0);

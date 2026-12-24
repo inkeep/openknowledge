@@ -146,7 +146,9 @@ describe.each([SIDEBAR])('$name', (surface) => {
 
   test('turns a brain setting up ready without navigating, with no loading state while it polls, then stops polling', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const { fake, router } = await showBrains(surface, [
       HANDBOOK,
       { ...ROADMAP, status: 'pending' },

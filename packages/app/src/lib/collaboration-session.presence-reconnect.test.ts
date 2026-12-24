@@ -125,7 +125,9 @@ test('restores current peers when the presence viewer reconnects', async () => {
   await viewer.websocket.connect();
   await expect.poll(() => viewer.provider.isSynced).toBe(true);
   await expect
-    .poll(() => receivedClocks.get(stayingId), 'the new connection received the unchanged peer')
+    .poll(() => receivedClocks.get(stayingId), {
+      message: 'the new connection received the unchanged peer',
+    })
     .toBe(before);
 
   expect(presenceFrom(viewer.provider, departing.provider)).toBeUndefined();

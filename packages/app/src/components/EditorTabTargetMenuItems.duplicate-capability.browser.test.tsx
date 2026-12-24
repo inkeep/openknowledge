@@ -135,7 +135,7 @@ describe('editor-tab Duplicate against the file-operation capability', () => {
 
   test('greys with the reason when the server does not offer Duplicate', () => {
     setStoreOwnsDocIdentity(true);
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false }, true);
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
     renderTabMenu();
 
     const duplicate = screen.getByRole('menuitem', {
@@ -156,7 +156,7 @@ describe('editor-tab Duplicate against the file-operation capability', () => {
 
   test('stays actionable on a store-backed server that offers Duplicate', () => {
     setStoreOwnsDocIdentity(true);
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: true, upload: false }, true);
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: true, upload: false });
     renderTabMenu();
 
     const duplicate = screen.getByRole('menuitem', { name: /duplicate/i }) as HTMLButtonElement;
@@ -166,7 +166,7 @@ describe('editor-tab Duplicate against the file-operation capability', () => {
   });
 
   test('an asset tab greys Duplicate with the reason when the server does not offer asset Duplicate', () => {
-    setFileOpsCapabilities(capabilitiesWithoutAssetDuplicate(), false);
+    setFileOpsCapabilities(capabilitiesWithoutAssetDuplicate());
     renderTabMenu(ASSET_TARGET);
 
     const duplicate = screen.getByRole('menuitem', {
@@ -193,7 +193,7 @@ describe('editor-tab Duplicate against the file-operation capability', () => {
   });
 
   test('a document tab keeps Duplicate on a server that grants Duplicate but not asset Duplicate', () => {
-    setFileOpsCapabilities(capabilitiesWithoutAssetDuplicate(), false);
+    setFileOpsCapabilities(capabilitiesWithoutAssetDuplicate());
     renderTabMenu();
 
     const duplicate = screen.getByRole('menuitem', { name: /duplicate/i }) as HTMLButtonElement;
@@ -223,10 +223,11 @@ describe('editor-tab Rename and Delete against the asset file-operation keys', (
   });
 
   test('an asset tab greys Rename and Delete with the reason when the server refuses the asset grants but allows document ones', () => {
-    setFileOpsCapabilities(
-      { ...DISK_FILE_OPS_CAPABILITIES, assetRename: false, assetDelete: false },
-      true,
-    );
+    setFileOpsCapabilities({
+      ...DISK_FILE_OPS_CAPABILITIES,
+      assetRename: false,
+      assetDelete: false,
+    });
     renderTabMenu(ASSET_TARGET);
 
     const rename = menuItem('Rename is unavailable on this server');
@@ -238,16 +239,13 @@ describe('editor-tab Rename and Delete against the asset file-operation keys', (
   });
 
   test('an asset tab offers Rename and Delete when the server grants the asset keys but not the document ones', async () => {
-    setFileOpsCapabilities(
-      {
-        ...DISK_FILE_OPS_CAPABILITIES,
-        rename: false,
-        delete: false,
-        assetRename: true,
-        assetDelete: true,
-      },
-      true,
-    );
+    setFileOpsCapabilities({
+      ...DISK_FILE_OPS_CAPABILITIES,
+      rename: false,
+      delete: false,
+      assetRename: true,
+      assetDelete: true,
+    });
     const renames: string[] = [];
     const deleted: ResolvedNavigationTarget[] = [];
     const unsubscribe = subscribeToFileTreeMenuActionDelete((target) => deleted.push(target));
@@ -272,10 +270,11 @@ describe('editor-tab Rename and Delete against the asset file-operation keys', (
   });
 
   test('document and folder tabs follow rename and delete and ignore the asset keys', () => {
-    setFileOpsCapabilities(
-      { ...DISK_FILE_OPS_CAPABILITIES, assetRename: false, assetDelete: false },
-      true,
-    );
+    setFileOpsCapabilities({
+      ...DISK_FILE_OPS_CAPABILITIES,
+      assetRename: false,
+      assetDelete: false,
+    });
     for (const target of [DOC_TARGET, FOLDER_TARGET]) {
       renderTabMenu(target);
       expect(menuItem('Rename').disabled).toBe(false);
@@ -283,16 +282,13 @@ describe('editor-tab Rename and Delete against the asset file-operation keys', (
       cleanup();
     }
 
-    setFileOpsCapabilities(
-      {
-        ...DISK_FILE_OPS_CAPABILITIES,
-        rename: false,
-        delete: false,
-        assetRename: true,
-        assetDelete: true,
-      },
-      true,
-    );
+    setFileOpsCapabilities({
+      ...DISK_FILE_OPS_CAPABILITIES,
+      rename: false,
+      delete: false,
+      assetRename: true,
+      assetDelete: true,
+    });
     for (const target of [DOC_TARGET, FOLDER_TARGET]) {
       renderTabMenu(target);
       expect(menuItem('Copy path')).toBeTruthy();

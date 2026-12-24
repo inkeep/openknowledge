@@ -102,5 +102,3 @@ export function localStateRootFor(
   );
   return defaultRoot;
 }
-
-export type LocalHostKind = 'node-server' | 'store-backed';

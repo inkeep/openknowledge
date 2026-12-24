@@ -51,10 +51,9 @@ class PageProvider {
   readonly document = new Y.Doc();
   readonly configuration = { websocketProvider: { status: 'connecting' } };
   private readonly listeners = new Map<string, Set<() => void>>();
-  constructor(
-    text: string,
-    public synced: boolean,
-  ) {
+  synced: boolean;
+  constructor(text: string, synced: boolean) {
+    this.synced = synced;
     this.document.getText('source').insert(0, text);
   }
   on(event: string, listener: () => void) {

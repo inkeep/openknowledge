@@ -50,7 +50,6 @@ const WORKSPACE = {
   trial: null,
   basePlanId: null,
   billing: null,
-  access: { state: 'full', readOnlyAt: null },
   capabilities: {
     ...workspaceCapabilities(
       workspaceCapabilityInputs({

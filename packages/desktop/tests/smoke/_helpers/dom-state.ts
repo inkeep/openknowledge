@@ -76,6 +76,16 @@ export async function attachDomState(testInfo: TestInfo, page: Page, name: strin
   }
 }
 
+async function attachPicture(testInfo: TestInfo, page: Page, name: string): Promise<void> {
+  const path = testInfo.outputPath(`${name}.png`);
+  try {
+    await page.screenshot({ path, timeout: BOUND_MS });
+    await testInfo.attach(name, { path, contentType: 'image/png' });
+  } catch (error) {
+    console.warn(`[smoke-test] ${name} could not be captured: ${reasonOf(error)}`);
+  }
+}
+
 export async function attachDomStateOnFailure(
   testInfo: TestInfo,
   apps: readonly ElectronApplication[],
@@ -87,6 +97,7 @@ export async function attachDomStateOnFailure(
       if (page.isClosed()) continue;
       index += 1;
       await attachDomState(testInfo, page, `dom-state-${index}`);
+      await attachPicture(testInfo, page, `window-${index}`);
     }
   }
 }

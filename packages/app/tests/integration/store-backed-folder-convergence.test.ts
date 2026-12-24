@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { DocumentSchema, readFmMap } from '@inkeep/openknowledge-core';
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   SESSION_ID_HEADER,
   SESSION_NAME_HEADER,
@@ -372,7 +373,10 @@ describe('two peers on the store-backed folder host', () => {
     await expectConverged('notes.md', expected, converged);
     await expect
       .poll(
-        () => host.runtime.application.documentCorpusReadService.readMirroredHead('notes.md'),
+        () =>
+          host.runtime.application.documentCorpusReadService.readMirroredHead(
+            storedDocumentPath('notes.md'),
+          ),
         POLL,
       )
       .toMatchObject({ ok: true, content: expected });
@@ -435,7 +439,10 @@ describe('two peers on the store-backed folder host', () => {
     await expectConverged('notes.md', restored, [a, b]);
     await expect
       .poll(
-        () => host.runtime.application.documentCorpusReadService.readMirroredHead('notes.md'),
+        () =>
+          host.runtime.application.documentCorpusReadService.readMirroredHead(
+            storedDocumentPath('notes.md'),
+          ),
         POLL,
       )
       .toMatchObject({ ok: true, content: restored });
@@ -615,7 +622,9 @@ describe('two peers on the store-backed folder host', () => {
     expect(await collaborationPersistence.drain?.(5000, { stop: false })).toBe(true);
     const replay = new Y.Doc();
     try {
-      expect(await collaborationPersistence.replayStoredState?.('notes.md', replay)).toMatchObject({
+      expect(
+        await collaborationPersistence.replayStoredState?.(storedDocumentPath('notes.md'), replay),
+      ).toMatchObject({
         ok: true,
       });
       const durable = replay.getText('source').toString();

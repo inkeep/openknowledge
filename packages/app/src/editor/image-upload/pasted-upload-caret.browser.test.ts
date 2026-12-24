@@ -29,7 +29,7 @@ const editors: Editor[] = [];
 
 beforeEach(({ onTestFinished }) => {
   __resetFileOpsCapabilityStoreForTests();
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true }, true);
+  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: true });
   const folder = 'assets';
   const cloud = lifecycleCloud({ folder });
   const { promise: partsReleased, resolve: releaseParts } = Promise.withResolvers<void>();

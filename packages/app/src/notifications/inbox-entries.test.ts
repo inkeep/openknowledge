@@ -104,10 +104,10 @@ describe('inbox entries', () => {
   it('names two people who share a name apart, and one person through two agents apart', () => {
     const otherAlex = person('usr_alex_two', 'Alex');
     const [row] = inboxEntries([
-      comment('n4', 'comment.reply', 4_000, otherAlex),
-      comment('n3', 'comment.reply', 3_000, { ...priya, actor: { name: 'Cursor' } }),
-      comment('n2', 'comment.reply', 2_000, priyasAgent),
-      comment('n1', 'comment.reply', 1_000, alex),
+      comment('n4', 'comment_reply', 4_000, otherAlex),
+      comment('n3', 'comment_reply', 3_000, { ...priya, actor: { name: 'Cursor' } }),
+      comment('n2', 'comment_reply', 2_000, priyasAgent),
+      comment('n1', 'comment_reply', 1_000, alex),
     ]);
     expect(row?.actors).toEqual([otherAlex, { ...priya, actor: { name: 'Cursor' } }, priyasAgent]);
   });

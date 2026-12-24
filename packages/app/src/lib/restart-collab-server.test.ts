@@ -377,7 +377,9 @@ describe('one restart per brain at a time', () => {
 
   test('a bridge that throws at once reports the failure and leaves no restart running', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    onTestFinished(() => vi.restoreAllMocks());
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
     const restartServer = vi.fn(() => {
       throw new Error('no window manager');
     });

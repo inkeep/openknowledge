@@ -1872,7 +1872,7 @@ describe('Cmd+K menu-parity backfill', () => {
 
   test('Duplicate greys with its reason when the server does not offer it', async () => {
     setStoreOwnsDocIdentity(true);
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false }, true);
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
     await renderPalette();
     await setQuery('duplicate');
 
@@ -1887,7 +1887,7 @@ describe('Cmd+K menu-parity backfill', () => {
 
   test("Rename carries its own reason, not Duplicate's, when the server withholds it", async () => {
     setStoreOwnsDocIdentity(true);
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, rename: false }, true);
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, rename: false });
     await renderPalette();
     await setQuery('rename');
 
@@ -1899,7 +1899,7 @@ describe('Cmd+K menu-parity backfill', () => {
   });
 
   test('an asset target greys Duplicate when the server offers Duplicate but not asset Duplicate', async () => {
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, assetDuplicate: false }, false);
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, assetDuplicate: false });
     await renderPalette();
     activeTarget = { kind: 'asset', assetPath: 'img/john.png' };
     await setQuery('duplicate');
@@ -1914,7 +1914,7 @@ describe('Cmd+K menu-parity backfill', () => {
   });
 
   test('an asset target duplicates on a server that offers asset Duplicate without Duplicate', async () => {
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false }, false);
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
     await renderPalette();
     activeTarget = { kind: 'asset', assetPath: 'img/john.png' };
     await setQuery('duplicate');
@@ -1928,7 +1928,7 @@ describe('Cmd+K menu-parity backfill', () => {
   });
 
   test('a document target keeps Duplicate on a server without asset Duplicate', async () => {
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, assetDuplicate: false }, false);
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, assetDuplicate: false });
     await renderPalette();
     await setQuery('duplicate');
 
