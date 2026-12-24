@@ -28,6 +28,7 @@ async function openPage(
   const { editor } = await mountTiptapEditorPromise({
     documentPath,
     mountId: crypto.randomUUID(),
+    provider,
     construct: () => {
       const opening = new Editor(
         buildPatternDConstructorOptions({ provider, clipboard: fakeClipboard, ctorStart: 0 }),

@@ -2184,6 +2184,7 @@ describe('US-004: D20 mount-promise cancellation wired into park', () => {
     const firstPromise = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct,
     });
     const entry = await firstPromise;
@@ -2203,6 +2204,7 @@ describe('US-004: D20 mount-promise cancellation wired into park', () => {
     const secondPromise = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct,
     });
     expect(secondPromise).toBe(firstPromise);
@@ -2219,6 +2221,7 @@ describe('US-004: D20 mount-promise cancellation wired into park', () => {
     const entry = await mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct,
     });
 
@@ -2256,6 +2259,7 @@ describe('US-004: D20 mount-promise cancellation wired into park', () => {
     const pending = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: primer.provider,
       construct,
     });
     let primerRejected = false;
@@ -2294,7 +2298,12 @@ describe('US-004: D20 mount-promise cancellation wired into evict', () => {
       ytext: h.ytext,
       provider: h.provider,
     });
-    await mountTiptapEditorPromise({ documentPath: h.documentPath, mountId: 'test-id', construct });
+    await mountTiptapEditorPromise({
+      documentPath: h.documentPath,
+      mountId: 'test-id',
+      provider: h.provider,
+      construct,
+    });
 
     expect(__mountPromiseCacheSize()).toBe(1);
     expect(__getCacheSize('tiptap')).toBe(1);
@@ -2338,6 +2347,7 @@ describe('US-004: D20 mount-promise cancellation wired into evict', () => {
         const pending = mountTiptapEditorPromise({
           documentPath: h.documentPath,
           mountId: 'test-id',
+          provider: h.provider,
           construct,
         });
         let consumerRejected = false;

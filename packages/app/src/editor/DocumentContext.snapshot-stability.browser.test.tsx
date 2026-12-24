@@ -168,6 +168,7 @@ test.each(['closing the window', 'switching brains'] as const)(
       const mount = mountTiptapEditorPromise({
         documentPath,
         mountId: crypto.randomUUID(),
+        provider: owner,
         construct: () => ({
           editor,
           ydoc: owner.document,

@@ -213,6 +213,7 @@ describe('cache HIT short-circuit (V2 cache pre-populated)', () => {
     const promise = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
 
@@ -233,6 +234,7 @@ describe('cache MISS: yield → construct → yield → mount sequence', () => {
     const promise = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
 
@@ -254,6 +256,7 @@ describe('cache MISS: yield → construct → yield → mount sequence', () => {
     await mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
 
@@ -268,16 +271,19 @@ describe('concurrent-call promise reference stability', () => {
     const a = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     const b = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     const c = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
 
@@ -294,6 +300,7 @@ describe('concurrent-call promise reference stability', () => {
     const first = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     const entry = await first;
@@ -301,6 +308,7 @@ describe('concurrent-call promise reference stability', () => {
     const second = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     expect(second).toBe(first);
@@ -316,11 +324,13 @@ describe('concurrent-call promise reference stability', () => {
     const pa = mountTiptapEditorPromise({
       documentPath: ha.documentPath,
       mountId: 'test-id',
+      provider: ha.provider,
       construct: ha.construct,
     });
     const pb = mountTiptapEditorPromise({
       documentPath: hb.documentPath,
       mountId: 'test-id',
+      provider: hb.provider,
       construct: hb.construct,
     });
 
@@ -350,6 +360,7 @@ describe('invalidate-during-construction silent teardown (D27 silent-only)', () 
       const promise = mountTiptapEditorPromise({
         documentPath: h.documentPath,
         mountId: 'test-id',
+        provider: h.provider,
         construct: h.construct,
       });
       let consumerRejected = false;
@@ -381,6 +392,7 @@ describe('invalidate-during-construction silent teardown (D27 silent-only)', () 
     const promise = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     let consumerRejected = false;
@@ -404,6 +416,7 @@ describe('invalidate-during-construction silent teardown (D27 silent-only)', () 
     const orphaned = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     orphaned.catch(() => {});
@@ -414,6 +427,7 @@ describe('invalidate-during-construction silent teardown (D27 silent-only)', () 
     const fresh = mountTiptapEditorPromise({
       documentPath: h2.documentPath,
       mountId: 'test-id',
+      provider: h2.provider,
       construct: h2.construct,
     });
     expect(fresh).not.toBe(orphaned);
@@ -431,6 +445,7 @@ describe('mount-failure error path', () => {
     const promise = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
 
@@ -448,6 +463,7 @@ describe('mount-failure error path', () => {
     const first = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     await first.catch(() => {});
@@ -455,6 +471,7 @@ describe('mount-failure error path', () => {
     const second = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     expect(second).toBe(first);
@@ -471,6 +488,7 @@ describe('mount-failure error path', () => {
     const first = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     await first.catch(() => {});
@@ -482,6 +500,7 @@ describe('mount-failure error path', () => {
     const second = mountTiptapEditorPromise({
       documentPath: h2.documentPath,
       mountId: 'test-id',
+      provider: h2.provider,
       construct: h2.construct,
     });
     const entry = await second;
@@ -496,6 +515,7 @@ describe('mount-failure error path', () => {
     const promise = mountTiptapEditorPromise({
       documentPath: 'doc-construct-fail',
       mountId: 'test-id',
+      provider: makeFakeProvider(new Y.Doc()),
       construct: () => {
         throw constructError;
       },
@@ -516,6 +536,7 @@ describe('mount-failure error path', () => {
     const promise = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
 
@@ -544,6 +565,7 @@ describe('mount-failure error path', () => {
       const promise = mountTiptapEditorPromise({
         documentPath: h.documentPath,
         mountId: 'test-id',
+        provider: h.provider,
         construct: h.construct,
       });
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -577,6 +599,7 @@ describe('invalidateMountPromise', () => {
     const promise = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     await promise;
@@ -591,6 +614,7 @@ describe('invalidateMountPromise', () => {
     const first = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     const firstEntry = await first;
@@ -603,6 +627,7 @@ describe('invalidateMountPromise', () => {
     const second = mountTiptapEditorPromise({
       documentPath: h2.documentPath,
       mountId: 'test-id',
+      provider: h2.provider,
       construct: h2.construct,
     });
     const secondEntry = await second;
@@ -656,6 +681,7 @@ describe('stalled-but-pending observability (D27 LOCKED, precedent 41)', () => {
       const promise = mountTiptapEditorPromise({
         documentPath: h.documentPath,
         mountId: 'test-id',
+        provider: h.provider,
         construct: h.construct,
       });
       promise.catch(() => {});
@@ -684,6 +710,7 @@ describe('stalled-but-pending observability (D27 LOCKED, precedent 41)', () => {
       const promise = mountTiptapEditorPromise({
         documentPath: h.documentPath,
         mountId: 'test-id',
+        provider: h.provider,
         construct: h.construct,
       });
       promise.catch(() => {});
@@ -709,6 +736,7 @@ describe('stalled-but-pending observability (D27 LOCKED, precedent 41)', () => {
       const promise = mountTiptapEditorPromise({
         documentPath: h.documentPath,
         mountId: 'test-id',
+        provider: h.provider,
         construct: h.construct,
       });
       promise.catch(() => {});
@@ -757,6 +785,7 @@ describe('D27 no-timer-reject regression guard', () => {
       const promise = mountTiptapEditorPromise({
         documentPath: h.documentPath,
         mountId: 'test-id',
+        provider: h.provider,
         construct: h.construct,
       });
       promise.catch(() => {});
@@ -791,6 +820,7 @@ describe('mountId payload (US-006 / FR5 / AC13 — cross-namespace correlation)'
     await mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'specific-mount-id-7',
+      provider: h.provider,
       construct: h.construct,
     });
     const newMarks = collector.marks.toArray().slice(beforeMarks);
@@ -812,6 +842,7 @@ describe('getMountAbortController (FW13 explicit-cancel surface)', () => {
     const promise = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     const controller = getMountAbortController(h.documentPath);
@@ -846,6 +877,7 @@ describe('getMountAbortController (FW13 explicit-cancel surface)', () => {
       const promise = mountTiptapEditorPromise({
         documentPath: h.documentPath,
         mountId: 'test-id',
+        provider: h.provider,
         construct: h.construct,
       });
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -907,6 +939,7 @@ describe('subscribeMountStalled (FW13 affordance contract)', () => {
       const promise = mountTiptapEditorPromise({
         documentPath: h.documentPath,
         mountId: 'sub-mount-id',
+        provider: h.provider,
         construct: h.construct,
       });
       promise.catch(() => {});
@@ -932,6 +965,7 @@ describe('subscribeMountStalled (FW13 affordance contract)', () => {
       const promise = mountTiptapEditorPromise({
         documentPath: h.documentPath,
         mountId: 'replay-mount-id',
+        provider: h.provider,
         construct: h.construct,
       });
       promise.catch(() => {});
@@ -959,6 +993,7 @@ describe('visibility handler lifecycle (idempotent install/uninstall)', () => {
     await mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     expect(__mountPromiseVisibilityHandlerInstalled()).toBe(true);
@@ -977,6 +1012,7 @@ describe('mountPromiseHasResolved (warm-reopen overlay gate)', () => {
     const promise = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     promise.catch(() => {});
@@ -988,6 +1024,7 @@ describe('mountPromiseHasResolved (warm-reopen overlay gate)', () => {
     await mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     expect(mountPromiseHasResolved(h.documentPath)).toBe(true);
@@ -998,6 +1035,7 @@ describe('mountPromiseHasResolved (warm-reopen overlay gate)', () => {
     await mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     invalidateMountPromise(h.documentPath);
@@ -1007,6 +1045,7 @@ describe('mountPromiseHasResolved (warm-reopen overlay gate)', () => {
     await mountTiptapEditorPromise({
       documentPath: h2.documentPath,
       mountId: 'test-id',
+      provider: h2.provider,
       construct: h2.construct,
     });
     expect(mountPromiseHasResolved(h.documentPath)).toBe(true);
@@ -1022,6 +1061,7 @@ describe('mountPromiseHasResolved (warm-reopen overlay gate)', () => {
       await mountTiptapEditorPromise({
         documentPath: h.documentPath,
         mountId: 'test-id',
+        provider: h.provider,
         construct: h.construct,
       });
     } catch {
@@ -1037,6 +1077,7 @@ describe('mountPromiseHasResolved (warm-reopen overlay gate)', () => {
     await mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     expect(mountPromiseHasResolved(h.documentPath)).toBe(true);
@@ -1064,6 +1105,7 @@ describe('scheduler.yield wiring', () => {
       const entry = await mountTiptapEditorPromise({
         documentPath: h.documentPath,
         mountId: 'test-id',
+        provider: h.provider,
         construct: h.construct,
       });
       expect(calls.count).toBe(2);
@@ -1089,6 +1131,7 @@ describe('scheduler.yield wiring', () => {
       await mountTiptapEditorPromise({
         documentPath: h.documentPath,
         mountId: 'test-id',
+        provider: h.provider,
         construct: h.construct,
       });
       expect(calls.count).toBe(0);
@@ -1103,6 +1146,7 @@ describe('scheduler.yield wiring', () => {
       const promise = mountTiptapEditorPromise({
         documentPath: 'doc-construct-fail-pre-yield',
         mountId: 'test-id',
+        provider: makeFakeProvider(new Y.Doc()),
         construct: () => {
           throw constructError;
         },
@@ -1119,6 +1163,7 @@ describe('scheduler.yield wiring', () => {
       const promise = mountTiptapEditorPromise({
         documentPath: h.documentPath,
         mountId: 'test-id',
+        provider: h.provider,
         construct: h.construct,
       });
       let consumerRejected = false;
@@ -1152,6 +1197,7 @@ describe('unhandled-throw backstop — body must reject, never hang', () => {
       const promise = mountTiptapEditorPromise({
         documentPath: h.documentPath,
         mountId: 'test-id',
+        provider: h.provider,
         construct: h.construct,
       });
       await expect(promise).rejects.toBeDefined();
@@ -1179,6 +1225,7 @@ describe('unhandled-throw backstop — body must reject, never hang', () => {
       const promise = mountTiptapEditorPromise({
         documentPath: h.documentPath,
         mountId: 'test-id',
+        provider: h.provider,
         construct: h.construct,
       });
       await expect(promise).rejects.toBeDefined();
@@ -1213,6 +1260,7 @@ describe('unhandled-throw backstop — body must reject, never hang', () => {
     const promise = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     await expect(promise).rejects.toBeDefined();
@@ -1243,6 +1291,7 @@ describe('unhandled-throw backstop — body must reject, never hang', () => {
     const promise = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     let consumerRejected = false;
@@ -1285,6 +1334,7 @@ describe('unhandled-throw backstop — body must reject, never hang', () => {
     const promise = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'test-id',
+      provider: h.provider,
       construct: h.construct,
     });
     promise.catch(() => {});
@@ -1314,6 +1364,7 @@ describe('ok/mount/resolve-elapsed-ms histogram (cap-graduation sweep substrate)
     await mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'hist-mid',
+      provider: h.provider,
       construct: h.construct,
     });
     const snap = getHistogramSnapshot('ok/mount/resolve-elapsed-ms');
@@ -1331,6 +1382,7 @@ describe('ok/mount/resolve-elapsed-ms histogram (cap-graduation sweep substrate)
     await mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'hist-pair-mid',
+      provider: h.provider,
       construct: h.construct,
     });
     const newMarks = collector.marks.toArray().slice(beforeMarks);
@@ -1353,6 +1405,7 @@ describe('ok/mount/resolve-elapsed-ms histogram (cap-graduation sweep substrate)
     await mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'coexist-mid',
+      provider: h.provider,
       construct: h.construct,
     });
     const newMarks = collector.marks.toArray().slice(beforeMarks);
@@ -1377,6 +1430,7 @@ describe('ok/mount/resolve-elapsed-ms histogram (cap-graduation sweep substrate)
     await mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'hit-mid',
+      provider: h.provider,
       construct: h.construct,
     });
     const snap = getHistogramSnapshot('ok/mount/resolve-elapsed-ms');
@@ -1401,6 +1455,7 @@ describe('cold-mount span finalization on reject paths', () => {
     const promise = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'reject-abort-mid',
+      provider: h.provider,
       construct: h.construct,
     });
     const controller = getMountAbortController(h.documentPath);
@@ -1422,6 +1477,7 @@ describe('cold-mount span finalization on reject paths', () => {
     const promise = mountTiptapEditorPromise({
       documentPath: 'reject-construct',
       mountId: 'reject-construct-mid',
+      provider: makeFakeProvider(new Y.Doc()),
       construct: () => {
         throw new Error('synthetic construct failure');
       },
@@ -1445,6 +1501,7 @@ describe('cold-mount span finalization on reject paths', () => {
     const promise = mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'reject-mount-fail-mid',
+      provider: h.provider,
       construct: h.construct,
     });
     await expect(promise).rejects.toThrow('synthetic mount failure');
@@ -1465,6 +1522,7 @@ describe('cold-mount span finalization on reject paths', () => {
     void mountTiptapEditorPromise({
       documentPath: h.documentPath,
       mountId: 'invalidate-finalizes-mid',
+      provider: h.provider,
       construct: h.construct,
     });
 
@@ -1482,6 +1540,7 @@ describe('rename invariant: toDocumentPath mount is a fresh cold-mount (no orpha
     await mountTiptapEditorPromise({
       documentPath: fromDocumentPath,
       mountId: 'mount-id-from',
+      provider: hFrom.provider,
       construct: hFrom.construct,
     });
     expect(mountPromiseHasResolved(fromDocumentPath)).toBe(true);
@@ -1493,6 +1552,7 @@ describe('rename invariant: toDocumentPath mount is a fresh cold-mount (no orpha
     const toEntry = await mountTiptapEditorPromise({
       documentPath: toDocumentPath,
       mountId: 'mount-id-to',
+      provider: hTo.provider,
       construct: hTo.construct,
     });
 

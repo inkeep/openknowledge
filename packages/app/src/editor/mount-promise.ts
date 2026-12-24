@@ -16,6 +16,7 @@ import {
   readEditorUndoManager,
   type TiptapCacheEntry,
 } from './editor-cache';
+import { retiredProviderPromise } from './sync-promise';
 
 interface ConstructedTiptapBundle {
   editor: Editor;
@@ -27,6 +28,7 @@ interface ConstructedTiptapBundle {
 interface MountTiptapEditorPromiseParams {
   documentPath: string;
   mountId: string;
+  provider: HocuspocusProvider;
   construct: () => ConstructedTiptapBundle;
   sizeStats?: { viewCount: number; bytes: number };
 }
@@ -140,7 +142,10 @@ export function __reapStalledOnVisible(now: number): void {
 export function mountTiptapEditorPromise(
   params: MountTiptapEditorPromiseParams,
 ): Promise<TiptapCacheEntry> {
-  const { documentPath, mountId, construct, sizeStats } = params;
+  const { documentPath, mountId, provider, construct, sizeStats } = params;
+
+  const retired = retiredProviderPromise(provider);
+  if (retired !== undefined) return retired;
 
   const existing = cache.get(documentPath);
   if (existing) return existing.promise;

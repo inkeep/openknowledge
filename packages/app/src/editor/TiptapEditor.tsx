@@ -149,6 +149,7 @@ import {
   consumePendingWysiwygNavigation,
   peekPendingWysiwygNavigation,
 } from './source-editor-navigation';
+import { retiredProviderPromise } from './sync-promise';
 import { TableCellHandles } from './table-controls/TableCellHandles';
 import { attachTypingBurstDetector } from './typing-burst-detector';
 import { editorVisibleBand } from './utils/editor-visible-region';
@@ -637,7 +638,11 @@ export const TiptapEditor: FC<TiptapEditorProps> = ({
   const sizeStats = { viewCount: 0, bytes };
 
   const mountId = getMountId(documentPath) ?? randomUUID();
-  const entry = use(mountTiptapEditorPromise({ documentPath, mountId, construct, sizeStats }));
+  const entry = use(
+    mountTiptapEditorPromise({ documentPath, mountId, provider, construct, sizeStats }),
+  );
+  const retired = retiredProviderPromise(provider);
+  if (retired !== undefined) use(retired);
   const editor = entry.editor;
 
   useEffect(() => {

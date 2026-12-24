@@ -152,7 +152,7 @@ interface EarlyFailure {
 
 const cache = new Map<string, CacheEntry>();
 // precedent #project-scope-as-one-unit app-wide: weak provider keys isolate retired waits by instance across brain switches.
-const retiredSyncPromises = new WeakMap<HocuspocusProvider, Promise<void>>();
+const retiredSyncPromises = new WeakMap<HocuspocusProvider, Promise<never>>();
 const earlyFailures = new WeakMap<HocuspocusProvider, EarlyFailure>();
 const refusedEntries = new WeakMap<CacheEntry, Error>();
 // precedent #project-scope-as-one-unit app-wide: keyed by the refusal error itself, which only the boundary that caught it holds, so a later project cannot read an outcome it never caught.
@@ -574,6 +574,10 @@ export function syncPromiseForSuspense(
   return retiredSyncPromises.get(provider) ?? activeSyncPromise(documentPath, provider);
 }
 
+export function retiredProviderPromise(provider: HocuspocusProvider): Promise<never> | undefined {
+  return retiredSyncPromises.get(provider);
+}
+
 /**
  * Returning a pre-resolved promise here is what makes the "cold mount, warm content" path
  * (precedent #activity-suspense-use-promise(bounded-activity-mounts)) work — without this gate, every Activity-evicted-but-pool-resident revisit
@@ -938,7 +942,7 @@ export function invalidateSyncPromise(documentPath: string): void {
 }
 
 export function retireSyncPromise(documentPath: string, provider: HocuspocusProvider): void {
-  retiredSyncPromises.set(provider, Promise.withResolvers<void>().promise);
+  retiredSyncPromises.set(provider, Promise.withResolvers<never>().promise);
   if (cache.get(documentPath)?.provider === provider) invalidateSyncPromise(documentPath);
 }
 
