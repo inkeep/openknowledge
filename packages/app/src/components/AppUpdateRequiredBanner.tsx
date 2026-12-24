@@ -1,8 +1,10 @@
 import { Trans, useLingui } from '@lingui/react/macro';
+import { CircleArrowUpIcon } from 'lucide-react';
 import { type ComponentProps, useLayoutEffect } from 'react';
 import { HeaderBanner } from '@/components/HeaderBanner';
 import { NoticeActionControl } from '@/components/notice-card';
 import { Button, buttonVariants } from '@/components/ui/base-button';
+import { DropdownMenuItem } from '@/components/ui/base-dropdown-menu';
 import { appDownloadUrl } from '@/lib/app-download-url';
 import { useAppUpdateRequired } from '@/lib/app-update-required';
 import { useUpdateChecksAvailable } from '@/lib/desktop-about-watch';
@@ -46,6 +48,7 @@ function useRequiredUpdateAction(bridge: OkDesktopBridge) {
 
 export function AppUpdateAction({ bridge, size, primary }: AppUpdateActionProps) {
   const action = useRequiredUpdateAction(bridge);
+  useLayoutEffect(() => hostRequiredUpdateNotice(), []);
   if (action === null) return null;
   const variant = primary ? 'default' : 'outline';
   if (action.kind === 'act') {
@@ -72,8 +75,26 @@ export function AppUpdateAction({ bridge, size, primary }: AppUpdateActionProps)
 
 export function RequiredUpdateNoticeActions({ bridge }: { bridge: OkDesktopBridge }) {
   const action = useRequiredUpdateAction(bridge);
+  useLayoutEffect(() => hostRequiredUpdateNotice(), []);
   if (action === null) return null;
   return <NoticeActionControl variant="outline" action={action} />;
+}
+
+export function AppUpdateMenuItem({ bridge }: { bridge: OkDesktopBridge }) {
+  const action = useRequiredUpdateAction(bridge);
+  if (action === null) return null;
+  return (
+    <DropdownMenuItem
+      size="list"
+      onClick={(event) => {
+        if (action.kind === 'act') action.onSelect();
+        else void dispatchExternalLinkClick(event, action.href);
+      }}
+    >
+      <CircleArrowUpIcon aria-hidden="true" />
+      {action.label}
+    </DropdownMenuItem>
+  );
 }
 
 export function AppUpdateRequiredMessage({ desktop }: { desktop: boolean }) {
@@ -91,7 +112,6 @@ export function AppUpdateRequiredMessage({ desktop }: { desktop: boolean }) {
 }
 
 export function AppUpdateRequiredBanner() {
-  useLayoutEffect(() => hostRequiredUpdateNotice(), []);
   const bridge = typeof window === 'undefined' ? undefined : window.okDesktop;
   return (
     <HeaderBanner

@@ -1,21 +1,25 @@
 import { useLingui } from '@lingui/react/macro';
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { RequiredUpdateNoticeActions } from '@/components/AppUpdateRequiredBanner';
 import { CLOUD_UNAVAILABLE_OFFLINE_MESSAGE } from '@/lib/cloud-connection-copy';
 import { toast, toastId } from '@/lib/toast';
 import { useQueryOnline } from './shell-data';
+import type { AppUpdateGuidance } from './workspace-list-guidance';
 
 export function ShellLoadErrorToast({
   message,
-  description,
+  guidance,
   onRetry,
 }: {
   readonly message: string;
-  readonly description?: string;
+  readonly guidance?: AppUpdateGuidance;
   readonly onRetry: () => Promise<{ readonly isError: boolean }>;
 }) {
   const { t } = useLingui();
   const id = toastId(useId());
   const online = useQueryOnline();
+  const description = guidance?.message;
+  const updateBridge = guidance?.updateBridge ?? null;
   const retrying = useRef(false);
   const [pending, setPending] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
@@ -34,6 +38,14 @@ export function ShellLoadErrorToast({
   });
 
   useEffect(() => {
+    const tryAgain = {
+      key: 'retry',
+      kind: 'retry',
+      label: pending ? retryingLabel : retryLabel,
+      busy: pending,
+      completion: 'keep',
+      onSelect: () => void retry(),
+    } as const;
     toast.show({
       id,
       title: online ? message : offlineMessage,
@@ -46,22 +58,23 @@ export function ShellLoadErrorToast({
         ) : undefined,
       tone: online ? 'error' : 'info',
       lifetime: { kind: 'until-cleared' },
-      actions: online
-        ? {
-            main: {
-              kind: 'retry',
-              label: pending ? retryingLabel : retryLabel,
-              busy: pending,
-              completion: 'keep',
-              onSelect: () => void retry(),
+      actions: !online
+        ? undefined
+        : updateBridge === null
+          ? { main: tryAgain }
+          : {
+              main: {
+                kind: 'owned',
+                control: <RequiredUpdateNoticeActions bridge={updateBridge} />,
+              },
+              others: [tryAgain],
             },
-          }
-        : undefined,
     });
   }, [
     id,
     message,
     description,
+    updateBridge,
     online,
     retryLabel,
     retryingLabel,

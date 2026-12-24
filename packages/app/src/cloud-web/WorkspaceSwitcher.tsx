@@ -487,7 +487,7 @@ function WorkspaceSwitcherList({
         <div className="subtle-scrollbar min-h-0 overflow-y-auto overflow-x-hidden">
           <ShellMenuLoadError
             message={t`Couldn't load workspaces.`}
-            description={workspaceListGuidance(query.error)}
+            guidance={workspaceListGuidance(query.error)}
             onRetry={() => void query.refetch()}
           />
           {localOnly}

@@ -3,9 +3,11 @@ import { onlineManager, useQuery } from '@tanstack/react-query';
 import { Link, useRouteContext } from '@tanstack/react-router';
 import { CloudOffIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useEffectEvent } from 'react';
+import { AppUpdateAction } from '@/components/AppUpdateRequiredBanner';
 import { Button, buttonVariants } from '@/components/ui/base-button';
 import { useAccountSessionEnded } from '@/lib/brain-session-ended';
 import { CLOUD_UNAVAILABLE_OFFLINE_MESSAGE } from '@/lib/cloud-connection-copy';
+import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { warnPublicApiFailure } from '@/lib/public-api-failure';
 import { cn } from '@/lib/utils';
 import { isPlainActivation, requestArrivalFocus } from './brain-switch';
@@ -29,7 +31,7 @@ import { shellWorkspaces } from './shell-lists';
 import { workspaceHomePath } from './shell-paths';
 import { useLandingWorkspaceAnswer } from './use-landing-workspace';
 import { usePresentedRoute } from './use-shell-location';
-import { workspaceListGuidance } from './workspace-list-guidance';
+import { type AppUpdateGuidance, workspaceListGuidance } from './workspace-list-guidance';
 
 function useHomeDestination(workspaceAlias: string | null): HomeDestination {
   const ended = useAccountSessionEnded();
@@ -140,12 +142,14 @@ export function GoToHome({
 }
 
 function PageActions({
+  updateBridge,
   onRetry,
   onReconnect,
   workspaceAlias,
   retryPending,
   homeFallback,
 }: {
+  updateBridge: OkDesktopBridge | null;
   onRetry: (() => void) | undefined;
   onReconnect: (() => void) | undefined;
   workspaceAlias: string | null;
@@ -164,8 +168,10 @@ function PageActions({
   );
   return (
     <div className="flex flex-wrap justify-center gap-2 pointer-coarse:[&>*]:min-h-11">
+      {updateBridge !== null && <AppUpdateAction bridge={updateBridge} size="default" primary />}
       {onRetry !== undefined && (
         <Button
+          variant={updateBridge === null ? 'default' : 'outline-mono'}
           onClick={() => {
             if (!retryPending) onRetry();
           }}
@@ -191,6 +197,7 @@ export function ShellUnavailablePage({
   arrivalPath,
   title,
   description,
+  guidance,
   workspaceAlias,
   onRetry,
   onReconnect,
@@ -205,6 +212,7 @@ export function ShellUnavailablePage({
   arrivalPath: string | null;
   title: ReactNode;
   description?: ReactNode;
+  guidance?: AppUpdateGuidance;
   workspaceAlias: string | null;
   onRetry?: () => void;
   onReconnect?: () => void;
@@ -219,6 +227,15 @@ export function ShellUnavailablePage({
   const online = useQueryOnline();
   const offline = onRetry !== undefined && needsConnection && !online;
   const { pagePath } = usePresentedRoute();
+  const explanation =
+    guidance === undefined ? (
+      description
+    ) : (
+      <>
+        {description !== undefined && <p>{description}</p>}
+        <p>{guidance.message}</p>
+      </>
+    );
   const page = (
     <ShellPageState
       icon={icon}
@@ -228,11 +245,11 @@ export function ShellUnavailablePage({
       description={
         offline ? (
           <>
-            {description}
+            {explanation}
             <p>{t(CLOUD_UNAVAILABLE_OFFLINE_MESSAGE)}</p>
           </>
         ) : (
-          description
+          explanation
         )
       }
       announcement={announcement ?? (onRetry === undefined ? undefined : 'alert')}
@@ -240,6 +257,7 @@ export function ShellUnavailablePage({
     >
       {actions ?? (
         <PageActions
+          updateBridge={guidance?.updateBridge ?? null}
           onRetry={onRetry}
           onReconnect={onReconnect}
           workspaceAlias={workspaceAlias}
@@ -278,7 +296,7 @@ export function ShellPageError({
       icon={<CloudOffIcon aria-hidden="true" />}
       arrivalPath={null}
       title={title}
-      description={failure.read === 'workspaces' ? workspaceListGuidance(failure.error) : undefined}
+      guidance={failure.read === 'workspaces' ? workspaceListGuidance(failure.error) : undefined}
       workspaceAlias={workspaceAlias}
       onRetry={onRetry}
       onReconnect={onReconnect}

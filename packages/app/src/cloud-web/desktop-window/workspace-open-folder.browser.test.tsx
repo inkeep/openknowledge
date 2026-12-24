@@ -426,6 +426,7 @@ test('when this app cannot read the workspace list, the dialog says to update an
   expect((await dialog.findByText(/^Couldn't load workspaces\./)).textContent).toMatch(
     /Update the OpenKnowledge desktop app, then try again\.$/,
   );
+  expect(dialog.getByRole('link', { name: 'Download' })).toBeVisible();
   expect(dialog.getByRole('button', { name: 'Try again' })).toBeVisible();
   await userEvent.click(dialog.getByRole('button', { name: 'Open folder' }));
   await shell.shownAt(`/this-device/${LOCAL_BRAIN_ID}/`);

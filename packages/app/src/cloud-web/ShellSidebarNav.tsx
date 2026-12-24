@@ -364,7 +364,7 @@ function SignedInSidebar({
           {workspacesFailed ? (
             <ShellLoadErrorToast
               message={t`Couldn't load workspaces.`}
-              description={workspacesGuidance}
+              guidance={workspacesGuidance}
               onRetry={() => workspacesQuery.refetch()}
             />
           ) : null}
@@ -448,7 +448,7 @@ function SignedInSidebar({
               ) : workspaceAlias === null || workspaces !== null ? null : workspacesFailed ? (
                 <ShellLoadErrorToast
                   message={t`Couldn't load workspaces.`}
-                  description={workspacesGuidance}
+                  guidance={workspacesGuidance}
                   onRetry={() => workspacesQuery.refetch()}
                 />
               ) : (

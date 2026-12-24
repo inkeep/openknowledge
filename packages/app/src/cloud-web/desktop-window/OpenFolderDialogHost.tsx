@@ -8,6 +8,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { type Ref, useEffect, useId, useRef, useState } from 'react';
+import { AppUpdateAction } from '@/components/AppUpdateRequiredBanner';
 import { EntityName } from '@/components/entity-name';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -636,19 +637,24 @@ function OpenFolderDialog({
                 {workspaces.loadFailed ? (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p role="alert" className="text-1sm text-destructive wrap-break-word">
-                      <Trans>Couldn't load workspaces.</Trans> {workspaces.loadGuidance}
+                      <Trans>Couldn't load workspaces.</Trans> {workspaces.loadGuidance?.message}
                     </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={workspaces.isRetrying}
-                      focusableWhenDisabled
-                      aria-busy={workspaces.isRetrying || undefined}
-                      onClick={workspaces.retry}
-                    >
-                      <Trans>Try again</Trans>
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                      {workspaces.loadGuidance?.updateBridge && (
+                        <AppUpdateAction bridge={workspaces.loadGuidance.updateBridge} size="sm" />
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={workspaces.isRetrying}
+                        focusableWhenDisabled
+                        aria-busy={workspaces.isRetrying || undefined}
+                        onClick={workspaces.retry}
+                      >
+                        <Trans>Try again</Trans>
+                      </Button>
+                    </div>
                   </div>
                 ) : choices.length > 1 || unavailable ? (
                   <Field invalid={unavailable}>

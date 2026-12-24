@@ -37,7 +37,7 @@ export function usePageShowsUpdate(): boolean {
   return offersUpdate || answersCheck;
 }
 
-// precedent #project-scope-as-one-unit app-wide: counts the required-update notices on screen, a banner or the sync dot's toast, so the update toasts leave the ready update to them.
+// precedent #project-scope-as-one-unit app-wide: counts the required-update notices on screen, a banner, the sync dot's toast or a failure that offers the update, so the update toasts leave the ready update to them.
 const notices = createHostCount<null>();
 
 export function hostRequiredUpdateNotice(): () => void {

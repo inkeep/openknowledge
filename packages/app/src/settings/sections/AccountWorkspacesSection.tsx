@@ -82,7 +82,6 @@ export function AccountWorkspacesSection({ host, scope, left }: AccountWorkspace
     scope.accountId,
     workspaces.data === undefined ? null : shellWorkspaces(workspaces.data),
   );
-  const failureGuidance = workspaceListGuidance(workspaces.error);
   const beingJoined = useWorkspacesBeingJoined(
     scope.accountId,
     settingsKeys(scope.accountId).workspaces(),
@@ -91,7 +90,7 @@ export function AccountWorkspacesSection({ host, scope, left }: AccountWorkspace
     return workspaces.isError ? (
       <ShellLoadError
         message={t`Couldn't load workspaces.`}
-        description={failureGuidance}
+        guidance={workspaceListGuidance(workspaces.error)}
         onRetry={() => void workspaces.refetch()}
       />
     ) : (

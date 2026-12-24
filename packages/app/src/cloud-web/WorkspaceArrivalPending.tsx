@@ -79,8 +79,6 @@ export function WorkspaceArrivalPending({
     refetchInterval: ACCESS_POLL_MS,
   });
   const view = deriveArrivalView(wait, workspaces.isError);
-  const reasonDescription = arrivalDescriptions()[reason][view.kind];
-  const guidance = workspaceListGuidance(workspaces.error);
   const exit = deriveArrivalExit({
     listed: workspaces.data?.items.some((workspace) => workspace.id === workspaceId) === true,
     sessionEnded,
@@ -120,16 +118,8 @@ export function WorkspaceArrivalPending({
       }
       arrivalPath={workspaceArrivalPath(workspaceId, reason)}
       title={titles[view.kind]}
-      description={
-        guidance === undefined ? (
-          reasonDescription
-        ) : (
-          <>
-            <p>{reasonDescription}</p>
-            <p>{guidance}</p>
-          </>
-        )
-      }
+      description={arrivalDescriptions()[reason][view.kind]}
+      guidance={workspaceListGuidance(workspaces.error)}
       workspaceAlias={null}
       homeFallback="account"
       announcement="status"

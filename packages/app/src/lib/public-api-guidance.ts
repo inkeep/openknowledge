@@ -2,7 +2,7 @@ import type { MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
 import { isDesktopPage } from '@/lib/brain-capabilities';
 
-function isSelfManagedDesktop(): boolean {
+export function isSelfManagedDesktop(): boolean {
   return (
     typeof window !== 'undefined' && window.okDesktop?.config?.updateEligibility === 'self-managed'
   );
