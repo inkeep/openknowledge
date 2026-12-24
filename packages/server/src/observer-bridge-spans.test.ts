@@ -134,24 +134,30 @@ describe('FR6 / AC10 — server bridge spans', () => {
     expect(compose?.attributes['derive.whitespace.drop_reason']).toBeUndefined();
   });
 
-  it.each([
-    { change: 'rewrites', body: 'Bob: finished\n\nCarol: started\n', bob: ['Bob: finished'] },
-    { change: 'removes', body: 'Carol: started\n', bob: [] },
-  ])(
-    'leaves the carried mark off when the write $change the typist line beside an untouched sibling',
-    ({ body, bob }) => {
-      const doc = new Y.Doc();
-      doc.gc = false;
-      composeThenTypeAfterBob(doc, 'Bob: started\n\nCarol: started\n');
-      composeAndWriteRawBody(doc, body, 'agent');
-      const fragment = doc.getXmlFragment('default');
-      expect(plainTextsContaining(fragment, 'Bob:')).toEqual(bob);
-      expect(plainTextsContaining(fragment, 'Carol:')).toEqual(['Carol: started']);
-      const compose = spansByName('bridge.composeAndWriteRawBody')[0];
-      expect(compose).toBeDefined();
-      expect(compose?.attributes['derive.whitespace.carried']).toBeUndefined();
-    },
-  );
+  it('marks bridge.composeAndWriteRawBody when the write rewrites the typist line', () => {
+    const doc = new Y.Doc();
+    doc.gc = false;
+    composeThenTypeAfterBob(doc, 'Bob: started\n\nCarol: started\n');
+    composeAndWriteRawBody(doc, 'Bob: finished\n\nCarol: started\n', 'agent');
+    const fragment = doc.getXmlFragment('default');
+    expect(plainTextsContaining(fragment, 'Bob:')).toEqual(['Bob: finished ']);
+    const compose = spansByName('bridge.composeAndWriteRawBody')[0];
+    expect(compose?.attributes['derive.whitespace.carried']).toBe(true);
+    expect(compose?.attributes['derive.whitespace.drop_reason']).toBeUndefined();
+  });
+
+  it('leaves the carried mark off when the write removes the typist line beside an untouched sibling', () => {
+    const doc = new Y.Doc();
+    doc.gc = false;
+    composeThenTypeAfterBob(doc, 'Bob: started\n\nCarol: started\n');
+    composeAndWriteRawBody(doc, 'Carol: started\n', 'agent');
+    const fragment = doc.getXmlFragment('default');
+    expect(plainTextsContaining(fragment, 'Bob:')).toEqual([]);
+    expect(plainTextsContaining(fragment, 'Carol:')).toEqual(['Carol: started']);
+    const compose = spansByName('bridge.composeAndWriteRawBody')[0];
+    expect(compose).toBeDefined();
+    expect(compose?.attributes['derive.whitespace.carried']).toBeUndefined();
+  });
 
   it('marks bridge.composeAndWriteRawBody when a typist space sits in a run past the edit budget', () => {
     const doc = new Y.Doc();

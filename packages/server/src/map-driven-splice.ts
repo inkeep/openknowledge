@@ -11,6 +11,7 @@ import {
   spellLineEndings,
   splitDocumentHeadBom,
 } from '@inkeep/openknowledge-core';
+import { trimTrailingSpacesAndTabs } from '@inkeep/openknowledge-core/markdown/strip-trailing-edge';
 import type { JSONContent } from '@tiptap/core';
 import { diffChars } from 'diff';
 import type { Nodes, PhrasingContent, RootContent } from 'mdast';
@@ -118,7 +119,11 @@ export function computeCapturedSourceSplice(
   if (canonicalWitness !== undefined && mdManager.serialize(before) !== canonicalWitness)
     return null;
   const beforeLeaf = before.content?.[edit.block]?.content?.[target.child];
-  if (beforeLeaf?.type !== 'text' || beforeLeaf.text !== leaf.value) return null;
+  if (
+    beforeLeaf?.type !== 'text' ||
+    trimTrailingSpacesAndTabs(beforeLeaf.text ?? '') !== trimTrailingSpacesAndTabs(leaf.value)
+  )
+    return null;
   beforeLeaf.text = nextText;
   const incomingContent = stringifyIgnorePosition(incoming.content);
   const matchesIncoming = (model: JSONContent) =>

@@ -159,6 +159,18 @@ describe('Visual edits on mixed-ending pages', () => {
     },
   );
 
+  test('deleting the last letter behind a Callout preserves the surrounding source when a space is left', async () => {
+    const source = pageWithLinks('[*Guide*](guide.md)').replace('Ready.', 'x');
+    const documentPath = await publishClosedPage(source);
+
+    await visitPage(documentPath, async (editor, peer) => {
+      await expectSource(editor, peer, source);
+      const text = xmlTextContaining(editor.fragment, ' x');
+      text.delete(plainText(text).indexOf('x'), 1);
+      await expectSource(editor, peer, source.replace(`${CALLOUT} x`, `${CALLOUT} `));
+    });
+  });
+
   test('typing beside a Callout saves on a page with a malformed tag and an over-indented list', async () => {
     const source = [
       `Before ${CALLOUT} Ready.`,

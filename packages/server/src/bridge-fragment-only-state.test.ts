@@ -216,6 +216,20 @@ describe('a re-derive keeps a typist trailing space the Y.Text change did not to
     expectSerializerInvisible(result);
   });
 
+  test('after a hard break that ends the paragraph and has no source spelling yet', () => {
+    const session = seeded('Bob: started\n\nCarol: started\n');
+    const paragraph = findXmlTextContaining(session.fragment, BOB)?.parent as Y.XmlElement;
+    session.doc.transact(() =>
+      paragraph.insert(paragraph.length, [new Y.XmlElement('hardBreak'), new Y.XmlText(' ')]),
+    );
+    const result = rederive(session, session.drained().replace('Carol: started', 'Carol: done'));
+
+    const kept = paragraph.toArray();
+    expect((kept[1] as Y.XmlElement).getAttribute('sourceRaw')).toBe('<br />');
+    expect(plainText(kept.at(-1) as Y.XmlText)).toBe(' ');
+    expectSerializerInvisible(result);
+  });
+
   test('when the lines above and below it in the same list both change', () => {
     const session = seeded('- Alice: started\n- Bob: started\n- Carol: started\n');
     const typist = typeAtEnd(session, BOB, ' shipped ');
@@ -360,17 +374,56 @@ describe('a re-derive keeps a typist trailing space the Y.Text change did not to
   });
 });
 
-describe('a re-derive takes the derived node where the fragment differs beyond the dropped class', () => {
-  test('when the Y.Text change touched the typist line itself', () => {
-    const session = seeded('- Bob: started\n- Carol: started\n');
-    typeAtEnd(session, BOB, ' shipped ');
+describe('a re-derive keeps a typist trailing space when the Y.Text change is on the typist line', () => {
+  const caretAtEnd = (typist: Y.XmlText): Y.RelativePosition =>
+    Y.createRelativePositionFromTypeIndex(typist, typist.length, -1);
+
+  function expectCaretAtEnd(session: Session, typist: Y.XmlText, caret: Y.RelativePosition): void {
+    const at = Y.createAbsolutePositionFromRelativePosition(caret, session.doc);
+    expect(at?.type).toBe(typist);
+    expect(at?.index).toBe(typist.length);
+  }
+
+  test.each([
+    ['a list item', '- Bob: started\n- Carol: started\n'],
+    ['a paragraph', 'Bob: started\n\nCarol: started\n'],
+    ['a heading', '# Bob: started\n\nCarol: started\n'],
+    ['a table cell', '| Name | Status |\n| --- | --- |\n| Bob: started | x |\n'],
+    ['a canonical Callout', CANONICAL_CALLOUT],
+  ])('in %s, with the caret still behind the space', (_label, seed) => {
+    const session = seeded(seed);
+    const typist = typeAtEnd(session, BOB, ' shipped ');
+    const caret = caretAtEnd(typist);
     const result = rederive(
       session,
-      session.drained().replace('Bob: started shipped', 'Bob: started, shipped'),
+      session.drained().replace('Bob: started shipped', 'Bob: finished, shipped'),
     );
 
+    expectSpaceKept(session, result, BOB, 'Bob: finished, shipped ');
+    expectCaretAtEnd(session, typist, caret);
+  });
+
+  test('when the word before the space is the one that changed', () => {
+    const session = seeded('- Bob: started\n- Carol: started\n');
+    const typist = typeAtEnd(session, BOB, ' shipped ');
+    const caret = caretAtEnd(typist);
+    const result = rederive(session, session.drained().replace('started shipped', 'started done'));
+
+    expectSpaceKept(session, result, BOB, 'Bob: started done ');
+    expectCaretAtEnd(session, typist, caret);
+  });
+});
+
+describe('a re-derive takes the derived node where the fragment differs beyond the dropped class', () => {
+  test.each([
+    ['a list item', '- Bob: started\n- Carol: started\n', '- \n- Carol: started\n'],
+    ['a heading', '# Bob: started\n\nCarol: started\n', '#\n\nCarol: started\n'],
+  ])('when the Y.Text change emptied the typist line in %s', (_label, seed, emptied) => {
+    const session = seeded(seed);
+    typeAtEnd(session, BOB, ' shipped ');
+    const result = rederive(session, emptied);
+
     expectDerivedWins(session, result);
-    expect(plainTextsContaining(session.fragment, BOB)).toEqual(['Bob: started, shipped']);
   });
 
   test('for trailing whitespace the typist added inside a code block', () => {
@@ -445,18 +498,6 @@ describe('a re-derive takes the derived node where the fragment differs beyond t
       result.derived.child(0).child(0).toJSON(),
     );
     expectCarried(session, result, typist, 'Dave:', 'Dave: started ');
-  });
-
-  test('for a space typed after a paragraph-final hard break with no source spelling yet', () => {
-    const session = seeded('Bob: started\n\nCarol: started\n');
-    const bobText = findXmlTextContaining(session.fragment, BOB);
-    const paragraph = bobText?.parent as Y.XmlElement;
-    session.doc.transact(() =>
-      paragraph.insert(paragraph.length, [new Y.XmlElement('hardBreak'), new Y.XmlText(' ')]),
-    );
-    const result = rederive(session, session.drained().replace('Carol: started', 'Carol: done'));
-
-    expectDerivedWins(session, result);
   });
 
   test('for duplicated blocks, keeping the surviving copy space', () => {

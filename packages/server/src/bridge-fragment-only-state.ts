@@ -193,9 +193,17 @@ function carryChildren(own: PMNode, stripped: PMNode, derived: PMNode, insideRaw
   return out;
 }
 
+function withCarriableRunOf(own: PMNode, stripped: PMNode, derived: PMNode): PMNode {
+  if (own === stripped) return derived;
+  const run = own.content.cut(stripped.content.size);
+  const kept = derived.copy(derived.content.append(run));
+  return serializeBlock(kept) === serializeBlock(derived) ? kept : derived;
+}
+
 function carry(own: PMNode, stripped: PMNode, derived: PMNode, insideRaw: boolean): PMNode {
   if (stripped.eq(derived)) return adopt(own, stripped, derived, insideRaw);
-  if (own.type !== derived.type || derived.isTextblock || derived.isLeaf) return derived;
+  if (own.type !== derived.type || derived.isLeaf) return derived;
+  if (derived.isTextblock) return withCarriableRunOf(own, stripped, derived);
   const outermostRaw = !insideRaw && isRawPreserving(derived);
   const children = carryChildren(own, stripped, derived, insideRaw || isRawPreserving(derived));
   if (

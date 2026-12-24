@@ -287,7 +287,7 @@ describe('a re-derive caused by a Y.Text write beside a typist inside a JSX comp
 
 describe('a re-derive caused by a Y.Text write on the typist line', () => {
   test.each(WRITES_ON_BOBS_LINE)(
-    '$writer of the Bob line still lands in the fragment',
+    "$writer of the Bob line lands and keeps the typist's in-progress trailing space",
     ({ apply }) => {
       const rig = createRig();
       try {
@@ -296,9 +296,16 @@ describe('a re-derive caused by a Y.Text write on the typist line', () => {
         apply(rig);
         rig.pullInto(rig.bob);
 
-        expect(sourceLine(rig.server, BOB)?.trimEnd()).toBe('- Bob: started done');
-        expect(bobsItem(rig.server).trimEnd()).toBe('Bob: started done');
-        expect(bobsItem(rig.bob).trimEnd()).toBe('Bob: started done');
+        expect(sourceLine(rig.server, BOB)).toBe('- Bob: started done');
+        expect(bobsItem(rig.server)).toBe('Bob: started done ');
+        expect(bobsItem(rig.bob)).toBe('Bob: started done ');
+
+        typeAtEndOfBobsItem(rig.bob, 'item');
+        rig.pushFrom(rig.bob, 'wysiwyg-bob');
+        rig.pullInto(rig.bob);
+
+        expect(currentSource(rig)).toBe(SEED.replace('- Bob: started', '- Bob: started done item'));
+        expect(bobsItem(rig.bob)).toBe('Bob: started done item');
       } finally {
         rig.dispose();
       }
