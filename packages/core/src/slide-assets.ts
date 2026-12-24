@@ -48,7 +48,26 @@ interface PositionedDefinition extends ImageDefinition {
   readonly start: number;
 }
 
-const RE_FRONTMATTER = /^---.*\r?\n([\s\S]*?)---/;
+function matchInlineFrontmatter(raw: string): { length: number; yaml: string } | null {
+  if (!raw.startsWith('---')) return null;
+  let i = 3;
+  while (i < raw.length) {
+    const code = raw.charCodeAt(i);
+    if (code === 10 || code === 13) break;
+    if (code === 0x2028 || code === 0x2029) return null;
+    i += 1;
+  }
+  if (i >= raw.length) return null;
+  if (raw.charCodeAt(i) === 13) {
+    while (i < raw.length && raw.charCodeAt(i) === 13) i += 1;
+    if (i < raw.length && raw.charCodeAt(i) === 10) i += 1;
+  } else {
+    i += 1;
+  }
+  const close = raw.indexOf('---', i);
+  if (close < 0) return null;
+  return { length: close + 3, yaml: raw.slice(i, close) };
+}
 const RE_YAML_CODEBLOCK = /^\s*```ya?ml([\s\S]*?)```/;
 const RE_LEADING_BACKTICKS = /^(\s*)(`{3,})/;
 const RE_OPEN_COMMONMARK_FENCE = /^ {0,3}(`{3,}|~{3,})/;
@@ -177,14 +196,53 @@ function headerClosesInline(inlineYaml: string, standaloneYaml: string | null): 
   return inlineKind === 'fields' || inlineKind === 'empty';
 }
 
-function splitSlideBodies(content: string): ParsedSlideBody[] {
-  const rawLines = content.split('\n');
+function splitSlideLines(content: string): {
+  rawLines: string[];
+  lineStarts: number[];
+  lineEnds: number[];
+} {
+  const rawLines: string[] = [];
   const lineStarts: number[] = [];
-  let cursor = 0;
-  for (const line of rawLines) {
-    lineStarts.push(cursor);
-    cursor += line.length + 1;
+  const lineEnds: number[] = [];
+  let start = 0;
+  for (let index = 0; index < content.length; ) {
+    const code = content.charCodeAt(index);
+    if (code === 10) {
+      rawLines.push(content.slice(start, index));
+      lineStarts.push(start);
+      lineEnds.push(index);
+      index += 1;
+      start = index;
+    } else if (code === 13) {
+      let runEnd = index + 1;
+      while (runEnd < content.length && content.charCodeAt(runEnd) === 13) runEnd += 1;
+      if (runEnd < content.length && content.charCodeAt(runEnd) === 10) {
+        rawLines.push(content.slice(start, index));
+        lineStarts.push(start);
+        lineEnds.push(index);
+        index = runEnd + 1;
+        start = index;
+      } else {
+        for (let cr = index; cr < runEnd; cr += 1) {
+          rawLines.push(content.slice(start, cr));
+          lineStarts.push(start);
+          lineEnds.push(cr);
+          start = cr + 1;
+        }
+        index = runEnd;
+      }
+    } else {
+      index += 1;
+    }
   }
+  rawLines.push(content.slice(start));
+  lineStarts.push(start);
+  lineEnds.push(content.length);
+  return { rawLines, lineStarts, lineEnds };
+}
+
+function splitSlideBodies(content: string): ParsedSlideBody[] {
+  const { rawLines, lineStarts, lineEnds } = splitSlideLines(content);
   const fenceIndex = buildSlidevFenceIndex(rawLines);
   const bodies: ParsedSlideBody[] = [];
   let start = 0;
@@ -194,31 +252,32 @@ function splitSlideBodies(content: string): ParsedSlideBody[] {
   const slice = (end: number) => {
     if (start === end) return;
     const rawOffset = lineStarts[start] ?? 0;
-    const rawEnd = end < rawLines.length ? (lineStarts[end] ?? content.length) - 1 : content.length;
+    const rawEnd = end < rawLines.length ? (lineEnds[end - 1] ?? 0) : content.length;
     const raw = content.slice(rawOffset, rawEnd);
     let bodyStart = 0;
-    const inlineMatter = RE_FRONTMATTER.exec(raw);
+    const inlineMatter = matchInlineFrontmatter(raw);
     if (hasClosedFrontmatter && contentStart > start) {
       const standaloneEnd =
         contentStart >= end ? raw.length : (lineStarts[contentStart] ?? rawEnd) - rawOffset;
-      if (inlineMatter && inlineMatter[0].length < standaloneEnd) {
+      if (inlineMatter && inlineMatter.length < standaloneEnd) {
         let standaloneYaml: string | null = null;
         if (bodies.length === 0) {
-          const firstNl = raw.indexOf('\n');
-          const closeLineStart = (lineStarts[contentStart - 1] ?? rawEnd) - rawOffset;
           standaloneYaml =
-            firstNl !== -1 && closeLineStart > firstNl
-              ? raw.slice(firstNl + 1, closeLineStart)
+            contentStart - 1 > start + 1
+              ? `${rawLines.slice(start + 1, contentStart - 1).join('\n')}\n`
               : '';
         }
-        bodyStart = headerClosesInline(inlineMatter[1] ?? '', standaloneYaml)
-          ? inlineMatter[0].length
+        const inlineYaml = inlineMatter.yaml.replace(/\r+(\n)?/g, (match, lf) =>
+          lf ? '\n' : '\n'.repeat(match.length),
+        );
+        bodyStart = headerClosesInline(inlineYaml, standaloneYaml)
+          ? inlineMatter.length
           : standaloneEnd;
       } else {
         bodyStart = standaloneEnd;
       }
     } else if (inlineMatter) {
-      bodyStart = inlineMatter[0].length;
+      bodyStart = inlineMatter.length;
     } else {
       const yamlBlock = RE_YAML_CODEBLOCK.exec(raw);
       if (yamlBlock) bodyStart = yamlBlock[0].length;

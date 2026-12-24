@@ -6,6 +6,7 @@ import {
   withTagSearchLimit,
 } from './admission.test-helper.ts';
 import { admitDeck } from './admission.ts';
+import { normalizeLineEndings } from './frontmatter.ts';
 
 const envelope = (content: string) => ({
   projectId: 'project-a',
@@ -57,6 +58,14 @@ describe('constrained Slidev admission', () => {
   it('admits bounded decimal click values', () => {
     const source = envelope('---\nslides: true\n---\n<v-click at="2">Reveal</v-click>\n');
     expect(admitDeck(source)).toEqual(source);
+  });
+
+  it('normalizes long lone-carriage-return runs in linear time with identical break rules', () => {
+    expect(normalizeLineEndings('a\r\r\nb\r\nc\rd\r\re\nf')).toBe('a\nb\nc\nd\n\ne\nf');
+    const longRuns = '\r'.repeat(500_000);
+    expect(normalizeLineEndings(longRuns)).toBe('\n'.repeat(500_000));
+    const admitted = admitDeck(envelope(`---\nslides: true\n---\n# Hi${'\r'.repeat(200_000)}`));
+    expect(admitted.content.startsWith('---\nslides: true\n---\n# Hi\n')).toBe(true);
   });
   it.each([`${'x'.repeat(127)}😀`, 'key\u202e', 'a b', 'https://example.test/key'])(
     'omits an unsafe frontmatter key without changing source bytes: %s',
@@ -219,6 +228,34 @@ describe('constrained Slidev admission', () => {
     },
   );
 
+  it.each(['\n', '\r\n', '\r', '\r\r\n', '\r\r\r\n'])(
+    'refuses an imported slide on the same line whichever line ending the deck uses: %j',
+    (ending) => {
+      const deck = [
+        '---',
+        'slides: true',
+        '---',
+        '# First',
+        '',
+        '---',
+        'src: ../../outside.md',
+        '---',
+        '# Second',
+      ];
+      expect(() => admitDeck(envelope(deck.join(ending)))).toThrow(
+        expect.objectContaining({ code: 'frontmatter', line: 6 }),
+      );
+    },
+  );
+
+  it.each(['\r\n', '\r', '\r\r\n'])(
+    'hands on an admitted deck with line feeds only: %j',
+    (ending) => {
+      const content = '---\nslides: true\n---\n# First\n\n---\nlayout: center\n---\n# Second\n';
+      expect(admitDeck(envelope(content.replaceAll('\n', ending))).content).toBe(content);
+    },
+  );
+
   it('admits math, Mermaid and declarative code highlights without source rewriting', () => {
     const content =
       '---\nslides: true\n---\n# Math\n\n$E = mc^2$\n\n```mermaid\nflowchart LR\n A --> B\n```\n\n```ts {1,3-5}\nconst a = 1\n```';
@@ -376,7 +413,10 @@ it('preserves Mermaid ELK admission across whitespace, quoting and word boundari
     const content = `---\nslides: true\n---\n\`\`\`mermaid\n${diagram}\n\`\`\``;
     const source = envelope(content);
     if (rejected) expect(() => admitDeck(source), JSON.stringify(diagram)).toThrow('syntax');
-    else expect(admitDeck(source).content, JSON.stringify(diagram)).toBe(content);
+    else
+      expect(admitDeck(source).content, JSON.stringify(diagram)).toBe(
+        content.replace(/\r\n?/g, '\n'),
+      );
     expect(source.content, JSON.stringify(diagram)).toBe(content);
   }
 });

@@ -23,7 +23,10 @@ import {
 } from '../slides-preview/admission.ts';
 import {
   escapeHeadmatter,
+  HeadSchema,
+  normalizeLineEndings,
   previewPolicy,
+  SlideSchema,
   serializeHeadmatter,
 } from '../slides-preview/frontmatter.ts';
 import { localPreviewFailure } from '../slides-preview/local-failure.ts';
@@ -186,7 +189,7 @@ function projectionRefusal(start: number) {
 
 function parseSlides(content: string) {
   try {
-    return parseSync(content, 'slides.md', { preserveCR: true }).slides;
+    return parseSync(content, 'slides.md').slides;
   } catch {
     throw projectionRefusal(0);
   }
@@ -262,8 +265,15 @@ function projectImages(
   });
 }
 
-function projectedSource(source: DeckSource): string {
+function projectedSource(admittedSource: DeckSource): string {
+  const source = {
+    ...admittedSource,
+    content: normalizeLineEndings(admittedSource.content),
+  };
   const slides = parseSlides(escapeHeadmatter(source.content));
+  for (const { index, start, frontmatter } of slides)
+    if (!(index === 0 ? HeadSchema : SlideSchema).safeParse(frontmatter).success)
+      throw projectionRefusal(start);
   const { frontmatterRaw, frontmatter } = slides[0];
   if (!frontmatterRaw) throw projectionRefusal(0);
   const { theme: _theme, ...admitted } = frontmatter;

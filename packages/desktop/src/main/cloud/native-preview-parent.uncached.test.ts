@@ -1,21 +1,24 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { once } from 'node:events';
+import { on, once } from 'node:events';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { readdir, rm } from 'node:fs/promises';
+import { readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   HEAD_FIELDS,
+  loadStagedDeck,
+  normalizeLineEndings as normalizeRunnerLineEndings,
   PREVIEW_POLICY,
   refusedFrontmatter,
   SLIDE_FIELDS,
 } from '@inkeep/openknowledge-slidev-toolchain/runner/compile-gate.mjs';
-import * as parser from '@slidev/parser/core';
+import * as parser from '@slidev/parser/fs';
 import { expect, onTestFinished, test } from 'vitest';
 import { stringify } from 'yaml';
 import {
   HeadSchema,
+  normalizeLineEndings,
   previewPolicy,
   SlideSchema,
   serializeHeadmatter,
@@ -56,12 +59,65 @@ test.each([
   });
 });
 
+test.each(['a\nb', 'a\r\nb', 'a\rb', 'a\r\r\nb', 'a\r\r\r\nb'])(
+  'the runner and the desktop app read %j as the same two lines',
+  (text) => {
+    expect(normalizeLineEndings(text)).toBe('a\nb');
+    expect(normalizeRunnerLineEndings(text)).toBe('a\nb');
+  },
+);
+
+test.each([
+  ['line feeds', '---\nsrc: ./other.md\n---\n# Second\n'],
+  ['carriage returns before line feeds', '---\r\nsrc: ./other.md\r\n---\r\n# Second\r\n'],
+  ['two carriage returns after the opener', '---\r\r\nsrc: ./other.md\n---\n# Second\n'],
+  ['three carriage returns after the opener', '---\r\r\r\nsrc: ./other.md\n---\n# Second\n'],
+  ['lone carriage returns', '---\rsrc: ./other.md\r---\r# Second\r'],
+  [
+    'a lone carriage return that would open a code block around the import',
+    '---\n\ntext\r```\n---\nsrc: ./other.md\n---\n# Third\n```\n',
+  ],
+])('the runner refuses an imported slide written with %s', (_name, slides) => {
+  expect(refusedFrontmatter(parser, `${taggedDeck}\n${slides}`, 'deck.md')).toEqual({
+    sourceIndex: expect.any(Number),
+  });
+});
+
+test.each(['../outside.md', './inside.md', '/inside.md'])(
+  'the runner loads no other file for a slide that imports %s',
+  async (path) => {
+    const parent = mkdtempSync(join(tmpdir(), 'ok-slidev-load-test-'));
+    onTestFinished(() => rm(parent, { recursive: true, force: true }));
+    const root = join(parent, 'deck');
+    mkdirSync(root);
+    writeFileSync(join(parent, 'outside.md'), '# Imported\n');
+    writeFileSync(join(root, 'inside.md'), '# Imported\n');
+    const entry = join(root, 'deck.md');
+    const content = `# First\n\n---\nsrc: ${path}\n---\n`;
+    const options = { userRoot: root, roots: [root] };
+    const normalizedEntry = entry.replace(/\\/g, '/');
+    const unrestricted = await parser.load(
+      options,
+      entry,
+      { [entry]: content, [normalizedEntry]: content },
+      'dev',
+    );
+    expect(unrestricted.slides.map(({ title }) => title)).toEqual(['First', 'Imported']);
+    const loaded = await loadStagedDeck(parser, options, entry, content);
+    expect(loaded.slides.map(({ title }) => title)).toEqual(['First']);
+    expect(Object.keys(loaded.markdownFiles)).toEqual([loaded.entry.filepath]);
+  },
+);
+
 async function launch(signal: AbortSignal, content: string) {
   const toolchain = await workspaceSlidevToolchain().resolve();
   signal.throwIfAborted();
   if (!toolchain) throw new Error('The workspace Slidev toolchain did not resolve');
-  const root = mkdtempSync(join(tmpdir(), 'ok-slidev-parent-test-'));
-  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const parent = mkdtempSync(join(tmpdir(), 'ok-slidev-parent-test-'));
+  onTestFinished(() => rm(parent, { recursive: true, force: true }));
+  writeFileSync(join(parent, 'outside.md'), '# Outside\n');
+  const root = join(parent, 'deck');
+  mkdirSync(root);
   const entry = join(root, 'deck.md');
   writeFileSync(entry, content);
   writeFileSync(join(root, 'package.json'), '{"type":"module","private":true}');
@@ -93,7 +149,7 @@ async function launch(signal: AbortSignal, content: string) {
       if (message.type === 'ok-slidev-listening/1') resolve();
     }),
   );
-  return { child, messages, listening, output: () => output };
+  return { child, entry, messages, listening, output: () => output };
 }
 
 test('the real compiler exits when its held parent IPC channel disconnects', async ({ signal }) => {
@@ -160,3 +216,46 @@ test('the real compiler refuses a duplicate editor setting before listening', as
 test('the real compiler refuses an imported slide before listening', async ({ signal }) => {
   await expectRefusal(signal, `${head}---\n# Deck\n\n---\nsrc: ./other.md\n---\n# Second\n`, 1);
 });
+
+test.for<[string, string, number]>([
+  ['an imported slide', '---\nsrc: ../outside.md\n---\n# Second\n', 1],
+  [
+    'an imported slide behind two carriage returns',
+    '---\r\r\nsrc: ../outside.md\n---\n# Second\n',
+    1,
+  ],
+  [
+    'an imported slide between lone carriage returns',
+    '---\rsrc: ../outside.md\r---\r# Second\n',
+    1,
+  ],
+  ['an unapproved slide field', '---\nrouteAlias: second\n---\n# Second\n', 1],
+])(
+  'the real compiler refuses a live edit that adds %s and keeps the deck it had',
+  async ([_name, added, sourceIndex], { signal }) => {
+    const { child, entry, listening, output } = await launch(signal, taggedDeck);
+    const exited = once(child, 'exit').then(() => {
+      throw new Error(`Compiler exited early: ${output()}`);
+    });
+    await Promise.race([listening, exited]);
+    const checks = on(child, 'message', { signal });
+    const nextCheck = async () => {
+      const { value } = await Promise.race([checks.next(), exited]);
+      return value[0];
+    };
+    const edited = `${taggedDeck}\n${added}`;
+    await writeFile(`${entry}.next`, edited);
+    await rename(`${entry}.next`, entry);
+    expect(await nextCheck()).toEqual({
+      type: 'ok-slidev-checked/1',
+      digest: createHash('sha256').update(edited).digest('hex'),
+      refusal: { sourceIndex, code: 'frontmatter' },
+    });
+    expect(await nextCheck()).toEqual({
+      type: 'ok-slidev-checked/1',
+      digest: createHash('sha256').update(taggedDeck).digest('hex'),
+      refusal: null,
+    });
+  },
+  90_000,
+);

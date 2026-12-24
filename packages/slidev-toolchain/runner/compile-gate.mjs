@@ -30,7 +30,22 @@ export const HEAD_FIELDS = new Set([
   ...Object.keys(PREVIEW_POLICY),
 ]);
 
+export const normalizeLineEndings = (text) =>
+  text.replace(/\r+(\n)?/g, (match, lf) => (lf ? '\n' : '\n'.repeat(match.length)));
+
+export function loadStagedDeck(parser, options, entry, content) {
+  return parser.load({ ...options, allowedRoots: [] }, entry, async () => content, 'dev');
+}
+
 export function refusedFrontmatter(parser, content, entry) {
+  for (const text of new Set([normalizeLineEndings(content), content])) {
+    const refusal = refusedFields(parser, text, entry);
+    if (refusal) return refusal;
+  }
+  return null;
+}
+
+function refusedFields(parser, content, entry) {
   let slides;
   try {
     slides = parser.parseSync(content, entry).slides;

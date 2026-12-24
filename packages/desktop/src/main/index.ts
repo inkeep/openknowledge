@@ -647,6 +647,7 @@ import {
   createProcessDeckAdmission,
   type SlideAdmissionProcess,
 } from './slides-preview/admission-host.ts';
+import { routePreviewHostsToLoopback } from './slides-preview/host-routing.ts';
 import { slidesWindowChrome } from './slides-window.ts';
 import { type SpawnedServerStop, singleFileParentStop } from './spawned-server-stop.ts';
 import { attachSpellcheckContextMenu } from './spellcheck-context-menu.ts';
@@ -6063,6 +6064,7 @@ installStdioBrokenPipeGuard(process, {
 });
 
 app.commandLine.appendSwitch('use-system-ca');
+routePreviewHostsToLoopback(app.commandLine);
 trustSystemCertificates();
 registerWindowsProcessStartReader(getLogger('process-start'));
 

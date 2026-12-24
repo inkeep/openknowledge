@@ -24,6 +24,7 @@ import { getLogger } from '../desktop-logger.ts';
 import { type AccountRead, accountIdFor } from '../endpoint-client/account-read.ts';
 import type { DeckAdmission } from '../slides-preview/admission.ts';
 import { createPreviewGateway } from '../slides-preview/gateway.ts';
+import { PREVIEW_ADDRESS, PREVIEW_HOST } from '../slides-preview/host-routing.ts';
 import { localPreviewFailure } from '../slides-preview/local-failure.ts';
 import { PreviewManager } from '../slides-preview/manager.ts';
 import { findFreePort } from '../slidev-server.ts';
@@ -247,7 +248,7 @@ export class LocalCloudSlides {
       await this.initializeWorkspace();
       const port = await findFreePort();
       const manager = new PreviewManager(
-        `preview.localhost:${port}`,
+        `${PREVIEW_HOST}:${port}`,
         Date.now,
         SOURCE_LEASE_MS,
         2,
@@ -267,7 +268,7 @@ export class LocalCloudSlides {
       try {
         await new Promise<void>((resolve, reject) => {
           gateway.server.once('error', reject);
-          gateway.server.listen(port, '127.0.0.1', resolve);
+          gateway.server.listen(port, PREVIEW_ADDRESS, resolve);
         });
         const sweeper = setInterval(() => this.expire(manager), 1_000);
         sweeper.unref();

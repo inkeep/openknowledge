@@ -15,6 +15,34 @@ test('extracts image references and source offsets without interpreting code, ma
   expect(slideImageReferences('![Missing][nope]')).toEqual([]);
 });
 
+test('splits carriage-return-only decks so frontmatter images stay excluded and reused labels resolve per slide', () => {
+  const withFrontmatter =
+    '---\rslides: true\rtitle: "![Title](missing.png)"\r---\r# Slide\r![Body](body.png)';
+  const firstImages = slideImageReferences(withFrontmatter);
+  expect(firstImages.map((image) => image.href)).toEqual(['body.png']);
+  expect(withFrontmatter.slice(firstImages[0]?.start, firstImages[0]?.end)).toBe(
+    '![Body](body.png)',
+  );
+
+  const reusedLabel =
+    '---\rslides: true\r---\r![One][pic]\r\r[pic]: one.png\r---\r![Two][pic]\r\r[pic]: two.png';
+  const secondImages = slideImageReferences(reusedLabel);
+  expect(secondImages.map((image) => image.href)).toEqual(['one.png', 'two.png']);
+  expect(secondImages.map((image) => reusedLabel.slice(image.start, image.end))).toEqual([
+    '![One][pic]',
+    '![Two][pic]',
+  ]);
+});
+
+test('handles long unclosed carriage-return runs and Unicode line separators in frontmatter openers linearly', () => {
+  const longCr = `---${'\r'.repeat(200_000)}![Photo](photo.png)`;
+  expect(slideImageReferences(longCr).map((image) => image.href)).toEqual(['photo.png']);
+
+  const withLineSep =
+    '---\nslides: true\n---\n# One\n\n---\u2028\n![Photo](photo.png) and --- text';
+  expect(slideImageReferences(withLineSep).map((image) => image.href)).toEqual(['photo.png']);
+});
+
 test('reference images preserve the first definition and its title', () => {
   const content = '![Caption][pic]\n\n[pic]: first.png "Image title"\n[pic]: second.png\n';
   expect(slideImageReferences(content)).toMatchObject([
@@ -117,6 +145,10 @@ test('keeps indented examples out of deck-wide fallback, retains final slide ima
   expect(slideImageReferences(inlineClosedFinalMetadata).map((image) => image.href)).toEqual([
     'kept.png',
   ]);
+  for (const openerEnding of ['\r\n', '\r\r\n', '\r']) {
+    const crInlineClosed = `---\nslides: true\n---\n# First\n\n---${openerEnding}description: "![Example](missing.png)"---\n# Last\n\n![Kept](kept.png)\n`;
+    expect(slideImageReferences(crInlineClosed).map((image) => image.href)).toEqual(['kept.png']);
+  }
 
   const longerBacktickFence = [
     '---',

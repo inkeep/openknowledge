@@ -17,11 +17,12 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   SlidePreviewError,
   type SlidePreviewSource,
+  SlidePreviewSourceSchema,
   slideImageReferences,
 } from '@inkeep/openknowledge-core/slides-preview';
 import { parseSync } from '@slidev/parser/core';
 import { assert, expect, onTestFinished, test, vi } from 'vitest';
-import { admitDeck } from '../slides-preview/admission.ts';
+import { admitDeck, type DeckAdmission } from '../slides-preview/admission.ts';
 import { PreviewManager, PreviewRuntimeStartError } from '../slides-preview/manager.ts';
 import {
   type SlidevDeckCheck,
@@ -1431,6 +1432,59 @@ test.each([...CONFIG_FILES, '../vite.config.ts', '/setup/main.ts', 'folder/../un
     expect(starter).not.toHaveBeenCalled();
   },
 );
+
+const IMPORTED_SLIDE = 'src: ../../../../outside.md';
+const uncheckedAdmission: DeckAdmission = {
+  admit: async (input) => SlidePreviewSourceSchema.parse(input),
+  dispose: () => undefined,
+};
+
+test.each(['\n', '\r\n', '\r', '\r\r\n'])(
+  'the projection check refuses an imported slide on open and update even when admission lets it through: %j',
+  async (ending) => {
+    const clean = source();
+    const importing = {
+      ...clean,
+      seq: 1,
+      content: `${clean.content}\n---${ending}${IMPORTED_SLIDE}\n---\n# Second\n`,
+    };
+    const refusal = { diagnostic: { code: 'frontmatter', line: 7 } };
+    const starter = vi.fn<LocalSlidevStarter>(async () => ({
+      port: 12345,
+      process: liveProcess(silentDeckChecks),
+    }));
+    await expect(
+      LocalSlidesRuntime.start(importing, starter, undefined, uncheckedAdmission),
+    ).rejects.toMatchObject(refusal);
+    expect(starter).not.toHaveBeenCalled();
+
+    const runtime = await LocalSlidesRuntime.start(clean, starter, undefined, uncheckedAdmission);
+    onTestFinished(() => runtime.stop());
+    const [entry] = starter.mock.calls[0];
+    const staged = await readFile(entry, 'utf8');
+    await expect(runtime.update(importing)).rejects.toMatchObject(refusal);
+    expect(await readFile(entry, 'utf8')).toBe(staged);
+  },
+);
+
+test('an image inside a slide title cannot become an import when its opening line ends in two carriage returns', async ({
+  signal,
+}) => {
+  const title = "![a](./pixel.png ', src: ../../../../outside.md, class: ')";
+  const deck = source([
+    {
+      path: '/assets/pixel.png',
+      mediaType: 'image/png',
+      references: ['./pixel.png'],
+      base64: Buffer.from('pixel').toString('base64'),
+    },
+  ]);
+  deck.content += `\n![pixel](./pixel.png)\n\n---\r\r\n{ title: "${title}" }\n---\n# Second\n`;
+  const { readEntry } = await openProjectedDeck(deck, signal);
+  const staged = await readEntry();
+  expect(staged).toContain('![pixel](/folder/pixel.png)');
+  expect(parseSync(staged, 'deck.md').slides[1].frontmatter).toEqual({ title });
+});
 
 test('an edit that leaves the compiled deck unchanged does not wait for the compiler', async () => {
   const image = {

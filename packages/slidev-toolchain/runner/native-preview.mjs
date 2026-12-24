@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   createSlideCompileGate,
+  loadStagedDeck,
   refusedFrontmatter,
   restrictSlideMarkdown,
 } from './compile-gate.mjs';
@@ -39,15 +40,16 @@ const payloadModule = join(payloadRoot, 'payload.mjs');
 const { createDataUtils, createServer, parser, resolveOptions } = await import(
   pathToFileURL(payloadModule).href
 );
-const content = await readFile(entry, 'utf8');
-const refusal = refusedFrontmatter(parser, content, entry);
-if (refusal) {
+const refusedDeck = (content) => {
+  const refusal = refusedFrontmatter(parser, content, entry);
+  if (!refusal) return null;
   const digest = createHash('sha256').update(content).digest('hex');
+  return { type: 'ok-slidev-checked/1', digest, refusal: { ...refusal, code: 'frontmatter' } };
+};
+const startupRefusal = refusedDeck(await readFile(entry, 'utf8'));
+if (startupRefusal) {
   await new Promise((resolve, reject) => {
-    process.send(
-      { type: 'ok-slidev-checked/1', digest, refusal: { ...refusal, code: 'frontmatter' } },
-      (error) => (error ? reject(error) : resolve()),
-    );
+    process.send(startupRefusal, (error) => (error ? reject(error) : resolve()));
   });
   process.exitCode = 2;
   process.off('disconnect', exitOnDisconnect);
@@ -180,7 +182,14 @@ if (refusal) {
     },
     {
       async loadData(loadedSource) {
-        const loaded = await parser.load(options, entry, loadedSource, 'dev');
+        const content =
+          loadedSource[options.data.entry.filepath] ?? (await readFile(entry, 'utf8'));
+        const refused = refusedDeck(content);
+        if (refused) {
+          process.send(refused);
+          return undefined;
+        }
+        const loaded = await loadStagedDeck(parser, options, entry, content);
         const themeMeta = options.data.themeMeta;
         return {
           ...loaded,

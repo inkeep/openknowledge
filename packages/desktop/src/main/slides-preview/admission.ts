@@ -14,7 +14,7 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { parseDocument } from 'yaml';
 import { z } from 'zod';
-import { escapeHeadmatter, HeadSchema, SlideSchema } from './frontmatter.ts';
+import { escapeHeadmatter, HeadSchema, normalizeLineEndings, SlideSchema } from './frontmatter.ts';
 
 export type DeckSource = SlidePreviewSource;
 export interface DeckAdmission {
@@ -342,7 +342,7 @@ export function admitDeckEnvelope(input: unknown): DeckSource {
     return sum + size;
   }, 0);
   if (total > SLIDE_ASSET_LIMITS.totalBytes) throw new DeckAdmissionError('limit');
-  return source;
+  return { ...source, content: normalizeLineEndings(source.content) };
 }
 
 export function deckReferences(source: DeckSource): string[] {
@@ -351,8 +351,7 @@ export function deckReferences(source: DeckSource): string[] {
 
 export function admitDeckContent(content: string, deckReferences: Iterable<string>): void {
   const references = new Set(deckReferences);
-  if (!content.startsWith('---\n') && !content.startsWith('---\r\n'))
-    throw new DeckAdmissionError('frontmatter', 1);
+  if (!content.startsWith('---\n')) throw new DeckAdmissionError('frontmatter', 1);
   const parsed = parseSync(escapeHeadmatter(content), 'slides.md', { noParseYAML: true });
   if (parsed.slides.length === 0 || parsed.slides.length > 256)
     throw new DeckAdmissionError('limit');

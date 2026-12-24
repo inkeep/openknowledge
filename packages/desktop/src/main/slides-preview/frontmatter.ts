@@ -1,6 +1,10 @@
 import { parseDocument, type Scalar, stringify, visit } from 'yaml';
 import { z } from 'zod';
 
+export function normalizeLineEndings(text: string): string {
+  return text.replace(/\r+(\n)?/g, (match, lf) => (lf ? '\n' : '\n'.repeat(match.length)));
+}
+
 const commonFields = z.object({
   title: z
     .string()
