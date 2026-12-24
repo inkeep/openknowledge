@@ -12,7 +12,7 @@ export const cwdArg = z
       'the brain; nothing outside it is reachable. It never selects a brain; `brain` ' +
       'does. Folders on this computer are refused. A folder that does not exist refuses the ' +
       'command with `cwd-not-found`; one outside the brain with `outside-brain`. ' +
-      'One longer than 4096 characters as written, not counting a leading `/brain/`, refuses it with `invalid-arguments`.',
+      'One longer than 4096 characters as written, not counting a leading `/brain/`, fails input validation instead.',
   );
 
 export const brainArg = z

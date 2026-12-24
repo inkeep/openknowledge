@@ -541,6 +541,29 @@ describe('federated MCP', () => {
       },
     ],
     [
+      'an answer over the size limit on a read-only search',
+      federatedFailure({ host: 'oversized' }),
+      ['search', { query: 'notes', brain: 'beer' }],
+      {
+        code: 'output-too-large',
+        message:
+          "The brain's answer is too large for one reply. Ask for less at once, such as a smaller page.",
+        retryable: false,
+      },
+    ],
+    [
+      'an answer over the size limit on a change, with the read first',
+      federatedFailure({ host: 'oversized' }),
+      ['exec', { command: 'rm notes.md', brain: 'beer' }],
+      {
+        code: 'output-too-large',
+        message:
+          "The brain's answer is too large for one reply. Ask for less at once, such as a smaller page. The tool may already have run, so read the current state first.",
+        retryable: false,
+        data: { appliedNothing: false },
+      },
+    ],
+    [
       'a brain object fault on a change',
       federatedFailure({ host: 'failed' }),
       ['exec', { command: 'rm notes.md', brain: 'beer' }],

@@ -322,7 +322,7 @@ export const ERROR_NAMES = {
   'operation-not-found': 'The operation does not exist.',
   'origin-refused': 'The MCP request came from an Origin that is not allowed.',
   'orphaned-folder': 'The import holds an entry whose folder is missing.',
-  'output-too-large': "The command's output is over the size limit.",
+  'output-too-large': 'The output or answer is over the size limit.',
   'outside-brain': 'The path is outside the brain.',
   'outside-company-domains': 'Members can only invite people at their own company domain.',
   'guest-workspace-limit': 'The account cannot join another guest workspace.',

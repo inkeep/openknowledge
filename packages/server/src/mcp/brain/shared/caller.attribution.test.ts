@@ -38,6 +38,10 @@ test('client fallback preserves explicit labels, principal and caller session wi
   });
   expect(callerWithClientName(nameless, '-lead')).toEqual({ ...nameless, actor: 'agent--lead' });
   expect(callerWithClientName(nameless, '///')).toBe(nameless);
+  expect(callerWithClientName(nameless, '--- my -- agent 2 ---')).toEqual({
+    ...nameless,
+    actor: 'agent-my----agent-2',
+  });
   expect(callerWithClientName(nameless, 'a'.repeat(65))).toBe(nameless);
   const explicit = brainCaller('verified-user', {
     'openknowledge-session-name': 'mcp',

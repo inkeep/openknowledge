@@ -160,6 +160,12 @@ const OUTCOMES: Readonly<Record<Outcome, Relayed>> = {
     beforeCall: ({ api }) =>
       `${capitalized(api)} answered with a list this server cannot read. Tell the user rather than retrying.`,
   },
+  oversized: {
+    code: 'output-too-large',
+    retryable: false,
+    what: () => 'The answer is too large for one reply.',
+    next: 'Ask for less at once, such as a smaller page.',
+  },
   blocked: {
     code: 'api-blocked',
     retryable: false,
@@ -200,6 +206,7 @@ const HOST_MAY_HAVE_APPLIED: ReadonlySet<FederatedHostFailure> = new Set([
   'overloaded',
   'failed',
   'unreadable',
+  'oversized',
 ]);
 
 type ApiFacts = Extract<FederatedApiFailureFacts, { readonly source: 'api' }>;
@@ -432,6 +439,7 @@ export function unreadableAnswer(read: boolean, voice: RelayVoice = CLOUD_VOICE)
 }
 
 interface BrainCallOutcome {
+  readonly code?: ErrorName;
   readonly what: string;
   readonly next: string;
   readonly retryable: boolean;
@@ -459,6 +467,12 @@ const BRAIN_CALL_OUTCOMES: Readonly<Partial<Record<FederatedHostFailure, BrainCa
   failed: {
     what: `The call to the brain failed inside ${CLOUD}.`,
     next: OUTCOMES.failed.next,
+    retryable: false,
+  },
+  oversized: {
+    code: OUTCOMES.oversized.code,
+    what: "The brain's answer is too large for one reply.",
+    next: OUTCOMES.oversized.next,
     retryable: false,
   },
 };
@@ -519,7 +533,7 @@ export function projectCallFailed(
   return forwardedToolFailure(
     tool,
     {
-      code: 'brain-unavailable',
+      code: outcome.code ?? 'brain-unavailable',
       ...(readOnly
         ? { message: `${outcome.what} ${next}`, retryable: outcome.retryable }
         : outcome.readFirstWait === undefined

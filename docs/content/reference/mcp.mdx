@@ -470,6 +470,8 @@ For `asset-not-ready`, wait if the upload is active. Restart an incomplete uploa
 | Request | Limit |
 | --- | --- |
 | One MCP request | 8 MiB. Larger requests fail with `request-too-large` before any tool runs. |
+| One tool argument | 10,000 entries, counting those in nested lists and maps |
+| One answer from a cloud brain | 16 MiB. Larger answers fail with `output-too-large`. |
 | Concurrent Cloud requests | Up to 32 MCP requests per account across brains on the same server. HTTP API requests have a separate limit. |
 | Buffered request bodies in one cloud brain | Active MCP calls, HTTP requests and JSON imports share 28 MiB per user and 32 MiB across all users. Streamed file data is excluded. |
 | Sending the request body to Cloud | 90 seconds. An incomplete request returns HTTP `408` with `request-timeout` before any tool runs. |
@@ -651,6 +653,7 @@ The table covers connection failures. Read operations include listing and gettin
 | `api-timeout` | `true` | `false` | No answer arrived in time. Check the result of a change. |
 | `api-canceled` | `true` | `false` | The call stopped before completion. |
 | `api-unreadable` | `false` | `false` | Tell the user the response was unreadable. |
+| `output-too-large` | `false` | `false` | Ask for less at once, such as a smaller page. |
 | `api-blocked` | `false` | `false` | Ask the user to check the proxy, firewall or sign-in page. |
 | `api-overloaded` | `true` | `false` | Wait the specified time or at least 10 seconds before reading. Double each subsequent wait. Tell the user after a minute. |
 | `internal` | `false` | `false` | Report the failure to the user. |
@@ -658,7 +661,7 @@ The table covers connection failures. Read operations include listing and gettin
 | `connection-unauthorized` | `false` | `false` | Reconnect. Nothing ran. |
 | `internal` with `error.status` | `true` | `false` | The API returned `500` or `501`. Include `error.reference` when reporting the failure. |
 
-On a change, a `false` in this table can mean the change was already applied, except `api-not-sent` and `connection-unauthorized`. So after `api-unreachable`, `api-timeout`, `api-canceled`, `api-unreadable`, `api-blocked`, `api-overloaded`, `internal` or the last row, the message says to read the current state first.
+On a change, a `false` in this table can mean the change was already applied, except `api-not-sent` and `connection-unauthorized`. So after `api-unreachable`, `api-timeout`, `api-canceled`, `api-unreadable`, `output-too-large`, `api-blocked`, `api-overloaded`, `internal` or the last row, the message says to read the current state first.
 
 If a forwarded tool call returns an HTML 403 page, OpenKnowledge reports `api-blocked` without quoting the page. Tell the user rather than retrying. Include the Cloudflare Ray ID (`error.data.cfRay`) when reporting the block to support if present.
 

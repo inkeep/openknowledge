@@ -55,6 +55,7 @@ const CAUSES: Readonly<Record<string, FederatedFailure>> = {
   'api-unreadable': {
     api: { source: 'response', kind: 'malformed-response', code: undefined, status: undefined },
   },
+  'output-too-large': { host: 'oversized' },
   'api-blocked': {
     api: {
       source: 'gateway',
@@ -136,7 +137,7 @@ describe('the Cloud API tools section of the MCP reference', () => {
       (row) => !row.read && relayedRow(row, false).message.includes('read the current state'),
     );
     expect(advised.map((row) => row.code).sort()).toEqual(
-      ['api-blocked', 'internal', 'api-unreadable'].sort(),
+      ['api-blocked', 'internal', 'api-unreadable', 'output-too-large'].sort(),
     );
     for (const { code } of advised)
       expect(relayed(code, false).message, code).toBe(

@@ -34,6 +34,7 @@ import {
   statesMayHaveRun,
   toolResult,
 } from '../shared/tool-result.ts';
+import { federatedFailureOf } from './failure.ts';
 import { agentIdentityHeaders } from './identity-headers.ts';
 import type { ForwardedToolCall } from './types.ts';
 
@@ -87,6 +88,7 @@ async function answerOf(response: Response, request: Request): Promise<BrainAnsw
     return { text: await response.text(), complete: true };
   } catch (error) {
     if (request.signal.aborted && error === request.signal.reason) throw error;
+    if (federatedFailureOf(error) !== undefined) throw error;
     return { text: '', complete: false };
   }
 }

@@ -73,7 +73,13 @@ import {
 import { STORED_FILE_DOCUMENT_NAME_REASON } from '../../../stored-file-document-name.ts';
 import { ADVISORY_BYTE_BUDGET, ENRICHMENT_BYTE_BUDGET, fitToByteBudget } from '../shared/budget.ts';
 import { type BrainExecDeps, callSignal, runCallerCommand } from '../shared/commit.ts';
-import { currentMountPath } from '../shared/mount-root.ts';
+import {
+  BASE_PATH_TOO_LONG,
+  CWD_TOO_LONG,
+  currentMountPath,
+  longerThan,
+  mountedPathTooLong,
+} from '../shared/mount-root.ts';
 import { brainPath, brainRelative, LISTED_PATHS_LIMIT, listPaths } from '../shared/paths.ts';
 import { MAX_MCP_TOOL_INPUT_ELEMENTS } from '../shared/request-body.ts';
 import { type BrainMcpServer, type ToolRequestExtra, toolResult } from '../shared/result.ts';
@@ -569,32 +575,19 @@ function resultOf(
   }
 }
 
-const MAX_EXEC_PATH_LENGTH = 4096;
 const MAX_BASE_VERSION_LENGTH = 256;
-const MOUNTED_PREFIX = `${BRAIN_ROOT}/`;
-
-function longerThan(text: string, max: number): boolean {
-  return text.length > max && [...text].length > max;
-}
-
-function pathTooLong(path: string): boolean {
-  const unmounted = path.startsWith(MOUNTED_PREFIX) ? path.slice(MOUNTED_PREFIX.length) : path;
-  return longerThan(unmounted, MAX_EXEC_PATH_LENGTH);
-}
 
 function inputLimitReason(
   cwd: string | undefined,
   base: Record<string, string> | undefined,
 ): string | undefined {
-  if (cwd !== undefined && pathTooLong(cwd))
-    return `Keep \`cwd\` to at most ${MAX_EXEC_PATH_LENGTH} characters after ${MOUNTED_PREFIX}.`;
+  if (cwd !== undefined && mountedPathTooLong(cwd)) return CWD_TOO_LONG;
   if (base === undefined) return undefined;
   const paths = Object.keys(base);
   if (paths.length > MAX_MCP_TOOL_INPUT_ELEMENTS)
     return `Keep \`base\` to at most ${MAX_MCP_TOOL_INPUT_ELEMENTS} entries.`;
   for (const path of paths) {
-    if (pathTooLong(path))
-      return `Keep each path in \`base\` to at most ${MAX_EXEC_PATH_LENGTH} characters after ${MOUNTED_PREFIX}.`;
+    if (mountedPathTooLong(path)) return BASE_PATH_TOO_LONG;
     if (longerThan(base[path], MAX_BASE_VERSION_LENGTH))
       return `Each version in \`base\` can have at most ${MAX_BASE_VERSION_LENGTH} characters. Pass the \`version\` from \`enrichedPaths\`.`;
   }

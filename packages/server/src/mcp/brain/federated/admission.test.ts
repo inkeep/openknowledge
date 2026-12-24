@@ -384,6 +384,183 @@ test.each([
   }
 });
 
+const STEP_BACK = '/b/..';
+
+test.each([
+  [
+    'an absolute working folder',
+    { command: 'ls', cwd: `/elsewhere${STEP_BACK.repeat(820)}` },
+    'Keep `cwd` to at most 4096 characters after /brain/.',
+  ],
+  [
+    'a relative working folder',
+    { command: 'ls', cwd: `notes${STEP_BACK.repeat(820)}` },
+    'Keep `cwd` to at most 4096 characters after /brain/.',
+  ],
+  [
+    'a working folder on this computer',
+    { command: 'ls', cwd: `C:\\${'notes\\'.repeat(820)}` },
+    'Keep `cwd` to at most 4096 characters after /brain/.',
+  ],
+  [
+    'a read version path',
+    { command: 'cat a.md', base: { 'b.md': 'e1.1', [`/project${STEP_BACK.repeat(820)}`]: 'e1.1' } },
+    'Keep each path in `base` to at most 4096 characters after /brain/.',
+  ],
+  [
+    'a relative working folder one character',
+    { command: 'ls', cwd: 'n'.repeat(4097) },
+    'Keep `cwd` to at most 4096 characters after /brain/.',
+  ],
+  [
+    'a working folder under the brain root one character',
+    { command: 'ls', cwd: `/brain/${'n'.repeat(4097)}` },
+    'Keep `cwd` to at most 4096 characters after /brain/.',
+  ],
+  [
+    'a relative read version path one character',
+    { command: 'ls', base: { ['n'.repeat(4097)]: 'e1.1' } },
+    'Keep each path in `base` to at most 4096 characters after /brain/.',
+  ],
+  [
+    'a read version path under the brain root one character',
+    { command: 'ls', base: { [`/brain/${'n'.repeat(4097)}`]: 'e1.1' } },
+    'Keep each path in `base` to at most 4096 characters after /brain/.',
+  ],
+])('%s over the length limit is refused for its length', async (_label, args, reason) => {
+  const { projects, activity } = spyBrains();
+  const client = await connect(projects, 'modern');
+  try {
+    const result = await client.callTool({ name: 'exec', arguments: { ...args, brain: 'notes' } });
+    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([
+      {
+        type: 'text',
+        text: `Input validation error: Invalid arguments for tool exec: ${reason} Nothing ran.`,
+      },
+    ]);
+    expect(activity).toEqual([]);
+  } finally {
+    await client.close();
+  }
+});
+
+test.each([
+  ['under the brain root', '/brain/'],
+  ['relative', ''],
+])(
+  'a working folder and read versions at the length and entry limits are served as sent when %s',
+  async (_label, root) => {
+    const longest = `${root}${'b/../'.repeat(819)}n`;
+    expect(longest.slice(root.length)).toHaveLength(4096);
+    const args = {
+      command: 'ls',
+      cwd: longest,
+      brain: 'notes',
+      base: Object.fromEntries([
+        [longest, 'e1.1'],
+        ...Array.from({ length: 9999 }, (_, index) => [`page${index}.md`, 'e1.1']),
+      ]),
+    };
+    const { projects, received } = spyBrains();
+    const client = await connect(projects, 'modern');
+    try {
+      expect(JSON.stringify(await client.callTool({ name: 'exec', arguments: args }))).toContain(
+        'served',
+      );
+      expect(received).toEqual([{ ...args, brain: 'projects/notes' }]);
+    } finally {
+      await client.close();
+    }
+  },
+);
+
+const nulls = (count: number) => Array.from({ length: count }, () => null);
+const nullsByName = (count: number) =>
+  Object.fromEntries(Array.from({ length: count }, (_, index) => [`entry${index}`, null]));
+
+test.each([
+  ['the read versions of a command', 'exec', 'base', { command: 'ls', base: nullsByName(10_001) }],
+  ['the scopes of a search', 'search', 'scopes', { query: 'x', scopes: nulls(10_001) }],
+  [
+    'the settings to reset',
+    'settings',
+    'op',
+    { op: { kind: 'update', scope: 'brain', reset: nulls(10_001) } },
+  ],
+  [
+    'the frontmatter of a skill',
+    'skills',
+    'op',
+    { op: { kind: 'replace', name: 'trip-log', frontmatter: nullsByName(10_001) } },
+  ],
+  [
+    'the properties to set on a page',
+    'properties',
+    'set',
+    { documentId: 'doc', set: nullsByName(10_001) },
+  ],
+  [
+    'lists nested in one property',
+    'properties',
+    'set',
+    { documentId: 'doc', set: { tags: nulls(101).map(() => nulls(100)) } },
+  ],
+])('%s are refused by count over the entry limit', async (_label, tool, argument, args) => {
+  const { projects, activity } = spyBrains();
+  const client = await connect(projects, 'modern');
+  try {
+    const result = await client.callTool({ name: tool, arguments: { ...args, brain: 'notes' } });
+    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([
+      {
+        type: 'text',
+        text: `Input validation error: Invalid arguments for tool ${tool}: Keep \`${argument}\` to at most 10000 entries, counting those in nested lists and maps. Nothing ran.`,
+      },
+    ]);
+    expect(activity).toEqual([]);
+  } finally {
+    await client.close();
+  }
+});
+
+test('a list over the entry limit is refused before any entry is checked, and one at the limit is served', async () => {
+  let checked = 0;
+  let served = 0;
+  const handler = createMcpHandler(() => {
+    const mcp = admitRawArguments(
+      new McpServer({ name: 'counted', version: '0.0.0' }, { capabilities: { tools: {} } }),
+    );
+    const entry = z.unknown().refine(() => {
+      checked++;
+      return true;
+    });
+    mcp.registerTool('collect', { inputSchema: z.object({ items: z.array(entry) }) }, async () => {
+      served++;
+      return { content: [] };
+    });
+    return mcp;
+  });
+  const client = await connectFetchMcpClient(
+    'https://counted-entries.invalid/mcp',
+    async (url, init) => {
+      const request = new Request(String(url), init as RequestInit);
+      return handler.fetch(request, { parsedBody: await request.clone().json() });
+    },
+    { era: 'modern' },
+  );
+  try {
+    const over = await client.callTool({ name: 'collect', arguments: { items: nulls(10_001) } });
+    expect(over.isError).toBe(true);
+    expect({ checked, served }).toEqual({ checked: 0, served: 0 });
+    const full = await client.callTool({ name: 'collect', arguments: { items: nulls(10_000) } });
+    expect(full.isError).toBeFalsy();
+    expect({ checked, served }).toEqual({ checked: 10_000, served: 1 });
+  } finally {
+    await client.close();
+  }
+});
+
 test('admission leaves the advertised input schemas unchanged', async () => {
   const { projects } = spyBrains();
   const client = await connect(projects, 'modern');

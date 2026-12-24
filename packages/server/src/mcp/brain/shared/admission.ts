@@ -5,8 +5,15 @@ import { z } from 'zod';
 import { BRAIN_ROOT } from '../../../bash/brain-shell.ts';
 import { chosenOpKind } from '../generated/tools/operations.ts';
 import { SKILLS_STUDIO_ADVICE } from '../generated/tools/registry.ts';
-import { currentMountPath, PREVIOUS_PROJECT_ROOT } from './mount-root.ts';
+import {
+  BASE_PATH_TOO_LONG,
+  CWD_TOO_LONG,
+  currentMountPath,
+  mountedPathTooLong,
+  PREVIOUS_PROJECT_ROOT,
+} from './mount-root.ts';
 import { BRAIN_SELECTOR, BRAINS_TOOL } from './previous-names.ts';
+import { MAX_MCP_TOOL_INPUT_ELEMENTS } from './request-body.ts';
 import { toolResult } from './tool-result.ts';
 
 const LEGACY_ARGUMENTS_CODE = 'legacy-arguments';
@@ -111,6 +118,7 @@ function baseRefusal(
 ): string | undefined {
   if (!isArguments(base)) return undefined;
   for (const path of Object.keys(base)) {
+    if (mountedPathTooLong(path)) return `${BASE_PATH_TOO_LONG} ${NOTHING_RAN}`;
     const current = currentMountPath(path);
     if (current !== undefined)
       return previousRootRefusal(tool, declared, 'a read version for', path, current, brainsServed);
@@ -126,6 +134,7 @@ function cwdRefusal(
 ): string | undefined {
   if (cwd === undefined) return undefined;
   if (typeof cwd !== 'string') return undefined;
+  if (mountedPathTooLong(cwd)) return `${CWD_TOO_LONG} ${NOTHING_RAN}`;
   if (isHostPathLike(cwd) || cwd.includes('\\'))
     return refusal(
       tool,
@@ -173,6 +182,26 @@ function brainSelectorRefusal(
   return undefined;
 }
 
+function holdsMoreEntriesThan(argument: unknown, max: number): boolean {
+  const unread = [argument];
+  let entries = 0;
+  while (unread.length > 0) {
+    const value = unread.pop();
+    if (typeof value !== 'object' || value === null) continue;
+    entries += Array.isArray(value) ? value.length : Object.keys(value).length;
+    if (entries > max) return true;
+    unread.push(...Object.values(value));
+  }
+  return false;
+}
+
+function entryCountRefusal(args: Readonly<Record<string, unknown>>): string | undefined {
+  for (const [name, argument] of Object.entries(args))
+    if (holdsMoreEntriesThan(argument, MAX_MCP_TOOL_INPUT_ELEMENTS))
+      return `Keep \`${name}\` to at most ${MAX_MCP_TOOL_INPUT_ELEMENTS} entries, counting those in nested lists and maps. ${NOTHING_RAN}`;
+  return undefined;
+}
+
 function argumentsRefusal(
   tool: string,
   declared: ReadonlySet<string>,
@@ -193,6 +222,7 @@ function argumentsRefusal(
         )
       : unknownArgumentsRefusal(tool, declared, unknown, brainsServed);
   return (
+    entryCountRefusal(args) ??
     brainSelectorRefusal(tool, declared, args[BRAIN_SELECTOR], brainsServed) ??
     cwdRefusal(tool, declared, args.cwd, brainsServed) ??
     baseRefusal(tool, declared, args.base, brainsServed)

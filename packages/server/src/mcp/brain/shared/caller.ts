@@ -168,8 +168,18 @@ export function sentApiConnection(headers: CallerHeaders | undefined): string | 
   return sentConnection(headerValue(headers, MCP_SESSION_ID_HEADER), 'api');
 }
 
+function withoutOuterDashes(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (text[start] === '-') start++;
+  while (end > start && text[end - 1] === '-') end--;
+  return text.slice(start, end);
+}
+
 function clientNameSlug(clientName: string | undefined): string | undefined {
-  return clientName?.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  return clientName === undefined
+    ? undefined
+    : withoutOuterDashes(clientName.replace(/[^a-zA-Z0-9_-]+/g, '-'));
 }
 
 export function callerWithClientName(

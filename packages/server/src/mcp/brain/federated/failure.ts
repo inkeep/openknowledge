@@ -6,6 +6,7 @@ export type FederatedHostFailure =
   | 'rate-limited'
   | 'overloaded'
   | 'unreadable'
+  | 'oversized'
   | 'failed';
 
 type FederatedFacts<Classification> = Classification extends PublicApiErrorClassification
