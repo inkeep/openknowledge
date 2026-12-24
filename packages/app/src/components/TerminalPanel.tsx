@@ -130,7 +130,7 @@ export function TerminalPanel({
     <section
       aria-label={t`Terminal`}
       style={{ backgroundColor: xtermTheme.background }}
-      className={cn('relative flex h-full w-full flex-col overflow-hidden', className)}
+      className={cn('relative flex h-full w-full flex-col overflow-clip', className)}
     >
       <div className="relative min-h-0 flex-1">
         <TerminalSession

@@ -961,8 +961,15 @@ describe('BottomComposer (folder mode)', () => {
     expect(screen.queryByTestId('ask-ai-collapse')).toBeNull();
   });
 
-  test('Send dispatches folder scope: null documentPath + folderRelativePath, folder not in mentions', async () => {
+  test.each([
+    ['as its chip', false],
+    ['mentioned in the text after its chip was removed', true],
+  ])('a prompt goes out about the folder itself with the folder %s', async (_, mentioned) => {
     renderFolderComposer('specs/foo');
+    if (mentioned) {
+      await userEvent.click(screen.getByRole('button', { name: /Remove foo from context/i }));
+      mockInlineMentions = ['specs/foo'];
+    }
     await typePrompt('audit this folder');
     await userEvent.click(sendButton());
 
@@ -976,11 +983,16 @@ describe('BottomComposer (folder mode)', () => {
     expect(dispatchCalls[0]?.target).toBe('claude-code');
   });
 
-  test('X-ing the folder chip sticky-drops it (to project scope) for the draft', async () => {
+  test('a prompt goes out about the whole brain once the folder chip is removed', async () => {
     renderFolderComposer('specs/foo');
-    await screen.findByTestId('composer-context-chip-file-specs/foo');
     await userEvent.click(screen.getByRole('button', { name: /Remove foo from context/i }));
     expect(screen.queryByTestId('composer-context-chip-file-specs/foo')).toBeNull();
+    await typePrompt('audit everything');
+    await userEvent.click(sendButton());
+
+    await waitFor(() => expect(buildArgs).toHaveLength(1));
+    expect(buildArgs[0]).toMatchObject({ documentPath: null, instruction: 'audit everything' });
+    expect(buildArgs[0]?.folderRelativePath).toBeUndefined();
   });
 });
 

@@ -649,7 +649,7 @@ export function BottomComposer({
       const dispatchMentions = allMentions.filter((path) => path !== folderPath);
       return buildComposerHandoffInput({
         documentPath: null,
-        folderRelativePath: folderPath,
+        ...(allMentions.includes(folderPath) ? { folderRelativePath: folderPath } : {}),
         workspace,
         instruction,
         mentions: dispatchMentions,

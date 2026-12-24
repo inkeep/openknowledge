@@ -11,7 +11,7 @@ export function TerminalRefusalNotice({ onClose }: TerminalRefusalNoticeProps) {
   return (
     <div
       role="alert"
-      className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background/90 p-6 text-center text-foreground"
+      className="subtle-scrollbar absolute inset-0 z-20 flex flex-col items-center justify-center-safe gap-3 overflow-y-auto bg-background/90 p-6 text-center text-foreground"
     >
       <p className="max-w-sm text-sm">
         {t`There's no brain folder for this window, so a terminal can't start here.`}

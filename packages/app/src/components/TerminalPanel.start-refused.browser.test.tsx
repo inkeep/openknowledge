@@ -1,6 +1,6 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import type { OkDesktopBridge, OkPtyCreateResult } from '@/lib/desktop-bridge-types';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -70,6 +70,19 @@ test("an agent CLI whose folder couldn't be prepared says the terminal couldn't 
   );
   expect(creates.map((request) => request.launchCli)).toEqual(['claude', 'claude']);
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('Try again is in view when it takes the keyboard in a dock too short for the whole message', async () => {
+  const { bridge } = bridgeAnswering({ ok: false, reason: 'agent-folder-unavailable' });
+  renderWithI18n(
+    <div style={{ height: 68 }}>
+      <TerminalPanel bridge={bridge} launch={{ prompt: null, cli: 'claude', nonce: 1 }} />
+    </div>,
+  );
+
+  const tryAgain = page.getByRole('button', { name: 'Try again' });
+  await expect.element(tryAgain).toHaveFocus();
+  await expect.element(tryAgain).toBeInViewport({ ratio: 1 });
 });
 
 test('a terminal refused for want of a brain folder still says so', async () => {

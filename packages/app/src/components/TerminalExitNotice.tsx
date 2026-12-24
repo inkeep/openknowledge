@@ -74,7 +74,7 @@ export function TerminalExitNotice({ info, onRestart, actionRef }: TerminalExitN
   return (
     <div
       role="alert"
-      className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background/90 dark:bg-transparent p-6 text-center"
+      className="subtle-scrollbar absolute inset-0 z-20 flex flex-col items-center justify-center-safe gap-3 overflow-y-auto bg-background/90 dark:bg-transparent p-6 text-center"
     >
       <p className="max-w-sm text-sm text-muted-foreground">{message}</p>
       {reasonCopy !== null ? (
