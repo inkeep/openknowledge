@@ -12,6 +12,7 @@ import {
   type SettingsApiOperation,
 } from '@/lib/data/settings-api.test-helper';
 import { absoluteTime } from '@/lib/time-display';
+import { MOTIONS, preferMotion } from '../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
@@ -172,11 +173,12 @@ test.each(['personal', 'team'] as const)(
   },
 );
 test.each([
-  ['personal', 'owner'],
-  ['team', 'member who edits the brain'],
+  ['personal', 'owner', 'reduce'],
+  ['team', 'member who edits the brain', 'no-preference'],
 ] as const)(
-  'in a %s workspace the %s sees every unanswered guest invitation and can resend one that expired',
-  async (kind, host) => {
+  'in a %s workspace the %s sees every unanswered guest invitation and can resend one that expired (motion: %s)',
+  async (kind, host, motion) => {
+    await preferMotion(motion);
     const { fake, dialog } = await openPeople(kind, {
       host,
       guestInvitations: [
@@ -370,23 +372,29 @@ test.each([
   },
 );
 
-test('canceling a guest invitation says so and moves focus to the invite form', async () => {
-  const { fake, dialog } = await openPeople('team', {
-    guestInvitations: [guestInvitation(LAPSED, 40)],
-  });
-  renderWithI18n(<BaseToaster />);
-  await chooseInvitationAction(dialog, LAPSED, 'Cancel invitation');
-  await expect
-    .poll(shownNotices)
-    .toEqual([{ type: 'success', title: `Invitation for ${LAPSED} canceled`, description: null }]);
-  await expect.poll(() => shownInvitations(dialog)).toEqual([]);
-  expect(sent(fake, 'workspaces.invitations.delete').map((r) => r.params.invitationId)).toEqual([
-    'inv_lapsed',
-  ]);
-  await expect
-    .poll(() => document.activeElement)
-    .toBe(within(dialog).getByRole('heading', { name: 'Invite a guest to Handbook' }));
-});
+test.each(MOTIONS)(
+  'canceling a guest invitation says so and moves focus to the invite form (motion: %s)',
+  async (motion) => {
+    await preferMotion(motion);
+    const { fake, dialog } = await openPeople('team', {
+      guestInvitations: [guestInvitation(LAPSED, 40)],
+    });
+    renderWithI18n(<BaseToaster />);
+    await chooseInvitationAction(dialog, LAPSED, 'Cancel invitation');
+    await expect
+      .poll(shownNotices)
+      .toEqual([
+        { type: 'success', title: `Invitation for ${LAPSED} canceled`, description: null },
+      ]);
+    await expect.poll(() => shownInvitations(dialog)).toEqual([]);
+    expect(sent(fake, 'workspaces.invitations.delete').map((r) => r.params.invitationId)).toEqual([
+      'inv_lapsed',
+    ]);
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(within(dialog).getByRole('heading', { name: 'Invite a guest to Handbook' }));
+  },
+);
 
 test.each([
   [
@@ -413,6 +421,24 @@ test.each([
     await expect.poll(() => shownInvitations(dialog)).toHaveLength(listed);
   },
 );
+
+test('after a cancellation fails, closing the menu again puts keyboard focus back on its button', async () => {
+  const { fake, dialog } = await openPeople('team', {
+    guestInvitations: [guestInvitation(LOST, 2)],
+  });
+  fake.failNext('workspaces.invitations.delete', { answer: 'none', applied: false });
+  await chooseInvitationAction(dialog, LOST, 'Cancel invitation');
+  await expect
+    .element(within(dialog).getByRole('heading', { name: 'Invite a guest to Handbook' }))
+    .toHaveFocus();
+  const trigger = within(dialog).getByRole('button', { name: `More actions for ${LOST}` });
+  await expect.element(trigger).toBeEnabled();
+
+  await expect.element(await openInvitationMenu(dialog, LOST)).toHaveFocus();
+  await userEvent.keyboard('{Escape}');
+
+  await expect.element(trigger).toHaveFocus();
+});
 
 test('an expired invitation to the same person does not stand in for a new one whose answer was lost', async () => {
   const { fake, form, input, submit, dialog } = await openPeople('team', {

@@ -12,7 +12,7 @@ import {
 import { act, screen, within } from '@testing-library/react';
 import { type ReactNode, useSyncExternalStore } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { cdp, commands, page } from 'vitest/browser';
+import { commands, page } from 'vitest/browser';
 import { WorkspaceSettingsPage } from '@/cloud-web/SettingsPages';
 import { Button } from '@/components/ui/base-button';
 import { shownNotices as shownToasts } from '@/components/ui/base-toast.test-helper';
@@ -43,6 +43,7 @@ import {
   arrivalOf,
   recordLiveRegions,
 } from '@/test-utils/live-region-frames.test-helper';
+import { MOTIONS, preferMotion } from '../../../tests/foundation/preferred-motion.test-helper';
 import {
   WorkspaceMemberDirectorySection,
   WorkspaceMembersSection,
@@ -188,16 +189,6 @@ describe('WorkspaceMembersSection: member invitation setting removed', () => {
     expect(screen.queryByRole('heading', { name: 'Company access' })).toBeNull();
   });
 });
-
-const MOTIONS = ['no-preference', 'reduce'] as const;
-
-async function preferMotion(value: (typeof MOTIONS)[number]) {
-  onTestFinished(() => cdp().send('Emulation.setEmulatedMedia', { features: [] }));
-  await cdp().send('Emulation.setEmulatedMedia', {
-    features: [{ name: 'prefers-reduced-motion', value }],
-  });
-  expect(matchMedia(`(prefers-reduced-motion: ${value})`).matches).toBe(true);
-}
 
 const SAM_AT_ACME = {
   ...SETTINGS_API_ACCOUNT,

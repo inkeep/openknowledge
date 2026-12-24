@@ -18,6 +18,7 @@ import {
 import { servePathBytes, stopServingPathBytes } from './tests/foundation/browser-path-bytes.ts';
 import {
   cacheSourceModulesForRun,
+  KEEP_MODULES_IN_MEMORY_LAUNCH_ARG,
   NO_COMPILED_CODE_CACHE_LAUNCH_ARG,
 } from './tests/foundation/browser-source-cache.ts';
 import { keepSourceMapsOnTheServerForRun } from './tests/foundation/browser-source-maps.ts';
@@ -116,6 +117,7 @@ function browserPlugins() {
 
 const CHROMIUM_LAUNCH_ARGS_WITH_WEBGL = [
   ...LOOPBACK_ONLY_LAUNCH_ARGS,
+  KEEP_MODULES_IN_MEMORY_LAUNCH_ARG,
   NO_COMPILED_CODE_CACHE_LAUNCH_ARG,
 ];
 const CHROMIUM_LAUNCH_ARGS = [...CHROMIUM_LAUNCH_ARGS_WITH_WEBGL, '--disable-3d-apis'];

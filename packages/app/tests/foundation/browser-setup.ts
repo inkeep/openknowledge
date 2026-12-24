@@ -1,3 +1,4 @@
+import './react-owner-stacks';
 import './browser-lazy-preload';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';

@@ -189,13 +189,20 @@ function GuestInvitationActions({
     onSuccess: () => announceInvitationCanceled(email),
     onError: (error) => announceFailure(error, 'workspaces.invitations.delete'),
   });
-  const pending = resend.isPending || cancel.isPending;
-  const rowLeaves = pending || resend.isSuccess || cancel.isSuccess;
+  const [rowLeaves, setRowLeaves] = useState(false);
+  const change = (mutate: (invitationId: string) => void) => {
+    setRowLeaves(true);
+    mutate(id);
+  };
   const name = email;
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open) setRowLeaves(false);
+      }}
+    >
       <DropdownMenuTrigger
-        disabled={pending}
+        disabled={resend.isPending || cancel.isPending}
         render={<Button variant="ghost" size="icon-sm" aria-label={t`More actions for ${name}`} />}
       >
         <MoreHorizontalIcon aria-hidden="true" />
@@ -206,11 +213,11 @@ function GuestInvitationActions({
         finalFocus={rowLeaves ? focusAfterRow : undefined}
       >
         <DropdownMenuGroup>
-          <DropdownMenuItem onClick={() => resend.mutate(id)}>
+          <DropdownMenuItem onClick={() => change(resend.mutate)}>
             <Trans>Resend invite</Trans>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onClick={() => cancel.mutate(id)}>
+          <DropdownMenuItem variant="destructive" onClick={() => change(cancel.mutate)}>
             <Trans>Cancel invitation</Trans>
           </DropdownMenuItem>
         </DropdownMenuGroup>
