@@ -106,17 +106,42 @@ function acceptsOf(fake: ReturnType<typeof openRefusedPage>['fake']) {
   return fake.requests.filter((request) => request.operation === 'me.invitations.accept');
 }
 
-test('the workspace switcher names the sender and email before opening a shared file', async () => {
-  renderCloudWebAt('/acme', {
+test('the workspace switcher lists a file shared with you apart from the workspaces to join, names its sender and email, and lets you open it again after a failure', async () => {
+  const { fake, router } = renderCloudWebAt('/acme', {
     workspaces: [ACME],
     brains: [],
+    invitationsForYou: [INVITATION_TO_NORTHWIND],
     fileInvitationsForYou: [FILE_INVITATION],
+    fileInvitationBrainPath: '/northwind/handbook',
   });
-  await userEvent.click(await screen.findByRole('button', { name: /Switch workspace/ }));
-  const file = await screen.findByRole('menuitem', {
+  renderWithI18n(<BaseToaster />);
+  await userEvent.click(
+    await screen.findByRole('button', {
+      name: 'Workspace: Acme. Workspaces are available to join. Switch workspace',
+    }),
+  );
+  const file = await within(
+    await screen.findByRole('group', { name: 'Shared with you' }),
+  ).findByRole('menuitem', {
     name: 'Open Q4 roadmap, shared by Ada Park (inviter@example.test)',
   });
   expect(file.textContent).toContain('Shared by Ada Park (inviter@example.test) · Northwind');
+  await screen.findByRole('menuitem', { name: 'Join or create workspace 1 available' });
+  fake.failNext('me.invitations.accept', { status: 503 });
+
+  await userEvent.click(file);
+
+  await screen.findByRole('dialog', {
+    name: 'OpenKnowledge is temporarily unavailable. Try again in a few minutes.',
+  });
+  await waitFor(() => expect(file).not.toHaveAttribute('aria-disabled', 'true'));
+  expect(router.state.location.pathname).toBe('/acme');
+
+  await userEvent.click(file);
+
+  await waitFor(() => expect(router.state.resolvedLocation?.publicHref).toBe(OPENED_FILE));
+  await screen.findByRole('heading', { level: 1, name: 'Join Northwind' });
+  expect(acceptsOf(fake)).toHaveLength(2);
 });
 
 test('a refused page accepts only the invitation to the page the link names, once, and opens it without showing the unavailable page', async () => {

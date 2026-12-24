@@ -1,6 +1,7 @@
 import { parseCloudServer, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { isPublicApiScopeEnded } from '@inkeep/openknowledge-core/public-api';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, onTestFinished, test } from 'vitest';
+import { installShellClients } from '@/cloud-web/shell-data';
 import { localBrainPath } from '@/cloud-web/this-computer-paths';
 import { documentItem, filePage } from '@/test-utils/file-items.test-helper';
 import { enterBrain, switchBrainScope } from './brain-scope';
@@ -8,6 +9,7 @@ import { BRAIN_ID, cloudBrain } from './cloud-brain-window.test-helper';
 import { createDesktopClients } from './data/clients/desktop-clients';
 import { installClients } from './data/clients/installed-clients';
 import { createLocalEndpointStandIn } from './data/clients/local-endpoint-stand-in.test-helper';
+import { installSettingsApi, SETTINGS_API_ACCOUNT } from './data/settings-api.test-helper';
 import { __resetDocumentListInflightForTests, fetchDocumentListShared } from './documents-fetch';
 import { startEarlyBrainData } from './early-brain-data';
 import { bindPageAccount, resetPageAccountForTests } from './page-account';
@@ -99,4 +101,32 @@ test('a stale request cannot consume the early file list when the same cloud bra
 
   expect(isPublicApiScopeEnded(await previous)).toBe(true);
   expect((await fetchDocumentListShared()).listed).toBe(listing);
+});
+
+test('an early file list that failed is read again when the brain opens', async () => {
+  const brain = cloudBrain(BRAIN_ID);
+  const api = installSettingsApi({
+    account: { ...SETTINGS_API_ACCOUNT, id: brain.account.accountId },
+    workspaces: [{ workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' }],
+    brains: [{ brainId: BRAIN_ID, workspaceId: 'ws_acme', name: 'Atlas', alias: 'atlas' }],
+    files: {
+      [BRAIN_ID]: {
+        documents: [{ id: documentItem('note.md').id, path: 'note.md', size: 1, historyBytes: 0 }],
+        assets: [],
+      },
+    },
+  });
+  onTestFinished(() => api.uninstall());
+  installShellClients();
+  bindPageAccount(brain.account.accountId);
+  switchBrainScope({ brainPath: '/acme/atlas' });
+  enterBrain({ brain, name: 'Atlas' });
+  startEarlyBrainData(BRAIN_ID, brain.account.accountId, {
+    config: () => Promise.resolve(new Response()),
+    listing: () => Promise.reject(new Error('Service unavailable')),
+  });
+
+  const listing = await fetchDocumentListShared();
+
+  expect(listing.entries.map((entry) => entry.documentPath)).toEqual(['note.md']);
 });

@@ -10,9 +10,11 @@ import {
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
+import { broadcastAccountSignOut, broadcastAccountSignOutSettled } from '@/lib/account-sign-out';
 import { recheckBrainAccess } from '@/lib/brain-admission';
 import { switchBrainScope } from '@/lib/brain-scope';
 import {
+  brainSessionCollaborationAllowed,
   keepPageWhenAccountSessionEnds,
   registerBrainSessionRecovery,
   reportBrainSessionEnded,
@@ -174,6 +176,20 @@ test('an access check the ended session interrupted leaves only the signed-out s
   await waitFor(() => expect(screen.getByTestId('entry-answer').textContent).toBe('unavailable'));
   expect(screen.getByText('Editor')).toBeTruthy();
   expect(screen.getByText("You're signed out")).toBeTruthy();
+});
+
+test('a sign-out in another tab that arrives before the editor listens for one stops collaboration, then shows the signed-out state', async () => {
+  open();
+  await screen.findByText('Editor');
+  expect(brainSessionCollaborationAllowed()).toBe(true);
+  signedIn = false;
+
+  broadcastAccountSignOut();
+  await waitFor(() => expect(brainSessionCollaborationAllowed()).toBe(false));
+  broadcastAccountSignOutSettled();
+
+  await screen.findByText("You're signed out");
+  expect(brainSessionCollaborationAllowed()).toBe(false);
 });
 
 test('a brain session that ends because the account was deleted saves the open work, then reloads onto the deleted-account screen instead of staying signed out', async () => {

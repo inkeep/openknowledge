@@ -2472,7 +2472,7 @@ describe('SetupWorkspaceApp', () => {
 
   test('keeps the choice a link asked for when the join step comes first', async () => {
     signedIn({ joinable: [ACME_JOINABLE] });
-    visit('?start=team');
+    visit('?start=team&notice=invitation-ended');
     renderSetup();
     await userEvent.click(await screen.findByRole('button', { name: 'Create new workspace' }));
     expect((await screen.findByRole('radio', { name: /^Team/ })).getAttribute('aria-checked')).toBe(
@@ -2481,6 +2481,7 @@ describe('SetupWorkspaceApp', () => {
     const search = new URLSearchParams(window.location.search);
     expect(search.get('step')).toBe('create');
     expect(search.get('start')).toBe('team');
+    expect(search.get('notice')).toBe('invitation-ended');
   });
 
   test('keeps the choice a link asked for through log-in', async () => {

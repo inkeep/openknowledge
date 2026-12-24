@@ -1,8 +1,18 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
-import { commands, page, userEvent } from 'vitest/browser';
+import { afterEach, expect, test } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
 import { fadedEdges } from '../../tests/foundation/scroll-fade.test-helper';
+import {
+  applyTheme,
+  THEME_CASES,
+  withAppStylesheet,
+} from '../../tests/foundation/theme-cases.test-helper';
+import {
+  settleAnimations,
+  textLeaves,
+  textMeasurement,
+} from '../../tests/foundation/theme-contrast.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { expectHighlighted } from './switcher-search.test-helper';
 
@@ -21,15 +31,7 @@ function workspaces(count: number) {
   ];
 }
 
-let stylesheet: HTMLStyleElement;
-
-beforeAll(async () => {
-  stylesheet = document.createElement('style');
-  stylesheet.textContent = await commands.buildAppStylesheet();
-  document.head.append(stylesheet);
-});
-
-afterAll(() => stylesheet.remove());
+withAppStylesheet();
 
 afterEach(() => {
   try {
@@ -54,7 +56,7 @@ function scroller(menu: HTMLElement): HTMLElement {
   throw new Error('the workspace rows sit in no scrolling area');
 }
 
-function fullyInside(inner: Element, outer: DOMRect) {
+function fullyInside(inner: Element | Range, outer: DOMRect) {
   const box = inner.getBoundingClientRect();
   return box.top >= outer.top - 0.5 && box.bottom <= outer.bottom + 0.5;
 }
@@ -183,4 +185,70 @@ test('the closed switcher shows a short plan name whole, and cuts a long one sho
     whole: false,
     lines: 1,
   });
+});
+
+function showsWhole(text: HTMLElement, within: HTMLElement) {
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  const words = range.getBoundingClientRect();
+  const holders = [text];
+  for (let node = text; node !== within && node.parentElement !== null; node = node.parentElement)
+    holders.push(node.parentElement);
+  return (
+    words.width > 0 &&
+    holders.every((holder) => {
+      const box = holder.getBoundingClientRect();
+      return (
+        fullyInside(range, box) && words.left >= box.left - 0.5 && words.right <= box.right + 0.5
+      );
+    })
+  );
+}
+
+test('workspaces that share a name each show their whole address and plan name, readable on the highlighted row in both themes', async () => {
+  await page.viewport(1280, 800);
+  const plan = 'plan_01m7p56r9wf3jtg6dpvx1etd74';
+  renderCloudWebAt('/acme', {
+    workspaces: ['acme', 'acme-labs'].map((alias) => ({
+      workspaceId: `ws_${alias}`,
+      name: 'Acme',
+      alias,
+      plan: { id: plan, name: plan, trial: null },
+    })),
+  });
+  const trigger = await screen.findByRole('button', {
+    name: 'Workspace: Acme (acme). Switch workspace',
+  });
+  expect(trigger).toHaveAccessibleDescription(plan);
+  await userEvent.click(trigger);
+  const menu = await openedMenu();
+  const here = within(menu).getByRole('menuitem', { name: /\bacme Current workspace/ });
+  const labs = within(menu).getByRole('menuitem', { name: /\bacme-labs\b/ });
+  await document.fonts.ready;
+  await settleAnimations();
+
+  expect(showsWhole(within(trigger).getByText('acme'), trigger)).toBe(true);
+  for (const [row, alias] of [
+    [here, 'acme'],
+    [labs, 'acme-labs'],
+  ] as const) {
+    expect(row).toHaveAccessibleDescription(plan);
+    expect(showsWhole(within(row).getByText(alias), scroller(menu)), alias).toBe(true);
+    expect(showsWhole(within(row).getByText(plan), scroller(menu)), `the plan of ${alias}`).toBe(
+      true,
+    );
+  }
+
+  await userEvent.hover(labs);
+  await expectHighlighted(menu, /\bacme-labs\b/);
+  for (const theme of THEME_CASES.filter(({ id }) => id === 'default')) {
+    applyTheme(theme);
+    await settleAnimations();
+    const read = textLeaves(labs).map((text) => textMeasurement(text));
+    expect(read.map(({ text }) => text)).toEqual(expect.arrayContaining(['acme-labs', plan]));
+    expect(
+      read.filter(({ ratio }) => ratio < 4.5),
+      theme.kind,
+    ).toEqual([]);
+  }
 });
