@@ -1,8 +1,8 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 4c1c34e..0c2e7a3 100644
+index 92c83e9..1cf8a3e 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -4192,6 +4192,7 @@ var DecorationSet = function () {
+@@ -4197,6 +4197,7 @@ var DecorationSet = function () {
    function DecorationSet(local, children) {
      _classCallCheck(this, DecorationSet);
      this.local = local.length ? local : none;
@@ -10,7 +10,7 @@ index 4c1c34e..0c2e7a3 100644
      this.children = children.length ? children : none;
    }
    return _createClass(DecorationSet, [{
-@@ -4326,6 +4327,7 @@ var DecorationSet = function () {
+@@ -4331,6 +4332,7 @@ var DecorationSet = function () {
            break;
          }
        }
@@ -18,7 +18,7 @@ index 4c1c34e..0c2e7a3 100644
        var start = offset + 1,
          end = start + node.content.size;
        for (var i = 0; i < this.local.length; i++) {
-@@ -4375,7 +4377,14 @@ var DecorationSet = function () {
+@@ -4380,7 +4382,14 @@ var DecorationSet = function () {
    }], [{
      key: "create",
      value: function create(doc, decorations) {
@@ -35,10 +35,10 @@ index 4c1c34e..0c2e7a3 100644
    }]);
  }();
 diff --git a/dist/index.js b/dist/index.js
-index cdbc20a..b62adce 100644
+index c6d4a18..62bc932 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -4404,6 +4404,7 @@ class DecorationSet {
+@@ -4415,6 +4415,7 @@ class DecorationSet {
      */
      constructor(local, children) {
          this.local = local.length ? local : none;
@@ -46,7 +46,7 @@ index cdbc20a..b62adce 100644
          this.children = children.length ? children : none;
      }
      /**
-@@ -4412,7 +4413,14 @@ class DecorationSet {
+@@ -4423,7 +4424,14 @@ class DecorationSet {
      you must make a copy if you want need to preserve that.
      */
      static create(doc, decorations) {
@@ -62,7 +62,7 @@ index cdbc20a..b62adce 100644
      }
      /**
      Find all decorations in this set which touch the given range
-@@ -4582,6 +4590,7 @@ class DecorationSet {
+@@ -4593,6 +4601,7 @@ class DecorationSet {
                  break;
              }
          }

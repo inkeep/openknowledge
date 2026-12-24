@@ -84,6 +84,31 @@ function cellHolding(editor: Editor, text: string): HTMLTableCellElement {
   return matches[0] as HTMLTableCellElement;
 }
 
+function selectDomText(editor: Editor, text: string): void {
+  const texts = window.document.createTreeWalker(editor.view.dom, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const node = texts.currentNode as Text;
+    const start = node.data.indexOf(text);
+    if (start === -1) continue;
+    window.document.getSelection()?.setBaseAndExtent(node, start, node, start + text.length);
+    return;
+  }
+  throw new Error(`expected the editor to show "${text}"`);
+}
+
+async function focusPageOutside(editor: Editor): Promise<void> {
+  const outside = window.document.createElement('button');
+  outside.textContent = 'Outside the editor';
+  editor.view.dom.before(outside);
+  await userEvent.click(outside);
+  expect(window.document.activeElement).toBe(outside);
+}
+
+function selectedText(editor: Editor): string {
+  const { from, to } = editor.state.selection;
+  return editor.state.doc.textBetween(from, to);
+}
+
 function domCaretBlockText(): string | null {
   const anchor = window.document.getSelection()?.anchorNode ?? null;
   const element = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
@@ -130,6 +155,19 @@ test('a click in an unfocused editor moves the caret to the clicked cell before 
   press(editor, 'Tab');
   expect(editor.state.selection.$from.parent.textContent).toBe('2');
   expect(textblocks(editor.state.doc)).toEqual(['a', 'b', '1', '2']);
+});
+
+test('a word selected before the editor has focus, as a long press does, stays selected', async () => {
+  const editor = mountedEditor('Notes\n\nWonderful elephants\n');
+  await focusPageOutside(editor);
+  const focused = vi.fn();
+  editor.view.dom.addEventListener('focus', focused);
+
+  selectDomText(editor, 'elephants');
+
+  expect(focused).toHaveBeenCalledOnce();
+  await expect.poll(() => selectedText(editor)).toBe('elephants');
+  expect(window.document.getSelection()?.toString()).toBe('elephants');
 });
 
 test('End then Tab acts in the cell holding the caret while the editor still holds the last cell', () => {

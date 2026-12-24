@@ -15452,7 +15452,7 @@ Homepage: https://github.com/prosemirror/prosemirror-transform
 
 Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `prosemirror-view@1.44.1`
+### `prosemirror-view@1.44.3`
 Homepage: https://code.haverbeke.berlin/prosemirror/prosemirror-view
 
 Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -17933,7 +17933,7 @@ The following packages are patched in this repository, through pnpm's `patchedDe
 | `node-liblzma@2.2.0` | `patches/node-liblzma@2.2.0.patch` |
 | `pdfjs-dist@6.2.108` | `patches/pdfjs-dist@6.2.108.patch` |
 | `prosemirror-tables@1.8.5` | `patches/prosemirror-tables@1.8.5.patch` |
-| `prosemirror-view@1.44.1` | `patches/prosemirror-view@1.44.1.patch` |
+| `prosemirror-view@1.44.3` | `patches/prosemirror-view@1.44.3.patch` |
 | `react-resizable-panels@4.12.1` | `patches/react-resizable-panels@4.12.1.patch` |
 | `signal-exit@3.0.7` | `patches/signal-exit@3.0.7.patch` |
 | `signal-exit@4.1.0` | `patches/signal-exit@4.1.0.patch` |

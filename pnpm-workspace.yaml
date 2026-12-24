@@ -275,9 +275,9 @@ overrides:
   '@modelcontextprotocol/inspector@2.7.0>@modelcontextprotocol/server': 2.3.0
   '@modelcontextprotocol/inspector@2.7.0>@modelcontextprotocol/server-legacy': 2.3.1
   mdast-util-mdx-jsx: 3.2.0
-  # UPSTREAM(prosemirror-view@1.44.1): Do not lower. 1.43.0 to 1.44.0 put the caret in the next table cell after a click below a cell's content, and versions before 1.42.3 run JavaScript from pasted HTML (GHSA-c8x8-7fp4-3x9w). It accepts prosemirror-model ^1.25.12; the exact pin below only keeps an install from moving it.
+  # UPSTREAM(prosemirror-view@1.44.3): Do not lower. 1.43.0 to 1.44.1 drop a word selected by a long press in an editor without focus, 1.43.0 to 1.44.0 put the caret in the next table cell after a click below a cell's content, and versions before 1.42.3 run JavaScript from pasted HTML (GHSA-c8x8-7fp4-3x9w). It accepts prosemirror-model ^1.25.12; the exact pin below only keeps an install from moving it.
   prosemirror-model: 1.25.12
-  prosemirror-view: 1.44.1
+  prosemirror-view: 1.44.3
   'radix-ui': 1.4.3
   # React + the lite-YouTube facade also floated past the bun baseline; the
   # newer React patch shifts effect/polling scheduling (breaking timing-sensitive
@@ -306,7 +306,7 @@ patchedDependencies:
   node-liblzma@2.2.0: patches/node-liblzma@2.2.0.patch
   pdfjs-dist@6.2.108: patches/pdfjs-dist@6.2.108.patch
   prosemirror-tables@1.8.5: patches/prosemirror-tables@1.8.5.patch
-  prosemirror-view@1.44.1: patches/prosemirror-view@1.44.1.patch
+  prosemirror-view@1.44.3: patches/prosemirror-view@1.44.3.patch
   'react-resizable-panels@4.12.1': patches/react-resizable-panels@4.12.1.patch
   signal-exit@3.0.7: patches/signal-exit@3.0.7.patch
   signal-exit@4.1.0: patches/signal-exit@4.1.0.patch
