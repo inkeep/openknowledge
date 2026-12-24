@@ -12311,12 +12311,12 @@ Homepage: https://github.com/vimeo/player.js
 
 Copyright (c) 2016 [Vimeo](https://vimeo.com)
 
-### `@visimer/core@1.1.5`
+### `@visimer/core@1.2.2`
 Homepage: https://github.com/inkeep/visimer#readme
 
 Copyright (c) 2026 Inkeep
 
-### `@visimer/dom@1.1.5`
+### `@visimer/dom@1.2.2`
 Homepage: https://github.com/inkeep/visimer#readme
 
 Copyright (c) 2026 Inkeep

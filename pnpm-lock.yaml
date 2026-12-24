@@ -582,11 +582,11 @@ importers:
         specifier: ^0.9.12
         version: 0.9.12(react@19.2.5)
       '@visimer/core':
-        specifier: ^1.1.5
-        version: 1.1.5
+        specifier: ^1.2.2
+        version: 1.2.2
       '@visimer/dom':
-        specifier: ^1.1.5
-        version: 1.1.5
+        specifier: ^1.2.2
+        version: 1.2.2(mermaid@11.16.1)
       '@xterm/addon-fit':
         specifier: 0.11.0
         version: 0.11.0
@@ -10291,11 +10291,13 @@ packages:
   '@vimeo/player@2.30.4':
     resolution: {integrity: sha512-M8m1UAhJSb+KCWuXDLWHViwj+3YY/0ogwFquRfMHs9e9LYjXT9iB7n+sOCKwUusbiXuU2HKmXx+FEGHtYZfUSg==}
 
-  '@visimer/core@1.1.5':
-    resolution: {integrity: sha512-2k8Ui00mjra323bOlR8P5Ppt3QqwAHOYwyvlVqy1ycUDTdHeNTop0sh6kYQe4d+NxAJ4Y+xOkXfjbISp9WE5mw==}
+  '@visimer/core@1.2.2':
+    resolution: {integrity: sha512-8ZOxyw0Cp3uRrylXemxfOd67GLT0Tt6xvcsC8qhRY0X2GsqXYvEDU4qDCqCELoRAdZkgyV1IlTmM7ECbCOIWjA==}
 
-  '@visimer/dom@1.1.5':
-    resolution: {integrity: sha512-WhuEAqATjagdJMceDISzJ4CfPAzK+CFoYhP2oPR9d1WK4OQgWz3IQ2kp1R+8tNjGJBuFu81z6VGNtB0diG59ig==}
+  '@visimer/dom@1.2.2':
+    resolution: {integrity: sha512-4iIkhHngbu6SHkOfEuinzv1odPqkbYtl6C0AI+F3WWaVa4KrrM4dnMBR6hpO9GDBBwrkyaughWdh5reTJ91KOw==}
+    peerDependencies:
+      mermaid: ~11.16.1
 
   '@vitejs/devtools-kit@0.4.12':
     resolution: {integrity: sha512-3S2kT/ZwGy49zkEmOfXb/Z4fEuRzZgi4+CgL0tKvxxAFj526R5wGRT2jASWu6VaSsPVYqob9REbHvLJzEJtk6g==}
@@ -26751,11 +26753,12 @@ snapshots:
       native-promise-only: 0.8.1
       weakmap-polyfill: 2.0.4
 
-  '@visimer/core@1.1.5': {}
+  '@visimer/core@1.2.2': {}
 
-  '@visimer/dom@1.1.5':
+  '@visimer/dom@1.2.2(mermaid@11.16.1)':
     dependencies:
-      '@visimer/core': 1.1.5
+      '@visimer/core': 1.2.2
+      mermaid: 11.16.1
 
   '@vitejs/devtools-kit@0.4.12(@modelcontextprotocol/client@2.3.0)(@modelcontextprotocol/server@2.5.0)(cac@7.0.0)(srvx@1.0.5)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))':
     dependencies:
