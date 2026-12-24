@@ -1,14 +1,16 @@
 import { EventEmitter } from 'node:events';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import type { DesktopProductName, InstalledDesktopProductName } from '@inkeep/openknowledge-core';
 import { startAtLoginArgument } from './background/login/start-at-login.ts';
 import type { runBootstrap } from './bootstrap.ts';
 import {
   createRecursiveProxy,
-  parseMainImports,
+  type MainImportEntry,
   registerMainImportFacades,
 } from './main-facade-loader.test-helper.ts';
+
+declare const __MAIN_IMPORTS__: MainImportEntry[];
 
 declare global {
   var __OK_DESKTOP_VARIANT__: import('../shared/desktop-variant.ts').DesktopVariantName | undefined;
@@ -29,8 +31,8 @@ export interface VariantBootObservation {
 export async function runDesktopVariantBoot(
   variant: InstalledDesktopProductName,
   home: string,
+  indexPath: string,
 ): Promise<VariantBootObservation> {
-  const root = fileURLToPath(new URL('../../../../', import.meta.url));
   globalThis.__OK_DESKTOP_VARIANT__ = variant;
   if (variant === 'oss') {
     const { compile } = await import('@inkeep/openknowledge-core/desktop-build');
@@ -47,7 +49,6 @@ export async function runDesktopVariantBoot(
     Object.assign(globalThis, { __OK_UPDATE_ELIGIBILITY__: build.manifest.updates });
     process.env.OPENKNOWLEDGE_CHANNEL = 'oss';
   }
-  const indexPath = join(root, 'packages/desktop/src/main/index.ts');
   globalThis.__dirname = dirname(indexPath);
   Object.assign(process, { resourcesPath: join(home, 'resources') });
   const { DESKTOP_PRODUCTS } = await import('../../../core/src/constants/product.ts');
@@ -132,19 +133,18 @@ export async function runDesktopVariantBoot(
   };
   const electron = { app: appProxy, BrowserWindow, ipcMain, nativeTheme: new EventEmitter() };
 
-  const importFacades = new Map<string, Record<string, unknown>>();
-  const keep = new Set([
-    '../shared/ipc-handler.ts',
-    './ipc-handlers.ts',
-    '../shared/desktop-variant.ts',
-    './dev-channel.ts',
-    './state-store.ts',
-    './resolve-detached-spawn-args.ts',
-    './app-windows/renderer-dev-url.ts',
+  const importFacades = new Map<string, Record<string, unknown>>([
+    ['../shared/ipc-handler.ts', await import('../shared/ipc-handler.ts')],
+    ['./ipc-handlers.ts', await import('./ipc-handlers.ts')],
+    ['../shared/desktop-variant.ts', await import('../shared/desktop-variant.ts')],
+    ['./dev-channel.ts', await import('./dev-channel.ts')],
+    ['./state-store.ts', await import('./state-store.ts')],
+    ['./resolve-detached-spawn-args.ts', await import('./resolve-detached-spawn-args.ts')],
+    ['./app-windows/renderer-dev-url.ts', await import('./app-windows/renderer-dev-url.ts')],
   ]);
-  for (const { spec, names } of await parseMainImports(indexPath)) {
+  for (const { spec, names } of __MAIN_IMPORTS__) {
     if (spec.startsWith('node:')) continue;
-    if (keep.has(spec)) continue;
+    if (importFacades.has(spec)) continue;
     const values: Record<string, unknown> = Object.fromEntries(
       names.map(([name]) => [name, proxy]),
     );
@@ -311,7 +311,7 @@ export async function runDesktopVariantBoot(
   });
 
   try {
-    await import('./index.ts');
+    await import(pathToFileURL(indexPath).href);
     const options = await Promise.race([
       bootstrap.promise,
       ...scheduled.map((work) =>
