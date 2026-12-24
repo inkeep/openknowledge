@@ -2,6 +2,7 @@ import { lookup } from 'node:dns';
 import type { LookupFunction } from 'node:net';
 import { Agent } from 'undici';
 import { LOOPBACK_VIA_SANDBOX_PROXY_ENV } from '../../cloud-token-client.ts';
+import { noProxyCovers } from '../../https-proxy.ts';
 import { classifyHost, isPublicUnicastIp } from '../../util/ip-classifier.ts';
 import { SkillFetchError, WebsiteSkillPolicyError } from './errors.ts';
 
@@ -53,17 +54,7 @@ function usesEnvironmentProxy(target: URL): boolean {
   const httpsProxy = process.env.https_proxy ?? process.env.HTTPS_PROXY;
   const proxy = target.protocol === 'https:' ? httpsProxy || httpProxy : httpProxy;
   if (!proxy) return false;
-  const noProxy = process.env.no_proxy ?? process.env.NO_PROXY ?? '';
-  if (noProxy === '*') return false;
-  const hostname = target.hostname.toLowerCase();
-  const port = Number(target.port) || (target.protocol === 'https:' ? 443 : 80);
-  return !noProxy.split(/[,\s]/).some((entry) => {
-    if (!entry) return false;
-    const parsed = entry.match(/^(.+):(\d+)$/);
-    if (parsed && Number(parsed[2]) !== port) return false;
-    const host = (parsed?.[1] ?? entry).replace(/^\*?\./, '').toLowerCase();
-    return hostname === host || hostname.endsWith(`.${host}`);
-  });
+  return !noProxyCovers(process.env.no_proxy ?? process.env.NO_PROXY ?? '', target);
 }
 
 function agentSandboxRoutesAllTraffic(): boolean {

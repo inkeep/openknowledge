@@ -13,6 +13,7 @@ import {
 } from './bindings/brain-request-pacing.ts';
 import { createFolderScope } from './folder-scope.ts';
 import { FolderSyncIdentitySlot } from './folder-sync/identity.ts';
+import { cloudBehindAProxy } from './https-proxy.test-helper.ts';
 import {
   createAuthenticatedTransport,
   DaemonAuthenticationError,
@@ -116,6 +117,25 @@ test('authenticated transport scopes credentials, refuses redirects, and rereads
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('while Node’s proxy mode is on, a collaboration socket reaches a Cloud only the proxy reaches', async () => {
+  const sockets = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  onTestFinished(() => new Promise<void>((resolve) => sockets.close(() => resolve())));
+  await once(sockets, 'listening');
+  const address = sockets.address();
+  if (!address || typeof address === 'string') throw new Error('No server address');
+  const proxied = await cloudBehindAProxy(`http://127.0.0.1:${address.port}`);
+  const transport = createAuthenticatedTransport(`${proxied.origin}/brains/one`, async () => ({
+    Cookie: 'session=one',
+  }));
+  if (!transport.WebSocketPolyfill) throw new Error('No authenticated socket');
+
+  const client = new transport.WebSocketPolyfill(`wss://${proxied.host}/brains/one/collab`);
+  await once(client, 'open');
+  client.terminate();
+
+  expect(proxied.tunnelled).toEqual([proxied.host]);
 });
 
 test('daemonUserAgent names the desktop version it runs inside, and dev otherwise', () => {

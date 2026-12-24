@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import type { IncomingMessage } from 'node:http';
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { type WebSocket, WebSocketServer } from 'ws';
+import { cloudBehindAProxy } from '../https-proxy.test-helper.ts';
 import { type FolderFeedMessage, FolderFeeds } from './folder-feeds.ts';
 
 interface Request {
@@ -85,6 +86,32 @@ test.each([1, 32, 1000])(
   },
   15000,
 );
+
+test('while Node’s proxy mode is on, the feed reaches a Cloud only the proxy reaches', async () => {
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('No loopback port');
+  acknowledge(server);
+  const proxied = await cloudBehindAProxy(`http://127.0.0.1:${address.port}`);
+  const feeds = new FolderFeeds();
+  onTestFinished(() => feeds.dispose());
+
+  const subscribed = new Promise<string>((resolve) => {
+    feeds.attach(
+      { postMessage: ({ signal }) => resolve(signal) },
+      `${proxied.origin}/brains/${randomUUID()}`,
+      'account',
+      'Bearer synthetic',
+      'global',
+      1,
+    );
+  });
+
+  expect(await subscribed).toBe('connected');
+  expect(proxied.tunnelled).toEqual([proxied.host]);
+});
 
 test('a disconnect, a replacement credential and removal keep only current listeners', async () => {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });

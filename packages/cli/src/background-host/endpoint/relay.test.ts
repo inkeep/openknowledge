@@ -6,8 +6,9 @@ import {
   LOCAL_ENDPOINT_STATE_HEADER,
   localEndpointSubprotocols,
 } from '@inkeep/openknowledge-core/local-api';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import WebSocket from 'ws';
+import { cloudBehindAProxy, silentTunnel } from '../../../../daemon/src/https-proxy.test-helper.ts';
 import { type EndpointAccount, type EndpointCloud, localEndpointCloud } from './cloud.ts';
 import {
   type CloudSocket,
@@ -26,6 +27,7 @@ import {
 } from './local-endpoint.ts';
 import { NO_DEVICE_SETTINGS_CALLS, NO_SETTINGS_CALLS } from './me-settings.test-helper.ts';
 import { openPageSession, openPageSocket, type PageSession } from './page-stand-in.test-helper.ts';
+import { RELAY_DEADLINE_MS } from './relay.ts';
 
 const BEARER = `ok-test-bearer-${randomBytes(16).toString('hex')}`;
 const BRAIN = randomUUID();
@@ -93,6 +95,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   for (const socket of sockets.splice(0)) {
     socket.socket.terminate();
     await socket.closed;
@@ -108,9 +111,10 @@ afterEach(async () => {
 async function endpointWith(
   account: EndpointAccount = accountWith(),
   appVersion: string | undefined = undefined,
+  trustedOrigin = cloud.origin,
 ): Promise<LocalEndpoint> {
   endpointCloud = localEndpointCloud(
-    { trustedOrigin: cloud.origin, frontDoor: account },
+    { trustedOrigin, frontDoor: account },
     {
       appVersion,
       armRelayDeadline: (expired) => {
@@ -317,6 +321,38 @@ describe('a relayed socket', () => {
     await messagesArrive(upstream.socket, upstream.received, early.length + late.length);
 
     expect(upstream.received).toEqual([...early, ...late]);
+  });
+});
+
+describe('a page’s socket while Node’s proxy mode is on', () => {
+  test('joins a Cloud only the proxy reaches', async () => {
+    const proxied = await cloudBehindAProxy(cloud.origin);
+    await endpointWith(accountWith(), undefined, proxied.origin);
+
+    await joinedSocket(BRAIN_PATH);
+
+    expect(proxied.tunnelled).toEqual([proxied.host]);
+  });
+
+  test('closes its connection to a proxy whose tunnel stays silent past the deadline', async () => {
+    const tunnel = await silentTunnel();
+    await endpointWith(accountWith(), undefined, tunnel.origin);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    await relayedSocket(BRAIN_PATH);
+    await tunnel.handshakeSent;
+    vi.advanceTimersByTime(RELAY_DEADLINE_MS);
+
+    await expect(tunnel.closed).resolves.toBeUndefined();
+  });
+
+  test('joins a Cloud served over plain http without the proxy', async () => {
+    const proxied = await cloudBehindAProxy(cloud.origin);
+    await endpointWith();
+
+    await joinedSocket(BRAIN_PATH);
+
+    expect(proxied.tunnelled).toEqual([]);
   });
 });
 

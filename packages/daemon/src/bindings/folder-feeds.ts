@@ -13,6 +13,7 @@ import {
   type FolderFeedRequest,
   parseFolderFeedFrame,
 } from '@inkeep/openknowledge-core/folder-feed';
+import { proxyAgentFor } from '@inkeep/openknowledge-core/server';
 import WebSocket from 'ws';
 import { getDaemonLogger } from '../logger.ts';
 import { REQUEST_INTERVAL_MS } from './brain-request-pacing.ts';
@@ -160,6 +161,7 @@ class AccountFeed {
     const url = new URL('/v1/me/folder-sync/changes', this.#origin);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     const socket = new WebSocket(url, {
+      agent: proxyAgentFor(url),
       followRedirects: false,
       handshakeTimeout: 30_000,
       maxPayload: 64 * 1024,

@@ -18,6 +18,7 @@ import {
 import { brainPublicApiRoute } from '@inkeep/openknowledge-core/public-api/brain-routes';
 import { usesBrainRequestLimit } from '@inkeep/openknowledge-core/public-api/guard-refusals';
 import { problemType } from '@inkeep/openknowledge-core/schemas/api';
+import { proxyAgentFor } from '@inkeep/openknowledge-core/server';
 import { REQUEST_ID_HEADER } from '@inkeep/openknowledge-server/public-api-boundary';
 import WebSocket from 'ws';
 import { waitOutsideFolderQueue } from './folder-work-queue.ts';
@@ -390,6 +391,7 @@ export function createAuthenticatedTransport(
       let handshakeHeaders: Readonly<Record<string, string>> | undefined;
       let handshakeBinding: string | null = null;
       super(url, {
+        agent: proxyAgentFor(url),
         followRedirects: false,
         handshakeTimeout: 30_000,
         finishRequest(request, websocket) {

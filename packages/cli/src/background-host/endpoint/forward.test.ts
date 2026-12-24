@@ -9,6 +9,7 @@ import {
 } from '@inkeep/openknowledge-core/local-api';
 import { BRAIN_INVALID_TOKEN_CHALLENGE } from '@inkeep/openknowledge-server/public-api-boundary';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { cloudBehindAProxy, silentTunnel } from '../../../../daemon/src/https-proxy.test-helper.ts';
 import { type EndpointAccount, type EndpointCloud, localEndpointCloud } from './cloud.ts';
 import {
   type ArrivingCloudCall,
@@ -27,6 +28,7 @@ import {
 import { NO_DEVICE_SETTINGS_CALLS, NO_SETTINGS_CALLS } from './me-settings.test-helper.ts';
 import {
   openPageSession,
+  type PageCall,
   type PageSession,
   type StandInAnswer,
   type StandInRequest,
@@ -95,9 +97,10 @@ async function pageThroughTheEndpoint(
   account = accountWith(),
   deleteBrain?: DeleteThisComputersBrain,
   onBrainDeleted?: (brainUrl: string) => void,
+  trustedOrigin = cloud.origin,
 ): Promise<PageSession> {
   endpointCloud = localEndpointCloud(
-    { trustedOrigin: cloud.origin, frontDoor: account },
+    { trustedOrigin, frontDoor: account },
     {
       appVersion: APP_VERSION,
       now: () => clock,
@@ -708,6 +711,53 @@ describe('the connections to the Cloud', () => {
     expect(reused).toBe(first);
     expect(ownState(answer)).toMatchObject({ status: 504, state: 'outcome_unknown' });
   });
+});
+
+describe('a Cloud only a proxy reaches, while Node’s proxy mode is on', () => {
+  const pageBehindTheProxy = async () => {
+    const proxied = await cloudBehindAProxy(cloud.origin);
+    const page = await pageThroughTheEndpoint(accountWith(), undefined, undefined, proxied.origin);
+    return { page, proxied };
+  };
+
+  test('a call goes through the proxy and its answer reaches the page', async () => {
+    cloud.answerApi(answerJson(200, '{"through":"the proxy"}'));
+    const { page, proxied } = await pageBehindTheProxy();
+
+    const answer = await page.request({ path: '/v1/me' });
+
+    expect(answer).toMatchObject({ status: 200, body: '{"through":"the proxy"}' });
+    expect(proxied.tunnelled).toEqual([proxied.host]);
+  });
+
+  test('a call the Cloud took and dropped with no status is answered outcome-unknown', async () => {
+    cloud.answerApi((_call, reply) => reply.cut());
+    const { page } = await pageBehindTheProxy();
+
+    const answer = await page.request({ path: '/v1/me' });
+
+    expect(cloud.calls).toHaveLength(1);
+    expect(ownState(answer)).toMatchObject({ status: 504, state: 'outcome_unknown' });
+  });
+
+  test.for([
+    { ending: 'its page abandoning it', end: (call: PageCall) => call.abort() },
+    { ending: 'Simulate Offline turning on', end: () => simulateOffline(true) },
+  ])(
+    'a call ended by $ending while the proxy’s tunnel is silent closes its connection to the proxy',
+    async ({ end }) => {
+      const tunnel = await silentTunnel();
+      const page = await pageThroughTheEndpoint(accountWith(), undefined, undefined, tunnel.origin);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+      const call = page.open({ path: '/v1/me' });
+      heldCallEnds.push(() => call.abort());
+      await tunnel.handshakeSent;
+      end(call);
+
+      await expect(tunnel.closed).resolves.toBeUndefined();
+    },
+  );
 });
 
 describe('a forward in flight when the endpoint closes', () => {

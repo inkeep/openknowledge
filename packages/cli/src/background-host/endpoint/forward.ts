@@ -13,7 +13,11 @@ import {
   LOCAL_ENDPOINT_STATE_HEADER,
   type LocalEndpointState,
 } from '@inkeep/openknowledge-core/local-api';
-import type { LocalEndpointHeaders } from '@inkeep/openknowledge-core/server';
+import {
+  type LocalEndpointHeaders,
+  proxyAgentFor,
+  type TunnelledRequestOptions,
+} from '@inkeep/openknowledge-core/server';
 import { PUBLIC_API_LARGEST_BODY_BYTES } from '@inkeep/openknowledge-server/public-api-handler';
 import { failureCode } from './failure-code.ts';
 import type { ForwardedCall } from './local-endpoint.ts';
@@ -166,6 +170,7 @@ class Flight {
   upstream: ClientRequest | undefined;
   sink: Writable | undefined;
   readonly ended = new AbortController();
+  readonly upstreamEnded = new AbortController();
   readonly call: ForwardedCall;
 
   constructor(call: ForwardedCall) {
@@ -175,10 +180,15 @@ class Flight {
     call.page.closing.addEventListener('abort', () => this.fail('local-endpoint-closed'), options);
   }
 
+  endUpstream(): void {
+    this.upstream?.destroy();
+    this.upstreamEnded.abort();
+  }
+
   answer(state: LocalEndpointState, failure?: string): void {
     if (this.done) return;
     this.done = true;
-    this.upstream?.destroy();
+    this.endUpstream();
     this.call.page.state(state, failure);
   }
 
@@ -190,12 +200,12 @@ class Flight {
     }
     this.done = true;
     this.sink?.destroy(new Error(failure));
-    this.upstream?.destroy();
+    this.endUpstream();
   }
 
   leave(): void {
     this.done = true;
-    this.upstream?.destroy();
+    this.endUpstream();
   }
 
   untilLeft<T>(work: Promise<T>): Promise<T | typeof GONE> {
@@ -229,7 +239,9 @@ export function createCloudForward(options: {
   const freedAt = new WeakMap<Duplex, number>();
   const connections = () => {
     const pool = { keepAlive: true, scheduling: 'lifo' as const, timeout: CONNECTION_IDLE_MS };
-    const opened = secure ? new https.Agent(pool) : new http.Agent(pool);
+    const opened = secure
+      ? (proxyAgentFor(origin, pool) ?? new https.Agent(pool))
+      : new http.Agent(pool);
     const keep = opened.keepSocketAlive.bind(opened);
     opened.keepSocketAlive = (socket) => {
       freedAt.set(socket, now());
@@ -273,7 +285,7 @@ export function createCloudForward(options: {
       return Promise.resolve({ kind: 'not-sent', failure: SIMULATED_OFFLINE });
     return new Promise((resolve) => {
       const { call } = flight;
-      const request = (secure ? https : http).request(call.address, {
+      const cloudCall: TunnelledRequestOptions = {
         method: call.method,
         agent: agentToSendOn(),
         headers: cloudRequestHeaders(
@@ -286,10 +298,12 @@ export function createCloudForward(options: {
               : undefined
             : pageContentLength(call.headers),
         ),
-      });
+        abandoned: flight.upstreamEnded.signal,
+      };
+      const request = (secure ? https : http).request(call.address, cloudCall);
       flight.upstream = request;
       request.once('socket', (socket) => {
-        if (request.reusedSocket) flight.phase = 'sent';
+        if (!socket.connecting) flight.phase = 'sent';
         else
           socket.once(secure ? 'secureConnect' : 'connect', () => {
             flight.phase = 'sent';

@@ -434,6 +434,7 @@ export {
   parseFolderFeedFrame,
   parseFolderFeedRequest,
 } from './folder-feed.ts';
+export { proxyAgentFor, type TunnelledRequestOptions } from './https-proxy.ts';
 export {
   LOCALE_OVERRIDE_ENV_VAR,
   type LocaleEnvironment,

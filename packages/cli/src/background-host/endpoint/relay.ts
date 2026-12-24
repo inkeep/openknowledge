@@ -6,6 +6,7 @@ import {
   LOCAL_ENDPOINT_RELAY_JOINED_MESSAGE,
   LOCAL_ENDPOINT_RELAY_SUBPROTOCOL,
 } from '@inkeep/openknowledge-core/local-api';
+import { proxyAgentFor } from '@inkeep/openknowledge-core/server';
 import WebSocket, { WebSocketServer } from 'ws';
 import type { HostFrontDoor } from '../auth/host-auth.ts';
 import { failureCode } from './failure-code.ts';
@@ -197,6 +198,8 @@ export function createCloudRelay(options: {
         return Promise.resolve({ kind: 'failed', failure: SIMULATED_OFFLINE.failure });
       return new Promise((settle) => {
         const cloud = new WebSocket(upgrade.address.href, {
+          agent: proxyAgentFor(upgrade.address),
+          handshakeTimeout: RELAY_DEADLINE_MS,
           headers: {
             authorization: `Bearer ${token}`,
             ...(appVersion === undefined ? {} : { [CLOUD_REQUEST_HEADER.appVersion]: appVersion }),
