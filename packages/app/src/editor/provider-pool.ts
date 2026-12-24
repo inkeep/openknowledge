@@ -4122,6 +4122,14 @@ export class ProviderPool {
     while (true) {
       const final = await capture();
       if (final.buffered !== null) publish(final.buffered);
+      else if (first.buffered !== null) {
+        this.bufferedUpdates.delete(toDocumentPath);
+        await consumeReplayOutboxEntry(
+          { ...this.recoveryScope(), branch, documentPath: toDocumentPath },
+          undefined,
+          first.buffered,
+        );
+      }
       if (final.isCurrent()) break;
     }
     this.closingForRename.add(fromDocumentPath);
@@ -6079,6 +6087,7 @@ export class ProviderPool {
         ? Y.snapshot(pageDoc)
         : null;
     delete entry.serverDrivenCloseBackoffStartedAt;
+    const pendingAtTeardown = this.hasPendingEdits(entry);
     const torn = entry as unknown as TearingDownPoolEntry;
     torn.kind = 'tearing-down';
     torn.persistence = null;
@@ -6142,7 +6151,7 @@ export class ProviderPool {
         : leftWithoutLocalSave ||
             (leftForHome && persistence === null && held === undefined && torn.hasSynced)
           ? this.hasPendingDeviceSaveEdits(torn, pageDoc)
-          : this.hasPendingEdits(torn, pageDoc));
+          : pendingAtTeardown || this.hasPendingEdits(torn, pageDoc));
     if (savedPage !== null && !keepsEdits) torn.closedSaved = true;
     const keepInLocalCopy = (local: ClientPersistenceProvider): Promise<readonly RecoveredEdit[]> =>
       local.flushFullState().then(

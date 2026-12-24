@@ -6,7 +6,7 @@ import {
 import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
 import * as Y from 'yjs';
 import type { DocumentEditorKind } from '../components/document-editor-kind';
-import { computeUnsyncedUpdate } from './client-persistence';
+import { computeUnsyncedUpdate, lineageEpochOf } from './client-persistence';
 import { markdownOfFragment } from './fragment-markdown';
 import {
   type HeldPageResume,
@@ -21,6 +21,7 @@ import {
 import { showRecoveredEdit } from './recovered-edits-notice';
 import {
   consumeReplayOutboxEntry,
+  type ReplayOutboxEntry,
   readReplayOutboxEntry,
   writeReplayOutboxEntry,
 } from './replay-outbox';
@@ -553,7 +554,18 @@ export async function captureRestartEdits(
   }
 }
 
-export async function captureRenamedEdits(input: RenameRecoveryInput) {
+interface RenamedEdits {
+  readonly buffered: {
+    readonly delta: Uint8Array;
+    readonly fullState: Uint8Array;
+    readonly branch: string;
+    readonly durable: true;
+    readonly requireSameLineage: true;
+  } | null;
+  readonly isCurrent: () => boolean;
+}
+
+export async function captureRenamedEdits(input: RenameRecoveryInput): Promise<RenamedEdits> {
   const { scope, branch, fromDocumentPath, toDocumentPath, liveDoc } = input;
   const stored = await readStoredDocument({ ...scope, branch, documentPath: fromDocumentPath });
   const storedDoc = stored?.document ?? null;
@@ -629,7 +641,18 @@ export async function captureRenamedEdits(input: RenameRecoveryInput) {
       const isCurrent = () => !input.hasPendingEdits(confirmedSource);
       if (isCurrent()) return { buffered: null, isCurrent };
     }
+    let written: ReplayOutboxEntry | null = null;
     while (true) {
+      const liveEpoch = liveDoc === null ? null : lineageEpochOf(liveDoc);
+      if (liveEpoch !== null && liveEpoch !== lineageEpochOf(scratch)) {
+        if (written !== null)
+          await consumeReplayOutboxEntry(
+            { ...scope, branch, documentPath: toDocumentPath },
+            undefined,
+            written,
+          );
+        return captureRenamedEdits(input);
+      }
       const liveState = liveDoc === null ? null : Y.encodeStateAsUpdate(liveDoc);
       if (liveState !== null) Y.applyUpdate(scratch, liveState);
       const fullState = Y.encodeStateAsUpdate(scratch);
@@ -639,7 +662,7 @@ export async function captureRenamedEdits(input: RenameRecoveryInput) {
         branch,
         durable: true,
         requireSameLineage: true,
-      };
+      } as const;
       if (
         !(await writeReplayOutboxEntry(
           { ...scope, branch, documentPath: toDocumentPath },
@@ -647,6 +670,7 @@ export async function captureRenamedEdits(input: RenameRecoveryInput) {
         ))
       )
         throw new Error('Cannot durably preserve renamed edits');
+      written = buffered;
       const isCurrent = () => {
         if (liveDoc === null || liveState === null) return true;
         const current = Y.encodeStateAsUpdate(liveDoc);

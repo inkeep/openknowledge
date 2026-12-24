@@ -2124,6 +2124,90 @@ describe('moving pages in a Cloud window', () => {
     return Y.encodeStateAsUpdate(service, before);
   }
 
+  function atStorageCall<T>(moment: number, act: () => void, during: () => Promise<T>) {
+    let calls = 0;
+    const count = () => {
+      calls += 1;
+      if (calls === moment) act();
+    };
+    const open = indexedDB.open.bind(indexedDB);
+    const databases = indexedDB.databases.bind(indexedDB);
+    const remove = indexedDB.deleteDatabase.bind(indexedDB);
+    const spies = [
+      vi.spyOn(indexedDB, 'open').mockImplementation((...args) => {
+        count();
+        return open(...args);
+      }),
+      vi.spyOn(indexedDB, 'databases').mockImplementation(() => {
+        count();
+        return databases();
+      }),
+      vi.spyOn(indexedDB, 'deleteDatabase').mockImplementation((name) => {
+        count();
+        return remove(name);
+      }),
+    ];
+    return during().finally(() => {
+      for (const spy of spies) spy.mockRestore();
+    });
+  }
+
+  test.for(['after that page loaded', 'before that page loaded'] as const)(
+    'moving a page while it loads keeps out the words typed in a removed page of the same name %s, and offers them once, whichever moment it loads in',
+    async (typed, { signal }) => {
+      shareProfileStorage();
+      let loaded = true;
+      for (let moment = 1; loaded; moment += 1) {
+        signal.throwIfAborted();
+        const name = `${randomUUID()}.md`;
+        const earlier = cloudWindow();
+        const draft = `Drafts/${name}`;
+        if (typed === 'after that page loaded') {
+          const removed = new Y.Doc();
+          onTestFinished(() => removed.destroy());
+          removed.clientID = 1;
+          removed.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'removed-page-epoch');
+          removed.getText('source').insert(0, 'Removed page');
+          const { doc } = await openLive(earlier, draft, Y.encodeStateAsUpdate(removed));
+          doc.getText('source').insert(doc.getText('source').length, ' and more');
+        } else {
+          const unloaded = earlier.open(draft);
+          if (unloaded?.kind !== 'active') throw new Error('Expected a page');
+          earlier.setActive(draft);
+          await unloaded.persistenceAttachTask;
+          await unloaded.persistence?.whenSynced;
+          unloaded.provider.document.getText('source').insert(0, 'Removed page and more');
+          expect(unloaded.hasSynced).toBe(false);
+        }
+        await reconciler(earlier).reconcileLocalRename({
+          renamed: [{ fromPath: draft, toPath: name }],
+        });
+        closeWindow(earlier);
+
+        const { confirmed } = serverPage('source');
+        const mover = cloudWindow();
+        const entry = mover.open(name);
+        if (entry?.kind !== 'active') throw new Error('Expected a live page');
+        mover.setActive(name);
+        const load = vi.fn(() => receiveServerUpdate(entry.provider, name, confirmed));
+        const { to } = await atStorageCall(moment, load, () => moveToArchive(mover, name));
+        loaded = load.mock.calls.length > 0;
+
+        const reloaded = await reloadMovedPage(to, serverStateAt(confirmed), signal);
+        const at = `loaded at storage call ${moment}`;
+        expect(reloaded.page.source, at).toBe('Page');
+        expect(reloaded.service.source, at).toBe('Page');
+        const offered = (await edits()).filter(({ documentPath }) => documentPath.endsWith(name));
+        expect(
+          offered.map(({ markdown }) => markdown),
+          at,
+        ).toEqual(['Removed page and more']);
+        closeWindow(mover);
+        if (!loaded) expect(moment).toBeGreaterThan(5);
+      }
+    },
+  );
+
   type HeldEdit = 'an insertion and deletion' | 'an insertion';
   type LastWrite = 'closes it' | 'evicts it' | 'saves it while leaving the brain';
 
@@ -3333,6 +3417,36 @@ test.each([true, false])(
     }
   },
 );
+
+test('closing a page offers its unsent words though a late receipt brought the count of unanswered edits to zero', async () => {
+  const pool = makePool(null, scope.accountId, undefined, true);
+  const name = randomUUID();
+  const entry = pool.open(name);
+  if (entry?.kind !== 'active') throw new Error('Expected active entry');
+  entry.observerCleanup = () => {};
+  pool.setActive(name);
+  const server = new Y.Doc();
+  onTestFinished(() => server.destroy());
+  server.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'page-epoch');
+  server.getText('source').insert(0, 'Saved.\n');
+  await openWire(entry.provider);
+  receiveServerUpdate(entry.provider, name, Y.encodeStateAsUpdate(server));
+  receiveServerUpdate(entry.provider, name, Y.encodeStateVector(server), messageYjsSyncStep1);
+  receiveAcknowledgement(entry.provider, name);
+  expect(entry.persistence).toBeNull();
+  expect(entry.provider.unsyncedChanges).toBe(0);
+
+  const source = entry.provider.document.getText('source');
+  source.insert(source.length, 'First. ');
+  source.insert(source.length, 'Second.\n');
+  entry.provider.forceSync();
+  receiveAcknowledgement(entry.provider, name);
+  expect(entry.provider.unsyncedChanges).toBe(0);
+  expect(pool.documentPathsUncommitted()).toEqual([name]);
+  pool.close(name);
+
+  await expectSaved('Saved.\nFirst. Second.\n');
+});
 
 test('a network acknowledgement does not discard an edit still beyond the disk acknowledgement', async () => {
   const pool = makePool('server-one', scope.accountId, undefined, true);
