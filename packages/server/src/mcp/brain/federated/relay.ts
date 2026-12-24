@@ -164,7 +164,7 @@ const OUTCOMES: Readonly<Record<Outcome, Relayed>> = {
     code: 'output-too-large',
     retryable: false,
     what: () => 'The answer is too large for one reply.',
-    next: 'Ask for less at once, such as a smaller page.',
+    next: 'Ask for less at once, such as a smaller page or batch.',
   },
   blocked: {
     code: 'api-blocked',

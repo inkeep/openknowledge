@@ -547,7 +547,7 @@ describe('federated MCP', () => {
       {
         code: 'output-too-large',
         message:
-          "The brain's answer is too large for one reply. Ask for less at once, such as a smaller page.",
+          "The brain's answer is too large for one reply. Ask for less at once, such as a smaller page or batch.",
         retryable: false,
       },
     ],
@@ -558,7 +558,7 @@ describe('federated MCP', () => {
       {
         code: 'output-too-large',
         message:
-          "The brain's answer is too large for one reply. Ask for less at once, such as a smaller page. The tool may already have run, so read the current state first.",
+          "The brain's answer is too large for one reply. Ask for less at once, such as a smaller page or batch. The tool may already have run, so read the current state first.",
         retryable: false,
         data: { appliedNothing: false },
       },
