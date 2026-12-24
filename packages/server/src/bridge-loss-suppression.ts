@@ -32,13 +32,6 @@ export const PAIRED_INTAKE_DETECTION: Record<string, PairedIntakeDetectionEntry>
   },
 };
 
-export const RESERVED_PAIRED_INTAKE_DETECTION: Record<string, PairedIntakeDetectionEntry> = {
-  'machine-merge': {
-    mode: 'detect',
-    why: 'Reserved for the conflict spec: a machine merge landing into a dirty doc can drop un-propagated content; classified detect ahead of the constant.',
-  },
-};
-
 export function pairedIntakeDetectionMode(
   originContextOrigin: string,
 ): PairedIntakeDetectionMode | undefined {

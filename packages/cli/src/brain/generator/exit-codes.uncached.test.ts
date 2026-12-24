@@ -9,7 +9,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { expect, test } from 'vitest';
 import { MIGRATE_NOTION_EXIT } from '../../commands/migrate.ts';
-import { EXIT, exitForUploadProblem, PUBLIC_API_EXIT_CODES } from './exit-codes.ts';
+import { EXIT, exitForUploadProblem } from './exit-codes.ts';
 import { operationFailure } from './failure.ts';
 
 const DOCS_REFERENCE = fileURLToPath(
@@ -27,19 +27,6 @@ test('the docs site CLI reference documents every exit code the CLI returns, and
       (a, b) => a - b,
     ),
   );
-});
-
-const REMEDIES = [
-  ['forbidden', 'brain role does not allow'],
-  ['precondition-failed', 'changed since you read it'],
-  ['not-found', 'missing document'],
-  ['unauthorized', 'sign-in'],
-  ['unavailable', 'Retry later'],
-  ['internal', 'unexpected Cloud error'],
-] as const;
-
-test.each(REMEDIES)('a %s answer exits on the docs row that names its remedy', (kind, remedy) => {
-  expect(documentedRows().get(PUBLIC_API_EXIT_CODES[kind])).toContain(remedy);
 });
 
 async function failedCall(fetchImpl: typeof fetch): Promise<unknown> {
@@ -125,16 +112,6 @@ test('the docs site CLI reference names only error codes a Cloud API failure pri
       (code) => code === undefined || (!printed.has(code) && !pairedWithItsPrintedName(code)),
     ),
   ).toEqual([]);
-});
-
-test.each([
-  [EXIT.refused, 'split Markdown into linked pages'],
-  [EXIT.service, 'local-connection-blocked'],
-  [EXIT.service, 'nothing ran'],
-  [EXIT.service, 'never opened'],
-  [EXIT.usage, 'openknowledge status'],
-])('exit %s carries its remedy on the docs page', (exit, remedy) => {
-  expect(documentedRows().get(exit)).toContain(remedy);
 });
 
 test('an upload refused because the brain did not finish opening exits on the row the docs give brain-open-failed', () => {

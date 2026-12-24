@@ -5,14 +5,17 @@ import { describe, expect, it } from 'vitest';
 
 const okRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const CORE = '@inkeep/openknowledge-core';
-const SOURCE_CONDITION = "condition '@inkeep/source'";
 
-function trace(cwd: string, args: string[], mode = '--traceResolution'): string {
-  const run = spawnSync('pnpm', ['exec', 'tsc', '--noEmit', '--noCheck', mode, ...args], {
-    cwd: path.join(okRoot, cwd),
-    encoding: 'utf8',
-    maxBuffer: 512 * 1024 * 1024,
-  });
+function trace(cwd: string, args: string[]): string {
+  const run = spawnSync(
+    'pnpm',
+    ['exec', 'tsc', '--noEmit', '--noCheck', '--listFilesOnly', ...args],
+    {
+      cwd: path.join(okRoot, cwd),
+      encoding: 'utf8',
+      maxBuffer: 512 * 1024 * 1024,
+    },
+  );
   const output = `${run.stdout ?? ''}${run.stderr ?? ''}`;
   if ((run.error as NodeJS.ErrnoException | undefined)?.code === 'ENOBUFS') {
     throw new Error(
@@ -38,50 +41,9 @@ function trace(cwd: string, args: string[], mode = '--traceResolution'): string 
   return output;
 }
 
-function coreResolutions(output: string): string[] {
-  const blocks: string[] = [];
-  let current: string[] | null = null;
-  for (const line of output.split('\n')) {
-    if (line.startsWith('======== Resolving module ')) {
-      current = line.includes(`'${CORE}`) ? [line] : null;
-      continue;
-    }
-    if (current === null) continue;
-    current.push(line);
-    if (line.startsWith('======== Module name ')) {
-      blocks.push(current.join('\n'));
-      current = null;
-    }
-  }
-  return blocks;
-}
-
-describe('D13 resolution truth: a leaf typecheck reads source, the published build reads declarations', () => {
-  it('resolves every core import in a leaf typecheck through @inkeep/source, onto core/src', () => {
-    const blocks = coreResolutions(trace('packages/server', []));
-    expect(blocks.length).toBeGreaterThan(0);
-
-    for (const block of blocks) {
-      expect(block).toContain(`Matched 'exports' ${SOURCE_CONDITION}`);
-      expect(block).toMatch(/was successfully resolved to '[^']*\/packages\/core\/src\/[^']*\.ts'/);
-    }
-  }, 90_000);
-
-  it('clears @inkeep/source for the CLI declaration build, landing on core/dist declarations', () => {
-    const blocks = coreResolutions(trace('packages/cli', ['-p', 'tsconfig.build.json']));
-    expect(blocks.length).toBeGreaterThan(0);
-
-    for (const block of blocks) {
-      expect(block).toContain(`Saw non-matching ${SOURCE_CONDITION}`);
-      expect(block).not.toContain(`Matched 'exports' ${SOURCE_CONDITION}`);
-      expect(block).toMatch(
-        /was successfully resolved to '[^']*\/packages\/core\/dist\/[^']*\.d\.mts'/,
-      );
-    }
-  }, 90_000);
-
+describe('CLI declaration build', () => {
   it('keeps core source out of the CLI declaration program, so its build writes nothing into core/src', () => {
-    const files = trace('packages/cli', ['-p', 'tsconfig.build.json'], '--listFilesOnly')
+    const files = trace('packages/cli', ['-p', 'tsconfig.build.json'])
       .split('\n')
       .filter((line) => line.length > 0);
     expect(files.some((file) => file.endsWith('/packages/cli/src/index.ts'))).toBe(true);

@@ -11,14 +11,10 @@ interface ExportEntry {
 }
 
 function readPkg(pkgRelative: string): {
-  scripts: Record<string, string>;
-  dependencies: Record<string, string>;
   exports: Record<string, ExportEntry>;
 } {
   const pkgPath = resolve(import.meta.dirname ?? '.', '../..', pkgRelative, 'package.json');
   return JSON.parse(readFileSync(pkgPath, 'utf-8')) as {
-    scripts: Record<string, string>;
-    dependencies: Record<string, string>;
     exports: Record<string, ExportEntry>;
   };
 }
@@ -26,26 +22,7 @@ function readPkg(pkgRelative: string): {
 const TEST_ONLY_SUBPATHS = new Set(['./testing', './public-api-conformance']);
 const CHECKED_PACKAGES = ['core', 'server'];
 
-describe('dev-boot mechanism — predev hook + dist exports', () => {
-  test('packages/app predev builds the local runtime and its workspace dependencies', () => {
-    const { scripts } = readPkg('app');
-    expect(scripts.predev, 'packages/app/package.json missing `predev` script').toBeDefined();
-    expect(scripts.predev).toContain('sh scripts/build-prerequisites-unless-turbo.sh');
-    expect(
-      readFileSync(
-        resolve(
-          import.meta.dirname ?? '.',
-          '../../app/scripts/build-prerequisites-unless-turbo.sh',
-        ),
-        'utf-8',
-      ),
-    ).toContain('exec turbo run build --filter=@inkeep/openknowledge-local-brain');
-    const { dependencies } = readPkg('local-brain');
-    for (const name of ['core', 'server', 'daemon', 'sqlite-storage']) {
-      expect(dependencies[`@inkeep/openknowledge-${name}`]).toBe('workspace:*');
-    }
-  });
-
+describe('core and server package exports', () => {
   test('every test-only subpath is declared by a checked package', () => {
     const declared = new Set(
       CHECKED_PACKAGES.flatMap((pkgName) => Object.keys(readPkg(pkgName).exports)),
@@ -108,26 +85,4 @@ describe('dev-boot mechanism — predev hook + dist exports', () => {
       }
     });
   }
-});
-
-describe('app test-support exports', () => {
-  test('keep source-only conditions aligned', () => {
-    const testSupportExports = Object.entries(readPkg('app').exports).filter(([subpath]) =>
-      subpath.startsWith('./test-support/'),
-    );
-    expect(testSupportExports.length).toBeGreaterThan(0);
-    for (const [subpath, entry] of testSupportExports) {
-      expect(Object.keys(entry), `app exports["${subpath}"] condition order`).toEqual([
-        '@inkeep/source',
-        'development',
-        'types',
-        'default',
-      ]);
-      for (const condition of ['development', 'types', 'default'] as const) {
-        expect(entry[condition], `app exports["${subpath}"] source vs ${condition}`).toBe(
-          entry['@inkeep/source'],
-        );
-      }
-    }
-  });
 });

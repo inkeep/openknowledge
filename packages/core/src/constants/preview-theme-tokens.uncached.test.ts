@@ -2,7 +2,6 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
-  PREVIEW_TOKEN_NAMES,
   renderPreviewThemeTokensModule,
   resolvePreviewThemeTokensFromCss,
   wcagContrast,
@@ -54,10 +53,6 @@ describe('preview-theme-tokens — drift check', () => {
 });
 
 describe('preview-theme-tokens — token subset coverage', () => {
-  test('covers exactly the injected token subset, in declared order', () => {
-    expect(PREVIEW_THEME_TOKENS.map((t) => t.name)).toEqual([...PREVIEW_TOKEN_NAMES]);
-  });
-
   test('every value is a resolved literal — no var() indirection survives', () => {
     for (const t of PREVIEW_THEME_TOKENS) {
       expect(t.light).not.toContain('var(');

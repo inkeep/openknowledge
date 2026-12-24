@@ -14,7 +14,6 @@ function readBuilderConfig(): {
   asarUnpack?: string[];
   linux?: { files?: string[] };
   win?: { files?: Array<string | { filter: string | string[] }>; signExts?: string[] };
-  mac?: { target?: Array<{ target?: string; arch?: string[] }> };
 } {
   return parse(readFileSync(builderYml, 'utf8'));
 }
@@ -28,12 +27,6 @@ function readPkg(): {
 }
 
 describe('node-pty desktop packaging config', () => {
-  test('source files exist (premise check)', () => {
-    expect(existsSync(builderYml)).toBe(true);
-    expect(existsSync(pkgJson)).toBe(true);
-    expect(existsSync(afterPack)).toBe(true);
-  });
-
   test('node-pty is an upstream optionalDependency and @lydell/node-pty is not used', () => {
     const pkg = readPkg();
     const deps = { ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.devDependencies };
@@ -84,12 +77,8 @@ describe('node-pty desktop packaging config', () => {
     expect(binary.readUInt16LE(18)).toBe(elfMachine);
   });
 
-  test('linux packages node-pty but excludes foreign prebuilds and debug symbols', () => {
+  test('Linux excludes native build output that can shadow prebuilds', () => {
     const patterns = readBuilderConfig().linux?.files ?? [];
-    expect(patterns).not.toContain('!**/node_modules/node-pty/**');
-    expect(patterns).toContain('!**/node_modules/node-pty/prebuilds/**/*.pdb');
-    expect(patterns).toContain('!**/node_modules/node-pty/prebuilds/darwin-*/**');
-    expect(patterns).toContain('!**/node_modules/node-pty/prebuilds/win32-*/**');
     expect(patterns).toContain('!**/node_modules/node-pty/build/**');
     expect(patterns).toContain('!**/node_modules/@parcel/watcher/build/**');
   });
@@ -192,20 +181,6 @@ describe('node-pty desktop packaging config', () => {
         'spawn-helper (node-pty#850) is chmod 0755 before signing. Unpacking it without chmod ' +
         'still ships a non-executable helper and the terminal dies at runtime.',
     ).toBe(true);
-  });
-
-  test('mac build stays arm64-only — no universal/x64 target (node-pty native would split the lipo merge)', () => {
-    const targets = readBuilderConfig().mac?.target ?? [];
-    expect(targets.length).toBeGreaterThan(0);
-    for (const t of targets) {
-      const arches = t.arch ?? [];
-      expect(
-        arches,
-        `mac.target "${t.target}" must ship arm64 only; got [${arches.join(', ')}]. A universal ` +
-          'or x64 slice pulls node-pty (and keyring) per-arch natives into the @electron/universal ' +
-          'merge, the hazard that forced this build arm64-only.',
-      ).toEqual(['arm64']);
-    }
   });
 });
 

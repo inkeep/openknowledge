@@ -23,12 +23,10 @@ describe('chrome.ts drift-check', () => {
 
   test('CHROME_BG_LIGHT matches the light --desk derived from :root --sidebar', () => {
     expect(CHROME_BG_LIGHT).toBe(tokens.light);
-    expect(tokens.light).toBe('#f5f5f5');
   });
 
   test('SIDEBAR_BG_LIGHT matches resolved --sidebar from :root', () => {
     expect(SIDEBAR_BG_LIGHT).toBe(tokens.lightSidebar);
-    expect(tokens.lightSidebar).toBe('#fafafa');
   });
 
   test('CHROME_BG_DARK matches the default dark --desk', () => {

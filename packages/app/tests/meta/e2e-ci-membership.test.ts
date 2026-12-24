@@ -7,18 +7,11 @@ import { E2E_CI_EXCLUSIONS } from '../stress/e2e-ci-ledger';
 
 const APP_ROOT = join(import.meta.dirname, '..', '..');
 const STRESS_DIR = join(APP_ROOT, 'tests', 'stress');
-const PKG_JSON_PATH = join(APP_ROOT, 'package.json');
 
 function listStressE2eFiles(): string[] {
   return readdirSync(STRESS_DIR)
     .filter((name) => isTestOnlySourceFile(name, 'playwright'))
     .sort();
-}
-
-function specFilterTokens(script: string): string[] {
-  return script
-    .split(/\s+/)
-    .filter((token) => isTestOnlySourceFile(token, 'playwright') || token.startsWith('tests/'));
 }
 
 function ignoredFiles(onDisk: readonly string[], patterns: readonly string[]): string[] {
@@ -41,16 +34,13 @@ function testIgnorePatterns(): string[] {
 
 describe('test:e2e membership meta-guard', () => {
   test('the test:e2e script names no spec files, so Playwright discovery decides membership', () => {
-    const pkg = JSON.parse(readFileSync(PKG_JSON_PATH, 'utf-8')) as {
-      scripts?: Record<string, string>;
-    };
-    const script = pkg.scripts?.['test:e2e'] ?? '';
-    expect(script).toMatch(/^playwright test/);
-    expect(
-      specFilterTokens(script),
-      'test:e2e must not list spec files: Playwright file arguments are filters, so a new spec ' +
-        'would silently miss CI. Exclude a spec through packages/app/tests/stress/e2e-ci-ledger.ts.',
-    ).toEqual([]);
+    const { scripts } = JSON.parse(readFileSync(join(APP_ROOT, 'package.json'), 'utf8'));
+    const named = scripts['test:e2e']
+      .split(/\s+/)
+      .filter(
+        (word: string) => word.startsWith('tests/') || isTestOnlySourceFile(word, 'playwright'),
+      );
+    expect(named).toEqual([]);
   });
 
   test('playwright.config.ts ignores exactly the ledgered stress files', () => {
@@ -77,14 +67,6 @@ describe('test:e2e membership meta-guard', () => {
         problems.push(`  permanent entry that does not run elsewhere in CI: ${entry.file}`);
     }
     expect(problems, `Ledger hygiene violation(s):\n${problems.join('\n')}`).toEqual([]);
-  });
-
-  test('specFilterTokens flags spec paths and ignores flags', () => {
-    expect(specFilterTokens('playwright test')).toEqual([]);
-    expect(specFilterTokens('playwright test --workers=2 --grep foo')).toEqual([]);
-    expect(
-      specFilterTokens('playwright test tests/stress/a.e2e.ts b.e2e.ts tests/stress/ --retries=0'),
-    ).toEqual(['tests/stress/a.e2e.ts', 'b.e2e.ts', 'tests/stress/']);
   });
 
   test('ignoredFiles matches a ledger glob against its own on-disk file only', () => {

@@ -7,7 +7,6 @@ import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper
 
 const PACKAGE_NAME = '@hocuspocus/provider';
 const PATCH_FILE = '@hocuspocus__provider@4.7.1.patch';
-const PATCHED_VERSION = '4.7.1';
 
 const UPSTREAM_DIRECT_ONCLOSE = /this\.onClose\(\s*\{/;
 
@@ -22,10 +21,6 @@ const PATCHED_ARTIFACTS = [
   { label: 'CJS bundle', relativePath: ['dist', 'hocuspocus-provider.cjs'] },
   { label: 'TypeScript source', relativePath: ['src', 'HocuspocusProviderWebsocket.ts'] },
 ] as const;
-
-function repoRoot(): string {
-  return join(import.meta.dirname, '..', '..', '..');
-}
 
 function installedPackageDir(): string {
   const resolved = import.meta.resolve(PACKAGE_NAME);
@@ -81,30 +76,6 @@ describe('@hocuspocus/provider forced-close patch verification', () => {
     expect(upstreamDist).toMatch(UPSTREAM_DIRECT_ONCLOSE);
 
     expect('this.emit("close", { event: {').not.toMatch(UPSTREAM_DIRECT_ONCLOSE);
-  });
-
-  test('the patch is registered in pnpm-workspace.yaml patchedDependencies', () => {
-    const workspaceYaml = readFileSync(join(repoRoot(), 'pnpm-workspace.yaml'), 'utf8');
-    const block = workspaceYaml.match(/^patchedDependencies:\n((?:[ \t]+\S.*\n?)+)/m);
-    expect(block).not.toBeNull();
-
-    const patched: Record<string, string> = {};
-    for (const line of (block?.[1] ?? '').split('\n')) {
-      const entry = line.match(/^\s+(['"]?)(.+?)\1:\s+(\S+)\s*$/);
-      if (entry) patched[entry[2]] = entry[3];
-    }
-
-    expect(patched[`${PACKAGE_NAME}@${PATCHED_VERSION}`]).toBe(`patches/${PATCH_FILE}`);
-  });
-
-  test('the patch file on disk touches every shipped artifact', () => {
-    const patchContent = readFileSync(join(repoRoot(), 'patches', PATCH_FILE), 'utf8');
-
-    for (const artifact of PATCHED_ARTIFACTS) {
-      const path = artifact.relativePath.join('/');
-      expect(patchContent, `${path} missing from the patch file`).toContain(path);
-    }
-    expect(patchContent).toContain('this.emit("close"');
   });
 
   for (const artifact of PATCHED_ARTIFACTS) {

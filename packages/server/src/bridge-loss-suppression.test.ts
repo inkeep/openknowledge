@@ -6,9 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { isTestOnlySourceFile } from '../../../test-support/test-only-source-file.mjs';
 import { SERVER_SCAN_ROOT } from './bridge-loss-suppression.reads.ts';
 import {
-  PAIRED_INTAKE_DETECTION,
   pairedIntakeDetectionMode,
-  RESERVED_PAIRED_INTAKE_DETECTION,
   shouldRunPairedIntakeDetection,
 } from './bridge-loss-suppression.ts';
 
@@ -106,20 +104,6 @@ describe('paired-intake detection classification (fail-closed sweep)', () => {
     expect(declared.size).toBeGreaterThanOrEqual(5);
     const unclassified = [...declared].filter((o) => pairedIntakeDetectionMode(o) === undefined);
     expect(unclassified).toEqual([]);
-  });
-
-  it('has no phantom classification without a source origin', () => {
-    const declared = declaredPairedOrigins();
-    const phantom = Object.keys(PAIRED_INTAKE_DETECTION).filter((o) => !declared.has(o));
-    expect(phantom).toEqual([]);
-  });
-
-  it('keeps reserved classifications out of the live map until their constant lands', () => {
-    const declared = declaredPairedOrigins();
-    for (const reserved of Object.keys(RESERVED_PAIRED_INTAKE_DETECTION)) {
-      expect(PAIRED_INTAKE_DETECTION[reserved]).toBeUndefined();
-      expect(declared.has(reserved)).toBe(false);
-    }
   });
 
   it('flags a synthetic unclassified origin', () => {

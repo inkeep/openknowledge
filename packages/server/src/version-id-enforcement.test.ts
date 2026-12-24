@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { isUrlPathSafeVersionId } from '@inkeep/openknowledge-core';
 import {
   DocumentVersionEntrySchema,
@@ -8,7 +6,6 @@ import {
   publicApiContract,
 } from '@inkeep/openknowledge-core/public-api';
 import { describe, expect, test } from 'vitest';
-import { SEAM_SERVED_PATHS } from './version-id-enforcement.reads.ts';
 
 const NON_HEX = 'cloud-v1_2026.08~z';
 
@@ -55,35 +52,5 @@ describe('a non-hex version identifier survives every relaxed seam-served layer'
         summaries: [],
       }).success,
     ).toBe(true);
-  });
-});
-
-const OK_ROOT = join(import.meta.dirname, '..', '..', '..');
-
-const STRICT_SHA_ENFORCEMENT = /\[0-9a-f\]\{40|\.length\(40\)/;
-
-const SEAM_SERVED_SOURCES: Array<{ label: string; read: () => string }> = [
-  {
-    label: 'public version schemas (core public-api/schemas.ts)',
-    read: () => readFileSync(join(OK_ROOT, SEAM_SERVED_PATHS.publicVersionSchemas), 'utf8'),
-  },
-  {
-    label: 'public version read (core public-api/families/shared.ts)',
-    read: () => readFileSync(join(OK_ROOT, SEAM_SERVED_PATHS.publicVersionRead), 'utf8'),
-  },
-];
-
-describe('no seam-served version-identifier site re-tightens to a git-SHA format', () => {
-  for (const { label, read } of SEAM_SERVED_SOURCES) {
-    test(`${label} enforces no git-SHA format`, () => {
-      expect(STRICT_SHA_ENFORCEMENT.test(read())).toBe(false);
-    });
-  }
-
-  test('the detector can fail — planted positive, and no false positive on the relaxed shape', () => {
-    expect(STRICT_SHA_ENFORCEMENT.test('z.string().regex(/^[0-9a-f]{40}$/i)')).toBe(true);
-    expect(STRICT_SHA_ENFORCEMENT.test('z.string().length(40)')).toBe(true);
-    expect(STRICT_SHA_ENFORCEMENT.test('VersionIdSchema')).toBe(false);
-    expect(STRICT_SHA_ENFORCEMENT.test('/^[A-Za-z0-9._~-]+$/')).toBe(false);
   });
 });

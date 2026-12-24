@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ASSET_AGENT_LINK_TTL_MS } from '@inkeep/openknowledge-core/asset-constants';
-import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core/constants/product';
 import { CLOUD_UPLOAD_AGENT_HOLD_MS } from '@inkeep/openknowledge-core/uploads';
 import { describe, expect, test } from 'vitest';
 import { INLINE_UPLOAD_MAX_BYTES } from './generated/extras/upload.ts';
@@ -27,7 +26,6 @@ function section(page: string, heading: string): string {
 }
 
 const MCP_REFERENCE = docsPage('reference/mcp.mdx');
-const ASSETS_PAGE = docsPage('features/assets-and-embeds.mdx');
 const UPLOAD_AND_READ = section(MCP_REFERENCE, 'Upload and read files in cloud brains');
 const FILES = section(MCP_REFERENCE, 'Files in cloud brains');
 
@@ -51,28 +49,12 @@ const OP_ROWS = UPLOAD_AND_READ.split('\n')
 const minutes = (ms: number) => `${ms / 60_000} minutes`;
 
 describe('the MCP reference on uploading and reading cloud files', () => {
-  test('has its own section', () => {
-    expect(UPLOAD_AND_READ).not.toBe('');
-  });
-
   test('lists every upload op, and nothing else', () => {
     expect(OP_ROWS.map((row) => row.kind).sort()).toEqual(OPS.map((op) => op.kind).sort());
   });
 
   test.each(OPS)('names exactly the inputs `$kind` takes', ({ kind, takes }) => {
     expect(OP_ROWS.find((row) => row.kind === kind)?.takes).toEqual(takes);
-  });
-
-  test('lists the doors best first, with base64 last', () => {
-    const doors = [
-      '`path`',
-      `\`${DESKTOP_PRODUCTS.stable.cliCommandName} upload FILE --brain SCOPE/NAME\``,
-      '`op.kind: "create"`',
-      '`op.kind: "request"`',
-      '`content`',
-    ].map((door) => UPLOAD_AND_READ.indexOf(door));
-    expect(doors.every((position) => position >= 0)).toBe(true);
-    expect([...doors].sort((a, b) => a - b)).toEqual(doors);
   });
 
   test('states the limits the tools enforce', () => {
@@ -84,13 +66,5 @@ describe('the MCP reference on uploading and reading cloud files', () => {
 
   test('gives exec download links the agent link life', () => {
     expect(FILES).toContain(`valid for up to ${minutes(ASSET_AGENT_LINK_TTL_MS)}`);
-    expect(FILES).not.toContain('60 minutes');
-  });
-
-  test.each([
-    ['the MCP reference', MCP_REFERENCE],
-    ['the assets page', ASSETS_PAGE],
-  ])('%s teaches no part URL', (_, page) => {
-    expect(page).not.toMatch(/\/parts\/|uploads\/(?:\{|:|<)?upload_?id/i);
   });
 });

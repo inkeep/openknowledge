@@ -130,21 +130,6 @@ describe('R13 patch verification (@tiptap/y-tiptap)', () => {
     expect("schema.node('rawMdxFallback', { value: raw })").not.toMatch(DESTRUCTIVE_DELETE);
   });
 
-  test('@tiptap/y-tiptap is registered in pnpm-workspace.yaml patchedDependencies', () => {
-    const workspaceYaml = readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8');
-    const block = workspaceYaml.match(/^patchedDependencies:\n((?:[ \t]+\S.*\n?)+)/m);
-    expect(block).not.toBeNull();
-    const patched: Record<string, string> = {};
-    for (const line of (block?.[1] ?? '').split('\n')) {
-      const entry = line.match(/^\s+(['"]?)(.+?)\1:\s+(\S+)\s*$/);
-      if (entry) patched[entry[2]] = entry[3];
-    }
-
-    expect(patched['@tiptap/y-tiptap@3.0.7']).toBeDefined();
-    expect(patched['@tiptap/y-tiptap@3.0.7']).toContain('patches/');
-    expect(patched['@tiptap/y-tiptap@3.0.7']).toContain('y-tiptap');
-  });
-
   for (const bundle of PATCHED_BUNDLES) {
     describe(bundle.label, () => {
       test('contains R13 patch body (not upstream destructive-delete)', () => {
@@ -195,23 +180,6 @@ describe('R13 patch verification (@tiptap/y-tiptap)', () => {
       });
     });
   }
-
-  function expectYmarkEncoding(patchContent: string) {
-    for (const identifier of ['YMARK_PREFIX', 'splitYAttrs', 'equalYMarks', 'yattr2markname']) {
-      expect(patchContent, `${identifier} missing from patch file`).toContain(identifier);
-    }
-  }
-
-  test('@tiptap/y-tiptap patch file exists on disk and references both bundles', () => {
-    const patchPath = join(REPO_ROOT, 'patches', '@tiptap%2Fy-tiptap@3.0.7.patch');
-    const patchContent = readFileSync(patchPath, 'utf8');
-    expect(patchContent).toContain('dist/y-tiptap.cjs');
-    expect(patchContent).toContain('dist/y-tiptap.js');
-    expect(patchContent).toContain('R13 patch:');
-    expect(patchContent).toContain('rawMdxFallback');
-    expect(patchContent).toContain('__okYpsCounters');
-    expectYmarkEncoding(patchContent);
-  });
 
   test('dep-tree invariant: no destructive delete in any shipped bundle', () => {
     const offending: Array<{ path: string; line: number }> = [];

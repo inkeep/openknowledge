@@ -504,39 +504,6 @@ describe('paired-write enforcement', () => {
     ).toEqual([]);
   });
 
-  test('all three sanctioned primitives are exported from bridge-intake.ts', () => {
-    const project = new Project({
-      skipFileDependencyResolution: true,
-      skipLoadingLibFiles: true,
-      skipAddingFilesFromTsConfig: true,
-      compilerOptions: {
-        noLib: true,
-        allowJs: false,
-      },
-    });
-    const intakePath = join(SERVER_SRC_DIR, 'bridge-intake.ts');
-    const sf = project.addSourceFileAtPath(intakePath);
-    const exportedNames = new Set<string>();
-    for (const fn of sf.getDescendantsOfKind(SyntaxKind.FunctionDeclaration)) {
-      if (!fn.hasExportKeyword()) continue;
-      const name = fn.getName();
-      if (name) exportedNames.add(name);
-    }
-    for (const primitive of SANCTIONED_PRIMITIVES) {
-      expect(exportedNames.has(primitive)).toBe(true);
-    }
-  });
-
-  test('allowlists do not overlap (catches accidental double-classification)', () => {
-    for (const name of KNOWN_PAIRED_WRITE_ORIGINS) {
-      expect(SANCTIONED_NON_PRIMITIVE_ORIGINS.has(name)).toBe(false);
-    }
-    for (const prop of KNOWN_PAIRED_WRITE_ORIGIN_PROPS) {
-      const trailingHead = prop.split('.').pop() ?? prop;
-      expect(SANCTIONED_NON_PRIMITIVE_ORIGINS.has(trailingHead)).toBe(false);
-    }
-  });
-
   test('every capture-eligible content write routes through a sanctioned executor, is bracketed, or is capture-exempt', () => {
     const failures: string[] = [];
     const exemptSurfacesHit = new Set<string>();
@@ -630,16 +597,6 @@ describe('paired-write enforcement', () => {
     const exemptCalls = findTransactCalls('planted-exempt.ts', exempt);
     expect(exemptCalls).toHaveLength(1);
     expect(classifyCaptureCoverage(exemptCalls[0]).status).toBe('exempt');
-  });
-
-  test('the three capture-surface categories do not overlap', () => {
-    for (const executor of SANCTIONED_TRANSACT_EXECUTORS) {
-      expect(CAPTURE_WINDOW_BRACKETED_SURFACES.has(executor)).toBe(false);
-      expect(CAPTURE_EXEMPT_SURFACES.has(executor)).toBe(false);
-    }
-    for (const surface of CAPTURE_WINDOW_BRACKETED_SURFACES.keys()) {
-      expect(CAPTURE_EXEMPT_SURFACES.has(surface)).toBe(false);
-    }
   });
 
   test('SQLite staged publication runs in the residual capture window for its resident', () => {

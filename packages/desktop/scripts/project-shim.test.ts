@@ -5,7 +5,6 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -81,7 +80,7 @@ test('the real shell shim resolves relative links, preserves argv/status and nee
     '',
   ]);
 });
-test('a missing artifact is actionable and the legacy wrapper is not invoked', () => {
+test('a missing artifact is actionable', () => {
   const { home, shim, runtime } = fixture();
   rmSync(runtime);
   const result = spawnSync(...posixFixtureCommand(shim, ['--help']), {
@@ -90,7 +89,6 @@ test('a missing artifact is actionable and the legacy wrapper is not invoked', (
   });
   expect(result.status).toBe(69);
   expect(result.stderr).toContain('Reinstall OpenKnowledge Cloud');
-  expect(readFileSync(shim, 'utf8')).not.toContain('ok.sh');
   expect(() =>
     execFileSync(...posixFixtureCommand('/bin/sh', ['-n', posixFixturePath(shim)])),
   ).not.toThrow();

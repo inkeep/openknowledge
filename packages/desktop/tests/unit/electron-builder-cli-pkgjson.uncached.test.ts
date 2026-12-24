@@ -9,10 +9,6 @@ const desktopRoot = resolve(__dirname, '../..');
 const builderYml = resolve(desktopRoot, 'electron-builder.yml');
 
 describe('electron-builder.yml ships cli/package.json next to cli/dist', () => {
-  test('electron-builder.yml exists', () => {
-    expect(existsSync(builderYml)).toBe(true);
-  });
-
   test('extraResources declares a from: ../cli/package.json -> to: cli/package.json rule', () => {
     const yml = readFileSync(builderYml, 'utf8');
     const config = parse(yml) as {
