@@ -1,10 +1,11 @@
 import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
-import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router';
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page as browser, userEvent } from 'vitest/browser';
 import { WindowReportHost } from '@/components/WindowReportHost';
 import { getShownBrain, switchBrainScope } from '@/lib/brain-scope';
+import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
 import {
   installSettingsApi,
@@ -12,13 +13,13 @@ import {
   type SettingsApiFake,
 } from '@/lib/data/settings-api.test-helper';
 import {
+  readLastOpenBrains,
   readLastWorkspace,
   rememberLastOpenBrain,
   rememberLastWorkspace,
 } from '@/lib/last-open-brain';
-import { resetPageAccountForTests } from '@/lib/page-account';
+import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import { installNotificationsApi } from '@/notifications/notifications-api.test-helper';
-import { routeTree } from '@/routeTree.gen';
 import {
   announceCloudReporter,
   enterCloudWebPage,
@@ -31,6 +32,7 @@ import {
 import { structuredConsoleLines } from '@/test-utils/structured-console.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { findOpenedBrain } from './opened-brain.test-helper';
+import { createShellRouter } from './router';
 import { NORTHWIND_SHARED_FILE } from './workspace-join.test-helper';
 
 const ACME = { workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' };
@@ -76,13 +78,9 @@ afterEach(() => {
 });
 
 function arriveAtTheBareAddress(path = '/') {
-  const router = createRouter({
-    routeTree,
+  const router = createShellRouter({
+    clients: clients(),
     history: createMemoryHistory({ initialEntries: [path] }),
-    trailingSlash: 'preserve',
-    scrollRestoration: false,
-    defaultHashScrollIntoView: false,
-    disableGlobalCatchBoundary: true,
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
@@ -109,11 +107,32 @@ async function landsAt(router: ReturnType<typeof arriveAtTheBareAddress>, href: 
 }
 
 describe('the bare address for a signed-in member', () => {
-  test("lands on the last workspace's last-open brain, asks for it by its address and opens it", async () => {
-    const fake = installSettingsApi({ workspaces: [ACME, DOCS], brains: [GUIDES, HANDBOOK] });
+  test('lands on the workspace and the brain last visited in this browser, asks for it by its address and opens it', async () => {
+    const openedLaterElsewhere = { lastOpenedAt: '2100-01-01T00:00:00.000Z' };
+    const fake = installSettingsApi({
+      workspaces: [ACME, DOCS],
+      brains: [
+        { ...GUIDES, ...openedLaterElsewhere },
+        HANDBOOK,
+        { ...ROADMAP, ...openedLaterElsewhere },
+      ],
+    });
     installed = fake;
-    rememberLastWorkspace(SETTINGS_API_ACCOUNT.id, DOCS.workspaceId);
-    rememberOpening(DOCS.workspaceId, HANDBOOK.brainId);
+    arriveAtTheBareAddress('/docs/handbook/');
+    expect(await findOpenedBrain(HANDBOOK)).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        readLastOpenBrains({
+          accountId: SETTINGS_API_ACCOUNT.id,
+          workspaceId: DOCS.workspaceId,
+        }).browser,
+        'the visit is remembered',
+      ).toBe(HANDBOOK.brainId),
+    );
+    cleanup();
+    switchBrainScope({ brainPath: null });
+    queryClient.clear();
+    fake.requests.length = 0;
     const router = arriveAtTheBareAddress();
     await landsAt(router, '/docs/handbook/');
     expect(await findOpenedBrain(HANDBOOK)).toBeTruthy();
@@ -258,7 +277,10 @@ describe('the bare address without a membership', () => {
   });
 
   test('offers a retry instead of setup when shares cannot be read', async () => {
-    installed = installSettingsApi({ workspaces: [], brains: [{ ...shared, lastOpenedAt: null }] });
+    installed = installSettingsApi({
+      workspaces: [],
+      brains: [{ ...shared, lastOpenedAt: undefined }],
+    });
     installed.failNext('brains.discover', { status: 403 });
     installed.failNext('me.sharedDocuments.list', { status: 403 });
     const router = arriveAtTheBareAddress();
@@ -354,7 +376,9 @@ describe('the bare address when it cannot decide', () => {
       await note.fill('Written before it loaded');
       onlineManager.setOnline(true);
       await landsAt(router, scenario.href);
-      await waitFor(scenario.shown);
+      await waitFor(() => {
+        scenario.shown();
+      });
       await expect.element(note).toHaveValue('Written before it loaded');
     },
   );
@@ -391,6 +415,9 @@ describe('the bare address when it cannot decide', () => {
   });
 
   test('an ended session goes to log-in and back to the bare address, leaving no account data', async () => {
+    resetPageAccountForTests();
+    onTestFinished(resetPageAccountForTests);
+    bindPageAccount(SETTINGS_API_ACCOUNT.id);
     installed = installSettingsApi({ account: null, workspaces: [ACME] });
     rememberLastWorkspace(SETTINGS_API_ACCOUNT.id, ACME.workspaceId);
     const navigations = recordDocumentNavigations();

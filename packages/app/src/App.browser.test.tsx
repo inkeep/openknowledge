@@ -825,26 +825,32 @@ describe('App runtime wiring', () => {
       window.history.replaceState(null, '', '/');
     });
 
-    test('a typed address to a stored diagram opens its read-only view, never a session', async () => {
-      pages = new Set(['notes.md']);
-      assetPaths = new Set(['flows/a.mmd']);
-      assetSizes = new Map([['flows/a.mmd', 40]]);
-      setHash('#/flows/a.mmd');
+    test.each(['flows/a.mmd', 'a.mmd'])(
+      'a typed address to the stored diagram %s opens its read-only view, never a session or a file of the same name elsewhere',
+      async (path) => {
+        pages = new Set(['notes.md']);
+        assetPaths = new Set(['flows/a.mmd', 'a.mmd']);
+        assetSizes = new Map([
+          ['flows/a.mmd', 40],
+          ['a.mmd', 40],
+        ]);
+        setHash(`#/${path}`);
 
-      renderApp();
+        renderApp();
 
-      await waitFor(() => expect(window.location.hash).toBe('#/__asset__/flows/a.mmd'));
-      await waitFor(() =>
-        expect(openTargetTransitionMock).toHaveBeenCalledWith(
-          expect.objectContaining({ kind: 'asset', assetPath: 'flows/a.mmd' }),
-          expect.objectContaining({ consumeActiveNewTab: true, preserveActiveTarget: true }),
-        ),
-      );
-      expect(openTargetTransitionMock).not.toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'doc' }),
-        expect.anything(),
-      );
-    });
+        await waitFor(() => expect(window.location.hash).toBe(`#/__asset__/${path}`));
+        await waitFor(() =>
+          expect(openTargetTransitionMock).toHaveBeenCalledWith(
+            expect.objectContaining({ kind: 'asset', assetPath: path }),
+            expect.objectContaining({ consumeActiveNewTab: true, preserveActiveTarget: true }),
+          ),
+        );
+        expect(openTargetTransitionMock).not.toHaveBeenCalledWith(
+          expect.objectContaining({ kind: 'doc' }),
+          expect.anything(),
+        );
+      },
+    );
 
     test('a session address to a file that is now a text document opens the document', async () => {
       pages = new Set(['config.json']);

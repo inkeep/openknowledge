@@ -1,12 +1,15 @@
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { page } from 'vitest/browser';
+import { loadBrainListing } from '@/lib/brain-listing-loader';
 import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
 import {
   DESKTOP_CLOUD_SERVER,
   openDesktopWindow,
 } from './desktop-window/desktop-window.test-helper';
 import { closeShell, openShellAt, ROADMAP } from './shell-notification-toasts.test-helper';
+
+await loadBrainListing();
 
 beforeEach(async () => {
   const { innerWidth, innerHeight } = window;

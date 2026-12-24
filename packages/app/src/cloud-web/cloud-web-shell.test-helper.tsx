@@ -3,10 +3,15 @@ import {
   LAUNCHER_SHELL_META_NAME,
 } from '@inkeep/openknowledge-core/launcher-shell';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
+import {
+  createBrowserHistory,
+  createMemoryHistory,
+  type RouterHistory,
+  RouterProvider,
+} from '@tanstack/react-router';
 import { cleanup, waitFor } from '@testing-library/react';
 import { ThemeProvider } from 'next-themes';
-import { expect, vi } from 'vitest';
+import { expect, onTestFinished, vi } from 'vitest';
 import { createShellRouter } from '@/cloud-web/router';
 import { resetWatchedCreationsForTests } from '@/components/launcher/creation-watch';
 import { stopPendingBrainFollowersForTests } from '@/components/launcher/pending-brain-follower';
@@ -47,12 +52,23 @@ export function prepareCloudWebPage(): void {
   installShellClients();
 }
 
+export function browserHistoryAt(address: string): RouterHistory {
+  const before = `${location.pathname}${location.search}${location.hash}`;
+  window.history.replaceState(null, '', address);
+  const history = createBrowserHistory();
+  onTestFinished(() => {
+    history.destroy();
+    window.history.replaceState(null, '', before);
+  });
+  return history;
+}
+
 export function renderCloudWebAt(
   path: string,
   { themeProvider, ...options }: SettingsApiOptions & { readonly themeProvider?: boolean },
   unrouted?: UnroutedAnswer,
   prepare?: (fake: SettingsApiFake) => void,
-  shell: { readonly windowKind?: ShellWindowKind } = {},
+  shell: { readonly windowKind?: ShellWindowKind; readonly history?: RouterHistory } = {},
 ) {
   cloudWebMark ??= markPageAsCloudWeb();
   const notifications = installNotificationsApi();
@@ -71,7 +87,7 @@ export function renderCloudWebAt(
   prepare?.(fake);
   const router = createShellRouter({
     clients: clients(),
-    history: createMemoryHistory({ initialEntries: [path] }),
+    history: shell.history ?? createMemoryHistory({ initialEntries: [path] }),
     windowKind: shell.windowKind,
   });
   const page = (

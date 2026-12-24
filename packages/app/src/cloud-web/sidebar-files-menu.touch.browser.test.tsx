@@ -177,10 +177,19 @@ test('a long press on empty Files space or the brain heading opens the sidebar m
   const onSearch = pointOn(searchButton);
   useControlledTime();
   const expectMenuFrom = async (point: typeof blank, place: string) => {
+    let followUpClickPrevented: boolean | undefined;
+    window.addEventListener(
+      'touchend',
+      (event) => {
+        followUpClickPrevented = event.defaultPrevented;
+      },
+      { once: true },
+    );
     await touch('touchStart', point);
     await advanceTime(LONG_PRESS_MS);
     await expect.element(newFile, { message: `held on ${place}` }).toBeVisible();
     await touch('touchEnd');
+    expect(followUpClickPrevented, `let go on ${place}`).toBe(true);
     await advanceTime(LONG_PRESS_MS);
     await expect.element(newFile, { message: `let go on ${place}` }).toBeVisible();
     await userEvent.keyboard('{Escape}');

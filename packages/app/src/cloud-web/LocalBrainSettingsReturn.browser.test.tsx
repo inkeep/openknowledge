@@ -1,5 +1,6 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
+import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { cleanup } from '@testing-library/react';
 import { expect, onTestFinished, test } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
@@ -9,6 +10,7 @@ import {
   parseNamespaceRequest,
 } from '@/components/file-tree-namespace.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { hashFromSkillFile } from '@/lib/doc-hash';
 import {
   assetItem,
   documentItem,
@@ -142,20 +144,43 @@ test("another local brain's old settings address opens that brain with its setti
     .toBe(`/this-device/${OTHER_BRAIN_ID}/?settings=preferences`);
 });
 
+const SKILL_FOLDER = '.agents/skills/playback';
+const PLAYBACK_SKILL = {
+  name: 'playback',
+  path: `${SKILL_FOLDER}/SKILL.md`,
+  hosts: ['agents'],
+  description: null,
+  symlinkedHosts: [],
+  forks: [],
+  filePaths: [],
+  size: null,
+  unservableReason: null,
+  managed: false,
+  origin: null,
+  modified: false,
+  revertable: false,
+  plugin: null,
+} satisfies PublicApiOutputs['brains']['skills']['get'];
+
+const TONE = { kind: 'audio', name: 'Tone.mp3', ext: 'mp3', contentType: 'audio/mpeg' } as const;
+const CLIP = { kind: 'video', name: 'Clip.mp4', ext: 'mp4', contentType: 'video/mp4' } as const;
+
 test.each([
-  { kind: 'audio', file: 'Tone.mp3', ext: 'mp3', contentType: 'audio/mpeg', fixture: soundUrl },
-  { kind: 'video', file: 'Clip.mp4', ext: 'mp4', contentType: 'video/mp4', fixture: videoUrl },
+  { ...TONE, from: 'standalone', file: TONE.name, fixture: soundUrl },
+  { ...CLIP, from: 'standalone', file: CLIP.name, fixture: videoUrl },
+  { ...TONE, from: 'skill', file: `${SKILL_FOLDER}/${TONE.name}`, fixture: soundUrl },
+  { ...CLIP, from: 'skill', file: `${SKILL_FOLDER}/${CLIP.name}`, fixture: videoUrl },
 ] as const)(
-  'local Brain settings pauses standalone $kind until Play on return',
-  async ({ kind, file, ext, contentType, fixture }) => {
+  'local Brain settings pauses $from $kind until Play on return',
+  async ({ kind, name, from, file, ext, contentType, fixture }) => {
     const response = await fetch(fixture);
     expect(response.ok).toBe(true);
     const bytes = new Uint8Array(await response.arrayBuffer());
-    await commands.servePathBytes({
-      pathname: `/v1/brains/${BRAIN_ID}/assets/download`,
-      contentType,
-      body: { base64: bytes.toBase64() },
-    });
+    const body = { base64: bytes.toBase64() };
+    await commands.servePathBytes(
+      { pathname: `/v1/brains/${BRAIN_ID}/assets/download`, contentType, body },
+      { pathname: `/${SKILL_FOLDER}/${name}`, contentType, body },
+    );
     onTestFinished(() => commands.stopServingPathBytes());
     const entries = [
       {
@@ -181,6 +206,8 @@ test.each([
     ];
     const { opened } = await openLocalDocument('signed out', {
       answer(url) {
+        if (url.pathname === `/v1/brains/${BRAIN_ID}/skills/${PLAYBACK_SKILL.name}`)
+          return Response.json(PLAYBACK_SKILL);
         if (isWholeBrainListing(url))
           return filePageAnswer([
             documentItem('Meeting notes.md', {
@@ -199,10 +226,18 @@ test.each([
       },
     });
 
-    const files = page.getByRole('button', { name: /^(Show|Hide) Files \(/ });
-    await expect.element(files).toBeVisible();
-    if (files.element().getAttribute('aria-expanded') === 'false') await files.click();
-    await page.getByRole('treeitem', { name: file, exact: true }).click();
+    if (from === 'skill') {
+      window.location.hash = hashFromSkillFile({
+        scope: 'project',
+        name: PLAYBACK_SKILL.name,
+        path: name,
+      });
+    } else {
+      const files = page.getByRole('button', { name: /^(Show|Hide) Files \(/ });
+      await expect.element(files).toBeVisible();
+      if (files.element().getAttribute('aria-expanded') === 'false') await files.click();
+      await page.getByRole('treeitem', { name, exact: true }).click();
+    }
     const pane = page.getByTestId('editor-pane:pane-main');
     await expect
       .element(pane)
@@ -213,17 +248,21 @@ test.each([
       );
     const player = pane.element().querySelector(kind);
     if (!(player instanceof HTMLMediaElement)) throw new Error(`No ${kind} player for ${file}`);
-    player.loop = true;
+    player.playbackRate = 0.1;
     await player.play();
     await expect.poll(() => player.currentTime).toBeGreaterThan(0);
     expect(player.paused).toBe(false);
+    const playedTo = player.currentTime;
 
     await page.getByRole('link', { name: 'Brain settings', exact: true }).click();
     await opened.shownAt(`/this-device/${BRAIN_ID}/`);
     expect(opened.router.state.location.search).toEqual({ settings: 'preferences' });
     await expect.element(page.getByRole('heading', { name: 'Files and links' })).toBeVisible();
-    await expect.poll(() => player.paused, { message: `${kind} behind local Settings` }).toBe(true);
+    await expect
+      .poll(() => player.paused, { message: `${from} ${kind} behind local Settings` })
+      .toBe(true);
     const coveredPosition = player.currentTime;
+    expect(coveredPosition).toBeGreaterThanOrEqual(playedTo);
     await userEvent.keyboard('{Escape}');
     await expect.element(page.getByTestId('brain-settings-dialog')).not.toBeInTheDocument();
     expect(opened.router.state.location.search).toEqual({});
@@ -232,6 +271,6 @@ test.each([
     expect(player.paused).toBe(true);
     expect(player.currentTime).toBe(coveredPosition);
     await player.play();
-    await expect.poll(() => player.paused).toBe(false);
+    await expect.poll(() => player.currentTime).toBeGreaterThan(coveredPosition);
   },
 );

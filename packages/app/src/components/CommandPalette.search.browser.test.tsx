@@ -216,6 +216,43 @@ test.each([
   expect(currentRoute()).toBe(route);
 });
 
+test('a page and a folder of one name each open at their own address, from Search and from Recently opened', async () => {
+  listing = pageListDouble({ pages: new Set(['Atlas.md']), folderPaths: new Set(['Atlas']) });
+  stubBrainSearch(() =>
+    Response.json({
+      items: [
+        { kind: 'document', path: 'Atlas.md', title: 'Atlas' },
+        { kind: 'folder', path: 'Atlas', title: 'Atlas' },
+      ],
+    }),
+  );
+  function Palette() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <Button type="button" onClick={() => setOpen(true)}>
+          Search
+        </Button>
+        <CommandPalette open={open} onOpenChange={setOpen} />
+      </>
+    );
+  }
+  renderWithI18n(<Palette />);
+  const dialog = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+  for (const query of ['Atlas', '']) {
+    for (const [row, route] of [
+      ['file-Atlas.md', '#/Atlas.md'],
+      ['folder-Atlas', '#/Atlas/'],
+    ] as const) {
+      await page.getByRole('button', { name: 'Search', exact: true }).click();
+      await dialog.getByRole('combobox').fill(query);
+      await dialog.getByTestId(`command-palette-nav-${row}`).click();
+      expect(currentRoute(), query === '' ? 'Recently opened' : 'Search').toBe(route);
+      await expect.element(dialog).not.toBeInTheDocument();
+    }
+  }
+});
+
 test('opens a listed non-Markdown file while content search is preparing', async () => {
   window.history.replaceState(null, '', '/');
   setBrowserBrainId(null);

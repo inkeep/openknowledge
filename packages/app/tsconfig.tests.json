@@ -59,7 +59,6 @@
     "src/cloud-web/desktop-window/workspace-home-agents.browser.test.ts",
     "src/cloud-web/desktop-window/workspace-list-recovery.browser.test.tsx",
     "src/cloud-web/doorway-state.test.ts",
-    "src/cloud-web/doorway.browser.test.tsx",
     "src/cloud-web/plan-card-state.test.ts",
     "src/cloud-web/posthog.test.ts",
     "src/cloud-web/record-resolved-pages.browser.test.ts",
