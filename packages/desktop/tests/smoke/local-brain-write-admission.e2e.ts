@@ -333,20 +333,28 @@ test.describe("a local brain's writes in a real window", () => {
     await expect(outerEditor.getByRole('heading', { level: 1 })).toHaveText('Start');
   });
 
-  test('a focused Markdown source editor accepts the next key after its local brain server restarts', async ({
+  test('a Markdown source editor keeps its window while typed in and accepts the next key after its local brain server restarts', async ({
     captureStderrFor,
   }) => {
     const { page, projectDir: brainDir } = await launchWithMarkdown(
       captureStderrFor,
-      '# Start\n\nSeed document.\n',
+      '# Start\n\nSeed document.\n\nClosing words.\n',
     );
     const { origin } = await openFolderInWindow(page, brainDir, storedDocumentPath('start.md'));
+    await expect(editorBody(page).getByText('Seed document.')).toBeVisible();
     await page.getByRole('button', { name: 'Markdown editor', pressed: false }).click();
     const sourceEditor = page.locator('.source-editor .cm-content[contenteditable="true"]');
-    await sourceEditor.getByText('Seed document.', { exact: true }).click();
+    const seedLine = sourceEditor.getByText('Seed document.', { exact: true });
+    await seedLine.click();
     await page.keyboard.press('End');
-    await page.keyboard.press('7');
-    await expect.poll(() => readServedDocument(origin, 'start')).toContain('Seed document.7');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => readServedDocument(origin, 'start')).toContain('Seed document.\n\n\n');
+    await seedLine.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' typed after Enter', { delay: 40 });
+    await expect
+      .poll(() => readServedDocument(origin, 'start'))
+      .toContain('Seed document. typed after Enter');
     const originalEditor = await sourceEditor.elementHandle();
     await expect(sourceEditor).toBeFocused();
 
@@ -354,7 +362,7 @@ test.describe("a local brain's writes in a real window", () => {
       ok: true,
     });
     await page.waitForFunction((node) => !node.isConnected, originalEditor, { timeout: 60_000 });
-    await expect(sourceEditor).toContainText('Seed document.7');
+    await expect(sourceEditor).toContainText('Seed document. typed after Enter');
 
     const restoredFocus = await sourceEditor.evaluate(
       (element) => element === document.activeElement,
