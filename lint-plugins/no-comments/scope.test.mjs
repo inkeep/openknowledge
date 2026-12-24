@@ -114,7 +114,6 @@ describe('scope membership', () => {
     'reports/comment-policy-adoption/scripts/measure.sh',
     'specs/2026-09-02-no-comments-substrate-hardening/probe.sh',
     'sandbox-recipes/claude-code/setup.sh',
-    'packages/desktop/out/scripts/tournament-orchestrate.sh',
   ];
 
   test.each(inScope)('%s is in scope', (path) => expect(isInScope(path)).toBe(true));

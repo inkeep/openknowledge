@@ -1,10 +1,5 @@
 export type DroppedTokenAdjudication =
   | {
-      kind: 'format-dof-axis';
-      axisIds: readonly string[];
-      rationale: string;
-    }
-  | {
       kind: 'structural-only';
       rationale: string;
     }
@@ -25,31 +20,29 @@ export const DROPPED_TOKEN_ADJUDICATIONS: Record<string, DroppedTokenAdjudicatio
     rationale: 'heading-text container; bytes ride inside its phrasing children',
   },
   autolinkMarker: {
-    kind: 'format-dof-axis',
-    axisIds: ['autolink:angle'],
-    rationale: 'the < > wrapper of an autolink; the angle form is the witnessed axis',
+    kind: 'retained-by-capture',
+    witness: '<https://example.com>',
+    rationale: 'the < > wrapper of an autolink',
   },
   blockQuoteMarker: {
-    kind: 'format-dof-axis',
-    axisIds: ['blockquote:marker-spacing'],
-    rationale: 'the > marker byte; its spacing variation is the witnessed axis',
+    kind: 'retained-by-capture',
+    witness: '>  quote',
+    rationale: 'the > marker byte',
   },
   blockQuotePrefix: {
-    kind: 'format-dof-axis',
-    axisIds: ['blockquote:marker-spacing'],
-    rationale: 'marker + following whitespace; covered by the marker-spacing axis',
+    kind: 'retained-by-capture',
+    witness: '>  quote',
+    rationale: 'the > marker and the whitespace after it',
   },
   blockQuotePrefixWhitespace: {
-    kind: 'format-dof-axis',
-    axisIds: ['blockquote:marker-spacing'],
-    rationale:
-      'the whitespace after the > marker; the marker-spacing axis varies exactly these bytes',
+    kind: 'retained-by-capture',
+    witness: '>  quote',
+    rationale: 'the whitespace after the > marker',
   },
   characterReferenceMarker: {
-    kind: 'format-dof-axis',
-    axisIds: ['lexical:char-reference'],
-    rationale:
-      'the & and ; of an entity reference; preserved by the entity-ref guard, witnessed by the lexical axis',
+    kind: 'retained-by-capture',
+    witness: 'a &amp; b',
+    rationale: 'the & and ; of an entity reference; preserved by the entity-ref guard',
   },
   chunkContent: {
     kind: 'structural-only',
@@ -72,10 +65,9 @@ export const DROPPED_TOKEN_ADJUDICATIONS: Record<string, DroppedTokenAdjudicatio
     rationale: 'tokenizer re-chunking artifact; spans only bytes owned by nested tokens',
   },
   codeFencedFenceSequence: {
-    kind: 'format-dof-axis',
-    axisIds: ['code-fence:char', 'code-fence:symmetric-length', 'code-fence:closing-length'],
-    rationale:
-      'the fence run itself; char, length, and closing-length variation are the witnessed axes',
+    kind: 'retained-by-capture',
+    witness: '~~~~\ncode\n~~~~~',
+    rationale: 'the fence run itself: its character, its length and a longer closing run',
   },
   codeTextPadding: {
     kind: 'retained-by-capture',
@@ -135,18 +127,18 @@ export const DROPPED_TOKEN_ADJUDICATIONS: Record<string, DroppedTokenAdjudicatio
     rationale: 'the quote bytes of a definition title; round-trip with the title',
   },
   emphasisSequence: {
-    kind: 'format-dof-axis',
-    axisIds: ['emphasis:delimiter'],
-    rationale: 'the * or _ run; delimiter choice is the witnessed axis',
+    kind: 'retained-by-capture',
+    witness: '_x_ y',
+    rationale: 'the * or _ run',
   },
   emphasisText: {
     kind: 'structural-only',
     rationale: 'emphasis-content container; bytes ride inside its phrasing children',
   },
   escapeMarker: {
-    kind: 'format-dof-axis',
-    axisIds: ['lexical:backslash-escape'],
-    rationale: 'the backslash of an escape; preserved end-to-end, witnessed by the lexical axis',
+    kind: 'retained-by-capture',
+    witness: 'a \\* b',
+    rationale: 'the backslash of an escape',
   },
   labelEnd: {
     kind: 'structural-only',
@@ -169,19 +161,14 @@ export const DROPPED_TOKEN_ADJUDICATIONS: Record<string, DroppedTokenAdjudicatio
     rationale: 'fixed [ or ] byte; no source-form freedom',
   },
   lineEndingBlank: {
-    kind: 'format-dof-axis',
-    axisIds: [
-      'block-separator:blank-line-count',
-      'doc-boundary:doc-leading-blank',
-      'doc-boundary:doc-trailing-blank',
-    ],
-    rationale:
-      'blank-line newlines; leading/trailing/inter-block blank runs are the witnessed axes',
+    kind: 'retained-by-capture',
+    witness: '\n\na\n\n\n\nb\n\n',
+    rationale: 'blank-line newlines at the start, between blocks and at the end',
   },
   linePrefix: {
-    kind: 'format-dof-axis',
-    axisIds: ['lexical:tab-expansion', 'atx:leading-indent', 'code-fence:leading-indent'],
-    rationale: 'leading line indent (tabs or spaces); the indent axes vary exactly these bytes',
+    kind: 'retained-by-capture',
+    witness: '\tfoo\n\n   # Heading\n\n  ```\n  code\n  ```',
+    rationale: 'leading line indent (tabs or spaces)',
   },
   lineSuffix: {
     kind: 'documented-residual',
@@ -192,33 +179,27 @@ export const DROPPED_TOKEN_ADJUDICATIONS: Record<string, DroppedTokenAdjudicatio
     rationale:
       'trailing intra-line whitespace: a single trailing space is stripped (CommonMark soft line ' +
       'breaks treat it as presentational) and a hard-break space run beyond two normalizes to two. ' +
-      'Not an enumerated format-DOF axis and not captured today; pinned here so any shift is loud.',
+      'Not captured today; pinned here so any shift is loud.',
   },
   listItemIndent: {
-    kind: 'format-dof-axis',
-    axisIds: ['list:nested-indent-width'],
-    rationale: 'continuation indent of a list item; the nested-indent axis varies these bytes',
+    kind: 'retained-by-capture',
+    witness: '- a\n    - b',
+    rationale: 'continuation indent of a list item',
   },
   listItemMarker: {
-    kind: 'format-dof-axis',
-    axisIds: [
-      'list:bullet-plus',
-      'list:ordered-paren-delim',
-      'list:ordered-start-number',
-      'list:ordered-renumber',
-    ],
-    rationale: 'the bullet or ordinal marker; marker char and ordinal axes vary these bytes',
+    kind: 'retained-by-capture',
+    witness: '+ a\n\n1. b\n1. c\n\n5) d',
+    rationale: 'the bullet or ordinal marker',
   },
   listItemPrefix: {
-    kind: 'format-dof-axis',
-    axisIds: ['list:item-marker-spacing'],
-    rationale: 'marker + following whitespace; the marker-spacing axis varies these bytes',
+    kind: 'retained-by-capture',
+    witness: '-  item',
+    rationale: 'the marker and the whitespace after it',
   },
   listItemPrefixWhitespace: {
-    kind: 'format-dof-axis',
-    axisIds: ['list:item-marker-spacing'],
-    rationale:
-      'the whitespace after a list marker; the marker-spacing axis varies exactly these bytes',
+    kind: 'retained-by-capture',
+    witness: '-  item',
+    rationale: 'the whitespace after a list marker',
   },
   referenceMarker: {
     kind: 'structural-only',
@@ -230,14 +211,14 @@ export const DROPPED_TOKEN_ADJUDICATIONS: Record<string, DroppedTokenAdjudicatio
     rationale: 'destination container; bytes ride in its literal/raw child tokens into mdast url',
   },
   resourceDestinationLiteral: {
-    kind: 'format-dof-axis',
-    axisIds: ['link:angle-url'],
-    rationale: 'angle-bracketed resource destination; the angle form is the witnessed axis',
+    kind: 'retained-by-capture',
+    witness: '[t](<u>)',
+    rationale: 'angle-bracketed resource destination',
   },
   resourceDestinationLiteralMarker: {
-    kind: 'format-dof-axis',
-    axisIds: ['link:angle-url'],
-    rationale: 'the < > of an angle-bracketed destination; covered by the angle-url axis',
+    kind: 'retained-by-capture',
+    witness: '[t](<u>)',
+    rationale: 'the < > of an angle-bracketed destination',
   },
   resourceDestinationRaw: {
     kind: 'retained-by-capture',
@@ -251,45 +232,43 @@ export const DROPPED_TOKEN_ADJUDICATIONS: Record<string, DroppedTokenAdjudicatio
   resourceTitle: {
     kind: 'structural-only',
     rationale:
-      'title container; the title value rides into mdast title, quote style via the title-quote axis',
+      'title container; the title value rides into mdast title, quote style is `resourceTitleMarker`',
   },
   resourceTitleMarker: {
-    kind: 'format-dof-axis',
-    axisIds: ['link:title-quote'],
-    rationale: 'the quote bytes of a resource title; quote style is the witnessed axis',
+    kind: 'retained-by-capture',
+    witness: "[t](/u 'ti')",
+    rationale: 'the quote bytes of a resource title',
   },
   setextHeadingLine: {
-    kind: 'format-dof-axis',
-    axisIds: ['setext:underline'],
-    rationale: 'the setext underline run; the underline form is the witnessed axis',
+    kind: 'retained-by-capture',
+    witness: 'Title\n===',
+    rationale: 'the setext underline run',
   },
   strongSequence: {
-    kind: 'format-dof-axis',
-    axisIds: ['strong:delimiter'],
-    rationale: 'the ** or __ run; delimiter choice is the witnessed axis',
+    kind: 'retained-by-capture',
+    witness: '__x__ y',
+    rationale: 'the ** or __ run',
   },
   strongText: {
     kind: 'structural-only',
     rationale: 'strong-content container; bytes ride inside its phrasing children',
   },
   thematicBreakSequence: {
-    kind: 'format-dof-axis',
-    axisIds: ['thematic:marker-mid-doc', 'thematic:doc-start-forcing'],
-    rationale:
-      'the thematic-break marker run; marker form and doc-start forcing are the witnessed axes',
+    kind: 'retained-by-capture',
+    witness: '---\n\na\n\n___\n\nb',
+    rationale: 'the thematic-break marker run, at the start of the page and below',
   },
   whitespace: {
     kind: 'documented-residual',
     witnesses: [{ input: '[a]:   /u', roundTrip: '[a]: /u\n' }],
     rationale:
       'inter-part whitespace inside definition/resource constructs collapses to a single space on ' +
-      'serialize. Not an enumerated format-DOF axis and not captured today; pinned here so any ' +
-      'shift is loud.',
+      'serialize. Not captured today; pinned here so any shift is loud.',
   },
 };
 
 export type PreprocessTransformAdjudication =
-  | { kind: 'format-dof-axis'; axisIds: readonly string[]; rationale: string }
+  | { kind: 'retained-by-capture'; witness: string; rationale: string }
   | { kind: 'structural-only'; rationale: string }
   | {
       kind: 'spec-mandated-replacement';
@@ -303,13 +282,12 @@ export const PREPROCESS_TRANSFORM_ADJUDICATIONS: Record<string, PreprocessTransf
     witness: { input: 'a\0b', roundTrip: 'a�b\n' },
     rationale:
       'CommonMark 2.3 (insecure characters): U+0000 must be replaced with U+FFFD. A divergence no ' +
-      'fix may close; doubles as the instrument-alive control in the format-DOF gates.',
+      'fix may close.',
   },
   '\t': {
-    kind: 'format-dof-axis',
-    axisIds: ['lexical:tab-expansion'],
-    rationale:
-      'tabs encode as virtual spaces in preprocess; the indent-tab byte form is the witnessed axis',
+    kind: 'retained-by-capture',
+    witness: '\tfoo\tbar\n',
+    rationale: 'tabs encode as virtual spaces in preprocess',
   },
   '\n': {
     kind: 'structural-only',
@@ -317,17 +295,16 @@ export const PREPROCESS_TRANSFORM_ADJUDICATIONS: Record<string, PreprocessTransf
       'LF chunk encoding; LF is the canonical line ending and round-trips byte-identically',
   },
   '\r': {
-    kind: 'format-dof-axis',
-    axisIds: ['doc-boundary:line-ending-normalize'],
-    rationale:
-      'CR / CRLF encoding; line-ending form is the witnessed axis (OK retains interior CRLF)',
+    kind: 'retained-by-capture',
+    witness: 'a\r\nb\n',
+    rationale: 'CR / CRLF encoding; OK retains interior CRLF',
   },
   'bom-head-check': {
-    kind: 'format-dof-axis',
-    axisIds: ['doc-boundary:bom-strip'],
+    kind: 'retained-by-capture',
+    witness: '\uFEFFhello\n',
     rationale:
       'preprocess strips a document-head U+FEFF before any event exists; OK captures it with its ' +
-      'own pre-parse head check, witnessed by the bom-strip axis',
+      'own pre-parse head check',
   },
 };
 
