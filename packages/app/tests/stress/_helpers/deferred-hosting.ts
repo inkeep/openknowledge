@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { testDocumentPath } from './test-document-path.ts';
 
 interface DeferredHostingGate {
@@ -163,6 +163,13 @@ export async function armDeferredHostingGate(
   paneId: string,
   documentPath: string,
 ): Promise<void> {
+  const hostedPath = testDocumentPath(documentPath);
+  await expect(
+    page.locator(
+      `[data-editor-activity-mount="${paneId}"] [data-ok-activity-host="${hostedPath}"]`,
+    ),
+    'the gate holds only while this pane shows this page',
+  ).toBeAttached();
   await page.evaluate(
     ({ paneId, documentPath }) => {
       const testWindow = window as DeferredHostingGateWindow;
@@ -170,7 +177,7 @@ export async function armDeferredHostingGate(
         throw new Error('Deferred hosting gate is unavailable');
       testWindow.__deferredHostingGate.arm(paneId, documentPath);
     },
-    { paneId, documentPath: testDocumentPath(documentPath) },
+    { paneId, documentPath: hostedPath },
   );
 }
 
