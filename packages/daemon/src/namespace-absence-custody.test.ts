@@ -119,7 +119,6 @@ for (const operation of [
               docId: key.docId,
               fromPath: 'note.md',
               toPath: 'moved.md',
-              contentHash: contentHash(content),
             },
             4,
           );

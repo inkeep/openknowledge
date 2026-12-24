@@ -8063,10 +8063,7 @@ export class SyncCoordinator {
       return this.#replacePage(docId, fromPath, toPath, content, inode, replaced);
     this.#followRenamedFile(key, toPath, inode);
     try {
-      await this.#renameSync.propagateDiskRename(
-        { docId, fromPath, toPath, contentHash: contentHash(content) },
-        this.#nextSeq(key),
-      );
+      await this.#renameSync.propagateDiskRename({ docId, fromPath, toPath }, this.#nextSeq(key));
     } catch (err) {
       if (err instanceof PageRenameNameRefusedError) this.#dropBinding(docId);
       throw err;

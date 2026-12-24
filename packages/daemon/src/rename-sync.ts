@@ -133,7 +133,6 @@ export interface DiskRename {
   readonly docId: string;
   readonly fromPath: string;
   readonly toPath: string;
-  readonly contentHash: string;
 }
 
 export interface ServerRename {
@@ -199,11 +198,14 @@ export class RenameSync {
     if (outcome.kind !== 'renamed')
       throw new ConditionalRenameRefusedError(rename.fromPath, rename.toPath, outcome.kind);
 
-    const hints = await this.#statHints(join(this.#boundFolder, rename.toPath));
-    this.#custody.commitMapping({ workspaceId: this.#workspaceId, docId: rename.docId }, seq, {
+    const mapping = this.#custody.readMapping(key);
+    const found = await this.#statHints(join(this.#boundFolder, rename.toPath));
+    const { inode, fileBirth } = found.inode === null ? (mapping ?? found) : found;
+    this.#custody.commitMapping(key, seq, {
       relPath: rename.toPath,
-      contentHash: rename.contentHash,
-      ...hints,
+      contentHash: mapping?.contentHash,
+      inode,
+      fileBirth,
     });
   }
 

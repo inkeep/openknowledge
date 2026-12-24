@@ -18,6 +18,7 @@ import { contentHash } from './content-hash.ts';
 import { CustodyStore, type DocKey } from './custody-store.ts';
 import { DocumentAdmissionRefused } from './failure-classes.ts';
 import { WriteEscapeError } from './folder-escape.ts';
+import { fileStatHints } from './fs-identity.ts';
 import { Materializer } from './materializer.ts';
 import {
   custodyLookup,
@@ -142,9 +143,9 @@ describe('RenameSync', () => {
     },
   );
 
-  test('propagateDiskRename moves the doc on the server and advances the mapping under the same docId', async () => {
+  test('propagateDiskRename moves the doc and its mapping under the same docId, and does not record the text it has not sent', async () => {
     seed('foo.md', 1);
-    writeFileSync(join(folder, 'renamed.md'), 'seed body\n', 'utf-8');
+    writeFileSync(join(folder, 'renamed.md'), 'edited with the move\n', 'utf-8');
     const server = recordingServer();
     const sync = new RenameSync({
       workspaceId: 'ws-1',
@@ -158,13 +159,21 @@ describe('RenameSync', () => {
         docId: 'doc-1',
         fromPath: 'foo.md',
         toPath: 'renamed.md',
-        contentHash: contentHash('seed body\n'),
       },
       2,
     );
 
     expect(server.calls).toEqual([{ from: 'foo.md', to: 'renamed.md' }]);
-    expect(custody.findMappingByPath('ws-1', 'renamed.md')?.docId).toBe('doc-1');
+    const { inode, fileBirth } = fileStatHints(join(folder, 'renamed.md'));
+    const mapping = custody.findMappingByPath('ws-1', 'renamed.md');
+    expect(mapping).toMatchObject({
+      docId: 'doc-1',
+      contentHash: contentHash('seed body\n'),
+      inode,
+      size: null,
+      mtimeMs: null,
+    });
+    expect(mapping?.fileBirth ?? null).toBe(fileBirth);
     expect(custody.findMappingByPath('ws-1', 'foo.md')).toBeNull();
   });
 
@@ -202,7 +211,6 @@ describe('RenameSync', () => {
               docId: KEY.docId,
               fromPath: 'foo.md',
               toPath: 'renamed.md',
-              contentHash: contentHash('outside version\n'),
             },
             3,
           ),
