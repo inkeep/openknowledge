@@ -17,6 +17,7 @@ export interface UpdatePreparationDeps {
 export function createUpdatePreparation(deps: UpdatePreparationDeps) {
   let epoch = 0;
   let ready = false;
+  let fromIcon = false;
   let pending: Promise<OkUpdateRelaunchBlockedReason | undefined> | null = null;
   let quitPending = false;
 
@@ -45,12 +46,21 @@ export function createUpdatePreparation(deps: UpdatePreparationDeps) {
 
   return {
     prepare,
+    requestQuit(source: 'app' | 'icon') {
+      if (source === 'icon') fromIcon = true;
+      deps.quit();
+    },
+    preparedQuit(): 'app' | 'icon' | null {
+      if (!ready) return null;
+      return fromIcon ? 'icon' : 'app';
+    },
     capture() {
       const captured = epoch;
       return () => ready && captured === epoch;
     },
     cancel() {
       epoch += 1;
+      fromIcon = false;
       ready = false;
       quitPending = false;
       deps.releaseInstallSnapshot?.();

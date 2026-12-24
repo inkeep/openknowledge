@@ -56,7 +56,7 @@ export interface CloudCloseGuardDeps<W extends CloseGuardWindow> {
   readonly holdsUnload: (window: W) => Promise<boolean>;
   readonly signal: (window: W, blocked: CloudCloseBlocked) => void;
   readonly bringForward: (window: W) => void;
-  readonly quit: () => void;
+  readonly quit: (source: 'app' | 'icon') => void;
   readonly onQuitCancelled?: (source: QuitCancelSource) => void;
   readonly defer?: (fn: () => void) => void;
 }
@@ -296,7 +296,7 @@ export function installCloudCloseGuard<W extends CloseGuardWindow>(
       quit.leaving.add(webContentsId);
       if (quit.waiting.size === 0) {
         quit.leaving.clear();
-        deps.quit();
+        deps.quit('app');
       }
       return { ok: true };
     },
@@ -338,7 +338,7 @@ export function installCloudCloseGuard<W extends CloseGuardWindow>(
         quit.leaving.add(id);
       }
       agreedForQuit = new Set();
-      deps.quit();
+      deps.quit('icon');
     },
   };
 }

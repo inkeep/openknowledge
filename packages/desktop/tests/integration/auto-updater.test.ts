@@ -287,6 +287,7 @@ function makeRig(
     reclaimStagedUpdateCache?: Parameters<typeof startAutoUpdater>[0]['reclaimStagedUpdateCache'];
     linuxInstallSupport?: Parameters<typeof startAutoUpdater>[0]['linuxInstallSupport'];
     nativeUpdateRisk?: Parameters<typeof startAutoUpdater>[0]['nativeUpdateRisk'];
+    quit?: Parameters<typeof startAutoUpdater>[0]['quit'];
     random?: () => number;
     nowAt?: Date;
     stagedInSession?: string;
@@ -320,6 +321,7 @@ function makeRig(
     reclaimStagedUpdateCache,
     linuxInstallSupport,
     nativeUpdateRisk,
+    quit,
     random = () => 0,
     nowAt,
     stagedInSession,
@@ -389,6 +391,7 @@ function makeRig(
     reclaimStagedUpdateCache,
     linuxInstallSupport,
     nativeUpdateRisk,
+    quit,
     nativeUpdater: rig.native,
     clock: rig.clock,
     now: () => rig.now,
@@ -7553,6 +7556,82 @@ describe('macOS quit hands the newest staged build to the installer', () => {
     expect(rig.logger.warn).toHaveBeenCalledWith(
       'quit did not hand the staged build to the installer — it is offered again',
       expect.objectContaining({ outcome: 'timed-out', budgetMs: MACOS_QUIT_HANDOFF_MS }),
+    );
+  });
+
+  test.each([
+    'late download',
+    'no download',
+    'expired Relaunch',
+    'active Relaunch',
+    'quit overtaking a Relaunch',
+    'uninstall after a cancelled quit',
+  ])('menu bar recovery at final quit with %s', async (scenario) => {
+    const app = new EventEmitter();
+    const relaunchPreparing = Promise.withResolvers<void>();
+    const relaunchPrepared = Promise.withResolvers<'cloud-drain-incomplete'>();
+    const opened: string[] = [];
+    const nativeUpdateRisk = createNativeUpdateRisk('darwin');
+    const { rig, handle } = makeRig({
+      stagedInSession: '0.3.2',
+      nativeUpdateRisk,
+      ...(scenario === 'quit overtaking a Relaunch'
+        ? {
+            prepareForInstall: () => {
+              relaunchPreparing.resolve();
+              return relaunchPrepared.promise;
+            },
+          }
+        : {}),
+      quit: {
+        onQuit: (listener) => app.once('quit', listener),
+        preparedQuit: () => 'app',
+        showIcon: () => true,
+        openMenuBar: (version) => opened.push(version),
+      },
+    });
+    onTestFinished(() => handle.destroy());
+    rig.native.on('update-downloaded', nativeUpdateRisk.nativeDownload);
+    if (scenario === 'late download' || scenario === 'no download') {
+      rig.native.checkForUpdates.mockImplementation(() => {});
+      const quitting = plainQuit(handle);
+      fireTimerFor(rig.clock, MACOS_QUIT_HANDOFF_MS);
+      await quitting;
+      expect(rig.dispatches).toContain('quit-handoff-failed');
+    } else if (scenario === 'quit overtaking a Relaunch') {
+      const relaunch = rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+      onTestFinished(async () => {
+        relaunchPrepared.resolve('cloud-drain-incomplete');
+        await relaunch;
+      });
+      await relaunchPreparing.promise;
+      await plainQuit(handle);
+      expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+    } else if (scenario === 'uninstall after a cancelled quit') {
+      await plainQuit(handle);
+      handle.suppressAutoInstallOnQuit();
+    } else {
+      await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+      if (scenario === 'expired Relaunch') {
+        fireTimerFor(rig.clock, MACOS_RELAUNCH_WATCHDOG_MS);
+        expect(rig.dispatches).toContain('relaunch-watchdog-fired');
+      }
+    }
+    const downloaded = () => rig.native.emit('update-downloaded', {}, '', '0.3.2', rig.now, '');
+    if (scenario === 'expired Relaunch') {
+      downloaded();
+      await plainQuit(handle);
+    }
+    if (scenario === 'active Relaunch') downloaded();
+    handle.destroy();
+    if (scenario === 'late download') downloaded();
+    expect(nativeUpdateRisk.mayInstall()).toBe(scenario !== 'no download');
+    expect(opened).toEqual([]);
+    app.emit('quit', 0);
+    expect(opened).toEqual(
+      ['late download', 'expired Relaunch', 'quit overtaking a Relaunch'].includes(scenario)
+        ? ['0.3.2']
+        : [],
     );
   });
 

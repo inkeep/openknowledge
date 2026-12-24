@@ -871,6 +871,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
           lockDir: deps.paths.runDir,
         });
         if (
+          !params.windowsInstall &&
           !quittingHosts.has(client) &&
           ownership !== null &&
           (current.status === 'absent' ||

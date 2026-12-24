@@ -173,6 +173,16 @@ Var pid
   WriteRegStr HKCU "Software\Classes\openknowledge\shell" "" "open"
   WriteRegStr HKCU "Software\Classes\openknowledge\shell\open" "" "Open with ${PRODUCT_NAME}"
   WriteRegStr HKCU "Software\Classes\openknowledge\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
+
+  ${if} ${isUpdated}
+  ${andIf} ${Silent}
+  ${andIfNot} ${isForceRun}
+    ReadEnvStr $0 "OK_UPDATE_RESUME_TRAY"
+    ${if} $0 == "${VERSION}"
+      System::Call 'kernel32::SetEnvironmentVariableW(w "OK_UPDATE_RESUME_TRAY", p 0)'
+      ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" "--background"
+    ${endIf}
+  ${endIf}
 !macroend
 
 !macro customUnInstall

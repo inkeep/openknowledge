@@ -34,7 +34,17 @@ const retention = vi.hoisted(() => ({
   retiring: null as (() => void) | null,
   supervisorClosing: null as (() => void) | null,
   supervisorRelease: null as Promise<void> | null,
+  hostExited: false,
 }));
+
+vi.mock(import('@inkeep/openknowledge-core/server'), async (importOriginal) => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    isProcessAlive: (pid) =>
+      pid === process.pid ? !retention.hostExited : original.isProcessAlive(pid),
+  };
+});
 
 vi.mock('../children/supervisor.ts', async (importOriginal) => {
   const original = await importOriginal<typeof import('../children/supervisor.ts')>();
@@ -121,6 +131,7 @@ beforeEach(() => {
   retention.retiring = null;
   retention.supervisorClosing = null;
   retention.supervisorRelease = null;
+  retention.hostExited = false;
 });
 
 afterEach(async () => {
@@ -147,6 +158,9 @@ async function start() {
   });
   if (typeof started === 'string') throw new Error(`The host did not start: ${started}`);
   host = started;
+  void started.stopped.then(() => {
+    retention.hostExited = true;
+  });
   expect(retention.starts).toBe(1);
   client = await connectControlSocket(started.paths.controlSocketPath, {
     client: 'cli',

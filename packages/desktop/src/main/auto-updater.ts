@@ -183,6 +183,12 @@ interface StartAutoUpdaterOpts {
   platform?: NodeJS.Platform;
   nativeUpdateRisk?: ReturnType<typeof createNativeUpdateRisk>;
   nativeUpdater?: NativeUpdaterLike;
+  quit?: {
+    onQuit(listener: (exitCode: number) => void): void;
+    preparedQuit(): 'app' | 'icon' | null;
+    showIcon(): boolean;
+    openMenuBar(version: string): void;
+  };
   forceDevBypass?: boolean;
   feedUrl?: string;
   proxyFeed?: ProxyFeedConfig;
@@ -648,6 +654,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
   let noticesEnabled = mode === 'automatic';
   const automationPaused = (): boolean => mode !== 'automatic';
   let autoInstallSuppressed = false;
+  let uninstalling = false;
   const installOnQuitWanted = (): boolean =>
     !autoInstallSuppressed && platform !== 'linux' && !automationPaused();
   // UPSTREAM(electron-updater@6.8.4): with autoInstallOnAppQuit set, MacUpdater hands every finished download to Squirrel, which arms a ShipIt that cannot be withdrawn; unset, quitAndInstall hands over the newest download instead.
@@ -1717,6 +1724,38 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     maybeFireStuckHint();
   };
 
+  const quit = opts.quit;
+  if (quit && (platform === 'win32' || platform === 'darwin')) {
+    if (platform === 'win32') delete process.env.OK_UPDATE_RESUME_TRAY;
+    const versionToResume = (): string | null => {
+      if (platform === 'win32')
+        return updater.autoInstallOnAppQuit && !updater.quitAndInstallCalled
+          ? stagedThisSession
+          : null;
+      if (quitHandedOff !== null) return quitHandedOff;
+      return install !== 'committed' && nativeUpdateRisk.mayInstall() ? handedToSquirrel : null;
+    };
+    quit.onQuit((exitCode) => {
+      const source = quit.preparedQuit();
+      if (source === null) {
+        if (platform === 'win32') updater.autoInstallOnAppQuit = false;
+        return;
+      }
+      const wanted =
+        exitCode === 0 && isPackaged && !uninstalling && source === 'app' && quit.showIcon();
+      const version = wanted ? versionToResume() : null;
+      logger.info('quit finished with an update prepared', {
+        source,
+        exitCode,
+        iconShouldReturn: wanted,
+        iconReturnsWith: version,
+      });
+      if (version === null) return;
+      if (platform === 'darwin') quit.openMenuBar(version);
+      else process.env.OK_UPDATE_RESUME_TRAY = version;
+    });
+  }
+
   updater.on('checking-for-update', onCheckingForUpdate);
   updater.on('update-available', onUpdateAvailable);
   updater.on('update-available', onUpdateAvailableForMenuCheck);
@@ -2606,6 +2645,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       reason: 'uninstall' | OkUpdateRelaunchBlockedReason = 'uninstall',
     ): void {
       autoInstallSuppressed = true;
+      if (reason === 'uninstall') uninstalling = true;
       applyAutoInstallOnQuit();
       logger.info('autoInstallOnAppQuit suppressed', { reason });
     },

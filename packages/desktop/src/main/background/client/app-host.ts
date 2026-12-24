@@ -33,6 +33,7 @@ import { desktopChannel } from '../../dev-channel.ts';
 import { checkoutCliEntry } from '../../local-dev.ts';
 import { resolveDetachedSqliteNativeRoot } from '../../resolve-detached-spawn-args.ts';
 import { iconPlaceOn, sessionTrayProbe, trayHostPresent } from '../tray/tray-host-probe.ts';
+import { menuBarAppPath } from '../update-menu-bar.ts';
 import { type BrainServerClient, createBrainServerClient } from './brain-server.ts';
 import { type DetachedLauncher, launchThroughUtility } from './detached-launch.ts';
 import {
@@ -99,12 +100,7 @@ export function appHostLaunchFor(input: {
 
 function menuBarApp(input: IconProgramLaunch): string | null {
   if (input.platform !== 'darwin' || !input.isPackaged) return null;
-  const app = join(
-    dirname(dirname(input.execPath)),
-    'Library',
-    'LoginItems',
-    `${DESKTOP_PRODUCTS[input.channel].productName} Menu.app`,
-  );
+  const app = menuBarAppPath(input.execPath, DESKTOP_PRODUCTS[input.channel].productName);
   return existsSync(app) ? app : null;
 }
 

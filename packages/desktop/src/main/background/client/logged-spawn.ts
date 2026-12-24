@@ -11,7 +11,7 @@ function openHostStderr(logPath: string, warn: HostLog): number | 'ignore' {
   } catch (err) {
     warn(
       { err, logPath },
-      'could not open the background host log; the host starts without its stderr captured',
+      'could not open the background host log; the process starts without its stderr captured',
     );
     return 'ignore';
   }

@@ -296,6 +296,7 @@ import {
   receiveIconQuits,
   tellIconTheQuitAnswer,
 } from './background/client/icon-quit.ts';
+import { spawnLoggedProcess } from './background/client/logged-spawn.ts';
 import { BackgroundHostDrainError } from './background/client/update-drain.ts';
 import { startAtLoginArgument } from './background/login/start-at-login.ts';
 import { resolveTrayIconDir } from './background/tray/icons/select.ts';
@@ -305,6 +306,7 @@ import {
   runBackgroundTray,
   runStartAtLoginArgument,
 } from './background/tray/tray-mode.ts';
+import { menuBarAfterUpdate } from './background/update-menu-bar.ts';
 import { applyBackgroundThrottle } from './background-throttle.ts';
 import { type BootHeartbeatDeps, startBootHeartbeat } from './boot-heartbeat.ts';
 import { describeDesktopLanguage, resolveDesktopLocaleForPushed } from './boot-locale.ts';
@@ -4480,7 +4482,7 @@ async function registerIpcHandlers() {
       sendToRenderer(win.webContents, 'ok:cloud:close-blocked', blocked);
     },
     bringForward: bringBrowserWindowToFront,
-    quit: () => app.quit(),
+    quit: updatePreparation.requestQuit,
     onQuitCancelled: handleQuitCancelled,
   });
   cloudCloseGuard = closeGuard;
@@ -6927,6 +6929,36 @@ function bootPrimaryInstance(): void {
           }),
           nativeUpdateRisk,
           nativeUpdater: electronAutoUpdater,
+          quit: {
+            onQuit: (listener) =>
+              app.once('quit', (_event, code) => {
+                listener(code);
+                flushDesktopLogger();
+              }),
+            preparedQuit: updatePreparation.preparedQuit,
+            openMenuBar: (version) => {
+              const channel = desktopChannel(app.isPackaged, DESKTOP_VARIANT.name, process.env);
+              const child = spawnLoggedProcess(
+                {
+                  file: '/bin/sh',
+                  args: menuBarAfterUpdate(process.execPath, DESKTOP_VARIANT, version),
+                  env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+                },
+                backgroundHostPaths(DESKTOP_PRODUCTS[channel], osHomedir()).logPath,
+                (fields, message) => getLogger('updater').warn(fields, message),
+              );
+              child.on('error', (err) => {
+                getLogger('updater').warn({ err }, 'could not wait to reopen the menu bar app');
+                flushDesktopLogger();
+              });
+              child.unref();
+            },
+            showIcon: () =>
+              !nativeUpdateQuitPending &&
+              !sessionEnding &&
+              announcedShutdownCause === 'quit' &&
+              cloudBackgroundHost?.showIcon() === true,
+          },
           onDispatch: (kind) => {
             if (kind === 'relaunch-failed-rearm') {
               nativeUpdateQuitPending = false;
