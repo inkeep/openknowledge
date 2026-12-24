@@ -11,6 +11,10 @@ import { deviceSkill } from '@/lib/device-skills.test-helper';
 
 import { publishStudioPaths } from '@/lib/studio-doc-views';
 import { toast } from '@/lib/toast';
+import {
+  MINIMUM_CONTRAST_RATIO,
+  renderedContrast,
+} from '../../../../test-support/rendered-contrast.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { DocumentPageActions } from './DocumentPageActions';
 
@@ -541,6 +545,36 @@ describe('imported skill updates in a Cloud brain', () => {
     expect(copy(otherDoc).queryByRole('button', { name: 'Revert' })).toBeNull();
     expect(copy(otherDoc).queryByRole('button', { name: 'Update' })).toBeNull();
     expect(screen.getByTestId(`copy-origin-${otherDoc}`)).toBeEmptyDOMElement();
+  });
+
+  test('a source with no web page is still readable, tells its date to a pointer, and is reached with the keyboard, where Enter does nothing', async () => {
+    const skill = imported('trip-log', { modified: true });
+    listing.entries = [
+      { ...skill, origin: skill.origin && { ...skill.origin, source: './vendor/skills' } },
+    ];
+    renderSkills('trip-log');
+
+    const source = await screen.findByRole('button', { name: './vendor/skills' });
+    expect(source).toBeVisible();
+    expect(source).toHaveAttribute('aria-disabled', 'true');
+    expect(source).toHaveAccessibleDescription(/^Imported .+2026 Modified$/);
+    const { left, top, width, height } = source.getBoundingClientRect();
+    const underPointer = document.elementFromPoint(left + width / 2, top + height / 2);
+    expect(underPointer?.closest('[title]')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/^Imported .+2026$/),
+    );
+    const label = within(source).getByText('./vendor/skills');
+    const contrast = () => renderedContrast({ evaluate: async (read) => read(label) });
+    expect(await contrast()).toBeGreaterThanOrEqual(MINIMUM_CONTRAST_RATIO.text);
+
+    screen.getByTestId('origin-trip-log').parentElement?.querySelector('button')?.focus();
+    for (let step = 0; step < 20 && document.activeElement !== source; step++)
+      await userEvent.tab();
+    expect(source).toHaveFocus();
+    expect(await contrast()).toBeGreaterThanOrEqual(MINIMUM_CONTRAST_RATIO.text);
+    await userEvent.keyboard('{Enter}');
+    expect(source).toHaveFocus();
   });
 
   test('a Revert or Update the viewer may not make says why instead of offering a retry', async () => {

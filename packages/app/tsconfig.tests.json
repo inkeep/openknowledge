@@ -33,7 +33,6 @@
     "src/cloud-web/LocalBrainSettingsDialog.browser.test.tsx",
     "src/cloud-web/PendingBrainReadiness.browser.test.tsx",
     "src/cloud-web/SettingsStorage.browser.test.tsx",
-    "src/cloud-web/ShellAccountSettings.appearance.browser.test.tsx",
     "src/cloud-web/ShellAccountSettings.browser.test.tsx",
     "src/cloud-web/ShellDocumentTitle.browser.test.tsx",
     "src/cloud-web/ShellOnboardingCard.workspace.browser.test.tsx",

@@ -13,6 +13,7 @@ import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-h
 import { toast } from '@/lib/toast';
 import { colorContrastOf } from '../../tests/foundation/color-contrast.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { ShellLoadErrorToast } from './ShellLoadErrorToast';
 
 beforeEach(async () => {
@@ -267,3 +268,54 @@ test('a timed notice resumes when going offline removes the focused retry withou
   expect(document.activeElement).toBe(document.body);
   await expectToastExpiresIn(finite, 2800);
 });
+
+test.each([
+  { read: 'me.get', message: ACCOUNT_MESSAGE },
+  { read: 'workspaces.list', message: WORKSPACES_MESSAGE },
+] as const)(
+  'a failed $read beside a folded sidebar shows one toast, which stays through a retry that fails and goes once one works',
+  async ({ read, message }) => {
+    onTestFinished(cleanupCloudWeb);
+    let recover = () => {};
+    const { fake } = renderCloudWebAt(
+      '/acme/handbook/',
+      {
+        workspaces: [{ workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' }],
+        brains: [
+          {
+            brainId: '2b1e2c34-5d6f-4a8b-9c0d-1e2f3a4b5c63',
+            workspaceId: 'ws_acme',
+            name: 'Handbook',
+            alias: 'handbook',
+          },
+        ],
+      },
+      undefined,
+      (api) => {
+        recover = api.failEvery(read, { status: 503 });
+      },
+    );
+    renderWithI18n(<BaseToaster />);
+    const reads = () => fake.requests.filter(({ operation }) => operation === read).length;
+    const notice = page.getByRole('dialog', { name: message, exact: true });
+    await expect.element(notice).toBeVisible();
+    const sidebar = page.getByRole('navigation', { name: 'Workspace', exact: true });
+    expect(sidebar.element()).toHaveAttribute('data-state', 'collapsed');
+    expect(sidebar.getByText(message).elements()).toEqual([]);
+    expect(sidebar.getByRole('button', { name: 'Try again' }).elements()).toEqual([]);
+    expect(notice.element().getBoundingClientRect().width).toBeGreaterThan(300);
+
+    const failedReads = reads();
+    await notice.getByRole('button', { name: 'Try again' }).click();
+    await expect.element(notice.getByText('The retry failed. Try again.')).toBeVisible();
+    expect(reads()).toBeGreaterThan(failedReads);
+    expect(notice.elements()).toHaveLength(1);
+
+    recover();
+    await notice.getByRole('button', { name: 'Try again' }).click();
+    await expect.element(notice).not.toBeInTheDocument();
+    await expect
+      .element(sidebar.getByRole('button', { name: 'Workspace: Acme. Switch workspace' }))
+      .toBeVisible();
+  },
+);

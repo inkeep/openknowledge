@@ -229,7 +229,8 @@ describe('Workspace details', () => {
     const field = await openEditor(h);
     expect(field.value).toBe('Acme');
     await retype(h, field, '  Acme Labs ');
-    await save(h);
+    await h.user.keyboard('{Enter}');
+    await h.settled();
     await editorClosed();
 
     expect(renames(h.fake)).toEqual([{ name: 'Acme Labs' }]);

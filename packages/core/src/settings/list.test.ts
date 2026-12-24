@@ -33,6 +33,12 @@ describe('the settings each place keeps', () => {
     });
   });
 
+  test('this computer keeps the diagnostics recording, on until someone turns it off', () => {
+    expect(DEVICE_SETTINGS.find((entry) => entry.name === 'diagnostics.record')).toMatchObject({
+      default: true,
+    });
+  });
+
   test('a brain keeps its two settings and none of the personal ones', () => {
     expect(BRAIN_SETTINGS.map((entry) => entry.name)).toEqual([
       'validation.links',

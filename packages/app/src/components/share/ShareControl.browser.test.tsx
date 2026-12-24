@@ -164,11 +164,18 @@ test('Share discloses no audience until access answers, with a tooltip only for 
   expect(page.getByRole('button', { name: /^(Share|Copy link)\b/ }).query()).toBeNull();
   brain.resolve();
   await expect.element(share).toBeVisible();
+  const icon = () => share.element().querySelector('svg');
+  expect(share.element()).toHaveTextContent('Share');
+  expect(icon()).not.toBeVisible();
+  expect(share.element()).not.toHaveAttribute('data-audience');
   await browserUser.tab();
   expect(share.element()).toHaveFocus();
   expect(tooltip.query()).toBeNull();
 
   view.rerender(sharePage(document, false));
+  await expect.poll(icon).toBeVisible();
+  expect(share.element().textContent).toBe('');
+  expect(share.element()).not.toHaveAttribute('data-audience');
   await share.hover();
   await expect.element(tooltip).toHaveTextContent('Share');
   access.resolve();

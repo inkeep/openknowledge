@@ -295,3 +295,60 @@ test('a brain clicked after an Enter that found nothing keeps the focus on its r
   await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
   expect(deepActiveElement()).toBe(sidebarBrainRow(LAUNCH.name));
 });
+
+function holdLaunchAccessCheck(fake: Awaited<ReturnType<typeof openCloudBrainWindow>>['fake']) {
+  const check = fake.hold('brains.get', { only: ({ url }) => url.endsWith('/brains/launch') });
+  onTestFinished(check.release);
+  return check;
+}
+
+async function pickBrainWithEnter(name: string): Promise<void> {
+  await findBrain(name);
+  await expect.poll(sidebarBrainNames).toEqual([name]);
+  await userEvent.keyboard('{Enter}');
+}
+
+function brainsMarkedOpen(): string[] {
+  return sidebarBrainNames().filter(
+    (name) => sidebarBrainRow(name).getAttribute('aria-selected') === 'true',
+  );
+}
+
+test('a brain picked with Enter in Find shows as the open one while its access is still being checked, and its files take the focus once it opens', async () => {
+  const { fake, router } = await openCloudBrainWindow(ROADMAP, LAUNCH);
+  await openWorkspaceSidebar();
+  const accessCheck = holdLaunchAccessCheck(fake);
+
+  await pickBrainWithEnter(LAUNCH.name);
+  await accessCheck.reached;
+  await expect.poll(brainsMarkedOpen).toEqual([LAUNCH.name]);
+  await expect.element(fileRow('launch-plan.md')).not.toBeInTheDocument();
+  expect(router.state.location.pathname).toBe('/acme/launch/');
+
+  accessCheck.release();
+  await expect.element(fileRow('press.md')).toBeVisible();
+  await expect
+    .poll(() => LAUNCH.pages.filter((name) => fileRow(name).element() === deepActiveElement()))
+    .toHaveLength(1);
+  await expect
+    .element(workspaceSidebar.getByRole('textbox', { name: 'Find a brain', exact: true }))
+    .not.toBeInTheDocument();
+});
+
+test('focus moved to the sidebar button while a brain picked in Find opens stays there', async () => {
+  const { fake } = await openCloudBrainWindow(ROADMAP, LAUNCH);
+  await openWorkspaceSidebar();
+  const accessCheck = holdLaunchAccessCheck(fake);
+  await pickBrainWithEnter(LAUNCH.name);
+  await accessCheck.reached;
+  const sidebarToggle = page.getByRole('button', { name: 'Workspace sidebar', exact: true });
+  sidebarToggle.element().focus();
+
+  accessCheck.release();
+  await expect.element(fileRow('press.md')).toBeVisible();
+  await expect
+    .poll(() => LAUNCH.pages.filter((name) => fileRow(name).element().tabIndex === 0).length)
+    .toBe(1);
+  await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+  expect(deepActiveElement()).toBe(sidebarToggle.element());
+});

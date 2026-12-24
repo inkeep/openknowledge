@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
+import { getBrainScope } from '@/lib/brain-scope';
 import { deepActiveElement } from '@/lib/focus-return';
 import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
 import {
@@ -302,4 +303,38 @@ test('Settings in a filtered brain row menu closes it and moves focus into the s
   await expect.poll(() => dialog.element().contains(document.activeElement)).toBe(true);
   expect(screen.queryByRole('menu')).toBeNull();
   await expect.element(findField).not.toBeInTheDocument();
+});
+
+function opacityOnScreen(element: Element): number {
+  let opacity = 1;
+  for (let node: Node | null = element; node !== null; ) {
+    if (node instanceof Element) opacity *= Number(getComputedStyle(node).opacity);
+    node = node instanceof ShadowRoot ? node.host : node.parentNode;
+  }
+  return opacity;
+}
+
+test('on a phone a brain row in the drawer shows its menu button untouched, and a tap on it opens the whole menu on screen, whose Settings opens that brain with its settings', async () => {
+  await page.viewport(440, 763);
+  const { router } = await openShellAt(`/acme/${LAUNCH.alias}/`, [], [], 'mounted');
+  await expect.poll(() => getBrainScope().brainPath).toBe(`/acme/${LAUNCH.alias}`);
+  await tapElementCenter(
+    page.getByRole('button', { name: 'Workspace sidebar', exact: true }).element(),
+  );
+  const drawer = page.getByRole('dialog', { name: 'Workspace', exact: true });
+  await expect.poll(() => drawer.element().getBoundingClientRect().left).toBe(0);
+  const menuButton = sidebarBrainRow(ROADMAP.name).querySelector('[data-item-action-affordance]');
+  if (menuButton === null) throw new Error('The brain row shows no menu button.');
+  expect(opacityOnScreen(menuButton)).toBeGreaterThan(0.3);
+
+  await tapElementCenter(menuButton);
+  const menu = page.getByRole('menu');
+  await expect.element(menu).toBeVisible();
+  await expect.element(menu).toBeInViewport({ ratio: 1 });
+  expect(document.documentElement.scrollWidth).toBe(440);
+  expect(router.state.location.pathname).toBe(`/acme/${LAUNCH.alias}/`);
+
+  await tapElementCenter(menu.getByRole('menuitem', { name: 'Settings', exact: true }).element());
+  await expect.element(page.getByRole('dialog', { name: 'General', exact: true })).toBeVisible();
+  expect(router.state.location.href).toBe(`/acme/${ROADMAP.alias}/?settings=general`);
 });

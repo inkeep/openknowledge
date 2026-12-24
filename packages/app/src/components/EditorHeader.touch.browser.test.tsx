@@ -3,9 +3,12 @@ import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, type Locator, page, userEvent } from 'vitest/browser';
 import { cleanupCloudWeb, renderCloudWebAt } from '@/cloud-web/cloud-web-shell.test-helper';
 import { brainDocumentSocket } from '@/cloud-web/desktop-window/brain-document-socket.test-helper';
+import { handbook } from '@/cloud-web/settings-search.test-helper';
+import { queryClient } from '@/lib/data/query-client';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { accessibilityNodes } from '@/test-utils/chromium-accessibility.test-helper';
 import { browserPoint } from '@/test-utils/chromium-touch.test-helper';
+import { folderItem } from '@/test-utils/file-items.test-helper';
 import {
   box,
   breadcrumb,
@@ -17,6 +20,7 @@ import {
   openStudioSkill,
   pageName,
   panelToggle,
+  renderShareableCloudBrain,
   source,
   splitShareablePane,
 } from './editor-header-actions.test-helper';
@@ -219,6 +223,109 @@ test('a Cloud brain member can reach Share, both sidebars and the folded actions
   expect(document.querySelector('[data-doc-panel-stacked]')).toBeNull();
   expect(outlineTab.element().closest('[inert]')).not.toBeNull();
   await expect.element(source).toBeVisible();
+});
+
+test('on a 201px touch window More actions holds Share, Find and the Markdown editor switch, and takes the focus back when Share closes, also when Share opened before the window shrank', async () => {
+  const network = globalThis.fetch;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    new URL(String(input), location.href).pathname.endsWith('/folders/lookup')
+      ? Promise.resolve(Response.json(folderItem('guides/kitchen')))
+      : network(input, init),
+  );
+  await renderShareableCloudBrain({ openPages: ['guides/kitchen/nested'] });
+  await page.getByRole('button', { name: 'guides/kitchen/nested.md', exact: true }).click();
+  const group = page.getByRole('group', { name: 'pane 1 nested' });
+  const share = group.getByRole('button', { name: 'Share. Everyone in Acme' });
+  await expect.element(share).toBeVisible();
+  await page.viewport(440, 763);
+  const more = group.getByRole('button', { name: 'More actions' });
+  const menu = page.getByRole('menu');
+  const markdown = menu.getByRole('menuitemcheckbox', { name: 'Markdown editor', exact: true });
+  const shareDialog = page.getByTestId('share-dialog');
+  await expect.element(more).toBeVisible();
+  await tap(more);
+  await expect.element(markdown).toBeVisible();
+  await tap(markdown);
+  await expect.element(source).toBeVisible();
+
+  await tap(share);
+  await expect.element(shareDialog).toBeVisible();
+  await page.viewport(201, 640);
+  await expect.element(shareDialog).toBeVisible();
+  await expect.element(page.getByTestId('share-control')).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(shareDialog).not.toBeInTheDocument();
+  await expect.element(more).toHaveFocus();
+  await expect.element(share).not.toBeInTheDocument();
+  expect(document.querySelector('[data-editor-tab-scroll]')?.getClientRects()).toHaveLength(0);
+
+  for (const checked of [true, false]) {
+    await tap(more);
+    await expect.element(markdown).toHaveAttribute('aria-checked', String(checked));
+    await tap(markdown);
+    await expect.element(menu).not.toBeInTheDocument();
+    await expect.element(more).toBeInViewport({ ratio: 1 });
+  }
+
+  await tap(more);
+  const shareItem = menu.getByRole('menuitem', { name: 'Share. Everyone in Acme' });
+  await expect.element(shareItem).toBeVisible();
+  await tap(shareItem);
+  await expect.element(shareDialog).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(shareDialog).not.toBeInTheDocument();
+  await expect.element(more).toHaveFocus();
+
+  await tap(more);
+  const findItem = menu.getByRole('menuitem', { name: 'Find and replace', exact: true });
+  await expect.element(findItem).toBeVisible();
+  await tap(findItem);
+  await expect
+    .element(page.getByCss('.source-editor .cm-search').getByRole('textbox', { name: 'Find' }))
+    .toHaveFocus();
+});
+
+test('a touch Viewer of an edited skill import reads its source and Modified in the footer of a wide and of a 320px window, with no Update or Revert and no check for one', async () => {
+  const sourceName = './vendor/field-kit';
+  await renderShareableCloudBrain({
+    withNeighbor: true,
+    importedSkill: true,
+    brain: { ...handbook('editor'), role: 'viewer' },
+  });
+  await openStudioSkill();
+  const group = page.getByRole('group', { name: 'pane 1 review' });
+  const more = group.getByRole('button', { name: 'More actions' });
+  const footer = page.getByRole('region', { name: /Document statistics|Editor status bar/ });
+  const origin = footer.getByRole('button', { name: sourceName, exact: true });
+  for (const [width, height] of [
+    [1200, 800],
+    [320, 640],
+  ] as const) {
+    await page.viewport(width, height);
+    await expect.element(origin).toBeInViewport({ ratio: 1 });
+    await expect.element(origin).toHaveAccessibleDescription(/^Imported .+2026 Modified$/);
+    await expect
+      .element(footer.getByText('Modified', { exact: true }))
+      .toBeInViewport({ ratio: 1 });
+    const { left, top, width: wide, height: high } = box(origin);
+    expect(
+      origin.element().contains(document.elementFromPoint(left + wide / 2, top + high / 2)),
+    ).toBe(true);
+    await tap(more);
+    await expect.element(page.getByRole('menu')).toBeVisible();
+    for (const name of ['Update', 'Revert']) {
+      expect(group.getByRole('button', { name, exact: true }).query()).toBeNull();
+      expect(page.getByRole('menuitem', { name, exact: true }).query()).toBeNull();
+    }
+    await userEvent.keyboard('{Escape}');
+    await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+  }
+  await expect.poll(() => queryClient.isFetching()).toBe(0);
+  const asked = vi
+    .mocked(globalThis.fetch)
+    .mock.calls.map(([input]) => (input instanceof Request ? input.url : String(input)));
+  expect(asked).not.toEqual([]);
+  expect(asked.filter((url) => url.includes('/upstream'))).toEqual([]);
 });
 
 test('touch Find opens the selected split page inline and from More actions while keeping a whole tab', async () => {

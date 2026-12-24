@@ -35,17 +35,19 @@ export const editorHeader = page.getByRole('main').getByCss('header').filter({ h
 
 export const box = (locator: Locator) => locator.element().getBoundingClientRect();
 
-export async function openShareableCloudPage({
+interface ShareableCloudBrainOptions {
+  readonly withNeighbor?: boolean;
+  readonly importedSkill?: boolean;
+  readonly openPages?: readonly string[];
+  readonly brain?: ReturnType<typeof handbook>;
+}
+
+export async function renderShareableCloudBrain({
   withNeighbor = false,
   importedSkill = false,
   openPages = [],
   brain = handbook('owner'),
-}: {
-  withNeighbor?: boolean;
-  importedSkill?: boolean;
-  openPages?: readonly string[];
-  brain?: ReturnType<typeof handbook>;
-} = {}) {
+}: ShareableCloudBrainOptions = {}) {
   const docPath = 'launch-plan.md';
   const path = `/acme/handbook/~/${docPath}`;
   vi.stubGlobal('__OK_EDITOR_MODE__', 'wysiwyg');
@@ -199,6 +201,14 @@ export async function openShareableCloudPage({
       });
     },
   );
+  return { fake };
+}
+
+export async function openShareableCloudPage({
+  brain = handbook('owner'),
+  ...options
+}: ShareableCloudBrainOptions = {}) {
+  const { fake } = await renderShareableCloudBrain({ ...options, brain });
   await page.getByRole('treeitem', { name: 'launch-plan.md', exact: true }).dblClick();
   const group = page.getByRole('group', { name: 'pane 1 launch-plan' });
   const share = group.getByRole('button', {
