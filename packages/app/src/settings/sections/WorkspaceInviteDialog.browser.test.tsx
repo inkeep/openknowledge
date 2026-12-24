@@ -1,5 +1,5 @@
 import { screen, within } from '@testing-library/react';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { shownNotices as shownToasts } from '@/components/ui/base-toast.test-helper';
@@ -419,6 +419,52 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     await h.user.click(within(dialog).getByRole('button', { name: '2 brains' }));
     expect((await screen.findByRole('dialog', { name: '2 brains' })).textContent).toBe(
       'HandbookOnboarding',
+    );
+  });
+
+  describe('when the brains open to everyone are more than fit on the page', () => {
+    async function openNote(height = 720) {
+      const { innerWidth, innerHeight } = window;
+      onTestFinished(() => page.viewport(innerWidth, innerHeight));
+      await page.viewport(1280, height);
+      const open = Array.from({ length: 46 }, (_, index) => {
+        const number = String(index + 1).padStart(2, '0');
+        return brain(`0a8f2c1e-5b7d-4e3a-9c6b-2d1f0e9a8c${number}`, `Team brain ${number}`, {
+          audience: 'team',
+        });
+      });
+      const h = mountManaged(OWNER_VIEW, open);
+      const dialog = await openInvite(h);
+      const trigger = await within(dialog).findByRole('button', { name: '46 brains' });
+      const names = page.getByRole('dialog', { name: '46 brains' });
+      return {
+        h,
+        trigger,
+        names,
+        first: names.getByText('Team brain 01', { exact: true }),
+        last: names.getByText('Team brain 46', { exact: true }),
+      };
+    }
+
+    test('the wheel reaches every name in the list opened on hover', async () => {
+      const { h, trigger, names, first, last } = await openNote();
+      await h.user.hover(trigger);
+      await expect.element(first).toBeInViewport({ ratio: 1 });
+      await names.wheel({ delta: { y: 5_000 } });
+      await expect.element(last).toBeInViewport({ ratio: 1 });
+    });
+
+    test.each([720, 300])(
+      'the keyboard reaches every name in the list opened with Enter in a window %i pixels high',
+      async (height) => {
+        const { h, trigger, names, first, last } = await openNote(height);
+        trigger.focus();
+        await h.user.keyboard('{Enter}');
+        await expect.element(names).toHaveFocus();
+        await expect.element(first).toBeInViewport({ ratio: 1 });
+        await h.user.keyboard('{End}');
+        await expect.element(last).toBeInViewport({ ratio: 1 });
+      },
     );
   });
 

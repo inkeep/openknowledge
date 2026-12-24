@@ -16,14 +16,17 @@ afterEach(() => {
   localStorage.clear();
 });
 
-test('while signed out the sidebar stays open, its trigger is unavailable, and the saved sidebar layout is kept', async () => {
+test('while signed out search is gone, the sidebar stays open, its trigger is unavailable, and the saved sidebar layout is kept', async () => {
   const { shownAt } = renderCloudWebAt('/acme', { workspaces: [ACME], brains: [] });
   await shownAt('/acme');
   const signedInTrigger = await screen.findByRole('button', { name: 'Workspace sidebar' });
   expect(signedInTrigger.getAttribute('aria-expanded')).toBe('true');
+  const search = page.getByRole('banner').getByRole('button', { name: 'Search', exact: true });
+  await expect.element(search).toBeVisible();
 
   act(() => endShellAccountSession());
   await screen.findByText("You're signed out");
+  await expect.element(search).not.toBeInTheDocument();
 
   expect(localStorage.getItem(SAVED_SIDEBAR_OPEN)).toBeNull();
   const trigger = screen.getByRole('button', { name: 'Workspace sidebar' });

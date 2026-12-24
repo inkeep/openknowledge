@@ -303,7 +303,14 @@ function HomeContent({
                 />
                 <LiveRegion aria-live="polite">
                   {view.kind === 'restoring' ? (
-                    <p className="mt-1 text-muted-foreground text-sm">
+                    <p
+                      ref={(line) => () => {
+                        const focused = document.activeElement;
+                        if (focused instanceof HTMLElement && line?.contains(focused))
+                          departedRetryFocus.current = focused;
+                      }}
+                      className="mt-1 text-muted-foreground text-sm"
+                    >
                       <RestoringSupport />
                     </p>
                   ) : null}

@@ -5,6 +5,7 @@ import { useSyncExternalStore } from 'react';
 import type { PaletteSettingsEntry } from '@/components/palette-brain-switch';
 import { brainCapabilities } from '@/lib/brain-capabilities';
 import { subscribeShownBrain } from '@/lib/brain-scope';
+import { useAccountSessionEnded } from '@/lib/brain-session-ended';
 import { allowsStoppingDocumentShares } from '@/lib/data/settings-access';
 import { accountReturnState, useAccountReturn } from './account-return';
 import { openShellPage } from './brain-switch';
@@ -52,6 +53,7 @@ export function useShellPaletteSettings(): readonly PaletteSettingsEntry[] {
       enabled: false,
     }).data?.billingConfigured === true;
   const accountPages = useAccountSettingsPages();
+  const signedOut = useAccountSessionEnded();
   const capabilities = useSyncExternalStore(
     subscribeShownBrain,
     brainCapabilities,
@@ -109,7 +111,7 @@ export function useShellPaletteSettings(): readonly PaletteSettingsEntry[] {
       ),
     );
   }
-  if (workspaceAlias !== null) {
+  if (workspaceAlias !== null && !signedOut) {
     for (const group of settingsGroups('workspace', access, capabilities)) {
       if (!WORKSPACE_LAYERS.includes(group.layer)) continue;
       for (const section of group.sections) {

@@ -347,7 +347,7 @@ export function OpenToEveryoneNote({
       <PopoverContent
         aria-label={counted}
         side="top"
-        className="w-auto max-w-72 gap-0.5 p-2 text-sm"
+        className="subtle-scrollbar max-h-[min(--spacing(80),var(--available-height))] w-auto max-w-72 gap-0.5 overflow-y-auto overscroll-contain p-2 text-sm"
       >
         {brains.map((brain) => (
           <span key={brain.id} translate="no">

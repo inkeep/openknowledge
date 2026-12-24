@@ -892,6 +892,34 @@ describe('a workspace whose brains are reopening after the account came back', (
     expect(reported).not.toHaveBeenCalled();
   });
 
+  test('moves focus from the support link to the Jump back in heading when the brains reopen', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const notes = newBrain('Notes');
+    const { fake, shownAt } = renderCloudWebAt('/acme', ACME_EMPTY, undefined, (seeded) =>
+      reopenBrain(seeded, notes),
+    );
+    await shownAt('/acme');
+    const support = await waitFor(
+      () => home().getByRole('link', { name: 'support@openknowledge.com' }),
+      { timeout: LIST_READ_AGAIN_WITHIN_MS },
+    );
+    act(() => support.focus());
+    expect(document.activeElement).toBe(support);
+
+    await brainListSettled();
+    finishReopening(fake);
+    await act(() => vi.advanceTimersByTimeAsync(SETTING_UP_POLL_MS));
+    await waitFor(() => expect(home().getByRole('link', { name: notes.name })).toBeTruthy(), {
+      timeout: LIST_READ_AGAIN_WITHIN_MS,
+    });
+
+    expect(support.isConnected).toBe(false);
+    expect(document.activeElement).toBe(home().getByRole('heading', { name: 'Jump back in' }));
+  });
+
   test('keeps saying the brains are being restored, not that there are none, while the brain list cannot be read, and lists them on its own once it can', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     onTestFinished(() => {

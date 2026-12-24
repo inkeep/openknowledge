@@ -310,13 +310,13 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
   if (placeEvent !== null) dispatchBrainSidebar(placeEvent);
   const paletteBrainSwitch = useShellPaletteBrainSwitch();
   const openSettingsPage = useOpenSettingsPage();
-  const accountEnded = useAccountSessionEnded();
+  const signedOutOnWeb = useAccountSessionEnded() && !desktopWindow;
   const updateRequired = useAppUpdateRequired();
   const pageOffersUpdate = usePageOffersUpdate();
   const sidebar = deriveShellSidebar({
     brain: brainSidebar,
     savedOpen,
-    accountEnded: accountEnded && !desktopWindow,
+    accountEnded: signedOutOnWeb,
   });
   const changeSidebar = (open: boolean) => {
     const change = shellSidebarChange(sidebar, open);
@@ -392,7 +392,7 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
             brainInert={leaving}
             actionsClaimed={actionsInPage}
             search={
-              brainOpen || accountEnded ? null : (
+              brainOpen || signedOutOnWeb ? null : (
                 <PaletteBrainSwitchContext value={paletteBrainSwitch}>
                   <ShellSearchPalette />
                 </PaletteBrainSwitchContext>

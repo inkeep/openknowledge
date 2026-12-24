@@ -5,7 +5,7 @@ import {
 import type { SignInAnswer } from '@inkeep/openknowledge-core/shell-bridge';
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { hasAccountSessionEnded } from '@/lib/brain-session-ended';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
@@ -173,6 +173,34 @@ test('when the session ends with focus on a workspace page, focus moves to the p
 
   const heading = await screen.findByRole('heading', { name: "You're signed out" });
   await expect.poll(() => document.activeElement).toBe(heading);
+});
+
+test("search and its shortcut still find this device's settings on This Mac's Home after the session ends", async () => {
+  await signedOutElsewhere('/this-device/');
+  const bar = page.getByRole('banner', { name: 'Application', exact: true });
+  const search = page.getByRole('combobox', { name: 'Search' });
+
+  await bar.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect.element(search).toHaveFocus();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(search).not.toBeInTheDocument();
+  await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+  await expect.element(search).toHaveFocus();
+  await userEvent.keyboard('spelling');
+
+  await expect.element(page.getByRole('option', { name: 'Spelling This Mac' })).toBeVisible();
+});
+
+test("search on a workspace's page finds this device's settings but not the workspace's after the session ends", async () => {
+  await signedOutElsewhere('/acme/');
+  await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+  const search = page.getByRole('combobox', { name: 'Search' });
+
+  await search.fill('spelling');
+  await expect.element(page.getByRole('option', { name: 'Spelling This Mac' })).toBeVisible();
+  await search.fill('storage');
+
+  await expect.element(page.getByText('No matches.', { exact: true })).toBeVisible();
 });
 
 test('a window waiting for its own sign-in lands where its sign-in takes it, even when the account signal is read first', async () => {
