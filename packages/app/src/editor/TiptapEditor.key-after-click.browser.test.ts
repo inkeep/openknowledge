@@ -170,6 +170,40 @@ test('a word selected before the editor has focus, as a long press does, stays s
   expect(window.document.getSelection()?.toString()).toBe('elephants');
 });
 
+test.for([
+  {
+    order: 'after the editor gets focus',
+    select: (editor: Editor) => {
+      editor.view.dom.focus();
+      selectDomText(editor, 'elephants');
+    },
+  },
+  {
+    order: 'before the editor gets focus',
+    select: (editor: Editor) => selectDomText(editor, 'elephants'),
+  },
+])(
+  'a word selected $order survives an update that lands before selectionchange',
+  async ({ select }) => {
+    const editor = mountedEditor('Notes\n\nWonderful elephants\n');
+    await focusPageOutside(editor);
+    const focused = vi.fn();
+    editor.view.dom.addEventListener('focus', focused);
+    const selectionChanged = vi.fn();
+    window.document.addEventListener('selectionchange', selectionChanged);
+    cleanups.push(() => window.document.removeEventListener('selectionchange', selectionChanged));
+
+    select(editor);
+    editor.view.dispatch(editor.state.tr);
+
+    expect(focused).toHaveBeenCalledOnce();
+    expect(selectionChanged).not.toHaveBeenCalled();
+    expect(selectedText(editor)).toBe('');
+    await expect.poll(() => selectedText(editor)).toBe('elephants');
+    expect(window.document.getSelection()?.toString()).toBe('elephants');
+  },
+);
+
 test('End then Tab acts in the cell holding the caret while the editor still holds the last cell', () => {
   const editor = mountedEditor(TABLE);
   editor.view.dom.focus();

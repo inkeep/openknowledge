@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 92c83e9..1cf8a3e 100644
+index 92c83e9..3122380 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -4197,6 +4197,7 @@ var DecorationSet = function () {
@@ -34,8 +34,17 @@ index 92c83e9..1cf8a3e 100644
      }
    }]);
  }();
+@@ -5376,7 +5385,7 @@ var EditorView = function () {
+         outerDeco = computeDocDeco(this);
+       var scroll = prev.plugins != state.plugins && !prev.doc.eq(state.doc) ? "reset" : state.scrollToSelection > prev.scrollToSelection ? "to selection" : "preserve";
+       var updateDoc = redraw || !this.docView.matchesNode(state.doc, outerDeco, innerDeco);
+-      if (updateDoc || !state.selection.eq(prev.selection) || !this.domSel.synced && this.domSel.active) updateSel = true;
++      if (updateDoc || !state.selection.eq(prev.selection) || this.input.mouseSelecting && !this.domSel.synced && this.domSel.active) updateSel = true;
+       var oldScrollPos = scroll == "preserve" && updateSel && this.dom.style.overflowAnchor == null && storeScrollPos(this);
+       if (updateSel) this.domObserver.stopped(function () {
+         var forceSelUpdate = updateDoc && chrome && !_this14.composing && !prev.selection.empty && !state.selection.empty && selectionContextChanged(prev.selection, state.selection);
 diff --git a/dist/index.js b/dist/index.js
-index c6d4a18..62bc932 100644
+index c6d4a18..2e49dbb 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -4415,6 +4415,7 @@ class DecorationSet {
@@ -70,6 +79,15 @@ index c6d4a18..62bc932 100644
          let start = offset + 1, end = start + node.content.size;
          for (let i = 0; i < this.local.length; i++) {
              let dec = this.local[i];
+@@ -5762,7 +5771,7 @@ class EditorView {
+         let scroll = prev.plugins != state.plugins && !prev.doc.eq(state.doc) ? "reset"
+             : state.scrollToSelection > prev.scrollToSelection ? "to selection" : "preserve";
+         let updateDoc = redraw || !this.docView.matchesNode(state.doc, outerDeco, innerDeco);
+-        if (updateDoc || !state.selection.eq(prev.selection) || !this.domSel.synced && this.domSel.active)
++        if (updateDoc || !state.selection.eq(prev.selection) || this.input.mouseSelecting && !this.domSel.synced && this.domSel.active)
+             updateSel = true;
+         let oldScrollPos = scroll == "preserve" && updateSel && this.dom.style.overflowAnchor == null && storeScrollPos(this);
+         if (updateSel)
 diff --git a/src/decoration.ts b/src/decoration.ts
 index 9c9dec7..e8dc37f 100644
 --- a/src/decoration.ts
@@ -113,3 +131,16 @@ index 9c9dec7..e8dc37f 100644
      let start = offset + 1, end = start + node.content.size
      for (let i = 0; i < this.local.length; i++) {
        let dec = this.local[i]
+diff --git a/src/index.ts b/src/index.ts
+index 2ee3a86..54d6e45 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -183,7 +183,7 @@ export class EditorView {
+     let scroll = prev.plugins != state.plugins && !prev.doc.eq(state.doc) ? "reset"
+         : (state as any).scrollToSelection > (prev as any).scrollToSelection ? "to selection" : "preserve"
+     let updateDoc = redraw || !this.docView.matchesNode(state.doc, outerDeco, innerDeco)
+-    if (updateDoc || !state.selection.eq(prev.selection) || !this.domSel.synced && this.domSel.active) updateSel = true
++    if (updateDoc || !state.selection.eq(prev.selection) || this.input.mouseSelecting && !this.domSel.synced && this.domSel.active) updateSel = true
+     let oldScrollPos = scroll == "preserve" && updateSel && this.dom.style.overflowAnchor == null && storeScrollPos(this)
+ 
+     if (updateSel) this.domObserver.stopped(() => {
