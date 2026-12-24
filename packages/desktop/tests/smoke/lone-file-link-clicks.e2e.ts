@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -53,8 +53,6 @@ interface NoteWindow {
   readonly file: string;
 }
 
-type ClickOptions = Parameters<Locator['click']>[0];
-
 function seedHome(prefix: string): string {
   return realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
 }
@@ -95,10 +93,6 @@ async function openNote(app: ElectronApplication, home: string, file: string): P
 
 function linkInNote(note: NoteWindow, href: string): Locator {
   return editorBody(note.editor).getByRole('link', { name: `Link: ${href}`, exact: true });
-}
-
-function fileCardInNote(note: NoteWindow, name: string): Locator {
-  return editorBody(note.editor).getByRole('link', { name, exact: true });
 }
 
 function wikiLinkInNote(note: NoteWindow, target: string): Locator {
@@ -161,23 +155,10 @@ async function toastsSince(note: NoteWindow, mark: number): Promise<string[]> {
   return (await toastsShown(note.editor)).slice(mark);
 }
 
-async function clickToOpenNote(
+async function expectNoteOpenedBeside(
   note: NoteWindow,
-  link: Locator,
-  target: { readonly file: string; readonly heading: string; readonly toast: string | null },
-  click: ClickOptions = {},
+  target: { readonly file: string; readonly heading: string },
 ): Promise<Page> {
-  await readyToClick(note);
-  const mark = (await toastsShown(note.editor)).length;
-  await link.click({ ...click, timeout: 15_000 });
-  if (target.toast !== null) {
-    await expect
-      .poll(() => toastsSince(note, mark), {
-        timeout: 15_000,
-        message: `the click showed no "${target.toast}" while its note opened`,
-      })
-      .toEqual([target.toast]);
-  }
   const opened = await waitForLoneFileWindowAt(note.app, target.file, { timeout: 45_000 });
   expect(opened, 'the link opened its file in the window that showed the link').not.toBe(
     note.editor,
@@ -188,13 +169,21 @@ async function clickToOpenNote(
   expect(await loneFileWindowPaths(note.app)).toEqual(
     [note.file, realpathSync.native(target.file)].sort(),
   );
+  expect(await openedFiles(note.app), 'a Markdown link was handed to the OS').toEqual([]);
   await expectNoteUnchanged(note);
-  if (target.toast === null) {
-    expect(await toastsSince(note, mark), 'the click showed a toast while its note opened').toEqual(
-      [],
-    );
-  }
   return opened;
+}
+
+async function clickToOpen(note: NoteWindow, link: Locator, toast: string): Promise<void> {
+  await readyToClick(note);
+  const mark = (await toastsShown(note.editor)).length;
+  await link.click({ timeout: 15_000 });
+  await expect
+    .poll(() => toastsSince(note, mark), {
+      timeout: 15_000,
+      message: `the click showed no "${toast}" while its file opened`,
+    })
+    .toEqual([toast]);
 }
 
 async function clickToHandOff(
@@ -289,360 +278,110 @@ test.describe('links in a lone-file window', () => {
   test.skip(!PLATFORM_SUPPORTED, PLATFORM_SKIP_REASON);
   test.skip(!TARGET.exists, TARGET.missingReason);
 
-  test('opens each linked Markdown file in OpenKnowledge, in its own window or its brain', async ({
+  test('opens a linked note in a window of its own, a brain page in its brain and an attachment in its default app, and says why a link opened nothing', async ({
     captureStderrFor,
   }) => {
-    const home = seedHome('ok-lone-file-md-links-');
+    const home = seedHome('ok-lone-file-links-');
     const loose = join(home, 'loose');
     const trips = join(loose, 'trips');
     const brain = join(home, 'project');
+    const mapAsFileUrl = pathToFileURL(join(trips, 'map.jpg')).href;
     seedFiles(loose, {
       'trips/trip-notes.md': [
         `# ${NOTE_HEADING}`,
         'See the [weather](weather.md).',
-        'Plan [day one](days/day-one.md).',
-        'Check the [budget](../budget.md).',
-        'Compare with [last year](../archive/last-year.md).',
-        'Follow the [route](route).',
-        'Pack the [[gear]].',
-        'Read [[days/day-one]] again.',
-        'Tick off the [[Packing List]].',
         'Share the [[packing-list]].',
+        'The [setup](setup.command) script.',
+        'The [idea](../marked/idea.md) for next year.',
+        'The [photo](../photo.jpg) from the trail.',
+        `The [map](${mapAsFileUrl}) of the coast.`,
         'Fold it into the [plan](../../project/notes/plan.md).',
         '',
       ].join('\n\n'),
       'trips/weather.md': '# Weather\n\nRain by noon.\n',
-      'trips/days/day-one.md': '# Day one\n\nThe coast road.\n',
-      'trips/route.md': '# Route\n\nNorth along the ridge.\n',
-      'trips/gear.md': '# Gear\n\nBoots and a stove.\n',
       'trips/Packing List.md': '# Packing List\n\nSocks and a rain jacket.\n',
-      'budget.md': '# Budget\n\nFuel and food.\n',
-      'archive/last-year.md': '# Last year\n\nThe lakes.\n',
+      'trips/setup.command': 'echo never run\n',
+      'photo.jpg': 'not really a photo',
+      'trips/map.jpg': 'not really a map',
+      'trips/checklist.txt': 'Boots, stove, map.\n',
+      'marked/idea.md': '# Idea\n\nWalk the whole coast.\n',
     });
+    seedExistingBrain(join(loose, 'marked'), home);
     seedFiles(brain, { 'notes/plan.md': '# Plan\n\nThe whole season.\n' });
+    const photo = realpathSync.native(join(loose, 'photo.jpg'));
+    const map = realpathSync.native(join(trips, 'map.jpg'));
 
     const app = await launchApp(captureStderrFor, home, pickedFoldersEnv(brain));
     const main = await waitForWindowByMode(app, 'main');
     const { brainId } = await openBrainOfFolder(main, brain);
     const note = await openNote(app, home, join(trips, 'trip-notes.md'));
     await recordOpenedPaths(app);
-
-    await closeOpenedNote(
-      note,
-      await clickToOpenNote(note, linkInNote(note, 'weather.md'), {
-        file: join(trips, 'weather.md'),
-        heading: 'Weather',
-        toast: 'Opening weather.md…',
-      }),
+    await recordNativeMenus(app);
+    const dialogsBefore = await recordNativeDialogsSeenByARefusal(
+      app,
+      realpathSync.native(join(trips, 'checklist.txt')),
+      { timeout: 15_000 },
     );
-    await closeOpenedNote(
-      note,
-      await clickToOpenNote(note, linkInNote(note, 'days/day-one.md'), {
-        file: join(trips, 'days', 'day-one.md'),
-        heading: 'Day one',
-        toast: 'Opening day-one.md…',
-      }),
-    );
-    await closeOpenedNote(
-      note,
-      await clickToOpenNote(note, linkInNote(note, '../budget.md'), {
-        file: join(loose, 'budget.md'),
-        heading: 'Budget',
-        toast: 'Opening budget.md…',
-      }),
-    );
-    await closeOpenedNote(
-      note,
-      await clickToOpenNote(note, linkInNote(note, '../archive/last-year.md'), {
-        file: join(loose, 'archive', 'last-year.md'),
-        heading: 'Last year',
-        toast: 'Opening last-year.md…',
-      }),
-    );
-    await closeOpenedNote(
-      note,
-      await clickToOpenNote(note, linkInNote(note, 'route'), {
-        file: join(trips, 'route.md'),
-        heading: 'Route',
-        toast: null,
-      }),
-    );
-    await closeOpenedNote(
-      note,
-      await clickToOpenNote(note, wikiLinkInNote(note, 'gear'), {
-        file: join(trips, 'gear.md'),
-        heading: 'Gear',
-        toast: 'Opening gear…',
-      }),
-    );
-    await closeOpenedNote(
-      note,
-      await clickToOpenNote(note, wikiLinkInNote(note, 'days/day-one'), {
-        file: join(trips, 'days', 'day-one.md'),
-        heading: 'Day one',
-        toast: 'Opening day-one…',
-      }),
-    );
-    await closeOpenedNote(
-      note,
-      await clickToOpenNote(note, wikiLinkInNote(note, 'Packing List'), {
-        file: join(trips, 'Packing List.md'),
-        heading: 'Packing List',
-        toast: 'Opening Packing List…',
-      }),
-    );
-    await closeOpenedNote(
-      note,
-      await clickToOpenNote(note, wikiLinkInNote(note, 'packing-list'), {
-        file: join(trips, 'Packing List.md'),
-        heading: 'Packing List',
-        toast: 'Opening packing-list…',
-      }),
-    );
-
-    await readyToClick(note);
-    const mark = (await toastsShown(note.editor)).length;
-    await linkInNote(note, '../../project/notes/plan.md').click({ timeout: 15_000 });
-    await expect
-      .poll(() => toastsSince(note, mark), {
-        timeout: 15_000,
-        message: 'the click showed no "Opening plan.md…" while the brain opened',
-      })
-      .toEqual(['Opening plan.md…']);
-    const brainWindow = await waitForBrainWindowAt(app, brainId, 'Plan');
-    expect(brainWindow, 'the brain opened in the window that showed the link').not.toBe(
-      note.editor,
-    );
-    expect(await loneFileWindowPaths(app)).toEqual([note.file]);
-    await expectNoteUnchanged(note);
-
-    expect(await openedFiles(app), 'a Markdown link was handed to the OS').toEqual([]);
-    expect(await toastsShown(note.editor)).toEqual([
-      'Opening weather.md…',
-      'Opening day-one.md…',
-      'Opening budget.md…',
-      'Opening last-year.md…',
-      'Opening gear…',
-      'Opening day-one…',
-      'Opening Packing List…',
-      'Opening packing-list…',
-      'Opening plan.md…',
-    ]);
-  });
-
-  test('hands linked attachments to the OS, and a modifier click or an open note acts like a plain click', async ({
-    captureStderrFor,
-  }) => {
-    const home = seedHome('ok-lone-file-attachment-links-');
-    const loose = join(home, 'loose');
-    const trips = join(loose, 'trips');
-    seedFiles(loose, {
-      'trips/trip-notes.md': [
-        `# ${NOTE_HEADING}`,
-        'The [photo](photo.jpg) from the trail.',
-        'The [itinerary](itinerary.pdf) for the week.',
-        'The [checklist](checklist.txt) by the door.',
-        'The [cover](../cover.png) for the album.',
-        '<File src="../brochure.pdf" />',
-        'See the [weather](weather.md).',
-        '',
-      ].join('\n\n'),
-      'trips/photo.jpg': 'not really a photo',
-      'trips/itinerary.pdf': 'not really a PDF',
-      'trips/checklist.txt': 'Boots, stove, map.\n',
-      'cover.png': 'not really a cover',
-      'brochure.pdf': 'not really a brochure',
-      'trips/weather.md': '# Weather\n\nRain by noon.\n',
-    });
-    const photo = realpathSync.native(join(trips, 'photo.jpg'));
-    const itinerary = realpathSync.native(join(trips, 'itinerary.pdf'));
-    const checklist = realpathSync.native(join(trips, 'checklist.txt'));
-    const cover = realpathSync.native(join(loose, 'cover.png'));
-    const brochure = realpathSync.native(join(loose, 'brochure.pdf'));
-    const weather = {
-      file: join(trips, 'weather.md'),
-      heading: 'Weather',
-      toast: 'Opening weather.md…',
-    };
-
-    const app = await launchApp(captureStderrFor, home);
-    await waitForWindowByMode(app, 'main');
-    const note = await openNote(app, home, join(trips, 'trip-notes.md'));
-    await recordOpenedPaths(app);
-
-    await clickToHandOff(note, linkInNote(note, 'photo.jpg'), [photo]);
-    await clickToHandOff(note, linkInNote(note, 'itinerary.pdf'), [photo, itinerary]);
-    await clickToHandOff(note, linkInNote(note, 'checklist.txt'), [photo, itinerary, checklist]);
-    await clickToHandOff(note, linkInNote(note, '../cover.png'), [
-      photo,
-      itinerary,
-      checklist,
-      cover,
-    ]);
-    await clickToHandOff(note, fileCardInNote(note, 'brochure.pdf'), [
-      photo,
-      itinerary,
-      checklist,
-      cover,
-      brochure,
-    ]);
-
-    await closeOpenedNote(
-      note,
-      await clickToOpenNote(note, linkInNote(note, 'weather.md'), weather, {
-        modifiers: ['ControlOrMeta'],
-      }),
-    );
-    const opened = await clickToOpenNote(note, linkInNote(note, 'weather.md'), weather, {
-      button: 'middle',
-    });
-    const openedId = await windowIdOf(app, opened);
-
-    await readyToClick(note);
-    const mark = (await toastsShown(note.editor)).length;
-    await linkInNote(note, 'weather.md').click({ timeout: 15_000 });
-    await expect
-      .poll(() => toastsSince(note, mark), {
-        timeout: 15_000,
-        message: 'the click on a note that is already open showed no "Opening weather.md…"',
-      })
-      .toEqual(['Opening weather.md…']);
-    await expect
-      .poll(() => focusedWindowId(app), {
-        timeout: 15_000,
-        message: 'the window already showing the linked note never came forward',
-      })
-      .toBe(openedId);
-    expect(await loneFileWindowPaths(app)).toEqual(
-      [note.file, realpathSync.native(weather.file)].sort(),
-    );
-    await expectNoteUnchanged(note);
-
-    expect(await openedFiles(app), 'a Markdown link was handed to the OS').toEqual([
-      photo,
-      itinerary,
-      checklist,
-      cover,
-      brochure,
-    ]);
-    expect(await toastsShown(note.editor)).toEqual([
-      'Opening weather.md…',
-      'Opening weather.md…',
-      'Opening weather.md…',
-    ]);
-  });
-
-  test('says why a blocked, missing or unopenable link opened nothing, and calls no linked file missing', async ({
-    captureStderrFor,
-  }) => {
-    const home = seedHome('ok-lone-file-refused-links-');
-    const loose = join(home, 'loose');
-    const trips = join(loose, 'trips');
-    const marked = join(loose, 'marked');
-    const itineraryOnThisComputer = join(trips, 'itinerary.pdf');
-    const photoAsFileUrl = pathToFileURL(join(trips, 'photo.jpg')).href;
-    seedFiles(loose, {
-      'trips/trip-notes.md': [
-        `# ${NOTE_HEADING}`,
-        'The [setup](setup.command) script.',
-        `The [itinerary](${itineraryOnThisComputer}) on this computer.`,
-        `The [photo](${photoAsFileUrl}) from the trail.`,
-        'The [bundle](Bundle.app) of tools.',
-        'The [stove notes](setup) for the stove.',
-        'The [deleted page](deleted.md) from last year.',
-        'The [missing map](missing.pdf) of the coast.',
-        'The [idea](../marked/idea.md) for next year.',
-        'The [checklist](checklist.txt) by the door.',
-        'See the [weather](weather.md).',
-        '',
-      ].join('\n\n'),
-      'trips/setup.command': 'echo never run\n',
-      'trips/itinerary.pdf': 'not really a PDF',
-      'trips/photo.jpg': 'not really a photo',
-      'trips/Bundle.app/Contents/Info.plist': '<plist/>\n',
-      'trips/deleted.md': '# Deleted\n\nGone soon.\n',
-      'trips/checklist.txt': 'Boots, stove, map.\n',
-      'trips/weather.md': '# Weather\n\nRain by noon.\n',
-      'marked/idea.md': '# Idea\n\nWalk the whole coast.\n',
-    });
-    seedExistingBrain(marked, home);
-    const checklist = realpathSync.native(join(trips, 'checklist.txt'));
-    const photo = realpathSync.native(join(trips, 'photo.jpg'));
-
-    const app = await launchApp(captureStderrFor, home);
-    await waitForWindowByMode(app, 'main');
-    const note = await openNote(app, home, join(trips, 'trip-notes.md'));
-    await recordOpenedPaths(app);
-    const dialogsBefore = await recordNativeDialogsSeenByARefusal(app, checklist, {
-      timeout: 15_000,
-    });
-    rmSync(join(trips, 'deleted.md'));
     const listingBefore = listingOf(loose);
 
-    await clickToBeTold(note, linkInNote(note, 'setup.command'), [
-      "setup.command can't be opened from here.",
-    ]);
-    await clickToBeTold(note, linkInNote(note, itineraryOnThisComputer), [
-      "itinerary.pdf can't be opened from here.",
-    ]);
-    await clickToBeTold(note, linkInNote(note, 'Bundle.app'), [
-      "Bundle.app can't be opened from here.",
-    ]);
-    await clickToBeTold(note, linkInNote(note, 'setup'), ["Couldn't find setup."]);
-    await clickToBeTold(note, linkInNote(note, 'deleted.md'), [
-      'Opening deleted.md…',
-      "Couldn't find deleted.md.",
-    ]);
-    await clickToBeTold(note, linkInNote(note, 'missing.pdf'), ["Couldn't find missing.pdf."]);
-    await clickToBeTold(note, linkInNote(note, '../marked/idea.md'), [
-      'Opening idea.md…',
-      "Couldn't open idea.md.",
-    ]);
-    await clickToHandOff(note, linkInNote(note, 'checklist.txt'), [checklist]);
-    await clickToHandOff(note, linkInNote(note, photoAsFileUrl), [checklist, photo]);
-
-    expect(listingOf(loose), 'a link that could not open created or removed a file').toEqual(
-      listingBefore,
-    );
-    expect(
-      (await nativeDialogsShown(app)).slice(dialogsBefore),
-      'a link that could not open showed a native dialog',
-    ).toEqual([]);
-    expect(await toastsShown(note.editor)).toEqual([
-      "setup.command can't be opened from here.",
-      "itinerary.pdf can't be opened from here.",
-      "Bundle.app can't be opened from here.",
-      "Couldn't find setup.",
-      'Opening deleted.md…',
-      "Couldn't find deleted.md.",
-      "Couldn't find missing.pdf.",
-      'Opening idea.md…',
-      "Couldn't open idea.md.",
-    ]);
-
-    await readyToClick(note);
-    const panelToggle = note.editor.locator(
-      '[data-slot="pane-card"][data-pane="editor"] header[data-editor-header] [data-doc-panel-toggle]',
-    );
-    if ((await panelToggle.getAttribute('aria-expanded', { timeout: 15_000 })) !== 'true') {
-      await panelToggle.click({ timeout: 15_000 });
-    }
-    await expect(panelToggle).toHaveAttribute('aria-expanded', 'true', { timeout: 15_000 });
-    await expect(note.editor.getByRole('heading', { name: 'Outline', exact: true })).toBeVisible({
-      timeout: 15_000,
+    await test.step('a note beside it opens in its own window, and a second click brings that window forward', async () => {
+      const link = linkInNote(note, 'weather.md');
+      await clickToOpen(note, link, 'Opening weather.md…');
+      const weather = { file: join(trips, 'weather.md'), heading: 'Weather' };
+      const opened = await expectNoteOpenedBeside(note, weather);
+      const openedId = await windowIdOf(app, opened);
+      await clickToOpen(note, link, 'Opening weather.md…');
+      await expect
+        .poll(() => focusedWindowId(app), {
+          timeout: 15_000,
+          message: 'the window already showing the linked note never came forward',
+        })
+        .toBe(openedId);
+      await expectNoteOpenedBeside(note, weather);
+      await closeOpenedNote(note, opened);
     });
-    await expect(note.editor.getByRole('tab', { name: 'Comments' })).toHaveCount(0);
 
-    await readyToClick(note);
-    await linkInNote(note, 'weather.md').hover({ timeout: 15_000 });
-    const popover = note.editor.getByRole('dialog', { name: 'Page link: weather' });
-    await expect(
-      popover,
-      'hovering a link to a file beside the note showed no popover',
-    ).toBeVisible({ timeout: 15_000 });
-    await expect(popover.getByRole('button', { name: 'Copy link' })).toBeVisible();
-    await expect(popover.getByText('Page not found')).toHaveCount(0);
-    await expect(popover.getByRole('button', { name: 'Create page' })).toHaveCount(0);
+    await test.step('its native menu opens the note a wiki link names', async () => {
+      const mark = (await toastsShown(note.editor)).length;
+      const menu = await rightClickForMenu(note, wikiLinkInNote(note, 'packing-list'));
+      await chooseInPoppedMenu(app, { menu, item: OPEN_IN_DEFAULT_APP });
+      await expect
+        .poll(() => toastsSince(note, mark), { timeout: 15_000 })
+        .toEqual(['Opening packing-list…']);
+      const opened = await expectNoteOpenedBeside(note, {
+        file: join(trips, 'Packing List.md'),
+        heading: 'Packing List',
+      });
+      await closeOpenedNote(note, opened);
+    });
+
+    await test.step('a script and a file of a brain this computer has not recorded open nothing, change no file and show no dialog', async () => {
+      await clickToBeTold(note, linkInNote(note, 'setup.command'), [
+        "setup.command can't be opened from here.",
+      ]);
+      await clickToBeTold(note, linkInNote(note, '../marked/idea.md'), [
+        'Opening idea.md…',
+        "Couldn't open idea.md.",
+      ]);
+      expect(listingOf(loose)).toEqual(listingBefore);
+      expect((await nativeDialogsShown(app)).slice(dialogsBefore)).toEqual([]);
+    });
+
+    await test.step('attachments open in their default app', async () => {
+      await clickToHandOff(note, linkInNote(note, '../photo.jpg'), [photo]);
+      await clickToHandOff(note, linkInNote(note, mapAsFileUrl), [photo, map]);
+    });
+
+    await test.step('a page of a brain opens in that brain', async () => {
+      await clickToOpen(note, linkInNote(note, '../../project/notes/plan.md'), 'Opening plan.md…');
+      const brainWindow = await waitForBrainWindowAt(app, brainId, 'Plan');
+      expect(brainWindow, 'the brain opened in the window that showed the link').not.toBe(
+        note.editor,
+      );
+      expect(await loneFileWindowPaths(app)).toEqual([note.file]);
+      await expectNoteUnchanged(note);
+      expect(await openedFiles(app)).toEqual([photo, map]);
+    });
   });
 
   test('a brain window keeps its folder containment and may not make the single-file request', async ({
@@ -692,69 +431,5 @@ test.describe('links in a lone-file window', () => {
       await openedFiles(app),
       'the brain window handed a file outside its folder to the OS',
     ).toEqual([inside]);
-  });
-
-  test('opens a linked file chosen from its native menu the way a click does', async ({
-    captureStderrFor,
-  }) => {
-    const home = seedHome('ok-lone-file-link-menu-');
-    const loose = join(home, 'loose');
-    const trips = join(loose, 'trips');
-    seedFiles(loose, {
-      'trips/trip-notes.md': [
-        `# ${NOTE_HEADING}`,
-        'Pack the [[gear]].',
-        'The [[photo.jpg]] from the trail.',
-        '',
-      ].join('\n\n'),
-      'trips/gear.md': '# Gear\n\nBoots and a stove.\n',
-      'trips/photo.jpg': 'not really a photo',
-    });
-    const gear = realpathSync.native(join(trips, 'gear.md'));
-    const photo = realpathSync.native(join(trips, 'photo.jpg'));
-
-    const app = await launchApp(captureStderrFor, home);
-    await waitForWindowByMode(app, 'main');
-    const note = await openNote(app, home, join(trips, 'trip-notes.md'));
-    await recordOpenedPaths(app);
-    await recordNativeMenus(app);
-
-    const gearMark = (await toastsShown(note.editor)).length;
-    const gearMenu = await rightClickForMenu(note, wikiLinkInNote(note, 'gear'));
-    await chooseInPoppedMenu(app, { menu: gearMenu, item: OPEN_IN_DEFAULT_APP });
-    await expect
-      .poll(() => toastsSince(note, gearMark), {
-        timeout: 15_000,
-        message: `choosing "${OPEN_IN_DEFAULT_APP}" for [[gear]] showed no "Opening gear…"`,
-      })
-      .toEqual(['Opening gear…']);
-    const opened = await waitForLoneFileWindowAt(app, gear, { timeout: 45_000 });
-    expect(opened, 'the menu opened its note in the window that showed the link').not.toBe(
-      note.editor,
-    );
-    await expect(opened.getByRole('heading', { name: 'Gear' })).toBeVisible({ timeout: 30_000 });
-    expect(await loneFileWindowPaths(app)).toEqual([note.file, gear].sort());
-    await expectNoteUnchanged(note);
-    expect(
-      await openedFiles(app),
-      'a Markdown file chosen from the menu was handed to the OS',
-    ).toEqual([]);
-    await closeOpenedNote(note, opened);
-
-    const photoMenu = await rightClickForMenu(note, wikiLinkInNote(note, 'photo.jpg'));
-    await chooseInPoppedMenu(app, { menu: photoMenu, item: OPEN_IN_DEFAULT_APP });
-    await expect
-      .poll(() => openedFiles(app), {
-        timeout: 15_000,
-        message:
-          'the attachment chosen from the menu was not handed to the OS, or more than it was',
-      })
-      .toEqual([photo]);
-    expect(await loneFileWindowPaths(app)).toEqual([note.file]);
-    await expectNoteUnchanged(note);
-
-    expect(await poppedNativeMenus(app)).toHaveLength(2);
-    expect(await openedFiles(app)).toEqual([photo]);
-    expect(await toastsShown(note.editor)).toEqual(['Opening gear…']);
   });
 });

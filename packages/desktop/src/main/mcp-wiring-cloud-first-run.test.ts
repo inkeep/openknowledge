@@ -370,6 +370,32 @@ describe('Cloud first-run Finish', () => {
     });
   });
 
+  test('a Finish whose Cursor config cannot be written keeps the Claude entry, leaves no marker and can be retried', async () => {
+    const cursorConfig = EDITOR_TARGETS.cursor.configPath('', home);
+    const { confirm } = firstRun();
+    rmSync(dirname(cursorConfig), { recursive: true });
+    writeFileSync(dirname(cursorConfig), 'occupied');
+
+    const result = await confirm({ editorIds: ['claude', 'cursor'], pathInstall: false });
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("Couldn't add MCP to cursor");
+    expect(readExistingMcpEntry(userMcpTarget('claude', 'cloud'), '', home)).not.toBeNull();
+    expect(readFileSync(dirname(cursorConfig), 'utf8')).toBe('occupied');
+    expect(readMcpStatusMarker(home)).toBeNull();
+
+    rmSync(dirname(cursorConfig));
+    mkdirSync(dirname(cursorConfig));
+    expect(await confirm({ editorIds: ['claude', 'cursor'], pathInstall: false })).toEqual({
+      ok: true,
+    });
+    expect(readExistingMcpEntry(userMcpTarget('cursor', 'cloud'), '', home)).not.toBeNull();
+    expect(readMcpStatusMarker(home)).toMatchObject({
+      configured: true,
+      editors: ['claude', 'cursor'],
+    });
+  });
+
   test('a PATH block that fails in one rc file leaves no marker, keeps what was written and names the PATH', async () => {
     mkdirSync(join(home, '.zprofile'));
     const { confirm } = firstRun();

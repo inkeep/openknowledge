@@ -234,7 +234,7 @@ describe('desktop self-uninstall helpers', () => {
 
 describe('resolveDesktopUninstallUiPreviewMode', () => {
   test('always returns null in a packaged build, even for a valid mode', () => {
-    for (const raw of ['success', 'failure', 'renderer', 'picker', 'survey', 'notice', '1']) {
+    for (const raw of ['success', 'failure', 'picker', '1', 'true', 'fail']) {
       expect(resolveDesktopUninstallUiPreviewMode(raw, true)).toBeNull();
     }
   });
@@ -245,10 +245,7 @@ describe('resolveDesktopUninstallUiPreviewMode', () => {
     expect(resolveDesktopUninstallUiPreviewMode('true', false)).toBe('success');
     expect(resolveDesktopUninstallUiPreviewMode('failure', false)).toBe('failure');
     expect(resolveDesktopUninstallUiPreviewMode('fail', false)).toBe('failure');
-    expect(resolveDesktopUninstallUiPreviewMode('renderer', false)).toBe('renderer');
     expect(resolveDesktopUninstallUiPreviewMode('picker', false)).toBe('picker');
-    expect(resolveDesktopUninstallUiPreviewMode('survey', false)).toBe('survey');
-    expect(resolveDesktopUninstallUiPreviewMode('notice', false)).toBe('notice');
   });
 
   test('returns null for an unset or unrecognized value in a dev build', () => {

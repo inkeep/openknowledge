@@ -7,7 +7,7 @@ export type AppMenuItemMatch =
 
 export const APP_WINDOW_FOCUS_BOUND_MS = 5_000;
 
-export const APP_MENU_CLICK_BOUND_MS = 10_000;
+const APP_MENU_CLICK_BOUND_MS = 10_000;
 
 export type MenuClickOutcome = 'clicked' | 'focusing' | 'disabled' | 'missing' | 'window-closed';
 

@@ -1,6 +1,7 @@
 import type {
   OkUninstallBridge,
   UninstallDispatchResult,
+  UninstallIntent,
   UninstallScreenSpec,
 } from '@inkeep/openknowledge-core';
 import { act, cleanup, screen } from '@testing-library/react';
@@ -95,6 +96,120 @@ describe('UninstallApp routing', () => {
     stubBridge(() => Promise.reject(new Error('ipc channel closed')));
     renderWithI18n(<UninstallApp />);
     expect(await screen.findByText('Unable to show the cleanup result')).toBeDefined();
+  });
+});
+
+const PICKER: UninstallScreenSpec = {
+  kind: 'picker',
+  projects: ['/Users/dev/Notes', '/Users/dev/Work', '/Users/dev/Journal'].map((path) => ({
+    path,
+    open: false,
+    recent: true,
+    running: false,
+  })),
+};
+
+const QUESTION: UninstallScreenSpec = {
+  kind: 'notice',
+  notice: {
+    title: 'Uninstall OpenKnowledge?',
+    paragraphs: ['OpenKnowledge will quit before cleanup starts.'],
+    confirmLabel: 'Uninstall OpenKnowledge',
+    cancelLabel: 'Cancel',
+  },
+};
+
+const press = (name: string) => () => page.getByRole('button', { name, exact: true }).click();
+
+describe('what each uninstall button tells the desktop app', () => {
+  test.for<{
+    button: string;
+    shown: UninstallScreenSpec;
+    act: () => Promise<void>;
+    intent: UninstallIntent;
+  }>([
+    {
+      button: 'Uninstall on the picker',
+      shown: PICKER,
+      act: async () => {
+        await page
+          .getByRole('checkbox', { name: 'Remove OpenKnowledge from /Users/dev/Work' })
+          .click();
+        await press('Uninstall OpenKnowledge')();
+      },
+      intent: { kind: 'picker-confirm', selectedIndexes: [1] },
+    },
+    {
+      button: 'Cancel on the picker',
+      shown: PICKER,
+      act: press('Cancel'),
+      intent: { kind: 'picker-cancel' },
+    },
+    {
+      button: 'Send on the survey',
+      shown: { kind: 'survey' },
+      act: async () => {
+        await page.getByRole('radio', { name: 'Bugs, crashes, or it felt unreliable' }).click();
+        await page.getByLabelText("Anything you'd like to add? (optional)").fill('it crashed');
+        await page.getByRole('checkbox', { name: 'Let us follow up by email' }).click();
+        await page.getByRole('textbox', { name: 'Email address' }).fill('dev@example.test');
+        await press('Send & continue')();
+      },
+      intent: {
+        kind: 'survey-send',
+        reason: 'unreliable',
+        note: 'it crashed',
+        email: 'dev@example.test',
+      },
+    },
+    {
+      button: 'Skip on the survey',
+      shown: { kind: 'survey' },
+      act: async () => {
+        await page.getByRole('radio', { name: 'Something else' }).click();
+        await press('Skip')();
+      },
+      intent: { kind: 'survey-skip' },
+    },
+    {
+      button: 'Uninstall on the question',
+      shown: QUESTION,
+      act: press('Uninstall OpenKnowledge'),
+      intent: { kind: 'notice-confirm' },
+    },
+    {
+      button: 'Cancel on the question',
+      shown: QUESTION,
+      act: press('Cancel'),
+      intent: { kind: 'notice-cancel' },
+    },
+    {
+      button: 'Reveal in Finder on the result',
+      shown: { kind: 'result', outcome: 'success' },
+      act: press('Reveal in Finder'),
+      intent: { kind: 'notice-confirm' },
+    },
+    {
+      button: 'Cleanup log on the result',
+      shown: { kind: 'result', outcome: 'failure' },
+      act: press('Cleanup log'),
+      intent: { kind: 'notice-reveal-log' },
+    },
+    {
+      button: 'Escape on the result',
+      shown: { kind: 'result', outcome: 'success' },
+      act: async () => {
+        await expect.element(page.getByRole('button', { name: 'Reveal in Finder' })).toHaveFocus();
+        await userEvent.keyboard('{Escape}');
+      },
+      intent: { kind: 'notice-cancel' },
+    },
+  ])('$button', async ({ shown, act, intent }) => {
+    const send = vi.fn(async (): Promise<UninstallDispatchResult> => ({ kind: 'accepted' }));
+    window.okUninstall = { ready: sendsScreen(shown), send };
+    renderWithI18n(<UninstallApp />);
+    await act();
+    expect(send.mock.calls).toEqual([[intent]]);
   });
 });
 

@@ -1,19 +1,10 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   buildProcessIdProbe,
   readTerminalProcessId,
-  readWindowsShellProfileFailure,
   reportedWorkingDirectory,
   seedTerminalShellProfiles,
   terminalSmokeEnvironment,
@@ -21,9 +12,6 @@ import {
   WINDOWS_PRIMARY_PROMPT_AT_END,
   windowsPrimaryPromptAfter,
   windowsPSReadLineHistoryPath,
-  windowsPSReadLineStateCommand,
-  windowsPSReadLineStateField,
-  windowsShellProfileFailurePath,
   writeFakeClaudeShim,
 } from '../smoke/_helpers/terminal-smoke-shell.ts';
 
@@ -279,89 +267,12 @@ describe('terminal smoke shell fixtures', () => {
     }
   });
 
-  test('records a profile failure where the harness reads it back, never on the terminal', () => {
-    const windowsHome = temporaryDirectory('ok-terminal-profile-failure-');
-    const failurePath = windowsShellProfileFailurePath(windowsHome);
-    cleanup.push(failurePath);
-
-    seedTerminalShellProfiles(windowsHome, {}, 'win32');
-
-    expect(readWindowsShellProfileFailure(windowsHome)).toEqual({ kind: 'absent' });
-
-    const profile = readFileSync(
-      join(windowsHome, 'Documents', 'PowerShell', 'Microsoft.PowerShell_profile.ps1'),
-      'utf8',
-    );
-    expect(/Set-Content -LiteralPath '([^']*)'/.exec(profile)?.[1]).toBe(failurePath);
-
-    const record = [
-      'Set-PSReadLineOption : A parameter cannot be found that matches parameter name',
-      "'PredictionSource'.",
-      'At C:\\Users\\runner\\Documents\\PowerShell\\Microsoft.PowerShell_profile.ps1:7 char:26',
-      '+       Set-PSReadLineOption -PredictionSource None',
-      '    + CategoryInfo          : InvalidArgument: (:) [Set-PSReadLineOption], ParameterBindingException',
-      '    + FullyQualifiedErrorId : NamedParameterNotFound,Microsoft.PowerShell.PSConsoleReadLine',
-    ].join('\r\n');
-    writeFileSync(failurePath, `\r\n${record}\r\n\r\n`);
-    expect(readWindowsShellProfileFailure(windowsHome)).toEqual({ kind: 'record', text: record });
-
-    writeFileSync(failurePath, ' \r\n\t\n');
-    expect(readWindowsShellProfileFailure(windowsHome)).toEqual({ kind: 'absent' });
-  });
-
-  test('reports an unreadable failure record as unreadable, not as no record', () => {
-    const windowsHome = temporaryDirectory('ok-terminal-profile-unreadable-');
-    const failurePath = windowsShellProfileFailurePath(windowsHome);
-    mkdirSync(failurePath, { recursive: true });
-    cleanup.push(failurePath);
-
-    const outcome = readWindowsShellProfileFailure(windowsHome);
-
-    expect(outcome).toEqual({ kind: 'unreadable', code: 'EISDIR' });
-  });
-
-  test('keeps the profile failure record strictly inside the run home', () => {
-    const relative = win32.relative('C:\\run-home', windowsShellProfileFailurePath('C:\\run-home'));
-
-    expect(relative).toBe('ok-shell-profile-error.log');
-  });
-
   test('keeps the PSReadLine history file strictly inside the run home', () => {
     const relative = win32.relative('C:\\run-home', windowsPSReadLineHistoryPath('C:\\run-home'));
 
     expect(relative).not.toBe('');
     expect(relative.startsWith('..')).toBe(false);
     expect(win32.isAbsolute(relative)).toBe(false);
-  });
-
-  test('builds a PSReadLine state probe that compares against the run home and never echoes its own marker', () => {
-    const command = windowsPSReadLineStateCommand('PSRL_FIXED', 'C:\\run home');
-
-    expect(command).not.toContain('PSRL_FIXED=');
-    expect(command).toContain(
-      "$okOptions.HistorySavePath.StartsWith('C:\\run home', [System.StringComparison]::OrdinalIgnoreCase)",
-    );
-    expect(command).toContain(
-      "Write-Output ('PSRL_FIXED' + '=' + $okVersion + '|' + $okPrediction + '|' + $okHistory + '|' + 'END')",
-    );
-  });
-
-  test('reads each state field only from a terminated probe line, ignoring glued neighbour rows', () => {
-    const glued = 'PSRL_FIXED=2.4.5|None|True|ENDPS C:\\project>';
-
-    expect(windowsPSReadLineStateField('PSRL_FIXED', glued, 'version')).toBe('2.4.5');
-    expect(windowsPSReadLineStateField('PSRL_FIXED', glued, 'prediction')).toBe('None');
-    expect(windowsPSReadLineStateField('PSRL_FIXED', glued, 'history')).toBe('True');
-    expect(
-      windowsPSReadLineStateField('PSRL_FIXED', 'PSRL_FIXED=2.4.5|None|Tru', 'history'),
-    ).toBeNull();
-    expect(
-      windowsPSReadLineStateField(
-        'PSRL_FIXED',
-        windowsPSReadLineStateCommand('PSRL_FIXED', 'C:\\h'),
-        'history',
-      ),
-    ).toBeNull();
   });
 });
 

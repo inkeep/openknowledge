@@ -1,53 +1,28 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, parse } from 'node:path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { BACKGROUND_START_TRIES } from '../../src/main/background/start-tries';
-import {
-  APP_MENU_CLICK_BOUND_MS,
-  APP_WINDOW_FOCUS_BOUND_MS,
-  clickAppMenuItem,
-  focusAppWindow,
-  focusWindowInMain,
-} from './_helpers/app-menu';
+import { clickAppMenuItem, focusAppWindow, focusWindowInMain } from './_helpers/app-menu';
 import { stopBackgroundHostsBeforeRemoving } from './_helpers/background-host-cleanup';
 import { openFolderInWindow } from './_helpers/brain-window';
 import {
-  DEFAULT_LAUNCH_TIMEOUT_MS,
   desktopLaunchOptions,
   resolveDesktopTarget,
   UNREACHABLE_CLOUD_ORIGIN,
 } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
-import {
-  readinessPathOf,
-  readinessWorstCaseMs,
-  waitForWindowByMode,
-} from './_helpers/launch-readiness';
-import { pickedFoldersEnv } from './_helpers/local-brains';
+import { waitForWindowByMode } from './_helpers/launch-readiness';
+import { openFolderAsBrain, pickedFoldersEnv } from './_helpers/local-brains';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
   SMOKE_ENABLED,
   userDataDirFor,
 } from './_helpers/platform-gate';
-import { settleBudget } from './_helpers/settled-reading';
 import { expect, test } from './_helpers/smoke-test';
 
-const HOST_CONFIRMATION_MS = 20_000;
-const HOST_CONFIRMATION_POLL_MS = 200;
-const CONTROL_CONNECT_AND_HELLO_MS = 2 * 2_000;
-const HOST_RECONNECT_MS = 2_000;
-const STARTUP_LIMIT_MS =
-  DEFAULT_LAUNCH_TIMEOUT_MS +
-  BACKGROUND_START_TRIES *
-    (HOST_CONFIRMATION_MS + HOST_CONFIRMATION_POLL_MS + CONTROL_CONNECT_AND_HELLO_MS) +
-  (BACKGROUND_START_TRIES - 1) * HOST_RECONNECT_MS;
-const HOME_AND_MENU_RESERVE_MS =
-  5_000 +
-  2 * 30_000 +
-  APP_WINDOW_FOCUS_BOUND_MS +
-  4 * (APP_WINDOW_FOCUS_BOUND_MS + APP_MENU_CLICK_BOUND_MS);
+const LOCAL_ENDPOINT_WAIT_MS = BACKGROUND_START_TRIES * 26_000;
 
 const TARGET = resolveDesktopTarget();
 const unregisteredHomes = new Set<string>();
@@ -63,61 +38,9 @@ test.describe("This Mac's Home in a signed-out window", () => {
     for (const home of homes) rmSync(home, { recursive: true, force: true });
   });
 
-  test('a signed-out main window opens on Home, offering sign-in and the ways to start a brain or open a file, and its page sends nothing to the Cloud’s origin', async ({
+  test('a signed-out main window opens on Home, asks the Cloud nothing, refuses to open the home folder or a drive as a brain, and follows the application menu', async ({
     captureStderrFor,
   }) => {
-    const home = mkdtempSync(join(tmpdir(), 'ok-this-mac-home-'));
-    const app = await launchDesktopInHome(
-      home,
-      desktopLaunchOptions({
-        target: TARGET,
-        args: [`--user-data-dir=${userDataDirFor(home)}`],
-        env: { OK_DESKTOP_E2E_SMOKE: '1' },
-      }),
-    );
-    captureStderrFor(app, { home, cleanupDirs: [home] });
-    const pageRequests: URL[] = [];
-    app.context().on('request', (request) => {
-      pageRequests.push(new URL(request.url()));
-    });
-    const main = await waitForWindowByMode(app, 'main');
-
-    await expect
-      .poll(() => new URL(main.url()).pathname, { timeout: 30_000 })
-      .toMatch(/^\/this-device\/?$/);
-    const homePage = main.getByRole('main');
-    await expect(homePage.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible({
-      timeout: 30_000,
-    });
-    for (const action of [/^New brain/, /^Open folder/, /^Open file/]) {
-      await expect(homePage.getByRole('button', { name: action })).toBeVisible();
-    }
-
-    await expect
-      .poll(() => pageRequests.some((url) => url.pathname.startsWith('/v1/local/')), {
-        timeout: 30_000,
-        message: 'no request from the page to the local endpoint was seen',
-      })
-      .toBe(true);
-    expect(
-      pageRequests
-        .filter((url) => url.origin === UNREACHABLE_CLOUD_ORIGIN)
-        .map((url) => `${url.origin}${url.pathname}`),
-    ).toEqual([]);
-  });
-
-  test('Home uses its sidebar and history from the application menu', async ({
-    captureStderrFor,
-  }) => {
-    const startedAt = performance.now();
-    const { timeout: caseTimeout } = test.info();
-    const startupLimit = Math.min(
-      STARTUP_LIMIT_MS,
-      caseTimeout === 0 ? Infinity : caseTimeout - HOME_AND_MENU_RESERVE_MS,
-    );
-    const startup = settleBudget('signed-out Home startup', {
-      timeout: startupLimit - (performance.now() - startedAt),
-    });
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'ok-this-mac-menu-')));
     unregisteredHomes.add(home);
     const brainDir = join(home, 'menu-brain');
@@ -128,33 +51,42 @@ test.describe("This Mac's Home in a signed-out window", () => {
       desktopLaunchOptions({
         target: TARGET,
         args: [`--user-data-dir=${userDataDirFor(home)}`],
-        env: { OK_DESKTOP_E2E_SMOKE: '1', ...pickedFoldersEnv(brainDir) },
+        env: { OK_DESKTOP_E2E_SMOKE: '1', ...pickedFoldersEnv(home, parse(home).root, brainDir) },
       }),
     );
     captureStderrFor(app, { home, cleanupDirs: [home] });
     unregisteredHomes.delete(home);
-    const discovery = settleBudget('main window discovery', {
-      timeout: readinessWorstCaseMs({ path: readinessPathOf(TARGET.mode) }),
+    const cloudRequests: string[] = [];
+    const pageOrigins = new Set<string>();
+    app.context().on('request', (request) => {
+      const { origin } = new URL(request.url());
+      pageOrigins.add(origin);
+      if (origin === UNREACHABLE_CLOUD_ORIGIN) cloudRequests.push(request.url());
     });
-    const page = await waitForWindowByMode(app, 'main', {
-      budget: {
-        ...discovery,
-        remainingMs: () => Math.min(discovery.remainingMs(), startup.remainingMs()),
-      },
-    });
-    await test.step('Wait for the main window’s local endpoint', async () => {
-      const ready = await page.waitForFunction(
-        () => window.okDesktop?.shellWindow?.localEndpoint.current().state === 'available',
-        null,
-        { timeout: startup.remainingMs() },
-      );
-      await ready.dispose();
-      if (page.isClosed())
-        throw new Error('The main window closed before endpoint observation completed');
-    });
+    const page = await waitForWindowByMode(app, 'main');
+    await page.waitForFunction(
+      () => window.okDesktop?.shellWindow?.localEndpoint.current().state === 'available',
+      null,
+      { timeout: LOCAL_ENDPOINT_WAIT_MS },
+    );
     const homeAddress = /\/this-device\/?$/;
     await expect(page).toHaveURL(homeAddress);
-    await openFolderInWindow(page, brainDir, storedDocumentPath('start.md'));
+    const homePage = page.getByRole('main');
+    for (const action of [/^Sign in$/, /^New brain/, /^Open folder/, /^Open file/])
+      await expect(homePage.getByRole('button', { name: action })).toBeVisible({ timeout: 30_000 });
+
+    await test.step('the home folder and the top of a drive are refused as brains', async () => {
+      for (const refusal of [
+        /^This is your home directory, not a brain\./,
+        /^This is the top of a drive, not a brain folder\./,
+      ])
+        expect(await openFolderAsBrain(page)).toEqual({
+          kind: 'failed',
+          failure: { kind: 'cannot-open', message: expect.stringMatching(refusal) },
+        });
+    });
+
+    const { origin } = await openFolderInWindow(page, brainDir, storedDocumentPath('start.md'));
     const brainPath = new URL(page.url()).pathname;
     const windowId = await focusAppWindow(app, page);
     const viewMenuState = async () => {
@@ -192,5 +124,8 @@ test.describe("This Mac's Home in a signed-out window", () => {
     await clickAppMenuItem(app, page, { label: 'Forward', accelerator: null });
     await expect.poll(() => new URL(page.url()).pathname).toBe(brainPath);
     await expect(documentTab).toBeVisible();
+
+    expect([...pageOrigins]).toContain(origin);
+    expect(cloudRequests).toEqual([]);
   });
 });

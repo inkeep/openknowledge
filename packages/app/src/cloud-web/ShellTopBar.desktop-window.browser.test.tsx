@@ -82,6 +82,29 @@ test("on macOS the top bar's first control starts after the window buttons' rese
   );
 });
 
+test.each(['ltr', 'rtl'] as const)(
+  "in a fullscreen %s window on macOS the top bar takes back the window buttons' reserve, and gives it again once windowed",
+  async (direction) => {
+    const root = document.documentElement;
+    onTestFinished(() => root.removeAttribute('data-native-fullscreen'));
+    const bar = await openMacMainWindow();
+    bar.dir = direction;
+    const reserve = Number.parseFloat(
+      getComputedStyle(root).getPropertyValue('--ok-titlebar-reserve-left'),
+    );
+    expect(reserve).toBeGreaterThan(0);
+    const leftmostControl = () =>
+      Math.min(...controlsIn(bar).map((control) => control.getBoundingClientRect().left)) -
+      bar.getBoundingClientRect().left;
+
+    expect(leftmostControl()).toBeCloseTo(reserve + TOP_BAR_LEADING_PADDING_PX, 0);
+    root.toggleAttribute('data-native-fullscreen', true);
+    expect(leftmostControl()).toBeCloseTo(TOP_BAR_LEADING_PADDING_PX, 0);
+    root.toggleAttribute('data-native-fullscreen', false);
+    expect(leftmostControl()).toBeCloseTo(reserve + TOP_BAR_LEADING_PADDING_PX, 0);
+  },
+);
+
 test('in a window narrower than 48rem the sidebar drawer opens below the top bar, with a window drag band only while it is open', async () => {
   const { innerWidth, innerHeight } = window;
   onTestFinished(() => page.viewport(innerWidth, innerHeight));

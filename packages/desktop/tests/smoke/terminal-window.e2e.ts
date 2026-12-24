@@ -177,6 +177,20 @@ async function typeInTerminal(page: Page, text: string): Promise<void> {
   await page.keyboard.type(text);
 }
 
+async function expectShellAtProjectRoot(page: Page, s: Seed, marker: string): Promise<void> {
+  await waitForShellReady(
+    () => readTerminalText(page),
+    (command) => typeInTerminal(page, `${command}\r`),
+  );
+  await typeInTerminal(page, `${SHELL_COMMANDS.workingDirectory(marker)}\r`);
+  await expect(async () => {
+    const text = await readTerminalText(page);
+    expect(reportedWorkingDirectory(marker, text), text).toEqual(
+      expect.stringContaining(basename(s.projectDir)),
+    );
+  }).toPass({ timeout: 15_000 });
+}
+
 type AppMenuTarget =
   | { label: 'New Terminal'; accelerator: null; action: 'new-terminal' }
   | { label: 'Kill Terminal'; accelerator: null; action: 'kill-terminal' }
@@ -221,6 +235,47 @@ async function expectRunningShells(page: Page, count: number): Promise<void> {
   });
 }
 
+async function expectShortcutClosesOneTab(
+  app: ElectronApplication,
+  editor: Page,
+  closedTab: string,
+  deadlineAt: number,
+): Promise<void> {
+  const tabs = editor.locator('[data-editor-pane-tabs] [data-editor-tab-id]');
+  await expect(tabs).toHaveCount(3);
+  await editor.keyboard.press('Escape');
+  await expect(tabs).toHaveCount(3);
+  await focusAppWindow(app, editor);
+
+  if (WINDOWS) {
+    const receipt = await sendNativeWindowsCtrlW(app, editor, {
+      deadlineAt,
+      workers: test.info().config.workers,
+    });
+    await test.info().attach('native-ctrl-w-delivery', {
+      body: receipt,
+      contentType: 'application/json',
+    });
+  } else {
+    const input = await editor.context().newCDPSession(editor);
+    const shortcut = {
+      key: 'w',
+      code: 'KeyW',
+      windowsVirtualKeyCode: 87,
+      nativeVirtualKeyCode: process.platform === 'darwin' ? 13 : 87,
+      modifiers: process.platform === 'darwin' ? 4 : 2,
+      text: 'w',
+      unmodifiedText: 'w',
+    };
+    await input.send('Input.dispatchKeyEvent', { ...shortcut, type: 'rawKeyDown' });
+    await input.send('Input.dispatchKeyEvent', { ...shortcut, type: 'keyUp' });
+    await input.detach();
+  }
+  expect(editor.isClosed(), 'the project window stays open').toBe(false);
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.filter({ hasText: closedTab })).toHaveCount(0);
+}
+
 const cleanup = new Set<string>();
 function track(...paths: string[]): void {
   for (const path of paths) cleanup.add(path);
@@ -251,41 +306,88 @@ test.describe('Standalone terminal window — live Electron', () => {
     }
   });
 
-  test('New Terminal Window opens a window with a live shell at the project root; close-last closes it', async ({
+  test('New Terminal Window opens a window of its own on the project, where tabs open, switch and close from its bar, the keyboard and the menu, and closing the last one closes only that window', async ({
     captureStderrFor,
   }) => {
-    const s = seed('open-close');
+    const s = seed('own-tabs');
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s);
     registerAppCleanup(captureStderrFor, app, s);
     const editor = await showBrain(app, s);
     await waitForRendererResponsive(editor);
 
-    await clickNewTerminalWindow(app, editor);
-    const term = await findTerminalWindow(app);
+    const term = await test.step('it opens with one live shell at the project root', async () => {
+      await clickNewTerminalWindow(app, editor);
+      const opened = await findTerminalWindow(app);
+      await expectRunningShells(opened, 1);
+      await expectShellAtProjectRoot(opened, s, 'WINDOW_CWD');
+      return opened;
+    });
 
-    await expect(term.locator('[data-terminal-status]').first()).toHaveAttribute(
-      'data-terminal-status',
-      'running',
-      { timeout: 25_000 },
-    );
-    await expect(term.getByRole('tab')).toHaveCount(1);
-    await waitForShellReady(
-      () => readTerminalText(term),
-      (command) => typeInTerminal(term, `${command}\r`),
-    );
+    await test.step('its tabs open and switch from its bar and the keyboard', async () => {
+      const termId = await focusAppWindow(app, term);
+      await expect
+        .poll(() =>
+          menuItemsEnabled(app, termId, [
+            'Show Terminal',
+            'Move Terminal to right',
+            'New Terminal',
+          ]),
+        )
+        .toEqual([false, false, true]);
+      const [firstId] = await terminalTabIds(term);
+      if (firstId === undefined) throw new Error('the terminal window has no first tab');
+      const secondId = await openBareTerminalTab(term, () => expectRunningShells(term, 2));
 
-    await typeInTerminal(term, `${SHELL_COMMANDS.workingDirectory('WINDOW_CWD')}\r`);
-    const tail = basename(s.projectDir);
-    await expect(async () => {
-      const text = await readTerminalText(term);
-      expect(reportedWorkingDirectory('WINDOW_CWD', text), text).toEqual(
-        expect.stringContaining(tail),
+      await term.keyboard.press('ControlOrMeta+1');
+      await expect(terminalTabById(term, firstId)).toHaveAttribute('aria-selected', 'true');
+      await term.keyboard.press('ControlOrMeta+2');
+      await expect(terminalTabById(term, secondId)).toHaveAttribute('aria-selected', 'true');
+      await term.keyboard.press('Control+Meta+1');
+      await term.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => resolve(null))),
       );
-    }).toPass({ timeout: 15_000 });
+      await expect(terminalTabById(term, secondId)).toHaveAttribute('aria-selected', 'true');
+    });
 
-    await term.getByRole('button', { name: /^Close / }).click();
-    await expect.poll(() => terminalWindowCount(app), { timeout: 15_000 }).toBe(0);
+    await test.step('the menu opens and ends shells in it, not in the project window', async () => {
+      await clickAppMenuItemFor(app, term, NEW_TERMINAL);
+      await expectRunningShells(term, 3);
+      await expect(terminalTabs(editor)).toHaveCount(0);
+      await clickAppMenuItemFor(app, term, KILL_TERMINAL);
+      await expectRunningShells(term, 2);
+    });
+
+    const other = await test.step('a second one is a window of its own', async () => {
+      const opened = app.waitForEvent('window', { timeout: 20_000 });
+      await clickNewTerminalWindow(app, editor);
+      const second = await opened;
+      await expect.poll(() => terminalWindowCount(app), { timeout: 20_000 }).toBe(2);
+      await expectRunningShells(second, 1);
+      await expectRunningShells(term, 2);
+      return second;
+    });
+
+    await test.step('closing the last tab closes its window and leaves the others', async () => {
+      await clickAppMenuItemFor(app, term, CLOSE_TAB);
+      await expectRunningShells(term, 1);
+      expect(await terminalWindowCount(app)).toBe(2);
+      const clickError = await clickAppMenuItemFor(app, term, CLOSE_TAB).then(
+        () => 'none',
+        (error: unknown) => String(error),
+      );
+      await expect
+        .poll(() => term.isClosed(), {
+          timeout: 15_000,
+          message: `the window outlived its last tab; error from the menu click: ${clickError}`,
+        })
+        .toBe(true);
+      await expect.poll(() => terminalWindowCount(app), { timeout: 15_000 }).toBe(1);
+
+      await other.getByRole('button', { name: /^Close / }).click();
+      await expect.poll(() => terminalWindowCount(app), { timeout: 15_000 }).toBe(0);
+      expect(app.windows()).toContain(editor);
+    });
   });
 
   test("the drawn menu bar's New Terminal Window request opens a terminal for the sending window's project, not the focused window's", async ({
@@ -357,85 +459,7 @@ test.describe('Standalone terminal window — live Electron', () => {
     await expect.poll(() => terminalWindowCount(app), { timeout: 20_000 }).toBe(1);
     const term = await findTerminalWindow(app);
 
-    await waitForShellReady(
-      () => readTerminalText(term),
-      (command) => typeInTerminal(term, `${command}\r`),
-    );
-    await typeInTerminal(term, `${SHELL_COMMANDS.workingDirectory('BAR_WINDOW_CWD')}\r`);
-    const tail = basename(s.projectDir);
-    await expect(async () => {
-      const text = await readTerminalText(term);
-      expect(reportedWorkingDirectory('BAR_WINDOW_CWD', text), text).toEqual(
-        expect.stringContaining(tail),
-      );
-    }).toPass({ timeout: 15_000 });
-  });
-
-  test('a terminal window adds, switches and closes its own tabs from its tab bar, the keyboard and the app menu', async ({
-    captureStderrFor,
-  }) => {
-    const s = seed('own-tabs');
-    track(s.tmpHome, s.projectDir);
-    const app = await launchApp(s);
-    registerAppCleanup(captureStderrFor, app, s);
-    const editor = await showBrain(app, s);
-    await waitForRendererResponsive(editor);
-
-    await clickNewTerminalWindow(app, editor);
-    const term = await findTerminalWindow(app);
-    await expectRunningShells(term, 1);
-    const termId = await focusAppWindow(app, term);
-    await expect
-      .poll(() =>
-        menuItemsEnabled(app, termId, ['Show Terminal', 'Move Terminal to right', 'New Terminal']),
-      )
-      .toEqual([false, false, true]);
-    const [firstId] = await terminalTabIds(term);
-    if (firstId === undefined) throw new Error('the terminal window has no first tab');
-
-    const secondId = await openBareTerminalTab(term, () => expectRunningShells(term, 2));
-
-    await term.keyboard.press('ControlOrMeta+1');
-    await expect(terminalTabById(term, firstId)).toHaveAttribute('aria-selected', 'true');
-    await term.keyboard.press('ControlOrMeta+2');
-    await expect(terminalTabById(term, secondId)).toHaveAttribute('aria-selected', 'true');
-    await term.keyboard.press('Control+Meta+1');
-    await term.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(null))));
-    await expect(terminalTabById(term, secondId)).toHaveAttribute('aria-selected', 'true');
-
-    await clickAppMenuItemFor(app, term, NEW_TERMINAL);
-    await expectRunningShells(term, 3);
-    await expect(terminalTabs(editor)).toHaveCount(0);
-
-    await clickAppMenuItemFor(app, term, KILL_TERMINAL);
-    await expectRunningShells(term, 2);
-
-    await clickAppMenuItemFor(app, term, CLOSE_TAB);
-    await expectRunningShells(term, 1);
-    expect(await terminalWindowCount(app)).toBe(1);
-
-    await clickAppMenuItemFor(app, term, CLOSE_TAB).catch((error: unknown) => {
-      if (!term.isClosed()) throw error;
-    });
-    await expect.poll(() => terminalWindowCount(app), { timeout: 15_000 }).toBe(0);
-    expect(app.windows()).toContain(editor);
-  });
-
-  test('opening New Terminal Window twice yields two independent terminal windows', async ({
-    captureStderrFor,
-  }) => {
-    const s = seed('multi');
-    track(s.tmpHome, s.projectDir);
-    const app = await launchApp(s);
-    registerAppCleanup(captureStderrFor, app, s);
-    const editor = await showBrain(app, s);
-    await waitForRendererResponsive(editor);
-
-    await clickNewTerminalWindow(app, editor);
-    await findTerminalWindow(app);
-    await clickNewTerminalWindow(app, editor);
-
-    await expect.poll(() => terminalWindowCount(app), { timeout: 20_000 }).toBe(2);
+    await expectShellAtProjectRoot(term, s, 'BAR_WINDOW_CWD');
   });
 
   test.describe('Native project-tab shortcut', () => {
@@ -443,103 +467,46 @@ test.describe('Standalone terminal window — live Electron', () => {
       WINDOWS && !windowsInteractiveSession(),
       'Native Windows shortcut input needs an interactive user session, and this runner has none.',
     );
-    for (const context of ['after Find dismissal', 'with a folder active']) {
-      test(`the close-tab shortcut closes one project tab ${context}`, async ({
-        captureStderrFor,
-      }) => {
-        const shortcutDeadlineAt = performance.now() + test.info().timeout;
-        const s = seed('close-project-tab');
-        track(s.tmpHome, s.projectDir);
-        writeFileSync(join(s.projectDir, 'second.md'), '# Second\n\nSecond document.\n');
-        writeFileSync(join(s.projectDir, 'third.md'), '# Third\n\nThird document.\n');
-        mkdirSync(join(s.projectDir, 'folder'));
-        writeFileSync(join(s.projectDir, 'folder', 'inside.md'), '# Inside\n');
-        const app = await launchApp(s);
-        registerAppCleanup(captureStderrFor, app, s);
-        const editor = await showBrain(app, s);
-        await expect(
-          editor.getByRole('button', { name: 'Close start.md', exact: true }),
-        ).toBeVisible();
-        const sidebar = editor.getByRole('navigation', { name: 'File sidebar' });
-        await sidebar.getByRole('treeitem', { name: 'second.md', exact: true }).dblclick();
-        await expect(
-          editor.getByRole('button', { name: 'Close second.md', exact: true }),
-        ).toBeVisible();
-        if (context === 'with a folder active') {
-          await sidebar.getByRole('treeitem', { name: 'folder', exact: true }).dblclick();
-          await expect(
-            editor.getByRole('button', { name: 'Close folder/', exact: true }),
-          ).toBeVisible();
-        } else {
-          await sidebar.getByRole('treeitem', { name: 'third.md', exact: true }).dblclick();
-          await expect(
-            editor.getByRole('button', { name: 'Close third.md', exact: true }),
-          ).toBeVisible();
-          await editor.keyboard.press('ControlOrMeta+f');
-          const find = editor.getByPlaceholder('Find', { exact: true });
-          await expect(find).toBeVisible();
-          await find.press('Escape');
-          await expect(find).toBeHidden();
-        }
-        const tabs = editor.locator('[data-editor-pane-tabs] [data-editor-tab-id]');
-        await expect(tabs).toHaveCount(3);
-        await editor.keyboard.press('Escape');
-        await expect(tabs).toHaveCount(3);
 
-        const target = await app.browserWindow(editor);
-        await app.evaluate(({ app }) => {
-          if (process.platform === 'darwin') app.focus({ steal: true });
-        });
-        await target.evaluate((win: Electron.BrowserWindow) => {
-          win.show();
-          win.focus();
-        });
-        await expect
-          .poll(() => target.evaluate((win: Electron.BrowserWindow) => win.isFocused()))
-          .toBe(true);
-        await expect(editor.locator('body')).toBeVisible();
-        const input = WINDOWS ? null : await editor.context().newCDPSession(editor);
-        const shortcut = {
-          key: 'w',
-          code: 'KeyW',
-          windowsVirtualKeyCode: 87,
-          nativeVirtualKeyCode: process.platform === 'darwin' ? 13 : 87,
-          modifiers: process.platform === 'darwin' ? 4 : 2,
-          text: 'w',
-          unmodifiedText: 'w',
-        };
-        const [delivery] = await Promise.allSettled([
-          (async () => {
-            if (input === null) {
-              return sendNativeWindowsCtrlW(app, editor, {
-                deadlineAt: shortcutDeadlineAt,
-                workers: test.info().config.workers,
-              });
-            }
-            await input.send('Input.dispatchKeyEvent', { ...shortcut, type: 'rawKeyDown' });
-            await input.send('Input.dispatchKeyEvent', { ...shortcut, type: 'keyUp' });
-          })(),
-        ]);
-        expect(
-          editor.isClosed(),
-          delivery.status === 'rejected'
-            ? String(delivery.reason)
-            : 'the project window stays open',
-        ).toBe(false);
-        expect(
-          delivery.status,
-          delivery.status === 'rejected' ? String(delivery.reason) : undefined,
-        ).toBe('fulfilled');
-        if (delivery.status === 'fulfilled' && typeof delivery.value === 'string') {
-          await test.info().attach('native-ctrl-w-delivery', {
-            body: delivery.value,
-            contentType: 'application/json',
-          });
-        }
-        await expect(tabs).toHaveCount(2);
+    test('the close-tab shortcut closes one project tab after Find dismissal and one with a folder active', async ({
+      captureStderrFor,
+    }) => {
+      const deadlineAt = performance.now() + test.info().timeout;
+      const s = seed('close-project-tab');
+      track(s.tmpHome, s.projectDir);
+      writeFileSync(join(s.projectDir, 'second.md'), '# Second\n\nSecond document.\n');
+      writeFileSync(join(s.projectDir, 'third.md'), '# Third\n\nThird document.\n');
+      mkdirSync(join(s.projectDir, 'folder'));
+      writeFileSync(join(s.projectDir, 'folder', 'inside.md'), '# Inside\n');
+      const app = await launchApp(s);
+      registerAppCleanup(captureStderrFor, app, s);
+      const editor = await showBrain(app, s);
+      const openInNewTab = async (name: string, closeLabel: string) => {
+        await editor
+          .getByRole('navigation', { name: 'File sidebar' })
+          .getByRole('treeitem', { name, exact: true })
+          .dblclick();
+        await expect(editor.getByRole('button', { name: closeLabel, exact: true })).toBeVisible();
+      };
+      await expect(
+        editor.getByRole('button', { name: 'Close start.md', exact: true }),
+      ).toBeVisible();
+      await openInNewTab('second.md', 'Close second.md');
 
-        if (input !== null) await input.detach();
+      await test.step('after Find dismissal', async () => {
+        await openInNewTab('third.md', 'Close third.md');
+        await editor.keyboard.press('ControlOrMeta+f');
+        const find = editor.getByPlaceholder('Find', { exact: true });
+        await expect(find).toBeVisible();
+        await find.press('Escape');
+        await expect(find).toBeHidden();
+        await expectShortcutClosesOneTab(app, editor, 'third.md', deadlineAt);
       });
-    }
+
+      await test.step('with a folder active', async () => {
+        await openInNewTab('folder', 'Close folder/');
+        await expectShortcutClosesOneTab(app, editor, 'folder/', deadlineAt);
+      });
+    });
   });
 });

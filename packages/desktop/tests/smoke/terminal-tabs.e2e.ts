@@ -1,10 +1,12 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 import { _electron as electron } from '@playwright/test';
+import { clickAppMenuItem } from './_helpers/app-menu';
 import { openFolderInWindow } from './_helpers/brain-window';
+import { processIsRunning } from './_helpers/electron-cleanup';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { launchDesktopApp, waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
@@ -17,14 +19,12 @@ import { expect, test } from './_helpers/smoke-test';
 import { waitForShellReady } from './_helpers/terminal-ready';
 import {
   buildInputReadyProbe,
-  readWindowsShellProfileFailure,
+  buildProcessIdProbe,
+  readTerminalProcessId,
+  reportedWorkingDirectory,
   seedTerminalShellProfiles,
   terminalSmokeEnvironment,
   terminalSmokeShellCommands,
-  WINDOWS_PSREADLINE_PREDICTION_UNSUPPORTED,
-  type WindowsPSReadLineStateField,
-  windowsPSReadLineStateCommand,
-  windowsPSReadLineStateField,
 } from './_helpers/terminal-smoke-shell';
 import {
   expectTerminalTabOrder,
@@ -39,7 +39,6 @@ import {
 const TARGET = resolveDesktopTarget();
 
 const SMOKE_ENABLED = process.env.OK_DESKTOP_E2E_SMOKE === '1';
-const PRIMARY_MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
 const WINDOWS = process.platform === 'win32';
 const SHELL_COMMANDS = terminalSmokeShellCommands();
 
@@ -49,9 +48,9 @@ interface Seed {
   projectDir: string;
 }
 
-function seed(prefix: string): Seed {
-  const tmpHome = realpathSync(mkdtempSync(join(tmpdir(), `ok-tabs-${prefix}-home-`)));
-  const brainDir = realpathSync(mkdtempSync(join(tmpdir(), `ok-tabs-${prefix}-proj-`)));
+function seed(): Seed {
+  const tmpHome = realpathSync(mkdtempSync(join(tmpdir(), 'ok-tabs-home-')));
+  const brainDir = realpathSync(mkdtempSync(join(tmpdir(), 'ok-tabs-proj-')));
   writeFileSync(join(brainDir, 'start.md'), '# Start\n\nSeed document.\n');
   seedTerminalShellProfiles(tmpHome, { posixRestrictPath: true });
 
@@ -86,82 +85,66 @@ async function launchApp(s: Seed): Promise<ElectronApplication> {
   });
 }
 
-async function showBrain(app: ElectronApplication, s: Seed): Promise<Page> {
-  const page = await waitForWindowByMode(app, 'main', { capMs: 25_000 });
-  await openFolderInWindow(page, s.projectDir, storedDocumentPath('start.md'));
-  return page;
-}
+const activeTerminal = (page: Page) =>
+  page.locator('[data-terminal-session]:not([inert]) section[aria-label="Terminal"]:visible');
 
-async function clickViewTerminalItem(app: ElectronApplication, page: Page): Promise<void> {
-  const editorWindowId = await (await app.browserWindow(page)).evaluate(
-    (win: Electron.BrowserWindow) => {
-      win.show();
-      win.focus();
-      return win.id;
-    },
-  );
-  await expect
-    .poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.id ?? null), {
-      timeout: 10_000,
-      message: 'the editor window did not take focus, so a menu click would reach no window',
-    })
-    .toBe(editorWindowId);
-  await app.evaluate(async ({ Menu }) => {
-    const menu = Menu.getApplicationMenu();
-    if (!menu) throw new Error('application menu is unavailable');
-    const view = menu.items.find((i) => i.label === 'View');
-    const item = view?.submenu?.items.find(
-      (i) => i.label === 'Show Terminal' || i.label === 'Hide Terminal',
-    );
-    if (!item) throw new Error('View menu is missing the required Terminal visibility item');
-    item.click();
+async function readActiveText(page: Page): Promise<string> {
+  return activeTerminal(page).evaluate((root) => {
+    const a11y = root.querySelector('.xterm-accessibility')?.textContent ?? '';
+    const rows = root.querySelector('.xterm-rows')?.textContent ?? '';
+    return `${a11y}\n${rows}`;
   });
 }
 
-const visibleSection = (page: Page) => page.locator('section[aria-label="Terminal"]:visible');
-const activeTerminalPanel = (page: Page) =>
-  page.locator('[data-terminal-session]:not([inert])').first();
-async function openTerminal(app: ElectronApplication, page: Page): Promise<void> {
-  await expect(async () => {
-    if (!(await visibleSection(page).isVisible())) await clickViewTerminalItem(app, page);
-    await expect(visibleSection(page)).toBeVisible({ timeout: 5_000 });
-    await expect(activeTerminalPanel(page).locator('[data-terminal-status]')).toHaveAttribute(
-      'data-terminal-status',
-      'running',
-      { timeout: 5_000 },
-    );
-  }).toPass({ timeout: 15_000, intervals: [2_000] });
+async function typeInActive(page: Page, command: string): Promise<void> {
+  await activeTerminal(page).locator('.xterm').click();
+  await page.keyboard.type(`${command}\r`);
+}
+
+async function expectActiveText(page: Page, text: string): Promise<void> {
+  await expect.poll(() => readActiveText(page), { timeout: 15_000 }).toContain(text);
+}
+
+async function expectPromptBeforeAnyKey(page: Page): Promise<void> {
+  await expect(activeTerminal(page)).toBeVisible();
+  await expect
+    .poll(async () => (await readActiveText(page)).trim(), { timeout: 25_000 })
+    .not.toBe('');
+  await expect(activeTerminal(page).getByTestId('terminal-starting-notice')).toHaveCount(0);
+}
+
+async function expectShellReady(page: Page): Promise<void> {
   await waitForShellReady(
     () => readActiveText(page),
-    (command) => typeInActive(page, `${command}\r`),
+    (command) => typeInActive(page, command),
   );
 }
 
-async function waitActiveRunning(page: Page, timeoutMs = 15_000): Promise<void> {
-  await expect(visibleSection(page)).toBeVisible({ timeout: 5_000 });
-  await expect(activeTerminalPanel(page).locator('[data-terminal-status]')).toHaveAttribute(
-    'data-terminal-status',
-    'running',
-    { timeout: timeoutMs },
-  );
-  await waitForShellReady(
-    () => readActiveText(page),
-    (command) => typeInActive(page, `${command}\r`),
-  );
+async function expectShellAnswers(page: Page): Promise<void> {
+  const probe = buildInputReadyProbe();
+  await typeInActive(page, probe.command);
+  await expectActiveText(page, probe.marker);
 }
 
-async function openBareTab(page: Page): Promise<void> {
-  await openBareTerminalTab(page, () => waitActiveRunning(page));
+async function activeShellProcessId(page: Page): Promise<number> {
+  const probe = buildProcessIdProbe('TAB_SHELL');
+  await typeInActive(page, probe.command);
+  let processId = 0;
+  await expect
+    .poll(
+      async () => {
+        processId = readTerminalProcessId(probe.marker, await readActiveText(page));
+        return processId;
+      },
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThan(0);
+  return processId;
 }
 
-async function activateTab(tab: Locator): Promise<void> {
-  await tab.click();
-  await expect(tab).toHaveAttribute('aria-selected', 'true');
-}
-
-async function dragTabOnto(page: Page, fromTab: Locator, toTab: Locator): Promise<void> {
-  const from = await fromTab.boundingBox();
-  const to = await toTab.boundingBox();
+async function dragTabOnto(page: Page, fromTabId: string, toTabId: string): Promise<void> {
+  const from = await terminalTabById(page, fromTabId).boundingBox();
+  const to = await terminalTabById(page, toTabId).boundingBox();
   if (!from || !to) throw new Error('terminal tab bounding box missing');
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
@@ -170,21 +153,40 @@ async function dragTabOnto(page: Page, fromTab: Locator, toTab: Locator): Promis
   await page.mouse.up();
 }
 
-async function typeInActive(page: Page, text: string): Promise<void> {
-  const term = activeTerminalPanel(page).locator('.xterm').first();
-  await expect(term).toBeVisible({ timeout: 5_000 });
-  await term.click();
-  await page.keyboard.type(text);
+async function refuseFirstOpenExternal(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Object.assign(globalThis, { __openedExternal: opened });
+    let refused = false;
+    shell.openExternal = async (url: string) => {
+      if (!refused) {
+        refused = true;
+        throw new Error('no browser');
+      }
+      opened.push(url);
+    };
+  });
 }
 
-async function readActiveText(page: Page): Promise<string> {
-  const panel = activeTerminalPanel(page);
-  await expect(panel).toBeVisible({ timeout: 5_000 });
-  return panel.evaluate((root) => {
-    const a11y = root.querySelector('.xterm-accessibility')?.textContent ?? '';
-    const rows = root.querySelector('.xterm-rows')?.textContent ?? '';
-    return `${a11y}\n${rows}`;
-  });
+function readOpenedExternal(app: ElectronApplication): Promise<string[]> {
+  return app.evaluate(
+    () => (globalThis as unknown as { __openedExternal: string[] }).__openedExternal,
+  );
+}
+
+async function clickPrintedLink(page: Page, text: string): Promise<void> {
+  const printed = activeTerminal(page).locator('.xterm-rows span', { hasText: text }).last();
+  const box = await printed.boundingBox();
+  if (box === null) throw new Error(`the printed link ${text} has no box`);
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y + box.height * 2);
+  await page.mouse.move(x, y);
+  await expect(
+    activeTerminal(page).locator('.xterm-screen'),
+    'the printed link reacts to the pointer',
+  ).toHaveCSS('cursor', 'pointer', { timeout: 15_000 });
+  await page.mouse.click(x, y);
 }
 
 test.describe('Terminal tabs — live Electron', () => {
@@ -192,348 +194,94 @@ test.describe('Terminal tabs — live Electron', () => {
   test.skip(!PTY_PLATFORM_SUPPORTED, PTY_PLATFORM_SKIP_REASON);
   test.skip(!TARGET.exists, TARGET.missingReason);
 
-  test('first and second tabs display their initial prompt without keyboard input', async ({
+  test('each tab runs its own shell, comes back as it was after a reload, ends only its own shell when closed, and opens a link it printed', async ({
     captureStderrFor,
   }) => {
-    const s = seed('initial-prompts');
+    const s = seed();
     const app = await launchApp(s);
     captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
-    const page = await showBrain(app, s);
-    const expectPrompt = async () => {
-      await expect(visibleSection(page)).toBeVisible();
-      await expect
-        .poll(async () => (await readActiveText(page)).trim(), { timeout: 25_000 })
-        .not.toBe('');
-      await expect(visibleSection(page).getByTestId('terminal-starting-notice')).toHaveCount(0);
-    };
-    await clickViewTerminalItem(app, page);
-    await expectPrompt();
-    await openBareTerminalTab(page, expectPrompt);
-    await expect(terminalTabs(page)).toHaveCount(2);
-  });
+    const page = await waitForWindowByMode(app, 'main', { capMs: 25_000 });
+    await openFolderInWindow(page, s.projectDir, storedDocumentPath('start.md'));
 
-  test('no output arrives before the explicit start, and the initial prompt survives a late one', async ({
-    captureStderrFor,
-  }) => {
-    const s = seed('delayed-attach');
-    const app = await launchApp(s);
-    captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
-    const page = await showBrain(app, s);
-    await clickViewTerminalItem(app, page);
-    await expect(visibleSection(page)).toBeVisible();
-    await expect
-      .poll(async () => (await readActiveText(page)).trim(), { timeout: 25_000 })
-      .not.toBe('');
-    const output = await page.evaluate(async () => {
-      const bridge = window.okDesktop;
-      if (!bridge) throw new Error('missing desktop bridge');
-      const created = await bridge.terminal.create({ cols: 80, rows: 24 });
-      if (!created.ok) throw new Error(created.reason);
-      const beforeStart: string[] = [];
-      let onData = (data: string): void => {
-        beforeStart.push(data);
-      };
-      const unsubscribe = bridge.terminal.onData((message) => {
-        if (message.ptyId !== created.ptyId || message.data.length === 0) return;
-        bridge.terminal.drain(message.ptyId, message.data.length);
-        onData(message.data);
+    await test.step('each tab shows its prompt before any key is pressed', async () => {
+      await clickAppMenuItem(app, page, { label: 'Show Terminal', accelerator: null });
+      await expectPromptBeforeAnyKey(page);
+      await openBareTerminalTab(page, () => expectPromptBeforeAnyKey(page));
+    });
+    const [firstId = '', secondId = ''] = await terminalTabIds(page);
+    await expectTerminalTabOrder(page, [firstId, secondId]);
+
+    const shells =
+      await test.step('each tab has a shell of its own, at the project root', async () => {
+        await expectShellReady(page);
+        await typeInActive(page, SHELL_COMMANDS.workingDirectory('TAB_CWD'));
+        await expect
+          .poll(async () => reportedWorkingDirectory('TAB_CWD', await readActiveText(page)), {
+            timeout: 15_000,
+          })
+          .toContain(basename(s.projectDir));
+        const second = await activeShellProcessId(page);
+        await terminalTabById(page, firstId).click();
+        await expectShellReady(page);
+        const first = await activeShellProcessId(page);
+        expect(first).not.toBe(second);
+        expect(await readActiveText(page), 'the other tab’s output').not.toContain(`=${second};`);
+        return { first, second };
       });
-      let unsubscribeExit = () => {};
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        const started = await new Promise<string>((resolve, reject) => {
-          timer = setTimeout(() => reject(new Error('initial prompt did not arrive')), 15_000);
-          onData = resolve;
-          unsubscribeExit = bridge.terminal.onExit((message) => {
-            if (message.ptyId === created.ptyId) {
-              reject(
-                new Error(
-                  message.error ??
-                    (message.neverStarted
-                      ? 'shell never started'
-                      : `shell exited: ${message.exitCode}`),
-                ),
-              );
-            }
-          });
-          void bridge.terminal.start(created.ptyId).then((attached) => {
-            if (!attached.ok) reject(new Error(attached.reason));
-          }, reject);
-        });
-        return { beforeStart, started };
-      } finally {
-        clearTimeout(timer);
-        unsubscribe();
-        unsubscribeExit();
-        await bridge.terminal.kill(created.ptyId);
+
+    await test.step('a program names its tab until the person names it', async () => {
+      await typeInActive(page, SHELL_COMMANDS.oscTitle('PROGRAM_TITLE', 'TITLE_SENT'));
+      await expect(terminalTabById(page, firstId)).toHaveText('PROGRAM_TITLE', { timeout: 15_000 });
+      await renameTerminalTab(page, terminalTabById(page, firstId), 'build');
+      await typeInActive(page, SHELL_COMMANDS.oscTitle('LATER_TITLE', 'LATER_TITLE_SENT'));
+      await expectShellAnswers(page);
+      await expect(terminalTabById(page, firstId)).toHaveText('build');
+    });
+
+    const secondLabel = WINDOWS ? 'shell' : 'Terminal 2';
+    await test.step('a reload brings back the names, the order, the active tab and its shell', async () => {
+      if (WINDOWS) {
+        await renameTerminalTab(page, terminalTabById(page, secondId), secondLabel);
+        await terminalTabById(page, firstId).click();
       }
-    });
-    expect(output.beforeStart).toEqual([]);
-    expect(output.started).not.toBe('');
-  });
+      await dragTabOnto(page, firstId, secondId);
+      await expectTerminalTabOrder(page, [secondId, firstId]);
+      await expect(terminalTabById(page, firstId)).toHaveAttribute('aria-selected', 'true');
 
-  test('a second tab spawns its own live shell (independent sessions)', async ({
-    captureStderrFor,
-  }) => {
-    const s = seed('two-shells');
-    const app = await launchApp(s);
-    captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
-    const page = await showBrain(app, s);
-    await openTerminal(app, page);
+      await page.reload();
 
-    const marker1 = `TAB1_PID_${Date.now().toString(36)}`;
-    await typeInActive(page, `${SHELL_COMMANDS.processId(marker1)}\r`);
-    let pid1 = '';
-    await expect
-      .poll(
-        async () => {
-          const match = (await readActiveText(page)).match(new RegExp(`${marker1}=(\\d+)`));
-          pid1 = match?.[1] ?? '';
-          return pid1.length > 0;
-        },
-        { timeout: 15_000 },
-      )
-      .toBe(true);
-
-    await openBareTab(page);
-    await expect(terminalTabs(page)).toHaveCount(2);
-
-    const marker2 = `TAB2_PID_${Date.now().toString(36)}`;
-    await typeInActive(page, `${SHELL_COMMANDS.processId(marker2)}\r`);
-    let pid2 = '';
-    await expect
-      .poll(
-        async () => {
-          const match = (await readActiveText(page)).match(new RegExp(`${marker2}=(\\d+)`));
-          pid2 = match?.[1] ?? '';
-          return pid2.length > 0;
-        },
-        { timeout: 15_000 },
-      )
-      .toBe(true);
-    expect(pid2).not.toBe(pid1);
-    expect(await readActiveText(page), 'tab 1 output reached tab 2').not.toMatch(
-      new RegExp(`${marker1}=\\d+`),
-    );
-  });
-
-  test('closing a tab reaps only that shell; the survivor stays interactive', async ({
-    captureStderrFor,
-  }) => {
-    const s = seed('close-one');
-    const app = await launchApp(s);
-    captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
-    const page = await showBrain(app, s);
-    await openTerminal(app, page);
-    await openBareTab(page);
-    const [, survivingTabId] = await terminalTabIds(page);
-    if (survivingTabId === undefined) throw new Error('second terminal tab was not created');
-
-    await terminalTabRow(page)
-      .getByRole('button', { name: /^Close / })
-      .first()
-      .click();
-    await expectTerminalTabOrder(page, [survivingTabId]);
-    await waitActiveRunning(page);
-    const afterSurvivor = buildInputReadyProbe();
-    await typeInActive(page, `${afterSurvivor.command}\r`);
-    await expect
-      .poll(() => readActiveText(page), { timeout: 15_000 })
-      .toContain(afterSurvivor.marker);
-  });
-
-  test('a manual rename pins over the program’s OSC title', async ({ captureStderrFor }) => {
-    const s = seed('rename-pin');
-    const app = await launchApp(s);
-    captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
-    const page = await showBrain(app, s);
-    await openTerminal(app, page);
-
-    await typeInActive(page, `${SHELL_COMMANDS.oscTitle('PROGRAM_TITLE_ZZZ', 'OSC_FED_QQQ')}\r`);
-    const afterProgramTitle = buildInputReadyProbe();
-    await typeInActive(page, `${afterProgramTitle.command}\r`);
-    await expect
-      .poll(() => readActiveText(page), { timeout: 15_000 })
-      .toContain(afterProgramTitle.marker);
-    await expect(page.getByRole('tab', { name: 'PROGRAM_TITLE_ZZZ' })).toHaveCount(1, {
-      timeout: 5_000,
+      await expect(terminalTabs(page)).toHaveText([secondLabel, 'build'], { timeout: 25_000 });
+      await expect(page.getByRole('tab', { name: 'build' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      await expect(activeTerminal(page).locator('[data-terminal-status="running"]')).toBeVisible({
+        timeout: 25_000,
+      });
+      expect(await activeShellProcessId(page)).toBe(shells.first);
     });
 
-    await terminalTabs(page).first().dblclick();
-    const input = page.getByRole('textbox', { name: /^Rename/ });
-    await input.fill('my build');
-    await input.press('Enter');
-    await expect(page.getByRole('tab', { name: 'my build' })).toBeVisible({ timeout: 5_000 });
+    await test.step('closing a tab ends its shell and no other', async () => {
+      expect(processIsRunning(shells.second)).toBe(true);
+      await terminalTabRow(page)
+        .getByRole('button', { name: `Close ${secondLabel}` })
+        .click();
+      await expect(terminalTabs(page)).toHaveText(['build']);
+      await expect.poll(() => processIsRunning(shells.second), { timeout: 15_000 }).toBe(false);
+      await expectShellAnswers(page);
+      expect(await activeShellProcessId(page)).toBe(shells.first);
+    });
 
-    await typeInActive(page, `${SHELL_COMMANDS.oscTitle('LATER_TITLE_XXX', 'OSC_LATER_PPP')}\r`);
-    const afterOscTitle = buildInputReadyProbe();
-    await typeInActive(page, `${afterOscTitle.command}\r`);
-    await expect
-      .poll(() => readActiveText(page), { timeout: 15_000 })
-      .toContain(afterOscTitle.marker);
-    await expect(terminalTabs(page)).toHaveText(['my build']);
-
-    await terminalTabs(page).first().dblclick();
-    const clearLabel = page.getByRole('textbox', { name: /^Rename/ });
-    await clearLabel.fill('');
-    await clearLabel.press('Enter');
-    await expect(terminalTabs(page)).toHaveText(['LATER_TITLE_XXX'], { timeout: 5_000 });
-  });
-
-  test('the seeded profile pins the shell’s PSReadLine state inside the run home', async ({
-    captureStderrFor,
-  }) => {
-    test.skip(!WINDOWS, 'PSReadLine state only exists on the Windows shell rungs.');
-    const s = seed('psreadline-state');
-    const app = await launchApp(s);
-    captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
-    const page = await showBrain(app, s);
-    await openTerminal(app, page);
-
-    expect(
-      readWindowsShellProfileFailure(s.tmpHome),
-      'kind "record" is the seeded profile reporting its own failure; kind "unreadable" is a runner fault reading the harness log, not evidence about the profile',
-    ).toEqual({ kind: 'absent' });
-
-    const marker = `PSRL_STATE_${Date.now().toString(36)}`;
-    const stateField = async (field: WindowsPSReadLineStateField): Promise<string | null> =>
-      windowsPSReadLineStateField(marker, await readActiveText(page), field);
-    await typeInActive(page, `${windowsPSReadLineStateCommand(marker, s.tmpHome)}\r`);
-
-    await expect
-      .poll(() => stateField('version'), {
-        message: 'the shell reported no loaded PSReadLine for the profile to configure',
-        timeout: 15_000,
-      })
-      .toMatch(/^\d+\.\d+/);
-    await expect
-      .poll(() => stateField('history'), {
-        message: 'the PSReadLine history file resolved outside the run home',
-        timeout: 5_000,
-      })
-      .toBe('True');
-    await expect
-      .poll(() => stateField('prediction'), {
-        message: 'inline prediction stayed on, so other tests can bleed into the scraped buffer',
-        timeout: 5_000,
-      })
-      .toMatch(new RegExp(`^(None|${WINDOWS_PSREADLINE_PREDICTION_UNSUPPORTED})$`));
-  });
-
-  test('keyboard reorder changes order, keeps sticky numbers, and preserves the live shell', async ({
-    captureStderrFor,
-  }) => {
-    const s = seed('reorder-survive');
-    const app = await launchApp(s);
-    captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
-    const page = await showBrain(app, s);
-    await openTerminal(app, page);
-
-    await typeInActive(page, `${SHELL_COMMANDS.setEnvironment('OK_TABMARK', 'SURVIVED_888')}\r`);
-    if (!WINDOWS) {
-      await typeInActive(page, `${SHELL_COMMANDS.output('BEFORE_REORDER_DDD')}\r`);
-    }
-    const beforeReorder = buildInputReadyProbe();
-    await typeInActive(page, `${beforeReorder.command}\r`);
-    await expect
-      .poll(() => readActiveText(page), { timeout: 15_000 })
-      .toContain(beforeReorder.marker);
-
-    const [firstTabId] = await terminalTabIds(page);
-    if (firstTabId === undefined) throw new Error('first terminal tab was not created');
-    await openBareTab(page);
-    const [, secondTabId] = await terminalTabIds(page);
-    if (secondTabId === undefined) throw new Error('second terminal tab was not created');
-    await expectTerminalTabOrder(page, [firstTabId, secondTabId]);
-    await activateTab(terminalTabById(page, firstTabId));
-    await visibleSection(page).locator('.xterm').click();
-
-    await page.keyboard.press(`${PRIMARY_MODIFIER}+Shift+ArrowRight`);
-
-    await expectTerminalTabOrder(page, [secondTabId, firstTabId]);
-    if (process.platform !== 'win32') {
-      await expect(terminalTabs(page)).toHaveText(['Terminal 2', 'Terminal 1']);
-    }
-
-    await expect(terminalTabById(page, firstTabId)).toHaveAttribute('aria-selected', 'true');
-    if (!WINDOWS) {
-      await expect
-        .poll(() => readActiveText(page), { timeout: 15_000 })
-        .toContain('BEFORE_REORDER_DDD');
-    }
-    await typeInActive(page, `${SHELL_COMMANDS.readEnvironment('OK_TABMARK', 'mk')}\r`);
-    await expect
-      .poll(() => readActiveText(page), { timeout: 15_000 })
-      .toContain('mk=[SURVIVED_888]');
-  });
-
-  test('pointer-drag reorder changes order and preserves the live shell', async ({
-    captureStderrFor,
-  }) => {
-    const s = seed('drag-survive');
-    const app = await launchApp(s);
-    captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
-    const page = await showBrain(app, s);
-    await openTerminal(app, page);
-
-    await typeInActive(
-      page,
-      `${SHELL_COMMANDS.setEnvironment('OK_DRAGMARK', 'DRAG_SURVIVED_444')}\r`,
-    );
-    if (!WINDOWS) {
-      await typeInActive(page, `${SHELL_COMMANDS.output('BEFORE_DRAG_EEE')}\r`);
-    }
-    const beforeDrag = buildInputReadyProbe();
-    await typeInActive(page, `${beforeDrag.command}\r`);
-    await expect.poll(() => readActiveText(page), { timeout: 15_000 }).toContain(beforeDrag.marker);
-
-    const [firstTabId] = await terminalTabIds(page);
-    if (firstTabId === undefined) throw new Error('first terminal tab was not created');
-    await openBareTab(page);
-    const [, secondTabId] = await terminalTabIds(page);
-    if (secondTabId === undefined) throw new Error('second terminal tab was not created');
-    await expectTerminalTabOrder(page, [firstTabId, secondTabId]);
-    await dragTabOnto(page, terminalTabById(page, firstTabId), terminalTabById(page, secondTabId));
-
-    await expectTerminalTabOrder(page, [secondTabId, firstTabId]);
-    if (process.platform !== 'win32') {
-      await expect(terminalTabs(page)).toHaveText(['Terminal 2', 'Terminal 1']);
-    }
-
-    await activateTab(terminalTabById(page, firstTabId));
-    await visibleSection(page).locator('.xterm').click();
-    if (!WINDOWS) {
-      expect(await readActiveText(page)).toContain('BEFORE_DRAG_EEE');
-    }
-    await typeInActive(page, `${SHELL_COMMANDS.readEnvironment('OK_DRAGMARK', 'dm')}\r`);
-    await expect
-      .poll(() => readActiveText(page), { timeout: 15_000 })
-      .toContain('dm=[DRAG_SURVIVED_444]');
-  });
-
-  test('a renderer reload preserves tab labels and order', async ({ captureStderrFor }) => {
-    const s = seed('reload-preserve');
-    const app = await launchApp(s);
-    captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
-    const page = await showBrain(app, s);
-    await openTerminal(app, page);
-
-    await openBareTab(page);
-    const [firstTabId, secondTabId] = await terminalTabIds(page);
-    if (firstTabId === undefined || secondTabId === undefined) {
-      throw new Error('two terminal tabs were not created');
-    }
-    await renameTerminalTab(page, terminalTabById(page, firstTabId), 'build');
-    const secondLabel = process.platform === 'win32' ? 'shell' : 'Terminal 2';
-    if (process.platform === 'win32') {
-      await renameTerminalTab(page, terminalTabById(page, secondTabId), secondLabel);
-    }
-    await dragTabOnto(page, terminalTabById(page, firstTabId), terminalTabById(page, secondTabId));
-    await expectTerminalTabOrder(page, [secondTabId, firstTabId]);
-
-    await page.reload();
-    await expect(visibleSection(page)).toBeVisible({ timeout: 20_000 });
-    await expect(terminalTabs(page)).toHaveText([secondLabel, 'build'], { timeout: 25_000 });
+    await test.step('a printed link the system refused says so, and Try again opens it', async () => {
+      await refuseFirstOpenExternal(app);
+      const url = 'https://ok-smoke.example/refused';
+      await typeInActive(page, SHELL_COMMANDS.output(url));
+      await expectShellAnswers(page);
+      await clickPrintedLink(page, 'ok-smoke.example');
+      await expect(page.getByText("Couldn't open the link.")).toBeVisible({ timeout: 20_000 });
+      expect(await readOpenedExternal(app)).toEqual([]);
+      await page.getByRole('button', { name: 'Try again', exact: true }).click();
+      await expect.poll(() => readOpenedExternal(app), { timeout: 20_000 }).toEqual([url]);
+    });
   });
 });

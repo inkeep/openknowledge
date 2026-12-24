@@ -4,10 +4,12 @@ import type {
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { cleanup, screen } from '@testing-library/react';
-import { afterEach, expect, onTestFinished, test } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { queryClient } from '@/lib/data/query-client';
+import { installOnboardingToastListener } from '@/lib/install-onboarding-toast';
 import { installMcpConsentListener } from '@/lib/mcp-consent-store';
+import { startupWarning } from '@/lib/retired-env-vars-toast.test-helper';
 import {
   BRAIN_SERVER,
   serveBrainToThePage,
@@ -70,6 +72,35 @@ test('a main window offered first-run setup shows the dialog on Home', async () 
   await desktop.shownAt('/this-device/');
   await expect.element(page.getByRole('alertdialog')).toBeVisible();
   expect(screen.getByTestId('mcp-consent-add')).toBeTruthy();
+});
+
+test('a startup warning in the notification tray leaves Finish on the setup dialog clickable', async () => {
+  await page.viewport(1280, 800);
+  const setup = setupBridge();
+  const confirm = vi.fn(setup.mcpWiring.confirm);
+  const { bridge } = await openDesktopWindow({
+    windowKind: 'main',
+    prepare: signedOutThisComputer,
+    mcpWiring: { ...setup.mcpWiring, confirm },
+    beforeStart: () => {
+      setup.beforeStart();
+      const uninstall = installOnboardingToastListener({ bridge: window.okDesktop });
+      onTestFinished(() => uninstall?.());
+    },
+  });
+  await expect.element(page.getByRole('alertdialog')).toBeVisible();
+
+  bridge.sendOnboardingToast(startupWarning);
+  await expect
+    .element(
+      page.getByRole('region', { name: 'Notifications', exact: true }).getByRole('dialog', {
+        name: 'OpenKnowledge no longer reads these environment variables. Set the new names instead.',
+      }),
+    )
+    .toBeVisible();
+
+  await page.getByTestId('mcp-consent-add').click();
+  await expect.poll(() => confirm.mock.calls.length).toBe(1);
 });
 
 test('a ready window shows no setup dialog until it is offered one', async () => {

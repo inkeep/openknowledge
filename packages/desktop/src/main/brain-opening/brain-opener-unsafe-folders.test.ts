@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, parse } from 'node:path';
 import type { StartBrainServerRequest } from '@inkeep/openknowledge-core/server';
 import type { BrainOpenEvent } from '@inkeep/openknowledge-core/shell-bridge';
 import { type FolderOwnerLookup, lookupFolderOwner } from '@inkeep/openknowledge-local-brain';
@@ -151,6 +151,18 @@ describe('Open Folder turns away a place that cannot be a brain before anything 
     '%s',
     turnedAway,
   );
+
+  test('the top of the drive this computer runs from', async () => {
+    const drive = parse(root).root;
+    const { opener, started, events } = openerPicking(drive);
+
+    expect(await opener.openFolder(WINDOW, { waiterId: 'open-folder' })).toEqual({
+      kind: 'failed',
+      failure: { kind: 'cannot-open', message: REJECTION_REASON_COPY['filesystem-root'] },
+    });
+    expect(started).toEqual([]);
+    expect(events).toEqual([]);
+  });
 
   test('a folder that disappears before its place is checked cannot be opened, and nothing starts', async () => {
     const vanishing = join(home, 'vanishing');

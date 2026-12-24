@@ -82,6 +82,35 @@ async function openLanguagePicker(
   });
 }
 
+test('Spelling on a Mac has no languages to choose, whatever the system reports', async () => {
+  await openDesktopWindow({
+    windowKind: 'main',
+    startAddress: path,
+    members: {
+      platform: 'darwin',
+      spellcheck: {
+        languages: async () => ({
+          kind: 'spelling-languages-query',
+          ok: true,
+          state: { available: ['en-US', 'vi'], defaults: ['en-US'] },
+        }),
+        onChanged: () => () => {},
+        onChangeProblem: () => () => {},
+        toggle: async () => {
+          throw new Error('The page writes the named setting.');
+        },
+      },
+    },
+    prepare: (endpoint) => answerDesktopAccount(endpoint, () => false),
+  });
+  await expect
+    .element(page.getByRole('switch', { name: 'Check spelling while typing' }))
+    .toBeVisible();
+  await expect
+    .element(page.getByText('Spelling languages', { exact: true }))
+    .not.toBeInTheDocument();
+});
+
 test('a second proofing language can be found by name and added without dropping the system language', async () => {
   const opened = await openLanguagePicker({
     kind: 'spelling-languages-query',

@@ -188,7 +188,7 @@ test.describe('local endpoint certificate pin in a real Electron session', () =>
     if (failures.length > 0) throw new AggregateError(failures, 'certificate pin cleanup failed');
   });
 
-  async function launchPinnedPage() {
+  test('on the endpoint host only the delivered certificate is accepted, before and after the networking process is replaced', async () => {
     const deliveredCertificate = makeLocalEndpointCertificate();
     const delivered = await startLoopback((observed) =>
       servingCertificate(deliveredCertificate, 'delivered', observed),
@@ -217,80 +217,53 @@ test.describe('local endpoint certificate pin in a real Electron session', () =>
     releases.push(() => app.close());
     const page = await app.firstWindow();
     await page.goto(`http://${LOCAL_ENDPOINT_HOST}:${pageServer.port}/`);
-    return { app, page, delivered, other };
-  }
 
-  test('on the endpoint host only the delivered certificate is accepted, for fetches and sockets, and under no other host name', async () => {
-    const { page, delivered, other } = await launchPinnedPage();
+    const reach = async (host: string, server: LoopbackServer) => {
+      const before = { ...server.observed };
+      const answers = {
+        fetched: await fetchFrom(page, `https://${host}:${server.port}/`),
+        socket: await openSocketFrom(page, `wss://${host}:${server.port}/`),
+      };
+      return {
+        ...answers,
+        connected: server.observed.connections > before.connections,
+        requests: server.observed.requests - before.requests,
+        upgrades: server.observed.upgrades - before.upgrades,
+      };
+    };
+    const accepted = {
+      fetched: { reached: true, answer: 'delivered' },
+      socket: 'open',
+      connected: true,
+      requests: 1,
+      upgrades: 1,
+    };
+    const refusedBeforeAnyRequest = {
+      fetched: { reached: false },
+      socket: 'refused',
+      connected: true,
+      requests: 0,
+      upgrades: 0,
+    };
+    const expectOnlyTheDeliveredCertificate = async () => {
+      expect(await reach(LOCAL_ENDPOINT_HOST, delivered)).toEqual(accepted);
+      expect(await reach(LOCAL_ENDPOINT_HOST, other)).toEqual(refusedBeforeAnyRequest);
+      expect(await reach('localhost', delivered)).toEqual(refusedBeforeAnyRequest);
+    };
 
-    await test.step('the server holding the delivered certificate answers a fetch and opens a socket', async () => {
-      expect(await fetchFrom(page, `https://${LOCAL_ENDPOINT_HOST}:${delivered.port}/`)).toEqual({
-        reached: true,
-        answer: 'delivered',
-      });
-      expect(await openSocketFrom(page, `wss://${LOCAL_ENDPOINT_HOST}:${delivered.port}/`)).toBe(
-        'open',
-      );
-      expect(delivered.observed).toMatchObject({ requests: 1, upgrades: 1 });
-    });
-
-    await test.step('a server holding another certificate is reached and refused before any request', async () => {
-      expect(await fetchFrom(page, `https://${LOCAL_ENDPOINT_HOST}:${other.port}/`)).toEqual({
-        reached: false,
-      });
-      expect(await openSocketFrom(page, `wss://${LOCAL_ENDPOINT_HOST}:${other.port}/`)).toBe(
-        'refused',
-      );
-      expect(other.observed.connections).toBeGreaterThan(0);
-      expect(other.observed).toMatchObject({ requests: 0, upgrades: 0 });
-    });
-
-    await test.step('the delivered certificate is refused under another host name', async () => {
-      const before = { ...delivered.observed };
-      expect(await fetchFrom(page, `https://localhost:${delivered.port}/`)).toEqual({
-        reached: false,
-      });
-      expect(await openSocketFrom(page, `wss://localhost:${delivered.port}/`)).toBe('refused');
-      expect(delivered.observed.connections).toBeGreaterThan(before.connections);
-      expect(delivered.observed).toMatchObject({
-        requests: before.requests,
-        upgrades: before.upgrades,
-      });
-    });
-  });
-
-  test('after the networking process is replaced the delivered certificate is still the only one accepted', async () => {
-    const { app, page, delivered, other } = await launchPinnedPage();
-    const deliveredUrl = `https://${LOCAL_ENDPOINT_HOST}:${delivered.port}/`;
-    expect(await fetchFrom(page, deliveredUrl)).toEqual({ reached: true, answer: 'delivered' });
-
-    await replaceNetworkProcess(app);
-
-    await expect
-      .poll(() => fetchFrom(page, deliveredUrl), { timeout: 30_000 })
-      .toEqual({ reached: true, answer: 'delivered' });
-    expect(await openSocketFrom(page, `wss://${LOCAL_ENDPOINT_HOST}:${delivered.port}/`)).toBe(
-      'open',
+    await test.step(
+      'in the networking process the app started with',
+      expectOnlyTheDeliveredCertificate,
     );
 
-    expect(await fetchFrom(page, `https://${LOCAL_ENDPOINT_HOST}:${other.port}/`)).toEqual({
-      reached: false,
-    });
-    expect(await openSocketFrom(page, `wss://${LOCAL_ENDPOINT_HOST}:${other.port}/`)).toBe(
-      'refused',
-    );
-    expect(other.observed.connections).toBeGreaterThan(0);
-    expect(other.observed).toMatchObject({ requests: 0, upgrades: 0 });
-
-    const before = { ...delivered.observed };
-    expect(await fetchFrom(page, `https://localhost:${delivered.port}/`)).toEqual({
-      reached: false,
-    });
-    expect(await openSocketFrom(page, `wss://localhost:${delivered.port}/`)).toBe('refused');
-    expect(delivered.observed.connections).toBeGreaterThan(before.connections);
-    expect(delivered.observed).toMatchObject({
-      requests: before.requests,
-      upgrades: before.upgrades,
+    await test.step('in the one that replaces it', async () => {
+      await replaceNetworkProcess(app);
+      await expect
+        .poll(() => fetchFrom(page, `https://${LOCAL_ENDPOINT_HOST}:${delivered.port}/`), {
+          timeout: 30_000,
+        })
+        .toEqual({ reached: true, answer: 'delivered' });
+      await expectOnlyTheDeliveredCertificate();
     });
   });
 });

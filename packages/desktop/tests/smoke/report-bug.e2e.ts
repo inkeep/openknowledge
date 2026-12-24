@@ -51,26 +51,6 @@ async function bootEditorWindow(
   return { app, page, tmpHome };
 }
 
-async function clickReportBugMenuItem(app: ElectronApplication): Promise<void> {
-  await app.evaluate(({ Menu }) => {
-    const appMenu = Menu.getApplicationMenu();
-    for (const top of appMenu?.items ?? []) {
-      const item = top.submenu?.items.find((candidate) => candidate.label === 'Report a bug…');
-      if (item) {
-        item.click();
-        return;
-      }
-    }
-    throw new Error('Report a bug… menu item not found in any submenu');
-  });
-}
-
-async function readScreenshotPreview(dialog: Locator): Promise<string | null> {
-  const img = dialog.getByRole('img', { name: 'Preview of the screenshot' });
-  if ((await img.count()) === 0) return null;
-  return await img.getAttribute('src');
-}
-
 const MENU_PAINT_CSS =
   '[role="menu"], [role="menu"] * { animation: none !important; transition: none !important; }\n' +
   '[role="menu"] { background: rgb(255, 0, 255) !important; opacity: 1 !important; ' +
@@ -85,13 +65,13 @@ async function attachPreview(name: string, dataUrl: string): Promise<void> {
   });
 }
 
-function requireScreenshotPreview(preview: string | null, pass: string): string {
-  if (preview === null) {
-    throw new Error(
-      `the report dialog offered no screenshot ${pass}: main's capture of the window came back empty`,
-    );
-  }
-  return preview;
+async function screenshotIn(dialog: Locator, name: string): Promise<string> {
+  const image = dialog.getByRole('img', { name: 'Preview of the screenshot' });
+  await expect(image, "main's capture of the window came back empty").toBeVisible();
+  const source = await image.getAttribute('src');
+  if (source === null) throw new Error('the screenshot preview has no image');
+  await attachPreview(name, source);
+  return source;
 }
 
 test.describe('Report-a-bug entry points', () => {
@@ -99,131 +79,110 @@ test.describe('Report-a-bug entry points', () => {
   test.skip(!PLATFORM_SUPPORTED, PLATFORM_SKIP_REASON);
   test.skip(!TARGET.exists, TARGET.missingReason);
 
-  test('Help menu and palette open the dialog; create lands a zip shown in review', async ({
+  test('the menus and the palette open their dialogs, and a report holds the window as it was, an open menu included', async ({
     captureStderrFor,
   }) => {
     const { app, page, tmpHome } = await bootEditorWindow(captureStderrFor);
-
-    await clickReportBugMenuItem(app);
     const composeDialog = page.getByRole('dialog', { name: 'Report a bug' });
-    await expect(composeDialog).toBeVisible({ timeout: 10_000 });
-    await page.keyboard.press('Escape');
-    await expect(composeDialog).not.toBeVisible();
+    const openFromHelpMenu = async () => {
+      await clickAppMenuItem(app, page, { label: 'Report a bug…', accelerator: null });
+      await expect(composeDialog).toBeVisible({ timeout: 10_000 });
+    };
 
-    await page.keyboard.press('ControlOrMeta+k');
-    const paletteRow = page.getByTestId('command-palette-report-bug');
-    await expect(paletteRow).toBeVisible({ timeout: 10_000 });
-    await paletteRow.click();
-    await expect(composeDialog).toBeVisible({ timeout: 10_000 });
+    await test.step('Help > Send feedback and File > New brain open their dialogs', async () => {
+      await clickAppMenuItem(app, page, { label: 'Send feedback…', accelerator: null });
+      const feedback = page.getByRole('dialog', { name: 'How do you like OpenKnowledge?' });
+      await expect(feedback).toBeVisible({ timeout: 10_000 });
+      await page.keyboard.press('Escape');
+      await expect(feedback).toBeHidden();
 
-    await composeDialog
-      .getByRole('textbox', { name: /What happened/ })
-      .fill('Report-a-bug smoke note');
-    await composeDialog.getByRole('button', { name: 'Create report' }).click();
+      await clickAppMenuItem(app, page, { label: 'New brain…', accelerator: null });
+      const newBrain = page.getByTestId('create-project-dialog');
+      await expect(newBrain).toBeVisible({ timeout: 15_000 });
+      await page.keyboard.press('Escape');
+      await expect(newBrain).toBeHidden();
+    });
 
-    const reviewDialog = page.getByRole('dialog', { name: 'Review your report' });
-    await expect(reviewDialog).toBeVisible({ timeout: 30_000 });
-    await expect(reviewDialog.getByText(/secrets redacted/)).toBeVisible();
-    await expect(reviewDialog.getByRole('button', { name: 'Send report' })).toBeVisible();
+    await test.step('the palette opens the dialog, and Create report lands one zip shown in review', async () => {
+      await page.keyboard.press('ControlOrMeta+k');
+      const paletteRow = page.getByTestId('command-palette-report-bug');
+      await expect(paletteRow).toBeVisible({ timeout: 10_000 });
+      await paletteRow.click();
+      await expect(composeDialog).toBeVisible({ timeout: 10_000 });
 
-    const reportsDir = join(smokeUserHomeDir(tmpHome), 'bug-reports');
-    const zips = readdirSync(reportsDir).filter((name) => name.endsWith('.zip'));
-    expect(zips).toHaveLength(1);
-    const zipName = zips[0];
-    expect(zipName).toMatch(/-bugreport\.zip$/);
-    const zipPath = join(reportsDir, zipName);
-    expect(statSync(zipPath).size).toBeGreaterThan(0);
-    await expect(reviewDialog.getByTitle(zipName)).toBeVisible();
-  });
+      await composeDialog
+        .getByRole('textbox', { name: /What happened/ })
+        .fill('Report-a-bug smoke note');
+      await composeDialog.getByRole('button', { name: 'Create report' }).click();
 
-  test('Help > Send feedback and File > New brain open their dialogs in a project window', async ({
-    captureStderrFor,
-  }) => {
-    const { app, page } = await bootEditorWindow(captureStderrFor);
+      const reviewDialog = page.getByRole('dialog', { name: 'Review your report' });
+      await expect(reviewDialog).toBeVisible({ timeout: 30_000 });
+      await expect(reviewDialog.getByText(/secrets redacted/)).toBeVisible();
+      await expect(reviewDialog.getByRole('button', { name: 'Send report' })).toBeVisible();
 
-    await clickAppMenuItem(app, page, { label: 'Send feedback…', accelerator: null });
-    const feedback = page.getByRole('dialog', { name: 'How do you like OpenKnowledge?' });
-    await expect(feedback).toBeVisible({ timeout: 10_000 });
-    await page.keyboard.press('Escape');
-    await expect(feedback).not.toBeVisible();
+      const reportsDir = join(smokeUserHomeDir(tmpHome), 'bug-reports');
+      const zips = readdirSync(reportsDir).filter((name) => name.endsWith('.zip'));
+      expect(zips).toEqual([expect.stringMatching(/-bugreport\.zip$/)]);
+      const [zipName = ''] = zips;
+      expect(statSync(join(reportsDir, zipName)).size).toBeGreaterThan(0);
+      await expect(reviewDialog.getByTitle(zipName)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(reviewDialog).toBeHidden();
+    });
 
-    await clickAppMenuItem(app, page, { label: 'New brain…', accelerator: null });
-    await expect(page.getByTestId('create-project-dialog')).toBeVisible({ timeout: 15_000 });
-  });
+    await test.step('a report opened from the Help menu over an open context menu shows that menu', async () => {
+      const row = page.getByRole('treeitem', { name: /start\.md/ });
+      await expect(row).toBeVisible({ timeout: 15_000 });
+      await row.hover();
+      await openFromHelpMenu();
+      const withoutMenu = await screenshotIn(composeDialog, 'preview-without-menu');
+      await page.keyboard.press('Escape');
+      await expect(composeDialog).toBeHidden();
 
-  test('a report filed with a context menu open captures the menu', async ({
-    captureStderrFor,
-  }) => {
-    const { app, page } = await bootEditorWindow(captureStderrFor);
+      await row.click({ button: 'right' });
+      const contextMenu = page
+        .getByRole('menu')
+        .filter({ has: page.getByRole('menuitem', { name: /rename/i }) });
+      await expect(contextMenu).toBeVisible({ timeout: 10_000 });
+      await page.addStyleTag({ content: MENU_PAINT_CSS });
+      await expect(contextMenu).toHaveCSS('background-color', 'rgb(255, 0, 255)');
+      await expect(contextMenu).toHaveCSS('opacity', '1');
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+      const menuBox = await contextMenu.boundingBox();
+      if (!menuBox) throw new Error('context menu reported no bounding box');
 
-    const composeDialog = page.getByRole('dialog', { name: 'Report a bug' });
+      await openFromHelpMenu();
+      const withMenu = await screenshotIn(composeDialog, 'preview-with-menu');
 
-    const row = page.getByRole('treeitem', { name: /start\.md/ });
-    await expect(row).toBeVisible({ timeout: 15_000 });
-    const rowBox = await row.boundingBox();
-    if (!rowBox) throw new Error('start.md tree row reported no bounding box');
-    const pointerX = rowBox.x + rowBox.width / 2;
-    const pointerY = rowBox.y + rowBox.height / 2;
-    await page.mouse.move(pointerX, pointerY);
+      const painted = await app.evaluate(
+        ({ nativeImage }, images) => {
+          const fraction = (dataUrl: string): number => {
+            const bitmap = nativeImage.createFromDataURL(dataUrl).toBitmap();
+            let matched = 0;
+            for (let i = 0; i < bitmap.length; i += 4) {
+              if (bitmap[i] > 200 && bitmap[i + 1] < 80 && bitmap[i + 2] > 200) matched += 1;
+            }
+            return bitmap.length === 0 ? 0 : matched / (bitmap.length / 4);
+          };
+          return { without: fraction(images.without), with: fraction(images.with) };
+        },
+        { without: withoutMenu, with: withMenu },
+      );
 
-    await clickReportBugMenuItem(app);
-    await expect(composeDialog).toBeVisible({ timeout: 10_000 });
-    const withoutMenu = requireScreenshotPreview(
-      await readScreenshotPreview(composeDialog),
-      'before the menu opened',
-    );
-    await page.keyboard.press('Escape');
-    await expect(composeDialog).not.toBeVisible();
-
-    await page.mouse.click(pointerX, pointerY, { button: 'right' });
-    const contextMenu = page
-      .getByRole('menu')
-      .filter({ has: page.getByRole('menuitem', { name: /rename/i }) });
-    await expect(contextMenu).toBeVisible({ timeout: 10_000 });
-    await page.addStyleTag({ content: MENU_PAINT_CSS });
-    await expect(contextMenu).toHaveCSS('background-color', 'rgb(255, 0, 255)');
-    await expect(contextMenu).toHaveCSS('opacity', '1');
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-    );
-    const menuBox = await contextMenu.boundingBox();
-    if (!menuBox) throw new Error('context menu reported no bounding box');
-
-    await clickReportBugMenuItem(app);
-    await expect(composeDialog).toBeVisible({ timeout: 10_000 });
-    const withMenu = requireScreenshotPreview(
-      await readScreenshotPreview(composeDialog),
-      'with the menu open',
-    );
-    await attachPreview('preview-without-menu', withoutMenu);
-    await attachPreview('preview-with-menu', withMenu);
-
-    const painted = await app.evaluate(
-      ({ nativeImage }, images) => {
-        const fraction = (dataUrl: string): number => {
-          const bitmap = nativeImage.createFromDataURL(dataUrl).toBitmap();
-          let matched = 0;
-          for (let i = 0; i < bitmap.length; i += 4) {
-            if (bitmap[i] > 200 && bitmap[i + 1] < 80 && bitmap[i + 2] > 200) matched += 1;
-          }
-          return bitmap.length === 0 ? 0 : matched / (bitmap.length / 4);
-        };
-        return { without: fraction(images.without), with: fraction(images.with) };
-      },
-      { without: withoutMenu, with: withMenu },
-    );
-
-    const viewport = await page.evaluate(() => ({
-      width: window.innerWidth,
-      height: window.innerHeight,
-    }));
-    const menuFraction = (menuBox.width * menuBox.height) / (viewport.width * viewport.height);
-    const detail =
-      `the menu covers ${(menuFraction * 100).toFixed(3)}% of the viewport; its paint covers ` +
-      `${(painted.with * 100).toFixed(3)}% of the preview with it open and ` +
-      `${(painted.without * 100).toFixed(3)}% without`;
-    expect(painted.without, detail).toBeLessThan(menuFraction * 0.1);
-    expect(painted.with, detail).toBeGreaterThan(menuFraction * 0.5);
-    expect(painted.with, detail).toBeLessThan(menuFraction * 1.1);
+      const viewport = await page.evaluate(() => ({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      }));
+      const menuFraction = (menuBox.width * menuBox.height) / (viewport.width * viewport.height);
+      const detail =
+        `the menu covers ${(menuFraction * 100).toFixed(3)}% of the viewport; its paint covers ` +
+        `${(painted.with * 100).toFixed(3)}% of the preview with it open and ` +
+        `${(painted.without * 100).toFixed(3)}% without`;
+      expect(painted.without, detail).toBeLessThan(menuFraction * 0.1);
+      expect(painted.with, detail).toBeGreaterThan(menuFraction * 0.5);
+      expect(painted.with, detail).toBeLessThan(menuFraction * 1.1);
+    });
   });
 });

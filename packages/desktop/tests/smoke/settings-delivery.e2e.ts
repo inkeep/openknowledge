@@ -69,21 +69,24 @@ test.describe('Native Settings delivery', () => {
     for (const home of homes) rmSync(home, { recursive: true, force: true });
   });
 
-  test('a running signed-out main window opens its default Settings page and a named section', async ({
+  test('Settings opens in the main window, whichever window asks for it', async ({
     captureStderrFor,
   }) => {
-    const { app } = await launchSettingsApp(captureStderrFor);
+    const { app, home } = await launchSettingsApp(captureStderrFor);
     const main = await waitForWindowByMode(app, 'main');
     await expect(
       main.getByRole('main').getByRole('button', { name: 'Sign in', exact: true }),
     ).toBeVisible({ timeout: 30_000 });
+    const expectSettingsPage = async (url: string, name: string) => {
+      await expect(main).toHaveURL(url, { timeout: 15_000 });
+      await expect(main.getByRole('heading', { level: 1, name, exact: true })).toBeVisible({
+        timeout: 15_000,
+      });
+    };
 
     await test.step('Settings in the application menu opens Agent connections', async () => {
       await clickAppMenuItem(app, main, SETTINGS_MENU_ITEM);
-      await expect(main).toHaveURL(AGENT_CONNECTIONS_URL, { timeout: 15_000 });
-      await expect(
-        main.getByRole('heading', { level: 1, name: 'Agent connections', exact: true }),
-      ).toBeVisible({ timeout: 15_000 });
+      await expectSettingsPage(AGENT_CONNECTIONS_URL, 'Agent connections');
     });
 
     await test.step('a menu command naming Spelling opens Spelling in the same window', async () => {
@@ -96,12 +99,26 @@ test.describe('Native Settings delivery', () => {
           section: 'spelling',
         });
       });
-      await expect(main).toHaveURL(SPELLING_URL, { timeout: 15_000 });
-      await expect(
-        main.getByRole('heading', { level: 1, name: 'Spelling', exact: true }),
-      ).toBeVisible({
-        timeout: 15_000,
-      });
+      await expectSettingsPage(SPELLING_URL, 'Spelling');
+    });
+
+    await test.step('Settings from a focused lone-file window moves the main window and leaves the file', async () => {
+      const file = join(home, 'standalone.md');
+      writeFileSync(file, '# Standalone note\n\nOpened on its own.\n');
+      await app.evaluate(({ app: electronApp }, path) => {
+        electronApp.emit('open-file', { preventDefault() {} }, path);
+      }, file);
+      const loneFile = await waitForWindowByMode(app, 'lone-file', { capMs: 45_000 });
+      const noteHeading = loneFile.getByRole('heading', { name: 'Standalone note', exact: true });
+      await expect(noteHeading).toBeVisible({ timeout: 30_000 });
+      const noteAddress = loneFile.url();
+      await expect(main).toHaveURL(SPELLING_URL);
+
+      await clickAppMenuItem(app, loneFile, SETTINGS_MENU_ITEM);
+
+      await expectSettingsPage(AGENT_CONNECTIONS_URL, 'Agent connections');
+      await expect(loneFile).toHaveURL(noteAddress);
+      await expect(noteHeading).toBeVisible();
     });
   });
 
@@ -117,34 +134,5 @@ test.describe('Native Settings delivery', () => {
     await expect(
       main.getByRole('heading', { level: 1, name: 'Agent connections', exact: true }),
     ).toBeVisible({ timeout: 15_000 });
-  });
-
-  test('Settings from a focused lone-file window opens Agent connections in the signed-out main window', async ({
-    captureStderrFor,
-  }) => {
-    const { app, home } = await launchSettingsApp(captureStderrFor);
-    const main = await waitForWindowByMode(app, 'main');
-    await expect(
-      main.getByRole('main').getByRole('button', { name: 'Sign in', exact: true }),
-    ).toBeVisible({ timeout: 30_000 });
-
-    const file = join(home, 'standalone.md');
-    writeFileSync(file, '# Standalone note\n\nOpened on its own.\n');
-    await app.evaluate(({ app: electronApp }, path) => {
-      electronApp.emit('open-file', { preventDefault() {} }, path);
-    }, file);
-    const loneFile = await waitForWindowByMode(app, 'lone-file', { capMs: 45_000 });
-    const noteHeading = loneFile.getByRole('heading', { name: 'Standalone note', exact: true });
-    await expect(noteHeading).toBeVisible({ timeout: 30_000 });
-    const noteAddress = loneFile.url();
-
-    await clickAppMenuItem(app, loneFile, SETTINGS_MENU_ITEM);
-
-    await expect(main).toHaveURL(AGENT_CONNECTIONS_URL, { timeout: 15_000 });
-    await expect(
-      main.getByRole('heading', { level: 1, name: 'Agent connections', exact: true }),
-    ).toBeVisible({ timeout: 15_000 });
-    await expect(loneFile).toHaveURL(noteAddress);
-    await expect(noteHeading).toBeVisible();
   });
 });

@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { AppHeader } from '@/components/AppHeader';
 import { queryClient } from '@/lib/data/query-client';
 import {
@@ -177,6 +177,42 @@ test('a single-file window keeps global actions and the pane buttons, with no se
   expect(screen.queryByRole('button', { name: SEARCH_NAME })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
   expect(screen.queryByTestId('navigation-history-controls')).toBeNull();
+});
+
+test('on Electron the pane divider, the gaps beside it and the strip above a button move the window', async () => {
+  const { innerWidth, innerHeight } = window;
+  onTestFinished(() => page.viewport(innerWidth, innerHeight));
+  await page.viewport(1280, 720);
+  setElectronHost();
+  publishPanes();
+  renderHeader();
+  const regionAt = (x: number, y: number) => {
+    let element = document.elementFromPoint(x, y);
+    while (element !== null && windowRegion(element) === 'none') element = element.parentElement;
+    return element === null ? 'nothing there' : windowRegion(element);
+  };
+  const header = screen.getByRole('banner').getBoundingClientRect();
+  const divider = screen.getByTestId('header-pane-divider').getBoundingClientRect();
+  const before = screen.getByRole('button', { name: 'Resources' }).getBoundingClientRect();
+  const after = screen.getByRole('button', { name: 'Terminal' }).getBoundingClientRect();
+  const middle = (header.top + header.bottom) / 2;
+
+  expect(before.right).toBeLessThan(divider.left);
+  expect(divider.right).toBeLessThan(after.left);
+  expect(before.top).toBeGreaterThan(header.top + 1);
+  expect({
+    onButton: regionAt((before.left + before.right) / 2, middle),
+    beforeDivider: regionAt((before.right + divider.left) / 2, middle),
+    onDivider: regionAt((divider.left + divider.right) / 2, middle),
+    afterDivider: regionAt((divider.right + after.left) / 2, middle),
+    aboveButton: regionAt((before.left + before.right) / 2, header.top + 1),
+  }).toEqual({
+    onButton: 'no-drag',
+    beforeDivider: 'drag',
+    onDivider: 'drag',
+    afterDivider: 'drag',
+    aboveButton: 'drag',
+  });
 });
 
 test('on Electron the pane buttons are buttons the header lets through, and the divider beside them is not', () => {

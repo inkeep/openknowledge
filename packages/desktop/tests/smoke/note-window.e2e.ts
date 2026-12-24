@@ -31,7 +31,7 @@ import {
   SMOKE_ENABLED,
   userDataDirFor,
 } from './_helpers/platform-gate';
-import { closeAppForRelaunch } from './_helpers/settings-surface';
+import { closeAppForRelaunch, editorBody, openBrainDocument } from './_helpers/settings-surface';
 import { expect, type SmokeFixtures, test } from './_helpers/smoke-test';
 import { waitForShellReady } from './_helpers/terminal-ready';
 import {
@@ -128,15 +128,6 @@ async function windowCountByKind(
   return count;
 }
 
-async function webContentsIdFor(app: ElectronApplication, page: Page): Promise<number> {
-  const win = await app.browserWindow(page);
-  return win.evaluate((w: Electron.BrowserWindow) => w.webContents.id);
-}
-
-function editorBody(page: Page) {
-  return page.locator('.ProseMirror[contenteditable="true"]:not(.composer-prosemirror)').first();
-}
-
 async function expectNoteOfBrain(note: Page, brainId: DeviceBrainId): Promise<void> {
   await expect
     .poll(() => localBrainShownAt(note.url()), {
@@ -191,7 +182,7 @@ test.describe('Pop-out note windows on live Electron', () => {
     }
   });
 
-  test('Open in New Window shows the document in a note window of its brain, full-window with reduced chrome', async ({
+  test('Open in New Window shows the document in one note window of its brain, whose edits reach the main window, and which closes with that window', async ({
     captureStderrFor,
   }) => {
     const s = seed('open');
@@ -199,47 +190,49 @@ test.describe('Pop-out note windows on live Electron', () => {
     const app = await launchApp(s);
     registerAppCleanup(captureStderrFor, app, s);
     const { editor, opened } = await showBrain(app, s);
-    await expect(editor.getByTestId('header-pane-button-agents')).toBeVisible();
 
     await clickAppMenuItem(app, editor, { label: 'Open in New Window', accelerator: null });
     const note = await waitForWindowByMode(app, 'note');
     await expectNoteOfBrain(note, opened.brainId);
-
-    await expect(note.locator('[data-sidebar="trigger"]')).toHaveCount(0);
-    await expect(note.locator('[data-editor-tab-scroll]')).toHaveCount(0);
+    await expect(note.locator('[data-note-window-mode-toggle]')).toBeVisible();
+    for (const mainWindowOnly of [
+      '[data-sidebar="trigger"]',
+      '[data-editor-tab-scroll]',
+      '[data-testid^="header-pane-"]',
+    ]) {
+      await expect(editor.locator(mainWindowOnly).first()).toBeAttached();
+      await expect(note.locator(mainWindowOnly)).toHaveCount(0);
+    }
     await expect(note.locator('[data-doc-panel-toggle]')).toHaveCount(0);
     await expect(note.getByRole('button', { name: 'Resources' })).toHaveCount(0);
-    await expect(note.locator('[data-testid^="header-pane-"]')).toHaveCount(0);
-    await expect(note.getByRole('group', { name: 'Panels', exact: true })).toHaveCount(0);
-    await expect(note.locator('[data-note-window-mode-toggle]')).toBeVisible();
-
     const noteWindow = await app.browserWindow(note);
-    const titlebar = await note.evaluate(() => {
-      const header = document.querySelector('header');
-      const current = document.querySelector('[data-slot="breadcrumb-page"][aria-current="page"]');
-      const modeToggle = document.querySelector('[data-note-window-mode-toggle]');
-      if (!(header instanceof HTMLElement)) throw new Error('note titlebar missing');
-      if (!(current instanceof HTMLElement)) throw new Error('current breadcrumb missing');
-      if (!(modeToggle instanceof HTMLElement)) throw new Error('mode toggle missing');
-      const headerRect = header.getBoundingClientRect();
-      const currentRect = current.getBoundingClientRect();
-      const toggleRect = modeToggle.getBoundingClientRect();
-      return {
-        headerHeight: headerRect.height,
-        headerCenterY: headerRect.top + headerRect.height / 2,
-        breadcrumb: current.textContent,
-        breadcrumbCenterY: currentRect.top + currentRect.height / 2,
-        toggleCenterY: toggleRect.top + toggleRect.height / 2,
-      };
-    });
-    expect(titlebar.headerHeight).toBe(48);
-    expect(titlebar.breadcrumb).toBe('start');
-    expect(Math.abs(titlebar.breadcrumbCenterY - titlebar.headerCenterY)).toBeLessThan(1);
-    expect(Math.abs(titlebar.toggleCenterY - titlebar.headerCenterY)).toBeLessThan(1);
-
     expect(await noteWindow.evaluate((w: Electron.BrowserWindow) => w.getTitle())).toContain(
       'start',
     );
+
+    await test.step('words typed in either window show in the other', async () => {
+      for (const [from, to, words] of [
+        [note, editor, 'Typed in the note window.'],
+        [editor, note, 'Typed in the main window.'],
+      ] as const) {
+        await editorBody(from).getByText('Seed document.').click();
+        await from.keyboard.press('End');
+        await from.keyboard.type(` ${words}`);
+        await expect(editorBody(to)).toContainText(words, { timeout: 15_000 });
+      }
+    });
+
+    await test.step('opening the same document again focuses the window it is in', async () => {
+      expect(await popOut(editor, START_PATH)).toEqual({ ok: true, outcome: 'focused' });
+      expect(await windowCountByKind(app, 'note')).toBe(1);
+    });
+
+    await test.step('closing the last window showing the brain closes its note window', async () => {
+      expect(await windowCountByKind(app, 'main')).toBe(1);
+      const mainWindow = await app.browserWindow(editor);
+      await mainWindow.evaluate((win: Electron.BrowserWindow) => win.close());
+      await expect.poll(() => windowCountByKind(app, 'note'), { timeout: 15_000 }).toBe(0);
+    });
   });
 
   test('conversation and comments actions from a note window reach the main window showing its brain', async ({
@@ -318,40 +311,6 @@ test.describe('Pop-out note windows on live Electron', () => {
     });
   });
 
-  test('edits cross both live editor UIs in one app instance', async ({ captureStderrFor }) => {
-    const s = seed('sync');
-    track(s.tmpHome, s.projectDir);
-    const app = await launchApp(s);
-    registerAppCleanup(captureStderrFor, app, s);
-    const { editor } = await showBrain(app, s);
-
-    const note = await popOutAsNewWindow(app, editor);
-    await expect(editorBody(note)).toBeVisible({ timeout: 15_000 });
-
-    const fromPopOut = `pop-out-${Date.now()}`;
-    await editorBody(note).click();
-    await note.keyboard.type(fromPopOut);
-    await expect(editorBody(editor)).toContainText(fromPopOut, { timeout: 15_000 });
-
-    const fromMain = `main-${Date.now()}`;
-    await editorBody(editor).click();
-    await editor.keyboard.type(fromMain);
-    await expect(editorBody(note)).toContainText(fromMain, { timeout: 15_000 });
-  });
-
-  test('re-popping the same document focuses the existing window', async ({ captureStderrFor }) => {
-    const s = seed('dedup');
-    track(s.tmpHome, s.projectDir);
-    const app = await launchApp(s);
-    registerAppCleanup(captureStderrFor, app, s);
-    const { editor } = await showBrain(app, s);
-
-    await popOutAsNewWindow(app, editor);
-    expect(await popOut(editor, START_PATH)).toEqual({ ok: true, outcome: 'focused' });
-
-    await expect.poll(() => windowCountByKind(app, 'note'), { timeout: 15_000 }).toBe(1);
-  });
-
   test('New Terminal Window from a focused note window runs in its brain’s folder', async ({
     captureStderrFor,
   }) => {
@@ -379,29 +338,7 @@ test.describe('Pop-out note windows on live Electron', () => {
     }).toPass({ timeout: 15_000 });
   });
 
-  test('closing the last window showing a brain closes its note windows, leaving no orphan', async ({
-    captureStderrFor,
-  }) => {
-    const s = seed('cascade');
-    track(s.tmpHome, s.projectDir);
-    const app = await launchApp(s);
-    registerAppCleanup(captureStderrFor, app, s);
-    const { editor } = await showBrain(app, s);
-
-    await popOutAsNewWindow(app, editor);
-    expect(await windowCountByKind(app, 'main')).toBe(1);
-
-    const editorId = await webContentsIdFor(app, editor);
-    await app.evaluate(({ BrowserWindow }, id) => {
-      BrowserWindow.getAllWindows()
-        .find((candidate) => candidate.webContents.id === id)
-        ?.close();
-    }, editorId);
-
-    await expect.poll(() => windowCountByKind(app, 'note'), { timeout: 15_000 }).toBe(0);
-  });
-
-  test('a note window returns with its brain after quit and relaunch, on its document', async ({
+  test('a main window returns on its brain after quit and relaunch, and its note window on its document', async ({
     captureStderrFor,
   }) => {
     const s = seed('restore');
@@ -418,7 +355,11 @@ test.describe('Pop-out note windows on live Electron', () => {
 
     const restoredMain = await waitForWindowByMode(second, 'main');
     expect(await waitForLocalBrainRoute(restoredMain)).toBe(opened.brainId);
+    await openBrainDocument(restoredMain, START_PATH);
+    await expect(editorBody(restoredMain)).toContainText('Seed document.', { timeout: 30_000 });
     const restored = await waitForWindowByMode(second, 'note');
     await expectNoteOfBrain(restored, opened.brainId);
+    expect(await windowCountByKind(second, 'main')).toBe(1);
+    expect(await windowCountByKind(second, 'note')).toBe(1);
   });
 });

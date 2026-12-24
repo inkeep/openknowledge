@@ -44,7 +44,6 @@ import {
   DESKTOP_NOTIFICATION_TEXT,
   DESKTOP_PRODUCTS,
   findSetRetiredEnvVars,
-  hasUninstallFeedbackContent,
   isPreviewDeliverableFeedbackIntake,
   MENU_LABELS,
   RETIRED_DESKTOP_ENV_VARS,
@@ -52,8 +51,6 @@ import {
   TERMINAL_CLIS,
   type TerminalCli,
   type UninstallFeedbackAnswers,
-  type UninstallIntent,
-  type UninstallScreenSpec,
 } from '@inkeep/openknowledge-core';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
@@ -462,28 +459,25 @@ import {
 } from './desktop-process-observability.ts';
 import {
   collectDesktopUninstallBrainCandidates,
-  confirmDesktopUninstall,
   type DesktopUninstallBrainCandidate,
   type DesktopUninstallFlowPreviewMode,
-  type DesktopUninstallNoticeSpec,
   type DesktopUninstallUiPreviewMode,
   defaultDesktopUninstallLogPath,
-  desktopUninstallConfirmNotice,
-  desktopUninstallFailureNotice,
   isSupportedApplicationsBundle,
-  normalizeDesktopUninstallFeedbackAnswers,
-  readDesktopUninstallLogForDisplay,
   resolveAppBundleFromExecPath,
   resolveDesktopUninstallUiPreviewMode,
   runDesktopUninstallFeedbackStep,
-  selectDesktopUninstallBrainsByIndex,
 } from './desktop-uninstall.ts';
 import {
   launchDesktopUninstallHandoff,
-  runDesktopUninstallHandoffStep,
   showDesktopUninstallResult,
 } from './desktop-uninstall-handoff.ts';
 import { desktopUninstallResultCommand } from './desktop-uninstall-result.ts';
+import {
+  createDesktopUninstallScreens,
+  runDesktopUninstallFlow,
+  type UninstallScreenWindowOptions,
+} from './desktop-uninstall-screens.ts';
 import { desktopChannel, desktopProtocolScheme } from './dev-channel.ts';
 import { promptForExistingFolder, promptForExistingMarkdownFile } from './dialog-helpers.ts';
 import {
@@ -741,11 +735,7 @@ import { applyThemeApplied } from './theme-applied-handler.ts';
 import { applyThemeSource, emitThemeSourceRecord } from './theme-handler.ts';
 import { readUninstallAccountEmail } from './uninstall-account-email.ts';
 import { createUninstallScreenRegistry } from './uninstall-ipc.ts';
-import {
-  noticeCloseIsConfirm,
-  resolveUninstallWindowTheme,
-  uninstallPageUrl,
-} from './uninstall-window.ts';
+import { resolveUninstallWindowTheme, uninstallPageUrl } from './uninstall-window.ts';
 import { createAgentHold } from './update-agent-hold.ts';
 import {
   deliverUpdateNoticesToLoadedWindows,
@@ -3059,45 +3049,6 @@ async function showMessageBoxAttached(options: MessageBoxOptions) {
   return target ? dialog.showMessageBox(target, options) : dialog.showMessageBox(options);
 }
 
-async function showDesktopUninstallNotice(
-  spec: DesktopUninstallNoticeSpec,
-  options: {
-    width?: number;
-    height?: number;
-    resizable?: boolean;
-  } = {},
-): Promise<boolean> {
-  const closeMeansConfirm = noticeCloseIsConfirm(spec);
-  return new Promise((resolveNotice) => {
-    let settled = false;
-    const finish = (confirmed: boolean, win?: BrowserWindow) => {
-      if (settled) return;
-      settled = true;
-      resolveNotice(confirmed);
-      if (win !== undefined && !win.isDestroyed()) win.destroy();
-    };
-
-    void openDesktopUninstallRendererWindow({
-      screen: { kind: 'notice', notice: spec },
-      width: options.width ?? 480,
-      height: options.height ?? 300,
-      resizable: options.resizable ?? false,
-      title: spec.title,
-      onIntent: (intent, win) => {
-        if (intent.kind === 'notice-confirm') {
-          finish(true, win);
-        } else if (intent.kind === 'notice-cancel') {
-          finish(false, win);
-        }
-      },
-      onClosed: () => finish(closeMeansConfirm),
-    }).catch((err) => {
-      getLogger('lifecycle').warn({ err }, 'desktop uninstall notice failed to load');
-      finish(closeMeansConfirm);
-    });
-  });
-}
-
 function createDesktopUninstallUtilityWindow(options: {
   parent: BrowserWindow | null;
   width: number;
@@ -3137,20 +3088,20 @@ function createDesktopUninstallUtilityWindow(options: {
   return win;
 }
 
-const uninstallScreens = createUninstallScreenRegistry();
+const uninstallScreenRegistry = createUninstallScreenRegistry();
 
-async function openDesktopUninstallRendererWindow(options: {
-  screen: UninstallScreenSpec;
-  width?: number;
-  height?: number;
-  minWidth?: number;
-  minHeight?: number;
-  title?: string;
-  resizable?: boolean;
-  preventClose?: boolean;
-  onIntent: (intent: UninstallIntent, win: BrowserWindow) => void;
-  onClosed?: () => void;
-}): Promise<BrowserWindow> {
+const uninstallScreens = createDesktopUninstallScreens({
+  openWindow: openDesktopUninstallRendererWindow,
+  workArea: () => {
+    const parent = BrowserWindow.getFocusedWindow();
+    return (parent ? screen.getDisplayMatching(parent.getBounds()) : screen.getPrimaryDisplay())
+      .workArea;
+  },
+});
+
+async function openDesktopUninstallRendererWindow(
+  options: UninstallScreenWindowOptions & { preventClose?: boolean },
+): Promise<BrowserWindow> {
   const parent = BrowserWindow.getFocusedWindow();
   const win = createDesktopUninstallUtilityWindow({
     parent,
@@ -3168,7 +3119,7 @@ async function openDesktopUninstallRendererWindow(options: {
       handleQuitCancelled('uninstall-window');
     });
   }
-  const release = uninstallScreens.open(win.webContents.id, {
+  const release = uninstallScreenRegistry.open(win.webContents.id, {
     screen: options.screen,
     onIntent: (intent) => options.onIntent(intent, win),
   });
@@ -3196,98 +3147,16 @@ async function openDesktopUninstallRendererWindow(options: {
   return win;
 }
 
-async function showDesktopUninstallBrainPicker(
-  candidates: readonly DesktopUninstallBrainCandidate[],
-): Promise<DesktopUninstallBrainCandidate[] | null> {
-  const parent = BrowserWindow.getFocusedWindow();
-  const workArea = (
-    parent ? screen.getDisplayMatching(parent.getBounds()) : screen.getPrimaryDisplay()
-  ).workArea;
-  const width = Math.max(560, Math.min(820, workArea.width - 80));
-  const height = Math.max(460, Math.min(680, workArea.height - 80));
-
-  return new Promise((resolveSelection) => {
-    let settled = false;
-    const finish = (selection: DesktopUninstallBrainCandidate[] | null, win?: BrowserWindow) => {
-      if (settled) return;
-      settled = true;
-      resolveSelection(selection);
-      if (win !== undefined && !win.isDestroyed()) win.destroy();
-    };
-
-    void openDesktopUninstallRendererWindow({
-      screen: {
-        kind: 'picker',
-        projects: candidates.map((candidate) => ({
-          path: candidate.path,
-          open: candidate.open,
-          recent: candidate.recent,
-          running: candidate.running,
-        })),
-      },
-      width,
-      height,
-      minWidth: 560,
-      minHeight: 420,
-      onIntent: (intent, win) => {
-        if (intent.kind === 'picker-confirm') {
-          finish(selectDesktopUninstallBrainsByIndex(candidates, intent.selectedIndexes), win);
-        } else if (intent.kind === 'picker-cancel') {
-          finish(null, win);
-        }
-      },
-      onClosed: () => finish(null),
-    }).catch((err) => {
-      getLogger('lifecycle').warn({ err }, 'desktop uninstall project picker failed to load');
-      finish(null);
-    });
-  });
-}
-
 async function showDesktopUninstallFeedbackWindow(): Promise<UninstallFeedbackAnswers> {
-  const accountEmail = await readUninstallAccountEmail({
-    account: cloudFrontDoor,
-    origin: launcherCloudOrigin,
-    fetch: (url, init) => fetch(url, init),
-    warn: (err) =>
-      getLogger('lifecycle').warn({ err }, 'desktop uninstall could not read the account email'),
-  });
-  const parent = BrowserWindow.getFocusedWindow();
-  const workArea = (
-    parent ? screen.getDisplayMatching(parent.getBounds()) : screen.getPrimaryDisplay()
-  ).workArea;
-  const width = Math.max(520, Math.min(620, workArea.width - 80));
-  const height = Math.max(520, Math.min(640, workArea.height - 80));
-
-  return new Promise((resolveAnswers) => {
-    let settled = false;
-    const finish = (answers: UninstallFeedbackAnswers, win?: BrowserWindow) => {
-      if (settled) return;
-      settled = true;
-      resolveAnswers(answers);
-      if (win !== undefined && !win.isDestroyed()) win.destroy();
-    };
-
-    void openDesktopUninstallRendererWindow({
-      screen: accountEmail === undefined ? { kind: 'survey' } : { kind: 'survey', accountEmail },
-      width,
-      height,
-      minWidth: 480,
-      minHeight: 420,
-      title: 'Before you go',
-      onIntent: (intent, win) => {
-        if (intent.kind === 'survey-send') {
-          finish(normalizeDesktopUninstallFeedbackAnswers(intent), win);
-        } else if (intent.kind === 'survey-skip') {
-          finish({}, win);
-        }
-      },
-      onClosed: () => finish({}),
-    }).catch((err) => {
-      getLogger('lifecycle').warn({ err }, 'desktop uninstall feedback window failed to load');
-      finish({});
-    });
-  });
+  return uninstallScreens.feedback(
+    await readUninstallAccountEmail({
+      account: cloudFrontDoor,
+      origin: launcherCloudOrigin,
+      fetch: (url, init) => fetch(url, init),
+      warn: (err) =>
+        getLogger('lifecycle').warn({ err }, 'desktop uninstall could not read the account email'),
+    }),
+  );
 }
 
 async function collectDesktopUninstallFeedback(): Promise<void> {
@@ -3353,20 +3222,14 @@ async function startDesktopSelfUninstallFlow(): Promise<void> {
     openProjectPaths: wm?.getOpenBrainPaths() ?? [],
     lockDirs,
   });
-  const confirmation = await confirmDesktopUninstall({
-    candidates: brainCandidates,
-    showBrainPicker: showDesktopUninstallBrainPicker,
-    showConfirmNotice: () =>
-      showDesktopUninstallNotice(desktopUninstallConfirmNotice(), { height: 280 }),
-  });
-  if (!confirmation.proceed) return;
-
-  const brainPaths = confirmation.projectPaths;
   const logPath = defaultDesktopUninstallLogPath(osHomedir());
-  await runDesktopUninstallHandoffStep({
+  await runDesktopUninstallFlow({
+    candidates: brainCandidates,
+    screens: uninstallScreens,
+    logPath,
     collectFeedback: collectDesktopUninstallFeedback,
-    launchHandoff: () =>
-      withDesktopUninstallProgress(() =>
+    launchHandoff: async (brainPaths) => {
+      const handoff = await withDesktopUninstallProgress(() =>
         launchDesktopUninstallHandoff(
           {
             cliPath: wrapperPathInBundle(process.execPath),
@@ -3386,29 +3249,19 @@ async function startDesktopSelfUninstallFlow(): Promise<void> {
             ),
           },
         ),
-      ),
-    showFailure: async ({ error }) => {
-      getLogger('lifecycle').warn(
-        { projectCount: brainPaths.length, logPath, error },
-        'desktop self-uninstall handoff failed',
       );
-      await showDesktopUninstallNotice(
-        desktopUninstallFailureNotice({
-          error,
-          logPath,
-          logText: readDesktopUninstallLogForDisplay(logPath),
-        }),
-        { width: 560, height: 520, resizable: true },
-      );
+      const outcome = { projectCount: brainPaths.length, logPath };
+      if (handoff.ok)
+        getLogger('lifecycle').info(outcome, 'desktop self-uninstall scheduled after exit');
+      else
+        getLogger('lifecycle').warn(
+          { ...outcome, error: handoff.error },
+          'desktop self-uninstall handoff failed',
+        );
+      return handoff;
     },
     suppressAutoInstallOnQuit: () => autoUpdaterHandle?.suppressAutoInstallOnQuit(),
-    quit: () => {
-      getLogger('lifecycle').info(
-        { projectCount: brainPaths.length, logPath },
-        'desktop self-uninstall scheduled after exit',
-      );
-      app.quit();
-    },
+    quit: () => app.quit(),
   });
 }
 
@@ -3424,21 +3277,8 @@ function maybeRunDesktopUninstallUiPreview(): void {
 }
 
 async function runDesktopUninstallPreviewMode(mode: DesktopUninstallUiPreviewMode): Promise<void> {
-  if (mode === 'renderer') {
-    await openDesktopUninstallRendererWindow({
-      screen: { kind: 'notice', notice: desktopUninstallConfirmNotice() },
-      onIntent: (intent, win) => {
-        getLogger('lifecycle').info(
-          { intent: intent.kind },
-          'uninstall UI preview: renderer intent received',
-        );
-        if (!win.isDestroyed()) win.destroy();
-      },
-    });
-    return;
-  }
   if (mode === 'picker') {
-    const selection = await showDesktopUninstallBrainPicker(
+    const selection = await uninstallScreens.brainPicker(
       desktopUninstallPreviewCandidates(osHomedir()),
     );
     getLogger('lifecycle').info(
@@ -3460,61 +3300,6 @@ async function runDesktopUninstallPreviewMode(mode: DesktopUninstallUiPreviewMod
     });
     return;
   }
-  if (mode === 'notice') {
-    const confirmed = await showDesktopUninstallNotice(desktopUninstallConfirmNotice(), {
-      height: 280,
-    });
-    const acknowledged = await showDesktopUninstallNotice(
-      desktopUninstallFailureNotice({
-        error: 'The cleanup helper could not start. No cleanup was started.',
-        logPath: defaultDesktopUninstallLogPath(osHomedir()),
-        logText: null,
-      }),
-      { height: 440 },
-    );
-    getLogger('lifecycle').info(
-      { confirmed, acknowledged },
-      'uninstall UI preview: notices resolved',
-    );
-    await openDesktopUninstallRendererWindow({
-      screen: {
-        kind: 'notice',
-        notice: {
-          title: 'Notice results',
-          paragraphs: [
-            `confirm=${confirmed ? 'confirmed' : 'cancelled'}`,
-            `failure=${acknowledged ? 'confirmed' : 'cancelled'}`,
-          ],
-          confirmLabel: 'Close',
-        },
-      },
-      onIntent: (_intent, win) => {
-        if (!win.isDestroyed()) win.destroy();
-      },
-    });
-    return;
-  }
-  if (mode === 'survey') {
-    const answers = await showDesktopUninstallFeedbackWindow();
-    getLogger('lifecycle').info(
-      { answered: hasUninstallFeedbackContent(answers) },
-      'uninstall UI preview: churn survey resolved',
-    );
-    await openDesktopUninstallRendererWindow({
-      screen: {
-        kind: 'notice',
-        notice: {
-          title: describeDesktopUninstallPreviewAnswers(answers),
-          paragraphs: [],
-          confirmLabel: 'Close',
-        },
-      },
-      onIntent: (_intent, win) => {
-        if (!win.isDestroyed()) win.destroy();
-      },
-    });
-    return;
-  }
   await runDesktopUninstallUiPreview(mode);
 }
 
@@ -3524,16 +3309,6 @@ function describeDesktopUninstallPreviewSelection(
   if (selection === null) return 'Picker cancelled';
   if (selection.length === 0) return 'Picker confirmed with no projects';
   return `Picker confirmed: ${selection.map((candidate) => candidate.path).join(', ')}`;
-}
-
-function describeDesktopUninstallPreviewAnswers(answers: UninstallFeedbackAnswers): string {
-  if (!hasUninstallFeedbackContent(answers)) return 'Survey continued unanswered';
-  return [
-    'Survey answered',
-    `reason=${answers.reason ?? '(none)'}`,
-    `note=${answers.note ?? '(none)'}`,
-    `email=${answers.email ?? '(none)'}`,
-  ].join(' | ');
 }
 
 function desktopUninstallPreviewCandidates(home: string): DesktopUninstallBrainCandidate[] {
@@ -3566,44 +3341,25 @@ async function runDesktopUninstallUiPreview(mode: DesktopUninstallFlowPreviewMod
   const home = osHomedir();
   const candidates = desktopUninstallPreviewCandidates(home);
 
-  const confirmation = await confirmDesktopUninstall({
-    candidates,
-    showBrainPicker: showDesktopUninstallBrainPicker,
-    showConfirmNotice: () =>
-      showDesktopUninstallNotice(desktopUninstallConfirmNotice(), { height: 280 }),
-  });
-  if (!confirmation.proceed) {
-    log.info({ mode }, 'desktop uninstall UI preview cancelled at the confirm surface');
-    return;
-  }
-
   const logPath = defaultDesktopUninstallLogPath(home);
-  try {
-    writeFileSync(
-      logPath,
-      'OpenKnowledge uninstall UI preview — this is a simulated log. Nothing was removed.\n',
-    );
-  } catch (err) {
-    log.warn({ err, logPath }, 'uninstall UI preview: could not write placeholder log');
-  }
-
-  await runDesktopUninstallHandoffStep({
+  const proceeded = await runDesktopUninstallFlow({
+    candidates,
+    screens: uninstallScreens,
+    logPath,
     collectFeedback: collectDesktopUninstallFeedbackPreview,
     launchHandoff: () =>
       withDesktopUninstallProgress(async () => {
+        try {
+          writeFileSync(
+            logPath,
+            'OpenKnowledge uninstall UI preview — this is a simulated log. Nothing was removed.\n',
+          );
+        } catch (err) {
+          log.warn({ err, logPath }, 'uninstall UI preview: could not write placeholder log');
+        }
         await new Promise((resolve) => setTimeout(resolve, 1400));
         return { ok: true };
       }),
-    showFailure: async ({ error }) => {
-      await showDesktopUninstallNotice(
-        desktopUninstallFailureNotice({
-          error,
-          logPath,
-          logText: readDesktopUninstallLogForDisplay(logPath),
-        }),
-        { width: 560, height: 520, resizable: true },
-      );
-    },
     suppressAutoInstallOnQuit: () => {},
     quit: () =>
       showDesktopUninstallResult(
@@ -3621,7 +3377,10 @@ async function runDesktopUninstallUiPreview(mode: DesktopUninstallFlowPreviewMod
       ),
   });
 
-  log.warn({ mode }, 'desktop uninstall UI preview finished — OpenKnowledge is still installed');
+  log.warn(
+    { mode, proceeded },
+    'desktop uninstall UI preview finished — OpenKnowledge is still installed',
+  );
 }
 
 const MENU_ACTION_FOR_EDIT_COMMAND = {
@@ -4625,7 +4384,7 @@ async function registerIpcHandlers() {
   handle('ok:spellcheck:toggle', () => personalSettings.setSpelling());
 
   handle('ok:uninstall:dispatch', (event, request) =>
-    uninstallScreens.dispatch(event.sender.id, request),
+    uninstallScreenRegistry.dispatch(event.sender.id, request),
   );
 
   const phaseTrace = createPtyPhaseTrace(process.env, 'main', (record) => {

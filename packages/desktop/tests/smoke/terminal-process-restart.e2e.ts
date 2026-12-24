@@ -123,7 +123,7 @@ async function setWindowSize(
 
 async function dispatchRendererMenuAction(
   page: Page,
-  action: 'move-terminal' | 'toggle-terminal',
+  action: 'move-terminal' | 'toggle-agent-panel' | 'toggle-terminal',
 ): Promise<void> {
   await page.evaluate(async (menuAction) => {
     const menu = window.okDesktop?.menu;
@@ -144,6 +144,13 @@ async function openTerminal(page: Page): Promise<void> {
     'running',
     { timeout: 25_000 },
   );
+}
+
+async function expectAgentsPaneShown(page: Page): Promise<void> {
+  await expect(page.locator('#dock-unit-agents')).toBeVisible({ timeout: 25_000 });
+  await expect(
+    page.locator('header[data-app-header]').getByRole('button', { name: 'Agents', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
 }
 
 async function openBareTab(page: Page): Promise<void> {
@@ -260,7 +267,7 @@ test.describe('terminal process restart', () => {
   test.skip(!PTY_PLATFORM_SUPPORTED, PTY_PLATFORM_SKIP_REASON);
   test.skip(!TARGET.exists, TARGET.missingReason);
 
-  test('restores placement, relative width, tab order, and active tab in a separate Electron process', async ({
+  test('restores the open Terminal and Agents, placement, relative width, tab order, and active tab in a separate Electron process', async ({
     captureStderrFor,
   }) => {
     failIfEarlierAttemptFoundCrashDump(test.info());
@@ -281,6 +288,8 @@ test.describe('terminal process restart', () => {
     const retainedShare = await widenRightTerminalThenReload(firstPage);
     await expectArrangedTabs(firstPage);
     await waitForShellsFirstOutput(firstPage, 2);
+    await dispatchRendererMenuAction(firstPage, 'toggle-agent-panel');
+    await expectAgentsPaneShown(firstPage);
     expect
       .soft(
         await crashDumpsLeftByQuit(firstApp, firstProcess, firstDumps),
@@ -319,5 +328,16 @@ test.describe('terminal process restart', () => {
       (share) => expect(Math.abs(share - retainedShare)).toBeLessThan(0.01),
       { reading: 'terminal share', of: 'the right dock row', budget: restoredTail },
     );
+    await expectAgentsPaneShown(secondPage);
+    await waitForShellsFirstOutput(secondPage, 2);
+
+    await dispatchRendererMenuAction(secondPage, 'toggle-terminal');
+    await expect(secondPage.locator(TERMINAL_UNIT)).toBeHidden();
+    await secondPage.reload({ waitUntil: 'domcontentloaded' });
+    await expectAgentsPaneShown(secondPage);
+    await expect(
+      secondPage.locator(TERMINAL_UNIT),
+      'a Terminal hidden before a reload stays hidden once the saved panes are back',
+    ).toBeHidden();
   });
 });

@@ -98,6 +98,51 @@ test('unblocks the shell after renderer silence without a user action', async ()
   expect(mocks.exit).toHaveBeenCalledExactlyOnceWith(1);
 });
 
+test.for<{
+  chosen: string;
+  label: 'Reveal in Finder' | 'Close';
+  choose: () => void;
+  code: number;
+}>([
+  {
+    chosen: 'Reveal in Finder',
+    label: 'Reveal in Finder',
+    choose: () => dispatch({ kind: 'notice-confirm' }),
+    code: 11,
+  },
+  {
+    chosen: 'Close on a failed cleanup',
+    label: 'Close',
+    choose: () => dispatch({ kind: 'notice-confirm' }),
+    code: 0,
+  },
+  {
+    chosen: 'Cleanup log on a failed cleanup',
+    label: 'Close',
+    choose: () => dispatch({ kind: 'notice-reveal-log' }),
+    code: 10,
+  },
+  {
+    chosen: 'Escape',
+    label: 'Reveal in Finder',
+    choose: () => dispatch({ kind: 'notice-cancel' }),
+    code: 0,
+  },
+  {
+    chosen: 'closing the window',
+    label: 'Reveal in Finder',
+    choose: () => mocks.events.get('closed')?.(),
+    code: 0,
+  },
+])('$chosen tells the uninstall shell $code', async ({ label, choose, code }) => {
+  await showProgress();
+  writeFileSync(join(profile, 'result'), `Done\0Details.\0${label}\0`);
+  dispatch({ kind: 'ready' });
+  choose();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(mocks.exit).toHaveBeenCalledExactlyOnceWith(code);
+});
+
 test('a displayed result cancels the backstop and remains until dismissed', async () => {
   await showProgress();
   writeFileSync(join(profile, 'result'), 'Done\0Settings removed.\0Reveal in Finder\0');

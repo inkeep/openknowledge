@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,6 +18,7 @@ import {
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { readBootLogLines, readyWaitsFor, waitForWindowByMode } from './_helpers/launch-readiness';
+import { loneFileSessionOf } from './_helpers/lone-file-window';
 import {
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
@@ -29,11 +31,15 @@ import { expect, test } from './_helpers/smoke-test';
 
 const TARGET = resolveDesktopTarget();
 
+const PIXEL_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
 interface LoneFileSession {
   readonly app: ElectronApplication;
   readonly tmpHome: string;
   readonly editor: Page;
   readonly sessionDir: string;
+  readonly origin: string;
 }
 
 async function openLoneFile(
@@ -43,11 +49,16 @@ async function openLoneFile(
   ) => void,
   prefix: string,
 ): Promise<LoneFileSession> {
-  const tmpHome = mkdtempSync(join(tmpdir(), prefix));
+  const tmpHome = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
   const notesDir = join(tmpHome, 'notes');
-  mkdirSync(notesDir);
+  mkdirSync(join(notesDir, 'drafts'), { recursive: true });
   const filePath = join(notesDir, 'lone.md');
-  writeFileSync(filePath, '# A lone file\n\nNot in any brain.\n');
+  writeFileSync(
+    filePath,
+    '# A lone file\n\nNot in any brain.\n\n![beach](beach.png)\n\n![map](drafts/map.png)\n\n![lost](lost.png)\n',
+  );
+  for (const image of ['beach.png', join('drafts', 'map.png')])
+    writeFileSync(join(notesDir, image), Buffer.from(PIXEL_PNG, 'base64'));
 
   const app = await launchDesktopInHome(
     tmpHome,
@@ -75,15 +86,13 @@ async function openLoneFile(
   const opening = settleBudget('opening the lone-file editor', {
     timeout: windowWait.capMs - windowWait.elapsedMs,
   });
-  const session = await editor.evaluate(() => window.okDesktop?.loneFile?.session());
-  if (session === undefined || session === null) {
-    throw new Error('the lone-file window answered no lone-file session');
-  }
+  const session = await loneFileSessionOf(editor);
+  expect(session.path).toBe(filePath);
   const sessionDir = findEphemeralTestBrain(tmpHome, session.origin);
   await configureEphemeralGitRepositories(sessionDir, session.origin);
   await editorBody(editor).waitFor({ state: 'visible', timeout: opening.remainingMs() });
   await expect(editor.getByRole('heading', { name: 'A lone file' })).toBeVisible();
-  return { app, tmpHome, editor, sessionDir };
+  return { app, tmpHome, editor, sessionDir, origin: session.origin };
 }
 
 function serverLogLines(home: string): string[] {
@@ -157,10 +166,31 @@ test.describe('lone-file window lifecycle', () => {
   test.skip(!PLATFORM_SUPPORTED, PLATFORM_SKIP_REASON);
   test.skip(!TARGET.exists, TARGET.missingReason);
 
-  test('a lone-file window’s menus offer no pop-out, and keep Settings', async ({
+  test('a lone-file window shows the images beside and below its note, and its menus offer no pop-out and keep Settings', async ({
     captureStderrFor,
   }) => {
-    const { app, editor } = await openLoneFile(captureStderrFor, 'ok-lone-file-menu-');
+    const { app, editor, origin } = await openLoneFile(captureStderrFor, 'ok-lone-file-menu-');
+
+    await test.step('once the folder listing has marked a missing image, the ones beside and below the note are still shown', async () => {
+      const image = (name: string) => editorBody(editor).getByRole('img', { name, exact: true });
+      await expect(image('Image not found: lost')).toBeVisible({ timeout: 30_000 });
+      for (const [name, file] of [
+        ['beach', 'beach.png'],
+        ['map', 'drafts/map.png'],
+      ] as const) {
+        await expect(image(name)).toBeVisible();
+        await expect
+          .poll(() =>
+            image(name).evaluate((element) => {
+              if (!(element instanceof HTMLImageElement)) return element.tagName;
+              const { origin, pathname } = new URL(element.currentSrc);
+              return { origin, pathname, width: element.naturalWidth };
+            }),
+          )
+          .toEqual({ origin, pathname: `/${file}`, width: 1 });
+      }
+    });
+
     const window = await app.browserWindow(editor);
     await window.evaluate((win) => win.focus());
 
@@ -176,10 +206,6 @@ test.describe('lone-file window lifecycle', () => {
         { timeout: 15_000, message: 'the focused lone-file window’s menu never settled' },
       )
       .toEqual({ popOut: false, settings: true });
-
-    await app.evaluate(({ app: electronApp }) => {
-      setImmediate(() => electronApp.quit());
-    });
   });
 
   test('quitting with a lone file open removes its session folder before the app exits', async ({
@@ -223,9 +249,5 @@ test.describe('lone-file window lifecycle', () => {
       leftover,
       JSON.stringify(sessionDiagnosis(tmpHome, serverPid, leftover), null, 2),
     ).toEqual([]);
-
-    await app.evaluate(({ app: electronApp }) => {
-      setImmediate(() => electronApp.quit());
-    });
   });
 });

@@ -36,6 +36,7 @@ import {
   lookupLocalBrain,
 } from './discovery.ts';
 import { BrainFolderCopyError } from './import.ts';
+import { useEarlierFolderLocator } from './in-folder-locator.test-helper.ts';
 import { identifyRoot } from './inventory.ts';
 import { brainLocatorPath, readBrainLocatorSync, UnsafeBrainMetadataError } from './locator.ts';
 import { openLocalBrain } from './open.ts';
@@ -334,7 +335,7 @@ describe('lookupFolderOwner', () => {
     },
   );
 
-  test("a local brain's folder, and a folder inside it, answer that brain and the brain's folder as a real path", async () => {
+  test("a local brain's folder, and a folder inside it, answer that brain and the brain's folder as a real path, also when an earlier release left its locator in the folder", async () => {
     const notes = await folderWithNote('notes');
     const brainId = await importedBrain(notes);
     const nested = join(notes, 'projects', 'q4');
@@ -349,6 +350,11 @@ describe('lookupFolderOwner', () => {
       ...brain,
       asked: join(notes, 'projects'),
     });
+
+    await useEarlierFolderLocator(notes);
+    await rm(join(stateRoot, 'imports'), { recursive: true });
+    expect(await ask(notes)).toEqual({ ...brain, asked: notes });
+    expect(await ask(nested)).toEqual({ ...brain, asked: nested });
   });
 
   test("a copy of a brain's folder that keeps the brain's record inside it is not that brain while the original stays in place, and the original still is", async () => {

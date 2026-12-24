@@ -155,3 +155,72 @@ describe('the shell this computer saved for new Windows terminals', () => {
     },
   );
 });
+
+test('a changed interface language is applied without touching the languages spelling is checked in', async () => {
+  const applied: unknown[] = [];
+  const paths = homeWithDeviceSettings('spelling:\n  languages: [vi]\n');
+  const settings = createDesktopPersonalSettings({
+    paths,
+    translate: (source) => source,
+    hasDeviceAuthority: true,
+    applySpelling: (_enabled, change) => applied.push(change),
+    refreshMenu: () => undefined,
+    applyTheme: () => undefined,
+    applyLanguage: (language) => applied.push(language),
+  });
+  settings.start();
+  let language = 'fr';
+  const device = createDeviceSettings({
+    settings: DEVICE_SETTINGS,
+    store: settingsFileStore(thisComputersSettingsFile(paths)),
+    changed() {},
+  });
+  const answering = await startAnsweringEndpoint(
+    async () => SIGNED_OUT,
+    {
+      read: async () => ({
+        kind: 'settings' as const,
+        settings: {
+          settings: {
+            'appearance.language': {
+              value: language,
+              source: 'chosen' as const,
+              capabilities: { change: { allowed: true, reasons: [] } },
+            },
+          },
+        },
+      }),
+      change: async () => {
+        throw new Error('unexpected account write');
+      },
+    },
+    device,
+  );
+  let settingsChanged = () => {};
+  const stop = settings.follow({
+    endpoint: { current: () => answering.endpoint.value, subscribe: () => () => undefined },
+    client: createMainSettingsClient(() => answering.endpoint.value),
+    changes: {
+      onPersonalSettingsChanged: (listen) => {
+        settingsChanged = listen;
+        return () => {};
+      },
+    },
+  });
+  onTestFinished(stop);
+  await expect.poll(() => applied).toContain('fr');
+  language = 'es';
+  settingsChanged();
+  await expect.poll(() => applied).toContain('es');
+  await device.change({ set: { 'spelling.languages': ['fr'] } });
+  settingsChanged();
+  await expect.poll(() => applied).toContainEqual({ kind: 'set', languages: ['fr'] });
+
+  expect(applied).toEqual([
+    { kind: 'set', languages: ['vi'] },
+    'system',
+    'fr',
+    'es',
+    { kind: 'set', languages: ['fr'] },
+  ]);
+});

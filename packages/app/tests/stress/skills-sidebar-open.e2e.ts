@@ -134,6 +134,47 @@ test('a freshly created skill opens on the first row click amid list churn', asy
   await expect(activeEditor(page).filter({ hasText: marker })).toBeVisible({ timeout: 15_000 });
 });
 
+test('a skill moved to Global and back by another tool opens from its row again', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  await api.testReset();
+  mkdirSync(join(workerServer.contentDir, '..', 'state', '.claude', 'skills'), { recursive: true });
+  const name = 'round-trip-skill';
+  const marker = `Round Trip ${Date.now()}`;
+  await createSkill(workerServer.baseURL, name, `# ${marker}\n`);
+  await page.goto('/');
+  await expandSkillsDock(page);
+  const brainRow = skillRow(page, `Brain/${name}/`);
+  const globalRow = skillRow(page, `Global/${name}/`);
+  await brainRow.click();
+  await expect(activeEditor(page).filter({ hasText: marker })).toBeVisible({ timeout: 15_000 });
+
+  const move = async (fromScope: 'brain' | 'global', toScope: 'brain' | 'global') => {
+    const moved = await fetch(`${workerServer.baseURL}/v1/local/skills/move-scope`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name, fromScope, toScope }),
+    });
+    expect(moved.status, await moved.text()).toBe(200);
+  };
+  await move('brain', 'global');
+  await expect(globalRow).toBeVisible({ timeout: 15_000 });
+  await expect(brainRow).toHaveCount(0);
+  await move('global', 'brain');
+  await expect(brainRow).toBeVisible({ timeout: 15_000 });
+  await expect(globalRow).toHaveCount(0);
+
+  await brainRow.click();
+  await expect
+    .poll(async () => decodeURIComponent(await page.evaluate(() => window.location.hash)), {
+      timeout: 15_000,
+    })
+    .toContain(name);
+  await expect(activeEditor(page).filter({ hasText: marker })).toBeVisible({ timeout: 15_000 });
+});
+
 test('a closed skill tab stays closed until the row is clicked again', async ({
   page,
   api,

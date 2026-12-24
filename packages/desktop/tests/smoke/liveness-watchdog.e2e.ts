@@ -2,17 +2,17 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type ElectronApplication, _electron as electron } from '@playwright/test';
+import type { ElectronApplication } from '@playwright/test';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
+import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { bootLogDirFor } from './_helpers/launch-readiness.ts';
 import {
-  homeEnv,
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
   SMOKE_ENABLED,
   userDataDirFor,
 } from './_helpers/platform-gate';
-import { expect, test } from './_helpers/smoke-test';
+import { expect, type SmokeFixtures, test } from './_helpers/smoke-test';
 
 const TARGET = resolveDesktopTarget();
 
@@ -70,11 +70,11 @@ function readWitness(tmpHome: string): WitnessRecord | null {
 }
 
 async function launchIsolated(tmpHome: string): Promise<ElectronApplication> {
-  const app = await electron.launch(
+  const app = await launchDesktopInHome(
+    tmpHome,
     desktopLaunchOptions({
       target: TARGET,
       args: [`--user-data-dir=${userDataDirFor(tmpHome)}`],
-      env: homeEnv(tmpHome),
       timeout: 30_000,
     }),
   );
@@ -110,10 +110,10 @@ async function freezeMainThreadInATimerTask(app: ElectronApplication, ms: number
 
 async function relaunchAndReadBreadcrumb(
   tmpHome: string,
-  captureStderrFor: (app: ElectronApplication, opts?: { cleanupDirs?: readonly string[] }) => void,
+  captureStderrFor: SmokeFixtures['captureStderrFor'],
 ): Promise<BootBreadcrumb> {
   const app = await launchIsolated(tmpHome);
-  captureStderrFor(app, { cleanupDirs: [tmpHome] });
+  captureStderrFor(app, { home: tmpHome, cleanupDirs: [tmpHome] });
   let breadcrumb: BootBreadcrumb | undefined;
   await expect(async () => {
     breadcrumb = readBootBreadcrumbs(tmpHome).at(-1);
@@ -134,7 +134,7 @@ test.describe('liveness watchdog separates a frozen main thread from a dead one 
   }) => {
     const tmpHome = mkdtempSync(join(tmpdir(), 'ok-liveness-frozen-'));
     const app = await launchIsolated(tmpHome);
-    captureStderrFor(app, { cleanupDirs: [tmpHome] });
+    captureStderrFor(app, { home: tmpHome, cleanupDirs: [tmpHome] });
     await waitForWitnessPings(tmpHome, 1);
 
     await freezeMainThreadInATimerTask(app, FREEZE_MS);
@@ -144,7 +144,6 @@ test.describe('liveness watchdog separates a frozen main thread from a dead one 
     await killProcessTree(app);
 
     const breadcrumb = await relaunchAndReadBreadcrumb(tmpHome, captureStderrFor);
-    console.log('[liveness-watchdog] frozen-then-killed breadcrumb', JSON.stringify(breadcrumb));
     expect(breadcrumb.dirtyShutdown).toBe(true);
     expect(breadcrumb.livenessVerdict).toBe('blocked');
     expect(breadcrumb.mainThreadBlockedForMs).toBeGreaterThanOrEqual(STALL_THRESHOLD_MS);
@@ -161,23 +160,7 @@ test.describe('liveness watchdog separates a frozen main thread from a dead one 
     expect(breadcrumb.mainExitEvidence).toBe('absent');
   });
 
-  test('a main thread killed while responsive boots as died', async ({ captureStderrFor }) => {
-    const tmpHome = mkdtempSync(join(tmpdir(), 'ok-liveness-died-'));
-    const app = await launchIsolated(tmpHome);
-    captureStderrFor(app, { cleanupDirs: [tmpHome] });
-    await waitForWitnessPings(tmpHome, 2);
-
-    await killProcessTree(app);
-
-    const breadcrumb = await relaunchAndReadBreadcrumb(tmpHome, captureStderrFor);
-    console.log('[liveness-watchdog] died breadcrumb', JSON.stringify(breadcrumb));
-    expect(breadcrumb.dirtyShutdown).toBe(true);
-    expect(breadcrumb.livenessVerdict).toBe('died');
-    expect(breadcrumb.mainThreadStall).toBeNull();
-    expect(breadcrumb.mainExitEvidence).toBe('absent');
-  });
-
-  test('Utility and renderer crashes remain recoverable before an external process-tree kill (PRD-8779)', async ({
+  test('utility and renderer crashes are recovered from, and a kill while the main thread answers then boots as died (PRD-8779)', async ({
     captureStderrFor,
   }) => {
     const tmpHome = mkdtempSync(join(tmpdir(), 'ok-process-crash-chain-'));
@@ -187,7 +170,7 @@ test.describe('liveness watchdog separates a frozen main thread from a dead one 
       `setTimeout(() => typeof process.crash === 'function' ? process.crash() : process.abort(), 100)\n`,
     );
     const app = await launchIsolated(tmpHome);
-    captureStderrFor(app, { cleanupDirs: [tmpHome] });
+    captureStderrFor(app, { home: tmpHome, cleanupDirs: [tmpHome] });
     await expect
       .poll(
         () =>
@@ -294,8 +277,11 @@ test.describe('liveness watchdog separates a frozen main thread from a dead one 
 
     await killProcessTree(app);
     const breadcrumb = await relaunchAndReadBreadcrumb(tmpHome, captureStderrFor);
-    console.log('[process-crash-chain] breadcrumb', JSON.stringify(breadcrumb));
-    expect(breadcrumb.dirtyShutdown).toBe(true);
-    expect(breadcrumb.livenessVerdict).toBe('died');
+    expect(breadcrumb).toMatchObject({
+      dirtyShutdown: true,
+      livenessVerdict: 'died',
+      mainThreadStall: null,
+      mainExitEvidence: 'absent',
+    });
   });
 });

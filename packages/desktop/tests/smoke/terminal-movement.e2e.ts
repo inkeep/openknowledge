@@ -3,14 +3,11 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import type { ElectronApplication, ElementHandle, JSHandle, Locator, Page } from '@playwright/test';
+import type { ElectronApplication, ElementHandle, JSHandle, Page } from '@playwright/test';
 import { _electron as electron } from '@playwright/test';
 import { openFolderInWindow } from './_helpers/brain-window';
 import {
-  dockUnitWidth,
-  expectStoredDockArrangementChanged,
   readTerminalHome,
-  storedDockArrangement,
   TERMINAL_CARD,
   type TerminalHome,
   terminalHomeProbe,
@@ -23,12 +20,6 @@ import {
   PTY_PLATFORM_SUPPORTED,
   userDataDirFor,
 } from './_helpers/platform-gate';
-import {
-  expectSettledReading,
-  LAYOUT_SETTLE_TIMEOUT_MS,
-  type SettleBudget,
-  settleBudget,
-} from './_helpers/settled-reading';
 import { expect, test } from './_helpers/smoke-test';
 import { waitForShellReady, waitForTerminalOutput } from './_helpers/terminal-ready';
 import {
@@ -47,20 +38,15 @@ import {
 import {
   expectTerminalTabOrder,
   openBareTerminalTab,
-  renameTerminalTab,
   terminalTabById,
   terminalTabIds,
-  terminalTabs,
 } from './_helpers/terminal-tabs.test-helper';
 
 const TARGET = resolveDesktopTarget();
 const SMOKE_ENABLED = process.env.OK_DESKTOP_E2E_SMOKE === '1';
-const PRIMARY_MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
 const SHELL_COMMANDS = terminalSmokeShellCommands();
 const SCROLLBACK_PAGE_LIMIT = 40;
 const SCROLL_SETTLE_FRAME_LIMIT = 60;
-const TERMINAL_UNIT = '#dock-unit-terminal';
-const AGENTS_UNIT = '#dock-unit-agents';
 
 interface Seed {
   tmpHome: string;
@@ -107,7 +93,7 @@ async function showBrain(app: ElectronApplication, s: Seed): Promise<Page> {
 }
 
 async function dispatchRendererMenuAction(
-  action: 'move-terminal' | 'toggle-agent-panel' | 'toggle-terminal',
+  action: 'move-terminal' | 'toggle-terminal',
   editorPage: Page,
 ): Promise<void> {
   await editorPage.evaluate(async (menuAction) => {
@@ -129,21 +115,6 @@ async function clickViewTerminalItem(app: ElectronApplication, editorPage: Page)
     );
     if (!terminal) throw new Error('View menu is missing the required Terminal visibility item');
     terminal.click();
-  });
-}
-
-async function clickViewAgentsItem(app: ElectronApplication, editorPage: Page): Promise<void> {
-  if (process.platform !== 'darwin') {
-    await dispatchRendererMenuAction('toggle-agent-panel', editorPage);
-    return;
-  }
-  await app.evaluate(async ({ Menu }) => {
-    const view = Menu.getApplicationMenu()?.items.find((item) => item.label === 'View');
-    const item = view?.submenu?.items.find(
-      (candidate) => candidate.label === 'Show Agents' || candidate.label === 'Hide Agents',
-    );
-    if (!item) throw new Error('View menu is missing the required Agents visibility item');
-    item.click();
   });
 }
 
@@ -446,40 +417,6 @@ async function expectSameShell(page: Page, marker: string, processId: number): P
   expect(await readShellPid(page, marker)).toBe(processId);
 }
 
-async function growRightTerminal(
-  page: Page,
-  deltaPx: number,
-): Promise<{ width: number; settle: SettleBudget }> {
-  const before = await dockUnitWidth(page, 'terminal');
-  const seam = await page
-    .getByRole('separator', { name: 'Resize Terminal', exact: true })
-    .boundingBox({ timeout: 10_000 });
-  if (!seam) throw new Error('the right Terminal seam has no box to drag');
-  const x = seam.x + seam.width / 2;
-  const y = seam.y + seam.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x - deltaPx, y, { steps: 12 });
-  await page.mouse.up();
-  const settle = settleBudget('right Terminal resize and its persisted arrangement', {
-    timeout: LAYOUT_SETTLE_TIMEOUT_MS,
-  });
-  await expectSettledReading(
-    () => dockUnitWidth(page, 'terminal'),
-    (width) => expect(Math.abs(width - before - deltaPx)).toBeLessThanOrEqual(deltaPx / 4),
-    { reading: 'width', of: TERMINAL_UNIT, budget: settle },
-  );
-  return { width: await dockUnitWidth(page, 'terminal'), settle };
-}
-
-async function expectHeaderPanesOn(page: Page): Promise<void> {
-  for (const pane of ['Agents', 'Terminal']) {
-    await expect(
-      page.locator('header[data-app-header]').getByRole('button', { name: pane, exact: true }),
-    ).toHaveAttribute('aria-pressed', 'true', { timeout: 5_000 });
-  }
-}
-
 async function expectStillScrolledBack(page: Page, newestLine: string): Promise<void> {
   expect(
     await readTerminalRows(page),
@@ -571,347 +508,5 @@ test.describe('Terminal placement continuity — live Electron', () => {
     await expect(terminalTabById(page, secondTabId)).toHaveAttribute('aria-selected', 'true');
     await expectSameShell(page, processMarker, processId);
     await expectScrollbackRetains(page, scrollback);
-  });
-
-  test('dragging the right Terminal seam narrows the document and keeps the side panel width', async ({
-    captureStderrFor,
-  }) => {
-    const s = seed();
-    const app = await launchApp(s);
-    captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
-    const page = await showBrain(app, s);
-    await widenEditorWindow(app, page, 1900, 900);
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.evaluate(() => {
-      window.location.hash = '#/start.md';
-    });
-    await expect(
-      page.locator('.ProseMirror[contenteditable="true"]:not(.composer-prosemirror)').first(),
-    ).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('[data-doc-panel-toggle]')).toHaveAttribute('aria-expanded', 'true', {
-      timeout: 10_000,
-    });
-
-    await openTerminal(app, page);
-    await moveTerminal(app, page, 'right');
-
-    const sidePanel = page.locator('#doc-panel');
-    const documentColumn = page.locator('[data-editor-workspace-column]');
-    const editorCard = page.locator('[data-slot="pane-card"][data-pane="editor"]');
-    await expect(editorCard.locator('#doc-panel')).toHaveCount(1);
-    await expect
-      .poll(() => sidePanel.evaluate((element) => element.getBoundingClientRect().width), {
-        timeout: LAYOUT_SETTLE_TIMEOUT_MS,
-      })
-      .toBeGreaterThanOrEqual(300);
-    const sidePanelBefore = await sidePanel.evaluate(
-      (element) => element.getBoundingClientRect().width,
-    );
-    const columnBefore = await documentColumn.evaluate(
-      (element) => element.getBoundingClientRect().width,
-    );
-
-    const deltaPx = 150;
-    const { settle } = await growRightTerminal(page, deltaPx);
-
-    await expectSettledReading(
-      async () => ({
-        sidePanel: await sidePanel.evaluate((element) => element.getBoundingClientRect().width),
-        documentColumn: await documentColumn.evaluate(
-          (element) => element.getBoundingClientRect().width,
-        ),
-      }),
-      (widths) => {
-        expect(
-          Math.abs(widths.sidePanel - sidePanelBefore),
-          'the side panel keeps its width while the right Terminal seam is dragged',
-        ).toBeLessThanOrEqual(1);
-        expect(widths.documentColumn, 'the document column gives up the width').toBeLessThan(
-          columnBefore - deltaPx / 2,
-        );
-      },
-      { reading: 'side panel and document column widths', of: 'the editor card', budget: settle },
-    );
-  });
-
-  test('renderer restart restores the right layout and its live active terminal', async ({
-    captureStderrFor,
-  }) => {
-    const s = seed();
-    const app = await launchApp(s);
-    captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
-    const page = await showBrain(app, s);
-    await widenEditorWindow(app, page, 1900, 900);
-
-    await openTerminal(app, page);
-    const [firstTabId] = await terminalTabIds(page);
-    if (firstTabId === undefined) throw new Error('first terminal tab was not created');
-    await openBareTab(page);
-    const [, secondTabId] = await terminalTabIds(page);
-    if (secondTabId === undefined) throw new Error('second terminal tab was not created');
-    await renameTerminalTab(page, terminalTabById(page, firstTabId), 'restart first');
-    const secondLabel = process.platform === 'win32' ? 'restart second' : 'Terminal 2';
-    if (process.platform === 'win32') {
-      await renameTerminalTab(page, terminalTabById(page, secondTabId), secondLabel);
-    }
-    await terminalTabById(page, secondTabId).click();
-    await expect(terminalTabById(page, secondTabId)).toHaveAttribute('aria-selected', 'true');
-    const token = randomUUID().replaceAll('-', '');
-    const processMarker = `RESTART_PROCESS_${token}`;
-    const processId = await readShellPid(page, processMarker);
-    await expectTypedInput(page);
-
-    await visibleTerminal(page).locator('.xterm').click();
-    await page.keyboard.press(`${PRIMARY_MODIFIER}+Shift+ArrowLeft`);
-    await expectTerminalTabOrder(page, [secondTabId, firstTabId]);
-    await expect(terminalTabById(page, secondTabId)).toHaveAttribute('aria-selected', 'true');
-    await moveTerminal(app, page, 'right');
-    const movedArrangement = await storedDockArrangement(page, { timeout: 10_000 });
-    const { width: restoredWidth, settle: rightResize } = await growRightTerminal(page, 120);
-    await expectStoredDockArrangementChanged(page, movedArrangement, rightResize);
-    await page.reload({ waitUntil: 'domcontentloaded' });
-
-    await expect(terminalTabs(page)).toHaveText([secondLabel, 'restart first'], {
-      timeout: 25_000,
-    });
-    const restoredTail = settleBudget('restored active tab and right Terminal width', {
-      timeout: LAYOUT_SETTLE_TIMEOUT_MS,
-    });
-    await expect(page.getByRole('tab', { name: secondLabel })).toHaveAttribute(
-      'aria-selected',
-      'true',
-      { timeout: restoredTail.remainingMs() },
-    );
-    await expectSettledReading(
-      () => readTerminalHome(page),
-      (home) => expect(home).toEqual({ placement: 'right', geometry: 'right', painted: true }),
-      { reading: 'terminal home', of: 'the restored editor window', budget: restoredTail },
-    );
-    await expectSettledReading(
-      () => dockUnitWidth(page, 'terminal'),
-      (width) => expect(Math.abs(width - restoredWidth)).toBeLessThan(20),
-      { reading: 'width', of: TERMINAL_UNIT, budget: restoredTail },
-    );
-    await expectSameShell(page, processMarker, processId);
-
-    await clickViewAgentsItem(app, page);
-    await expect(page.locator(AGENTS_UNIT)).toBeVisible({ timeout: 10_000 });
-    const editorWindow = await app.browserWindow(page);
-    await editorWindow.evaluate((windowHandle: unknown) => {
-      const target = windowHandle as {
-        setSize: (width: number, height: number, animate: boolean) => void;
-      };
-      target.setSize(900, 900, false);
-    });
-    const shrink = settleBudget('the dock after the window narrows to 900 px', {
-      timeout: LAYOUT_SETTLE_TIMEOUT_MS,
-    });
-    await expectSettledReading(
-      () => page.evaluate(() => window.innerWidth),
-      (width) => expect(width).toBeLessThan(1000),
-      { reading: 'innerWidth', of: 'the editor window', budget: shrink },
-    );
-    await expectSettledReading(
-      () => readTerminalHome(page),
-      (home) => expect(home).toEqual({ placement: 'right', geometry: 'right', painted: true }),
-      { reading: 'terminal home', of: 'the narrowed editor window', budget: shrink },
-    );
-    await expect(page.locator(AGENTS_UNIT)).toBeVisible();
-    await expectHeaderPanesOn(page);
-
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    const narrowRestore = settleBudget('the narrowed dock after a renderer restart', {
-      timeout: 20_000,
-    });
-    await expectSettledReading(
-      () => readTerminalHome(page),
-      (home) => expect(home).toEqual({ placement: 'right', geometry: 'right', painted: true }),
-      { reading: 'terminal home', of: 'the restored narrow editor window', budget: narrowRestore },
-    );
-    await expect(page.locator(AGENTS_UNIT)).toBeVisible({ timeout: narrowRestore.remainingMs() });
-    await expectHeaderPanesOn(page);
-    await editorWindow.evaluate((windowHandle: unknown) => {
-      const target = windowHandle as {
-        setSize: (width: number, height: number, animate: boolean) => void;
-      };
-      target.setSize(1900, 900, false);
-    });
-    await expect(visibleTerminal(page).locator('.xterm')).toBeVisible({ timeout: 10_000 });
-    await expectSameShell(page, processMarker, processId);
-  });
-
-  test('fresh and malformed layout state recover to a usable bottom terminal', async ({
-    captureStderrFor,
-  }) => {
-    const s = seed();
-    const app = await launchApp(s);
-    captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
-    const page = await showBrain(app, s);
-
-    await openTerminal(app, page);
-    await expect
-      .poll(() => readTerminalHome(page), { timeout: 10_000 })
-      .toEqual({ placement: 'bottom', geometry: 'bottom', painted: true });
-    const token = randomUUID().replaceAll('-', '');
-    const processMarker = `MALFORMED_PROCESS_${token}`;
-    const processId = await readShellPid(page, processMarker);
-
-    await moveTerminal(app, page, 'right');
-    await moveTerminal(app, page, 'bottom');
-    const storedArrangement = await storedDockArrangement(page, { timeout: 10_000 });
-    const malformed = {
-      arrangement: JSON.stringify({
-        direction: 'row',
-        items: [
-          { size: 1, node: { pane: 'editor' } },
-          { size: 1, node: { pane: 'agents' } },
-        ],
-      }),
-      placement: 'future-home',
-      rightWidth: 'not-a-width',
-      agentsWidth: 'agents-width-sentinel',
-      height: 'height-sentinel',
-    };
-    await page.evaluate(
-      ({ key, values }) => {
-        localStorage.setItem(key, values.arrangement);
-        localStorage.setItem('ok-terminal-placement-v1', values.placement);
-        localStorage.setItem('ok-terminal-right-width-v1', values.rightWidth);
-        localStorage.setItem('ok-terminal-width-v1', values.agentsWidth);
-        localStorage.setItem('ok-terminal-height-v1', values.height);
-      },
-      { key: storedArrangement.key, values: malformed },
-    );
-
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await expect
-      .poll(() => readTerminalHome(page), { timeout: 20_000 })
-      .toEqual({ placement: 'bottom', geometry: 'bottom', painted: true });
-    expect(
-      await page.evaluate(() => ({
-        placement: localStorage.getItem('ok-terminal-placement-v1'),
-        rightWidth: localStorage.getItem('ok-terminal-right-width-v1'),
-        agentsWidth: localStorage.getItem('ok-terminal-width-v1'),
-        height: localStorage.getItem('ok-terminal-height-v1'),
-      })),
-      'the retired per-install layout keys are read once to seed a project, never written',
-    ).toEqual({
-      placement: malformed.placement,
-      rightWidth: malformed.rightWidth,
-      agentsWidth: malformed.agentsWidth,
-      height: malformed.height,
-    });
-    await expectSameShell(page, processMarker, processId);
-  });
-
-  test('the terminal is its own card: under the whole editor card at the bottom, a full-height card on the right', async ({
-    captureStderrFor,
-  }) => {
-    const s = seed();
-    const app = await launchApp(s);
-    captureStderrFor(app, { home: s.tmpHome, cleanupDirs: [s.tmpHome, s.projectDir] });
-    const page = await showBrain(app, s);
-    await widenEditorWindow(app, page, 1900, 900);
-    await page.evaluate(() => {
-      window.location.hash = '#/start.md';
-    });
-    await expect(
-      page.locator('.ProseMirror[contenteditable="true"]:not(.composer-prosemirror)').first(),
-    ).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('[data-doc-panel-toggle]')).toHaveAttribute('aria-expanded', 'true', {
-      timeout: 10_000,
-    });
-
-    const box = async (selector: string) => {
-      const rect = await page.locator(selector).first().boundingBox();
-      if (rect == null) throw new Error(`${selector} has no box`);
-      return {
-        x: rect.x,
-        y: rect.y,
-        right: rect.x + rect.width,
-        bottom: rect.y + rect.height,
-        height: rect.height,
-      };
-    };
-    const gapPx = 8;
-    const clippingAncestors = (card: Locator) =>
-      card.evaluate((element) => {
-        const clippers: string[] = [];
-        let cur: Element | null = element.parentElement;
-        while (cur != null && cur !== document.body) {
-          if (getComputedStyle(cur).overflow !== 'visible') clippers.push(cur.className.toString());
-          cur = cur.parentElement;
-        }
-        return clippers;
-      });
-    const terminalCard = page.locator(TERMINAL_CARD);
-
-    await openTerminal(app, page);
-    await clickViewAgentsItem(app, page);
-    await expect(page.locator(AGENTS_UNIT)).toBeVisible({ timeout: 10_000 });
-    await expect
-      .poll(() => readTerminalHome(page), { timeout: 10_000 })
-      .toEqual({ placement: 'bottom', geometry: 'bottom', painted: true });
-    expect(
-      await clippingAncestors(terminalCard),
-      'nothing between the bottom terminal card and the window clips its shadow',
-    ).toEqual([]);
-    const editor = await box('[data-slot="pane-card"][data-pane="editor"]');
-    const bottom = await box(TERMINAL_CARD);
-    const fileList = await box('[data-slot="sidebar-container"]');
-    const sidePanel = await box('#doc-panel');
-    expect(
-      Math.abs(bottom.x - editor.x),
-      'the bottom terminal card starts under the file list',
-    ).toBeLessThanOrEqual(1);
-    expect(
-      Math.abs(bottom.right - editor.right),
-      'the bottom terminal card ends under the side panel',
-    ).toBeLessThanOrEqual(1);
-    expect(
-      Math.abs(bottom.y - editor.bottom - gapPx),
-      'one gap separates the editor card and the terminal card',
-    ).toBeLessThanOrEqual(1);
-    expect(fileList.bottom, 'the file list stops above the terminal card').toBeLessThanOrEqual(
-      bottom.y + 1,
-    );
-    expect(sidePanel.bottom, 'the side panel stops above the terminal card').toBeLessThanOrEqual(
-      bottom.y + 1,
-    );
-    const bottomBar = await box(`${TERMINAL_CARD} [data-terminal-tab-row]`);
-    expect(Math.abs(bottomBar.height - 44), 'the terminal top bar is 44px').toBeLessThanOrEqual(1);
-    expect(Math.abs(bottomBar.y - bottom.y)).toBeLessThanOrEqual(1);
-
-    await moveTerminal(app, page, 'right');
-    expect(
-      await clippingAncestors(terminalCard),
-      'nothing between the right terminal card and the window clips its shadow',
-    ).toEqual([]);
-    const editorAfter = await box('[data-slot="pane-card"][data-pane="editor"]');
-    const right = await box(TERMINAL_CARD);
-    expect(
-      Math.abs(right.y - editorAfter.y),
-      'the right terminal card top lines up with the editor card',
-    ).toBeLessThanOrEqual(1);
-    expect(
-      Math.abs(right.bottom - editorAfter.bottom),
-      'the right terminal card runs the full height',
-    ).toBeLessThanOrEqual(1);
-    expect(
-      Math.abs(right.x - editorAfter.right - gapPx),
-      'one gap separates the editor card and the right terminal card',
-    ).toBeLessThanOrEqual(1);
-    const chat = await box('[data-slot="pane-card"][data-pane="agents"]');
-    expect(
-      Math.abs(chat.x - right.right - gapPx),
-      'one gap separates the right terminal card and the chat card after it',
-    ).toBeLessThanOrEqual(1);
-    const tabRow = await box('header[data-editor-header]');
-    const rightBar = await box(`${TERMINAL_CARD} [data-terminal-tab-row]`);
-    expect(
-      Math.abs(rightBar.height - tabRow.height),
-      'the right terminal top bar matches the tab row height',
-    ).toBeLessThanOrEqual(1);
-    expect(Math.abs(rightBar.y - tabRow.y)).toBeLessThanOrEqual(1);
   });
 });

@@ -1,0 +1,241 @@
+import type { OkEditorViewMenuStateChange } from '@inkeep/openknowledge-core/desktop-bridge';
+import { expect, test } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import {
+  liveTerminalPaneAnswers,
+  trackedTerminalPaneAnswers,
+} from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
+import { legacyDockArrangement, withDockTerminalPlacement } from '@/lib/dock-arrangement-store';
+import { BRAIN_NOTE_TEXT, openBrainWindow } from './brain-window.test-helper';
+import {
+  expectPanesFillRow,
+  openPaneDocument,
+  openPaneWindow,
+  paneButton,
+  paneUnit,
+} from './pane-window.test-helper';
+
+const BRAIN_ID = '11111111-2222-4333-8444-555555555555';
+const STORED_LAYOUT = `ok@local/${BRAIN_ID}:dock-arrangement-v1`;
+
+function shownBox(selector: string): DOMRect {
+  const element = document.querySelector<HTMLElement>(selector);
+  if (element === null || !element.checkVisibility()) throw new Error(`${selector} is not shown`);
+  return element.getBoundingClientRect();
+}
+
+const card = (pane: 'editor' | 'agents' | 'terminal') =>
+  shownBox(`[data-slot="pane-card"][data-pane="${pane}"]`);
+
+async function openTerminalPane() {
+  await paneButton('Terminal').click();
+  const terminal = page.getByRole('region', { name: 'Terminal', exact: true });
+  await expect.element(terminal).toBeVisible();
+  expect(terminal.element().closest('[data-slot="pane-card"]')).toHaveAttribute(
+    'data-pane',
+    'terminal',
+  );
+}
+
+test('the terminal spans under the files, page and side panel but not the chat, stands between them and the chat at full height once moved right, and there takes its width from the page alone', async () => {
+  const { terminal } = trackedTerminalPaneAnswers();
+  await openPaneWindow({ terminal, viewport: { width: 2400, height: 900 } });
+  await openPaneDocument();
+  await expect
+    .element(page.getByRole('button', { name: /^(Hide|Show) panel \(/ }))
+    .toHaveAttribute('aria-expanded', 'true');
+  await paneButton('Agents').click();
+  await openTerminalPane();
+
+  const files = shownBox('[data-slot="sidebar-container"]');
+  const sidePanel = shownBox('#doc-panel');
+  const under = card('terminal');
+  expect(under.top).toBeGreaterThanOrEqual(card('editor').bottom);
+  expect(under.top).toBeGreaterThanOrEqual(files.bottom);
+  expect(under.top).toBeGreaterThanOrEqual(sidePanel.bottom);
+  expect(under.left).toBeLessThanOrEqual(files.left);
+  expect(under.left).toBeCloseTo(card('editor').left, 0);
+  expect(under.right).toBeGreaterThanOrEqual(sidePanel.right);
+  expect(under.right).toBeCloseTo(card('editor').right, 0);
+
+  await page.getByRole('button', { name: 'Move Terminal to right', exact: true }).click();
+  await expect.poll(() => card('terminal').left).toBeGreaterThanOrEqual(card('editor').right);
+  await expectPanesFillRow(['editor', 'terminal', 'agents']);
+  expect(card('agents').left).toBeGreaterThanOrEqual(card('terminal').right);
+  expect(card('terminal').top).toBeCloseTo(card('editor').top, 0);
+  expect(card('terminal').bottom).toBeCloseTo(card('editor').bottom, 0);
+  expect(shownBox('#doc-panel').width).toBeCloseTo(sidePanel.width, 0);
+
+  const documentWidth = () => shownBox('[data-editor-workspace-column]').width;
+  const documentBefore = documentWidth();
+  const terminalBefore = card('terminal').width;
+  const seam = page
+    .getByRole('separator', { name: 'Resize Terminal', exact: true })
+    .element()
+    .getBoundingClientRect();
+  const y = seam.y + seam.height / 2;
+  await userEvent.pointer([
+    { keys: '[MouseLeft>]', coords: { x: seam.x + seam.width / 2, y } },
+    { coords: { x: seam.x + seam.width / 2 - 150, y } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  await expect.poll(() => card('terminal').width - terminalBefore).toBeCloseTo(150, 0);
+  expect(documentBefore - documentWidth()).toBeCloseTo(150, 0);
+  expect(shownBox('#doc-panel').width).toBeCloseTo(sidePanel.width, 0);
+});
+
+test('a stored layout with no terminal in it opens the terminal at the bottom, and moving it then never rewrites the retired layout keys', async () => {
+  const retired = {
+    'ok-terminal-placement-v1': 'future-home',
+    'ok-terminal-right-width-v1': 'not-a-width',
+    'ok-terminal-width-v1': 'not-a-width',
+    'ok-terminal-height-v1': 'not-a-height',
+  };
+  const storedLayout = () => JSON.parse(localStorage.getItem(STORED_LAYOUT) ?? 'null');
+  localStorage.setItem(
+    STORED_LAYOUT,
+    JSON.stringify({
+      tree: {
+        direction: 'row',
+        items: [
+          { size: 1, node: { pane: 'editor' } },
+          { size: 1, node: { pane: 'agents' } },
+        ],
+      },
+      terminalShares: { bottom: 0.3, right: 0.5 },
+    }),
+  );
+  for (const [key, value] of Object.entries(retired)) localStorage.setItem(key, value);
+  const { terminal, requests } = trackedTerminalPaneAnswers();
+  await openPaneWindow({ terminal, brainId: BRAIN_ID });
+  await openTerminalPane();
+
+  await expect.poll(() => requests.start).toEqual(['pane-terminal-1']);
+  expect(card('terminal').top).toBeGreaterThanOrEqual(card('editor').bottom);
+  await page.getByRole('button', { name: 'Move Terminal to right', exact: true }).click();
+  await expect.poll(() => card('terminal').left).toBeGreaterThanOrEqual(card('editor').right);
+  await expect.poll(() => JSON.stringify(storedLayout())).toContain('"pane":"terminal"');
+  await page.getByRole('button', { name: 'Move Terminal to bottom', exact: true }).click();
+  await expect.poll(() => card('terminal').top).toBeGreaterThanOrEqual(card('editor').bottom);
+  expect(
+    Object.fromEntries(Object.keys(retired).map((key) => [key, localStorage.getItem(key)])),
+  ).toEqual(retired);
+});
+
+test('a 900 px window saved with the terminal on the right and Agents open shows both again, also when it is narrowed from 1600 px', async () => {
+  const { terminal } = trackedTerminalPaneAnswers({
+    dockState: async () => ({ terminalVisible: true, agentPanelVisible: true }),
+  });
+  const { tree, terminalShares } = withDockTerminalPlacement(
+    legacyDockArrangement({ widthPx: 900, heightPx: 900 }, { getItem: () => null }),
+    'right',
+  );
+  localStorage.setItem(STORED_LAYOUT, JSON.stringify({ tree, terminalShares }));
+  await openPaneWindow({
+    terminal,
+    brainId: BRAIN_ID,
+    viewport: { width: 900, height: 900 },
+  });
+
+  await expect.element(paneUnit('terminal')).toBeVisible();
+  await expect.element(paneUnit('agents')).toBeVisible();
+  await page.viewport(1600, 900);
+  await expectPanesFillRow(['editor', 'terminal', 'agents']);
+  await page.viewport(900, 900);
+  await expect.poll(() => window.innerWidth).toBe(900);
+  await expectPanesFillRow(['editor', 'terminal', 'agents']);
+  expect(card('terminal').left).toBeGreaterThanOrEqual(card('editor').right);
+  expect(card('agents').left).toBeGreaterThanOrEqual(card('terminal').right);
+  for (const pane of ['Terminal', 'Agents'] as const)
+    await expect.element(paneButton(pane)).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('showing the terminal or Agents in a narrow window reports it to the app menu and leaves both closed in the wide layout', async () => {
+  const reported: OkEditorViewMenuStateChange[] = [];
+  const { terminal } = trackedTerminalPaneAnswers();
+  await openPaneWindow({
+    terminal,
+    viewport: { width: 720, height: 800 },
+    members: {
+      editor: {
+        notifyActiveTargetChanged: () => {},
+        notifyServerCapabilitiesChanged: () => {},
+        notifyBackgroundThrottle: () => {},
+        notifyViewMenuStateChanged: (change) => {
+          reported.push(change);
+        },
+      },
+    },
+  });
+  const lastReported = (pane: 'terminalVisible' | 'agentPanelVisible') =>
+    reported.findLast((change) => pane in (change.wideIntent ?? {}));
+
+  await openTerminalPane();
+  await expect
+    .poll(() => lastReported('terminalVisible'))
+    .toMatchObject({ terminalVisible: true, wideIntent: { terminalVisible: false } });
+  await paneButton('Agents').click();
+  await expect
+    .poll(() => lastReported('agentPanelVisible'))
+    .toMatchObject({ agentPanelVisible: true, wideIntent: { agentPanelVisible: false } });
+  await paneButton('Editor').click();
+  await expect
+    .poll(() => [lastReported('terminalVisible'), lastReported('agentPanelVisible')])
+    .toMatchObject([
+      { terminalVisible: false, wideIntent: { terminalVisible: false } },
+      { agentPanelVisible: false, wideIntent: { agentPanelVisible: false } },
+    ]);
+});
+
+test('the Ask AI box stays under a page and a folder with its draft while the terminal is open', async () => {
+  const { terminal } = trackedTerminalPaneAnswers({ clis: true });
+  await openPaneWindow({ terminal, documents: ['note.md', 'plans/idea.md'] });
+  await openPaneDocument();
+  const ask = page.getByRole('textbox', { name: 'Ask AI', exact: true });
+  await expect.element(ask).toBeVisible();
+  await ask.fill('draft kept beside the terminal');
+  await openTerminalPane();
+  await expect.element(ask).toBeVisible();
+  await expect.element(ask).toHaveTextContent('draft kept beside the terminal');
+
+  await page.getByRole('treeitem', { name: 'plans', exact: true }).dblClick();
+  await expect.element(page.getByTestId('composer-context-chip-file-plans')).toBeVisible();
+  await expect.element(ask).toBeVisible();
+  await expect.element(ask).toHaveTextContent('draft kept beside the terminal');
+  await expect.element(paneUnit('terminal')).toBeVisible();
+});
+
+test('clicking a page path the terminal printed in a narrow window shows that page in the editor', async () => {
+  const shells = liveTerminalPaneAnswers();
+  await openBrainWindow({
+    terminal: shells.terminal,
+    viewport: { width: 720, height: 800 },
+    documents: ['note.md', 'plan.md'],
+    documentText: (path) => (path === 'plan.md' ? 'The linked plan.' : BRAIN_NOTE_TEXT),
+    threads: [],
+    beforeStart: () => {
+      const bridge = window.okDesktop;
+      if (bridge === undefined) throw new Error('The desktop bridge was not installed.');
+      Object.assign(bridge.config, { e2eSmoke: true });
+    },
+  });
+  await openTerminalPane();
+  await expect.element(paneUnit('editor')).not.toBeVisible();
+  await expect.poll(() => shells.requests.start).toEqual(['live-terminal-1']);
+  shells.print('live-terminal-1', 'wrote plan.md\r\n');
+  const printed = page.elementLocator(paneUnit('terminal')).getByText('wrote plan.md').first();
+  await expect.element(printed).toBeVisible();
+  const box = printed.element().getBoundingClientRect();
+  await userEvent.pointer([
+    { coords: { x: box.right - 4, y: box.bottom + box.height * 2 } },
+    { coords: { x: box.right - 4, y: box.top + box.height / 2 } },
+  ]);
+  await userEvent.pointer({
+    keys: '[MouseLeft]',
+    coords: { x: box.right - 4, y: box.top + box.height / 2 },
+  });
+
+  await expect.element(page.getByText('The linked plan.', { exact: true })).toBeVisible();
+  await expect.element(paneButton('Editor')).toHaveAttribute('aria-pressed', 'true');
+  await expect.element(paneUnit('terminal')).not.toBeVisible();
+});

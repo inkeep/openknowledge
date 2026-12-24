@@ -16,7 +16,7 @@ import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { HOST_STOP_WAIT_MS } from '@inkeep/openknowledge-core/server';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { _electron as electron, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
 import {
   configureEphemeralGitRepositories,
   readTestServerRepository,
@@ -39,6 +39,7 @@ import {
   resolveDesktopTarget,
   UNREACHABLE_UPDATE_FEED,
 } from './_helpers/launch-desktop';
+import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { bootLogDirFor } from './_helpers/launch-readiness.ts';
 import { startPackagedBackgroundHost } from './_helpers/packaged-background-host.test-helper.ts';
 import { homeEnv, userDataDirFor } from './_helpers/platform-gate';
@@ -667,7 +668,7 @@ test.describe('packaged single-file shared shell', () => {
           description: 'Controlled background host for the temporary app home.',
         });
       }
-      app = await electron.launch(launch);
+      app = await launchDesktopInHome(tmpHome, launch);
       captureStderrFor(app, { home: tmpHome, cleanupDirs: [tmpHome, loose.dir] });
       registered = true;
       let loneFile: Page | undefined;

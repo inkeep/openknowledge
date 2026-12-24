@@ -313,7 +313,7 @@ test.describe("Terminal on This Mac's Home with no brain chosen", () => {
     for (const seeded of seeds) rmSync(seeded.root, { recursive: true, force: true });
   });
 
-  test("Show Terminal opens a shell in the home directory with no brain pin and the command folder first on PATH, and Claude from the dock's new-tab menu runs in a fresh Home session folder, is told the Home note, and its folder is removed when its tab closes", async ({
+  test("Show Terminal opens a shell in the home directory with no brain pin and the command folder first on PATH, and a prompt sent from Home's Ask box to Claude runs in a fresh Home session folder that is removed when its tab closes", async ({
     captureStderrFor,
   }) => {
     test.skip(WINDOWS, 'The stand-in agent CLI and the command folder on PATH are POSIX-only.');
@@ -344,8 +344,15 @@ test.describe("Terminal on This Mac's Home with no brain chosen", () => {
 
     const plainShell = await terminalSessionIds(page);
     expect(plainShell).toHaveLength(1);
-    await page.getByRole('button', { name: 'Choose what a new tab starts' }).click();
-    await page.getByTestId('terminal-new-chat-cli-claude').click();
+    const composer = page.getByTestId('home-composer');
+    await composer.getByRole('button', { name: 'Choose agent' }).click();
+    await page
+      .getByRole('menu', { name: 'Choose agent' })
+      .getByRole('menuitem', { name: 'Claude CLI', exact: true })
+      .click();
+    const ask = composer.getByRole('textbox', { name: 'Ask an agent' });
+    await ask.fill(ASK_BOX_PROMPT);
+    await composer.getByRole('button', { name: 'Ask Claude CLI' }).click();
     const claude = await claudeCallOnceMade(seeded.calls, 0);
     expect(claude.folder).toMatch(homeSessionFolder(seeded.home));
     expect({ pin: claude.pin, firstOnPath: claude.firstOnPath }).toEqual({
@@ -353,6 +360,8 @@ test.describe("Terminal on This Mac's Home with no brain chosen", () => {
       firstOnPath: commandFolder(seeded.home),
     });
     expectHomeNote(claude.launchText);
+    expect(claude.launchText.endsWith(ASK_BOX_PROMPT), claude.launchText).toBe(true);
+    await expect(ask).toHaveText('');
     await expect.poll(() => terminalSessionIds(page)).toHaveLength(2);
     expect(existsSync(claude.folder)).toBe(true);
 
@@ -411,32 +420,5 @@ test.describe("Terminal on This Mac's Home with no brain chosen", () => {
       })
       .toBe(true);
     expect(await shellProcessId(page)).toBe(processId);
-  });
-
-  test("a prompt sent from Home's Ask box to Claude with no brain chosen starts Claude in a Home terminal with the Home note and the prompt, and the Ask box is empty afterwards", async ({
-    captureStderrFor,
-  }) => {
-    test.skip(WINDOWS, 'The stand-in agent CLI and the command folder on PATH are POSIX-only.');
-    const seeded = seed();
-    unregisteredSeeds.add(seeded);
-    const { page } = await openHome(seeded, captureStderrFor);
-    const composer = page.getByTestId('home-composer');
-
-    await composer.getByRole('button', { name: 'Choose agent' }).click();
-    await page
-      .getByRole('menu', { name: 'Choose agent' })
-      .getByRole('menuitem', { name: 'Claude CLI', exact: true })
-      .click();
-    const ask = composer.getByRole('textbox', { name: 'Ask an agent' });
-    await ask.fill(ASK_BOX_PROMPT);
-    await composer.getByRole('button', { name: 'Ask Claude CLI' }).click();
-
-    const claude = await claudeCallOnceMade(seeded.calls, 0);
-    expect(claude.folder).toMatch(homeSessionFolder(seeded.home));
-    expect(claude.pin).toBe('');
-    expectHomeNote(claude.launchText);
-    expect(claude.launchText.endsWith(ASK_BOX_PROMPT), claude.launchText).toBe(true);
-    await expectShownTerminalRunning(page);
-    await expect(ask).toHaveText('');
   });
 });

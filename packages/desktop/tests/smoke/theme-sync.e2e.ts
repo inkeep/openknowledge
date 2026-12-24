@@ -1,14 +1,19 @@
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { LOCAL_ME_SETTINGS_PATH } from '@inkeep/openknowledge-core/local-api';
-import type { AccountSettingsList, SettingsChange } from '@inkeep/openknowledge-core/settings';
-import { _electron as electron } from '@playwright/test';
-import { openFolderInWindow } from './_helpers/brain-window';
+import { SAVED_THEMES_DIRNAME } from '@inkeep/openknowledge-core';
+import { _electron as electron, type Page } from '@playwright/test';
+import { parse, stringify } from 'yaml';
+import { smokeUserHomeDir } from './_helpers/app-product.ts';
 import {
   desktopLaunchOptions,
   NOBODY_SIGNED_IN_SEED,
@@ -16,7 +21,6 @@ import {
   UNREACHABLE_CLOUD_ORIGIN,
 } from './_helpers/launch-desktop';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
-import { pickedFoldersEnv } from './_helpers/local-brains';
 import {
   openAppearanceSettings,
   personalSettingsPath,
@@ -36,60 +40,39 @@ function createTestDirs(prefix: string): { tmpHome: string; projectDir: string }
   };
 }
 
+function savedDarkTheme(background: string): string {
+  const palette = Object.fromEntries(
+    Array.from('0123456789ABCDEF', (digit) => [
+      `base0${digit}`,
+      digit === '0' ? background : '#e8eef4',
+    ]),
+  );
+  return stringify({ system: 'base16', name: 'Night', variant: 'dark', palette });
+}
+
+function paintedBackground(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.style.backgroundColor = 'var(--background)';
+    document.body.append(probe);
+    const { backgroundColor } = getComputedStyle(probe);
+    probe.remove();
+    return backgroundColor;
+  });
+}
+
 test.describe('personal settings and native appearance smoke', () => {
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
   test.skip(!TARGET.exists, TARGET.missingReason);
 
-  test('cold-launch chrome uses the stored theme and follows changes in Appearance', async ({
+  test('the app starts in the saved theme and follows Appearance, a palette and Reduce transparency', async ({
     captureStderrFor,
   }) => {
-    const documentPath = `theme-sync-${randomUUID()}`;
-    const docPath = storedDocumentPath(`${documentPath}.md`);
     const { tmpHome, projectDir: brainDir } = createTestDirs('ok-theme-sync');
-    seedPersonalAppearance(tmpHome, { theme: 'dark' });
-    writeFileSync(join(brainDir, docPath), '# Theme settings smoke\n');
-
-    const app = await electron.launch(
-      desktopLaunchOptions({
-        target: TARGET,
-        args: [`--user-data-dir=${userDataDirFor(tmpHome)}`],
-        env: {
-          ...homeEnv(tmpHome),
-          ...pickedFoldersEnv(brainDir),
-          OK_CLOUD_ORIGIN: UNREACHABLE_CLOUD_ORIGIN,
-          OK_CLOUD_TEST_CREDENTIAL_SEED: NOBODY_SIGNED_IN_SEED,
-        },
-        timeout: 30_000,
-      }),
-    );
-    captureStderrFor(app, { home: tmpHome, cleanupDirs: [tmpHome, brainDir] });
-    const editorPage = await waitForWindowByMode(app, 'main');
-    expect(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe('dark');
-    await openFolderInWindow(editorPage, brainDir, docPath);
-    await expect(editorPage.locator('html')).toHaveClass(/\belectron-mode\b/);
-    await expect(editorPage.locator('html')).toHaveClass(/\bdark\b/);
-    await openAppearanceSettings(editorPage);
-
-    for (const [label, source] of [
-      ['Light', 'light'],
-      ['System', 'system'],
-      ['Dark', 'dark'],
-    ] as const) {
-      await editorPage.getByRole('radio', { name: label, exact: true }).click();
-      await expect
-        .poll(() => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), {
-          timeout: 5_000,
-          message: `the app never applied the ${source} theme picked in Appearance`,
-        })
-        .toBe(source);
-    }
-  });
-
-  test('rapid theme changes in Appearance settle on the final value', async ({
-    captureStderrFor,
-  }) => {
-    const { tmpHome, projectDir: brainDir } = createTestDirs('ok-theme-sync-rapid');
-    seedPersonalAppearance(tmpHome, { theme: 'light' });
+    seedPersonalAppearance(tmpHome, { theme: 'dark', colorThemeDark: 'saved-night' });
+    const themesDir = join(smokeUserHomeDir(tmpHome), SAVED_THEMES_DIRNAME);
+    mkdirSync(themesDir, { recursive: true });
+    writeFileSync(join(themesDir, 'night.yaml'), savedDarkTheme('#102030'));
     const app = await electron.launch(
       desktopLaunchOptions({
         target: TARGET,
@@ -104,132 +87,101 @@ test.describe('personal settings and native appearance smoke', () => {
     );
     captureStderrFor(app, { home: tmpHome, cleanupDirs: [tmpHome, brainDir] });
     const page = await waitForWindowByMode(app, 'main');
+    const html = page.locator('html');
+    const themeSource = () => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
+    const pick = (mode: 'Light' | 'Dark' | 'System') =>
+      page.getByRole('radio', { name: mode, exact: true }).click();
+    const media = await app.context().newCDPSession(page);
+    const reduceTransparency = (value: 'reduce' | 'no-preference') =>
+      media.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-transparency', value }],
+      });
+
+    expect(await themeSource()).toBe('dark');
+    await page.emulateMedia({ colorScheme: null });
+    await reduceTransparency('no-preference');
     await openAppearanceSettings(page);
-    await expect(page.getByRole('radio', { name: 'Light', exact: true })).toBeChecked();
-    const finalChange = page.waitForResponse(
-      (response) => {
-        if (
-          new URL(response.url()).pathname !== LOCAL_ME_SETTINGS_PATH ||
-          response.request().method() !== 'PATCH'
-        )
-          return false;
-        const change: SettingsChange<AccountSettingsList> = response.request().postDataJSON();
-        return change.set?.['appearance.theme'] === 'dark';
-      },
-      { timeout: 5_000 },
-    );
-    for (const label of ['System', 'Light', 'Dark']) {
-      await page.getByRole('radio', { name: label, exact: true }).click();
-    }
-    expect((await finalChange).ok()).toBe(true);
-    await expect
-      .poll(() => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), { timeout: 1_000 })
-      .toBe('dark');
-    await expect(page.getByRole('radio', { name: 'Dark', exact: true })).toBeChecked();
-    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
-    expect(await (await app.browserWindow(page)).evaluate((win) => win.isVisible())).toBe(true);
-  });
 
-  test('signalThemeApplied propagates reducedTransparency to vibrancy material', async ({
-    captureStderrFor,
-  }) => {
-    const documentPath = `theme-sync-rt-${randomUUID()}`;
-    const docPath = storedDocumentPath(`${documentPath}.md`);
-    const { tmpHome, projectDir: brainDir } = createTestDirs('ok-theme-sync-rt');
-    mkdirSync(join(brainDir, '.openknowledge'), { recursive: true });
-    writeFileSync(
-      join(brainDir, '.openknowledge', 'config.yml'),
-      "content:\n  include: ['**/*.md']\n  exclude: []\n",
-    );
-    writeFileSync(
-      join(brainDir, docPath),
-      '# Theme Sync RT\n\nFixture for prefers-reduced-transparency propagation.\n',
-    );
+    await test.step('a theme file kept on this computer paints the page', async () => {
+      await expect(html).toHaveClass(/\belectron-mode\b/);
+      await expect(html).toHaveClass(/\bdark\b/);
+      await expect(html).toHaveAttribute('data-color-theme', 'saved-night');
+      await expect.poll(() => paintedBackground(page)).toBe('rgb(16, 32, 48)');
+    });
 
-    const app = await electron.launch(
-      desktopLaunchOptions({
-        target: TARGET,
-        args: [`--user-data-dir=${userDataDirFor(tmpHome)}`],
-        env: {
-          ...homeEnv(tmpHome),
-          ...pickedFoldersEnv(brainDir),
-          OK_CLOUD_ORIGIN: UNREACHABLE_CLOUD_ORIGIN,
-          OK_CLOUD_TEST_CREDENTIAL_SEED: NOBODY_SIGNED_IN_SEED,
-        },
-        timeout: 30_000,
-      }),
-    );
-    captureStderrFor(app, { home: tmpHome, cleanupDirs: [tmpHome, brainDir] });
-
-    const editorPage = await waitForWindowByMode(app, 'main');
-    await openFolderInWindow(editorPage, brainDir, docPath);
-
-    for (const page of app.windows()) {
-      const media = await app.context().newCDPSession(page);
-      await media.send('Emulation.setEmulatedMedia', {
-        features: [{ name: 'prefers-reduced-transparency', value: 'no-preference' }],
-      });
-      expect(
-        await page.evaluate(() => {
-          const bridge = window.okDesktop;
-          if (bridge !== undefined) {
-            bridge.signalThemeApplied({ reducedTransparency: false });
-          }
-          return window.matchMedia('(prefers-reduced-transparency: reduce)').matches;
-        }),
-      ).toBe(false);
-    }
-
-    await app.evaluate(({ BrowserWindow }) => {
-      const g = globalThis as unknown as Record<string, unknown>;
-      const calls: Array<{ winId: number; material: string | null }> = [];
-      g.__okSetVibrancyCalls = calls;
-      const windows = BrowserWindow.getAllWindows();
-      g.__okSetVibrancyWindowIds = windows.map((win) => win.id);
-      for (const win of windows) {
-        const original = win.setVibrancy.bind(win);
-        win.setVibrancy = (material: Parameters<typeof original>[0]) => {
-          const result = original(material);
-          calls.push({ winId: win.id, material });
-          return result;
-        };
+    await test.step('the app follows each pick in Appearance', async () => {
+      for (const [mode, source] of [
+        ['Light', 'light'],
+        ['Dark', 'dark'],
+        ['System', 'system'],
+      ] as const) {
+        await pick(mode);
+        await expect
+          .poll(themeSource, {
+            timeout: 5_000,
+            message: `the app never applied the ${source} theme picked in Appearance`,
+          })
+          .toBe(source);
       }
     });
 
-    await editorPage.evaluate(() => {
-      const bridge = window.okDesktop;
-      if (bridge === undefined) throw new Error('the editor theme bridge is missing');
-      bridge.signalThemeApplied({ reducedTransparency: true });
-      bridge.signalThemeApplied({ reducedTransparency: false });
-      bridge.signalThemeApplied({ reducedTransparency: true });
-      bridge.signalThemeApplied({ reducedTransparency: false });
+    await test.step('a palette of the other mode repaints the page and leaves the app following the system', async () => {
+      const systemDark = await app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);
+      const slot = systemDark ? 'dark' : 'light';
+      const [palette, paletteId] = systemDark
+        ? ['Catppuccin Latte', 'catppuccin-latte']
+        : ['Dracula', 'dracula'];
+      const dark = () => html.evaluate((root) => root.classList.contains('dark'));
+      await expect.poll(dark).toBe(systemDark);
+      await page.getByRole('button', { name: 'Change color themes' }).click();
+      await page
+        .getByRole('button', { name: `Use ${palette} as the ${slot} theme`, exact: true })
+        .click();
+      await expect(html).toHaveAttribute('data-color-theme', paletteId);
+      await expect.poll(dark).toBe(!systemDark);
+      expect(await themeSource()).toBe('system');
+
+      await page
+        .getByRole('button', { name: `Use Default as the ${slot} theme`, exact: true })
+        .click();
+      await expect(html).not.toHaveAttribute('data-color-theme');
+      await expect.poll(dark).toBe(systemDark);
+      expect(await themeSource()).toBe('system');
+      expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(
+        systemDark,
+      );
     });
 
-    await expect(async () => {
-      const observation = await app.evaluate(({ BrowserWindow }) => {
-        const g = globalThis as unknown as {
-          __okSetVibrancyCalls?: Array<{ winId: number; material: string | null }>;
-          __okSetVibrancyWindowIds?: number[];
+    await test.step('Reduce transparency takes the material off the window and gives it back', async () => {
+      const window = await app.browserWindow(page);
+      const materials = await window.evaluateHandle((win: Electron.BrowserWindow) => {
+        const set = win.setVibrancy.bind(win);
+        const seen: (string | null)[] = [];
+        win.setVibrancy = (material) => {
+          seen.push(material);
+          set(material);
         };
-        const liveWindowIds = new Set(
-          BrowserWindow.getAllWindows()
-            .filter((win) => !win.isDestroyed())
-            .map((win) => win.id),
-        );
-        return {
-          calls: g.__okSetVibrancyCalls ?? [],
-          windowIds: (g.__okSetVibrancyWindowIds ?? []).filter((id) => liveWindowIds.has(id)),
-        };
+        return seen;
       });
-      expect(observation.windowIds.length).toBeGreaterThan(0);
-      for (const windowId of observation.windowIds) {
-        const materials = observation.calls
-          .filter((call) => call.winId === windowId)
-          .map((call) => call.material);
-        expect(materials.slice(-3)).toEqual(['sidebar', null, 'sidebar']);
-        expect(materials.slice(-2)).toEqual([null, 'sidebar']);
-      }
-    }).toPass({ timeout: 2_000 });
+      await reduceTransparency('reduce');
+      await expect.poll(() => materials.jsonValue()).toEqual([null]);
+      await reduceTransparency('no-preference');
+      await expect.poll(() => materials.jsonValue()).toEqual([null, 'sidebar']);
+    });
+
+    await test.step('quick picks settle on the last one, in the app and in the settings file', async () => {
+      await pick('Light');
+      await pick('System');
+      await pick('Dark');
+      await expect
+        .poll(() => parse(readFileSync(personalSettingsPath(tmpHome), 'utf8')).appearance.theme, {
+          message: 'the last pick never reached this computer’s settings file',
+        })
+        .toBe('dark');
+      await expect.poll(themeSource, { timeout: 5_000 }).toBe('dark');
+      await expect(page.getByRole('radio', { name: 'Dark', exact: true })).toBeChecked();
+      await expect(html).toHaveClass(/\bdark\b/);
+    });
   });
 
   test('a hand edit to this device’s settings sets the theme and menu language with no brain open', async ({
@@ -273,6 +225,11 @@ test.describe('personal settings and native appearance smoke', () => {
         },
       )
       .toBe('available');
+    const spellingLanguages = () =>
+      app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.session.getSpellCheckerLanguages(),
+      );
+    const checkedBefore = await spellingLanguages();
 
     const staged = `${settingsPath}.edit`;
     writeFileSync(staged, 'appearance:\n  theme: dark\n  language: fr\n');
@@ -300,6 +257,7 @@ test.describe('personal settings and native appearance smoke', () => {
       .poll(() => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), { timeout: 5_000 })
       .toBe('dark');
     await expect.poll(menuLabels, { timeout: 5_000 }).toContain('Fichier');
+    expect(await spellingLanguages()).toEqual(checkedBefore);
 
     await main.reload();
     await main.getByRole('heading', { level: 1 }).first().waitFor();

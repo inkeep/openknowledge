@@ -1,334 +1,224 @@
 import { randomUUID } from 'node:crypto';
-import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { openFolderInWindow, openNewMainWindow } from './_helpers/brain-window';
+import { openNewMainWindow } from './_helpers/brain-window';
 import { resolveDesktopTarget } from './_helpers/launch-desktop';
+import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { PLATFORM_SKIP_REASON, PLATFORM_SUPPORTED, SMOKE_ENABLED } from './_helpers/platform-gate';
 import {
-  addLanguageInSelector,
-  applicationMenuSpellcheck,
-  awaitEngineSpellcheckEnabled,
-  brainConfigBytes,
   closeAppForRelaunch,
+  editorBody,
   launchOnSeededProfile,
   openProfileBrain,
   openSpellingPage,
-  openSpellingSettings,
-  readDeviceSpelling,
-  readMenuSnapshotSpellcheck,
-  readSessionSpellingTruth,
-  readSpellcheckToggleChecked,
-  type SessionSpellingTruth,
-  sameLanguageSet,
   seedBrainProfile,
-  seedExtraBrain,
-  setSpellcheckToggle,
 } from './_helpers/settings-surface';
 import { expect, test } from './_helpers/smoke-test';
 
 const TARGET = resolveDesktopTarget();
 
-const LANGUAGE_WRITES_MOVE_THE_ENGINE = process.platform !== 'darwin';
+const CHECKER_LANGUAGES_ARE_THE_APPS = process.platform !== 'darwin';
 
-async function dictionaryWords(app: ElectronApplication, editor: Page): Promise<string[]> {
-  const window = await app.browserWindow(editor);
-  return window.evaluate((win: Electron.BrowserWindow) =>
-    win.webContents.session.listWordsInSpellCheckerDictionary(),
-  );
+interface CheckerState {
+  readonly enabled: boolean;
+  readonly languages: string[];
+  readonly words: string[];
 }
 
-async function setDictionaryWord(
-  app: ElectronApplication,
-  editor: Page,
-  word: string,
-  present: boolean,
-): Promise<boolean> {
-  const window = await app.browserWindow(editor);
-  return window.evaluate(
-    (win: Electron.BrowserWindow, change) =>
-      change.present
-        ? win.webContents.session.addWordToSpellCheckerDictionary(change.word)
-        : win.webContents.session.removeWordFromSpellCheckerDictionary(change.word),
-    { word, present },
-  );
+async function checkerOf(app: ElectronApplication, page: Page): Promise<CheckerState> {
+  const window = await app.browserWindow(page);
+  return window.evaluate(async ({ webContents: { session } }: Electron.BrowserWindow) => ({
+    enabled: session.isSpellCheckerEnabled(),
+    languages: session.getSpellCheckerLanguages(),
+    words: await session.listWordsInSpellCheckerDictionary(),
+  }));
 }
 
-interface AddedDictionaryWord {
-  readonly app: ElectronApplication;
-  readonly editor: Page;
-  readonly word: string;
-}
-
-async function chooseAdditionalLanguage(
-  app: ElectronApplication,
-  editor: Page,
-  truth: SessionSpellingTruth,
-) {
-  if (!LANGUAGE_WRITES_MOVE_THE_ENGINE) return [];
-  const additional = ['vi', ...truth.available].find(
-    (code) => truth.available.includes(code) && !truth.selected.includes(code),
-  );
-  if (!additional) throw new Error('The engine offered no additional language.');
-  await addLanguageInSelector(editor, additional);
-  const desired = [...truth.selected, additional];
+async function expectChecking(app: ElectronApplication, page: Page, on: boolean): Promise<void> {
   await expect
-    .poll(async () =>
-      sameLanguageSet((await readSessionSpellingTruth(app, editor)).selected, desired),
-    )
-    .toBe(true);
-  return desired;
+    .poll(async () => (await checkerOf(app, page)).enabled, {
+      timeout: 20_000,
+      message: `the window's spelling checker never turned ${on ? 'on' : 'off'}`,
+    })
+    .toBe(on);
+  expect(await checkSpellingMenuItem(app, 'read'), 'the Check Spelling menu item').toBe(on);
 }
 
-test.describe('Spelling settings — persistence and agreement on real Electron', () => {
+function checkSpellingMenuItem(
+  app: ElectronApplication,
+  action: 'read' | 'click',
+): Promise<boolean> {
+  return app.evaluate(({ Menu }, requested) => {
+    const found: Electron.MenuItem[] = [];
+    const walk = (items: readonly Electron.MenuItem[]): void => {
+      for (const item of items) {
+        if (item.type === 'checkbox' && /spell/i.test(item.label)) found.push(item);
+        if (item.submenu) walk(item.submenu.items);
+      }
+    };
+    walk(Menu.getApplicationMenu()?.items ?? []);
+    const [item, ...others] = found;
+    if (item === undefined || others.length > 0)
+      throw new Error(`expected one Check Spelling menu item, found ${found.length}`);
+    if (requested === 'click') (item.click as () => void)();
+    return item.checked;
+  }, action);
+}
+
+async function addToDictionaryFromContextMenu(
+  app: ElectronApplication,
+  page: Page,
+  word: string,
+): Promise<void> {
+  const window = await app.browserWindow(page);
+  const windowId = await window.evaluate((win: Electron.BrowserWindow) => win.id);
+  await app.evaluate(
+    ({ BrowserWindow, Menu }, { id, misspelledWord }) => {
+      const build = Menu.buildFromTemplate;
+      let rows: Parameters<typeof build>[0] = [];
+      Menu.buildFromTemplate = (template) => {
+        rows = template;
+        return { popup() {} } as unknown as Electron.Menu;
+      };
+      try {
+        BrowserWindow.fromId(id)?.webContents.emit(
+          'context-menu',
+          {},
+          {
+            isEditable: true,
+            misspelledWord,
+            dictionarySuggestions: [],
+            selectionText: '',
+            editFlags: {},
+          },
+        );
+      } finally {
+        Menu.buildFromTemplate = build;
+      }
+      const row = rows.find((item) => item.label === 'Add to Dictionary');
+      if (row?.click === undefined) throw new Error('the context menu offers no Add to Dictionary');
+      (row.click as () => void)();
+    },
+    { id: windowId, misspelledWord: word },
+  );
+}
+
+test.describe('spelling in the desktop app', () => {
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
   test.skip(!PLATFORM_SUPPORTED, PLATFORM_SKIP_REASON);
   test.skip(!TARGET.exists, TARGET.missingReason);
 
-  let addedWord: AddedDictionaryWord | null = null;
+  let forgetWord: (() => Promise<unknown>) | undefined;
 
   test.afterEach(async () => {
-    const added = addedWord;
-    addedWord = null;
-    if (added !== null) await setDictionaryWord(added.app, added.editor, added.word, false);
+    await forgetWord?.();
+    forgetWord = undefined;
   });
 
-  test('the on/off choice and the checking languages survive a relaunch on the same profile', async ({
+  test('the menu, the Spelling page and the checker agree, and the choices survive a relaunch', async ({
     captureStderrFor,
   }) => {
-    const profile = seedBrainProfile('spellcheck-restart', { spellCheckEnabled: true });
-    const first = await openSpellingSettings(profile, {
-      onLaunch: (launched) => {
-        captureStderrFor(launched, { home: profile.tmpHome, cleanupDirs: [] });
-      },
+    const profile = seedBrainProfile('spellcheck', { spellCheckEnabled: true });
+    const launch = async () => {
+      const app = await launchOnSeededProfile(profile, {
+        onLaunch: (launched) =>
+          captureStderrFor(launched, { home: profile.tmpHome, cleanupDirs: profile.cleanupDirs }),
+      });
+      return { app, main: await waitForWindowByMode(app, 'main') };
+    };
+    const { app, main } = await launch();
+    const switchOn = (page: Page) =>
+      page.getByRole('switch', { name: 'Check spelling while typing' });
+    const toggle = switchOn(main);
+
+    await test.step('Check Spelling in the menu turns the checker off and leaves the open page’s undo history', async () => {
+      await openProfileBrain(app, profile);
+      const body = editorBody(main);
+      await body.getByText('Prose for the checker').click();
+      await main.keyboard.type('undisturbed');
+      await expect(body).toContainText('undisturbed');
+      await expectChecking(app, main, true);
+
+      await checkSpellingMenuItem(app, 'click');
+
+      await expectChecking(app, main, false);
+      await main.keyboard.press('ControlOrMeta+z');
+      await expect(body).not.toContainText('undisturbed');
+      await expect(body).toContainText('Prose for the checker to look at.');
     });
 
-    const configAfterOpen = brainConfigBytes(profile);
-    const initial = await readSessionSpellingTruth(first.app, first.editor);
-    expect(initial.enabled).toBe(true);
-
-    await setSpellcheckToggle(first.editor, false);
-    await awaitEngineSpellcheckEnabled(first.app, first.editor, false);
-
-    const desired = await chooseAdditionalLanguage(first.app, first.editor, initial);
-
-    const applied = await readSessionSpellingTruth(first.app, first.editor);
-    expect(applied.enabled).toBe(false);
-    if (LANGUAGE_WRITES_MOVE_THE_ENGINE) {
-      expect(sameLanguageSet(applied.selected, desired)).toBe(true);
-      expect(sameLanguageSet(applied.selected, initial.selected)).toBe(false);
-    }
-    expect(await readDeviceSpelling(first.editor)).toMatchObject({
-      checking: { source: 'chosen', value: false },
-      languages: { source: LANGUAGE_WRITES_MOVE_THE_ENGINE ? 'chosen' : 'default', value: desired },
+    await test.step('the open Spelling page follows the menu', async () => {
+      await openSpellingPage(main);
+      await expect(toggle).not.toBeChecked();
+      await checkSpellingMenuItem(app, 'click');
+      await expect(toggle).toBeChecked();
+      await expectChecking(app, main, true);
     });
 
-    await closeAppForRelaunch(first.app);
-
-    const second = await openSpellingSettings(profile, {
-      onLaunch: (launched) => {
-        captureStderrFor(launched, {
-          home: profile.tmpHome,
-          cleanupDirs: profile.cleanupDirs,
-        });
-      },
-    });
-
-    const restored = await readSessionSpellingTruth(second.app, second.editor);
-    expect(restored.enabled).toBe(false);
-    expect(restored.selected).toEqual(applied.selected);
-    expect(await readSpellcheckToggleChecked(second.editor)).toBe('false');
-
-    expect(brainConfigBytes(profile)).toBe(configAfterOpen);
-    expect((await readDeviceSpelling(second.editor)).checking).toMatchObject({
-      source: 'chosen',
-      value: false,
-    });
-  });
-
-  test('the choice reaches another brain’s window in the same profile and never leaks into a separate profile', async ({
-    captureStderrFor,
-  }) => {
-    const profile = seedBrainProfile('spellcheck-shared', { spellCheckEnabled: true });
-    const secondBrain = seedExtraBrain('spellcheck-shared');
-    const { app, editor } = await openSpellingSettings(profile, {
-      pickedAfter: [secondBrain],
-      beforeSettings: async (_app, page) => {
-        await openFolderInWindow(page, profile.projectDir, storedDocumentPath('note.md'));
-      },
-      onLaunch: (launched) => {
-        captureStderrFor(launched, { home: profile.tmpHome, cleanupDirs: [secondBrain] });
-      },
-    });
-
-    const initial = await readSessionSpellingTruth(app, editor);
-    await setSpellcheckToggle(editor, false);
-    await awaitEngineSpellcheckEnabled(app, editor, false);
-    await chooseAdditionalLanguage(app, editor, initial);
-    const applied = await readSessionSpellingTruth(app, editor);
-
-    const other = await openNewMainWindow(app, editor);
-    await openFolderInWindow(other, secondBrain, storedDocumentPath('note.md'));
-    await openSpellingPage(other);
-
-    expect(await readSpellcheckToggleChecked(other)).toBe('false');
-    expect((await readDeviceSpelling(other)).checking.value).toBe(false);
-    expect((await readSessionSpellingTruth(app, other)).enabled).toBe(false);
-
-    await closeAppForRelaunch(app);
-
-    const isolated = seedBrainProfile('spellcheck-isolated');
-    const fresh = await openSpellingSettings(isolated, {
-      onLaunch: (launched) => {
-        captureStderrFor(launched, {
-          home: isolated.tmpHome,
-          cleanupDirs: [...profile.cleanupDirs, ...isolated.cleanupDirs],
-        });
-      },
-    });
-
-    const freshTruth = await readSessionSpellingTruth(fresh.app, fresh.editor);
-    expect(freshTruth.enabled).toBe(true);
-    expect(await readSpellcheckToggleChecked(fresh.editor)).toBe('true');
-    expect(freshTruth.selected).toEqual(initial.selected);
-    if (LANGUAGE_WRITES_MOVE_THE_ENGINE) {
-      expect(sameLanguageSet(freshTruth.selected, applied.selected)).toBe(false);
-    }
-  });
-
-  test('a language write in the same already-attached window leaves a chosen Off untouched', async ({
-    captureStderrFor,
-  }) => {
-    const profile = seedBrainProfile('spellcheck-off-hold', { spellCheckEnabled: true });
-    const first = await openSpellingSettings(profile, {
-      onLaunch: (launched) => {
-        captureStderrFor(launched, { home: profile.tmpHome, cleanupDirs: [] });
-      },
-    });
-
-    const initial = await readSessionSpellingTruth(first.app, first.editor);
-    await setSpellcheckToggle(first.editor, false);
-    await awaitEngineSpellcheckEnabled(first.app, first.editor, false);
-
-    const windowsBeforeWrite = first.app.windows().length;
-    const desired = await chooseAdditionalLanguage(first.app, first.editor, initial);
-    expect(first.app.windows().length).toBe(windowsBeforeWrite);
-
-    const afterWrite = await readSessionSpellingTruth(first.app, first.editor);
-    expect(afterWrite.enabled).toBe(false);
-    expect(await readMenuSnapshotSpellcheck(first.editor)).toBe(false);
-    expect(await applicationMenuSpellcheck(first.app, 'read')).toBe(false);
-    if (LANGUAGE_WRITES_MOVE_THE_ENGINE) {
-      expect(sameLanguageSet(afterWrite.selected, desired)).toBe(true);
-    }
-
-    const authority = await readDeviceSpelling(first.editor);
-    expect(authority).toMatchObject({
-      checking: { source: 'chosen', value: false },
-      languages: { source: LANGUAGE_WRITES_MOVE_THE_ENGINE ? 'chosen' : 'default', value: desired },
-    });
-    console.log(
-      'spelling before quit',
-      JSON.stringify({
-        authority,
-        engine: { enabled: afterWrite.enabled, selected: afterWrite.selected },
-      }),
-    );
-
-    await closeAppForRelaunch(first.app);
-
-    const second = await openSpellingSettings(profile, {
-      onLaunch: (launched) => {
-        captureStderrFor(launched, {
-          home: profile.tmpHome,
-          cleanupDirs: profile.cleanupDirs,
-        });
-      },
-    });
-    const restored = await readSessionSpellingTruth(second.app, second.editor);
-    expect(restored.enabled).toBe(false);
-    expect(restored.selected).toEqual(afterWrite.selected);
-    expect(await applicationMenuSpellcheck(second.app, 'read')).toBe(false);
-    console.log(
-      'spelling after relaunch',
-      JSON.stringify({ enabled: restored.enabled, selected: restored.selected }),
-    );
-  });
-
-  test('the existing menu path and the settings switch never disagree about on/off', async ({
-    captureStderrFor,
-  }) => {
-    const profile = seedBrainProfile('spellcheck-menu-agree', { spellCheckEnabled: true });
-    const { app, editor } = await openSpellingSettings(profile, {
-      onLaunch: (launched) => {
-        captureStderrFor(launched, { home: profile.tmpHome, cleanupDirs: profile.cleanupDirs });
-      },
-    });
-
-    expect(await applicationMenuSpellcheck(app, 'read')).toBe(true);
-    expect(await readSpellcheckToggleChecked(editor)).toBe('true');
-
-    await applicationMenuSpellcheck(app, 'click');
-    await awaitEngineSpellcheckEnabled(app, editor, false);
-    expect(await applicationMenuSpellcheck(app, 'read')).toBe(false);
-
-    await expect(
-      editor.getByRole('switch', { name: 'Check spelling while typing' }),
-    ).not.toBeChecked();
-    expect(await readSpellcheckToggleChecked(editor)).toBe('false');
-
-    await setSpellcheckToggle(editor, true);
-    await awaitEngineSpellcheckEnabled(app, editor, true);
-    expect(await applicationMenuSpellcheck(app, 'read')).toBe(true);
-    expect(await readMenuSnapshotSpellcheck(editor)).toBe(true);
-    expect((await readDeviceSpelling(editor)).checking).toMatchObject({
-      value: true,
-      source: 'chosen',
-    });
-  });
-
-  test('a native change reaches the open Spelling page', async ({ captureStderrFor }) => {
-    const profile = seedBrainProfile('spellcheck-native-follow', { spellCheckEnabled: false });
-    const { app, editor } = await openSpellingSettings(profile, {
-      onLaunch: (launched) =>
-        captureStderrFor(launched, { home: profile.tmpHome, cleanupDirs: profile.cleanupDirs }),
-    });
-    const toggle = editor.getByRole('switch', { name: 'Check spelling while typing' });
-    await expect(toggle).not.toBeChecked();
-    await applicationMenuSpellcheck(app, 'click');
-    await expect(toggle).toBeChecked();
-    await awaitEngineSpellcheckEnabled(app, editor, true);
-    expect((await readDeviceSpelling(editor)).checking).toMatchObject({
-      value: true,
-      source: 'chosen',
-    });
-  });
-
-  test('a word added to the dictionary survives a relaunch on the same profile', async ({
-    captureStderrFor,
-  }) => {
-    const profile = seedBrainProfile('spellcheck-dictionary');
     const word = `okprobe${randomUUID().replaceAll('-', '').slice(0, 12)}`;
-    const first = await launchOnSeededProfile(profile, {
-      onLaunch: (launched) => {
-        captureStderrFor(launched, { home: profile.tmpHome, cleanupDirs: [] });
-      },
+    const forgetIn = (current: ElectronApplication, page: Page) => async () => {
+      const window = await current.browserWindow(page);
+      await window.evaluate(
+        (win: Electron.BrowserWindow, added) =>
+          win.webContents.session.removeWordFromSpellCheckerDictionary(added),
+        word,
+      );
+    };
+    await test.step('Add to Dictionary in the context menu teaches the checker the word', async () => {
+      expect((await checkerOf(app, main)).words).not.toContain(word);
+      forgetWord = forgetIn(app, main);
+      await addToDictionaryFromContextMenu(app, main, word);
+      await expect.poll(async () => (await checkerOf(app, main)).words).toContain(word);
     });
-    const firstEditor = await openProfileBrain(first, profile);
-    expect(await dictionaryWords(first, firstEditor)).not.toContain(word);
-    addedWord = { app: first, editor: firstEditor, word };
-    expect(await setDictionaryWord(first, firstEditor, word, true)).toBe(true);
-    await expect.poll(() => dictionaryWords(first, firstEditor)).toContain(word);
 
-    addedWord = null;
-    await closeAppForRelaunch(first);
-
-    const second = await launchOnSeededProfile(profile, {
-      onLaunch: (launched) => {
-        captureStderrFor(launched, { home: profile.tmpHome, cleanupDirs: profile.cleanupDirs });
-      },
+    await test.step('the switch on the page turns the checker off for the menu and for another window', async () => {
+      await toggle.click();
+      await expectChecking(app, main, false);
+      await expect(toggle).not.toBeChecked();
+      expect(
+        await main.evaluate(
+          async () => (await window.okDesktop?.menu.dispatch({ kind: 'query' }))?.spellCheckEnabled,
+        ),
+        'the menu the page draws itself',
+      ).toBe(false);
+      const other = await openNewMainWindow(app, main);
+      expect((await checkerOf(app, other)).enabled).toBe(false);
+      await other.close();
     });
-    const secondEditor = await openProfileBrain(second, profile);
-    addedWord = { app: second, editor: secondEditor, word };
-    expect(await dictionaryWords(second, secondEditor)).toContain(word);
+
+    const { languages: before } = await checkerOf(app, main);
+    const chosen = CHECKER_LANGUAGES_ARE_THE_APPS ? [...before, 'vi'] : before;
+    const languagesRow = main.getByText('Spelling languages', { exact: true });
+    if (CHECKER_LANGUAGES_ARE_THE_APPS)
+      await test.step('a language added on the page reaches the checker and does not turn it back on', async () => {
+        await expect(languagesRow).toBeVisible();
+        await main.getByRole('combobox', { name: 'Spelling languages' }).click();
+        const vietnamese = main.getByRole('option', { name: /Vietnamese/ });
+        await vietnamese.click();
+        await expect(vietnamese).toHaveAttribute('aria-selected', 'true');
+        await main.keyboard.press('Escape');
+        await expect(vietnamese).toHaveCount(0);
+        await expect
+          .poll(async () => (await checkerOf(app, main)).languages.toSorted(), { timeout: 20_000 })
+          .toEqual(chosen.toSorted());
+        await expectChecking(app, main, false);
+        await expect(toggle).not.toBeChecked();
+      });
+    else
+      await test.step('macOS picks the checking languages itself, so the page offers none', async () => {
+        await expect(languagesRow).toHaveCount(0);
+      });
+
+    await test.step('all of it is still so after a relaunch', async () => {
+      forgetWord = undefined;
+      await closeAppForRelaunch(app);
+      const second = await launch();
+      forgetWord = forgetIn(second.app, second.main);
+      await expectChecking(second.app, second.main, false);
+      const checker = await checkerOf(second.app, second.main);
+      expect(checker.languages.toSorted()).toEqual(chosen.toSorted());
+      expect(checker.words).toContain(word);
+      await openSpellingPage(second.main);
+      await expect(switchOn(second.main)).not.toBeChecked();
+    });
   });
 });

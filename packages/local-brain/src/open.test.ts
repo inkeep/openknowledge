@@ -368,13 +368,21 @@ test('a copied locator cannot attach a second folder to the writable database', 
 });
 
 describe('an earlier brain with a locator in its folder', () => {
-  async function importedAndClosed(): Promise<string> {
+  const earlierDir = () => join(folder, '.openknowledge', 'local');
+  const ownLocator = () => join(brainLockDir(folder), 'brain.json');
+
+  async function importedThenClosed(): Promise<string> {
     await writeFile(join(folder, 'note.md'), 'kept');
     const brain = await open();
     brain.close();
     opened.splice(0);
-    await useEarlierFolderLocator(folder);
     return brain.projectId;
+  }
+
+  async function importedAndClosed(): Promise<string> {
+    const brainId = await importedThenClosed();
+    await useEarlierFolderLocator(folder);
+    return brainId;
   }
 
   async function elsewhere(name: string): Promise<string> {
@@ -402,6 +410,66 @@ describe('an earlier brain with a locator in its folder', () => {
     opened.push(brain);
     return brain;
   }
+
+  const CLOUD_LINK = {
+    formatVersion: 2,
+    conversion: {
+      state: 'converted',
+      projectUrl: 'https://cloud.example.test/brains/from-the-folder',
+      cloudProjectId: randomUUID(),
+      attemptId: 'attempt-from-the-folder',
+      at: '2026-11-01T00:00:00.000Z',
+    },
+  };
+
+  test.each([
+    ['and its import record', { formatVersion: 1 }, 'kept'],
+    ['and no import record', { formatVersion: 1 }, 'removed'],
+    ['that names a Cloud brain', CLOUD_LINK, 'removed'],
+    ['that names a Cloud brain, and its import record', CLOUD_LINK, 'kept'],
+  ] as const)(
+    'a folder holding its locator %s reopens as the same local brain, and the locator moves out of the folder without a Cloud link',
+    async (_case, earlier, importRecord) => {
+      const brainId = await importedThenClosed();
+      const { projectId, generation } = JSON.parse(await readFile(ownLocator(), 'utf8'));
+      await rm(brainLockDir(folder), { recursive: true });
+      await mkdir(earlierDir(), { recursive: true });
+      await writeFile(
+        join(earlierDir(), 'project.json'),
+        JSON.stringify({ ...earlier, projectId, generation }),
+      );
+      if (importRecord === 'removed') await rm(join(stateRoot, 'imports'), { recursive: true });
+
+      const reopened = await open();
+
+      expect(reopened.projectId).toBe(brainId);
+      expect((await reopened.db.query('SELECT name FROM docs')).rows).toEqual([
+        { name: 'note.md' },
+      ]);
+      expect(JSON.parse(await readFile(ownLocator(), 'utf8'))).toEqual({
+        formatVersion: 1,
+        projectId,
+        generation,
+      });
+      expect(await readdir(earlierDir())).toEqual([]);
+    },
+  );
+
+  test("another brain's locator left in the folder is set aside unchanged, and the folder's own brain reopens", async () => {
+    const brainId = await importedThenClosed();
+    const own = await readFile(ownLocator(), 'utf8');
+    const other = `${JSON.stringify({ formatVersion: 1, projectId: randomUUID(), generation: randomUUID() })}\n`;
+    await mkdir(earlierDir(), { recursive: true });
+    await writeFile(join(earlierDir(), 'project.json'), other);
+
+    const reopened = await open();
+
+    expect(reopened.projectId).toBe(brainId);
+    expect(await readFile(ownLocator(), 'utf8')).toBe(own);
+    const setAside = `project.orphaned-${JSON.parse(other).projectId}.json`;
+    expect(await readdir(earlierDir())).toEqual([setAside]);
+    expect(await readFile(join(earlierDir(), setAside), 'utf8')).toBe(other);
+  });
 
   test('a folder moved to another directory reopens as the same brain and the binding follows it', async () => {
     const brainId = await importedAndClosed();

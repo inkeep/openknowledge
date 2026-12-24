@@ -42,11 +42,7 @@ export type RunDesktopUninstallCleanupResult =
 
 export type DesktopUninstallFlowPreviewMode = 'success' | 'failure';
 
-type DesktopUninstallScreenPreviewMode = 'renderer' | 'picker' | 'survey' | 'notice';
-
-export type DesktopUninstallUiPreviewMode =
-  | DesktopUninstallFlowPreviewMode
-  | DesktopUninstallScreenPreviewMode;
+export type DesktopUninstallUiPreviewMode = DesktopUninstallFlowPreviewMode | 'picker';
 
 export function resolveDesktopUninstallUiPreviewMode(
   raw: string | undefined,
@@ -55,10 +51,7 @@ export function resolveDesktopUninstallUiPreviewMode(
   if (isPackaged) return null;
   if (raw === 'success' || raw === '1' || raw === 'true') return 'success';
   if (raw === 'failure' || raw === 'fail') return 'failure';
-  if (raw === 'renderer') return 'renderer';
   if (raw === 'picker') return 'picker';
-  if (raw === 'survey') return 'survey';
-  if (raw === 'notice') return 'notice';
   return null;
 }
 

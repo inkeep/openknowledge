@@ -10,26 +10,14 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OkUninstallBridge } from '@inkeep/openknowledge-core';
-import {
-  type Browser,
-  chromium,
-  _electron as electron,
-  expect,
-  type TestInfo,
-  test,
-} from '@playwright/test';
+import { type Browser, chromium, expect, type TestInfo, test } from '@playwright/test';
 import { buildDesktopUninstallHandoffScript } from '../../src/main/desktop-uninstall-handoff';
-import { stopBackgroundHosts } from './_helpers/background-host-cleanup';
-import { captureAppProcess, closeAppBounded } from './_helpers/electron-cleanup';
-import {
-  desktopLaunchOptions,
-  resolveDesktopTarget,
-  UNPACKAGED_APP_FOLDER,
-} from './_helpers/launch-desktop';
+import { desktopUninstallResultCommand } from '../../src/main/desktop-uninstall-result';
+import { closeAppBounded } from './_helpers/electron-cleanup';
+import { resolveDesktopTarget, UNPACKAGED_APP_FOLDER } from './_helpers/launch-desktop';
 import { redactedText } from './_helpers/main-log';
 import { SMOKE_ENABLED } from './_helpers/platform-gate';
 
@@ -88,147 +76,32 @@ async function closeOrRecord(proc: Parameters<typeof closeAppBounded>[0]): Promi
   }
 }
 
-test.describe('isolated uninstall completion', () => {
-  test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
-  test.skip(!DARWIN, 'macOS uninstall handoff');
-  test.skip(!TARGET.exists, TARGET.missingReason);
-  for (const success of [true, false]) {
-    test(`renders the ${success ? 'success' : 'failure'} result in the handed-off language`, async () => {
-      const home = mkdtempSync(join(tmpdir(), 'ok-uninstall-locale-test-'));
-      owned.push(home);
-      const app = await electron.launch(
-        desktopLaunchOptions({
-          target: TARGET,
-          args: [
-            `--user-data-dir=${join(home, 'profile')}`,
-            '--ok-uninstall-locale=es',
-            '--ok-uninstall-result',
-            success ? 'OpenKnowledge files were removed' : 'Cleanup didn’t finish',
-            'Details in the log.',
-            success ? 'Reveal in Finder' : 'Close',
-          ],
-          env: { ...process.env, HOME: home },
-        }),
-      );
-      const child = captureAppProcess(app);
-      try {
-        const page = await app.firstWindow();
-        await expect(
-          page.getByRole('heading', {
-            name: success
-              ? 'Se eliminaron los archivos de OpenKnowledge'
-              : 'La limpieza no terminó',
-          }),
-        ).toBeVisible();
-        await expect(page.locator('html')).toHaveAttribute('lang', 'es');
-        await expect(page.getByRole('listitem')).toHaveCount(success ? 3 : 0);
-        await expect(page.getByText('Kept your content')).toHaveCount(0);
-        const exited = once(child, 'exit');
-        await page.keyboard.down('Escape');
-        expect(await exited).toEqual([0, null]);
-        expect(productFootprints(home)).toEqual([]);
-      } finally {
-        await closeOrRecord(child);
-      }
-    });
-  }
-  test('keeps the normal desktop entry available', async () => {
-    test.skip(TARGET.mode === 'packaged', 'The notice preview is development-only.');
-    const home = mkdtempSync(join(tmpdir(), 'ok-uninstall-normal-entry-'));
-    owned.push(home);
-    const app = await electron.launch(
-      desktopLaunchOptions({
-        target: TARGET,
-        args: [`--user-data-dir=${join(home, 'profile')}`],
-        env: { ...process.env, HOME: home, OK_UNINSTALL_UI_PREVIEW: 'notice' },
-      }),
-    );
-    const child = captureAppProcess(app);
-    try {
-      await expect(async () => {
-        const headings = await Promise.all(
-          app.windows().map((page) => page.locator('h1').allTextContents()),
-        );
-        expect(headings.flat()).toContain('Uninstall OpenKnowledge?');
-      }).toPass({ timeout: 20_000 });
-    } finally {
-      for (const failure of await stopBackgroundHosts([home]))
-        cleanupFailures.push(failure.message);
-      await closeOrRecord(child);
-    }
-  });
-  for (const [success, action, exitCode] of [
-    [true, 'Reveal in Finder', 11],
-    [true, 'Cleanup log', 10],
-    [true, 'Escape', 0],
-    [false, 'Cleanup log', 10],
-    [false, 'Close', 0],
-  ] as const) {
-    // biome-ignore lint/correctness/noEmptyPattern: Playwright fixture contract
-    test(`renders ${success ? 'success' : 'failure'} and exits on ${action}`, async ({}, testInfo) => {
-      const home = mkdtempSync(join(tmpdir(), 'ok-uninstall-result-test-'));
-      owned.push(home);
-      const profile = join(home, 'result-profile');
-      mkdirSync(profile);
-      const note = join(home, 'notes.md');
-      writeFileSync(note, '# Keep my notes');
-      const app = await electron.launch(
-        desktopLaunchOptions({
-          target: TARGET,
-          args: [
-            `--user-data-dir=${profile}`,
-            '--ok-uninstall-result',
-            success ? 'OpenKnowledge files were removed' : 'Cleanup didn’t finish',
-            success ? 'Settings removed.' : 'A server remains alive. Project state was retained.',
-            success ? 'Reveal in Finder' : 'Close',
-          ],
-          env: { ...process.env, HOME: home },
-        }),
-      );
-      const child = captureAppProcess(app);
-      try {
-        const page = await app.firstWindow();
-        await expect(page.getByRole('alertdialog')).toBeVisible();
-        if (success) {
-          await expect(page.getByRole('listitem')).toHaveCount(3);
-          await expect(page.getByText('Kept your content')).toBeVisible();
-          await expect(page.getByRole('button', { name: 'Reveal in Finder' })).toBeFocused();
-          if (action === 'Reveal in Finder') {
-            await page.screenshot({ path: testInfo.outputPath('completion.png') });
-            await page.keyboard.press('Tab');
-            await expect(page.getByRole('button', { name: 'Cleanup log' })).toBeFocused();
-            await page.keyboard.press('Tab');
-            await expect(page.getByRole('button', { name: 'Reveal in Finder' })).toBeFocused();
-          }
-        } else {
-          await expect(page.getByRole('listitem')).toHaveCount(0);
-          await expect(
-            page.getByText(
-              'Some files may not have been removed. Open the cleanup log for details. You can reopen OpenKnowledge to try again.',
-            ),
-          ).toBeVisible();
-        }
-        const exited = once(child, 'exit');
-        if (action === 'Escape') await page.keyboard.down('Escape');
-        else await page.getByRole('button', { name: action }).click();
-        const [code] = await exited;
-        expect(code).toBe(exitCode);
-        expect(productFootprints(home)).toEqual([]);
-        expect(readFileSync(note, 'utf8')).toBe('# Keep my notes');
-      } finally {
-        await closeOrRecord(child);
-      }
-    });
-  }
-});
-
 test.describe('continuous uninstall handoff', () => {
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
   test.skip(!DARWIN, 'macOS uninstall handoff');
   test.skip(!TARGET.exists, TARGET.missingReason);
-  for (const success of [true, false]) {
+  for (const { success, locale, copy } of [
+    {
+      success: true,
+      locale: 'es',
+      copy: {
+        removing: 'Eliminando los archivos de OpenKnowledge…',
+        done: 'Se eliminaron los archivos de OpenKnowledge',
+        action: 'Mostrar en el Finder',
+      },
+    },
+    {
+      success: false,
+      locale: undefined,
+      copy: {
+        removing: 'Removing OpenKnowledge files…',
+        done: 'Cleanup didn’t finish',
+        action: 'Cleanup log',
+      },
+    },
+  ] as const) {
     // biome-ignore lint/correctness/noEmptyPattern: Playwright fixture contract
-    test(`keeps the same window through shutdown, cleanup and ${success ? 'success' : 'failure'}`, async ({}, testInfo) => {
+    test(`keeps the same window through shutdown, cleanup and ${success ? 'success, in the language the app handed over' : 'failure'}`, async ({}, testInfo) => {
       const home = mkdtempSync(join(tmpdir(), 'ok-uninstall-progress-test-'));
       owned.push(home);
       const logPath = join(home, 'cleanup.log');
@@ -256,13 +129,6 @@ printf 'final shutdown write' > '${state}'`,
           ['-p', String(parentPid), '-o', 'lstart='],
           { encoding: 'utf8' },
         ).trim();
-        const server = createServer();
-        server.listen(0, '127.0.0.1');
-        await once(server, 'listening');
-        const address = server.address();
-        if (address === null || typeof address === 'string') throw new Error('No debug port');
-        const port = address.port;
-        await new Promise<void>((resolve) => server.close(() => resolve()));
         const cliPath = join(home, 'cleanup');
         writeFileSync(
           cliPath,
@@ -277,14 +143,16 @@ ${success ? `rm '${state}'` : 'exit 31'}
         const open = join(home, 'open');
         writeFileSync(open, `#!/bin/sh\nprintf '%s' "$2" > '${home}/revealed'\n`, { mode: 0o700 });
         const require = createRequire(import.meta.url);
-        const result =
-          TARGET.mode === 'packaged'
-            ? [TARGET.targetPath, `--remote-debugging-port=${port}`]
-            : [
-                String(require('electron')),
-                UNPACKAGED_APP_FOLDER,
-                `--remote-debugging-port=${port}`,
-              ];
+        const packaged = TARGET.mode === 'packaged';
+        const result = [
+          ...desktopUninstallResultCommand(
+            packaged ? TARGET.targetPath : String(require('electron')),
+            packaged,
+            UNPACKAGED_APP_FOLDER,
+            locale,
+          ),
+          '--remote-debugging-port=0',
+        ];
         const script = buildDesktopUninstallHandoffScript(
           {
             cliPath,
@@ -306,12 +174,12 @@ ${success ? `rm '${state}'` : 'exit 31'}
           output += String(chunk);
         });
         await expect.poll(() => output, { timeout: 35_000 }).toContain('OK_UNINSTALL_READY');
-        browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+        const endpoint = /DevTools listening on (ws:\S+)/.exec(readFileSync(logPath, 'utf8'))?.[1];
+        if (endpoint === undefined) throw new Error('No debug address in the hand-off log');
+        browser = await chromium.connectOverCDP(endpoint);
         const page = browser.contexts()[0]?.pages()[0];
         if (page === undefined) throw new Error('No progress window');
-        await expect(
-          page.getByRole('heading', { name: 'Removing OpenKnowledge files…' }),
-        ).toBeVisible();
+        await expect(page.getByRole('heading', { name: copy.removing })).toBeVisible();
         expect(parent.exitCode).toBeNull();
         expect(existsSync(join(home, 'cleaning'))).toBe(false);
         await page.evaluate(() => {
@@ -328,22 +196,20 @@ ${success ? `rm '${state}'` : 'exit 31'}
         writeFileSync(join(home, 'quit'), 'quit');
         await expect.poll(() => existsSync(join(home, 'cleaning'))).toBe(true);
         await expect(page.getByRole('status')).toBeVisible();
-        await page.screenshot({ path: testInfo.outputPath('progress.png') });
-        expect(await page.getByRole('alertdialog').count()).toBe(0);
+        await expect(page.getByRole('alertdialog')).toHaveCount(0);
         writeFileSync(join(home, 'finish-cleanup'), 'finish');
-        await expect(
-          page.getByRole('heading', {
-            name: success ? 'OpenKnowledge files were removed' : 'Cleanup didn’t finish',
-          }),
-        ).toBeVisible();
+        await expect(page.getByRole('heading', { name: copy.done })).toBeVisible();
         expect(await page.evaluate(() => window.name)).toBe('continuous-progress');
         expect(browser.contexts()[0]?.pages()).toHaveLength(1);
         await expect(page.getByRole('listitem')).toHaveCount(success ? 3 : 0);
-        await page.screenshot({ path: testInfo.outputPath('completion.png') });
+        if (!success)
+          await expect(
+            page.getByText(
+              'Some files may not have been removed. Open the cleanup log for details. You can reopen OpenKnowledge to try again.',
+            ),
+          ).toBeVisible();
         const closed = once(helper, 'close');
-        await page
-          .getByRole('button', { name: success ? 'Reveal in Finder' : 'Cleanup log' })
-          .click();
+        await page.getByRole('button', { name: copy.action }).click();
         expect(await closed).toEqual([success ? 0 : 1, null]);
         expect(readFileSync(join(home, 'revealed'), 'utf8')).toBe(
           success ? appBundlePath : logPath,

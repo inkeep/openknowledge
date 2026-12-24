@@ -649,6 +649,26 @@ describe('DockWorkspace re-docking', () => {
     expect(box('editor')).toEqual(agents);
   });
 
+  test('a tab strip that moves its pane does not move the desktop window, and one that cannot does', () => {
+    const strip = (
+      <header data-dock-handle="" data-electron-drag="" className="[-webkit-app-region:drag]">
+        <div data-electron-drag="" className="[-webkit-app-region:drag]">
+          Editor tabs
+        </div>
+      </header>
+    );
+    const units = { ...HEADED_UNITS, editor: strip };
+    const regions = () =>
+      [...unit('editor').querySelectorAll('[data-electron-drag]')].map((element) =>
+        getComputedStyle(element).getPropertyValue('-webkit-app-region'),
+      );
+    const { rerender } = render(<Workspace tree={DEFAULT_DOCK_TREE} units={units} redockable />);
+    expect(regions()).toEqual(['no-drag', 'no-drag']);
+
+    rerender(<Workspace tree={DEFAULT_DOCK_TREE} units={units} />);
+    expect(regions()).toEqual(['drag', 'drag']);
+  });
+
   test('a press on a control inside the tab strip starts no drag', () => {
     render(<RedockHarness />);
     const before = layoutBoxes();
