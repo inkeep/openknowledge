@@ -92,7 +92,53 @@ Var pid
   ${endIf}
 !macroend
 
+!include "Win\COM.nsh"
+
+!macro repairMovedShortcut link
+  !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ".r2"
+  ${if} $2 == 0
+    ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}",.r1).r2'
+    ${if} $2 == 0
+      StrCpy $5 "${link}"
+      ${IPersistFile::Load} $1 '(r5,0).r2'
+      ${if} $2 == 0
+        ${IShellLink::GetPath} $0 '(.r3,${NSIS_MAX_STRLEN},0,4).r2'
+      ${endIf}
+      ${if} $2 == 0
+        System::Call 'shlwapi::PathMatchSpecW(w r3, w "*\ns*.tmp\old-install\${APP_EXECUTABLE_FILENAME}") i.r2'
+        ${if} $2 <> 0
+          ${IShellLink::GetWorkingDirectory} $0 '(.r3,${NSIS_MAX_STRLEN}).r2'
+          System::Call 'shlwapi::PathMatchSpecW(w r3, w "*\ns*.tmp\old-install") i.r2'
+          ${if} $2 <> 0
+            ${IShellLink::SetWorkingDirectory} $0 '("$INSTDIR").r2'
+          ${endIf}
+          ${IShellLink::SetPath} $0 '("$appExe").r2'
+          ${if} $2 == 0
+            ${For} $4 1 10
+              ${IPersistFile::Save} $1 '(r5,1).r2'
+              ${if} $2 == 0
+                ${Break}
+              ${endIf}
+              Sleep 200
+            ${Next}
+            ${if} $2 != 0
+            ${andIf} $5 == $launchLink
+              StrCpy $launchLink "$appExe"
+            ${endIf}
+          ${endIf}
+        ${endIf}
+      ${endIf}
+      ${IUnknown::Release} $1 ""
+    ${endIf}
+    ${IUnknown::Release} $0 ""
+  ${endIf}
+!macroend
+
 !macro customInstall
+  !insertmacro repairMovedShortcut "$newStartMenuLink"
+  !insertmacro repairMovedShortcut "$newDesktopLink"
+  !insertmacro repairMovedShortcut "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${SHORTCUT_NAME}.lnk"
+
   ; ---- drop the differential-update seed copy (~250 MB, inert) ----
   ; app-builder-lib's installer template copies this installer to
   ; $LOCALAPPDATA\<updaterCacheDirName>\installer.exe on every install
