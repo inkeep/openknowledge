@@ -60,6 +60,7 @@ import {
   CANCEL_BRAIN_SERVER_START_REQUEST,
   type CallAdmission,
   CHECK_LOCAL_BRAIN_DELETION_REQUEST,
+  CONTROL_LIVENESS_TIMEOUT_MS,
   CONTROL_PROTOCOL_VERSION,
   ControlError,
   type ControlServer,
@@ -1828,6 +1829,7 @@ export async function runBackgroundHost(
       throw new ServersNotRetiredError(error instanceof Error ? error.message : String(error));
     });
   let retirementWhileStopping: Promise<void> | undefined;
+  let quitDrain: { connectionId: number; received: PromiseWithResolvers<void> } | undefined;
 
   let announcedStopReason: HostStopReason | undefined;
   let closeIconsOnStop = false;
@@ -1885,6 +1887,7 @@ export async function runBackgroundHost(
           advance({ kind: 'acceptance-failed' });
         } else advance({ kind: 'preparation-refused' });
         retirementWhileStopping = undefined;
+        quitDrain = undefined;
         throw error;
       }
       await new Promise<void>((resolve) => setImmediate(resolve));
@@ -1934,6 +1937,16 @@ export async function runBackgroundHost(
         await step('cloud-auth', () => cloudAuth?.close());
         await step('brain-settings', () => forgettingBrainSettings);
         if (closeIconsOnStop) await step('icons', () => iconProgram.close());
+        if (quitDrain && stoppingReason() === 'quit') {
+          const { received } = quitDrain;
+          const timeout = setTimeout(() => {
+            log('Quit stopped waiting for the app to request its update');
+            received.resolve();
+          }, CONTROL_LIVENESS_TIMEOUT_MS);
+          await received.promise;
+          clearTimeout(timeout);
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
         const retirement = retirementWhileStopping;
         if (retirement !== undefined)
           await step('server-retirement', () =>
@@ -2050,7 +2063,11 @@ export async function runBackgroundHost(
     const app = control?.connections().find((connection) => connection.client === 'app');
     if (app === undefined) return 'agreed';
     const reply = QuitWindowsReplySchema.safeParse(await app.ask(QUIT_WINDOWS_ASK, {}));
-    if (reply.success) return reply.data.answer;
+    if (reply.success) {
+      if (reply.data.answer === 'agreed' && reply.data.drainForUpdate)
+        quitDrain = { connectionId: app.id, received: Promise.withResolvers<void>() };
+      return reply.data.answer;
+    }
     const appLeft = control?.connections().includes(app) !== true;
     const noStopAccepted = lifecycle.kind === 'serving' || lifecycle.kind === 'preparing';
     return appLeft && noStopAccepted ? 'agreed' : 'unanswered';
@@ -2135,6 +2152,7 @@ export async function runBackgroundHost(
     hello: () => ({ pid: process.pid, port, version, host: options.kind, ...identity }),
     admit: holds.admitControlRequest,
     onConnectionClosed: (connection) => {
+      if (quitDrain?.connectionId === connection.id) quitDrain.received.resolve();
       holds.connectionClosed(connection);
       iconProgram?.closed(connection);
       cloudAuth?.connectionClosed(connection);
@@ -2399,6 +2417,8 @@ export async function runBackgroundHost(
         return quit(request.data.by);
       },
       drain: (params, connection) => {
+        if (quitDrain?.connectionId === connection.id && params.replacing !== true)
+          quitDrain.received.resolve();
         if (params.windowsInstall === true) {
           if (connection.client !== 'app')
             throw new ControlError(

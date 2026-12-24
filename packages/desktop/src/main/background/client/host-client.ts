@@ -204,6 +204,7 @@ export interface BackgroundHostClientDeps {
   readonly livenessProbe?: { readonly probeMs?: number; readonly timeoutMs?: number };
   readonly onHostReplaced?: () => void;
   readonly onAccountChange?: (origin: string, signedIn: boolean) => void;
+  readonly installsOnQuit?: () => boolean;
   readonly onQuit?: () => void;
   readonly appEnding?: () => boolean;
   readonly now?: () => number;
@@ -352,6 +353,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
   let startTries: number[] = [];
   let reconnect: ReturnType<typeof setInterval> | undefined;
   let updateDrain: Promise<void> | null = null;
+  const quittingHosts = new WeakSet<ControlDrainClient>();
   const closeSignals = new WeakMap<ControlDrainClient, Promise<void>>();
   const statusListeners = new Set<(status: BackgroundHostStatus) => void>();
   const deletedListeners = new Set<(event: BrainDeletedEvent) => void>();
@@ -508,7 +510,13 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
   const pendingDeletes = new Map<string, { client: ControlClient }>();
   const answer = (client: ControlClient, kind: string, params: Record<string, unknown>) => {
     if (kind === QUIT_WINDOWS_ASK)
-      return deps.answers.quitWindows?.().then((answer): QuitWindowsReply => ({ answer })) ?? null;
+      return (
+        deps.answers.quitWindows?.().then((answer): QuitWindowsReply => {
+          if (answer === 'agreed' && deps.installsOnQuit?.() && updateDrain === null)
+            return { answer, drainForUpdate: true };
+          return { answer };
+        }) ?? null
+      );
     if (kind === 'trash-bound-folder') {
       const { projectUrl: brainUrl, requestId, folder } = params;
       if (
@@ -760,7 +768,10 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
         if (topic === 'menu') {
           if (event.kind === 'stopping')
             announced = typeof event.reason === 'string' ? event.reason : undefined;
-          if (event.kind === 'stopping' && event.reason === 'quit') deps.onQuit?.();
+          if (event.kind === 'stopping' && event.reason === 'quit' && deps.onQuit) {
+            quittingHosts.add(client);
+            deps.onQuit();
+          }
           return;
         }
         if (topic !== 'folders') return;
@@ -860,6 +871,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
           lockDir: deps.paths.runDir,
         });
         if (
+          !quittingHosts.has(client) &&
           ownership !== null &&
           (current.status === 'absent' ||
             current.status === 'stale' ||

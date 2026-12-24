@@ -49,6 +49,9 @@ export const QUIT_WINDOWS_ANSWERS = ['agreed', 'stayed'] as const;
 export type QuitWindowsAnswer = (typeof QUIT_WINDOWS_ANSWERS)[number];
 
 export const QuitWindowsReplySchema = z.object({
+  drainForUpdate: z.literal(true).optional().meta({
+    description: 'The app will request an update drain after the host announces Quit.',
+  }),
   answer: z.enum(QUIT_WINDOWS_ANSWERS).meta({
     description:
       'The app’s answer for all its windows, given without closing any: `agreed` once every window that held unfinished work answered Leave anyway (or none held any), `stayed` once one answered Stay. The app quits only when the process then announces that it is stopping for the Quit.',

@@ -4021,6 +4021,7 @@ function createCloudFrontDoorAuth(closeGuard: () => CloudCloseGuard): FrontDoorA
       }),
     showItemInFolder: (path) => shell.showItemInFolder(path),
     iconSetting: personalSettings.iconSetting,
+    installsOnQuit: () => autoUpdaterHandle?.installsOnQuit() ?? false,
     onQuit: () => closeGuard().quitAsAgreed(),
     appEnding: () => shutdownLatches.latched() || sessionEnding,
     onAccountChange: (origin, signedIn) => {
