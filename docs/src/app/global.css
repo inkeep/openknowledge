@@ -108,9 +108,13 @@
   }
 }
 
-@media (min-width: 64rem) {
-  #nd-docs-layout:has(> [data-sidebar-placeholder]) {
-    --fd-sidebar-width: 286px;
+@media (min-width: 48rem) and (min-width: 768px) {
+  #nd-docs-layout {
+    --fd-sidebar-width: 268px;
+
+    @media (min-width: 64rem) {
+      --fd-sidebar-width: 286px;
+    }
   }
 }
 

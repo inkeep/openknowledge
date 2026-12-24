@@ -41,8 +41,8 @@ export default async function Page(props: PageProps<'/docs/[...slug]'>) {
       footer={{ enabled: false }}
       className={hideFooter ? 'pb-12' : undefined}
     >
-      <div className="flex items-start justify-between gap-4">
-        <DocsTitle>{page.data.title}</DocsTitle>
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
+        <DocsTitle className="max-w-full flex-1 break-words">{page.data.title}</DocsTitle>
         <PageMarkdownActions
           className="mt-1.5 shrink-0"
           markdownPath={`${page.url}.md`}

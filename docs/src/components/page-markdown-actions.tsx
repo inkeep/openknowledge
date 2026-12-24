@@ -59,7 +59,17 @@ export function PageMarkdownActions({
         ) : (
           <Copy className="size-3" aria-hidden="true" />
         )}
-        <span>{copyLabels[status]}</span>
+        <span className="grid">
+          {Object.entries(copyLabels).map(([key, label]) => (
+            <span
+              key={key}
+              aria-hidden={key !== status || undefined}
+              className={cn('col-start-1 row-start-1', key !== status && 'invisible')}
+            >
+              {label}
+            </span>
+          ))}
+        </span>
       </button>
       <span role="status" className="sr-only">
         {status === 'idle' ? '' : copyLabels[status]}
