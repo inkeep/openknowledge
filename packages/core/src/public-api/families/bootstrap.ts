@@ -88,7 +88,7 @@ export const getBrainBootstrap = procedure(
   {
     credentials: 'api-client',
     permission: brainReadPermission,
-    stability: 'alpha',
+    stability: 'beta',
     effect: 'read',
     unlisted: true,
   },

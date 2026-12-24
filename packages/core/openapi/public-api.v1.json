@@ -26695,6 +26695,66 @@
           }
         }
       },
+      "FolderSyncAndSkillsForbiddenResponse": {
+        "description": "Forbidden",
+        "content": {
+          "application/json": {
+            "schema": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "enum": ["FORBIDDEN", "PUBLISHED_SOURCE_RESTRICTED"],
+                          "x-enumDescriptions": {
+                            "FORBIDDEN": "You don’t have permission to perform this operation.",
+                            "PUBLISHED_SOURCE_RESTRICTED": "Only workspace members can delete a document that is published or being published. Retrying the same request does not help."
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
+                },
+                {
+                  "$ref": "#/components/schemas/BrainActionSuperseded"
+                },
+                {
+                  "$ref": "#/components/schemas/InsufficientRole"
+                },
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    },
+                    {
+                      "not": {
+                        "required": ["code"],
+                        "properties": {
+                          "code": {
+                            "enum": [
+                              "FORBIDDEN",
+                              "BRAIN_ACTION_SUPERSEDED",
+                              "INSUFFICIENT_ROLE",
+                              "PUBLISHED_SOURCE_RESTRICTED"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
+                }
+              ]
+            }
+          }
+        }
+      },
       "FolderSyncBatch": {
         "description": "OK",
         "content": {
@@ -26913,66 +26973,6 @@
           },
           "Retry-After": {
             "$ref": "#/components/headers/RetryAfter"
-          }
-        }
-      },
-      "FolderSyncBatchesExecuteForbiddenResponse": {
-        "description": "Forbidden",
-        "content": {
-          "application/json": {
-            "schema": {
-              "anyOf": [
-                {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorBody"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "enum": ["FORBIDDEN", "PUBLISHED_SOURCE_RESTRICTED"],
-                          "x-enumDescriptions": {
-                            "FORBIDDEN": "You don’t have permission to perform this operation.",
-                            "PUBLISHED_SOURCE_RESTRICTED": "Only workspace members can delete a document that is published or being published. Retrying the same request does not help."
-                          }
-                        }
-                      }
-                    }
-                  ],
-                  "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
-                },
-                {
-                  "$ref": "#/components/schemas/BrainActionSuperseded"
-                },
-                {
-                  "$ref": "#/components/schemas/InsufficientRole"
-                },
-                {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorBody"
-                    },
-                    {
-                      "not": {
-                        "required": ["code"],
-                        "properties": {
-                          "code": {
-                            "enum": [
-                              "FORBIDDEN",
-                              "BRAIN_ACTION_SUPERSEDED",
-                              "INSUFFICIENT_ROLE",
-                              "PUBLISHED_SOURCE_RESTRICTED"
-                            ]
-                          }
-                        }
-                      }
-                    }
-                  ],
-                  "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
-                }
-              ]
-            }
           }
         }
       },
@@ -40267,10 +40267,15 @@
                           "type": "object",
                           "properties": {
                             "code": {
-                              "enum": ["INVITATION_UNUSABLE", "PRINCIPAL_MISMATCH"],
+                              "enum": [
+                                "INVITATION_UNUSABLE",
+                                "PRINCIPAL_MISMATCH",
+                                "RECIPIENT_IS_MEMBER"
+                              ],
                               "x-enumDescriptions": {
                                 "INVITATION_UNUSABLE": "The invitation expired, was canceled or was already answered, or the sender lost permission to invite people. Ask for a new invitation. Retrying the same request does not help.",
-                                "PRINCIPAL_MISMATCH": "The request expected a different account than the one its credential signs in. Sign in again as the expected account, or drop the expected-account header. Retrying the same request does not help."
+                                "PRINCIPAL_MISMATCH": "The request expected a different account than the one its credential signs in. Sign in again as the expected account, or drop the expected-account header. Retrying the same request does not help.",
+                                "RECIPIENT_IS_MEMBER": "This email belongs to an active workspace member. No invitation was sent. Retrying the same request does not help."
                               }
                             }
                           }
@@ -40304,6 +40309,7 @@
                                   "INVITATION_UNUSABLE",
                                   "MEMBER_LIMIT",
                                   "PRINCIPAL_MISMATCH",
+                                  "RECIPIENT_IS_MEMBER",
                                   "TEAM_WORKSPACE_REQUIRED",
                                   "WORKSPACE_READ_ONLY"
                                 ]
@@ -56161,7 +56167,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/ForbiddenOrBrainActionSupersededOrInsufficientRole"
+            "$ref": "#/components/responses/FolderSyncAndSkillsForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/DocumentOrBrainOrAssetNotFound"
@@ -56709,7 +56715,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/ForbiddenResponseWithOutsideBrain"
+            "$ref": "#/components/responses/SkillsForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/DocumentOrBrainOrAssetNotFound"
@@ -57109,7 +57115,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/ForbiddenResponseWithOutsideBrain"
+            "$ref": "#/components/responses/SkillsForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/DocumentOrBrainOrAssetNotFound"
@@ -57596,7 +57602,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/ForbiddenResponseWithOutsideBrain"
+            "$ref": "#/components/responses/SkillsForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/DocumentOrBrainOrAssetNotFound"
@@ -66256,7 +66262,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/FolderSyncBatchesExecuteForbiddenResponse"
+            "$ref": "#/components/responses/FolderSyncAndSkillsForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/FolderSyncBatchesExecuteNotFound"
@@ -66425,7 +66431,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/FolderSyncBatchesExecuteForbiddenResponse"
+            "$ref": "#/components/responses/FolderSyncAndSkillsForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/FolderSyncBatchesExecuteNotFound"

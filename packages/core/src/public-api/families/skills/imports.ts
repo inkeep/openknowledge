@@ -131,6 +131,7 @@ export const importSkill = procedure(
       'BRAIN_BUSY',
       'REGISTRY_UNREACHABLE',
       'NOT_A_FOLDER',
+      'PUBLISHED_SOURCE_RESTRICTED',
     ),
   })
   .input(
@@ -205,6 +206,7 @@ export const reimportSkill = procedure(
       'OUTSIDE_BRAIN',
       'BRAIN_BUSY',
       'REGISTRY_UNREACHABLE',
+      'PUBLISHED_SOURCE_RESTRICTED',
     ),
   })
   .input(importedSkillChangeInput)
@@ -290,7 +292,13 @@ export const revertSkill = procedure(
 )
   .errors({
     ...skillCommitErrors,
-    ...causes('ASSET_UPLOADING', 'NOT_IMPLEMENTED', 'OUTSIDE_BRAIN', 'BRAIN_BUSY'),
+    ...causes(
+      'ASSET_UPLOADING',
+      'NOT_IMPLEMENTED',
+      'OUTSIDE_BRAIN',
+      'BRAIN_BUSY',
+      'PUBLISHED_SOURCE_RESTRICTED',
+    ),
   })
   .input(importedSkillChangeInput)
   .output(SkillRevertSuccessSchema);

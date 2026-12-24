@@ -152,6 +152,22 @@ test('a refusal naming another brain exits 64 with its own name, and so does a 4
 });
 
 test.each([
+  ['refused because its request arrived too slowly', 408, 'REQUEST_TIMEOUT', EXIT.retry, false],
+  ['that Cloud never answered', 504, 'GATEWAY_TIMEOUT', EXIT.service, true],
+])(
+  'a change %s is either retryable or warned about as one that may have applied',
+  async (_name, status, code, exit, mayHaveApplied) => {
+    const error = await apiError(answered(status, code), 'me_invitations_decline');
+    const failure = operationFailure(error, { effect: 'write' });
+    expect(failure.exit).toBe(exit);
+    expect(failure.message.includes('may already have been applied'), failure.message).toBe(
+      mayHaveApplied,
+    );
+    expect(failure.detail?.retryable).toBe(!mayHaveApplied);
+  },
+);
+
+test.each([
   ['a change Cloud saved before a later step failed', { reason: 'storage_error', committed: true }],
   [
     'an asset move that rewrote linking pages before it was refused',

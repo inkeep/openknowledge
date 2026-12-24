@@ -10,7 +10,7 @@ export type FederatedHostFailure =
   | 'failed';
 
 type FederatedFacts<Classification> = Classification extends PublicApiErrorClassification
-  ? Pick<Classification, 'kind' | 'source' | 'code' | 'status'> &
+  ? Pick<Classification, 'kind' | 'source' | 'code' | 'status' | 'cause'> &
       (Classification extends { readonly source: 'api' }
         ? { readonly message?: string; readonly data?: unknown }
         : Classification extends { readonly source: 'client'; readonly kind: 'invalid-request' }

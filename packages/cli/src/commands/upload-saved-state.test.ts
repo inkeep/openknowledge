@@ -725,6 +725,23 @@ describe('upload --json says whether a refusal is worth retrying, as the MCP upl
     ]);
   });
 
+  test('a page upload refused because it arrived too slowly exits 75 and carries retryable true', async () => {
+    const cloud = pageImportAnswering(async () =>
+      Response.json(
+        { code: 'REQUEST_TIMEOUT', message: 'The request body did not arrive in time.' },
+        { status: 408 },
+      ),
+    );
+
+    const run = await upload(page, cloud.fetch, ['--folder', 'notes', '--json']);
+
+    expect(cloud.sent.at(-1)).toMatch(/^POST .*\/files\/import$/);
+    expect(run.exit).toBe(75);
+    expect(run.out.map((line) => JSON.parse(line).error)).toEqual([
+      expect.objectContaining({ code: 'request-timeout', retryable: true }),
+    ]);
+  });
+
   test('a file the CLI refuses before sending anything carries retryable false', async () => {
     const run = await upload(
       file,

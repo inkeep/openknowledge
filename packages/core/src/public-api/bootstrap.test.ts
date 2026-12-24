@@ -3,7 +3,7 @@ import { publicApiContract } from './contract.ts';
 import { getPublicApiMeta } from './define.ts';
 import { listPublicApiProcedures } from './procedures.ts';
 
-test('brain bootstrap is an unlisted alpha read under v1', () => {
+test('brain bootstrap is an unlisted beta read under v1', () => {
   const bootstrap = listPublicApiProcedures(publicApiContract).find(
     ({ route }) => route.operationId === 'brains_bootstrap_get',
   );
@@ -15,7 +15,7 @@ test('brain bootstrap is an unlisted alpha read under v1', () => {
   });
   expect(getPublicApiMeta(bootstrap.procedure)).toMatchObject({
     unlisted: true,
-    stability: 'alpha',
+    stability: 'beta',
     effect: 'read',
   });
 });

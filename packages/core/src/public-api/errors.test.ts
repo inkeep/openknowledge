@@ -25,6 +25,7 @@ import {
   problemTypeName,
   publicApiCallMayHaveApplied,
   publicApiCallNotSent,
+  publicApiChangeMayHaveApplied,
   publicApiContentControlAdmission,
   publicApiErrorKindForStatus,
   publicApiErrorReference,
@@ -1787,6 +1788,15 @@ describe('publicApiCallMayHaveApplied', () => {
     );
     expect(failure).toMatchObject({ source: 'api', kind: 'internal' });
     expect(publicApiCallMayHaveApplied(failure)).toBe(true);
+  });
+
+  it('reads the API refusing a request body that arrived too slowly as one no write reached', () => {
+    const failure = classifyPublicApiError(
+      new ORPCError('REQUEST_TIMEOUT', { message: 'The request body arrived too slowly.' }),
+    );
+    expect(failure).toMatchObject({ source: 'api', kind: 'timeout', status: 408 });
+    expect(publicApiCallMayHaveApplied(failure)).toBe(false);
+    expect(publicApiChangeMayHaveApplied(failure)).toBe(false);
   });
 
   it.each(['timeout', 'network', 'aborted'] as const)(

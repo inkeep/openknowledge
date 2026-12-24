@@ -707,6 +707,7 @@ export const moveSkillToAgents = procedure(
       'SKILL_FOLDER_LINKED',
       'SKILL_FORKED',
       'NOT_A_FOLDER',
+      'PUBLISHED_SOURCE_RESTRICTED',
     ),
   })
   .input(z.strictObject({ ...writableSkillRef }))

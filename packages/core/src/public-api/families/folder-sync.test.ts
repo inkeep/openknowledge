@@ -381,4 +381,15 @@ describe('the errors each folder sync operation declares', () => {
     );
     expect(codes).not.toContain('FOLDER_SYNC_OPERATION_REQUIRED');
   });
+
+  test.each(['rewrite', 'remove'] as const)(
+    'asset links %s declares the two admission refusals it can answer and not the operation-required one, since a current daemon may call it',
+    (edit) => {
+      const codes = declared(publicApiContract.brains.assetLinks[edit]['~orpc'].errorMap);
+      expect(codes).toEqual(
+        expect.arrayContaining(['UPGRADE_REQUIRED', 'FOLDER_SYNC_BINDING_NOT_CURRENT']),
+      );
+      expect(codes).not.toContain('FOLDER_SYNC_OPERATION_REQUIRED');
+    },
+  );
 });

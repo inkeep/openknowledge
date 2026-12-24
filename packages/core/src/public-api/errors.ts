@@ -261,7 +261,9 @@ function answersUnknownServerFault(failure: {
 export function publicApiCallMayHaveApplied(failure: {
   readonly source: PublicApiErrorSource;
   readonly kind: PublicApiErrorKind;
+  readonly cause?: CauseCode | undefined;
 }): boolean {
+  if (failure.cause === 'REQUEST_TIMEOUT') return false;
   return (
     MAY_HAVE_APPLIED.has(failure.kind) ||
     (failure.kind === 'internal' && failure.source !== 'client')
@@ -271,6 +273,7 @@ export function publicApiCallMayHaveApplied(failure: {
 export function publicApiChangeMayHaveApplied(failure: {
   readonly source: PublicApiErrorSource;
   readonly kind: PublicApiErrorKind;
+  readonly cause?: CauseCode | undefined;
   readonly code?: string | undefined;
   readonly status?: number | undefined;
   readonly laterCause?: string | undefined;

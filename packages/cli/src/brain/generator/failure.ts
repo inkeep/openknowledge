@@ -184,6 +184,7 @@ export function operationFailure(error: unknown, command: CommandFacts): Operati
   const answeredExit =
     (classification.defined ? exitForRefusal(classification.data) : undefined) ??
     ((command.effect === 'read' && RETRYABLE_READ_KINDS.has(classification.kind)) ||
+    (classification.kind === 'timeout' && !mayHaveApplied) ||
     (classification.kind === 'conflict' && relayedApiRetryable(error, command.effect === 'read'))
       ? EXIT.retry
       : PUBLIC_API_EXIT_CODES[classification.kind]);

@@ -588,6 +588,26 @@ describe('public API OpenAPI snapshot', () => {
     }
   });
 
+  it('lists the published page restriction on each skill change that can delete a document, and not on those that never do', () => {
+    const codesOf = (operationId: string) =>
+      Object.keys(
+        listPublicApiProcedures(publicApiContract).find(
+          ({ route }) => route.operationId === operationId,
+        )?.procedure['~orpc'].errorMap ?? {},
+      );
+    for (const operationId of [
+      'brains_skills_import',
+      'brains_skills_reimport',
+      'brains_skills_revert',
+      'brains_skills_moveToAgents',
+    ])
+      expect(codesOf(operationId), operationId).toContain('PUBLISHED_SOURCE_RESTRICTED');
+    for (const operationId of ['brains_skills_replace', 'brains_skills_duplicate']) {
+      expect(codesOf(operationId), operationId).toContain('DOCUMENT_ALREADY_EXISTS');
+      expect(codesOf(operationId), operationId).not.toContain('PUBLISHED_SOURCE_RESTRICTED');
+    }
+  });
+
   it('titles every error component with its own component name', async () => {
     const schemas = (await freshPublicApiDocument()).components?.schemas ?? {};
     const errors = Object.entries(schemas).flatMap(([name, schema]) =>

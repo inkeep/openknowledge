@@ -3,6 +3,7 @@ import {
   createPublicApiClient,
 } from '@inkeep/openknowledge-core/public-api';
 import { expect, test } from 'vitest';
+import { statesMayHaveRun } from '../shared/tool-result.ts';
 import { federatedFailure } from './failure.ts';
 import { apiCallFailed, keyedRetryAdvised } from './relay.ts';
 
@@ -13,6 +14,7 @@ async function refused(
   call: (api: PublicApi) => Promise<unknown>,
   code = 'CONFLICT',
   headers: Record<string, string> = {},
+  status = 409,
 ) {
   const api = createPublicApiClient({
     connection: { connectionType: 'local_mcp' },
@@ -21,7 +23,7 @@ async function refused(
     fetch: async () =>
       Response.json(
         { code, message: 'Refused.', ...(data === undefined ? {} : { data }) },
-        { status: 409, headers },
+        { status, headers },
       ),
   });
   return call(api).then(
@@ -94,6 +96,22 @@ test.each([
     ).structuredContent;
 
     expect(relayed.error).toMatchObject({ retryable });
+  },
+);
+
+test.each([
+  { code: 'REQUEST_TIMEOUT', status: 408, retryable: true, mayHaveRun: false },
+  { code: 'GATEWAY_TIMEOUT', status: 504, retryable: false, mayHaveRun: true },
+])(
+  'relays a change answered $status $code as retryable $retryable, and says it may have applied: $mayHaveRun',
+  async ({ code, status, retryable, mayHaveRun }) => {
+    const relayed = apiCallFailed(
+      await refused(undefined, publishPage, code, {}, status),
+      false,
+    ).structuredContent;
+
+    expect(relayed.error).toMatchObject({ retryable });
+    expect(statesMayHaveRun(relayed.error.message), relayed.error.message).toBe(mayHaveRun);
   },
 );
 
