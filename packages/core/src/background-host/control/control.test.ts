@@ -758,6 +758,92 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
     client.close();
   });
 
+  async function besideTrayWithAnUnreadFolderState(
+    host: ControlServer,
+    check: (
+      tray: Awaited<ReturnType<typeof raw>> & { readonly disconnected: Promise<string> },
+    ) => Promise<void>,
+  ): Promise<void> {
+    const tray = await raw();
+    try {
+      tray.send({
+        id: 1,
+        kind: 'hello',
+        params: {
+          protocol: CONTROL_PROTOCOL_VERSION,
+          client: 'tray',
+          version: '1.2.3',
+          largeFolderStates: true,
+        },
+      });
+      await tray.next();
+      tray.send({ id: 2, kind: 'subscribe', params: { topics: ['folders'] } });
+      await tray.next();
+      const disconnected = new Promise<string>((resolve) =>
+        tray.socket.once('close', () => resolve('disconnected')),
+      );
+      tray.socket.pause();
+      host.publish('folders', {
+        kind: 'state',
+        projectUrl: 'https://cloud.test/brain',
+        state: { phase: 'idle', detail: 'x'.repeat(2 * CONTROL_MAX_FRAME_BYTES) },
+      });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      await check({ ...tray, disconnected });
+    } finally {
+      vi.useRealTimers();
+      tray.socket.destroy();
+    }
+  }
+
+  test('an answer waiting behind a message the client has not read yet reaches it when the host closes, even while that client asks again', async () => {
+    const quitAsked = Promise.withResolvers<void>();
+    const askedAgain = Promise.withResolvers<void>();
+    const host = await start({
+      quit: () => {
+        quitAsked.resolve();
+        return { outcome: 'quitting' };
+      },
+      'menu-view': () => {
+        askedAgain.resolve();
+        return { rows: [] };
+      },
+    });
+    await besideTrayWithAnUnreadFolderState(host, async (tray) => {
+      tray.send({ id: 3, kind: 'quit', params: { by: 'tray' } });
+      await quitAsked.promise;
+      await new Promise((resolve) => setImmediate(resolve));
+
+      const closed = host.close();
+      tray.send({ id: 4, kind: 'menu-view', params: {} });
+      await Promise.race([askedAgain.promise, tray.disconnected]);
+      await new Promise((resolve) => setImmediate(resolve));
+      tray.socket.resume();
+
+      expect(await Promise.race([tray.next(), tray.disconnected])).toMatchObject({
+        topic: 'folders',
+      });
+      expect(await Promise.race([tray.next(), tray.disconnected])).toEqual({
+        id: 3,
+        ok: true,
+        result: { outcome: 'quitting' },
+      });
+      await closed;
+    });
+  });
+
+  test('a client that never reads does not keep the host from closing', async () => {
+    const host = await start();
+    await besideTrayWithAnUnreadFolderState(host, async () => {
+      let closed = false;
+      void host.close().then(() => {
+        closed = true;
+      });
+      vi.runOnlyPendingTimers();
+      await expect.poll(() => closed).toBe(true);
+    });
+  });
+
   test('an oversized frame closes only that connection', async () => {
     await start({ status: () => 'ok' });
     const peer = await raw();

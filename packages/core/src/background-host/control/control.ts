@@ -110,6 +110,8 @@ export class LostControlCall extends ControlError {
 }
 class ControlUnansweredError extends LostControlCall {}
 
+const UNREAD_MESSAGES_WAIT_MS = 3_000;
+
 const UNANSWERED_CONNECT_CODES = new Set(['ECONNREFUSED', 'EAGAIN']);
 
 function isUnanswered(error: unknown): boolean {
@@ -203,7 +205,7 @@ function writeLine(
   flushed?: (error?: Error | null) => void,
   maxBytes = CONTROL_MAX_FRAME_BYTES,
 ): void {
-  if (socket.destroyed) return;
+  if (socket.destroyed || socket.writableEnded) return;
   const line = frameLine(frame);
   const bytes = Buffer.byteLength(line);
   const refused = bytes > maxBytes;
@@ -505,8 +507,19 @@ export async function serveControlSocket(
     connections: () => [...live.values()].map((state) => state.connection),
     close: () =>
       new Promise<void>((resolve) => {
-        for (const socket of live.keys()) socket.destroy();
-        server.close(() => resolve());
+        const cut = setTimeout(() => {
+          for (const [socket, { connection }] of live) {
+            options.log?.(
+              `control connection was cut (client ${connection.client}): it had not read its last messages after ${UNREAD_MESSAGES_WAIT_MS} ms`,
+            );
+            socket.destroy();
+          }
+        }, UNREAD_MESSAGES_WAIT_MS);
+        server.close(() => {
+          clearTimeout(cut);
+          resolve();
+        });
+        for (const socket of live.keys()) socket.destroySoon();
       }),
   };
 }
