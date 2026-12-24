@@ -24,6 +24,7 @@ interface HtmlToMdastOptions {
   additionalCleanupPlugins?: Plugin[];
   maxBytes?: number;
   bounded?: boolean;
+  dropComments?: boolean;
 }
 
 export const HTML_MAX_BYTES = 5 * 1024 * 1024;
@@ -316,7 +317,10 @@ export function htmlToMdast(html: string, options?: HtmlToMdastOptions): MdastRo
 
   processor.use(rehypeNestListsInItems);
   processor.use(rehypeWrapInlineUserMentions);
-  processor.use(rehypeRemark, { handlers: underlineElementHandlers });
+  processor.use(rehypeRemark, {
+    handlers: underlineElementHandlers,
+    nodeHandlers: options?.dropComments ? { comment: () => undefined } : {},
+  });
 
   const hastTree = options?.bounded ? boundedHtmlFragment(html) : processor.parse(html);
   const mdast = processor.runSync(hastTree) as unknown as MdastRoot;

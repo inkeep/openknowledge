@@ -327,6 +327,24 @@ describe('handlePaste — source mode paste dispatch', () => {
     expect(view.dispatchCalls[0]).toMatchObject({ userEvent: 'input.paste' });
   });
 
+  test("Windows' marks around a part of a web page stay out", () => {
+    const event = makePasteEvent({
+      'text/plain': 'Water the beds',
+      'text/html':
+        '<html>\r\n<body>\r\n<!--StartFragment--><h2>Water the beds</h2><!--EndFragment-->\r\n</body>\r\n</html>',
+    });
+    const view = makeFakeView({ from: 0, to: 0, text: '' });
+
+    const handled = handlePaste(event, view as unknown as never, {
+      documentPath: 'note',
+      ydoc: {} as never,
+      ytext: {} as never,
+    });
+
+    expect(handled).toBe(true);
+    expect(view.dispatchCalls).toMatchObject([{ changes: { insert: '## Water the beds\n' } }]);
+  });
+
   test('source-mode wrapper with no text/plain routes through Branch D', () => {
     const event = makePasteEvent({
       'text/html': '<pre class="mdx-component"><code>test</code></pre>',

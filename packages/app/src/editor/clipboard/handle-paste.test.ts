@@ -504,3 +504,40 @@ describe('a lone address pasted over a selection', () => {
     expect(blocksOf(editor)).toEqual(asTyped('ohttps://inkeep.como'));
   });
 });
+
+const copiedOnWindows = (html: string) =>
+  `<html>\r\n<body>\r\n<!--StartFragment-->${html}<!--EndFragment-->\r\n</body>\r\n</html>`;
+
+describe('the marks Windows puts around a copy from a web page stay out', () => {
+  test.each<[string, string, string, Clipboard, string]>([
+    [
+      'a part of the page',
+      '',
+      '',
+      {
+        'text/plain': 'Water the beds\r\n\r\nBefore the sun is high.',
+        'text/html': copiedOnWindows(
+          '<h2>Water the beds</h2>\r\n\r\n<p>Before the <b>sun</b> is high.</p>',
+        ),
+      },
+      '## Water the beds\n\nBefore the **sun** is high.!',
+    ],
+    [
+      'a few words pasted into a sentence',
+      'Water the , then rest.',
+      'the ',
+      { 'text/plain': 'beds', 'text/html': copiedOnWindows('<span>beds</span>') },
+      'Water the beds!, then rest.',
+    ],
+  ])('%s, and typing goes on behind it', (_name, before, pasteBehind, clipboard, markdown) => {
+    const editor = editorWith(before);
+    if (pasteBehind) {
+      selectText(editor, pasteBehind);
+      editor.commands.setTextSelection(editor.state.selection.to);
+    }
+
+    expect(paste(editor, clipboard)).toBe(true);
+    editor.view.dispatch(editor.state.tr.insertText('!'));
+    expect(mdManager.serialize(editor.getJSON()).trim()).toBe(markdown);
+  });
+});
