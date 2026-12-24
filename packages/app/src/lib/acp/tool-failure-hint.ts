@@ -17,7 +17,7 @@ export type ToolFailureClass =
   | 'server-timeout'
   | 'server-timeout-read';
 
-type ToolCallOutcome = Pick<RenderedToolCall, 'status' | 'identity' | 'content'>;
+type ToolCallOutcome = Pick<RenderedToolCall, 'status' | 'identity' | 'content' | 'printed'>;
 
 const LEGACY_TIMEOUT_ERROR = `${SERVER_UNREACHABLE_ERROR_PREFIX} The operation was aborted due to timeout`;
 
@@ -30,7 +30,7 @@ export function classifyToolFailure(
   if (outcome?.kind === 'denied' && !outcome.auto) return 'permission-denied';
   const tool = openKnowledgeToolName(call.identity);
   if (tool === null) return null;
-  const text = call.content.join('\n');
+  const text = call.content.join('\n') || (call.printed?.text ?? '');
   if (text.includes(SERVER_TIMEOUT_ERROR_PREFIX) || text.includes(LEGACY_TIMEOUT_ERROR)) {
     const mutating: readonly string[] = OPEN_KNOWLEDGE_MCP_WRITE_TOOLS;
     return mutating.includes(tool) ? 'server-timeout' : 'server-timeout-read';

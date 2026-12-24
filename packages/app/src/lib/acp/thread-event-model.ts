@@ -25,6 +25,8 @@ import {
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { i18n } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
+import { type PrintedOutput, printedOutput } from './printed-output';
+import { TERMINAL_RENDER_CHAR_CAP } from './terminal-text';
 import { isUnfinishedToolStatus } from './tool-call-status';
 
 export const SKIPPED_ATTACHMENT = msg({ message: 'Skipped {path}. Attach the file again.' });
@@ -59,6 +61,7 @@ export interface RenderedToolCall {
   diffs: Array<{ path: string; oldText: string | null; newText: string }>;
   terminalIds: string[];
   content: string[];
+  printed?: PrintedOutput;
   locations: Array<{ path: string; line?: number }>;
   rawInput: unknown;
   identity: AcpToolIdentity | null;
@@ -109,8 +112,6 @@ export interface RenderedTerminal {
   truncated: boolean;
   exit: { exitCode: number | null; signal: string | null } | null;
 }
-
-const TERMINAL_RENDER_CHAR_CAP = 64_000;
 
 export interface RenderedElicitation {
   kind: 'elicitation';
@@ -1063,6 +1064,7 @@ export class ThreadRenderModelBuilder {
           diffs: [],
           terminalIds: [],
           content: [],
+          printed: printedOutput(undefined, update),
           locations: normalizeLocations(update.locations),
           rawInput: update.rawInput,
           identity: acpReportedToolIdentity(this.agent?.id ?? null, update),
@@ -1084,6 +1086,7 @@ export class ThreadRenderModelBuilder {
           diffs: hasDiffBlock(update.content) ? [] : [...existing.diffs],
           terminalIds: [...existing.terminalIds],
           content: [...existing.content],
+          printed: printedOutput(existing.printed, update),
         };
         if (update.status) call.status = update.status;
         if (update.title) call.title = update.title;

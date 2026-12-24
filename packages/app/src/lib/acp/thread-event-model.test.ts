@@ -509,6 +509,29 @@ describe('buildThreadRenderModel', () => {
     expect(call.diffs).toEqual([{ path: 'a.md', oldText: 'x', newText: 'y' }]);
   });
 
+  test('output sent with the first tool call message is kept and later output joins it', () => {
+    const output = (data: string) => ({
+      toolCallId: 'c1',
+      _meta: { terminal_output_delta: { data, terminal_id: 'c1' } },
+    });
+    const model = buildThreadRenderModel(
+      [
+        ev({
+          kind: 'session_update',
+          ts: 1,
+          update: { sessionUpdate: 'tool_call', title: 'ls', ...output('one\n') } as never,
+        }),
+        ev({
+          kind: 'session_update',
+          ts: 2,
+          update: { sessionUpdate: 'tool_call_update', ...output('two\n') } as never,
+        }),
+      ],
+      null,
+    );
+    expect(model.items).toMatchObject([{ kind: 'tool_call', printed: { text: 'one\ntwo\n' } }]);
+  });
+
   test('an update that sends new diffs replaces the earlier ones, and one without diffs keeps them', () => {
     const update = (ts: number, content: unknown[]): ThreadEvent =>
       ev({

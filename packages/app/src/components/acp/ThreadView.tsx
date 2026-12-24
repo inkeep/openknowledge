@@ -159,6 +159,7 @@ import {
   withOpenFile,
 } from '@/lib/acp/open-file-attachment';
 import { isPassageAttachment } from '@/lib/acp/passage-attachment';
+import { shownPrintedOutput } from '@/lib/acp/printed-output';
 import {
   type RestagedAttachments,
   type RestagedAttachmentsFailure,
@@ -4377,9 +4378,16 @@ function ToolOutputBlock({ text, mode }: { text: string; mode: ToolOutputMode })
       </div>
     );
   }
+  return <PlainOutput text={body} />;
+}
+
+function PlainOutput({ text }: { text: string }): ReactNode {
   return (
-    <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded bg-muted/50 px-2 py-1 font-mono text-[11px]">
-      {body}
+    <pre
+      dir="ltr"
+      className="overflow-x-auto whitespace-pre-wrap break-words rounded bg-muted/50 px-2 py-1 font-mono text-[11px]"
+    >
+      {text}
     </pre>
   );
 }
@@ -4692,11 +4700,13 @@ function ToolCallCard({
     .map((id) => terminals[id])
     .filter((terminal): terminal is RenderedTerminal => terminal !== undefined);
   const rawInput = formatRawInput(call.rawInput);
-  const failureText = call.status === 'failed' ? call.content.join('\n').trim() : '';
+  const printed = callTerminals.length > 0 ? '' : shownPrintedOutput(call);
+  const failureText = call.status === 'failed' ? (call.content.join('\n') || printed).trim() : '';
   const failureHint = toolFailureHint(call, permission);
   const hasBody =
     call.diffs.length > 0 ||
     call.content.length > 0 ||
+    printed !== '' ||
     call.locations.length > 0 ||
     callTerminals.length > 0 ||
     rawInput !== null ||
@@ -4799,6 +4809,7 @@ function ToolCallCard({
               // biome-ignore lint/suspicious/noArrayIndexKey: content blocks are positional
               <ToolOutputBlock key={index} text={text} mode={outputMode} />
             ))}
+            {printed !== '' ? <PlainOutput text={printed} /> : null}
             {failureHint !== null || failureText !== '' ? (
               <div className="flex items-center gap-2" data-testid="agent-thread-tool-failure-help">
                 <span className="flex-1 text-muted-foreground">{failureHint}</span>
@@ -5068,7 +5079,10 @@ function TerminalBlock({
         </span>
       </div>
       {text.trim() !== '' || terminal.truncated ? (
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words px-2 py-1 font-mono text-[11px] leading-snug">
+        <pre
+          dir="ltr"
+          className="max-h-64 overflow-auto whitespace-pre-wrap break-words px-2 py-1 font-mono text-[11px] leading-snug"
+        >
           {terminal.truncated ? <span>{`${t`… earlier output trimmed`}\n`}</span> : null}
           <span>{text}</span>
         </pre>
