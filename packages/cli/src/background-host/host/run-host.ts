@@ -127,7 +127,7 @@ import {
 import { atomicWriteFileSync } from '@inkeep/openknowledge-core/util/atomic-yaml-write';
 import { FolderShutdownHeldError, writeFolderMessage } from '@inkeep/openknowledge-daemon/bindings';
 import type { ImportedLocalBrain } from '@inkeep/openknowledge-local-brain';
-import { FileLock } from '@inkeep/openknowledge-native-config';
+import { exitProcessNow, FileLock } from '@inkeep/openknowledge-native-config';
 import {
   acquireProcessLock,
   fetchRequestListener,
@@ -394,10 +394,15 @@ export function bootFailureRecord(
   };
 }
 
+function exitWithoutWaitingForNativeCalls(code: number): void {
+  process.once('exit', exitProcessNow);
+  process.exit(code);
+}
+
 export function hostFatalHandler(
   logger: Logger,
   what: string,
-  exit: (code: number) => void = (code) => process.exit(code),
+  exit: (code: number) => void = exitWithoutWaitingForNativeCalls,
   recordBootFailure: (error: unknown) => void = () => undefined,
 ): (error: unknown) => void {
   return (error) => {
@@ -1868,7 +1873,7 @@ export async function runBackgroundHost(
       const forcedAt = performance.now() + HOST_EXIT_BUDGET_MS;
       const force = setTimeout(() => {
         log('host exit budget expired');
-        if (options.exitProcess) process.exit(1);
+        if (options.exitProcess) exitWithoutWaitingForNativeCalls(1);
       }, HOST_EXIT_BUDGET_MS);
       if (!options.exitProcess) force.unref();
       try {
@@ -2528,7 +2533,7 @@ export async function runBackgroundHost(
   );
   startRetries.begin();
 
-  if (options.exitProcess) void stopped.then(() => process.exit(0));
+  if (options.exitProcess) void stopped.then(() => exitWithoutWaitingForNativeCalls(0));
   if (options.exitProcess) {
     const onSignal = () => requestStop('signal');
     process.on('SIGTERM', onSignal);

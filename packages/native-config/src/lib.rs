@@ -37,8 +37,8 @@ pub fn adopt_system_crash_reporter() -> napi::Result<()> {
 }
 
 #[napi]
-pub fn list_keyring_accounts(service: String) -> napi::Result<Vec<String>> {
-    keyring_accounts::list(&service).map_err(napi::Error::from_reason)
+pub fn exit_process_now(code: i32) {
+    unsafe { libc::_exit(code) }
 }
 
 fn publication_error(error: std::io::Error) -> napi::Error<String> {

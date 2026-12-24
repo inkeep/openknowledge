@@ -32,6 +32,8 @@ vi.mock('@inkeep/openknowledge-core', async (importOriginal) => ({
 const keychain = vi.hoisted(() => ({
   vault: new Map<string, string>(),
   reads: 'working' as 'working' | 'failing',
+  answered: Promise.resolve(),
+  answer: () => {},
   writes: 'working' as 'working' | 'failing',
 }));
 
@@ -40,20 +42,21 @@ const browser = vi.hoisted(() => ({
 }));
 
 vi.mock('@napi-rs/keyring', () => ({
-  Entry: class {
+  AsyncEntry: class {
     readonly key: string;
     constructor(service: string, account: string) {
       this.key = `${service}\0${account}`;
     }
-    getPassword() {
+    async getPassword() {
+      await keychain.answered;
       if (keychain.reads === 'failing') throw new Error('the keyring is locked');
       return keychain.vault.get(this.key) ?? null;
     }
-    setPassword(value: string) {
+    async setPassword(value: string) {
       if (keychain.writes === 'failing') throw new Error('the keyring is locked');
       keychain.vault.set(this.key, value);
     }
-    deletePassword() {
+    async deletePassword() {
       return keychain.vault.delete(this.key);
     }
   },
@@ -64,7 +67,7 @@ vi.mock('@napi-rs/keyring', () => ({
 }));
 
 vi.mock('../../native/native-config-static.ts', () => ({
-  listKeyringAccounts: (service: string) =>
+  listKeyringAccounts: async (service: string) =>
     [...keychain.vault.keys()]
       .filter((key) => key.startsWith(`${service}\0`))
       .map((key) => key.slice(service.length + 1)),
@@ -113,6 +116,7 @@ beforeEach(async () => {
   keychain.vault.clear();
   keychain.reads = 'working';
   keychain.writes = 'working';
+  keychain.answered = Promise.resolve();
   cloud = await startCloudStandIn(ACCOUNT);
   browser.visit = async (authorizeUrl) => {
     await fetch(cloud.authorize(authorizeUrl));
@@ -123,6 +127,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  keychain.answer();
   await stopHost();
   await cloud.down();
   browser.visit = undefined;
@@ -429,6 +434,30 @@ test('a saved sign-in reads as signed in without the Cloud, and as cloud-unreach
   expect(answer.status).toBe(503);
   expect(answer.headers[LOCAL_ENDPOINT_STATE_HEADER]).toBe('cloud_unreachable');
   expect(answer.headers['access-control-allow-origin']).toBe('ok-app://localhost');
+}, 60_000);
+
+test('with the keyring silent the background process starts and answers, and the saved sign-in arrives by itself once the keyring answers', async () => {
+  const signingIn = await startHost();
+  await signingIn.frontDoor.ensure(cloud.origin, { interactive: true });
+  await stopHost();
+  const silence = Promise.withResolvers<void>();
+  keychain.answered = silence.promise;
+  keychain.answer = silence.resolve;
+  const waiting = await startHost();
+  const heard = await waiting.accountMessages();
+  let accountRead = false;
+  const account = waiting.account().finally(() => {
+    accountRead = true;
+  });
+  expect((await brainSettingsRequest(waiting.page, LOCAL_KEY)).status).toBe(200);
+  expect(accountRead).toBe(false);
+  expect(heard).toEqual([]);
+
+  silence.resolve();
+  expect(await account).toEqual(signedIn(true));
+  await vi.waitFor(() =>
+    expect(heard).toContainEqual({ kind: 'account', origin: cloud.origin, signedIn: true }),
+  );
 }, 60_000);
 
 test('the control connection hears the account message for a sign-in, a change of saved alone and a sign-out, signed in until the read answers signed out', async () => {

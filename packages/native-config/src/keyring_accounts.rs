@@ -1,10 +1,46 @@
+use napi::bindgen_prelude::AsyncTask;
+use napi::{Env, Result, Task};
+use napi_derive::napi;
+
+pub struct ListKeyringAccounts {
+    service: String,
+}
+
+impl Task for ListKeyringAccounts {
+    type Output = Vec<String>;
+    type JsValue = Vec<String>;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        list(&self.service).map_err(napi::Error::from_reason)
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(output)
+    }
+}
+
+#[napi(ts_return_type = "Promise<Array<string>>")]
+pub fn list_keyring_accounts(service: String) -> AsyncTask<ListKeyringAccounts> {
+    AsyncTask::new(ListKeyringAccounts { service })
+}
+
 #[cfg(target_os = "macos")]
-pub fn list(service: &str) -> Result<Vec<String>, String> {
+const ERR_SEC_NO_DEFAULT_KEYCHAIN: i32 = -25307;
+
+// WARN: credential-store.ts in packages/core matches this text as NO_DEFAULT_KEYCHAIN.
+#[cfg(target_os = "macos")]
+const NO_DEFAULT_KEYCHAIN: &str = "A default keychain could not be found.";
+
+#[cfg(target_os = "macos")]
+fn list(service: &str) -> std::result::Result<Vec<String>, String> {
     use security_framework::item::{ItemClass, ItemSearchOptions, Limit};
     use security_framework::os::macos::keychain::SecKeychain;
     use security_framework_sys::base::errSecItemNotFound;
 
-    SecKeychain::default().map_err(|error| error.to_string())?;
+    SecKeychain::default().map_err(|error| match error.code() {
+        ERR_SEC_NO_DEFAULT_KEYCHAIN => NO_DEFAULT_KEYCHAIN.to_owned(),
+        _ => error.to_string(),
+    })?;
     let items = match ItemSearchOptions::new()
         .class(ItemClass::generic_password())
         .service(service)
@@ -27,7 +63,7 @@ pub fn list(service: &str) -> Result<Vec<String>, String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn list(_service: &str) -> Result<Vec<String>, String> {
+fn list(_service: &str) -> std::result::Result<Vec<String>, String> {
     Err("Keyring account enumeration is only supported on macOS".to_owned())
 }
 

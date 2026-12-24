@@ -4076,11 +4076,11 @@ describe('uninstall owns only its own channel', () => {
           logger: { info: () => {}, warn: () => {}, debug: () => {} },
           serviceName: service,
           createEntry: (name, account): KeyringEntryLike => ({
-            getPassword: () => accounts(name).get(account) ?? null,
-            setPassword: (password) => {
+            getPassword: async () => accounts(name).get(account) ?? null,
+            setPassword: async (password) => {
               accounts(name).set(account, password);
             },
-            deletePassword: () => accounts(name).delete(account),
+            deletePassword: async () => accounts(name).delete(account),
           }),
           listAccounts: async (name) => [...accounts(name).keys()],
         }),

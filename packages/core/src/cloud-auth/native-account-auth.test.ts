@@ -386,15 +386,15 @@ it('recovers durable logout after a keyring unlock and restart without a pointer
     logger: { info() {}, warn() {}, debug() {} },
     env: {},
     createEntry: (_service, account) => ({
-      getPassword: () => {
+      getPassword: async () => {
         if (locked) throw new Error('keyring locked');
         return vault.get(account) ?? null;
       },
-      setPassword: (value) => {
+      setPassword: async (value) => {
         if (locked) throw new Error('keyring locked');
         vault.set(account, value);
       },
-      deletePassword: () => vault.delete(account),
+      deletePassword: async () => vault.delete(account),
     }),
     listAccounts: async () => {
       if (locked) throw new Error('keyring locked');
@@ -459,20 +459,20 @@ it('retains discoverable pending logout across restart when only secret reads ar
       env: {},
       listAccounts: async () => [...vault.keys()],
       loadKeyring: async () => ({
-        Entry: class {
+        AsyncEntry: class {
           constructor(
             _service: string,
             private readonly account: string,
           ) {}
-          getPassword() {
+          async getPassword() {
             if (locked) throw new Error('secret unavailable');
             return vault.get(this.account) ?? null;
           }
-          setPassword(value: string) {
+          async setPassword(value: string) {
             if (locked) throw new Error('secret unavailable');
             vault.set(this.account, value);
           }
-          deletePassword() {
+          async deletePassword() {
             if (locked) throw new Error('secret unavailable');
             return vault.delete(this.account);
           }

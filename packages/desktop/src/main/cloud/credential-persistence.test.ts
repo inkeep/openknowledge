@@ -26,12 +26,12 @@ async function fixture() {
   const createEntry = (service: string, account: string): KeyringEntryLike => {
     const key = `${service}\0${account}`;
     return {
-      getPassword: () => vault.get(key) ?? null,
-      setPassword: (value) => {
+      getPassword: async () => vault.get(key) ?? null,
+      setPassword: async (value) => {
         if (locked) throw Object.assign(new Error('synthetic secret marker'), { code: 'EACCES' });
         vault.set(key, value);
       },
-      deletePassword: () => {
+      deletePassword: async () => {
         if (locked) throw Object.assign(new Error('synthetic secret marker'), { code: 'EACCES' });
         return vault.delete(key);
       },
@@ -285,18 +285,18 @@ test('a Desktop without a keyring renews in memory, reads signed out after a res
         if (!available) throw new Error('no secret service');
         return {
           findCredentialsAsync: async () => [...vault.keys()].map((account) => ({ account })),
-          Entry: class {
+          AsyncEntry: class {
             readonly account: string;
             constructor(_service: string, account: string) {
               this.account = account;
             }
-            getPassword() {
+            async getPassword() {
               return vault.get(this.account) ?? null;
             }
-            setPassword(value: string) {
+            async setPassword(value: string) {
               vault.set(this.account, value);
             }
-            deletePassword() {
+            async deletePassword() {
               return vault.delete(this.account);
             }
           },
@@ -588,8 +588,8 @@ test.each([
         ? {
             createEntry: () => ({
               getPassword: fail,
-              setPassword() {},
-              deletePassword: () => false,
+              async setPassword() {},
+              deletePassword: async () => false,
             }),
           }
         : { loadKeyring: async () => fail() }),

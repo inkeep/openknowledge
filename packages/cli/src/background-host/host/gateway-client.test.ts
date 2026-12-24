@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,6 +10,8 @@ import {
   ensurePrivateRunDir,
   GATEWAY_CONFLICT,
   GATEWAY_DISCOVERY_VERSION,
+  HOST_EXIT_BUDGET_MS,
+  LOCAL_HOST_SANDBOX_MARKER,
   QUIT_REQUEST,
   takeStartFailure,
   writeStartFailure,
@@ -224,6 +227,53 @@ test.skipIf(process.platform === 'win32')(
       cause: expect.stringContaining('newer background process'),
     });
     expect(launches).toBe(0);
+  },
+);
+
+async function hostWithCallThatNeverReturns(preload = '') {
+  const unanswered = join(hostHome.home, 'unanswered');
+  execFileSync('mkfifo', [unanswered]);
+  const callThatNeverReturns = `import{open}from'node:fs/promises';if(process.argv.includes('host'))void open(${JSON.stringify(unanswered)});${preload}`;
+  const host = startHostProcess(hostHome, ['--port', String(await freePort())], {
+    before: ['--import', `data:text/javascript,${encodeURIComponent(callThatNeverReturns)}`],
+  });
+  hosts.push(host);
+  const { control } = await host.confirmed();
+  onTestFinished(() => control.close());
+  return { host, control };
+}
+
+test.skipIf(process.platform === 'win32')(
+  'a stop ends the background process while a system call it made has still not returned',
+  async () => {
+    const { host, control } = await hostWithCallThatNeverReturns();
+    await control.request('stop');
+    control.close();
+    expect(await host.exited).toBe(0);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a stop that cannot finish ends the background process when its time runs out, while a system call it made has still not returned',
+  async () => {
+    for (const file of [LOCAL_HOST_SANDBOX_MARKER, 'stop-hold'])
+      writeFileSync(join(hostHome.home, file), '', { mode: 0o600 });
+    const { host, control } = await hostWithCallThatNeverReturns(
+      `const wait=setTimeout;globalThis.setTimeout=(run,ms,...args)=>wait(run,ms===${HOST_EXIT_BUDGET_MS}?1000:ms,...args)`,
+    );
+    await control.request('stop');
+    expect(await host.exited).toBe(1);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'an uncaught error ends the background process while a system call it made has still not returned',
+  async () => {
+    const { host } = await hostWithCallThatNeverReturns(
+      `process.on('SIGUSR2',()=>{throw new Error('socket exploded')})`,
+    );
+    host.child.kill('SIGUSR2');
+    expect(await host.exited).toBe(1);
   },
 );
 

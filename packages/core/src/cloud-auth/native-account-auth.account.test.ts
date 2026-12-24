@@ -17,7 +17,7 @@ const ISSUER = `${ORIGIN}/auth`;
 const SERVICE = 'test-host';
 const ACCOUNT = { accountId: 'usr_testaccount01', email: 'person@example.com' };
 
-type KeyringState = 'working' | 'cannot-load' | 'reads-fail' | 'writes-fail';
+type KeyringState = 'working' | 'cannot-load' | 'silent' | 'reads-fail' | 'writes-fail';
 
 function idToken(claims: Record<string, unknown>): string {
   return `header.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.signature`;
@@ -58,20 +58,21 @@ function computer() {
   const notices: string[] = [];
   const revoked: string[] = [];
   const keyringModule = {
-    Entry: class implements KeyringEntryLike {
+    AsyncEntry: class implements KeyringEntryLike {
       readonly key: string;
       constructor(service: string, account: string) {
         this.key = `${service}\0${account}`;
       }
-      getPassword() {
+      async getPassword() {
+        if (keyring === 'silent') return new Promise<never>(() => {});
         if (keyring === 'reads-fail') throw new Error('the keyring is locked');
         return vault.get(this.key) ?? null;
       }
-      setPassword(value: string) {
+      async setPassword(value: string) {
         if (keyring === 'writes-fail') throw new Error('the keyring is locked');
         vault.set(this.key, value);
       }
-      deletePassword() {
+      async deletePassword() {
         return vault.delete(this.key);
       }
     },
@@ -476,6 +477,36 @@ describe('the account after the background process starts again', () => {
     await auth.close();
   });
 });
+
+it.each(['is reachable', 'cannot be reached'])(
+  'keeps a sign-out asked for while the keyring question is open when the app quits before the answer and the Cloud %s, and revokes it after the restart',
+  async (cloud) => {
+    const machine = computer();
+    const first = machine.start();
+    await first.ensure(ORIGIN, { interactive: true });
+    await first.close();
+
+    machine.keyring('silent');
+    machine.cloud(cloud === 'is reachable');
+    const quitting = machine.start();
+    void quitting.resumePendingRevocations().catch(() => undefined);
+    void quitting.ensure(ORIGIN, { interactive: false }).catch(() => undefined);
+    void quitting.signedInAccount(ORIGIN);
+    await new Promise((resolve) => setImmediate(resolve));
+    void quitting.signOut(ORIGIN);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    machine.keyring('working');
+    machine.cloud(true);
+    const restarted = machine.start();
+    expect(await restarted.signedInAccount(ORIGIN)).toEqual(signedOut);
+    expect(machine.revoked).toEqual([]);
+    expect(await restarted.accountStatus(ORIGIN)).toBe('signed-out');
+    expect(machine.revoked).toEqual(['rt-1']);
+    await restarted.close();
+    expect(await machine.start().signedInAccount(ORIGIN)).toEqual(signedOut);
+  },
+);
 
 describe('announcing a change of the account', () => {
   it('announces a sign-in, a change of saved alone and a sign-out, and nothing for a renewal that changes neither', async () => {

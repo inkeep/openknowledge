@@ -14,9 +14,9 @@ type CloudCredentialWriteResult =
   | { readonly kind: 'pending'; readonly storageCode: string };
 
 export interface KeyringEntryLike {
-  getPassword(): string | null;
-  setPassword(password: string): void;
-  deletePassword(): boolean | undefined;
+  getPassword(): Promise<string | null>;
+  setPassword(password: string): Promise<void>;
+  deletePassword(): Promise<boolean>;
 }
 
 type KeyringEntryFactory = (service: string, account: string) => KeyringEntryLike;
@@ -42,6 +42,7 @@ export interface CloudCredentialStore {
     options?: { durable: boolean },
   ): Promise<CloudCredentialWriteResult>;
   clear(issuer: string, brainUrl: string): Promise<void>;
+  recordSignOutAsked?(issuer: string, brainUrl: string): void;
   list(): Promise<readonly StoredCloudCredentialKey[]>;
 }
 
@@ -65,7 +66,7 @@ export interface CloudCredentialStoreDeps {
   readonly createEntry?: KeyringEntryFactory;
   readonly listAccounts?: KeyringAccountLister;
   readonly loadKeyring?: () => Promise<{
-    Entry: new (
+    AsyncEntry: new (
       service: string,
       account: string,
       options?: { linux: { store: 'secret-service' } },
@@ -165,6 +166,8 @@ export function storageFailureCode(error: unknown, fallback = 'storage-failed'):
   return fallback;
 }
 
+const NO_DEFAULT_KEYCHAIN = 'A default keychain could not be found.';
+const SIGN_OUT_ASKED = 'sign-out-asked';
 const WINDOWS_PIECE_CHARS = 1024;
 const PIECES_HEADER = /^ok-credential-pieces:v1:([0-9a-f]{16}):(\d+):(\d+)$/;
 const PIECE_ACCOUNT = /#ok-piece-[0-9a-f]{16}-\d+$/;
@@ -249,6 +252,16 @@ export function createCloudCredentialStore(deps: CloudCredentialStoreDeps): Clou
     return 'memory';
   };
 
+  let keyringTurn: Promise<unknown> = Promise.resolve();
+  const inKeyringTurn = <T>(operation: () => Promise<T>): Promise<T> => {
+    const result = keyringTurn.then(operation);
+    keyringTurn = result.catch(() => undefined);
+    return result;
+  };
+
+  const keyringReads = new Map<string, Promise<string | null>>();
+  let latestSave: Promise<unknown> = Promise.resolve();
+
   const ensureBackend = (): Promise<CloudCredentialBackend> => {
     if (resolvedBackend === 'keyring' || seeds) return Promise.resolve(resolvedBackend ?? 'memory');
     probe ??= (async () => {
@@ -267,7 +280,7 @@ export function createCloudCredentialStore(deps: CloudCredentialStoreDeps): Clou
           lister = listLoaded;
         }
         factory = (service, account) =>
-          new mod.Entry(service, account, { linux: { store: 'secret-service' } });
+          new mod.AsyncEntry(service, account, { linux: { store: 'secret-service' } });
         keyringLoadError = undefined;
         resolvedBackend = 'keyring';
         return resolvedBackend;
@@ -281,17 +294,19 @@ export function createCloudCredentialStore(deps: CloudCredentialStoreDeps): Clou
     return probe;
   };
 
-  const readEntry = (
+  const readEntry = async (
     entries: KeyringEntryFactory,
     account: string,
     brainUrl: string,
-  ): string | null => {
-    const stored = entries(serviceName, account).getPassword();
+  ): Promise<string | null> => {
+    const stored = await entries(serviceName, account).getPassword();
     const header = parsePiecesHeader(stored);
     if (header === null) return stored;
-    const pieces = Array.from({ length: header.count }, (_, index) =>
-      entries(serviceName, pieceAccount(account, header.generation, index)).getPassword(),
-    );
+    const pieces: (string | null)[] = [];
+    for (let index = 0; index < header.count; index += 1)
+      pieces.push(
+        await entries(serviceName, pieceAccount(account, header.generation, index)).getPassword(),
+      );
     const found = pieces.filter((piece) => piece !== null).length;
     const value = found === header.count ? pieces.join('') : null;
     if (value !== null && value.length === header.length) return value;
@@ -325,7 +340,7 @@ export function createCloudCredentialStore(deps: CloudCredentialStoreDeps): Clou
       if (!name.startsWith(prefix)) continue;
       if (keep !== null && name.startsWith(`${prefix}${keep}-`)) continue;
       try {
-        entries(serviceName, name).deletePassword();
+        await entries(serviceName, name).deletePassword();
       } catch (error) {
         failure ??= { step: 'delete', error };
       }
@@ -358,17 +373,18 @@ export function createCloudCredentialStore(deps: CloudCredentialStoreDeps): Clou
     value: string,
   ): Promise<void> => {
     if (!splitsLongValues || value.length <= WINDOWS_PIECE_CHARS) {
-      entries(serviceName, account).setPassword(value);
+      await entries(serviceName, account).setPassword(value);
       await sweepPieces(entries, account, brainUrl, null);
       return;
     }
-    const kept = parsePiecesHeader(entries(serviceName, account).getPassword())?.generation ?? null;
+    const kept =
+      parsePiecesHeader(await entries(serviceName, account).getPassword())?.generation ?? null;
     const generation = randomBytes(8).toString('hex');
     const pieces = splitPieces(value);
     try {
       for (const [index, piece] of pieces.entries())
-        entries(serviceName, pieceAccount(account, generation, index)).setPassword(piece);
-      entries(serviceName, account).setPassword(
+        await entries(serviceName, pieceAccount(account, generation, index)).setPassword(piece);
+      await entries(serviceName, account).setPassword(
         `ok-credential-pieces:v1:${generation}:${pieces.length}:${value.length}`,
       );
     } catch (error) {
@@ -376,6 +392,25 @@ export function createCloudCredentialStore(deps: CloudCredentialStoreDeps): Clou
       throw error;
     }
     await sweepPieces(entries, account, brainUrl, generation);
+  };
+
+  const readFromKeyring = (account: string, brainUrl: string): Promise<string | null> => {
+    const waiting = keyringReads.get(account);
+    if (waiting) return waiting;
+    const read = inKeyringTurn(async () => {
+      await ensureBackend();
+      if (!factory) throw keyringLoadError;
+      try {
+        return await readEntry(factory, account, brainUrl);
+      } catch (err) {
+        fallbackToMemory(storageFailureCode(err, 'keyring-read-failed'));
+        throw err;
+      }
+    }).finally(() => {
+      if (keyringReads.get(account) === read) keyringReads.delete(account);
+    });
+    keyringReads.set(account, read);
+    return read;
   };
 
   const readRaw = async (
@@ -387,16 +422,12 @@ export function createCloudCredentialStore(deps: CloudCredentialStoreDeps): Clou
     const expected =
       !forRevocation && persistence ? persistence.read(account) : { kind: 'absent' as const };
     const savedSignIn = expected.kind === 'expected' && expected.savedSignIn;
-    await ensureBackend();
-    if (keyringLoadError) throw new CloudKeyringUnavailableError(keyringLoadError, savedSignIn);
-    if (!factory) return null;
-    let value: string | null;
-    try {
-      value = readEntry(factory, account, brainUrl);
-    } catch (err) {
-      fallbackToMemory(storageFailureCode(err, 'keyring-read-failed'));
-      throw new CloudKeyringReadError(err, savedSignIn);
-    }
+    if (seeds) return null;
+    const value = await readFromKeyring(account, brainUrl).catch((err: unknown) => {
+      throw err instanceof CloudKeyringUnavailableError
+        ? new CloudKeyringUnavailableError(err, savedSignIn)
+        : new CloudKeyringReadError(err, savedSignIn);
+    });
     if (value !== null) durableAccounts.add(account);
     const pendingRevocation =
       value !== null && parseStoredCredential(value)?.pendingRevocation !== undefined;
@@ -443,58 +474,67 @@ export function createCloudCredentialStore(deps: CloudCredentialStoreDeps): Clou
       journal.record(account, value),
     );
     memory.set(account, value);
-    await ensureBackend();
-    if (factory) {
-      try {
-        await writeEntry(factory, account, resource, value);
-        durableAccounts.add(account);
-        if (storageCode === null && options.signIn)
-          storageCode = recordPersistence(account, resource, (journal) =>
-            journal.recordSavedSignIn(account, value),
+    keyringReads.delete(account);
+    const saved = inKeyringTurn(async (): Promise<CloudCredentialWriteResult> => {
+      await ensureBackend();
+      if (factory) {
+        try {
+          await writeEntry(factory, account, resource, value);
+          durableAccounts.add(account);
+          if (storageCode === null && options.signIn)
+            storageCode = recordPersistence(account, resource, (journal) =>
+              journal.recordSavedSignIn(account, value),
+            );
+          if (storageCode === null) {
+            memory.delete(account);
+            persistenceAttempts.delete(account);
+          }
+          resolvedBackend = memory.size === 0 ? 'keyring' : 'memory';
+          return storageCode === null ? 'durable' : { kind: 'pending', storageCode };
+        } catch (err) {
+          storageCode = storageFailureCode(err, 'keyring-write-failed');
+          fallbackToMemory(storageCode);
+          deps.logger.warn(
+            { projectUrl: resource, storageCode, attempts: attempt, state: 'pending' },
+            'cloud.auth.persistence-keyring-failed',
           );
-        if (storageCode === null) {
-          memory.delete(account);
-          persistenceAttempts.delete(account);
+          if (durable) throw err;
         }
-        resolvedBackend = memory.size === 0 ? 'keyring' : 'memory';
-        return storageCode === null ? 'durable' : { kind: 'pending', storageCode };
-      } catch (err) {
-        storageCode = storageFailureCode(err, 'keyring-write-failed');
-        fallbackToMemory(storageCode);
-        deps.logger.warn(
-          { projectUrl: resource, storageCode, attempts: attempt, state: 'pending' },
-          'cloud.auth.persistence-keyring-failed',
-        );
-        if (durable) throw err;
       }
-    }
-    if (durable && !seeds)
-      throw new Error('Credential storage is unavailable for durable logout recovery');
-    if (seeds) return 'durable';
-    return durableAccounts.has(account)
-      ? {
-          kind: 'pending',
-          storageCode: storageCode ?? storageFailureCode(keyringLoadError, 'keyring-load-failed'),
-        }
-      : 'memory';
+      if (durable && !seeds)
+        throw new Error('Credential storage is unavailable for durable logout recovery');
+      if (seeds) return 'durable';
+      return durableAccounts.has(account)
+        ? {
+            kind: 'pending',
+            storageCode: storageCode ?? storageFailureCode(keyringLoadError, 'keyring-load-failed'),
+          }
+        : 'memory';
+    });
+    latestSave = saved.catch(() => undefined);
+    return saved;
   };
 
   const clearRaw = async (account: string, resource: string): Promise<void> => {
     recordPersistence(account, resource, (journal) => journal.record(account, null));
-    await ensureBackend();
-    if (keyringLoadError) throw keyringLoadError;
-    if (factory) {
-      const failure = await removePieces(factory, account, null);
-      if (failure !== null) throw failure.error;
-      factory(serviceName, account).deletePassword();
-    }
-    memory.delete(account);
-    durableAccounts.delete(account);
-    persistenceAttempts.delete(account);
+    keyringReads.delete(account);
+    return inKeyringTurn(async () => {
+      await ensureBackend();
+      if (keyringLoadError) throw keyringLoadError;
+      if (factory) {
+        const failure = await removePieces(factory, account, null);
+        if (failure !== null) throw failure.error;
+        await factory(serviceName, account).deletePassword();
+      }
+      memory.delete(account);
+      durableAccounts.delete(account);
+      persistenceAttempts.delete(account);
+    });
   };
 
   return {
     async backend() {
+      await latestSave;
       const backend = await ensureBackend();
       return memory.size > 0 ? 'memory' : backend;
     },
@@ -535,12 +575,27 @@ export function createCloudCredentialStore(deps: CloudCredentialStoreDeps): Clou
       await clearRaw(credentialAccount(issuer, brainUrl), brainUrl);
       deps.logger.debug({ issuer, projectUrl: brainUrl }, 'cloud.auth.credential-cleared');
     },
+    recordSignOutAsked(issuer, brainUrl) {
+      const account = credentialAccount(issuer, brainUrl);
+      recordPersistence(account, brainUrl, (journal) => {
+        const held = journal.read(account);
+        if (held.kind === 'expected' && held.savedSignIn)
+          journal.recordSavedSignIn(account, SIGN_OUT_ASKED);
+        else journal.record(account, SIGN_OUT_ASKED);
+      });
+    },
     async list() {
-      await ensureBackend();
-      if (keyringLoadError) throw keyringLoadError;
-      if (factory && !lister) throw new Error('the keyring cannot list its records');
-      const listAccounts = factory ? lister : null;
-      const listed = listAccounts ? await listAccounts(serviceName) : [];
+      const listed = await inKeyringTurn(async () => {
+        await ensureBackend();
+        if (keyringLoadError) throw keyringLoadError;
+        if (factory && !lister) throw new Error('the keyring cannot list its records');
+        if (!factory || !lister) return [];
+        return lister(serviceName).catch((error: unknown) => {
+          throw error instanceof Error && error.message === NO_DEFAULT_KEYCHAIN
+            ? new CloudKeyringUnavailableError(error)
+            : error;
+        });
+      });
       const accounts = [...new Set([...listed, ...memory.keys()])].filter(
         (account) => !PIECE_ACCOUNT.test(account),
       );

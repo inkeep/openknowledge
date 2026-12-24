@@ -192,6 +192,33 @@ it('never treats a Desktop authorization as a standalone CLI login', async () =>
   expect(await auth.token('https://cloud.example/v1/mcp')).toBeUndefined();
 });
 
+it('fails status with the keyring error and its cause on a Mac without a default keychain', async () => {
+  const noKeychain = new Error('A default keychain could not be found.');
+  const auth = createCliCloudAuth(await home(), {
+    store: createCloudCredentialStore({
+      logger: { info: () => {}, warn: () => {}, debug: () => {} },
+      listAccounts: async () => {
+        throw noKeychain;
+      },
+      createEntry: () => ({
+        getPassword: async () => {
+          throw noKeychain;
+        },
+        setPassword: async () => {
+          throw noKeychain;
+        },
+        deletePassword: async () => {
+          throw noKeychain;
+        },
+      }),
+    }),
+  });
+  await expect(auth.status()).rejects.toMatchObject({
+    name: 'CloudKeyringUnavailableError',
+    cause: noKeychain,
+  });
+});
+
 it('fails status with the keyring error and its cause, signed in before or not, on a machine whose system keyring has no reachable secret service', async () => {
   const directory = await home();
   const noBus = new Error(
@@ -203,14 +230,14 @@ it('fails status with the keyring error and its cause, signed in before or not, 
   const store = createCloudCredentialStore({
     logger: { info: () => {}, warn: () => {}, debug: () => {} },
     loadKeyring: async () => ({
-      Entry: class implements KeyringEntryLike {
-        getPassword(): string | null {
+      AsyncEntry: class implements KeyringEntryLike {
+        async getPassword(): Promise<string | null> {
           throw noService;
         }
-        setPassword(): void {
+        async setPassword(): Promise<void> {
           throw noService;
         }
-        deletePassword(): boolean {
+        async deletePassword(): Promise<boolean> {
           throw noService;
         }
       },
@@ -381,6 +408,69 @@ function issuerCli(
 
 const SERVER_A = 'https://ok-cloud-text-pilot.openknowledge-pilot.workers.dev';
 const SERVER_B = 'https://openknowledge-app.openknowledge-pilot.workers.dev';
+
+function keychainThatCannotList(failures: number) {
+  const vault = new Map([[`${ISSUER}|${SERVER_A}/v1/mcp`, JSON.stringify(signedIn('saved'))]]);
+  let failuresLeft = failures;
+  const store = createCloudCredentialStore({
+    logger: { info: () => {}, warn: () => {}, debug: () => {} },
+    platform: 'darwin',
+    listAccounts: async () => {
+      if (failuresLeft > 0) {
+        failuresLeft -= 1;
+        throw new Error('User interaction is not allowed.');
+      }
+      return [...vault.keys()];
+    },
+    createEntry: (_service, account) => ({
+      getPassword: async () => vault.get(account) ?? null,
+      setPassword: async (password) => {
+        vault.set(account, password);
+      },
+      deletePassword: async () => vault.delete(account),
+    }),
+  });
+  return { store, vault };
+}
+
+it('status never says signed out while the keychain is there and cannot list its records', async () => {
+  const directory = await home();
+  await writeCliPointer(directory, `${SERVER_A}/v1/mcp`);
+  const { store } = keychainThatCannotList(Number.POSITIVE_INFINITY);
+  const auth = issuerCli(
+    directory,
+    store,
+    issuerServer(() => 200),
+  );
+
+  expect(await auth.status()).toEqual({ status: 'unknown', email: null });
+});
+
+it('login to another server refuses while the keychain is there and cannot list its records, and keeps the saved sign-in', async () => {
+  const { store, vault } = keychainThatCannotList(1);
+  const server = issuerServer(() => 200);
+  const openExternal = vi.fn(server.openExternal);
+  const auth = issuerCli(await home(), store, { ...server, openExternal });
+  const saved = [...vault];
+
+  await expect(auth.login(SERVER_B)).rejects.toThrow('User interaction is not allowed.');
+  expect(openExternal).not.toHaveBeenCalled();
+  expect([...vault]).toEqual(saved);
+});
+
+it('logout fails instead of saying signed out while the keychain cannot list the saved sign-in, and ends it on the next try', async () => {
+  const { store, vault } = keychainThatCannotList(2);
+  const server = issuerServer(() => 200);
+  const auth = issuerCli(await home(), store, server);
+
+  await expect(auth.logout()).rejects.toThrow('User interaction is not allowed.');
+  expect(server.revoked).toEqual([]);
+  expect(vault.size).toBe(1);
+
+  expect(await auth.logout()).toBe('revoked');
+  expect(server.revoked).toEqual(['saved']);
+  expect(vault.size).toBe(0);
+});
 
 it('refuses a server that advertises another deployment’s trusted issuer before opening the browser', async () => {
   const directory = await home();

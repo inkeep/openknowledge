@@ -13,6 +13,8 @@ export declare function exchangeFiles(from: string, to: string): boolean
 
 export declare function exchangeSupported(directory: string): boolean
 
+export declare function exitProcessNow(code: number): void
+
 export interface FileIdentity {
   finalPath: string
   volumeSerial: bigint
@@ -23,7 +25,7 @@ export declare function fileIdentityAtPath(path: string): FileIdentity
 
 export declare function folderVolumeUuid(path: string): string
 
-export declare function listKeyringAccounts(service: string): Array<string>
+export declare function listKeyringAccounts(service: string): Promise<Array<string>>
 
 /**
  * The serialized document, whether the edit actually changed it (so the JS

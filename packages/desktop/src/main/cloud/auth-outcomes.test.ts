@@ -47,19 +47,19 @@ async function connectedAccount(initiallyUnavailable = false) {
         if (keyringUnavailable) throw new Error('keyring service unavailable');
         return {
           findCredentialsAsync: async () => [...vault.keys()].map((account) => ({ account })),
-          Entry: class {
+          AsyncEntry: class {
             readonly account: string;
             constructor(_service: string, account: string) {
               this.account = account;
             }
-            getPassword() {
+            async getPassword() {
               return vault.get(this.account) ?? null;
             }
-            setPassword(value: string) {
+            async setPassword(value: string) {
               if (locked) throw new Error('keyring locked');
               vault.set(this.account, value);
             }
-            deletePassword() {
+            async deletePassword() {
               return vault.delete(this.account);
             }
           },

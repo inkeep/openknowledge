@@ -32,6 +32,7 @@ export const adoptSystemCrashReporter = nativeConfig.adoptSystemCrashReporter;
 export const createNewFile = nativeConfig.createNewFile;
 export const exchangeFiles = nativeConfig.exchangeFiles;
 export const exchangeSupported = nativeConfig.exchangeSupported;
+export const exitProcessNow = nativeConfig.exitProcessNow;
 export const fileIdentityAtPath = nativeConfig.fileIdentityAtPath;
 export const folderVolumeUuid = nativeConfig.folderVolumeUuid;
 export const listKeyringAccounts = nativeConfig.listKeyringAccounts;

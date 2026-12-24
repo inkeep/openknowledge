@@ -59,6 +59,16 @@ class MockKeyringEntry {
   }
 }
 
+class MockAsyncKeyringEntry {
+  readonly #entry: MockKeyringEntry;
+  constructor(service: string, account: string) {
+    this.#entry = new MockKeyringEntry(service, account);
+  }
+  async deletePassword(): Promise<boolean> {
+    return this.#entry.deletePassword();
+  }
+}
+
 function unavailableKeyring(): never {
   throw new Error('keyring unavailable');
 }
@@ -66,6 +76,7 @@ function unavailableKeyring(): never {
 function mockKeyring() {
   return {
     Entry: MockKeyringEntry,
+    AsyncEntry: MockAsyncKeyringEntry,
     findCredentialsAsync: async (service: string) => {
       if (keyring.failingServices.get(service) === 'get') throw new Error('list denied');
       const prefix = `${service}:`;
@@ -77,7 +88,7 @@ function mockKeyring() {
 }
 
 vi.doMock('../native/native-config-static.ts', () => ({
-  listKeyringAccounts: (service: string) => {
+  listKeyringAccounts: async (service: string) => {
     nativeAccounts.calls.push(service);
     if (nativeAccounts.throwOnList || keyring.failingServices.get(service) === 'get')
       throw new Error('list denied');

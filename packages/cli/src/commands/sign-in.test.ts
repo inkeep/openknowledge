@@ -596,22 +596,22 @@ const serverSignInsLogout = async (refusedRefreshTokens: ReadonlySet<string>) =>
   let unlistable: Error | undefined;
   const revoked: string[] = [];
   const keyringModule = {
-    Entry: class implements KeyringEntryLike {
+    AsyncEntry: class implements KeyringEntryLike {
       readonly key: string;
       constructor(service: string, account: string) {
         this.key = `${service}\u0000${account}`;
       }
-      getPassword(): string | null {
+      async getPassword(): Promise<string | null> {
         if ([...unreadable].some((resource) => this.key.includes(resource)))
           throw new Error(
             'zbus error: org.freedesktop.DBus.Error.NoReply: Did not receive a reply',
           );
         return keyring.get(this.key) ?? null;
       }
-      setPassword(password: string): void {
+      async setPassword(password: string): Promise<void> {
         keyring.set(this.key, password);
       }
-      deletePassword(): boolean {
+      async deletePassword(): Promise<boolean> {
         return keyring.delete(this.key);
       }
     },

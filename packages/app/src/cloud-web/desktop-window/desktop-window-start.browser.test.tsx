@@ -14,6 +14,7 @@ import { recordNoticeAttachments, shownNotices } from '@/components/ui/base-toas
 import { getBrainScopeGeneration, getShownBrain } from '@/lib/brain-scope';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { recordLiveRegions } from '@/test-utils/live-region-frames.test-helper';
 import {
@@ -228,6 +229,40 @@ test('a main window started at a local brain asks main to open that brain', asyn
   await expect
     .poll(() => window.bridge.requests.reports)
     .toEqual([{ view: { kind: 'brain', brain: LOCAL_BRAIN, name: null }, toasts: null }]);
+});
+
+test('a main window started at a local brain opens it while who is signed in has not been answered, and shows the account once it is', async () => {
+  const answered = Promise.withResolvers<void>();
+  onTestFinished(() => answered.resolve());
+  const [width, height] = [innerWidth, innerHeight];
+  onTestFinished(() => browserPage.viewport(width, height));
+  await browserPage.viewport(1280, 800);
+  const window = await openDesktopWindow({
+    windowKind: 'main',
+    startTarget: { kind: 'brain', brain: LOCAL_BRAIN },
+    answers: { open: () => new Promise(() => {}) },
+    prepare: (endpoint) => {
+      answerDesktopAccount(endpoint, () => true);
+      endpoint.answerLocal('account.get', async () => {
+        await answered.promise;
+        return {
+          kind: 'signed_in' as const,
+          cloudOrigin: DESKTOP_CLOUD_SERVER,
+          accountId: SETTINGS_API_ACCOUNT.id,
+          email: SETTINGS_API_ACCOUNT.email,
+          saved: true,
+        };
+      });
+    },
+  });
+
+  await window.shownAt(`/this-device/${BRAIN_ID}/`);
+  const accountMenu = { name: `Account menu for ${SETTINGS_API_ACCOUNT.name}` };
+  expect(await screen.findByRole('button', { name: /^Report a bug/ })).toBeTruthy();
+  expect(screen.queryByRole('button', accountMenu)).toBeNull();
+
+  answered.resolve();
+  expect(await screen.findByRole('button', accountMenu)).toBeTruthy();
 });
 
 test("a main window on a local brain's settings page reports that brain to main, with the name this computer lists for it", async () => {

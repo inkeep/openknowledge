@@ -58,7 +58,7 @@ export async function clearHostSignInCredentials(
   try {
     if (platform === 'darwin') {
       const { listKeyringAccounts } = await import('../native/native-config-static.ts');
-      accounts = listKeyringAccounts(service);
+      accounts = await listKeyringAccounts(service);
     } else {
       accounts = (await keyring.findCredentialsAsync(service)).map((entry) => entry.account);
     }
@@ -67,7 +67,8 @@ export async function clearHostSignInCredentials(
   }
   for (const account of accounts) {
     try {
-      if (new keyring.Entry(service, account, KEYRING_ENTRY_OPTIONS).deletePassword()) removed += 1;
+      if (await new keyring.AsyncEntry(service, account, KEYRING_ENTRY_OPTIONS).deletePassword())
+        removed += 1;
     } catch (e) {
       keychainError ??= errorName(e, 'delete-error');
     }

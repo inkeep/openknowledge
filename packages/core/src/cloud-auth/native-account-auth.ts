@@ -873,6 +873,8 @@ export function createNativeAccountAuth(deps: NativeAccountAuthDeps): NativeAcco
   ): Promise<{ readonly issuer: string; readonly endpoint: string | null } | null> {
     invalidate(entry);
     entry.token = null;
+    const knownIssuer = entry.discovery?.issuer ?? pointerIssuer(entry);
+    if (knownIssuer) deps.store.recordSignOutAsked?.(knownIssuer, entry.resource);
     deps.forgetPointer(entry.resource);
     return serializeStorage(entry, async () => {
       entry.pendingPersistence = null;
@@ -884,6 +886,7 @@ export function createNativeAccountAuth(deps: NativeAccountAuthDeps): NativeAcco
       const discovery = entry.discovery;
       const issuer =
         discovery?.issuer ??
+        knownIssuer ??
         (await deps.store.list()).find((key) => key.projectUrl === entry.resource)?.issuer;
       if (!issuer) return null;
       const stored = await deps.store.read(issuer, entry.resource, { forRevocation: true });
@@ -910,11 +913,17 @@ export function createNativeAccountAuth(deps: NativeAccountAuthDeps): NativeAcco
     });
   }
 
-  async function savedIssuer(entry: AccountEntry): Promise<string | undefined> {
-    if (entry.discovery) return entry.discovery.issuer;
+  function pointerIssuer(entry: AccountEntry): string | undefined {
     const pointer = deps.readPointer?.();
-    if (pointer?.resource === entry.resource) return pointer.issuer;
-    return (await deps.store.list()).find((key) => key.projectUrl === entry.resource)?.issuer;
+    return pointer?.resource === entry.resource ? pointer.issuer : undefined;
+  }
+
+  async function savedIssuer(entry: AccountEntry): Promise<string | undefined> {
+    return (
+      entry.discovery?.issuer ??
+      pointerIssuer(entry) ??
+      (await deps.store.list()).find((key) => key.projectUrl === entry.resource)?.issuer
+    );
   }
 
   async function savedSignIn(entry: AccountEntry): Promise<SavedSignIn> {

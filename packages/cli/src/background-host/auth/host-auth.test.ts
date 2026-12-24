@@ -40,20 +40,20 @@ const osKeychain = vi.hoisted(() => ({
 }));
 
 vi.mock('@napi-rs/keyring', () => ({
-  Entry: class {
+  AsyncEntry: class {
     readonly key: string;
     constructor(service: string, account: string) {
       osKeychain.touched.add(service);
       this.key = `${service}\0${account}`;
     }
-    getPassword() {
+    async getPassword() {
       return osKeychain.vault.get(this.key) ?? null;
     }
-    setPassword(password: string) {
+    async setPassword(password: string) {
       if (osKeychain.locked) throw Object.assign(new Error('keychain locked'), { code: 'EACCES' });
       osKeychain.vault.set(this.key, password);
     }
-    deletePassword() {
+    async deletePassword() {
       return osKeychain.vault.delete(this.key);
     }
   },
@@ -66,7 +66,7 @@ vi.mock('@napi-rs/keyring', () => ({
 }));
 
 vi.mock('../../native/native-config-static.ts', () => ({
-  listKeyringAccounts: (service: string) => {
+  listKeyringAccounts: async (service: string) => {
     osKeychain.touched.add(service);
     return [...osKeychain.vault.keys()]
       .filter((key) => key.startsWith(`${service}\0`))

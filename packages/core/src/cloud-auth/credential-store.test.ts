@@ -33,11 +33,11 @@ function fakeKeyring() {
   const create = vi.fn((service: string, account: string): KeyringEntryLike => {
     const key = `${service}\0${account}`;
     return {
-      getPassword: () => vault.get(key) ?? null,
-      setPassword: (password) => {
+      getPassword: async () => vault.get(key) ?? null,
+      setPassword: async (password) => {
         vault.set(key, password);
       },
-      deletePassword: () => vault.delete(key),
+      deletePassword: async () => vault.delete(key),
     };
   });
   return { vault, create };
@@ -118,7 +118,7 @@ describe('createCloudCredentialStore', () => {
         const entry = keyring.create(service, account);
         return {
           ...entry,
-          getPassword: () => {
+          getPassword: async () => {
             if (locked) throw new Error('keyring locked');
             return entry.getPassword();
           },
@@ -150,7 +150,7 @@ describe('createCloudCredentialStore', () => {
         const entry = keyring.create(service, account);
         return {
           ...entry,
-          deletePassword: () => {
+          deletePassword: async () => {
             if (locked) throw new Error('keyring locked');
             return entry.deletePassword();
           },
@@ -179,11 +179,11 @@ describe('createCloudCredentialStore', () => {
         const entry = keyring.create(service, account);
         return {
           ...entry,
-          setPassword: (password) => {
+          setPassword: async (password) => {
             if (unavailable) throw new Error('keyring unavailable');
-            entry.setPassword(password);
+            await entry.setPassword(password);
           },
-          deletePassword: () => {
+          deletePassword: async () => {
             if (unavailable) throw new Error('keyring unavailable');
             return entry.deletePassword();
           },
@@ -223,11 +223,11 @@ describe('createCloudCredentialStore', () => {
           const entry = keyring.create(service, account);
           return {
             ...entry,
-            getPassword: () => {
+            getPassword: async () => {
               if (failure === 'read') throw new Error('read failed');
               return entry.getPassword();
             },
-            setPassword: () => {
+            setPassword: async () => {
               throw new Error('write failed');
             },
           };
@@ -249,11 +249,11 @@ describe('createCloudCredentialStore', () => {
     const store = createCloudCredentialStore({
       logger: fakeLogger(),
       createEntry: () => ({
-        getPassword: () => null,
-        setPassword: () => {
+        getPassword: async () => null,
+        setPassword: async () => {
           throw new Error('write failed');
         },
-        deletePassword: () => {
+        deletePassword: async () => {
           throw new Error('delete failed');
         },
       }),
@@ -271,11 +271,11 @@ describe('createCloudCredentialStore', () => {
       logger: fakeLogger(),
       listAccounts,
       createEntry: () => ({
-        getPassword: () => null,
-        setPassword: () => {
+        getPassword: async () => null,
+        setPassword: async () => {
           throw new Error('write failed');
         },
-        deletePassword: () => false,
+        deletePassword: async () => false,
       }),
     });
     const otherBrain = 'https://worker.example.com/projects/w2';
@@ -296,15 +296,15 @@ describe('createCloudCredentialStore', () => {
       logger: fakeLogger(),
       listAccounts,
       loadKeyring: async () => ({
-        Entry: class implements KeyringEntryLike {
+        AsyncEntry: class implements KeyringEntryLike {
           constructor(_service: string, _account: string, options?: unknown) {
             expect(options).toEqual({ linux: { store: 'secret-service' } });
           }
-          getPassword(): string | null {
+          async getPassword(): Promise<string | null> {
             throw new Error('secret cannot be read');
           }
-          setPassword() {}
-          deletePassword() {
+          async setPassword() {}
+          async deletePassword() {
             return false;
           }
         },
@@ -316,6 +316,115 @@ describe('createCloudCredentialStore', () => {
     await expect(store.list()).resolves.toEqual([{ issuer: ISSUER, projectUrl: BRAIN }]);
     listAccounts.mockRejectedValueOnce(new Error('metadata unavailable'));
     await expect(store.list()).rejects.toThrow('metadata unavailable');
+  });
+
+  it('waits for a silent keyring without blocking the process, one call at a time in the order they were made, with one read for everyone waiting on it', async () => {
+    const vault = new Map<string, string>();
+    const started: string[] = [];
+    let answer = Promise.withResolvers<void>();
+    answer.resolve();
+    class BlockingEntry {
+      getPassword(): never {
+        throw new Error('this read blocks the process until the keyring answers');
+      }
+      setPassword(): never {
+        throw new Error('this save blocks the process until the keyring answers');
+      }
+      deletePassword(): never {
+        throw new Error('this deletion blocks the process until the keyring answers');
+      }
+    }
+    class ThreadedEntry implements KeyringEntryLike {
+      readonly #account: string;
+      constructor(_service: string, account: string) {
+        this.#account = account;
+      }
+      async getPassword() {
+        started.push('read');
+        await answer.promise;
+        return vault.get(this.#account) ?? null;
+      }
+      async setPassword(password: string) {
+        started.push('save');
+        await answer.promise;
+        vault.set(this.#account, password);
+      }
+      async deletePassword() {
+        started.push('delete');
+        await answer.promise;
+        return vault.delete(this.#account);
+      }
+    }
+    const store = createCloudCredentialStore({
+      logger: fakeLogger(),
+      platform: 'darwin',
+      listAccounts: async () => {
+        started.push('list');
+        await answer.promise;
+        return [...vault.keys()];
+      },
+      loadKeyring: async () => ({
+        Entry: BlockingEntry,
+        AsyncEntry: ThreadedEntry,
+        findCredentialsAsync: async () => [],
+      }),
+    });
+    expect(await store.write(ISSUER, BRAIN, record)).toBe('durable');
+    started.length = 0;
+
+    answer = Promise.withResolvers<void>();
+    const rotated = { ...record, refreshToken: 'rt-2' };
+    const read = store.read(ISSUER, BRAIN);
+    const sameRead = store.read(ISSUER, BRAIN);
+    const saved = store.write(ISSUER, BRAIN, rotated);
+    const listed = store.list();
+    const cleared = store.clear(ISSUER, BRAIN);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(started).toEqual(['read']);
+
+    answer.resolve();
+    expect(await read).toEqual(record);
+    expect(await sameRead).toEqual(record);
+    expect(await saved).toBe('durable');
+    expect(await listed).toEqual([{ issuer: ISSUER, projectUrl: BRAIN }]);
+    await cleared;
+    expect(started).toEqual(['read', 'save', 'list', 'delete']);
+    expect(await store.read(ISSUER, BRAIN)).toBeNull();
+  });
+
+  it('counts a sign-in whose save is still under way by how that save ends', async () => {
+    const save = Promise.withResolvers<void>();
+    const store = createCloudCredentialStore({
+      logger: fakeLogger(),
+      createEntry: () => ({
+        getPassword: async () => null,
+        setPassword: () => save.promise,
+        deletePassword: async () => false,
+      }),
+    });
+    const saved = store.write(ISSUER, BRAIN, record);
+    const backend = store.backend();
+    save.resolve();
+    expect(await saved).toBe('durable');
+    expect(await backend).toBe('keyring');
+  });
+
+  it('says a sign-in is not saved without waiting for an unrelated read, once its save has failed', async () => {
+    const store = createCloudCredentialStore({
+      logger: fakeLogger(),
+      createEntry: () => ({
+        getPassword: () => new Promise(() => {}),
+        setPassword: async () => {
+          throw new Error('write failed');
+        },
+        deletePassword: async () => false,
+      }),
+    });
+    expect(await store.write(ISSUER, BRAIN, record)).toBe('memory');
+    void store.read(ISSUER, 'https://worker.example.com/projects/w2');
+    const backend = store.backend();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(await Promise.race([backend, 'still waiting'])).toBe('memory');
   });
 
   it('keys records per issuer and per project', async () => {
@@ -351,18 +460,18 @@ describe('createCloudCredentialStore', () => {
       logger: fakeLogger(),
       loadKeyring: () =>
         Promise.resolve({
-          Entry: class implements KeyringEntryLike {
+          AsyncEntry: class implements KeyringEntryLike {
             private readonly entry: KeyringEntryLike;
             constructor(service: string, account: string) {
               this.entry = keyring.create(service, account);
             }
-            getPassword() {
+            async getPassword() {
               return this.entry.getPassword();
             }
-            setPassword(password: string) {
-              this.entry.setPassword(password);
+            async setPassword(password: string) {
+              await this.entry.setPassword(password);
             }
-            deletePassword() {
+            async deletePassword() {
               return this.entry.deletePassword();
             }
           },
@@ -416,11 +525,11 @@ describe('createCloudCredentialStore', () => {
     const store = createCloudCredentialStore({
       logger,
       createEntry: () => ({
-        getPassword: () => null,
-        setPassword: () => {
+        getPassword: async () => null,
+        setPassword: async () => {
           throw new Error('keyring locked');
         },
-        deletePassword: () => false,
+        deletePassword: async () => false,
       }),
     });
 
@@ -554,8 +663,8 @@ function windowsCredentialManager() {
   const vault = new Map<string, string>();
   const key = (service: string, account: string) => `${service}\0${account}`;
   const create = (service: string, account: string): KeyringEntryLike => ({
-    getPassword: () => vault.get(key(service, account)) ?? null,
-    setPassword: (password) => {
+    getPassword: async () => vault.get(key(service, account)) ?? null,
+    setPassword: async (password) => {
       if (password.length > 1280)
         throw Object.assign(
           new Error('Attribute password is longer than the platform limit of 2560 chars'),
@@ -563,7 +672,7 @@ function windowsCredentialManager() {
         );
       vault.set(key(service, account), Buffer.from(password, 'utf8').toString('utf8'));
     },
-    deletePassword: () => vault.delete(key(service, account)),
+    deletePassword: async () => vault.delete(key(service, account)),
   });
   const listAccounts = async (service: string) =>
     [...vault.keys()]
@@ -678,11 +787,11 @@ describe('createCloudCredentialStore on Windows Credential Manager', () => {
           const entry = manager.create(service, account);
           return {
             ...entry,
-            setPassword: (password) => {
+            setPassword: async (password) => {
               writes += 1;
               if (writes === failAt)
                 throw Object.assign(new Error('locked'), { code: 'GenericFailure' });
-              entry.setPassword(password);
+              await entry.setPassword(password);
             },
           };
         },
@@ -734,7 +843,7 @@ describe('createCloudCredentialStore on Windows Credential Manager', () => {
           const entry = manager.create(service, account);
           return {
             ...entry,
-            deletePassword: () => {
+            deletePassword: async () => {
               if (
                 failing &&
                 failure === 'piece deletion' &&

@@ -9,6 +9,7 @@ import {
   keepPageWhenAccountSessionEnds,
   leaveDocumentAfterBrainSave,
 } from '@/lib/brain-session-ended';
+import { SLOW_ANSWER_GRACE_MS } from '@/lib/cloud-connection';
 import type { SessionAnswer } from '@/lib/data/clients/clients';
 import {
   createDesktopClients,
@@ -98,7 +99,13 @@ export async function startDesktopWindowPage(
   if (configured) keepPageWhenAccountSessionEnds(recheckShellAccountSession);
   const targets = windowKind === 'lone-file' ? null : receiveWindowTargets();
   const accountReady = configured ? askThisComputerWhoIsSignedIn() : undefined;
-  await Promise.all([openStartTarget(windowKind, history, accountReady), accountReady]);
+  await Promise.all([
+    openStartTarget(windowKind, history, accountReady),
+    Promise.race([
+      accountReady,
+      new Promise((resolve) => setTimeout(resolve, SLOW_ANSWER_GRACE_MS)),
+    ]),
+  ]);
   return createDesktopWindowRouter(bridge, windowKind, history, targets);
 }
 
