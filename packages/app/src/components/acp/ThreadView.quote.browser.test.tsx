@@ -34,6 +34,12 @@ function reply(text: string): ThreadEvent {
 
 const action = { name: 'Add to chat' };
 
+async function findDrawnText(text: string): Promise<HTMLElement> {
+  const element = await screen.findByText(text);
+  await waitFor(() => expect(element.checkVisibility({ contentVisibilityAuto: true })).toBe(true));
+  return element;
+}
+
 async function scrollFromEndToStart(transcript: HTMLElement): Promise<void> {
   await waitFor(() => {
     expect(transcript.scrollTop).toBeGreaterThan(100);
@@ -93,8 +99,8 @@ test('the action follows a single reply selection and works from the keyboard', 
     { kind: 'user_message', content: 'More detail', ts: 3 },
     reply('Second reply'),
   ]);
-  const first = await screen.findByText('First reply');
-  const second = screen.getByText('Second reply');
+  const first = await findDrawnText('First reply');
+  const second = await findDrawnText('Second reply');
   const selection = window.getSelection();
   selection?.selectAllChildren(first);
   await screen.findByRole('button', action);
