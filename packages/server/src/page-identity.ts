@@ -141,7 +141,7 @@ function extractCluster(frontmatter: string): string | undefined {
 
     let end = index + 1;
     while (end < lines.length && /^(?:[ \t#]|$|-(?:\s|$))/.test(lines[end])) end++;
-    const entry = parseDocument(lines.slice(index, end).join('\n'));
+    const entry = parseDocument(lines.slice(index, end).join('\n'), { uniqueKeys: false });
     const scalar = entry.get('cluster', true);
     if (
       entry.errors.length === 0 &&

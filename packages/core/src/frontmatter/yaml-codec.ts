@@ -3,13 +3,13 @@ import {
   isMap,
   isSeq,
   type Pair,
-  parseDocument,
   type ToStringOptions,
   visit,
   type YAMLMap,
   type YAMLSeq,
 } from 'yaml';
 import { type FrontmatterMap, FrontmatterMapSchema, FrontmatterPatchSchema } from './schema.ts';
+import { parseYamlWithUniqueKeys } from './unique-keys.ts';
 
 const STRINGIFY_OPTIONS: ToStringOptions = {
   defaultKeyType: 'PLAIN',
@@ -51,7 +51,7 @@ export function parseFrontmatterYaml(yaml: string): ParsedFrontmatter {
   }
   let doc: Document;
   try {
-    doc = parseDocument(yaml, { keepSourceTokens: true });
+    doc = parseYamlWithUniqueKeys(yaml);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return { doc: new Document({}), map: null, parseError: `parse threw: ${msg}` };

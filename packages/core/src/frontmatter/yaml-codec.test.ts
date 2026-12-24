@@ -1,5 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
+import { parseDocument } from 'yaml';
 import {
   applyPatchToDocument,
   getDocumentKeys,
@@ -114,6 +115,61 @@ describe('parseFrontmatterYaml', () => {
   test('preserves user-source key order', () => {
     const { doc } = parseFrontmatterYaml('z: 1\na: 2\nm: 3\n');
     expect(getDocumentKeys(doc)).toEqual(['z', 'a', 'm']);
+  });
+});
+
+describe('parseFrontmatterYaml on a repeated key', () => {
+  test('names the repeated key by line, column and excerpt', () => {
+    expect(parseFrontmatterYaml('title: a\ndraft: true\ntitle: b\n')).toMatchObject({
+      map: null,
+      parseError: 'Map keys must be unique at line 3, column 1:\n\ndraft: true\ntitle: b\n^\n',
+    });
+  });
+
+  test.each([
+    ['in a nested map', 'x:\n  a: 1\n  a: 2\n'],
+    ['in a map inside a list', '- a: 1\n- b: 1\n  c: 2\n  b: 3\n'],
+    ['in an inline map', 'x: {a: 1, b: 2, a: 3}\n'],
+    ['in an inline map used as a key', '? {a: 1, a: 2}\n: b\n'],
+    ['in an ordered map entry', 'x: !!omap\n  - {a: {b: 1, b: 2}}\n'],
+    ['after an empty value', 'a:\na: 1\n'],
+    ['after an empty value and blank lines', 'a:\n\n\na: 1\n'],
+    ['after a comment', 'a: 1\n# note\na: 2\n'],
+    ['with an anchor', 'a: 1\n&x a: 2\n'],
+    ['with a tag', 'a: 1\n!!str a: 2\n'],
+    ['with explicit key markers', '? a\n? a\n'],
+    ['after an explicit key without a value', '? a\na: 1\n'],
+    ['with empty keys', '? \n? \n'],
+    ['with two spellings of null', 'null: 1\n~: 2\n'],
+    ['with two spellings of a number', '10: a\n0xA: b\n'],
+    ['with quotes on one key', 'a: 1\n"a": 2\n'],
+    ['with carriage returns', 'a: 1\r\nb: 2\r\na: 3\r\n'],
+    ['far along a long line', `x: {${'k'.repeat(70)}: 1, ${'k'.repeat(70)}: ${'v'.repeat(90)}}\n`],
+    ['below a long line', `a: ${'v'.repeat(120)}\na: ${'w'.repeat(120)}\n`],
+    ['twice, for two keys', 'a: 1\nb: 2\nb: 3\na: 4\n'],
+    ['twice, in a map and in its value', 'a: 1\na:\n  b: 1\n  b: 2\n'],
+    ['twice, in an inline map and in its value', '{a: 1, a: {b: 1, b: 2}}\n'],
+    ['before another mistake', 'a: 1\na: 2\nb: [\n'],
+    ['after another mistake', 'b: "\\q"\na: 1\na: 2\n'],
+    ['without a value', 'a: 1\na\n'],
+    ['with a mistake inside it', 'a\\q: 1\n"a\\q": 2\n'],
+    ['with a line break inside it', 'a b: 1\n"a\n  b": 2\n'],
+    ['without a closing quote', 'a: 1\n"ab'],
+    ['in an inline map used as a key without a value', 'b: 1\n{a: 1, a: 2}\n'],
+  ])('%s reports what yaml reports when it compares keys itself', (_, yaml) => {
+    const [first] = parseDocument(yaml, { uniqueKeys: true }).errors;
+    expect(first).toBeDefined();
+    expect(parseFrontmatterYaml(yaml)).toMatchObject({ map: null, parseError: first?.message });
+  });
+
+  test.each([
+    ['the same key in sibling maps', 'a: {k: 1}\nb: {k: 2}\n', { a: { k: 1 }, b: { k: 2 } }],
+    ['a number and its text', '1: a\n"1": b\n', { 1: 'b' }],
+    ['two keys that are not a number', '.nan: a\n.NaN: b\n', { NaN: 'b' }],
+    ['two list keys', '? [a]\n: 1\n? [a]\n: 2\n', { '[ a ]': 2 }],
+  ])('accepts %s', (_, yaml, map) => {
+    expect(parseDocument(yaml, { uniqueKeys: true }).errors).toEqual([]);
+    expect(parseFrontmatterYaml(yaml)).toMatchObject({ map });
   });
 });
 
