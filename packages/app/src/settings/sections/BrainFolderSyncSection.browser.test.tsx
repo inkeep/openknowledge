@@ -1859,6 +1859,25 @@ test('a folder whose sync stopped unexpectedly says so and offers one restart', 
   await expect.element(restart).toHaveAttribute('aria-busy', 'false');
 });
 
+test.each([
+  { name: 'Restart folder sync', state: { phase: 'paused', pauseReason: 'crashed' } },
+  { name: 'Retry now', state: { phase: 'paused', pauseReason: 'locked', startRetry: 'waiting' } },
+] as const)(
+  '$name that could not reach folder sync says so and can be pressed again',
+  async ({ name, state }) => {
+    mount(folderState({ ...state, safety: safety() }), (bridge) =>
+      bridge.retryFolder.mockRejectedValue(new Error('the background process is gone')),
+    );
+    const button = await screen.findByRole('button', { name });
+    await userEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Folder sync couldn't do that. Try again.",
+    );
+    await expect.element(button).toHaveAttribute('aria-busy', 'false');
+    await expect.element(button).toBeEnabled();
+  },
+);
+
 test('the status line carries its full text as its hover title, for when the row cuts it short', async () => {
   mount(folderState({ phase: 'paused', pauseReason: 'crashed', safety: safety() }));
   const status = await screen.findByText('Folder sync stopped unexpectedly');

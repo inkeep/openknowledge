@@ -265,6 +265,35 @@ describe('a Timeline restore whose answer was lost after it was sent', () => {
     expect(noticeStatus()).not.toContain(PROBLEM);
   });
 
+  test.each(['Cancel', 'Escape'])(
+    '%s in the diff after sending ends the request, keeps the diff open and checks the page',
+    async (dismissal) => {
+      pageAnswers.push(pageHolds(NEWEST), pageHolds(NEWEST));
+      renderTimeline();
+      const rows = await screen.findAllByTestId('timeline-entry-open');
+      await userEvent.click(rows[1]);
+      const restore = await screen.findByTestId('timeline-diff-restore');
+      await userEvent.click(restore);
+      const dialog = await screen.findByRole('dialog', { name: 'Restore to this version?' });
+      await userEvent.click(within(dialog).getByTestId('timeline-diff-restore-confirm'));
+      await waitFor(() => expect(rollbacks).toHaveLength(1));
+
+      if (dismissal === 'Cancel')
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      else await userEvent.keyboard('{Escape}');
+
+      expect(rollbacks[0].signal?.aborted).toBe(true);
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      expect(screen.getByTestId('timeline-diff-pane')).toBeInTheDocument();
+      await waitFor(() => expect(pageReads).toBe(1));
+      await passTime(LATE_COMMIT_WINDOW_MS);
+      await waitFor(() => expect(noticeStatus()).toContain(NOT_APPLIED));
+      expect(noticeStatus()).toContain(CANCELLED);
+      expect(restore.getAttribute('aria-disabled')).toBeNull();
+      expect(rollbacks).toHaveLength(1);
+    },
+  );
+
   test('when the Timeline closes while the restore is being sent, it reads as a lost answer, not as your cancel', async () => {
     pageAnswers.push(pageNeverAnswers);
     const { unmount } = renderTimeline();

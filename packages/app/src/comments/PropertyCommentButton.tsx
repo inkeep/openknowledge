@@ -159,7 +159,6 @@ export function PropertyCommentButton({
               return;
             }
             if (e.key !== 'Enter' || e.shiftKey) return;
-            if (e.nativeEvent.isComposing) return;
             e.preventDefault();
             void post();
           }}

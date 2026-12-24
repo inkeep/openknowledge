@@ -6,7 +6,10 @@ import { type ComponentProps, type Ref, useEffect, useImperativeHandle, useRef }
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, userEvent } from 'vitest/browser';
 import { mentionRecencyAttribute } from '@/components/acp/composer-mention-input.test-helper';
-import type { startAgentThreadForInput } from '@/components/handoff/useHandoffDispatch';
+import type {
+  HandoffDispatchOptions,
+  startAgentThreadForInput,
+} from '@/components/handoff/useHandoffDispatch';
 import type { PageMeta } from '@/components/PageListContext';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
@@ -103,6 +106,7 @@ vi.doMock('@/editor/ComposerMentionInput', async (importOriginal) => {
 });
 
 let installStates: Record<string, { installed: boolean | null }> = {};
+let installPagesOpened: string[] = [];
 vi.doMock('@/components/handoff/useInstalledAgents', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/handoff/useInstalledAgents')>();
   return {
@@ -150,6 +154,7 @@ vi.doMock('@/lib/onboarding-signals', async (importOriginal) => {
 type StartThreadOptions = Parameters<typeof startAgentThreadForInput>[1];
 
 const dispatchCalls: Array<{ target: string; input: unknown }> = [];
+let lastDispatchOptions: HandoffDispatchOptions | null = null;
 const startThreadCalls: unknown[] = [];
 const startThreadOpts: StartThreadOptions[] = [];
 const buildArgs: Array<{
@@ -171,8 +176,9 @@ vi.doMock('@/components/handoff/useHandoffDispatch', async (importOriginal) => {
   return {
     ...actual,
     useHandoffDispatch: () => ({
-      dispatch: (target: string, input: unknown) => {
+      dispatch: (target: string, input: unknown, options: HandoffDispatchOptions) => {
         dispatchCalls.push({ target, input });
+        lastDispatchOptions = options;
         return dispatchImpl();
       },
     }),
@@ -199,7 +205,9 @@ vi.doMock('@/components/handoff/useHandoffDispatch', async (importOriginal) => {
       startThreadCalls.push(input);
       startThreadOpts.push(opts);
     },
-    openInstallUrl: () => Promise.resolve(),
+    openInstallUrl: async (target: { id: string }) => {
+      installPagesOpened.push(target.id);
+    },
   };
 });
 
@@ -385,6 +393,7 @@ beforeEach(() => {
   mockInlineMentions = [];
   emitMentions = null;
   dispatchCalls.length = 0;
+  installPagesOpened = [];
   startThreadCalls.length = 0;
   startThreadOpts.length = 0;
   recordAskedAiSpy.mockClear();
@@ -1251,16 +1260,60 @@ describe('BottomComposer (failure + defensive guards)', () => {
     },
   );
 
-  test('an unsuccessful ({ok:false}) dispatch still clears the field and adds no bespoke toast', async () => {
+  test('an app that did not open leaves the prompt in the field and adds no toast of its own', async () => {
     dispatchImpl = () => Promise.resolve({ ok: false });
 
     renderComposer();
     await typePrompt('condense this doc');
     await userEvent.click(sendButton());
 
-    await waitFor(() => expect(getInput().value).toBe(''));
-    expect(dispatchCalls).toHaveLength(1);
+    await waitFor(() => expect(dispatchCalls).toHaveLength(1));
+    await waitFor(() => expect(sendButton().disabled).toBe(false));
+    expect(getInput().value).toBe('condense this doc');
     expect(toastErrors).toHaveLength(0);
+  });
+
+  test('a retry that opens the app clears the prompt', async () => {
+    dispatchImpl = () => Promise.resolve({ ok: false });
+    renderComposer();
+    await typePrompt('condense this doc');
+    await userEvent.click(sendButton());
+    await waitFor(() => expect(dispatchCalls).toHaveLength(1));
+    await waitFor(() => expect(sendButton().disabled).toBe(false));
+    expect(getInput().value).toBe('condense this doc');
+
+    act(() => lastDispatchOptions?.onRetryOpened?.());
+
+    expect(getInput().value).toBe('');
+  });
+
+  test('sending to an app that has not been found on this computer yet keeps the prompt', async () => {
+    saveStickyDefaultAgent('cursor');
+    installStates = { ...ALL_INSTALLED, cursor: { installed: null } };
+
+    renderComposer();
+    await typePrompt('condense this doc');
+    expect(sendButton().textContent).toContain('Cursor');
+    await userEvent.click(sendButton());
+
+    await expect.poll(() => installPagesOpened).toEqual(['cursor']);
+    expect(getInput().value).toBe('condense this doc');
+    expect(dispatchCalls).toHaveLength(0);
+  });
+
+  test('text typed while the app opens stays in the field', async () => {
+    const opening = Promise.withResolvers<{ ok: boolean }>();
+    dispatchImpl = () => opening.promise;
+
+    renderComposer();
+    await typePrompt('condense this doc');
+    await userEvent.click(sendButton());
+    await waitFor(() => expect(dispatchCalls).toHaveLength(1));
+    await typePrompt('and then the next one');
+    await act(async () => opening.resolve({ ok: true }));
+
+    await waitFor(() => expect(sendButton().disabled).toBe(false));
+    expect(getInput().value).toBe('and then the next one');
   });
 
   test('an unsuccessful ({ok:false}) dispatch does not record the Ask-AI onboarding step', async () => {
@@ -1271,7 +1324,7 @@ describe('BottomComposer (failure + defensive guards)', () => {
     await userEvent.click(sendButton());
 
     await waitFor(() => expect(dispatchCalls).toHaveLength(1));
-    await waitFor(() => expect(getInput().value).toBe(''));
+    await waitFor(() => expect(sendButton().disabled).toBe(false));
     expect(recordAskedAiSpy).not.toHaveBeenCalled();
   });
 

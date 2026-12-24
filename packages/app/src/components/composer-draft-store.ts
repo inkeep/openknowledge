@@ -104,6 +104,11 @@ export function clearComposerDraft(): void {
   setComposerDraftDoc(null);
 }
 
+export function clearSentComposerDraft(sent: JSONContent | null): void {
+  if (sent !== null && JSON.stringify(getComposerDraft().doc) === JSON.stringify(sent))
+    clearComposerDraft();
+}
+
 export function subscribeComposerDraft(listener: () => void): () => void {
   listeners.add(listener);
   const stopBrain = subscribePageBrain(listener);

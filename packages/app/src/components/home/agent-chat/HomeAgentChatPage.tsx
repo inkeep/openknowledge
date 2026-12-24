@@ -5,7 +5,6 @@ import {
   type ComponentProps,
   type ReactNode,
   type SetStateAction,
-  Suspense,
   use,
   useEffect,
   useEffectEvent,
@@ -19,11 +18,7 @@ import { preserveCurrentFocus } from '@/cloud-web/brain-switch';
 import { ShellPageCard, ShellPageFrame } from '@/cloud-web/ShellPage';
 import { usePresentedRoute } from '@/cloud-web/use-shell-location';
 import { AgentSetupCard } from '@/components/AgentSetupCard';
-import {
-  AgentsPanelMount,
-  LazyAgentThreadClientBinder,
-  LazySessionsHost,
-} from '@/components/AgentsPanel';
+import { AgentsPanelMount } from '@/components/AgentsPanel';
 import { useAgentThreadLaunches } from '@/components/acp/launch/use-agent-thread-launches';
 import { AppHeaderHostContext, type AppHeaderSlots } from '@/components/app-header-host';
 import { DockWorkspace } from '@/components/DockWorkspace';
@@ -37,6 +32,7 @@ import {
   terminalLaunchIntent,
 } from '@/components/handoff/terminal-launch-events';
 import { PANE_LABEL } from '@/components/pane-icons';
+import { AgentThreadClientRegion, SessionsHostRegion } from '@/components/SessionsHostRegion';
 import { TerminalPaneMount } from '@/components/TerminalPaneMount';
 import { useDismissOnCloseRequest } from '@/components/ui/dismiss-on-close-request';
 import { PANE_CARD_GAP_PX } from '@/components/ui/pane-card';
@@ -432,9 +428,7 @@ function HomeAgentsDock({
           />,
           header.paneSlot,
         )}
-      <Suspense fallback={null}>
-        <LazyAgentThreadClientBinder />
-      </Suspense>
+      <AgentThreadClientRegion container={container} />
       <DockWorkspace
         tree={tree}
         visible={{ editor: true, agents: visible, terminal: terminalShown }}
@@ -489,23 +483,21 @@ function HomeAgentsDock({
       )}
       {terminalAvailable && homeShownOnce && (
         <TerminalHostLeavingContext value={terminalHostLeaving}>
-          <Suspense fallback={null}>
-            <LazySessionsHost
-              surface="terminal-dock"
-              bridge={bridge}
-              terminalCapable
-              terminalPlacement={terminalPlacement}
-              visible={terminalShown}
-              terminalRestoreRevealNonce={terminalRestoreRevealNonce}
-              onVisibleChange={chooseTerminalVisible}
-              launch={terminalLaunch}
-              installedClis={installedClis}
-              container={terminalContainer}
-              isShowing={terminalShown}
-              onPreferredSessionHostReady={drainPendingPreferredSessions}
-              onRequestEditorFocus={focusPage}
-            />
-          </Suspense>
+          <SessionsHostRegion
+            surface="terminal-dock"
+            bridge={bridge}
+            terminalCapable
+            terminalPlacement={terminalPlacement}
+            visible={terminalShown}
+            terminalRestoreRevealNonce={terminalRestoreRevealNonce}
+            onVisibleChange={chooseTerminalVisible}
+            launch={terminalLaunch}
+            installedClis={installedClis}
+            container={terminalContainer}
+            isShowing={terminalShown}
+            onPreferredSessionHostReady={drainPendingPreferredSessions}
+            onRequestEditorFocus={focusPage}
+          />
         </TerminalHostLeavingContext>
       )}
     </>

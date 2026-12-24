@@ -1,4 +1,7 @@
-import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
+import {
+  assetOpenRefusalRevealsInstead,
+  type OkDesktopBridge,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import {
   type LoneFileLinkOutcome,
   type LoneFileLinkRequest,
@@ -29,6 +32,7 @@ const URL_SCHEME_RE = /^([a-z][a-z\d+.-]*):/i;
 const MARKDOWN_FILE_RE = /\.mdx?$/i;
 
 type LoneFileLinkRefusal = Exclude<LoneFileLinkOutcome, 'opened'>;
+type DesktopShell = OkDesktopBridge['shell'];
 type RevealRefusalReason = Extract<
   Awaited<ReturnType<OkDesktopBridge['shell']['revealAsset']>>,
   { ok: false }
@@ -100,12 +104,32 @@ async function requestOpen(link: LoneFileLinkRequest): Promise<LoneFileLinkOutco
   }
 }
 
-async function requestReveal(relPath: string): Promise<LoneFileLinkRefusal | null> {
+async function requestOpenWithItsApp(
+  relPath: string,
+  shell: DesktopShell,
+): Promise<LoneFileLinkRefusal | null> {
   try {
-    const result = await window.okDesktop?.shell.revealAsset(relPath);
+    const result = await shell.openAsset(relPath);
+    if (result.ok) return null;
+    if (assetOpenRefusalRevealsInstead(result.reason)) return await requestReveal(relPath, shell);
+    if (result.reason === 'not-found') return 'not-found';
+    return result.reason === 'path-escape' ? 'blocked' : 'failed';
+  } catch (error) {
+    console.warn('[file-open] openAsset failed:', error, { relPath });
+    return 'failed';
+  }
+}
+
+async function requestReveal(
+  relPath: string,
+  shell: DesktopShell | undefined,
+): Promise<LoneFileLinkRefusal | null> {
+  try {
+    const result = await shell?.revealAsset(relPath);
     if (result === undefined) return 'failed';
     return result.ok ? null : REVEAL_REFUSALS[result.reason];
-  } catch {
+  } catch (error) {
+    console.warn('[file-open] revealAsset failed:', error, { relPath });
     return 'failed';
   }
 }
@@ -121,32 +145,38 @@ const REVEAL_EXTERNAL_REFUSALS = {
   error: 'failed',
 } as const satisfies Record<RevealExternalRefusalReason, LoneFileLinkRefusal>;
 
-async function requestRevealExternal(absPath: string): Promise<LoneFileLinkRefusal | null> {
+async function requestRevealExternal(
+  absPath: string,
+  shell: DesktopShell | undefined,
+): Promise<LoneFileLinkRefusal | null> {
   try {
-    const result = await window.okDesktop?.shell.revealExternal(absPath);
+    const result = await shell?.revealExternal(absPath);
     if (result === undefined) return 'failed';
     return result.ok ? null : REVEAL_EXTERNAL_REFUSALS[result.reason];
-  } catch {
+  } catch (error) {
+    console.warn('[file-open] revealExternal failed:', error);
     return 'failed';
   }
 }
 
-export async function revealOutsideFile(absPath: string): Promise<void> {
-  const refusal = await requestRevealExternal(absPath);
+function sayFileRefused(refusal: LoneFileLinkRefusal | null, path: string): void {
   if (refusal === null) return;
-  toast.show({
-    title: refusalMessage(refusal, leafName(absPath, absPath)),
-    tone: 'error',
-  });
+  toast.show({ title: refusalMessage(refusal, leafName(path, path)), tone: 'error' });
+}
+
+export async function openFileWithItsApp(relPath: string, shell: DesktopShell): Promise<void> {
+  sayFileRefused(await requestOpenWithItsApp(relPath, shell), relPath);
+}
+
+export async function revealOutsideFile(
+  absPath: string,
+  shell: DesktopShell | undefined = window.okDesktop?.shell,
+): Promise<void> {
+  sayFileRefused(await requestRevealExternal(absPath, shell), absPath);
 }
 
 export async function revealLinkedFile(relPath: string): Promise<void> {
-  const refusal = await requestReveal(relPath);
-  if (refusal === null) return;
-  toast.show({
-    title: refusalMessage(refusal, leafName(relPath, relPath)),
-    tone: 'error',
-  });
+  sayFileRefused(await requestReveal(relPath, window.okDesktop?.shell), relPath);
 }
 
 export function folderFileLink(relPath: string): LoneFileLinkRequest {

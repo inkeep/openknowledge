@@ -112,6 +112,17 @@ describe('createTerminalFileLinkProvider', () => {
     expect(checkTargetExists).toHaveBeenCalledTimes(1);
   });
 
+  test('links a path once its file exists, after a hover that found nothing', async () => {
+    let written = false;
+    const { provider } = makeProvider({
+      readLogicalLine: row('writing notes/plan.md'),
+      checkTargetExists: async () => (written ? 'exists' : 'missing'),
+    });
+    expect(await provide(provider, 1)).toBeUndefined();
+    written = true;
+    expect(await provide(provider, 1)).toHaveLength(1);
+  });
+
   test('returns undefined for a blank line', async () => {
     const { provider } = makeProvider({ readLogicalLine: row('') });
     expect(await provide(provider, 1)).toBeUndefined();

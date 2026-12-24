@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useState } from 'react';
 import { isEditableShortcutTarget } from '@/lib/keyboard-shortcuts';
+import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 
 export function useFindInViewer(rootRef: RefObject<HTMLElement | null>): {
   findOpen: boolean;
@@ -10,7 +11,7 @@ export function useFindInViewer(rootRef: RefObject<HTMLElement | null>): {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'f') return;
       const root = rootRef.current;
-      if (root === null) return;
+      if (root === null || isOverlayLayerOpen()) return;
       const target = e.target;
       if (target instanceof Node && !root.contains(target) && isEditableShortcutTarget(target)) {
         return;

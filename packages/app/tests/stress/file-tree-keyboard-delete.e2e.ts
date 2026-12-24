@@ -174,7 +174,7 @@ test('Delete honors the highlighted file chosen with Enter in Files search', asy
   expect(await trashConfirmationTitle(page)).toBe('Move needle.md to the Trash');
 });
 
-test('Delete keeps an automatic Files highlight after an IME-confirming Enter in search', async ({
+test('an Enter that confirms a word in Files search leaves the search open and chooses no file for Delete', async ({
   page,
   api,
 }) => {
@@ -198,6 +198,9 @@ test('Delete keeps an automatic Files highlight after an IME-confirming Enter in
   await expect(search).toHaveValue('needle');
   await expect(neighbor).toHaveCount(0);
   await search.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true });
+  await expect(neighbor).toHaveCount(0);
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Escape');
   await expect(search).toBeHidden();
   await expect(neighbor).toBeVisible();
 

@@ -6,10 +6,12 @@ const ANNOUNCE_SPACING_MS = 150;
 
 export function AgentNoticeAnnouncer({
   notices,
+  repliedAtSeq,
   agentName,
   replayThroughSeq,
 }: {
   notices: readonly { readonly seq: number; readonly text: string }[];
+  repliedAtSeq: number | undefined;
   agentName: string;
   replayThroughSeq: number;
 }): ReactNode {
@@ -32,16 +34,20 @@ export function AgentNoticeAnnouncer({
 
   useEffect(() => {
     const floor = Math.max(replayThroughSeq, spokenThroughRef.current);
-    const arrived = notices.filter((item) => item.seq > floor);
+    const arrived = notices
+      .map((item) => {
+        const headline = noticeHeadline(item.text);
+        return { seq: item.seq, message: t`${agentName} reported: ${headline}` };
+      })
+      .concat(
+        repliedAtSeq === undefined ? [] : { seq: repliedAtSeq, message: t`${agentName} replied` },
+      )
+      .filter((item) => item.seq > floor)
+      .sort((a, b) => a.seq - b.seq);
     if (arrived.length === 0) return;
     spokenThroughRef.current = arrived[arrived.length - 1]?.seq ?? floor;
-    queueRef.current?.announce(
-      arrived.map((item) => {
-        const headline = noticeHeadline(item.text);
-        return t`${agentName} reported: ${headline}`;
-      }),
-    );
-  }, [notices, agentName, replayThroughSeq, t]);
+    queueRef.current?.announce(arrived.map((item) => item.message));
+  }, [notices, repliedAtSeq, agentName, replayThroughSeq, t]);
 
   return (
     <div

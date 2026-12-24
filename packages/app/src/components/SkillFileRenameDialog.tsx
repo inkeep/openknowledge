@@ -41,6 +41,7 @@ export function SkillFileRenameDialog({
   const retarget = useManagedArtifactRetarget();
   const retargetSkillFiles = useSkillFileTabRetarget();
   const inputId = useId();
+  const problemId = useId();
   const [path, setPath] = useState('');
   const write = useFileWriteKey();
   const [saving, setSaving] = useState(false);
@@ -115,8 +116,8 @@ export function SkillFileRenameDialog({
           </DialogTitle>
           <DialogDescription>
             <Trans>
-              Move or rename this file inside the skill — the path stays under references/ or
-              scripts/.
+              A path inside the skill — any folder works (e.g. references/notes.md). Folders in the
+              path are created for you.
             </Trans>
           </DialogDescription>
         </DialogHeader>
@@ -129,12 +130,13 @@ export function SkillFileRenameDialog({
             value={path}
             onChange={(e) => setPath(e.target.value)}
             aria-invalid={invalid && trimmed !== ''}
+            aria-describedby={invalid && trimmed !== '' ? problemId : undefined}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void submit();
             }}
           />
           {invalid && trimmed !== '' ? (
-            <p className="text-destructive text-xs">
+            <p id={problemId} className="text-destructive text-xs">
               <Trans>
                 Use a relative path inside the skill (no .., no spaces; SKILL.md is managed).
               </Trans>

@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
+import { fadedEdges } from '../../tests/foundation/scroll-fade.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { expectHighlighted } from './switcher-search.test-helper';
 
@@ -85,19 +86,11 @@ test('the list fades at the bottom while rows sit below it, and stops fading onc
 
   await userEvent.click(await screen.findByRole('button', { name: TRIGGER }));
   const list = scroller(await openedMenu());
-  const fade = (edge: 'top' | 'bottom') =>
-    Number(getComputedStyle(list).getPropertyValue(`--scroll-fade-${edge}`));
 
-  await waitFor(() => {
-    expect(fade('top')).toBe(1);
-    expect(fade('bottom')).toBe(0);
-  });
+  await waitFor(() => expect(fadedEdges(list)).toEqual(['bottom']));
 
   list.scrollTop = list.scrollHeight;
-  await waitFor(() => {
-    expect(fade('top')).toBe(0);
-    expect(fade('bottom')).toBe(1);
-  });
+  await waitFor(() => expect(fadedEdges(list)).toEqual(['top']));
 });
 
 test('the switcher lists a dozen workspaces without scrolling when the window has room', async () => {

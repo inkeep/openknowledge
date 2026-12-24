@@ -520,6 +520,7 @@ export function ScrollPreservingContainer({
 
   const isActiveRef = useRef(isActive);
   const isRestoringRef = useRef(false);
+  const endLandedRestore = useRef(() => {});
   useLayoutEffect(() => {
     isActiveRef.current = isActive;
   }, [isActive]);
@@ -681,6 +682,9 @@ export function ScrollPreservingContainer({
       el.removeEventListener('mousedown', yieldToUser);
       el.removeEventListener('keydown', yieldToUser);
     };
+    endLandedRestore.current = () => {
+      if (hasLandedOnce) finish();
+    };
     const yieldToUser = () => {
       if (!hasLandedOnce) {
         mark('ok/scroll-restore/yielded', {
@@ -785,6 +789,7 @@ export function ScrollPreservingContainer({
       observedWidth.current = width;
       const anchor = viewportAnchor.current;
       if (previousWidth === 0 || width === 0 || width === previousWidth || anchor === null) return;
+      endLandedRestore.current();
       if (
         modeRef.current !== 'wysiwyg' ||
         isRestoringRef.current ||

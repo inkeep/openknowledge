@@ -6,6 +6,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import type { SavedThemeScheme } from '@inkeep/openknowledge-core/schemas/api';
 import type { Base16Scheme } from '@inkeep/openknowledge-core/theme/base16';
+import { deriveSavedThemeName } from '@inkeep/openknowledge-core/theme/theme-plugins';
 import { SETTINGS_THEME_SCHEMA_VERSION } from '@inkeep/openknowledge-core/user-settings-api';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -78,7 +79,13 @@ export type SaveSavedThemeResult =
   | { ok: true; id: string }
   | {
       ok: false;
-      reason: 'name-taken' | 'name-invalid' | 'limit-reached' | 'unexpected' | 'superseded';
+      reason:
+        | 'name-taken'
+        | 'name-invalid'
+        | 'limit-reached'
+        | 'unconfirmed'
+        | 'unexpected'
+        | 'superseded';
     };
 
 export type UpdateSavedThemeResult =
@@ -93,7 +100,7 @@ type DeleteSavedThemeResult =
       restore: () => Promise<SaveSavedThemeResult>;
     }
   | { ok: true; existed: false }
-  | { ok: false; reason: 'unexpected' | 'superseded' };
+  | { ok: false; reason: 'unconfirmed' | 'unexpected' | 'superseded' };
 
 const SUPERSEDED = { ok: false, reason: 'superseded' } as const;
 
@@ -430,6 +437,8 @@ function SavedThemesClient({ children, owner }: { children?: ReactNode; owner: S
         if (requestOwner === null || ownerEnded(requestOwner)) return SUPERSEDED;
         const { client } = requestOwner;
         if (client === null) return { ok: false, reason: 'unexpected' };
+        const named = deriveSavedThemeName(input.name);
+        const heldBefore = named.ok && snapshotOf(client).schemes.has(named.id);
         const result = await requestTheme(requestOwner, 'create', () =>
           client.createTheme({ ...input, schemaVersion: SETTINGS_THEME_SCHEMA_VERSION }),
         );
@@ -444,6 +453,13 @@ function SavedThemesClient({ children, owner }: { children?: ReactNode; owner: S
           return { ok: true, id: result.snapshot.id };
         }
         warnSavedThemeRequestFailure('create', result.reason, result.status);
+        if (result.reason === 'unconfirmed') {
+          const listed = await refresh();
+          if (ownerEnded(requestOwner)) return SUPERSEDED;
+          if (!listed) return { ok: false, reason: 'unconfirmed' };
+          if (named.ok && !heldBefore && snapshotOf(client).schemes.has(named.id))
+            return { ok: true, id: named.id };
+        }
         if (result.status === 409)
           return result.refusal?.reason === 'account_limit'
             ? { ok: false, reason: 'limit-reached' }
@@ -504,7 +520,10 @@ function SavedThemesClient({ children, owner }: { children?: ReactNode; owner: S
           client.deleteTheme({ params: { themeId: id }, query: { ifMatch: etag } }),
         );
         if (superseded(requestOwner, result)) return SUPERSEDED;
-        if (result.ok) {
+        const unconfirmed = !result.ok && result.reason === 'unconfirmed';
+        const listed = unconfirmed && (await refresh());
+        if (ownerEnded(requestOwner)) return SUPERSEDED;
+        if (result.ok || (listed && !snapshotOf(client).schemes.has(id))) {
           removeTheme(client, id);
           return {
             ok: true,
@@ -518,7 +537,7 @@ function SavedThemesClient({ children, owner }: { children?: ReactNode; owner: S
           return { ok: true, existed: false };
         }
         warnSavedThemeRequestFailure('delete', result.reason, result.status);
-        return { ok: false, reason: 'unexpected' };
+        return { ok: false, reason: unconfirmed && !listed ? 'unconfirmed' : 'unexpected' };
       });
     return {
       createTheme: (input: { name: string; scheme: SavedThemeScheme }) =>

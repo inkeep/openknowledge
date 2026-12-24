@@ -62,7 +62,7 @@ vi.doMock('@/lib/acp/thread-client', async (importOriginal) => {
           return { kind: 'accepted' };
         },
         steer: () => {},
-        editQueued: async () => {},
+        editQueued: async () => 'applied',
         holdQueued: () => {},
         removeQueued: () => {},
         setMode: async () => false,

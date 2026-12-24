@@ -2,6 +2,8 @@ import { parseCloudServer, parseDeviceBrainId } from '@inkeep/openknowledge-core
 import { ASSET_TEXT_MAX_BYTES } from '@inkeep/openknowledge-core/schemas/api';
 import { act, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { holdShownLocalBrainServer, switchBrainScope } from '@/lib/brain-scope';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
@@ -158,6 +160,40 @@ describe('viewer error pane — "Open file" handoff', () => {
       expect(openAsset).toHaveBeenCalledTimes(1);
     });
     expect(openAsset).toHaveBeenCalledWith('logs/huge.csv');
+  });
+
+  test.each([
+    {
+      answer: async () => ({ ok: false, reason: 'not-found' }) as const,
+      says: "Couldn't find huge.csv.",
+    },
+    {
+      answer: async () => ({ ok: false, reason: 'path-escape' }) as const,
+      says: "huge.csv can't be opened from here.",
+    },
+    {
+      answer: async () => ({ ok: false, reason: 'resolve-error' }) as const,
+      says: "Couldn't open huge.csv.",
+    },
+    {
+      answer: async () => Promise.reject(new Error('handler went away')),
+      says: "Couldn't open huge.csv.",
+    },
+  ])('a file the desktop does not open says "$says"', async ({ answer, says }) => {
+    installDesktopBridge().mockImplementation(answer);
+    const { container } = renderWithI18n(
+      <>
+        <BaseToaster />
+        <TextViewer assetPath="logs/huge.csv" fileName="huge.csv" extension="csv" />
+      </>,
+    );
+    await findErrorPane(container, 'data-text-viewer');
+
+    fireEvent.click(openFileControl(container) as HTMLElement);
+
+    await waitFor(() =>
+      expect(shownNotices()).toEqual([{ type: 'error', title: says, description: null }]),
+    );
   });
 
   test('a too-large read of a name holding a bidi override shows the name escaped and still opens the stored file', async () => {

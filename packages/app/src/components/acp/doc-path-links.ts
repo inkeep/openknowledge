@@ -307,6 +307,17 @@ function resolveLinkUrl(url: string, resolver: DocPathResolver): LinkTarget | nu
     : { path: resolved, anchor: anchor === null ? null : decodeHrefAnchor(anchor) };
 }
 
+function drivePathsFromRoot(node: MdastNode): void {
+  if ((node.type === 'link' || node.type === 'definition') && node.url !== undefined) {
+    if (WINDOWS_DRIVE.test(node.url)) node.url = `/${node.url.replaceAll('\\', '/')}`;
+  }
+  for (const child of node.children ?? []) drivePathsFromRoot(child);
+}
+
+export function remarkWindowsPathLinks() {
+  return drivePathsFromRoot;
+}
+
 interface HastNode {
   type: string;
   tagName?: string;

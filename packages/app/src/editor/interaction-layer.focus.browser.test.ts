@@ -55,18 +55,58 @@ function appendInteractionLayerWithFocusableChild(): HTMLButtonElement {
 }
 
 describe('createInteractionLayer focus ownership', () => {
-  test('deactivation restores a connected chip that owned focus at activation', () => {
-    const { chip, layer, unrelated } = createFocusFixture();
-
+  test('deactivation returns focus to the chip that opened the panel when the panel held it', () => {
+    const { chip, layer } = createFocusFixture();
     chip.focus();
-    expect(document.activeElement).toBe(chip);
-    layer.setActiveNode('link-1');
+    expect(layer.getActiveNode()).toBe('link-1');
+    const panelButton = appendPropPanelWithFocusableChild();
+    panelButton.focus();
+    expect(document.activeElement).toBe(panelButton);
 
-    unrelated.focus();
-    expect(document.activeElement).toBe(unrelated);
     layer.setActiveNode(null);
 
     expect(document.activeElement).toBe(chip);
+  });
+
+  test('deactivation returns focus to the chip when its panel was removed with the focus inside', () => {
+    const { chip, layer } = createFocusFixture();
+    chip.focus();
+    const panelButton = appendPropPanelWithFocusableChild();
+    panelButton.focus();
+    panelButton.remove();
+    expect(document.activeElement).toBe(document.body);
+
+    layer.setActiveNode(null);
+
+    expect(document.activeElement).toBe(chip);
+  });
+
+  test('deactivation returns focus to the chip from a control the registration says is its own', () => {
+    const { chip, layer, unrelated } = createFocusFixture();
+    layer.register({
+      nodeId: 'link-1',
+      type: 'wikiLink',
+      controls: {},
+      ownsElement: (element) => element === unrelated,
+    });
+    chip.focus();
+    unrelated.focus();
+
+    layer.setActiveNode(null);
+
+    expect(document.activeElement).toBe(chip);
+  });
+
+  test('deactivation leaves focus where the person moved it after the chip', () => {
+    const { chip, layer, unrelated } = createFocusFixture();
+    chip.focus();
+    expect(layer.getActiveNode()).toBe('link-1');
+    unrelated.focus();
+    expect(document.activeElement).toBe(unrelated);
+
+    layer.setActiveNode(null);
+
+    expect(document.activeElement).toBe(unrelated);
   });
 
   test('deactivation without a chip owner preserves unrelated focus', () => {

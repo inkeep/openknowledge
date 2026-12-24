@@ -6,7 +6,7 @@ import type {
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import fixture from '../../../../../test-support/fixtures/codex-legacy-warning-envelopes.json';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -440,6 +440,57 @@ describe('composed transcript: delivery shape does not change what is drawn', ()
     pushEvent(sourceEvents()[2], 0);
     expect(noticeCards()).toHaveLength(1);
     await waitFor(() => expect(announcer().textContent).toContain('Codex reported:'));
+  });
+});
+
+describe('composed transcript: a screen reader hears that the agent answered', () => {
+  const started: ThreadEvent = { kind: 'turn_started', ts: 1 };
+  const ended = (stopReason: 'end_turn' | 'cancelled'): ThreadEvent => ({
+    kind: 'turn_ended',
+    stopReason,
+    ts: 9,
+  });
+  const warning = () => su(fixture.candidates[0].update);
+  const announcer = () => screen.getByTestId('agent-thread-warning-announcer');
+
+  function recordAnnouncements(): string[] {
+    const heard: string[] = [];
+    const observer = new MutationObserver(() => {
+      const text = announcer().textContent ?? '';
+      if (text !== '' && text !== heard.at(-1)) heard.push(text);
+    });
+    observer.observe(announcer(), { childList: true, characterData: true, subtree: true });
+    onTestFinished(() => observer.disconnect());
+    return heard;
+  }
+
+  test('once for each turn that ends while the chat is open, after its warnings', async () => {
+    render(<ThreadView info={openThread()} />);
+    const heard = recordAnnouncements();
+
+    pushEvents([started, warning()], 0);
+    pushEvent(chunk('First answer.', 'a1'), 2);
+    pushEvent(ended('end_turn'), 3);
+    pushEvent(chunk(' More.', 'a1'), 4);
+    await waitFor(() => expect(heard).toHaveLength(2));
+    expect(heard[0]).toContain('Codex reported:');
+    expect(heard[1]).toBe('Codex replied');
+
+    heard.length = 0;
+    pushEvents([started, chunk('Second answer.', 'a2'), ended('end_turn')], 5);
+    await waitFor(() => expect(heard).toEqual(['Codex replied']));
+  });
+
+  test('not for a turn that was stopped, nor for one read back from history', async () => {
+    render(<ThreadView info={openThread({ lastSeq: 2 })} />);
+    const heard = recordAnnouncements();
+
+    pushEvents([started, chunk('Old answer.', 'a1'), ended('end_turn')], 0);
+    pushEvents([started, chunk('Cut short', 'a2'), ended('cancelled')], 3);
+    pushEvent(warning(), 6);
+
+    await waitFor(() => expect(heard).not.toEqual([]));
+    expect(heard).toEqual([expect.stringContaining('Codex reported:')]);
   });
 });
 

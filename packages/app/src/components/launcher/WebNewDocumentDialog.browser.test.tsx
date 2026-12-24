@@ -135,23 +135,6 @@ describe('the New file dialog', () => {
   });
 
   test.each([
-    ['while a composition is active', { isComposing: true, keyCode: 13 }],
-    ["that confirms Safari's composition", { isComposing: false, keyCode: 229 }],
-  ])('an Enter %s stays with the input method and the name field', (_label, composing) => {
-    const onChoose = vi.fn<(brain: NewFileBrain, href: string) => void>();
-    const dialog = renderDialog([HANDBOOK], onChoose);
-
-    const notCanceled = fireEvent.keyDown(
-      within(dialog).getByRole('textbox', { name: 'File name' }),
-      { key: 'Enter', ...composing },
-    );
-
-    expect(notCanceled).toBe(true);
-    expect(onChoose).not.toHaveBeenCalled();
-    expect(takeNewDocumentIntent('/acme/handbook/')).toBeNull();
-  });
-
-  test.each([
     ['a slash', 'plans/q3', 'Remove the slash from the name.'],
     ['nothing', '   ', 'Name cannot be empty'],
     ['over 255 bytes once .md is added', 'a'.repeat(253), 'to 255 bytes or fewer.'],

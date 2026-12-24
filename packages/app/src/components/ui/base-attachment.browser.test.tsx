@@ -28,7 +28,7 @@ test.for(['no-preference', 'reduce'] as const)(
         expect(style.animationName, state).toBe('none');
         expect(style.webkitTextFillColor, state).not.toBe('rgba(0, 0, 0, 0)');
       } else {
-        expect(style.animationName, state).toBe('shimmer');
+        expect(style.animationName, state).toBe('tw-shimmer');
       }
     }
   },

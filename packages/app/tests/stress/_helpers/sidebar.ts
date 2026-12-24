@@ -41,7 +41,7 @@ function activeEditorTabButton(page: Page, name: string): Locator {
 
 const CREATE_CONVERGED_TIMEOUT = process.env.CI ? 15_000 : 10_000;
 
-const APP_SHELL_CRASH_LOG = '[AppErrorBoundary]';
+const CRASH_LOGS = ['[AppErrorBoundary]', '[RegionErrorBoundary]'];
 const PROBE_TIMEOUT = 2_000;
 
 interface EditorTabStripEntry {
@@ -119,7 +119,7 @@ function appShellCrashLogs(page: Page): Promise<AppShellCrashLogs | ProbeFailure
       total: messages.length,
       matches: messages
         .map((message) => message.text())
-        .filter((text) => text.includes(APP_SHELL_CRASH_LOG)),
+        .filter((text) => CRASH_LOGS.some((log) => text.includes(log))),
     })),
   );
 }
@@ -127,7 +127,10 @@ function appShellCrashLogs(page: Page): Promise<AppShellCrashLogs | ProbeFailure
 function appShellCrash(page: Page): Promise<string | null | ProbeFailure> {
   return withProbeTimeout(
     page.evaluate(
-      () => document.querySelector('[data-slot="app-error-boundary"]')?.textContent?.trim() ?? null,
+      () =>
+        document
+          .querySelector('[data-slot="app-error-boundary"], [data-slot="region-error-boundary"]')
+          ?.textContent?.trim() ?? null,
     ),
   );
 }

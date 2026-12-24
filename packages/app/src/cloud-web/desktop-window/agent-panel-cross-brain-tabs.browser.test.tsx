@@ -1479,7 +1479,7 @@ test("a reload on Q while P's chat address is refused keeps P's chat in what the
   await expect.element(chatPanel('p').getByText('p answer')).toBeVisible();
 });
 
-test("after a reload on Q, a file dropped in P's restored tab is filed under P's chat", async () => {
+test("after a reload on Q, a file sent from P's restored tab is filed under P's chat", async () => {
   const pChat = chatOf('p');
   const chats = {
     ...EVERY_PLACE,
@@ -1514,8 +1514,14 @@ test("after a reload on Q, a file dropped in P's restored tab is filed under P's
   );
 
   await expect
+    .element(chatPanel('p').getByRole('button', { name: 'Remove p-shot.png' }))
+    .toBeVisible();
+  await chatComposer('p').click();
+  await userEvent.keyboard('look at this{Enter}');
+  await expect.poll(() => promptsTo(after.servers.p)).toHaveLength(1);
+  await expect
     .poll(() => after.attachmentDrafts())
-    .toEqual([{ place: 'p', threadId: 'p-chat', files: ['p-shot.png'] }]);
+    .toContainEqual({ place: 'p', threadId: 'p-chat', files: ['p-shot.png'] });
 });
 
 test("after a reload on P, the window's tabs come back in the order they had, P's before Q's", async () => {
@@ -1957,7 +1963,7 @@ test("after the agent host restarts while Q's own tab is shown and lists P's cha
   expect(opsTo(window.servers.q, 'prompt', 'resume')).toEqual([]);
 });
 
-test("a file attached in brain P's tab on Q is kept with P's chat, and deleting that chat on P removes it", async () => {
+test("a file left on a message in brain P's tab on Q belongs to P, and deleting that chat on P removes it", async () => {
   const pChat = chatOf('p');
   const window = await openTwoBrainsAndHome({
     ...EVERY_PLACE,
@@ -1982,8 +1988,9 @@ test("a file attached in brain P's tab on Q is kept with P's chat, and deleting 
     new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dropped }),
   );
   await expect
-    .poll(() => window.attachmentDrafts())
-    .toEqual([{ place: 'p', threadId: 'p-chat', files: ['p-shot.png'] }]);
+    .element(chatPanel('p').getByRole('button', { name: 'Remove p-shot.png' }))
+    .toBeVisible();
+  expect(window.attachmentDrafts()).toMatchObject([{ place: 'p', files: ['p-shot.png'] }]);
 
   await window.goTo('p');
   await page.getByRole('button', { name: /^Close P notes/ }).click();

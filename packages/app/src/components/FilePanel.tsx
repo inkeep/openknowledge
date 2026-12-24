@@ -1,7 +1,6 @@
 import { useLingui } from '@lingui/react/macro';
 import { type ReactNode, Suspense } from 'react';
-import { ErrorBoundary } from 'react-error-boundary';
-import { ChunkLoadFailureNote } from '@/components/ChunkFailureFallback';
+import { RegionErrorBoundary } from '@/components/RegionErrorBoundary';
 import { TimelineLoadingRows } from '@/components/TimelineLoadingRows';
 import { PanelHeader, PanelTitle } from '@/components/ui/panel';
 import { useDeferredAnnouncement } from '@/hooks/use-deferred-announcement';
@@ -124,22 +123,13 @@ function FileTimelineLoading({ onScreen }: { onScreen: boolean }) {
   );
 }
 
-function FileTimelineLoadFailure() {
-  return (
-    <FileTimelineFrame>
-      <ChunkLoadFailureNote className="px-4 py-3" />
-    </FileTimelineFrame>
-  );
-}
-
 export function FilePanel({ path, isCollapsed, onDestinationComplete }: FilePanelProps) {
+  const { t } = useLingui();
   return (
     <div className="min-h-0 flex-1">
-      <ErrorBoundary
-        fallbackRender={({ error }) => {
-          if (!isChunkLoadError(error)) throw error;
-          return <FileTimelineLoadFailure />;
-        }}
+      <RegionErrorBoundary
+        title={t`Couldn't display this panel`}
+        frame={(fallback) => <FileTimelineFrame>{fallback}</FileTimelineFrame>}
       >
         <Suspense fallback={<FileTimelineLoading onScreen={!isCollapsed} />}>
           <LazyFileTimeline
@@ -150,7 +140,7 @@ export function FilePanel({ path, isCollapsed, onDestinationComplete }: FilePane
               : { onPreviewShown: onDestinationComplete })}
           />
         </Suspense>
-      </ErrorBoundary>
+      </RegionErrorBoundary>
     </div>
   );
 }

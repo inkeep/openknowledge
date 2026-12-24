@@ -14,6 +14,7 @@ import { userEvent } from 'vitest/browser';
 import { PageListProvider, usePageList } from '@/components/PageListContext';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
 import { listingOf } from '@/lib/brain-listing.test-helper';
 import { enterLoneFile, switchBrainScope } from '@/lib/brain-scope';
@@ -51,7 +52,10 @@ afterEach(() => {
   Reflect.deleteProperty(window, 'okDesktop');
 });
 
-function showLocalBrain(openedWithItsApp: string[]): void {
+function showLocalBrain(
+  openedWithItsApp: string[],
+  shell: Partial<OkDesktopBridge['shell']> = {},
+): void {
   Object.defineProperty(window, 'okDesktop', {
     configurable: true,
     writable: true,
@@ -63,6 +67,7 @@ function showLocalBrain(openedWithItsApp: string[]): void {
           openedWithItsApp.push(relPath);
           return { ok: true };
         },
+        ...shell,
       },
     },
   });
@@ -129,6 +134,29 @@ test('a desktop window showing a local brain hands a json over the cap to its ap
 
   expect(openedWithItsApp).toEqual(['data/over-cap.json']);
   expect(outcomes).toEqual([]);
+});
+
+test('a click on the card of a script the desktop will not launch shows the file in its folder', async () => {
+  const revealed: string[] = [];
+  showLocalBrain([], {
+    openAsset: async () => ({ ok: false, reason: 'extension-blocked' }),
+    revealAsset: async (relPath) => {
+      revealed.push(relPath);
+      return { ok: true };
+    },
+  });
+  serveListing();
+  renderWithI18n(
+    <PageListProvider>
+      <ListingLoaded />
+      <File src="/data/over-cap.json" />
+    </PageListProvider>,
+  );
+  await waitFor(() => expect(screen.getByTestId('listing-loaded')).not.toBeNull());
+
+  await userEvent.click(screen.getByRole('link'));
+
+  await waitFor(() => expect(revealed).toEqual(['data/over-cap.json']));
 });
 
 const FILE_CARD = 'a.ok-file-attachment';
@@ -614,9 +642,7 @@ describe('a file embed in a single-file window', () => {
   test('clicking it in a browser single-file session opens nothing, says why and leaves the page where it is', async () => {
     setBrowserSingleFileSession(true);
     const navigated: string[] = [];
-    const recordNavigation = (event: HashChangeEvent) => navigated.push(event.newURL);
-    window.addEventListener('hashchange', recordNavigation);
-    onTestFinished(() => window.removeEventListener('hashchange', recordNavigation));
+    onTestFinished(subscribeRoute(() => navigated.push(currentRoute())));
     renderWithI18n(
       <>
         <BaseToaster />

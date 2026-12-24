@@ -38,6 +38,7 @@ import {
   ThreadTabScreenReaderStatus,
 } from '@/components/acp/ThreadTabStatus';
 import { useShownChatBrain, useWorkspaceChats } from '@/components/acp/use-workspace-chats';
+import { RegionErrorBoundary } from '@/components/RegionErrorBoundary';
 import { publishReusableSession } from '@/components/reusable-session-store';
 import { useAgentSettingsOpener } from '@/components/settings/use-cloud-settings-surface';
 import { Button } from '@/components/ui/base-button';
@@ -3353,6 +3354,7 @@ function ThreadPanel({
   showConnectionBanner: boolean;
   active: boolean;
 }) {
+  const { t } = useLingui();
   if (info === undefined) return null;
   const loading = (
     <div
@@ -3366,9 +3368,11 @@ function ThreadPanel({
   return (
     <>
       {showConnectionBanner ? <ThreadConnectionBanner threadId={threadId} /> : null}
-      <Suspense fallback={loading}>
-        <ChatThreadView key={threadId} info={info} active={active} loading={loading} />
-      </Suspense>
+      <RegionErrorBoundary title={t`Couldn't display this chat`}>
+        <Suspense fallback={loading}>
+          <ChatThreadView key={threadId} info={info} active={active} loading={loading} />
+        </Suspense>
+      </RegionErrorBoundary>
     </>
   );
 }

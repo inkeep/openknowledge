@@ -143,10 +143,6 @@ export function settingsAddressShown(): boolean {
   return pathname.startsWith(pagesPrefix) && isSettingsTail(pathname.slice(pagesPrefix.length));
 }
 
-export function pageRoutesInPath(): boolean {
-  return pagesBrain() !== null;
-}
-
 export function routeInBrain(brainPath: string | null): string {
   if (typeof window === 'undefined') return '';
   const pagesPath = pagesBrainOf(brainPath);
@@ -225,19 +221,25 @@ function settingsNotOpenedHere(state: HistoryState): HistoryState {
   return { ...state, [SETTINGS_OPENED_HERE_STATE_KEY]: false };
 }
 
-function writeCloudRoute(
-  brainPath: string,
+function routeAsShown(route: string): string {
+  return pagesBrain() === null ? new URL(route, window.location.href).hash : route;
+}
+
+function writeRoute(
   mode: 'push' | 'replace',
   route: string,
   state: unknown,
   navigates: boolean,
   keepsSettings = true,
 ): void {
-  if (brainScopeFromPath(window.location.pathname).brainPath !== brainPath) return;
+  const brainPath = pagesBrain();
+  if (brainPath !== null && brainScopeFromPath(window.location.pathname).brainPath !== brainPath)
+    return;
   const previousRoute = currentRoute();
   const keepsPage = route === '' && !isPageRoute(previousRoute);
   const settingsOpen = brainSettingsSectionOf(window.location.search) !== null;
-  const routeAddress = cloudAddressOfRoute(brainPath, route);
+  const routeAddress =
+    brainPath === null ? `${addressWithoutHash()}${route}` : cloudAddressOfRoute(brainPath, route);
   const address = siteAddress(
     keepsPage
       ? addressWithoutHash()
@@ -245,7 +247,7 @@ function writeCloudRoute(
         ? carryBrainSettings(routeAddress, window.location.search)
         : routeAddress,
   );
-  const next = routeState(state, keepsPage ? null : route, address);
+  const next = routeState(state, keepsPage || brainPath === null ? null : route, address);
   if (mode === 'push' && settingsOpen && keepsSettings && !keepsPage) {
     closeBrainSettingsInAddress();
     window.history.pushState(withRouterEntry(settingsNotOpenedHere(next)), '', address);
@@ -266,27 +268,9 @@ export function announceRouterNavigation(previousRoute: string): void {
   if (currentRoute() !== previousRoute) notifyRouteChange(previousRoute);
 }
 
-function pushHashRoute(route: string): void {
-  if (brainSettingsSectionOf(window.location.search) === null) {
-    window.location.hash = route;
-    return;
-  }
-  const target = new URL(route, window.location.href);
-  if (target.hash === window.location.hash) return;
-  const address = currentAddress();
-  closeBrainSettingsInAddress();
-  window.history.pushState(settingsNotOpenedHere({}), '', address);
-  window.location.replace(`${addressWithoutHash()}${target.hash || '#'}`);
-}
-
 export function pushRoute(route: string): void {
-  const brainPath = pagesBrain();
-  if (brainPath === null) {
-    pushHashRoute(route);
-    return;
-  }
-  if (route === currentRoute()) return;
-  writeCloudRoute(brainPath, 'push', route, null, true);
+  if (routeAsShown(route) === currentRoute()) return;
+  writeRoute('push', route, null, true);
 }
 
 export function closeBrainSettingsInAddress(): void {
@@ -302,23 +286,13 @@ export function closeBrainSettingsInAddress(): void {
 }
 
 export function pushRouteClosingSettings(route: string): void {
-  const brainPath = pagesBrain();
-  if (brainPath === null) {
-    closeBrainSettingsInAddress();
-    window.location.hash = route;
-    return;
-  }
-  writeCloudRoute(brainPath, 'push', route, null, true, false);
+  if (pagesBrain() === null) closeBrainSettingsInAddress();
+  writeRoute('push', route, null, true, false);
 }
 
 export function replaceRoute(route: string): void {
-  const brainPath = pagesBrain();
-  if (brainPath === null) {
-    window.location.replace(route);
-    return;
-  }
-  if (route === currentRoute()) return;
-  writeCloudRoute(brainPath, 'replace', route, window.history.state, true);
+  if (routeAsShown(route) === currentRoute()) return;
+  writeRoute('replace', route, window.history.state, true);
 }
 
 export function writeRouteWithoutNavigation(
@@ -326,29 +300,12 @@ export function writeRouteWithoutNavigation(
   route: string,
   state: HistoryState,
 ): void {
-  const brainPath = pagesBrain();
-  if (brainPath === null) {
-    const url = `${addressWithoutHash()}${route}`;
-    if (mode === 'push' && brainSettingsSectionOf(window.location.search) !== null) {
-      closeBrainSettingsInAddress();
-      window.history.pushState(settingsNotOpenedHere(state), '', url);
-    } else if (mode === 'push') window.history.pushState(state, '', url);
-    else window.history.replaceState(state, '', url);
-    window.dispatchEvent(new Event(ROUTE_SYNC_EVENT));
-    return;
-  }
-  writeCloudRoute(brainPath, mode, route, state, false);
+  writeRoute(mode, route, state, false);
 }
 
 export function dropDialogRoute(): void {
-  const brainPath = pagesBrain();
-  if (brainPath === null) {
-    window.history.replaceState(window.history.state, '', addressWithoutHash());
-    window.dispatchEvent(new Event(ROUTE_SYNC_EVENT));
-    return;
-  }
   if (isPageRoute(currentRoute())) return;
-  writeCloudRoute(brainPath, 'replace', '', window.history.state, false);
+  writeRoute('replace', '', window.history.state, false);
 }
 
 export function subscribeRoute(listener: (previousRoute: string) => void): () => void {

@@ -8,6 +8,8 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { WebglAddon } from '@xterm/addon-webgl';
 import { ThemeProvider, useTheme } from 'next-themes';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import type { ApplyAgentConnectionsResult } from '@/lib/agent-connections';
 import type {
   ClaudeReadiness,
@@ -1525,6 +1527,32 @@ describe('TerminalPanel', () => {
     expect(terminal.input).not.toHaveBeenCalledWith('pty-1', 'clipboard paste');
   });
 
+  test.each([
+    { key: 'C', says: "Couldn't copy the text. Try again." },
+    { key: 'V', says: "Couldn't paste the text. Try again." },
+  ])('Ctrl+Shift+$key says so when the clipboard refuses', async ({ key, says }) => {
+    const refuse = async () => Promise.reject(new DOMException('Denied.', 'NotAllowedError'));
+    vi.mocked(navigator.clipboard.writeText).mockImplementation(refuse);
+    vi.mocked(navigator.clipboard.readText).mockImplementation(refuse);
+    const { bridge } = makeBridge({ ok: true, ptyId: 'pty-1' }, WIRED, undefined, 'linux');
+    render(
+      <>
+        <BaseToaster />
+        <TerminalPanel bridge={bridge} />
+      </>,
+    );
+    await waitFor(() => expect(lastTerm?.onDataCb).toBeTruthy());
+    if (lastTerm) lastTerm.selection = 'selected output';
+
+    lastTerm?.keyHandler?.(
+      new KeyboardEvent('keydown', { key, ctrlKey: true, shiftKey: true, cancelable: true }),
+    );
+
+    await waitFor(() =>
+      expect(shownNotices()).toEqual([{ type: 'error', title: says, description: null }]),
+    );
+  });
+
   test('Linux Ctrl+Shift+C consumes the clipboard chord when xterm has no selection', async () => {
     const { bridge } = makeBridge({ ok: true, ptyId: 'pty-1' }, WIRED, undefined, 'linux');
     render(<TerminalPanel bridge={bridge} />);
@@ -1544,6 +1572,35 @@ describe('TerminalPanel', () => {
     ).toBe(false);
     expect(preventDefault).toHaveBeenCalledTimes(1);
     expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
+  });
+
+  test('Windows Ctrl+C tries the copy again after the clipboard refused, and interrupts nothing', async () => {
+    const writeText = vi.mocked(navigator.clipboard.writeText);
+    writeText.mockRejectedValueOnce(new DOMException('Denied.', 'NotAllowedError'));
+    const { bridge } = makeBridge({ ok: true, ptyId: 'pty-1' }, WIRED, undefined, 'win32');
+    render(
+      <>
+        <BaseToaster />
+        <TerminalPanel bridge={bridge} />
+      </>,
+    );
+    await waitFor(() => expect(lastTerm?.keyHandler).toBeTruthy());
+    if (lastTerm) lastTerm.selection = 'selected output';
+    const pressCopy = () =>
+      lastTerm?.keyHandler?.(
+        new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, cancelable: true }),
+      );
+
+    expect(pressCopy()).toBe(false);
+    await waitFor(() =>
+      expect(shownNotices().map((notice) => notice.title)).toEqual([
+        "Couldn't copy the text. Try again.",
+      ]),
+    );
+    expect(pressCopy()).toBe(false);
+
+    expect(writeText.mock.calls).toEqual([['selected output'], ['selected output']]);
+    await waitFor(() => expect(lastTerm?.selection).toBe(''));
   });
 
   test('Windows Ctrl+C copies with a selection and interrupts without one', async () => {
@@ -1575,8 +1632,8 @@ describe('TerminalPanel', () => {
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith('selected output'),
     );
 
+    await waitFor(() => expect(lastTerm?.clearSelection).toHaveBeenCalledTimes(1));
     vi.mocked(navigator.clipboard.writeText).mockClear();
-    expect(lastTerm?.clearSelection).toHaveBeenCalledTimes(1);
     const interruptPreventDefault = vi.fn(() => {});
     expect(
       handler?.({

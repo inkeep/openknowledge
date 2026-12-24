@@ -23,6 +23,7 @@ import {
   pickPageCover,
   usePendingCoverPreview,
 } from '@/components/pending-page-covers';
+import { usePropertyDraft } from '@/components/property-draft';
 import { Button } from '@/components/ui/base-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
 import { useHeldAssetLinkFor } from '@/editor/components/asset-render-source';
@@ -40,18 +41,12 @@ export function PageIconWidget({
   readOnly = false,
 }: CommonWidgetProps<string>) {
   const { t } = useLingui();
-  const [draft, setDraft] = useState(value);
-  const focusedRef = useRef(false);
-  const revertingRef = useRef(false);
+  const field = usePropertyDraft(value, onCommit);
   const [pickerOpen, setPickerOpen] = useState(false);
 
-  useEffect(() => {
-    if (!focusedRef.current) setDraft(value);
-  }, [value]);
-
-  const iconPath = pageIconAssetPath(draft);
+  const iconPath = pageIconAssetPath(field.value);
   const iconVersion = useAssetVersion(iconPath);
-  const resolved = resolvePageIcon(draft, iconVersion);
+  const resolved = resolvePageIcon(field.value, iconVersion);
 
   return (
     <div className="flex w-full items-center gap-2">
@@ -59,35 +54,11 @@ export function PageIconWidget({
         type="text"
         data-testid="page-icon-widget"
         data-key={keyName}
-        value={draft}
+        {...field}
         readOnly={readOnly}
         placeholder={t`📝 or assets/icon.png`}
         aria-label={t`${keyName} value`}
         className="flex-1 min-h-7 border-transparent bg-transparent px-2 py-1 text-sm leading-tight shadow-none outline-none placeholder:text-muted-foreground/60 focus-visible:border-transparent focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-0 rounded-sm dark:bg-transparent dark:focus-visible:bg-muted"
-        onChange={(e) => setDraft(e.target.value)}
-        onFocus={() => {
-          focusedRef.current = true;
-        }}
-        onBlur={() => {
-          focusedRef.current = false;
-          if (revertingRef.current) {
-            revertingRef.current = false;
-            return;
-          }
-          if (draft !== value) onCommit(draft);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
-            e.preventDefault();
-            if (draft !== value) onCommit(draft);
-            (e.currentTarget as HTMLInputElement).blur();
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            revertingRef.current = true;
-            setDraft(value);
-            (e.currentTarget as HTMLInputElement).blur();
-          }
-        }}
       />
       {readOnly ? (
         <span
@@ -125,7 +96,6 @@ export function PageIconWidget({
           <PopoverContent className="w-auto p-0" align="end" aria-label={t`Emoji picker`}>
             <FrimousseEmojiPicker
               onSelect={(emoji) => {
-                setDraft(emoji);
                 onCommit(emoji);
                 setPickerOpen(false);
               }}
@@ -147,15 +117,9 @@ export function PageCoverWidget({
   coverScope = null,
 }: CommonWidgetProps<string> & { coverScope?: PageCoverScope | null }) {
   const { t, i18n } = useLingui();
-  const [draft, setDraft] = useState(value);
+  const field = usePropertyDraft(value, replaceCover);
   const pickRef = useRef<PageCoverPick | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const focusedRef = useRef(false);
-  const revertingRef = useRef(false);
-
-  useEffect(() => {
-    if (!focusedRef.current) setDraft(value);
-  }, [value]);
 
   const fileOps = useFileOpsCapabilities();
   const uploadsHeld = useFileOpsWaitForSetup();
@@ -169,7 +133,7 @@ export function PageCoverWidget({
     coverKey === null ? NO_COVER_KEY : [coverKey],
     { [keyName]: value },
   );
-  const shownValue = preview?.kind === 'handing-off' ? preview.url : draft;
+  const shownValue = preview?.kind === 'handing-off' ? preview.url : field.value;
   const coverPath = pageCoverAssetPath(shownValue);
   const coverVersion = useAssetVersion(coverPath);
   const resolved = resolvePageCover(shownValue, coverVersion);
@@ -199,7 +163,6 @@ export function PageCoverWidget({
       pick?.withdraw();
       return;
     }
-    setDraft(url);
     pick?.uploaded(url);
   }
 
@@ -222,7 +185,6 @@ export function PageCoverWidget({
   }
 
   function clearCover() {
-    setDraft('');
     replaceCover('');
     action.dismiss();
   }
@@ -234,36 +196,12 @@ export function PageCoverWidget({
           type="text"
           data-testid="page-cover-widget"
           data-key={keyName}
-          value={draft}
+          {...field}
           readOnly={readOnly}
           placeholder={t`Paste image URL or click upload`}
           aria-label={t`${keyName} value`}
           aria-describedby={uploadsHeld ? heldNoteId : undefined}
           className="flex-1 min-h-7 border-transparent bg-transparent px-2 py-1 text-sm leading-tight shadow-none outline-none placeholder:text-muted-foreground/60 focus-visible:border-transparent focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-0 rounded-sm dark:bg-transparent dark:focus-visible:bg-muted"
-          onChange={(e) => setDraft(e.target.value)}
-          onFocus={() => {
-            focusedRef.current = true;
-          }}
-          onBlur={() => {
-            focusedRef.current = false;
-            if (revertingRef.current) {
-              revertingRef.current = false;
-              return;
-            }
-            if (draft !== value) replaceCover(draft);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
-              e.preventDefault();
-              if (draft !== value) replaceCover(draft);
-              (e.currentTarget as HTMLInputElement).blur();
-            } else if (e.key === 'Escape') {
-              e.preventDefault();
-              revertingRef.current = true;
-              setDraft(value);
-              (e.currentTarget as HTMLInputElement).blur();
-            }
-          }}
         />
         {readOnly ? (
           <span
@@ -330,7 +268,7 @@ export function PageCoverWidget({
                 />
               )}
             </button>
-            {resolved.kind !== 'unsupported' && draft !== '' ? (
+            {resolved.kind !== 'unsupported' && field.value !== '' ? (
               <Button
                 type="button"
                 variant="ghost"

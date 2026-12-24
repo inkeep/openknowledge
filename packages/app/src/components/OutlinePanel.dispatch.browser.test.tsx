@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { subscribeRoute } from '@/lib/app-route';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { queryClient } from '@/lib/data/query-client';
 import {
@@ -170,7 +171,7 @@ describe('outline dispatch breadcrumb', () => {
     'explicit navigation writes a managed heading URL without a second hash navigation (source=%s)',
     async (source) => {
       const listener = vi.fn();
-      window.addEventListener('hashchange', listener);
+      const stopListening = subscribeRoute(listener);
       try {
         await renderPanel(source);
         await userEvent.click(screen.getByRole('button', { name: 'Beta' }));
@@ -181,7 +182,7 @@ describe('outline dispatch breadcrumb', () => {
         expect(window.location.hash).toBe('#/notes/outline-dispatch.md#beta');
         expect(listener).not.toHaveBeenCalled();
       } finally {
-        window.removeEventListener('hashchange', listener);
+        stopListening();
       }
       await goBack();
       expect(window.location.hash).toBe('#/notes/outline-dispatch');

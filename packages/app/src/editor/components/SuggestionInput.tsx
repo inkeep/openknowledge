@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Popover, PopoverContent } from '@/components/ui/base-popover';
 import { Input } from '@/components/ui/input';
 import { LIST_ITEM_HIGHLIGHT_CLASSES } from '@/components/ui/list-item-states';
-import { isImeCompositionKey, isNativeImeCompositionKey } from '@/lib/ime-composition';
+import { isNativeImeCompositionKey } from '@/lib/ime-composition';
 import { cn } from '@/lib/utils';
 
 export interface Suggestion {
@@ -311,7 +311,6 @@ export function SuggestionInput({
             settleTypedText();
           }}
           onKeyDown={(e) => {
-            if (isImeCompositionKey(e)) return;
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               if (moveHighlight(e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
               return;

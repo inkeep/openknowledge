@@ -289,22 +289,6 @@ test('an empty Desktop launch allocates and associates its own folder before lat
     threadId: info.threadId,
   });
   expect(folder).toMatchObject({ ok: true, kind: 'create', draftId: frame.attachmentDraftId });
-  const { result } = renderHook(() =>
-    useComposerAttachments({
-      threadId: info.threadId,
-      absPathOf: desktop.getPathForFile,
-      onError: () => {},
-    }),
-  );
-  await act(() =>
-    result.current.ingestFiles([
-      new File([new Uint8Array([0, 255])], 'receipt.pdf', { type: 'application/pdf' }),
-    ]),
-  );
-  const part = result.current.pendingAttachments[0];
-  if (part?.kind !== 'path') throw new Error('No file path');
-  expect(part.path).toContain(`/uploads/${frame.attachmentDraftId}/`);
-  expect([...readFileSync(part.path)]).toEqual([0, 255]);
 });
 
 test('discard during a staging reply cannot repopulate the draft or replace a newer folder identity', async () => {

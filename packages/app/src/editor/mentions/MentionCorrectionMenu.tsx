@@ -5,7 +5,6 @@ import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { Input } from '@/components/ui/input';
 import { LIST_ITEM_HIGHLIGHT_CLASSES } from '@/components/ui/list-item-states';
-import { isImeCompositionKey } from '@/lib/ime-composition';
 import { hasDistinctPersonDetail } from '@/lib/person-detail';
 import { cn } from '@/lib/utils';
 import {
@@ -66,7 +65,6 @@ export function MentionCorrectionMenu({
   }, [highlighted]);
   const optionId = (index: number) => `${listId}-${index}`;
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (isImeCompositionKey(event)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       onClose();

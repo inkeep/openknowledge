@@ -5,6 +5,7 @@ import { CommentsTab } from '@/comments/CommentsTab';
 import { useCommentsAvailable } from '@/comments/provider';
 import { LazyPanel } from '@/components/LazySurface';
 import { OutlinePanel } from '@/components/OutlinePanel';
+import { RegionErrorBoundary } from '@/components/RegionErrorBoundary';
 import { TimelineLoadingRows } from '@/components/TimelineLoadingRows';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/base-tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
@@ -142,7 +143,10 @@ export function DocPanel({
   const panelContent = waitsForSetup ? (
     <StartsAfterSetup tab={effectiveTab} />
   ) : (
-    <>
+    <RegionErrorBoundary
+      title={t`Couldn't display this panel`}
+      resetKeys={[effectiveTab, documentPath]}
+    >
       {effectiveTab === 'outline' && (
         <OutlinePanel
           documentPath={documentPath}
@@ -186,7 +190,7 @@ export function DocPanel({
           onDestinationComplete={onDestinationComplete}
         />
       )}
-    </>
+    </RegionErrorBoundary>
   );
   if (!showTabStrip) return <div className="min-h-0 flex-1">{panelContent}</div>;
   return (

@@ -468,9 +468,8 @@ function FolderSync({
     status.kind === 'in-sync' || (status.kind === 'working' && isRoutineFolderWork(status.work));
   const restartFolder = () => {
     if (restarting || (restart !== 'restart' && restart !== 'retry-now')) return;
-    commands.clear();
     setRestarting(true);
-    void retryCloudFolder(brainUrl).then(() => setRestarting(false));
+    commands.run(() => retryCloudFolder(brainUrl).finally(() => setRestarting(false)));
   };
   const repairFolder = () => {
     setConfirmingRepair(false);

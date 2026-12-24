@@ -22,6 +22,7 @@ import { ElectronDragStrip } from '@/components/ui/electron-drag-strip';
 import { useNarrowViewport } from '@/hooks/use-narrow-viewport';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { deepActiveElement } from '@/lib/focus-return';
+import { isNativeImeCompositionKey } from '@/lib/ime-composition';
 import { isOkDesktopHost } from '@/lib/ok-desktop-host';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { cn } from '@/lib/utils';
@@ -319,7 +320,7 @@ function useShellSidebarPeek(sidebar: React.RefObject<HTMLElement | null>) {
     after(SHELL_SIDEBAR_PEEK_CLOSE_DELAY_MS, release);
   });
   const endPeekOnEscape = React.useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || isOverlayLayerOpen()) return;
+    if (event.key !== 'Escape' || isNativeImeCompositionKey(event) || isOverlayLayerOpen()) return;
     const path = event.composedPath();
     const origin = path[0];
     const fromSidebar = sidebar.current !== null && path.includes(sidebar.current);

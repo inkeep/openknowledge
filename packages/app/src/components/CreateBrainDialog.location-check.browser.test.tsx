@@ -35,10 +35,13 @@ const INSIDE_TEAM: BrainCreateCheckAnswer = {
   folder: `${PARENT}/team-wiki`,
 };
 
+const ASKED: BrainCreateCheckRequest = { parent: PARENT, name: 'Drafts' };
+
 type Check = (request: BrainCreateCheckRequest) => Promise<BrainCreateCheckAnswer>;
 
 interface Dialog {
   readonly checks: BrainCreateCheckRequest[];
+  readonly answered: string[];
   readonly creates: NewLocalBrainInput[];
   readonly opened: InsideBrain[];
   answerWith(next: Check): void;
@@ -73,6 +76,7 @@ async function renderDialog(
   let create = () => Promise.resolve();
   const dialog: Dialog = {
     checks: [],
+    answered: [],
     creates: [],
     opened: [],
     answerWith: (next) => {
@@ -96,7 +100,12 @@ async function renderDialog(
         bridge={dialogBridge()}
         checkCreate={(request) => {
           dialog.checks.push(request);
-          return check(request);
+          const answer = check(request);
+          const note = () => {
+            dialog.answered.push(request.name);
+          };
+          void answer.then(note, note);
+          return answer;
         }}
         createBrain={(input) => {
           dialog.creates.push(input);
@@ -123,6 +132,12 @@ function createButton(): HTMLButtonElement {
   const button = screen.getByTestId('create-submit');
   if (!(button instanceof HTMLButtonElement)) throw new Error('Create is not a button');
   return button;
+}
+
+async function typeCheckedName(dialog: Dialog, value: string) {
+  typeName(value);
+  await waitFor(() => expect(dialog.answered.at(-1)).toBe(value));
+  await act(async () => {});
 }
 
 async function expectCreateAvailable(available: boolean) {
@@ -282,7 +297,7 @@ describe('the location check New brain asks before Create', () => {
 
   test('while Create is pending, the window coming back into focus asks nothing, and a failed Create asks again', async () => {
     const dialog = await renderDialog();
-    typeName('Drafts');
+    await typeCheckedName(dialog, 'Drafts');
     await expectCreateAvailable(true);
     const pending = Promise.withResolvers<void>();
     dialog.createWith(() => pending.promise);
@@ -313,7 +328,7 @@ describe('the location check New brain asks before Create', () => {
     const dialog = await renderDialog({
       check: () => Promise.reject(new Error('the window lost its bridge')),
     });
-    typeName('Drafts');
+    await typeCheckedName(dialog, 'Drafts');
     await expectCreateAvailable(true);
     expect(dialog.checks.at(-1)).toEqual({ parent: PARENT, name: 'Drafts' });
 
@@ -324,21 +339,72 @@ describe('the location check New brain asks before Create', () => {
     expect(dialog.checks.at(-1)).toEqual({ parent: PARENT, name: 'Drafts two' });
   });
 
-  test('Create stays unavailable while an answer is awaited and becomes available once it is free', async () => {
+  test.each<{ answer: string; check: Check; created: string[] }>([
+    { answer: 'is free', check: () => Promise.resolve({ kind: 'free' }), created: ['Drafts'] },
+    { answer: 'is inside a brain', check: () => Promise.resolve(INSIDE_TEAM), created: [] },
+    {
+      answer: 'cannot be checked',
+      check: () => Promise.reject(new Error('the window lost its bridge')),
+      created: ['Drafts'],
+    },
+  ])(
+    'Enter pressed before the location is checked creates only if it may be: $answer',
+    async ({ check, created }) => {
+      const awaited = Promise.withResolvers<void>();
+      const dialog = await renderDialog({ check: () => awaited.promise.then(() => check(ASKED)) });
+      const field = screen.getByRole('textbox', { name: 'Brain name' });
+      await userEvent.fill(field, 'Drafts');
+      await userEvent.keyboard('{Enter}');
+      await waitFor(() => expect(dialog.checks).toEqual([ASKED]));
+      expect(dialog.creates).toEqual([]);
+
+      awaited.resolve();
+      if (created.length === 0) {
+        await screen.findByTestId('create-banner-nested');
+        await expectCreateAvailable(false);
+      } else {
+        await waitFor(() => expect(dialog.creates).not.toEqual([]));
+      }
+      expect(dialog.creates.map(({ name }) => name)).toEqual(created);
+    },
+  );
+
+  test('an early Enter whose create is refused at once still says why', async () => {
     const dialog = await renderDialog();
-    typeName('Drafts');
-    await expectCreateAvailable(true);
+    dialog.createWith(() =>
+      Promise.reject(
+        new CreateBrainError({ kind: 'refused', reason: 'nested-project', message: 'nested' }),
+      ),
+    );
+    await userEvent.click(screen.getByRole('textbox', { name: 'Brain name' }));
+    await userEvent.keyboard('Drafts{Enter}');
 
+    await waitFor(() =>
+      expect(screen.queryByTestId('create-submit-error')?.textContent).toBe(
+        'A brain already exists at this location. Pick a different parent folder.',
+      ),
+    );
+    expect(dialog.creates).toHaveLength(1);
+  });
+
+  test('changing the name after an early Enter creates nothing until Create is pressed again', async () => {
     const awaited = Promise.withResolvers<BrainCreateCheckAnswer>();
-    dialog.answerWith(() => awaited.promise);
-    const asked = dialog.checks.length;
-    typeName('Drafts two');
-    expect(createButton().disabled).toBe(true);
-    await waitFor(() => expect(dialog.checks.length).toBeGreaterThan(asked));
-    expect(createButton().disabled).toBe(true);
+    const dialog = await renderDialog({ check: () => awaited.promise });
+    await userEvent.fill(screen.getByRole('textbox', { name: 'Brain name' }), 'Drafts');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(dialog.checks).toHaveLength(1));
 
+    await userEvent.keyboard(' two');
     awaited.resolve({ kind: 'free' });
+    await waitFor(() =>
+      expect(dialog.checks.at(-1)).toEqual({ parent: PARENT, name: 'Drafts two' }),
+    );
     await expectCreateAvailable(true);
+    await waitFor(() => expect(createButton().getAttribute('aria-busy')).toBeNull());
+    expect(dialog.creates).toEqual([]);
+
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(dialog.creates.map(({ name }) => name)).toEqual(['Drafts two']));
   });
 
   test('an answer for an older name never shows over the answer for a newer one', async () => {
@@ -383,7 +449,7 @@ describe('the location check New brain asks before Create', () => {
 
   test('Create refused for another reason keeps its failure line and its toast', async () => {
     const dialog = await renderDialog();
-    typeName('Drafts');
+    await typeCheckedName(dialog, 'Drafts');
     await expectCreateAvailable(true);
     dialog.createWith(() =>
       Promise.reject(
@@ -400,7 +466,7 @@ describe('the location check New brain asks before Create', () => {
 
   test('Create refused because the location turned out to be inside a brain shows the banner, not a failure line', async () => {
     const dialog = await renderDialog();
-    typeName('Drafts');
+    await typeCheckedName(dialog, 'Drafts');
     await expectCreateAvailable(true);
     dialog.createWith(() =>
       Promise.reject(
@@ -443,7 +509,7 @@ describe('the location check New brain asks before Create', () => {
     'Create refused inside a brain shows a failure line and toast when the first location check $firstCheck and the recheck $recheckOutcome',
     async ({ check, recheck }) => {
       const dialog = await renderDialog({ check });
-      typeName('Drafts');
+      await typeCheckedName(dialog, 'Drafts');
       await expectCreateAvailable(true);
 
       const pending = Promise.withResolvers<void>();
@@ -473,7 +539,7 @@ describe('the location check New brain asks before Create', () => {
 
   test('a focus recheck that finds an enclosing brain replaces the refusal line and toast with the banner', async () => {
     const dialog = await renderDialog({ pauseNoticeTimers: true });
-    typeName('Drafts');
+    await typeCheckedName(dialog, 'Drafts');
     await expectCreateAvailable(true);
     dialog.createWith(() =>
       Promise.reject(

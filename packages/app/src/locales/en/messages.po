@@ -69,9 +69,6 @@ msgstr "({0, plural, one {# attempt} other {# attempts}})"
 msgid "(binary file, not previewable)"
 msgstr "(binary file, not previewable)"
 
-msgid "(inline)"
-msgstr "(inline)"
-
 msgid "(no name)"
 msgstr "(no name)"
 
@@ -430,6 +427,9 @@ msgstr "{agentName} on this computer doesn't offer the {0} mode, so this chat us
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
+
+msgid "{agentName} replied"
+msgstr "{agentName} replied"
 
 msgid "{agentName} reported: {headline}"
 msgstr "{agentName} reported: {headline}"
@@ -1109,8 +1109,14 @@ msgstr "{losing, plural, one {# person will lose access} other {# people will lo
 msgid "{lostName} can no longer take this brain."
 msgstr "{lostName} can no longer take this brain."
 
+msgid "{maxLength, plural, one {Use # character or fewer.} other {Use # characters or fewer.}}"
+msgstr "{maxLength, plural, one {Use # character or fewer.} other {Use # characters or fewer.}}"
+
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "{mcpTool} from the {server} MCP server"
+
+msgid "{minLength, plural, one {Use # character or more.} other {Use # characters or more.}}"
+msgstr "{minLength, plural, one {Use # character or more.} other {Use # characters or more.}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName} (not found)"
@@ -3873,6 +3879,12 @@ msgstr "Checklist with checkboxes."
 msgid "Choose"
 msgstr "Choose"
 
+msgid "Choose {maxItems} or fewer."
+msgstr "Choose {maxItems} or fewer."
+
+msgid "Choose {minItems} or more."
+msgstr "Choose {minItems} or more."
+
 msgid "Choose a board"
 msgstr "Choose a board"
 
@@ -3923,6 +3935,9 @@ msgstr "Choose a workspace. Workspaces are available to join"
 
 msgid "Choose agent"
 msgstr "Choose agent"
+
+msgid "Choose an answer."
+msgstr "Choose an answer."
 
 msgid "Choose an Owner"
 msgstr "Choose an Owner"
@@ -4136,6 +4151,9 @@ msgstr "Code block"
 
 msgid "Code Block"
 msgstr "Code Block"
+
+msgid "Code block language"
+msgstr "Code block language"
 
 msgid "Code block language: {currentLabel}. Click to change."
 msgstr "Code block language: {currentLabel}. Click to change."
@@ -4874,6 +4892,9 @@ msgstr "Couldn't copy the Markdown"
 msgid "Couldn't copy the relative path"
 msgstr "Couldn't copy the relative path"
 
+msgid "Couldn't copy the text. Try again."
+msgstr "Couldn't copy the text. Try again."
+
 msgid "Couldn't copy: {detail}"
 msgstr "Couldn't copy: {detail}"
 
@@ -4922,17 +4943,38 @@ msgstr "Couldn't delete the chat because the agent service didn't start. Choose 
 msgid "Couldn't delete the chat. Try again."
 msgstr "Couldn't delete the chat. Try again."
 
+msgid "Couldn't delete the report. Try again."
+msgstr "Couldn't delete the report. Try again."
+
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "Couldn’t delete this theme. Refresh and try again."
 
 msgid "Couldn't delete your account. Try again."
 msgstr "Couldn't delete your account. Try again."
 
+msgid "Couldn't display Files"
+msgstr "Couldn't display Files"
+
+msgid "Couldn't display the terminal"
+msgstr "Couldn't display the terminal"
+
+msgid "Couldn't display the top bar"
+msgstr "Couldn't display the top bar"
+
+msgid "Couldn't display this chat"
+msgstr "Couldn't display this chat"
+
+msgid "Couldn't display this panel"
+msgstr "Couldn't display this panel"
+
 msgid "Couldn't display this tab"
 msgstr "Couldn't display this tab"
 
 msgid "Couldn't display this window"
 msgstr "Couldn't display this window"
+
+msgid "Couldn't display your chats"
+msgstr "Couldn't display your chats"
 
 msgid "Couldn't download {name}"
 msgstr "Couldn't download {name}"
@@ -5030,6 +5072,9 @@ msgstr "Couldn't load document"
 
 msgid "Couldn't load Global skills."
 msgstr "Couldn't load Global skills."
+
+msgid "Couldn't load headings."
+msgstr "Couldn't load headings."
 
 msgid "Couldn't load invitations."
 msgstr "Couldn't load invitations."
@@ -5219,6 +5264,9 @@ msgstr "Couldn't open this document in Slidev."
 
 msgid "Couldn't open this file from your computer."
 msgstr "Couldn't open this file from your computer."
+
+msgid "Couldn't paste the text. Try again."
+msgstr "Couldn't paste the text. Try again."
 
 msgid "Couldn't permanently delete {name}. It changed since this list loaded."
 msgstr "Couldn't permanently delete {name}. It changed since this list loaded."
@@ -6623,6 +6671,12 @@ msgstr "Enlarge screen recording"
 msgid "Enlarge video"
 msgstr "Enlarge video"
 
+msgid "Enter {maximum} or less."
+msgstr "Enter {maximum} or less."
+
+msgid "Enter {minimum} or more."
+msgstr "Enter {minimum} or more."
+
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "Enter a 6-digit hex like #1A2B3C"
 
@@ -6638,6 +6692,9 @@ msgstr "Enter a name for this theme."
 msgid "Enter a number (e.g. 100), a CSS length (e.g. 100px, 50%, 26rem) or a sizing value such as auto or calc(100% - 2rem)."
 msgstr "Enter a number (e.g. 100), a CSS length (e.g. 100px, 50%, 26rem) or a sizing value such as auto or calc(100% - 2rem)."
 
+msgid "Enter a number."
+msgstr "Enter a number."
+
 msgid "Enter a team name."
 msgstr "Enter a team name."
 
@@ -6647,8 +6704,14 @@ msgstr "Enter a valid email address."
 msgid "Enter a valid theme name."
 msgstr "Enter a valid theme name."
 
+msgid "Enter a whole number."
+msgstr "Enter a whole number."
+
 msgid "Enter a workspace name."
 msgstr "Enter a workspace name."
+
+msgid "Enter an answer."
+msgstr "Enter an answer."
 
 msgid "Enter at least one email address, or skip for now."
 msgstr "Enter at least one email address, or skip for now."
@@ -9512,9 +9575,6 @@ msgstr "Move it to another folder to sync it."
 
 msgid "Move OpenKnowledge.app to the Trash"
 msgstr "Move OpenKnowledge.app to the Trash"
-
-msgid "Move or rename this file inside the skill — the path stays under references/ or scripts/."
-msgstr "Move or rename this file inside the skill — the path stays under references/ or scripts/."
 
 msgid "Move selected items to the Trash"
 msgstr "Move selected items to the Trash"
@@ -15169,8 +15229,8 @@ msgstr "That isn't this brain's folder. Nothing was changed."
 msgid "That link would loop back on itself."
 msgstr "That link would loop back on itself."
 
-msgid "That message already went out — your edit wasn't applied."
-msgstr "That message already went out — your edit wasn't applied."
+msgid "That message already went out. Your edit is in the message box."
+msgstr "That message already went out. Your edit is in the message box."
 
 msgid "That name is reserved. Choose another."
 msgstr "That name is reserved. Choose another."
@@ -15959,14 +16019,26 @@ msgstr "There is no storage space left for this upload."
 msgid "There was a problem"
 msgstr "There was a problem"
 
+msgid "There was a problem creating this theme. It may have been saved."
+msgstr "There was a problem creating this theme. It may have been saved."
+
+msgid "There was a problem deleting {0}."
+msgstr "There was a problem deleting {0}."
+
 msgid "There was a problem renaming the chat."
 msgstr "There was a problem renaming the chat."
+
+msgid "There was a problem restoring {0}."
+msgstr "There was a problem restoring {0}."
 
 msgid "There was a problem restoring {name}"
 msgstr "There was a problem restoring {name}"
 
 msgid "There was a problem restoring an earlier version."
 msgstr "There was a problem restoring an earlier version."
+
+msgid "There was a problem saving your edit. The text is in the message box."
+msgstr "There was a problem saving your edit. The text is in the message box."
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "There's no brain folder for this window, so a terminal can't start here."

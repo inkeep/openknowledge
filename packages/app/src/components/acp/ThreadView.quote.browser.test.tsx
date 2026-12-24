@@ -1,5 +1,5 @@
 import type { ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { FileSidebarProvider } from '@/components/FileSidebarProvider';
@@ -106,7 +106,7 @@ test('the action follows a single reply selection and works from the keyboard', 
   expect(framesOf('prompt')).toHaveLength(0);
 });
 
-test('Escape dismisses the quote action before it collapses Files', async () => {
+test('Escape cancels a half-typed word and dismisses the quote action before it collapses Files', async () => {
   const { innerWidth, innerHeight } = window;
   onTestFinished(() => page.viewport(innerWidth, innerHeight));
   await page.viewport(900, 700);
@@ -124,6 +124,11 @@ test('Escape dismisses the quote action before it collapses Files', async () => 
   await userEvent.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('button', action)).toBeNull());
   expect(window.getSelection()?.toString()).toBe('Keep this selected');
+  expect(readPins().left?.below).toBe('open');
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message Echo' }), {
+    key: 'Escape',
+    isComposing: true,
+  });
   expect(readPins().left?.below).toBe('open');
   await userEvent.keyboard('{Escape}');
   expect(readPins().left?.below).toBe('collapsed');

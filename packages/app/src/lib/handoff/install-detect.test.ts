@@ -138,15 +138,13 @@ describe('probeViaElectron', () => {
     await probeViaElectron({ detectProtocol: detector });
   });
 
-  test('per-scheme rejection is caught and treated as installed:false', async () => {
+  test('an app whose check failed is left out of the answer, and the others keep theirs', async () => {
     const detector = async (schemeName: string) => {
       if (schemeName === 'codex') throw new Error('ipc-boom');
       return { installed: true };
     };
     const out = await probeViaElectron({ detectProtocol: detector });
-    expect(out['claude:']?.installed).toBe(true);
-    expect(out['codex:']?.installed).toBe(false);
-    expect(out['cursor:']?.installed).toBe(true);
+    expect(out).toEqual({ 'claude:': { installed: true }, 'cursor:': { installed: true } });
   });
 
   test('displayName passthrough from detector result', async () => {
@@ -179,49 +177,29 @@ describe('probeViaLocalApi', () => {
     expect(out['cursor:']?.installed).toBe(true);
   });
 
-  test('a refusal → all schemes installed:false', async () => {
-    answer(() =>
-      Response.json({ code: 'SERVICE_UNAVAILABLE', message: 'unavailable' }, { status: 503 }),
-    );
-    const out = await probeViaLocalApi();
-    expect(out['claude:']?.installed).toBe(false);
-    expect(out['codex:']?.installed).toBe(false);
-    expect(out['cursor:']?.installed).toBe(false);
-  });
-
-  test('network error → all schemes installed:false', async () => {
-    serverFetch = async () => {
-      throw new Error('econnrefused');
-    };
-    const out = await probeViaLocalApi();
-    expect(out['claude:']?.installed).toBe(false);
-    expect(out['codex:']?.installed).toBe(false);
-    expect(out['cursor:']?.installed).toBe(false);
-  });
-
-  test('no local server → all schemes installed:false', async () => {
-    const out = await probeViaLocalApi();
-    expect(out['claude:']?.installed).toBe(false);
-    expect(out['codex:']?.installed).toBe(false);
-    expect(out['cursor:']?.installed).toBe(false);
-  });
-
-  test('malformed JSON body → all schemes installed:false', async () => {
-    answer(
-      () =>
+  test.each([
+    {
+      name: 'a refusal',
+      respond: async () =>
+        Response.json({ code: 'SERVICE_UNAVAILABLE', message: 'unavailable' }, { status: 503 }),
+    },
+    { name: 'a network error', respond: async () => Promise.reject(new Error('econnrefused')) },
+    {
+      name: 'a body that is not JSON',
+      respond: async () =>
         new Response('not-json{{', {
           status: 200,
           headers: { 'content-type': 'application/json' },
         }),
-    );
-    const out = await probeViaLocalApi();
-    expect(out['claude:']?.installed).toBe(false);
+    },
+    { name: 'a body of the wrong shape', respond: async () => Response.json([]) },
+  ])('$name answers for no app', async ({ respond }) => {
+    serverFetch = respond;
+    expect(await probeViaLocalApi()).toEqual({});
   });
 
-  test('array body (invalid shape) → all schemes installed:false', async () => {
-    answer(() => Response.json([]));
-    const out = await probeViaLocalApi();
-    expect(out['claude:']?.installed).toBe(false);
+  test('no local server answers for no app', async () => {
+    expect(await probeViaLocalApi()).toEqual({});
   });
 
   test('missing keys default to installed:false', async () => {
@@ -342,6 +320,50 @@ describe('createProbeCoordinator — throttle, dedup, subscribe, cancel', () => 
     resolveProbe?.(HEALTHY_ALL_INSTALLED);
     await Promise.all(pending);
     expect(callCount).toBe(1);
+    handle.cancel();
+  });
+
+  test('an app whose later check fails keeps what the last check said, and the next look asks again', async () => {
+    let answer: SchemeStates = HEALTHY_ALL_INSTALLED;
+    let checks = 0;
+    let clock = 0;
+    const handle = createProbeCoordinator({
+      probe: async () => {
+        checks += 1;
+        return answer;
+      },
+      isElectronHost: () => true,
+      now: () => clock,
+      throttleMs: 10_000,
+    });
+    await handle.probe();
+    clock = 11_000;
+    answer = { 'claude:': { installed: false } };
+    await handle.probe();
+
+    const states = handle.getTargetStates();
+    expect(states['claude-code'].installed).toBe(false);
+    expect(states.codex.installed).toBe(true);
+    expect(states.cursor.installed).toBe(true);
+
+    clock = 11_001;
+    answer = HEALTHY_ALL_INSTALLED;
+    await handle.probe();
+    expect(checks).toBe(3);
+    expect(handle.getTargetStates()['claude-code'].installed).toBe(true);
+    handle.cancel();
+  });
+
+  test('an app whose first check fails is not left checking forever', async () => {
+    const handle = createProbeCoordinator({
+      probe: async () => ({ 'claude:': { installed: true } }),
+      isElectronHost: () => true,
+      now: () => 0,
+    });
+    await handle.probe();
+    const states = handle.getTargetStates();
+    expect(states['claude-code'].installed).toBe(true);
+    expect(states.codex.installed).toBe(false);
     handle.cancel();
   });
 

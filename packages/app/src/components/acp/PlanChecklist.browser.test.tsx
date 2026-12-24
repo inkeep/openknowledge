@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -22,7 +22,11 @@ describe('PlanChecklist', () => {
 
     await toggle.click();
     expect(toggle.element()).toHaveAttribute('aria-expanded', 'true');
-    expect(page.getByRole('list').getByRole('listitem').elements()).toHaveLength(3);
+    expect(
+      screen
+        .getAllByRole('listitem')
+        .map((step) => within(step).queryByText('Completed:') !== null),
+    ).toEqual([false, true, false]);
 
     await toggle.click();
     expect(toggle.element()).toHaveAttribute('aria-expanded', 'false');
@@ -123,7 +127,7 @@ describe('PlanChecklist', () => {
     renderWithI18n(<PlanChecklist plan={[p('one'), p('two', 'completed'), p('three')]} />);
     await page.getByRole('button', { name: 'Plan (1/3)' }).click();
     const items = screen.getAllByRole('listitem');
-    expect(items.map((item) => item.textContent)).toEqual(['☐one', '☑two', '☐three']);
+    expect(items.map((item) => item.textContent)).toEqual(['☐one', '☑Completed: two', '☐three']);
     expect(items.map((item) => getComputedStyle(item).textDecorationLine)).toEqual([
       'none',
       'line-through',

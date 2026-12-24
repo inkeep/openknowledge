@@ -7,6 +7,7 @@ import { installDesktop, uninstallDesktop } from '@/components/CloudFolderBadge.
 import { PaneCard } from '@/components/ui/pane-card';
 import { dockPaneMinExtent } from '@/lib/dock-layout';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { fadedEdges } from '../../tests/foundation/scroll-fade.test-helper';
 import type { TerminalLaunchIntent } from './handoff/terminal-launch-events';
 import { SessionsHost } from './SessionsHost';
 
@@ -156,11 +157,6 @@ function shownWhole(control: Element): boolean {
   });
 }
 
-function fadedMaskStopsOver(control: Element): string[] {
-  const mask = getComputedStyle(scrollportOf(control)).maskImage;
-  return [...mask.matchAll(/rgba\(0, 0, 0, ([\d.]+)\)/g)].map(([stop]) => stop);
-}
-
 function terminalAreaOf(panel: HTMLElement): HTMLElement {
   const area = panel.querySelector<HTMLElement>('[data-terminal-status]')?.parentElement;
   if (area == null) throw new Error('the terminal left its panel');
@@ -273,13 +269,13 @@ describe('an agent terminal with its connection banner at the bottom dock minimu
     const dismiss = notice.getByRole('button', { name: 'Dismiss' }).element();
 
     expect(rowsSeenIn(panel).length).toBeGreaterThan(0);
-    await expect.poll(() => fadedMaskStopsOver(dismiss)).not.toEqual([]);
+    await expect.poll(() => fadedEdges(scrollportOf(dismiss))).toContain('bottom');
     await userEvent.wheel(
       page.elementLocator(panel).getByTestId('terminal-connection-check-failed-banner'),
       { delta: { y: 200 } },
     );
     await expect.poll(() => shownWhole(dismiss)).toBe(true);
-    await expect.poll(() => fadedMaskStopsOver(dismiss)).toEqual([]);
+    await expect.poll(() => fadedEdges(scrollportOf(dismiss))).not.toContain('bottom');
     expect(rowsSeenIn(panel).length).toBeGreaterThan(0);
     expect(scrolledAboveTheBannerStack(panel)).toEqual([]);
 

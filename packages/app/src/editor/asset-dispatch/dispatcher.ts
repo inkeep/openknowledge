@@ -1,6 +1,6 @@
-import { assetOpenRefusalRevealsInstead } from '@inkeep/openknowledge-core/desktop-bridge';
 import { syncedFileAt } from '@/editor/listed-file-targets';
 import { getPageListCache } from '@/editor/page-list-cache';
+import { openFileWithItsApp } from '@/editor/single-file-link-click';
 import { routeHref } from '@/lib/app-route';
 import { attachmentHref, downloadsInsteadOfOpening, triggerDownload } from '@/lib/asset-download';
 import { assetFileName } from '@/lib/asset-file-name';
@@ -75,18 +75,7 @@ export function openAssetWithItsApp(
 ): boolean {
   const desktopBridge = osHandoffBridge(deps);
   if (desktopBridge === undefined) return false;
-  void desktopBridge.shell.openAsset(brainRelPath).then(
-    (result) => {
-      if (!result.ok) {
-        console.warn('[asset-dispatch] openAsset refused:', result.reason, {
-          brainRelPath,
-        });
-      }
-    },
-    (err: unknown) => {
-      console.warn('[asset-dispatch] openAsset failed:', err, { brainRelPath });
-    },
-  );
+  void openFileWithItsApp(brainRelPath, desktopBridge.shell);
   return true;
 }
 
@@ -118,23 +107,7 @@ export async function dispatchAssetClick(
 
   const desktopBridge = osHandoffBridge(deps);
   if (desktopBridge) {
-    const result = await desktopBridge.shell.openAsset(ctx.brainRelPath);
-    if (!result.ok) {
-      if (assetOpenRefusalRevealsInstead(result.reason)) {
-        const revealed = await desktopBridge.shell.revealAsset(ctx.brainRelPath);
-        if (!revealed.ok) {
-          console.warn('[asset-dispatch] revealAsset failed:', revealed.reason, {
-            brainRelPath: ctx.brainRelPath,
-            ext: ctx.ext,
-          });
-        }
-        return;
-      }
-      console.warn('[asset-dispatch] openAsset refused:', result.reason, {
-        brainRelPath: ctx.brainRelPath,
-        ext: ctx.ext,
-      });
-    }
+    await openFileWithItsApp(ctx.brainRelPath, desktopBridge.shell);
     return;
   }
 

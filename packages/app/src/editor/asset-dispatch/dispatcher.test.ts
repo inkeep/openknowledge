@@ -4,9 +4,10 @@ import {
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import { ASSET_TEXT_MAX_BYTES } from '@inkeep/openknowledge-core/schemas/api';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
+import { toast } from '@/lib/toast';
 import { dispatchAssetClick } from './dispatcher.ts';
 import { AssetViewerRegistry, assetViewerRegistry } from './registry.ts';
 import type { AssetClickContext } from './types.ts';
@@ -173,47 +174,23 @@ describe('dispatchAssetClick', () => {
     expect(openUrl).not.toHaveBeenCalled();
   });
 
-  test('a refusal reason unknown to this renderer is logged, not thrown', async () => {
-    const openAsset = vi.fn(async (_: string) => ({ ok: false, reason: 'quarantined' }) as const);
-    const revealAsset = vi.fn(async (_: string) => ({ ok: true }) as const);
-    const desktopBridge = localBrainBridge({ openAsset, revealAsset });
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      await dispatchAssetClick(ctx(), { desktopBridge });
+  test.each(['resolve-error', 'quarantined'])(
+    'a %s refusal is told once, with no reveal and no web fallback',
+    async (reason) => {
+      const openAsset = vi.fn(async (_: string) => ({ ok: false, reason }) as const);
+      const revealAsset = vi.fn(async (_: string) => ({ ok: true }) as const);
+      const openUrl = vi.fn((_: string) => {});
+      const desktopBridge = localBrainBridge({ openAsset, revealAsset });
+      const notices = vi.spyOn(toast, 'show');
+      onTestFinished(() => notices.mockRestore());
+
+      await dispatchAssetClick(ctx(), { desktopBridge, openUrl });
+
+      expect(notices.mock.calls.map(([notice]) => notice.tone)).toEqual(['error']);
       expect(revealAsset).not.toHaveBeenCalled();
-      expect(warn).toHaveBeenCalledWith(
-        '[asset-dispatch] openAsset refused:',
-        'quarantined',
-        expect.objectContaining({ brainRelPath: 'notes/meeting.pdf' }),
-      );
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  test('non-blocked refusal (resolve-error) is logged, does not reveal or fall through to web', async () => {
-    const openAsset = vi.fn(async (_: string) => ({ ok: false, reason: 'resolve-error' }) as const);
-    const revealAsset = vi.fn(async (_: string) => ({ ok: true }) as const);
-    const openUrl = vi.fn((_: string) => {});
-    const desktopBridge = localBrainBridge({ openAsset, revealAsset });
-
-    const consoleWarn = vi.fn((..._args: unknown[]) => {});
-    const origWarn = console.warn;
-    console.warn = consoleWarn as unknown as typeof console.warn;
-    try {
-      await dispatchAssetClick(ctx({ ext: 'pdf', brainRelPath: 'notes/meeting.pdf' }), {
-        desktopBridge,
-        openUrl,
-      });
-    } finally {
-      console.warn = origWarn;
-    }
-
-    expect(openAsset).toHaveBeenCalledTimes(1);
-    expect(revealAsset).not.toHaveBeenCalled();
-    expect(openUrl).not.toHaveBeenCalled();
-    expect(consoleWarn).toHaveBeenCalled();
-  });
+      expect(openUrl).not.toHaveBeenCalled();
+    },
+  );
 
   test('dispatcher uses the module-level singleton registry when no deps passed', async () => {
     const viewer = { exts: ['pdf'] as const, render: vi.fn(() => {}) };

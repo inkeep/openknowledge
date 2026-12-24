@@ -115,7 +115,7 @@ function SavedThemeEditorBody({
     editorStateKeyRef.current = editorStateKey;
   }, [editorStateKey]);
   const pendingCountsRef = useRef<Record<string, number>>({});
-  const revisionsRef = useRef<Record<string, number>>({});
+  const latestSavesRef = useRef<Record<string, Base16Scheme>>({});
   const latestOutcomesRef = useRef<Record<string, boolean>>({});
   const committedKey = `${editorStateKey}:${JSON.stringify(committed)}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: committedKey is the value-stable proxy for `committed`.
@@ -173,15 +173,14 @@ function SavedThemeEditorBody({
     const incarnation = themeIncarnation;
     const lifecycleKey = editorStateKey;
     draftsRef.current[lifecycleKey] = next;
-    const revision = (revisionsRef.current[lifecycleKey] ?? 0) + 1;
-    revisionsRef.current[lifecycleKey] = revision;
+    latestSavesRef.current[lifecycleKey] = next;
     pendingCountsRef.current[lifecycleKey] = (pendingCountsRef.current[lifecycleKey] ?? 0) + 1;
     setAutoSaveStatuses((current) => ({ ...current, [lifecycleKey]: 'saving' }));
     void updateTheme({ id, scheme: next }).then((result) => {
       const discardLifecycle = () => {
         delete draftsRef.current[lifecycleKey];
         delete pendingCountsRef.current[lifecycleKey];
-        delete revisionsRef.current[lifecycleKey];
+        delete latestSavesRef.current[lifecycleKey];
         delete latestOutcomesRef.current[lifecycleKey];
         setAutoSaveStatuses((current) => {
           const nextStatuses = { ...current };
@@ -194,9 +193,10 @@ function SavedThemeEditorBody({
         discardLifecycle();
         return;
       }
-      if (revision === revisionsRef.current[lifecycleKey]) {
+      if (latestSavesRef.current[lifecycleKey] === next) {
         latestOutcomesRef.current[lifecycleKey] = result.ok;
         if (result.ok) void refreshSavedThemes();
+        else delete latestSavesRef.current[lifecycleKey];
       }
       const remaining = Math.max(0, (pendingCountsRef.current[lifecycleKey] ?? 1) - 1);
       pendingCountsRef.current[lifecycleKey] = remaining;
@@ -239,6 +239,8 @@ function SavedThemeEditorBody({
 
   function commit(slot: Base16Slot, value: string) {
     if (!isHexColor(value)) return;
+    const draft = draftsRef.current[editorStateKey];
+    if (draft === undefined || draft === latestSavesRef.current[editorStateKey]) return;
     persistSavedTheme({ ...scheme, palette: { ...scheme.palette, [slot]: value } });
   }
 

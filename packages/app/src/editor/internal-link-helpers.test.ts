@@ -3,6 +3,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
 import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { windowAt } from '@/test-utils/window-address.test-helper';
 import { deriveKnownFolderPaths } from '../components/navigation-targets';
 import { anchorFromHash } from '../lib/doc-hash';
 import { documentIndexOf } from './document-index';
@@ -145,16 +146,16 @@ describe('activateAssetLink', () => {
   });
 
   it('bare click with no injected deps assigns the canonical asset hash via the default navigate', () => {
-    const location = { hash: '' };
+    const shown = windowAt('http://localhost/');
     Object.defineProperty(globalThis, 'window', {
       configurable: true,
-      value: { location },
+      value: shown,
       writable: true,
     });
 
     activateAssetLink({ ...params, newTab: false });
 
-    expect(location.hash).toBe('#/__asset__/docs/report.html');
+    expect(shown.location.hash).toBe('#/__asset__/docs/report.html');
   });
 
   it.each([
@@ -630,13 +631,13 @@ describe('section links written in markdown', () => {
   });
 
   function stubLocation(hash: string) {
-    const location = { hash, pathname: '/', search: '' };
+    const shown = windowAt(`http://localhost/${hash}`);
     Object.defineProperty(globalThis, 'window', {
       configurable: true,
-      value: { location },
+      value: shown,
       writable: true,
     });
-    return location;
+    return shown.location;
   }
 
   it('a markdown link spelled differently from its page lands on the page exact address', () => {

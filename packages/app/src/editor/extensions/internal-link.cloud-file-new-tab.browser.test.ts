@@ -4,7 +4,6 @@ import { assetHref } from '@inkeep/openknowledge-core/utils/asset-href';
 import { Editor } from '@tiptap/core';
 import { afterEach, describe, expect, type MockInstance, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { pageRoutesInPath } from '@/lib/app-route';
 import { brainScopeFromPath, switchBrainScope } from '@/lib/brain-scope';
 import { isCloudBrain } from '@/lib/cloud-connection-copy';
 import { openAssetLinkInNewTab } from '../internal-link-helpers';
@@ -119,7 +118,6 @@ describe('on a Cloud brain at a readable page address', () => {
     async ({ content, opens, never }) => {
       openCloudPage(READABLE_BRAIN, `${READABLE_BRAIN}/~/notes/plan`);
       expect(isCloudBrain()).toBe(true);
-      expect(pageRoutesInPath()).toBe(true);
       const element = mountPage(content);
       const open = vi.spyOn(window, 'open').mockReturnValue(null);
 
@@ -134,7 +132,6 @@ describe('on a Cloud brain at a readable page address', () => {
 
   test('the file context menu’s Open in new tab opens the root file', async () => {
     openCloudPage(READABLE_BRAIN, `${READABLE_BRAIN}/~/notes/plan`);
-    expect(pageRoutesInPath()).toBe(true);
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
 
     openAssetLinkInNewTab({
@@ -152,7 +149,6 @@ describe('on a Cloud brain at an id address, where page routes stay in the hash'
   test('a Cmd/Ctrl-click on [report.pdf](../report.pdf) opens the asset route in the hash', async () => {
     openCloudPage(ID_BRAIN, `${ID_BRAIN}/#/notes/plan`);
     expect(isCloudBrain()).toBe(true);
-    expect(pageRoutesInPath()).toBe(false);
     const element = mountPage({ markdown: '[report.pdf](../report.pdf)' });
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
 

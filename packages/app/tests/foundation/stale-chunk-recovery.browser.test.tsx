@@ -6,6 +6,7 @@ import { CommentsBoundary } from '@/comments/CommentsBoundary';
 import { CommentsPanelBoundary } from '@/comments/CommentsPanelBoundary';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { DocumentErrorBoundary } from '@/components/DocumentErrorBoundary';
+import { RegionErrorBoundary } from '@/components/RegionErrorBoundary';
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import { CHUNK_RECOVERY_BOUNDARIES } from '../meta/chunk-recovery-boundaries.manifest.ts';
 import { renderWithI18n } from './render-with-i18n.test-helper';
@@ -122,6 +123,9 @@ const BOUNDARY_RENDERERS: Record<string, (children: ReactNode) => ReactElement> 
     <DocumentErrorBoundary activePath="alpha.md" onRecycle={() => {}}>
       {children}
     </DocumentErrorBoundary>
+  ),
+  region: (children) => (
+    <RegionErrorBoundary title="Couldn't display this panel">{children}</RegionErrorBoundary>
   ),
   comments: (children) => <CommentsBoundary>{children}</CommentsBoundary>,
   'comments-panel': (children) => <CommentsPanelBoundary>{children}</CommentsPanelBoundary>,

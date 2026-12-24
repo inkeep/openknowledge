@@ -44,7 +44,7 @@ describe(RULE, () => {
       expect(diagnostic.message).toContain('Use lazyWithPreload');
       const url = new URL(diagnostic.message.split('See ')[1]);
       expect(url.href).toBe(
-        `https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#${RULE}`,
+        `https://github.com/inkeep/openknowledge/blob/main/lint-plugins/ok-rules/README.md#${RULE}`,
       );
     }
   });

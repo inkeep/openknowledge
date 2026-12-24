@@ -61,6 +61,7 @@ type MentionHandle = {
   blur: () => void;
   clear: () => void;
   setText: (text: string) => void;
+  getDoc: () => null;
   getContent: () => { instruction: string; mentions: string[] };
 };
 vi.doMock('@/editor/ComposerMentionInput', async (importOriginal) => {
@@ -94,6 +95,7 @@ vi.doMock('@/editor/ComposerMentionInput', async (importOriginal) => {
           if (localRef.current) localRef.current.value = text;
           onEmptyChange(text.trim() === '');
         },
+        getDoc: () => null,
         getContent: () => ({ instruction: localRef.current?.value ?? '', mentions: mockMentions }),
       }));
       return (

@@ -121,7 +121,10 @@ export function defineResource<T, P extends readonly ResourceParam[] = []>(
   return definition;
 }
 
-export function invalidateChannelResources(channels: readonly DerivedViewChannel[]): void {
+export function invalidateChannelResources(
+  channels: readonly DerivedViewChannel[],
+  runningReads: 'repeat' | 'keep' = 'repeat',
+): void {
   refreshReads(
     queryClient,
     queryClient
@@ -134,7 +137,7 @@ export function invalidateChannelResources(channels: readonly DerivedViewChannel
   );
   for (const resource of DEFINED_RESOURCES.values()) {
     if (resource.channels?.some((channel) => channels.includes(channel)))
-      void invalidateResource(resource);
+      void (runningReads === 'keep' ? invalidateResource(resource) : readResourceAgain(resource));
   }
 }
 

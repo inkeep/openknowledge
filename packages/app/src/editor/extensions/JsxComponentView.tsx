@@ -1329,7 +1329,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
               ? (setValue) => <MermaidFilePicker onText={setValue} />
               : undefined
           }
-          initialValue={sourceTextShown(currentProps, editableSource.propName)}
+          value={sourceTextShown(currentProps, editableSource.propName)}
           language={editableSource.language}
           title={t`Edit ${descriptor.displayName ?? descriptor.name} source`}
           renderPreview={(value, setValue) => {

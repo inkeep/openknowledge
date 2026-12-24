@@ -24,6 +24,7 @@ import type { Announce } from '@/components/LiveAnnouncement';
 import { OkBlob } from '@/components/OkBlob';
 import { useOptionalPageList } from '@/components/PageListContext';
 import { ReportBugAction } from '@/components/ReportBugAction';
+import { RestartServerButton } from '@/components/RestartServerButton';
 import { Button } from '@/components/ui/base-button';
 import {
   Empty,
@@ -68,7 +69,6 @@ import {
   newConnectivityBackoff,
 } from '@/lib/connectivity-retry';
 import { pageTitleOf } from '@/lib/listed-entry';
-import { restartCollabServer, showServerRestartFailure } from '@/lib/restart-collab-server';
 
 interface ErrorCopy {
   title: string;
@@ -299,10 +299,9 @@ function DocumentErrorCard({
   const retryRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const titleId = useId();
-  const [restarting, setRestarting] = useState(false);
   const bridge = typeof window !== 'undefined' ? window.okDesktop : undefined;
-  const restartBridge =
-    bridge && brainCapabilities().restartServer && isServerReachError(error) ? bridge : null;
+  const offersRestart =
+    bridge !== undefined && brainCapabilities().restartServer && isServerReachError(error);
   const recycleForRecovery = useEffectEvent(() => onRecycle(activePath));
   const finishOpening = useEffectEvent(() => finishOpeningFocus?.() ?? false);
 
@@ -362,7 +361,7 @@ function DocumentErrorCard({
     >
       <OkBlobRunnerEasterEgg keyboard={isServerReachError(error)} />
       <div className="flex w-full max-w-sm flex-col items-center gap-1">
-        {canGoBack && restartBridge && (
+        {canGoBack && offersRestart && (
           <TextLinkButton
             type="button"
             onClick={goBack}
@@ -400,24 +399,8 @@ function DocumentErrorCard({
               )}
             </Button>
           )}
-          {restartBridge ? (
-            <Button
-              variant="outline-mono"
-              disabled={restarting}
-              onClick={() => {
-                setRestarting(true);
-                restartCollabServer(restartBridge)
-                  .then((result) => {
-                    if (!result.ok) showServerRestartFailure(result.message);
-                  })
-                  .catch(() => {})
-                  .finally(() => setRestarting(false));
-              }}
-            >
-              <Trans>Restart server</Trans>
-            </Button>
-          ) : null}
-          {canGoBack && !restartBridge && (
+          {offersRestart ? <RestartServerButton size="default" /> : null}
+          {canGoBack && !offersRestart && (
             <Button variant="outline-mono" onClick={goBack}>
               <Trans>Go back</Trans>
             </Button>

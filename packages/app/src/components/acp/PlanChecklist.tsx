@@ -1,4 +1,4 @@
-import { useLingui } from '@lingui/react/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
@@ -75,7 +75,14 @@ export function PlanChecklist({
               )}
             >
               <span aria-hidden="true">{entry.status === 'completed' ? '☑' : '☐'}</span>
-              <span>{entry.content}</span>
+              <span>
+                {entry.status === 'completed' ? (
+                  <span className="sr-only">
+                    <Trans>Completed:</Trans>{' '}
+                  </span>
+                ) : null}
+                {entry.content}
+              </span>
             </li>
           ))}
         </ul>

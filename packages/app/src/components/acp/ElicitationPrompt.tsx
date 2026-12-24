@@ -4,12 +4,15 @@ import {
   type ElicitationField,
   type ElicitationValue,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { plural, t } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Button } from '@/components/ui/base-button';
 import { Checkbox } from '@/components/ui/base-checkbox';
 import { Label } from '@/components/ui/base-label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/base-radio-group';
+import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { useAgentThreadClient } from '@/lib/acp/thread-client';
 import type { RenderedElicitation } from '@/lib/acp/thread-event-model';
@@ -43,6 +46,45 @@ function answers(fields: readonly ElicitationField[], draft: Draft) {
   return out;
 }
 
+function answerProblem(field: ElicitationField, draft: Draft): string | null {
+  const answer = answers([field], draft);
+  if (acceptedElicitationContent([field], answer) !== null) return null;
+  const value = answer[field.key];
+  switch (field.kind) {
+    case 'choice':
+    case 'boolean':
+      return t`Choose an answer.`;
+    case 'multi_choice': {
+      const { minItems = 0, maxItems } = field;
+      const chosen = Array.isArray(value) ? value.length : 0;
+      return maxItems !== undefined && chosen > maxItems
+        ? t`Choose ${maxItems} or fewer.`
+        : t`Choose ${minItems} or more.`;
+    }
+    case 'text': {
+      const { minLength = 0, maxLength } = field;
+      if (typeof value !== 'string') return t`Enter an answer.`;
+      return maxLength !== undefined && [...value].length > maxLength
+        ? plural(maxLength, {
+            one: 'Use # character or fewer.',
+            other: 'Use # characters or fewer.',
+          })
+        : plural(minLength, {
+            one: 'Use # character or more.',
+            other: 'Use # characters or more.',
+          });
+    }
+    case 'number': {
+      const { minimum = Number.NEGATIVE_INFINITY, maximum } = field;
+      if (typeof value !== 'number' || !Number.isFinite(value)) return t`Enter a number.`;
+      if (field.integer && !Number.isInteger(value)) return t`Enter a whole number.`;
+      return maximum !== undefined && value > maximum
+        ? t`Enter ${maximum} or less.`
+        : t`Enter ${minimum} or more.`;
+    }
+  }
+}
+
 function answerText(field: ElicitationField, value: ElicitationValue, yes: string, no: string) {
   if (typeof value === 'boolean') return value ? yes : no;
   const label = (v: string) =>
@@ -56,6 +98,7 @@ function FieldInput({
   field,
   id,
   describedBy,
+  invalid,
   value,
   onChange,
   disabled,
@@ -63,6 +106,7 @@ function FieldInput({
   field: ElicitationField;
   id: string;
   describedBy: string | undefined;
+  invalid: boolean;
   value: ElicitationValue | undefined;
   onChange: (value: ElicitationValue | undefined) => void;
   disabled: boolean;
@@ -75,6 +119,7 @@ function FieldInput({
           onValueChange={(next) => onChange(next ?? undefined)}
           aria-labelledby={`${id}-label`}
           aria-describedby={describedBy}
+          aria-invalid={invalid}
           aria-required={field.required}
           disabled={disabled}
         >
@@ -119,6 +164,7 @@ function FieldInput({
                       : selected.filter((v) => v !== option.value),
                   )
                 }
+                aria-invalid={invalid}
                 disabled={disabled}
                 className="mt-0.5"
               />
@@ -154,6 +200,7 @@ function FieldInput({
           className="h-8 w-40 text-sm"
           step={field.integer ? 1 : 'any'}
           aria-describedby={describedBy}
+          aria-invalid={invalid}
           aria-required={field.required}
           min={field.minimum}
           max={field.maximum}
@@ -176,6 +223,7 @@ function FieldInput({
           id={id}
           className="h-8 text-sm"
           aria-describedby={describedBy}
+          aria-invalid={invalid}
           aria-required={field.required}
           value={typeof value === 'string' ? value : ''}
           onChange={(event) => onChange(event.target.value === '' ? undefined : event.target.value)}
@@ -198,6 +246,8 @@ export function ElicitationPrompt({
   const client = useAgentThreadClient();
   const id = useId();
   const [draft, setDraft] = useState<Draft>(() => initialDraft(item.fields));
+  const [showProblems, setShowProblems] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const pending = item.resolved === null;
   const live = pending && actionable;
   const content = acceptedElicitationContent(item.fields, answers(item.fields, draft));
@@ -242,41 +292,67 @@ export function ElicitationPrompt({
         </dl>
       ) : pending ? (
         <form
+          ref={formRef}
           noValidate
           aria-labelledby={`${id}-message`}
           className="grid gap-3"
           onSubmit={(event) => {
             event.preventDefault();
-            if (live && content !== null) submit(content);
+            if (!live) return;
+            if (content !== null) {
+              submit(content);
+              return;
+            }
+            flushSync(() => setShowProblems(true));
+            formRef.current
+              ?.querySelector('[data-answer-problem]')
+              ?.querySelector<HTMLElement>('input, [role="radio"], [role="checkbox"]')
+              ?.focus();
           }}
         >
-          {item.fields.map((field, fieldIndex) => (
-            <div key={field.key} className="grid gap-1.5">
-              {field.kind === 'boolean' ? null : (
-                <Label id={`${id}-${fieldIndex}-label`} htmlFor={`${id}-${fieldIndex}`}>
-                  {field.label}
-                  {field.required ? null : (
-                    <span className="font-normal text-muted-foreground">{t`(optional)`}</span>
-                  )}
-                </Label>
-              )}
-              {field.description !== undefined ? (
-                <p id={`${id}-${fieldIndex}-description`} className="text-muted-foreground text-xs">
-                  {field.description}
-                </p>
-              ) : null}
-              <FieldInput
-                field={field}
-                id={`${id}-${fieldIndex}`}
-                describedBy={
-                  field.description === undefined ? undefined : `${id}-${fieldIndex}-description`
-                }
-                value={draft[field.key]}
-                onChange={(value) => setDraft((prev) => ({ ...prev, [field.key]: value }))}
-                disabled={!live}
-              />
-            </div>
-          ))}
+          {item.fields.map((field, fieldIndex) => {
+            const fieldId = `${id}-${fieldIndex}`;
+            const problem = live && showProblems ? answerProblem(field, draft) : null;
+            const describedBy = [
+              ...(field.description === undefined ? [] : [`${fieldId}-description`]),
+              ...(problem === null ? [] : [`${fieldId}-problem`]),
+            ].join(' ');
+            return (
+              <div
+                key={field.key}
+                className="grid gap-1.5"
+                data-answer-problem={problem === null ? undefined : ''}
+              >
+                {field.kind === 'boolean' ? null : (
+                  <Label id={`${fieldId}-label`} htmlFor={fieldId}>
+                    {field.label}
+                    {field.required ? null : (
+                      <span className="font-normal text-muted-foreground">{t`(optional)`}</span>
+                    )}
+                  </Label>
+                )}
+                {field.description !== undefined ? (
+                  <p id={`${fieldId}-description`} className="text-muted-foreground text-xs">
+                    {field.description}
+                  </p>
+                ) : null}
+                <FieldInput
+                  field={field}
+                  id={fieldId}
+                  describedBy={describedBy === '' ? undefined : describedBy}
+                  invalid={problem !== null}
+                  value={draft[field.key]}
+                  onChange={(value) => setDraft((prev) => ({ ...prev, [field.key]: value }))}
+                  disabled={!live}
+                />
+                {problem === null ? null : (
+                  <FieldError id={`${fieldId}-problem`} className="text-xs">
+                    {problem}
+                  </FieldError>
+                )}
+              </div>
+            );
+          })}
           {live ? (
             <div className="flex justify-end gap-2">
               <Button
@@ -297,12 +373,7 @@ export function ElicitationPrompt({
               >
                 {t`Decline`}
               </Button>
-              <Button
-                type="submit"
-                size="sm"
-                className="font-sans text-xs normal-case"
-                disabled={content === null}
-              >
+              <Button type="submit" size="sm" className="font-sans text-xs normal-case">
                 {t`Submit`}
               </Button>
             </div>

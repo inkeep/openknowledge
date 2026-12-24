@@ -865,10 +865,18 @@ export function ThreadView({
     setStagedSends((queue) => {
       if (sending === null && held === null && queue.length === 0)
         return [{ kind: 'draft', parts: current }];
-      const assigned = new Set<AttachmentPart>(sending ?? []);
-      if (held !== null) for (const part of held.parts) assigned.add(part);
-      for (const entry of queue) for (const part of entry.parts) assigned.add(part);
-      return [...queue, { kind: 'parts', parts: current.filter((part) => !assigned.has(part)) }];
+      const assigned = new Set(
+        [sending ?? [], held?.parts ?? [], ...queue.map((entry) => entry.parts)]
+          .flat()
+          .map(attachments.selectionOf),
+      );
+      return [
+        ...queue,
+        {
+          kind: 'parts',
+          parts: current.filter((part) => !assigned.has(attachments.selectionOf(part))),
+        },
+      ];
     });
   });
   const holdsDetachedDraft = useEffectEvent(
@@ -1016,7 +1024,6 @@ export function ThreadView({
     const scope = isChatHeldAcrossBrains(threadId)
       ? new AbortController().signal
       : getBrainScopeSignal();
-    const sourceDraftId = () => info.attachmentDraftId ?? attachments.stagedDraftId();
     const stillWanted = () => !scope.aborted && client.getThread(threadId) === state;
     const bridge = client.attachmentChannel();
     const separator = window.okDesktop?.platform === 'win32' ? '\\' : '/';
@@ -1028,7 +1035,7 @@ export function ThreadView({
       first = heldFirstMessage(threadId)?.message.attachments ?? [];
       draft = attachments.getAttachments();
       selected = [...first, ...draft];
-      prepared = await restageAttachments(selected, sourceDraftId(), bridge, separator);
+      prepared = await restageAttachments(selected, bridge, separator);
       if (!stillWanted() || prepared.kind !== 'failed' || !failedPartRemoved(prepared)) break;
     }
     const discard = () => {
@@ -1098,7 +1105,7 @@ export function ThreadView({
         if (currentComposerSend().heldUntilReady) requestThreadDraftSend(created.threadId);
         return;
       }
-      const extra = await restageAttachments(added, sourceDraftId(), bridge, separator, {
+      const extra = await restageAttachments(added, bridge, separator, {
         draftId: created.attachmentDraftId,
       });
       if (extra.kind === 'failed') {
@@ -1341,7 +1348,10 @@ export function ThreadView({
   const requestSteer = async (): Promise<void> => {
     if (uploadsPending) return;
     const doc = JSON.stringify(composerRef.current?.getDoc());
-    const draftKey = JSON.stringify([doc, attachments.getAttachments()]);
+    const draftKey = JSON.stringify([
+      doc,
+      attachments.getAttachments().map(attachments.selectionOf),
+    ]);
     if (sendComposer({ kind: 'draft-submitted', draftKey, via: 'steer' }) === null) return;
     const scope = getBrainScopeSignal();
     const leaves = getBrainScopeLeaveCount();
@@ -1675,7 +1685,7 @@ export function ThreadView({
       return record(hasDraft ? 'held' : 'empty');
     }
     const doc = only === undefined ? JSON.stringify(composerRef.current?.getDoc()) : null;
-    const draftKey = JSON.stringify([doc, selected]);
+    const draftKey = JSON.stringify([doc, selected.map(attachments.selectionOf)]);
     if (sendComposer({ kind: 'draft-submitted', draftKey, via: 'send' }) === null)
       return record('duplicate');
     sendingParts.current = selected;
@@ -2214,7 +2224,7 @@ export function ThreadView({
     <Fragment key="working">
       {status === 'awaiting_permission' ? (
         <div
-          className="flex items-center gap-2 px-1 py-1 text-muted-foreground text-sm shimmer"
+          className="flex items-center gap-2 px-1 py-1 text-muted-foreground text-sm shimmer shimmer-color-foreground"
           data-testid="agent-thread-awaiting-permission"
         >
           <span>{t`Waiting for your approval`}</span>
@@ -2334,6 +2344,7 @@ export function ThreadView({
             <ThreadHeader info={info} followFile={followFile} onToggleFollow={toggleFollow} />
             <AgentNoticeAnnouncer
               notices={agentNotices}
+              repliedAtSeq={model?.repliedAtSeq}
               agentName={agentName}
               replayThroughSeq={state?.replayThroughSeq ?? Number.POSITIVE_INFINITY}
             />
@@ -2556,7 +2567,9 @@ export function ThreadView({
                           data-testid="agent-thread-starting"
                         >
                           <Spinner className="size-3.5" aria-hidden="true" />
-                          <span className="shimmer">{startStatusMessage}</span>
+                          <span className="shimmer shimmer-color-foreground">
+                            {startStatusMessage}
+                          </span>
                         </div>
                       ) : null}
                     </MessageScrollerContent>
@@ -3672,7 +3685,7 @@ function ThreadAuthPrompt({
       <div className="flex flex-col gap-1">
         {signingIn ? (
           <>
-            <p className="shimmer font-medium text-sm">{t`Signing in to ${agentName}…`}</p>
+            <p className="shimmer shimmer-color-foreground font-medium text-muted-foreground text-sm">{t`Signing in to ${agentName}…`}</p>
             <SignInOutput output={signInOutput} />
           </>
         ) : (
@@ -5040,7 +5053,7 @@ function TerminalBlock({
               {t`stopped`}
             </span>
           ) : exit === null ? (
-            <span className="flex items-center gap-1 text-[10px] text-muted-foreground shimmer">
+            <span className="flex items-center gap-1 text-[10px] text-muted-foreground shimmer shimmer-color-foreground">
               <Spinner className="size-3" aria-hidden="true" />
               {t`running`}
             </span>
@@ -6285,9 +6298,14 @@ function QueuedMessageRow({
       endEdit();
       return;
     }
-    void client.editQueued(threadId, message.id, trimmed).catch(() => {
+    void client.editQueued(threadId, message.id, trimmed).then((outcome) => {
+      if (outcome === 'applied') return;
+      stageThreadDraft(threadId, trimmed);
       toast.show({
-        title: t`That message already went out — your edit wasn't applied.`,
+        title:
+          outcome === 'already-sent'
+            ? t`That message already went out. Your edit is in the message box.`
+            : t`There was a problem saving your edit. The text is in the message box.`,
         tone: 'error',
       });
     });

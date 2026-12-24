@@ -4,7 +4,6 @@ import type { BrainReadRoute } from '@inkeep/openknowledge-core/handoff';
 import type { TerminalPlacement } from '@inkeep/openknowledge-core/terminal-layout';
 import {
   type ReactNode,
-  Suspense,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -93,7 +92,6 @@ import { useBrain } from '@/lib/use-brain';
 import { useDeckSource } from '@/lib/use-deck-source';
 import { setViewMenuState, useTerminalAvailable } from '@/lib/view-menu-state-store';
 import { useSyncStatus } from '@/presence/use-sync-status';
-import { LazyAgentThreadClientBinder, LazySessionsHost } from './AgentsPanel';
 import { useAgentThreadLaunches } from './acp/launch/use-agent-thread-launches';
 import { type PanelTab, TABS } from './DocPanel';
 import {
@@ -126,6 +124,7 @@ import {
   type TerminalLaunchIntent,
   terminalLaunchIntent,
 } from './handoff/terminal-launch-events';
+import { AgentThreadClientRegion, SessionsHostRegion } from './SessionsHostRegion';
 import { useAgentChatsAvailable } from './use-agent-chats-available';
 import { useDocumentEditorKind } from './use-document-editor-kind';
 import { AgentsPanelSlot, useWindowAgentPanelState } from './window-agent-panel';
@@ -1291,7 +1290,7 @@ export function EditorPane() {
 
   return (
     <>
-      <Suspense fallback={null}>{chatsAvailable && <LazyAgentThreadClientBinder />}</Suspense>
+      {chatsAvailable && <AgentThreadClientRegion container={placements.agents.container} />}
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <EditorArea
@@ -1349,28 +1348,26 @@ export function EditorPane() {
         />
       )}
       {terminalAvailable ? (
-        <Suspense fallback={null}>
-          <LazySessionsHost
-            surface="terminal-dock"
-            terminalPlacement={terminalPlacement}
-            onTerminalPlacementChange={placeTerminal}
-            bridge={desktopBridge}
-            terminalCapable
-            visible={effectiveTerminalVisible}
-            terminalRestoreRevealNonce={terminalRestoreRevealNonce}
-            focusRevealRequestNonce={terminalFocusRevealNonce - terminalRevealNonceWithoutHost}
-            onVisibleChange={handleTerminalVisibleChange}
-            onPreferredSessionHostReady={onPreferredSessionHostReady}
-            selectedShortcut={selectedShortcut}
-            launch={terminalLaunch}
-            commandLaunch={terminalCommand}
-            installedClis={installedClis}
-            container={placements.terminal.container}
-            isShowing={placements.terminal.isShowing}
-            revealFocusHold={layoutRestoreFocusHold}
-            onRequestEditorFocus={focusEditorOrFallback}
-          />
-        </Suspense>
+        <SessionsHostRegion
+          surface="terminal-dock"
+          terminalPlacement={terminalPlacement}
+          onTerminalPlacementChange={placeTerminal}
+          bridge={desktopBridge}
+          terminalCapable
+          visible={effectiveTerminalVisible}
+          terminalRestoreRevealNonce={terminalRestoreRevealNonce}
+          focusRevealRequestNonce={terminalFocusRevealNonce - terminalRevealNonceWithoutHost}
+          onVisibleChange={handleTerminalVisibleChange}
+          onPreferredSessionHostReady={onPreferredSessionHostReady}
+          selectedShortcut={selectedShortcut}
+          launch={terminalLaunch}
+          commandLaunch={terminalCommand}
+          installedClis={installedClis}
+          container={placements.terminal.container}
+          isShowing={placements.terminal.isShowing}
+          revealFocusHold={layoutRestoreFocusHold}
+          onRequestEditorFocus={focusEditorOrFallback}
+        />
       ) : null}
       {!readOnly && linkGraph && <TagDialog />}
       {!readOnly && <EmojiInsertPopover />}

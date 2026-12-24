@@ -1,6 +1,6 @@
 import { CloudBrainIdSchema, CloudServerSchema } from '@inkeep/openknowledge-core/names';
 import type { DirectorySortOrder } from '@inkeep/openknowledge-core/namespace/order';
-import { act, cleanup, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
@@ -708,6 +708,43 @@ describe('Folders first, nested files', () => {
     expect(row('architecture.md').hasAttribute('aria-expanded')).toBe(false);
     expect(row('architecture.md').querySelector('[data-ok-nest-toggle]')).toBeNull();
   });
+});
+
+describe('Renaming a page with an input method', () => {
+  test.each([
+    { reportedBy: 'isComposing', event: { isComposing: true } },
+    { reportedBy: 'keyCode 229', event: { keyCode: 229 } },
+  ])(
+    'Enter and Escape that belong to the word being typed ($reportedBy) leave the name open',
+    async ({ event }) => {
+      await mountTree();
+      await waitFor(() => expect(visibleOrder()).toContain('architecture-notes.md'));
+      act(() =>
+        emitFileTreeMenuActionRename({
+          kind: 'doc',
+          target: 'architecture-notes.md',
+          documentPath: 'architecture-notes.md',
+        }),
+      );
+      const nameField = () =>
+        treeRoot().querySelector<HTMLInputElement>('input[data-item-rename-input]');
+      const input = await waitFor(() => nameField() ?? expect.unreachable());
+      await userEvent.fill(input, 'にほん.md');
+
+      fireEvent.keyDown(input, { key: 'Enter', ...event });
+      fireEvent.keyDown(input, { key: 'Escape', ...event });
+      await act(async () => {});
+
+      expect(nameField()).toBe(input);
+      expect(input.value).toBe('にほん.md');
+      expect(vi.mocked(fetch).mock.calls.some(([request]) => request === 'brain:moveItem')).toBe(
+        false,
+      );
+
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(nameField()).toBeNull());
+    },
+  );
 });
 
 describe('Renaming a page to a text name', () => {

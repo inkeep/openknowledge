@@ -49,21 +49,22 @@ export async function probeViaElectron(deps: {
   schemes?: ReadonlyArray<string>;
 }): Promise<SchemeStates> {
   const schemes = deps.schemes ?? UNIQUE_SCHEMES;
-  const entries = await Promise.all(
+  const answers = await Promise.all(
     schemes.map(async (scheme) => {
       const schemeName = scheme.replace(/:$/, '');
       try {
         const result = await deps.detectProtocol(schemeName);
-        return [scheme, result] as const;
-      } catch {
-        return [scheme, { installed: false } as SchemeProbeResult] as const;
+        return [[scheme, result] as const];
+      } catch (error) {
+        console.warn('[handoff] could not check for an installed app:', scheme, error);
+        return [];
       }
     }),
   );
-  return Object.fromEntries(entries);
+  return Object.fromEntries(answers.flat());
 }
 
-const CONSERVATIVE_FALSE: SchemeStates = Object.fromEntries(
+const NOT_INSTALLED: SchemeStates = Object.fromEntries(
   UNIQUE_SCHEMES.map((s) => [s, { installed: false } as SchemeProbeResult]),
 );
 
@@ -73,11 +74,12 @@ export async function probeViaLocalApi(
   let installed: Readonly<Record<string, unknown>>;
   try {
     const api = await connectLocalApi({ validation: 'full' });
-    if (api === undefined) return CONSERVATIVE_FALSE;
+    if (api === undefined) return {};
     installed = await api.agents.installed.get(undefined, { signal: deps.signal });
   } catch (err) {
     if (deps.signal?.aborted) throw err;
-    return CONSERVATIVE_FALSE;
+    console.warn('[handoff] could not check for installed apps:', err);
+    return {};
   }
   const out: Record<string, SchemeProbeResult> = {};
   for (const scheme of UNIQUE_SCHEMES) {
@@ -147,15 +149,16 @@ export function createProbeCoordinator(deps: ProbeDeps): ProbeHandle {
     }
     const run = (async () => {
       try {
-        const next = await deps.probe();
+        const answered = await deps.probe();
         if (cancelled) return;
+        const next = { ...NOT_INSTALLED, ...schemeStates, ...answered };
         const changed = !schemeStatesEqual(schemeStates, next);
         schemeStates = next;
         if (changed) {
           refreshCachedSnapshot();
           notifyAll();
         }
-        lastProbedAt = deps.now();
+        if (UNIQUE_SCHEMES.every((scheme) => scheme in answered)) lastProbedAt = deps.now();
       } catch {
       } finally {
         inflight = null;

@@ -1,7 +1,6 @@
 import { afterEach, expect, onTestFinished, test } from 'vitest';
 import {
   currentRoute,
-  pageRoutesInPath,
   pushRoute,
   pushRouteClosingSettings,
   routeHref,
@@ -18,7 +17,6 @@ afterEach(() => {
 
 test('a page at an alias brain address links to the page in its path', () => {
   switchBrainScope(brainScopeFromPath('/acme/handbook/'));
-  expect(pageRoutesInPath()).toBe(true);
   expect(routeHref('#/docs/onboarding')).toBe('/acme/handbook/~/docs/onboarding');
 });
 
@@ -26,7 +24,6 @@ test.each(['brains', 'projects'])(
   'a page at a /%s/<id> address keeps its page links in the hash',
   (root) => {
     switchBrainScope(brainScopeFromPath(`/${root}/${BRAIN_ID}/`));
-    expect(pageRoutesInPath()).toBe(false);
     expect(routeHref('#/docs/onboarding')).toBe('#/docs/onboarding');
   },
 );

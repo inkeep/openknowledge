@@ -24,6 +24,8 @@ vi.mock('@/lib/toast', () => ({
 afterEach(() => {
   cleanup();
   toastError.mockReset();
+  vi.mocked(discoverSkillsInSource).mockReset();
+  vi.mocked(importSkill).mockReset();
 });
 
 test('a taken name names only actions this form offers, not an import with replace', async () => {
@@ -70,3 +72,47 @@ test.each([
     await expect.poll(() => screen.queryByText(/No skill found at that source/)).not.toBeNull();
   },
 );
+
+test('importing a new source before it is checked never asks for the previous source’s skill', async () => {
+  const second = Promise.withResolvers<never>();
+  vi.mocked(discoverSkillsInSource)
+    .mockResolvedValueOnce({
+      ok: true,
+      skills: [
+        { name: 'writer', description: null },
+        { name: 'editor', description: null },
+      ],
+    } as never)
+    .mockReturnValue(second.promise);
+  vi.mocked(importSkill).mockResolvedValue({ ok: false, status: 500, error: 'stopped' });
+  render(<ImportSkillForm onOpenChange={() => {}} onImported={() => {}} />);
+  const input = screen.getByRole('textbox', { name: 'Remote skill source' });
+  await userEvent.type(input, 'owner/repo');
+  expect(await screen.findByRole('combobox', { name: 'Which skill' })).toHaveTextContent('writer');
+
+  await userEvent.type(input, '-two');
+  expect(screen.queryByRole('combobox', { name: 'Which skill' })).toBeNull();
+  await userEvent.click(screen.getByTestId('skill-import-button'));
+
+  expect(vi.mocked(importSkill).mock.lastCall).toEqual([
+    { source: 'owner/repo-two', scope: 'global' },
+  ]);
+});
+
+test('the source stays as submitted while its import runs', async () => {
+  const running = Promise.withResolvers<Awaited<ReturnType<typeof importSkill>>>();
+  vi.mocked(discoverSkillsInSource).mockResolvedValue({ ok: false, error: 'none' } as never);
+  vi.mocked(importSkill).mockReturnValue(running.promise);
+  render(<ImportSkillForm onOpenChange={() => {}} onImported={() => {}} />);
+  const input = screen.getByRole('textbox', { name: 'Remote skill source' });
+  await userEvent.type(input, 'owner/repo');
+  await userEvent.click(screen.getByTestId('skill-import-button'));
+
+  await userEvent.type(input, '-two');
+  expect(input).toHaveValue('owner/repo');
+
+  running.resolve({ ok: false, status: 500, error: 'stopped' });
+  await expect.poll(() => toastError.mock.calls.length).toBe(1);
+  await userEvent.type(input, '-two');
+  expect(input).toHaveValue('owner/repo-two');
+});

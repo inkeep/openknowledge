@@ -10,7 +10,7 @@ import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { TriangleAlertIcon } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { showFailureToast } from '@/components/failure-toast';
 import { DialogFailureMessage } from '@/components/notice-message';
@@ -152,6 +152,7 @@ export function CreateBrainDialog({
   const [name, setName] = useState('');
   const [checked, setChecked] = useState<SettledCheck>({ kind: 'idle' });
   const [checking, setChecking] = useState(false);
+  const [createWhenChecked, setCreateWhenChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [checkNonce, setCheckNonce] = useState(0);
@@ -165,6 +166,7 @@ export function CreateBrainDialog({
     setSubmitError(null);
     setChecked({ kind: 'idle' });
     setChecking(false);
+    setCreateWhenChecked(false);
     setBusy(false);
     setName('');
 
@@ -282,7 +284,9 @@ export function CreateBrainDialog({
     checkedHere && (checked.kind === 'unanswered' || checked.answer.kind === 'free');
   const targetPreview =
     location !== '' && sanitized !== '' ? joinPathPreview(location, sanitized) : '';
-  const canSubmit = !busy && location !== '' && nameRule.success && !checking && locationFree;
+  const awaitingCheck =
+    sanitized !== '' && (locationResolving || (location !== '' && (checking || !checkedHere)));
+  const canSubmit = !busy && nameRule.success && (awaitingCheck || locationFree);
   const submitDisabled = busy || (rawName !== '' && !canSubmit);
 
   async function onBrowse() {
@@ -292,6 +296,7 @@ export function CreateBrainDialog({
       );
       if (pickedParent === null) return;
       nestedRefusal.current = null;
+      setCreateWhenChecked(false);
       setLocation(pickedParent);
       setCheckNonce((n) => n + 1);
       setSubmitError(null);
@@ -300,15 +305,8 @@ export function CreateBrainDialog({
     }
   }
 
-  async function onSubmit(e: React.SyntheticEvent<HTMLFormElement, SubmitEvent>) {
-    e.preventDefault();
-    if (busy) return;
-    if (rawName.trim() === '') {
-      toast.show({ title: t`Enter a brain name`, tone: 'error' });
-      nameInputRef.current?.focus();
-      return;
-    }
-    if (!canSubmit) return;
+  async function create() {
+    if (!nameRule.success) return;
     nestedRefusal.current = null;
     setBusy(true);
     setSubmitError(null);
@@ -325,6 +323,7 @@ export function CreateBrainDialog({
       const failure = createBrainFailureText(err, (descriptor) => t(descriptor));
       if (refused.kind === 'refused' && refused.reason === 'nested-project') {
         nestedRefusal.current = { kind: 'awaiting-check', message: failure };
+        setCheckNonce((n) => n + 1);
       } else {
         setSubmitError(failure);
         showFailureToast(failure);
@@ -332,6 +331,30 @@ export function CreateBrainDialog({
       setBusy(false);
     }
   }
+
+  async function onSubmit(e: React.SyntheticEvent<HTMLFormElement, SubmitEvent>) {
+    e.preventDefault();
+    if (busy) return;
+    if (rawName.trim() === '') {
+      toast.show({ title: t`Enter a brain name`, tone: 'error' });
+      nameInputRef.current?.focus();
+      return;
+    }
+    if (!canSubmit) return;
+    if (awaitingCheck) {
+      setCreateWhenChecked(true);
+      return;
+    }
+    await create();
+  }
+
+  const createOnceChecked = useEffectEvent(() => {
+    setCreateWhenChecked(false);
+    if (canSubmit) void create();
+  });
+  useEffect(() => {
+    if (createWhenChecked && !awaitingCheck) createOnceChecked();
+  }, [createWhenChecked, awaitingCheck]);
 
   function onOpenChangeInternal(next: boolean) {
     if (busy) return;
@@ -375,7 +398,10 @@ export function CreateBrainDialog({
                 ref={nameInputRef}
                 value={name}
                 placeholder={t`Team Wiki`}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setCreateWhenChecked(false);
+                }}
                 readOnly={busy}
                 className="read-only:cursor-not-allowed read-only:bg-input/50 read-only:opacity-50 dark:read-only:bg-input/80"
                 autoComplete="off"
@@ -514,7 +540,13 @@ export function CreateBrainDialog({
           >
             <Trans>Cancel</Trans>
           </Button>
-          <Button type="submit" form={formId} disabled={submitDisabled} data-testid="create-submit">
+          <Button
+            type="submit"
+            form={formId}
+            disabled={submitDisabled}
+            aria-busy={createWhenChecked || undefined}
+            data-testid="create-submit"
+          >
             {busy ? <Trans>Creating</Trans> : <Trans>Create</Trans>}
           </Button>
         </DialogFooter>

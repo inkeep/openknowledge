@@ -76,6 +76,7 @@ import {
   type RequestEnding,
   type RequestRefusal,
 } from './pending-requests';
+import { unsentFilesOwner } from './restage-attachments';
 import { attachmentPathLines } from './thread-attachment-paths';
 import {
   type ThreadChannelEvent,
@@ -420,6 +421,8 @@ function createInputsFrom(
     newChatSettings: newChatSettingsToSend(settings),
   };
 }
+
+export type QueuedEditOutcome = 'applied' | 'already-sent' | 'unconfirmed';
 
 export type RenameOutcome =
   | { readonly kind: 'confirmed'; readonly title: string }
@@ -1307,18 +1310,20 @@ export class AgentThreadClient {
     });
   }
 
-  editQueued(threadId: string, id: string, content: string): Promise<void> {
+  editQueued(threadId: string, id: string, content: string): Promise<QueuedEditOutcome> {
     const trimmed = content.trim();
-    if (trimmed === '') return Promise.resolve();
+    if (trimmed === '') return Promise.resolve('applied');
     this.reqCounter += 1;
     const reqId = `queue-edit-${this.reqCounter}`;
-    const promise = new Promise<void>((resolve, reject) => {
+    const promise = new Promise<QueuedEditOutcome>((resolve) => {
       this.pending.open(
         'queue-edit',
         { reqId, threadId, timeoutMs: QUEUE_EDIT_TIMEOUT_MS },
         (ending) => {
-          if (ending.kind === 'refused') reject(new Error(ending.message));
-          else resolve();
+          if (ending.kind === 'answered') resolve('applied');
+          else if (ending.kind === 'refused' && ending.code === 'not-ready')
+            resolve('already-sent');
+          else resolve('unconfirmed');
         },
       );
     });
@@ -2113,12 +2118,13 @@ export class AgentThreadClient {
           if (draftPlace !== null) forgetStoredThreadDraft(draftPlace);
           const bridge = this.attachmentChannel();
           if (bridge !== undefined) {
-            void bridge
-              .dispatch({ kind: 'delete-thread', threadId })
-              .then((result) => {
-                if (!result.ok) console.warn('[chat-attachments] cleanup refused', result.reason);
-              })
-              .catch(() => console.warn('[chat-attachments] cleanup unavailable'));
+            for (const owner of [threadId, unsentFilesOwner(threadId)])
+              void bridge
+                .dispatch({ kind: 'delete-thread', threadId: owner })
+                .then((result) => {
+                  if (!result.ok) console.warn('[chat-attachments] cleanup refused', result.reason);
+                })
+                .catch(() => console.warn('[chat-attachments] cleanup unavailable'));
           }
         }
         this.returning = false;

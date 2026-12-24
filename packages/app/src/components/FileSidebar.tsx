@@ -60,6 +60,7 @@ import {
 } from '@/components/handoff/useHandoffDispatch';
 import { useInstalledAgents } from '@/components/handoff/useInstalledAgents';
 import { createDirForNavigationTarget } from '@/components/navigation-targets';
+import { RegionErrorBoundary } from '@/components/RegionErrorBoundary';
 import {
   SidebarToolbarButton as ToolbarButton,
   type SidebarToolbarButtonProps as ToolbarButtonProps,
@@ -189,12 +190,43 @@ function isSingleTouchFileTreeRowEvent(event: { readonly nativeEvent: TouchEvent
 }
 
 export function FileSidebar() {
+  const { t } = useLingui();
   return (
     <FileSidebarFrame>
-      <ProfilerBoundary name="file-sidebar">
-        <FileSidebarInner />
-      </ProfilerBoundary>
+      <RegionErrorBoundary
+        title={t`Couldn't display Files`}
+        frame={(fallback) => <FileSidebarShell>{fallback}</FileSidebarShell>}
+      >
+        <ProfilerBoundary name="file-sidebar">
+          <FileSidebarInner />
+        </ProfilerBoundary>
+      </RegionErrorBoundary>
     </FileSidebarFrame>
+  );
+}
+
+function FileSidebarShell({ children }: { children: ReactNode }) {
+  const { t } = useLingui();
+  const { state, cover } = useFileSidebar();
+  const edge = physicalSide(useFileSidebarSide(), useDocumentDirection());
+  return (
+    <Sidebar
+      side={edge}
+      id={FILE_SIDEBAR_ID}
+      role="navigation"
+      aria-label={t`File sidebar`}
+      inert={state === 'collapsed'}
+      className={cn(
+        'absolute h-auto',
+        'transition-[left,right,width,translate] ease-out motion-reduce:transition-none motion-reduce:duration-0 max-md:pointer-coarse:transition-none',
+        'max-lg:data-[side=left]:group-data-[collapsible=offcanvas]:left-0 max-lg:data-[side=left]:group-data-[collapsible=offcanvas]:-translate-x-full max-lg:data-[side=right]:group-data-[collapsible=offcanvas]:right-0 max-lg:data-[side=right]:group-data-[collapsible=offcanvas]:translate-x-full',
+        'group-data-[dragging=true]/file-sidebar:duration-0! group-data-[dragging=true]/file-sidebar:**:duration-0!',
+        '*:data-[slot=sidebar-inner]:opacity-[calc(1-var(--sidebar-collapse-progress,0)*0.6)] *:data-[slot=sidebar-inner]:transition-opacity *:data-[slot=sidebar-inner]:duration-150 *:data-[slot=sidebar-inner]:ease-out motion-reduce:*:data-[slot=sidebar-inner]:transition-none',
+        cover && 'inset-0 size-full transition-none',
+      )}
+    >
+      {children}
+    </Sidebar>
   );
 }
 
@@ -544,21 +576,7 @@ function FileSidebarInner() {
   );
 
   return (
-    <Sidebar
-      side={fileSidebarEdge}
-      id={FILE_SIDEBAR_ID}
-      role="navigation"
-      aria-label={t`File sidebar`}
-      inert={sidebarState === 'collapsed'}
-      className={cn(
-        'absolute h-auto',
-        'transition-[left,right,width,translate] ease-out motion-reduce:transition-none motion-reduce:duration-0 max-md:pointer-coarse:transition-none',
-        'max-lg:data-[side=left]:group-data-[collapsible=offcanvas]:left-0 max-lg:data-[side=left]:group-data-[collapsible=offcanvas]:-translate-x-full max-lg:data-[side=right]:group-data-[collapsible=offcanvas]:right-0 max-lg:data-[side=right]:group-data-[collapsible=offcanvas]:translate-x-full',
-        'group-data-[dragging=true]/file-sidebar:duration-0! group-data-[dragging=true]/file-sidebar:**:duration-0!',
-        '*:data-[slot=sidebar-inner]:opacity-[calc(1-var(--sidebar-collapse-progress,0)*0.6)] *:data-[slot=sidebar-inner]:transition-opacity *:data-[slot=sidebar-inner]:duration-150 *:data-[slot=sidebar-inner]:ease-out motion-reduce:*:data-[slot=sidebar-inner]:transition-none',
-        cover && 'inset-0 size-full transition-none',
-      )}
-    >
+    <FileSidebarShell>
       {deviceSettingsReason ? (
         <span id={settingsLoadingReasonId} className="sr-only">
           {deviceSettingsReason}
@@ -891,7 +909,9 @@ function FileSidebarInner() {
                   ) : null}
                 </SidebarGroupLabel>
                 <CollapsibleContent className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                  <FileTree ref={setTree} />
+                  <RegionErrorBoundary title={t`Couldn't display Files`}>
+                    <FileTree ref={setTree} />
+                  </RegionErrorBoundary>
                 </CollapsibleContent>
               </SidebarGroup>
             </Collapsible>
@@ -1025,6 +1045,6 @@ function FileSidebarInner() {
           ) : null}
         </ContextMenuContent>
       </ContextMenu>
-    </Sidebar>
+    </FileSidebarShell>
   );
 }

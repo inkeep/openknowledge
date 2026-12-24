@@ -7,7 +7,7 @@ const PRECEDENT_CITATION_FIX =
   'Cite a precedent by its name in PRECEDENTS.md, as `precedent #<name>`, or one of its sub-rules as `precedent #<name>(<sub-rule>)` with a sub-rule its line names; or drop the citation.';
 
 export const DOCS_URL_BASE =
-  'https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/no-comments/README.md';
+  'https://github.com/inkeep/openknowledge/blob/main/lint-plugins/no-comments/README.md';
 
 const LINTIGNORE_RE = /(?:^|\n)[^\S\n]*(?:\/\*+|\*+)?[^\S\n]*@lintignore\b/;
 const LINTIGNORE_WITH_REASON_RE =

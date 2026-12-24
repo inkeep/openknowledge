@@ -9,6 +9,7 @@ import {
   readFileSidebarWidth,
   readSidePanelOpen,
 } from '@/lib/brain-layout';
+import { isNativeImeCompositionKey } from '@/lib/ime-composition';
 import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { revealEditorBeforeActing } from '@/lib/reveal-editor';
@@ -192,7 +193,8 @@ export function FileSidebarProvider({
   }, [expanded]);
 
   const collapseOnEscape = React.useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (event.key !== 'Escape' || event.defaultPrevented || isNativeImeCompositionKey(event))
+      return;
     if (isOverlayLayerOpen(event.key)) return;
     const target = event.composedPath()[0];
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;

@@ -265,9 +265,8 @@ export function NumberWidget({
           onClear();
           return;
         }
-        const parsed = Number.parseFloat(draft);
-        const next = Number.isFinite(parsed) ? parsed : 0;
-        if (next !== value) onCommit(next);
+        const next = Number.parseFloat(draft);
+        if (Number.isFinite(next) && next !== value) onCommit(next);
         else setDraft(shown);
       }}
       onKeyDown={(e) => {
@@ -278,8 +277,7 @@ export function NumberWidget({
               onSubmit(null);
               return;
             }
-            const parsed = Number.parseFloat(draft);
-            const next = Number.isFinite(parsed) ? parsed : 0;
+            const next = Number.parseFloat(draft);
             if (next !== value) onCommit(next);
             onSubmit(next);
           } else {
@@ -408,7 +406,6 @@ export function DateWidget({
           else commitInput();
         }}
         onKeyDown={(e) => {
-          if (isImeCompositionKey(e)) return;
           if (e.key === 'Enter') {
             e.preventDefault();
             if (onSubmit) {
@@ -448,7 +445,7 @@ export function DateWidget({
           >
             <CalendarIcon className="size-3.5" />
           </PopoverTrigger>
-          <PopoverContent className="w-auto overflow-hidden p-0" align="end">
+          <PopoverContent className="w-auto overflow-hidden p-0" align="end" aria-label={keyName}>
             <Suspense fallback={<div className="h-[19rem] w-[17rem]" />}>
               <Calendar
                 mode="single"

@@ -90,17 +90,20 @@ test('the offline notice is written only while the panel is on screen', async ()
   await waitFor(() => expect(screen.getByRole('status').textContent).toBe(OFFLINE_NOTICE));
 });
 
-test('a Timeline that loads and then throws while rendering still reaches the app boundary', async () => {
+test('a Timeline that breaks while showing leaves the rest of the app alone, and Try again brings it back', async () => {
   readsOnline(true);
   timeline.crashes = true;
 
   await renderAppWithFreshFilePanel(REST_OF_APP);
 
   const alert = await screen.findByRole('alert');
-  expect(alert.getAttribute('data-slot')).toBe('app-error-boundary');
-  expect(screen.getByRole('heading', { name: "Couldn't display this tab" })).toBeTruthy();
-  await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
-  expect(await screen.findByText('the Timeline broke while rendering')).toBeTruthy();
-  expect(screen.queryByText('The rest of the app')).toBeNull();
-  expect(screen.queryByRole('heading', { name: 'Timeline' })).toBeNull();
+  expect(alert.textContent).toBe("Couldn't display this panel");
+  expect(screen.getByRole('heading', { name: 'Timeline' })).toBeTruthy();
+  expect(screen.getByText('The rest of the app')).toBeTruthy();
+
+  timeline.crashes = false;
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+  expect(await screen.findByText(`Timeline of ${PATH}`)).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
 });

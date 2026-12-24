@@ -1,8 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { subscribeRoute } from '@/lib/app-route';
 import { queryClient } from '@/lib/data/query-client';
 import {
   clearHashWithoutNavigation,
@@ -292,10 +293,12 @@ describe('App startup navigation intent', () => {
     const navigation = performance.getEntriesByType('navigation')[0];
     expect(navigation).toMatchObject({ entryType: 'navigation', type: 'navigate' });
     expect(new URL(navigation.name).hash).toBe('');
-    const changed = nextHashChange();
+    const announced = new Promise<void>((resolve) =>
+      onTestFinished(subscribeRoute(() => resolve())),
+    );
 
     navigateToHash('#/page-a.md');
-    await changed;
+    await announced;
     expect(window.location.hash).toBe('#/page-a.md');
     await renderOnPageA();
 

@@ -1,4 +1,7 @@
-import type { SaveFileRequest } from '@inkeep/openknowledge-core/desktop-bridge';
+import type {
+  OkAssetRevealResult,
+  SaveFileRequest,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { act, fireEvent, screen, within } from '@testing-library/react';
@@ -26,7 +29,7 @@ const BRAIN_FILE = '<File src="/notes/field%20notes.zip" name="Field notes.zip" 
 const EXTERNAL_FILE =
   '<File src="https://files.example.test/field-notes.zip" name="Field notes.zip" />';
 
-function showDeviceBrain() {
+function showDeviceBrain(revealAnswer: OkAssetRevealResult = { ok: true }) {
   const reveals: string[] = [];
   const saves: SaveFileRequest[] = [];
   const opened: string[] = [];
@@ -35,7 +38,7 @@ function showDeviceBrain() {
     shell: {
       revealAsset: async (path: string) => {
         reveals.push(path);
-        return { ok: true };
+        return revealAnswer;
       },
       saveFile: async (request: SaveFileRequest) => {
         saves.push(request);
@@ -118,6 +121,16 @@ test('the toolbar reveals a page-relative file in a brain on this computer witho
   });
   expect(tooltip).toBe('Reveal in Finder');
   expect(document.activeElement).toBe(editor.view.dom);
+});
+
+test('the toolbar says it could not find a file that is gone from a brain on this computer', async () => {
+  showDeviceBrain({ ok: false, reason: 'not-found' });
+  renderWithI18n(<BaseToaster />);
+  const { toolbar } = selectFileCard();
+
+  await userEvent.click(await toolbar.findByRole('button', { name: 'Reveal in Finder' }));
+
+  await expect.element(page.getByText("Couldn't find field notes.zip.")).toBeVisible();
 });
 
 test('the toolbar reveals a wiki-embedded file by the literal name its target spells', async () => {

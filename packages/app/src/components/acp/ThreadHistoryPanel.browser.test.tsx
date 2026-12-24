@@ -566,6 +566,7 @@ describe('ThreadHistoryPanel rename', () => {
     expect(screen.getByTestId('agent-thread-history-rename-input')).toBe(input);
 
     fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+    fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 });
     expect(screen.getByTestId('agent-thread-history-rename-input')).toBe(input);
     expect(screen.getByRole('button', { name: 'Chat history' }).getAttribute('aria-expanded')).toBe(
       'true',

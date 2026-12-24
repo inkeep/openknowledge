@@ -20,6 +20,7 @@ import { PendingImageStrip } from '@/components/acp/PendingImageStrip';
 import { Composer } from '@/components/Composer';
 import {
   clearComposerDraft,
+  clearSentComposerDraft,
   getComposerDraft,
   setComposerDraftDoc,
 } from '@/components/composer-draft-store';
@@ -502,44 +503,44 @@ export function CreatePromptComposer({
     });
     if (input === null) return;
     const carriedArrival = arrivalInInput.current;
+    const before = JSON.stringify(inputRef.current?.getContent());
+    const sentDoc = inputRef.current?.getDoc() ?? null;
+    const opened = () => {
+      recordOnboardingUsedAgents();
+      if (inputRef.current === null) clearSentComposerDraft(sentDoc);
+      else if (before === JSON.stringify(inputRef.current.getContent())) clearSentPrompt();
+      if (carriedArrival !== null) endArrival(carriedArrival, before);
+    };
     const handoff = dispatch(targetId, input, {
       installState: states[targetId],
+      onRetryOpened: opened,
       ...(carriedArrival === null ? {} : { failureShownBy: 'caller' as const }),
     });
     setLaunchError(null);
-    if (carriedArrival === null) {
-      clearSentPrompt();
-      void handoff.then(({ ok }) => {
-        if (ok) recordOnboardingUsedAgents();
-      });
-      return;
-    }
-    const before = JSON.stringify(inputRef.current?.getContent());
     const appName = getDisplayNameDefault(targetId);
     submissionPending.current = true;
     setPendingRecipient({ kind: 'desktop', target: targetId });
-    const finish = (failure: string | null) => {
+    const settle = () => {
       submissionPending.current = false;
       setPendingRecipient(null);
-      if (failure !== null) {
-        setLaunchError(failure);
-        return;
-      }
-      recordOnboardingUsedAgents();
-      if (before === JSON.stringify(inputRef.current?.getContent())) clearSentPrompt();
-      endArrival(carriedArrival, before);
     };
     void handoff.then(
-      (outcome) =>
-        finish(
-          outcome.ok ? null : t`Not sent: ${appName} didn't open. Send again when you're ready.`,
-        ),
+      ({ ok }) => {
+        settle();
+        if (!ok) {
+          if (carriedArrival !== null)
+            setLaunchError(t`Not sent: ${appName} didn't open. Send again when you're ready.`);
+          return;
+        }
+        opened();
+      },
       (error: unknown) => {
+        settle();
         console.error('[handoff] hand-off threw before the app could open', {
           target: targetId,
           detail: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
         });
-        finish(t`Not sent`);
+        setLaunchError(t`Not sent`);
       },
     );
   }

@@ -22,7 +22,6 @@ import {
   SelectValue,
 } from '@/components/ui/base-select';
 import { Input } from '@/components/ui/input';
-import { isImeCompositionKey } from '@/lib/ime-composition';
 import { newDocumentHref, rememberNewDocumentIntent } from '@/lib/new-doc-intent';
 import { normalizePathInput } from '@/lib/path-input';
 import { pathInputError } from '@/lib/path-input-message';
@@ -141,7 +140,7 @@ export function WebNewDocumentDialog<P extends NewFileBrain>({
                   autoFocus
                   onFocus={(e) => e.currentTarget.select()}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !isImeCompositionKey(e)) {
+                    if (e.key === 'Enter') {
                       e.preventDefault();
                       handleContinue();
                     }

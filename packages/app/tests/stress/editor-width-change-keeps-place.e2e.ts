@@ -170,48 +170,19 @@ async function markTopLineWhenStill(scroller: Locator) {
   return before;
 }
 
-async function leaveAndReturn(page: Page, scroller: Locator): Promise<number> {
-  await scrollToBlock(scroller, 'Paragraph 28.');
+async function leaveAndReturn(page: Page, scroller: Locator, label = 'Paragraph 28.') {
+  await scrollToBlock(scroller, label);
   await page.mouse.wheel(0, 300);
   await waitForStillScroll(scroller);
   await page.getByRole('treeitem', { name: otherDocPath(), exact: true }).click();
   await expect(page.locator('.ProseMirror', { hasText: 'A short page.' })).toBeVisible();
-  const returnedAt = await page.evaluate(() => performance.now());
   await page.getByRole('treeitem', { name: docPath(), exact: true }).click();
   await expect(scroller).toBeVisible();
   await waitForStillScroll(scroller);
-  return returnedAt;
 }
 
-const SCROLL_RESTORE_MARK_PREFIX = 'ok/scroll-restore/';
-const LANDED_RESTORE_MARKS = ['phase1-success', 'phase2-success'];
-
-function scrollRestoreMarksSince(page: Page, since: number): Promise<string[]> {
-  return page.evaluate(
-    ({ name, prefix, since }) =>
-      performance
-        .getEntriesByType('measure')
-        .filter((entry) => entry.name.startsWith(prefix) && entry.startTime >= since)
-        .filter((entry) => {
-          const detail = (entry as PerformanceMeasure).detail as
-            | { devtools?: { properties?: Array<[string, string]> } }
-            | undefined;
-          return (detail?.devtools?.properties ?? []).some(
-            ([key, value]) => key === 'documentPath' && value === name,
-          );
-        })
-        .map((entry) => entry.name.slice(prefix.length)),
-    { name: docPath(), prefix: SCROLL_RESTORE_MARK_PREFIX, since },
-  );
-}
-
-async function waitForLandedRestoreToEnd(page: Page, scroller: Locator, returnedAt: number) {
-  await expect
-    .poll(() => scroller.evaluate((element: HTMLElement) => element.style.overflowAnchor))
-    .toBe('auto');
-  const marks = await scrollRestoreMarksSince(page, returnedAt);
-  expect(marks).not.toHaveLength(0);
-  expect(marks.filter((mark) => !LANDED_RESTORE_MARKS.includes(mark))).toEqual([]);
+function restoreHoldsScroller(scroller: Locator): Promise<boolean> {
+  return scroller.evaluate((element: HTMLElement) => element.style.overflowAnchor === 'none');
 }
 
 async function closeAndReopenSidePanel(page: Page, scroller: Locator, before: TopLine) {
@@ -316,15 +287,20 @@ test.describe('editor width change keeps the reading place', () => {
     await closeAndReopenSidePanel(page, scroller, before);
   });
 
-  test('the side panel keeps the line at the top after an untouched return from another page', async ({
-    page,
-    api,
-  }) => {
-    const scroller = await openDocWithCaret(page, api);
-    const returnedAt = await leaveAndReturn(page, scroller);
-    await waitForLandedRestoreToEnd(page, scroller, returnedAt);
-    const before = await markTopLineWhenStill(scroller);
-    expect(before.block).toMatch(/^Paragraph (2\d|3\d)$/);
-    await closeAndReopenSidePanel(page, scroller, before);
-  });
+  for (const { place, label, block } of [
+    { place: 'a paragraph run', label: 'Paragraph 28.', block: /^Paragraph (2\d|3\d)$/ },
+    { place: 'a long list', label: 'Item 40.', block: /^Item (3\d|4\d)$/ },
+  ]) {
+    test(`the side panel keeps the line at the top of ${place} right after an untouched return from another page`, async ({
+      page,
+      api,
+    }) => {
+      const scroller = await openDocWithCaret(page, api);
+      await leaveAndReturn(page, scroller, label);
+      const before = await markTopLineWhenStill(scroller);
+      expect(before.block).toMatch(block);
+      expect(await restoreHoldsScroller(scroller)).toBe(true);
+      await closeAndReopenSidePanel(page, scroller, before);
+    });
+  }
 });

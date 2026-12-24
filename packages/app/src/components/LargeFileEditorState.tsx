@@ -43,16 +43,12 @@ function refusedFilePath(path: string): string {
 
 function openInOtherApp(filePath: string): void {
   const fileName = assetFileName(filePath);
-  dispatchAssetClick({
+  void dispatchAssetClick({
     url: assetHref(filePath),
     brainRelPath: filePath,
     ext: viewerExtensionOf(fileName).toLowerCase(),
     title: fileName,
     forceOsDelegation: true,
-  }).catch((error: unknown) => {
-    console.warn('[large-file] handing the file to its default app failed:', error, {
-      brainRelPath: filePath,
-    });
   });
 }
 

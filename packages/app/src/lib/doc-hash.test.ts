@@ -551,6 +551,7 @@ describe('pushHashWithoutNavigation', () => {
       value: {
         location: {
           hash,
+          href: `http://localhost/app?workspace=ok${hash}`,
           pathname: '/app',
           search: '?workspace=ok',
         },

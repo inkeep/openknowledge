@@ -92,31 +92,27 @@ export function ImportSkillForm({
   const uploadFolderName = files?.[0]?.webkitRelativePath?.split('/')[0] ?? '';
 
   useEffect(() => {
+    setDiscovered(null);
+    setDiscoverMiss(false);
+    setSkill('');
     if (
       isUpload ||
       !(isBrowsableWebsiteSource(trimmedReference) || isRegistryShorthandSource(trimmedReference))
     ) {
-      setDiscovered(null);
       setDiscovering(false);
-      setDiscoverMiss(false);
-      setSkill('');
       return;
     }
     let cancelled = false;
     const ctrl = new AbortController();
     setDiscovering(true);
-    setDiscoverMiss(false);
     const timer = setTimeout(() => {
       void discoverSkillsInSource(trimmedReference, ctrl.signal).then((res) => {
         if (cancelled) return;
         setDiscovering(false);
         if (!res.ok) {
-          setDiscovered(null);
-          setSkill('');
           setDiscoverMiss(true);
           return;
         }
-        setDiscoverMiss(false);
         setDiscovered(res.skills);
         setSkill(res.skills.length > 1 ? res.skills[0].name : '');
       });
@@ -324,6 +320,7 @@ export function ImportSkillForm({
                 data-testid="skill-import-source-input"
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}
+                readOnly={busy}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void runSubmit();
                 }}

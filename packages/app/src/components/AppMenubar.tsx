@@ -105,7 +105,9 @@ export function AppMenubar({ className }: AppMenubarProps) {
   const loneFileWindow = bridge.windowKind === 'lone-file';
 
   const dispatch = (request: OkMenuUiDispatchRequest): void => {
-    void menu.dispatch(request).catch(() => {});
+    void menu.dispatch(request).catch((error: unknown) => {
+      console.warn('[menubar] menu action failed:', request.kind, error);
+    });
   };
 
   const editHistory = (direction: 'undo' | 'redo'): void => {

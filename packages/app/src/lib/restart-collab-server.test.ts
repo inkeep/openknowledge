@@ -3,7 +3,7 @@ import { SUPPORTED_LOCALES } from '@inkeep/openknowledge-core/i18n/locales';
 import { loneFileDigest, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { setupI18n } from '@lingui/core';
 import { formatter } from '@lingui/format-po';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { brainOpenFailureMessage } from '@/cloud-web/desktop-window/brain-open-failure-copy';
 import { enterBrain, enterLoneFile, switchBrainScope } from '@/lib/brain-scope';
 import type { OkDesktopBridge, OkServerRestartOutcome } from '@/lib/desktop-bridge-types';
@@ -375,13 +375,18 @@ describe('one restart per brain at a time', () => {
     expect(host.restartServer).toHaveBeenCalledTimes(2);
   });
 
-  test('a bridge that throws at once rejects the request and leaves no restart running', async () => {
+  test('a bridge that throws at once reports the failure and leaves no restart running', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => vi.restoreAllMocks());
     const restartServer = vi.fn(() => {
       throw new Error('no window manager');
     });
     const bridge = { restartServer } as unknown as Pick<OkDesktopBridge, 'restartServer'>;
 
-    await expect(restartCollabServer(bridge)).rejects.toThrow('no window manager');
+    expect(await restartCollabServer(bridge)).toEqual({
+      ok: false,
+      message: restartServerFailureMessage({ ok: false, reason: 'other' }),
+    });
 
     expect(serverRestartRunning()).toBe(false);
     const host = heldBridge();

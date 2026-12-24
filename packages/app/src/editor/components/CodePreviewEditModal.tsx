@@ -13,11 +13,27 @@ import {
   syntaxHighlighting,
 } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
-import { EditorState, type Extension } from '@codemirror/state';
+import {
+  Annotation,
+  ChangeSet,
+  EditorState,
+  type Extension,
+  StateEffect,
+  StateField,
+  Transaction,
+} from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
+import { applyFastDiff } from '@inkeep/openknowledge-core/bridge/apply-diff';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { mermaid } from 'codemirror-lang-mermaid';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Button } from '@/components/ui/base-button';
 import {
   Dialog,
@@ -68,10 +84,36 @@ function resolveLanguageExtension(lang: SupportedLanguage): Extension | null {
   }
 }
 
-export interface CodePreviewEditModalProps {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  initialValue: string;
+const fromDocument = Annotation.define<true>();
+
+const previewHolds = StateEffect.define<string>();
+const previewText = StateField.define<string>({
+  create: (state) => state.doc.toString(),
+  update: (text, transaction) => {
+    for (const effect of transaction.effects) if (effect.is(previewHolds)) return effect.value;
+    return text;
+  },
+});
+
+function changesBetween(before: string, after: string): ChangeSet {
+  let changes = ChangeSet.empty(before.length);
+  applyFastDiff(
+    {
+      insert: (from, insert) => {
+        changes = changes.compose(ChangeSet.of({ from, insert }, changes.newLength));
+      },
+      delete: (from, length) => {
+        changes = changes.compose(ChangeSet.of({ from, to: from + length }, changes.newLength));
+      },
+    },
+    before,
+    after,
+  );
+  return changes;
+}
+
+interface CodePreviewEditorProps {
+  value: string;
   language?: SupportedLanguage;
   title: string;
   description?: string;
@@ -81,10 +123,23 @@ export interface CodePreviewEditModalProps {
   onSave: (value: string) => void;
 }
 
-export function CodePreviewEditModal({
-  open,
-  onOpenChange,
-  initialValue,
+export interface CodePreviewEditModalProps extends CodePreviewEditorProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+export function CodePreviewEditModal({ open, onOpenChange, ...editor }: CodePreviewEditModalProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex h-[85dvh] [--ok-dialog-max-height:900px] flex-col gap-3 p-4 sm:max-w-[1400px]">
+        <CodePreviewEditor {...editor} onClose={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function CodePreviewEditor({
+  value,
   language = 'plain',
   title,
   description,
@@ -92,27 +147,14 @@ export function CodePreviewEditModal({
   renderSourcePicker,
   previewDebounceMs = 300,
   onSave,
-}: CodePreviewEditModalProps) {
+  onClose,
+}: CodePreviewEditorProps & { onClose: () => void }) {
   const { t } = useLingui();
-
-  const onSaveRef = useRef(onSave);
-  const onOpenChangeRef = useRef(onOpenChange);
-  useEffect(() => {
-    onSaveRef.current = onSave;
-  }, [onSave]);
-  useEffect(() => {
-    onOpenChangeRef.current = onOpenChange;
-  }, [onOpenChange]);
-
-  const [draft, setDraft] = useState(initialValue);
-  const [debouncedDraft, setDebouncedDraft] = useState(initialValue);
-
-  useEffect(() => {
-    if (open) {
-      setDraft(initialValue);
-      setDebouncedDraft(initialValue);
-    }
-  }, [open, initialValue]);
+  const [draft, setDraft] = useState(value);
+  const [debouncedDraft, setDebouncedDraft] = useState(value);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [view, setView] = useState<EditorView | null>(null);
+  const block = useRef({ text: '', typed: ChangeSet.empty(0) });
 
   useEffect(() => {
     if (!renderPreview) return;
@@ -121,37 +163,19 @@ export function CodePreviewEditModal({
     return () => window.clearTimeout(timer);
   }, [draft, debouncedDraft, renderPreview, previewDebounceMs]);
 
-  const viewRef = useRef<EditorView | null>(null);
-  const languageRef = useRef(language);
-  const initialValueRef = useRef(initialValue);
-  const titleRef = useRef(title);
-  useEffect(() => {
-    languageRef.current = language;
-  }, [language]);
-  useEffect(() => {
-    initialValueRef.current = initialValue;
-  }, [initialValue]);
-  useEffect(() => {
-    titleRef.current = title;
-    const view = viewRef.current;
-    if (view) relabelCodeMirrorContent(view, title);
-  }, [title]);
+  const save = (text: string) => {
+    block.current = { text, typed: ChangeSet.empty(text.length) };
+    onSave(text);
+    onClose();
+  };
+  const saveFromKeyboard = useEffectEvent(save);
 
-  const setHostRef = (host: HTMLDivElement | null) => {
-    if (!host) {
-      if (viewRef.current) {
-        viewRef.current.destroy();
-        viewRef.current = null;
-      }
-      return;
-    }
-    if (viewRef.current) return;
-
-    const langExt = resolveLanguageExtension(languageRef.current);
+  const openEditor = useEffectEvent((parent: HTMLElement) => {
+    const langExt = resolveLanguageExtension(language);
     const state = EditorState.create({
-      doc: initialValueRef.current,
+      doc: draft,
       extensions: [
-        codeMirrorContentAttributes(titleRef.current),
+        codeMirrorContentAttributes(title),
         lineNumbers(),
         history(),
         indentOnInput(),
@@ -163,8 +187,7 @@ export function CodePreviewEditModal({
             key: 'Mod-Enter',
             preventDefault: true,
             run: (view) => {
-              onSaveRef.current(view.state.doc.toString());
-              onOpenChangeRef.current(false);
+              saveFromKeyboard(view.state.doc.toString());
               return true;
             },
           },
@@ -175,85 +198,112 @@ export function CodePreviewEditModal({
         EditorView.lineWrapping,
         EditorState.tabSize.of(2),
         ...(langExt ? [langExt] : []),
+        previewText,
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
-            setDraft(update.state.doc.toString());
+          if (!update.docChanged) return;
+          for (const transaction of update.transactions) {
+            if (transaction.annotation(fromDocument)) continue;
+            block.current.typed = block.current.typed.compose(transaction.changes);
           }
+          setDraft(update.state.doc.toString());
         }),
       ],
     });
-    const view = new EditorView({ state, parent: host });
-    viewRef.current = view;
-    requestAnimationFrame(() => view.focus());
-  };
+    if (view === null)
+      block.current = { text: state.doc.toString(), typed: ChangeSet.empty(state.doc.length) };
+    return new EditorView({ state, parent });
+  });
 
-  const previewEnabled = renderPreview !== undefined;
-  const handleSave = () => {
-    onSave(draft);
-    onOpenChange(false);
-  };
-
-  const [previewEdit, setPreviewEdit] = useState<{ value: string } | null>(null);
   useEffect(() => {
-    if (!previewEdit) return;
-    const view = viewRef.current;
-    if (view && view.state.doc.toString() !== previewEdit.value) {
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: previewEdit.value },
-      });
-    }
-  }, [previewEdit]);
-  const applyPreviewEdit = (next: string) => {
-    if (next === draft) return;
-    setDraft(next);
-    setDebouncedDraft(next);
-    setPreviewEdit({ value: next });
+    if (hostRef.current === null) return;
+    const opened = openEditor(hostRef.current);
+    setView(opened);
+    const focus = requestAnimationFrame(() => opened.focus());
+    return () => {
+      cancelAnimationFrame(focus);
+      opened.destroy();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (view) relabelCodeMirrorContent(view, title);
+  }, [view, title]);
+
+  useEffect(() => {
+    if (!view?.dom.isConnected) return;
+    const { text, typed } = block.current;
+    const next = view.state.toText(value).toString();
+    if (next === text) return;
+    const arrived = changesBetween(text, next);
+    block.current = { text: next, typed: typed.map(arrived) };
+    view.dispatch({
+      changes: arrived.map(typed, true),
+      annotations: [fromDocument.of(true), Transaction.addToHistory.of(false)],
+    });
+  }, [view, value]);
+
+  useLayoutEffect(() => {
+    view?.dispatch({ effects: previewHolds.of(debouncedDraft) });
+  }, [view, debouncedDraft]);
+
+  const replaceText = (next: string, madeFrom?: string) => {
+    if (!view) return;
+    const current = view.state.doc.toString();
+    const before = madeFrom === undefined ? current : view.state.toText(madeFrom).toString();
+    const edit = changesBetween(before, view.state.toText(next).toString());
+    if (edit.empty) return;
+    view.dispatch({ changes: edit.map(changesBetween(before, current)) });
+    setDebouncedDraft(view.state.doc.toString());
+  };
+
+  const editFromPreview = (next: string) => {
+    if (!view) return;
+    replaceText(next, view.state.field(previewText));
+    view.dispatch({ effects: previewHolds.of(next) });
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[85dvh] [--ok-dialog-max-height:900px] flex-col gap-3 p-4 sm:max-w-[1400px]">
-        <DialogHeader className="gap-1">
-          <DialogTitle>{title}</DialogTitle>
-          {description ? (
-            <DialogDescription>{description}</DialogDescription>
-          ) : (
-            <DialogDescription className="max-sm:pointer-coarse:sr-only">
-              <Trans>
-                Type to edit; <Kbd>Cmd/Ctrl+Enter</Kbd> saves, <Kbd>Esc</Kbd> cancels.
-              </Trans>
-            </DialogDescription>
-          )}
-        </DialogHeader>
-        {renderSourcePicker?.(applyPreviewEdit)}
+    <>
+      <DialogHeader className="gap-1">
+        <DialogTitle>{title}</DialogTitle>
+        {description ? (
+          <DialogDescription>{description}</DialogDescription>
+        ) : (
+          <DialogDescription className="max-sm:pointer-coarse:sr-only">
+            <Trans>
+              Type to edit; <Kbd>Cmd/Ctrl+Enter</Kbd> saves, <Kbd>Esc</Kbd> cancels.
+            </Trans>
+          </DialogDescription>
+        )}
+      </DialogHeader>
+      {renderSourcePicker?.((next) => replaceText(next))}
+      <div
+        className={`flex min-h-0 flex-1 gap-3 overflow-y-auto overscroll-contain ${renderPreview ? 'flex-col md:flex-row-reverse' : 'flex-col'}`}
+        data-testid="ok-code-preview-edit-modal-body"
+      >
         <div
-          className={`flex min-h-0 flex-1 gap-3 overflow-y-auto overscroll-contain ${previewEnabled ? 'flex-col md:flex-row-reverse' : 'flex-col'}`}
-          data-testid="ok-code-preview-edit-modal-body"
-        >
+          ref={hostRef}
+          className="ok-codepreview-cm min-h-32 flex-1 overflow-hidden rounded-md border border-border md:min-h-0"
+          data-testid="ok-code-preview-edit-modal-source"
+          data-language={language}
+        />
+        {renderPreview ? (
           <div
-            ref={setHostRef}
-            className="ok-codepreview-cm min-h-32 flex-1 overflow-hidden rounded-md border border-border md:min-h-0"
-            data-testid="ok-code-preview-edit-modal-source"
-            data-language={language}
-          />
-          {previewEnabled ? (
-            <div
-              className="min-h-32 flex-1 overflow-auto rounded-md border border-border bg-muted/30 md:min-h-0"
-              data-testid="ok-code-preview-edit-modal-preview"
-            >
-              {renderPreview(debouncedDraft, applyPreviewEdit)}
-            </div>
-          ) : null}
-        </div>
-        <DialogFooter className="gap-2">
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            <Trans>Cancel</Trans>
-          </Button>
-          <Button onClick={handleSave} aria-label={t`Save changes`}>
-            <Trans>Save</Trans>
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            className="min-h-32 flex-1 overflow-auto rounded-md border border-border bg-muted/30 md:min-h-0"
+            data-testid="ok-code-preview-edit-modal-preview"
+          >
+            {renderPreview(debouncedDraft, editFromPreview)}
+          </div>
+        ) : null}
+      </div>
+      <DialogFooter className="gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          <Trans>Cancel</Trans>
+        </Button>
+        <Button onClick={() => save(draft)} aria-label={t`Save changes`}>
+          <Trans>Save</Trans>
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

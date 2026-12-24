@@ -956,26 +956,18 @@ test('Back to the starting local document supersedes a pending Cloud arrival', a
   await expect.element(page.getByText('Text for note.md', { exact: true })).toBeVisible();
   expect(history.location.href).toBe(first);
   const firstIndex = history.location.state.__TSR_index;
-  expect(firstIndex).toBe(0);
 
   const order = takePlaceInNavigationOrder(desktop.router);
-  let markedAfterFragment = false;
-  let enteredFragment = false;
   const returned = Promise.withResolvers<number>();
   onTestFinished(
     history.subscribe(({ action, location }) => {
-      if (location.href === second) {
-        if (action.type === 'GO' && location.state.__TSR_index === 0) enteredFragment = true;
-        if (action.type === 'REPLACE' && location.state.__TSR_index === undefined)
-          markedAfterFragment = enteredFragment;
-      }
-      if (action.type === 'GO' && location.href === first)
+      if (action.type === 'BACK' && location.href === first)
         returned.resolve(location.state.__TSR_index);
     }),
   );
   pushRoute('#/plan.md');
   await expect.element(page.getByText('Text for plan.md', { exact: true })).toBeVisible();
-  expect(markedAfterFragment).toBe(true);
+  expect(history.location).toMatchObject({ href: second, state: { __TSR_index: firstIndex + 1 } });
 
   globalThis.window.history.back();
   await expect.poll(() => returned.promise).toBe(firstIndex);

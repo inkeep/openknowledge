@@ -3,6 +3,7 @@ import { APP_HEADER_HEIGHT } from '@inkeep/openknowledge-core/constants/chrome';
 import { useLingui } from '@lingui/react/macro';
 import {
   type ReactNode,
+  type Ref,
   Suspense,
   use,
   useEffect,
@@ -33,6 +34,7 @@ import { HelpPopover } from '@/components/HelpPopover';
 import { InstanceBadge } from '@/components/InstanceBadge';
 import { LazyOverlay } from '@/components/LazySurface';
 import { NavigationHistoryControls } from '@/components/NavigationHistoryControls';
+import { RegionErrorBoundary } from '@/components/RegionErrorBoundary';
 import { SettingsButton } from '@/components/SettingsButton';
 import { SyncStatusDot } from '@/components/SyncStatusDot';
 import { useDocumentContext } from '@/editor/DocumentContext';
@@ -145,33 +147,76 @@ interface AppHeaderProps {
 
 export function AppHeader({ onOpenSearch, onSearchIntent }: AppHeaderProps) {
   const host = use(AppHeaderHostContext);
+  const { t } = useLingui();
+  const failureTitle = t`Couldn't display the top bar`;
   if (host === null)
     return (
-      <AppHeaderBar
-        onOpenSearch={onOpenSearch}
-        onSearchIntent={onSearchIntent}
-        slots={null}
-        hostBrainName={null}
-        hostJoinAction={null}
-        hostActions={null}
-        hostActionsUnread={0}
-      />
+      <RegionErrorBoundary
+        bar
+        title={failureTitle}
+        frame={(fallback) => (
+          <AppHeaderFrame>
+            <div className="col-start-2 min-w-0">{fallback}</div>
+          </AppHeaderFrame>
+        )}
+      >
+        <AppHeaderBar
+          onOpenSearch={onOpenSearch}
+          onSearchIntent={onSearchIntent}
+          slots={null}
+          hostBrainName={null}
+          hostJoinAction={null}
+          hostActions={null}
+          hostActionsUnread={0}
+        />
+      </RegionErrorBoundary>
     );
-  if (host.slots === null) return null;
+  const { slots } = host;
+  if (slots === null) return null;
   return (
     <>
-      <AppHeaderBar
-        onOpenSearch={onOpenSearch}
-        onSearchIntent={onSearchIntent}
-        slots={host.slots}
-        hostBrainName={host.brainName}
-        hostJoinAction={host.joinAction}
-        hostActions={host.actions}
-        hostActionsUnread={host.actionsUnread}
-      />
-      <HostActionsClaim claim={host.claimActions} />
+      <RegionErrorBoundary
+        bar
+        title={failureTitle}
+        frame={(fallback) => createPortal(fallback, slots.centreSlot)}
+      >
+        <AppHeaderBar
+          onOpenSearch={onOpenSearch}
+          onSearchIntent={onSearchIntent}
+          slots={slots}
+          hostBrainName={host.brainName}
+          hostJoinAction={host.joinAction}
+          hostActions={host.actions}
+          hostActionsUnread={host.actionsUnread}
+        />
+        <HostActionsClaim claim={host.claimActions} />
+      </RegionErrorBoundary>
       <AccountSignOutHandoff onSignOutChange={host.onAccountSignOutChange} />
     </>
+  );
+}
+
+function AppHeaderFrame({ ref, children }: { ref?: Ref<HTMLElement>; children: ReactNode }) {
+  const { t } = useLingui();
+  const isElectronHost = typeof window !== 'undefined' && window.okDesktop != null;
+  return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: App mounts this header outside main, article and section, where it is the banner landmark and takes a name; the rule reads every header as generic.
+    <header
+      ref={ref}
+      aria-label={t`Application`}
+      data-app-header=""
+      data-electron-drag={isElectronHost ? '' : undefined}
+      className={cn(
+        'grid h-[var(--ok-app-header-height,2.75rem)] w-full shrink-0 items-center',
+        'grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] grid-rows-1',
+        'max-md:pointer-coarse:grid-cols-[max-content_minmax(0,auto)_minmax(max-content,1fr)]',
+        'bg-desk',
+        isElectronHost &&
+          '[-webkit-app-region:drag] [&_a]:[-webkit-app-region:no-drag] [&_button]:[-webkit-app-region:no-drag]',
+      )}
+    >
+      {children}
+    </header>
   );
 }
 
@@ -195,7 +240,7 @@ function AppHeaderBar({
   hostActions: ReactNode;
   hostActionsUnread: number;
 }) {
-  const { t, i18n } = useLingui();
+  const { i18n } = useLingui();
   const singleFile = useSingleFileMode();
   const searchAvailable = useServerServesSearch();
   const { cloudFolderMirror } = brainCapabilities();
@@ -453,21 +498,7 @@ function AppHeaderBar({
   }
 
   return (
-    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: App mounts this header outside main, article and section, where it is the banner landmark and takes a name; the rule reads every header as generic.
-    <header
-      ref={setHeader}
-      aria-label={t`Application`}
-      data-app-header=""
-      data-electron-drag={isElectronHost ? '' : undefined}
-      className={cn(
-        'grid h-[var(--ok-app-header-height,2.75rem)] w-full shrink-0 items-center',
-        'grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] grid-rows-1',
-        'max-md:pointer-coarse:grid-cols-[max-content_minmax(0,auto)_minmax(max-content,1fr)]',
-        'bg-desk',
-        isElectronHost &&
-          '[-webkit-app-region:drag] [&_a]:[-webkit-app-region:no-drag] [&_button]:[-webkit-app-region:no-drag]',
-      )}
-    >
+    <AppHeaderFrame ref={setHeader}>
       <div
         ref={setLeading}
         data-app-header-leading=""
@@ -494,6 +525,6 @@ function AppHeaderBar({
       >
         {trailingControls}
       </div>
-    </header>
+    </AppHeaderFrame>
   );
 }

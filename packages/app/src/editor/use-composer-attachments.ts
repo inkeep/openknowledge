@@ -1,5 +1,8 @@
 import type { AttachmentPart } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import type { ChatAttachmentRefusal } from '@inkeep/openknowledge-core/desktop-bridge';
+import type {
+  ChatAttachmentRefusal,
+  ChatAttachmentRequest,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import { plural } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -19,6 +22,7 @@ import {
   totalEmbeddedAttachmentBytes,
 } from '@/lib/acp/image-attachment';
 import { FolderUnavailableError, type NewChatDraft } from '@/lib/acp/new-chat-draft';
+import { stagedCopyPath, unsentFilesOwner } from '@/lib/acp/restage-attachments';
 import { attachmentSourceRoot } from '@/lib/acp/thread-attachment-paths';
 import { useHeldChatHost } from '@/lib/acp/thread-client';
 import { cloudBrainOf } from '@/lib/brain-capabilities';
@@ -127,6 +131,7 @@ export interface ComposerAttachments {
   ) => Promise<readonly AttachmentPart[] | null>;
   readonly folderReading: () => Promise<void> | null;
   readonly stillSelectedOf: (selected: readonly AttachmentPart[]) => readonly AttachmentPart[];
+  readonly selectionOf: (part: AttachmentPart) => AttachmentPart;
   readonly prepareSubmission: (selected?: readonly AttachmentPart[]) => Promise<{
     readonly attachments: readonly AttachmentPart[];
     readonly attachmentDraftId: string | undefined;
@@ -138,7 +143,6 @@ export interface ComposerAttachments {
   readonly removeAt: (index: number) => void;
   readonly clear: () => void;
   readonly takeDraftId: () => string | undefined;
-  readonly stagedDraftId: () => string | undefined;
   readonly getRefused: () => readonly RefusedComposerAttachment[];
   readonly appendParts: (
     parts: readonly AttachmentPart[],
@@ -224,17 +228,16 @@ export function useComposerAttachments(
     const draft = draftRef.current;
     const bridge = chatAttachmentChannel(heldHost);
     if (
+      threadId === undefined &&
       draft !== null &&
       bridge !== undefined &&
-      !transferredRef.current &&
-      threadId === undefined
+      !transferredRef.current
     ) {
       void draft
-        .then((draftId) =>
-          releaseNewChatDraft(draftId, false)
-            ? undefined
-            : bridge.dispatch({ kind: 'discard', draftId }),
-        )
+        .then(async (draftId) => {
+          if (releaseNewChatDraft(draftId, false)) return;
+          await bridge.dispatch({ kind: 'discard', draftId });
+        })
         .catch(() => {
           console.warn('[chat-attachments] discard unavailable');
         });
@@ -271,26 +274,27 @@ export function useComposerAttachments(
     }
   }, [options.threadId]);
 
-  const createDraft = (): Promise<string> => {
+  const createFolder = async (
+    request: Extract<ChatAttachmentRequest, { kind: 'create' }>,
+  ): Promise<string> => {
     const bridge = chatAttachmentChannel(heldHost);
     if (bridge === undefined) throw new Error('staging-unavailable');
-    return bridge
-      .dispatch(
-        options.threadId === undefined
-          ? { kind: 'create' }
-          : {
-              kind: 'create',
-              threadId: options.threadId,
-              ...(options.threadDraftId === undefined ? {} : { draftId: options.threadDraftId }),
-            },
-      )
-      .then((result) => {
-        if (!result.ok)
-          throw new AttachmentStagingRefusal(STAGING_FAILURE_OF_REFUSAL[result.reason]);
-        if (result.kind !== 'create') throw new AttachmentStagingRefusal('stage-failed');
-        return result.draftId;
-      });
+    const result = await bridge.dispatch(request);
+    if (!result.ok) throw new AttachmentStagingRefusal(STAGING_FAILURE_OF_REFUSAL[result.reason]);
+    if (result.kind !== 'create') throw new AttachmentStagingRefusal('stage-failed');
+    return result.draftId;
   };
+
+  const createDraft = (): Promise<string> =>
+    createFolder(
+      options.threadId === undefined
+        ? { kind: 'create' }
+        : {
+            kind: 'create',
+            threadId: options.threadId,
+            ...(options.threadDraftId === undefined ? {} : { draftId: options.threadDraftId }),
+          },
+    );
 
   const stagingFailureReason = (kind: StagingFailure, fileName: string): string => {
     switch (kind) {
@@ -313,22 +317,30 @@ export function useComposerAttachments(
     return { kind, reason: stagingFailureReason(kind, fileName) };
   };
 
-  const stageInDraft = async (file: File, draft: Promise<string>): Promise<string> => {
+  const stage = async (
+    request: Extract<ChatAttachmentRequest, { kind: 'stage' | 'stage-path' }>,
+  ): Promise<string> => {
     const bridge = chatAttachmentChannel(heldHost);
     if (bridge === undefined) throw new Error('staging-unavailable');
-    const draftId = await draft;
-    const source = options.absPathOf?.(file);
-    const result = source
-      ? await bridge.dispatch({ kind: 'stage-path', draftId, path: source })
-      : await bridge.dispatch({
-          kind: 'stage',
-          draftId,
-          name: file.name || 'attachment',
-          bytes: await readStagedBytes(file),
-        });
+    const result = await bridge.dispatch(request);
     if (!result.ok) throw new AttachmentStagingRefusal(STAGING_FAILURE_OF_REFUSAL[result.reason]);
     if (result.kind !== 'stage') throw new AttachmentStagingRefusal('stage-failed');
     return result.path;
+  };
+
+  const stageInDraft = async (file: File, draft: Promise<string>): Promise<string> => {
+    const draftId = await draft;
+    const source = options.absPathOf?.(file);
+    return stage(
+      source
+        ? { kind: 'stage-path', draftId, path: source }
+        : {
+            kind: 'stage',
+            draftId,
+            name: file.name || 'attachment',
+            bytes: await readStagedBytes(file),
+          },
+    );
   };
 
   const stagePath = async (
@@ -341,17 +353,19 @@ export function useComposerAttachments(
     }
     if (draftRef.current === null) {
       const generation = generationRef.current;
-      const newChatFolder = options.threadId === undefined ? options.newChatFolder : undefined;
+      const { newChatFolder } = options;
       const made =
-        newChatFolder === undefined
-          ? createDraft()
-          : newChatFolder.composerFolder().catch((error: unknown) => {
-              throw new AttachmentStagingRefusal(
-                error instanceof FolderUnavailableError && error.reason !== 'unavailable'
-                  ? STAGING_FAILURE_OF_REFUSAL[error.reason]
-                  : 'stage-failed',
-              );
-            });
+        options.threadId !== undefined
+          ? createFolder({ kind: 'create', threadId: unsentFilesOwner(options.threadId) })
+          : newChatFolder === undefined
+            ? createDraft()
+            : newChatFolder.composerFolder().catch((error: unknown) => {
+                throw new AttachmentStagingRefusal(
+                  error instanceof FolderUnavailableError && error.reason !== 'unavailable'
+                    ? STAGING_FAILURE_OF_REFUSAL[error.reason]
+                    : 'stage-failed',
+                );
+              });
       draftRef.current = made.then((id) => {
         if (generation === generationRef.current) draftIdRef.current = id;
         return id;
@@ -640,6 +654,78 @@ export function useComposerAttachments(
     return kept.length === current.length ? current : kept;
   };
 
+  const reportUnprepared = (error: unknown, generation: number): null => {
+    if (!(error instanceof AttachmentStagingRefusal)) throw error;
+    if (generation === generationRef.current)
+      options.onError(
+        t`Attachments could not be prepared. Your draft was kept. Try again.`,
+        'preparation',
+      );
+    return null;
+  };
+
+  const refuseUncopied = (part: AttachmentPart, error: unknown, generation: number): null => {
+    if (!(error instanceof AttachmentStagingRefusal)) throw error;
+    if (generation !== generationRef.current) return null;
+    commit(
+      attachmentsRef.current.filter((current) => selectionOf(current) !== selectionOf(part)),
+      generation,
+    );
+    const { kind, reason } = describeStagingFailure(error, part.name);
+    setRefused((previous) => [...previous, { id: crypto.randomUUID(), name: part.name, reason }]);
+    logStagingFailure(kind);
+    return null;
+  };
+
+  const withCopies = (
+    parts: readonly AttachmentPart[],
+    copies: ReadonlyMap<AttachmentPart, AttachmentPart>,
+    generation: number,
+  ): readonly AttachmentPart[] => {
+    if (copies.size === 0) return parts;
+    const current = attachmentsRef.current;
+    const updated = current.map((part) => copies.get(part) ?? part);
+    commit(updated, generation);
+    return current === parts ? updated : parts.map((part) => copies.get(part) ?? part);
+  };
+
+  const noteCopy = (part: AttachmentPart, copy: AttachmentPart): void => {
+    selections.current.set(copy, selectionOf(part));
+    const staged = stagedFiles.current.get(part);
+    if (staged !== undefined) stagedFiles.current.set(copy, staged);
+    const source = sourceFiles.current.get(part);
+    if (source !== undefined) sourceFiles.current.set(copy, source);
+  };
+
+  const copyIntoChatFolder = async (
+    parts: readonly AttachmentPart[],
+    generation: number,
+  ): Promise<readonly AttachmentPart[] | null> => {
+    const separator = window.okDesktop?.platform === 'win32' ? '\\' : '/';
+    if (!parts.some((part) => stagedCopyPath(part, separator) !== undefined)) return parts;
+    let draftId: string;
+    try {
+      draftId = await createDraft();
+    } catch (error) {
+      return reportUnprepared(error, generation);
+    }
+    const copies = new Map<AttachmentPart, AttachmentPart>();
+    for (const part of parts) {
+      const path = stagedCopyPath(part, separator, draftId);
+      if (path === undefined || !stillSelected(part)) continue;
+      try {
+        const copy = { ...part, path: await stage({ kind: 'stage-path', draftId, path }) };
+        noteCopy(part, copy);
+        copies.set(part, copy);
+      } catch (error) {
+        return refuseUncopied(part, error, generation);
+      }
+      if (generation !== generationRef.current) return null;
+    }
+    const kept = parts.every(stillSelected) ? parts : parts.filter(stillSelected);
+    return withCopies(kept, copies, generation);
+  };
+
   const prepareSubmission: ComposerAttachments['prepareSubmission'] = async (selected) => {
     const generation = generationRef.current;
     let parts = selected === undefined ? attachmentsRef.current : stillSelectedOf(selected);
@@ -700,7 +786,11 @@ export function useComposerAttachments(
         generation,
       );
     parts = ready;
-    while (options.threadId === undefined) {
+    if (options.threadId !== undefined) {
+      const attachments = await copyIntoChatFolder(parts, generation);
+      return attachments === null ? null : { attachments, attachmentDraftId: undefined };
+    }
+    for (;;) {
       const source = draftRef.current;
       const paths = source === null ? undefined : stagedPaths.current.get(source);
       const staged = parts.filter((part) => stagedFiles.current.has(part));
@@ -719,11 +809,7 @@ export function useComposerAttachments(
       try {
         targetId = draft === null ? undefined : await draft;
       } catch (error) {
-        if (!(error instanceof AttachmentStagingRefusal)) throw error;
-        if (generation !== generationRef.current) return null;
-        const reason = t`Attachments could not be prepared. Your draft was kept. Try again.`;
-        options.onError(reason, 'preparation');
-        return null;
+        return reportUnprepared(error, generation);
       }
       if (generation !== generationRef.current) return null;
       attachmentDraftId = targetId;
@@ -743,26 +829,11 @@ export function useComposerAttachments(
         try {
           path = await stageInDraft(file, draft);
         } catch (error) {
-          if (!(error instanceof AttachmentStagingRefusal)) throw error;
-          if (generation !== generationRef.current) return null;
-          const fileName = part.name;
-          commit(
-            attachmentsRef.current.filter((current) => selectionOf(current) !== selectionOf(part)),
-            generation,
-          );
-          const { kind, reason } = describeStagingFailure(error, fileName);
-          setRefused((previous) => [
-            ...previous,
-            { id: crypto.randomUUID(), name: fileName, reason },
-          ]);
-          logStagingFailure(kind);
-          return null;
+          return refuseUncopied(part, error, generation);
         }
         if (generation !== generationRef.current) return null;
         const next = { ...part, path };
-        selections.current.set(next, selectionOf(part));
-        stagedFiles.current.set(next, file);
-        sourceFiles.current.set(next, file);
+        noteCopy(part, next);
         replacements.set(part, next);
       }
       const live = parts.filter(stillSelected);
@@ -773,15 +844,8 @@ export function useComposerAttachments(
         parts = live;
         continue;
       }
-      if (replacements.size > 0) {
-        const current = attachmentsRef.current;
-        const updated = current.map((part) => replacements.get(part) ?? part);
-        commit(updated, generation);
-        parts = current === parts ? updated : parts.map((part) => replacements.get(part) ?? part);
-      }
-      break;
+      return { attachments: withCopies(parts, replacements, generation), attachmentDraftId };
     }
-    return { attachments: parts, attachmentDraftId };
   };
 
   const clearSent = (submitted?: readonly AttachmentPart[]): void => {
@@ -812,6 +876,7 @@ export function useComposerAttachments(
     prepareToSend: async (selected) => (await prepareSubmission(selected))?.attachments ?? null,
     folderReading: () => folderRead.current,
     stillSelectedOf,
+    selectionOf,
     prepareSubmission,
     clearSent,
     pendingAttachments,
@@ -848,7 +913,6 @@ export function useComposerAttachments(
       transferredRef.current = true;
       return preparedDraftId.current === null ? draftIdRef.current : preparedDraftId.current.id;
     },
-    stagedDraftId: () => draftIdRef.current,
     getRefused: () => refusedRef.current,
     removeAt: (index: number) => {
       commit(

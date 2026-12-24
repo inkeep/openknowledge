@@ -8,6 +8,7 @@ import { attachmentSourcesHere } from '../../../../desktop/src/main/chat-attachm
 import { createChatAttachments } from '../../../../desktop/src/main/chat-attachments.ts';
 import { createChatAttachmentBridge } from '../../../../desktop/src/preload/chat-attachment-bridge.ts';
 import { createInvoker } from '../../../../desktop/src/shared/ipc-invoke.ts';
+import { unsentFilesOwner } from './restage-attachments';
 import { AgentThreadClient } from './thread-client';
 
 type IpcMain = Parameters<typeof registerChatAttachmentIpc>[0]['ipc'];
@@ -46,7 +47,7 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-async function stagedThread() {
+async function stagedThread(owner = 't1') {
   const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
   const event = {} as IpcMainInvokeEvent;
   const ipc = {
@@ -67,7 +68,7 @@ async function stagedThread() {
   } as unknown as IpcRenderer;
   const bridge = createChatAttachmentBridge(createInvoker(renderer));
   vi.stubGlobal('window', { okDesktop: { chatAttachments: bridge } });
-  const draft = await bridge.dispatch({ kind: 'create', threadId: 't1' });
+  const draft = await bridge.dispatch({ kind: 'create', threadId: owner });
   if (!draft.ok || draft.kind !== 'create') throw new Error('no thread folder');
   const file = await bridge.dispatch({
     kind: 'stage',
@@ -90,17 +91,23 @@ async function stagedThread() {
   return { path: file.path, info };
 }
 
-test('confirmed Desktop thread deletion cleans the staged file through preload and main', async () => {
-  const file = await stagedThread();
-  client.deleteThread('t1');
-  expect(Socket.current.sent.map((raw) => JSON.parse(raw))).toContainEqual({
-    op: 'delete',
-    threadId: 't1',
-  });
-  expect(existsSync(file.path)).toBe(true);
-  client.receiveServerFrame(JSON.stringify({ op: 'threads', threads: [] }));
-  await expect.poll(() => existsSync(file.path)).toBe(false);
-});
+test.each([
+  { left: 'sent', owner: 't1' },
+  { left: 'still on an unsent message', owner: unsentFilesOwner('t1') },
+])(
+  'confirmed Desktop thread deletion cleans a file $left through preload and main',
+  async ({ owner }) => {
+    const file = await stagedThread(owner);
+    client.deleteThread('t1');
+    expect(Socket.current.sent.map((raw) => JSON.parse(raw))).toContainEqual({
+      op: 'delete',
+      threadId: 't1',
+    });
+    expect(existsSync(file.path)).toBe(true);
+    client.receiveServerFrame(JSON.stringify({ op: 'threads', threads: [] }));
+    await expect.poll(() => existsSync(file.path)).toBe(false);
+  },
+);
 
 test('a refused deletion or a brain retarget cannot erase another live thread attachment', async () => {
   const file = await stagedThread();

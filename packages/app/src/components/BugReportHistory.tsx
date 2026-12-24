@@ -15,6 +15,7 @@ import { bugReportSendManager } from '@/lib/bug-report-send-manager';
 import { bugReportNoteTitle, formatBundleSize, supportMailtoUrl } from '@/lib/bug-report-support';
 import { revealInFileManagerLabel } from '@/lib/platform-labels';
 import { absoluteTime } from '@/lib/time-display';
+import { toast } from '@/lib/toast';
 
 type PendingAction = 'retrying' | 'deleting';
 type HistoryStatus = 'loading' | 'ready' | 'error';
@@ -100,7 +101,13 @@ function useReportHistory() {
     const bugReport = window.okDesktop?.bugReport;
     if (!bugReport) return;
     setPending((prev) => ({ ...prev, [row.id]: 'deleting' }));
-    await bugReport.delete(row.id).catch(() => undefined);
+    const deleted = await bugReport.delete(row.id).catch((error: unknown) => {
+      console.warn('[bug-report] delete failed:', error);
+      return { ok: false, reason: 'io-error' } as const;
+    });
+    if (!deleted.ok && deleted.reason !== 'not-found') {
+      toast.show({ title: t`Couldn't delete the report. Try again.`, tone: 'error' });
+    }
     await load();
     clearPending([row.id]);
   }

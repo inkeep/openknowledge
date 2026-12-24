@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, test } from 'vitest';
+import { CompletionContext, type CompletionSource } from '@codemirror/autocomplete';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { EditorState } from '@codemirror/state';
+import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   resetLinkValidationPolicyForTest,
   setLinkValidationVisible,
@@ -6,10 +10,39 @@ import {
 import {
   buildKnownWikilinkTargetSet,
   buildSourceWikiLinkLookup,
+  createWikiLinkSourceExtension,
   wikiLinkSourceClass,
 } from './wiki-link-source';
 
+const headingsRead = vi.hoisted(() => vi.fn<(target: string) => Promise<HeadingEntry[]>>());
+vi.mock(import('@/lib/document-versions-client'), async (load) => ({
+  ...(await load()),
+  listWikiLinkTargetHeadings: headingsRead,
+}));
+
 beforeEach(() => resetLinkValidationPolicyForTest());
+
+async function headingsSuggestedFor(doc: string): Promise<string[]> {
+  const state = EditorState.create({
+    doc,
+    extensions: [markdown({ base: markdownLanguage }), createWikiLinkSourceExtension()],
+  });
+  const context = new CompletionContext(state, doc.length, false);
+  const sources = state.languageDataAt<CompletionSource>('autocomplete', doc.length);
+  const results = await Promise.all(sources.map((source) => source(context)));
+  return results.flatMap((result) => result?.options.map(({ label }) => label) ?? []);
+}
+
+describe('heading suggestions in the source editor', () => {
+  test('come back with the next letter after a read that failed', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    headingsRead.mockRejectedValueOnce(new Error('offline'));
+    headingsRead.mockResolvedValue([{ text: 'Install', slug: 'install', level: 2 }]);
+
+    expect(await headingsSuggestedFor('See [[guides/setup#')).toEqual([]);
+    expect(await headingsSuggestedFor('See [[guides/setup#i')).toEqual(['Install']);
+  });
+});
 
 describe('wikiLinkSourceClass', () => {
   test('validation.links off suppresses the broken wikilink decoration', () => {

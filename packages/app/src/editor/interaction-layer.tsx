@@ -294,7 +294,13 @@ export function createInteractionLayer(
     }, HOVER_CLOSE_DELAY);
   };
 
-  type FocusOwner = { kind: 'none' } | { kind: 'activator'; element: HTMLElement };
+  type FocusOwner =
+    | { kind: 'none' }
+    | {
+        kind: 'activator';
+        element: HTMLElement;
+        ownsElement: RegisterParams['ownsElement'];
+      };
   let focusOwner: FocusOwner = { kind: 'none' };
   let restoringFocus = false;
   const restoreFocusTo = (target: HTMLElement): void => {
@@ -312,7 +318,11 @@ export function createInteractionLayer(
       if (typeof document !== 'undefined') {
         const active = document.activeElement as HTMLElement | null;
         if (active && isPotentialChipElement(active, activeId)) {
-          focusOwner = { kind: 'activator', element: active };
+          focusOwner = {
+            kind: 'activator',
+            element: active,
+            ownsElement: store.getSnapshot().active?.ownsElement,
+          };
         } else {
           focusOwner = { kind: 'none' };
         }
@@ -325,17 +335,16 @@ export function createInteractionLayer(
     focusOwner = { kind: 'none' };
     if (typeof document === 'undefined') return;
     const dom = editorDom ?? getEditorDom(editor);
-    if (owner.kind === 'none') {
-      const active = document.activeElement;
-      if (
-        !active?.closest(
-          '[data-ok-prop-panel], [data-ok-layer-spawned], [data-ok-interaction-layer]',
-        )
-      )
-        return;
-    } else if (dom && document.activeElement === dom) {
-      return;
-    } else if (document.contains(owner.element) && typeof owner.element.focus === 'function') {
+    const focused = document.activeElement;
+    const focusLost = focused === null || focused === document.body;
+    const focusInControls =
+      focused !== null &&
+      (focused.closest(
+        '[data-ok-prop-panel], [data-ok-layer-spawned], [data-ok-interaction-layer]',
+      ) !== null ||
+        (owner.kind === 'activator' && owner.ownsElement?.(focused) === true));
+    if (!focusInControls && !(owner.kind === 'activator' && focusLost)) return;
+    if (owner.kind === 'activator' && document.contains(owner.element)) {
       restoreFocusTo(owner.element);
       return;
     }

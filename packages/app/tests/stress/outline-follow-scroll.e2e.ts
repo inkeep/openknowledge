@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
+import { fadeLengths } from '../foundation/scroll-fade.test-helper';
 import { type ApiHelpers, expect, test } from './_helpers';
 
 const OPENING_HEADING = 'Opening section 1';
@@ -79,35 +80,25 @@ async function wheelThrough(page: Page, scrollport: Locator, share = 1) {
 }
 
 async function placementInUnfadedOutline(row: Locator) {
-  return row.evaluate((element) => {
+  const { mask, top, bottom, scrollportTop, scrollportBottom } = await row.evaluate((element) => {
     const scrollport = element.closest<HTMLElement>('[data-slot="panel-body"]');
-    if (!scrollport) return 'the row is outside the outline scrollport';
-    const mask = getComputedStyle(scrollport).maskImage;
-    const opaqueStop = [...mask.matchAll(/(?:black|rgb\(0, 0, 0\))\s+([\d.]+)(px|rem)/g)].find(
-      ([, length]) => Number(length) > 0,
-    );
-    if (!opaqueStop) return `no fade extent in the scrollport mask: ${mask}`;
-    const edgeOpacities = [
-      ...mask.matchAll(/rgba\(0, 0, 0, ([\d.]+)\)|rgb\(0, 0, 0\)|black|transparent/g),
-    ].map(([color, alpha]) =>
-      alpha !== undefined ? Number(alpha) : color === 'transparent' ? 0 : 1,
-    );
-    const topOpacity = edgeOpacities.at(0);
-    const bottomOpacity = edgeOpacities.at(-1);
-    if (edgeOpacities.length < 2 || topOpacity === undefined || bottomOpacity === undefined) {
-      return `no edge stops in the scrollport mask: ${mask}`;
-    }
-    const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const fade = Number(opaqueStop[1]) * (opaqueStop[2] === 'rem' ? rootFontSize : 1);
-    const topFade = topOpacity < 1 ? fade : 0;
-    const bottomFade = bottomOpacity < 1 ? fade : 0;
-    const scrollportTop = scrollport.getBoundingClientRect().top + scrollport.clientTop;
-    const unfadedTop = scrollportTop + topFade;
-    const unfadedBottom = scrollportTop + scrollport.clientHeight - bottomFade;
+    if (!scrollport) throw new Error('the row is outside the outline scrollport');
     const { top, bottom } = element.getBoundingClientRect();
-    if (top >= unfadedTop && bottom <= unfadedBottom) return 'inside the unfaded band';
-    return `row ${top}-${bottom} against unfaded band ${unfadedTop}-${unfadedBottom} (mask ${mask})`;
+    const scrollportTop = scrollport.getBoundingClientRect().top + scrollport.clientTop;
+    return {
+      mask: getComputedStyle(scrollport).maskImage,
+      top,
+      bottom,
+      scrollportTop,
+      scrollportBottom: scrollportTop + scrollport.clientHeight,
+    };
   });
+  const { top: topFade = 0, bottom: bottomFade = 0 } = fadeLengths(mask);
+  if (topFade + bottomFade === 0) return `the outline fades at neither edge: ${mask}`;
+  const unfadedTop = scrollportTop + topFade;
+  const unfadedBottom = scrollportBottom - bottomFade;
+  if (top >= unfadedTop && bottom <= unfadedBottom) return 'inside the unfaded band';
+  return `row ${top}-${bottom} against unfaded band ${unfadedTop}-${unfadedBottom} (mask ${mask})`;
 }
 
 test('reveals the current outline heading when the reader scrolls the document', async ({

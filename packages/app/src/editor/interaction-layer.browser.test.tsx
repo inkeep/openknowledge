@@ -231,6 +231,7 @@ test('a link toolbar opened by focus closes when focus leaves, after a select el
   runPendingTimers();
 
   await expect.poll(linkToolbar).toBeNull();
+  expect(document.activeElement).toBe(after);
 });
 
 test('a prop panel stays open while the pointer is in its open enum list', async () => {

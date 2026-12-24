@@ -16,6 +16,7 @@ import {
 import { MailLink } from '@/components/MailLink';
 import { Button } from '@/components/ui/base-button';
 import { SUPPORT_EMAIL } from '@/lib/bug-report-support';
+import { cn } from '@/lib/utils';
 
 export type ReportBugRequest =
   | { readonly kind: 'page' }
@@ -76,7 +77,13 @@ function openReadyWidget(): boolean {
   return true;
 }
 
-export function ReportBugAction({ request }: { request: ReportBugRequest }) {
+export function ReportBugAction({
+  request,
+  className,
+}: {
+  request: ReportBugRequest;
+  className?: string;
+}) {
   const owner = use(RecoveryReportContext);
   const id = useId();
   const contactId = useId();
@@ -90,7 +97,12 @@ export function ReportBugAction({ request }: { request: ReportBugRequest }) {
     return () => showOpener(false);
   }, []);
   return (
-    <div className="relative mx-auto mt-3 w-full max-w-sm text-center [-webkit-app-region:no-drag]">
+    <div
+      className={cn(
+        'relative mx-auto mt-3 w-full max-w-sm text-center [-webkit-app-region:no-drag]',
+        className,
+      )}
+    >
       <Button
         type="button"
         id={id}

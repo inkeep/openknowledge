@@ -2,6 +2,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
 import { installWebStorageInNode } from '@/editor/stored-names.test-helper';
 import { toast } from '@/lib/toast';
+import { windowAt } from '@/test-utils/window-address.test-helper';
 import { getBrainScopeGeneration } from './brain-scope';
 import {
   createPageErrorMessage,
@@ -128,10 +129,7 @@ describe('openCreatedPage', () => {
   });
 
   function harness(path: string): string {
-    const stub = {
-      location: { hash: '' },
-      dispatchEvent: () => true,
-    };
+    const stub = windowAt('http://localhost/');
     (globalThis as { window?: unknown }).window = stub;
     openCreatedPage(storedDocumentPath(path), () => {}, getBrainScopeGeneration());
     return stub.location.hash;
@@ -139,9 +137,9 @@ describe('openCreatedPage', () => {
 
   it('navigates, adds the page, then publishes one change event', () => {
     const effects: unknown[] = [];
-    const location = { hash: '#/original' };
+    const shown = windowAt('http://localhost/#/original');
     (globalThis as { window?: unknown }).window = {
-      location,
+      ...shown,
       dispatchEvent: (event: CustomEvent) => {
         effects.push([event.type, event.detail]);
         return true;
@@ -150,7 +148,7 @@ describe('openCreatedPage', () => {
     openCreatedPage(
       storedDocumentPath('server/Chosen Name.mdx'),
       (path) => {
-        effects.push(['add', path, location.hash]);
+        effects.push(['add', path, shown.location.hash]);
       },
       getBrainScopeGeneration(),
     );

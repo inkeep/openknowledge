@@ -8,6 +8,7 @@ import { userEvent } from 'vitest/browser';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/base-dialog';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
+import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { readManagedHashHistoryEntry } from '@/lib/doc-hash';
@@ -336,20 +337,18 @@ test('a chat waits for an open dialog to close before following its agent to ano
   expect(window.location.hash).toBe('#/notes/today.md');
 });
 
-test("following a chat's agent to a page is a hash change the workspace did not write, which the navigation handler treats as a deliberate open", async () => {
+test("following a chat's agent to a page is a route change the workspace did not write, which the navigation handler treats as a deliberate open", async () => {
   const working = runningChat('Chat A');
   followChatAgent(working.threadId);
   window.location.hash = '#/notes/yesterday.md';
-  const hashChanges: string[] = [];
-  const onHashChange = (event: HashChangeEvent) => hashChanges.push(event.newURL);
-  window.addEventListener('hashchange', onHashChange);
-  onTestFinished(() => window.removeEventListener('hashchange', onHashChange));
+  const routes: string[] = [];
+  onTestFinished(subscribeRoute(() => routes.push(currentRoute())));
   mountChats([working], { [working.threadId]: TURN_STARTED });
 
   receive(working.threadId, 2, [agentWrite('w1', 'notes/today.md')]);
 
   expect(window.location.hash).toBe('#/notes/today.md');
-  await vi.waitFor(() => expect(hashChanges.at(-1)).toMatch(/#\/notes\/today\.md$/));
+  await vi.waitFor(() => expect(routes.at(-1)).toBe('#/notes/today.md'));
   expect(consumeWorkspaceHashWrite(window.location.hash)).toBe(false);
 });
 

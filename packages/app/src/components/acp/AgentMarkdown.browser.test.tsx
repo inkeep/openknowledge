@@ -405,6 +405,44 @@ test('a click on a brain markdown file no page matches shows it in its folder', 
   expect(openedFileLinks).toEqual([]);
 });
 
+describe('a reply on Windows', () => {
+  const windowsBrain: Brain = { contentDir: 'C:\\Users\\sam\\wine-notes', pathSeparator: '\\' };
+
+  test.each([
+    'C:\\Users\\sam\\wine-notes\\exports\\2026.csv',
+    'C:/Users/sam/wine-notes/exports/2026.csv',
+    '/C:/Users/sam/wine-notes/exports/2026.csv',
+  ])('a click on the brain file %s shows it in its folder', (path) => {
+    const { revealed, shown } = desktopReveals({ ok: true, outcome: 'revealed' });
+    setChatFileLinkScope({ workspace: windowsBrain, isListedFile: () => false });
+    renderReply(`[the export](${path})`);
+
+    expect(fireEvent.click(screen.getByRole('link', { name: 'the export' }))).toBe(false);
+    expect({ shown, revealed }).toEqual({ shown: ['exports/2026.csv'], revealed: [] });
+  });
+
+  test('a click on a file outside the brain asks for it by its Windows path', () => {
+    const { revealed } = desktopReveals({ ok: true, outcome: 'revealed' });
+    setChatFileLinkScope({ workspace: windowsBrain, isListedFile: () => false });
+    renderReply('[the draft](C:\\Users\\sam\\Downloads\\draft.pdf)');
+
+    expect(fireEvent.click(screen.getByRole('link', { name: 'the draft' }))).toBe(false);
+    expect(revealed).toEqual(['C:\\Users\\sam\\Downloads\\draft.pdf']);
+  });
+
+  test('a click on a markdown file outside the brain opens it in the desktop app', async () => {
+    const { openedFileLinks } = desktopReveals({ ok: true, outcome: 'revealed' });
+    setChatFileLinkScope({ workspace: windowsBrain, isListedFile: () => false });
+    renderReply('[the report](</C:/Users/sam/OK backup/report.md>)');
+
+    expect(fireEvent.click(screen.getByRole('link', { name: 'the report' }))).toBe(false);
+    await vi.waitFor(() => expect(openedFileLinks).toHaveLength(1));
+    expect(decodeURIComponent(openedFileLinks[0] ?? '')).toBe(
+      'file:///C:/Users/sam/OK backup/report.md',
+    );
+  });
+});
+
 function showBrain(host: 'device' | 'cloud'): void {
   if (DEVICE_BRAIN_ID === undefined || CLOUD_SERVER === undefined || CLOUD_BRAIN_ID === undefined) {
     throw new Error('a fixture value was refused');

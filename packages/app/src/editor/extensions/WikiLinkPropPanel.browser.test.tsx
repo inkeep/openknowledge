@@ -1,5 +1,6 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -17,6 +18,11 @@ const TARGET = 'guides/install';
 const originalUrl = location.href;
 const createdPath = storedDocumentPath('ghost/# 2 - Tokens.md');
 let preview: InternalDocPreview | null = null;
+const headingsRead = vi.hoisted(() => vi.fn<(target: string) => Promise<HeadingEntry[]>>());
+vi.mock(import('@/lib/document-versions-client'), async (load) => ({
+  ...(await load()),
+  listWikiLinkTargetHeadings: headingsRead,
+}));
 vi.mock('../../lib/create-page', async (load) => ({
   ...(await load<typeof import('../../lib/create-page')>()),
   createPageFromSeedAndUpdate: async (
@@ -113,6 +119,42 @@ function mountPanel({
   );
   return dispatched;
 }
+
+describe('WikiLinkPropPanel section field', () => {
+  const PAGE_WITH_SECTIONS: InternalDocPreview = {
+    documentPath: TARGET,
+    title: 'Install guide',
+    folderPath: 'guides',
+    lastEditedAt: null,
+  };
+
+  test('says the headings could not be loaded and still takes a typed section', async () => {
+    preview = PAGE_WITH_SECTIONS;
+    headingsRead.mockRejectedValue(new Error('offline'));
+    mountPanel();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+    const dialog = within(await screen.findByRole('dialog'));
+    const section = dialog.getByRole('textbox', { name: /^Section/ });
+    expect(await dialog.findByText("Couldn't load headings.")).toBeVisible();
+    expect(section).toHaveAccessibleDescription("Couldn't load headings.");
+    await userEvent.fill(section, 'usage');
+    expect(section).toHaveValue('usage');
+  });
+
+  test('says nothing about a page that has no headings', async () => {
+    preview = PAGE_WITH_SECTIONS;
+    const read = Promise.resolve([]);
+    headingsRead.mockReturnValue(read);
+    mountPanel();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+    const dialog = within(await screen.findByRole('dialog'));
+    await vi.waitFor(() => expect(headingsRead).toHaveBeenCalled());
+    await act(async () => void (await read));
+    expect(dialog.queryByText("Couldn't load headings.")).toBeNull();
+  });
+});
 
 describe('WikiLinkPropPanel copy control', () => {
   test('copying the link confirms "Copied" at the control and writes the wiki link', async () => {

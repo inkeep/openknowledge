@@ -28,6 +28,7 @@ import { stagedPathOf, stagingBridge } from '@/editor/composer-drop.test-helper'
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import { MAX_TOTAL_ATTACHMENT_BYTES } from '@/lib/acp/image-attachment';
 import { stubImageCanvas } from '@/lib/acp/image-canvas.test-helper';
+import type { QueuedEditOutcome } from '@/lib/acp/thread-client';
 import type {
   RenderedItem,
   RenderedTerminal,
@@ -75,9 +76,10 @@ const setConfigOption = vi.fn(
 const setMode = vi.fn(async (_threadId: string, _modeId: string) => false);
 const prompt = vi.fn((_threadId: string, _content: string) => {});
 let promptAcknowledgement: Promise<void> | null = null;
+let promptReceipt: { kind: 'accepted' | 'not-sent' } = { kind: 'accepted' };
 let steerAcknowledgement: Promise<void> | null = null;
 const steer = vi.fn((_threadId: string, _content: string) => {});
-let editQueuedResult: Promise<void> = Promise.resolve();
+let editQueuedResult: Promise<QueuedEditOutcome> = Promise.resolve('applied');
 const editQueued = vi.fn((_threadId: string, _id: string, _content: string) => editQueuedResult);
 const holdQueued = vi.fn((_threadId: string, _id: string, _held: boolean, _pause?: 'edit') => {});
 const removeQueued = vi.fn((_threadId: string, _id: string) => {});
@@ -114,8 +116,9 @@ const threadClient = {
   prompt,
   promptAndConfirm: async (...args: Parameters<typeof prompt>) => {
     prompt(...args);
+    const receipt = promptReceipt;
     if (promptAcknowledgement !== null) await promptAcknowledgement;
-    return { kind: 'accepted' };
+    return receipt;
   },
   steer,
   steerAndConfirm: async (...args: Parameters<typeof steer>) => {
@@ -585,10 +588,11 @@ afterEach(() => {
   setMode.mockClear();
   prompt.mockClear();
   promptAcknowledgement = null;
+  promptReceipt = { kind: 'accepted' };
   steerAcknowledgement = null;
   steer.mockClear();
   editQueued.mockClear();
-  editQueuedResult = Promise.resolve();
+  editQueuedResult = Promise.resolve('applied');
   holdQueued.mockClear();
   removeQueued.mockClear();
   sendQueuedNow.mockClear();
@@ -2159,6 +2163,57 @@ describe('ThreadView steer now', () => {
     expect(screen.getByRole('button', { name: 'Remove next.pdf' })).toBeDefined();
   });
 
+  test.each([
+    ['agent-thread-steer', 'agent-thread-steer'],
+    ['agent-thread-steer', 'agent-thread-send'],
+    ['agent-thread-send', 'agent-thread-steer'],
+  ])(
+    'a file goes out once when %s and then %s is pressed before the answer',
+    async (first, second) => {
+      window.okDesktop = {
+        config: { mode: 'editor', projectKind: 'local' },
+        getPathForFile: (file: File) => `/Downloads/${file.name}`,
+        chatAttachments: stagingBridge(),
+      } as unknown as OkDesktopBridge;
+      onTestFinished(() => {
+        delete window.okDesktop;
+      });
+      let acknowledge = () => {};
+      ({ promise: steerAcknowledgement, resolve: acknowledge } = Promise.withResolvers<void>());
+      promptAcknowledgement = steerAcknowledgement;
+      model = makeModel({ turnActive: true });
+      render(
+        <ThreadView
+          info={makeInfo({
+            status: 'running',
+            promptCapabilities: { image: true },
+            attachmentDraftId: '11111111-2222-4333-8444-555555555555',
+          })}
+        />,
+      );
+      const composer = screen.getByTestId('agent-thread-composer');
+      pasteFilesOn(composer, [new File(['x'], 'sent.pdf', { type: 'application/pdf' })]);
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Remove sent.pdf' })).toBeDefined(),
+      );
+      fireEvent.change(composer, { target: { value: 'Read this file' } });
+      const sent = () => [...steer.mock.calls, ...prompt.mock.calls];
+
+      fireEvent.click(screen.getByTestId(first));
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      fireEvent.click(screen.getByTestId(second));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve));
+      });
+      acknowledge();
+
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'Remove sent.pdf' })).toBeNull(),
+      );
+      expect(sent()).toHaveLength(1);
+    },
+  );
+
   test('mid-turn with a draft, Steer now sends the correction and clears the composer', async () => {
     model = makeModel({ turnActive: true });
     render(<ThreadView info={makeInfo({ status: 'running', steerMode: 'into-turn' })} />);
@@ -2355,21 +2410,27 @@ describe('ThreadView queued-message holds', () => {
     expect(screen.getByTestId('agent-thread-queued-release')).toBeTruthy();
   });
 
-  test('an edit that lost its race says so instead of vanishing', async () => {
-    renderWithI18n(<BaseToaster />);
-    editQueuedResult = Promise.reject(new Error('queued message already dispatched'));
-    model = makeModel({ turnActive: true });
-    render(<ThreadView info={oneQueued()} />);
+  test.each([
+    ['already-sent', 'That message already went out. Your edit is in the message box.'],
+    ['unconfirmed', 'There was a problem saving your edit. The text is in the message box.'],
+  ] as const)(
+    'an edit answered "%s" puts its text in the message box and says so',
+    async (answer, title) => {
+      renderWithI18n(<BaseToaster />);
+      editQueuedResult = Promise.resolve(answer);
+      model = makeModel({ turnActive: true });
+      render(<ThreadView info={oneQueued()} />);
 
-    fireEvent.click(screen.getByTestId('agent-thread-queued-edit'));
-    fireEvent.change(screen.getByTestId('agent-thread-queued-input'), {
-      target: { value: 'too late' },
-    });
-    fireEvent.keyDown(screen.getByTestId('agent-thread-queued-input'), { key: 'Enter' });
+      fireEvent.click(screen.getByTestId('agent-thread-queued-edit'));
+      fireEvent.change(screen.getByTestId('agent-thread-queued-input'), {
+        target: { value: 'sharper text' },
+      });
+      fireEvent.keyDown(screen.getByTestId('agent-thread-queued-input'), { key: 'Enter' });
 
-    await vi.waitFor(() => expect(shownErrors()).toHaveLength(1));
-    expect(shownErrors()[0]?.title).toContain("wasn't applied");
-  });
+      await vi.waitFor(() => expect(shownErrors()).toMatchObject([{ title }]));
+      expect(screen.getByTestId('agent-thread-composer')).toHaveValue('sharper text');
+    },
+  );
 });
 
 describe('ThreadView send-vs-queue labelling', () => {
@@ -6167,6 +6228,49 @@ describe('ThreadView passage cards', () => {
 
     expect(prompt).toHaveBeenCalledTimes(1);
     expect(screen.getAllByTestId('agent-thread-pending-passage')).toHaveLength(1);
+  });
+
+  test('a Send from the Ask AI box while a message with a file is going out carries only its card, even if that message fails', async () => {
+    window.okDesktop = {
+      config: { mode: 'editor', projectKind: 'local' },
+      getPathForFile: (file: File) => `/Downloads/${file.name}`,
+      chatAttachments: stagingBridge(),
+    } as unknown as OkDesktopBridge;
+    onTestFinished(() => {
+      delete window.okDesktop;
+    });
+    let answer = () => {};
+    ({ promise: promptAcknowledgement, resolve: answer } = Promise.withResolvers<void>());
+    promptReceipt = { kind: 'not-sent' };
+    model = makeModel({ turnActive: false, items: [] });
+    render(
+      <ThreadView
+        info={makeInfo({
+          status: 'ready',
+          promptCapabilities: { image: true },
+          attachmentDraftId: '11111111-2222-4333-8444-555555555555',
+        })}
+      />,
+    );
+    const composer = screen.getByTestId('agent-thread-composer');
+    pasteFilesOn(composer, [new File(['x'], 'sent.pdf', { type: 'application/pdf' })]);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Remove sent.pdf' })).toBeDefined(),
+    );
+    fireEvent.change(composer, { target: { value: 'Read this file' } });
+    fireEvent.click(screen.getByTestId('agent-thread-send'));
+    await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      stageThreadDraftContent('thread-1', { attachments: [setupCard] });
+      requestThreadDraftSend('thread-1');
+    });
+    promptReceipt = { kind: 'accepted' };
+    answer();
+
+    await waitFor(() => expect(prompt).toHaveBeenCalledTimes(2));
+    expect(prompt).toHaveBeenLastCalledWith('thread-1', '', [setupCard]);
+    expect(screen.getByRole('button', { name: 'Remove sent.pdf' })).toBeDefined();
   });
 
   test('a card added while a Send waits for the agent to start goes out with it, as typed text does', async () => {

@@ -418,13 +418,6 @@ test.describe('deliberate opens show an editor hidden behind Agents', () => {
     await expectEditorShownOn(page, second);
     await expect(page.locator('[data-editor-tab-id]')).toHaveCount(2);
     await hideEditor(page);
-    await page.evaluate(() => {
-      const counted = window as unknown as { __hashChanges: number };
-      counted.__hashChanges = 0;
-      window.addEventListener('hashchange', () => {
-        counted.__hashChanges += 1;
-      });
-    });
 
     const renamed = `${second}-renamed.md`;
     const response = await brainFileActions(new URL(page.url()).origin).move({
@@ -436,11 +429,6 @@ test.describe('deliberate opens show an editor hidden behind Agents', () => {
     await expect
       .poll(() => page.evaluate(() => decodeURIComponent(window.location.hash)))
       .toContain(renamed);
-    await expect
-      .poll(() =>
-        page.evaluate(() => (window as unknown as { __hashChanges: number }).__hashChanges),
-      )
-      .toBeGreaterThan(0);
     await page.evaluate(
       () =>
         new Promise<void>((resolve) =>

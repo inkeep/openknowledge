@@ -251,9 +251,17 @@ test('Desktop prepares the inline screenshot while its original is still staging
   }
 });
 
-function renderDesktopAttachments(onError: (message: string) => void = () => {}) {
+function renderDesktopAttachments(
+  onError: (message: string) => void = () => {},
+  openChat: { threadId?: undefined } | { threadId: string; threadDraftId: string } = {},
+) {
   return renderHook(
-    () => useComposerAttachments({ absPathOf: window.okDesktop?.getPathForFile, onError }),
+    () =>
+      useComposerAttachments({
+        absPathOf: window.okDesktop?.getPathForFile,
+        onError,
+        ...openChat,
+      }),
     {
       wrapper: ({ children }: { children: ReactNode }) => (
         <I18nProvider i18n={i18n}>{children}</I18nProvider>
@@ -305,9 +313,10 @@ test('Desktop copies a path-backed attachment into a new draft from its path, no
   ).toEqual(['/Users/qa/Downloads/report.pdf', '/Users/qa/Downloads/report.pdf']);
 });
 
-test("Desktop stages a reopened thread's attachment into the draft folder that thread was granted", async () => {
+test('a message in a reopened chat goes out with the file that was left on it', async () => {
   i18n.load('en', {});
   i18n.activate('en');
+  const grantedId = '11111111-2222-4333-8444-555555555555';
   const requests: ChatAttachmentRequest[] = [];
   window.okDesktop = {
     getPathForFile: (file: File) => `/Users/qa/Downloads/${file.name}`,
@@ -319,7 +328,7 @@ test("Desktop stages a reopened thread's attachment into the draft folder that t
       useComposerAttachments({
         absPathOf: window.okDesktop?.getPathForFile,
         threadId: 'thread-reopened',
-        threadDraftId: STAGED_DRAFT_ID,
+        threadDraftId: grantedId,
         onError: (message) => {
           throw new Error(message);
         },
@@ -338,8 +347,15 @@ test("Desktop stages a reopened thread's attachment into the draft folder that t
   );
 
   expect(requests).toEqual([
-    { kind: 'create', threadId: 'thread-reopened', draftId: STAGED_DRAFT_ID },
+    { kind: 'create', threadId: 'unsent:thread-reopened' },
     { kind: 'stage-path', draftId: STAGED_DRAFT_ID, path: '/Users/qa/Downloads/notes.pdf' },
+  ]);
+  requests.length = 0;
+  await act(() => result.current.prepareToSend());
+
+  expect(requests).toEqual([
+    { kind: 'create', threadId: 'thread-reopened', draftId: grantedId },
+    { kind: 'stage-path', draftId: grantedId, path: stagedPathOf('notes.pdf') },
   ]);
 });
 
@@ -542,6 +558,34 @@ test('a staged file whose share stops answering before it is copied for Send is 
       reason: "report.pdf couldn't be reached, so it wasn't attached. Try adding it again.",
     }),
   );
+});
+
+test('a file that cannot be prepared when an open chat sends holds the message back and says why', async () => {
+  i18n.load('en', {});
+  i18n.activate('en');
+  const share = shareThatStopsAnswering();
+  const { result } = renderDesktopAttachments(undefined, {
+    threadId: 'thread-open',
+    threadDraftId: '11111111-2222-4333-8444-555555555555',
+  });
+  await act(() =>
+    result.current.ingestFiles([new File(['x'], 'report.pdf', { type: 'application/pdf' })]),
+  );
+  expect(result.current.pendingAttachments).toMatchObject([{ name: 'report.pdf' }]);
+  share.answering = false;
+
+  let prepared: Awaited<ReturnType<typeof result.current.prepareToSend>> | undefined;
+  await act(async () => {
+    prepared = await result.current.prepareToSend();
+  });
+
+  expect(prepared).toBeNull();
+  expect(result.current.refusedAttachments).toMatchObject([
+    {
+      name: 'report.pdf',
+      reason: "report.pdf couldn't be reached, so it wasn't attached. Try adding it again.",
+    },
+  ]);
 });
 
 test('a file whose share stops answering does not hold back the files already staged when Send goes out', async () => {

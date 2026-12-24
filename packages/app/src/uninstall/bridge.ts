@@ -42,5 +42,14 @@ export async function requestUninstallScreen(): Promise<UninstallScreenResponse>
 export function sendUninstallIntent(intent: UninstallIntent): void {
   const bridge = typeof window === 'undefined' ? undefined : window.okUninstall;
   if (bridge === undefined) return;
-  void bridge.send(intent).catch(() => undefined);
+  void bridge.send(intent).then(
+    (result) => {
+      if (result.kind === 'refused') {
+        console.warn('Uninstall action refused', intent.kind, result.reason);
+      }
+    },
+    (error: unknown) => {
+      console.warn('Uninstall action failed to send', intent.kind, error);
+    },
+  );
 }

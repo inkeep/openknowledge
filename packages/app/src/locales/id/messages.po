@@ -69,9 +69,6 @@ msgstr "({0, plural, other {# percobaan}})"
 msgid "(binary file, not previewable)"
 msgstr "(berkas biner, tidak bisa dipratinjau)"
 
-msgid "(inline)"
-msgstr "(sebaris)"
-
 msgid "(no name)"
 msgstr "(tanpa nama)"
 
@@ -430,6 +427,9 @@ msgstr "{agentName} di komputer ini tidak menawarkan mode {0}, jadi obrolan ini 
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "{agentName} di komputer ini tidak memiliki pengaturan {0}, jadi obrolan ini memakai default-nya."
+
+msgid "{agentName} replied"
+msgstr "{agentName} membalas"
 
 msgid "{agentName} reported: {headline}"
 msgstr "{agentName} melaporkan: {headline}"
@@ -1109,8 +1109,14 @@ msgstr "{losing, plural, other {# orang akan kehilangan akses}}"
 msgid "{lostName} can no longer take this brain."
 msgstr "{lostName} tidak dapat lagi menerima otak ini."
 
+msgid "{maxLength, plural, one {Use # character or fewer.} other {Use # characters or fewer.}}"
+msgstr "{maxLength, plural, other {Gunakan paling banyak # karakter.}}"
+
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "{mcpTool} dari server MCP {server}"
+
+msgid "{minLength, plural, one {Use # character or more.} other {Use # characters or more.}}"
+msgstr "{minLength, plural, other {Gunakan paling sedikit # karakter.}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName} (tidak ditemukan)"
@@ -3873,6 +3879,12 @@ msgstr "Daftar periksa dengan kotak centang."
 msgid "Choose"
 msgstr "Pilih"
 
+msgid "Choose {maxItems} or fewer."
+msgstr "Pilih paling banyak {maxItems}."
+
+msgid "Choose {minItems} or more."
+msgstr "Pilih paling sedikit {minItems}."
+
 msgid "Choose a board"
 msgstr "Pilih papan"
 
@@ -3923,6 +3935,9 @@ msgstr "Pilih ruang kerja. Ada ruang kerja yang dapat Anda gabung"
 
 msgid "Choose agent"
 msgstr "Pilih agen"
+
+msgid "Choose an answer."
+msgstr "Pilih jawaban."
 
 msgid "Choose an Owner"
 msgstr "Pilih Pemilik"
@@ -4136,6 +4151,9 @@ msgstr "Blok kode"
 
 msgid "Code Block"
 msgstr "Blok Kode"
+
+msgid "Code block language"
+msgstr "Bahasa blok kode"
 
 msgid "Code block language: {currentLabel}. Click to change."
 msgstr "Bahasa blok kode: {currentLabel}. Klik untuk mengubah."
@@ -4874,6 +4892,9 @@ msgstr "Markdown tidak bisa disalin"
 msgid "Couldn't copy the relative path"
 msgstr "Jalur relatif tidak bisa disalin"
 
+msgid "Couldn't copy the text. Try again."
+msgstr "Teks tidak dapat disalin. Coba lagi."
+
 msgid "Couldn't copy: {detail}"
 msgstr "Tidak bisa menyalin: {detail}"
 
@@ -4922,17 +4943,38 @@ msgstr "Chat tidak dapat dihapus karena layanan agen tidak dimulai. Pilih Batal,
 msgid "Couldn't delete the chat. Try again."
 msgstr "Chat tidak dapat dihapus. Coba lagi."
 
+msgid "Couldn't delete the report. Try again."
+msgstr "Laporan tidak dapat dihapus. Coba lagi."
+
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "Tema ini tidak dapat dihapus. Muat ulang lalu coba lagi."
 
 msgid "Couldn't delete your account. Try again."
 msgstr "Akun Anda tidak dapat dihapus. Coba lagi."
 
+msgid "Couldn't display Files"
+msgstr "Berkas tidak dapat ditampilkan"
+
+msgid "Couldn't display the terminal"
+msgstr "Terminal tidak dapat ditampilkan"
+
+msgid "Couldn't display the top bar"
+msgstr "Bilah atas tidak dapat ditampilkan"
+
+msgid "Couldn't display this chat"
+msgstr "Chat ini tidak dapat ditampilkan"
+
+msgid "Couldn't display this panel"
+msgstr "Panel ini tidak dapat ditampilkan"
+
 msgid "Couldn't display this tab"
 msgstr "Tab ini tidak dapat ditampilkan"
 
 msgid "Couldn't display this window"
 msgstr "Jendela ini tidak dapat ditampilkan"
+
+msgid "Couldn't display your chats"
+msgstr "Chat Anda tidak dapat ditampilkan"
 
 msgid "Couldn't download {name}"
 msgstr "{name} tidak bisa diunduh"
@@ -5030,6 +5072,9 @@ msgstr "Dokumen tidak bisa dimuat"
 
 msgid "Couldn't load Global skills."
 msgstr "Tidak dapat memuat keterampilan Global."
+
+msgid "Couldn't load headings."
+msgstr "Judul tidak dapat dimuat."
 
 msgid "Couldn't load invitations."
 msgstr "Tidak dapat memuat undangan."
@@ -5219,6 +5264,9 @@ msgstr "Tidak dapat membuka dokumen ini di Slidev."
 
 msgid "Couldn't open this file from your computer."
 msgstr "Tidak dapat membuka file ini dari komputer Anda."
+
+msgid "Couldn't paste the text. Try again."
+msgstr "Teks tidak dapat ditempel. Coba lagi."
 
 msgid "Couldn't permanently delete {name}. It changed since this list loaded."
 msgstr "{name} tidak dapat dihapus permanen. Item ini berubah sejak daftar ini dimuat."
@@ -6623,6 +6671,12 @@ msgstr "Perbesar rekaman layar"
 msgid "Enlarge video"
 msgstr "Perbesar video"
 
+msgid "Enter {maximum} or less."
+msgstr "Masukkan {maximum} atau kurang."
+
+msgid "Enter {minimum} or more."
+msgstr "Masukkan {minimum} atau lebih."
+
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "Masukkan nilai heksa 6 digit seperti #1A2B3C"
 
@@ -6638,6 +6692,9 @@ msgstr "Masukkan nama untuk tema ini."
 msgid "Enter a number (e.g. 100), a CSS length (e.g. 100px, 50%, 26rem) or a sizing value such as auto or calc(100% - 2rem)."
 msgstr "Masukkan angka (mis. 100), panjang CSS (mis. 100px, 50%, 26rem), atau nilai ukuran seperti auto atau calc(100% - 2rem)."
 
+msgid "Enter a number."
+msgstr "Masukkan angka."
+
 msgid "Enter a team name."
 msgstr "Masukkan nama tim."
 
@@ -6647,8 +6704,14 @@ msgstr "Masukkan alamat email yang valid."
 msgid "Enter a valid theme name."
 msgstr "Masukkan nama tema yang valid."
 
+msgid "Enter a whole number."
+msgstr "Masukkan bilangan bulat."
+
 msgid "Enter a workspace name."
 msgstr "Masukkan nama ruang kerja."
+
+msgid "Enter an answer."
+msgstr "Masukkan jawaban."
 
 msgid "Enter at least one email address, or skip for now."
 msgstr "Masukkan setidaknya satu alamat surel, atau lewati dulu."
@@ -9512,9 +9575,6 @@ msgstr "Pindahkan ke folder lain untuk menyinkronkannya."
 
 msgid "Move OpenKnowledge.app to the Trash"
 msgstr "Pindahkan OpenKnowledge.app ke Tong Sampah"
-
-msgid "Move or rename this file inside the skill — the path stays under references/ or scripts/."
-msgstr "Pindahkan atau ganti nama berkas ini di dalam keterampilan — jalurnya tetap di bawah references/ atau scripts/."
 
 msgid "Move selected items to the Trash"
 msgstr "Pindahkan item yang dipilih ke Tempat Sampah"
@@ -15169,8 +15229,8 @@ msgstr "Itu bukan folder otak ini. Tidak ada yang diubah."
 msgid "That link would loop back on itself."
 msgstr "Tautan itu akan berputar kembali ke dirinya sendiri."
 
-msgid "That message already went out — your edit wasn't applied."
-msgstr "Pesan itu sudah terkirim — hasil suntinganmu tidak diterapkan."
+msgid "That message already went out. Your edit is in the message box."
+msgstr "Pesan itu sudah terkirim. Hasil suntinganmu ada di kotak pesan."
 
 msgid "That name is reserved. Choose another."
 msgstr "Nama itu sudah dipakai sistem. Pilih nama lain."
@@ -15959,14 +16019,26 @@ msgstr "Tidak ada ruang penyimpanan tersisa untuk unggahan ini."
 msgid "There was a problem"
 msgstr "Terjadi masalah"
 
+msgid "There was a problem creating this theme. It may have been saved."
+msgstr "Terjadi masalah saat membuat tema ini. Tema mungkin sudah tersimpan."
+
+msgid "There was a problem deleting {0}."
+msgstr "Terjadi masalah saat menghapus {0}."
+
 msgid "There was a problem renaming the chat."
 msgstr "Terjadi masalah saat mengganti nama chat."
+
+msgid "There was a problem restoring {0}."
+msgstr "Terjadi masalah saat memulihkan {0}."
 
 msgid "There was a problem restoring {name}"
 msgstr "Terjadi masalah saat memulihkan {name}"
 
 msgid "There was a problem restoring an earlier version."
 msgstr "Terjadi masalah saat memulihkan versi terdahulu."
+
+msgid "There was a problem saving your edit. The text is in the message box."
+msgstr "Terjadi masalah saat menyimpan suntinganmu. Teksnya ada di kotak pesan."
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "Tidak ada folder otak untuk jendela ini, jadi terminal tidak bisa dimulai di sini."

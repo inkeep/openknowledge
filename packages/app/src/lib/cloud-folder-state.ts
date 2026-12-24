@@ -594,10 +594,16 @@ export async function repairCloudFolder(projectUrl: string): Promise<CloudFolder
   return runCommand(typeof call === 'function' ? () => call({ projectUrl }) : undefined);
 }
 
-export async function retryCloudFolder(projectUrl: string): Promise<void> {
+export async function retryCloudFolder(projectUrl: string): Promise<CloudFolderCommandResult> {
   const call = cloudBridge()?.retryFolder;
-  if (typeof call !== 'function') return;
-  await call({ projectUrl }).catch(() => {});
+  return runCommand<CloudFolderCommandResult>(
+    typeof call === 'function'
+      ? async () => {
+          await call({ projectUrl });
+          return { ok: true };
+        }
+      : undefined,
+  );
 }
 
 export async function markCloudFolderSeen(projectUrl: string): Promise<void> {
@@ -612,7 +618,9 @@ export async function markCloudFolderSeen(projectUrl: string): Promise<void> {
   }
   const call = cloudBridge()?.markFolderSeen;
   if (typeof call !== 'function') return;
-  await call({ projectUrl }).catch(() => {});
+  await call({ projectUrl }).catch((error: unknown) => {
+    console.warn('[folder-sync] marking notices as seen failed:', error);
+  });
 }
 
 export async function dismissCloudFolderActivity(projectUrl: string, rowId: string): Promise<void> {
@@ -914,7 +922,9 @@ export async function answerCloudFolderBranchRequest(
 ): Promise<void> {
   const call = cloudBridge()?.answerFolderBranchRequest;
   if (typeof call !== 'function') return;
-  await call(answer).catch(() => {});
+  await call(answer).catch((error: unknown) => {
+    console.warn('[folder-sync] sending the branch answer failed:', error);
+  });
 }
 
 export function _resetCloudFolderState(): void {

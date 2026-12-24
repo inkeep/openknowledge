@@ -632,6 +632,7 @@ export interface HandoffDispatchOptions {
   readonly installState: InstallState;
   readonly restoreFocus?: () => void;
   readonly failureShownBy?: 'toast' | 'caller';
+  readonly onRetryOpened?: () => void;
 }
 
 export function useHandoffDispatch(): UseHandoffDispatchResult {
@@ -650,7 +651,11 @@ export function useHandoffDispatch(): UseHandoffDispatchResult {
           input,
           defaultHandoffDispatchDeps(),
           attempt,
-          (nextAttempt) => dispatchAttempt(target, input, nextAttempt, options),
+          async (nextAttempt) => {
+            const outcome = await dispatchAttempt(target, input, nextAttempt, options);
+            if (outcome.ok) options.onRetryOpened?.();
+            return outcome;
+          },
           options.failureShownBy,
         ),
       { ...options, projectDir: input.projectDir },

@@ -30,10 +30,19 @@ export function setChatFileLinkScope(scope: ChatFileLinkScope | null): void {
 
 registerBrainScopeReset(() => setChatFileLinkScope(null));
 
+const DRIVE_HREF_PATH = /^\/(?=[a-z]:\/)/i;
+const DRIVE_PATH = /^[a-z]:\\/i;
+
 export function localFilePathOfHref(href: string): string | null {
   if (!href.startsWith('/') || href.startsWith('//')) return null;
   const path = decodeHrefPath(href.split(/[?#]/, 1)[0] ?? '');
-  return path === '' || path === '/' ? null : path;
+  if (path === '' || path === '/') return null;
+  return DRIVE_HREF_PATH.test(path) ? path.slice(1).replaceAll('/', '\\') : path;
+}
+
+function fileUrlOf(absPath: string): string {
+  const path = DRIVE_PATH.test(absPath) ? `/${absPath.replaceAll('\\', '/')}` : absPath;
+  return `file://${encodeHrefPath(path)}`;
 }
 
 type ChatFileTarget =
@@ -58,9 +67,9 @@ function targetOf(path: string, scope: ChatFileLinkScope): ChatFileTarget {
 }
 
 async function openOutsideMarkdown(absPath: string): Promise<void> {
-  const url = `file://${encodeHrefPath(absPath)}`;
+  const url = fileUrlOf(absPath);
   await showFileLinkOpening(
-    absPath.split('/').at(-1) ?? absPath,
+    absPath.split(DRIVE_PATH.test(absPath) ? '\\' : '/').at(-1) ?? absPath,
     async (): Promise<LoneFileLinkOutcome> =>
       (await window.okDesktop?.shell.openFileLink(url).catch(() => 'failed' as const)) ?? 'failed',
   );

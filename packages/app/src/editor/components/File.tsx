@@ -10,7 +10,7 @@ import { useAssetLinkAwaitingListing } from '@/lib/arriving-asset-links';
 import { fileDownloadHref, triggerDownload } from '@/lib/asset-download';
 import { assetFileName } from '@/lib/asset-file-name';
 import { useLocalSingleFileHost } from '@/lib/local-single-file-host';
-import { openSyncedFile, useSyncedFolderActive } from '@/lib/synced-folder';
+import { openSyncedFileOrReveal, useSyncedFolderActive } from '@/lib/synced-folder';
 import { toast, toastId } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { syncedFileAt } from '../listed-file-targets';
@@ -182,7 +182,7 @@ function ReadyFile(props: FileProps & { href: string | undefined }) {
       else triggerDownload(address, fileName, assetPath);
     };
     if (opensSyncedCopy && assetPath !== null) {
-      void openSyncedFile(syncedFileAt(assetPath), { whenNotSynced: download });
+      void openSyncedFileOrReveal(syncedFileAt(assetPath), { whenNotSynced: download });
       return;
     }
     if (

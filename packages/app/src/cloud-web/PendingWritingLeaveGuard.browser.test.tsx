@@ -14,6 +14,8 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { LeaveRequestDialog } from '@/components/LeaveRequestDialog';
 import { SyncStatusIndicator } from '@/components/SyncStatusDot';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { pushRoute } from '@/lib/app-route';
+import { markCurrentHashHistoryEntry } from '@/lib/doc-hash';
 import { i18n } from '@/lib/i18n';
 import { currentLeaveRequests, resetLeaveRequestsForTests } from '@/lib/leave-requests';
 import {
@@ -257,6 +259,38 @@ describe('leaving a brain being set up', () => {
       expect(router.state.location.pathname).toBe('/acme/field-notes');
     },
   );
+
+  test('after a page link in a brain on this computer, Stay after Back puts the address back on the brain being set up', async () => {
+    window.history.replaceState(null, '', '/this-device/notes');
+    const history = createBrowserHistory();
+    const go = vi.spyOn(window.history, 'go').mockImplementation(() => {});
+    onTestFinished(() => {
+      go.mockRestore();
+      history.destroy();
+      window.history.replaceState(null, '', '/');
+    });
+    const router = renderInBrain(history);
+    await screen.findByText('In the brain');
+    act(() => pushRoute('#/Welcome.md'));
+    await waitFor(() => expect(window.location.hash).toBe('#/Welcome.md'));
+    act(() => markCurrentHashHistoryEntry());
+    recordBrainBeingSetUp();
+    await act(() =>
+      router.navigate({
+        to: '/$workspace/$brain',
+        params: { workspace: 'acme', brain: 'field-notes' },
+      }),
+    );
+    act(() => notePendingWriting(ACCOUNT, BRAIN));
+
+    act(() => window.history.back());
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Leave before your writing reaches Field notes?',
+    });
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Stay' }));
+
+    expect(go.mock.calls).toEqual([[1]]);
+  });
 
   test('asks before leaving with writing the brain has not received, and Stay keeps you there', async () => {
     recordBrainBeingSetUp();

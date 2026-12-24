@@ -542,6 +542,78 @@ describe('SavedThemesProvider createTheme', () => {
   });
 });
 
+describe('a saved theme change whose answer never arrived', () => {
+  test('a create the list then shows is a created theme', async () => {
+    silenceWarnings();
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('loaded').textContent).toBe('true'));
+    createSettingsTheme.mockImplementation(() => {
+      listSettingsThemes.mockResolvedValue(listed(resource('saved-midnight', 'Midnight')));
+      return failure('unconfirmed', null);
+    });
+
+    let result: unknown;
+    await act(async () => {
+      result = await current().createTheme({ name: 'Midnight', scheme: scheme('Midnight') });
+    });
+
+    expect(result).toEqual({ ok: true, id: 'saved-midnight' });
+    expect(savedLabels()).toEqual(['Midnight']);
+  });
+
+  test('a create is not taken for an older theme of the same name', async () => {
+    silenceWarnings();
+    await renderWithOcean();
+    createSettingsTheme.mockImplementation(() => failure('unconfirmed', null));
+
+    let result: unknown;
+    await act(async () => {
+      result = await current().createTheme({ name: 'Ocean', scheme: scheme('Ocean') });
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'unexpected' });
+  });
+
+  test('a delete the list then shows is a deleted theme', async () => {
+    silenceWarnings();
+    await renderWithOcean();
+    deleteSettingsTheme.mockImplementation(() => {
+      listSettingsThemes.mockResolvedValue(listed());
+      return failure('unconfirmed', null);
+    });
+
+    let result: unknown;
+    await act(async () => {
+      result = await current().deleteTheme('saved-ocean');
+    });
+
+    expect(result).toMatchObject({ ok: true, existed: true, scheme: { name: 'Ocean' } });
+    expect(savedLabels()).toEqual([]);
+  });
+
+  test('stays unconfirmed while the list cannot be read either', async () => {
+    silenceWarnings();
+    await renderWithOcean();
+    listSettingsThemes.mockImplementation(() => failure('unavailable', 503));
+    createSettingsTheme.mockImplementation(() => failure('unconfirmed', null));
+    deleteSettingsTheme.mockImplementation(() => failure('unconfirmed', null));
+
+    const results: unknown[] = [];
+    await act(async () => {
+      results.push(
+        await current().createTheme({ name: 'Midnight', scheme: scheme('Midnight') }),
+        await current().deleteTheme('saved-ocean'),
+      );
+    });
+
+    expect(results).toEqual([
+      { ok: false, reason: 'unconfirmed' },
+      { ok: false, reason: 'unconfirmed' },
+    ]);
+    expect(savedLabels()).toEqual(['Ocean']);
+  });
+});
+
 describe('SavedThemesProvider updateTheme', () => {
   test('sends the listed etag and shows the updated scheme', async () => {
     await renderWithOcean();

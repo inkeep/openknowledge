@@ -23,7 +23,6 @@ import {
 } from '@/components/ui/input-group';
 import { Kbd } from '@/components/ui/kbd';
 import { ShellSidebarMenuButton, useShellSidebar } from '@/components/ui/shell-sidebar';
-import { isImeCompositionKey } from '@/lib/ime-composition';
 import { formatShortcut, matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { SettingsEmpty } from '@/settings/kit/settings-empty';
@@ -101,7 +100,7 @@ export function SettingsSidebarSearch({ back }: { readonly back: ReactNode }) {
           value={query}
           onChange={(event) => store.setQuery(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key !== 'Escape' || isImeCompositionKey(event) || query === '') return;
+            if (event.key !== 'Escape' || query === '') return;
             event.preventDefault();
             event.stopPropagation();
             store.closeField();

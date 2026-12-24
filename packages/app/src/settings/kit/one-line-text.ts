@@ -1,5 +1,4 @@
 import type { KeyboardEvent } from 'react';
-import { isImeCompositionKey } from '@/lib/ime-composition';
 
 const LINE_BREAK = /[\r\n]/;
 const LINE_BREAKS = /\r\n?|\n/;
@@ -36,7 +35,7 @@ export function keepOnOneLine(field: HTMLTextAreaElement): () => void {
 }
 
 export function submitOnEnter(event: KeyboardEvent<HTMLElement>) {
-  if (event.key !== 'Enter' || isImeCompositionKey(event)) return;
+  if (event.key !== 'Enter') return;
   event.preventDefault();
   event.currentTarget.closest('form')?.requestSubmit();
 }

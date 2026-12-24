@@ -1,6 +1,6 @@
 import { sharedExtensions } from '@inkeep/openknowledge-core/extensions/shared';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { EditorContent } from '@tiptap/react';
 import { createPortal } from 'react-dom';
@@ -294,6 +294,7 @@ describe('CodeBlockView on an indented block', () => {
     const editor = await mountIndentedCodeBlock();
     await pointAtCodeBlock();
     await userEvent.click(screen.getByRole('button', { name: /^Code block language:/ }));
+    await screen.findByRole('dialog', { name: 'Code block language' });
     await userEvent.keyboard('javascript');
     await userEvent.keyboard('{Enter}');
 
@@ -308,7 +309,8 @@ describe('CodeBlockView on an indented block', () => {
     const editor = await mountIndentedCodeBlock();
     await pointAtCodeBlock();
     await userEvent.click(screen.getByRole('button', { name: 'Code block settings' }));
-    await userEvent.type(await screen.findByTestId('ok-codeblock-title-input'), 'demo.js');
+    const settings = await screen.findByRole('dialog', { name: 'Code block settings' });
+    await userEvent.type(within(settings).getByRole('textbox', { name: 'Title' }), 'demo.js');
 
     await vi.waitFor(() =>
       expect(markdown.serialize(editor.getJSON())).toContain(

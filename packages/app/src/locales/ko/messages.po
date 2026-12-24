@@ -69,9 +69,6 @@ msgstr "({0, plural, other {# 시도}})"
 msgid "(binary file, not previewable)"
 msgstr "(바이너리 파일, 미리볼 수 없음)"
 
-msgid "(inline)"
-msgstr "(인라인)"
-
 msgid "(no name)"
 msgstr "(이름 없음)"
 
@@ -430,6 +427,9 @@ msgstr "이 컴퓨터의 {agentName}은(는) {0} 모드를 제공하지 않아 �
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "이 컴퓨터의 {agentName}에는 {0} 설정이 없어 이 채팅은 기본값을 사용합니다."
+
+msgid "{agentName} replied"
+msgstr "{agentName}의 답변이 도착했습니다"
 
 msgid "{agentName} reported: {headline}"
 msgstr "{agentName} 보고: {headline}"
@@ -1109,8 +1109,14 @@ msgstr "{losing, plural, other {#명이 접근 권한을 잃습니다}}"
 msgid "{lostName} can no longer take this brain."
 msgstr "{lostName}에서는 더 이상 이 브레인을 받을 수 없습니다."
 
+msgid "{maxLength, plural, one {Use # character or fewer.} other {Use # characters or fewer.}}"
+msgstr "{maxLength, plural, other {#자 이하로 입력하세요.}}"
+
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "{server} MCP 서버의 {mcpTool}"
+
+msgid "{minLength, plural, one {Use # character or more.} other {Use # characters or more.}}"
+msgstr "{minLength, plural, other {#자 이상 입력하세요.}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName} (찾을 수 없음)"
@@ -3873,6 +3879,12 @@ msgstr "체크박스가 있는 체크리스트입니다."
 msgid "Choose"
 msgstr "선택"
 
+msgid "Choose {maxItems} or fewer."
+msgstr "{maxItems}개 이하로 선택하세요."
+
+msgid "Choose {minItems} or more."
+msgstr "{minItems}개 이상 선택하세요."
+
 msgid "Choose a board"
 msgstr "보드 선택"
 
@@ -3923,6 +3935,9 @@ msgstr "워크스페이스 선택. 참여할 수 있는 워크스페이스가 �
 
 msgid "Choose agent"
 msgstr "에이전트 선택"
+
+msgid "Choose an answer."
+msgstr "답을 선택하세요."
 
 msgid "Choose an Owner"
 msgstr "소유자 선택"
@@ -4136,6 +4151,9 @@ msgstr "코드 블록"
 
 msgid "Code Block"
 msgstr "코드 블록"
+
+msgid "Code block language"
+msgstr "코드 블록 언어"
 
 msgid "Code block language: {currentLabel}. Click to change."
 msgstr "코드 블록 언어: {currentLabel}. 클릭하여 변경하세요."
@@ -4874,6 +4892,9 @@ msgstr "Markdown을 복사하지 못했습니다"
 msgid "Couldn't copy the relative path"
 msgstr "상대 경로를 복사하지 못했습니다"
 
+msgid "Couldn't copy the text. Try again."
+msgstr "텍스트를 복사하지 못했습니다. 다시 시도하세요."
+
 msgid "Couldn't copy: {detail}"
 msgstr "복사 실패: {detail}"
 
@@ -4922,17 +4943,38 @@ msgstr "에이전트 서비스가 시작되지 않아 채팅을 삭제하지 못
 msgid "Couldn't delete the chat. Try again."
 msgstr "채팅을 삭제하지 못했습니다. 다시 시도하세요."
 
+msgid "Couldn't delete the report. Try again."
+msgstr "보고서를 삭제하지 못했습니다. 다시 시도하세요."
+
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "이 테마를 삭제하지 못했습니다. 새로 고친 후 다시 시도합니다."
 
 msgid "Couldn't delete your account. Try again."
 msgstr "계정을 삭제할 수 없습니다. 다시 시도하세요."
 
+msgid "Couldn't display Files"
+msgstr "파일을 표시할 수 없습니다"
+
+msgid "Couldn't display the terminal"
+msgstr "터미널을 표시할 수 없습니다"
+
+msgid "Couldn't display the top bar"
+msgstr "상단 바를 표시할 수 없습니다"
+
+msgid "Couldn't display this chat"
+msgstr "이 채팅을 표시할 수 없습니다"
+
+msgid "Couldn't display this panel"
+msgstr "이 패널을 표시할 수 없습니다"
+
 msgid "Couldn't display this tab"
 msgstr "이 탭을 표시할 수 없습니다"
 
 msgid "Couldn't display this window"
 msgstr "이 창을 표시할 수 없습니다"
+
+msgid "Couldn't display your chats"
+msgstr "채팅을 표시할 수 없습니다"
 
 msgid "Couldn't download {name}"
 msgstr "{name}을 다운로드하지 못했습니다"
@@ -5030,6 +5072,9 @@ msgstr "문서를 불러오지 못했습니다"
 
 msgid "Couldn't load Global skills."
 msgstr "전역 스킬을 불러올 수 없습니다."
+
+msgid "Couldn't load headings."
+msgstr "제목을 불러올 수 없습니다."
 
 msgid "Couldn't load invitations."
 msgstr "초대를 불러올 수 없습니다."
@@ -5219,6 +5264,9 @@ msgstr "이 문서를 Slidev에서 열지 못했습니다."
 
 msgid "Couldn't open this file from your computer."
 msgstr "컴퓨터에서 이 파일을 열 수 없습니다."
+
+msgid "Couldn't paste the text. Try again."
+msgstr "텍스트를 붙여넣지 못했습니다. 다시 시도하세요."
 
 msgid "Couldn't permanently delete {name}. It changed since this list loaded."
 msgstr "{name}을(를) 영구 삭제하지 못했습니다. 이 목록을 불러온 후 변경되었습니다."
@@ -6623,6 +6671,12 @@ msgstr "화면 녹화 확대"
 msgid "Enlarge video"
 msgstr "동영상 크게 보기"
 
+msgid "Enter {maximum} or less."
+msgstr "{maximum} 이하의 숫자를 입력하세요."
+
+msgid "Enter {minimum} or more."
+msgstr "{minimum} 이상의 숫자를 입력하세요."
+
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "6자리 16진수 입력, 예: #1A2B3C"
 
@@ -6638,6 +6692,9 @@ msgstr "이 테마의 이름을 입력합니다."
 msgid "Enter a number (e.g. 100), a CSS length (e.g. 100px, 50%, 26rem) or a sizing value such as auto or calc(100% - 2rem)."
 msgstr "숫자(예: 100), CSS 길이(예: 100px, 50%, 26rem) 또는 auto나 calc(100% - 2rem) 같은 크기 값을 입력하세요."
 
+msgid "Enter a number."
+msgstr "숫자를 입력하세요."
+
 msgid "Enter a team name."
 msgstr "팀 이름을 입력하세요."
 
@@ -6647,8 +6704,14 @@ msgstr "올바른 이메일 주소를 입력하세요."
 msgid "Enter a valid theme name."
 msgstr "유효한 테마 이름을 입력합니다."
 
+msgid "Enter a whole number."
+msgstr "정수를 입력하세요."
+
 msgid "Enter a workspace name."
 msgstr "워크스페이스 이름을 입력하세요."
+
+msgid "Enter an answer."
+msgstr "답을 입력하세요."
 
 msgid "Enter at least one email address, or skip for now."
 msgstr "이메일 주소를 하나 이상 입력하거나 나중에 하세요."
@@ -9512,9 +9575,6 @@ msgstr "동기화하려면 다른 폴더로 옮기세요."
 
 msgid "Move OpenKnowledge.app to the Trash"
 msgstr "OpenKnowledge.app을 휴지통으로 이동하세요"
-
-msgid "Move or rename this file inside the skill — the path stays under references/ or scripts/."
-msgstr "이 스킬 내부에서 파일을 이동하거나 이름을 바꿉니다. 경로는 references/ 또는 scripts/ 아래에 유지됩니다."
 
 msgid "Move selected items to the Trash"
 msgstr "선택한 항목을 휴지통으로 이동"
@@ -15169,8 +15229,8 @@ msgstr "이 브레인의 폴더가 아닙니다. 아무것도 변경되지 않�
 msgid "That link would loop back on itself."
 msgstr "이 링크는 자기 자신으로 되돌아갑니다."
 
-msgid "That message already went out — your edit wasn't applied."
-msgstr "메시지 전송 완료. 편집 내용 미적용."
+msgid "That message already went out. Your edit is in the message box."
+msgstr "메시지가 이미 전송되었습니다. 편집한 내용은 메시지 상자에 있습니다."
 
 msgid "That name is reserved. Choose another."
 msgstr "예약된 이름입니다. 다른 이름을 선택하세요."
@@ -15959,14 +16019,26 @@ msgstr "이 업로드에 사용할 저장 공간이 남아 있지 않습니다."
 msgid "There was a problem"
 msgstr "문제가 있었습니다"
 
+msgid "There was a problem creating this theme. It may have been saved."
+msgstr "이 테마를 만드는 중 문제가 발생했습니다. 이미 저장되었을 수 있습니다."
+
+msgid "There was a problem deleting {0}."
+msgstr "{0}을(를) 삭제하는 중 문제가 발생했습니다."
+
 msgid "There was a problem renaming the chat."
 msgstr "채팅 이름을 변경하는 중 문제가 발생했습니다."
+
+msgid "There was a problem restoring {0}."
+msgstr "{0}을(를) 복원하는 중 문제가 발생했습니다."
 
 msgid "There was a problem restoring {name}"
 msgstr "{name}을(를) 복원하는 중 문제가 발생했습니다"
 
 msgid "There was a problem restoring an earlier version."
 msgstr "이전 버전을 복원하는 중 문제가 발생했습니다."
+
+msgid "There was a problem saving your edit. The text is in the message box."
+msgstr "편집 내용을 저장하는 중 문제가 발생했습니다. 텍스트는 메시지 상자에 있습니다."
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "이 창에 브레인 폴더 없음. 터미널 시작 불가."

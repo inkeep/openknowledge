@@ -13,6 +13,7 @@ import {
   days,
   defineResource,
   invalidateChannelResources,
+  isResourceFresh,
   loadResource,
   readResource,
 } from './resource';
@@ -81,6 +82,46 @@ test('channel changes replace an in-flight native read without refreshing unrela
     unsubscribeGraph();
     unsubscribeTags();
   }
+});
+
+test('an answer read before a change was announced does not count as up to date', async () => {
+  const answer = Promise.withResolvers<string>();
+  const links = defineResource({
+    name: 'announced-links',
+    version: 1,
+    scope: 'app',
+    fresh: days(1),
+    channels: ['graph'],
+    fetch: () => answer.promise,
+  });
+  const loading = loadResource(links, {});
+
+  invalidateChannelResources(['graph']);
+  answer.resolve('links before the change');
+
+  expect(await loading).toBe('links before the change');
+  await expect.poll(() => isResourceFresh(links)).toBe(false);
+});
+
+test('a first read still running when the live connection opens is not asked for twice', async () => {
+  const answer = Promise.withResolvers<string>();
+  const fetch = vi.fn(() => answer.promise);
+  const links = defineResource({
+    name: 'links-read-while-opening',
+    version: 1,
+    scope: 'app',
+    fresh: days(1),
+    channels: ['graph'],
+    fetch,
+  });
+  const loading = loadResource(links, {});
+
+  invalidateChannelResources(['graph'], 'keep');
+  answer.resolve('links');
+
+  expect(await loading).toBe('links');
+  expect(isResourceFresh(links)).toBe(true);
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 function graphReadFixture(transientFailures = 0) {

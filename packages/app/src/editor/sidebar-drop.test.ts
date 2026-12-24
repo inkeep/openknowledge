@@ -17,6 +17,7 @@ describe('openSidebarDropPayload', () => {
   test('opens sidebar payloads permanently, preserves blank intent, and pushes the hash directly', () => {
     const restoreWindow = installFakeWindow({
       hash: '#/old',
+      href: 'http://localhost/app?workspace=ok#/old',
       pathname: '/app',
       search: '?workspace=ok',
     });
@@ -132,6 +133,7 @@ let fakePushState = vi.fn((_state: unknown, _unused: string, _url: string) => {}
 
 function installFakeWindow(location: {
   hash: string;
+  href: string;
   pathname: string;
   search: string;
 }): () => void {

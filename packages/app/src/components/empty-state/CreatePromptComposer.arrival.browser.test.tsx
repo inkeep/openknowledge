@@ -870,13 +870,14 @@ describe('a prompt sent from Home', () => {
   });
 
   test.each([
-    ['records Ask AI once the external app opens', { ok: true }, 1],
+    ['is cleared and records Ask AI once the external app opens', { ok: true }, 1, ''],
     [
-      'does not record Ask AI when the external app is not opened',
+      'stays and does not record Ask AI when the external app is not opened',
       { ok: false, reason: 'setup-canceled' },
       0,
+      'Draft the launch post',
     ],
-  ] as const)('a prompt typed here for an external app %s', async (_, outcome, recorded) => {
+  ] as const)('a prompt typed here for an external app %s', async (_, outcome, recorded, kept) => {
     enterCloudBrainOnDesktop();
     saveStickyAgent('codex');
     dispatch.mockResolvedValueOnce(outcome);
@@ -896,6 +897,34 @@ describe('a prompt sent from Home', () => {
     await expect.poll(() => recordOnboardingUsedAgents.mock.calls.length).toBe(recorded);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(recordOnboardingUsedAgents).toHaveBeenCalledTimes(recorded);
+    expect(screen.getByRole('textbox').textContent?.trim()).toBe(kept);
+    expect(screen.getByTestId('create-with-agent')).toBeEnabled();
+  });
+
+  test.each([
+    ['is not brought back', null],
+    ['leaves a draft written since', SAVED_DRAFT],
+  ])('a prompt whose new tab went away before its app opened %s', async (_, writtenSince) => {
+    enterCloudBrainOnDesktop();
+    saveStickyAgent('codex');
+    const opening = Promise.withResolvers<{ ok: boolean }>();
+    dispatch.mockReturnValueOnce(opening.promise);
+    renderComposer();
+    await waitFor(() =>
+      expect(screen.getByTestId('create-with-agent')).toHaveAccessibleName('Open ChatGPT Desktop'),
+    );
+    await userEvent.click(screen.getByRole('textbox'));
+    await userEvent.keyboard('Draft the launch post');
+    await userEvent.click(screen.getByTestId('create-with-agent'));
+    await expect.poll(() => dispatch.mock.calls.length).toBe(1);
+
+    cleanup();
+    expect(JSON.stringify(storedDraft())).toContain('Draft the launch post');
+    if (writtenSince !== null) setComposerDraftDoc(writtenSince);
+    opening.resolve({ ok: true });
+
+    await expect.poll(() => recordOnboardingUsedAgents.mock.calls.length).toBe(1);
+    expect(storedDraft()).toEqual(writtenSince);
   });
 
   test('keeps what was typed and says it was not sent when the main window declines a terminal send', async () => {

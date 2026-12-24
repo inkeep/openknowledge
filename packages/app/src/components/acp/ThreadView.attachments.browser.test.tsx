@@ -9,6 +9,7 @@ import { I18nProvider } from '@lingui/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { commands, page, userEvent } from 'vitest/browser';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { stageThreadDraftContent } from '@/lib/acp/thread-draft-staging';
 import { stagingBridge } from '../../editor/composer-drop.test-helper';
@@ -338,15 +339,27 @@ test('a dropped file shows its pending chip without reading its size or date whi
   query.clear();
 });
 
-test('a file dropped into a reopened thread is staged in the draft folder that thread was granted, in Chromium', async () => {
+test('a message in an open chat goes out with only the files still attached to it', async () => {
   i18n.load('en', {});
   i18n.activate('en');
   vi.stubGlobal('WebSocket', Socket);
+  const store = await commands.chatAttachmentStore({ kind: 'open' });
+  onTestFinished(() => commands.chatAttachmentStore({ kind: 'close' }));
+  const dispatch = (request: ChatAttachmentRequest) =>
+    commands.chatAttachmentStore({
+      kind: 'dispatch',
+      request:
+        request.kind === 'stage' ? { ...request, bytes: Array.from(request.bytes) } : request,
+    });
+  const threadId = 'reopened-browser';
+  const granted = await dispatch({ kind: 'create', threadId });
+  if (!granted.ok || granted.kind !== 'create') throw new Error('No folder for the chat');
+  const grantedContents = () =>
+    commands.chatAttachmentStore({ kind: 'draft-contents', draftId: granted.draftId });
   const client = getAgentThreadClient();
   client.setUrl('ws://reopened-draft/collab/thread');
-  const draftId = '7d3c1b52-0b8e-4f6a-9d21-5f4e8a2c9b10';
   const info: ThreadInfo = {
-    threadId: 'reopened-browser',
+    threadId,
     agent: { id: 'echo', source: 'custom', name: 'Echo' },
     title: 'Chat',
     status: 'ready',
@@ -356,7 +369,7 @@ test('a file dropped into a reopened thread is staged in the draft folder that t
     modes: null,
     configOptions: null,
     promptCapabilities: { image: true },
-    attachmentDraftId: draftId,
+    attachmentDraftId: granted.draftId,
   };
   client.receiveServerFrame(
     JSON.stringify({
@@ -365,11 +378,11 @@ test('a file dropped into a reopened thread is staged in the draft folder that t
       attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1024 * 1024 },
     }),
   );
-  const requests: ChatAttachmentRequest[] = [];
   window.okDesktop = {
-    getPathForFile: (file: File) => `/Users/qa/Downloads/${file.name}`,
+    getPathForFile: () => null,
+    platform: 'darwin',
     config: { cloudProject: null, projectPath: '', capabilities: { localFs: true } },
-    chatAttachments: stagingBridge(requests),
+    chatAttachments: { dispatch },
   } as unknown as OkDesktopBridge;
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
@@ -382,20 +395,30 @@ test('a file dropped into a reopened thread is staged in the draft folder that t
   const root = view.container.querySelector('[data-agent-thread-root]');
   if (root === null) throw new Error('No thread drop target');
   const dropped = new DataTransfer();
-  dropped.items.add(new File(['%PDF'], 'receipt.pdf', { type: 'application/pdf' }));
-
+  dropped.items.add(new File(['kept'], 'kept.pdf', { type: 'application/pdf' }));
+  dropped.items.add(new File(['taken off'], 'taken-off.pdf', { type: 'application/pdf' }));
   act(() => {
     root.dispatchEvent(
       new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dropped }),
     );
   });
+  await userEvent.click(page.getByRole('button', { name: 'Remove taken-off.pdf' }));
+  await expect.element(page.getByRole('button', { name: 'Remove kept.pdf' })).toBeInTheDocument();
+  expect((await grantedContents()).files).toEqual([]);
 
-  await waitFor(() =>
-    expect(requests).toContainEqual({ kind: 'create', threadId: info.threadId, draftId }),
-  );
-  expect(requests.some((request) => request.kind === 'create' && request.draftId !== draftId)).toBe(
-    false,
-  );
+  await userEvent.click(page.getByTestId('agent-thread-send'));
+
+  const promptFrame = () =>
+    sent.map(parseThreadClientFrame).find((frame) => frame?.op === 'prompt');
+  await expect.poll(promptFrame).toBeDefined();
+  const frame = promptFrame();
+  if (frame?.op !== 'prompt') throw new Error('No message sent');
+  expect(frame.attachments).toHaveLength(1);
+  expect(frame.attachments?.[0]).toMatchObject({
+    name: 'kept.pdf',
+    path: expect.stringContaining(`${store.separator}${granted.draftId}${store.separator}`),
+  });
+  expect((await grantedContents()).files).toEqual([Array.from(new TextEncoder().encode('kept'))]);
   query.clear();
 });
 

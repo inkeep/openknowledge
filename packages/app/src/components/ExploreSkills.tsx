@@ -158,7 +158,7 @@ export function ExploreSkills({
       <div
         role="group"
         aria-label={t`Filter skills`}
-        className="flex shrink-0 gap-2 overflow-x-auto scroll-fade-mask-x [scrollbar-width:none]"
+        className="flex shrink-0 gap-2 overflow-x-auto scroll-fade-x [scrollbar-width:none]"
       >
         <Button
           variant={showOurs ? 'secondary' : 'outline'}

@@ -412,7 +412,12 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
             <span>{currentLabel}</span>
             {editable ? <ChevronDown className="size-3 opacity-60" aria-hidden="true" /> : null}
           </PopoverTrigger>
-          <PopoverContent align="end" sideOffset={6} className="w-56 p-0">
+          <PopoverContent
+            align="end"
+            sideOffset={6}
+            className="w-56 p-0"
+            aria-label={t`Code block language`}
+          >
             <Command
               filter={(value, search) => {
                 if (!search) return 1;
@@ -491,7 +496,12 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
             >
               <Settings2 className="size-3.5" aria-hidden="true" />
             </PopoverTrigger>
-            <PopoverContent align="end" sideOffset={6} className="w-64 p-3">
+            <PopoverContent
+              align="end"
+              sideOffset={6}
+              className="w-64 p-3"
+              aria-label={t`Code block settings`}
+            >
               <div className="flex flex-col gap-1.5">
                 <label
                   htmlFor={titleInputId}
@@ -571,7 +581,7 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
         <LazyCodePreviewEditModal
           open={editOpen}
           onOpenChange={setEditOpen}
-          initialValue={node.textContent}
+          value={node.textContent}
           language={normalized === 'xml' ? 'html' : 'plain'}
           title={t`Edit source`}
           renderPreview={(value) => <EditPreview {...previewProps(value)} />}

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { windowAt } from '@/test-utils/window-address.test-helper';
 
 beforeEach(() => {
   vi.resetModules();
@@ -10,14 +11,15 @@ afterEach(() => {
 });
 
 async function startNavigation(href: string, type: PerformanceNavigationTiming['type']) {
-  const location = new URL(href);
+  const shown = windowAt(href);
+  const { location } = shown;
   const navigation: Pick<PerformanceNavigationTiming, 'name' | 'type' | 'entryType'> = {
     name: location.href,
     type,
     entryType: 'navigation',
   };
   vi.stubGlobal('window', {
-    location,
+    ...shown,
     performance: {
       getEntriesByType: (entryType: string) => (entryType === 'navigation' ? [navigation] : []),
     },

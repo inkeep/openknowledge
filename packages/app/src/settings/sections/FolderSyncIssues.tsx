@@ -85,7 +85,6 @@ export interface FolderCommands {
   readonly lastFailureMessage: string | null;
   readonly run: (call: () => Promise<CloudFolderCommandResult>) => void;
   readonly fail: (message: string) => void;
-  readonly clear: () => void;
 }
 
 export function useFolderCommands(): FolderCommands {
@@ -100,7 +99,6 @@ export function useFolderCommands(): FolderCommands {
     busy,
     error,
     lastFailureMessage,
-    clear,
     fail: setError,
     run: (call) => {
       clear();

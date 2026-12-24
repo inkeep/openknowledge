@@ -59,6 +59,7 @@ type Handle = {
   blur: () => void;
   clear: () => void;
   setText: (text: string) => void;
+  getDoc: () => JSONContent;
   getContent: () => { instruction: string; mentions: string[] };
 };
 
@@ -116,6 +117,7 @@ vi.doMock('@/editor/ComposerMentionInput', async (importOriginal) => {
         blur: () => localRef.current?.blur(),
         clear: () => emit(textToDoc('')),
         setText: (text: string) => emit(textToDoc(text)),
+        getDoc: () => doc,
         getContent: () => {
           const mentions: string[] = [];
           for (const block of doc.content ?? []) {

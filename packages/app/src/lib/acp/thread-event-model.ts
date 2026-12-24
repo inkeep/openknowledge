@@ -284,6 +284,7 @@ export interface ThreadRenderModel {
   turns: RenderedTurn[];
   supersededAttemptEnds?: number[];
   openTurn?: number;
+  repliedAtSeq?: number;
   tokenUsage: { used?: number; size?: number } | null;
   terminals: Record<string, RenderedTerminal>;
   permissionsByToolCall: Record<string, RenderedPermission>;
@@ -339,6 +340,7 @@ export class ThreadRenderModelBuilder {
   private supersededAttemptEnds: number[] = [];
   private currentTurn: CurrentTurn | null = null;
   private turn = 0;
+  private repliedAtSeq: number | null = null;
   private tokenUsage: ThreadRenderModel['tokenUsage'] = null;
   private terminals: Record<string, RenderedTerminal> = {};
   private toolCallIndex = new Map<string, number>();
@@ -387,6 +389,7 @@ export class ThreadRenderModelBuilder {
         turns: currentTurn === null ? settledTurns : [...settledTurns, currentTurn],
         supersededAttemptEnds: [...this.supersededAttemptEnds],
         ...(this.currentTurn?.phase === 'running' ? { openTurn: this.turn } : {}),
+        ...(this.repliedAtSeq === null ? {} : { repliedAtSeq: this.repliedAtSeq }),
         tokenUsage: this.tokenUsage,
         terminals: { ...this.terminals },
         permissionsByToolCall: { ...this.permissionsByToolCall },
@@ -405,6 +408,7 @@ export class ThreadRenderModelBuilder {
     this.supersededAttemptEnds = [];
     this.currentTurn = null;
     this.turn = 0;
+    this.repliedAtSeq = null;
     this.tokenUsage = null;
     this.terminals = {};
     this.toolCallIndex = new Map();
@@ -578,6 +582,7 @@ export class ThreadRenderModelBuilder {
         };
         break;
       case 'turn_ended':
+        if (event.stopReason !== 'cancelled') this.repliedAtSeq = seq;
         this.endRunningTurn(event.ts, event.stopReason === 'cancelled');
         this.messageIndex.clear();
         this.stopUnfinishedToolCalls();

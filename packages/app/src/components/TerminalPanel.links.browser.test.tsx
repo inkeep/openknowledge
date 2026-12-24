@@ -3,6 +3,7 @@ import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { documentIndexOf } from '@/editor/document-index';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import type {
@@ -157,10 +158,10 @@ function makeBridge(
     }),
   );
   const revealAsset = vi.fn(async (_relPath: string) => ({ ok: true }) as { ok: true });
-  const revealExternal = vi.fn(
-    async (_absPath: string) =>
-      ({ ok: true, outcome: 'revealed' }) as { ok: true; outcome: 'revealed' },
-  );
+  const revealExternal = vi.fn<OkDesktopBridge['shell']['revealExternal']>(async () => ({
+    ok: true,
+    outcome: 'revealed',
+  }));
   const checkTargetExists = vi.fn(
     async (request: {
       projectPath?: string;
@@ -519,16 +520,37 @@ describe('TerminalPanel clickable links', () => {
     },
   );
 
-  test('a non-blocked openAsset failure surfaces silently — no reveal fallback', async () => {
-    const { bridge, openAsset, revealAsset } = makeBridge();
-    const { term } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-    term.lineText = 'wrote data/x.csv';
+  test.each([
+    {
+      line: 'wrote data/x.csv',
+      says: "Couldn't find x.csv.",
+      refuse: ({ openAsset }: ReturnType<typeof makeBridge>) =>
+        openAsset.mockResolvedValue({ ok: false, reason: 'not-found' }),
+    },
+    {
+      line: 'built /tmp/out/report.pdf',
+      says: "Couldn't find report.pdf.",
+      refuse: ({ revealExternal }: ReturnType<typeof makeBridge>) =>
+        revealExternal.mockResolvedValue({ ok: false, reason: 'not-found' }),
+    },
+  ])('a click in "$line" on a file that is gone says so', async ({ line, says, refuse }) => {
+    const harness = makeBridge();
+    refuse(harness);
+    const { term } = await mountedTerminal(
+      <>
+        <BaseToaster />
+        <TerminalPanel bridge={harness.bridge} />
+      </>,
+    );
+    term.lineText = line;
 
     const [link] = await provide(term);
-    openAsset.mockResolvedValueOnce({ ok: false, reason: 'not-found' });
     link?.activate({} as MouseEvent, link.text);
-    await waitFor(() => expect(openAsset).toHaveBeenCalledWith('data/x.csv'));
-    expect(revealAsset).not.toHaveBeenCalled();
+
+    await waitFor(() =>
+      expect(shownNotices()).toEqual([{ type: 'error', title: says, description: null }]),
+    );
+    expect(harness.revealAsset).not.toHaveBeenCalled();
   });
 
   test('disposes the file-link provider on unmount', async () => {

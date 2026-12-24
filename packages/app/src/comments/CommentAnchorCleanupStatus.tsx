@@ -26,13 +26,8 @@ async function reconcileDeletedHighlight(
     isReadOnlyCommentEditor(editor)
   )
     return;
-  if (findCommentThreadRange(editor.state.doc, item.threadId) !== null) {
-    try {
-      editor.commands.unsetCommentThread(item.threadId);
-    } catch {
-      return;
-    }
-  }
+  if (findCommentThreadRange(editor.state.doc, item.threadId) !== null)
+    editor.commands.unsetCommentThread(item.threadId);
   if (findCommentThreadRange(editor.state.doc, item.threadId) !== null) return;
   await clearCommentAnchorCleanup(session, item.threadId);
 }
@@ -59,10 +54,15 @@ export function CommentAnchorCleanupStatus({
         if (!active) return;
         for (const item of items) {
           if (!active || editor === null || editor.isDestroyed || item.docId !== docId) continue;
-          await reconcileDeletedHighlight(item, editor, session);
+          await reconcileDeletedHighlight(item, editor, session).catch((error: unknown) => {
+            console.warn("[comments] a deleted thread's highlight could not be cleaned up", {
+              threadId: item.threadId,
+              error,
+            });
+          });
         }
-      } catch {
-        return;
+      } catch (error) {
+        console.warn('[comments] highlight cleanups could not be read', error);
       }
     };
     void reconcile();

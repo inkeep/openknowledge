@@ -24,15 +24,19 @@ beforeEach(() => {
 
 afterEach(releaseFilePanelCase);
 
-test('a Timeline import that fails for a reason other than loading its chunk reaches the app boundary', async () => {
+test('a Timeline import that fails for a reason other than loading its chunk stays in the panel, and offers Reload once trying again has brought back the same error', async () => {
   readsOnline(true);
 
   await renderAppWithFreshFilePanel(REST_OF_APP);
 
   const alert = await screen.findByRole('alert');
-  expect(alert.getAttribute('data-slot')).toBe('app-error-boundary');
-  expect(screen.getByRole('heading', { name: "Couldn't display this tab" })).toBeTruthy();
-  await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
-  expect(await screen.findByText(MODULE_ERROR)).toBeTruthy();
-  expect(screen.queryByRole('heading', { name: 'Timeline' })).toBeNull();
+  expect(alert.textContent).toBe("Couldn't display this panel");
+  expect(screen.getByRole('heading', { name: 'Timeline' })).toBeTruthy();
+  expect(screen.getByText('The rest of the app')).toBeTruthy();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+  expect(await screen.findByRole('button', { name: 'Reload' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(screen.getByText('The rest of the app')).toBeTruthy();
 });

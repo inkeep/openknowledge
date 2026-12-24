@@ -1,9 +1,15 @@
-import type { OkBugReportListRow, OkBugReportSendResult } from '@inkeep/openknowledge-core';
+import type {
+  OkBugReportDeleteResult,
+  OkBugReportListRow,
+  OkBugReportSendResult,
+} from '@inkeep/openknowledge-core';
 import { parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { installShellClients, showSignedInAccount } from '@/cloud-web/shell-data';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { bugReportSendManager } from '@/lib/bug-report-send-manager';
 import { queryClient } from '@/lib/data/query-client';
 import { endPageAccountChange, resetPageAccountForTests } from '@/lib/page-account';
@@ -47,6 +53,7 @@ interface BridgeLog {
 function installBridge(handlers: {
   reports: OkBugReportListRow[] | (() => OkBugReportListRow[] | Promise<OkBugReportListRow[]>);
   send?: () => Promise<OkBugReportSendResult>;
+  delete?: () => Promise<OkBugReportDeleteResult>;
 }): BridgeLog {
   const log: BridgeLog = {
     sendCalls: [],
@@ -69,7 +76,7 @@ function installBridge(handlers: {
       },
       delete: (id: string) => {
         log.deleteCalls.push(id);
-        return Promise.resolve({ ok: true as const });
+        return handlers.delete?.() ?? Promise.resolve({ ok: true as const });
       },
     },
     shell: {
@@ -341,6 +348,60 @@ describe('BugReportHistoryList', () => {
 
     await userEvent.click(screen.getByLabelText('Delete report'));
     expect(log.deleteCalls).toEqual(['f-bugreport.zip']);
+  });
+
+  test.each([
+    {
+      name: 'is still being sent',
+      answer: async () => ({ ok: false, reason: 'in-flight' }) as const,
+    },
+    {
+      name: 'could not be removed from disk',
+      answer: async () => ({ ok: false, reason: 'io-error' }) as const,
+    },
+    {
+      name: 'the app could not ask about',
+      answer: async () => Promise.reject(new Error('handler went away')),
+    },
+  ])('deleting a report that $name says so and keeps its row', async ({ answer }) => {
+    installBridge({ reports: [makeRow({ id: 'g-bugreport.zip' })], delete: answer });
+    renderWithI18n(
+      <>
+        <BaseToaster />
+        <BugReportHistoryList />
+      </>,
+    );
+
+    await userEvent.click(await screen.findByLabelText('Delete report'));
+
+    await waitFor(() =>
+      expect(shownNotices()).toEqual([
+        { type: 'error', title: "Couldn't delete the report. Try again.", description: null },
+      ]),
+    );
+    await expect.element(screen.getByLabelText('Delete report')).toBeEnabled();
+  });
+
+  test('deleting a report that was already gone takes its row away without an error', async () => {
+    let listed = [makeRow({ id: 'h-bugreport.zip' })];
+    installBridge({
+      reports: () => listed,
+      delete: async () => {
+        listed = [];
+        return { ok: false, reason: 'not-found' };
+      },
+    });
+    renderWithI18n(
+      <>
+        <BaseToaster />
+        <BugReportHistoryList />
+      </>,
+    );
+
+    await userEvent.click(await screen.findByLabelText('Delete report'));
+
+    expect(await screen.findByText('No bug reports yet.')).toBeTruthy();
+    expect(shownNotices()).toEqual([]);
   });
 
   test('an open pane flips a row to its terminal badge when a background send lands', async () => {

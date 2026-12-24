@@ -4386,6 +4386,14 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     if (focused instanceof HTMLInputElement && focused.hasAttribute('data-item-rename-input'))
       updateRenameHint(focused, false, showHiddenFiles);
     const onRenameInput = (event: Event) => {
+      if (
+        event instanceof KeyboardEvent &&
+        (event.key === 'Enter' || event.key === 'Escape') &&
+        isNativeImeCompositionKey(event)
+      ) {
+        event.stopPropagation();
+        return;
+      }
       const input = event.target;
       if (!(input instanceof HTMLInputElement) || !input.hasAttribute('data-item-rename-input'))
         return;
@@ -4394,7 +4402,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         return;
       }
       const submit = event instanceof KeyboardEvent;
-      if (submit && (event.key !== 'Enter' || isNativeImeCompositionKey(event))) return;
+      if (submit && event.key !== 'Enter') return;
       if (!updateRenameHint(input, submit, showHiddenFiles) && submit) {
         event.preventDefault();
         event.stopPropagation();

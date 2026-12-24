@@ -36,6 +36,7 @@ import {
   rehypeRelativeLinksFromBrainRoot,
   rehypeUnmatchedRelativePageLinksAsText,
   remarkDocPathLinks,
+  remarkWindowsPathLinks,
   withCloudPageFilenames,
 } from './doc-path-links';
 import { DocPathResolverContext } from './doc-path-links-context';
@@ -223,6 +224,7 @@ export function AgentMarkdown({
             ...(untrusted ? [remarkUntrustedContent()] : []),
             remarkMentionLinks(mentionLinks),
             remarkDocPathLinks(resolver),
+            remarkWindowsPathLinks,
             remarkReferenceLinks,
           ]}
           rehypePlugins={REPLY_REHYPE_PLUGINS}

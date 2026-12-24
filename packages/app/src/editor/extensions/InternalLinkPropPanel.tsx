@@ -117,6 +117,7 @@ function EditMarkdownLinkDialog({
   const anchorId = useId();
   const labelId = useId();
   const headingListId = useId();
+  const headingsFailedId = useId();
   const { t } = useLingui();
 
   const prevOpenRef = useRef(false);
@@ -152,7 +153,7 @@ function EditMarkdownLinkDialog({
   const docTargetMode = editMode === 'doc';
   const resolvedDocTarget = docTargetMode && isResolvedWikiLinkTarget(docTarget, pages);
   const headings = useHeadings(targetPath, resolvedDocTarget && open);
-  const showHeadings = !!headings?.length;
+  const showHeadings = headings !== 'failed' && !!headings?.length;
 
   function handleSave() {
     const trimmedTarget = editTarget.trim();
@@ -242,8 +243,18 @@ function EditMarkdownLinkDialog({
                 value={editAnchor}
                 onChange={(e) => setEditAnchor(e.target.value)}
                 placeholder={t`heading-slug`}
+                aria-describedby={headings === 'failed' ? headingsFailedId : undefined}
                 onKeyDown={handleKeyDown}
               />
+              {headings === 'failed' ? (
+                <p
+                  id={headingsFailedId}
+                  role="status"
+                  className="mt-1.5 text-xs text-muted-foreground"
+                >
+                  <Trans>Couldn't load headings.</Trans>
+                </p>
+              ) : null}
               {showHeadings ? (
                 <div
                   id={headingListId}

@@ -3,7 +3,6 @@ import { SearchIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useLayoutEffect } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/base-dialog';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
-import { isImeCompositionKey } from '@/lib/ime-composition';
 import { cn } from '@/lib/utils';
 import { useWithholdEditorMenu } from '@/lib/view-menu-state-store';
 import { SettingsSectionStack } from '@/settings/kit/settings-section-layout';
@@ -120,7 +119,7 @@ function BrainSettingsSearchField({ store }: { readonly store: SettingsSearch })
         value={query}
         onChange={(event) => store.setQuery(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key !== 'Escape' || isImeCompositionKey(event) || query === '') return;
+          if (event.key !== 'Escape' || query === '') return;
           event.preventDefault();
           event.stopPropagation();
           store.closeField();

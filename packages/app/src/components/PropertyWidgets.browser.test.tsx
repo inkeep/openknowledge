@@ -351,6 +351,21 @@ describe('a property field that you change', () => {
     expect(commits).toEqual([0]);
   });
 
+  test('emptying a number brings it back and saves nothing', async () => {
+    const commits: number[] = [];
+    renderWithI18n(
+      <WithOtherButton>
+        <NumberWidget keyName="count" value={7} onCommit={(next) => commits.push(next)} />
+      </WithOtherButton>,
+    );
+    const input = page.getByRole('spinbutton', { name: 'count value' });
+    await userEvent.clear(input);
+    await leaveField();
+
+    await expect.element(input).toHaveValue(7);
+    expect(commits).toEqual([]);
+  });
+
   test('a text field stays open while someone else changes its value to a link', async () => {
     const commits: string[] = [];
     const field = (value: string) => (

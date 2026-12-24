@@ -3,7 +3,6 @@ import '@xterm/xterm/css/xterm.css';
 import {
   assertNeverPtyAdoptReason,
   assertNeverPtyCreateReason,
-  assetOpenRefusalRevealsInstead,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
 import {
@@ -43,6 +42,7 @@ import { type ToastId, toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { windowsTerminalShellName } from '@/lib/windows-terminal-shell-name';
 import { getPageListCache } from '../editor/page-list-cache';
+import { openFileWithItsApp, revealOutsideFile } from '../editor/single-file-link-click';
 import { hashFromDocPath, hashFromFolderPath } from '../lib/doc-hash';
 import { filesFromExternalDrop, isExternalFileDrag } from './file-tree-adapter';
 import {
@@ -280,6 +280,15 @@ function TerminalSession({
   onPtyId,
 }: TerminalSessionProps) {
   const { t } = useLingui();
+  const sayClipboardFailed = useEffectEvent((action: 'copy' | 'paste') => {
+    toast.show({
+      title:
+        action === 'copy'
+          ? t`Couldn't copy the text. Try again.`
+          : t`Couldn't paste the text. Try again.`,
+      tone: 'error',
+    });
+  });
   const sayLinkDidNotOpen = useEffectEvent(
     (retry: () => void, closed: (shown: ToastId) => void) => {
       const id = toast.show({
@@ -468,24 +477,10 @@ function TerminalSession({
           pushRoute(hashFromFolderPath(target.relPath));
           return;
         case 'external':
-          void bridge.shell
-            .revealExternal(target.absPath)
-            .catch((err) => console.warn('[terminal] revealExternal failed:', err));
+          void revealOutsideFile(target.absPath, bridge.shell);
           return;
         case 'asset':
-          void bridge.shell
-            .openAsset(target.relPath)
-            .then((result) => {
-              if (result.ok) return;
-              if (assetOpenRefusalRevealsInstead(result.reason)) {
-                void bridge.shell
-                  .revealAsset(target.relPath)
-                  .catch((err) => console.warn('[terminal] revealAsset failed:', err));
-                return;
-              }
-              console.warn('[terminal] openAsset refused:', result.reason);
-            })
-            .catch((err) => console.warn('[terminal] openAsset failed:', err));
+          void openFileWithItsApp(target.relPath, bridge.shell);
           return;
         default: {
           const _never: never = target;
@@ -620,11 +615,18 @@ function TerminalSession({
           const copiesSelection = event.shiftKey || (bridge.platform === 'win32' && hasSelection);
           if (!copiesSelection) return true;
           if (hasSelection && navigator.clipboard?.writeText) {
-            void navigator.clipboard
-              .writeText(term.getSelection())
-              .catch((err) => console.warn('[terminal] clipboard copy failed', err));
+            const copied = term.getSelection();
+            void navigator.clipboard.writeText(copied).then(
+              () => {
+                if (cancelled || bridge.platform !== 'win32') return;
+                if (term.getSelection() === copied) term.clearSelection();
+              },
+              (err) => {
+                console.warn('[terminal] clipboard copy failed', err);
+                sayClipboardFailed('copy');
+              },
+            );
           }
-          if (bridge.platform === 'win32') term.clearSelection();
           return false;
         }
 
@@ -639,7 +641,10 @@ function TerminalSession({
               markTyped();
               term.paste(sanitizeTerminalPasteText(text, term.modes.bracketedPasteMode));
             })
-            .catch((err) => console.warn('[terminal] clipboard paste failed', err));
+            .catch((err) => {
+              console.warn('[terminal] clipboard paste failed', err);
+              if (!cancelled) sayClipboardFailed('paste');
+            });
         }
         return false;
       }

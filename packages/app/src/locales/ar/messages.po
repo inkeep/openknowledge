@@ -69,9 +69,6 @@ msgstr "({0, plural, zero {# محاولة} one {# محاولة} two {# محاو�
 msgid "(binary file, not previewable)"
 msgstr "(ملف ثنائي، لا يمكن معاينته)"
 
-msgid "(inline)"
-msgstr "(مضمَّن)"
-
 msgid "(no name)"
 msgstr "(بدون اسم)"
 
@@ -430,6 +427,9 @@ msgstr "لا يوفّر {agentName} على هذا الحاسوب الوضع {0}�
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "لا يملك {agentName} على هذا الحاسوب الإعداد {0}، لذا تستخدم هذه المحادثة الإعداد الافتراضي."
+
+msgid "{agentName} replied"
+msgstr "ردّ {agentName}"
 
 msgid "{agentName} reported: {headline}"
 msgstr "{agentName} أبلغ: {headline}"
@@ -1109,8 +1109,14 @@ msgstr "{losing, plural, zero {لن يفقد أحد الوصول} one {سيفق�
 msgid "{lostName} can no longer take this brain."
 msgstr "لم تعد {lostName} قادرة على استقبال هذا الدماغ."
 
+msgid "{maxLength, plural, one {Use # character or fewer.} other {Use # characters or fewer.}}"
+msgstr "{maxLength, plural, zero {استخدم # حرف أو أقل.} one {استخدم حرفًا واحدًا (#) أو أقل.} two {استخدم حرفين (#) أو أقل.} few {استخدم # أحرف أو أقل.} many {استخدم # حرفًا أو أقل.} other {استخدم # حرف أو أقل.}}"
+
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "{mcpTool} من خادم MCP {server}"
+
+msgid "{minLength, plural, one {Use # character or more.} other {Use # characters or more.}}"
+msgstr "{minLength, plural, zero {استخدم # حرف أو أكثر.} one {استخدم حرفًا واحدًا (#) أو أكثر.} two {استخدم حرفين (#) أو أكثر.} few {استخدم # أحرف أو أكثر.} many {استخدم # حرفًا أو أكثر.} other {استخدم # حرف أو أكثر.}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName} (غير موجود)"
@@ -3873,6 +3879,12 @@ msgstr "قائمة تحقق بمربعات اختيار."
 msgid "Choose"
 msgstr "اختر"
 
+msgid "Choose {maxItems} or fewer."
+msgstr "اختر {maxItems} أو أقل."
+
+msgid "Choose {minItems} or more."
+msgstr "اختر {minItems} أو أكثر."
+
 msgid "Choose a board"
 msgstr "اختيار لوحة"
 
@@ -3923,6 +3935,9 @@ msgstr "اختر مساحة عمل. توجد مساحات عمل يمكنك ال
 
 msgid "Choose agent"
 msgstr "اختر وكيلًا"
+
+msgid "Choose an answer."
+msgstr "اختر إجابة."
 
 msgid "Choose an Owner"
 msgstr "اختر مالكًا"
@@ -4136,6 +4151,9 @@ msgstr "كتلة كود"
 
 msgid "Code Block"
 msgstr "كتلة كود"
+
+msgid "Code block language"
+msgstr "لغة كتلة الكود"
 
 msgid "Code block language: {currentLabel}. Click to change."
 msgstr "لغة كتلة الكود: {currentLabel}. انقر للتغيير."
@@ -4874,6 +4892,9 @@ msgstr "تعذّر نسخ Markdown"
 msgid "Couldn't copy the relative path"
 msgstr "تعذّر نسخ المسار النسبي"
 
+msgid "Couldn't copy the text. Try again."
+msgstr "تعذّر نسخ النص. حاول مرة أخرى."
+
 msgid "Couldn't copy: {detail}"
 msgstr "تعذّر النسخ: {detail}"
 
@@ -4922,17 +4943,38 @@ msgstr "تعذّر حذف الدردشة لأن خدمة الوكيل لم تب�
 msgid "Couldn't delete the chat. Try again."
 msgstr "تعذّر حذف الدردشة. أعد المحاولة."
 
+msgid "Couldn't delete the report. Try again."
+msgstr "تعذّر حذف التقرير. حاول مرة أخرى."
+
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "تعذّر حذف هذه السمة. حدّث الصفحة وحاول مرة أخرى."
 
 msgid "Couldn't delete your account. Try again."
 msgstr "تعذّر حذف حسابك. أعد المحاولة."
 
+msgid "Couldn't display Files"
+msgstr "تعذّر عرض الملفات"
+
+msgid "Couldn't display the terminal"
+msgstr "تعذّر عرض الطرفية"
+
+msgid "Couldn't display the top bar"
+msgstr "تعذّر عرض الشريط العلوي"
+
+msgid "Couldn't display this chat"
+msgstr "تعذّر عرض هذه الدردشة"
+
+msgid "Couldn't display this panel"
+msgstr "تعذّر عرض هذه اللوحة"
+
 msgid "Couldn't display this tab"
 msgstr "تعذّر عرض علامة التبويب هذه"
 
 msgid "Couldn't display this window"
 msgstr "تعذّر عرض هذه النافذة"
+
+msgid "Couldn't display your chats"
+msgstr "تعذّر عرض دردشاتك"
 
 msgid "Couldn't download {name}"
 msgstr "تعذّر تنزيل {name}"
@@ -5030,6 +5072,9 @@ msgstr "تعذّر تحميل المستند"
 
 msgid "Couldn't load Global skills."
 msgstr "تعذر تحميل المهارات العامة."
+
+msgid "Couldn't load headings."
+msgstr "تعذّر تحميل العناوين."
 
 msgid "Couldn't load invitations."
 msgstr "تعذّر تحميل الدعوات."
@@ -5219,6 +5264,9 @@ msgstr "تعذّر فتح هذا المستند في Slidev."
 
 msgid "Couldn't open this file from your computer."
 msgstr "تعذّر فتح هذا الملف من جهاز الكمبيوتر."
+
+msgid "Couldn't paste the text. Try again."
+msgstr "تعذّر لصق النص. حاول مرة أخرى."
 
 msgid "Couldn't permanently delete {name}. It changed since this list loaded."
 msgstr "تعذّر حذف {name} نهائيًا. تغيّر منذ تحميل هذه القائمة."
@@ -6623,6 +6671,12 @@ msgstr "تكبير تسجيل الشاشة"
 msgid "Enlarge video"
 msgstr "تكبير الفيديو"
 
+msgid "Enter {maximum} or less."
+msgstr "أدخل {maximum} أو أقل."
+
+msgid "Enter {minimum} or more."
+msgstr "أدخل {minimum} أو أكثر."
+
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "أدخل قيمة ست عشرية من 6 خانات مثل #1A2B3C"
 
@@ -6638,6 +6692,9 @@ msgstr "أدخل اسمًا لهذه السمة."
 msgid "Enter a number (e.g. 100), a CSS length (e.g. 100px, 50%, 26rem) or a sizing value such as auto or calc(100% - 2rem)."
 msgstr "أدخل رقمًا (مثل 100)، أو طولًا بصيغة CSS (مثل 100px أو 50% أو 26rem)، أو قيمة حجم مثل auto أو calc(100% - 2rem)."
 
+msgid "Enter a number."
+msgstr "أدخل رقمًا."
+
 msgid "Enter a team name."
 msgstr "أدخل اسمًا للفريق."
 
@@ -6647,8 +6704,14 @@ msgstr "أدخل عنوان بريد إلكتروني صالحًا."
 msgid "Enter a valid theme name."
 msgstr "أدخل اسم سمة صالحًا."
 
+msgid "Enter a whole number."
+msgstr "أدخل عددًا صحيحًا."
+
 msgid "Enter a workspace name."
 msgstr "أدخل اسمًا لمساحة العمل."
+
+msgid "Enter an answer."
+msgstr "أدخل إجابة."
 
 msgid "Enter at least one email address, or skip for now."
 msgstr "أدخل عنوان بريد إلكتروني واحدًا على الأقل، أو تخطَّ هذه الخطوة الآن."
@@ -9512,9 +9575,6 @@ msgstr "انقله إلى مجلد آخر لمزامنته."
 
 msgid "Move OpenKnowledge.app to the Trash"
 msgstr "انقل OpenKnowledge.app إلى سلة المهملات"
-
-msgid "Move or rename this file inside the skill — the path stays under references/ or scripts/."
-msgstr "انقل هذا الملف أو أعد تسميته داخل المهارة — يبقى المسار تحت references/ أو scripts/."
 
 msgid "Move selected items to the Trash"
 msgstr "نقل العناصر المحددة إلى المهملات"
@@ -15169,8 +15229,8 @@ msgstr "هذا ليس مجلد هذا الدماغ. لم يتغيّر أي شي�
 msgid "That link would loop back on itself."
 msgstr "سيعود هذا الرابط إلى نفسه."
 
-msgid "That message already went out — your edit wasn't applied."
-msgstr "تلك الرسالة أُرسلت بالفعل — لم يُطبَّق تعديلك."
+msgid "That message already went out. Your edit is in the message box."
+msgstr "تلك الرسالة أُرسلت بالفعل. تعديلك موجود في مربع الرسالة."
 
 msgid "That name is reserved. Choose another."
 msgstr "هذا الاسم محجوز. اختر اسمًا آخر."
@@ -15959,14 +16019,26 @@ msgstr "لم تتبقَّ مساحة تخزين لهذا الرفع."
 msgid "There was a problem"
 msgstr "حدثت مشكلة"
 
+msgid "There was a problem creating this theme. It may have been saved."
+msgstr "حدثت مشكلة أثناء إنشاء هذه السمة. ربما تم حفظها."
+
+msgid "There was a problem deleting {0}."
+msgstr "حدثت مشكلة أثناء حذف {0}."
+
 msgid "There was a problem renaming the chat."
 msgstr "حدثت مشكلة أثناء إعادة تسمية الدردشة."
+
+msgid "There was a problem restoring {0}."
+msgstr "حدثت مشكلة أثناء استعادة {0}."
 
 msgid "There was a problem restoring {name}"
 msgstr "حدثت مشكلة أثناء استعادة {name}"
 
 msgid "There was a problem restoring an earlier version."
 msgstr "حدثت مشكلة أثناء استعادة نسخة سابقة."
+
+msgid "There was a problem saving your edit. The text is in the message box."
+msgstr "حدثت مشكلة أثناء حفظ تعديلك. النص موجود في مربع الرسالة."
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "لا يوجد مجلد دماغ لهذه النافذة، لذا لا يمكن بدء طرفية هنا."

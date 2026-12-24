@@ -613,7 +613,7 @@ describe('rendered theme text contrast', () => {
         <CodePreviewEditModal
           open={true}
           onOpenChange={() => {}}
-          initialValue={CODE}
+          value={CODE}
           language="javascript"
           title="Code fixture"
           onSave={() => {}}

@@ -140,7 +140,7 @@ export function WorkingAvatar({
       >
         <bdi
           translate={statusVerbatim ? 'no' : undefined}
-          className="shimmer min-w-0 max-w-max flex-1 truncate"
+          className="shimmer shimmer-color-foreground min-w-0 max-w-max flex-1 truncate text-muted-foreground"
         >
           {status}
         </bdi>

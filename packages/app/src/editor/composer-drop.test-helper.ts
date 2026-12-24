@@ -7,8 +7,10 @@ import { screen } from '@testing-library/react';
 
 export const STAGED_DRAFT_ID = '93770000-0000-4000-8000-0000000000aa';
 
-export function stagedPathOf(name: string): string {
-  return `/uploads/${STAGED_DRAFT_ID}/${name}`;
+const STAGED_DRAFT_FOLDER = `/uploads/${STAGED_DRAFT_ID}`;
+
+export function stagedPathOf(name: string, draftId = STAGED_DRAFT_ID): string {
+  return `/uploads/${draftId}/${'a'.repeat(64)}/${name}`;
 }
 
 export function stagingBridge(
@@ -18,18 +20,15 @@ export function stagingBridge(
     dispatch: async (request): Promise<ChatAttachmentResult> => {
       requests.push(request);
       switch (request.kind) {
-        case 'create':
-          return {
-            ok: true,
-            kind: 'create',
-            draftId: STAGED_DRAFT_ID,
-            directory: stagedPathOf('').slice(0, -1),
-          };
+        case 'create': {
+          const draftId = request.draftId ?? STAGED_DRAFT_ID;
+          return { ok: true, kind: 'create', draftId, directory: `/uploads/${draftId}` };
+        }
         case 'stage':
           return {
             ok: true,
             kind: 'stage',
-            path: stagedPathOf(request.name),
+            path: stagedPathOf(request.name, request.draftId),
             sizeBytes: request.bytes.length,
             reused: false,
           };
@@ -37,12 +36,15 @@ export function stagingBridge(
           return {
             ok: true,
             kind: 'stage',
-            path: stagedPathOf(request.path.slice(request.path.lastIndexOf('/') + 1)),
+            path: stagedPathOf(
+              request.path.slice(request.path.lastIndexOf('/') + 1),
+              request.draftId,
+            ),
             sizeBytes: 0,
             reused: false,
           };
         case 'associate':
-          return { ok: true, kind: 'associate', directory: stagedPathOf('').slice(0, -1) };
+          return { ok: true, kind: 'associate', directory: STAGED_DRAFT_FOLDER };
         default:
           return { ok: true, kind: request.kind };
       }

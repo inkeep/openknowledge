@@ -31,6 +31,7 @@ import {
 } from '@/lib/history-refusal';
 import {
   assertNeverRestoreOutcome,
+  cancelRestore,
   restoreVersion,
   showRestoreFailure,
   useRestoreBlockedReason,
@@ -262,6 +263,13 @@ export function TimelineDiffPane({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [dialogOpen]);
+
+  function handleCancelDialog(): void {
+    if (abortRef.current !== null) cancelRestore(abortRef.current);
+    abortRef.current = null;
+    setRestoring(false);
+    setDialogOpen(false);
+  }
 
   async function handleRestore(): Promise<void> {
     if (abortRef.current !== null || blocked) return;
@@ -540,7 +548,8 @@ export function TimelineDiffPane({
       <Dialog
         open={dialogOpen}
         onOpenChange={(next) => {
-          if (next || !restoring) setDialogOpen(next);
+          if (next) setDialogOpen(true);
+          else handleCancelDialog();
         }}
       >
         <DialogContent
@@ -556,7 +565,7 @@ export function TimelineDiffPane({
             <Button
               variant="outline"
               data-testid="timeline-diff-restore-cancel"
-              onClick={() => setDialogOpen(false)}
+              onClick={handleCancelDialog}
             >
               <Trans>Cancel</Trans>
             </Button>

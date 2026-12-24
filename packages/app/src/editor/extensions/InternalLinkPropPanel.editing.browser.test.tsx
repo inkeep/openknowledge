@@ -3,7 +3,7 @@ import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-n
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
@@ -52,8 +52,9 @@ vi.mock('./mark-interaction-bridge', () => ({
   getCurrentMarkInfo: () => currentMarkInfo,
 }));
 
+let headings: ReturnType<typeof import('./use-headings').useHeadings> = [];
 vi.mock('./use-headings', () => ({
-  useHeadings: () => [],
+  useHeadings: () => headings,
 }));
 
 let createdPath = 'created/doc.md';
@@ -187,6 +188,37 @@ describe('InternalLinkPropPanel', () => {
       expect(screen.getByRole('dialog')).toBeDefined();
     });
     expect(screen.getByText('Edit markdown link')).toBeDefined();
+  });
+
+  test('says the headings of the linked page could not be loaded', async () => {
+    headings = 'failed';
+    onTestFinished(() => {
+      headings = [];
+    });
+    currentMarkInfo = {
+      id: 'm1',
+      markType: 'link',
+      attrs: { href: 'targets/reference.md' },
+      from: 0,
+      to: 4,
+    };
+    pageListHarness.pages = new Set(['targets/reference.md']);
+    setPendingLinkEdit('m1');
+
+    render(
+      <InternalLinkPropPanel
+        editor={makeEditor()}
+        nodeId="m1"
+        sourceDocumentPath="all-link-types"
+        onClose={() => {}}
+        onNavigate={() => true}
+      />,
+    );
+
+    expect(await screen.findByText("Couldn't load headings.")).toBeDefined();
+    expect(screen.getByRole('textbox', { name: /^Section/ })).toHaveAccessibleDescription(
+      "Couldn't load headings.",
+    );
   });
 
   test('deletes the pending empty-href placeholder when the edit dialog is canceled', async () => {

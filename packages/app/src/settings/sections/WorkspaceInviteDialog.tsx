@@ -50,7 +50,6 @@ import {
   workspaceActionOptions,
 } from '@/lib/data/workspace-actions';
 import { hasEmailListSeparator, separateEmailDraft, splitEmailList } from '@/lib/email-list';
-import { isImeCompositionKey } from '@/lib/ime-composition';
 import { insertAtSelection } from '@/lib/insert-at-selection';
 import { announceInvitationsSent, type DeliveredInvitation } from '@/lib/invitation-email-toast';
 import { hasDistinctPersonDetail } from '@/lib/person-detail';
@@ -375,7 +374,7 @@ export function WorkspaceInviteForm({
             autoCapitalize="off"
             disabled={sending}
             onKeyDown={(event) => {
-              if (isImeCompositionKey(event) || event.key !== 'Enter') return;
+              if (event.key !== 'Enter') return;
               event.preventDefault();
               if (pendingDraft !== '') {
                 commit(splitEmailList(pendingDraft));

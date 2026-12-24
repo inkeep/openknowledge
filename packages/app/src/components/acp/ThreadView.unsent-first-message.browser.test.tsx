@@ -382,7 +382,7 @@ test("on the desktop app, a new chat gets its own copies of the files staged in 
         return {
           ok: true,
           kind: 'stage',
-          path: `/drafts/${request.draftId}/a1b2/receipt.pdf`,
+          path: `/drafts/${request.draftId}/${'a'.repeat(64)}/receipt.pdf`,
           sizeBytes: 4,
           reused: false,
         };
@@ -399,7 +399,7 @@ test("on the desktop app, a new chat gets its own copies of the files staged in 
   });
   const receipt: AttachmentPart = {
     kind: 'path',
-    path: `/drafts/${oldDraft}/a1b2/receipt.pdf`,
+    path: `/drafts/${oldDraft}/${'a'.repeat(64)}/receipt.pdf`,
     name: 'receipt.pdf',
     attachmentKind: 'file',
     sizeBytes: 4,
@@ -422,7 +422,7 @@ test("on the desktop app, a new chat gets its own copies of the files staged in 
   expect(launchRequest(2)).toMatchObject({
     prompt: 'File this receipt',
     attachmentDraftId: newDraft,
-    attachments: [{ ...receipt, path: `/drafts/${newDraft}/a1b2/receipt.pdf` }],
+    attachments: [{ ...receipt, path: `/drafts/${newDraft}/${'a'.repeat(64)}/receipt.pdf` }],
   });
 });
 
@@ -447,7 +447,7 @@ test('on the desktop app, closing the chat while its files are copied stops the 
             resolve({
               ok: true,
               kind: 'stage',
-              path: `/drafts/${request.draftId}/a1b2/receipt.pdf`,
+              path: `/drafts/${request.draftId}/${'a'.repeat(64)}/receipt.pdf`,
               sizeBytes: 4,
               reused: false,
             });
@@ -471,7 +471,7 @@ test('on the desktop app, closing the chat while its files are copied stops the 
   });
   const receipt: AttachmentPart = {
     kind: 'path',
-    path: `/drafts/${oldDraft}/a1b2/receipt.pdf`,
+    path: `/drafts/${oldDraft}/${'a'.repeat(64)}/receipt.pdf`,
     name: 'receipt.pdf',
     attachmentKind: 'file',
     sizeBytes: 4,
@@ -1320,7 +1320,7 @@ function desktopStub() {
         return {
           ok: true,
           kind: 'stage',
-          path: `/drafts/${request.draftId}/a1b2/receipt.pdf`,
+          path: `/drafts/${request.draftId}/${'a'.repeat(64)}/receipt.pdf`,
           sizeBytes: 4,
           reused: false,
         };
@@ -1344,7 +1344,7 @@ async function exitedDesktopChat(): Promise<ThreadInfo> {
   const oldDraft = crypto.randomUUID();
   const receipt: AttachmentPart = {
     kind: 'path',
-    path: `/drafts/${oldDraft}/a1b2/receipt.pdf`,
+    path: `/drafts/${oldDraft}/${'a'.repeat(64)}/receipt.pdf`,
     name: 'receipt.pdf',
     attachmentKind: 'file',
     sizeBytes: 4,
@@ -1400,7 +1400,7 @@ test('a changed file stops recovery in the affected chat with one explanation, k
   const oldDraft = crypto.randomUUID();
   const part = {
     kind: 'path',
-    path: `/drafts/${oldDraft}/${'a'.repeat(64)}/receipt.pdf`,
+    path: `/drafts/${oldDraft}/${'b'.repeat(64)}/receipt.pdf`,
     name: 'receipt.pdf',
     attachmentKind: 'file',
     sizeBytes: 4,
@@ -1429,7 +1429,7 @@ test('removing a changed file offers Try again, which reopens the chat with the 
   const oldDraft = crypto.randomUUID();
   const changed = {
     kind: 'path',
-    path: `/drafts/${oldDraft}/${'a'.repeat(64)}/receipt.pdf`,
+    path: `/drafts/${oldDraft}/${'b'.repeat(64)}/receipt.pdf`,
     name: 'receipt.pdf',
     attachmentKind: 'file',
     sizeBytes: 4,
@@ -1476,7 +1476,7 @@ test('a changed file in a held first message says to attach it again in a new ch
   const oldDraft = crypto.randomUUID();
   const changed = {
     kind: 'path',
-    path: `/drafts/${oldDraft}/${'a'.repeat(64)}/receipt.pdf`,
+    path: `/drafts/${oldDraft}/${'b'.repeat(64)}/receipt.pdf`,
     name: 'receipt.pdf',
     attachmentKind: 'file',
     sizeBytes: 4,
@@ -1504,7 +1504,7 @@ test('a changed file removed while its copy is being made does not stop the chat
   const oldDraft = crypto.randomUUID();
   const changed = {
     kind: 'path',
-    path: `/drafts/${oldDraft}/${'a'.repeat(64)}/receipt.pdf`,
+    path: `/drafts/${oldDraft}/${'b'.repeat(64)}/receipt.pdf`,
     name: 'receipt.pdf',
     attachmentKind: 'file',
     sizeBytes: 4,

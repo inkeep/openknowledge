@@ -131,8 +131,9 @@ export function SystemDocSubscriber() {
       accountMismatch = false;
       collaborationSession.attach(provider);
     });
+    let opening = false;
     const unsubscribe = subscribeToDocumentsChanged((channels) => {
-      invalidateChannelResources(channels);
+      invalidateChannelResources(channels, opening ? 'keep' : 'repeat');
     });
 
     const onReconnectSynced = createSyncedReconnectGate(() => {
@@ -143,10 +144,12 @@ export function SystemDocSubscriber() {
     let resyncedBefore = false;
     provider.on('synced', () => {
       systemChannel.live();
+      opening = !resyncedBefore;
       emitDocumentsChanged(
         [...DerivedViewChannelSchema.options],
         resyncedBefore ? { reconnect: true } : undefined,
       );
+      opening = false;
       void recheckBrainAccess(resyncedBefore ? 'immediate' : 'passive');
       resyncedBefore = true;
       onReconnectSynced();

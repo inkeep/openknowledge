@@ -105,17 +105,15 @@ async function getHeadings(target: string): Promise<HeadingEntry[]> {
     return cached.headings;
   }
   const scopeGeneration = getBrainScopeGeneration();
-  const cacheHeadings = (headings: HeadingEntry[]): HeadingEntry[] => {
+  try {
+    const headings = await listWikiLinkTargetHeadings(target);
     if (scopeGeneration === getBrainScopeGeneration()) {
       headingsCache.set(target, { headings, time: now });
     }
     return headings;
-  };
-  try {
-    return cacheHeadings(await listWikiLinkTargetHeadings(target));
   } catch (err) {
     console.warn('[wiki-link-source] heading fetch failed:', err);
-    return cacheHeadings([]);
+    return [];
   }
 }
 

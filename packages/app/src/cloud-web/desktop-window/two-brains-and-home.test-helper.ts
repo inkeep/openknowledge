@@ -562,6 +562,8 @@ export async function openTwoBrainsAndHome(
     },
   } as unknown as OkDesktopBridge['terminal'];
   const drafts = new Map<string, AttachmentDraft>();
+  const uploadPath = (draftId: string, name: string) =>
+    `/uploads/${draftId}/${'0'.repeat(64)}/${name}`;
   const chatAttachments = {
     dispatch: async (
       request: ChatAttachmentRequest,
@@ -592,7 +594,7 @@ export async function openTwoBrainsAndHome(
           return {
             ok: true,
             kind: 'stage',
-            path: `/uploads/${request.draftId}/${request.name}`,
+            path: uploadPath(request.draftId, request.name),
             sizeBytes: request.bytes.length,
             reused: false,
           };
@@ -614,8 +616,23 @@ export async function openTwoBrainsAndHome(
           drafts.delete(request.draftId);
           return { ok: true, kind: 'discard' };
         }
-        case 'stage-path':
-          return { ok: false, reason: 'unsafe-path' };
+        case 'stage-path': {
+          const draft = owned(request.draftId);
+          const name = request.path.slice(request.path.lastIndexOf('/') + 1);
+          const source = [...drafts].find(
+            ([draftId]) => uploadPath(draftId, name) === request.path,
+          );
+          if (draft === undefined || !source?.[1].files.includes(name))
+            return { ok: false, reason: 'unsafe-path' };
+          drafts.set(request.draftId, { ...draft, files: [...draft.files, name] });
+          return {
+            ok: true,
+            kind: 'stage',
+            path: uploadPath(request.draftId, name),
+            sizeBytes: 4,
+            reused: false,
+          };
+        }
         case 'touch':
           return { ok: true, kind: 'touch' };
         default:

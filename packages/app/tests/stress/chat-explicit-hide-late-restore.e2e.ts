@@ -127,7 +127,7 @@ test('a hidden Chat stays hidden through late thread restoration until its short
       .toBe(false);
 
     let heldRequests = 0;
-    await page.route('**/src/components/SessionsHost*', async (route) => {
+    await page.route('**/src/components/SessionsHost.tsx*', async (route) => {
       heldRequests += 1;
       await heldHost;
       await route.continue();

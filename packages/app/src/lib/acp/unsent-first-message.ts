@@ -543,38 +543,36 @@ export function sendHeldFirstMessageInNewChat(
     bridge === undefined
       ? Promise.resolve()
       : bridge.dispatch({ kind: 'discard', draftId }).catch(() => null);
-  void restageAttachments(message.attachments, info.attachmentDraftId, bridge, separator).then(
-    async (prepared) => {
-      if (prepared.kind === 'failed') {
-        settleFirstMessageSend(threadId, {
-          kind: 'refused',
-          problem: { kind: 'files', name: prepared.name, reason: prepared.reason },
-        });
-        return;
-      }
-      const stillWanted = () => sendOwner(threadId) !== undefined;
-      if (!stillWanted()) {
-        if (prepared.kind === 'restaged') await release(prepared.attachmentDraftId);
-        return;
-      }
-      const launched = await launch({
-        agent: { source: info.agent.source, id: info.agent.id },
-        agentName: info.agent.name,
-        clickedAt,
-        entryPoint: 'thread-view',
-        prompt: message.content,
-        titleHint: message.shownAs ?? null,
-        ...(prepared.attachments === undefined ? {} : { attachments: prepared.attachments }),
-        ...(prepared.kind === 'restaged' ? { attachmentDraftId: prepared.attachmentDraftId } : {}),
-        stillWanted,
-        toastOnFailure: false,
-        outlivesBrainSwitch: true,
+  void restageAttachments(message.attachments, bridge, separator).then(async (prepared) => {
+    if (prepared.kind === 'failed') {
+      settleFirstMessageSend(threadId, {
+        kind: 'refused',
+        problem: { kind: 'files', name: prepared.name, reason: prepared.reason },
       });
-      if (launched.kind !== 'started' && prepared.kind === 'restaged')
-        await release(prepared.attachmentDraftId);
-      const settled = newChatSendOutcome(launched, client.getRosterCount());
-      settleFirstMessageSend(threadId, settled);
-      if (settled.kind === 'unconfirmed') void client.refreshThreads().catch(() => null);
-    },
-  );
+      return;
+    }
+    const stillWanted = () => sendOwner(threadId) !== undefined;
+    if (!stillWanted()) {
+      if (prepared.kind === 'restaged') await release(prepared.attachmentDraftId);
+      return;
+    }
+    const launched = await launch({
+      agent: { source: info.agent.source, id: info.agent.id },
+      agentName: info.agent.name,
+      clickedAt,
+      entryPoint: 'thread-view',
+      prompt: message.content,
+      titleHint: message.shownAs ?? null,
+      ...(prepared.attachments === undefined ? {} : { attachments: prepared.attachments }),
+      ...(prepared.kind === 'restaged' ? { attachmentDraftId: prepared.attachmentDraftId } : {}),
+      stillWanted,
+      toastOnFailure: false,
+      outlivesBrainSwitch: true,
+    });
+    if (launched.kind !== 'started' && prepared.kind === 'restaged')
+      await release(prepared.attachmentDraftId);
+    const settled = newChatSendOutcome(launched, client.getRosterCount());
+    settleFirstMessageSend(threadId, settled);
+    if (settled.kind === 'unconfirmed') void client.refreshThreads().catch(() => null);
+  });
 }

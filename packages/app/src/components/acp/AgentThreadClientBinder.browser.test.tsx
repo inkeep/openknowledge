@@ -349,7 +349,7 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
       hostEndpoint = HOST;
       const oldDraft = crypto.randomUUID();
       const newDraft = crypto.randomUUID();
-      const path = (draft: string, name: string) => `/drafts/${draft}/copy/${name}`;
+      const path = (draft: string, name: string) => `/drafts/${draft}/${'a'.repeat(64)}/${name}`;
       const dropped = Promise.withResolvers<void>();
       onTestFinished(() => dropped.resolve());
       const desktop = window.okDesktop ?? expect.unreachable();
@@ -631,7 +631,7 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
 
   type Dispatch = (request: ChatAttachmentRequest) => Promise<ChatAttachmentResult> | null;
 
-  const draftPath = (draft: string, name: string) => `/drafts/${draft}/copy/${name}`;
+  const draftPath = (draft: string, name: string) => `/drafts/${draft}/${'a'.repeat(64)}/${name}`;
 
   function stagedPart(draft: string, name: string) {
     return {
@@ -645,12 +645,13 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
 
   async function recoverWithAttachments(
     info: ThreadInfo,
-    { newDraft, dispatch }: { readonly newDraft: string; readonly dispatch: Dispatch },
+    { drafts, dispatch }: { readonly drafts: readonly string[]; readonly dispatch: Dispatch },
   ) {
     installThreadServerStandIn();
     cloudFolderWindow();
     hostEndpoint = HOST;
     const requests: ChatAttachmentRequest[] = [];
+    const minted = drafts.values();
     const desktop = window.okDesktop ?? expect.unreachable();
     Object.assign(desktop, {
       chatAttachments: {
@@ -660,7 +661,7 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
           if (answer !== null) return answer;
           switch (request.kind) {
             case 'create': {
-              const draftId = request.draftId ?? newDraft;
+              const draftId = request.draftId ?? minted.next().value ?? crypto.randomUUID();
               return { ok: true, kind: 'create', draftId, directory: `/drafts/${draftId}` };
             }
             case 'stage':
@@ -747,7 +748,7 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
       onTestFinished(() => staging.resolve());
       const info = echoThread({ attachmentDraftId: oldDraft });
       const { client, drop, retire, requests } = await recoverWithAttachments(info, {
-        newDraft,
+        drafts: [newDraft],
         dispatch: (request) =>
           request.kind === 'stage'
             ? staging.promise.then(() => ({ ok: false, reason: 'storage-failed' }))
@@ -785,11 +786,12 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
   test('a late copy that fails for a file removed while it was copied does not stop the chat reopening', async () => {
     const oldDraft = crypto.randomUUID();
     const newDraft = crypto.randomUUID();
+    const waitingDraft = crypto.randomUUID();
     const copying = Promise.withResolvers<void>();
     onTestFinished(() => copying.resolve());
     const info = echoThread({ attachmentDraftId: oldDraft });
     const { client, drop, retire, requests } = await recoverWithAttachments(info, {
-      newDraft,
+      drafts: [newDraft, waitingDraft],
       dispatch: (request) =>
         request.kind === 'stage-path' && request.path.endsWith('/late.pdf')
           ? copying.promise.then(() => ({ ok: false, reason: 'unreadable' }))
@@ -809,7 +811,7 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
           (request) =>
             request.kind === 'stage-path' &&
             request.draftId === newDraft &&
-            request.path === draftPath(oldDraft, 'late.pdf'),
+            request.path === draftPath(waitingDraft, 'late.pdf'),
         ),
       )
       .toBe(true);
@@ -823,26 +825,18 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
     expect(page.getByRole('alert').filter({ hasText: 'late.pdf' }).elements()).toEqual([]);
   });
 
-  test('a chat that got its attachment folder after it started copies its files into the reopened chat', async () => {
-    const lateDraft = crypto.randomUUID();
+  test('a file waiting in a chat that has no attachment folder is copied into the reopened chat', async () => {
+    const waitingDraft = crypto.randomUUID();
     const newDraft = crypto.randomUUID();
     const info = echoThread({});
     const { client, drop, retire } = await recoverWithAttachments(info, {
-      newDraft,
-      dispatch: (request) =>
-        request.kind === 'create' && request.threadId === info.threadId
-          ? Promise.resolve({
-              ok: true,
-              kind: 'create',
-              draftId: lateDraft,
-              directory: `/drafts/${lateDraft}`,
-            })
-          : null,
+      drafts: [waitingDraft, newDraft],
+      dispatch: () => null,
     });
     drop('late.pdf');
     await expect.element(page.getByRole('button', { name: 'Remove late.pdf' })).toBeVisible();
     expect(readThreadDraft(info.threadId)?.attachments).toMatchObject([
-      { name: 'late.pdf', path: draftPath(lateDraft, 'late.pdf') },
+      { name: 'late.pdf', path: draftPath(waitingDraft, 'late.pdf') },
     ]);
     const { replacement, create } = await retire();
     expect(create.attachmentDraftId).toBe(newDraft);
@@ -858,11 +852,12 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
   test('a replacement the host archives while a late file is copied keeps the draft in the chat it came from', async () => {
     const oldDraft = crypto.randomUUID();
     const newDraft = crypto.randomUUID();
+    const waitingDraft = crypto.randomUUID();
     const staging = Promise.withResolvers<void>();
     onTestFinished(() => staging.resolve());
     const info = echoThread({ attachmentDraftId: oldDraft });
     const { client, drop, retire } = await recoverWithAttachments(info, {
-      newDraft,
+      drafts: [newDraft, waitingDraft],
       dispatch: (request) =>
         request.kind === 'stage'
           ? staging.promise.then(() => ({
@@ -892,7 +887,7 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
     expect(client.getThread(info.threadId)?.detachedDraft).toBe(true);
     expect(readThreadDraft(info.threadId)?.attachments).toMatchObject([
       stagedPart(oldDraft, 'file.pdf'),
-      { name: 'late.pdf', path: draftPath(oldDraft, 'late.pdf') },
+      { name: 'late.pdf', path: draftPath(waitingDraft, 'late.pdf') },
     ]);
     await expect.element(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
   });

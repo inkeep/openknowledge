@@ -69,9 +69,6 @@ msgstr "({0, plural, one {# প্রচেষ্টা} other {# প্রচ�
 msgid "(binary file, not previewable)"
 msgstr "(বাইনারি ফাইল, প্রাকদর্শন করা যায় না)"
 
-msgid "(inline)"
-msgstr "(ইনলাইন)"
-
 msgid "(no name)"
 msgstr "(কোনো নাম নেই)"
 
@@ -430,6 +427,9 @@ msgstr "এই কম্পিউটারে {agentName} {0} মোড দে�
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "এই কম্পিউটারে {agentName}-এর {0} সেটিং নেই, তাই এই আলাপ তার ডিফল্ট ব্যবহার করে।"
+
+msgid "{agentName} replied"
+msgstr "{agentName} উত্তর দিয়েছে"
 
 msgid "{agentName} reported: {headline}"
 msgstr "{agentName} জানিয়েছে: {headline}"
@@ -1109,8 +1109,14 @@ msgstr "{losing, plural, one {# জন অ্যাক্সেস হারা�
 msgid "{lostName} can no longer take this brain."
 msgstr "{lostName} আর এই ব্রেইনটি নিতে পারবে না।"
 
+msgid "{maxLength, plural, one {Use # character or fewer.} other {Use # characters or fewer.}}"
+msgstr "{maxLength, plural, one {# বা তার কম অক্ষর ব্যবহার করুন।} other {# বা তার কম অক্ষর ব্যবহার করুন।}}"
+
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "{server} MCP সার্ভারের {mcpTool}"
+
+msgid "{minLength, plural, one {Use # character or more.} other {Use # characters or more.}}"
+msgstr "{minLength, plural, one {# বা তার বেশি অক্ষর ব্যবহার করুন।} other {# বা তার বেশি অক্ষর ব্যবহার করুন।}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName} (পাওয়া যায়নি)"
@@ -3873,6 +3879,12 @@ msgstr "চেকবক্সসহ চেকলিস্ট।"
 msgid "Choose"
 msgstr "বেছে নিন"
 
+msgid "Choose {maxItems} or fewer."
+msgstr "{maxItems}টি বা তার কম বেছে নিন।"
+
+msgid "Choose {minItems} or more."
+msgstr "{minItems}টি বা তার বেশি বেছে নিন।"
+
 msgid "Choose a board"
 msgstr "একটি বোর্ড বেছে নিন"
 
@@ -3923,6 +3935,9 @@ msgstr "ওয়ার্কস্পেস বেছে নিন। যোগ
 
 msgid "Choose agent"
 msgstr "এজেন্ট বাছুন"
+
+msgid "Choose an answer."
+msgstr "একটি উত্তর বেছে নিন।"
 
 msgid "Choose an Owner"
 msgstr "মালিক বেছে নিন"
@@ -4136,6 +4151,9 @@ msgstr "কোড ব্লক"
 
 msgid "Code Block"
 msgstr "কোড ব্লক"
+
+msgid "Code block language"
+msgstr "কোড ব্লকের ভাষা"
 
 msgid "Code block language: {currentLabel}. Click to change."
 msgstr "কোড ব্লকের ভাষা: {currentLabel}। বদলাতে ক্লিক করুন।"
@@ -4874,6 +4892,9 @@ msgstr "Markdown কপি করা যায়নি"
 msgid "Couldn't copy the relative path"
 msgstr "আপেক্ষিক পথ কপি করা যায়নি"
 
+msgid "Couldn't copy the text. Try again."
+msgstr "লেখাটি কপি করা যায়নি। আবার চেষ্টা করুন।"
+
 msgid "Couldn't copy: {detail}"
 msgstr "কপি করা যায়নি: {detail}"
 
@@ -4922,17 +4943,38 @@ msgstr "চ্যাটটি মোছা যায়নি, কারণ এ�
 msgid "Couldn't delete the chat. Try again."
 msgstr "চ্যাটটি মোছা যায়নি। আবার চেষ্টা করুন।"
 
+msgid "Couldn't delete the report. Try again."
+msgstr "রিপোর্টটি মুছে ফেলা যায়নি। আবার চেষ্টা করুন।"
+
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "এই থিম মুছে ফেলা যায়নি। রিফ্রেশ করে আবার চেষ্টা করুন।"
 
 msgid "Couldn't delete your account. Try again."
 msgstr "আপনার অ্যাকাউন্ট মোছা যায়নি। আবার চেষ্টা করুন।"
 
+msgid "Couldn't display Files"
+msgstr "ফাইলগুলো দেখানো যায়নি"
+
+msgid "Couldn't display the terminal"
+msgstr "টার্মিনাল দেখানো যায়নি"
+
+msgid "Couldn't display the top bar"
+msgstr "উপরের বারটি দেখানো যায়নি"
+
+msgid "Couldn't display this chat"
+msgstr "এই চ্যাটটি দেখানো যায়নি"
+
+msgid "Couldn't display this panel"
+msgstr "এই প্যানেলটি দেখানো যায়নি"
+
 msgid "Couldn't display this tab"
 msgstr "এই ট্যাবটি দেখানো যায়নি"
 
 msgid "Couldn't display this window"
 msgstr "এই উইন্ডোটি দেখানো যায়নি"
+
+msgid "Couldn't display your chats"
+msgstr "আপনার চ্যাটগুলো দেখানো যায়নি"
 
 msgid "Couldn't download {name}"
 msgstr "{name} ডাউনলোড করা যায়নি"
@@ -5030,6 +5072,9 @@ msgstr "নথি লোড করা যায়নি"
 
 msgid "Couldn't load Global skills."
 msgstr "বৈশ্বিক স্কিল লোড করা যায়নি।"
+
+msgid "Couldn't load headings."
+msgstr "শিরোনামগুলো লোড করা যায়নি।"
 
 msgid "Couldn't load invitations."
 msgstr "আমন্ত্রণগুলো লোড করা যায়নি।"
@@ -5219,6 +5264,9 @@ msgstr "এই নথিটি Slidev-এ খোলা যায়নি।"
 
 msgid "Couldn't open this file from your computer."
 msgstr "আপনার কম্পিউটার থেকে এই ফাইলটি খোলা যায়নি।"
+
+msgid "Couldn't paste the text. Try again."
+msgstr "লেখাটি পেস্ট করা যায়নি। আবার চেষ্টা করুন।"
 
 msgid "Couldn't permanently delete {name}. It changed since this list loaded."
 msgstr "{name} স্থায়ীভাবে মুছে ফেলা যায়নি। এই তালিকা লোড হওয়ার পর থেকে এটি বদলে গেছে।"
@@ -6623,6 +6671,12 @@ msgstr "স্ক্রিন রেকর্ডিং বড় করুন"
 msgid "Enlarge video"
 msgstr "ভিডিও বড় করুন"
 
+msgid "Enter {maximum} or less."
+msgstr "{maximum} বা তার কম সংখ্যা লিখুন।"
+
+msgid "Enter {minimum} or more."
+msgstr "{minimum} বা তার বেশি সংখ্যা লিখুন।"
+
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "#1A2B3C-এর মতো ৬-অঙ্কের হেক্স দিন"
 
@@ -6638,6 +6692,9 @@ msgstr "এই থিমের জন্য একটি নাম লিখু�
 msgid "Enter a number (e.g. 100), a CSS length (e.g. 100px, 50%, 26rem) or a sizing value such as auto or calc(100% - 2rem)."
 msgstr "একটি সংখ্যা (যেমন 100), একটি CSS দৈর্ঘ্য (যেমন 100px, 50%, 26rem), অথবা auto বা calc(100% - 2rem)-এর মতো একটি আকারের মান লিখুন।"
 
+msgid "Enter a number."
+msgstr "একটি সংখ্যা লিখুন।"
+
 msgid "Enter a team name."
 msgstr "টিমের একটি নাম লিখুন।"
 
@@ -6647,8 +6704,14 @@ msgstr "একটি বৈধ ইমেল ঠিকানা লিখুন�
 msgid "Enter a valid theme name."
 msgstr "একটি বৈধ থিমের নাম লিখুন।"
 
+msgid "Enter a whole number."
+msgstr "একটি পূর্ণসংখ্যা লিখুন।"
+
 msgid "Enter a workspace name."
 msgstr "ওয়ার্কস্পেসের নাম লিখুন।"
+
+msgid "Enter an answer."
+msgstr "একটি উত্তর লিখুন।"
 
 msgid "Enter at least one email address, or skip for now."
 msgstr "অন্তত একটি ইমেইল ঠিকানা লিখুন, অথবা আপাতত বাদ দিন।"
@@ -9512,9 +9575,6 @@ msgstr "সিঙ্ক করতে এটিকে অন্য একটি �
 
 msgid "Move OpenKnowledge.app to the Trash"
 msgstr "OpenKnowledge.app ট্র্যাশে সরান"
-
-msgid "Move or rename this file inside the skill — the path stays under references/ or scripts/."
-msgstr "এই ফাইলটি স্কিলের ভেতরে সরান বা এর নাম বদলান — পথটি references/ বা scripts/-এর নিচেই থাকে।"
 
 msgid "Move selected items to the Trash"
 msgstr "নির্বাচিত আইটেম ট্র্যাশে পাঠান"
@@ -15169,8 +15229,8 @@ msgstr "এটি এই ব্রেইনের ফোল্ডার নয�
 msgid "That link would loop back on itself."
 msgstr "ওই লিঙ্কটি ঘুরে নিজের দিকেই ফিরে আসবে।"
 
-msgid "That message already went out — your edit wasn't applied."
-msgstr "সেই বার্তাটি ইতিমধ্যে চলে গেছে — আপনার সম্পাদনা প্রয়োগ হয়নি।"
+msgid "That message already went out. Your edit is in the message box."
+msgstr "সেই বার্তাটি ইতিমধ্যে চলে গেছে। আপনার সম্পাদনা বার্তা বাক্সে আছে।"
 
 msgid "That name is reserved. Choose another."
 msgstr "এই নামটি সংরক্ষিত। অন্য একটি বেছে নিন।"
@@ -15959,14 +16019,26 @@ msgstr "এই আপলোডের জন্য সংরক্ষণের �
 msgid "There was a problem"
 msgstr "একটি সমস্যা হয়েছে"
 
+msgid "There was a problem creating this theme. It may have been saved."
+msgstr "এই থিম তৈরি করতে সমস্যা হয়েছে। এটি হয়তো সংরক্ষিত হয়েছে।"
+
+msgid "There was a problem deleting {0}."
+msgstr "{0} মুছে ফেলতে সমস্যা হয়েছে।"
+
 msgid "There was a problem renaming the chat."
 msgstr "চ্যাটের নাম বদলাতে সমস্যা হয়েছে।"
+
+msgid "There was a problem restoring {0}."
+msgstr "{0} ফিরিয়ে আনতে সমস্যা হয়েছে।"
 
 msgid "There was a problem restoring {name}"
 msgstr "{name} ফিরিয়ে আনতে সমস্যা হয়েছে"
 
 msgid "There was a problem restoring an earlier version."
 msgstr "একটি পুরোনো সংস্করণ ফিরিয়ে আনতে সমস্যা হয়েছে।"
+
+msgid "There was a problem saving your edit. The text is in the message box."
+msgstr "আপনার সম্পাদনা সংরক্ষণ করতে সমস্যা হয়েছে। লেখাটি বার্তা বাক্সে আছে।"
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "এই জানালার জন্য কোনো ব্রেইন ফোল্ডার নেই, তাই এখানে টার্মিনাল চালু হতে পারে না।"

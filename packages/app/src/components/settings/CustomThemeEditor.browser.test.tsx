@@ -224,6 +224,45 @@ test('a failed autosave restores the painted palette and a later edit can save',
   expect((await h.stored())?.palette.base00).toBe('#445566');
 });
 
+test('passing through a color without changing it sends nothing, and Enter then leaving sends one update', async () => {
+  const h = await renderEditor();
+  const sent = () =>
+    h.fake.requests.filter(({ operation }) => operation === 'me.settings.themes.replace').length;
+  const color = within(h.editor).getByLabelText(/^base00 color/);
+
+  color.focus();
+  await userEvent.tab();
+  expect(hex(h.editor)).toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+  await userEvent.tab();
+  expect(hex(h.editor)).not.toHaveFocus();
+  expect(within(h.editor).getByText('Changes save automatically.')).toBeVisible();
+
+  const held = h.fake.hold('me.settings.themes.replace', { phase: 'request' });
+  onTestFinished(() => held.release());
+  await editHex(h.editor, '#112233', false);
+  await userEvent.keyboard('{Enter}');
+  await held.reached;
+  await userEvent.tab();
+  held.release();
+  await saved(h.editor);
+  await h.settled();
+  expect(sent()).toBe(1);
+});
+
+test('leaving a color again after a failed save tries the save again', async () => {
+  const h = await renderEditor();
+  h.fake.failNext('me.settings.themes.replace', { status: 503 });
+  await editHex(h.editor, '#112233');
+  await within(h.editor).findByText('Couldn’t save changes. Try editing a color again.');
+
+  hex(h.editor).focus();
+  await userEvent.tab();
+
+  await saved(h.editor);
+  expect((await h.stored())?.palette.base00).toBe('#112233');
+});
+
 test('a failed old autosave does not repaint a newly selected palette', async () => {
   const h = await renderEditor();
   const held = h.fake.hold('me.settings.themes.replace', { phase: 'request' });

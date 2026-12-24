@@ -69,9 +69,6 @@ msgstr "({0, plural, one {# tentative} many {# tentatives} other {# tentatives}}
 msgid "(binary file, not previewable)"
 msgstr "(fichier binaire, aperçu impossible)"
 
-msgid "(inline)"
-msgstr "(en ligne)"
-
 msgid "(no name)"
 msgstr "(aucun nom)"
 
@@ -430,6 +427,9 @@ msgstr "{agentName} sur cet ordinateur ne propose pas le mode {0}, donc cette di
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "{agentName} sur cet ordinateur n'a pas de réglage {0}, donc cette discussion utilise sa valeur par défaut."
+
+msgid "{agentName} replied"
+msgstr "{agentName} a répondu"
 
 msgid "{agentName} reported: {headline}"
 msgstr "{agentName} signale : {headline}"
@@ -1109,8 +1109,14 @@ msgstr "{losing, plural, one {# personne perdra l’accès} many {# personnes pe
 msgid "{lostName} can no longer take this brain."
 msgstr "{lostName} ne peut plus accueillir ce cerveau."
 
+msgid "{maxLength, plural, one {Use # character or fewer.} other {Use # characters or fewer.}}"
+msgstr "{maxLength, plural, one {Utilisez # caractère au maximum.} many {Utilisez # de caractères au maximum.} other {Utilisez # caractères au maximum.}}"
+
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "{mcpTool} du serveur MCP {server}"
+
+msgid "{minLength, plural, one {Use # character or more.} other {Use # characters or more.}}"
+msgstr "{minLength, plural, one {Utilisez au moins # caractère.} many {Utilisez au moins # de caractères.} other {Utilisez au moins # caractères.}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName} (introuvable)"
@@ -3873,6 +3879,12 @@ msgstr "Liste avec cases à cocher."
 msgid "Choose"
 msgstr "Choisir"
 
+msgid "Choose {maxItems} or fewer."
+msgstr "Choisissez-en {maxItems} au maximum."
+
+msgid "Choose {minItems} or more."
+msgstr "Choisissez-en au moins {minItems}."
+
 msgid "Choose a board"
 msgstr "Choisir un tableau"
 
@@ -3923,6 +3935,9 @@ msgstr "Choisissez un espace de travail. Des espaces de travail vous sont ouvert
 
 msgid "Choose agent"
 msgstr "Choisir un agent"
+
+msgid "Choose an answer."
+msgstr "Choisissez une réponse."
 
 msgid "Choose an Owner"
 msgstr "Choisir un propriétaire"
@@ -4136,6 +4151,9 @@ msgstr "Bloc de code"
 
 msgid "Code Block"
 msgstr "Bloc de code"
+
+msgid "Code block language"
+msgstr "Langage du bloc de code"
 
 msgid "Code block language: {currentLabel}. Click to change."
 msgstr "Langage du bloc de code : {currentLabel}. Cliquez pour changer."
@@ -4874,6 +4892,9 @@ msgstr "Impossible de copier le Markdown"
 msgid "Couldn't copy the relative path"
 msgstr "Impossible de copier le chemin relatif"
 
+msgid "Couldn't copy the text. Try again."
+msgstr "Impossible de copier le texte. Réessayez."
+
 msgid "Couldn't copy: {detail}"
 msgstr "Impossible de copier : {detail}"
 
@@ -4922,17 +4943,38 @@ msgstr "Impossible de supprimer la discussion, car le service d’agents n’a p
 msgid "Couldn't delete the chat. Try again."
 msgstr "Impossible de supprimer la discussion. Réessayez."
 
+msgid "Couldn't delete the report. Try again."
+msgstr "Impossible de supprimer le rapport. Réessayez."
+
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "Impossible de supprimer ce thème. Actualisez la page et réessayez."
 
 msgid "Couldn't delete your account. Try again."
 msgstr "Impossible de supprimer votre compte. Réessayez."
 
+msgid "Couldn't display Files"
+msgstr "Impossible d’afficher les fichiers"
+
+msgid "Couldn't display the terminal"
+msgstr "Impossible d’afficher le terminal"
+
+msgid "Couldn't display the top bar"
+msgstr "Impossible d’afficher la barre supérieure"
+
+msgid "Couldn't display this chat"
+msgstr "Impossible d’afficher cette discussion"
+
+msgid "Couldn't display this panel"
+msgstr "Impossible d’afficher ce panneau"
+
 msgid "Couldn't display this tab"
 msgstr "Impossible d’afficher cet onglet"
 
 msgid "Couldn't display this window"
 msgstr "Impossible d’afficher cette fenêtre"
+
+msgid "Couldn't display your chats"
+msgstr "Impossible d’afficher vos discussions"
 
 msgid "Couldn't download {name}"
 msgstr "Impossible de télécharger {name}"
@@ -5030,6 +5072,9 @@ msgstr "Impossible de charger le document"
 
 msgid "Couldn't load Global skills."
 msgstr "Impossible de charger les compétences globales."
+
+msgid "Couldn't load headings."
+msgstr "Impossible de charger les titres."
 
 msgid "Couldn't load invitations."
 msgstr "Impossible de charger les invitations."
@@ -5219,6 +5264,9 @@ msgstr "Impossible d'ouvrir ce document dans Slidev."
 
 msgid "Couldn't open this file from your computer."
 msgstr "Impossible d'ouvrir ce fichier depuis votre ordinateur."
+
+msgid "Couldn't paste the text. Try again."
+msgstr "Impossible de coller le texte. Réessayez."
 
 msgid "Couldn't permanently delete {name}. It changed since this list loaded."
 msgstr "Impossible de supprimer définitivement {name}. Il a changé depuis le chargement de cette liste."
@@ -6623,6 +6671,12 @@ msgstr "Agrandir l’enregistrement de l’écran"
 msgid "Enlarge video"
 msgstr "Agrandir la vidéo"
 
+msgid "Enter {maximum} or less."
+msgstr "Saisissez {maximum} ou moins."
+
+msgid "Enter {minimum} or more."
+msgstr "Saisissez {minimum} ou plus."
+
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "Saisissez une valeur hexadécimale à 6 chiffres, par ex. #1A2B3C"
 
@@ -6638,6 +6692,9 @@ msgstr "Saisissez un nom pour ce thème."
 msgid "Enter a number (e.g. 100), a CSS length (e.g. 100px, 50%, 26rem) or a sizing value such as auto or calc(100% - 2rem)."
 msgstr "Saisissez un nombre (par ex. 100), une longueur CSS (par ex. 100px, 50%, 26rem) ou une valeur de taille comme auto ou calc(100% - 2rem)."
 
+msgid "Enter a number."
+msgstr "Saisissez un nombre."
+
 msgid "Enter a team name."
 msgstr "Saisissez un nom d’équipe."
 
@@ -6647,8 +6704,14 @@ msgstr "Saisissez une adresse e-mail valide."
 msgid "Enter a valid theme name."
 msgstr "Saisissez un nom de thème valide."
 
+msgid "Enter a whole number."
+msgstr "Saisissez un nombre entier."
+
 msgid "Enter a workspace name."
 msgstr "Saisissez un nom d’espace de travail."
+
+msgid "Enter an answer."
+msgstr "Saisissez une réponse."
 
 msgid "Enter at least one email address, or skip for now."
 msgstr "Saisissez au moins une adresse e-mail, ou ignorez cette étape pour l’instant."
@@ -9512,9 +9575,6 @@ msgstr "Déplacez-le dans un autre dossier pour le synchroniser."
 
 msgid "Move OpenKnowledge.app to the Trash"
 msgstr "Placez OpenKnowledge.app dans la Corbeille"
-
-msgid "Move or rename this file inside the skill — the path stays under references/ or scripts/."
-msgstr "Déplacez ou renommez ce fichier à l'intérieur de la compétence — le chemin reste sous references/ ou scripts/."
 
 msgid "Move selected items to the Trash"
 msgstr "Mettre les éléments sélectionnés à la corbeille"
@@ -15169,8 +15229,8 @@ msgstr "Ce n'est pas le dossier de ce cerveau. Rien n'a été modifié."
 msgid "That link would loop back on itself."
 msgstr "Ce lien reviendrait sur lui-même."
 
-msgid "That message already went out — your edit wasn't applied."
-msgstr "Ce message est déjà parti : votre modification n’a pas été appliquée."
+msgid "That message already went out. Your edit is in the message box."
+msgstr "Ce message est déjà parti. Votre modification est dans la zone de message."
 
 msgid "That name is reserved. Choose another."
 msgstr "Ce nom est réservé. Choisissez-en un autre."
@@ -15959,14 +16019,26 @@ msgstr "Il ne reste plus d'espace de stockage pour cet envoi."
 msgid "There was a problem"
 msgstr "Un problème est survenu"
 
+msgid "There was a problem creating this theme. It may have been saved."
+msgstr "Un problème est survenu lors de la création de ce thème. Il a peut-être été enregistré."
+
+msgid "There was a problem deleting {0}."
+msgstr "Un problème est survenu lors de la suppression de {0}."
+
 msgid "There was a problem renaming the chat."
 msgstr "Un problème est survenu lors du renommage de la discussion."
+
+msgid "There was a problem restoring {0}."
+msgstr "Un problème est survenu lors de la restauration de {0}."
 
 msgid "There was a problem restoring {name}"
 msgstr "Un problème est survenu lors de la restauration de {name}"
 
 msgid "There was a problem restoring an earlier version."
 msgstr "Un problème est survenu lors de la restauration d’une version antérieure."
+
+msgid "There was a problem saving your edit. The text is in the message box."
+msgstr "Un problème est survenu lors de l’enregistrement de votre modification. Le texte est dans la zone de message."
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "Il n'y a pas de dossier de cerveau pour cette fenêtre, un terminal ne peut donc pas y démarrer."

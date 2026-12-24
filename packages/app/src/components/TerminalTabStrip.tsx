@@ -478,7 +478,7 @@ export function TerminalTabStrip({
               <div
                 onWheel={scrollTabStripOnWheel}
                 className={cn(
-                  'grid h-auto w-fit max-w-full min-w-0 grid-flow-col items-center justify-start gap-0.5 overflow-x-auto overflow-y-hidden [grid-auto-columns:minmax(8rem,9rem)] [scrollbar-width:none] scroll-fade-mask-x',
+                  'grid h-auto w-fit max-w-full min-w-0 grid-flow-col items-center justify-start gap-0.5 overflow-x-auto overflow-y-hidden [grid-auto-columns:minmax(8rem,9rem)] [scrollbar-width:none] scroll-fade-x',
                   windowDragRegion && '[-webkit-app-region:no-drag]',
                 )}
               >

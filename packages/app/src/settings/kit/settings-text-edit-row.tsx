@@ -2,7 +2,6 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { hashKey, type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { PencilIcon } from 'lucide-react';
 import {
-  type KeyboardEvent,
   type ReactNode,
   type SubmitEvent,
   useEffect,
@@ -49,7 +48,6 @@ import {
   useSettingsPending,
   useSettingsWrite,
 } from '@/lib/data/use-settings-write';
-import { isImeCompositionKey } from '@/lib/ime-composition';
 import { SettingsSearchRow, useSettingsEntryText } from '@/settings/search/settings-search';
 import type { SettingsSearchEntryId } from '@/settings/search/settings-search-entries';
 import { foldLineBreaks, keepOnOneLine, submitOnEnter } from './one-line-text';
@@ -399,9 +397,6 @@ function SettingsTextEditForm<TIntent, TRead>({
       field.onChange(next);
     },
     onBlur: field.onBlur,
-    onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
-      if (isImeCompositionKey(event) && event.key === 'Enter') event.preventDefault();
-    },
     autoComplete,
     placeholder,
     'aria-required': settingsRuleRequired(rule) || undefined,

@@ -20,17 +20,6 @@ describe('PreviewBlockedNotice', () => {
     expect(screen.getByText('img-src')).toBeDefined();
   });
 
-  test('renders (inline) when the blocked uri is empty', () => {
-    render(
-      <PreviewBlockedNotice
-        blocked={[{ directive: 'script-src', uri: '' }]}
-        truncated={false}
-        onDismiss={() => {}}
-      />,
-    );
-    expect(screen.getByText('(inline)')).toBeDefined();
-  });
-
   test('singular heading for one blocked request', () => {
     render(
       <PreviewBlockedNotice

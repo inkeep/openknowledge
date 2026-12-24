@@ -71,9 +71,6 @@ msgstr "({0, plural, one {# попытка} few {# попытки} many {# по�
 msgid "(binary file, not previewable)"
 msgstr "(двоичный файл, предпросмотр недоступен)"
 
-msgid "(inline)"
-msgstr "(встроенный код)"
-
 msgid "(no name)"
 msgstr "(без имени)"
 
@@ -432,6 +429,9 @@ msgstr "{agentName} на этом компьютере не предлагает
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "У {agentName} на этом компьютере нет настройки {0}, поэтому этот чат использует значение по умолчанию."
+
+msgid "{agentName} replied"
+msgstr "Получен ответ от агента {agentName}"
 
 msgid "{agentName} reported: {headline}"
 msgstr "Сообщение от агента {agentName}: {headline}"
@@ -1111,8 +1111,14 @@ msgstr "{losing, plural, one {# человек потеряет доступ} fe
 msgid "{lostName} can no longer take this brain."
 msgstr "Рабочее пространство {lostName} больше не может принять этот мозг."
 
+msgid "{maxLength, plural, one {Use # character or fewer.} other {Use # characters or fewer.}}"
+msgstr "{maxLength, plural, one {Используйте не более # символа.} few {Используйте не более # символов.} many {Используйте не более # символов.} other {Используйте не более # символа.}}"
+
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "{mcpTool} с MCP-сервера {server}"
+
+msgid "{minLength, plural, one {Use # character or more.} other {Use # characters or more.}}"
+msgstr "{minLength, plural, one {Используйте не менее # символа.} few {Используйте не менее # символов.} many {Используйте не менее # символов.} other {Используйте не менее # символа.}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName} (не найдено)"
@@ -3875,6 +3881,12 @@ msgstr "Список задач с флажками."
 msgid "Choose"
 msgstr "Выбрать"
 
+msgid "Choose {maxItems} or fewer."
+msgstr "Выберите не более {maxItems}."
+
+msgid "Choose {minItems} or more."
+msgstr "Выберите не менее {minItems}."
+
 msgid "Choose a board"
 msgstr "Выбрать доску"
 
@@ -3925,6 +3937,9 @@ msgstr "Выберите рабочее пространство. Есть ра�
 
 msgid "Choose agent"
 msgstr "Выбрать агента"
+
+msgid "Choose an answer."
+msgstr "Выберите ответ."
 
 msgid "Choose an Owner"
 msgstr "Выбрать владельца"
@@ -4138,6 +4153,9 @@ msgstr "Блок кода"
 
 msgid "Code Block"
 msgstr "Блок кода"
+
+msgid "Code block language"
+msgstr "Язык блока кода"
 
 msgid "Code block language: {currentLabel}. Click to change."
 msgstr "Язык блока кода: {currentLabel}. Нажмите, чтобы изменить."
@@ -4876,6 +4894,9 @@ msgstr "Не удалось скопировать Markdown"
 msgid "Couldn't copy the relative path"
 msgstr "Не удалось скопировать относительный путь"
 
+msgid "Couldn't copy the text. Try again."
+msgstr "Не удалось скопировать текст. Повторите попытку."
+
 msgid "Couldn't copy: {detail}"
 msgstr "Не удалось скопировать: {detail}"
 
@@ -4924,17 +4945,38 @@ msgstr "Не удалось удалить чат, потому что служ�
 msgid "Couldn't delete the chat. Try again."
 msgstr "Не удалось удалить чат. Повторите попытку."
 
+msgid "Couldn't delete the report. Try again."
+msgstr "Не удалось удалить отчёт. Повторите попытку."
+
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "Не удалось удалить эту тему. Обновите страницу и повторите попытку."
 
 msgid "Couldn't delete your account. Try again."
 msgstr "Не удалось удалить аккаунт. Повторите попытку."
 
+msgid "Couldn't display Files"
+msgstr "Не удалось отобразить файлы"
+
+msgid "Couldn't display the terminal"
+msgstr "Не удалось отобразить терминал"
+
+msgid "Couldn't display the top bar"
+msgstr "Не удалось отобразить верхнюю панель"
+
+msgid "Couldn't display this chat"
+msgstr "Не удалось отобразить этот чат"
+
+msgid "Couldn't display this panel"
+msgstr "Не удалось отобразить эту панель"
+
 msgid "Couldn't display this tab"
 msgstr "Не удалось отобразить эту вкладку"
 
 msgid "Couldn't display this window"
 msgstr "Не удалось отобразить это окно"
+
+msgid "Couldn't display your chats"
+msgstr "Не удалось отобразить ваши чаты"
 
 msgid "Couldn't download {name}"
 msgstr "Не удалось скачать файл {name}"
@@ -5032,6 +5074,9 @@ msgstr "Не удалось загрузить документ"
 
 msgid "Couldn't load Global skills."
 msgstr "Не удалось загрузить глобальные навыки."
+
+msgid "Couldn't load headings."
+msgstr "Не удалось загрузить заголовки."
 
 msgid "Couldn't load invitations."
 msgstr "Не удалось загрузить приглашения."
@@ -5221,6 +5266,9 @@ msgstr "Не удалось открыть этот документ в Slidev."
 
 msgid "Couldn't open this file from your computer."
 msgstr "Не удалось открыть этот файл с вашего компьютера."
+
+msgid "Couldn't paste the text. Try again."
+msgstr "Не удалось вставить текст. Повторите попытку."
 
 msgid "Couldn't permanently delete {name}. It changed since this list loaded."
 msgstr "Не удалось безвозвратно удалить {name}. Элемент изменился после загрузки этого списка."
@@ -6625,6 +6673,12 @@ msgstr "Увеличить запись экрана"
 msgid "Enlarge video"
 msgstr "Увеличить видео"
 
+msgid "Enter {maximum} or less."
+msgstr "Введите число не больше {maximum}."
+
+msgid "Enter {minimum} or more."
+msgstr "Введите число не меньше {minimum}."
+
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "Введите шестизначный hex-код, например #1A2B3C"
 
@@ -6640,6 +6694,9 @@ msgstr "Введите название этой темы."
 msgid "Enter a number (e.g. 100), a CSS length (e.g. 100px, 50%, 26rem) or a sizing value such as auto or calc(100% - 2rem)."
 msgstr "Введите число (например, 100), длину CSS (например, 100px, 50%, 26rem) или значение размера, например auto или calc(100% - 2rem)."
 
+msgid "Enter a number."
+msgstr "Введите число."
+
 msgid "Enter a team name."
 msgstr "Введите название команды."
 
@@ -6649,8 +6706,14 @@ msgstr "Введите действительный адрес электрон�
 msgid "Enter a valid theme name."
 msgstr "Введите допустимое название темы."
 
+msgid "Enter a whole number."
+msgstr "Введите целое число."
+
 msgid "Enter a workspace name."
 msgstr "Введите название рабочего пространства."
+
+msgid "Enter an answer."
+msgstr "Введите ответ."
 
 msgid "Enter at least one email address, or skip for now."
 msgstr "Введите хотя бы один адрес электронной почты или пока пропустите этот шаг."
@@ -9514,9 +9577,6 @@ msgstr "Чтобы синхронизировать файл, перемести
 
 msgid "Move OpenKnowledge.app to the Trash"
 msgstr "Переместите OpenKnowledge.app в Корзину"
-
-msgid "Move or rename this file inside the skill — the path stays under references/ or scripts/."
-msgstr "Переместите или переименуйте этот файл внутри навыка: путь должен оставаться в references/ или scripts/."
 
 msgid "Move selected items to the Trash"
 msgstr "Переместить выбранные элементы в корзину"
@@ -15171,8 +15231,8 @@ msgstr "Это не папка этого мозга. Ничего не изме
 msgid "That link would loop back on itself."
 msgstr "Эта ссылка указывала бы сама на себя."
 
-msgid "That message already went out — your edit wasn't applied."
-msgstr "Это сообщение уже отправлено — ваши правки не применены."
+msgid "That message already went out. Your edit is in the message box."
+msgstr "Это сообщение уже отправлено. Ваши правки находятся в поле сообщения."
 
 msgid "That name is reserved. Choose another."
 msgstr "Это имя зарезервировано. Выберите другое."
@@ -15961,14 +16021,26 @@ msgstr "В хранилище не осталось места для этой �
 msgid "There was a problem"
 msgstr "Возникла проблема"
 
+msgid "There was a problem creating this theme. It may have been saved."
+msgstr "При создании этой темы возникла проблема. Возможно, она сохранена."
+
+msgid "There was a problem deleting {0}."
+msgstr "При удалении темы {0} возникла проблема."
+
 msgid "There was a problem renaming the chat."
 msgstr "При переименовании чата возникла проблема."
+
+msgid "There was a problem restoring {0}."
+msgstr "При восстановлении темы {0} возникла проблема."
 
 msgid "There was a problem restoring {name}"
 msgstr "При восстановлении {name} возникла проблема"
 
 msgid "There was a problem restoring an earlier version."
 msgstr "При восстановлении более ранней версии возникла проблема."
+
+msgid "There was a problem saving your edit. The text is in the message box."
+msgstr "При сохранении ваших правок возникла проблема. Текст находится в поле сообщения."
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "У этого окна нет папки мозга, поэтому запустить здесь терминал нельзя."

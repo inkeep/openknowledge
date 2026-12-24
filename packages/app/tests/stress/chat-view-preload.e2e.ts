@@ -202,7 +202,7 @@ test('a chat that opened before its view code arrived shows once the code arrive
   }
 });
 
-test('a chat whose view code fails to load reaches the app error page, not an endless spinner', async ({
+test('a chat whose view code fails to load says so in the chat and offers Reload, not an endless spinner, and the page stays open', async ({
   page,
   api,
   workerServer,
@@ -217,9 +217,14 @@ test('a chat whose view code fails to load reaches the app error page, not an en
 
     await page.getByTestId('header-pane-button-agents').click();
 
-    const failure = page.locator('[data-slot="app-error-boundary"]');
-    await expect(failure).toContainText("Couldn't load part of the app", AGENT_WAIT);
-    await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+    const chat = page.locator('[data-agents-panel-mount]').getByRole('tabpanel');
+    await expect(chat.getByRole('alert')).toContainText(
+      "Couldn't load part of the app",
+      AGENT_WAIT,
+    );
+    await expect(chat.getByRole('button', { name: 'Reload' })).toBeVisible();
+    await expect(chat.locator('[role="status"][aria-busy="true"]')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Chat view preload' })).toBeVisible();
   } finally {
     try {
       await agent.closeChats(created);

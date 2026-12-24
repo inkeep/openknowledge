@@ -120,7 +120,6 @@ import { activeTargetSnapshot, sameActiveTargetSnapshot } from '@/lib/active-tar
 import {
   currentRoute,
   dropDialogRoute,
-  pageRoutesInPath,
   pushRoute,
   replaceRoute,
   routeHref,
@@ -357,7 +356,6 @@ function NavigationHandler({
       const route = routeOfLinkHref(anchor.getAttribute('href') ?? '');
       if (route === null) return;
       revealEditor();
-      if (!pageRoutesInPath()) return;
       event.preventDefault();
       pushRoute(route);
     }

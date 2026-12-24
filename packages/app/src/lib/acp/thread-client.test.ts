@@ -699,10 +699,10 @@ describe('queue edit settlement', () => {
     expect(typeof edit?.reqId).toBe('string');
 
     frame({ op: 'queue_edited', reqId: edit?.reqId as string, threadId: 't1' });
-    await expect(pending).resolves.toBeUndefined();
+    await expect(pending).resolves.toBe('applied');
   });
 
-  test('a refusal rejects even when an unrelated info frame for the thread arrived first', async () => {
+  test('a refusal says the message was already sent, even when an unrelated info frame for the thread arrived first', async () => {
     const { client, sent, frame } = makeWiredClient();
     const pending = client.editQueued('t1', 'q1', 'too late');
     const reqId = sent.find((f) => f.op === 'queue_edit')?.reqId;
@@ -716,7 +716,7 @@ describe('queue edit settlement', () => {
       reqId: reqId as string,
       threadId: 't1',
     });
-    await expect(pending).rejects.toThrow(/already dispatched/);
+    await expect(pending).resolves.toBe('already-sent');
   });
 
   test('info frames — this thread or another — never settle the edit; the ack does', async () => {
@@ -737,12 +737,12 @@ describe('queue edit settlement', () => {
       reqId: sent.find((f) => f.op === 'queue_edit')?.reqId as string,
       threadId: 't1',
     });
-    await expect(pending).resolves.toBeUndefined();
+    await expect(pending).resolves.toBe('applied');
   });
 
   test('an empty edit never reaches the wire', async () => {
     const { client, sent } = makeWiredClient();
-    await expect(client.editQueued('t1', 'q1', '   ')).resolves.toBeUndefined();
+    await expect(client.editQueued('t1', 'q1', '   ')).resolves.toBe('applied');
     expect(sent.some((f) => f.op === 'queue_edit')).toBe(false);
   });
 

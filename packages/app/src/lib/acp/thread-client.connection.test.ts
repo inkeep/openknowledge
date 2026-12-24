@@ -1353,13 +1353,13 @@ describe('requests waiting on a connection that drops', () => {
     },
   );
 
-  test('a queued-message edit waiting on the drop resolves, as it does when it times out', async () => {
+  test('a queued-message edit waiting on the drop reads as unconfirmed', async () => {
     const { client, socket } = connectedClient();
     const outcome = track(client.editQueued('t1', 'q1', 'edited'));
     await flush();
     socket.drop();
     await flush();
-    expect(outcome()).toEqual({ kind: 'resolved', value: undefined });
+    expect(outcome()).toEqual({ kind: 'resolved', value: 'unconfirmed' });
   });
 
   test('a message waiting for its confirmation reads as unconfirmed', async () => {
@@ -2403,6 +2403,7 @@ describe('a client the window holds while another place is shown', () => {
     await flush();
     expect(requests.filter((request) => request.kind === 'delete-thread')).toEqual([
       { kind: 'delete-thread', threadId: 't2', host: 'place-a' },
+      { kind: 'delete-thread', threadId: 'unsent:t2', host: 'place-a' },
     ]);
   });
 

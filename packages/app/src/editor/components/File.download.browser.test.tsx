@@ -246,7 +246,7 @@ describe('Cloud Desktop with folder sync running: clicking a file card', () => {
   });
 
   test.each(['extension-blocked', 'not-a-file'] as const)(
-    'refused as %s, it opens nothing, as the local file card does',
+    'refused as %s, it shows the file in its folder, as the local file card does',
     async (reason) => {
       const { host, tabs, chip } = await renderSyncedChip('/data/archive.zip');
       host.answerSyncedOpen({ ok: false, reason });
@@ -254,14 +254,10 @@ describe('Cloud Desktop with folder sync running: clicking a file card', () => {
       fireEvent.click(chip);
 
       await waitFor(() =>
-        expect(host.syncedOpens).toEqual([{ kind: 'asset', relPath: 'data/archive.zip' }]),
+        expect(host.syncedReveals).toEqual([{ kind: 'asset', relPath: 'data/archive.zip' }]),
       );
       await nextTask();
-      expect({ downloads: host.downloads, tabs, revealed: host.syncedReveals }).toEqual({
-        downloads: [],
-        tabs: [],
-        revealed: [],
-      });
+      expect({ downloads: host.downloads, tabs }).toEqual({ downloads: [], tabs: [] });
     },
   );
 });

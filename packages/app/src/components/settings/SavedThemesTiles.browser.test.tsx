@@ -217,6 +217,26 @@ test.each([
   },
 );
 
+test('a create whose answer is lost does not say it failed', async () => {
+  const h = await desktopGallery();
+  const unanswered = () =>
+    Response.json({ code: 'GATEWAY_TIMEOUT', message: 'No answer' }, { status: 504 });
+  await expandGallery();
+  await userEvent.click(screen.getByRole('button', { name: 'Create new theme' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Name your theme' });
+  const name = within(dialog).getByLabelText('Theme name');
+  await userEvent.fill(name, 'Lagoon');
+  h.endpoint.answerLocal('me.settings.themes.create', unanswered);
+  h.endpoint.answerLocal('me.settings.themes.list', unanswered);
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create & edit' }));
+  expect(
+    await within(dialog).findByText(
+      'There was a problem creating this theme. It may have been saved.',
+    ),
+  ).toBeVisible();
+  expect(name).toHaveValue('Lagoon');
+});
+
 test('Cloud web keeps the name dialog open and says a full account cannot keep another theme', async () => {
   const h = await openPersonalSettingsPage('Cloud web', { 'appearance.language': 'en' });
   h.fake.failNext('me.settings.themes.create', {

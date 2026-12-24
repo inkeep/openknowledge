@@ -6,8 +6,8 @@ export function useHeadings(
   documentPath: string,
   enabled: boolean,
   load: (documentPath: string) => Promise<HeadingEntry[]> = listDocumentHeadings,
-): HeadingEntry[] | null {
-  const [headings, setHeadings] = useState<HeadingEntry[] | null>(null);
+): HeadingEntry[] | 'failed' | null {
+  const [headings, setHeadings] = useState<HeadingEntry[] | 'failed' | null>(null);
 
   useEffect(() => {
     if (!enabled || !documentPath) {
@@ -24,10 +24,10 @@ export function useHeadings(
           setHeadings(next);
         }
       })
-      .catch(() => {
-        if (!cancelled) {
-          setHeadings([]);
-        }
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        console.warn('[headings] could not read the headings of a linked page:', error);
+        setHeadings('failed');
       });
 
     return () => {

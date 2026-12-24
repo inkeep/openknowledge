@@ -69,9 +69,6 @@ msgstr "（{0, plural, other {# 次嘗試}}）"
 msgid "(binary file, not previewable)"
 msgstr "（二進位檔案，無法預覽）"
 
-msgid "(inline)"
-msgstr "（行內）"
-
 msgid "(no name)"
 msgstr "（無名稱）"
 
@@ -430,6 +427,9 @@ msgstr "此電腦上的 {agentName} 不提供 {0} 模式，因此此對話使用
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "此電腦上的 {agentName} 沒有 {0} 設定，因此此對話使用其預設值。"
+
+msgid "{agentName} replied"
+msgstr "{agentName} 已回覆"
 
 msgid "{agentName} reported: {headline}"
 msgstr "{agentName} 回報：{headline}"
@@ -1109,8 +1109,14 @@ msgstr "{losing, plural, other {# 人將失去存取權}}"
 msgid "{lostName} can no longer take this brain."
 msgstr "{lostName} 已無法再接收此大腦。"
 
+msgid "{maxLength, plural, one {Use # character or fewer.} other {Use # characters or fewer.}}"
+msgstr "{maxLength, plural, other {請使用不超過 # 個字元。}}"
+
 msgid "{mcpTool} from the {server} MCP server"
 msgstr "來自 {server} MCP 伺服器的 {mcpTool}"
+
+msgid "{minLength, plural, one {Use # character or more.} other {Use # characters or more.}}"
+msgstr "{minLength, plural, other {請至少使用 # 個字元。}}"
 
 msgid "{missingName} (not found)"
 msgstr "{missingName}（找不到）"
@@ -3873,6 +3879,12 @@ msgstr "帶核取方塊的清單。"
 msgid "Choose"
 msgstr "選擇"
 
+msgid "Choose {maxItems} or fewer."
+msgstr "最多選擇 {maxItems} 項。"
+
+msgid "Choose {minItems} or more."
+msgstr "至少選擇 {minItems} 項。"
+
 msgid "Choose a board"
 msgstr "選擇畫板"
 
@@ -3923,6 +3935,9 @@ msgstr "選擇工作區。有可加入的工作區"
 
 msgid "Choose agent"
 msgstr "選擇代理"
+
+msgid "Choose an answer."
+msgstr "請選擇一個答案。"
 
 msgid "Choose an Owner"
 msgstr "選擇擁有者"
@@ -4136,6 +4151,9 @@ msgstr "程式碼區塊"
 
 msgid "Code Block"
 msgstr "程式碼區塊"
+
+msgid "Code block language"
+msgstr "程式碼區塊語言"
 
 msgid "Code block language: {currentLabel}. Click to change."
 msgstr "程式碼區塊語言：{currentLabel}。點一下可變更。"
@@ -4874,6 +4892,9 @@ msgstr "無法複製 Markdown"
 msgid "Couldn't copy the relative path"
 msgstr "無法複製相對路徑"
 
+msgid "Couldn't copy the text. Try again."
+msgstr "無法複製文字。請再試一次。"
+
 msgid "Couldn't copy: {detail}"
 msgstr "無法複製：{detail}"
 
@@ -4922,17 +4943,38 @@ msgstr "無法刪除聊天，因為智慧代理服務未啟動。請選擇「取
 msgid "Couldn't delete the chat. Try again."
 msgstr "無法刪除聊天。請再試一次。"
 
+msgid "Couldn't delete the report. Try again."
+msgstr "無法刪除這份報告。請再試一次。"
+
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "無法刪除這個主題。請重新整理後再試一次。"
 
 msgid "Couldn't delete your account. Try again."
 msgstr "無法刪除你的帳戶。請再試一次。"
 
+msgid "Couldn't display Files"
+msgstr "無法顯示「檔案」"
+
+msgid "Couldn't display the terminal"
+msgstr "無法顯示終端機"
+
+msgid "Couldn't display the top bar"
+msgstr "無法顯示頂端列"
+
+msgid "Couldn't display this chat"
+msgstr "無法顯示這個聊天"
+
+msgid "Couldn't display this panel"
+msgstr "無法顯示這個面板"
+
 msgid "Couldn't display this tab"
 msgstr "無法顯示這個分頁"
 
 msgid "Couldn't display this window"
 msgstr "無法顯示這個視窗"
+
+msgid "Couldn't display your chats"
+msgstr "無法顯示你的聊天"
 
 msgid "Couldn't download {name}"
 msgstr "無法下載 {name}"
@@ -5030,6 +5072,9 @@ msgstr "無法載入文件"
 
 msgid "Couldn't load Global skills."
 msgstr "無法載入全域技能。"
+
+msgid "Couldn't load headings."
+msgstr "無法載入標題。"
 
 msgid "Couldn't load invitations."
 msgstr "無法載入邀請。"
@@ -5219,6 +5264,9 @@ msgstr "無法在 Slidev 中開啟此文件。"
 
 msgid "Couldn't open this file from your computer."
 msgstr "無法從你的電腦開啟此檔案。"
+
+msgid "Couldn't paste the text. Try again."
+msgstr "無法貼上文字。請再試一次。"
 
 msgid "Couldn't permanently delete {name}. It changed since this list loaded."
 msgstr "無法永久刪除 {name}。自此清單載入後，它已有變更。"
@@ -6623,6 +6671,12 @@ msgstr "放大螢幕錄影"
 msgid "Enlarge video"
 msgstr "放大影片"
 
+msgid "Enter {maximum} or less."
+msgstr "請輸入不大於 {maximum} 的數字。"
+
+msgid "Enter {minimum} or more."
+msgstr "請輸入不小於 {minimum} 的數字。"
+
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "請輸入 6 位十六進位值，例如 #1A2B3C"
 
@@ -6638,6 +6692,9 @@ msgstr "輸入這個主題的名稱。"
 msgid "Enter a number (e.g. 100), a CSS length (e.g. 100px, 50%, 26rem) or a sizing value such as auto or calc(100% - 2rem)."
 msgstr "請輸入數字（例如 100）、CSS 長度（例如 100px、50%、26rem），或 auto、calc(100% - 2rem) 等尺寸值。"
 
+msgid "Enter a number."
+msgstr "請輸入數字。"
+
 msgid "Enter a team name."
 msgstr "請輸入團隊名稱。"
 
@@ -6647,8 +6704,14 @@ msgstr "請輸入有效的電子郵件地址。"
 msgid "Enter a valid theme name."
 msgstr "輸入有效的主題名稱。"
 
+msgid "Enter a whole number."
+msgstr "請輸入整數。"
+
 msgid "Enter a workspace name."
 msgstr "請輸入工作區名稱。"
+
+msgid "Enter an answer."
+msgstr "請輸入答案。"
 
 msgid "Enter at least one email address, or skip for now."
 msgstr "請至少輸入一個電子郵件地址，或暫時略過。"
@@ -9512,9 +9575,6 @@ msgstr "將其移到其他資料夾，即可同步。"
 
 msgid "Move OpenKnowledge.app to the Trash"
 msgstr "將 OpenKnowledge.app 移到垃圾桶"
-
-msgid "Move or rename this file inside the skill — the path stays under references/ or scripts/."
-msgstr "在技能內部移動或重新命名這個檔案——路徑仍會留在 references/ 或 scripts/ 底下。"
 
 msgid "Move selected items to the Trash"
 msgstr "將選取的項目移到垃圾桶"
@@ -15169,8 +15229,8 @@ msgstr "這不是這個大腦的資料夾。未做任何變更。"
 msgid "That link would loop back on itself."
 msgstr "該連結會指回自身。"
 
-msgid "That message already went out — your edit wasn't applied."
-msgstr "該訊息已送出——你的編輯未生效。"
+msgid "That message already went out. Your edit is in the message box."
+msgstr "該訊息已送出。你的編輯內容已放入訊息框。"
 
 msgid "That name is reserved. Choose another."
 msgstr "此名稱已保留。請另選一個。"
@@ -15959,14 +16019,26 @@ msgstr "沒有剩餘儲存空間可完成這次上傳。"
 msgid "There was a problem"
 msgstr "發生了問題"
 
+msgid "There was a problem creating this theme. It may have been saved."
+msgstr "建立這個主題時發生問題。它可能已經儲存。"
+
+msgid "There was a problem deleting {0}."
+msgstr "刪除 {0} 時發生問題。"
+
 msgid "There was a problem renaming the chat."
 msgstr "重新命名聊天時發生問題。"
+
+msgid "There was a problem restoring {0}."
+msgstr "還原 {0} 時發生問題。"
 
 msgid "There was a problem restoring {name}"
 msgstr "還原 {name} 時發生問題"
 
 msgid "There was a problem restoring an earlier version."
 msgstr "還原較早的版本時發生問題。"
+
+msgid "There was a problem saving your edit. The text is in the message box."
+msgstr "儲存你的編輯時發生問題。文字已放入訊息框。"
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "這個視窗沒有對應的大腦資料夾，所以無法在這裡啟動終端機。"

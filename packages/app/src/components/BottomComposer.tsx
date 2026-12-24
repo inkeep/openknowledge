@@ -7,6 +7,7 @@ import {
   type TerminalCli,
 } from '@inkeep/openknowledge-core/handoff';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
+import type { JSONContent } from '@tiptap/core';
 import { ArrowUpRight, ChevronDown, TextQuote, X } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { PendingImageStrip } from '@/components/acp/PendingImageStrip';
@@ -99,6 +100,7 @@ import { useSettingValue } from '@/settings/root/use-setting';
 import { emitOpenAskAiComposer, subscribeToOpenAskAiComposer } from './ask-ai-composer-events';
 import {
   clearComposerDraft,
+  clearSentComposerDraft,
   getComposerDraft,
   setComposerDraftDoc,
   subscribeComposerDraft,
@@ -528,6 +530,7 @@ export function BottomComposer({
   const dispatchComposed = async (
     input: ReturnType<typeof buildComposerHandoffInput>,
     before: string,
+    sentDoc: JSONContent | null,
     attachedBefore: ReturnType<typeof getAttachments>,
     clickedAt: number,
   ): Promise<AgentSendOutcome> => {
@@ -605,29 +608,24 @@ export function BottomComposer({
         title: t`${resolvedTarget.displayName} isn't installed yet — opening its download page.`,
         tone: 'info',
       });
-      clearComposer();
       return 'not-sent';
     }
     setPending(true);
-    const settle = (clear: boolean) => {
-      setPending(false);
-      if (clear) clearComposer();
+    const opened = () => {
+      recordOnboardingUsedAgents();
+      if (inputRef.current === null) clearSentComposerDraft(sentDoc);
+      else if (before === JSON.stringify(inputRef.current.getContent())) clearComposer();
     };
     return dispatch(resolvedTarget.id, input, {
       installState: states[resolvedTarget.id],
-    }).then(
-      (outcome) => {
-        settle(
-          outcome.ok || (outcome.reason !== 'setup-canceled' && outcome.reason !== 'superseded'),
-        );
-        if (outcome.ok) recordOnboardingUsedAgents();
-        return outcome.ok ? 'sent' : 'not-sent';
-      },
-      (error: unknown) => {
-        settle(true);
-        throw error;
-      },
-    );
+      onRetryOpened: opened,
+    })
+      .then((outcome): AgentSendOutcome => {
+        if (!outcome.ok) return 'not-sent';
+        opened();
+        return 'sent';
+      })
+      .finally(() => setPending(false));
   };
 
   const composeCurrentInput = (
@@ -691,6 +689,7 @@ export function BottomComposer({
     const operation = async (): Promise<AgentSendOutcome> => {
       const content = inputRef.current?.getContent() ?? { instruction: '', mentions: [] };
       const before = JSON.stringify(inputRef.current?.getContent());
+      const sentDoc = inputRef.current?.getDoc() ?? null;
       const submission =
         window.okDesktop?.chatAttachments !== undefined ||
         window.okDesktop?.project?.checkTargetExists !== undefined
@@ -702,6 +701,7 @@ export function BottomComposer({
       return dispatchComposed(
         composeCurrentInput(submission, content),
         before,
+        sentDoc,
         submission.attachments,
         clickedAt,
       );

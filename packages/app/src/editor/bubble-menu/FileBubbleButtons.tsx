@@ -91,11 +91,7 @@ function fileBubbleOffer(
   return targetState === undefined ? 'enabled' : 'disabled';
 }
 
-function activateSelectedFile(
-  editor: Editor,
-  reveal: FileReveal | null,
-  singleFileHost: LocalSingleFileHost | null,
-): void {
+function activateSelectedFile(editor: Editor, reveal: FileReveal | null): void {
   const file = readSelectedFile(editor);
   if (file === null) return;
   const documentPath = getEditorPath(editor) ?? '';
@@ -110,8 +106,7 @@ function activateSelectedFile(
     const path = fileRevealPath(src, documentPath, file.componentName);
     if (path === null) return;
     if (reveal === 'synced') void revealSyncedItem(syncedFileAt(path));
-    else if (singleFileHost === 'desktop') void revealLinkedFile(path);
-    else void window.okDesktop?.shell.revealAsset(path);
+    else void revealLinkedFile(path);
     return;
   }
   const address = fileDownloadHref(src);
@@ -171,7 +166,7 @@ export function FileBubbleButtons({ editor }: FileBubbleButtonsProps) {
               className="text-accent-foreground focus-visible:outline-hidden"
               disabled={offer === 'disabled'}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => activateSelectedFile(editor, reveal, singleFileHost)}
+              onClick={() => activateSelectedFile(editor, reveal)}
             />
           }
         >

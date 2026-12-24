@@ -206,31 +206,4 @@ describe('Open in default app reveals the file when the desktop refuses to launc
     await waitFor(() => expect(revealAsset).toHaveBeenCalledWith('scripts/run.sh'));
     expect(openAsset).toHaveBeenCalledWith('scripts/run.sh');
   });
-
-  test('a bridge call that throws is logged with the file it was for', async () => {
-    const failure = new Error('handler went away');
-    Object.defineProperty(window, 'okDesktop', {
-      configurable: true,
-      writable: true,
-      value: {
-        platform: 'darwin',
-        windowKind: 'main',
-        config: {},
-        shell: { openAsset: vi.fn(async () => Promise.reject(failure)) },
-      },
-    });
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    enterLocalBrain();
-    listPages({ 'notes/plan.md': '.md' });
-    renderRefusal('notes/plan.md');
-
-    await userEvent.click(screen.getByRole('button', { name: 'Open in default app' }));
-
-    await waitFor(() =>
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('[large-file]'), failure, {
-        brainRelPath: 'notes/plan.md',
-      }),
-    );
-    warn.mockRestore();
-  });
 });

@@ -107,6 +107,7 @@ function EditWikiLinkDialog({
   const anchorId = useId();
   const aliasId = useId();
   const headingListId = useId();
+  const headingsFailedId = useId();
   const { t } = useLingui();
 
   const editAssetPath = resolveWikiLinkAssetTarget(editTarget, assetPaths, filePaths);
@@ -152,7 +153,7 @@ function EditWikiLinkDialog({
   }
 
   const counts = new Map<string, number>();
-  const headingsWithKeys = headings?.map((h) => {
+  const headingsWithKeys = (headings === 'failed' ? null : headings)?.map((h) => {
     const count = counts.get(h.slug) ?? 0;
     counts.set(h.slug, count + 1);
     const reactKey = count === 0 ? h.slug : `${h.slug}-${count}`;
@@ -226,8 +227,18 @@ function EditWikiLinkDialog({
                 value={editAnchor}
                 onChange={(e) => setEditAnchor(e.target.value)}
                 placeholder={t`heading-slug`}
+                aria-describedby={headings === 'failed' ? headingsFailedId : undefined}
                 onKeyDown={handleKeyDown}
               />
+              {headings === 'failed' ? (
+                <p
+                  id={headingsFailedId}
+                  role="status"
+                  className="mt-1.5 text-xs text-muted-foreground"
+                >
+                  <Trans>Couldn't load headings.</Trans>
+                </p>
+              ) : null}
               {showHeadings && (
                 <div
                   id={headingListId}

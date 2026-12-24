@@ -278,76 +278,9 @@
   }
 }
 
-/* Text shimmer: a light band sweeps through the text via a clipped gradient,
-   used on the agent-thread "starting/installing/connecting" status line so the
-   wait reads as working. Text-only (relies on `background-clip: text`), so it
-   has no effect on non-text (SVG/icon) elements. Registered as a real Tailwind
-   utility (not a plain class) so state variants can also drive it. */
-@utility shimmer {
-  background: linear-gradient(
-    90deg,
-    var(--muted-foreground) 25%,
-    var(--foreground) 50%,
-    var(--muted-foreground) 75%
-  );
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
-  animation: shimmer 1.5s linear infinite;
-}
-
-@keyframes shimmer {
-  from {
-    background-position: 200% 0;
-  }
-  to {
-    background-position: -200% 0;
-  }
-}
-
-/* Pin the shimmer static for reduced-motion users. Stopping the animation
-   alone leaves `background-clip: text` + transparent fill, which freezes a
-   gradient band across the text; reset both so it renders as plain
-   muted-foreground. */
-@media (prefers-reduced-motion: reduce) {
-  .shimmer {
-    animation: none;
-    background: none;
-    -webkit-text-fill-color: var(--muted-foreground);
-    color: var(--muted-foreground);
-  }
-}
-
-/* A quieter shimmer for the agent-thread starting state, whose status line sits
-   alone in an otherwise empty pane. The sweep runs from `--muted-foreground` to
-   a 35% mix toward `--foreground`, so its floor is the contrast the text would
-   have had unswept and its peak stays far below the default utility's full
-   `--foreground`. Mixing toward `--background` instead would drop the trough
-   under WCAG AA on the default light theme. */
 @utility shimmer-subtle {
-  background: linear-gradient(
-    90deg,
-    var(--muted-foreground) 25%,
-    color-mix(in oklab, var(--foreground) 35%, var(--muted-foreground)) 50%,
-    var(--muted-foreground) 75%
-  );
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
-  animation: shimmer 1.5s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .shimmer-subtle {
-    animation: none;
-    background: none;
-    -webkit-text-fill-color: var(--muted-foreground);
-    color: var(--muted-foreground);
-  }
+  @apply shimmer text-muted-foreground;
+  --shimmer-color: color-mix(in oklab, var(--foreground) 35%, var(--muted-foreground));
 }
 
 @utility floating-card-surface {
@@ -3415,106 +3348,12 @@ button:active:not(:disabled) {
   @apply scrollbar-thin scrollbar-track-transparent scrollbar-thumb-muted-foreground/30 dark:scrollbar-thumb-muted-foreground/50;
 }
 
-/* Subtle top + bottom fade for scrollable regions — masks the first and last
-   ~1rem of content so it fades into the surrounding bg as a "more above/below"
-   affordance. Used by DialogBody and any other scrollable surface that wants
-   the same polish.
-
-   Modern browsers (Chrome 115+, Safari 18+) get a position-aware fade via
-   two scroll-driven animations:
-   - The TOP fade transitions IN over the first 1rem of scroll, then holds
-     full strength until the bottom (so scrolling past the start reveals it,
-     scrolling back to the start hides it).
-   - The BOTTOM fade transitions OUT over the last 1rem of scroll (so it's
-     full when there's content below, gone when you've reached the end).
-   - When the body isn't scrollable at all, both timelines are inactive,
-     both vars fall back to their @property initial-value of 1 (opaque
-     edges → no fade).
-
-   Browsers without scroll-driven animation support (Firefox today) fall
-   through the @supports block and get the always-on fade — same as the
-   original implementation, no regression. */
-
-@property --scroll-fade-top {
-  syntax: "<number>";
-  initial-value: 1;
-  inherits: false;
-}
-
-@property --scroll-fade-bottom {
-  syntax: "<number>";
-  initial-value: 1;
-  inherits: false;
-}
-
-@property --scroll-fade-left {
-  syntax: "<number>";
-  initial-value: 1;
-  inherits: false;
-}
-
-@property --scroll-fade-right {
-  syntax: "<number>";
-  initial-value: 1;
-  inherits: false;
-}
-
-@keyframes scroll-fade-top-in {
-  from {
-    --scroll-fade-top: 1;
-  }
-  to {
-    --scroll-fade-top: 0;
-  }
-}
-
-@keyframes scroll-fade-bottom-out {
-  from {
-    --scroll-fade-bottom: 0;
-  }
-  to {
-    --scroll-fade-bottom: 1;
-  }
-}
-
-@keyframes scroll-fade-left-in {
-  from {
-    --scroll-fade-left: 1;
-  }
-  to {
-    --scroll-fade-left: 0;
-  }
-}
-
-@keyframes scroll-fade-right-out {
-  from {
-    --scroll-fade-right: 0;
-  }
-  to {
-    --scroll-fade-right: 1;
-  }
-}
-
 .scroll-fade-mask {
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    black 1rem,
-    black calc(100% - 1rem),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    black 1rem,
-    black calc(100% - 1rem),
-    transparent 100%
-  );
+  @apply scroll-fade-y;
 }
 
 .scroll-fade-mask-bottom {
-  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 1.5rem), transparent 100%);
-  mask-image: linear-gradient(to bottom, black calc(100% - 1.5rem), transparent 100%);
+  @apply scroll-fade-b scroll-fade-b-6;
 }
 
 [data-editor-tab-scroll][data-overflowing] {
@@ -3534,152 +3373,11 @@ button:active:not(:disabled) {
   --tab-fade-direction: to left;
 }
 
-.scroll-fade-mask-x {
-  -webkit-mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    black 1rem,
-    black calc(100% - 1rem),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    black 1rem,
-    black calc(100% - 1rem),
-    transparent 100%
-  );
-}
-
-/* shadcn Attachment component utilities (src/components/ui/base-attachment.tsx).
-   The registry item references these but ships none of them, and the repo's own
-   scroll-fade masks use different class names, so they're defined here.
-
-   `.scroll-fade-x` mirrors `.scroll-fade-mask-x`: this static rule is the
-   Firefox fallback (always-on edge fade); the @supports block below makes the
-   fade scroll-driven in Chromium/Electron, so an edge only fades when there's
-   content to scroll past it — without it the first card's left edge is always
-   masked and appears clipped. */
-.scroll-fade-x {
-  -webkit-mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    black 1rem,
-    black calc(100% - 1rem),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    black 1rem,
-    black calc(100% - 1rem),
-    transparent 100%
-  );
-}
-
-@supports (animation-timeline: scroll(self)) {
-  .scroll-fade-x {
-    -webkit-mask-image: linear-gradient(
-      to right,
-      rgba(0, 0, 0, var(--scroll-fade-left)) 0,
-      black 1rem,
-      black calc(100% - 1rem),
-      rgba(0, 0, 0, var(--scroll-fade-right)) 100%
-    );
-    mask-image: linear-gradient(
-      to right,
-      rgba(0, 0, 0, var(--scroll-fade-left)) 0,
-      black 1rem,
-      black calc(100% - 1rem),
-      rgba(0, 0, 0, var(--scroll-fade-right)) 100%
-    );
-    animation-name: scroll-fade-left-in, scroll-fade-right-out;
-    animation-duration: auto;
-    animation-timing-function: linear;
-    animation-fill-mode: both;
-    animation-timeline: scroll(self inline);
-    animation-range:
-      0 1rem,
-      calc(100% - 1rem) 100%;
-  }
-}
-
 .scrollbar-none {
   scrollbar-width: none;
 }
 .scrollbar-none::-webkit-scrollbar {
   display: none;
-}
-
-@supports (animation-timeline: scroll(self)) {
-  .scroll-fade-mask {
-    -webkit-mask-image: linear-gradient(
-      to bottom,
-      rgba(0, 0, 0, var(--scroll-fade-top)) 0,
-      black 1rem,
-      black calc(100% - 1rem),
-      rgba(0, 0, 0, var(--scroll-fade-bottom)) 100%
-    );
-    mask-image: linear-gradient(
-      to bottom,
-      rgba(0, 0, 0, var(--scroll-fade-top)) 0,
-      black 1rem,
-      black calc(100% - 1rem),
-      rgba(0, 0, 0, var(--scroll-fade-bottom)) 100%
-    );
-    animation-name: scroll-fade-top-in, scroll-fade-bottom-out;
-    animation-duration: auto;
-    animation-timing-function: linear;
-    animation-fill-mode: both;
-    animation-timeline: scroll(self);
-    animation-range:
-      0 1rem,
-      calc(100% - 1rem) 100%;
-  }
-
-  .scroll-fade-mask-bottom {
-    -webkit-mask-image: linear-gradient(
-      to bottom,
-      black calc(100% - 1.5rem),
-      rgba(0, 0, 0, var(--scroll-fade-bottom)) 100%
-    );
-    mask-image: linear-gradient(
-      to bottom,
-      black calc(100% - 1.5rem),
-      rgba(0, 0, 0, var(--scroll-fade-bottom)) 100%
-    );
-    animation-name: scroll-fade-bottom-out;
-    animation-duration: auto;
-    animation-timing-function: linear;
-    animation-fill-mode: both;
-    animation-timeline: scroll(self);
-    animation-range: calc(100% - 1.5rem) 100%;
-  }
-
-  .scroll-fade-mask-x {
-    -webkit-mask-image: linear-gradient(
-      to right,
-      rgba(0, 0, 0, var(--scroll-fade-left)) 0,
-      black 1rem,
-      black calc(100% - 1rem),
-      rgba(0, 0, 0, var(--scroll-fade-right)) 100%
-    );
-    mask-image: linear-gradient(
-      to right,
-      rgba(0, 0, 0, var(--scroll-fade-left)) 0,
-      black 1rem,
-      black calc(100% - 1rem),
-      rgba(0, 0, 0, var(--scroll-fade-right)) 100%
-    );
-    animation-name: scroll-fade-left-in, scroll-fade-right-out;
-    animation-duration: auto;
-    animation-timing-function: linear;
-    animation-fill-mode: both;
-    animation-timeline: scroll(self inline);
-    animation-range:
-      0 1rem,
-      calc(100% - 1rem) 100%;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3778,6 +3476,8 @@ button:active:not(:disabled) {
 }
 
 :root {
+  --scroll-fade-size: 1rem;
+  --scroll-fade-reveal: 1rem;
   color-scheme: light;
 
   /* Sidebar inset variant applies m-2 (8px top + 8px bottom) to SidebarInset — offset its height accordingly */

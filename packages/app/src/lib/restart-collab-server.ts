@@ -117,7 +117,10 @@ export async function restartCollabServer(
   bridge: ServerRestartBridge,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const shown = getShownBrain();
-  const outcome = await restartBrainServer(bridge);
+  const outcome = await restartBrainServer(bridge).catch((error: unknown) => {
+    console.warn('[restart-server] the restart call failed:', error);
+    return { ok: false as const, reason: 'other' as const };
+  });
   if (outcome.ok) return { ok: true };
   return { ok: false, message: restartServerFailureMessage(outcome, shown) };
 }

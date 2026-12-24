@@ -83,6 +83,7 @@ import {
   useAgentThreadClient,
 } from '@/lib/acp/thread-client';
 import { threadChannelUnavailableCopy } from '@/lib/acp/thread-refusal-copy';
+import { isImeCompositionKey } from '@/lib/ime-composition';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { timeAgo } from '@/lib/time-display';
 import { toast } from '@/lib/toast';
@@ -324,7 +325,6 @@ function ThreadHistoryRow({
             className="h-7 min-w-0 text-sm"
             onChange={(event) => setDraftTitle(event.target.value)}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
               if (event.key === 'Enter') {
                 event.preventDefault();
                 event.currentTarget.blur();
@@ -612,7 +612,7 @@ function ThreadHistoryAside({
       onKeyDown={(event) => {
         if (
           event.key !== 'Escape' ||
-          event.nativeEvent.isComposing ||
+          isImeCompositionKey(event) ||
           event.defaultPrevented ||
           isOverlayLayerOpen()
         )

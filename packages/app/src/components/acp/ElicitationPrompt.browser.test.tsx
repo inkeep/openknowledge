@@ -89,7 +89,6 @@ describe('agent question form', () => {
   test('sends the answers the person chose', async () => {
     renderWithI18n(<ElicitationPrompt item={item()} threadId="thread" actionable />);
     const submit = page.getByRole('button', { name: 'Submit', exact: true });
-    await expect.element(submit).toBeDisabled();
     await userEvent.click(page.getByRole('radio', { name: 'Local' }));
     await userEvent.click(page.getByRole('checkbox', { name: 'drafts/private.md' }));
     await userEvent.click(page.getByRole('checkbox', { name: 'Approve this plan' }));
@@ -222,20 +221,68 @@ describe('agent question form', () => {
     expect(responses().map((frame) => frame.outcome)).toEqual([{ action: 'accept', content: {} }]);
   });
 
-  test('malformed number input blocks Submit, even on an optional field', async () => {
-    renderWithI18n(
-      <ElicitationPrompt
-        item={question([
-          { key: 'count', label: 'Count', required: false, kind: 'number', integer: false },
-        ])}
-        threadId="thread"
-        actionable
-      />,
-    );
-    const submit = page.getByRole('button', { name: 'Submit', exact: true });
-    await expect.element(submit).toBeEnabled();
-    await userEvent.type(page.getByRole('spinbutton', { name: /^Count/ }), '1e');
-    await expect.element(submit).toBeDisabled();
+  test('Submit with a required choice unanswered says so at the question and moves there', async () => {
+    renderWithI18n(<ElicitationPrompt item={item()} threadId="thread" actionable />);
+    const group = page.getByRole('radiogroup', { name: 'Where should team-wiki go?' });
+    await expect.element(group).toHaveAccessibleDescription('Example Team keeps Git sync');
+
+    await userEvent.click(page.getByRole('button', { name: 'Submit', exact: true }));
+
+    await expect
+      .element(group)
+      .toHaveAccessibleDescription('Example Team keeps Git sync Choose an answer.');
+    await expect.element(page.getByRole('radio', { name: 'Example Team' })).toHaveFocus();
+    expect(responses()).toEqual([]);
+
+    await userEvent.click(page.getByRole('radio', { name: 'Local' }));
+    await expect.element(group).toHaveAccessibleDescription('Example Team keeps Git sync');
+  });
+
+  type Fields = Parameters<typeof question>[0];
+  const text = { key: 'q', label: 'Q', required: true, kind: 'text' } as const;
+  const number = { key: 'q', label: 'Q', required: true, kind: 'number', integer: false } as const;
+  const files = {
+    key: 'q',
+    label: 'Q',
+    required: true,
+    kind: 'multi_choice',
+    options: [
+      { value: 'a', label: 'a.md' },
+      { value: 'b', label: 'b.md' },
+    ],
+  } as const;
+  test.each<{ said: string; field: Fields[number]; typed?: string; picked?: string[] }>([
+    { said: 'Enter an answer.', field: text },
+    { said: 'Use 3 characters or more.', field: { ...text, minLength: 3 }, typed: 'ab' },
+    { said: 'Use 3 characters or fewer.', field: { ...text, maxLength: 3 }, typed: 'abcd' },
+    { said: 'Enter a number.', field: number },
+    { said: 'Enter a number.', field: { ...number, required: false }, typed: '1e' },
+    { said: 'Enter a whole number.', field: { ...number, integer: true }, typed: '1.5' },
+    { said: 'Enter 5 or more.', field: { ...number, minimum: 5 }, typed: '4' },
+    { said: 'Enter 5 or less.', field: { ...number, maximum: 5 }, typed: '6' },
+    { said: 'Choose 2 or more.', field: { ...files, minItems: 2 }, picked: ['a.md'] },
+    { said: 'Choose 1 or fewer.', field: { ...files, maxItems: 1 }, picked: ['a.md', 'b.md'] },
+  ])('Submit is held with "$said"', async ({ said, field, typed, picked = [] }) => {
+    renderWithI18n(<ElicitationPrompt item={question([field])} threadId="thread" actionable />);
+    if (typed !== undefined)
+      await userEvent.type(
+        page.getByRole(field.kind === 'number' ? 'spinbutton' : 'textbox', { name: /^Q/ }),
+        typed,
+      );
+    for (const name of picked) await userEvent.click(page.getByRole('checkbox', { name }));
+    expect(screen.queryByText(said)).toBeNull();
+
+    await userEvent.click(page.getByRole('button', { name: 'Submit', exact: true }));
+
+    await expect.element(page.getByText(said)).toBeVisible();
+    const role = { multi_choice: 'group', number: 'spinbutton', text: 'textbox' }[
+      field.kind === 'multi_choice' || field.kind === 'number' ? field.kind : 'text'
+    ];
+    const control = screen.getByRole(role, { name: /^Q/ });
+    expect(control).toHaveAccessibleDescription(said);
+    expect(control.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBeInvalid();
+    expect(responses()).toEqual([]);
   });
 
   test('a text answer can reach its limit with a character outside the basic plane', async () => {

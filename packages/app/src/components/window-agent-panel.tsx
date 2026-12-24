@@ -7,7 +7,6 @@ import {
   type CSSProperties,
   createContext,
   type ReactNode,
-  Suspense,
   use,
   useEffect,
   useEffectEvent,
@@ -65,12 +64,12 @@ import { useShownBrainName } from '@/lib/shown-brain-listing';
 import { toast } from '@/lib/toast';
 import { useBrain } from '@/lib/use-brain';
 import { cn } from '@/lib/utils';
-import { LazySessionsHost } from './AgentsPanel';
 import { openChatFileLink } from './acp/chat-file-links';
 import { HeldPlacePagesContext } from './acp/doc-path-links-context';
 import { ThreadTabIcon, ThreadTabPeek, ThreadTabScreenReaderStatus } from './acp/ThreadTabStatus';
 import { brainIdentityOf, chatTargetOf, heldChatLinkOf } from './held-chat-links';
 import type { SessionsHost } from './SessionsHost';
+import { SessionsHostRegion } from './SessionsHostRegion';
 import type { TerminalTabDescriptor } from './TerminalTabStrip';
 import {
   guestTabId,
@@ -1519,18 +1518,16 @@ function PanelGroupHost({
               listedFilenames={bridged.listedPageFilenames}
             >
               <HeldPlacePagesContext value={heldPages}>
-                <Suspense fallback={null}>
-                  <LazySessionsHost
-                    surface="agents-panel"
-                    {...group.sessions}
-                    {...routed}
-                    {...(held ? { chatLaunches: null, selectedShortcut: undefined } : {})}
-                    container={container}
-                    revealFocusHold={group.sessions.revealFocusHold === true || returning}
-                    held={held}
-                    windowTabs={windowTabs}
-                  />
-                </Suspense>
+                <SessionsHostRegion
+                  surface="agents-panel"
+                  {...group.sessions}
+                  {...routed}
+                  {...(held ? { chatLaunches: null, selectedShortcut: undefined } : {})}
+                  container={container}
+                  revealFocusHold={group.sessions.revealFocusHold === true || returning}
+                  held={held}
+                  windowTabs={windowTabs}
+                />
               </HeldPlacePagesContext>
             </PageListContextBridge>
           </DocumentContextBridge>
@@ -1544,11 +1541,7 @@ export function AgentsPanelSlot(props: AgentsPanelSlotProps) {
   const lend = use(SlotLendContext);
   const withdraw = use(SlotWithdrawContext);
   if (lend === null || withdraw === null)
-    return (
-      <Suspense fallback={null}>
-        <LazySessionsHost surface="agents-panel" {...props} />
-      </Suspense>
-    );
+    return <SessionsHostRegion surface="agents-panel" {...props} />;
   return <LentAgentsPanelSlot {...props} lend={lend} withdraw={withdraw} />;
 }
 

@@ -16,7 +16,7 @@ const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RULE = 'no-atomic-temp-prefix';
 const CODE = `ok(${RULE})`;
 const FIXTURE = fixtureUrl.replace(/^\//, '');
-const DOCS = `https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#${RULE}`;
+const DOCS = `https://github.com/inkeep/openknowledge/blob/main/lint-plugins/ok-rules/README.md#${RULE}`;
 
 describe(RULE, () => {
   test('flags exactly the target prefixes and points to the complete filename check', () => {

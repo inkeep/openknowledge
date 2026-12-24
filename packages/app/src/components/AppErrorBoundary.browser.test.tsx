@@ -2,7 +2,7 @@ import type { OkBugReportCreateResult } from '@inkeep/openknowledge-core';
 import { CLOUD_REPORT_OPEN_EVENT } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Suspense } from 'react';
+import { type ReactNode, Suspense } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent as driver, page } from 'vitest/browser';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
@@ -21,6 +21,7 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { AppErrorBoundary, CrashReportingBoundary } from './AppErrorBoundary';
 import { DocumentErrorBoundary } from './DocumentErrorBoundary';
+import { RegionErrorBoundary } from './RegionErrorBoundary';
 
 const FRIENDLY_SUMMARY = 'Try again.';
 
@@ -213,45 +214,56 @@ describe('AppErrorBoundary', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  test('Report a bug opens the report dialog with full detail and the shell crash in the note', async () => {
-    shouldThrow = true;
-    const createCalls = installBugReportBridge('navigator');
-    renderWithI18n(
-      <ReportWindow>
-        <AppErrorBoundary>
-          <MaybeThrow label="shell" />
-        </AppErrorBoundary>
-      </ReportWindow>,
-    );
+  test.each([
+    { place: 'the whole window', boundary: AppErrorBoundary },
+    {
+      place: 'one region of it',
+      boundary: ({ children }: { children: ReactNode }) => (
+        <RegionErrorBoundary title="Couldn't display this panel">{children}</RegionErrorBoundary>
+      ),
+    },
+  ])(
+    'after a crash of $place, Report a bug opens the report dialog with full detail and the crash in the note',
+    async ({ boundary: Boundary }) => {
+      shouldThrow = true;
+      const createCalls = installBugReportBridge('navigator');
+      renderWithI18n(
+        <ReportWindow>
+          <Boundary>
+            <MaybeThrow label="shell" />
+          </Boundary>
+        </ReportWindow>,
+      );
 
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Report a bug' }));
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Report a bug' }));
 
-    const dialog = await screen.findByRole('dialog', { name: 'Report a bug' }, { timeout: 3000 });
-    const checkbox = screen.getByRole('checkbox', { name: 'Detailed diagnostics' });
-    expect(checkbox.getAttribute('aria-checked')).toBe('false');
-    expect(checkbox.closest('[data-consent-item]')?.textContent).toContain('Recommended');
-    await user.click(within(dialog).getByRole('button', { name: "What's sent" }));
-    const included = await screen.findByRole('dialog', { name: 'Sent with every report' });
-    expect(
-      within(included).getByText(/No brain is open, so brain server logs are not included\./),
-    ).toBeTruthy();
-    await user.keyboard('{Escape}');
-    await user.click(checkbox);
-    expect(checkbox.getAttribute('aria-checked')).toBe('true');
+      const dialog = await screen.findByRole('dialog', { name: 'Report a bug' }, { timeout: 3000 });
+      const checkbox = screen.getByRole('checkbox', { name: 'Detailed diagnostics' });
+      expect(checkbox.getAttribute('aria-checked')).toBe('false');
+      expect(checkbox.closest('[data-consent-item]')?.textContent).toContain('Recommended');
+      await user.click(within(dialog).getByRole('button', { name: "What's sent" }));
+      const included = await screen.findByRole('dialog', { name: 'Sent with every report' });
+      expect(
+        within(included).getByText(/No brain is open, so brain server logs are not included\./),
+      ).toBeTruthy();
+      await user.keyboard('{Escape}');
+      await user.click(checkbox);
+      expect(checkbox.getAttribute('aria-checked')).toBe('true');
 
-    await user.click(screen.getByRole('button', { name: 'Create report' }));
-    await screen.findByRole('heading', { name: 'Review your report' });
+      await user.click(screen.getByRole('button', { name: 'Create report' }));
+      await screen.findByRole('heading', { name: 'Review your report' });
 
-    expect(createCalls).toHaveLength(1);
-    expect(createCalls[0]?.level).toBe('full');
-    const note = createCalls[0]?.note ?? '';
-    expect(note).toContain('Crash source: app shell');
-    expect(note).toContain('Error: MaybeThrow boom: shell');
-    expect(note).toContain('Component stack:');
-    expect(note).toContain('at MaybeThrow');
-    expect(note).not.toContain('/Users/');
-  });
+      expect(createCalls).toHaveLength(1);
+      expect(createCalls[0]?.level).toBe('full');
+      const note = createCalls[0]?.note ?? '';
+      expect(note).toContain('Crash source: app shell');
+      expect(note).toContain('Error: MaybeThrow boom: shell');
+      expect(note).toContain('Component stack:');
+      expect(note).toContain('at MaybeThrow');
+      expect(note).not.toContain('/Users/');
+    },
+  );
 
   test('does not intercept errors the per-document boundary already handles', () => {
     shouldThrow = true;

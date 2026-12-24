@@ -1,4 +1,7 @@
-import type { AttachmentPart } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import {
+  type AttachmentPart,
+  isChatAttachmentDraftId,
+} from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type {
   ChatAttachmentRefusal,
   ChatAttachmentRequest,
@@ -30,6 +33,10 @@ export type RestagedAttachments =
     }
   | RestagedAttachmentsFailure;
 
+export function unsentFilesOwner(threadId: string): string {
+  return `unsent:${threadId}`;
+}
+
 function digestOf(path: string, separator: '/' | '\\'): string | undefined {
   return path
     .split(separator)
@@ -37,21 +44,30 @@ function digestOf(path: string, separator: '/' | '\\'): string | undefined {
     ?.match(/^[0-9a-f]{64}(?=-|$)/)?.[0];
 }
 
+export function stagedCopyPath(
+  part: AttachmentPart,
+  separator: '/' | '\\',
+  destinationId?: string,
+): string | undefined {
+  if (!('path' in part) || part.path === undefined) return undefined;
+  const draftId = part.path.split(separator).at(-3);
+  if (draftId === undefined || draftId === destinationId || !isChatAttachmentDraftId(draftId))
+    return undefined;
+  return digestOf(part.path, separator) === undefined ? undefined : part.path;
+}
+
 export async function restageAttachments(
   attachments: readonly AttachmentPart[] | undefined,
-  fromDraftId: string | undefined,
   bridge: AttachmentBridge | undefined,
   separator: '/' | '\\',
   destination?: { readonly draftId: string | undefined },
 ): Promise<RestagedAttachments> {
-  const stagedPath = (part: AttachmentPart): string | null => {
-    if (fromDraftId === undefined || !('path' in part)) return null;
-    return part.path?.includes(`${separator}${fromDraftId}${separator}`) ? part.path : null;
-  };
+  const stagedPath = (part: AttachmentPart) =>
+    stagedCopyPath(part, separator, destination?.draftId);
   if (
     attachments === undefined ||
     bridge === undefined ||
-    !attachments.some((part) => stagedPath(part) !== null)
+    !attachments.some((part) => stagedPath(part) !== undefined)
   )
     return { kind: 'kept', attachments };
   const scope = getBrainScopeSignal();
@@ -70,7 +86,7 @@ export async function restageAttachments(
   const restaged: AttachmentPart[] = [];
   for (const part of attachments) {
     const path = stagedPath(part);
-    if (path === null) {
+    if (path === undefined) {
       restaged.push(part);
       continue;
     }

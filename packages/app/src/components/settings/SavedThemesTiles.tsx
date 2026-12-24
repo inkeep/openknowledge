@@ -105,9 +105,12 @@ export function SavedThemesTiles({ appearance, onAssign, ...pickerProps }: Saved
       return;
     }
     toast.show({
-      title: renderLocalizedMessage(msg({ message: 'Couldn’t restore {0}. Try again.' }), {
-        0: renderEntityName(theme.label),
-      }),
+      title: renderLocalizedMessage(
+        result.reason === 'unconfirmed'
+          ? msg({ message: 'There was a problem restoring {0}.' })
+          : msg({ message: 'Couldn’t restore {0}. Try again.' }),
+        { 0: renderEntityName(theme.label) },
+      ),
       tone: 'error',
     });
   }
@@ -121,11 +124,14 @@ export function SavedThemesTiles({ appearance, onAssign, ...pickerProps }: Saved
 
     const result = await deleteTheme(theme.id);
     if (!result.ok) {
-      if (result.reason === 'unexpected')
+      if (result.reason !== 'superseded')
         toast.show({
-          title: renderLocalizedMessage(msg({ message: 'Couldn’t delete {0}. Try again.' }), {
-            0: renderEntityName(theme.label),
-          }),
+          title: renderLocalizedMessage(
+            result.reason === 'unconfirmed'
+              ? msg({ message: 'There was a problem deleting {0}.' })
+              : msg({ message: 'Couldn’t delete {0}. Try again.' }),
+            { 0: renderEntityName(theme.label) },
+          ),
           tone: 'error',
         });
       return false;
@@ -193,7 +199,9 @@ export function SavedThemesTiles({ appearance, onAssign, ...pickerProps }: Saved
             ? t`Enter a valid theme name.`
             : result.reason === 'limit-reached'
               ? t`You have the most saved themes an account can keep. Delete one before creating another.`
-              : t`Couldn’t create this theme. Try again.`,
+              : result.reason === 'unconfirmed'
+                ? t`There was a problem creating this theme. It may have been saved.`
+                : t`Couldn’t create this theme. Try again.`,
       );
       setIsCreating(false);
       createNameRef.current?.focus();

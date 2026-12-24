@@ -29,31 +29,29 @@ export interface TerminalFileLinkProviderDeps {
   readonly maxLinksPerLine?: number;
 }
 
-const EXISTENCE_CACHE_CAP = 1000;
+const FOUND_TARGETS_CAP = 1000;
 
 export function createTerminalFileLinkProvider(deps: TerminalFileLinkProviderDeps): ILinkProvider {
   const maxLinks = deps.maxLinksPerLine ?? 10;
-  const existenceCache = new Map<string, boolean>();
+  const foundTargets = new Set<string>();
   let warnedProbeFailure = false;
   let warnedComputeError = false;
 
   async function exists(kind: 'doc' | 'folder', relPath: string): Promise<boolean> {
     const key = `${kind}:${relPath}`;
-    const cached = existenceCache.get(key);
-    if (cached !== undefined) return cached;
-    let result = false;
+    if (foundTargets.has(key)) return true;
     try {
-      result = (await deps.checkTargetExists(kind, relPath)) === 'exists';
+      if ((await deps.checkTargetExists(kind, relPath)) !== 'exists') return false;
     } catch (err) {
-      result = false;
       if (!warnedProbeFailure) {
         warnedProbeFailure = true;
         console.warn('[terminal] checkTargetExists probe failed; file-path links suppressed:', err);
       }
+      return false;
     }
-    if (existenceCache.size >= EXISTENCE_CACHE_CAP) existenceCache.clear();
-    existenceCache.set(key, result);
-    return result;
+    if (foundTargets.size >= FOUND_TARGETS_CAP) foundTargets.clear();
+    foundTargets.add(key);
+    return true;
   }
 
   async function routeInBrain(

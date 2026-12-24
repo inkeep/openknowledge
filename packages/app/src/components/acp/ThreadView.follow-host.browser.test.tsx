@@ -6,6 +6,7 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { documentIndexOf } from '@/editor/document-index';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
+import { subscribeRoute } from '@/lib/app-route';
 import { AgentFollowHost } from '@/presence/AgentFollowHost';
 import {
   type AgentFollowRequest,
@@ -29,13 +30,10 @@ vi.mock('@/editor/DocumentContext', async () => {
   const { useSyncExternalStore } = await import('react');
   const { documentPathFromHash, hashFromDocOrArtifactName } = await import('@/lib/doc-hash');
   const { currentDocumentIndex } = await import('@/editor/page-list-cache');
-  const subscribe = (listener: () => void) => {
-    window.addEventListener('hashchange', listener);
-    return () => window.removeEventListener('hashchange', listener);
-  };
+  const { subscribeRoute } = await import('@/lib/app-route');
   const useDocumentContext = () => ({
     systemProvider: null,
-    activePath: useSyncExternalStore(subscribe, () =>
+    activePath: useSyncExternalStore(subscribeRoute, () =>
       documentPathFromHash(window.location.hash, currentDocumentIndex()),
     ),
     openDocument: (documentPath: string) =>
@@ -89,9 +87,7 @@ test("a chat's own page changes keep the follow that its message started", async
   act(() => requestAgentFollow({ agentId: agent, name: 'Claude' }));
   expect(isFollowingAgent(agent)).toBe(true);
 
-  const moved = new Promise((resolve) =>
-    window.addEventListener('hashchange', resolve, { once: true }),
-  );
+  const moved = new Promise<void>((resolve) => onTestFinished(subscribeRoute(() => resolve())));
   await receive({
     op: 'events',
     threadId: info.threadId,

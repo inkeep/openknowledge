@@ -7,10 +7,11 @@ import { describe, expect, test } from 'vitest';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { restageAttachments } from './restage-attachments';
 
+const oldDraft = '11111111-2222-4333-8444-555555555555';
 const digest = 'a'.repeat(64);
 const staged: AttachmentPart = {
   kind: 'path',
-  path: `/drafts/old-draft/${digest}-1/receipt.pdf`,
+  path: `/drafts/${oldDraft}/${digest}-1/receipt.pdf`,
   name: 'receipt.pdf',
   attachmentKind: 'file',
   sizeBytes: 4,
@@ -53,9 +54,13 @@ describe('restageAttachments', () => {
         if (request.kind === step) switchBrainScope(getBrainScope());
         return desktop(request);
       });
-      const later = { ...staged, path: '/drafts/old-draft/copy/later.pdf', name: 'later.pdf' };
+      const later = {
+        ...staged,
+        path: `/drafts/${oldDraft}/${digest}/later.pdf`,
+        name: 'later.pdf',
+      };
 
-      const result = await restageAttachments([staged, later], 'old-draft', files, '/');
+      const result = await restageAttachments([staged, later], files, '/');
 
       expect(files.requests.map((request) => request.kind)).toEqual(
         step === 'create' ? ['create'] : ['create', 'stage-path'],
@@ -67,7 +72,7 @@ describe('restageAttachments', () => {
   test("copies files staged in the failed chat's folder into a new draft and keeps the rest as they are", async () => {
     const files = bridge(desktop);
 
-    const prepared = await restageAttachments([staged, brainFile], 'old-draft', files, '/');
+    const prepared = await restageAttachments([staged, brainFile], files, '/');
 
     expect(prepared).toEqual({
       kind: 'restaged',
@@ -93,7 +98,7 @@ describe('restageAttachments', () => {
         : desktop(request),
     );
 
-    expect(await restageAttachments([staged], 'old-draft', files, '/')).toMatchObject({
+    expect(await restageAttachments([staged], files, '/')).toMatchObject({
       kind: 'restaged',
     });
   });
@@ -101,7 +106,7 @@ describe('restageAttachments', () => {
   test('leaves a message with nothing staged in that folder untouched', async () => {
     const files = bridge(desktop);
 
-    expect(await restageAttachments([brainFile], 'old-draft', files, '/')).toEqual({
+    expect(await restageAttachments([brainFile], files, '/')).toEqual({
       kind: 'kept',
       attachments: [brainFile],
     });
@@ -113,7 +118,7 @@ describe('restageAttachments', () => {
       request.kind === 'stage-path' ? { ok: false, reason: 'unreadable' } : desktop(request),
     );
 
-    expect(await restageAttachments([staged], 'old-draft', files, '/')).toEqual({
+    expect(await restageAttachments([staged], files, '/')).toEqual({
       kind: 'failed',
       name: 'receipt.pdf',
       reason: 'unreadable',
@@ -135,7 +140,7 @@ describe('restageAttachments', () => {
         : desktop(request),
     );
 
-    expect(await restageAttachments([staged], 'old-draft', files, '/')).toEqual({
+    expect(await restageAttachments([staged], files, '/')).toEqual({
       kind: 'failed',
       name: 'receipt.pdf',
       reason: 'changed',
