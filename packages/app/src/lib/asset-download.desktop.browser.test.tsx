@@ -97,6 +97,20 @@ describe('Download file in a desktop window showing a Cloud brain', () => {
       ]);
   });
 
+  test('a missing Cloud file is explained in its download failure notice', async () => {
+    const host = showCloudBrain();
+    host.answerDownload({ status: 'failed', reason: 'source-not-found' });
+
+    triggerDownload(fileDownloadHref('/exports/gone.zip'), 'gone.zip', 'exports/gone.zip');
+
+    expect(
+      await screen.findByRole('dialog', {
+        name: "Couldn't download gone.zip",
+        description: 'This file could not be found.',
+      }),
+    ).toBeVisible();
+  });
+
   test('a cancelled dialog shows nothing, and a failed or unanswered save says it could not download', async () => {
     const host = showCloudBrain();
 
@@ -107,8 +121,11 @@ describe('Download file in a desktop window showing a Cloud brain', () => {
     host.answerDownload(new Error('the main process went away'));
     triggerDownload(fileDownloadHref('/exports/c.zip'), 'c.zip', 'exports/c.zip');
 
-    expect(await screen.findByRole('heading', { name: "Couldn't download b.zip" })).toBeTruthy();
-    expect(await screen.findByRole('heading', { name: "Couldn't download c.zip" })).toBeTruthy();
+    await Promise.all(
+      ['b.zip', 'c.zip'].map((name) =>
+        screen.findByRole('dialog', { name: `Couldn't download ${name}`, description: '' }),
+      ),
+    );
     expect(screen.queryByText(/a\.zip/)).toBeNull();
     expect(host.downloads).toHaveLength(3);
   });

@@ -87,8 +87,14 @@ function saveThroughDesktop(
   const name = renderEntityName(served);
   const failed = () => showDownloadFailed(served);
   void desktop.shell.saveFile({ name: served, source }).then((result) => {
-    if (result.status === 'failed') failed();
-    else if (result.status === 'saved')
+    if (result.status === 'failed') {
+      showDownloadFailed(
+        served,
+        result.reason === 'source-not-found'
+          ? renderLocalizedMessage(msg({ message: 'This file could not be found.' }))
+          : undefined,
+      );
+    } else if (result.status === 'saved')
       toast.show({
         title: renderLocalizedMessage(msg({ message: 'Downloaded {name}' }), { name }),
         tone: 'success',

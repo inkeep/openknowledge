@@ -197,6 +197,40 @@ function versionAnswer(name: string, route: string): Response {
   });
 }
 
+function notFound(resource: string, type: string): Response {
+  return Response.json(
+    {
+      code: 'NOT_FOUND',
+      message: 'Not found.',
+      data: { resource, type: `urn:openknowledge:error:${type}` },
+    },
+    { status: 404 },
+  );
+}
+
+const NO_ASSET = () => notFound('asset', 'asset-not-found');
+const TEXT = '\uFEFFregion,total\r\nZürich,12\n';
+
+function textAnswer(path: string, content: string): Response {
+  return Response.json({
+    document: {
+      kind: 'document',
+      id: generateResourceId('document'),
+      brainId: 'brn_01jcx3r7m8e9fq2v5w6yz0fixt',
+      path,
+      createdAt: '2026-11-17T08:00:00.000Z',
+      updatedAt: '2026-11-17T08:00:00.000Z',
+      title: path,
+      documentType: 'text',
+      size: Buffer.byteLength(content),
+      version: '1.1',
+      executable: false,
+    },
+    content,
+    etag: '"current-text"',
+  });
+}
+
 function cloudLinkRig(answer: (route: string) => Response) {
   const requests: string[] = [];
   const cloudLink = createCloudFileLinks(async (url, init) => {
@@ -463,6 +497,91 @@ describe('saving a file a desktop window asked for', () => {
     expect(rig.steps).toEqual(['dialog plan.zip', `read ${SIGNED_LINK}`]);
   });
 
+  test('a Cloud file kept as text is saved from its text byte for byte', async () => {
+    const api = cloudLinkRig((route) =>
+      route.startsWith('/assets/lookup') ? NO_ASSET() : textAnswer('report.csv', TEXT),
+    );
+    const rig = saveRig({ host: 'cloud', brain: CLOUD_BRAIN }, { cloudLink: api.cloudLink });
+
+    const result = await rig.save({
+      name: 'report.csv',
+      source: { host: 'cloud', path: 'report.csv' },
+    });
+
+    expect(result).toEqual({ status: 'saved' });
+    expect(readFileSync(join(rig.folder, 'chosen.zip'))).toEqual(Buffer.from(TEXT, 'utf8'));
+    expect(api.requests).toEqual([
+      'GET /assets/lookup?path=report.csv&includeDownloadLink=true',
+      'GET /documents/content?path=report.csv',
+    ]);
+    expect(rig.steps).toEqual(['dialog report.csv']);
+    expect(rig.marked).toHaveLength(1);
+  });
+
+  test.each([
+    {
+      state: 'is neither a stored file nor text',
+      lookup: NO_ASSET,
+      text: () => notFound('document', 'document-not-found'),
+      reads: 2,
+      result: { status: 'failed', reason: 'source-not-found' },
+    },
+    {
+      state: 'may be text that could not be read',
+      lookup: NO_ASSET,
+      text: () => new Response('busy', { status: 503 }),
+      reads: 2,
+      result: { status: 'failed' },
+    },
+    {
+      state: 'is text now, asked for as an earlier version,',
+      lookup: NO_ASSET,
+      text: () => textAnswer('plan.zip', TEXT),
+      version: VERSION_ID,
+      reads: 2,
+      result: { status: 'failed' },
+    },
+    {
+      state: 'is in a brain that is gone',
+      lookup: () => notFound('brain', 'unknown-brain'),
+      text: () => textAnswer('plan.zip', TEXT),
+      reads: 1,
+      result: { status: 'failed' },
+    },
+  ])('a Cloud file that $state is not saved', async ({ lookup, text, version, reads, result }) => {
+    const api = cloudLinkRig((route) => (route.startsWith('/assets/lookup') ? lookup() : text()));
+    const rig = saveRig({ host: 'cloud', brain: CLOUD_BRAIN }, { cloudLink: api.cloudLink });
+
+    const saved = await rig.save({
+      name: 'plan.zip',
+      source: { host: 'cloud', path: 'plan.zip', ...(version === undefined ? {} : { version }) },
+    });
+
+    expect(saved).toStrictEqual(result);
+    expect(api.requests).toHaveLength(reads);
+    expect(rig.steps).toEqual(['dialog plan.zip']);
+    expect(readdirSync(rig.folder)).toEqual([]);
+  });
+
+  test('a missing asset on the version read after a successful lookup stays generic', async () => {
+    const api = cloudLinkRig((route) =>
+      route.startsWith('/assets/lookup') ? assetAnswer('plan.zip') : NO_ASSET(),
+    );
+    const rig = saveRig({ host: 'cloud', brain: CLOUD_BRAIN }, { cloudLink: api.cloudLink });
+
+    const saved = await rig.save({
+      name: 'plan.zip',
+      source: { host: 'cloud', path: 'plan.zip', version: VERSION_ID },
+    });
+
+    expect(api.requests).toEqual([
+      'GET /assets/lookup?path=plan.zip&includeDownloadLink=true',
+      `GET /assets/${ASSET_ID}/versions/${VERSION_ID}?includeDownloadLink=true`,
+    ]);
+    expect(rig.steps).toEqual(['dialog plan.zip']);
+    expect(saved).toStrictEqual({ status: 'failed' });
+  });
+
   test.each(['uploading', 'incomplete'])(
     'a Cloud file that is %s fails the save as a link read and reads no bytes',
     async (status) => {
@@ -562,6 +681,40 @@ describe('saving a file a desktop window asked for', () => {
         phase: 'link-read',
         host: 'cloud',
         status: undefined,
+      }),
+    );
+  });
+
+  test.each([
+    {
+      outcome: 'gets no answer after the file lookup answered 404 is logged with no status',
+      text: () => {
+        throw new TypeError('fetch failed');
+      },
+      status: undefined,
+    },
+    {
+      outcome: 'is refused is logged with its own status',
+      text: () => new Response('busy', { status: 503 }),
+      status: 503,
+    },
+  ])('a text read that $outcome', async ({ text, status }) => {
+    const api = cloudLinkRig((route) => (route.startsWith('/assets/lookup') ? NO_ASSET() : text()));
+    const rig = saveRig({ host: 'cloud', brain: CLOUD_BRAIN }, { cloudLink: api.cloudLink });
+
+    const result = await rig.save({
+      name: 'report.csv',
+      source: { host: 'cloud', path: 'report.csv' },
+    });
+
+    expect(result).toEqual({ status: 'failed' });
+    expect(api.requests).toHaveLength(2);
+    expect(rig.warnings).toContainEqual(
+      expect.objectContaining({
+        event: 'desktop-save-file-failed',
+        phase: 'link-read',
+        host: 'cloud',
+        status,
       }),
     );
   });

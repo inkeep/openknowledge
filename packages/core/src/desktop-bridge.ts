@@ -3528,7 +3528,7 @@ export interface SaveFileRequest {
 export type SaveFileResult =
   | { readonly status: 'saved' }
   | { readonly status: 'cancelled' }
-  | { readonly status: 'failed' };
+  | { readonly status: 'failed'; readonly reason?: 'source-not-found' };
 
 const ASSET_OPEN_REFUSAL_REVEALS_INSTEAD = {
   'extension-blocked': true,

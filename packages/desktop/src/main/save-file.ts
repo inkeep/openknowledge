@@ -6,8 +6,14 @@ import type {
   SaveFileRequest,
   SaveFileResult,
 } from '@inkeep/openknowledge-core/desktop-bridge';
-import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import {
+  classifyPublicApiError,
+  createPublicApiClient,
+  isPublicApiAnswerObject,
+} from '@inkeep/openknowledge-core/public-api';
 import { PUBLIC_API_CLIENT_TIMEOUT_MS } from '@inkeep/openknowledge-core/public-api/contract-client';
+import { problemType } from '@inkeep/openknowledge-core/schemas/api';
 import { atomicTempPath, newFileMode, savedFileMode } from '@inkeep/openknowledge-core/server';
 import { stripNameForDownload } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { z } from 'zod';
@@ -56,6 +62,7 @@ type SavePhase =
   | 'not-the-shown-brain'
   | 'account'
   | 'dialog'
+  | 'source-not-found'
   | 'file-lookup'
   | 'link-read'
   | 'file-read'
@@ -69,7 +76,7 @@ class SaveReadError extends Error {
 }
 
 class LinkReadError extends Error {
-  readonly phase: Extract<SavePhase, 'file-lookup' | 'link-read'>;
+  readonly phase: Extract<SavePhase, 'source-not-found' | 'file-lookup' | 'link-read'>;
   readonly status: number | undefined;
 
   constructor(phase: LinkReadError['phase'], cause: unknown, status: number | undefined) {
@@ -215,7 +222,9 @@ export function createFileSaver<W extends AppWindowHandle>(
       { event: 'desktop-save-file-failed', phase, host, status, ...facts },
       'a file the window asked to save was not saved',
     );
-    return { status: 'failed' };
+    return phase === 'source-not-found'
+      ? { status: 'failed', reason: phase }
+      : { status: 'failed' };
   };
   const markCloudDownload = async (partial: string): Promise<void> => {
     try {
@@ -257,9 +266,9 @@ export function createFileSaver<W extends AppWindowHandle>(
       return failed('dialog', host, error);
     }
     if (target === null) return { status: 'cancelled' };
-    let address: string;
+    let found: string | Response;
     try {
-      address =
+      found =
         plan.kind === 'address'
           ? plan.address
           : await deps.cloudLink(plan.brain, plan.file, plan.accountId);
@@ -271,7 +280,10 @@ export function createFileSaver<W extends AppWindowHandle>(
     let response: Response;
     const idle = createIdleRead();
     try {
-      response = await idle.wait(() => deps.fetchFile(address, idle.signal));
+      response =
+        typeof found === 'string'
+          ? await idle.wait(() => deps.fetchFile(found, idle.signal))
+          : found;
     } catch (error) {
       return failed('file-read', host, error);
     }
@@ -298,9 +310,22 @@ export function createFileSaver<W extends AppWindowHandle>(
   };
 }
 
+function namesMissing(error: unknown, type: 'asset-not-found' | 'document-not-found'): boolean {
+  const failure = classifyPublicApiError(error);
+  return (
+    failure.source === 'api' &&
+    isPublicApiAnswerObject(failure.data) &&
+    failure.data.type === problemType(type)
+  );
+}
+
 export function createCloudFileLinks(
   send: (url: URL | string, init: RequestInit) => Promise<Response>,
-): (brain: CloudBrainIdentity, file: CloudFileSource, accountId: string) => Promise<string> {
+): (
+  brain: CloudBrainIdentity,
+  file: CloudFileSource,
+  accountId: string,
+) => Promise<string | Response> {
   return async (brain, file, accountId) => {
     let status: number | undefined;
     const api = createPublicApiClient({
@@ -324,7 +349,22 @@ export function createCloudFileLinks(
         includeDownloadLink: true,
       });
     } catch (error) {
-      throw new LinkReadError(lookupPhase, error, status);
+      const refused = new LinkReadError(lookupPhase, error, status);
+      if (!namesMissing(error, 'asset-not-found')) throw refused;
+      status = undefined;
+      try {
+        const { content } = await api.brains.documents.content.lookup({
+          brainId: brain.brainId,
+          path: storedDocumentPath(file.path),
+        });
+        if (version === undefined) return new Response(content);
+      } catch (textError) {
+        const phase = namesMissing(textError, 'document-not-found')
+          ? 'source-not-found'
+          : lookupPhase;
+        throw new LinkReadError(phase, textError, status);
+      }
+      throw refused;
     }
     if (version === undefined) {
       if (typeof asset.link === 'string') return asset.link;
