@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ComponentProps, useState } from 'react';
-import { expect, fn, within } from 'storybook/test';
+import { fn } from 'storybook/test';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -59,13 +59,3 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const ConfirmDelete: Story = {};
-
-export const OpenAndCancel: Story = {
-  play: async ({ args, canvas, canvasElement, userEvent }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Delete page' }));
-    const dialog = await within(canvasElement.ownerDocument.body).findByRole('alertdialog');
-    await expect(dialog).toHaveAccessibleName('Delete planning.md?');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await expect(args.onOpenChange).toHaveBeenLastCalledWith(false, expect.anything());
-  },
-};

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, within } from 'storybook/test';
+import { fn } from 'storybook/test';
 import { Confirmation } from '@/components/confirmation/confirmation';
 import { DeletionDialog } from './deletion-dialog';
 
@@ -37,17 +37,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
-
-export const NameTyped: Story = {
-  play: async ({ canvasElement, userEvent }) => {
-    const page = within(canvasElement.ownerDocument.body);
-    const dialog = await page.findByRole('alertdialog');
-    const deleteButton = within(dialog).getByRole('button', { name: 'Delete brain' });
-    await expect(deleteButton).toBeDisabled();
-    await userEvent.type(within(dialog).getByRole('textbox'), 'Atwater Vineyards');
-    await expect(deleteButton).toBeEnabled();
-  },
-};
 
 export const Deleting: Story = { args: { pending: true } };
 

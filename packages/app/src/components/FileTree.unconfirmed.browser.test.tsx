@@ -560,9 +560,6 @@ const { subscribeToDocumentsChanged } = await import('@/lib/documents-events');
 const { offlineWithoutServer } = await import('@/lib/server-reachability');
 const { assetTabId, docTabId, folderTabId } = await import('@/editor/editor-tabs');
 const { __resetContentTrashForTests, setDeleteUndo } = await import('@/lib/content-trash');
-const { __resetDocIdentityCapabilityStoreForTests, setStoreOwnsDocIdentity } = await import(
-  '@/lib/doc-identity-capability-store'
-);
 const {
   __resetFileOpsCapabilityStoreForTests,
   DISK_FILE_OPS_CAPABILITIES,
@@ -665,7 +662,6 @@ beforeEach(() => {
   setBrowserBrainId(BRAIN_ID);
   setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
   setBrainRuntime(true);
-  setStoreOwnsDocIdentity(true);
   setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, upload: false });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
 });
@@ -678,7 +674,6 @@ afterEach(() => {
   window.location.hash = '';
   setBrowserBrainId(null);
   setBrainRuntime(false);
-  __resetDocIdentityCapabilityStoreForTests();
   __resetFileOpsCapabilityStoreForTests();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();

@@ -4,6 +4,7 @@ import {
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import * as Y from 'yjs';
@@ -83,7 +84,16 @@ vi.doMock('./acp/AgentThreadClientBinder', async (importOriginal) => {
 });
 vi.doMock('./SessionsHost', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./SessionsHost')>();
-  return { ...actual, SessionsHost: () => null };
+  return {
+    ...actual,
+    SessionsHost: ({
+      surface,
+      terminalPlacement,
+    }: ComponentProps<typeof import('./SessionsHost').SessionsHost>) =>
+      surface === 'terminal-dock' ? (
+        <div data-testid="terminal-dock" data-terminal-placement={terminalPlacement} />
+      ) : null,
+  };
 });
 
 const { EditorPane } = await import('./EditorPane');
@@ -236,7 +246,7 @@ describe("EditorPane keeps each brain's dock arrangement", () => {
     expect(column.items[1]?.size).toBeCloseTo(0.5, 10);
   });
 
-  test('the first layout drawn is the arrangement the brain stored', async () => {
+  test('the first layout drawn is the arrangement the brain stored, for the editor and the Terminal alike', async () => {
     writeShownDockArrangement(rightTerminal());
     await renderEditorPane();
 
@@ -244,6 +254,9 @@ describe("EditorPane keeps each brain's dock arrangement", () => {
     if (first === undefined) throw new Error('the editor area never drew');
     expect(dockTerminalPlacement(first)).toBe('right');
     expect(drawnPlacement()).toBe('right');
+    await expect
+      .element(page.getByTestId('terminal-dock'))
+      .toHaveAttribute('data-terminal-placement', 'right');
   });
 
   test("nothing is saved until the layout changes, and a change is saved under the brain's name", async () => {

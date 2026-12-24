@@ -56,7 +56,7 @@ vi.mock('@/hooks/use-conflicts', () => ({
   useConflicts: () => ({ conflicts: [] }),
   useDocConflict: (documentPath: string | null) =>
     documentPath !== null && rig.conflicted.has(documentPath)
-      ? { file: `${documentPath}.md`, detectedAt: 't0', conflict: 'merge-native', documentPath }
+      ? { file: `${documentPath}.md`, detectedAt: 't0', documentPath }
       : null,
 }));
 vi.mock('@/components/PageListContext', () => ({

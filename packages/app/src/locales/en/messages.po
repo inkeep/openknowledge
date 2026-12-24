@@ -2286,24 +2286,6 @@ msgstr "Above"
 msgid "Accept"
 msgstr "Accept"
 
-msgid "Accept both"
-msgstr "Accept both"
-
-msgid "Accept both versions for conflict {0}"
-msgstr "Accept both versions for conflict {0}"
-
-msgid "Accept current"
-msgstr "Accept current"
-
-msgid "Accept current version for conflict {0}"
-msgstr "Accept current version for conflict {0}"
-
-msgid "Accept incoming"
-msgstr "Accept incoming"
-
-msgid "Accept incoming version for conflict {0}"
-msgstr "Accept incoming version for conflict {0}"
-
 msgid "Accept their deletion"
 msgstr "Accept their deletion"
 
@@ -3296,9 +3278,6 @@ msgstr "Bold"
 
 msgid "Both"
 msgstr "Both"
-
-msgid "Both versions are identical. Choosing Accept current leaves OpenKnowledge's protection on, so another save of the older version is refused again. Choosing Accept incoming turns that protection off."
-msgstr "Both versions are identical. Choosing Accept current leaves OpenKnowledge's protection on, so another save of the older version is refused again. Choosing Accept incoming turns that protection off."
 
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
@@ -10147,9 +10126,6 @@ msgstr "No comments yet."
 msgid "No comments yet. Select text in the document to add one."
 msgstr "No comments yet. Select text in the document to add one."
 
-msgid "No common ancestor — both branches added this file (add/add conflict)."
-msgstr "No common ancestor — both branches added this file (add/add conflict)."
-
 msgid "No conflict is tracked for this path."
 msgstr "No conflict is tracked for this path."
 
@@ -15581,12 +15557,6 @@ msgstr "The file is at {assetPath}. These documents still link to it by its old 
 msgid "The file to replace no longer exists."
 msgstr "The file to replace no longer exists."
 
-msgid "The file was restored to an older version. Current is the version OpenKnowledge protected. Incoming is the restored version. Choose which version to keep, then apply your changes."
-msgstr "The file was restored to an older version. Current is the version OpenKnowledge protected. Incoming is the restored version. Choose which version to keep, then apply your changes."
-
-msgid "The file was restored to an older version. Open it to choose which version to keep."
-msgstr "The file was restored to an older version. Open it to choose which version to keep."
-
 msgid "The file was saved but could not be listed. Add it again to finish."
 msgstr "The file was saved but could not be listed. Add it again to finish."
 
@@ -15754,9 +15724,6 @@ msgstr "The new name reaches the brain once the cloud can be reached and pages l
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
-
-msgid "the open agent"
-msgstr "the open agent"
 
 msgid "The OpenKnowledge server took too long to answer, and the change may still have gone through. Ask the agent to check before trying again."
 msgstr "The OpenKnowledge server took too long to answer, and the change may still have gone through. Ask the agent to check before trying again."
@@ -16637,12 +16604,6 @@ msgstr "This file isn't valid JSON, so it can't be formatted."
 
 msgid "This file type can't be uploaded. Try a different file."
 msgstr "This file type can't be uploaded. Try a different file."
-
-msgid "This file was deleted on the current branch (delete-modify conflict)."
-msgstr "This file was deleted on the current branch (delete-modify conflict)."
-
-msgid "This file was deleted on the incoming branch (modify-delete conflict)."
-msgstr "This file was deleted on the incoming branch (modify-delete conflict)."
 
 msgid "This file was deleted, so its versions can’t be restored."
 msgstr "This file was deleted, so its versions can’t be restored."

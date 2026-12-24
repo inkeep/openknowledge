@@ -4,7 +4,6 @@ import {
   type CSSProperties,
   type MouseEventHandler,
   type PointerEventHandler,
-  type ReactNode,
   type RefObject,
   useEffect,
   useRef,
@@ -17,16 +16,11 @@ export interface OkFileTreeProps {
   readonly hostRef: RefObject<HTMLDivElement | null>;
   readonly ready: boolean;
   readonly style: CSSProperties;
-  readonly header?: ReactNode;
   readonly className?: string;
-  readonly hostAttrs?: Record<string, string | undefined>;
   readonly renderContextMenu?: FileTreeProps['renderContextMenu'];
   readonly onClickCapture?: MouseEventHandler;
   readonly onPointerOverCapture?: PointerEventHandler;
   readonly onPointerDownCapture?: PointerEventHandler;
-  readonly onMouseMove?: MouseEventHandler;
-  readonly onMouseLeave?: MouseEventHandler;
-  readonly onContentHeightChange?: (px: number) => void;
   readonly sizeToContent?: boolean;
   readonly titleForPath?: (treePath: string) => string | null;
 }
@@ -36,16 +30,11 @@ export function OkFileTree({
   hostRef,
   ready,
   style,
-  header,
   className,
-  hostAttrs,
   renderContextMenu,
   onClickCapture,
   onPointerOverCapture,
   onPointerDownCapture,
-  onMouseMove,
-  onMouseLeave,
-  onContentHeightChange,
   sizeToContent,
   titleForPath,
 }: OkFileTreeProps) {
@@ -92,7 +81,7 @@ export function OkFileTree({
   }, [ready, hostRef]);
 
   useEffect(() => {
-    if (!onContentHeightChange && !sizeToContent) return;
+    if (!sizeToContent) return;
     let raf = 0;
     let attachRaf = 0;
     const getList = () =>
@@ -105,8 +94,7 @@ export function OkFileTree({
       if (!list) return;
       const h = Number.parseFloat(list.style.height);
       if (!Number.isFinite(h)) return;
-      onContentHeightChange?.(h);
-      if (sizeToContent && hostRef.current) hostRef.current.style.height = `${h}px`;
+      if (hostRef.current) hostRef.current.style.height = `${h}px`;
     };
     const measure = () => {
       cancelAnimationFrame(raf);
@@ -132,20 +120,16 @@ export function OkFileTree({
       unsub();
       window.removeEventListener('resize', measure);
     };
-  }, [onContentHeightChange, sizeToContent, model, hostRef]);
+  }, [sizeToContent, model, hostRef]);
 
   return (
     <div ref={hostRef} className={className}>
       <PierreFileTree
-        header={header}
         model={model}
         style={style}
-        {...hostAttrs}
         onClickCapture={onClickCapture}
         onPointerOverCapture={onPointerOverCapture}
         onPointerDownCapture={onPointerDownCapture}
-        onMouseMove={onMouseMove}
-        onMouseLeave={onMouseLeave}
         renderContextMenu={renderContextMenu}
       />
     </div>

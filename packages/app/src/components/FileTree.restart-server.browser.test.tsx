@@ -117,7 +117,7 @@ function installCloudBridge() {
     windowKind: 'main',
     config: {},
     restartServer,
-    cloud: {},
+    cloud: { assetStatusSeed: async () => [], onAssetStatus: () => () => {} },
   };
   installClientsThroughFetch();
   enterBrain({

@@ -20,7 +20,6 @@ function ctx(kind: 'cloud' | 'local', syncedFolderActive = false): PaletteComman
       terminal: null,
     },
     singleFile: false,
-    storeOwnsDocIdentity: false,
     fileOpsWaitForSetup: false,
     fileOps:
       kind === 'local'
@@ -44,7 +43,6 @@ function webCtx(host: 'cloud' | 'local'): PaletteCommandContext {
   return {
     bridge: null,
     singleFile: false,
-    storeOwnsDocIdentity: false,
     fileOpsWaitForSetup: false,
     fileOps: ALL_FILE_OPS_CAPABILITIES,
     activePath: 'notes/alpha',

@@ -7,7 +7,7 @@ import {
   hasHoldBesideAppUpdate,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { type ReactNode, Suspense, useId, useReducer, useState } from 'react';
+import { Suspense, useId, useReducer, useState } from 'react';
 import { SyncBranchesInsteadLabel } from '@/components/folder-sync/folder-sync-copy';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/base-button';
@@ -38,8 +38,6 @@ const CloudFolderReviewDialog = lazyWithPreload(() =>
 function preloadReviewDialog(): void {
   void CloudFolderReviewDialog.preload();
 }
-
-export type CloudFolderReviewAction = (hold: CloudFolderSafetyHold) => ReactNode;
 
 function ReviewSummaryLine({ safety }: { safety: CloudFolderSafety }) {
   const { t } = useLingui();
@@ -138,7 +136,6 @@ function HoldItem({
   onAction,
   onReview,
   reviewLoad,
-  reviewAction,
 }: {
   hold: CloudFolderSafetyHold;
   lead: boolean;
@@ -147,7 +144,6 @@ function HoldItem({
   onAction: (action: HoldButtonAction) => void;
   onReview: () => void;
   reviewLoad: ReviewLoad;
-  reviewAction: CloudFolderReviewAction | undefined;
 }) {
   const appUpdateRequired = folderSyncNeedsAppUpdate(safety.holds);
   const copy = holdCopy(hold, appUpdateRequired);
@@ -183,30 +179,24 @@ function HoldItem({
         </p>
       )}
       {copy.action === 'review-changes' ? (
-        <div className="flex flex-col gap-1" data-testid="cloud-folder-hold-review-slot">
+        <div className="flex flex-col gap-1">
           <ReviewSummaryLine safety={safety} />
-          {reviewAction === undefined ? (
-            <>
-              <Button
-                variant="outline-mono"
-                size="sm"
-                className="self-start"
-                disabled={disabled || reviewUnavailable}
-                focusableWhenDisabled={reviewUnavailable}
-                aria-busy={reviewLoad === 'loading'}
-                aria-describedby={reviewFailed ? reviewFailureId : undefined}
-                data-testid="cloud-folder-hold-action-review"
-                onPointerEnter={preloadReviewDialog}
-                onFocus={preloadReviewDialog}
-                onClick={onReview}
-              >
-                <Trans>Review changes</Trans>
-              </Button>
-              {reviewFailed ? <ReviewLoadFailure id={reviewFailureId} /> : null}
-            </>
-          ) : (
-            reviewAction(hold)
-          )}
+          <Button
+            variant="outline-mono"
+            size="sm"
+            className="self-start"
+            disabled={disabled || reviewUnavailable}
+            focusableWhenDisabled={reviewUnavailable}
+            aria-busy={reviewLoad === 'loading'}
+            aria-describedby={reviewFailed ? reviewFailureId : undefined}
+            data-testid="cloud-folder-hold-action-review"
+            onPointerEnter={preloadReviewDialog}
+            onFocus={preloadReviewDialog}
+            onClick={onReview}
+          >
+            <Trans>Review changes</Trans>
+          </Button>
+          {reviewFailed ? <ReviewLoadFailure id={reviewFailureId} /> : null}
         </div>
       ) : copy.action === null ? null : (
         <HoldActionButton
@@ -223,11 +213,9 @@ function HoldItem({
 export function CloudFolderSafetyPanel({
   projectUrl: brainUrl,
   safety,
-  reviewAction,
 }: {
   projectUrl: string;
   safety: CloudFolderSafety | null | undefined;
-  reviewAction?: CloudFolderReviewAction;
 }) {
   const { t } = useLingui();
   const [panel, send] = useReducer(transitionSafetyPanel, QUIET_SAFETY_PANEL);
@@ -290,7 +278,6 @@ export function CloudFolderSafetyPanel({
                   onAction={onAction}
                   onReview={() => onReview(lead.kind)}
                   reviewLoad={reviewLoadFor(panel.reviewOpening, lead.kind)}
-                  reviewAction={reviewAction}
                 />
                 {others.map((hold) => (
                   <HoldItem
@@ -302,7 +289,6 @@ export function CloudFolderSafetyPanel({
                     onAction={onAction}
                     onReview={() => onReview(hold.kind)}
                     reviewLoad={reviewLoadFor(panel.reviewOpening, hold.kind)}
-                    reviewAction={reviewAction}
                   />
                 ))}
               </ul>

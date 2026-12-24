@@ -151,7 +151,6 @@ function installCloudWindow(shape: CloudFolderConflictShape, holds: CloudFolderS
 const ENTRY = {
   file: FILE,
   detectedAt: '2026-09-17T00:00:00.000Z',
-  conflict: 'reconcile' as const,
   documentPath: DOC,
 };
 

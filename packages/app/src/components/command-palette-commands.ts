@@ -103,7 +103,6 @@ export function brainContextualTargetKind(
 export interface PaletteCommandContext {
   bridge: OkDesktopBridge | null;
   singleFile: boolean;
-  storeOwnsDocIdentity: boolean;
   fileOps: FileOpsCapabilities;
   fileOpsWaitForSetup: boolean;
   canEdit: boolean;
@@ -476,7 +475,6 @@ function toPaletteCommand(cmd: CommandIdentity): PaletteCommand {
       evaluateCommandEnabled(cmd.availability, {
         canChangeShowHiddenFiles: ctx.viewMenuState.canChangeShowHiddenFiles === true,
         activeTargetKind: ctx.contextualTargetKind,
-        storeOwnsDocIdentity: ctx.storeOwnsDocIdentity,
         fileOps: ctx.fileOps,
       }),
     disabledReason: (ctx) => {

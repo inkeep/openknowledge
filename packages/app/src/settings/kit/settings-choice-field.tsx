@@ -19,25 +19,14 @@ import {
   useFormState,
 } from 'react-hook-form';
 import { FieldDescription, FieldItem } from '@/components/ui/base-field';
-import {
-  CardRadioGroup,
-  CardRadioItem,
-  SegmentedRadioGroup,
-  SegmentedRadioItem,
-} from '@/components/ui/base-radio-group';
-import type { SettingsScope } from '@/lib/data/settings-keys';
+import { CardRadioGroup, CardRadioItem } from '@/components/ui/base-radio-group';
 import type { SettingsConfirmation } from '@/lib/data/settings-write';
 import { SettingsSearchRow, useSettingsEntryText } from '@/settings/search/settings-search';
 import type { SettingsSearchEntryId } from '@/settings/search/settings-search-entries';
-import { acknowledgeSetting, type SettingsBinding } from './settings-binding';
+import { acknowledgeSetting } from './settings-binding';
 import { SettingsFieldRow } from './settings-row';
 import { SettingsRowNote } from './settings-row-note';
-import {
-  type SettingsFieldStatus,
-  type SettingsRowWrite,
-  useSettingsRowWrite,
-} from './settings-row-write';
-import { useSettingsSection } from './settings-section';
+import type { SettingsFieldStatus, SettingsRowWrite } from './settings-row-write';
 
 export interface SettingsChoice {
   readonly value: string;
@@ -48,24 +37,6 @@ export interface SettingsChoice {
   readonly caption?: ReactNode;
   readonly note?: ReactNode;
   readonly description?: string | null;
-}
-
-type SettingsChoicePresentation = 'segmented' | 'cards';
-
-export interface SettingsChoiceFieldProps<
-  TValues extends FieldValues,
-  TScope extends SettingsScope,
-  TIntent,
-  TAnswer,
-  TRead,
-> {
-  readonly name: FieldPathByValue<TValues, string>;
-  readonly entry: SettingsSearchEntryId;
-  readonly description?: string;
-  readonly binding: SettingsBinding<TScope, TIntent, TAnswer, TRead>;
-  readonly choices: readonly SettingsChoice[];
-  readonly intent: (value: string) => TIntent;
-  readonly presentation?: SettingsChoicePresentation;
 }
 
 interface SettingsPick<TValue> {
@@ -167,44 +138,11 @@ function ChoiceText({ choice }: { readonly choice: SettingsChoice }) {
   return <span lang={choice.lang}>{choice.label}</span>;
 }
 
-export function SettingsChoiceField<
-  TValues extends FieldValues,
-  TScope extends SettingsScope,
-  TIntent,
-  TAnswer,
-  TRead,
->({
-  name,
-  entry,
-  description,
-  binding,
-  choices,
-  intent,
-  presentation = 'segmented',
-}: SettingsChoiceFieldProps<TValues, TScope, TIntent, TAnswer, TRead>) {
-  const section = useSettingsSection();
-  const write = useSettingsRowWrite(binding, useSettingsEntryText(entry).label);
-  return (
-    <SettingsChoiceFieldBody
-      name={name}
-      entry={entry}
-      description={description}
-      choices={choices}
-      intent={intent}
-      presentation={presentation}
-      write={write}
-      viewOnly={section.viewOnly}
-    />
-  );
-}
-
 export interface SettingsChoiceFieldBodyProps<TValues extends FieldValues, TIntent, TRead> {
   readonly name: FieldPathByValue<TValues, string>;
   readonly entry: SettingsSearchEntryId;
-  readonly description?: string;
   readonly choices: readonly SettingsChoice[];
   readonly intent: (value: string) => TIntent;
-  readonly presentation?: SettingsChoicePresentation;
   readonly write: SettingsRowWrite<TIntent, TRead>;
   readonly viewOnly: boolean;
   readonly note?: ReactNode;
@@ -223,10 +161,8 @@ export function SettingsChoiceFieldBody<TValues extends FieldValues, TIntent, TR
 function ChoiceFieldBody<TValues extends FieldValues, TIntent, TRead>({
   name,
   entry,
-  description,
   choices,
   intent,
-  presentation = 'segmented',
   write,
   viewOnly,
   note,
@@ -273,74 +209,50 @@ function ChoiceFieldBody<TValues extends FieldValues, TIntent, TRead>({
     inputRef: ref,
   };
 
-  const row = {
-    entry,
-    description: description ?? text.description,
-    status,
-    viewOnly,
-    note,
-    value: savedChoice === undefined ? saved : <ChoiceText choice={savedChoice} />,
-  };
-
-  if (presentation === 'cards') {
-    return (
-      <SettingsFieldRow
-        {...row}
-        check="none"
-        control={
-          <CardRadioGroup {...radioGroup}>
-            {choices.map((choice) => (
-              <FieldItem
-                key={choice.value}
-                className={choice.note === undefined ? undefined : 'flex min-w-0 flex-col'}
-              >
-                <CardRadioItem value={choice.value}>
-                  <span className="relative block overflow-hidden rounded-md border border-border/60">
-                    {choice.preview}
-                    <span
-                      aria-hidden="true"
-                      className="absolute end-1.5 top-1.5 hidden size-4 items-center justify-center rounded-full bg-primary text-primary-foreground group-data-checked/card-radio:flex"
-                    >
-                      <Check className="size-3" />
-                    </span>
-                  </span>
-                  <span className="flex flex-col gap-0.5 px-0.5 pb-0.5">
-                    <span className="flex items-center gap-1.5 text-1sm font-medium text-foreground">
-                      {choice.icon}
-                      <ChoiceText choice={choice} />
-                    </span>
-                    {choice.caption}
-                  </span>
-                  {choice.description == null ? null : (
-                    <FieldDescription hidden>{choice.description}</FieldDescription>
-                  )}
-                </CardRadioItem>
-                {choice.note === undefined ? null : (
-                  <FieldDescription>
-                    <SettingsRowNote>{choice.note}</SettingsRowNote>
-                  </FieldDescription>
-                )}
-              </FieldItem>
-            ))}
-          </CardRadioGroup>
-        }
-      />
-    );
-  }
-
   return (
     <SettingsFieldRow
-      {...row}
+      entry={entry}
+      description={text.description}
+      status={status}
+      viewOnly={viewOnly}
+      note={note}
+      value={savedChoice === undefined ? saved : <ChoiceText choice={savedChoice} />}
       control={
-        <SegmentedRadioGroup {...radioGroup}>
+        <CardRadioGroup {...radioGroup}>
           {choices.map((choice) => (
-            <FieldItem key={choice.value}>
-              <SegmentedRadioItem value={choice.value}>
-                <ChoiceText choice={choice} />
-              </SegmentedRadioItem>
+            <FieldItem
+              key={choice.value}
+              className={choice.note === undefined ? undefined : 'flex min-w-0 flex-col'}
+            >
+              <CardRadioItem value={choice.value}>
+                <span className="relative block overflow-hidden rounded-md border border-border/60">
+                  {choice.preview}
+                  <span
+                    aria-hidden="true"
+                    className="absolute end-1.5 top-1.5 hidden size-4 items-center justify-center rounded-full bg-primary text-primary-foreground group-data-checked/card-radio:flex"
+                  >
+                    <Check className="size-3" />
+                  </span>
+                </span>
+                <span className="flex flex-col gap-0.5 px-0.5 pb-0.5">
+                  <span className="flex items-center gap-1.5 text-1sm font-medium text-foreground">
+                    {choice.icon}
+                    <ChoiceText choice={choice} />
+                  </span>
+                  {choice.caption}
+                </span>
+                {choice.description == null ? null : (
+                  <FieldDescription hidden>{choice.description}</FieldDescription>
+                )}
+              </CardRadioItem>
+              {choice.note === undefined ? null : (
+                <FieldDescription>
+                  <SettingsRowNote>{choice.note}</SettingsRowNote>
+                </FieldDescription>
+              )}
             </FieldItem>
           ))}
-        </SegmentedRadioGroup>
+        </CardRadioGroup>
       }
     />
   );

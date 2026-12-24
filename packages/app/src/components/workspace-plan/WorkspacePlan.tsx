@@ -1,23 +1,14 @@
 import type { WorkspaceKind } from '@inkeep/openknowledge-core/public-api-values';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Badge } from '@/components/ui/base-badge';
-import { cn } from '@/lib/utils';
 import { billingDate } from '@/settings/sections/billing-view';
 
-export function PlanBadge({
-  name,
-  kind,
-  className,
-}: {
-  name: string;
-  kind: WorkspaceKind;
-  className?: string;
-}) {
+export function PlanBadge({ name, kind }: { name: string; kind: WorkspaceKind }) {
   return (
     <Badge
       size="sm"
       variant={kind === 'personal' ? 'workspace-personal' : 'workspace-team'}
-      className={cn('inset-ring inset-ring-current/50', className)}
+      className="inset-ring inset-ring-current/50"
       data-testid="plan-badge"
     >
       {name}

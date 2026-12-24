@@ -230,7 +230,12 @@ function openDesktopWindow(windowKind: 'main' | 'note'): void {
         notifyServerCapabilitiesChanged: () => {},
       },
       state: { query: () => Promise.resolve({}) },
-      cloud: { convertStatus: () => Promise.resolve(null) },
+      cloud: {
+        convertStatus: () => Promise.resolve(null),
+        getFolderState: () => Promise.resolve(null),
+        onFolderState: () => () => {},
+        onFolderBranchRequest: () => () => {},
+      },
     },
   });
 }

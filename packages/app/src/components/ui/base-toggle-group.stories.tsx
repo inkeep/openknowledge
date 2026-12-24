@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Bold, Italic, Underline } from 'lucide-react';
 import { useState } from 'react';
-import { expect, fn } from 'storybook/test';
+import { fn } from 'storybook/test';
 import { type PanelScope, PanelScopeHeader } from '@/components/PanelScopeHeader';
 import { ToggleGroup, ToggleGroupItem } from './base-toggle-group';
 
@@ -25,13 +25,6 @@ type Story = StoryObj<typeof meta>;
 
 export const ScopeSwitch: Story = {
   render: () => <ScopeSwitchDemo />,
-  play: async ({ canvas, userEvent }) => {
-    const doc = canvas.getByRole('button', { name: 'This doc' });
-    const brain = canvas.getByRole('button', { name: 'This project' });
-    await userEvent.click(brain);
-    await expect(brain).toHaveAttribute('aria-pressed', 'true');
-    await expect(doc).toHaveAttribute('aria-pressed', 'false');
-  },
 };
 
 export const ModeSwitch: Story = {

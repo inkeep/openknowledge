@@ -564,9 +564,6 @@ vi.doMock('@pierre/trees/react', async (importOriginal) => {
 });
 
 const { FileTree } = await import('./FileTree');
-const { __resetDocIdentityCapabilityStoreForTests, setStoreOwnsDocIdentity } = await import(
-  '@/lib/doc-identity-capability-store'
-);
 const {
   __resetFileOpsCapabilityStoreForTests,
   DISK_FILE_OPS_CAPABILITIES,
@@ -591,7 +588,6 @@ async function revealAssetFolder() {
 }
 
 function setStoreWithoutDuplicate(): void {
-  setStoreOwnsDocIdentity(true);
   setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
 }
 
@@ -636,7 +632,6 @@ describe('FileTree duplicate action runtime behavior', () => {
   afterEach(() => {
     cleanup();
     consoleWarnSpy.mockRestore();
-    __resetDocIdentityCapabilityStoreForTests();
     __resetFileOpsCapabilityStoreForTests();
     __resetServerCapabilitiesStoreForTests();
     setBrainRuntime(false);
@@ -831,7 +826,6 @@ describe('FileTree file operation undo and redo in a brain with a trash', () => 
     cleanup();
     consoleWarnSpy.mockRestore();
     __resetContentTrashForTests();
-    __resetDocIdentityCapabilityStoreForTests();
     __resetFileOpsCapabilityStoreForTests();
   });
 

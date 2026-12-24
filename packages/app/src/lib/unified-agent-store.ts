@@ -1,12 +1,9 @@
 import {
   type HandoffTarget,
-  type InstallState,
-  type TargetData,
   TERMINAL_CLI_IDS,
   type TerminalCli,
 } from '@inkeep/openknowledge-core/handoff';
 import { useSyncExternalStore } from 'react';
-import { VISIBLE_TARGETS } from '@/lib/handoff/targets';
 
 export const UNIFIED_AGENT_KEY = 'ok-ask-ai-agent-v2';
 
@@ -111,16 +108,4 @@ function subscribeStickyAgent(listener: () => void): () => void {
 
 export function useStickyAgent(): string | null {
   return useSyncExternalStore(subscribeStickyAgent, currentStickyAgent, currentStickyAgent);
-}
-
-export function resolveStickyAgent(
-  states: Partial<Record<HandoffTarget, InstallState>>,
-  stickyId: string | null,
-): TargetData | null {
-  const installed = VISIBLE_TARGETS.filter((target) => states[target.id]?.installed === true);
-  if (stickyId) {
-    const sticky = installed.find((target) => target.id === stickyId);
-    if (sticky) return sticky;
-  }
-  return installed[0] ?? null;
 }

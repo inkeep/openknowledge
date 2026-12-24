@@ -1542,7 +1542,6 @@
     "src/lib/diff-presentation/schema-parity.browser.test.ts": 0.1,
     "src/lib/diff-presentation/use-diff-presentation.browser.test.tsx": 0.2,
     "src/lib/doc-hash.browser.test.ts": 0.1,
-    "src/lib/doc-identity-capability-store.browser.test.tsx": 0.1,
     "src/lib/dock-arrangement-store.browser.test.ts": 0.1,
     "src/lib/dock-session-persistence.browser.test.ts": 0.1,
     "src/lib/documents-fetch.brain-change.browser.test.ts": 0.1,

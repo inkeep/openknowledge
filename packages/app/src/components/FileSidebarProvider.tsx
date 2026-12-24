@@ -325,7 +325,7 @@ export function FileSidebarRail({
         }}
         className={cn(
           'ease-out after:transition-colors after:duration-150 after:ease-out hover:after:bg-primary group-data-[dragging=true]/file-sidebar:after:bg-primary motion-reduce:after:transition-none',
-          'active:transform-none!',
+          'active:transform-none',
           'ltr:group-data-[side=left]:after:-translate-x-1/2 rtl:group-data-[side=left]:after:translate-x-1/2 rtl:group-data-[side=right]:after:translate-x-full',
           cover && 'hidden',
           className,

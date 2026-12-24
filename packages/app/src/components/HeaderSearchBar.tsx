@@ -18,7 +18,6 @@ interface HeaderSearchBarProps {
   brainName?: string | null;
   iconOnly?: boolean;
   compact?: boolean;
-  className?: string;
 }
 
 export function onPillRenderError(error: unknown, info: ErrorInfo): void {
@@ -41,7 +40,6 @@ export function HeaderSearchBar({
   brainName = null,
   iconOnly: iconOnlyForRoom = false,
   compact = false,
-  className,
 }: HeaderSearchBarProps) {
   const { t, i18n } = useLingui();
   const phone = usePhoneLayout();
@@ -64,12 +62,11 @@ export function HeaderSearchBar({
             aria-label={label}
             aria-keyshortcuts={`${primaryModifierKey()}+K`}
             data-telemetry-event="ok.app_header.search.click"
-            className={cn(
+            className={
               iconOnly
                 ? 'shrink-0 text-muted-foreground'
-                : 'w-64 min-w-22 max-w-full shrink justify-start gap-2 bg-foreground/5 font-normal text-desk-muted-foreground hover:bg-foreground/10 dark:[@media(any-hover:hover)]:[&:hover]:bg-foreground/10!',
-              className,
-            )}
+                : 'w-64 min-w-22 max-w-full shrink justify-start gap-2 bg-foreground/5 font-normal text-desk-muted-foreground hover:bg-foreground/10 dark:[@media(any-hover:hover)]:[&:hover]:bg-foreground/10!'
+            }
           />
         }
       >

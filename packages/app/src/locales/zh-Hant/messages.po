@@ -2286,24 +2286,6 @@ msgstr "上方"
 msgid "Accept"
 msgstr "接受"
 
-msgid "Accept both"
-msgstr "兩者都採用"
-
-msgid "Accept both versions for conflict {0}"
-msgstr "對衝突 {0} 同時採用兩個版本"
-
-msgid "Accept current"
-msgstr "採用目前"
-
-msgid "Accept current version for conflict {0}"
-msgstr "對衝突 {0} 採用目前版本"
-
-msgid "Accept incoming"
-msgstr "採用傳入"
-
-msgid "Accept incoming version for conflict {0}"
-msgstr "對衝突 {0} 採用傳入版本"
-
 msgid "Accept their deletion"
 msgstr "接受對方的刪除"
 
@@ -3296,9 +3278,6 @@ msgstr "粗體"
 
 msgid "Both"
 msgstr "兩者"
-
-msgid "Both versions are identical. Choosing Accept current leaves OpenKnowledge's protection on, so another save of the older version is refused again. Choosing Accept incoming turns that protection off."
-msgstr "兩個版本完全相同。選擇「採用目前」會讓 OpenKnowledge 的保護保持開啟，因此再次儲存較舊的版本仍會被拒絕。選擇「採用傳入」會關閉該保護。"
 
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "{fileName} 的兩個版本都已保留。它在 OpenKnowledge 之外被修改的位置與這裡相同，因此外部版本緊接在此版本下方。"
@@ -10147,9 +10126,6 @@ msgstr "還沒有註解。"
 msgid "No comments yet. Select text in the document to add one."
 msgstr "還沒有註解。在文件中選取文字就能加上一則。"
 
-msgid "No common ancestor — both branches added this file (add/add conflict)."
-msgstr "沒有共同祖先 — 兩個分支都新增了此檔案（add/add 衝突）。"
-
 msgid "No conflict is tracked for this path."
 msgstr "此路徑沒有正在追蹤的衝突。"
 
@@ -15581,12 +15557,6 @@ msgstr "檔案位於 {assetPath}。以下文件仍透過舊路徑連結到它，
 msgid "The file to replace no longer exists."
 msgstr "要取代的檔案已不存在。"
 
-msgid "The file was restored to an older version. Current is the version OpenKnowledge protected. Incoming is the restored version. Choose which version to keep, then apply your changes."
-msgstr "檔案已還原為較舊的版本。目前版本是 OpenKnowledge 保護的版本。傳入版本是還原的版本。請選擇要保留的版本，然後套用變更。"
-
-msgid "The file was restored to an older version. Open it to choose which version to keep."
-msgstr "檔案已還原為較舊的版本。開啟它以選擇要保留的版本。"
-
 msgid "The file was saved but could not be listed. Add it again to finish."
 msgstr "檔案已儲存，但無法列出。請重新加入以完成。"
 
@@ -15754,9 +15724,6 @@ msgstr "連上雲端且連到它的頁面同步後，大腦就會顯示新名稱
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "你選擇的新擁有者已無法接管它。請另選一位，或隨你的帳戶刪除。"
-
-msgid "the open agent"
-msgstr "已開啟的代理"
 
 msgid "The OpenKnowledge server took too long to answer, and the change may still have gone through. Ask the agent to check before trying again."
 msgstr "OpenKnowledge 伺服器回應逾時，變更可能已經生效。請讓代理先確認，然後再重試。"
@@ -16637,12 +16604,6 @@ msgstr "此檔案不是有效的 JSON，因此無法格式化。"
 
 msgid "This file type can't be uploaded. Try a different file."
 msgstr "這種檔案類型無法上傳。請換一個檔案試試。"
-
-msgid "This file was deleted on the current branch (delete-modify conflict)."
-msgstr "此檔案已在目前分支中刪除（delete-modify 衝突）。"
-
-msgid "This file was deleted on the incoming branch (modify-delete conflict)."
-msgstr "此檔案已在傳入分支中刪除（modify-delete 衝突）。"
 
 msgid "This file was deleted, so its versions can’t be restored."
 msgstr "這個檔案已刪除，因此無法還原它的版本。"

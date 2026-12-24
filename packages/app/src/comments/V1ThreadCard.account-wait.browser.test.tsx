@@ -1,11 +1,10 @@
 import type { CommentThread } from '@inkeep/openknowledge-core/comments-api';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
-const fixture = vi.hoisted(() => ({ workspace: 'thread-workspace' }));
 vi.mock('@/lib/acp/thread-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/acp/thread-client')>()),
   getAgentThreadClient: () => ({
@@ -18,7 +17,6 @@ vi.mock('@/lib/acp/thread-client', async (importOriginal) => ({
 vi.mock('@/editor/DocumentContext', () => ({
   useOptionalDocumentContext: () => ({ principal: null }),
 }));
-vi.mock('@/lib/server-instance-store', () => ({ useServerInstanceId: () => fixture.workspace }));
 vi.mock('@/components/emoji-picker', async () => {
   const { Button } = await import('@/components/ui/base-button');
   return {
@@ -75,10 +73,6 @@ function thread(): CommentThread {
     ],
   };
 }
-
-beforeEach(() => {
-  fixture.workspace = crypto.randomUUID();
-});
 
 afterEach(() => {
   act(() => setBrainOpenState(BRAIN_OPEN));

@@ -28,11 +28,11 @@ import {
   type CloudFolderStageChoiceRequest,
   type CloudFolderStageResult,
   type CloudFolderState,
-  type CloudFolderStateEvent,
   type CloudFolderUnsafeLocation,
   type CloudFolderUnstageChoiceRequest,
   type CloudFolderUploadRecheckOutcome,
   cloudFolderActivityKeptUntilDismissed,
+  type OkDesktopBridge,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { t } from '@lingui/core/macro';
 import { useSyncExternalStore } from 'react';
@@ -182,92 +182,16 @@ export function cloudFolderCommandFailureCopy(
   }
 }
 
-interface CloudFolderBridge {
-  openFolder?: (input: { projectUrl: string }) => Promise<CloudFolderOpenResult>;
-  getFolderState?: (input: { projectUrl: string }) => Promise<CloudFolderState | null>;
-  onFolderState?: (listener: (event: CloudFolderStateEvent) => void) => () => void;
-  retryFolderDoc?: (input: {
-    projectUrl: string;
-    documentPath: string;
-  }) => Promise<CloudFolderCommandResult>;
-  recheckFolderUpload?: (input: {
-    projectUrl: string;
-    relPath: string;
-  }) => Promise<CloudFolderUploadRecheckOutcome>;
-  repairFolderDoc?: (input: {
-    projectUrl: string;
-    documentPath: string;
-  }) => Promise<CloudFolderCommandResult>;
-  resolveFolderDoc?: (input: {
-    projectUrl: string;
-    documentPath: string;
-    resolution: CloudFolderResolution;
-    revision?: string;
-  }) => Promise<CloudFolderCommandResult>;
-  folderConflictContent?: (input: {
-    projectUrl: string;
-    documentPath: string;
-  }) => Promise<CloudFolderConflictContent | null>;
-  repairFolder?: (input: { projectUrl: string }) => Promise<CloudFolderCommandResult>;
-  retryFolder?: (input: { projectUrl: string }) => Promise<void>;
-  markFolderSeen?: (input: { projectUrl: string }) => Promise<void>;
-  dismissFolderActivity?: (input: { projectUrl: string; rowId: string }) => Promise<void>;
-  folderSafetyStatus?: (input: { projectUrl: string }) => Promise<CloudFolderSafetyCommandResult>;
-  reconnectFolder?: (
-    input: { projectUrl: string } & CloudFolderSafetyExpectation,
-  ) => Promise<CloudFolderSafetyCommandResult>;
-  confirmFolderReplacement?: (
-    input: { projectUrl: string } & CloudFolderSafetyExpectation,
-  ) => Promise<CloudFolderSafetyCommandResult>;
-  folderGitCoverage?: (input: { projectUrl: string }) => Promise<CloudFolderGitCoverageResult>;
-  confirmFolderBranches?: (
-    input: { projectUrl: string } & CloudFolderConfirmBranchesRequest,
-  ) => Promise<CloudFolderConfirmBranchesResult>;
-  onFolderBranchRequest?: (listener: (request: CloudFolderBranchRequest) => void) => () => void;
-  answerFolderBranchRequest?: (input: CloudFolderBranchAnswer) => Promise<void>;
-  folderReviewStatus?: (
-    input: { projectUrl: string } & CloudFolderSafetyExpectation,
-  ) => Promise<CloudFolderReviewStatusResult>;
-  folderReviewPage?: (
-    input: { projectUrl: string } & CloudFolderReviewPageRequest,
-  ) => Promise<CloudFolderReviewPageResult>;
-  folderReviewRefresh?: (
-    input: { projectUrl: string } & CloudFolderSafetyExpectation,
-  ) => Promise<CloudFolderReviewResult>;
-  folderReviewKeepPaused?: (
-    input: { projectUrl: string } & CloudFolderSafetyExpectation,
-  ) => Promise<CloudFolderReviewKeepPausedResult>;
-  folderReviewResume?: (
-    input: { projectUrl: string } & CloudFolderReviewRevisionExpectation,
-  ) => Promise<CloudFolderReviewResult>;
-  folderReviewApprove?: (
-    input: { projectUrl: string } & CloudFolderReviewRevisionExpectation,
-  ) => Promise<CloudFolderReviewResult>;
-  folderReviewReject?: (
-    input: { projectUrl: string } & CloudFolderReviewRevisionExpectation,
-  ) => Promise<CloudFolderReviewResult>;
-  folderReviewItemContent?: (
-    input: { projectUrl: string } & CloudFolderReviewItemRequest,
-  ) => Promise<CloudFolderReviewItemContentResult>;
-  stageFolderConflictChoice?: (
-    input: { projectUrl: string } & CloudFolderStageChoiceRequest,
-  ) => Promise<CloudFolderStageResult>;
-  unstageFolderConflictChoice?: (
-    input: { projectUrl: string } & CloudFolderUnstageChoiceRequest,
-  ) => Promise<CloudFolderStageResult>;
-}
-
 const BRIDGE_UNAVAILABLE = 'desktop-bridge-unavailable';
 
 const INFO_TOAST_COALESCE_MS = 5_000;
 
-function cloudBridge(): CloudFolderBridge | undefined {
-  if (typeof window === 'undefined') return undefined;
-  return (window as unknown as { okDesktop?: { cloud?: CloudFolderBridge } }).okDesktop?.cloud;
+function cloudBridge(): OkDesktopBridge['cloud'] | undefined {
+  return typeof window === 'undefined' ? undefined : window.okDesktop?.cloud;
 }
 
 export function cloudFolderBridgeAvailable(): boolean {
-  return typeof cloudBridge()?.getFolderState === 'function';
+  return cloudBridge() !== undefined;
 }
 
 const states = new Map<string, CloudFolderState | null>();
@@ -358,14 +282,11 @@ function publish(projectUrl: string, state: CloudFolderState | null, read = true
 
 function attachBridge(): void {
   if (detachBridge !== null) return;
-  const onFolderState = cloudBridge()?.onFolderState;
   const stopFolderState =
-    typeof onFolderState === 'function'
-      ? onFolderState(({ projectUrl, state }) => {
-          desktopAnswered.add(projectUrl);
-          publish(projectUrl, state);
-        })
-      : NOOP_UNSUBSCRIBE;
+    cloudBridge()?.onFolderState(({ projectUrl, state }) => {
+      desktopAnswered.add(projectUrl);
+      publish(projectUrl, state);
+    }) ?? NOOP_UNSUBSCRIBE;
   const stopReport = subscribeAppliedWindowView(() => {
     for (const read of seedReaders) read();
   });
@@ -406,8 +327,8 @@ function seed(projectUrl: string): void {
   if (requested.has(projectUrl)) return;
   if (desktopWindowKind() === 'main' && !reportShowsBrain(projectUrl)) return;
   requested.add(projectUrl);
-  const getFolderState = cloudBridge()?.getFolderState;
-  if (typeof getFolderState !== 'function') {
+  const cloud = cloudBridge();
+  if (cloud === undefined) {
     publish(projectUrl, null);
     return;
   }
@@ -425,7 +346,8 @@ function seed(projectUrl: string): void {
     }
     if (!live.has(projectUrl)) publish(projectUrl, state, read);
   };
-  void getFolderState({ projectUrl })
+  void cloud
+    .getFolderState({ projectUrl })
     .then((state) => settle(state, true))
     .catch(() => settle(null, false));
 }
@@ -509,34 +431,33 @@ function commandFailure(message: string): CloudFolderCommandFailure {
   return { ok: false, reason: 'error', message };
 }
 
-async function runCommand<Result extends { readonly ok: boolean }>(
-  call: (() => Promise<Result>) | undefined,
-): Promise<Result | CloudFolderCommandFailure> {
-  if (typeof call !== 'function') return commandFailure(BRIDGE_UNAVAILABLE);
+async function askDesktop<Answer>(
+  ask: (cloud: OkDesktopBridge['cloud']) => Promise<Answer>,
+  failed: (message: string) => Answer,
+): Promise<Answer> {
+  const cloud = cloudBridge();
+  if (cloud === undefined) return failed(BRIDGE_UNAVAILABLE);
   try {
-    return await call();
+    return await ask(cloud);
   } catch (error) {
-    return commandFailure(errorMessage(error));
+    return failed(errorMessage(error));
   }
 }
 
 export async function openCloudFolder(projectUrl: string): Promise<CloudFolderOpenResult> {
-  const openFolder = cloudBridge()?.openFolder;
-  if (typeof openFolder !== 'function') return { ok: false, reason: 'error' };
-  try {
-    return await openFolder({ projectUrl });
-  } catch {
-    return { ok: false, reason: 'error' };
-  }
+  return askDesktop<CloudFolderOpenResult>(
+    (cloud) => cloud.openFolder({ projectUrl }),
+    () => ({ ok: false, reason: 'error' }),
+  );
 }
 
 export async function retryCloudFolderDoc(
   projectUrl: string,
   documentPath: string,
 ): Promise<CloudFolderCommandResult> {
-  const call = cloudBridge()?.retryFolderDoc;
-  return runCommand(
-    typeof call === 'function' ? () => call({ projectUrl, documentPath }) : undefined,
+  return askDesktop<CloudFolderCommandResult>(
+    (cloud) => cloud.retryFolderDoc({ projectUrl, documentPath }),
+    commandFailure,
   );
 }
 
@@ -544,17 +465,19 @@ export async function recheckCloudFolderUpload(
   projectUrl: string,
   relPath: string,
 ): Promise<CloudFolderUploadRecheckOutcome> {
-  const call = cloudBridge()?.recheckFolderUpload;
-  return runCommand(typeof call === 'function' ? () => call({ projectUrl, relPath }) : undefined);
+  return askDesktop<CloudFolderUploadRecheckOutcome>(
+    (cloud) => cloud.recheckFolderUpload({ projectUrl, relPath }),
+    commandFailure,
+  );
 }
 
 export async function repairCloudFolderDoc(
   projectUrl: string,
   documentPath: string,
 ): Promise<CloudFolderCommandResult> {
-  const call = cloudBridge()?.repairFolderDoc;
-  return runCommand(
-    typeof call === 'function' ? () => call({ projectUrl, documentPath }) : undefined,
+  return askDesktop<CloudFolderCommandResult>(
+    (cloud) => cloud.repairFolderDoc({ projectUrl, documentPath }),
+    commandFailure,
   );
 }
 
@@ -564,46 +487,40 @@ export async function resolveCloudFolderDoc(
   resolution: CloudFolderResolution,
   revision?: string,
 ): Promise<CloudFolderCommandResult> {
-  const call = cloudBridge()?.resolveFolderDoc;
-  if (typeof call !== 'function') return runCommand(undefined);
-  const input: {
-    projectUrl: string;
-    documentPath: string;
-    resolution: CloudFolderResolution;
-    revision?: string;
-  } = { projectUrl, documentPath, resolution };
-  if (revision !== undefined) input.revision = revision;
-  return runCommand(() => call(input));
+  return askDesktop<CloudFolderCommandResult>(
+    (cloud) =>
+      cloud.resolveFolderDoc({
+        projectUrl,
+        documentPath,
+        resolution,
+        ...(revision === undefined ? {} : { revision }),
+      }),
+    commandFailure,
+  );
 }
 
 export async function fetchCloudFolderConflict(
   projectUrl: string,
   documentPath: string,
 ): Promise<CloudFolderConflictContent | null> {
-  const call = cloudBridge()?.folderConflictContent;
-  if (typeof call !== 'function') return null;
-  try {
-    return await call({ projectUrl, documentPath });
-  } catch {
-    return null;
-  }
+  return askDesktop<CloudFolderConflictContent | null>(
+    (cloud) => cloud.folderConflictContent({ projectUrl, documentPath }),
+    () => null,
+  );
 }
 
 export async function repairCloudFolder(projectUrl: string): Promise<CloudFolderCommandResult> {
-  const call = cloudBridge()?.repairFolder;
-  return runCommand(typeof call === 'function' ? () => call({ projectUrl }) : undefined);
+  return askDesktop<CloudFolderCommandResult>(
+    (cloud) => cloud.repairFolder({ projectUrl }),
+    commandFailure,
+  );
 }
 
 export async function retryCloudFolder(projectUrl: string): Promise<CloudFolderCommandResult> {
-  const call = cloudBridge()?.retryFolder;
-  return runCommand<CloudFolderCommandResult>(
-    typeof call === 'function'
-      ? async () => {
-          await call({ projectUrl });
-          return { ok: true };
-        }
-      : undefined,
-  );
+  return askDesktop<CloudFolderCommandResult>(async (cloud) => {
+    await cloud.retryFolder({ projectUrl });
+    return { ok: true };
+  }, commandFailure);
 }
 
 export async function markCloudFolderSeen(projectUrl: string): Promise<void> {
@@ -616,17 +533,15 @@ export async function markCloudFolderSeen(projectUrl: string): Promise<void> {
     if (unseen !== current.unseen || activity.some((row, index) => row !== current.activity[index]))
       publish(projectUrl, { ...current, unseen, activity });
   }
-  const call = cloudBridge()?.markFolderSeen;
-  if (typeof call !== 'function') return;
-  await call({ projectUrl }).catch((error: unknown) => {
-    console.warn('[folder-sync] marking notices as seen failed:', error);
-  });
+  await cloudBridge()
+    ?.markFolderSeen({ projectUrl })
+    .catch((error: unknown) => {
+      console.warn('[folder-sync] marking notices as seen failed:', error);
+    });
 }
 
 export async function dismissCloudFolderActivity(projectUrl: string, rowId: string): Promise<void> {
-  const call = cloudBridge()?.dismissFolderActivity;
-  if (typeof call !== 'function') return;
-  await call({ projectUrl, rowId });
+  await cloudBridge()?.dismissFolderActivity({ projectUrl, rowId });
 }
 
 function safetyUnavailable(message: string): CloudFolderSafetyCommandResult {
@@ -670,28 +585,23 @@ function adoptSafety(projectUrl: string, safety: CloudFolderSafety | null): void
   publish(projectUrl, { ...current, safety: withKnownProjection(known, safety) });
 }
 
-async function runSafetyCall(
+async function askAboutSafety<Answer extends { readonly status: CloudFolderSafety | null }>(
   projectUrl: string,
-  call: (() => Promise<CloudFolderSafetyCommandResult>) | undefined,
-): Promise<CloudFolderSafetyCommandResult> {
-  if (call === undefined) return safetyUnavailable(BRIDGE_UNAVAILABLE);
-  let result: CloudFolderSafetyCommandResult;
-  try {
-    result = await call();
-  } catch (error) {
-    return safetyUnavailable(errorMessage(error));
-  }
-  adoptSafety(projectUrl, result.status);
-  return result;
+  ask: (cloud: OkDesktopBridge['cloud']) => Promise<Answer>,
+  failed: (message: string) => Answer,
+): Promise<Answer> {
+  const answer = await askDesktop(ask, failed);
+  adoptSafety(projectUrl, answer.status);
+  return answer;
 }
 
 export async function fetchCloudFolderSafety(
   projectUrl: string,
 ): Promise<CloudFolderSafetyCommandResult> {
-  const call = cloudBridge()?.folderSafetyStatus;
-  return runSafetyCall(
+  return askAboutSafety<CloudFolderSafetyCommandResult>(
     projectUrl,
-    typeof call === 'function' ? () => call({ projectUrl }) : undefined,
+    (cloud) => cloud.folderSafetyStatus({ projectUrl }),
+    safetyUnavailable,
   );
 }
 
@@ -699,10 +609,10 @@ export async function reconnectCloudFolder(
   projectUrl: string,
   expect: CloudFolderSafetyExpectation,
 ): Promise<CloudFolderSafetyCommandResult> {
-  const call = cloudBridge()?.reconnectFolder;
-  return runSafetyCall(
+  return askAboutSafety<CloudFolderSafetyCommandResult>(
     projectUrl,
-    typeof call === 'function' ? () => call({ projectUrl, ...expect }) : undefined,
+    (cloud) => cloud.reconnectFolder({ projectUrl, ...expect }),
+    safetyUnavailable,
   );
 }
 
@@ -710,49 +620,39 @@ export async function confirmCloudFolderReplacement(
   projectUrl: string,
   expect: CloudFolderSafetyExpectation,
 ): Promise<CloudFolderSafetyCommandResult> {
-  const call = cloudBridge()?.confirmFolderReplacement;
-  return runSafetyCall(
+  return askAboutSafety<CloudFolderSafetyCommandResult>(
     projectUrl,
-    typeof call === 'function' ? () => call({ projectUrl, ...expect }) : undefined,
+    (cloud) => cloud.confirmFolderReplacement({ projectUrl, ...expect }),
+    safetyUnavailable,
   );
 }
 
 export async function fetchCloudFolderGitCoverage(
   projectUrl: string,
 ): Promise<CloudFolderGitCoverageResult> {
-  const call = cloudBridge()?.folderGitCoverage;
-  if (typeof call !== 'function')
-    return { ok: false, reason: 'busy', message: BRIDGE_UNAVAILABLE, status: null };
-  try {
-    const result = await call({ projectUrl });
-    adoptSafety(projectUrl, result.status);
-    return result;
-  } catch (error) {
-    return { ok: false, reason: 'busy', message: errorMessage(error), status: null };
-  }
+  return askAboutSafety<CloudFolderGitCoverageResult>(
+    projectUrl,
+    (cloud) => cloud.folderGitCoverage({ projectUrl }),
+    (message) => ({ ok: false, reason: 'busy', message, status: null }),
+  );
 }
 
 export async function confirmCloudFolderBranches(
   projectUrl: string,
   request: CloudFolderConfirmBranchesRequest,
 ): Promise<CloudFolderConfirmBranchesResult> {
-  const call = cloudBridge()?.confirmFolderBranches;
-  const unavailable = (message: string): CloudFolderConfirmBranchesResult => ({
-    ok: false,
-    reason: 'busy',
-    message,
-    status: null,
-    problems: [],
-    coverageRevision: null,
-  });
-  if (typeof call !== 'function') return unavailable(BRIDGE_UNAVAILABLE);
-  try {
-    const result = await call({ projectUrl, ...request });
-    adoptSafety(projectUrl, result.status);
-    return result;
-  } catch (error) {
-    return unavailable(errorMessage(error));
-  }
+  return askAboutSafety<CloudFolderConfirmBranchesResult>(
+    projectUrl,
+    (cloud) => cloud.confirmFolderBranches({ projectUrl, ...request }),
+    (message) => ({
+      ok: false,
+      reason: 'busy',
+      message,
+      status: null,
+      problems: [],
+      coverageRevision: null,
+    }),
+  );
 }
 
 function reviewUnavailable(message: string): CloudFolderReviewRefusal {
@@ -767,30 +667,13 @@ function reviewUnavailable(message: string): CloudFolderReviewRefusal {
   };
 }
 
-async function runReviewCall<T extends { readonly status: CloudFolderSafety | null }>(
-  projectUrl: string,
-  call: (() => Promise<T>) | undefined,
-  unavailable: (message: string) => T,
-): Promise<T> {
-  if (call === undefined) return unavailable(BRIDGE_UNAVAILABLE);
-  let result: T;
-  try {
-    result = await call();
-  } catch (error) {
-    return unavailable(errorMessage(error));
-  }
-  adoptSafety(projectUrl, result.status);
-  return result;
-}
-
 export async function fetchCloudFolderReviewStatus(
   projectUrl: string,
   expect: CloudFolderSafetyExpectation,
 ): Promise<CloudFolderReviewStatusResult> {
-  const call = cloudBridge()?.folderReviewStatus;
-  return runReviewCall<CloudFolderReviewStatusResult>(
+  return askAboutSafety<CloudFolderReviewStatusResult>(
     projectUrl,
-    typeof call === 'function' ? () => call({ projectUrl, ...expect }) : undefined,
+    (cloud) => cloud.folderReviewStatus({ projectUrl, ...expect }),
     reviewUnavailable,
   );
 }
@@ -799,10 +682,9 @@ export async function fetchCloudFolderReviewPage(
   projectUrl: string,
   request: CloudFolderReviewPageRequest,
 ): Promise<CloudFolderReviewPageResult> {
-  const call = cloudBridge()?.folderReviewPage;
-  return runReviewCall<CloudFolderReviewPageResult>(
+  return askAboutSafety<CloudFolderReviewPageResult>(
     projectUrl,
-    typeof call === 'function' ? () => call({ projectUrl, ...request }) : undefined,
+    (cloud) => cloud.folderReviewPage({ projectUrl, ...request }),
     reviewUnavailable,
   );
 }
@@ -811,10 +693,9 @@ export async function refreshCloudFolderReview(
   projectUrl: string,
   expect: CloudFolderSafetyExpectation,
 ): Promise<CloudFolderReviewResult> {
-  const call = cloudBridge()?.folderReviewRefresh;
-  return runReviewCall<CloudFolderReviewResult>(
+  return askAboutSafety<CloudFolderReviewResult>(
     projectUrl,
-    typeof call === 'function' ? () => call({ projectUrl, ...expect }) : undefined,
+    (cloud) => cloud.folderReviewRefresh({ projectUrl, ...expect }),
     reviewUnavailable,
   );
 }
@@ -823,10 +704,9 @@ export async function keepCloudFolderReviewPaused(
   projectUrl: string,
   expect: CloudFolderSafetyExpectation,
 ): Promise<CloudFolderReviewKeepPausedResult> {
-  const call = cloudBridge()?.folderReviewKeepPaused;
-  return runReviewCall<CloudFolderReviewKeepPausedResult>(
+  return askAboutSafety<CloudFolderReviewKeepPausedResult>(
     projectUrl,
-    typeof call === 'function' ? () => call({ projectUrl, ...expect }) : undefined,
+    (cloud) => cloud.folderReviewKeepPaused({ projectUrl, ...expect }),
     reviewUnavailable,
   );
 }
@@ -835,10 +715,9 @@ export async function resumeCloudFolderReview(
   projectUrl: string,
   exact: CloudFolderReviewRevisionExpectation,
 ): Promise<CloudFolderReviewResult> {
-  const call = cloudBridge()?.folderReviewResume;
-  return runReviewCall<CloudFolderReviewResult>(
+  return askAboutSafety<CloudFolderReviewResult>(
     projectUrl,
-    typeof call === 'function' ? () => call({ projectUrl, ...exact }) : undefined,
+    (cloud) => cloud.folderReviewResume({ projectUrl, ...exact }),
     reviewUnavailable,
   );
 }
@@ -847,10 +726,9 @@ export async function approveCloudFolderReview(
   projectUrl: string,
   exact: CloudFolderReviewRevisionExpectation,
 ): Promise<CloudFolderReviewResult> {
-  const call = cloudBridge()?.folderReviewApprove;
-  return runReviewCall<CloudFolderReviewResult>(
+  return askAboutSafety<CloudFolderReviewResult>(
     projectUrl,
-    typeof call === 'function' ? () => call({ projectUrl, ...exact }) : undefined,
+    (cloud) => cloud.folderReviewApprove({ projectUrl, ...exact }),
     reviewUnavailable,
   );
 }
@@ -859,10 +737,9 @@ export async function rejectCloudFolderReview(
   projectUrl: string,
   exact: CloudFolderReviewRevisionExpectation,
 ): Promise<CloudFolderReviewResult> {
-  const call = cloudBridge()?.folderReviewReject;
-  return runReviewCall<CloudFolderReviewResult>(
+  return askAboutSafety<CloudFolderReviewResult>(
     projectUrl,
-    typeof call === 'function' ? () => call({ projectUrl, ...exact }) : undefined,
+    (cloud) => cloud.folderReviewReject({ projectUrl, ...exact }),
     reviewUnavailable,
   );
 }
@@ -871,13 +748,10 @@ export async function fetchCloudFolderReviewItem(
   projectUrl: string,
   request: CloudFolderReviewItemRequest,
 ): Promise<CloudFolderReviewItemContentResult> {
-  const call = cloudBridge()?.folderReviewItemContent;
-  if (typeof call !== 'function') return { ok: false, reason: 'busy', message: BRIDGE_UNAVAILABLE };
-  try {
-    return await call({ projectUrl, ...request });
-  } catch (error) {
-    return { ok: false, reason: 'busy', message: errorMessage(error) };
-  }
+  return askDesktop<CloudFolderReviewItemContentResult>(
+    (cloud) => cloud.folderReviewItemContent({ projectUrl, ...request }),
+    (message) => ({ ok: false, reason: 'busy', message }),
+  );
 }
 
 function stageUnavailable(message: string): CloudFolderStageResult {
@@ -888,43 +762,38 @@ export async function stageCloudFolderConflictChoice(
   projectUrl: string,
   request: CloudFolderStageChoiceRequest,
 ): Promise<CloudFolderStageResult> {
-  const call = cloudBridge()?.stageFolderConflictChoice;
-  const result = await runReviewCall<CloudFolderStageResult>(
+  return askAboutSafety<CloudFolderStageResult>(
     projectUrl,
-    typeof call === 'function' ? () => call({ projectUrl, ...request }) : undefined,
+    (cloud) => cloud.stageFolderConflictChoice({ projectUrl, ...request }),
     stageUnavailable,
   );
-  return result;
 }
 
 export async function unstageCloudFolderConflictChoice(
   projectUrl: string,
   request: CloudFolderUnstageChoiceRequest,
 ): Promise<CloudFolderStageResult> {
-  const call = cloudBridge()?.unstageFolderConflictChoice;
-  const result = await runReviewCall<CloudFolderStageResult>(
+  return askAboutSafety<CloudFolderStageResult>(
     projectUrl,
-    typeof call === 'function' ? () => call({ projectUrl, ...request }) : undefined,
+    (cloud) => cloud.unstageFolderConflictChoice({ projectUrl, ...request }),
     stageUnavailable,
   );
-  return result;
 }
 
 export function subscribeCloudFolderBranchRequests(
   listener: (request: CloudFolderBranchRequest) => void,
 ): () => void {
-  const subscribe = cloudBridge()?.onFolderBranchRequest;
-  return typeof subscribe === 'function' ? subscribe(listener) : NOOP_UNSUBSCRIBE;
+  return cloudBridge()?.onFolderBranchRequest(listener) ?? NOOP_UNSUBSCRIBE;
 }
 
 export async function answerCloudFolderBranchRequest(
   answer: CloudFolderBranchAnswer,
 ): Promise<void> {
-  const call = cloudBridge()?.answerFolderBranchRequest;
-  if (typeof call !== 'function') return;
-  await call(answer).catch((error: unknown) => {
-    console.warn('[folder-sync] sending the branch answer failed:', error);
-  });
+  await cloudBridge()
+    ?.answerFolderBranchRequest(answer)
+    .catch((error: unknown) => {
+      console.warn('[folder-sync] sending the branch answer failed:', error);
+    });
 }
 
 export function _resetCloudFolderState(): void {

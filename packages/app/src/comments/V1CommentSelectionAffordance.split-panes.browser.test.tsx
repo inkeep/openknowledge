@@ -10,15 +10,11 @@ import type { useCommentDraft } from './use-comment-draft';
 import { V1CommentSelectionAffordance } from './V1CommentSelectionAffordance';
 
 const fixture = vi.hoisted(() => ({
-  workspaceId: '',
   drafts: new Map<string, Pick<ReturnType<typeof useCommentDraft>, 'ready' | 'error'>>(),
 }));
 
 vi.mock('@/editor/DocumentContext', () => ({
   useOptionalDocumentContext: () => ({ principal: { id: 'comment-author' } }),
-}));
-vi.mock('@/lib/server-instance-store', () => ({
-  useServerInstanceId: () => fixture.workspaceId,
 }));
 vi.mock('./use-mentionable-agents', () => ({ useMentionableAgents: () => [] }));
 vi.mock('../editor/mentions/mention-discovery', async (importOriginal) => ({
@@ -39,7 +35,6 @@ vi.mock('./use-comment-draft', async (importOriginal) => {
 });
 
 beforeEach(() => {
-  fixture.workspaceId = crypto.randomUUID();
   fixture.drafts.clear();
   setBrowserBrainId('6fa459ea-ee8a-4ca4-894e-db77e160355e');
 });

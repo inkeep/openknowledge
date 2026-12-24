@@ -5,7 +5,7 @@ import {
   type SettingLeaf,
   SettingsWriteError,
   type SettingsWriteTrack,
-  sendUnrevisioned,
+  sendSettingsWrite,
 } from '@/lib/data/settings-write';
 import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
 import type { SettingsWriteRun } from '@/lib/data/use-settings-write';
@@ -107,7 +107,7 @@ export function localBrainDetailsRun(
             if (scopeCutOf(error) === 'not-sent') throw superseded(error);
             throw new SettingsWriteError(operation, { kind: 'failed' }, error);
           });
-          return await sendUnrevisioned(
+          return await sendSettingsWrite(
             {
               operation,
               resource,

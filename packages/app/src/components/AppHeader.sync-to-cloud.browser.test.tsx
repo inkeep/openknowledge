@@ -132,6 +132,9 @@ function desktopBridge(
     convertStatus: vi.fn(async () => status),
     convertStop: vi.fn(),
     convertDismiss: vi.fn(),
+    getFolderState: async () => null,
+    onFolderState: () => () => {},
+    onFolderBranchRequest: () => () => {},
   };
   Object.defineProperty(window, 'okDesktop', {
     configurable: true,

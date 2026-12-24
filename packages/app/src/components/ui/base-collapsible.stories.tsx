@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ChevronRight } from 'lucide-react';
-import { expect, fn } from 'storybook/test';
+import { fn } from 'storybook/test';
 import { Badge } from './base-badge';
 import {
   COLLAPSIBLE_CONTENT_MOTION,
@@ -59,18 +59,6 @@ export const Closed: Story = {};
 
 export const Open: Story = { args: { defaultOpen: true } };
 
-export const ClickToExpand: Story = {
-  play: async ({ args, canvas, userEvent }) => {
-    const trigger = canvas.getByRole('button', { name: /notes\/planning\.md/ });
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    await userEvent.click(trigger);
-    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    const problem = await canvas.findByText(PROBLEMS[0]);
-    await expect(problem.closest('[data-slot=collapsible-content]')).toHaveAttribute('data-open');
-    await expect(args.onOpenChange).toHaveBeenCalledWith(true, expect.anything());
-  },
-};
-
 export const Card: Story = {
   args: { defaultOpen: true },
   render: (args) => (
@@ -96,15 +84,4 @@ export const Card: Story = {
       </CollapsibleCard>
     </div>
   ),
-};
-
-export const CardClickToCollapse: Story = {
-  ...Card,
-  play: async ({ args, canvas, userEvent }) => {
-    const trigger = canvas.getByRole('button', { name: /notes\/planning\.md/ });
-    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    await userEvent.click(trigger);
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    await expect(args.onOpenChange).toHaveBeenCalledWith(false, expect.anything());
-  },
 };

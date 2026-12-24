@@ -6,14 +6,12 @@ import { formatLocalizedFileSize } from '@/lib/byte-size';
 
 interface ReadOnlyNoteProps {
   testId: string;
-  role?: 'status';
   children: ReactNode;
 }
 
-export function ReadOnlyNote({ testId, role, children }: ReadOnlyNoteProps) {
+export function ReadOnlyNote({ testId, children }: ReadOnlyNoteProps) {
   return (
     <p
-      role={role}
       data-testid={testId}
       className="flex shrink-0 items-center gap-1.5 border-b bg-background px-3 py-1.5 text-muted-foreground text-xs"
     >

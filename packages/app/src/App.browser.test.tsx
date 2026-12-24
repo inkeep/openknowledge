@@ -23,10 +23,6 @@ import { switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import { pushHashWithoutNavigation } from '@/lib/doc-hash';
 import {
-  __resetDocIdentityCapabilityStoreForTests,
-  setStoreOwnsDocIdentity,
-} from '@/lib/doc-identity-capability-store';
-import {
   __resetFileOpsCapabilityStoreForTests,
   DISK_FILE_OPS_CAPABILITIES,
   setFileOpsCapabilities,
@@ -346,7 +342,6 @@ describe('App runtime wiring', () => {
   beforeEach(({ onTestFinished }) => {
     cleanup();
     __resetLocalMenuActionBusForTests();
-    __resetDocIdentityCapabilityStoreForTests();
     __resetFileOpsCapabilityStoreForTests();
     Reflect.deleteProperty(window, 'okDesktop');
     window.history.replaceState(null, '', '/');
@@ -1447,20 +1442,17 @@ describe('App runtime wiring', () => {
 
     await waitFor(() => {
       expect(bridge.editor.notifyServerCapabilitiesChanged).toHaveBeenCalledWith({
-        storeOwnsDocIdentity: false,
         fileOps: DISK_FILE_OPS_CAPABILITIES,
         canEdit: true,
       });
     });
 
     act(() => {
-      setStoreOwnsDocIdentity(true);
       setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
     });
 
     await waitFor(() => {
       expect(bridge.editor.notifyServerCapabilitiesChanged).toHaveBeenCalledWith({
-        storeOwnsDocIdentity: true,
         fileOps: { ...DISK_FILE_OPS_CAPABILITIES, duplicate: false },
         canEdit: true,
       });
@@ -1475,7 +1467,7 @@ describe('App runtime wiring', () => {
     await waitFor(() => {
       expect(bridge.editor.notifyActiveTargetChanged).toHaveBeenCalled();
     });
-    act(() => setStoreOwnsDocIdentity(true));
+    act(() => setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false }));
 
     expect(screen.getByTestId('document-provider')).not.toBeNull();
     expect(screen.getByTestId('file-sidebar')).not.toBeNull();

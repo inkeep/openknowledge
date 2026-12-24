@@ -144,13 +144,7 @@ function StatusLine({
   }
 }
 
-export function SlidevPluginInstallStatus({
-  visible = true,
-  announce = true,
-}: {
-  visible?: boolean;
-  announce?: boolean;
-}) {
+export function SlidevPluginInstallStatus({ announce = true }: { announce?: boolean }) {
   const report = useSlidevPluginReport();
   const region = useRef<HTMLDivElement>(null);
   return (
@@ -160,13 +154,11 @@ export function SlidevPluginInstallStatus({
       aria-live={announce ? 'polite' : undefined}
       className="outline-none"
     >
-      {visible && (
-        <SlidevPluginReportStatus
-          report={report}
-          focusRegion={() => region.current?.focus()}
-          buttonVariant="outline"
-        />
-      )}
+      <SlidevPluginReportStatus
+        report={report}
+        focusRegion={() => region.current?.focus()}
+        buttonVariant="outline"
+      />
     </div>
   );
 }

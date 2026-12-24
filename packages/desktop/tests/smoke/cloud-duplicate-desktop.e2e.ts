@@ -110,7 +110,6 @@ test.describe('FR11 Duplicate retirement — desktop-only surfaces', () => {
 
     await page.evaluate((capabilities) => {
       window.okDesktop?.editor?.notifyServerCapabilitiesChanged?.({
-        storeOwnsDocIdentity: true,
         fileOps: { ...capabilities, duplicate: false },
       });
     }, ALL_FILE_OPS_CAPABILITIES);

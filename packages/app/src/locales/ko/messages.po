@@ -2286,24 +2286,6 @@ msgstr "위"
 msgid "Accept"
 msgstr "수락"
 
-msgid "Accept both"
-msgstr "둘 다 적용"
-
-msgid "Accept both versions for conflict {0}"
-msgstr "충돌 {0}에 두 버전 모두 적용"
-
-msgid "Accept current"
-msgstr "현재 항목 적용"
-
-msgid "Accept current version for conflict {0}"
-msgstr "충돌 {0}에 현재 버전 적용"
-
-msgid "Accept incoming"
-msgstr "수신 항목 적용"
-
-msgid "Accept incoming version for conflict {0}"
-msgstr "충돌 {0}에 수신 버전 적용"
-
 msgid "Accept their deletion"
 msgstr "삭제를 수락"
 
@@ -3296,9 +3278,6 @@ msgstr "굵게"
 
 msgid "Both"
 msgstr "둘 다"
-
-msgid "Both versions are identical. Choosing Accept current leaves OpenKnowledge's protection on, so another save of the older version is refused again. Choosing Accept incoming turns that protection off."
-msgstr "두 버전이 동일합니다. 현재 항목 적용을 선택하면 OpenKnowledge의 보호가 켜진 상태로 유지되어 이전 버전의 또 다른 저장이 다시 거부됩니다. 수신 항목 적용을 선택하면 그 보호가 해제됩니다."
 
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "{fileName}에 두 버전이 모두 유지되었습니다. 이 파일이 OpenKnowledge 밖에서 여기와 같은 위치가 변경되어, 외부 버전이 이 버전 바로 아래에 있습니다."
@@ -10147,9 +10126,6 @@ msgstr "아직 댓글이 없습니다."
 msgid "No comments yet. Select text in the document to add one."
 msgstr "아직 댓글 없음. 문서에서 텍스트 선택 후 댓글 추가"
 
-msgid "No common ancestor — both branches added this file (add/add conflict)."
-msgstr "공통 조상이 없습니다 — 두 브랜치가 이 파일을 각각 추가했습니다 (add/add 충돌)."
-
 msgid "No conflict is tracked for this path."
 msgstr "이 경로에 대해 추적 중인 충돌이 없습니다."
 
@@ -15581,12 +15557,6 @@ msgstr "파일은 {assetPath}에 있습니다. 다음 문서는 아직 이전 �
 msgid "The file to replace no longer exists."
 msgstr "교체할 파일이 더 이상 없습니다."
 
-msgid "The file was restored to an older version. Current is the version OpenKnowledge protected. Incoming is the restored version. Choose which version to keep, then apply your changes."
-msgstr "파일이 이전 버전으로 복원되었습니다. 현재 항목은 OpenKnowledge가 보호한 버전입니다. 수신 항목은 복원된 버전입니다. 유지할 버전을 선택한 다음 변경 사항을 적용하세요."
-
-msgid "The file was restored to an older version. Open it to choose which version to keep."
-msgstr "파일이 이전 버전으로 복원되었습니다. 유지할 버전을 선택하려면 파일을 여세요."
-
 msgid "The file was saved but could not be listed. Add it again to finish."
 msgstr "파일은 저장되었지만 목록에 표시하지 못했습니다. 마무리하려면 다시 추가하세요."
 
@@ -15754,9 +15724,6 @@ msgstr "클라우드에 연결되고 이 파일로 연결되는 페이지가 동
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "선택한 새 소유자가 더 이상 넘겨받을 수 없습니다. 다른 사람을 고르거나 계정과 함께 삭제하세요."
-
-msgid "the open agent"
-msgstr "열린 에이전트"
 
 msgid "The OpenKnowledge server took too long to answer, and the change may still have gone through. Ask the agent to check before trying again."
 msgstr "OpenKnowledge 서버의 응답이 너무 오래 걸렸으며 변경 사항이 이미 적용되었을 수 있습니다. 다시 시도하기 전에 에이전트에게 확인해 달라고 요청하세요."
@@ -16637,12 +16604,6 @@ msgstr "이 파일은 올바른 JSON이 아니어서 서식을 지정할 수 없
 
 msgid "This file type can't be uploaded. Try a different file."
 msgstr "이 파일 형식은 업로드할 수 없습니다. 다른 파일을 사용해 보세요."
-
-msgid "This file was deleted on the current branch (delete-modify conflict)."
-msgstr "이 파일은 현재 브랜치에서 삭제되었습니다 (delete-modify 충돌)."
-
-msgid "This file was deleted on the incoming branch (modify-delete conflict)."
-msgstr "이 파일은 수신 브랜치에서 삭제되었습니다 (modify-delete 충돌)."
 
 msgid "This file was deleted, so its versions can’t be restored."
 msgstr "이 파일은 삭제되어 버전을 복원할 수 없습니다."

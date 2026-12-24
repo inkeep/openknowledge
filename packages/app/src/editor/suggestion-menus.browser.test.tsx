@@ -13,7 +13,7 @@ import {
 } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
-import { fillContrast } from '../../tests/foundation/theme-contrast.test-helper';
+import { fillContrast, settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
 import { CommentMentionInput } from '../comments/CommentMentionInput';
 import { SuggestionInput } from './components/SuggestionInput';
 import { ComposerMentionMenu } from './composer-mention/ComposerMentionMenu';
@@ -328,6 +328,7 @@ describe("the editor's suggestion pickers, under forced colors", () => {
             `${label}: highlight`,
           ).toBeGreaterThanOrEqual(3);
         });
+        await settleAnimations();
         expectReadable([kind.target, ...kind.details], `${label} selected row`);
         expectReadable([kind.plain], `${label} plain row`);
         if (kind.icons) {

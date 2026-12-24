@@ -2286,24 +2286,6 @@ msgstr "Di atas"
 msgid "Accept"
 msgstr "Terima"
 
-msgid "Accept both"
-msgstr "Terima keduanya"
-
-msgid "Accept both versions for conflict {0}"
-msgstr "Terima kedua versi untuk konflik {0}"
-
-msgid "Accept current"
-msgstr "Terima yang sekarang"
-
-msgid "Accept current version for conflict {0}"
-msgstr "Terima versi saat ini untuk konflik {0}"
-
-msgid "Accept incoming"
-msgstr "Terima yang masuk"
-
-msgid "Accept incoming version for conflict {0}"
-msgstr "Terima versi masuk untuk konflik {0}"
-
 msgid "Accept their deletion"
 msgstr "Terima penghapusan mereka"
 
@@ -3296,9 +3278,6 @@ msgstr "Tebal"
 
 msgid "Both"
 msgstr "Keduanya"
-
-msgid "Both versions are identical. Choosing Accept current leaves OpenKnowledge's protection on, so another save of the older version is refused again. Choosing Accept incoming turns that protection off."
-msgstr "Kedua versi identik. Memilih Terima yang sekarang membuat perlindungan OpenKnowledge tetap aktif, sehingga penyimpanan versi lama berikutnya akan ditolak lagi. Memilih Terima yang masuk menonaktifkan perlindungan tersebut."
 
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "Kedua versi disimpan di {fileName}. File ini diubah di luar OpenKnowledge di tempat yang sama dengan di sini, jadi versi dari luar ada tepat di bawah versi ini."
@@ -10147,9 +10126,6 @@ msgstr "Belum ada komentar."
 msgid "No comments yet. Select text in the document to add one."
 msgstr "Belum ada komentar. Pilih teks di dokumen untuk menambahkan satu."
 
-msgid "No common ancestor — both branches added this file (add/add conflict)."
-msgstr "Tidak ada leluhur bersama — kedua cabang menambahkan berkas ini (konflik add/add)."
-
 msgid "No conflict is tracked for this path."
 msgstr "Tidak ada konflik yang dilacak untuk jalur ini."
 
@@ -15581,12 +15557,6 @@ msgstr "Berkas ini ada di {assetPath}. Dokumen berikut masih menautkannya lewat 
 msgid "The file to replace no longer exists."
 msgstr "Berkas yang akan diganti sudah tidak ada."
 
-msgid "The file was restored to an older version. Current is the version OpenKnowledge protected. Incoming is the restored version. Choose which version to keep, then apply your changes."
-msgstr "Berkas dipulihkan ke versi yang lebih lama. Yang sekarang adalah versi yang dilindungi OpenKnowledge. Yang masuk adalah versi yang dipulihkan. Pilih versi yang ingin dipertahankan, lalu terapkan perubahan Anda."
-
-msgid "The file was restored to an older version. Open it to choose which version to keep."
-msgstr "Berkas dipulihkan ke versi yang lebih lama. Buka berkas untuk memilih versi yang ingin dipertahankan."
-
 msgid "The file was saved but could not be listed. Add it again to finish."
 msgstr "Berkas sudah disimpan tetapi belum dapat ditampilkan. Tambahkan lagi untuk menyelesaikannya."
 
@@ -15754,9 +15724,6 @@ msgstr "Nama baru akan muncul di otak setelah layanan cloud dapat dijangkau dan 
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "Pemilik baru yang Anda pilih tidak dapat lagi mengambil alihnya. Pilih yang lain, atau hapus bersama akun Anda."
-
-msgid "the open agent"
-msgstr "agen yang terbuka"
 
 msgid "The OpenKnowledge server took too long to answer, and the change may still have gone through. Ask the agent to check before trying again."
 msgstr "Server OpenKnowledge terlalu lama merespons, dan perubahan mungkin tetap diterapkan. Minta agen memeriksanya sebelum mencoba lagi."
@@ -16637,12 +16604,6 @@ msgstr "Berkas ini bukan JSON yang valid, jadi tidak dapat diformat."
 
 msgid "This file type can't be uploaded. Try a different file."
 msgstr "Jenis berkas ini tidak dapat diunggah. Coba berkas lain."
-
-msgid "This file was deleted on the current branch (delete-modify conflict)."
-msgstr "Berkas ini dihapus di cabang saat ini (konflik delete-modify)."
-
-msgid "This file was deleted on the incoming branch (modify-delete conflict)."
-msgstr "Berkas ini dihapus di cabang masuk (konflik modify-delete)."
 
 msgid "This file was deleted, so its versions can’t be restored."
 msgstr "File ini telah dihapus, jadi versinya tidak dapat dipulihkan."

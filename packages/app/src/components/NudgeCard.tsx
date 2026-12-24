@@ -39,7 +39,6 @@ export function NudgeCard({
   children,
   actions,
   thanks = null,
-  thanksCloseAfterMs = THANKS_AUTO_CLOSE_MS,
 }: {
   label: string;
   title: ReactNode;
@@ -48,7 +47,6 @@ export function NudgeCard({
   children?: ReactNode;
   actions?: ReactNode;
   thanks?: NudgeCardThanks | null;
-  thanksCloseAfterMs?: number;
 }) {
   const { t } = useLingui();
   const thanked = thanks !== null;
@@ -65,9 +63,9 @@ export function NudgeCard({
   const closeAfterThanks = useEffectEvent(onClose);
   useEffect(() => {
     if (!thanked) return;
-    const timer = setTimeout(closeAfterThanks, thanksCloseAfterMs);
+    const timer = setTimeout(closeAfterThanks, THANKS_AUTO_CLOSE_MS);
     return () => clearTimeout(timer);
-  }, [thanked, thanksCloseAfterMs]);
+  }, [thanked]);
   const shownDescription = thanks === null ? description : thanks.description;
   const body = thanks === null ? children : thanks.children;
   return (

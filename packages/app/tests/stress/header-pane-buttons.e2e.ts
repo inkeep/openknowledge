@@ -183,6 +183,15 @@ function contrastRatio(first: Rgb, second: Rgb): number {
 
 async function readToggleLook(button: Locator): Promise<ToggleLook> {
   await expect
+    .poll(() =>
+      button.evaluate(
+        (element) =>
+          element.getAnimations({ subtree: true }).filter((it) => it.playState === 'running')
+            .length,
+      ),
+    )
+    .toBe(0);
+  await expect
     .poll(() => button.evaluate((element) => element.getAnimations({ subtree: true }).length))
     .toBe(0);
   return await button.evaluate((element) => {
@@ -459,7 +468,13 @@ test.describe('the pane buttons for keyboard, screen-reader and high-contrast us
       await waitForFocusInPane(page, 'agents');
       await movePointerOffHeader(page);
       const on = await readToggleLook(agents);
+      await agents.hover();
+      const hoveredOn = await readToggleLook(agents);
 
+      expect(
+        hoveredOn.background,
+        'a shown pane still reads as shown under the pointer',
+      ).not.toEqual(hoveredOff.background);
       expect(on.icon, 'on and off icons differ').not.toEqual(off.icon);
       expect(on.background, 'on and off backgrounds differ').not.toEqual(off.background);
       expect(hoveredOff.background).not.toEqual(off.background);

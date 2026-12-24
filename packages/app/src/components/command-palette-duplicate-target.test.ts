@@ -46,7 +46,6 @@ function paletteContext(
       terminal: null,
     },
     singleFile: false,
-    storeOwnsDocIdentity: false,
     fileOpsWaitForSetup: false,
     fileOps,
     activePath: null,

@@ -42,7 +42,7 @@ const HIGH_CONTRAST_OUTLINE_CLASSES =
   'outline-current -outline-offset-2 forced-colors:outline-solid forced-colors:outline-2 contrast-more:outline-solid contrast-more:outline-2';
 
 const PRESSED_CLASSES = cn(
-  'bg-primary/10 text-foreground hover:bg-primary/15 hover:text-foreground [&_svg]:text-primary',
+  'bg-primary/10 text-foreground hover:bg-primary/15 hover:text-foreground dark:hover:bg-primary/15 [&_svg]:text-primary',
   HIGH_CONTRAST_OUTLINE_CLASSES,
 );
 

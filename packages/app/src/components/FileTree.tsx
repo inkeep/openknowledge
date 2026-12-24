@@ -38,7 +38,6 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type Ref,
-  startTransition,
   useEffect,
   useEffectEvent,
   useImperativeHandle,
@@ -3992,34 +3991,30 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
 
   function expandSubtree(treePath: string) {
     const root = folderPathToTreeDirectoryPath(treePath);
-    startTransition(() => {
-      for (const folderPath of folderTreePathsRef.current) {
-        if (folderPath === root || folderPath.startsWith(root)) {
-          const item = asDirectoryHandle(model.getItem(folderPath));
-          if (item) {
-            item.expand();
-          }
+    for (const folderPath of folderTreePathsRef.current) {
+      if (folderPath === root || folderPath.startsWith(root)) {
+        const item = asDirectoryHandle(model.getItem(folderPath));
+        if (item) {
+          item.expand();
         }
       }
-    });
+    }
   }
 
   function collapseSubtree(treePath: string) {
     const root = folderPathToTreeDirectoryPath(treePath);
     const activeAncestors = new Set(activeAncestorTreePathsRef.current);
-    startTransition(() => {
-      for (const folderPath of [...folderTreePathsRef.current].reverse()) {
-        if (
-          (folderPath === root || folderPath.startsWith(root)) &&
-          !activeAncestors.has(folderPath)
-        ) {
-          const item = asDirectoryHandle(model.getItem(folderPath));
-          if (item) {
-            item.collapse();
-          }
+    for (const folderPath of [...folderTreePathsRef.current].reverse()) {
+      if (
+        (folderPath === root || folderPath.startsWith(root)) &&
+        !activeAncestors.has(folderPath)
+      ) {
+        const item = asDirectoryHandle(model.getItem(folderPath));
+        if (item) {
+          item.collapse();
         }
       }
-    });
+    }
   }
 
   function selectedRenderedTreeRow(): HTMLElement | undefined {
@@ -4448,27 +4443,23 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       },
       expandAll() {
         collapsedActiveAncestorsRef.current.clear();
-        startTransition(() => {
-          for (const folderPath of folderTreePathsRef.current) {
-            const item = asDirectoryHandle(model.getItem(folderPath));
-            if (item) {
-              item.expand();
-            }
+        for (const folderPath of folderTreePathsRef.current) {
+          const item = asDirectoryHandle(model.getItem(folderPath));
+          if (item) {
+            item.expand();
           }
-        });
+        }
       },
       collapseAll() {
         const activeAncestors = new Set(activeAncestorTreePathsRef.current);
         setExpandedNestPages(new Set());
-        startTransition(() => {
-          for (const folderPath of [...folderTreePathsRef.current].reverse()) {
-            if (activeAncestors.has(folderPath)) continue;
-            const item = asDirectoryHandle(model.getItem(folderPath));
-            if (item) {
-              item.collapse();
-            }
+        for (const folderPath of [...folderTreePathsRef.current].reverse()) {
+          if (activeAncestors.has(folderPath)) continue;
+          const item = asDirectoryHandle(model.getItem(folderPath));
+          if (item) {
+            item.collapse();
           }
-        });
+        }
       },
       openSearch() {
         model.openSearch();
@@ -4931,7 +4922,6 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
 
     const blockingConflicts = activeConflicts.filter((c) =>
       deleteTargets.some((t) => {
-        if (c.documentPath === null) return false;
         if (t.kind === 'file') return c.documentPath === t.path;
         if (t.kind === 'folder') return c.documentPath.startsWith(`${t.path}/`);
         return false;

@@ -39,7 +39,6 @@ import {
 } from '@/components/acp/ThreadTabStatus';
 import { useShownChatBrain, useWorkspaceChats } from '@/components/acp/use-workspace-chats';
 import { RegionErrorBoundary } from '@/components/RegionErrorBoundary';
-import { publishReusableSession } from '@/components/reusable-session-store';
 import { useAgentSettingsOpener } from '@/components/settings/use-cloud-settings-surface';
 import { Button } from '@/components/ui/base-button';
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/base-empty';
@@ -1010,11 +1009,9 @@ export function SessionsHost({
   function setSessionPtyId(id: string, ptyId: string | null) {
     if (ptyId === null) {
       ptyIdBySessionRef.current.delete(id);
-      publishReusableSessionFrom(sessionsRef.current, activeSessionIdRef.current);
       return;
     }
     ptyIdBySessionRef.current.set(id, ptyId);
-    publishReusableSessionFrom(sessionsRef.current, activeSessionIdRef.current);
     const session = sessionsRef.current.find((s) => s.id === id);
     if (session != null && session.kind === 'terminal') {
       const signInThreadId = signInThreadIdOf(session);
@@ -1294,42 +1291,6 @@ export function SessionsHost({
     if (isWindow) return true;
     return LAUNCHER_KIND_PANE[kind] === (hostThreads ? 'agents' : 'terminal');
   }
-
-  function publishReusableSessionFrom(sessionList: readonly SessionDescriptor[], activeId: string) {
-    const active = sessionList.find((s) => s.id === activeId);
-    if (active == null) {
-      publishReusableSession(persistSurface, null);
-      return;
-    }
-    if (active.kind === 'thread') {
-      const info = threadInfoById.get(active.threadId);
-      publishReusableSession(persistSurface, {
-        id: active.id,
-        kind: 'thread',
-        label: info?.agent.name ?? t`the open agent`,
-        agentId: info?.agent.id ?? '',
-        iconUrl: info?.agent.iconUrl,
-      });
-      return;
-    }
-    const livePtyId = ptyIdBySessionRef.current.get(active.id);
-    const cli = active.launch?.cli;
-    if (livePtyId == null || bridge?.terminal == null || cli == null) {
-      publishReusableSession(persistSurface, null);
-      return;
-    }
-    publishReusableSession(persistSurface, {
-      id: active.id,
-      kind: 'terminal',
-      label: TERMINAL_CLIS[cli].displayName,
-      cli,
-    });
-  }
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: publishes from the state it is passed; `openThreadTabs` is a label input, read via threadInfoById
-  useEffect(() => {
-    publishReusableSessionFrom(sessions, activeSessionId);
-  }, [activeSessionId, sessions, openThreadTabs]);
 
   function requestHostPaneReveal() {
     if (!visible) onVisibleChange(true);

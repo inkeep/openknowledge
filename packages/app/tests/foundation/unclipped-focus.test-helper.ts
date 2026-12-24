@@ -1,4 +1,5 @@
 import { expect } from 'vitest';
+import { settleAnimations } from './theme-contrast.test-helper';
 
 type Bounds = Pick<DOMRectReadOnly, 'top' | 'right' | 'bottom' | 'left'>;
 type Paint = ReturnType<typeof readPaint>;
@@ -136,6 +137,7 @@ export async function expectUnclippedFocus(target: HTMLElement, focus: () => Pro
   await focus();
   await expect.element(target).toHaveFocus();
   expect(target.matches(':focus-visible')).toBe(true);
+  await settleAnimations();
 
   const cues = before.flatMap(({ element, paint }) =>
     focusBounds(element, paint).map((bounds) => ({ element, bounds })),

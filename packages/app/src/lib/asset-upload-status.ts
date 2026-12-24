@@ -2,6 +2,7 @@ import type {
   CloudAssetFileStatus,
   CloudAssetStatusEntry,
   CloudAssetStatusEvent,
+  OkDesktopBridge,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { useSyncExternalStore } from 'react';
 import { noteSettledAssetUploads } from '@/lib/arriving-asset-links';
@@ -10,11 +11,6 @@ import { getCloudBrain } from '@/lib/brain-capabilities';
 export interface ReservedAssetPath {
   readonly path: string;
   readonly deduped: boolean;
-}
-
-interface AssetStatusBridge {
-  assetStatusSeed?: () => Promise<readonly CloudAssetStatusEntry[]>;
-  onAssetStatus?: (listener: (event: CloudAssetStatusEvent) => void) => () => void;
 }
 
 type Waiter<T> = (value: T | null) => void;
@@ -33,7 +29,7 @@ let seededBrain: string | null = null;
 let detachBridge: (() => void) | null = null;
 let attachment = 0;
 
-function assetStatusBridge(): AssetStatusBridge | undefined {
+function cloudBridge(): OkDesktopBridge['cloud'] | undefined {
   if (typeof window === 'undefined') return undefined;
   return window.okDesktop?.cloud;
 }
@@ -156,19 +152,18 @@ function attach(): void {
     notify();
   }
   if (brainUrl === null) return;
-  const bridge = assetStatusBridge();
-  const onAssetStatus = bridge?.onAssetStatus;
-  const assetStatusSeed = bridge?.assetStatusSeed;
-  if (typeof onAssetStatus !== 'function' || typeof assetStatusSeed !== 'function') return;
+  const cloud = cloudBridge();
+  if (cloud === undefined) return;
   attachedBrain = brainUrl;
   const seededAt = attachment;
   let seeded = false;
-  detachBridge = onAssetStatus((event) => {
+  detachBridge = cloud.onAssetStatus((event) => {
     if (!seeded) touchedBeforeSeed.add(event.relPath);
     apply(event);
     notify();
   });
-  void assetStatusSeed()
+  void cloud
+    .assetStatusSeed()
     .then((seed) => {
       if (seededAt !== attachment) return;
       for (const entry of seed) {
@@ -212,14 +207,7 @@ export function useAssetUploadStatus(relPath: string | null): CloudAssetStatusEn
 
 function statusesKnown(): boolean {
   const brainUrl = getCloudBrain()?.projectUrl ?? null;
-  const bridge = assetStatusBridge();
-  if (
-    brainUrl === null ||
-    typeof bridge?.onAssetStatus !== 'function' ||
-    typeof bridge.assetStatusSeed !== 'function'
-  )
-    return true;
-  return seededBrain === brainUrl;
+  return brainUrl === null || cloudBridge() === undefined || seededBrain === brainUrl;
 }
 
 export function useAssetUploadStatusesKnown(): boolean {

@@ -189,7 +189,11 @@ function offlineCreates(): typeof globalThis.fetch {
 function showCloudBrain(): void {
   Object.defineProperty(window, 'okDesktop', {
     configurable: true,
-    value: { windowKind: 'main', config: {}, cloud: {} },
+    value: {
+      windowKind: 'main',
+      config: {},
+      cloud: { assetStatusSeed: async () => [], onAssetStatus: () => () => {} },
+    },
   });
   installClients(
     createDesktopClients({

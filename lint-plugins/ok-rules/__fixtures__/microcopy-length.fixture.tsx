@@ -16,9 +16,6 @@ declare const SettingsRowLabel: any;
 declare const SettingsReadOnlyRow: any;
 declare const SettingsViewOnlyRow: any;
 declare const SettingsFieldRow: any;
-declare const SettingsChoiceField: any;
-declare const SettingsSwitchRow: any;
-declare const SettingsSelectRow: any;
 declare const SettingsTextEditRow: any;
 declare const SettingsSection: any;
 declare const SettingsSectionLayout: any;
@@ -48,18 +45,18 @@ export function Positive1() {
   );
 }
 
-// (2) A t-tagged description that ends with a period, on a switch row.
+// (2) A t-tagged description that ends with a period, on a field row.
 export function Positive2() {
   const { t } = useLingui();
-  return <SettingsSwitchRow label={t`Word wrap`} description={t`Wrap long lines.`} />;
+  return <SettingsFieldRow label={t`Word wrap`} description={t`Wrap long lines.`} />;
 }
 
-// (3) Both breaches at once on a select row: 12 words and a closing period.
+// (3) Both breaches at once on a meter row: 12 words and a closing period.
 //     Each is reported separately.
 export function Positive3() {
   const { t } = useLingui();
   return (
-    <SettingsSelectRow
+    <SettingsMeterRow
       label={t`Language`}
       description={t`Your own notes stay in the language you wrote them in, always.`}
     />
@@ -95,8 +92,8 @@ export function Positive7() {
   const { t } = useLingui();
   return (
     <>
-      <SettingsChoiceField label="Theme" description={flag && t`Follows the OS.`} />
-      <SettingsChoiceField label="Theme" description={periodHint ?? t`Follows the OS.`} />
+      <SettingsFieldRow label="Theme" description={flag && t`Follows the OS.`} />
+      <SettingsFieldRow label="Theme" description={periodHint ?? t`Follows the OS.`} />
     </>
   );
 }
@@ -212,8 +209,8 @@ export function Negative2() {
   const { t } = useLingui();
   return (
     <>
-      <SettingsSwitchRow label="Sync" description={t`Sync now?`} />
-      <SettingsSwitchRow label="Sync" description={t`Syncing...`} />
+      <SettingsFieldRow label="Sync" description={t`Sync now?`} />
+      <SettingsFieldRow label="Sync" description={t`Syncing...`} />
     </>
   );
 }

@@ -184,13 +184,11 @@ describe('ConflictsProvider', () => {
       {
         file: 'docs/a.md',
         detectedAt: '2026-11-04T10:00:00.000Z',
-        conflict: 'reconcile',
         documentPath: 'docs/a.md',
       },
       {
         file: 'docs/b.md',
         detectedAt: '2026-11-04T10:01:00.000Z',
-        conflict: 'reconcile',
         documentPath: 'docs/b.md',
       },
     ]);

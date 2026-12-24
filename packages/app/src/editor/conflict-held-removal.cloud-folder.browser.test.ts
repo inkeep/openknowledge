@@ -305,9 +305,8 @@ describe('a deleted-page refusal on a cloud brain', () => {
     );
   });
 
-  test('closes the page at once when the desktop has no folder state to read', () => {
-    const cloud = (window.okDesktop as unknown as { cloud: { getFolderState?: unknown } }).cloud;
-    delete cloud.getFolderState;
+  test('closes the page at once in a browser tab, which has no folder state to read', () => {
+    Object.defineProperty(window, 'okDesktop', { configurable: true, value: undefined });
     const { removal, calls } = rig();
 
     removal.docDeleted({ documentPath: DOC, hadOpenProvider: true });

@@ -257,21 +257,14 @@ describe('each hold explains itself and offers its own action', () => {
     if (label !== undefined) expect(within(item).getByRole('button', { name: label })).toBeTruthy();
   });
 
-  test('a review hold leaves a slot for the review action and offers no other button', () => {
+  test('a review hold offers the review and no other button', () => {
     installBridge(safety([hold('bulk-review-required')]));
-    render(
-      <CloudFolderSafetyPanel
-        projectUrl={BRAIN_URL}
-        safety={safety([hold('bulk-review-required')])}
-        reviewAction={(shown) => <span data-testid="review-entry">{shown.kind}</span>}
-      />,
-    );
+    renderPanel(safety([hold('bulk-review-required')]));
     const item = screen.getByTestId('cloud-folder-hold');
     expect(item.textContent).toContain('Changes are waiting for review');
-    expect(within(item).getByTestId('cloud-folder-hold-review-slot').textContent).toBe(
-      'bulk-review-required',
-    );
-    expect(within(item).queryAllByRole('button')).toHaveLength(0);
+    expect(within(item).getAllByRole('button')).toEqual([
+      within(item).getByRole('button', { name: 'Review changes' }),
+    ]);
   });
 });
 

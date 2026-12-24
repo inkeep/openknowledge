@@ -12,8 +12,6 @@ import {
   type SettingsWriteStatus,
   useSettingsWrite,
 } from '@/lib/data/use-settings-write';
-import type { SettingsBinding } from './settings-binding';
-import { useSettingsSection } from './settings-section';
 
 const SETTINGS_SAVED_CHECK_MS = 1200;
 
@@ -67,18 +65,6 @@ export function settingRowWrite<Value>(
     commit: (intent, handlers) =>
       intent.kind === 'set' ? handle.set(intent.value, handlers) : handle.reset(handlers),
   };
-}
-
-export function useSettingsRowWrite<TScope extends SettingsScope, TIntent, TAnswer, TRead>(
-  binding: SettingsBinding<TScope, TIntent, TAnswer, TRead>,
-  label: string,
-): SettingsRowWrite<TIntent, TRead> {
-  const section = useSettingsSection();
-  return useSettingsSavedWrite(binding.host, binding.write, binding.scope, {
-    setting: label,
-    location: section.location,
-    open: section.open,
-  });
 }
 
 export function useSettingsSavedWrite<TScope extends SettingsScope, TIntent, TAnswer, TRead>(

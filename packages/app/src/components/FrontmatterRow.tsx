@@ -90,7 +90,6 @@ interface FrontmatterRowProps {
   sortableId?: string;
   rename?: FrontmatterRowRenameApi;
   isDuplicate?: boolean;
-  badge?: ReactNode;
   isPlaceholder?: boolean;
   path?: ReadonlyArray<string | number>;
   coverScope?: PageCoverScope;
@@ -113,7 +112,6 @@ export function FrontmatterRow({
   sortableId,
   rename,
   isDuplicate = false,
-  badge,
   isPlaceholder = false,
   path,
   coverScope,
@@ -202,7 +200,6 @@ export function FrontmatterRow({
                 onCommit={onCommit}
               />
             </div>
-            {badge ? <div className="shrink-0 min-h-7 flex items-center">{badge}</div> : null}
             {actionSlot}
             {onRemove ? (
               <Button

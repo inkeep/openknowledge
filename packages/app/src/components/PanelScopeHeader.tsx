@@ -10,11 +10,9 @@ function isPanelScope(value: unknown): value is PanelScope {
 export function PanelScopeHeader({
   scope,
   onScopeChange,
-  brainLabel,
 }: {
   scope: PanelScope;
   onScopeChange: (scope: PanelScope) => void;
-  brainLabel?: string;
 }) {
   const { t } = useLingui();
   return (
@@ -34,7 +32,7 @@ export function PanelScopeHeader({
           <Trans>This doc</Trans>
         </ToggleGroupItem>
         <ToggleGroupItem value="project" className="flex-1" data-testid="panel-scope-project">
-          {brainLabel ?? <Trans>This brain</Trans>}
+          <Trans>This brain</Trans>
         </ToggleGroupItem>
       </ToggleGroup>
     </div>

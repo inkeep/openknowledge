@@ -18,7 +18,6 @@ export function AgentLauncherButton({
   sendDisabled = false,
   busy = false,
   unavailableTerminals,
-  className,
   testIds,
 }: {
   launcher: AgentLauncher;
@@ -27,14 +26,12 @@ export function AgentLauncherButton({
   sendDisabled?: boolean;
   busy?: boolean;
   unavailableTerminals?: UnavailableTerminals;
-  className?: string;
   testIds: AgentSplitButtonTestIds;
 }) {
   const { t } = useLingui();
   const configureAgents = useAgentSettingsOpener();
   return (
     <AgentSplitButton
-      className={className}
       primary={
         <>
           {busy ? <Spinner className="size-3.5" aria-hidden="true" /> : null}

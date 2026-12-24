@@ -445,7 +445,6 @@ vi.doMock('@/hooks/use-conflicts', () => ({
           file: `${documentPath}.md`,
           documentPath,
           detectedAt: '2026-09-25T00:00:00.000Z',
-          conflict: 'merge-native',
         }
       : null,
   useConflicts: () => ({

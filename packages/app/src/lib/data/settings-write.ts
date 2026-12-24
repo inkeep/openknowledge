@@ -1,7 +1,6 @@
 import type { CloudAccountImageSource } from '@inkeep/openknowledge-core/cloud-constants';
 import {
   type CloudBrain,
-  CurrentRevisionSchema,
   classifyPublicApiError,
   decodeRefusal,
   type GenericRefusal,
@@ -69,7 +68,6 @@ export type SettingsLayerOperation<TLayer extends SettingsScope['layer']> = {
 }[SettingsWriteOperation];
 
 export type SettingsWriteFailure =
-  | { readonly kind: 'stale'; readonly currentRevision: string }
   | { readonly kind: 'superseded' }
   | { readonly kind: 'busy'; readonly accessMayHaveChanged: boolean }
   | { readonly kind: 'unusable' }
@@ -156,12 +154,6 @@ export function classifySettingsChangeFailure(
       return { kind: 'refused' };
     case 'NOT_FOUND':
       return { kind: 'hidden' };
-    case 'PRECONDITION_FAILED': {
-      const stale = CurrentRevisionSchema.safeParse(data);
-      return stale.success
-        ? { kind: 'stale', currentRevision: stale.data.currentRevision }
-        : { kind: 'failed' };
-    }
   }
   const refusal = carriesReason(data) ? decodeRefusal(data) : undefined;
   if (refusal !== undefined && refusal.reason !== 'membership_pending')
@@ -179,7 +171,6 @@ function readsAfterFailure(
   accessReads: readonly QueryKey[],
   staleReads: readonly QueryKey[],
 ): readonly QueryKey[] {
-  if (failure.kind === 'stale') return [resource];
   if (failure.kind === 'unanswered') return [resource, ...staleReads];
   if (failureRechecksAccess(failure)) return accessReads;
   return [];
@@ -190,7 +181,7 @@ export interface SettingLeaf {
   readonly value: unknown;
 }
 
-interface SettingsWriteShape<TScope extends SettingsScope, TIntent, TAnswer, TRead> {
+export interface SettingsWrite<TScope extends SettingsScope, TIntent, TAnswer, TRead> {
   readonly operation: SettingsLayerOperation<TScope['layer']>;
   readonly resource: (scope: TScope) => QueryKey;
   readonly hasResource?: (read: TRead, scope: TScope) => boolean;
@@ -199,32 +190,11 @@ interface SettingsWriteShape<TScope extends SettingsScope, TIntent, TAnswer, TRe
   readonly reread: (host: SettingsWriteClients, scope: TScope) => Promise<TRead>;
   readonly settings: (intent: TIntent) => readonly SettingLeaf[];
   readonly settingOf: (read: TRead, path: string, scope: TScope) => unknown;
+  readonly send: (host: SettingsWriteClients, scope: TScope, intent: TIntent) => Promise<TAnswer>;
   readonly store: (answer: TAnswer, current: TRead) => TRead;
   readonly storeElsewhere?: (client: QueryClient, scope: TScope, saved: TRead) => Promise<void>;
   readonly announce?: (saved: TRead) => void;
 }
-
-export interface UnrevisionedSettingsWrite<TScope extends SettingsScope, TIntent, TAnswer, TRead>
-  extends SettingsWriteShape<TScope, TIntent, TAnswer, TRead> {
-  readonly revisioned: false;
-  readonly send: (host: SettingsWriteClients, scope: TScope, intent: TIntent) => Promise<TAnswer>;
-}
-
-export interface RevisionedSettingsWrite<TScope extends SettingsScope, TIntent, TAnswer, TRead>
-  extends SettingsWriteShape<TScope, TIntent, TAnswer, TRead> {
-  readonly revisioned: true;
-  readonly send: (
-    host: SettingsWriteClients,
-    scope: TScope,
-    intent: TIntent,
-    revision: string,
-  ) => Promise<TAnswer>;
-  readonly revisionOf: (read: TRead) => string;
-}
-
-export type SettingsWrite<TScope extends SettingsScope, TIntent, TAnswer, TRead> =
-  | UnrevisionedSettingsWrite<TScope, TIntent, TAnswer, TRead>
-  | RevisionedSettingsWrite<TScope, TIntent, TAnswer, TRead>;
 
 type Outputs = PublicApiOutputs;
 
@@ -251,14 +221,13 @@ function accountProfileSetting(account: SignedInAccount, path: string): unknown 
     : undefined;
 }
 
-export const accountProfileWrite: UnrevisionedSettingsWrite<
+export const accountProfileWrite: SettingsWrite<
   SettingsLayerScope<'account'>,
   AccountProfileIntent,
   SignedInAccount,
   SignedInAccount
 > = {
   operation: 'me.update',
-  revisioned: false,
   resource: (scope) => signedInAccountKey(scope.accountId),
   staleReads: (scope) => [
     settingsKeys(scope.accountId).workspaceMemberLists(),
@@ -298,14 +267,13 @@ function workspaceDetailLeaves(intent: WorkspaceDetailsIntent): SettingLeaf[] {
     : [{ path: 'name', value: intent.name }];
 }
 
-export const workspaceDetailsWrite: UnrevisionedSettingsWrite<
+export const workspaceDetailsWrite: SettingsWrite<
   SettingsLayerScope<'workspace'>,
   WorkspaceDetailsIntent,
   Outputs['workspaces']['update'],
   WorkspacePage
 > = {
   operation: 'workspaces.update',
-  revisioned: false,
   resource: (scope) => settingsKeys(scope.accountId).workspaces(),
   hasResource: (page, scope) => page.items.some((entry) => entry.id === scope.workspaceId),
   staleReads: (scope) => workspaceReads(scope.accountId),
@@ -340,14 +308,13 @@ function memberRosterReads(scope: SettingsLayerScope<'workspace'>): readonly Que
 
 const SEVERAL_WORKSPACE_ROLES = { kind: 'several-workspace-roles' } as const;
 
-export const workspaceMemberRoleWrite: UnrevisionedSettingsWrite<
+export const workspaceMemberRoleWrite: SettingsWrite<
   SettingsLayerScope<'workspace'>,
   WorkspaceMemberRoleIntent,
   Outputs['workspaces']['members']['update'],
   MemberPage
 > = {
   operation: 'workspaces.members.update',
-  revisioned: false,
   resource: (scope) => settingsKeys(scope.accountId).workspaceRoster(scope.workspaceId),
   staleReads: (scope) => [
     ...memberRosterReads(scope),
@@ -392,14 +359,13 @@ function brainDetailLeaves(intent: BrainDetailsIntent): SettingLeaf[] {
   return leaves;
 }
 
-export const brainDetailsWrite: UnrevisionedSettingsWrite<
+export const brainDetailsWrite: SettingsWrite<
   SettingsLayerScope<'project'>,
   BrainDetailsIntent,
   CloudBrain,
   CloudBrain
 > = {
   operation: 'brains.update',
-  revisioned: false,
   resource: (scope) => settingsKeys(scope.accountId).brain(scope.brainId),
   staleReads: (scope) => [
     settingsKeys(scope.accountId).brains(scope.workspaceId),
@@ -581,21 +547,9 @@ interface SettingsWriteBinding<TRead> {
   readonly settingOf: (read: TRead, path: string) => unknown;
 }
 
-interface StoredAnswer<TAnswer, TRead> {
-  readonly store: (answer: TAnswer, current: TRead) => TRead;
-}
-
-interface UnrevisionedWriteBinding<TIntent, TAnswer, TRead>
-  extends SettingsWriteBinding<TRead>,
-    StoredAnswer<TAnswer, TRead> {
+interface SendableSettingsWrite<TIntent, TAnswer, TRead> extends SettingsWriteBinding<TRead> {
   readonly send: (intent: TIntent) => Promise<TAnswer>;
-}
-
-interface RevisionedWriteBinding<TIntent, TAnswer, TRead>
-  extends SettingsWriteBinding<TRead>,
-    StoredAnswer<TAnswer, TRead> {
-  readonly send: (intent: TIntent, revision: string) => Promise<TAnswer>;
-  readonly revisionOf: (read: TRead) => string;
+  readonly store: (answer: TAnswer, current: TRead) => TRead;
 }
 
 async function storeRead<TRead>(
@@ -607,13 +561,6 @@ async function storeRead<TRead>(
     latest === undefined ? undefined : next(latest),
   );
   return stored ?? next(run.current);
-}
-
-function storeAnswer<TAnswer, TRead>(
-  run: SettingsWriteBinding<TRead> & StoredAnswer<TAnswer, TRead>,
-  answer: TAnswer,
-): Promise<TRead> {
-  return storeRead(run, (base) => run.store(answer, base));
 }
 
 export function settingsCommitVerdict<TRead>(
@@ -647,8 +594,8 @@ async function settleUnanswered<TIntent, TRead>(
   throw new SettingsWriteError(run.operation, UNANSWERED, cause);
 }
 
-export async function sendUnrevisioned<TIntent, TAnswer, TRead>(
-  run: UnrevisionedWriteBinding<TIntent, TAnswer, TRead>,
+export async function sendSettingsWrite<TIntent, TAnswer, TRead>(
+  run: SendableSettingsWrite<TIntent, TAnswer, TRead>,
   commit: SettingsCommit<TIntent>,
 ): Promise<TRead> {
   let answer: TAnswer;
@@ -659,46 +606,7 @@ export async function sendUnrevisioned<TIntent, TAnswer, TRead>(
     if (failure.kind === 'unanswered') return settleUnanswered(run, commit, error);
     throw new SettingsWriteError(run.operation, failure, error);
   }
-  return storeAnswer(run, answer);
-}
-
-async function sendRevisioned<TIntent, TAnswer, TRead>(
-  run: RevisionedWriteBinding<TIntent, TAnswer, TRead>,
-  commit: SettingsCommit<TIntent>,
-): Promise<TRead> {
-  const first = await sendAtRevision(run, commit.intent, run.revisionOf(run.current));
-  const sent =
-    first.outcome === 'stale'
-      ? await sendAtRevision(run, commit.intent, first.currentRevision)
-      : first;
-  if (sent.outcome === 'stale') throw sent.error;
-  if (sent.outcome === 'unanswered') return settleUnanswered(run, commit, sent.cause);
-  return storeAnswer(run, sent.answer);
-}
-
-type SendOutcome<TAnswer> =
-  | { readonly outcome: 'answered'; readonly answer: TAnswer }
-  | { readonly outcome: 'unanswered'; readonly cause: unknown }
-  | {
-      readonly outcome: 'stale';
-      readonly currentRevision: string;
-      readonly error: SettingsWriteError;
-    };
-
-async function sendAtRevision<TIntent, TAnswer, TRead>(
-  run: RevisionedWriteBinding<TIntent, TAnswer, TRead>,
-  intent: TIntent,
-  revision: string,
-): Promise<SendOutcome<TAnswer>> {
-  try {
-    return { outcome: 'answered', answer: await run.send(intent, revision) };
-  } catch (error) {
-    const failure = run.classify(error);
-    if (failure.kind === 'unanswered') return { outcome: 'unanswered', cause: error };
-    const failed = new SettingsWriteError(run.operation, failure, error);
-    if (failure.kind !== 'stale') throw failed;
-    return { outcome: 'stale', currentRevision: failure.currentRevision, error: failed };
-  }
+  return storeRead(run, (base) => run.store(answer, base));
 }
 
 async function runSettingsWrite<TScope extends SettingsScope, TIntent, TAnswer, TRead>(
@@ -714,30 +622,20 @@ async function runSettingsWrite<TScope extends SettingsScope, TIntent, TAnswer, 
     if (current === undefined || write.hasResource?.(current, scope) === false)
       throw new SettingsWriteError(write.operation, SUPERSEDED);
     const clients = commit.closingPage ? host.closingPage : host;
-    const run: SettingsWriteBinding<TRead> = {
-      operation: write.operation,
-      resource,
-      client,
-      current,
-      classify: (error) => classifySettingsWriteFailure(write.operation, error),
-      reread: () => write.reread(clients, scope),
-      settingOf: (read, path) => write.settingOf(read, path, scope),
-    };
-    const store = (answer: TAnswer, base: TRead) => write.store(answer, base);
-    const saved = await (write.revisioned
-      ? sendRevisioned(
-          {
-            ...run,
-            store,
-            send: (intent, revision) => write.send(clients, scope, intent, revision),
-            revisionOf: (read) => write.revisionOf(read),
-          },
-          commit,
-        )
-      : sendUnrevisioned(
-          { ...run, store, send: (intent) => write.send(clients, scope, intent) },
-          commit,
-        ));
+    const saved = await sendSettingsWrite(
+      {
+        operation: write.operation,
+        resource,
+        client,
+        current,
+        classify: (error) => classifySettingsWriteFailure(write.operation, error),
+        reread: () => write.reread(clients, scope),
+        settingOf: (read, path) => write.settingOf(read, path, scope),
+        send: (intent) => write.send(clients, scope, intent),
+        store: (answer: TAnswer, base: TRead) => write.store(answer, base),
+      },
+      commit,
+    );
     await write.storeElsewhere?.(client, scope, saved);
     write.announce?.(saved);
     return saved;

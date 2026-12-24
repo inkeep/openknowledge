@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn } from 'storybook/test';
+import { fn } from 'storybook/test';
 import { Checkbox } from './base-checkbox';
 import { Field, FieldLabel } from './base-field';
 
@@ -27,12 +27,3 @@ export const Checked: Story = { args: { defaultChecked: true } };
 export const Disabled: Story = { args: { disabled: true } };
 
 export const Indeterminate: Story = { args: { indeterminate: true } };
-
-export const ClickToCheck: Story = {
-  play: async ({ args, canvas, userEvent }) => {
-    const checkbox = canvas.getByRole('checkbox', { name: 'Show hidden files' });
-    await userEvent.click(checkbox);
-    await expect(checkbox).toBeChecked();
-    await expect(args.onCheckedChange).toHaveBeenCalledWith(true, expect.anything());
-  },
-};

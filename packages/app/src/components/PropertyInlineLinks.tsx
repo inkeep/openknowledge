@@ -36,18 +36,17 @@ const LINK_CLASS = cn(
 
 interface PropertyInlineLinksProps {
   text: string;
-  className?: string;
 }
 
-export function PropertyInlineLinks({ text, className }: PropertyInlineLinksProps): ReactNode {
+export function PropertyInlineLinks({ text }: PropertyInlineLinksProps): ReactNode {
   const pageList = usePageListCache();
   if (!hasInlineLinks(text)) {
-    return <UserText className={className}>{text}</UserText>;
+    return <UserText>{text}</UserText>;
   }
 
   const segments = tokenizePropertyInlineLinks(text);
   return (
-    <UserText className={className} data-testid="property-inline-links">
+    <UserText data-testid="property-inline-links">
       {segments.map((seg, i) => renderSegment(seg, i, pageList))}
     </UserText>
   );

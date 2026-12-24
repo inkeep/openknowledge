@@ -8,23 +8,16 @@ import {
   type CreateSuggestion,
   useCreateSuggestions,
 } from '@/components/empty-state/use-create-suggestions';
-import { cn } from '@/lib/utils';
 
 interface CopyablePromptListProps {
   readonly scenario: CreateScenario;
-  readonly className?: string;
 }
 
-export function CopyablePromptList({ scenario, className }: CopyablePromptListProps) {
+export function CopyablePromptList({ scenario }: CopyablePromptListProps) {
   const suggestions = useCreateSuggestions(scenario);
 
   return (
-    <ul
-      className={cn(
-        'w-full divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/60 bg-card',
-        className,
-      )}
-    >
+    <ul className="w-full divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/60 bg-card">
       {suggestions.map((suggestion) => (
         <CopyablePromptRow key={suggestion.id} suggestion={suggestion} />
       ))}

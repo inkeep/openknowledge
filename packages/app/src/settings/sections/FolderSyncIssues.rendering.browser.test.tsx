@@ -89,6 +89,7 @@ function installDesktop(
         openFolder: ok,
         getFolderState: async () => folderState(activity, stuck),
         onFolderState: () => () => {},
+        onFolderBranchRequest: () => () => {},
         retryFolderDoc: ok,
         repairFolderDoc: ok,
         resolveFolderDoc: ok,

@@ -550,9 +550,6 @@ const {
   emitFileTreeMenuActionDuplicate,
   emitFileTreeMenuActionRename,
 } = await import('@/lib/file-tree-menu-action-events');
-const { __resetDocIdentityCapabilityStoreForTests, setStoreOwnsDocIdentity } = await import(
-  '@/lib/doc-identity-capability-store'
-);
 const {
   __resetFileOpsCapabilityStoreForTests,
   DISK_FILE_OPS_CAPABILITIES,
@@ -602,7 +599,6 @@ async function revealAssetFolder() {
 }
 
 function setStoreWithoutDuplicate(): void {
-  setStoreOwnsDocIdentity(true);
   setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
 }
 
@@ -613,7 +609,6 @@ const CLOUD_FILE_OPS_WITH_DUPLICATE = {
 } as const;
 
 function setStoreWithDuplicate(): void {
-  setStoreOwnsDocIdentity(true);
   setFileOpsCapabilities(CLOUD_FILE_OPS_WITH_DUPLICATE);
 }
 
@@ -693,7 +688,6 @@ describe('FileTree duplicate action runtime behavior', () => {
     cleanup();
     vi.unstubAllGlobals();
     consoleWarnSpy.mockRestore();
-    __resetDocIdentityCapabilityStoreForTests();
     __resetFileOpsCapabilityStoreForTests();
     __resetServerCapabilitiesStoreForTests();
     setBrainRuntime(false);
@@ -1985,7 +1979,6 @@ describe('FileTree file operation undo and redo in a brain with a trash', () => 
     vi.unstubAllGlobals();
     consoleWarnSpy.mockRestore();
     __resetContentTrashForTests();
-    __resetDocIdentityCapabilityStoreForTests();
     __resetFileOpsCapabilityStoreForTests();
   });
 

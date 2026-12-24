@@ -695,7 +695,6 @@ export {
   type CompanyDomainRefusal,
   CompanyDomainRefusalSchema,
   CREATION_DEADLINE_EXCEEDED,
-  CurrentRevisionSchema,
   InvitationAcceptanceRefusalSchema,
   type InvitationCreationBody,
   InvitationCreationRefusalSchema,

@@ -1,9 +1,6 @@
 import type {
   CloudAssetRemoveRefusal,
-  CloudAssetRemoveResult,
-  CloudAssetRevealResult,
   CloudAssetRoot,
-  CloudFolderCommandResult,
   CloudFolderStuckReason,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { I18n } from '@lingui/core';
@@ -15,12 +12,6 @@ import { type ToastAction, toast } from '@/lib/toast';
 
 export interface OwnDaemonLink {
   readonly remove: () => void;
-}
-
-interface DaemonFileBridge {
-  removeAsset?: (input: { relPath: string }) => Promise<CloudAssetRemoveResult>;
-  revealAsset?: (input: { relPath: string }) => Promise<CloudAssetRevealResult>;
-  retryAsset?: (input: { relPath: string }) => Promise<CloudFolderCommandResult>;
 }
 
 export type DaemonFileAction = 'retry' | 'remove' | 'reveal';
@@ -122,11 +113,6 @@ const retryingUploads = new Set<string>();
 
 registerBrainScopeReset(() => retryingUploads.clear());
 
-function daemonFileBridge(): DaemonFileBridge | undefined {
-  if (typeof window === 'undefined') return undefined;
-  return window.okDesktop?.cloud;
-}
-
 export function trackOwnDaemonLink(relPath: string, link: OwnDaemonLink): () => void {
   let links = ownLinks.get(relPath);
   if (links === undefined) {
@@ -183,13 +169,13 @@ function reportFileActionError(generation: number, operation: string, error: unk
 }
 
 export async function removeDaemonUpload(relPath: string): Promise<string | null> {
-  const removeAsset = daemonFileBridge()?.removeAsset;
-  if (typeof removeAsset !== 'function') return null;
+  const cloud = window.okDesktop?.cloud;
+  if (cloud === undefined) return null;
   const generation = getBrainScopeGeneration();
   const links = [...(ownLinks.get(relPath) ?? [])];
   const release = holdRemoval(relPath);
   try {
-    const result = await removeAsset({ relPath });
+    const result = await cloud.removeAsset({ relPath });
     if (generation !== getBrainScopeGeneration()) return null;
     if (result.ok || result.reason === 'not-found') {
       for (const link of links) link.remove();
@@ -207,11 +193,11 @@ export async function removeDaemonUpload(relPath: string): Promise<string | null
 }
 
 export async function revealDaemonUpload(relPath: string): Promise<void> {
-  const revealAsset = daemonFileBridge()?.revealAsset;
-  if (typeof revealAsset !== 'function') return;
+  const cloud = window.okDesktop?.cloud;
+  if (cloud === undefined) return;
   const generation = getBrainScopeGeneration();
   try {
-    const result = await revealAsset({ relPath });
+    const result = await cloud.revealAsset({ relPath });
     if (!result.ok && generation === getBrainScopeGeneration())
       toast.show({ title: fileActionFailureCopy(result.reason), tone: 'error' });
   } catch (error) {
@@ -220,12 +206,12 @@ export async function revealDaemonUpload(relPath: string): Promise<void> {
 }
 
 export async function retryDaemonUpload(relPath: string): Promise<void> {
-  const retryAsset = daemonFileBridge()?.retryAsset;
-  if (typeof retryAsset !== 'function' || retryingUploads.has(relPath)) return;
+  const cloud = window.okDesktop?.cloud;
+  if (cloud === undefined || retryingUploads.has(relPath)) return;
   retryingUploads.add(relPath);
   const generation = getBrainScopeGeneration();
   try {
-    const result = await retryAsset({ relPath });
+    const result = await cloud.retryAsset({ relPath });
     if (result.ok || generation !== getBrainScopeGeneration()) return;
     if (result.reason === 'not-stuck')
       toast.show({ title: cloudFolderCommandFailureCopy(result.reason), tone: 'info' });

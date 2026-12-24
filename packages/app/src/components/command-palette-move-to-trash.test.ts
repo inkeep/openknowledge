@@ -10,7 +10,6 @@ function paletteContext(over: Partial<PaletteCommandContext> = {}): PaletteComma
       terminal: null,
     },
     singleFile: false,
-    storeOwnsDocIdentity: false,
     fileOpsWaitForSetup: false,
     fileOps: ALL_FILE_OPS_CAPABILITIES,
     canEdit: true,

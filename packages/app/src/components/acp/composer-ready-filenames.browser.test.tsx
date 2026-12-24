@@ -206,7 +206,7 @@ for (const surface of surfaces) {
       );
       remove.focus();
       expect(document.activeElement).toBe(remove);
-      expect(getComputedStyle(remove).opacity).toBe('1');
+      await expect.poll(() => getComputedStyle(remove).opacity).toBe('1');
       await page.getByRole('button', { name: `Remove ${name}`, exact: true }).click();
       await waitFor(() =>
         expect(screen.queryByRole('button', { name: `Remove ${name}` })).toBeNull(),

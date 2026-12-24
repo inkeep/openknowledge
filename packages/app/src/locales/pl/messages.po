@@ -2286,24 +2286,6 @@ msgstr "Powyżej"
 msgid "Accept"
 msgstr "Przyjmij"
 
-msgid "Accept both"
-msgstr "Akceptuj obie"
-
-msgid "Accept both versions for conflict {0}"
-msgstr "Akceptuj obie wersje dla konfliktu {0}"
-
-msgid "Accept current"
-msgstr "Akceptuj bieżącą"
-
-msgid "Accept current version for conflict {0}"
-msgstr "Akceptuj bieżącą wersję dla konfliktu {0}"
-
-msgid "Accept incoming"
-msgstr "Akceptuj przychodzącą"
-
-msgid "Accept incoming version for conflict {0}"
-msgstr "Akceptuj przychodzącą wersję dla konfliktu {0}"
-
 msgid "Accept their deletion"
 msgstr "Akceptuj ich usunięcie"
 
@@ -3296,9 +3278,6 @@ msgstr "Pogrubienie"
 
 msgid "Both"
 msgstr "Obie"
-
-msgid "Both versions are identical. Choosing Accept current leaves OpenKnowledge's protection on, so another save of the older version is refused again. Choosing Accept incoming turns that protection off."
-msgstr "Obie wersje są identyczne. Wybranie „Akceptuj bieżącą” pozostawia ochronę OpenKnowledge włączoną, więc kolejne zapisanie starszej wersji zostanie ponownie odrzucone. Wybranie „Akceptuj przychodzącą” wyłącza tę ochronę."
 
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "Zachowano obie wersje w {fileName}. Plik zmienił się poza OpenKnowledge w tym samym miejscu co tutaj, więc wersja zewnętrzna znajduje się tuż pod tą."
@@ -10147,9 +10126,6 @@ msgstr "Nie ma jeszcze komentarzy."
 msgid "No comments yet. Select text in the document to add one."
 msgstr "Brak komentarzy. Zaznacz tekst w dokumencie, aby dodać komentarz."
 
-msgid "No common ancestor — both branches added this file (add/add conflict)."
-msgstr "Brak wspólnego przodka — obie gałęzie dodały ten plik (konflikt add/add)."
-
 msgid "No conflict is tracked for this path."
 msgstr "Dla tej ścieżki nie jest śledzony żaden konflikt."
 
@@ -15581,12 +15557,6 @@ msgstr "Plik znajduje się w {assetPath}. Te dokumenty nadal odwołują się do 
 msgid "The file to replace no longer exists."
 msgstr "Plik do zastąpienia już nie istnieje."
 
-msgid "The file was restored to an older version. Current is the version OpenKnowledge protected. Incoming is the restored version. Choose which version to keep, then apply your changes."
-msgstr "Plik został przywrócony do starszej wersji. Bieżąca to wersja chroniona przez OpenKnowledge. Nadchodząca to przywrócona wersja. Wybierz, którą wersję zachować, a następnie zastosuj swoje zmiany."
-
-msgid "The file was restored to an older version. Open it to choose which version to keep."
-msgstr "Plik został przywrócony do starszej wersji. Otwórz go, aby wybrać wersję do zachowania."
-
 msgid "The file was saved but could not be listed. Add it again to finish."
 msgstr "Plik został zapisany, ale nie udało się go wyświetlić na liście. Dodaj go ponownie, aby dokończyć."
 
@@ -15754,9 +15724,6 @@ msgstr "Nowa nazwa pojawi się w mózgu po połączeniu z chmurą i zsynchronizo
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "Wybrany nowy Właściciel nie może go już przejąć. Wybierz innego lub usuń go razem z kontem."
-
-msgid "the open agent"
-msgstr "otwarty agent"
 
 msgid "The OpenKnowledge server took too long to answer, and the change may still have gone through. Ask the agent to check before trying again."
 msgstr "Serwer OpenKnowledge zbyt długo nie odpowiedział, a zmiana mogła zostać wykonana. Poproś agenta o sprawdzenie przed ponowieniem próby."
@@ -16637,12 +16604,6 @@ msgstr "Ten plik nie jest prawidłowym plikiem JSON, więc nie można go sformat
 
 msgid "This file type can't be uploaded. Try a different file."
 msgstr "Tego typu pliku nie można wgrać. Spróbuj z innym plikiem."
-
-msgid "This file was deleted on the current branch (delete-modify conflict)."
-msgstr "Ten plik został usunięty na bieżącej gałęzi (konflikt usunięcie–modyfikacja)."
-
-msgid "This file was deleted on the incoming branch (modify-delete conflict)."
-msgstr "Ten plik został usunięty na gałęzi nadchodzącej (konflikt modyfikacja–usunięcie)."
 
 msgid "This file was deleted, so its versions can’t be restored."
 msgstr "Ten plik został usunięty, więc nie można przywrócić jego wersji."

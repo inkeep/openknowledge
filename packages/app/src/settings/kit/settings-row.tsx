@@ -132,15 +132,11 @@ export function SettingsRowControl({
 }
 
 export function SettingsSavedCheck({ status }: { readonly status: SettingsFieldStatus }) {
-  return <SavedCheck shown={status === 'saved'} />;
-}
-
-function SavedCheck({ shown }: { readonly shown: boolean }) {
   return (
     <span
       aria-hidden="true"
       data-slot="settings-saved-check"
-      data-shown={shown || undefined}
+      data-shown={status === 'saved' || undefined}
       className="inline-flex size-3.5 shrink-0 scale-90 text-success opacity-0 transition-[opacity,scale] duration-150 ease-(--ease-out-strong) data-shown:scale-100 data-shown:opacity-100 data-shown:duration-200 motion-reduce:scale-100"
     >
       <Check className="size-3.5" />
@@ -154,7 +150,6 @@ interface SettingsFieldRowProps {
   readonly status: SettingsFieldStatus;
   readonly value: ReactNode;
   readonly control: ReactNode;
-  readonly check?: 'beside' | 'none';
   readonly viewOnly?: boolean;
   readonly note?: ReactNode;
 }
@@ -164,7 +159,6 @@ function EditableRow({
   description,
   status,
   control,
-  check = 'beside',
   note,
 }: Omit<SettingsFieldRowProps, 'value'>) {
   const reveal = useSettingsRevealRef();
@@ -176,10 +170,7 @@ function EditableRow({
       {description === undefined ? null : (
         <SettingsRowDescription>{description}</SettingsRowDescription>
       )}
-      <div className="flex items-center gap-2">
-        {control}
-        {check === 'beside' ? <SavedCheck shown={status === 'saved'} /> : null}
-      </div>
+      {control}
       <SettingsFieldNote>{note}</SettingsFieldNote>
       <SettingsFieldStatusLine status={status} />
     </Field>

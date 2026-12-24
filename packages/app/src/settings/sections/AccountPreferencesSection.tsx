@@ -193,7 +193,6 @@ function PersonalThemeSettings({ location, open }: PersonalPagePlace) {
           name="theme"
           entry="appearance.theme"
           choices={choices}
-          presentation="cards"
           note={note}
           write={write}
           viewOnly={!theme.canChange}

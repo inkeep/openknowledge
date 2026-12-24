@@ -33,17 +33,12 @@ import { JsxComponent } from './jsx-component';
 import { SelectionStatePlugin } from './selection-state-plugin';
 import { SourceDirtyObserver } from './source-dirty-observer';
 
-const instance = vi.hoisted(() => ({ id: '' }));
 vi.mock(import('@/editor/DocumentContext'), async (importOriginal) => ({
   ...(await importOriginal()),
   useOptionalDocumentContext: () =>
     ({ principal: { id: 'comment-author' } }) as ReturnType<
       typeof import('@/editor/DocumentContext').useOptionalDocumentContext
     >,
-}));
-vi.mock(import('@/lib/server-instance-store'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useServerInstanceId: () => instance.id,
 }));
 vi.mock(import('@/comments/v1-client'), async (importOriginal) => {
   const actual = await importOriginal();
@@ -77,7 +72,6 @@ const BRAIN_ID = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
 if (BRAIN_ID === undefined) throw new Error('the fixture brain id was refused');
 
 beforeEach(() => {
-  instance.id = crypto.randomUUID();
   enterListedBrain({
     brain: { host: 'device', brainId: BRAIN_ID },
     server: 'http://127.0.0.1:10001',

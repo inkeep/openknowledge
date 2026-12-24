@@ -5,10 +5,17 @@ import {
   LAUNCHER_SHELL_META_NAME,
 } from '@inkeep/openknowledge-core/launcher-shell';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { switchBrainScope } from './brain-scope';
-import { hasBrainRuntime, seededRuntimeProfile, subscribeRuntimeProfile } from './runtime-profile';
+import {
+  __resetBrainRuntimeForTests,
+  hasBrainRuntime,
+  isRuntimeProfileResolved,
+  seededRuntimeProfile,
+  setBrainRuntime,
+  subscribeRuntimeProfile,
+} from './runtime-profile';
 
 function desktopWindow(
   windowKind: OkDesktopWindowKind,
@@ -26,6 +33,17 @@ function shellPage(content: string): Parameters<typeof seededRuntimeProfile>[0] 
     } as unknown as Document,
   };
 }
+
+test.each([true, false])(
+  'the profile is resolved once a server answers with a brain runtime of %s',
+  (brainRuntime) => {
+    onTestFinished(__resetBrainRuntimeForTests);
+    expect(isRuntimeProfileResolved()).toBe(false);
+    setBrainRuntime(brainRuntime);
+    expect(hasBrainRuntime()).toBe(brainRuntime);
+    expect(isRuntimeProfileResolved()).toBe(true);
+  },
+);
 
 describe('seededRuntimeProfile', () => {
   test('a browser host is unresolved until the server answers', () => {

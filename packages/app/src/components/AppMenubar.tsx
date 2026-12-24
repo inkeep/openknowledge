@@ -28,7 +28,6 @@ import {
 import { useDocumentAccess } from '@/editor/document-access';
 import { useHasLocalFs } from '@/lib/brain-capabilities';
 import type { OkDesktopBridge, OkMenuUiDispatchRequest } from '@/lib/desktop-bridge-types';
-import { useStoreOwnsDocIdentity } from '@/lib/doc-identity-capability-store';
 import { runWithToast } from '@/lib/error-state';
 import { duplicateUnavailableHint, duplicateUnavailableMessage } from '@/lib/file-op-gating';
 import { performEditHistory } from '@/lib/file-op-shortcut';
@@ -86,7 +85,6 @@ interface AppMenubarProps {
 
 export function AppMenubar({ className }: AppMenubarProps) {
   const { t } = useLingui();
-  const storeOwnsDocIdentity = useStoreOwnsDocIdentity();
   const fileOps = useFileOpsCapabilities();
   const bridge = typeof window !== 'undefined' ? (window.okDesktop ?? null) : null;
   const terminalAvailable = useTerminalAvailable(bridge);
@@ -149,7 +147,6 @@ export function AppMenubar({ className }: AppMenubarProps) {
   const duplicableHere = evaluateCommandEnabled(DUPLICATE_AVAILABILITY, {
     canChangeShowHiddenFiles: hiddenFiles.canChangeShowHiddenFiles === true,
     activeTargetKind: targetKind,
-    storeOwnsDocIdentity,
     fileOps,
   });
   const view = snapshot?.viewMenuState;

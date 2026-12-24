@@ -1,15 +1,10 @@
-import {
-  type HandoffTarget,
-  type InstallState,
-  TERMINAL_CLI_IDS,
-} from '@inkeep/openknowledge-core';
+import { TERMINAL_CLI_IDS } from '@inkeep/openknowledge-core';
 import { describe, expect, test } from 'vitest';
 import {
   IN_APP_THREAD_ID,
   loadStickyAgent,
   parseStickyCliId,
   parseStickyThreadAgent,
-  resolveStickyAgent,
   saveStickyAgent,
   TERMINAL_CLI_ID,
   terminalCliId,
@@ -29,20 +24,6 @@ function makeStorage(seed?: Record<string, string>) {
       values.set(key, value);
     },
   };
-}
-
-function states(
-  overrides: Partial<Record<HandoffTarget, boolean | null>>,
-): Record<HandoffTarget, InstallState> {
-  const base: Record<HandoffTarget, boolean | null> = {
-    'claude-code': false,
-    codex: false,
-    cursor: false,
-    ...overrides,
-  };
-  return Object.fromEntries(
-    Object.entries(base).map(([id, installed]) => [id, { installed }]),
-  ) as Record<HandoffTarget, InstallState>;
 }
 
 describe('unified-agent-store — load/save round-trip', () => {
@@ -95,23 +76,15 @@ describe('unified-agent-store — migration shim (read-both legacy keys)', () =>
   test('returns null when nothing is stored anywhere', () => {
     expect(loadStickyAgent(makeStorage())).toBeNull();
   });
-});
 
-describe('unified-agent-store — resolveStickyAgent', () => {
-  test('a CLI sentinel resolves to null here (CLIs are not app targets)', () => {
-    expect(resolveStickyAgent(states({ codex: true }), terminalCliId('cursor'))?.id).toBe('codex');
-  });
-
-  test('honors an installed sticky app target', () => {
-    expect(resolveStickyAgent(states({ codex: true, cursor: true }), 'cursor')?.id).toBe('cursor');
-  });
-
-  test('falls back to first-installed when the sticky target is uninstalled', () => {
-    expect(resolveStickyAgent(states({ 'claude-code': true }), 'cursor')?.id).toBe('claude-code');
-  });
-
-  test('returns null when nothing is installed', () => {
-    expect(resolveStickyAgent(states({}), 'codex')).toBeNull();
+  test('a choice the browser has no room to store does not stop what the person asked for', () => {
+    const full = {
+      getItem: () => null,
+      setItem: () => {
+        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      },
+    };
+    expect(() => saveStickyAgent('codex', full)).not.toThrow();
   });
 });
 
@@ -143,11 +116,6 @@ describe('terminalCliId / parseStickyCliId', () => {
     saveStickyAgent(terminalCliId('cursor'), storage);
     expect(loadStickyAgent(storage)).toBe('terminal-cli:cursor');
     expect(parseStickyCliId(loadStickyAgent(storage))).toBe('cursor');
-  });
-
-  test('a sticky CLI id is ignored by resolveStickyAgent (it resolves app targets only)', () => {
-    const resolved = resolveStickyAgent(states({ codex: true }), terminalCliId('cursor'));
-    expect(resolved?.id).toBe('codex');
   });
 });
 
@@ -182,9 +150,8 @@ describe('threadAgentId / parseStickyThreadAgent', () => {
     expect(parseStickyThreadAgent(null)).toBeNull();
   });
 
-  test('a concrete thread-agent sticky id is invisible to the CLI + app-target readers', () => {
+  test('a concrete thread-agent sticky id is invisible to the CLI reader', () => {
     const id = threadAgentId({ source: 'registry', id: 'acme-agent' });
     expect(parseStickyCliId(id)).toBeNull();
-    expect(resolveStickyAgent(states({ codex: true }), id)?.id).toBe('codex');
   });
 });

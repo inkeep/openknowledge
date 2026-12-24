@@ -1,21 +1,7 @@
-import type {
-  CloudAssetLinkLease,
-  CloudAssetLinkLeaseResult,
-} from '@inkeep/openknowledge-core/desktop-bridge';
-
-interface LinkLeaseBridge {
-  leaseAssetLink?: (input: CloudAssetLinkLease) => Promise<CloudAssetLinkLeaseResult>;
-}
-
-function linkLeaseBridge(): LinkLeaseBridge | undefined {
-  if (typeof window === 'undefined') return undefined;
-  return window.okDesktop?.cloud;
-}
+import type { CloudAssetLinkLease } from '@inkeep/openknowledge-core/desktop-bridge';
 
 function sendLease(lease: CloudAssetLinkLease): void {
-  const leaseAssetLink = linkLeaseBridge()?.leaseAssetLink;
-  if (leaseAssetLink === undefined) return;
-  void leaseAssetLink(lease).then(
+  void window.okDesktop?.cloud.leaseAssetLink(lease).then(
     (result) => {
       if (!result.ok) {
         console.warn('[daemon-link-lease] the Desktop app refused a link lease', {

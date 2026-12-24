@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Hat } from '@/components/blob-run/art/Hat';
 import { artSlot, ObstacleArt } from '@/components/blob-run/art/ObstacleArt';
 import { artFor } from '@/components/blob-run/art/run-art';
-import { type RunTheme, runThemeOn } from '@/components/blob-run/season/run-theme';
+import { runThemeOn } from '@/components/blob-run/season/run-theme';
 import { SeasonWeather } from '@/components/blob-run/season/SeasonWeather';
 import { OkBlob } from '@/components/OkBlob';
 import { Kbd } from '@/components/ui/kbd';
@@ -38,15 +38,14 @@ const DUCK_BAND_FRACTION = 0.45;
 
 interface OkBlobRunnerProps {
   autoStart?: boolean;
-  theme?: RunTheme;
 }
 
 function HintKey({ children }: { children: ReactNode }) {
   return <Kbd className="h-4 min-w-4 px-1.5 align-middle text-[10px]">{children}</Kbd>;
 }
 
-export function OkBlobRunner({ autoStart = false, theme }: OkBlobRunnerProps = {}) {
-  const [chosen] = useState(() => theme ?? runThemeOn(new Date()));
+export function OkBlobRunner({ autoStart = false }: OkBlobRunnerProps = {}) {
+  const [chosen] = useState(() => runThemeOn(new Date()));
   const { season, holiday } = chosen;
   const art = artFor(chosen);
   const stateRef = useRef(createRunnerState());

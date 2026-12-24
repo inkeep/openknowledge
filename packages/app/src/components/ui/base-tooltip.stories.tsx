@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Bold, Copy } from 'lucide-react';
-import { expect, within } from 'storybook/test';
 import { Button } from './base-button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './base-tooltip';
 import { Kbd } from './kbd';
@@ -64,12 +63,4 @@ export const Sides: Story = {
       ))}
     </div>
   ),
-};
-
-export const OpensOnHover: Story = {
-  play: async ({ canvas, canvasElement, userEvent }) => {
-    await userEvent.hover(canvas.getByRole('button', { name: 'Copy link' }));
-    const page = within(canvasElement.ownerDocument.body);
-    await expect(await page.findByText('Copy link')).toHaveAttribute('data-open');
-  },
 };

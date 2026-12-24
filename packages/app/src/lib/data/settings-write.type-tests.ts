@@ -1,7 +1,7 @@
 import type { BrainSettingsAccess } from './settings-access';
 import {
   brainDetailsWrite,
-  type UnrevisionedSettingsWrite,
+  type SettingsWrite,
   type WorkspaceDetailsIntent,
   workspaceDetailsWrite,
 } from './settings-write';
@@ -14,7 +14,7 @@ export const brainDetailsAsWorkspaceWrite: BrainDetails = {
   operation: 'workspaces.update',
 };
 
-export const workspaceRenameAsAccountWrite: UnrevisionedSettingsWrite<
+export const workspaceRenameAsAccountWrite: SettingsWrite<
   Parameters<typeof workspaceDetailsWrite.resource>[0],
   WorkspaceDetailsIntent,
   Awaited<ReturnType<typeof workspaceDetailsWrite.send>>,

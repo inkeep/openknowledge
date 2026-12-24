@@ -52,7 +52,6 @@ function brainWindowDeps(window: NativeMenuWindowState): MenuDeps {
     singleFileWindow: false,
     activeTarget: window.activeTarget,
     onOpenInNewWindow: noop,
-    storeOwnsDocIdentity: true,
     canEdit: true,
     onNewFile: noop,
     onNewFolder: noop,

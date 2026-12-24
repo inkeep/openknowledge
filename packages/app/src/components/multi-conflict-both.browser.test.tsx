@@ -28,8 +28,8 @@ function renderView(onResolve = vi.fn<(contents: string) => void>()) {
   return onResolve;
 }
 
-const current = page.getByRole('button', { name: /^Accept current/ });
-const both = page.getByRole('button', { name: /^Accept both/ });
+const current = page.getByRole('button', { name: /^Use this computer's change/ });
+const both = page.getByRole('button', { name: /^Combine both changes/ });
 const apply = page.getByRole('button', { name: 'Apply changes' });
 
 describe('multi-conflict resolution', () => {

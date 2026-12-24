@@ -6,7 +6,6 @@ import { isCloudHost, isDesktopPage } from './brain-capabilities';
 import { getShownBrain } from './brain-scope';
 import { readShownBrainServer } from './brain-server-facts';
 import { setContentTrashRetentionDays, setDeleteUndo } from './content-trash';
-import { setStoreOwnsDocIdentity } from './doc-identity-capability-store';
 import { setFileOpsCapabilities } from './file-ops-capability-store';
 import { setFolderSync } from './folder-sync-store';
 import { setLegacyConflictRecords } from './legacy-conflict-notice';
@@ -31,7 +30,6 @@ import {
   settleServerRead,
   takeOpeningServerStatus,
 } from './server-info-read';
-import { setServerInstanceId } from './server-instance-store';
 import { setObservedProtocolVersion } from './server-protocol-store';
 import { startServerSkillsRevisionRead } from './server-skills-revision';
 import { observeServerVersion } from './server-version-store';
@@ -154,12 +152,10 @@ async function applyShownBrainServer(
   const editorOpenByteLimit = facts.editorOpenByteLimit ?? null;
   pool.setExpectedServerInstanceId(facts.serverInstanceId);
   pool.setRecoveryDocumentCreation({ editorOpenByteLimit });
-  setServerInstanceId(facts.serverInstanceId);
   observeServerVersion({
     runtimeVersion: facts.runtimeVersion,
     protocolVersion: facts.protocolVersion,
   });
-  setStoreOwnsDocIdentity(true);
   setFileOpsCapabilities({ ...ALL_FILE_OPS_CAPABILITIES, upload: facts.serves.uploads });
   setUploadLimits(
     facts.uploadLimits === null ? undefined : brainServerUploadLimits(facts.uploadLimits),

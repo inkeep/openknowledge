@@ -33,15 +33,11 @@ import { useCommentDraft, useCommentDraftScope } from './use-comment-draft';
 import { V1CommentSelectionAffordance } from './V1CommentSelectionAffordance';
 
 const fixture = vi.hoisted(() => ({
-  workspaceId: '',
   drafts: new Map<string, Pick<ReturnType<typeof useCommentDraft>, 'ready' | 'error'>>(),
 }));
 
 vi.mock('@/editor/DocumentContext', () => ({
   useOptionalDocumentContext: () => ({ principal: { id: 'comment-author' } }),
-}));
-vi.mock('@/lib/server-instance-store', () => ({
-  useServerInstanceId: () => fixture.workspaceId,
 }));
 vi.mock('./use-mentionable-agents', () => ({ useMentionableAgents: () => [] }));
 vi.mock('../editor/mentions/mention-discovery', async (importOriginal) => ({
@@ -68,7 +64,6 @@ const BRAIN_ID = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
 if (BRAIN_ID === undefined) throw new Error('the fixture brain id was refused');
 
 beforeEach(() => {
-  fixture.workspaceId = crypto.randomUUID();
   fixture.drafts.clear();
   enterListedBrain({
     brain: { host: 'device', brainId: BRAIN_ID },

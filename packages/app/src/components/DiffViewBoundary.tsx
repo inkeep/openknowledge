@@ -3,7 +3,6 @@ import type {
   CloudFolderConflictStrategy,
   CloudFolderSafety,
 } from '@inkeep/openknowledge-core/desktop-bridge';
-import type { ConflictEntryWire } from '@inkeep/openknowledge-core/schemas/api';
 import { Trans, useLingui } from '@lingui/react/macro';
 import {
   type ReactNode,
@@ -15,6 +14,7 @@ import {
 } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { useConflictFooterHeightVar } from '@/hooks/use-conflict-footer-height';
+import type { ConflictEntry } from '@/hooks/use-conflicts';
 import { getCloudBrain } from '@/lib/brain-capabilities';
 import { fetchCloudFolderSafety, useCloudFolderState } from '@/lib/cloud-folder-state';
 import { toast } from '@/lib/toast';
@@ -189,7 +189,7 @@ function HeldConflictNotice({
 
 interface DiffViewBoundaryProps {
   documentPath: string;
-  conflict: ConflictEntryWire;
+  conflict: ConflictEntry;
 }
 
 export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryProps) {
@@ -587,7 +587,6 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
   const mergeView = (
     <ConflictView
       fileName={filePath}
-      fromCloud
       ours={sides.ours}
       base={sides.base}
       theirs={sides.theirs}

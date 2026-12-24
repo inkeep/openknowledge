@@ -17,7 +17,6 @@ vi.mock('@/editor/DocumentContext', () => ({
     principal: { id: fixtures.principal, displayName: 'Me', displayImage: null },
   }),
 }));
-vi.mock('@/lib/server-instance-store', () => ({ useServerInstanceId: () => 'workspace' }));
 vi.mock('@/lib/current-branch-store', () => ({
   subscribeToBranch: () => () => {},
   getBranchSnapshot: () => fixtures.branch,

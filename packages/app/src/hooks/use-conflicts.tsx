@@ -1,5 +1,4 @@
 import type { CloudFolderPhase, CloudFolderState } from '@inkeep/openknowledge-core/desktop-bridge';
-import type { ConflictEntryWire } from '@inkeep/openknowledge-core/schemas/api';
 import { createContext, type ReactNode, use } from 'react';
 import type { ConflictReading, HeldConflict } from '@/editor/conflict-held-removal';
 import { brainCapabilities, getCloudBrain } from '@/lib/brain-capabilities';
@@ -11,13 +10,19 @@ import {
 } from '@/lib/cloud-folder-state';
 import { toIsoString } from '@/lib/time';
 
+export interface ConflictEntry {
+  readonly file: string;
+  readonly detectedAt: string;
+  readonly documentPath: string;
+}
+
 interface ConflictsSnapshot {
-  conflicts: ConflictEntryWire[];
+  conflicts: ConflictEntry[];
   loading: boolean;
 }
 
 interface ConflictsState extends ConflictsSnapshot {
-  byPath: ReadonlyMap<string, ConflictEntryWire>;
+  byPath: ReadonlyMap<string, ConflictEntry>;
 }
 
 export class ConflictsProviderMissingError extends Error {
@@ -34,39 +39,21 @@ const UNPROVIDED_CONFLICTS: ConflictsSnapshot = {
   loading: false,
 };
 
-function indexByPath(
-  conflicts: readonly ConflictEntryWire[],
-): ReadonlyMap<string, ConflictEntryWire> {
-  const index = new Map<string, ConflictEntryWire>();
-  for (const entry of conflicts) {
-    if (typeof entry.documentPath === 'string' && entry.documentPath.length > 0) {
-      index.set(entry.documentPath, entry);
-    }
-  }
-  return index;
-}
-
-function entrySignature(entry: ConflictEntryWire): string {
-  const fields = entry as Record<string, unknown>;
-  return JSON.stringify(
-    Object.keys(fields)
-      .sort()
-      .map((key) => [key, fields[key]]),
-  );
+function sameEntry(a: ConflictEntry, b: ConflictEntry): boolean {
+  return a.file === b.file && a.detectedAt === b.detectedAt && a.documentPath === b.documentPath;
 }
 
 function reuseUnchangedEntries(
-  previous: readonly ConflictEntryWire[],
-  next: readonly ConflictEntryWire[],
-): { entries: ConflictEntryWire[]; changed: boolean } {
-  const priorByFile = new Map<string, ConflictEntryWire>();
+  previous: readonly ConflictEntry[],
+  next: readonly ConflictEntry[],
+): { entries: ConflictEntry[]; changed: boolean } {
+  const priorByFile = new Map<string, ConflictEntry>();
   for (const entry of previous) priorByFile.set(entry.file, entry);
 
   let changed = previous.length !== next.length;
   const entries = next.map((entry, index) => {
     const prior = priorByFile.get(entry.file);
-    const reused =
-      prior !== undefined && entrySignature(prior) === entrySignature(entry) ? prior : entry;
+    const reused = prior !== undefined && sameEntry(prior, entry) ? prior : entry;
     if (reused !== previous[index]) changed = true;
     return reused;
   });
@@ -79,24 +66,23 @@ const INITIAL_VALUE: ConflictsState = {
   byPath: new Map(),
 };
 
-function nextValue(previous: ConflictsState, conflicts: ConflictEntryWire[]): ConflictsState {
+function nextValue(previous: ConflictsState, conflicts: ConflictEntry[]): ConflictsState {
   const { entries, changed } = reuseUnchangedEntries(previous.conflicts, conflicts);
   if (!changed && !previous.loading) return previous;
   return {
     conflicts: entries,
     loading: false,
-    byPath: indexByPath(entries),
+    byPath: new Map(entries.map((entry) => [entry.documentPath, entry])),
   };
 }
 
-function cloudConflictEntries(state: CloudFolderState | null): ConflictEntryWire[] {
+function cloudConflictEntries(state: CloudFolderState | null): ConflictEntry[] {
   if (state === null) return [];
   return state.stuck
     .filter((doc) => doc.reason === 'conflict')
     .map((doc) => ({
       file: doc.relPath,
       detectedAt: toIsoString(doc.since) ?? `unreadable (${doc.since})`,
-      conflict: 'reconcile' as const,
       documentPath: doc.documentPath,
     }));
 }
@@ -191,7 +177,7 @@ export function useConflicts(): ConflictsSnapshot {
   };
 }
 
-export function useDocConflict(documentPath: string | null): ConflictEntryWire | null {
+export function useDocConflict(documentPath: string | null): ConflictEntry | null {
   const value = use(ConflictsContext);
   if (value === null) throw new ConflictsProviderMissingError('useDocConflict');
   if (documentPath === null) return null;

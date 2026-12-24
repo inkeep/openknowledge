@@ -13,9 +13,7 @@ import { cn } from '@/lib/utils';
 interface DocPanelToggleProps {
   readonly isPanelCollapsed: boolean;
   readonly onTogglePanel: () => void;
-  readonly className?: string;
   readonly panelId?: string;
-  readonly mainEditorToggle?: boolean;
   readonly side?: 'start' | 'end';
   readonly 'data-doc-panel-hide'?: string;
   readonly 'data-testid'?: string;
@@ -24,9 +22,7 @@ interface DocPanelToggleProps {
 export function DocPanelToggle({
   isPanelCollapsed,
   onTogglePanel,
-  className,
   panelId = 'doc-panel',
-  mainEditorToggle = true,
   side = 'end',
   'data-doc-panel-hide': hidePanelControl,
   'data-testid': testId,
@@ -45,9 +41,7 @@ export function DocPanelToggle({
       <TooltipTrigger
         render={
           <Button
-            data-doc-panel-toggle={
-              mainEditorToggle && hidePanelControl === undefined ? '' : undefined
-            }
+            data-doc-panel-toggle={hidePanelControl === undefined ? '' : undefined}
             data-testid={testId}
             data-doc-panel-hide={hidePanelControl}
             variant="ghost"
@@ -63,7 +57,6 @@ export function DocPanelToggle({
             className={cn(
               'shrink-0 text-muted-foreground',
               isElectronHost && '[-webkit-app-region:no-drag]',
-              className,
             )}
           />
         }

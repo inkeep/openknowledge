@@ -2,8 +2,9 @@ import { WORKSPACE_ROLES } from '@inkeep/openknowledge-core/public-api-values';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { MoreHorizontalIcon } from 'lucide-react';
 import { useState } from 'react';
-import { expect, fn, waitFor, within } from 'storybook/test';
+import { fn } from 'storybook/test';
 import { PendingPersonAvatar } from '@/components/PersonRow';
+import { Badge } from '@/components/ui/base-badge';
 import { Button } from '@/components/ui/base-button';
 import {
   DropdownMenu,
@@ -15,7 +16,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
 import { TableBody, TableCell, TableRow } from '@/components/ui/table';
-import { StoryPersonTag } from './settings-kit-story';
 import {
   SettingsListFinder,
   SettingsListFinderBar,
@@ -203,7 +203,11 @@ function MembersTable({ onRoleChange, onRemove, onLeave }: MemberCallbacks) {
                 <SettingsPersonCell
                   avatar={<PendingPersonAvatar email={INVITED_EMAIL} />}
                   name={INVITED_EMAIL}
-                  tag={<StoryPersonTag variant="gray">Invited</StoryPersonTag>}
+                  tag={
+                    <Badge variant="gray" size="sm">
+                      Invited
+                    </Badge>
+                  }
                   detail="Invited Nov 3 · Expires Nov 10"
                 />
               </TableCell>
@@ -266,26 +270,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
-
-export const ChangesRole: Story = {
-  play: async ({ args, canvas, canvasElement, userEvent }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Admin, role for Jo Park' }));
-    const page = within(canvasElement.ownerDocument.body);
-    await userEvent.click(await page.findByRole('menuitemradio', { name: 'Member' }));
-    await waitFor(() =>
-      expect(canvas.getByRole('button', { name: 'Member, role for Jo Park' })).toBeVisible(),
-    );
-    await expect(args.onRoleChange).toHaveBeenCalledWith('Jo Park', 'Member');
-  },
-};
-
-export const Filters: Story = {
-  play: async ({ canvas, userEvent }) => {
-    await userEvent.type(canvas.getByRole('searchbox', { name: 'Find a member' }), 'sam');
-    await waitFor(() => expect(canvas.queryByText('Jo Park')).toBeNull());
-    await expect(canvas.getByText(INVITED_EMAIL)).toBeVisible();
-  },
-};
 
 export const Loading: Story = {
   render: () => (

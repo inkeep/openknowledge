@@ -27,7 +27,6 @@ afterEach(() => {
 });
 
 const fixture = vi.hoisted(() => ({
-  workspaceId: '',
   threads: [] as CommentThread[],
   listeners: new Set<() => void>(),
 }));
@@ -36,9 +35,6 @@ vi.mock('@/editor/DocumentContext', () => ({
   useOptionalDocumentContext: () => ({
     principal: { id: 'comment-author', displayName: 'Me', displayImage: null },
   }),
-}));
-vi.mock('@/lib/server-instance-store', () => ({
-  useServerInstanceId: () => fixture.workspaceId,
 }));
 vi.mock('./use-mentionable-agents', () => ({ useMentionableAgents: () => [] }));
 vi.mock('../editor/mentions/mention-discovery', async (importOriginal) => ({
@@ -67,7 +63,6 @@ const THREAD_ID = 'thread-posted';
 const DOC_ID = 'doc_01m7p56r9wf3jtg6dpvx1et043';
 
 beforeEach(() => {
-  fixture.workspaceId = crypto.randomUUID();
   fixture.threads = [];
 });
 

@@ -2286,24 +2286,6 @@ msgstr "ऊपर"
 msgid "Accept"
 msgstr "स्वीकार करें"
 
-msgid "Accept both"
-msgstr "दोनों स्वीकारें"
-
-msgid "Accept both versions for conflict {0}"
-msgstr "कॉन्फ़्लिक्ट {0} के लिए दोनों संस्करण स्वीकारें"
-
-msgid "Accept current"
-msgstr "वर्तमान स्वीकारें"
-
-msgid "Accept current version for conflict {0}"
-msgstr "कॉन्फ़्लिक्ट {0} के लिए मौजूदा संस्करण स्वीकारें"
-
-msgid "Accept incoming"
-msgstr "आने वाला स्वीकारें"
-
-msgid "Accept incoming version for conflict {0}"
-msgstr "कॉन्फ़्लिक्ट {0} के लिए आने वाला संस्करण स्वीकारें"
-
 msgid "Accept their deletion"
 msgstr "उनका विलोपन स्वीकारें"
 
@@ -3296,9 +3278,6 @@ msgstr "गाढ़ा"
 
 msgid "Both"
 msgstr "दोनों"
-
-msgid "Both versions are identical. Choosing Accept current leaves OpenKnowledge's protection on, so another save of the older version is refused again. Choosing Accept incoming turns that protection off."
-msgstr "दोनों संस्करण एक जैसे हैं। वर्तमान स्वीकारें चुनने पर OpenKnowledge की सुरक्षा चालू रहती है, इसलिए पुराने संस्करण का एक और सेव फिर से अस्वीकार कर दिया जाएगा। आने वाला स्वीकारें चुनने पर वह सुरक्षा बंद हो जाती है।"
 
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "{fileName} में दोनों संस्करण रखे गए। यह फ़ाइल OpenKnowledge के बाहर उसी जगह बदली गई जहाँ यहाँ बदलाव हुआ था, इसलिए बाहरी संस्करण ठीक इसके नीचे है।"
@@ -10147,9 +10126,6 @@ msgstr "अभी तक कोई टिप्पणी नहीं है।"
 msgid "No comments yet. Select text in the document to add one."
 msgstr "अभी कोई टिप्पणी नहीं। कोई जोड़ने के लिए दस्तावेज़ में पाठ चुनें।"
 
-msgid "No common ancestor — both branches added this file (add/add conflict)."
-msgstr "कोई साझा पूर्वज नहीं — दोनों ब्रांच ने यह फ़ाइल जोड़ी (add/add विरोध)।"
-
 msgid "No conflict is tracked for this path."
 msgstr "इस पथ के लिए कोई टकराव ट्रैक नहीं किया जा रहा है।"
 
@@ -15581,12 +15557,6 @@ msgstr "फ़ाइल {assetPath} पर है। ये दस्ताव�
 msgid "The file to replace no longer exists."
 msgstr "जिस फ़ाइल को बदलना था, वह अब मौजूद नहीं है।"
 
-msgid "The file was restored to an older version. Current is the version OpenKnowledge protected. Incoming is the restored version. Choose which version to keep, then apply your changes."
-msgstr "फ़ाइल को पुराने संस्करण में बहाल किया गया है। वर्तमान वह संस्करण है जिसे OpenKnowledge ने सुरक्षित रखा है। आने वाला बहाल किया गया संस्करण है। कौन सा संस्करण रखना है, यह चुनें, फिर अपने बदलाव लागू करें।"
-
-msgid "The file was restored to an older version. Open it to choose which version to keep."
-msgstr "फ़ाइल को पुराने संस्करण में बहाल किया गया है। कौन सा संस्करण रखना है, यह चुनने के लिए इसे खोलें।"
-
 msgid "The file was saved but could not be listed. Add it again to finish."
 msgstr "फ़ाइल सहेज दी गई, लेकिन सूची में नहीं दिखाई जा सकी। पूरा करने के लिए इसे फिर से जोड़ें।"
 
@@ -15754,9 +15724,6 @@ msgstr "क्लाउड से कनेक्शन होने और इ�
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "आपने जो नया स्वामी चुना था, वह अब इसे नहीं ले सकता। कोई और चुनें, या इसे अपने खाते के साथ हटाएँ।"
-
-msgid "the open agent"
-msgstr "खुला हुआ एजेंट"
 
 msgid "The OpenKnowledge server took too long to answer, and the change may still have gone through. Ask the agent to check before trying again."
 msgstr "OpenKnowledge सर्वर ने जवाब देने में बहुत समय लिया, और हो सकता है कि बदलाव फिर भी लागू हो गया हो। दोबारा कोशिश करने से पहले एजेंट से जाँच करने को कहें।"
@@ -16637,12 +16604,6 @@ msgstr "यह फ़ाइल मान्य JSON नहीं है, इस�
 
 msgid "This file type can't be uploaded. Try a different file."
 msgstr "इस प्रकार की फ़ाइल अपलोड नहीं की जा सकती। कोई दूसरी फ़ाइल आज़माएँ।"
-
-msgid "This file was deleted on the current branch (delete-modify conflict)."
-msgstr "यह फ़ाइल वर्तमान ब्रांच पर हटा दी गई थी (delete-modify विरोध)।"
-
-msgid "This file was deleted on the incoming branch (modify-delete conflict)."
-msgstr "यह फ़ाइल आने वाली ब्रांच पर हटा दी गई थी (modify-delete विरोध)।"
 
 msgid "This file was deleted, so its versions can’t be restored."
 msgstr "यह फ़ाइल हटा दी गई थी, इसलिए इसके संस्करण बहाल नहीं किए जा सकते।"

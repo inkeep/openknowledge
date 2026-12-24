@@ -25,24 +25,6 @@ export function SettingsList({
   );
 }
 
-export function SettingsListRow({
-  children,
-  value,
-}: {
-  readonly children: ReactNode;
-  readonly value: ReactNode;
-}) {
-  return (
-    <li className={SETTINGS_ROW_CLASS}>
-      <div className={SETTINGS_ROW_TEXT_CLASS}>{children}</div>
-      <span className={ROW_END_CLASS}>
-        <SettingsRowValue>{value}</SettingsRowValue>
-        <span aria-hidden="true" className="size-4 shrink-0" />
-      </span>
-    </li>
-  );
-}
-
 export function SettingsLinkRow({
   render,
   children,

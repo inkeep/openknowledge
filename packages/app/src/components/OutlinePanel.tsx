@@ -174,7 +174,6 @@ export const OUTLINE_NAV_SETTLED_BREADCRUMB = 'ok-outline-nav-settled';
 export function OutlinePanel(props: {
   documentPath: string;
   isSourceMode: boolean;
-  className?: string;
   onNavigated?: (target: HTMLElement) => void;
 }) {
   return (
@@ -187,12 +186,10 @@ export function OutlinePanel(props: {
 function OutlinePanelInner({
   documentPath,
   isSourceMode,
-  className = '',
   onNavigated,
 }: {
   documentPath: string;
   isSourceMode: boolean;
-  className?: string;
   onNavigated?: (target: HTMLElement) => void;
 }) {
   const { t } = useLingui();
@@ -336,7 +333,7 @@ function OutlinePanelInner({
   const markerX = (activeLevel - 1) * LEVEL_W + (LEVEL_W - MARKER_SIZE) / 2;
 
   return (
-    <Panel className={className}>
+    <Panel>
       <PanelHeader>
         <div className="flex min-w-0 items-center gap-2">
           <PanelTitle>

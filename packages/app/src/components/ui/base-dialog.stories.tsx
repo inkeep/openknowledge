@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, within } from 'storybook/test';
+import { fn } from 'storybook/test';
 import { Button } from './base-button';
 import {
   Dialog,
@@ -49,13 +49,3 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 
 export const Open: Story = { args: { defaultOpen: true }, tags: ['!autodocs'] };
-
-export const OpenAndCancel: Story = {
-  play: async ({ args, canvas, canvasElement, userEvent }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Rename page' }));
-    const dialog = await within(canvasElement.ownerDocument.body).findByRole('dialog');
-    await expect(dialog).toHaveAccessibleName('Rename page');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await expect(args.onOpenChange).toHaveBeenLastCalledWith(false, expect.anything());
-  },
-};

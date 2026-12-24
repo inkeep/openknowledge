@@ -23,7 +23,7 @@ async function renderConflictView(onResolve = vi.fn()) {
       onResolve={onResolve}
     />,
   );
-  await screen.findByRole('button', { name: /^Accept current/ });
+  await screen.findByRole('button', { name: /^Use this computer's change/ });
   return onResolve;
 }
 
@@ -41,9 +41,9 @@ async function resolveFixture(
   const onResolve = vi.fn();
   renderWithI18n(<ConflictView {...fixture} fileName="notes/raw.txt" onResolve={onResolve} />);
   const labels = {
-    current: 'Accept current',
-    incoming: 'Accept incoming',
-    both: 'Accept both',
+    current: "Use this computer's change",
+    incoming: 'Use the cloud change',
+    both: 'Combine both changes',
   } as const;
   for (const selection of selections) {
     const [button] = await screen.findAllByRole('button', {
@@ -64,10 +64,10 @@ describe('ConflictView', () => {
     expect(root.textContent).toContain('sync-engine.md');
     expect(root.textContent).not.toContain('conflict.md');
     expect(root.querySelector('[data-merge-conflict="marker-start"]')?.textContent).toBe(
-      '<<<<<<< ours',
+      '<<<<<<< On this computer',
     );
     expect(root.querySelector('[data-merge-conflict="marker-end"]')?.textContent).toBe(
-      '>>>>>>> theirs',
+      '>>>>>>> In the cloud',
     );
     expect(root.querySelector('[data-merge-conflict="marker-base"]')).toBeNull();
 
@@ -89,11 +89,11 @@ describe('ConflictView', () => {
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
   });
 
-  test('clicking Accept current fires onResolve with conflict-marker-free content', async () => {
+  test("clicking Use this computer's change fires onResolve with conflict-marker-free content", async () => {
     const onResolve = vi.fn();
     await renderConflictView(onResolve);
 
-    const btn = screen.getByRole('button', { name: /^Accept current/ });
+    const btn = screen.getByRole('button', { name: /^Use this computer's change/ });
     expect(btn.getRootNode()).toBe(document);
     await act(async () => btn.click());
 
@@ -124,25 +124,29 @@ describe('ConflictView', () => {
 
 describe('ConflictView resolution sweep — byte-exact readback', () => {
   test('current resolution reproduces ours byte-exactly', async () => {
-    const onResolve = await resolveWith('Accept current');
+    const onResolve = await resolveWith("Use this computer's change");
     expect(onResolve).toHaveBeenCalledOnce();
     expect(onResolve.mock.calls[0][0]).toBe(OUR_CONTENT);
   });
 
   test('incoming resolution reproduces theirs byte-exactly', async () => {
-    const onResolve = await resolveWith('Accept incoming');
+    const onResolve = await resolveWith('Use the cloud change');
     expect(onResolve).toHaveBeenCalledOnce();
     expect(onResolve.mock.calls[0][0]).toBe(THEIR_CONTENT);
   });
 
   test('both resolution concatenates ours and theirs without a separator', async () => {
-    const onResolve = await resolveWith('Accept both');
+    const onResolve = await resolveWith('Combine both changes');
     const resolved = onResolve.mock.calls[0][0] as string;
     expect(resolved).toBe(`${OUR_CONTENT}${THEIR_CONTENT}`);
   });
 
   test('base section absent from every resolved output', async () => {
-    for (const btnName of ['Accept current', 'Accept incoming', 'Accept both'] as const) {
+    for (const btnName of [
+      "Use this computer's change",
+      'Use the cloud change',
+      'Combine both changes',
+    ] as const) {
       cleanup();
       const onResolve = await resolveWith(btnName);
       const resolved = onResolve.mock.calls[0][0] as string;
@@ -152,7 +156,11 @@ describe('ConflictView resolution sweep — byte-exact readback', () => {
   });
 
   test('base section absent from every resolved output WITH the base shown', async () => {
-    for (const btnName of ['Accept current', 'Accept incoming', 'Accept both'] as const) {
+    for (const btnName of [
+      "Use this computer's change",
+      'Use the cloud change',
+      'Combine both changes',
+    ] as const) {
       cleanup();
       const onResolve = vi.fn();
       await renderConflictView(onResolve);
@@ -187,7 +195,7 @@ describe('ConflictView resolution sweep — byte-exact readback', () => {
         onResolve={onResolve}
       />,
     );
-    fireEvent.click(await screen.findByRole('button', { name: /^Accept current/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Use this computer's change/ }));
     await act(async () => screen.getByRole('button', { name: 'Apply changes' }).click());
     expect(onResolve.mock.calls[0][0]).toBe(oursCrlf);
   });
@@ -206,7 +214,7 @@ describe('ConflictView resolution sweep — byte-exact readback', () => {
         onResolve={onResolve}
       />,
     );
-    fireEvent.click(await screen.findByRole('button', { name: /^Accept incoming/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Use the cloud change/ }));
     await act(async () => screen.getByRole('button', { name: 'Apply changes' }).click());
     expect(onResolve.mock.calls[0][0]).toBe(theirsCrlf);
   });
@@ -225,7 +233,7 @@ describe('ConflictView resolution sweep — byte-exact readback', () => {
         onResolve={onResolve}
       />,
     );
-    fireEvent.click(await screen.findByRole('button', { name: /^Accept current/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Use this computer's change/ }));
     await act(async () => screen.getByRole('button', { name: 'Apply changes' }).click());
     expect(onResolve.mock.calls[0][0]).toBe(oursTabbed);
   });
@@ -299,14 +307,14 @@ describe('ConflictView resolution sweep — byte-exact readback', () => {
         onResolve={onResolve}
       />,
     );
-    fireEvent.click(await screen.findByRole('button', { name: /^Accept current/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Use this computer's change/ }));
     await act(async () => screen.getByRole('button', { name: 'Apply changes' }).click());
     expect(onResolve.mock.calls[0][0]).toBe(OUR_CONTENT);
   });
 
   test('both button is available and not suppressed for prose content', async () => {
     await renderConflictView();
-    expect(screen.getByRole('button', { name: /^Accept both/ })).not.toBeNull();
+    expect(screen.getByRole('button', { name: /^Combine both changes/ })).not.toBeNull();
   });
 
   test('preamble and postamble pass through both-modified resolution unchanged', async () => {
@@ -325,7 +333,7 @@ describe('ConflictView resolution sweep — byte-exact readback', () => {
         onResolve={onResolve}
       />,
     );
-    fireEvent.click(await screen.findByRole('button', { name: /^Accept current/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Use this computer's change/ }));
     await act(async () => screen.getByRole('button', { name: 'Apply changes' }).click());
     const resolved = onResolve.mock.calls[0][0] as string;
     expect(resolved).toContain('# Header');
@@ -338,25 +346,28 @@ describe('ConflictView resolution sweep — byte-exact readback', () => {
 describe('ConflictView focus management (US-009)', () => {
   test('focus is not on body after a resolution is applied', async () => {
     await renderConflictView();
-    await act(async () => screen.getByRole('button', { name: /^Accept current/ }).click());
+    await act(async () =>
+      screen.getByRole('button', { name: /^Use this computer's change/ }).click(),
+    );
     expect(document.activeElement).not.toBe(document.body);
   });
 
   test('focus is not on body after a resolution is undone', async () => {
     await renderConflictView();
-    await act(async () => screen.getByRole('button', { name: /^Accept current/ }).click());
+    await act(async () =>
+      screen.getByRole('button', { name: /^Use this computer's change/ }).click(),
+    );
     await act(async () => screen.getByRole('button', { name: 'Undo' }).click());
     expect(document.activeElement).not.toBe(document.body);
   });
 });
 
-describe('ConflictView absent-stage banners — one fixture per kind', () => {
-  test('a restored base version remains an explicit incoming choice', async () => {
+describe('ConflictView with a change only one side made', () => {
+  test('merges it against the common base without asking', async () => {
     const onResolve = vi.fn();
     renderWithI18n(
       <ConflictView
         fileName="notes/sync-engine.md"
-        conflictKind="stale-external-write"
         ours={OUR_CONTENT}
         base={THEIR_CONTENT}
         theirs={THEIR_CONTENT}
@@ -365,180 +376,23 @@ describe('ConflictView absent-stage banners — one fixture per kind', () => {
     );
     await act(async () => {});
 
-    expect(screen.queryByRole('button', { name: 'Apply changes' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Show original' })).toBeNull();
-    expect(screen.getByRole('button', { name: /^Accept current/ })).toBeTruthy();
-    await act(async () => {
-      screen.getByRole('button', { name: /^Accept incoming/ }).click();
-    });
-    await act(async () => {
-      screen.getByRole('button', { name: 'Apply changes' }).click();
-    });
-    expect(onResolve).toHaveBeenCalledWith(THEIR_CONTENT, 'incoming');
-  });
-
-  test('Git still merges non-conflicting changes against its common base', async () => {
-    const onResolve = vi.fn();
-    renderWithI18n(
-      <ConflictView
-        fileName="notes/sync-engine.md"
-        conflictKind="git"
-        ours={OUR_CONTENT}
-        base={THEIR_CONTENT}
-        theirs={THEIR_CONTENT}
-        onResolve={onResolve}
-      />,
-    );
-    await act(async () => {});
-
-    expect(screen.queryByRole('button', { name: /^Accept current/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Use this computer's change/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Show original' })).toBeTruthy();
     await act(async () => {
       screen.getByRole('button', { name: 'Apply changes' }).click();
     });
     expect(onResolve).toHaveBeenCalledWith(OUR_CONTENT);
   });
-
-  test.each([
-    { ours: '', theirs: '' },
-    { ours: 'Same content.\n', theirs: 'Same content.\n' },
-    { ours: OUR_CONTENT, theirs: THEIR_CONTENT },
-  ])('stale choice intent follows undo, replacement, and redo: %j', async ({ ours, theirs }) => {
-    const onResolve = vi.fn();
-    renderWithI18n(
-      <ConflictView
-        fileName="notes/sync-engine.md"
-        conflictKind="stale-external-write"
-        ours={ours}
-        base={theirs}
-        theirs={theirs}
-        onResolve={onResolve}
-      />,
-    );
-    const incoming = await screen.findByRole('button', { name: /^Accept incoming/ });
-    await act(async () => {
-      incoming.click();
-    });
-    await act(async () => {
-      screen.getByRole('button', { name: 'Undo' }).click();
-    });
-    expect(screen.queryByRole('button', { name: 'Apply changes' })).toBeNull();
-    expect(screen.getByText('Conflicts remaining: 1.')).toBeTruthy();
-    await act(async () => {
-      screen.getByRole('button', { name: /^Accept current/ }).click();
-    });
-    await act(async () => {
-      screen.getByRole('button', { name: 'Undo' }).click();
-    });
-    await act(async () => {
-      screen.getByRole('button', { name: 'Redo' }).click();
-    });
-    await act(async () => {
-      screen.getByRole('button', { name: 'Apply changes' }).click();
-    });
-    expect(onResolve).toHaveBeenCalledWith(ours, 'current');
-  });
-
-  test.each([
-    { ours: OUR_CONTENT, base: BASE_CONTENT, theirs: THEIR_CONTENT },
-    { ours: '', base: BASE_CONTENT, theirs: THEIR_CONTENT },
-    { ours: OUR_CONTENT, base: BASE_CONTENT, theirs: '' },
-    { ours: OUR_CONTENT, base: '', theirs: THEIR_CONTENT },
-  ])(
-    'stale saves explain the versions without Git deletion or ancestor claims: %j',
-    async (sides) => {
-      renderWithI18n(
-        <ConflictView
-          fileName="notes/sync-engine.md"
-          conflictKind="stale-external-write"
-          {...sides}
-          onResolve={vi.fn()}
-        />,
-      );
-      await act(async () => {});
-
-      const alert = screen.getByRole('status');
-      expect(alert.textContent).toContain('The file was restored to an older version.');
-      expect(alert.textContent).toContain('Current is the version OpenKnowledge protected.');
-      expect(alert.textContent).toContain('Incoming is the restored version.');
-      expect(alert.textContent).toContain('Choose which version to keep, then apply your changes.');
-      expect(screen.queryByText(/This file was deleted/)).toBeNull();
-      expect(screen.queryByText(/No common ancestor/)).toBeNull();
-    },
-  );
-
-  test('Git conflicts do not show stale-save guidance', async () => {
-    await renderConflictView();
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  test('delete-modify (empty ours) shows the deleted-on-current-branch banner', async () => {
-    renderWithI18n(
-      <ConflictView
-        fileName="notes/sync-engine.md"
-        ours=""
-        base="Original shared content.\n"
-        theirs="Upstream modification.\n"
-        onResolve={vi.fn()}
-      />,
-    );
-    await act(async () => {});
-    const banner = document.body.querySelector('p');
-    expect(banner?.textContent).toContain('current branch');
-  });
-
-  test('modify-delete (empty theirs) shows the deleted-on-incoming-branch banner', async () => {
-    renderWithI18n(
-      <ConflictView
-        fileName="notes/sync-engine.md"
-        ours="Local modification.\n"
-        base="Original shared content.\n"
-        theirs=""
-        onResolve={vi.fn()}
-      />,
-    );
-    await act(async () => {});
-    const banner = document.body.querySelector('p');
-    expect(banner?.textContent).toContain('incoming branch');
-  });
-
-  test('add/add (empty base) shows the no-common-ancestor banner', async () => {
-    renderWithI18n(
-      <ConflictView
-        fileName="notes/sync-engine.md"
-        ours="Content added on current branch.\n"
-        base=""
-        theirs="Content added on incoming branch.\n"
-        onResolve={vi.fn()}
-      />,
-    );
-    await act(async () => {});
-    const banner = document.body.querySelector('p');
-    expect(banner?.textContent).toContain('No common ancestor');
-  });
 });
 
 describe('ConflictView axe accessibility scan', () => {
-  test.each(['git', 'stale-external-write'] as const)(
-    'conflict surface has no detectable WCAG violations: %s',
-    async (conflictKind) => {
-      renderWithI18n(
-        <ConflictView
-          fileName="notes/sync-engine.md"
-          conflictKind={conflictKind}
-          ours={OUR_CONTENT}
-          base={BASE_CONTENT}
-          theirs={THEIR_CONTENT}
-          onResolve={vi.fn()}
-        />,
-      );
-      await screen.findByRole('button', { name: /^Accept current/ });
-      const results = await axe.run(document.body, {
-        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
-      });
-      expect(results.violations).toEqual([]);
-    },
-  );
+  test('conflict surface has no detectable WCAG violations', async () => {
+    await renderConflictView();
+    const results = await axe.run(document.body, {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+    });
+    expect(results.violations).toEqual([]);
+  });
 });
 
 describe('ConflictView — controls after undo', () => {
@@ -556,16 +410,17 @@ describe('ConflictView — controls after undo', () => {
         onResolve={vi.fn()}
       />,
     );
-    await screen.findByRole('button', { name: 'Accept current version for conflict 2' });
+    await screen.findByRole('button', { name: "Use this computer's change for conflict 2" });
   }
 
-  const rows = () => screen.queryAllByRole('button', { name: /^Accept current/ }).length;
+  const rows = () =>
+    screen.queryAllByRole('button', { name: /^Use this computer's change/ }).length;
 
   test('every unresolved conflict keeps its controls after an undo', async () => {
     await renderTwo();
     expect(rows()).toBe(2);
 
-    const before = screen.getAllByRole('button', { name: /^Accept current/ });
+    const before = screen.getAllByRole('button', { name: /^Use this computer's change/ });
     await act(async () => before[before.length - 1].click());
     expect(rows()).toBe(1);
 

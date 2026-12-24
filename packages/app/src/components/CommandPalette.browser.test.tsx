@@ -16,10 +16,6 @@ import { Command, CommandList } from '@/components/ui/command';
 import { resetBrainApiReportsForTests } from '@/lib/brain-api-support';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { type BugReportCapture, createBugReportController } from '@/lib/bug-report-capture';
-import {
-  __resetDocIdentityCapabilityStoreForTests,
-  setStoreOwnsDocIdentity,
-} from '@/lib/doc-identity-capability-store';
 import { duplicateUnavailableHint, duplicateUnavailableMessage } from '@/lib/file-op-gating';
 import {
   __resetFileOpsCapabilityStoreForTests,
@@ -441,7 +437,6 @@ function clearCaptureBridge(): void {
 describe('CommandPalette DOM behavior', () => {
   beforeEach(() => {
     cleanup();
-    __resetDocIdentityCapabilityStoreForTests();
     __resetFileOpsCapabilityStoreForTests();
     __resetPaneVisibilityStoreForTests();
     activePath = 'docs/active';
@@ -1786,12 +1781,10 @@ describe('Cmd+K menu-parity backfill', () => {
     unsubscribeBus = null;
     __resetLocalMenuActionBusForTests();
     __resetViewMenuStateForTests();
-    __resetDocIdentityCapabilityStoreForTests();
     __resetFileOpsCapabilityStoreForTests();
   });
 
   test('Duplicate greys with its reason when the server does not offer it', async () => {
-    setStoreOwnsDocIdentity(true);
     setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
     await renderPalette();
     await setQuery('duplicate');
@@ -1806,7 +1799,6 @@ describe('Cmd+K menu-parity backfill', () => {
   });
 
   test("Rename carries its own reason, not Duplicate's, when the server withholds it", async () => {
-    setStoreOwnsDocIdentity(true);
     setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, rename: false });
     await renderPalette();
     await setQuery('rename');

@@ -66,6 +66,16 @@ async function expectContrast(
   background: Locator,
   minimum: number,
 ): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        foreground.evaluate(
+          (element) =>
+            element.getAnimations().filter((animation) => animation.playState === 'running').length,
+        ),
+      { message: 'the text is still fading, so its color is not the one to measure' },
+    )
+    .toBe(0);
   const pair = await readContrastPair(foreground, background);
   const ratio = contrastRatioOf(pair);
   expect(

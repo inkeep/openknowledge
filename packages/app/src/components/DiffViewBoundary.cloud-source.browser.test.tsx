@@ -6,11 +6,11 @@ import type {
   CloudFolderResolution,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
-import type { ConflictEntryWire } from '@inkeep/openknowledge-core/schemas/api';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
+import type { ConflictEntry } from '@/hooks/use-conflicts';
 import { toast } from '@/lib/toast';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -96,11 +96,10 @@ function installCloudWindow(): void {
   });
 }
 
-function entry(overrides: Partial<ConflictEntryWire> = {}): ConflictEntryWire {
+function entry(overrides: Partial<ConflictEntry> = {}): ConflictEntry {
   return {
     file: FILE,
     detectedAt: '2026-11-04T00:00:00.000Z',
-    conflict: 'reconcile',
     documentPath: DOC,
     ...overrides,
   };

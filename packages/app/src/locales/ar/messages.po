@@ -2286,24 +2286,6 @@ msgstr "أعلى"
 msgid "Accept"
 msgstr "قبول"
 
-msgid "Accept both"
-msgstr "قبول كليهما"
-
-msgid "Accept both versions for conflict {0}"
-msgstr "قبول كلتا النسختين للتعارض {0}"
-
-msgid "Accept current"
-msgstr "قبول الحالي"
-
-msgid "Accept current version for conflict {0}"
-msgstr "قبول النسخة الحالية للتعارض {0}"
-
-msgid "Accept incoming"
-msgstr "قبول الوارد"
-
-msgid "Accept incoming version for conflict {0}"
-msgstr "قبول النسخة الواردة للتعارض {0}"
-
 msgid "Accept their deletion"
 msgstr "قبول حذفهم"
 
@@ -3296,9 +3278,6 @@ msgstr "عريض"
 
 msgid "Both"
 msgstr "كلاهما"
-
-msgid "Both versions are identical. Choosing Accept current leaves OpenKnowledge's protection on, so another save of the older version is refused again. Choosing Accept incoming turns that protection off."
-msgstr "النسختان متطابقتان. اختيار قبول الحالي يُبقي حماية OpenKnowledge مفعّلة، لذا سيُرفض مجددًا أي حفظ آخر للنسخة الأقدم. اختيار قبول الوارد يوقف تلك الحماية."
 
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "تم الاحتفاظ بالنسختين في {fileName}. تغيّر الملف خارج OpenKnowledge في المكان نفسه الذي تغيّر فيه هنا، لذا تظهر النسخة الخارجية أسفل هذه النسخة مباشرة."
@@ -10147,9 +10126,6 @@ msgstr "لا توجد تعليقات بعد."
 msgid "No comments yet. Select text in the document to add one."
 msgstr "لا توجد تعليقات بعد. حدد نصًا في المستند لإضافة واحد."
 
-msgid "No common ancestor — both branches added this file (add/add conflict)."
-msgstr "لا يوجد سلف مشترك — أضاف كلا الفرعين هذا الملف (تعارض إضافة/إضافة)."
-
 msgid "No conflict is tracked for this path."
 msgstr "لا يتم تتبّع أي تعارض لهذا المسار."
 
@@ -15581,12 +15557,6 @@ msgstr "الملف موجود في {assetPath}. لا تزال هذه المست�
 msgid "The file to replace no longer exists."
 msgstr "الملف المراد استبداله لم يعد موجودًا."
 
-msgid "The file was restored to an older version. Current is the version OpenKnowledge protected. Incoming is the restored version. Choose which version to keep, then apply your changes."
-msgstr "تمت استعادة الملف إلى إصدار أقدم. الحالي هو الإصدار الذي حماه OpenKnowledge. الوارد هو الإصدار المستعاد. اختر الإصدار الذي تريد الاحتفاظ به، ثم طبّق تغييراتك."
-
-msgid "The file was restored to an older version. Open it to choose which version to keep."
-msgstr "تمت استعادة الملف إلى إصدار أقدم. افتحه لاختيار الإصدار الذي تريد الاحتفاظ به."
-
 msgid "The file was saved but could not be listed. Add it again to finish."
 msgstr "تم حفظ الملف لكن تعذّر إدراجه. أضِفه مرة أخرى لإتمام العملية."
 
@@ -15754,9 +15724,6 @@ msgstr "سيظهر الاسم الجديد في الدماغ عند عودة ا�
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "لم يعد بإمكان المالك الجديد الذي اخترته تولّيه. اختر مالكًا آخر، أو احذفه مع حسابك."
-
-msgid "the open agent"
-msgstr "الوكيل المفتوح"
 
 msgid "The OpenKnowledge server took too long to answer, and the change may still have gone through. Ask the agent to check before trying again."
 msgstr "استغرق خادم OpenKnowledge وقتا طويلا للرد، وربما يكون التغيير قد طبق بالفعل. اطلب من الوكيل التحقق قبل المحاولة مرة أخرى."
@@ -16637,12 +16604,6 @@ msgstr "هذا الملف ليس JSON صالحًا، لذا لا يمكن تنس
 
 msgid "This file type can't be uploaded. Try a different file."
 msgstr "لا يمكن رفع هذا النوع من الملفات. جرّب ملفًا آخر."
-
-msgid "This file was deleted on the current branch (delete-modify conflict)."
-msgstr "تم حذف هذا الملف على الفرع الحالي (تعارض حذف/تعديل)."
-
-msgid "This file was deleted on the incoming branch (modify-delete conflict)."
-msgstr "تم حذف هذا الملف على الفرع الوارد (تعارض تعديل/حذف)."
 
 msgid "This file was deleted, so its versions can’t be restored."
 msgstr "حُذف هذا الملف، لذا لا يمكن استعادة نسخه."

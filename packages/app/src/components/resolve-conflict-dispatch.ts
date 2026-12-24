@@ -4,7 +4,7 @@ import type {
   CloudFolderSafety,
   CloudFolderStagedChoice,
 } from '@inkeep/openknowledge-core/desktop-bridge';
-import type { ConflictEntryWire } from '@inkeep/openknowledge-core/schemas/api';
+import type { ConflictEntry } from '@/hooks/use-conflicts';
 import { getCloudBrain } from '@/lib/brain-capabilities';
 import { stageRefusalCopy } from '@/lib/cloud-folder-review';
 import {
@@ -29,14 +29,14 @@ export interface ConflictSides {
 }
 
 interface ConflictResolveInput {
-  conflict: ConflictEntryWire;
+  conflict: ConflictEntry;
   sides: ConflictSides;
   strategy: ConflictResolveStrategy;
   content?: string;
 }
 
 export interface ConflictSource {
-  fetchSides(conflict: ConflictEntryWire): Promise<ConflictSides | null>;
+  fetchSides(conflict: ConflictEntry): Promise<ConflictSides | null>;
   resolve(input: ConflictResolveInput): Promise<ResolveConflictResult>;
 }
 
@@ -95,9 +95,8 @@ function cloudResolveRefusal(
 export const conflictSource: ConflictSource = {
   fetchSides: async (conflict) => {
     const brainUrl = getCloudBrain()?.projectUrl ?? null;
-    const documentPath = conflict.documentPath;
-    if (brainUrl === null || documentPath === null || documentPath.length === 0) return null;
-    const content = await fetchCloudFolderConflict(brainUrl, documentPath);
+    if (brainUrl === null) return null;
+    const content = await fetchCloudFolderConflict(brainUrl, conflict.documentPath);
     if (content === null) return null;
     return {
       file: content.relPath,
@@ -111,13 +110,17 @@ export const conflictSource: ConflictSource = {
   },
   resolve: async ({ conflict, sides, strategy, content }) => {
     const brainUrl = getCloudBrain()?.projectUrl ?? null;
-    const documentPath = conflict.documentPath;
-    if (brainUrl === null || documentPath === null || documentPath.length === 0) {
+    if (brainUrl === null) {
       return cloudResolveRefusal(sides.file, strategy, 'no-cloud-project');
     }
     const resolution = cloudResolution(strategy, sides.kind, content);
     if (resolution === null) return cloudResolveRefusal(sides.file, strategy, 'missing-content');
-    const result = await resolveCloudFolderDoc(brainUrl, documentPath, resolution, sides.revision);
+    const result = await resolveCloudFolderDoc(
+      brainUrl,
+      conflict.documentPath,
+      resolution,
+      sides.revision,
+    );
     if (result.ok) return { ok: true };
     logCloudResolveRefusal(sides.file, strategy, result.reason, result.message);
     const detail = cloudFolderCommandFailureCopy(result.reason, result.limitBytes);
@@ -128,15 +131,14 @@ export const conflictSource: ConflictSource = {
   },
 };
 
-function cloudChoiceTarget(conflict: ConflictEntryWire) {
+function cloudChoiceTarget(conflict: ConflictEntry) {
   const brainUrl = getCloudBrain()?.projectUrl ?? null;
-  const conflictId = conflict.documentPath;
-  if (brainUrl === null || conflictId === null || conflictId.length === 0) return null;
+  if (brainUrl === null) return null;
   const safety = getCloudFolderState(brainUrl)?.safety ?? null;
   if (safety === null || safety.bindingId === null) return null;
   return {
     projectUrl: brainUrl,
-    conflictId,
+    conflictId: conflict.documentPath,
     bindingId: safety.bindingId,
     generation: safety.generation,
   };
@@ -185,7 +187,7 @@ export async function stageCloudConflict({
 }
 
 export async function unstageCloudConflict(
-  conflict: ConflictEntryWire,
+  conflict: ConflictEntry,
 ): Promise<{ ok: true } | { ok: false; detail: string }> {
   const target = cloudChoiceTarget(conflict);
   if (target === null) return { ok: false, detail: cloudFolderCommandFailureCopy('error') };

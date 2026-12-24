@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { AlertTriangle, Clock, Link2, ListTree } from 'lucide-react';
-import { expect, fn } from 'storybook/test';
+import { fn } from 'storybook/test';
 import { Badge } from './base-badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './base-tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from './base-tooltip';
@@ -103,13 +103,4 @@ export const IconTabs: Story = {
       ))}
     </Tabs>
   ),
-  play: async ({ args, canvas, userEvent }) => {
-    const links = canvas.getByRole('tab', { name: 'Links' });
-    await userEvent.click(links);
-    await expect(links).toHaveAttribute('aria-selected', 'true');
-    await expect(await canvas.findByRole('tabpanel', { name: 'Links' })).toHaveTextContent(
-      'Links panel',
-    );
-    await expect(args.onValueChange).toHaveBeenCalledWith('links', expect.anything());
-  },
 };

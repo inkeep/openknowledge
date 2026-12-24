@@ -3,81 +3,21 @@ import type { ReactNode } from 'react';
 import type { FieldPathByValue, FieldValues } from 'react-hook-form';
 import { Field, FieldLabel } from '@/components/ui/base-field';
 import { Switch } from '@/components/ui/base-switch';
-import type { SettingsScope } from '@/lib/data/settings-keys';
 import {
   type SettingsRowName,
   SettingsSearchRow,
-  useSettingsEntryText,
   useSettingsRowName,
 } from '@/settings/search/settings-search';
-import type { SettingsSearchEntryId } from '@/settings/search/settings-search-entries';
 import {
   SettingsActionRow,
   SettingsSearchedText,
   SettingsViewOnlyRow,
 } from './settings-action-row';
-import type { SettingsBinding } from './settings-binding';
 import { useSettingsPick } from './settings-choice-field';
 import { SettingsRowControl, SettingsRowDescription, viewOnlyStatus } from './settings-row';
 import { SettingsFieldNote } from './settings-row-note';
-import { type SettingsRowWrite, useSettingsRowWrite } from './settings-row-write';
-import { useSettingsSection } from './settings-section';
+import type { SettingsRowWrite } from './settings-row-write';
 import { SettingsViewOnlySwitch } from './settings-view-only-focus';
-
-export interface SettingsSwitchRowProps<
-  TValues extends FieldValues,
-  TScope extends SettingsScope,
-  TIntent,
-  TAnswer,
-  TRead,
-> {
-  readonly name: FieldPathByValue<TValues, boolean>;
-  readonly entry: SettingsSearchEntryId;
-  readonly description?: string;
-  readonly binding: SettingsBinding<TScope, TIntent, TAnswer, TRead>;
-  readonly intent: (value: boolean) => TIntent;
-}
-
-export function SettingsSwitchRow<
-  TValues extends FieldValues,
-  TScope extends SettingsScope,
-  TIntent,
-  TAnswer,
-  TRead,
->(row: SettingsSwitchRowProps<TValues, TScope, TIntent, TAnswer, TRead>) {
-  return (
-    <SettingsSearchRow entry={row.entry}>
-      <BoundSwitchRow {...row} />
-    </SettingsSearchRow>
-  );
-}
-
-function BoundSwitchRow<
-  TValues extends FieldValues,
-  TScope extends SettingsScope,
-  TIntent,
-  TAnswer,
-  TRead,
->({
-  name,
-  entry,
-  description,
-  binding,
-  intent,
-}: SettingsSwitchRowProps<TValues, TScope, TIntent, TAnswer, TRead>) {
-  const section = useSettingsSection();
-  const write = useSettingsRowWrite(binding, useSettingsEntryText(entry).label);
-  return (
-    <SettingsSwitchRowBody
-      name={name}
-      entry={entry}
-      description={description}
-      write={write}
-      viewOnly={section.viewOnly}
-      intent={intent}
-    />
-  );
-}
 
 export type SettingsSwitchRowBodyProps<
   TValues extends FieldValues,

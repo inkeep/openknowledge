@@ -30,7 +30,6 @@ import type { CommentsSnapshot } from './v1-store';
 const fixture = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   const state = {
-    workspaceId: '',
     branch: 'main' as string | null,
     context: {
       principal: { id: 'comment-author', displayName: 'Me', displayImage: null },
@@ -61,9 +60,6 @@ vi.mock('@/lib/current-branch-store', () => ({
     return () => fixture.listeners.delete(listener);
   },
   getBranchSnapshot: () => fixture.branch,
-}));
-vi.mock('@/lib/server-instance-store', () => ({
-  useServerInstanceId: () => fixture.workspaceId,
 }));
 vi.mock('./use-mentionable-agents', () => ({
   useMentionableAgents: () => [],
@@ -128,7 +124,6 @@ async function sentComments(): Promise<SentComment[]> {
 drainIndexedDbAfterEachTest();
 
 beforeEach(() => {
-  fixture.workspaceId = crypto.randomUUID();
   fixture.branch = 'main';
   fixture.context = {
     principal: { id: 'comment-author', displayName: 'Me', displayImage: null },

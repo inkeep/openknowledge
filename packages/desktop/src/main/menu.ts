@@ -65,7 +65,6 @@ export interface MenuDeps {
   onUninstall?(): void;
   activeTarget?: EditorActiveTargetSnapshot;
   onOpenInNewWindow?(): void;
-  storeOwnsDocIdentity?: boolean;
   fileOps?: FileOpsCapabilities;
   canEdit?: boolean;
   onNewFile?(): void;
@@ -377,7 +376,6 @@ function menuEnablementContext(deps: MenuDeps): CommandEnablementContext {
   return {
     canChangeShowHiddenFiles: deps.canChangeShowHiddenFiles === true,
     activeTargetKind: menuTargetKind(deps.activeTarget),
-    storeOwnsDocIdentity: deps.storeOwnsDocIdentity === true,
     fileOps: deps.fileOps ?? ALL_FILE_OPS_CAPABILITIES,
   };
 }

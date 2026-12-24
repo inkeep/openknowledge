@@ -18,8 +18,6 @@ export function SkillProperties({
   path,
   onRename,
   nameError,
-  onNameDraftChange,
-  nameEditable = true,
 }: {
   provider: HocuspocusProvider;
   scope: SkillScope;
@@ -27,8 +25,6 @@ export function SkillProperties({
   path?: string;
   onRename?: (next: string) => void;
   nameError?: string | null;
-  onNameDraftChange?: (next: string) => void;
-  nameEditable?: boolean;
 }) {
   const { t } = useLingui();
   const nameId = useId();
@@ -64,12 +60,7 @@ export function SkillProperties({
         id={nameId}
         data-testid="skill-name-input"
         value={nameDraft}
-        readOnly={!nameEditable}
-        onChange={(e) => {
-          const next = e.target.value;
-          setNameDraft(next);
-          onNameDraftChange?.(next);
-        }}
+        onChange={(e) => setNameDraft(e.target.value)}
         onBlur={commitName}
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.currentTarget.blur();

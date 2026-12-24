@@ -165,7 +165,6 @@ type BridgeProbe = ShellWindowMembers & {
       terminalPlacement?: 'bottom' | 'right';
     }): void;
     notifyServerCapabilitiesChanged(capabilities: {
-      storeOwnsDocIdentity: boolean;
       fileOps: typeof ALL_FILE_OPS_CAPABILITIES;
     }): void;
   };
@@ -834,26 +833,10 @@ describe('preload editor.notifyServerCapabilitiesChanged marshalling', () => {
     const bridge = await loadBridge();
 
     bridge.editor.notifyServerCapabilitiesChanged({
-      storeOwnsDocIdentity: true,
       fileOps: ALL_FILE_OPS_CAPABILITIES,
     });
 
     expect(dispatchedPayload('ok:editor:server-capabilities-changed')).toEqual({
-      storeOwnsDocIdentity: true,
-      fileOps: ALL_FILE_OPS_CAPABILITIES,
-    });
-  });
-
-  it('forwards a withdrawn claim rather than dropping the push', async () => {
-    const bridge = await loadBridge();
-
-    bridge.editor.notifyServerCapabilitiesChanged({
-      storeOwnsDocIdentity: false,
-      fileOps: ALL_FILE_OPS_CAPABILITIES,
-    });
-
-    expect(dispatchedPayload('ok:editor:server-capabilities-changed')).toEqual({
-      storeOwnsDocIdentity: false,
       fileOps: ALL_FILE_OPS_CAPABILITIES,
     });
   });

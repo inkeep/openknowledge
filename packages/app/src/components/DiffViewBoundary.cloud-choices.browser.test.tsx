@@ -132,7 +132,6 @@ function installCloudWindow(shape: CloudFolderConflictShape): void {
 const ENTRY = {
   file: FILE,
   detectedAt: '2026-09-17T00:00:00.000Z',
-  conflict: 'reconcile' as const,
   documentPath: DOC,
 };
 
@@ -254,29 +253,23 @@ describe('DiffViewBoundary — the cloud conflict source', () => {
       'Keep both as separate files',
     );
     expect(screen.queryByRole('button', { name: 'Apply changes' })).toBeNull();
-    expect(screen.queryByText(/No common ancestor/)).toBeNull();
   });
 
   test.each([
     ['this computer', { base: '', ours: '', theirs: '# Notes\n\nThe page kept this paragraph.\n' }],
     ['the cloud', { base: '', ours: '# Notes\n\nThe file kept this paragraph.\n', theirs: '' }],
-  ])(
-    'an empty version on %s reads as empty text, not as a deleted file',
-    async (_side, emptied) => {
-      sides = emptied;
-      installCloudWindow('both-modified');
-      render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+  ])('an empty version on %s still offers both whole-file versions', async (_side, emptied) => {
+    sides = emptied;
+    installCloudWindow('both-modified');
+    render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
 
-      expect((await screen.findByTestId('conflict-keep-mine')).textContent).toContain(
-        "Keep this computer's version",
-      );
-      expect(screen.getByTestId('conflict-use-theirs').textContent).toContain(
-        'Use the cloud version',
-      );
-      expect(screen.queryByText(/deleted on the (current|incoming) branch/)).toBeNull();
-      expect(screen.queryByText(/(delete-modify|modify-delete) conflict/)).toBeNull();
-    },
-  );
+    expect((await screen.findByTestId('conflict-keep-mine')).textContent).toContain(
+      "Keep this computer's version",
+    );
+    expect(screen.getByTestId('conflict-use-theirs').textContent).toContain(
+      'Use the cloud version',
+    );
+  });
 
   test('two equal versions with no common base have nothing to choose between and are ready to apply', async () => {
     const text = '# Notes\n\nThe file and the page say the same thing.\n';

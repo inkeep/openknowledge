@@ -188,7 +188,12 @@ function listingAndLocalBrain(): typeof globalThis.fetch {
 function installDesktopWindow(): void {
   Object.defineProperty(window, 'okDesktop', {
     configurable: true,
-    value: { platform: 'darwin', windowKind: 'main', config: {}, cloud: {} },
+    value: {
+      platform: 'darwin',
+      windowKind: 'main',
+      config: {},
+      cloud: { assetStatusSeed: async () => [], onAssetStatus: () => () => {} },
+    },
   });
   installClients(
     createDesktopClients({
@@ -346,9 +351,6 @@ vi.doMock('@pierre/trees/react', async (importOriginal) => {
 });
 
 const { FileTree } = await import('./FileTree');
-const { __resetDocIdentityCapabilityStoreForTests, setStoreOwnsDocIdentity } = await import(
-  '@/lib/doc-identity-capability-store'
-);
 const {
   __resetFileOpsCapabilityStoreForTests,
   DISK_FILE_OPS_CAPABILITIES,
@@ -369,7 +371,6 @@ async function waitForWorkspace() {
 }
 
 function setStoreWithoutDuplicate(): void {
-  setStoreOwnsDocIdentity(true);
   setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
 }
 
@@ -390,7 +391,6 @@ describe('FileTree delete wording and path copying by the brain a Desktop window
 
   afterEach(() => {
     cleanup();
-    __resetDocIdentityCapabilityStoreForTests();
     __resetFileOpsCapabilityStoreForTests();
     __resetContentTrashForTests();
     switchBrainScope({ brainPath: null });

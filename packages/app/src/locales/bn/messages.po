@@ -2286,24 +2286,6 @@ msgstr "উপরে"
 msgid "Accept"
 msgstr "গ্রহণ করুন"
 
-msgid "Accept both"
-msgstr "দুটোই গ্রহণ করুন"
-
-msgid "Accept both versions for conflict {0}"
-msgstr "কনফ্লিক্ট {0}-এর জন্য উভয় সংস্করণ গ্রহণ করুন"
-
-msgid "Accept current"
-msgstr "বর্তমানটি গ্রহণ করুন"
-
-msgid "Accept current version for conflict {0}"
-msgstr "কনফ্লিক্ট {0}-এর জন্য বর্তমান সংস্করণ গ্রহণ করুন"
-
-msgid "Accept incoming"
-msgstr "আগতটি গ্রহণ করুন"
-
-msgid "Accept incoming version for conflict {0}"
-msgstr "কনফ্লিক্ট {0}-এর জন্য আগত সংস্করণ গ্রহণ করুন"
-
 msgid "Accept their deletion"
 msgstr "তাদের মুছে ফেলা গ্রহণ করুন"
 
@@ -3296,9 +3278,6 @@ msgstr "গাঢ়"
 
 msgid "Both"
 msgstr "দুটোই"
-
-msgid "Both versions are identical. Choosing Accept current leaves OpenKnowledge's protection on, so another save of the older version is refused again. Choosing Accept incoming turns that protection off."
-msgstr "দুটি সংস্করণ অভিন্ন। বর্তমানটি গ্রহণ করুন বেছে নিলে OpenKnowledge-এর সুরক্ষা চালু থাকে, ফলে পুরোনো সংস্করণের আরেকটি সেভ আবার প্রত্যাখ্যান করা হবে। আগতটি গ্রহণ করুন বেছে নিলে সেই সুরক্ষা বন্ধ হয়ে যায়।"
 
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "{fileName}-এ দুটি সংস্করণই রাখা হয়েছে। ফাইলটি OpenKnowledge-এর বাইরে ঠিক সেই জায়গায় বদলেছে যেখানে এখানেও বদল হয়েছিল, তাই বাইরের সংস্করণটি ঠিক এর নিচে আছে।"
@@ -10147,9 +10126,6 @@ msgstr "এখনো কোনো মন্তব্য নেই।"
 msgid "No comments yet. Select text in the document to add one."
 msgstr "এখনও কোনো মন্তব্য নেই। একটি যোগ করতে নথিতে লেখা নির্বাচন করুন।"
 
-msgid "No common ancestor — both branches added this file (add/add conflict)."
-msgstr "কোনও সাধারণ পূর্বসূরি নেই — উভয় ব্রাঞ্চ এই ফাইলটি যোগ করেছে (add/add দ্বন্দ্ব)।"
-
 msgid "No conflict is tracked for this path."
 msgstr "এই পাথের জন্য কোনো দ্বন্দ্ব ট্র্যাক করা হচ্ছে না।"
 
@@ -15581,12 +15557,6 @@ msgstr "ফাইলটি {assetPath}-এ আছে। এই নথিগু�
 msgid "The file to replace no longer exists."
 msgstr "যে ফাইলটি প্রতিস্থাপন করার কথা সেটি আর নেই।"
 
-msgid "The file was restored to an older version. Current is the version OpenKnowledge protected. Incoming is the restored version. Choose which version to keep, then apply your changes."
-msgstr "ফাইলটি একটি পুরোনো সংস্করণে ফিরিয়ে আনা হয়েছে। বর্তমানটি হলো OpenKnowledge যে সংস্করণটি সুরক্ষিত রেখেছে। আগতটি হলো ফিরিয়ে আনা সংস্করণ। কোন সংস্করণটি রাখবেন তা বেছে নিন, তারপর আপনার পরিবর্তনগুলি প্রয়োগ করুন।"
-
-msgid "The file was restored to an older version. Open it to choose which version to keep."
-msgstr "ফাইলটি একটি পুরোনো সংস্করণে ফিরিয়ে আনা হয়েছে। কোন সংস্করণটি রাখবেন তা বেছে নিতে এটি খুলুন।"
-
 msgid "The file was saved but could not be listed. Add it again to finish."
 msgstr "ফাইলটি সংরক্ষিত হয়েছে, কিন্তু তালিকায় দেখানো যায়নি। শেষ করতে এটি আবার যোগ করুন।"
 
@@ -15754,9 +15724,6 @@ msgstr "ক্লাউডের সঙ্গে সংযোগ হলে এ�
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "আপনি যে নতুন মালিক বেছেছিলেন, তিনি আর এটি নিতে পারবেন না। অন্য কাউকে বেছে নিন, অথবা আপনার অ্যাকাউন্টের সাথে মুছে ফেলুন।"
-
-msgid "the open agent"
-msgstr "খোলা এজেন্ট"
 
 msgid "The OpenKnowledge server took too long to answer, and the change may still have gone through. Ask the agent to check before trying again."
 msgstr "OpenKnowledge সার্ভার সাড়া দিতে অনেক সময় নিয়েছে, এবং পরিবর্তনটি তবুও প্রয়োগ হয়ে থাকতে পারে। আবার চেষ্টা করার আগে এজেন্টকে যাচাই করতে বলুন।"
@@ -16637,12 +16604,6 @@ msgstr "এই ফাইলটি বৈধ JSON নয়, তাই এটি 
 
 msgid "This file type can't be uploaded. Try a different file."
 msgstr "এই ধরনের ফাইল আপলোড করা যায় না। অন্য একটি ফাইল ব্যবহার করে দেখুন।"
-
-msgid "This file was deleted on the current branch (delete-modify conflict)."
-msgstr "এই ফাইলটি বর্তমান ব্রাঞ্চে মুছে ফেলা হয়েছে (delete-modify দ্বন্দ্ব)।"
-
-msgid "This file was deleted on the incoming branch (modify-delete conflict)."
-msgstr "এই ফাইলটি আগত ব্রাঞ্চে মুছে ফেলা হয়েছে (modify-delete দ্বন্দ্ব)।"
 
 msgid "This file was deleted, so its versions can’t be restored."
 msgstr "এই ফাইলটি মুছে ফেলা হয়েছে, তাই এর সংস্করণগুলো ফিরিয়ে আনা যাবে না।"

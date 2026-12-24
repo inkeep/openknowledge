@@ -99,10 +99,9 @@ describe('CloudFolderBadge gating', () => {
     expect(screen.queryByTestId('cloud-folder-badge')).toBeNull();
   });
 
-  test('renders nothing when the desktop bridge has no folder surface', async () => {
+  test('renders nothing in a browser tab, which has no desktop bridge', async () => {
     installDesktop(folderState(NEEDS_ATTENTION));
-    const desktop = window.okDesktop as unknown as { cloud: Record<string, unknown> };
-    desktop.cloud.getFolderState = undefined;
+    Object.defineProperty(window, 'okDesktop', { configurable: true, value: undefined });
     subscribeCloudFolderState(BRAIN_URL, () => {});
     renderBadge();
     await act(async () => {});

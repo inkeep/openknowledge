@@ -39,41 +39,24 @@ export function ConflictsSection() {
         </span>
       </header>
       <ul className="flex flex-col gap-px">
-        {conflicts.map((entry) => {
-          const hash =
-            entry.documentPath === null ? null : hashFromDocOrArtifactName(entry.documentPath);
-          return (
-            <li key={entry.file}>
-              <Button
-                variant="ghost"
-                size="sm"
-                data-testid="conflicts-section-row"
-                data-file={entry.file}
-                data-conflict-kind={entry.conflictKind}
-                data-navigable={hash === null ? 'false' : 'true'}
-                disabled={hash === null}
-                title={entry.file}
-                className="h-auto min-h-7 w-full items-start justify-start gap-1.5 px-2 py-1.5 font-normal text-[13px] text-warning hover:bg-warning/10 hover:text-warning dark:hover:bg-warning/10"
-                onClick={() => {
-                  if (hash !== null) navigateToConflictedDoc(hash);
-                }}
-              >
-                <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-                <span className="min-w-0 text-start">
-                  <span className="block truncate">{entry.file}</span>
-                  {entry.conflictKind === 'stale-external-write' ? (
-                    <span className="block text-pretty text-[11px] leading-4 text-muted-foreground">
-                      <Trans>
-                        The file was restored to an older version. Open it to choose which version
-                        to keep.
-                      </Trans>
-                    </span>
-                  ) : null}
-                </span>
-              </Button>
-            </li>
-          );
-        })}
+        {conflicts.map((entry) => (
+          <li key={entry.file}>
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="conflicts-section-row"
+              data-file={entry.file}
+              title={entry.file}
+              className="h-auto min-h-7 w-full items-start justify-start gap-1.5 px-2 py-1.5 font-normal text-[13px] text-warning hover:bg-warning/10 hover:text-warning dark:hover:bg-warning/10"
+              onClick={() => navigateToConflictedDoc(hashFromDocOrArtifactName(entry.documentPath))}
+            >
+              <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+              <span className="min-w-0 text-start">
+                <span className="block truncate">{entry.file}</span>
+              </span>
+            </Button>
+          </li>
+        ))}
       </ul>
     </section>
   );

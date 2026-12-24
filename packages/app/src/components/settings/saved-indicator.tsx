@@ -1,19 +1,12 @@
 import { Trans } from '@lingui/react/macro';
 import { Check } from 'lucide-react';
-import { cn } from '@/lib/utils';
 
-export function SavedIndicator({
-  visible,
-  srOnly = false,
-}: {
-  visible: boolean;
-  srOnly?: boolean;
-}) {
+export function SavedIndicator({ visible }: { visible: boolean }) {
   return (
-    <span role="status" aria-live="polite" className={cn('text-success', srOnly && 'sr-only')}>
+    <span role="status" aria-live="polite" className="text-success">
       {visible ? (
         <>
-          {srOnly ? null : <Check aria-hidden="true" className="size-3.5" />}
+          <Check aria-hidden="true" className="size-3.5" />
           <span className="sr-only">
             <Trans>Saved</Trans>
           </span>

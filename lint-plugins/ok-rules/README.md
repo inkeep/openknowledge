@@ -44,7 +44,7 @@ Settings microcopy budgets, from the settings design guidelines: a field descrip
 
 Surfaces and budgets:
 
-- **Field description**: the `description` prop of the settings kit rows (`SettingsRowLabel`, `SettingsReadOnlyRow`, `SettingsViewOnlyRow`, `SettingsFieldRow`, `SettingsChoiceField`, `SettingsSwitchRow`, `SettingsSelectRow`, `SettingsTextEditRow`, `SettingsMeterRow`), `SettingsTextEditRow`'s `fieldDescription`, and the children of `FieldDescription` and of the kit's `SettingsRowDescription`. At most 10 words, and no closing period.
+- **Field description**: the `description` prop of the settings kit rows (`SettingsRowLabel`, `SettingsReadOnlyRow`, `SettingsViewOnlyRow`, `SettingsFieldRow`, `SettingsTextEditRow`, `SettingsMeterRow`), `SettingsTextEditRow`'s `fieldDescription`, and the children of `FieldDescription` and of the kit's `SettingsRowDescription`. At most 10 words, and no closing period.
 - **Tooltip**: the children of `TooltipContent`. At most 2 sentences.
 
 Each breach is its own diagnostic (too many words, a closing period, too many sentences), reported at the copy with the measured count in the message.

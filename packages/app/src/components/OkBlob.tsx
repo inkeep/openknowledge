@@ -19,8 +19,6 @@ import {
 
 interface OkBlobProps {
   size?: number;
-  className?: string;
-  style?: CSSProperties;
   trackMouse?: boolean;
   variant?: 'default' | 'sleeping';
   celebrateSignal?: number;
@@ -82,8 +80,6 @@ function particleStyle(p: FireworkParticle): CSSProperties {
 
 export function OkBlob({
   size = 48,
-  className,
-  style,
   trackMouse = true,
   variant = 'default',
   celebrateSignal = 0,
@@ -263,7 +259,7 @@ export function OkBlob({
   const bounceClass = isClicked ? `ok-blob-clicked-${clickLevel}` : null;
 
   return (
-    <span ref={wrapperRef} className={cn('ok-blob-3d-wrapper', className)} style={style}>
+    <span ref={wrapperRef} className="ok-blob-3d-wrapper">
       <svg
         ref={svgRef}
         width={size}

@@ -2286,24 +2286,6 @@ msgstr "Arriba"
 msgid "Accept"
 msgstr "Aceptar"
 
-msgid "Accept both"
-msgstr "Aceptar ambos"
-
-msgid "Accept both versions for conflict {0}"
-msgstr "Aceptar ambas versiones para el conflicto {0}"
-
-msgid "Accept current"
-msgstr "Aceptar actual"
-
-msgid "Accept current version for conflict {0}"
-msgstr "Aceptar la versión actual para el conflicto {0}"
-
-msgid "Accept incoming"
-msgstr "Aceptar entrante"
-
-msgid "Accept incoming version for conflict {0}"
-msgstr "Aceptar la versión entrante para el conflicto {0}"
-
 msgid "Accept their deletion"
 msgstr "Aceptar su eliminación"
 
@@ -3296,9 +3278,6 @@ msgstr "Negrita"
 
 msgid "Both"
 msgstr "Ambos"
-
-msgid "Both versions are identical. Choosing Accept current leaves OpenKnowledge's protection on, so another save of the older version is refused again. Choosing Accept incoming turns that protection off."
-msgstr "Las dos versiones son idénticas. Elegir Aceptar actual mantiene activa la protección de OpenKnowledge, así que otro guardado de la versión anterior se rechazará de nuevo. Elegir Aceptar entrante desactiva esa protección."
 
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "Se conservaron las dos versiones en {fileName}. El archivo cambió fuera de OpenKnowledge en el mismo lugar que aquí, así que la versión externa está justo debajo de esta."
@@ -10147,9 +10126,6 @@ msgstr "Todavía no hay comentarios."
 msgid "No comments yet. Select text in the document to add one."
 msgstr "Todavía no hay comentarios. Selecciona texto en el documento para añadir uno."
 
-msgid "No common ancestor — both branches added this file (add/add conflict)."
-msgstr "Sin ancestro común: ambas ramas añadieron este archivo (conflicto add/add)."
-
 msgid "No conflict is tracked for this path."
 msgstr "No se está siguiendo ningún conflicto para esta ruta."
 
@@ -15581,12 +15557,6 @@ msgstr "El archivo está en {assetPath}. Estos documentos todavía lo enlazan po
 msgid "The file to replace no longer exists."
 msgstr "El archivo que quieres reemplazar ya no existe."
 
-msgid "The file was restored to an older version. Current is the version OpenKnowledge protected. Incoming is the restored version. Choose which version to keep, then apply your changes."
-msgstr "El archivo se restauró a una versión anterior. Actual es la versión que OpenKnowledge protegió. Entrante es la versión restaurada. Elige qué versión conservar y luego aplica los cambios."
-
-msgid "The file was restored to an older version. Open it to choose which version to keep."
-msgstr "El archivo se restauró a una versión anterior. Ábrelo para elegir qué versión conservar."
-
 msgid "The file was saved but could not be listed. Add it again to finish."
 msgstr "El archivo se guardó, pero no se pudo listar. Añádelo de nuevo para terminar."
 
@@ -15754,9 +15724,6 @@ msgstr "El nuevo nombre aparecerá en el cerebro cuando se restablezca la conexi
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "El nuevo Propietario que elegiste ya no puede hacerse cargo de él. Elige otro o elimínalo con tu cuenta."
-
-msgid "the open agent"
-msgstr "el agente abierto"
 
 msgid "The OpenKnowledge server took too long to answer, and the change may still have gone through. Ask the agent to check before trying again."
 msgstr "El servidor de OpenKnowledge tardo demasiado en responder y es posible que el cambio se haya aplicado igualmente. Pide al agente que lo compruebe antes de volver a intentarlo."
@@ -16637,12 +16604,6 @@ msgstr "Este archivo no es JSON válido, así que no se puede formatear."
 
 msgid "This file type can't be uploaded. Try a different file."
 msgstr "Este tipo de archivo no se puede subir. Prueba con otro archivo."
-
-msgid "This file was deleted on the current branch (delete-modify conflict)."
-msgstr "Este archivo se eliminó en la rama actual (conflicto delete-modify)."
-
-msgid "This file was deleted on the incoming branch (modify-delete conflict)."
-msgstr "Este archivo se eliminó en la rama entrante (conflicto modify-delete)."
 
 msgid "This file was deleted, so its versions can’t be restored."
 msgstr "Este archivo se eliminó, así que sus versiones no se pueden restaurar."

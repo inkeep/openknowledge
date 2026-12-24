@@ -50,9 +50,6 @@ async function darkHeader() {
   await expect.poll(() => themeColorTransitionsActive()).toBe(false);
   const { getByText } = renderWithI18n(
     <div data-app-header="">
-      <Button variant="ghost" data-state="open">
-        Open menu
-      </Button>
       <Button variant="ghost" aria-expanded="true">
         Expanded menu
       </Button>
@@ -61,11 +58,9 @@ async function darkHeader() {
     </div>,
   );
   const tint = getComputedStyle(getByText('Pressed tint')).backgroundColor;
-  const openMenu = getByText('Open menu');
   const expandedMenu = getByText('Expanded menu');
   const fill = getComputedStyle(expandedMenu).backgroundColor;
   expect(fill).not.toBe('rgba(0, 0, 0, 0)');
-  expect(getComputedStyle(openMenu).backgroundColor).toBe(fill);
   expect(tint).not.toBe(fill);
   return { tint, fill, plainButton: getByText('Plain button') };
 }

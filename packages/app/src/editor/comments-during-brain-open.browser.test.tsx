@@ -25,10 +25,6 @@ import {
   __resetServerCapabilitiesStoreForTests,
   setAdvertisedServerCapabilities,
 } from '@/lib/server-capabilities-store';
-import {
-  __resetServerInstanceStoreForTests,
-  setServerInstanceId,
-} from '@/lib/server-instance-store';
 import { pageBrainKey } from '@/lib/storage-scope';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -151,7 +147,6 @@ function pageDocument(): Y.Doc {
 async function openPage(role: 'editor' | 'viewer' | 'pending-creator', sibling?: ReactNode) {
   globalThis.fetch = (() => Promise.resolve(Response.json({ conflicts: [] }))) as typeof fetch;
   setCommentsAvailable(true);
-  setServerInstanceId(crypto.randomUUID());
   brainId = crypto.randomUUID();
   setBrowserBrainId(brainId);
   if (role === 'pending-creator') {
@@ -260,7 +255,6 @@ afterEach(() => {
     bubble.remove();
   __resetCacheForTests();
   __resetCommentsAvailabilityForTests();
-  __resetServerInstanceStoreForTests();
   __resetServerCapabilitiesStoreForTests();
   setBrowserBrainId(null);
   for (const document of created) document.destroy();

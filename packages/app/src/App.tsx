@@ -162,7 +162,6 @@ import {
   threadIdFromHash,
   urlNamesAnotherBrain,
 } from '@/lib/doc-hash';
-import { useStoreOwnsDocIdentity } from '@/lib/doc-identity-capability-store';
 import { resolveActiveTargetSyncedItem } from '@/lib/file-menu-target-resolvers';
 import { useFileOpsCapabilities } from '@/lib/file-ops-capability-store';
 import {
@@ -943,7 +942,6 @@ function NoteWindowSyncedRevealHandler() {
 }
 
 function ServerCapabilitiesBridgePush() {
-  const storeOwnsDocIdentity = useStoreOwnsDocIdentity();
   const fileOps = useFileOpsCapabilities();
   const { canEdit } = useDocumentAccess();
   const bridge = typeof window !== 'undefined' ? (window.okDesktop ?? null) : null;
@@ -951,8 +949,8 @@ function ServerCapabilitiesBridgePush() {
   useEffect(() => {
     const notify = bridge?.editor?.notifyServerCapabilitiesChanged;
     if (typeof notify !== 'function') return;
-    notify({ storeOwnsDocIdentity, fileOps, canEdit });
-  }, [bridge, storeOwnsDocIdentity, fileOps, canEdit]);
+    notify({ fileOps, canEdit });
+  }, [bridge, fileOps, canEdit]);
 
   return null;
 }

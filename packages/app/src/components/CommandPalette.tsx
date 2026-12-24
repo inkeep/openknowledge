@@ -168,7 +168,6 @@ import {
   hashFromThreadId,
   urlHasLeftScopedBrain,
 } from '@/lib/doc-hash';
-import { useStoreOwnsDocIdentity } from '@/lib/doc-identity-capability-store';
 import { runWithToast as runWithToastBase } from '@/lib/error-state';
 import { openExternalUrl as openExternalUrlViaHost } from '@/lib/external-link';
 import { useFileOpsCapabilities, useFileOpsWaitForSetup } from '@/lib/file-ops-capability-store';
@@ -245,12 +244,10 @@ export function NavigationItem({
   entry,
   query = '',
   onSelect,
-  disabled = false,
 }: {
   entry: BrainEntry | BrainSearchEntry | OmnibarRecentEntry;
   query?: string;
   onSelect: () => void;
-  disabled?: boolean;
 }) {
   const name = entry.path.split('/').pop() ?? entry.path;
   const contentTitle =
@@ -267,7 +264,6 @@ export function NavigationItem({
     <CommandItem
       value={`${entry.kind} ${entry.path}`}
       onSelect={onSelect}
-      disabled={disabled}
       data-testid={`command-palette-nav-${entry.kind}-${entry.path}`}
       className="items-start"
     >
@@ -573,7 +569,6 @@ function CommandPaletteBody({
   const openSettings = useOpenSettings();
   const { t } = useLingui();
   const singleFile = useSingleFileMode();
-  const storeOwnsDocIdentity = useStoreOwnsDocIdentity();
   const fileOps = useFileOpsCapabilities();
   const fileOpsWaitForSetup = useFileOpsWaitForSetup();
   const { canEdit } = useDocumentAccess();
@@ -1177,7 +1172,6 @@ function CommandPaletteBody({
   const paletteCtx: PaletteCommandContext = {
     bridge,
     singleFile,
-    storeOwnsDocIdentity,
     fileOps,
     fileOpsWaitForSetup,
     canEdit,

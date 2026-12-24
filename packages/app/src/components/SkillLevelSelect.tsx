@@ -16,11 +16,9 @@ import { useAnchoredPageActionPopup } from './page-action-interaction';
 export function SkillLevelSelect({
   value,
   onRequestMove,
-  disabled,
 }: {
   value: SkillScope;
   onRequestMove: (next: SkillScope) => void;
-  disabled?: boolean;
 }) {
   const { t } = useLingui();
   const scopeLabels = useSkillScopeLabels();
@@ -40,7 +38,6 @@ export function SkillLevelSelect({
       onValueChange={(next) => {
         if (next !== null && next !== value) onRequestMove(next);
       }}
-      disabled={disabled}
     >
       <SelectTrigger
         size="sm"

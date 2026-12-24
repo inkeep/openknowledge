@@ -32,7 +32,6 @@ import { requestPreferredSession } from './handoff/preferred-session-events';
 import { requestActiveTerminalInput } from './handoff/terminal-input-events';
 import { subscribeToTerminalLaunchRequests } from './handoff/terminal-launch-events';
 import type { AgentThreadLaunchDetail } from './handoff/thread-launch-events';
-import { _resetReusableSession, getReusableSession } from './reusable-session-store';
 import {
   dispatchReorderChord,
   dispatchTabChord,
@@ -459,7 +458,6 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
-  _resetReusableSession();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -1629,22 +1627,6 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     setOpenThreads([makeThread({ threadId: 't2', title: 'Two' })]);
     await waitFor(() => expect(screen.queryByRole('tab', { name: /One/ })).toBeNull());
     expect(screen.getByRole('tab', { name: /Two/ })).toBeDefined();
-  });
-
-  test('the appendable-session signal names the ACTIVE tab, not the previous one', async () => {
-    render(<Harness />);
-    setOpenThreads([makeThread({ threadId: 't1', title: 'One', agent: FIRST_AGENT })]);
-    await screen.findByRole('tab', { name: /One/ });
-    await waitFor(() => expect(getReusableSession()?.label).toBe('First Agent'));
-
-    setOpenThreads([
-      makeThread({ threadId: 't1', title: 'One', agent: FIRST_AGENT }),
-      makeThread({ threadId: 't2', title: 'Two', agent: SECOND_AGENT }),
-    ]);
-    await screen.findByRole('tab', { name: /Two/ });
-
-    await waitFor(() => expect(getReusableSession()?.label).toBe('Second Agent'));
-    expect(getReusableSession()).toMatchObject({ id: 't2', kind: 'thread', agentId: 'a2' });
   });
 
   test('closing a thread tab archives it via the client (not a local remove)', async () => {

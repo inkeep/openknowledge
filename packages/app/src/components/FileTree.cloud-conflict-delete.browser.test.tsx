@@ -322,6 +322,8 @@ function installCloudWindow(state: CloudFolderState): void {
       cloud: {
         getFolderState: async () => state,
         onFolderState: (_listener: (event: CloudFolderStateEvent) => void) => () => {},
+        assetStatusSeed: async () => [],
+        onAssetStatus: () => () => {},
       },
     },
   });

@@ -35,6 +35,7 @@ import { BrainSettingsOpenerContext } from '@/settings/open-brain-settings';
 import { recordLiveRegions } from '@/test-utils/live-region-frames.test-helper';
 import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
 import { AppUpdateRequiredBanner } from './AppUpdateRequiredBanner';
 import { requiredUpdateDesktop } from './required-update-desktop.test-helper';
 import { SyncStatusIndicator } from './SyncStatusDot';
@@ -1082,7 +1083,9 @@ test('Try again on unsent edits a closed page could not keep shows it is trying,
   expect(within(notice).getByRole('button', { name: 'Trying again' })).toBeTruthy();
   const busy = within(popover).getByRole('button', { name: 'Trying again' });
   expect(busy.ariaDisabled).toBe('true');
-  expect(getComputedStyle(busy)).toMatchObject({ opacity: '0.5', pointerEvents: 'none' });
+  await waitFor(() =>
+    expect(getComputedStyle(busy)).toMatchObject({ opacity: '0.5', pointerEvents: 'none' }),
+  );
   busy.focus();
   expect(document.activeElement).toBe(busy);
   expect(keepAgain).toHaveBeenCalledOnce();
@@ -1363,6 +1366,7 @@ test.each([
     for (const action of actions) {
       await userEvent.keyboard('{Shift}');
       action.focus();
+      await settleAnimations();
       const ring = focusRingBox(action);
       const clip = clipBox(region);
       expect({

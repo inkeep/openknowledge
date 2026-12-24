@@ -32,7 +32,6 @@ export interface CommandAvailabilitySpec {
 export interface CommandEnablementContext {
   readonly canChangeShowHiddenFiles: boolean;
   readonly activeTargetKind: ContextualTargetKind;
-  readonly storeOwnsDocIdentity: boolean;
   readonly fileOps: FileOpsCapabilities;
 }
 

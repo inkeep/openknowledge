@@ -2181,15 +2181,6 @@ export const BrainMemberPageSchema = z.object({
   totalCount: ListTotalCountSchema,
 });
 
-export const CurrentRevisionSchema = z
-  .object({
-    currentRevision: z.string().meta({ description: 'The revision to re-read and retry against.' }),
-  })
-  .meta({
-    id: 'CurrentRevision',
-    description: 'Current revision. Reread the resource and retry with the latest revision.',
-  });
-
 export const NOT_FOUND_RESOURCES = ['document', 'brain'] as const;
 
 export const NotFoundResourceSchema = z

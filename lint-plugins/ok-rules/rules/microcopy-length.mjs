@@ -12,9 +12,6 @@ const FIELD_DESCRIPTION_PROPS = new Map([
   ['SettingsReadOnlyRow', ['description']],
   ['SettingsViewOnlyRow', ['description']],
   ['SettingsFieldRow', ['description']],
-  ['SettingsChoiceField', ['description']],
-  ['SettingsSwitchRow', ['description']],
-  ['SettingsSelectRow', ['description']],
   ['SettingsTextEditRow', ['description', 'fieldDescription']],
   ['SettingsMeterRow', ['description']],
 ]);

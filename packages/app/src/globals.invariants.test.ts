@@ -84,7 +84,7 @@ describe('globals.css electron-mode vibrancy', () => {
   });
 
   test('prefers-reduced-transparency strips the blur from every overlay slot that carries one', () => {
-    const blurOverlays = ['dialog-overlay', 'sheet-overlay', 'alert-dialog-overlay'];
+    const blurOverlays = ['dialog-overlay', 'alert-dialog-overlay'];
     const stripped = BLOCKS.filter(
       (block) =>
         isReducedTransparency(block) && declarations(block).get('backdrop-filter') === 'none',

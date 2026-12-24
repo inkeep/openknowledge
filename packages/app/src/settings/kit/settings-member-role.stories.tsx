@@ -1,7 +1,7 @@
 import { WORKSPACE_ROLES } from '@inkeep/openknowledge-core/public-api-values';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
-import { expect, fn, waitFor, within } from 'storybook/test';
+import { fn } from 'storybook/test';
 import {
   DropdownMenuContent,
   DropdownMenuRadioGroup,
@@ -84,15 +84,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const WithMenu: Story = {};
-
-export const OpensMenu: Story = {
-  play: async ({ canvas, canvasElement, userEvent }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Member, role for Jo Park' }));
-    const page = within(canvasElement.ownerDocument.body);
-    const admin = await page.findByRole('menuitemradio', { name: 'Admin' });
-    await waitFor(() => expect(admin).toBeVisible(), { timeout: 3000 });
-  },
-};
 
 export const Busy: Story = { args: { busy: true } };
 

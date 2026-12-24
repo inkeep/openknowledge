@@ -13,7 +13,6 @@ import {
 } from '@/lib/acp/unsent-first-message';
 import { sessionTabsHostHasFocus } from '@/lib/session-tabs-host';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { _resetReusableSession } from './reusable-session-store';
 
 let openThreads: ThreadInfo[] = [];
 const storeListeners = new Set<() => void>();
@@ -221,7 +220,6 @@ describe('SessionsHost agent tab tooltips', () => {
 
   afterEach(() => {
     cleanup();
-    _resetReusableSession();
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -379,7 +377,6 @@ describe('SessionsHost agent tab number keys', () => {
 
   afterEach(() => {
     cleanup();
-    _resetReusableSession();
   });
 
   test('each of the first nine chat tabs names the number key that activates it', async () => {
@@ -469,7 +466,6 @@ describe('SessionsHost agent split view', () => {
 
   afterEach(() => {
     cleanup();
-    _resetReusableSession();
   });
 
   function chatPanel(threadId: string): HTMLElement {

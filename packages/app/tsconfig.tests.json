@@ -334,7 +334,6 @@
     "src/lib/narrow-workspace-session.test.ts",
     "src/lib/native-menu-catalog.test.ts",
     "src/lib/pending-brain-recovery.browser.test.ts",
-    "src/lib/preferred-agent-store.test.ts",
     "src/lib/provider-awareness.test.ts",
     "src/lib/saved-themes-client.browser.test.tsx",
     "src/lib/server-info-refresh.test.ts",

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { PendingPersonAvatar } from '@/components/PersonRow';
-import { StoryPersonTag } from './settings-kit-story';
+import { Badge } from '@/components/ui/base-badge';
 import { SettingsPersonCell } from './settings-person-cell';
 
 const meta = {
@@ -39,14 +39,24 @@ type Story = StoryObj<typeof meta>;
 export const Member: Story = {};
 
 export const You: Story = {
-  args: { tag: <StoryPersonTag variant="gray">You</StoryPersonTag> },
+  args: {
+    tag: (
+      <Badge variant="gray" size="sm">
+        You
+      </Badge>
+    ),
+  },
 };
 
 export const Invited: Story = {
   args: {
     avatar: <PendingPersonAvatar email="sam@example.com" />,
     name: 'sam@example.com',
-    tag: <StoryPersonTag variant="gray">Invited</StoryPersonTag>,
+    tag: (
+      <Badge variant="gray" size="sm">
+        Invited
+      </Badge>
+    ),
     detail: 'Invited Nov 3 · Expires Nov 10',
   },
 };
@@ -55,7 +65,11 @@ export const Expired: Story = {
   args: {
     avatar: <PendingPersonAvatar email="lee@example.com" />,
     name: 'lee@example.com',
-    tag: <StoryPersonTag variant="warning">Expired</StoryPersonTag>,
+    tag: (
+      <Badge variant="warning" size="sm">
+        Expired
+      </Badge>
+    ),
     detail: 'Invited Oct 2 · Expired Oct 9',
   },
 };
@@ -64,7 +78,11 @@ export const Deactivated: Story = {
   args: {
     avatar: <PersonAvatar seed="lee@example.com" name="Lee Chen" image={null} className="size-7" />,
     name: 'Lee Chen',
-    tag: <StoryPersonTag variant="gray">Deactivated</StoryPersonTag>,
+    tag: (
+      <Badge variant="gray" size="sm">
+        Deactivated
+      </Badge>
+    ),
     detail: 'lee@example.com',
     muted: true,
   },

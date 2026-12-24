@@ -1058,7 +1058,6 @@ describe('buildMenuTemplate — File menu state-aware items (US-020 / FR16 + FR1
     const template = buildMenuTemplate(
       makeDeps({
         activeTarget: { kind: 'doc', identifier: storedDocumentPath('notes/today.md') },
-        storeOwnsDocIdentity: true,
         fileOps: { ...ALL_FILE_OPS_CAPABILITIES, duplicate: false },
         onRename: vi.fn(() => {}),
         onDuplicate: vi.fn(() => {}),
@@ -1077,7 +1076,6 @@ describe('buildMenuTemplate — File menu state-aware items (US-020 / FR16 + FR1
     const template = buildMenuTemplate(
       makeDeps({
         activeTarget: { kind: 'doc', identifier: storedDocumentPath('notes/today.md') },
-        storeOwnsDocIdentity: true,
         fileOps: { ...ALL_FILE_OPS_CAPABILITIES, duplicate: true, upload: false },
         onRename: vi.fn(() => {}),
         onDuplicate: vi.fn(() => {}),
@@ -1189,11 +1187,9 @@ describe('buildMenuTemplate — File menu state-aware items (US-020 / FR16 + FR1
     const WIN_SILENT = 3;
     const capabilities = new EditorServerCapabilitiesRegistry();
     capabilities.update(WIN_GRANTED, {
-      storeOwnsDocIdentity: false,
       fileOps: { ...ALL_FILE_OPS_CAPABILITIES, assetDuplicate: true },
     });
     capabilities.update(WIN_REFUSED, {
-      storeOwnsDocIdentity: false,
       fileOps: { ...ALL_FILE_OPS_CAPABILITIES, duplicate: true, assetDuplicate: false },
     });
     const duplicateEnabledWhenFocused = (windowId: number): boolean | undefined => {
@@ -1202,7 +1198,6 @@ describe('buildMenuTemplate — File menu state-aware items (US-020 / FR16 + FR1
         buildMenuTemplate(
           makeDeps({
             activeTarget: { kind: 'asset', identifier: 'media/diagram.png' },
-            storeOwnsDocIdentity: snapshot.storeOwnsDocIdentity,
             fileOps: snapshot.fileOps,
             onDuplicate: vi.fn(() => {}),
           }),

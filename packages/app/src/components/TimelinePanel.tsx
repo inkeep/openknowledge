@@ -423,7 +423,7 @@ function EntryRow({
                         ref={restoreButtonRef}
                         variant="ghost"
                         size="icon"
-                        className="size-5 hover:text-destructive aria-disabled:bg-transparent! aria-disabled:text-muted-foreground! aria-disabled:translate-y-0! aria-disabled:transform-none! aria-disabled:opacity-50"
+                        className="size-5 hover:text-destructive aria-disabled:bg-transparent! aria-disabled:text-muted-foreground! aria-disabled:translate-y-0! aria-disabled:opacity-50"
                         data-testid="timeline-entry-restore"
                         aria-label={t`Restore to this point`}
                         aria-description={blockedReason}

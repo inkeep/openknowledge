@@ -12,11 +12,9 @@ import { cn } from '@/lib/utils';
 
 export function AddPropertiesButton({
   onAddProperty,
-  className,
   menu = false,
 }: {
   onAddProperty: () => void;
-  className?: string;
   menu?: boolean;
 }) {
   const { t } = useLingui();
@@ -65,7 +63,7 @@ export function AddPropertiesButton({
               if (hold === null) onAddProperty();
             }}
             data-testid="add-properties-button"
-            className={cn('relative aria-disabled:opacity-50', className)}
+            className="relative aria-disabled:opacity-50"
           />
         }
       >

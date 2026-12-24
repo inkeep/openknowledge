@@ -5,7 +5,6 @@ import { X } from 'lucide-react';
 import { Children, type ReactNode } from 'react';
 import { FileEntryPathIcon } from '@/components/file-entry-icon';
 import { Button } from '@/components/ui/base-button';
-import { cn } from '@/lib/utils';
 
 function chipBasename(path: string): string {
   const slash = path.lastIndexOf('/');
@@ -52,20 +51,15 @@ function FileChip({ path, onRemove }: { path: string; onRemove: () => void }) {
 export function ComposerContextChips({
   files = [],
   onRemoveFile,
-  className,
   children,
 }: {
   files?: readonly string[];
   onRemoveFile?: (path: string) => void;
-  className?: string;
   children?: ReactNode;
 }) {
   if (files.length === 0 && Children.toArray(children).length === 0) return null;
   return (
-    <div
-      className={cn('flex flex-wrap items-center gap-1', className)}
-      data-testid="composer-context-chips"
-    >
+    <div className="flex flex-wrap items-center gap-1" data-testid="composer-context-chips">
       {files.map((path) => (
         <FileChip key={path} path={path} onRemove={() => onRemoveFile?.(path)} />
       ))}

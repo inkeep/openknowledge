@@ -1,14 +1,11 @@
-import type { ConflictEntryWire } from '@inkeep/openknowledge-core/schemas/api';
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import type { ConflictEntry } from '@/hooks/use-conflicts';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
 interface MockConflictsResult {
-  conflicts: Array<
-    Pick<ConflictEntryWire, 'file' | 'detectedAt' | 'documentPath'> &
-      Partial<Pick<ConflictEntryWire, 'conflict'>>
-  >;
+  conflicts: ConflictEntry[];
   loading: boolean;
 }
 
@@ -62,26 +59,6 @@ describe('ConflictsSection', () => {
     expect(rows.length).toBe(2);
     expect(rows[0]?.getAttribute('data-file')).toBe('docs/notes.md');
     expect(rows[1]?.getAttribute('data-file')).toBe('team/draft.md');
-  });
-
-  test('a row whose entry has no documentPath is present but not navigable', () => {
-    mockResult = {
-      conflicts: [
-        {
-          file: 'outside/notes.md',
-          detectedAt: '2026-05-20T10:00:00.000Z',
-          documentPath: null,
-        },
-      ],
-      loading: false,
-    };
-    render(<ConflictsSection />);
-
-    const row = screen.getByTestId('conflicts-section-row');
-    expect(row.getAttribute('data-navigable')).toBe('false');
-    expect(row).toBeDisabled();
-    fireEvent.click(row);
-    expect(window.location.hash).toBe('');
   });
 
   test('a row navigates to the entry documentPath, not to a path-derived guess', async () => {

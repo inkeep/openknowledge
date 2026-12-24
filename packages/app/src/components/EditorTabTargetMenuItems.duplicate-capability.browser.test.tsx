@@ -81,9 +81,6 @@ const { EditorTabTargetMenuItems } = (await import('./EditorTabTargetMenuItems')
     onRename: () => void;
   }>;
 };
-const { __resetDocIdentityCapabilityStoreForTests, setStoreOwnsDocIdentity } = await import(
-  '@/lib/doc-identity-capability-store'
-);
 const {
   __resetFileOpsCapabilityStoreForTests,
   DISK_FILE_OPS_CAPABILITIES,
@@ -123,18 +120,15 @@ function capabilitiesWithoutAssetDuplicate() {
 
 describe('editor-tab Duplicate against the file-operation capability', () => {
   beforeEach(() => {
-    __resetDocIdentityCapabilityStoreForTests();
     __resetFileOpsCapabilityStoreForTests();
   });
 
   afterEach(() => {
     cleanup();
-    __resetDocIdentityCapabilityStoreForTests();
     __resetFileOpsCapabilityStoreForTests();
   });
 
   test('greys with the reason when the server does not offer Duplicate', () => {
-    setStoreOwnsDocIdentity(true);
     setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
     renderTabMenu();
 
@@ -155,7 +149,6 @@ describe('editor-tab Duplicate against the file-operation capability', () => {
   });
 
   test('stays actionable on a store-backed server that offers Duplicate', () => {
-    setStoreOwnsDocIdentity(true);
     setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: true, upload: false });
     renderTabMenu();
 

@@ -20,7 +20,6 @@ import {
   useRegisteredAgents,
 } from '@/lib/acp/registered-agents';
 import { VISIBLE_TARGETS } from '@/lib/handoff/targets';
-import { writePreferredAgent } from '@/lib/preferred-agent-store';
 import {
   IN_APP_THREAD_ID,
   parseStickyCliId,
@@ -127,7 +126,6 @@ export function useAgentLauncherWithDefault(
       setPicks((count) => count + 1);
       setSelectedId(targetId);
       saveStickyAgent(targetId);
-      writePreferredAgent(targetId);
     },
     chooseCli: (cli: TerminalCli) => {
       setPicks((count) => count + 1);

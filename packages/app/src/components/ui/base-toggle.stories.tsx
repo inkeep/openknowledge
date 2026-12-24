@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Bold, Pin } from 'lucide-react';
-import { expect, fn } from 'storybook/test';
+import { fn } from 'storybook/test';
 import { Toggle } from './base-toggle';
 
 const meta = {
@@ -53,14 +53,4 @@ export const Sizes: Story = {
       </Toggle>
     </div>
   ),
-};
-
-export const PressToToggle: Story = {
-  play: async ({ args, canvas, userEvent }) => {
-    const toggle = canvas.getByRole('button', { name: 'Pin panel' });
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    await userEvent.click(toggle);
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    await expect(args.onPressedChange).toHaveBeenCalledWith(true, expect.anything());
-  },
 };

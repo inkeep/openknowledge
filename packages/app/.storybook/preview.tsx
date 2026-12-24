@@ -8,6 +8,8 @@ import { COLOR_THEMES, colorThemeMode } from '@/lib/color-themes';
 import { i18n } from '@/lib/i18n';
 import { COLOR_THEME_ATTRIBUTE } from '@/lib/use-apply-config-color-theme';
 
+document.body.classList.add('antialiased');
+
 const NAMED_THEMES = COLOR_THEMES.filter((theme) => theme.kind !== 'system');
 
 const THEME_ITEMS = [

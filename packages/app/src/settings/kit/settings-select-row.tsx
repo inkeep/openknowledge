@@ -9,7 +9,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/base-select';
-import type { SettingsScope } from '@/lib/data/settings-keys';
 import type { SettingsConfirmation } from '@/lib/data/settings-write';
 import { SettingsSearchRow, useSettingsEntryText } from '@/settings/search/settings-search';
 import type { SettingsSearchEntryId } from '@/settings/search/settings-search-entries';
@@ -18,12 +17,10 @@ import {
   SettingsSearchedText,
   SettingsViewOnlyRow,
 } from './settings-action-row';
-import type { SettingsBinding } from './settings-binding';
 import { commitOnLeaving, useSettingsPick } from './settings-choice-field';
 import { SettingsRowControl, SettingsRowDescription, viewOnlyStatus } from './settings-row';
 import { SettingsFieldNote } from './settings-row-note';
-import { type SettingsRowWrite, useSettingsRowWrite } from './settings-row-write';
-import { useSettingsSection } from './settings-section';
+import type { SettingsRowWrite } from './settings-row-write';
 import { SettingsViewOnlySwitch } from './settings-view-only-focus';
 
 export const NO_PICK = '';
@@ -36,34 +33,6 @@ export interface SettingsSelectOption {
 
 function OptionText({ option }: { readonly option: SettingsSelectOption }) {
   return option.lang === undefined ? option.label : <span lang={option.lang}>{option.label}</span>;
-}
-
-export interface SettingsSelectRowProps<
-  TValues extends FieldValues,
-  TScope extends SettingsScope,
-  TIntent,
-  TAnswer,
-  TRead,
-> {
-  readonly name: FieldPathByValue<TValues, string>;
-  readonly entry: SettingsSearchEntryId;
-  readonly description?: string;
-  readonly binding: SettingsBinding<TScope, TIntent, TAnswer, TRead>;
-  readonly options: readonly SettingsSelectOption[];
-  readonly intent: (value: string) => TIntent;
-  readonly onPick?: (pick: { readonly from: string; readonly to: string }) => void;
-}
-
-export function SettingsSelectRow<
-  TValues extends FieldValues,
-  TScope extends SettingsScope,
-  TIntent,
-  TAnswer,
-  TRead,
->({ binding, ...row }: SettingsSelectRowProps<TValues, TScope, TIntent, TAnswer, TRead>) {
-  const section = useSettingsSection();
-  const write = useSettingsRowWrite(binding, useSettingsEntryText(row.entry).label);
-  return <SettingsSelectRowBody {...row} write={write} viewOnly={section.viewOnly} />;
 }
 
 export interface SettingsSelectRowBodyProps<TValues extends FieldValues, TIntent, TRead> {

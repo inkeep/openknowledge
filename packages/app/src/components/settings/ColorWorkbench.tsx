@@ -15,7 +15,6 @@ import { isHexColor } from '@/lib/color-themes';
 import { cn } from '@/lib/utils';
 
 export function ColorWorkbench({
-  idPrefix = 'custom-theme',
   scheme,
   selectedSlot,
   onSelectSlot,
@@ -29,7 +28,6 @@ export function ColorWorkbench({
   invalidHint,
   onSlotFocus,
 }: {
-  idPrefix?: string;
   scheme: Base16Scheme;
   selectedSlot: Base16Slot;
   onSelectSlot: (slot: Base16Slot) => void;
@@ -108,7 +106,7 @@ export function ColorWorkbench({
           className="h-16 w-24 shrink-0 cursor-pointer rounded-lg p-1"
         />
         <div className="min-w-0 flex-1">
-          <Label htmlFor={`${idPrefix}-hex-${selectedSlot}`} className="block">
+          <Label htmlFor={`custom-theme-hex-${selectedSlot}`} className="block">
             <span className="font-mono text-base">{selectedSlot}</span>
             <span className="mt-0.5 block truncate text-xs font-normal text-muted-foreground">
               {BASE16_SLOT_ROLES[selectedSlot]}
@@ -117,12 +115,12 @@ export function ColorWorkbench({
         </div>
         <div className="relative flex shrink-0 items-center gap-2">
           <Input
-            id={`${idPrefix}-hex-${selectedSlot}`}
+            id={`custom-theme-hex-${selectedSlot}`}
             value={value}
             spellCheck={false}
             aria-label={hexLabel(selectedSlot)}
             aria-invalid={!valid}
-            aria-describedby={!valid ? `${idPrefix}-hex-error-${selectedSlot}` : undefined}
+            aria-describedby={!valid ? `custom-theme-hex-error-${selectedSlot}` : undefined}
             onChange={(event) => onPick(selectedSlot, event.target.value)}
             onBlur={(event) => {
               onSlotFocus(null);
@@ -139,15 +137,15 @@ export function ColorWorkbench({
           <ColorCopyButton
             key={selectedSlot}
             value={value}
-            valueId={`${idPrefix}-hex-${selectedSlot}`}
+            valueId={`custom-theme-hex-${selectedSlot}`}
             label={copyLabel}
             disabled={!valid}
           />
           {!valid ? (
             <FieldError
-              id={`${idPrefix}-hex-error-${selectedSlot}`}
+              id={`custom-theme-hex-error-${selectedSlot}`}
               className="absolute top-full end-0 mt-1 whitespace-nowrap text-xs leading-tight"
-              data-testid={`${idPrefix}-hex-error-${selectedSlot}`}
+              data-testid={`custom-theme-hex-error-${selectedSlot}`}
             >
               {invalidHint}
             </FieldError>

@@ -20,7 +20,6 @@ export * from './links-orphans.ts';
 export * from './metrics.ts';
 export * from './pages.ts';
 export * from './saved-themes.ts';
-export * from './sync-conflicts.ts';
 export * from './tags-search.ts';
 export * from './uploads.ts';
 export * from './version-id.ts';

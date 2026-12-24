@@ -94,7 +94,6 @@ describe('ConflictView selected-side bytes', () => {
         <div style={{ height: 600 }}>
           <ConflictView
             fileName="notes/raw.txt"
-            fromCloud
             base={base}
             ours={ours}
             theirs={theirs}
@@ -177,7 +176,6 @@ describe('ConflictView selected-side bytes', () => {
           <ConflictView
             {...multiRegion}
             fileName="notes/raw.txt"
-            fromCloud
             onResolve={(content) => {
               resolved = content;
             }}
@@ -201,7 +199,6 @@ describe('ConflictView selected-side bytes', () => {
       <div style={{ height: 600 }}>
         <ConflictView
           fileName="notes/raw.txt"
-          fromCloud
           base={`${CRLF_PREFIX}original-only\r\n`}
           ours={ours}
           theirs={`${CRLF_PREFIX}echo\r\n`}

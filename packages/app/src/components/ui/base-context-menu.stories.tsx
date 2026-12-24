@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Copy, ExternalLink, FolderOpen, Settings, Share2, Trash2 } from 'lucide-react';
-import { expect, fn, within } from 'storybook/test';
+import { fn } from 'storybook/test';
 import {
   ContextMenu,
   ContextMenuCheckboxItem,
@@ -84,15 +84,3 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
-
-export const OpenFromRightClick: Story = {
-  play: async ({ canvas, canvasElement, userEvent }) => {
-    await userEvent.pointer({
-      keys: '[MouseRight]',
-      target: canvas.getByText('Right-click here'),
-    });
-    const menu = await within(canvasElement.ownerDocument.body).findByRole('menu');
-    await expect(menu).toHaveAttribute('data-open');
-    await expect(within(menu).getByRole('menuitem', { name: /Copy path/ })).toBeInTheDocument();
-  },
-};

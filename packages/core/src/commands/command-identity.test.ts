@@ -108,7 +108,6 @@ function enablement(overrides: Partial<CommandEnablementContext> = {}): CommandE
   return {
     canChangeShowHiddenFiles: false,
     activeTargetKind: 'doc',
-    storeOwnsDocIdentity: false,
     fileOps: ALL_FILE_OPS_CAPABILITIES,
     ...overrides,
   };
@@ -125,7 +124,6 @@ describe('evaluateCommandEnabled', () => {
       evaluateCommandEnabled(
         spec,
         enablement({
-          storeOwnsDocIdentity: true,
           fileOps: { ...ALL_FILE_OPS_CAPABILITIES, duplicate: true },
         }),
       ),
@@ -145,7 +143,6 @@ describe('evaluateCommandEnabled', () => {
       evaluateCommandEnabled(
         spec,
         enablement({
-          storeOwnsDocIdentity: true,
           fileOps: { ...ALL_FILE_OPS_CAPABILITIES, duplicate: false },
         }),
       ),

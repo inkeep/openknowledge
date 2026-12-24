@@ -139,13 +139,11 @@ export function NoticeActionControl({
   action,
   variant,
   onClose,
-  focusableWhenDisabled = true,
   buttonProps,
 }: {
   action: ToastAction;
   variant: 'ghost' | 'outline';
   onClose?: () => void;
-  focusableWhenDisabled?: boolean;
   buttonProps?: Pick<ComponentProps<typeof Button>, 'onClick' | 'onMouseDown'> & {
     'data-testid'?: string;
   };
@@ -183,7 +181,7 @@ export function NoticeActionControl({
       variant={variant}
       className={NOTICE_ACTION_CLASS}
       disabled={action.busy}
-      focusableWhenDisabled={action.busy && focusableWhenDisabled}
+      focusableWhenDisabled={action.busy}
       aria-label={action.ariaLabel?.(_)}
       aria-busy={action.busy}
       onClick={(event) => {

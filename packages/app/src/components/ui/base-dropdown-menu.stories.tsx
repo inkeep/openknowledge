@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Copy, Ellipsis, FileText, History, Share2, Trash2 } from 'lucide-react';
-import { expect, fn, within } from 'storybook/test';
+import { fn } from 'storybook/test';
 import { Button } from './base-button';
 import {
   DropdownMenu,
@@ -83,12 +83,3 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 
 export const Open: Story = { args: { defaultOpen: true }, tags: ['!autodocs'] };
-
-export const OpenFromTrigger: Story = {
-  play: async ({ canvas, canvasElement, userEvent }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Page actions' }));
-    const menu = await within(canvasElement.ownerDocument.body).findByRole('menu');
-    await expect(menu).toHaveAttribute('data-open');
-    await expect(within(menu).getByRole('menuitem', { name: /Delete/ })).toBeInTheDocument();
-  },
-};

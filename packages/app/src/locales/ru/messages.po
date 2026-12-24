@@ -2288,24 +2288,6 @@ msgstr "Выше"
 msgid "Accept"
 msgstr "Принять"
 
-msgid "Accept both"
-msgstr "Принять обе"
-
-msgid "Accept both versions for conflict {0}"
-msgstr "Принять обе версии для конфликта {0}"
-
-msgid "Accept current"
-msgstr "Принять текущую"
-
-msgid "Accept current version for conflict {0}"
-msgstr "Принять текущую версию для конфликта {0}"
-
-msgid "Accept incoming"
-msgstr "Принять входящую"
-
-msgid "Accept incoming version for conflict {0}"
-msgstr "Принять входящую версию для конфликта {0}"
-
 msgid "Accept their deletion"
 msgstr "Принять удаление"
 
@@ -3298,9 +3280,6 @@ msgstr "Полужирный"
 
 msgid "Both"
 msgstr "Без всех связей"
-
-msgid "Both versions are identical. Choosing Accept current leaves OpenKnowledge's protection on, so another save of the older version is refused again. Choosing Accept incoming turns that protection off."
-msgstr "Обе версии идентичны. Если выбрать «Принять текущую», защита OpenKnowledge останется включённой и повторное сохранение старой версии снова будет отклонено. Если выбрать «Принять входящую», эта защита отключится."
 
 msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
 msgstr "В файле {fileName} сохранены обе версии. Он был изменён вне OpenKnowledge в том же месте, что и здесь, поэтому внешняя версия находится прямо под этой."
@@ -10149,9 +10128,6 @@ msgstr "Комментариев пока нет."
 msgid "No comments yet. Select text in the document to add one."
 msgstr "Комментариев пока нет. Выделите текст в документе, чтобы добавить комментарий."
 
-msgid "No common ancestor — both branches added this file (add/add conflict)."
-msgstr "Нет общего предка — обе ветки добавили этот файл (конфликт add/add)."
-
 msgid "No conflict is tracked for this path."
 msgstr "Для этого пути нет отслеживаемых конфликтов."
 
@@ -15583,12 +15559,6 @@ msgstr "Файл находится здесь: {assetPath}. Эти докуме
 msgid "The file to replace no longer exists."
 msgstr "Заменяемый файл больше не существует."
 
-msgid "The file was restored to an older version. Current is the version OpenKnowledge protected. Incoming is the restored version. Choose which version to keep, then apply your changes."
-msgstr "Файл восстановлен до более старой версии. Текущая — это версия, защищённая OpenKnowledge. Входящая — восстановленная версия. Выберите, какую версию оставить, затем примените изменения."
-
-msgid "The file was restored to an older version. Open it to choose which version to keep."
-msgstr "Файл восстановлен до более старой версии. Откройте его, чтобы выбрать, какую версию оставить."
-
 msgid "The file was saved but could not be listed. Add it again to finish."
 msgstr "Файл сохранён, но не появился в списке. Добавьте его снова, чтобы завершить операцию."
 
@@ -15756,9 +15726,6 @@ msgstr "Новое имя появится в мозге после подклю
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "Передать права выбранному новому владельцу больше нельзя. Выберите другого владельца или удалите вместе с аккаунтом."
-
-msgid "the open agent"
-msgstr "открытый агент"
 
 msgid "The OpenKnowledge server took too long to answer, and the change may still have gone through. Ask the agent to check before trying again."
 msgstr "Сервер OpenKnowledge слишком долго не отвечал, но изменение всё же могло примениться. Прежде чем повторять попытку, попросите агента это проверить."
@@ -16639,12 +16606,6 @@ msgstr "Этот файл не является корректным JSON, по�
 
 msgid "This file type can't be uploaded. Try a different file."
 msgstr "Файлы этого типа загружать нельзя. Попробуйте другой файл."
-
-msgid "This file was deleted on the current branch (delete-modify conflict)."
-msgstr "Этот файл удалён в текущей ветке (конфликт delete-modify)."
-
-msgid "This file was deleted on the incoming branch (modify-delete conflict)."
-msgstr "Этот файл удалён во входящей ветке (конфликт modify-delete)."
 
 msgid "This file was deleted, so its versions can’t be restored."
 msgstr "Этот файл удалён, поэтому восстановить его версии невозможно."

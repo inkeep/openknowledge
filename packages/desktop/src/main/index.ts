@@ -2990,7 +2990,6 @@ async function runApplicationMenuRefresh(): Promise<void> {
       if (path === null) return;
       openNoteWindowFrom(brainWindowOf(focused), path, 'window-menu');
     },
-    storeOwnsDocIdentity: serverCapabilities.storeOwnsDocIdentity,
     fileOps: serverCapabilities.fileOps,
     canEdit: serverCapabilities.canEdit,
     onNewFile: () => sendMenuAction('new-doc'),

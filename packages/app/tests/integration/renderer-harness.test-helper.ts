@@ -6,7 +6,6 @@ import { localBrainScope } from '../../src/editor/stored-names.test-helper';
 import { getBrowserBrainId, setBrowserBrainId } from '../../src/lib/brain-capabilities';
 import { dispatchCC1Stateless, SYSTEM_DOC_NAME } from '../../src/lib/cc1';
 import { createSyncedReconnectGate, refreshServerInfo } from '../../src/lib/server-info-refresh';
-import { getServerInstanceId } from '../../src/lib/server-instance-store';
 import { readBrainServer } from '../brain-server.test-helper';
 import { pollUntil, seedPoolServerInstanceId, wait } from './test-harness';
 
@@ -203,12 +202,6 @@ export async function refreshServerInfoAndAwaitMismatch(
 ): Promise<void> {
   const { serverInstanceId } = await readBrainServer(baseUrl);
   await refreshServerInfoAt(pool, baseUrl);
-  const adopted = getServerInstanceId();
-  if (adopted !== serverInstanceId) {
-    throw new Error(
-      `refreshServerInfoAndAwaitMismatch: refreshServerInfo did not adopt server instance ${serverInstanceId} from ${baseUrl} (store holds ${adopted})`,
-    );
-  }
   const poolInstanceId = await pool.whenServerInstanceKnown();
   if (poolInstanceId !== serverInstanceId) {
     throw new Error(

@@ -38,16 +38,12 @@ import {
   refreshServerInfo,
   startServerInfoRefresh,
 } from './server-info-refresh';
-import { setServerInstanceId } from './server-instance-store';
 import { serverSkillsRevisionReads, subscribeServerSkillsRevision } from './server-skills-revision';
 import { observeServerVersion } from './server-version-store';
 import { __resetUploadLimitsForTests, getUploadLimits } from './upload-limits-store';
 
 vi.mock('./documents-events', () => ({
   emitDocumentsChanged: vi.fn(),
-}));
-vi.mock('./server-instance-store', () => ({
-  setServerInstanceId: vi.fn(),
 }));
 vi.mock('./server-version-store', () => ({
   observeServerVersion: vi.fn(),
@@ -154,16 +150,17 @@ describe('refreshServerInfo', () => {
     expect(observeDiskAckBatch).toHaveBeenCalledWith({ note: new Uint8Array([1, 2]) });
   });
 
-  test('hands the server version to the stale tab check and its instance to the store', async () => {
+  test('hands the server version to the stale tab check and its instance to the pool', async () => {
+    const setExpectedServerInstanceId = vi.fn();
     serveBrainServerReads({
       server: { serverInstanceId: 'srv-2', runtimeVersion: '0.83.2', protocolVersion: 2 },
     });
-    await refreshServerInfo(pool);
+    await refreshServerInfo({ ...pool, setExpectedServerInstanceId } as unknown as ProviderPool);
     expect(observeServerVersion).toHaveBeenCalledWith({
       runtimeVersion: '0.83.2',
       protocolVersion: 2,
     });
-    expect(setServerInstanceId).toHaveBeenCalledWith('srv-2');
+    expect(setExpectedServerInstanceId).toHaveBeenCalledWith('srv-2');
   });
 
   test('a brain whose server facts cannot be read applies nothing', async () => {

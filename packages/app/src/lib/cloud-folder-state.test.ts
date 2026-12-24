@@ -90,7 +90,10 @@ interface Harness {
 
 function installBridge(
   seedState: CloudFolderState | null,
-  options: { getFolderState?: unknown; windowKind?: OkDesktopBridge['windowKind'] } = {},
+  options: {
+    getFolderState?: OkDesktopBridge['cloud']['getFolderState'];
+    windowKind?: OkDesktopBridge['windowKind'];
+  } = {},
 ): Harness {
   const bridgeListeners = new Set<(event: CloudFolderStateEvent) => void>();
   const unsubscribeBridge = vi.fn(() => {
@@ -114,7 +117,7 @@ function installBridge(
         windowKind: options.windowKind,
         cloud: {
           openFolder,
-          getFolderState: 'getFolderState' in options ? options.getFolderState : getFolderState,
+          getFolderState: options.getFolderState ?? getFolderState,
           onFolderState: (listener: (event: CloudFolderStateEvent) => void) => {
             bridgeListeners.add(listener);
             return unsubscribeBridge;
@@ -433,8 +436,7 @@ describe('cloud folder store', () => {
     await expect.poll(() => getCloudFolderState(RETURN_BRAIN_URL)).toEqual(relinked);
   });
 
-  test('a missing getFolderState resolves the key to no binding', async () => {
-    installBridge(null, { getFolderState: undefined });
+  test('a page with no desktop bridge resolves the key to no binding', () => {
     const unsubscribe = subscribeCloudFolderState(BRAIN_URL, () => {});
     expect(getCloudFolderState(BRAIN_URL)).toBeNull();
     unsubscribe();

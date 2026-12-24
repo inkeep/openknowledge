@@ -14,7 +14,6 @@ import {
 } from './comment-composer-geometry.test-helper';
 
 const fixture = vi.hoisted(() => ({
-  workspace: 'thread-workspace',
   principal: { id: 'principal-me', displayName: 'Jane Doe', source: 'git_config' } as Record<
     string,
     string
@@ -34,7 +33,6 @@ vi.mock('@/editor/DocumentContext', () => ({
   useOptionalDocumentContext: () => ({ principal: fixture.principal }),
 }));
 vi.mock('@/presence/identity', () => ({ useIdentity: () => fixture.identity }));
-vi.mock('@/lib/server-instance-store', () => ({ useServerInstanceId: () => fixture.workspace }));
 vi.mock('@/components/emoji-picker', async () => {
   const { Button } = await import('@/components/ui/base-button');
   return {
@@ -134,7 +132,6 @@ function renderThreadCard(
 }
 
 beforeEach(() => {
-  fixture.workspace = crypto.randomUUID();
   fixture.principal = { id: 'principal-me', displayName: 'Jane Doe', source: 'git_config' };
 });
 

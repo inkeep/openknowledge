@@ -228,6 +228,7 @@ export function installDesktop(
           bridgeListeners.add(listener);
           return () => bridgeListeners.delete(listener);
         },
+        onFolderBranchRequest: () => () => {},
         retryFolderDoc,
         recheckFolderUpload,
         repairFolderDoc,

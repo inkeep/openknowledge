@@ -3243,7 +3243,6 @@ export type OkEditorActiveTargetSnapshot =
   | { readonly kind: null };
 
 export interface OkEditorServerCapabilitiesSnapshot {
-  readonly storeOwnsDocIdentity: boolean;
   readonly fileOps: FileOpsCapabilities;
   readonly canEdit?: boolean;
 }

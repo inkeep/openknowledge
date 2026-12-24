@@ -12,7 +12,6 @@ function conflict(theirs: string, onResolve: (content: string) => Promise<void>)
     <div style={{ height: 600 }}>
       <ConflictView
         fileName="notes/plan.md"
-        fromCloud
         base={BASE}
         ours={OURS}
         theirs={theirs}

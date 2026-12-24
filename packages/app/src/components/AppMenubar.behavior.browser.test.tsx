@@ -6,7 +6,6 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { installDesktopCloudHost } from '@/lib/desktop-cloud-host.test-helper';
-import { setStoreOwnsDocIdentity } from '@/lib/doc-identity-capability-store';
 import {
   __resetFileOpsCapabilityStoreForTests,
   DISK_FILE_OPS_CAPABILITIES,
@@ -197,52 +196,39 @@ test('a Cloud File menu gains Reveal when its folder starts syncing', async () =
 
 describe('File menu duplication', () => {
   afterEach(() => {
-    setStoreOwnsDocIdentity(false);
     __resetFileOpsCapabilityStoreForTests();
   });
 
   test.each([
-    ['a disk-backed server', false, DISK_FILE_OPS_CAPABILITIES],
+    ['a disk-backed server', DISK_FILE_OPS_CAPABILITIES],
     [
-      'a store-backed server that offers Duplicate',
-      true,
+      'a server that offers Duplicate without uploads',
       { ...DISK_FILE_OPS_CAPABILITIES, duplicate: true, upload: false },
     ],
     [
       'a server that can duplicate documents only',
-      false,
       { ...DISK_FILE_OPS_CAPABILITIES, assetDuplicate: false },
     ],
-  ] as const)(
-    'offers Duplicate for a document on %s',
-    async (_name, storeOwnsIdentity, capabilities) => {
-      setStoreOwnsDocIdentity(storeOwnsIdentity);
-      setFileOpsCapabilities(capabilities);
-      installBridge('linux', rendererSnapshot(brainWindow('linux')));
-      renderMenubar();
-      const menu = within(await openMenu('File'));
-      await expect
-        .poll(() => menu.getByRole('menuitem', { name: 'Rename' }).getAttribute('aria-disabled'))
-        .not.toBe('true');
+  ] as const)('offers Duplicate for a document on %s', async (_name, capabilities) => {
+    setFileOpsCapabilities(capabilities);
+    installBridge('linux', rendererSnapshot(brainWindow('linux')));
+    renderMenubar();
+    const menu = within(await openMenu('File'));
+    await expect
+      .poll(() => menu.getByRole('menuitem', { name: 'Rename' }).getAttribute('aria-disabled'))
+      .not.toBe('true');
 
-      const duplicate = menu.getByRole('menuitem', { name: 'Duplicate Ctrl+D' });
-      expect(duplicate).not.toHaveAttribute('aria-disabled', 'true');
-      expect(within(duplicate).queryByText('Unavailable on this server')).toBeNull();
-    },
-  );
+    const duplicate = menu.getByRole('menuitem', { name: 'Duplicate Ctrl+D' });
+    expect(duplicate).not.toHaveAttribute('aria-disabled', 'true');
+    expect(within(duplicate).queryByText('Unavailable on this server')).toBeNull();
+  });
 
   test.each([
-    ['a document', { kind: 'doc', identifier: 'notes/today.md' }, true, { duplicate: false }],
-    [
-      'an asset',
-      { kind: 'asset', identifier: 'images/cover.png' },
-      false,
-      { assetDuplicate: false },
-    ],
+    ['a document', { kind: 'doc', identifier: 'notes/today.md' }, { duplicate: false }],
+    ['an asset', { kind: 'asset', identifier: 'images/cover.png' }, { assetDuplicate: false }],
   ] as const)(
     'explains why Duplicate is disabled for %s',
-    async (_name, activeTarget, storeOwnsIdentity, capabilities) => {
-      setStoreOwnsDocIdentity(storeOwnsIdentity);
+    async (_name, activeTarget, capabilities) => {
       setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, ...capabilities });
       installBridge('linux', rendererSnapshot(brainWindow('linux', { activeTarget })));
       renderMenubar();

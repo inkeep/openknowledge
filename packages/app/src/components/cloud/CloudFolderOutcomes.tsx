@@ -1,7 +1,6 @@
 import type { CloudFolderSafety } from '@inkeep/openknowledge-core/desktop-bridge';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { checkingOutcomeCopy } from '@/lib/cloud-folder-review';
-import { cn } from '@/lib/utils';
 
 function unansweredCount(safety: CloudFolderSafety): number {
   return Math.max(safety.outcomes?.checking ?? 0, safety.pendingOutcomeCount ?? 0);
@@ -20,12 +19,10 @@ export function CloudFolderOutcomes({
   safety,
   applying = false,
   stopReason,
-  className,
 }: {
   safety: CloudFolderSafety;
   applying?: boolean;
   stopReason?: string | null;
-  className?: string;
 }) {
   const { t } = useLingui();
   const outcomes = safety.outcomes ?? null;
@@ -40,11 +37,7 @@ export function CloudFolderOutcomes({
           { key: 'not-attempted', label: t`Not attempted`, count: outcomes.notAttempted },
         ];
   return (
-    <div
-      className={cn('flex flex-col gap-1.5', className)}
-      data-testid="cloud-folder-outcomes"
-      role="status"
-    >
+    <div className="flex flex-col gap-1.5" data-testid="cloud-folder-outcomes" role="status">
       {checking > 0 ? (
         <p className="text-sm font-medium" data-testid="cloud-folder-outcomes-checking">
           {checkingOutcomeCopy(checking)}
