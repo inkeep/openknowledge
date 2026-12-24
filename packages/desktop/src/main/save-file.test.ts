@@ -1,4 +1,14 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  chownSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
@@ -883,5 +893,133 @@ describe('saving a file a desktop window asked for', () => {
       await body.writer.abort();
       await save;
     }
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('the permission bits of a saved file', () => {
+  const CLOUD_PLAN = {
+    name: 'plan.zip',
+    source: { host: 'cloud', path: 'plan.zip' },
+  } satisfies SaveFileRequest;
+
+  const modeOf = (path: string) => lstatSync(path).mode & 0o777;
+
+  function useUmask(mask: number) {
+    const previous = process.umask(mask);
+    onTestFinished(() => {
+      process.umask(previous);
+    });
+  }
+
+  test('only the owner can read a download while it arrives', async () => {
+    useUmask(0o022);
+    const body = heldBody();
+    const rig = saveRig({ host: 'cloud', brain: CLOUD_BRAIN }, { answer: () => body.response });
+    const save = rig.save(CLOUD_PLAN);
+
+    try {
+      const bytes = new TextEncoder();
+      await body.writer.write(bytes.encode('first'));
+      await body.writer.write(bytes.encode('second'));
+
+      expect(partialContents(rig.folder)).toEqual([expect.stringMatching(/^first/u)]);
+      expect(readdirSync(rig.folder).map((name) => modeOf(join(rig.folder, name)))).toEqual([
+        0o600,
+      ]);
+      await body.writer.close();
+      expect(await save).toEqual({ status: 'saved' });
+    } finally {
+      await body.writer.abort();
+      await save;
+    }
+  });
+
+  test.for([
+    { label: '0600', mode: 0o600 },
+    { label: '0640', mode: 0o640 },
+    { label: '0444', mode: 0o444 },
+    { label: '0775', mode: 0o775 },
+  ])(
+    'a file with mode $label keeps it when a download replaces it, and the download is marked while its owner can still write to it',
+    async ({ mode }) => {
+      useUmask(0o022);
+      const modesWhenMarked: number[] = [];
+      const rig = saveRig(
+        { host: 'cloud', brain: CLOUD_BRAIN },
+        {
+          mark: async (partial) => {
+            modesWhenMarked.push(modeOf(partial));
+          },
+        },
+      );
+      const target = join(rig.folder, 'chosen.zip');
+      writeFileSync(target, 'the earlier file');
+      chmodSync(target, mode);
+
+      expect(await rig.save(CLOUD_PLAN)).toEqual({ status: 'saved' });
+
+      expect(new Uint8Array(readFileSync(target))).toEqual(BYTES);
+      expect(modeOf(target)).toBe(mode);
+      expect(modesWhenMarked).toEqual([0o600]);
+      expect(readdirSync(rig.folder)).toEqual(['chosen.zip']);
+    },
+  );
+
+  test.for([
+    { label: '0640', mode: 0o640, savedLabel: '0600', savedMode: 0o600 },
+    { label: '0664', mode: 0o664, savedLabel: '0644', savedMode: 0o644 },
+  ])(
+    'a file with mode $label that belongs to another group is saved with mode $savedLabel, so the group of the new file gets only the access everyone else had',
+    async ({ mode, savedMode }, { skip }) => {
+      useUmask(0o022);
+      const rig = saveRig({ host: 'cloud', brain: CLOUD_BRAIN });
+      const target = join(rig.folder, 'chosen.zip');
+      writeFileSync(target, 'the earlier file');
+      const { uid, gid } = lstatSync(target);
+      const otherGroup = process.getgroups?.().find((group) => group !== gid);
+      if (otherGroup !== undefined) chownSync(target, uid, otherGroup);
+      skip(lstatSync(target).gid === gid, 'no file here can be given to another group');
+      chmodSync(target, mode);
+
+      expect(await rig.save(CLOUD_PLAN)).toEqual({ status: 'saved' });
+
+      expect(new Uint8Array(readFileSync(target))).toEqual(BYTES);
+      expect(lstatSync(target).gid).toBe(gid);
+      expect(modeOf(target)).toBe(savedMode);
+    },
+  );
+
+  test.for([
+    { label: '022', mask: 0o022, mode: 0o644 },
+    { label: '027', mask: 0o027, mode: 0o640 },
+  ])(
+    'under umask $label, a download saved to a new path has the mode of any new file',
+    async ({ mask, mode }) => {
+      useUmask(mask);
+      const rig = saveRig({ host: 'cloud', brain: CLOUD_BRAIN });
+
+      expect(await rig.save(CLOUD_PLAN)).toEqual({ status: 'saved' });
+
+      expect(modeOf(join(rig.folder, 'chosen.zip'))).toBe(mode);
+      expect(readdirSync(rig.folder)).toEqual(['chosen.zip']);
+    },
+  );
+
+  test('a download saved over a link replaces the link with a new file and leaves the linked file alone', async () => {
+    useUmask(0o022);
+    const rig = saveRig({ host: 'cloud', brain: CLOUD_BRAIN });
+    const target = join(rig.folder, 'chosen.zip');
+    const linked = join(rig.folder, 'linked.zip');
+    writeFileSync(linked, 'the linked file');
+    chmodSync(linked, 0o600);
+    symlinkSync(linked, target);
+
+    expect(await rig.save(CLOUD_PLAN)).toEqual({ status: 'saved' });
+
+    expect(lstatSync(target).isFile()).toBe(true);
+    expect(new Uint8Array(readFileSync(target))).toEqual(BYTES);
+    expect(modeOf(target)).toBe(0o644);
+    expect(readFileSync(linked, 'utf8')).toBe('the linked file');
+    expect(modeOf(linked)).toBe(0o600);
   });
 });

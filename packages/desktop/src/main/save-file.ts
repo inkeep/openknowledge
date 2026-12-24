@@ -1,4 +1,4 @@
-import { open, rename, rm } from 'node:fs/promises';
+import { lstat, open, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
 import type {
@@ -16,11 +16,15 @@ import type { CloudBrainIdentity } from './cloud/local-render.ts';
 import { type ShownCloudWindows, showsUnder } from './cloud/shown-cloud-windows.ts';
 import type { DesktopLogger } from './desktop-logger.ts';
 import { accountIdFor, type SignedInAccount } from './endpoint-client/account-read.ts';
+import { errnoCode } from './errno-code.ts';
 import { boundedCauseFacts } from './ipc-log.ts';
 
 type CloudFileSource = Extract<SavedFileSource, { readonly host: 'cloud' }>;
 
 const MAX_TEMP_TARGET_NAME_BYTES = 200;
+const PERMISSION_BITS = 0o777;
+const GROUP_BITS = 0o070;
+const OTHER_BITS = 0o007;
 
 interface FileSaverDeps<W extends AppWindowHandle> {
   readonly windowOf: (event: AppWindowSender) => AppWindow<W> | undefined;
@@ -152,13 +156,7 @@ async function* readChunks(
   }
 }
 
-async function writeAtomically(
-  target: string,
-  body: ReadableStream<Uint8Array>,
-  idle: IdleRead,
-  mark: ((path: string) => Promise<void>) | undefined,
-  cleanupFailed: (error: unknown) => void,
-): Promise<void> {
+function partialPathFor(target: string): string {
   let namePrefix = '';
   let nameBytes = 0;
   for (const character of basename(target)) {
@@ -166,15 +164,58 @@ async function writeAtomically(
     if (nameBytes > MAX_TEMP_TARGET_NAME_BYTES) break;
     namePrefix += character;
   }
-  const partial = atomicTempPath(join(dirname(target), `.ok-download.${namePrefix}`));
-  const file = await open(partial, 'wx');
+  return atomicTempPath(join(dirname(target), `.ok-download.${namePrefix}`));
+}
+
+async function newFileMode(target: string): Promise<number> {
+  const probe = partialPathFor(target);
+  const file = await open(probe, 'wx');
+  try {
+    return (await file.stat()).mode & PERMISSION_BITS;
+  } finally {
+    await file.close().finally(() => rm(probe, { force: true }));
+  }
+}
+
+function withGroupAsOthers(mode: number): number {
+  return (mode & ~GROUP_BITS) | ((mode & OTHER_BITS) << 3);
+}
+
+async function savedFileMode(target: string, newMode: number, newGroup: number): Promise<number> {
+  try {
+    const replaced = await lstat(target);
+    if (replaced.isFile()) {
+      const mode = replaced.mode & PERMISSION_BITS;
+      return replaced.gid === newGroup ? mode : withGroupAsOthers(mode);
+    }
+  } catch (error) {
+    if (errnoCode(error) !== 'ENOENT') throw error;
+  }
+  return newMode;
+}
+
+async function writeAtomically(
+  target: string,
+  body: ReadableStream<Uint8Array>,
+  idle: IdleRead,
+  mark: ((path: string) => Promise<void>) | undefined,
+  cleanupFailed: (error: unknown) => void,
+): Promise<void> {
+  const newMode = process.platform === 'win32' ? undefined : await newFileMode(target);
+  const partial = partialPathFor(target);
+  const file = await open(partial, 'wx', 0o600);
   try {
     try {
       await file.writeFile(readChunks(body, idle));
+      await mark?.(partial);
+      if (newMode !== undefined) {
+        const written = await file.stat();
+        const mode = await savedFileMode(target, newMode, written.gid);
+        if ((written.mode & PERMISSION_BITS) !== mode) await file.chmod(mode);
+      }
     } finally {
       await file.close();
     }
-    await mark?.(partial);
     await rename(partial, target);
   } catch (error) {
     await rm(partial, { force: true }).catch(cleanupFailed);
