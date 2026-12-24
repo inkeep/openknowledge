@@ -16,6 +16,7 @@ import {
   createTestServer,
   pollUntil,
   readTestDoc,
+  recheckLocalFiles,
   type TestClient,
   type TestServer,
 } from './test-harness.ts';
@@ -101,6 +102,7 @@ describe('an external (git-sync/watcher) move rebinds the open tab (PRD-8486)', 
     const { closeEvents, authFailures } = attached;
     expect(newClient.provider.isAuthenticated).toBe(true);
 
+    await recheckLocalFiles(server);
     renameSync(join(server.contentDir, NEW_DOC), join(server.contentDir, OLD_DOC));
 
     await pollUntil(async () => (await getHeadings(server.port, OLD_DOC)).status === 200, 30_000);

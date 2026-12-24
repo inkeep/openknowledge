@@ -13,6 +13,7 @@ import {
   fileActionsAt,
   HARNESS_BOOT_TIMEOUT_MS,
   pollUntil,
+  recheckLocalFiles,
   type TestServer,
 } from './test-harness';
 
@@ -79,6 +80,7 @@ async function moveLoadedDocument(documentPath: string): Promise<string> {
     client.provider.on('close', () => {
       closed = true;
     });
+    await recheckLocalFiles(server);
     renameSync(originalPath, destinationPath);
     await pollUntil(
       () => closed && client.doc.getMap('lifecycle').get('status') === 'renamed',

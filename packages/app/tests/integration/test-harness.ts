@@ -89,6 +89,7 @@ import {
 import { storedSkillsList } from '../../src/lib/brain-skill-answers';
 import { BrainListingError, readBrainListing } from '../brain-listing.test-helper.ts';
 import { readBrainServer } from '../brain-server.test-helper.ts';
+import { getFreePort } from '../free-port.test-helper.ts';
 import {
   removeAllDuringTeardown,
   removeAllStrictDuringTeardown,
@@ -2278,11 +2279,7 @@ async function bootStoreBackedHostOnPort(
     try {
       return await bootStoreBackedHost(options, port, 'createInspectableServer', bootStartedAt);
     } catch (error) {
-      if (
-        port === 0 ||
-        (error as NodeJS.ErrnoException)?.code !== 'EADDRINUSE' ||
-        Date.now() >= deadline
-      )
+      if ((error as NodeJS.ErrnoException)?.code !== 'EADDRINUSE' || Date.now() >= deadline)
         throw error;
       await wait(100);
     }
@@ -2293,7 +2290,10 @@ export async function createInspectableServer(
   options: CreateInspectableServerOptions = {},
 ): Promise<InspectableServer> {
   const { port: pinnedPort, ...testServerOptions } = options;
-  const boot = await bootStoreBackedHostOnPort(testServerOptions, pinnedPort ?? 0);
+  const boot = await bootStoreBackedHostOnPort(
+    testServerOptions,
+    pinnedPort ?? (await getFreePort()),
+  );
   const { server, host } = boot;
   const sockets = new Set<Socket>();
   host.httpServer.on('connection', (socket) => {

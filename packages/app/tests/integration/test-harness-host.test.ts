@@ -13,6 +13,7 @@ import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { afterEach, describe, expect, test } from 'vitest';
+import { lowestPortTheSystemHandsOut } from '../free-port.test-helper.ts';
 import {
   agentWriteMd,
   agentWriteMdRequest,
@@ -192,6 +193,7 @@ describe('the integration harness boots the store-backed host', () => {
     const documentPath = `harness-${crypto.randomUUID()}.md`;
     await agentWriteMd(inspectable.port, 'Kept across the restart.\n', { documentPath });
     const { port, contentDir } = inspectable;
+    expect(port).toBeLessThan(lowestPortTheSystemHandsOut());
     inspectable = await inspectable.gracefulRestartOnSamePort();
     expect([inspectable.port, inspectable.contentDir]).toEqual([port, contentDir]);
     expect(await documentContent(port, documentPath)).toBe('Kept across the restart.\n');
@@ -208,6 +210,7 @@ describe('the integration harness boots the store-backed host', () => {
     const documentPath = `harness-${crypto.randomUUID()}.md`;
     await agentWriteMd(restartable.port, 'Kept across the kill.\n', { documentPath });
     const { port, contentDir, serverInstanceId } = restartable;
+    expect(port).toBeLessThan(lowestPortTheSystemHandsOut());
     restartable = await restartable.killAndRestartOnSamePort({ downtimeMs: 0 });
     expect([restartable.port, restartable.contentDir]).toEqual([port, contentDir]);
     expect(restartable.serverInstanceId).not.toBe(serverInstanceId);

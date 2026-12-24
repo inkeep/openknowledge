@@ -157,6 +157,7 @@ async function openTab(
   return {
     pool,
     entry,
+    openedDocument: entry.provider.document,
     reconciler,
     close,
     cacheWritesSettled: () => Promise.allSettled(cacheWrites),
@@ -214,7 +215,7 @@ async function waitForSaveAcknowledgement(tab: Tab) {
 
 async function waitForServerClose(tab: Tab, status: 'deleted-upstream' | 'renamed') {
   await pollUntil(
-    () => tab.entry.provider.document.getMap('lifecycle').get('status') === status,
+    () => tab.openedDocument.getMap('lifecycle').get('status') === status,
     15_000,
     20,
     `the open page to receive the server's ${status} status`,

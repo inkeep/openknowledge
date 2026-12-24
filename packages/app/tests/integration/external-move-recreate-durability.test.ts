@@ -14,6 +14,7 @@ import {
   createTestServer,
   HARNESS_BOOT_TIMEOUT_MS,
   pollUntil,
+  recheckLocalFiles,
   type TestServer,
 } from './test-harness';
 
@@ -60,6 +61,7 @@ test('persists an accepted replacement at a recreated path after an external mov
       closed = true;
     });
 
+    await recheckLocalFiles(server);
     renameSync(originalPath, destinationPath);
     await pollUntil(
       () => closed && client.doc.getMap('lifecycle').get('status') === 'renamed',
