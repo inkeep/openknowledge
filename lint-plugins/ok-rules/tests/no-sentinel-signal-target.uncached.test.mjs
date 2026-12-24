@@ -30,29 +30,21 @@ function fires() {
 }
 
 describe(`${RULE} oxlint rule`, () => {
-  test('fires at exactly its 20 positive cases, each on its branch, by its own code', () => {
+  test('fires at exactly its 12 positive cases, each on its branch, by its own code', () => {
     const found = fires();
     expect(found.map((fire) => `${fire.position} ${branchOf(fire.message)}`)).toEqual([
-      '61:19 literal',
-      '62:19 literal',
-      '63:19 literal',
-      '64:19 fallback',
-      '65:19 fallback',
-      '66:19 parsed',
-      '67:19 parsed',
-      '68:19 literal',
-      '69:19 literal',
-      '70:20 fallback',
-      '71:20 literal',
-      '72:20 literal',
-      '73:20 fallback',
-      '74:20 parsed',
-      '75:20 parsed',
-      '76:20 parsed',
-      '77:20 parsed',
-      '78:20 literal',
-      '79:20 literal',
-      '80:20 literal',
+      '14:19 literal',
+      '15:19 literal',
+      '16:19 literal',
+      '17:19 fallback',
+      '18:19 fallback',
+      '19:19 parsed',
+      '20:19 parsed',
+      '21:19 fallback',
+      '22:19 parsed',
+      '23:20 parsed',
+      '24:20 parsed',
+      '25:20 parsed',
     ]);
     for (const fire of found) {
       expect(fire.message).toMatch(/https?:\/\/[^\s]+/);
@@ -63,7 +55,7 @@ describe(`${RULE} oxlint rule`, () => {
   test('every fire lands on a positive case and none on the negatives', () => {
     const source = readFileSync(join(REPO_ROOT, FIXTURE), 'utf8').split('\n');
     const found = fires();
-    expect(found.length).toBe(20);
+    expect(found.length).toBe(12);
     for (const fire of found) {
       expect(source[Number(fire.position.split(':')[0]) - 1]).toMatch(/^export const p\d+ = /);
     }

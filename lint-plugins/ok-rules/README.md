@@ -545,11 +545,11 @@ Rule: [`lint-plugins/ok-rules/rules/no-unconverted-git-pathspec.mjs`](rules/no-u
 
 ### `no-sentinel-signal-target`
 
-Owned-process signalling. `process.kill(target, signal)` — and the desktop test-support reaper seam `signalOwnedGroup` / `signalOwnedPids` / `reapOwnedTree` when no sender is injected (that seam is not in this tree yet; the rule covers it ahead of time so the gate is in place the day it lands) — never receive a target that is (a) a literal `0`, `1` or `-1`, (b) a `?? <n>` / `|| <n>` fallback to a number, or (c) a parse of text — `Number(...)`, `parseInt(...)`, `parseFloat(...)`, or the `Number.` spellings of the latter two. A signal-`0` liveness probe (`process.kill(pid, 0)`) sends nothing and is exempt, whatever the target.
+`process.kill(target, signal)` must never receive a target that is (a) a literal `0`, `1` or `-1`, (b) a `?? <n>` / `|| <n>` fallback to a number, or (c) a parse of text — `Number(...)`, `parseInt(...)`, `parseFloat(...)`, or the `Number.` spellings of the latter two. A signal-`0` liveness probe (`process.kill(pid, 0)`) sends nothing and is exempt, whatever the target.
 
 **Why.** On POSIX, `kill(0, sig)` signals the caller's whole process group, `kill(-1, sig)` every process the user owns, and `kill(-pid, sig)` a group. Signal only a process or group the caller started and still owns. A missing or empty pid must never become a group signal.
 
-**Sanctioned shapes.** Every shape in this list works on this head and needs no seam; only the injected sender below waits on one.
+**Sanctioned shapes.**
 
 - **Signal the handle you spawned** — `child.kill(signal)`.
 - **Or a pid you took from that handle** — `child.pid`, wrapped or negated for its group, only while the handle has not reported exit, checked in the same turn as the signal. Negation reaches a group only if you spawned it detached, since `-pid` addresses the group whose pgid is that pid and an ordinary child leads none; on a non-detached child it raises `ESRCH`, which a `catch {}` around the kill turns into a surviving process.
@@ -559,12 +559,9 @@ Owned-process signalling. `process.kill(target, signal)` — and the desktop tes
 - **Filter a nullable pid out of a list** instead of substituting a sentinel.
 - **A pid parsed from a file or a `ps` row is not a signal target**, because `isValidLockPid()` checks its range, not its owner. Stop that process through its owner, or report it. Two exceptions are sanctioned, and both re-check the process's identity right before each signal; a pid reused by another process fails that check and is never signalled. The first is a `server.lock` pid at the one site that signals a server through its lock, `runStop` (`packages/cli/src/commands/stop.ts`); the desktop app only asks a server to retire through `/v1/local/server/retire`. `runStop` signals only after `assessLockHolder` (`packages/server/src/process-identity.ts`) reads the pid's current holder as the process that wrote the lock, immediately before every signal, and refuses otherwise. A new site that stops a server through its lock asks it to retire or routes through `runStop`, rather than adding its own kill. The second is a record that also captured the process's OS start time: re-read that start time right before each signal and send nothing unless it still matches, as the Cloud background-process registry does.
 
-**The reaper seam is what is absent.** `signalOwnedGroup`, `signalOwnedPids`, `reapOwnedTree` and `recordingSignalSender` have no definition on this head, so the seam's own sanctioned shape — an injected sender — is the one thing you cannot write here yet. Once the seam lands, a guard test that must feed it a sentinel passes `recordingSignalSender().send` — not the recorder itself — in the sender slot, which is the third argument to `signalOwnedGroup` and `signalOwnedPids` but the fourth to `reapOwnedTree`, and asserts the recorded calls. The rule stops firing only when a real sender value occupies that slot: passing `undefined` or `void 0` explicitly injects nothing and still fires, and passing `process.kill` itself is no escape either.
-
 The rule does NOT catch:
 
 - **A sentinel held in a variable** (`const target = 1; process.kill(target, …)`) or a `ps`-parsed pid that reaches a kill through an untyped variable — data flow the untyped AST cannot see, so reviewers must verify the target belongs to the caller.
-- **A guard weakened inside the seam** — that is what the seam's injected sender exists for, since the mutant then fails a test instead of the host.
 - **Whether the caller still owns the target.** A handle's pid, negated or not, passes whatever the child's state (fixtures n2, n3, n12). Reviewers must check that the child has not exited or, for a group signal after exit, that the lifeline still holds the group.
 - **Files excluded by `oxlint.config.ts`.** Naming an ignored file on the command line does not override `ignorePatterns`. See [§3 of the authoring guide](#3-scope-it-if-it-is-not-workspace-wide).
 
