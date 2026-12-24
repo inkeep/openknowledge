@@ -6,7 +6,7 @@ Run `pnpm known-reds` for pins, quarantines and CI-keyed skips, `--all` for the 
 
 ## A known bug: pin it
 
-Assert the correct behavior inside `expectKnownBug`. Use the observed failure as its signature. Replace the example issue, owner and date with the ones for this bug.
+Assert the correct behavior inside `expectKnownBug`. Use the observed failure as its signature. Replace the example issue and owner with the ones for this bug.
 
 ```ts
 import { expectKnownBug } from '../../../test-support/known-bug.vitest.test-helper';
@@ -18,7 +18,6 @@ test(
     meta: {
       issue: 'https://github.com/inkeep/openknowledge/issues/123',
       owner: 'known-reds',
-      until: '2027-01-15',
     },
   },
   async () => {
@@ -35,22 +34,23 @@ The pin passes only on that failure. If the assertion starts passing, the pin fa
 
 **Before you pin**, run the test several times at the revision you pin and state the count in the PR. Pin only the same wrong outcome on every run. Unskip a passing test. A failure that comes and goes is a [flake](#a-flake-quarantine-it).
 
-**The three fields:**
+**Tracking fields**
+
 - `issue` is a GitHub issue URL in the `inkeep` organization or a Linear issue URL in its `inkeep` workspace.
 - `owner` is one of the owners listed in `scripts/known-reds.mjs`.
-- `until` is a `YYYY-MM-DD` date no more than 90 days away.
+- `get-main-green` requires `until` for its review queue. For `known-reds` pins and quarantines, omit it unless someone owns a dated review. Revisit undated cases through the linked issue. When present, `until` is a `YYYY-MM-DD` date no more than 90 days away.
 
-Missing or malformed fields and dates beyond that horizon fail the check. Pins, quarantines and allowlist entries appear under “Expiring within 14 days”, then “Expired, reported and not failed” and `expired` in the feed. The owner fixes the bug or extends the date and records why on the issue.
+Missing required fields, malformed fields and dates beyond that horizon fail the check. Dated pins, quarantines and allowlist entries appear under “Expiring within 14 days”, then “Expired, reported and not failed” and `expired` in the feed. The owner fixes the bug or extends the date and records why on the issue.
 
-**Where the tag and fields go:** in the details at the test's own declaration, written inline, as in the example. For a bug that shows only under a condition, such as on one product variant, write them, still inline, in one branch of a conditional there: `<condition> ? { <the tag, issue, owner and until> } : {}`. `pnpm known-reds` reads a pin or a quarantine only there, and refuses a known-bug or quarantine tag it finds in any other object, such as a named object passed to the test or spread into its details (`details-not-inline`).
+**Where the tag and fields go:** in the details at the test's own declaration, written inline, as in the example. For a bug that shows only under a condition, such as on one product variant, write them, still inline, in one branch of a conditional there: `<condition> ? { <the tag, issue, owner and any required until> } : {}`. `pnpm known-reds` reads a pin or a quarantine only there, and refuses a known-bug or quarantine tag it finds in any other object, such as a named object passed to the test or spread into its details (`details-not-inline`).
 
 **Never use** `test.fails`, `{ fails: true }` or Playwright's `test.fail()`. Each accepts any failure, including one that has nothing to do with the bug.
 
 **Playwright pins** differ in four ways:
 - they import `test-support/known-bug.test-helper`;
 - they use the tag `'@known-bug'`;
-- they carry the three fields as `annotation` entries, `{ type: 'issue' | 'owner' | 'until', description }`;
-- they sit in a describe that calls `test.describe.configure({ retries: 0 })`, or, for a pin written as the true branch of `<condition> ? { tag: '@known-bug', annotation: [<issue, owner and until entries>] } : {}`, that runs `if (<condition>) test.describe.configure({ retries: 0 })` with the same condition, so that a retry cannot turn a changed failure into a flaky pass.
+- they carry the tracking fields as `annotation` entries, `{ type: 'issue' | 'owner' | 'until', description }`;
+- they sit in a describe that calls `test.describe.configure({ retries: 0 })`, or, for a pin written as the true branch of `<condition> ? { tag: '@known-bug', annotation: [<issue, owner and any required until entries>] } : {}`, that runs `if (<condition>) test.describe.configure({ retries: 0 })` with the same condition, so that a retry cannot turn a changed failure into a flaky pass.
 
 **When the bug is fixed,** keep the assertion, remove `expectKnownBug` and the tag, and close the issue.
 
@@ -60,7 +60,7 @@ This is not a known red. Assert today's behaviour in an ordinary test whose titl
 
 ## A flake: quarantine it
 
-Outside the uncached tier, declare the test with `.skip`, tag it `quarantine` (`@quarantine` in Playwright), and give it the same `issue`, `owner` and `until` fields. Never pin a flake. The [uncached tier](#a-test-that-cannot-run-here) requires every collected test to execute.
+Outside the uncached tier, declare the test with `.skip`, tag it `quarantine` (`@quarantine` in Playwright), and give it the same tracking fields as a pin. Never pin a flake. The [uncached tier](#a-test-that-cannot-run-here) requires every collected test to execute.
 
 ## A test that cannot run here
 
@@ -74,7 +74,7 @@ A test in the uncached tier (`*.uncached.test.*`) may not skip at all. That tier
 
 A skip in a desktop smoke spec (`packages/desktop/tests/smoke/`) that fires on a gating desktop smoke lane, `desktop-smoke` on macOS or `desktop-windows-terminal` on Windows, turns that lane red unless it is declared:
 - A skip that a property of the lane causes, such as its platform, build variant or packaging, is declared by its reason under `laneSkipReasons` for that lane in the monorepo's `config/ok-never-runs-exclusions.json`, in the change that adds the skip. One entry covers every test that gives that reason on that lane.
-- A quarantine, as defined above, needs no entry; the lane's skip count shows it as quarantined. The lane checks that the quarantine's `issue`, `owner` and `until` are present in its Playwright report, not what they hold: that is `pnpm known-reds`' to check, where it reads them. No other skip made at the test's own declaration or an enclosing describe's, such as `test.skip(title, fn)`, `test.fixme(title, fn)`, `test.describe.skip`, `test.describe.fixme` or an alias that chooses one of them, is declared by being made there.
+- A quarantine, as defined above, needs no entry; the lane's skip count shows it as quarantined. The lane checks that the quarantine's `issue`, `owner` and any required `until` are present in its Playwright report, not what they hold: that is `pnpm known-reds`' to check, where it reads them. No other skip made at the test's own declaration or an enclosing describe's, such as `test.skip(title, fn)`, `test.fixme(title, fn)`, `test.describe.skip`, `test.describe.fixme` or an alias that chooses one of them, is declared by being made there.
 - A conditional skip is written as `test.skip(condition, reason)` inside the test or describe, not as an alias that picks a skip at the declaration, such as `const maybe = COND ? test.skip : test`. The lanes check a skip's reason, and an alias's skip, made at the declaration, has none to check, so no declared reason covers it, even when its condition is a property of the lane.
 - A test that no CI lane runs is covered by a never-runs exclusion in the same file.
 - Whoever rewords or removes a declared reason in a spec updates or removes its entry in the same change: `check:gate-exceptions` fails until they do.

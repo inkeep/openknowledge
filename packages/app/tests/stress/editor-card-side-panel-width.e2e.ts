@@ -3289,7 +3289,6 @@ test.describe('brain Comments property anchor reveals its other document', () =>
         description: 'https://linear.app/inkeep/issue/PRD-9523',
       },
       { type: 'owner', description: 'known-reds' },
-      { type: 'until', description: '2026-12-31' },
     ],
   }, async ({ page, api, baseURL }) => {
     const source = `editor-card-property-source-${test.info().workerIndex}`;

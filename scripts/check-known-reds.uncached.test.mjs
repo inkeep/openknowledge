@@ -1329,6 +1329,16 @@ describe('known-reds validation', () => {
     expect(messages(pinReport(fields))).toEqual([message]);
   });
 
+  test('a known-reds pin can omit its date but must give a real date if supplied', () => {
+    const report = pinReport({ owner: 'known-reds', until: undefined });
+    expect(messages(report)).toEqual([]);
+    expect(expiringSoon(report, { today: TODAY, allowlist: NO_ALLOWLIST })).toEqual([]);
+    expect(expired(report, { today: TODAY, allowlist: NO_ALLOWLIST })).toEqual([]);
+    expect(messages(pinReport({ owner: 'known-reds', until: '' }))).toEqual([
+      'known-bug pin has no until',
+    ]);
+  });
+
   test('reports a pin past its until date instead of refusing it', () => {
     const report = pinReport({ until: '2026-09-30' });
     expect(messages(report)).toEqual([]);
@@ -1524,6 +1534,8 @@ describe('known-reds validation', () => {
       ],
     };
     expect(messages(report)).toEqual(['quarantine has no until']);
+    report.quarantines[0].owner = 'known-reds';
+    expect(messages(report)).toEqual([]);
   });
 
   test('refuses an environment early return', () => {

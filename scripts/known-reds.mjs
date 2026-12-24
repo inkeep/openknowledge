@@ -1405,7 +1405,7 @@ export function scanSource(path, source, onSource) {
       problem(
         call,
         'tag-on-describe',
-        `tag each test ${isPin ? pinTag : quarantineTag}, not the describe, so every pin carries its own issue, owner and date`,
+        `tag each test ${isPin ? pinTag : quarantineTag}, not the describe, so every pin carries its own tracking fields`,
       );
     } else if (isPin || isQuarantine) {
       const { fields, literal: fieldsLiteral } =
@@ -1416,7 +1416,7 @@ export function scanSource(path, source, onSource) {
         problem(
           call,
           'fields-not-literal',
-          `write the issue, owner and until ${runner === 'playwright' ? 'annotations' : 'meta'} as inline string literals`,
+          `write the issue, owner and any required until ${runner === 'playwright' ? 'annotations' : 'meta'} as inline string literals`,
         );
       }
       const record = {
@@ -1467,7 +1467,7 @@ export function scanSource(path, source, onSource) {
             problem(
               call,
               'pin-retries',
-              "run a Playwright pin with `test.describe.configure({ retries: 0 })` in its describe, or, for a pin written as the true branch of `<condition> ? { tag: '@known-bug', annotation: [<issue, owner and until entries>] } : {}`, with `if (<condition>) test.describe.configure({ retries: 0 })` there, so a retry cannot turn a changed failure into a flaky pass",
+              "run a Playwright pin with `test.describe.configure({ retries: 0 })` in its describe, or, for a pin written as the true branch of `<condition> ? { tag: '@known-bug', annotation: [<issue, owner and any required until entries>] } : {}`, with `if (<condition>) test.describe.configure({ retries: 0 })` there, so a retry cannot turn a changed failure into a flaky pass",
             );
           }
         }
@@ -1566,7 +1566,7 @@ export function scanSource(path, source, onSource) {
     problem(
       object,
       'details-not-inline',
-      "write a known-bug or quarantine tag, with its issue, owner and until, inline in the details at the test's own declaration, or inline in one branch of `<condition> ? { <the tag, issue, owner and until> } : {}` written there, so the known-reds listing can see and check it",
+      "write a known-bug or quarantine tag, with its issue, owner and any required until, inline in the details at the test's own declaration, or inline in one branch of `<condition> ? { <the tag and tracking fields> } : {}` written there, so the known-reds listing can see and check it",
     );
   }
   onSource?.(sourceFile, scan);
@@ -1649,10 +1649,14 @@ export function loadAllowlist(path = ALLOWLIST_PATH) {
   return parsed;
 }
 
+function testFields(entry) {
+  return entry.owner === 'known-reds' && entry.until === undefined ? ['issue', 'owner'] : FIELDS;
+}
+
 export function validate(report, { today, allowlist }) {
   const violations = [...report.problems];
   for (const pin of report.pins) {
-    for (const message of trackedProblems(pin, today, FIELDS)) {
+    for (const message of trackedProblems(pin, today, testFields(pin))) {
       violations.push({
         path: pin.path,
         line: pin.line,
@@ -1662,7 +1666,7 @@ export function validate(report, { today, allowlist }) {
     }
   }
   for (const quarantine of report.quarantines) {
-    for (const message of trackedProblems(quarantine, today, FIELDS)) {
+    for (const message of trackedProblems(quarantine, today, testFields(quarantine))) {
       violations.push({
         path: quarantine.path,
         line: quarantine.line,
@@ -1765,13 +1769,13 @@ export function render(report, violations, upcoming, today, { all, lapsed = [] }
     'Pinned known bugs',
     report.pins,
     (pin) =>
-      `${pin.path}:${pin.line}  ${pin.title}  ${pin.issue ?? '?'}  owner ${pin.owner ?? '?'}, until ${pin.until ?? '?'}  ${pin.signature ?? ''}`,
+      `${pin.path}:${pin.line}  ${pin.title}  ${pin.issue ?? '?'}  owner ${pin.owner ?? '?'}${pin.until ? `, until ${pin.until}` : ''}  ${pin.signature ?? ''}`,
   );
   section(
     'Quarantined flakes',
     report.quarantines,
     (row) =>
-      `${row.path}:${row.line}  ${row.title}  ${row.issue ?? '?'}  owner ${row.owner ?? '?'}, until ${row.until ?? '?'}`,
+      `${row.path}:${row.line}  ${row.title}  ${row.issue ?? '?'}  owner ${row.owner ?? '?'}${row.until ? `, until ${row.until}` : ''}`,
   );
   section(
     'Skipped on CI',
