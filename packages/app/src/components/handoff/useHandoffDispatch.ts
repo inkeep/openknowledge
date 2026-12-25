@@ -10,6 +10,7 @@ import {
   composeEmptySpacePrompt,
   composeFilePrompt,
   composeFolderPrompt,
+  composeSelectionToCopy,
   composeSkillPrompt,
   composeTerminalBareLaunchPrompt,
   composeThreadBareLaunchPrompt,
@@ -24,6 +25,7 @@ import {
   OK_THREAD_SURFACE_PREAMBLE,
   type PromptTransport,
   promptCarriesRequest,
+  promptCarriesSelection,
   TERMINAL_CLIS,
   type TerminalCli,
   withBrainName,
@@ -401,7 +403,7 @@ function composeThreadLaunchPrompt(input: HandoffDispatchInput): string {
   if (input.createDescription !== undefined)
     return composeThreadCreatePrompt(input.createDescription, input.createMentions ?? []);
   if (input.compose !== undefined || input.skill !== undefined) {
-    return `${OK_THREAD_SURFACE_PREAMBLE} ${selectScopedPrompt(input, 'claude-code', 'terminal')}`;
+    return `${OK_THREAD_SURFACE_PREAMBLE} ${selectScopedPrompt(input, 'claude-code', 'chat')}`;
   }
   return composeThreadBareLaunchPrompt(input.docContext?.relativePath ?? null);
 }
@@ -413,6 +415,31 @@ function documentPathFromInput(input: HandoffDispatchInput): string | null {
 
 function typedRequest(input: HandoffDispatchInput): string {
   return input.compose?.instruction ?? input.createDescription ?? '';
+}
+
+function textThatDidNotFit(input: HandoffDispatchInput, prompt: string): string | null {
+  const request = typedRequest(input);
+  const { compose } = input;
+  if (
+    compose?.scope === 'doc' &&
+    compose.selection !== undefined &&
+    !promptCarriesSelection(prompt)
+  ) {
+    const selection = composeSelectionToCopy(compose.selection, compose.docRelativePath);
+    return `${request}\n\n${selection}`.trimStart();
+  }
+  return promptCarriesRequest(prompt, request) ? null : request;
+}
+
+export function sayIfTerminalPromptWasCut(
+  input: HandoffDispatchInput,
+  cli: TerminalCli,
+  prompt: string,
+): void {
+  const missed = textThatDidNotFit(input, prompt);
+  if (missed === null) return;
+  const { displayName } = TERMINAL_CLIS[cli];
+  defaultHandoffDispatchDeps().toast.warning(shortenedToastMessage(displayName), missed);
 }
 
 export function threadTitleHintFromInput(input: HandoffDispatchInput): string | null {
@@ -474,11 +501,11 @@ export async function runHandoffDispatch(
 
   const displayName = deps.getDisplayName(target);
   if (outcome.ok) {
-    const request = typedRequest(input);
-    if (promptCarriesRequest(payload.prompt, request)) {
+    const missed = textThatDidNotFit(input, payload.prompt);
+    if (missed === null) {
       deps.toast.success(successToastMessage(displayName));
     } else {
-      deps.toast.warning(shortenedToastMessage(displayName), request);
+      deps.toast.warning(shortenedToastMessage(displayName), missed);
     }
   } else if (failureShownBy === 'toast') {
     const label = retryActionLabel(attempt);

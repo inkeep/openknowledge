@@ -5,7 +5,7 @@ import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { useTerminalAvailable } from '@/lib/view-menu-state-store';
 import { type TerminalLaunchContextValue, TerminalLaunchProvider } from './TerminalLaunchContext';
 import { requestTerminalLaunch } from './terminal-launch-events';
-import { composeTerminalLaunchPrompt } from './useHandoffDispatch';
+import { composeTerminalLaunchPrompt, sayIfTerminalPromptWasCut } from './useHandoffDispatch';
 
 export function desktopTerminalLaunch(
   bridge: OkDesktopBridge,
@@ -14,7 +14,8 @@ export function desktopTerminalLaunch(
   return {
     launchInTerminal: (input, cli, onSettled) => {
       const command = bridge.cliCommandName;
-      requestTerminalLaunch(composeTerminalLaunchPrompt(input, cli), cli, {
+      const prompt = composeTerminalLaunchPrompt(input, cli);
+      requestTerminalLaunch(prompt, cli, {
         ...(command === null
           ? {}
           : {
@@ -23,7 +24,14 @@ export function desktopTerminalLaunch(
                 command,
               }),
             }),
-        ...(onSettled === undefined ? {} : { onSettled }),
+        ...(onSettled === undefined
+          ? {}
+          : {
+              onSettled: (started) => {
+                onSettled(started);
+                if (started) sayIfTerminalPromptWasCut(input, cli, prompt);
+              },
+            }),
       });
     },
     installedClis,
