@@ -3,12 +3,18 @@ import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import { Link } from '@tanstack/react-router';
+import { useId } from 'react';
 import { BrainCard } from '@/components/home/BrainCard';
 import { BrainOpened } from '@/components/home/BrainOpened';
 import { Badge } from '@/components/ui/base-badge';
 import { isPlainActivation } from './brain-switch';
 import { newWindowMarkerOf } from './new-window-gesture';
-import { type BrainBadge, brainAvailabilityShape, focusOrder } from './this-mac-brain-availability';
+import {
+  type BrainBadge,
+  brainAvailabilityShape,
+  focusOrder,
+  unavailableReason,
+} from './this-mac-brain-availability';
 import { shownFolderPath } from './this-mac-folder-path';
 import type { ThisMacBrainCardInputs } from './this-mac-home-inputs';
 import { useThisMacBrainMenu } from './use-this-mac-brain-menu';
@@ -35,6 +41,8 @@ export function ThisMacBrainCard({
   openedAt: string | null;
   now: number;
 }) {
+  const { t } = useLingui();
+  const reasonId = useId();
   const menuForBrain = useThisMacBrainMenu({
     openBrainSettings,
     deleteUnavailableBrain,
@@ -44,6 +52,7 @@ export function ThisMacBrainCard({
   });
   const { id: brainId, name, description, folder, availability } = brain;
   const { badge } = brainAvailabilityShape(availability);
+  const reason = unavailableReason(availability);
   return (
     <BrainCard
       data-local-card={brainId}
@@ -53,6 +62,7 @@ export function ThisMacBrainCard({
         <Link
           to="/this-device/$brainId/"
           params={{ brainId }}
+          aria-describedby={reason === null ? undefined : reasonId}
           className="outline-none after:absolute after:inset-0"
           {...newWindowMarkerOf(brain)}
           onClick={(event) => {
@@ -93,6 +103,11 @@ export function ThisMacBrainCard({
         };
       })}
     >
+      {reason === null ? null : (
+        <p id={reasonId} className="text-muted-foreground text-xs">
+          {t(reason)}
+        </p>
+      )}
       {description === '' ? null : (
         <p dir="auto" className="line-clamp-2 text-muted-foreground text-xs wrap-anywhere">
           {description}

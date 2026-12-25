@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/base-menubar';
 import { useDocumentAccess } from '@/editor/document-access';
 import { useHasLocalFs } from '@/lib/brain-capabilities';
+import { shownLocalBrainName } from '@/lib/data/this-computer-brains';
 import type { OkDesktopBridge, OkMenuUiDispatchRequest } from '@/lib/desktop-bridge-types';
 import { runWithToast } from '@/lib/error-state';
 import { duplicateUnavailableHint, duplicateUnavailableMessage } from '@/lib/file-op-gating';
@@ -216,7 +217,7 @@ export function AppMenubar({ className }: AppMenubarProps) {
               <>
                 {recentBrains.slice(0, 10).map((entry) => (
                   <MenubarItem key={brainKey(entry.brain)} onClick={() => landRecentBrain(entry)}>
-                    {entry.name}
+                    {shownLocalBrainName({ brainId: entry.brain.brainId, name: entry.name })}
                   </MenubarItem>
                 ))}
                 <MenubarSeparator />

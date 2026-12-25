@@ -17,6 +17,7 @@ import { SidebarContent } from '@/components/ui/base-sidebar';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { ShellSidebar, ShellSidebarProvider } from '@/components/ui/shell-sidebar';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import {
@@ -24,7 +25,11 @@ import {
   type LocalEndpointStandIn,
 } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { createQueryClient } from '@/lib/data/query-client';
-import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
+import {
+  resetNamelessNumbersForTests,
+  thisComputerBrainsReadOptions,
+} from '@/lib/data/this-computer-brains';
+import { isolatePath } from '@/lib/path-utils';
 import { toast } from '@/lib/toast';
 import { browserPoint, tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
 import { movePointerOnto, pressPointerOn } from '../../tests/foundation/native-pointer.test-helper';
@@ -200,14 +205,21 @@ function currentRows(): string[] {
     .map((row) => row.dataset.itemPath ?? '');
 }
 
-function rowStates(): Record<string, { shown: string | null; heard: string | null }> {
+function rowStates(): Record<
+  string,
+  { shown: string | null; heard: string | null; hovered: string }
+> {
   return Object.fromEntries(
     rows().map((row) => {
       const shown =
         row.querySelector('[data-item-section="decoration"]')?.textContent?.trim() ?? '';
       return [
         row.dataset.itemPath ?? '',
-        { shown: shown === '' ? null : shown, heard: row.getAttribute('aria-description') },
+        {
+          shown: shown === '' ? null : shown,
+          heard: row.getAttribute('aria-description'),
+          hovered: row.title,
+        },
       ];
     }),
   );
@@ -282,6 +294,14 @@ const everyState = [
   }),
   localBrain('brn_damaged', 'Damaged', {
     availability: { kind: 'unavailable', reason: 'damaged' },
+  }),
+  localBrain('brn_newer', 'Newer', {
+    folder: null,
+    availability: { kind: 'unavailable', reason: 'newer-version' },
+  }),
+  localBrain('brn_later', 'Later', {
+    folder: null,
+    availability: { kind: 'unavailable', reason: 'a-later-reason' },
   }),
   localBrain('brn_ready', 'Ready'),
   localBrain('brn_unanswered', 'Unanswered', { availability: { kind: 'unchecked' } }),
@@ -380,20 +400,109 @@ test('Home and the sidebar share each read of the list, and one change the backg
   expect(desktop.listReads()).toBe(3);
 });
 
-test("a row says, in its Home card's words, when its brain is being set up or cannot be opened, and a screen reader hears it with the name; otherwise it says nothing", async () => {
+const FOLDER_NOT_FOUND =
+  "This brain's folder wasn't found. It may have been moved, renamed or deleted, or it may be on a drive or network share that isn't connected.";
+
+test("a row says, in its Home card's words, when its brain is being set up or cannot be opened, and why it cannot be opened stands in its tooltip and is heard with the name", async () => {
   const desktop = openDesktopWindow();
   desktop.answerBrains(everyState);
 
   renderList(desktop, listInputs());
 
+  const lastFolder = (brainId: string) =>
+    `Last known folder ${isolatePath(`/Users/ana/Documents/${brainId}`)}`;
+  const damaged = `This brain's local database is damaged.\n${lastFolder('brn_damaged')}`;
+  const moved = `${FOLDER_NOT_FOUND}\n${lastFolder('brn_moved')}`;
+  const newer =
+    'This brain was saved by a newer version of OpenKnowledge. Updating OpenKnowledge may open it.';
+  const later =
+    "This version of OpenKnowledge doesn't recognize this brain's status. Updating OpenKnowledge may open it.";
+  const states = {
+    Damaged: {
+      shown: 'Unavailable',
+      heard: `Unavailable. ${damaged}`,
+      hovered: `Damaged\n${damaged}`,
+    },
+    Importing: { shown: 'Setting up', heard: 'Setting up', hovered: 'Importing' },
+    Later: { shown: 'Unavailable', heard: `Unavailable. ${later}`, hovered: `Later\n${later}` },
+    Moved: { shown: 'Not found', heard: `Not found. ${moved}`, hovered: `Moved\n${moved}` },
+    Newer: { shown: 'Unavailable', heard: `Unavailable. ${newer}`, hovered: `Newer\n${newer}` },
+    Ready: { shown: null, heard: null, hovered: 'Ready' },
+    Stopped: { shown: null, heard: null, hovered: 'Stopped' },
+    Unanswered: { shown: null, heard: null, hovered: 'Unanswered' },
+  };
+  await expect.poll(rowStates).toEqual(states);
+
+  await reportBrains(
+    desktop,
+    everyState.map((brain) =>
+      brain.id === 'brn_damaged'
+        ? { ...brain, availability: { kind: 'unavailable', reason: 'newer-version' } }
+        : brain,
+    ),
+  );
+  const changed = `${newer}\n${lastFolder('brn_damaged')}`;
   await expect.poll(rowStates).toEqual({
-    Damaged: { shown: 'Unavailable', heard: 'Unavailable' },
-    Importing: { shown: 'Setting up', heard: 'Setting up' },
-    Moved: { shown: 'Not found', heard: 'Not found' },
-    Ready: { shown: null, heard: null },
-    Stopped: { shown: null, heard: null },
-    Unanswered: { shown: null, heard: null },
+    ...states,
+    Damaged: {
+      shown: 'Unavailable',
+      heard: `Unavailable. ${changed}`,
+      hovered: `Damaged\n${changed}`,
+    },
   });
+});
+
+const FIRST_NAMELESS = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+const SECOND_NAMELESS = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+
+function nameless(brainId: string, lastOpenedAt: string | null = null) {
+  return localBrain(brainId, brainId, {
+    folder: null,
+    lastOpenedAt,
+    availability: { kind: 'unavailable', reason: 'damaged' },
+  });
+}
+
+test('brains whose names nobody knows are named in words on the rows, on the cards and in the search, keep their numbers when one of them goes, and follow the language of the app', async () => {
+  onTestFinished(resetNamelessNumbersForTests);
+  const desktop = openDesktopWindow();
+  desktop.answerBrains([nameless(FIRST_NAMELESS), atlas]);
+  const inputs = listInputs();
+  renderInWindow(
+    desktop.queries,
+    <>
+      <Sidebar>
+        <ThisMacBrainList {...inputs} />
+      </Sidebar>
+      <ThisMacHomeScreen {...homeInputs()} />
+    </>,
+  );
+  await expect.poll(rowNames).toEqual(['Atlas', 'Unnamed brain']);
+  await waitForInitialBrainReads(desktop);
+
+  await reportBrains(desktop, [
+    nameless(FIRST_NAMELESS),
+    nameless(SECOND_NAMELESS, '2026-11-16T09:00:00.000Z'),
+    atlas,
+  ]);
+  await expect.poll(rowNames).toEqual(['Brain 2 (unnamed)', 'Atlas', 'Brain 1 (unnamed)']);
+  await waitFor(() =>
+    expect(cardNames()).toEqual(['Brain 2 (unnamed)', 'Atlas', 'Brain 1 (unnamed)']),
+  );
+  await userEvent.click(sidebarBrainRowLocator('Brain 1 (unnamed)'));
+  expect(inputs.openBrain).toHaveBeenCalledExactlyOnceWith(FIRST_NAMELESS, { focus: 'stay' });
+
+  await pressHeaderAction('Find a brain');
+  await userEvent.keyboard('unnamed');
+  await expect.poll(rowNames).toEqual(['Brain 2 (unnamed)', 'Brain 1 (unnamed)']);
+  await userEvent.keyboard('{Escape}');
+
+  await reportBrains(desktop, [{ ...nameless(SECOND_NAMELESS), name: ' ' }, atlas]);
+  await expect.poll(rowNames).toEqual(['Atlas', 'Brain 2 (unnamed)']);
+
+  onTestFinished(() => dynamicActivate('en'));
+  await act(() => dynamicActivate('es'));
+  await expect.poll(rowNames).toEqual(['Atlas', 'Cerebro 2 (sin nombre)']);
 });
 
 test('a click on any row opens its own brain, whatever state the brain is in, and no row is announced as unavailable to choose', async () => {

@@ -68,6 +68,17 @@ export function classifyCheckedBrain({ entry, firstImport }: CheckedBrain) {
   };
 }
 
+export function countByAvailability(
+  brains: readonly LocalListedBrain[],
+): Readonly<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  for (const { availability } of brains) {
+    const state = availability.kind === 'unavailable' ? availability.reason : availability.kind;
+    counts[state] = (counts[state] ?? 0) + 1;
+  }
+  return counts;
+}
+
 export function listedBrains(checked: readonly CheckedBrain[]): LocalListedBrain[] {
   return checked.flatMap((record): LocalListedBrain[] => {
     const brain = classifyCheckedBrain(record);

@@ -21,6 +21,7 @@ export interface WindowReportFacts {
   readonly workspaceName?: string | null;
   readonly brain: Lookup<{ readonly brainId: string; readonly name: string } | null>;
   readonly localBrainName: string | null;
+  readonly localBrainUnnamed?: boolean;
   readonly currentPath?: string;
   readonly presentsBrain: boolean;
   readonly waitsForFile: boolean;
@@ -118,7 +119,12 @@ function viewOf(facts: WindowReportFacts, workspace: CloudPlaceRef | null): Look
         value:
           brainId === undefined
             ? OTHER_NOWHERE
-            : { kind: 'brain', brain: { host: 'device', brainId }, name: facts.localBrainName },
+            : {
+                kind: 'brain',
+                brain: { host: 'device', brainId },
+                name: facts.localBrainName,
+                ...(facts.localBrainUnnamed ? { unnamed: true } : {}),
+              },
       };
     }
     case 'home':

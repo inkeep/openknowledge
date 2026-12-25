@@ -1,4 +1,5 @@
 import type { LocalListedBrain } from '@inkeep/openknowledge-core/local-api';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useRouter } from '@tanstack/react-router';
 import { PlusIcon, SearchIcon } from 'lucide-react';
@@ -16,6 +17,7 @@ import {
   ShellSidebarGroupLabel,
   useShellSidebar,
 } from '@/components/ui/shell-sidebar';
+import { isolatePath } from '@/lib/path-utils';
 import { thisComputerTreeRows } from './brain-tree-rows';
 import { useBackgroundProcessNeedsYou } from './desktop-window/background-process-message';
 import { newWindowBrainOf } from './new-window-gesture';
@@ -24,7 +26,11 @@ import { ShellBrainTree, type ShellBrainTreeHandle, ShellBrainTreeMenu } from '.
 import { ShellListStatus } from './ShellListStatus';
 import { ShellLoadError } from './ShellLoadError';
 import { BRAIN_BADGE_LABELS } from './ThisMacBrainCard';
-import { brainAvailabilityShape, focusOrder } from './this-mac-brain-availability';
+import {
+  brainAvailabilityShape,
+  focusOrder,
+  unavailableReason,
+} from './this-mac-brain-availability';
 import type { ThisMacBrainMenuActions } from './this-mac-home-inputs';
 import { listedByRecent, useThisComputerBrains } from './use-this-computer-brains';
 import { useThisMacBrainMenu } from './use-this-mac-brain-menu';
@@ -74,10 +80,12 @@ export function ThisMacBrainList({
       ? null
       : thisComputerTreeRows(listedByRecent(brains).map(({ brain }) => brain));
 
-  const badgeOf = (brain: LocalListedBrain) => brainAvailabilityShape(brain.availability).badge;
-  const stateOf = (brain: LocalListedBrain) => {
-    const badge = badgeOf(brain);
-    return badge === null ? null : t(BRAIN_BADGE_LABELS[badge]);
+  const detailOf = ({ availability, folder }: LocalListedBrain) => {
+    const reason = unavailableReason(availability);
+    if (reason === null) return undefined;
+    return folder === null
+      ? t(reason)
+      : `${t(reason)}\n${t`Last known folder`} ${isolatePath(escapeNameForDisplay(folder))}`;
   };
 
   if (railed) return <RailBrains active={currentBrainId !== null} />;
@@ -146,17 +154,14 @@ export function ThisMacBrainList({
             ref={tree}
             rows={rows}
             view={({ brain, title }) => {
-              const state = stateOf(brain);
+              const { badge } = brainAvailabilityShape(brain.availability);
+              const detail = detailOf(brain);
               return {
                 id: brain.id,
                 name: brain.name,
-                title:
-                  title ??
-                  (brain.availability.kind === 'unavailable' && brain.folder
-                    ? `${brain.name} (${brain.folder})`
-                    : undefined),
-                state: state === null ? null : { text: state },
-                stateKey: badgeOf(brain) ?? '',
+                title: detail === undefined ? title : undefined,
+                state: badge === null ? null : { text: t(BRAIN_BADGE_LABELS[badge]), detail },
+                stateKey: `${badge ?? ''}\t${detail ?? ''}`,
                 opens: true,
                 current: brain.id === currentBrainId,
               };

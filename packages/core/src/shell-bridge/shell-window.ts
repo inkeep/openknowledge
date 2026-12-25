@@ -18,6 +18,7 @@ export const WindowViewSchema = z.discriminatedUnion('kind', [
     kind: z.literal('brain'),
     brain: BrainRefSchema,
     name: z.string().nullable(),
+    unnamed: z.literal(true).optional(),
     path: z.string().optional(),
     currentPath: z.string().optional(),
   }),

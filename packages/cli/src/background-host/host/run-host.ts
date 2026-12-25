@@ -203,7 +203,7 @@ import {
   forgetCloudBrainSettings,
   forgetLocalBrainSettings,
 } from '../endpoint/forget-brain-settings.ts';
-import { listedBrains } from '../endpoint/listed-brains.ts';
+import { countByAvailability, listedBrains } from '../endpoint/listed-brains.ts';
 import { startLocalEndpoint } from '../endpoint/local-endpoint.ts';
 import { createThisComputersSettings } from '../endpoint/me-settings.ts';
 import { createMySettingsResolver } from '../endpoint/me-settings-resolver.ts';
@@ -797,6 +797,7 @@ export async function runBackgroundHost(
   });
   const menuDiscoveryReuseMs = options.menuDiscoveryReuseMs ?? MENU_DISCOVERY_REUSE_MS;
   let lastListed = new Map<string, string>();
+  let countsLogged = false;
   let listingNow: Promise<CheckedBrain[]> | undefined;
   const listUntilNoChange = async (): Promise<CheckedBrain[]> => {
     const at = Date.now();
@@ -812,9 +813,18 @@ export async function runBackgroundHost(
       entries.some(({ entry }) => entry.kind === 'unavailable' && entry.reason === 'not-yet-named')
     )
       startRetries.add(brainNaming);
-    lastListed = new Map(
-      listedBrains(entries).map((brain) => [brain.id, JSON.stringify(brain.availability)]),
-    );
+    const brains = listedBrains(entries);
+    if (
+      !countsLogged &&
+      !entries.some(({ entry }) => entry.kind === 'unavailable' && entry.reason === 'not-answered')
+    ) {
+      countsLogged = true;
+      logger.info(
+        { event: 'background-host.local-brains.listed', brains: countByAvailability(brains) },
+        'local brains listed with every check answered for the first time since the start',
+      );
+    }
+    lastListed = new Map(brains.map((brain) => [brain.id, JSON.stringify(brain.availability)]));
     pruneTemporaryBrains?.(entries);
     return entries;
   };

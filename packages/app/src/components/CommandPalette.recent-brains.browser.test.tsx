@@ -94,10 +94,10 @@ const RECENT_BRAINS: readonly RecentBrainEntry[] = [
   { brain: TEAM_PLANS, name: 'Team plans', folder: null },
 ];
 
-function openPalette() {
+function openPalette(recentBrains = RECENT_BRAINS) {
   const bridge = installDesktopBridgeStandIn({
     windowKind: 'main',
-    answers: { recentBrains: () => RECENT_BRAINS },
+    answers: { recentBrains: () => recentBrains },
     otherMembers: {
       platform: 'darwin',
       config: { ptyAvailable: false } as unknown as OkDesktopBridge['config'],
@@ -130,6 +130,15 @@ test('the recent brains list what main answers, Cloud brains included, without t
   await expect
     .poll(recentRows)
     .toEqual(['Field notes/Users/ada/Documents/field-notes', 'Team plans']);
+});
+
+test('a brain main remembers only by its ID has words for its name, and a search for them finds it', async () => {
+  openPalette([{ brain: FIELD_NOTES, name: FIELD_NOTES.brainId, folder: null }]);
+  await expect.poll(recentRows).toEqual(['Unnamed brain']);
+
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'unnamed' } });
+
+  await expect.poll(recentRows).toEqual(['Unnamed brain']);
 });
 
 test('picking a recent brain asks main to land it by the window rule', async () => {

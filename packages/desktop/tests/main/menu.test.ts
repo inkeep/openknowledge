@@ -558,6 +558,17 @@ describe('buildMenuTemplate', () => {
     expect(clearRecentBrains).toHaveBeenCalledTimes(1);
   });
 
+  test("a recent brain remembered only by its ID has words for its name, in the menu's language", () => {
+    const template = buildMenuTemplate(
+      makeDeps({
+        translate: (message) => (message === 'Unnamed brain' ? 'Cerebro sin nombre' : message),
+        getRecentBrains: () => [{ brain: localBrain(1), name: localBrain(1).brainId }],
+      }),
+    );
+    const sub = findByLabel(template, 'Recent brain')?.submenu as MenuItemConstructorOptions[];
+    expect(sub[0]?.label).toBe('Cerebro sin nombre');
+  });
+
   test('the Dock menu offers New window', () => {
     const onNewWindow = vi.fn();
     const [item, ...rest] = buildDockMenuTemplate({ onNewWindow });

@@ -89,6 +89,21 @@ describe("the File menu's recent brains, from what windows report", () => {
     expect(r.names()).toEqual(['Plans for Q3']);
   });
 
+  test('words shown in place of a name are never stored: the ID is, until a name is known, and a stored name stays', () => {
+    const r = rig();
+    const show = (name: string, unnamed?: true) =>
+      r.states.report(windowId(1), {
+        view: { kind: 'brain', brain: localBrainRef(1), name, unnamed },
+        toasts: null,
+      });
+    show('Brain 2 (unnamed)', true);
+    expect(r.names()).toEqual([localBrain(1).brainId]);
+    show('Plans');
+    expect(r.names()).toEqual(['Plans']);
+    show('Unnamed brain', true);
+    expect(r.names()).toEqual(['Plans']);
+  });
+
   test('a brain renamed while a window shows it keeps its place and the time it was opened', () => {
     const r = rig();
     r.states.report(windowId(1), {

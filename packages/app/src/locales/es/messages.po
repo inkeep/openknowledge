@@ -3292,6 +3292,9 @@ msgstr "Se conservaron las dos versiones en {fileName}. El archivo cambió fuera
 msgid "Brain"
 msgstr "Cerebro"
 
+msgid "Brain {number} (unnamed)"
+msgstr "Cerebro {number} (sin nombre)"
+
 msgid "Brain capacity"
 msgstr "Capacidad del cerebro"
 
@@ -16499,6 +16502,9 @@ msgstr "La capacidad de edición de este cerebro está llena. Se conserva tu arc
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "La carpeta de este cerebro es demasiado grande o no se puede leer para comprobar por completo si hay archivos que las herramientas de IA pueden usar para ejecutar comandos en tu equipo."
 
+msgid "This brain's folder wasn't found. It may have been moved, renamed or deleted, or it may be on a drive or network share that isn't connected."
+msgstr "No se encontró la carpeta de este cerebro. Puede que se haya movido, cambiado de nombre o eliminado, o que esté en una unidad o un recurso compartido de red que no está conectado."
+
 msgid "This brain's local database is damaged."
 msgstr "La base de datos local de este cerebro está dañada."
 
@@ -17346,6 +17352,9 @@ msgstr "Esta versión de OpenKnowledge no reconoce el valor guardado, así que s
 msgid "This version of OpenKnowledge doesn't recognize the saved value, so the default is in effect. Choose a value, or update OpenKnowledge to use it."
 msgstr "Esta versión de OpenKnowledge no reconoce el valor guardado, así que se aplica el predeterminado. Elige un valor o actualiza OpenKnowledge para usarlo."
 
+msgid "This version of OpenKnowledge doesn't recognize this brain's status. Updating OpenKnowledge may open it."
+msgstr "Esta versión de OpenKnowledge no reconoce el estado de este cerebro. Es posible que puedas abrirlo si actualizas OpenKnowledge."
+
 msgid "This version of OpenKnowledge doesn't recognize this brain's Workspace access. Reload the page to get the latest version, or transfer now to replace it with the Workspace access after the transfer."
 msgstr "Esta versión de OpenKnowledge no reconoce el acceso del espacio de trabajo de este cerebro. Recarga la página para obtener la versión más reciente, o transfiérelo ahora para reemplazarlo por el acceso del espacio de trabajo después de la transferencia."
 
@@ -17970,6 +17979,9 @@ msgstr "Ilimitados"
 
 msgid "Unnamed app"
 msgstr "Aplicación sin nombre"
+
+msgid "Unnamed brain"
+msgstr "Cerebro sin nombre"
 
 msgid "Unpin {accessibleLabel}"
 msgstr "Dejar de fijar {accessibleLabel}"

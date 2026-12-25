@@ -500,6 +500,7 @@ test('Delete brain on a recovered brain offers Open without leaving Home or aski
 });
 
 const OTHER_ID = '1810321c-f60a-4a58-8637-fa2b6e52e105';
+const NAMED_ID = '0b7d4c52-8f1e-4d0a-9c63-5a2e7f9b1c84';
 
 test('deleting an inactive newer-version row preserves the other editor and focuses a surviving row', async () => {
   const cause = 'newer-version';
@@ -763,6 +764,60 @@ test.each([
     }
   },
 );
+
+test('a brain whose name nobody knows has words for its name on the page that opens, in what the window reports as words and not as a name, and as what Delete brain asks for, while recent brains are told only the names that are known', async () => {
+  const desktop = await openDesktopWindow({
+    windowKind: 'main',
+    startAddress: `/this-device/${BRAIN_ID}/`,
+    answers: {
+      open: () => ({
+        kind: 'failed',
+        failure: { kind: 'cannot-open', unopenableCause: 'damaged', message: 'Internal details' },
+      }),
+      checkBrainDeletion: (request) => ({
+        ...previewMissing(request),
+        cause: 'damaged',
+        name: BRAIN_ID,
+        confirmationValue: BRAIN_ID,
+        lastKnownFolder: null,
+      }),
+      deleteUnavailableBrain: () => ({ kind: 'deleted' }),
+    },
+    prepare(endpoint) {
+      signedOutThisComputer(endpoint);
+      endpoint.answerLocal('brains.list', () => ({
+        items: [
+          ...[BRAIN_ID, OTHER_ID].sort().map((brainId) =>
+            localBrain(brainId, brainId, {
+              folder: null,
+              availability: { kind: 'unavailable', reason: 'damaged' },
+            }),
+          ),
+          localBrain(NAMED_ID, 'Garden plans'),
+        ],
+        nextCursor: null,
+      }));
+    },
+  });
+  const name = `Brain ${[BRAIN_ID, OTHER_ID].sort().indexOf(BRAIN_ID) + 1} (unnamed)`;
+  await expect.element(page.getByRole('heading', { name: `Couldn't open ${name}` })).toBeVisible();
+  await expect
+    .poll(() => desktop.bridge.requests.reports.at(-1)?.view)
+    .toMatchObject({ kind: 'brain', name, unnamed: true });
+  await expect
+    .poll(() => desktop.bridge.requests.nameRecents.flatMap(({ brains }) => brains))
+    .toEqual([{ brain: { host: 'device', brainId: NAMED_ID }, name: 'Garden plans' }]);
+
+  await page.getByRole('button', { name: 'Delete brain' }).click();
+  const dialog = page.getByRole('alertdialog', { name: `Delete ${name}?` });
+  await dialog.getByRole('textbox').fill(name);
+  await dialog.getByRole('button', { name: 'Delete brain' }).click();
+
+  await expect.element(page.getByText(`${name} deleted`)).toBeVisible();
+  expect(desktop.bridge.requests.deleteUnavailableBrain).toEqual([
+    { brainId: BRAIN_ID, expectedCause: 'damaged' },
+  ]);
+});
 
 test('a brain on this computer that cannot open offers a downloaded update when the app is too old for the cloud, with no required-update notice', async () => {
   onTestFinished(resetUpdateNoticesForTests);

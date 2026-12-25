@@ -43,6 +43,7 @@ export const NATIVE_MENU_MESSAGES = {
   recentBrain: msg`Recent brain`,
   recentFiles: msg`Recent files`,
   noRecentBrains: msg`No recent brains`,
+  unnamedBrain: msg`Unnamed brain`,
   noRecentFiles: msg`No recent files`,
   clearMenu: msg`Clear menu`,
   simulateOffline: msg`Simulate Offline`,

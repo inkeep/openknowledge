@@ -3292,6 +3292,9 @@ msgstr "Zachowano obie wersje w {fileName}. Plik zmienił się poza OpenKnowledg
 msgid "Brain"
 msgstr "Mózg"
 
+msgid "Brain {number} (unnamed)"
+msgstr "Mózg {number} (bez nazwy)"
+
 msgid "Brain capacity"
 msgstr "Pojemność mózgu"
 
@@ -16499,6 +16502,9 @@ msgstr "Pojemność edycji tego mózgu została wyczerpana. Lokalny plik jest za
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "Folder tego mózgu jest zbyt duży lub nieczytelny, aby w pełni sprawdzić, czy zawiera pliki, których narzędzia AI mogą używać do wykonywania poleceń na Twoim komputerze."
 
+msgid "This brain's folder wasn't found. It may have been moved, renamed or deleted, or it may be on a drive or network share that isn't connected."
+msgstr "Nie znaleziono folderu tego mózgu. Mógł zostać przeniesiony, mieć zmienioną nazwę lub zostać usunięty albo może znajdować się na dysku lub udziale sieciowym, który nie jest podłączony."
+
 msgid "This brain's local database is damaged."
 msgstr "Lokalna baza danych tego mózgu jest uszkodzona."
 
@@ -17346,6 +17352,9 @@ msgstr "Ta wersja OpenKnowledge nie rozpoznaje zapisanej wartości, więc obowi�
 msgid "This version of OpenKnowledge doesn't recognize the saved value, so the default is in effect. Choose a value, or update OpenKnowledge to use it."
 msgstr "Ta wersja OpenKnowledge nie rozpoznaje zapisanej wartości, więc obowiązuje wartość domyślna. Wybierz wartość lub zaktualizuj OpenKnowledge, aby jej używać."
 
+msgid "This version of OpenKnowledge doesn't recognize this brain's status. Updating OpenKnowledge may open it."
+msgstr "Ta wersja OpenKnowledge nie rozpoznaje stanu tego mózgu. Aktualizacja OpenKnowledge może umożliwić jego otwarcie."
+
 msgid "This version of OpenKnowledge doesn't recognize this brain's Workspace access. Reload the page to get the latest version, or transfer now to replace it with the Workspace access after the transfer."
 msgstr "Ta wersja OpenKnowledge nie rozpoznaje dostępu obszaru roboczego do tego mózgu. Wczytaj stronę ponownie, aby pobrać najnowszą wersję, albo przenieś teraz, aby zastąpić go dostępem obszaru roboczego po przeniesieniu."
 
@@ -17970,6 +17979,9 @@ msgstr "Bez limitu"
 
 msgid "Unnamed app"
 msgstr "Aplikacja bez nazwy"
+
+msgid "Unnamed brain"
+msgstr "Mózg bez nazwy"
 
 msgid "Unpin {accessibleLabel}"
 msgstr "Odepnij {accessibleLabel}"

@@ -49,17 +49,22 @@ export function trackRecentBrains<Id>(deps: RecentBrainsDeps<Id>): RecentBrains 
       }
       if (view.name === null) continue;
       const brain = identityOf(view.brain);
-      const shown = { brain: brainKey(brain), name: view.name };
+      const key = brainKey(brain);
+      const state = deps.state.read();
+      const name = view.unnamed
+        ? (state.recentBrains.find((recent) => brainKey(recent.brain) === key)?.name ??
+          brain.brainId)
+        : view.name;
+      const shown = { brain: key, name };
       const last = lastRecorded.get(window);
       if (last?.brain === shown.brain && last.name === shown.name) continue;
       lastRecorded.set(window, shown);
-      const state = deps.state.read();
       deps.state.write(
         last?.brain === shown.brain
-          ? renameRecentBrain(state, brain, view.name)
+          ? renameRecentBrain(state, brain, name)
           : recordRecentBrain(state, {
               brain,
-              name: view.name,
+              name,
               openedAt: deps.now().toISOString(),
             }),
       );
@@ -85,6 +90,7 @@ export function trackRecentBrains<Id>(deps: RecentBrainsDeps<Id>): RecentBrains 
       let named = state;
       for (const { brain, name: listed } of state.recentBrains) {
         const name = names.get(brainKey(brain));
+        if (brain.host === 'device' && listed !== brain.brainId) continue;
         if (name !== undefined && name !== listed) named = renameRecentBrain(named, brain, name);
       }
       if (named === state) return;

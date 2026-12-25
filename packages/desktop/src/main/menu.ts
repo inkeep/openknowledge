@@ -555,7 +555,7 @@ export function buildMenuTemplate(deps: MenuDeps): MenuItemConstructorOptions[] 
   const recentRows: MenuItemConstructorOptions[] = (deps.getRecentBrains?.() ?? [])
     .slice(0, 10)
     .map((row) => ({
-      label: row.name,
+      label: row.name === row.brain.brainId ? translate(NATIVE_MENU_LABELS.unnamedBrain) : row.name,
       click: () => deps.openRecentBrain?.(row.brain),
     }));
   const recentSubmenu: MenuItemConstructorOptions[] =

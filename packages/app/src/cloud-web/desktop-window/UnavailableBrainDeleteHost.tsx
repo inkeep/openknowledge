@@ -26,7 +26,10 @@ import {
 import { Button } from '@/components/ui/base-button';
 import { clearBrainBrowserStorage } from '@/lib/browser-storage/clear-brain';
 import { refreshReads } from '@/lib/data/query-client';
-import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
+import {
+  shownLocalBrainName,
+  thisComputerBrainsReadOptions,
+} from '@/lib/data/this-computer-brains';
 import { urlNamesAnotherBrain } from '@/lib/doc-hash';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
@@ -71,9 +74,16 @@ function focusLost() {
   return focused === null || focused === document.body;
 }
 
+function namedForTheQuestion(answer: CheckBrainDeletionAnswer): CheckBrainDeletionAnswer {
+  if (answer.kind !== 'eligible') return answer;
+  const name = shownLocalBrainName(answer);
+  return name === answer.name ? answer : { ...answer, name, confirmationValue: name };
+}
+
 function preview(brainId: DeviceBrainId, hintCause: UnavailableBrainDeleteCause) {
   return localBrainsBridge()
     .checkBrainDeletion({ brainId, hintCause })
+    .then(namedForTheQuestion)
     .catch((error: unknown) => {
       console.warn('[local-brain-delete] could not check the brain', error);
       return { kind: 'unavailable', message: 'No reply' } as const;

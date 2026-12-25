@@ -3292,6 +3292,9 @@ msgstr "{fileName} 的两个版本都已保留。它在 OpenKnowledge 之外被�
 msgid "Brain"
 msgstr "大脑"
 
+msgid "Brain {number} (unnamed)"
+msgstr "大脑 {number}（未命名）"
+
 msgid "Brain capacity"
 msgstr "大脑容量"
 
@@ -16499,6 +16502,9 @@ msgstr "此大脑的编辑容量已满。本地文件会保留。请等待容量
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "此大脑的文件夹过大或无法读取，无法完整检查其中是否有 AI 工具可用来在你的电脑上运行命令的文件。"
 
+msgid "This brain's folder wasn't found. It may have been moved, renamed or deleted, or it may be on a drive or network share that isn't connected."
+msgstr "找不到此大脑的文件夹。它可能已被移动、重命名或删除，也可能位于未连接的驱动器或网络共享上。"
+
 msgid "This brain's local database is damaged."
 msgstr "此大脑的本地数据库已损坏。"
 
@@ -17346,6 +17352,9 @@ msgstr "此版本的 OpenKnowledge 无法识别保存的值，因此使用默认
 msgid "This version of OpenKnowledge doesn't recognize the saved value, so the default is in effect. Choose a value, or update OpenKnowledge to use it."
 msgstr "此版本的 OpenKnowledge 无法识别保存的值，因此使用默认值。请选择一个值，或更新 OpenKnowledge 以使用它。"
 
+msgid "This version of OpenKnowledge doesn't recognize this brain's status. Updating OpenKnowledge may open it."
+msgstr "此版本的 OpenKnowledge 无法识别此大脑的状态。更新 OpenKnowledge 后或许可以打开它。"
+
 msgid "This version of OpenKnowledge doesn't recognize this brain's Workspace access. Reload the page to get the latest version, or transfer now to replace it with the Workspace access after the transfer."
 msgstr "此版本的 OpenKnowledge 无法识别这个大脑的工作区访问权限。请重新加载页面以获取最新版本，或立即转移，用转移后的工作区访问权限替换它。"
 
@@ -17970,6 +17979,9 @@ msgstr "无限制"
 
 msgid "Unnamed app"
 msgstr "未命名应用"
+
+msgid "Unnamed brain"
+msgstr "未命名大脑"
 
 msgid "Unpin {accessibleLabel}"
 msgstr "取消固定 {accessibleLabel}"

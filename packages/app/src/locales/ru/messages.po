@@ -3294,6 +3294,9 @@ msgstr "В файле {fileName} сохранены обе версии. Он б
 msgid "Brain"
 msgstr "Мозг"
 
+msgid "Brain {number} (unnamed)"
+msgstr "Мозг {number} (без названия)"
+
 msgid "Brain capacity"
 msgstr "Объём хранилища мозга"
 
@@ -16501,6 +16504,9 @@ msgstr "Лимит редактирования этого мозга исчер
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "Папка этого мозга слишком велика или недоступна для чтения, поэтому её нельзя полностью проверить на наличие файлов, которые инструменты ИИ могут использовать для выполнения команд на вашем компьютере."
 
+msgid "This brain's folder wasn't found. It may have been moved, renamed or deleted, or it may be on a drive or network share that isn't connected."
+msgstr "Папка этого мозга не найдена. Возможно, она перемещена, переименована или удалена либо находится на диске или в сетевой папке, которые сейчас не подключены."
+
 msgid "This brain's local database is damaged."
 msgstr "Локальная база данных этого мозга повреждена."
 
@@ -17348,6 +17354,9 @@ msgstr "Эта версия OpenKnowledge не распознаёт сохран
 msgid "This version of OpenKnowledge doesn't recognize the saved value, so the default is in effect. Choose a value, or update OpenKnowledge to use it."
 msgstr "Эта версия OpenKnowledge не распознаёт сохранённое значение, поэтому применяется значение по умолчанию. Выберите значение или обновите OpenKnowledge, чтобы использовать его."
 
+msgid "This version of OpenKnowledge doesn't recognize this brain's status. Updating OpenKnowledge may open it."
+msgstr "Эта версия OpenKnowledge не распознаёт состояние этого мозга. Возможно, после обновления OpenKnowledge его удастся открыть."
+
 msgid "This version of OpenKnowledge doesn't recognize this brain's Workspace access. Reload the page to get the latest version, or transfer now to replace it with the Workspace access after the transfer."
 msgstr "Эта версия OpenKnowledge не распознаёт доступ для рабочего пространства к этому мозгу. Перезагрузите страницу, чтобы получить последнюю версию, или выполните перенос сейчас, чтобы заменить его доступом для рабочего пространства после переноса."
 
@@ -17972,6 +17981,9 @@ msgstr "Без ограничений"
 
 msgid "Unnamed app"
 msgstr "Приложение без названия"
+
+msgid "Unnamed brain"
+msgstr "Мозг без названия"
 
 msgid "Unpin {accessibleLabel}"
 msgstr "Открепить вкладку «{accessibleLabel}»"

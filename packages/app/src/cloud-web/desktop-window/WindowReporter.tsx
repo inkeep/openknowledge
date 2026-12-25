@@ -51,6 +51,7 @@ export function WindowReporter() {
     ...thisComputerBrainsReadOptions(),
     enabled: localBrainId !== null,
   });
+  const localBrain = localBrains.data?.find((brain) => brain.id === localBrainId);
   const presentedAccess = usePresentedBrainAccessAt(
     place.kind === 'project' ? place.brainPath : null,
   );
@@ -86,10 +87,8 @@ export function WindowReporter() {
       cloud.kind === 'brain' && cloud.workspace !== undefined && cloud.listed !== undefined
         ? shellBrainPath(cloud.workspace.alias, cloud.listed.alias)
         : undefined,
-    localBrainName:
-      localBrainId === null
-        ? null
-        : (localBrains.data?.find((brain) => brain.id === localBrainId)?.name ?? null),
+    localBrainName: localBrain?.name ?? null,
+    localBrainUnnamed: localBrain?.unnamed,
     presentsBrain: presentsBrainContent(presentedAccess, fileState === 'shown'),
     waitsForFile: presentedAccess?.kind === 'file' && fileState === 'opening',
   });

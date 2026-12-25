@@ -3292,6 +3292,9 @@ msgstr "Both versions were kept in {fileName}. It changed outside OpenKnowledge 
 msgid "Brain"
 msgstr "Brain"
 
+msgid "Brain {number} (unnamed)"
+msgstr "Brain {number} (unnamed)"
+
 msgid "Brain capacity"
 msgstr "Brain capacity"
 
@@ -16499,6 +16502,9 @@ msgstr "This brain's editing capacity is full. Your local file is kept. Wait for
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 
+msgid "This brain's folder wasn't found. It may have been moved, renamed or deleted, or it may be on a drive or network share that isn't connected."
+msgstr "This brain's folder wasn't found. It may have been moved, renamed or deleted, or it may be on a drive or network share that isn't connected."
+
 msgid "This brain's local database is damaged."
 msgstr "This brain's local database is damaged."
 
@@ -17346,6 +17352,9 @@ msgstr "This version of OpenKnowledge doesn't recognize the saved value, so the 
 msgid "This version of OpenKnowledge doesn't recognize the saved value, so the default is in effect. Choose a value, or update OpenKnowledge to use it."
 msgstr "This version of OpenKnowledge doesn't recognize the saved value, so the default is in effect. Choose a value, or update OpenKnowledge to use it."
 
+msgid "This version of OpenKnowledge doesn't recognize this brain's status. Updating OpenKnowledge may open it."
+msgstr "This version of OpenKnowledge doesn't recognize this brain's status. Updating OpenKnowledge may open it."
+
 msgid "This version of OpenKnowledge doesn't recognize this brain's Workspace access. Reload the page to get the latest version, or transfer now to replace it with the Workspace access after the transfer."
 msgstr "This version of OpenKnowledge doesn't recognize this brain's Workspace access. Reload the page to get the latest version, or transfer now to replace it with the Workspace access after the transfer."
 
@@ -17970,6 +17979,9 @@ msgstr "Unlimited"
 
 msgid "Unnamed app"
 msgstr "Unnamed app"
+
+msgid "Unnamed brain"
+msgstr "Unnamed brain"
 
 msgid "Unpin {accessibleLabel}"
 msgstr "Unpin {accessibleLabel}"

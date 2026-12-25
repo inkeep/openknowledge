@@ -3292,6 +3292,9 @@ msgstr "تم الاحتفاظ بالنسختين في {fileName}. تغيّر ا�
 msgid "Brain"
 msgstr "الدماغ"
 
+msgid "Brain {number} (unnamed)"
+msgstr "دماغ {number} (بلا اسم)"
+
 msgid "Brain capacity"
 msgstr "سعة الدماغ"
 
@@ -16499,6 +16502,9 @@ msgstr "سعة التحرير لهذا الدماغ ممتلئة. يُحتفظ �
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "مجلد هذا الدماغ كبير جدًا أو لا يمكن قراءته، لذا لا يمكن فحصه بالكامل بحثًا عن ملفات يمكن لأدوات الذكاء الاصطناعي استخدامها لتنفيذ أوامر على جهاز الكمبيوتر لديك."
 
+msgid "This brain's folder wasn't found. It may have been moved, renamed or deleted, or it may be on a drive or network share that isn't connected."
+msgstr "لم يُعثر على مجلد هذا الدماغ. ربما نُقل أو أُعيدت تسميته أو حُذف، أو ربما يكون على محرك أقراص أو مشاركة شبكة غير متصلة."
+
 msgid "This brain's local database is damaged."
 msgstr "قاعدة البيانات المحلية لهذا الدماغ تالفة."
 
@@ -17346,6 +17352,9 @@ msgstr "لا يتعرّف هذا الإصدار من OpenKnowledge على الق
 msgid "This version of OpenKnowledge doesn't recognize the saved value, so the default is in effect. Choose a value, or update OpenKnowledge to use it."
 msgstr "لا يتعرّف هذا الإصدار من OpenKnowledge على القيمة المحفوظة، لذا تُطبَّق القيمة الافتراضية. اختر قيمة، أو حدّث OpenKnowledge لاستخدامها."
 
+msgid "This version of OpenKnowledge doesn't recognize this brain's status. Updating OpenKnowledge may open it."
+msgstr "لا يتعرف هذا الإصدار من OpenKnowledge على حالة هذا الدماغ. قد تتمكن من فتحه بعد تحديث OpenKnowledge."
+
 msgid "This version of OpenKnowledge doesn't recognize this brain's Workspace access. Reload the page to get the latest version, or transfer now to replace it with the Workspace access after the transfer."
 msgstr "لا يتعرّف هذا الإصدار من OpenKnowledge على الوصول لمساحة العمل لهذا الدماغ. أعد تحميل الصفحة للحصول على أحدث إصدار، أو انقله الآن لاستبداله بالوصول لمساحة العمل بعد النقل."
 
@@ -17970,6 +17979,9 @@ msgstr "غير محدود"
 
 msgid "Unnamed app"
 msgstr "تطبيق بلا اسم"
+
+msgid "Unnamed brain"
+msgstr "دماغ بلا اسم"
 
 msgid "Unpin {accessibleLabel}"
 msgstr "إلغاء تثبيت {accessibleLabel}"

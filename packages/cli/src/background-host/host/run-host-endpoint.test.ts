@@ -257,6 +257,12 @@ async function startAppHost(
   return started;
 }
 
+function brainCountLines(): string[] {
+  return readFileSync(hostHome.paths.logPath, 'utf8')
+    .split('\n')
+    .filter((line) => line.includes('"event":"background-host.local-brains.listed"'));
+}
+
 function firstBoundEndsOnce(stuck: Promise<unknown>): () => Promise<void> {
   let ended = false;
   const first = stuck.then(() => {
@@ -977,7 +983,7 @@ test('a brain whose folder does not answer is listed as unchecked with its name 
   expect(await app.request('status', {})).toMatchObject({ pid: process.pid, host: 'app' });
 }, 60_000);
 
-test('a folder that answers after its read sends `brains`, and the read made on it lists the brain as available', async () => {
+test('a folder that answers after its read sends `brains`, and the read made on it lists the brain as available and is the one the log counts', async () => {
   const wiki = await folderBrain('wiki');
   const read = await heldRead(hostHome.home);
   heldReads.push(read);
@@ -997,6 +1003,7 @@ test('a folder that answers after its read sends `brains`, and the read made on 
   releases.push(held.release);
   expect(await thisComputersBrains(value)).toEqual([listedFolder(wiki, { kind: 'unchecked' })]);
   const events = await eventStream(value);
+  expect(brainCountLines()).toEqual([]);
 
   held.release();
 
@@ -1006,6 +1013,7 @@ test('a folder that answers after its read sends `brains`, and the read made on 
       expect(await thisComputersBrains(value)).toEqual([listedFolder(wiki, { kind: 'available' })]),
     { timeout: 30_000 },
   );
+  expect(brainCountLines().map((line) => JSON.parse(line).brains)).toEqual([{ available: 1 }]);
 }, 60_000);
 
 test('two reads that arrive while a folder is being checked share that check, and both list the brain as available once it answers', async () => {
@@ -2911,6 +2919,31 @@ test('unavailable deletion on version four rechecks a returned folder and permit
   expect(await remove()).toEqual({ kind: 'refused', reason: 'not-on-this-computer' });
   expect(receipts).toEqual([{ kind: 'brain-deleted', brainId, requestId: 'review' }]);
   expect(readFileSync(join(moved, 'note.md'), 'utf8')).toBe('# wiki\n');
+}, 60_000);
+
+test('the first list after a start leaves one line in the log that counts the brains by cause and names none of them', async () => {
+  const ready = await folderBrain('wiki', 'named', 'Field notes');
+  const damaged = await folderBrain('garden', 'named', 'Garden plans');
+  const moved = await folderBrain('recipes', 'named', 'Recipes');
+  writeFileSync(
+    join(localBrainsRoot(hostHome.paths.stateRoot), damaged.brainId, 'project.sqlite'),
+    'this is not a SQLite database',
+  );
+  renameSync(moved.folder, `${moved.folder}-away`);
+
+  const value = await readEndpoint(await connect(await startAppHost()));
+  await thisComputersBrains(value);
+  await thisComputersBrains(value);
+
+  const lines = brainCountLines();
+  expect(lines.map((line) => JSON.parse(line).brains)).toEqual([
+    { available: 1, damaged: 1, 'folder-missing': 1 },
+  ]);
+  for (const { brainId, folder } of [ready, damaged, moved]) {
+    expect(lines[0]).not.toContain(brainId);
+    expect(lines[0]).not.toContain(folder);
+  }
+  expect(lines[0]).not.toMatch(/Field notes|Garden plans|Recipes/);
 }, 60_000);
 
 test.each(['header', 'index', 'newer'] as const)(

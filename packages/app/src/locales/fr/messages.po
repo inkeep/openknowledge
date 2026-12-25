@@ -3292,6 +3292,9 @@ msgstr "Les deux versions ont été conservées dans {fileName}. Le fichier a é
 msgid "Brain"
 msgstr "Cerveau"
 
+msgid "Brain {number} (unnamed)"
+msgstr "Cerveau {number} (sans nom)"
+
 msgid "Brain capacity"
 msgstr "Capacité du cerveau"
 
@@ -16499,6 +16502,9 @@ msgstr "La capacité de modification de ce cerveau est pleine. Votre fichier loc
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "Le dossier de ce cerveau est trop volumineux ou illisible pour être vérifié entièrement à la recherche de fichiers que les outils d'IA peuvent utiliser pour exécuter des commandes sur votre ordinateur."
 
+msgid "This brain's folder wasn't found. It may have been moved, renamed or deleted, or it may be on a drive or network share that isn't connected."
+msgstr "Le dossier de ce cerveau est introuvable. Il a peut-être été déplacé, renommé ou supprimé, ou il se trouve peut-être sur un disque ou un partage réseau qui n’est pas connecté."
+
 msgid "This brain's local database is damaged."
 msgstr "La base de données locale de ce cerveau est endommagée."
 
@@ -17346,6 +17352,9 @@ msgstr "Cette version d’OpenKnowledge ne reconnaît pas la valeur enregistrée
 msgid "This version of OpenKnowledge doesn't recognize the saved value, so the default is in effect. Choose a value, or update OpenKnowledge to use it."
 msgstr "Cette version d’OpenKnowledge ne reconnaît pas la valeur enregistrée, la valeur par défaut s’applique donc. Choisissez une valeur ou mettez à jour OpenKnowledge pour l’utiliser."
 
+msgid "This version of OpenKnowledge doesn't recognize this brain's status. Updating OpenKnowledge may open it."
+msgstr "Cette version d’OpenKnowledge ne reconnaît pas l’état de ce cerveau. Une mise à jour d’OpenKnowledge pourrait vous permettre de l’ouvrir."
+
 msgid "This version of OpenKnowledge doesn't recognize this brain's Workspace access. Reload the page to get the latest version, or transfer now to replace it with the Workspace access after the transfer."
 msgstr "Cette version d’OpenKnowledge ne reconnaît pas l’accès de l’espace de travail de ce cerveau. Rechargez la page pour obtenir la dernière version, ou transférez-le maintenant pour le remplacer par l’accès de l’espace de travail après le transfert."
 
@@ -17970,6 +17979,9 @@ msgstr "Illimités"
 
 msgid "Unnamed app"
 msgstr "Application sans nom"
+
+msgid "Unnamed brain"
+msgstr "Cerveau sans nom"
 
 msgid "Unpin {accessibleLabel}"
 msgstr "Détacher {accessibleLabel}"

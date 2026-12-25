@@ -38,6 +38,7 @@ export const NATIVE_MENU_LABELS = {
   recentBrain: 'Recent brain',
   recentFiles: 'Recent files',
   noRecentBrains: 'No recent brains',
+  unnamedBrain: 'Unnamed brain',
   noRecentFiles: 'No recent files',
   clearMenu: 'Clear menu',
   simulateOffline: 'Simulate Offline',

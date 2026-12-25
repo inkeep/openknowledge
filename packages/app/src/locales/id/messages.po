@@ -3292,6 +3292,9 @@ msgstr "Kedua versi disimpan di {fileName}. File ini diubah di luar OpenKnowledg
 msgid "Brain"
 msgstr "Otak"
 
+msgid "Brain {number} (unnamed)"
+msgstr "Otak {number} (tanpa nama)"
+
 msgid "Brain capacity"
 msgstr "Kapasitas otak"
 
@@ -16499,6 +16502,9 @@ msgstr "Kapasitas pengeditan otak ini penuh. Berkas lokal Anda tetap disimpan. T
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "Folder otak ini terlalu besar atau tidak dapat dibaca untuk diperiksa sepenuhnya guna mencari file yang dapat digunakan alat AI untuk menjalankan perintah di komputer Anda."
 
+msgid "This brain's folder wasn't found. It may have been moved, renamed or deleted, or it may be on a drive or network share that isn't connected."
+msgstr "Folder otak ini tidak ditemukan. Folder itu mungkin telah dipindahkan, diganti namanya, atau dihapus, atau mungkin berada di drive atau folder bersama di jaringan yang tidak terhubung."
+
 msgid "This brain's local database is damaged."
 msgstr "Basis data lokal otak ini rusak."
 
@@ -17346,6 +17352,9 @@ msgstr "Versi OpenKnowledge ini tidak mengenali nilai yang disimpan, jadi nilai 
 msgid "This version of OpenKnowledge doesn't recognize the saved value, so the default is in effect. Choose a value, or update OpenKnowledge to use it."
 msgstr "Versi OpenKnowledge ini tidak mengenali nilai yang disimpan, jadi nilai bawaan yang berlaku. Pilih nilai, atau perbarui OpenKnowledge untuk menggunakannya."
 
+msgid "This version of OpenKnowledge doesn't recognize this brain's status. Updating OpenKnowledge may open it."
+msgstr "Versi OpenKnowledge ini tidak mengenali status otak ini. Anda mungkin dapat membukanya setelah memperbarui OpenKnowledge."
+
 msgid "This version of OpenKnowledge doesn't recognize this brain's Workspace access. Reload the page to get the latest version, or transfer now to replace it with the Workspace access after the transfer."
 msgstr "Versi OpenKnowledge ini tidak mengenali akses ruang kerja otak ini. Muat ulang halaman untuk mendapatkan versi terbaru, atau transfer sekarang untuk menggantinya dengan akses ruang kerja setelah transfer."
 
@@ -17970,6 +17979,9 @@ msgstr "Tanpa batas"
 
 msgid "Unnamed app"
 msgstr "Aplikasi tanpa nama"
+
+msgid "Unnamed brain"
+msgstr "Otak tanpa nama"
 
 msgid "Unpin {accessibleLabel}"
 msgstr "Lepas sematan {accessibleLabel}"

@@ -3292,6 +3292,9 @@ msgstr "{fileName} में दोनों संस्करण रखे ग
 msgid "Brain"
 msgstr "ब्रेन"
 
+msgid "Brain {number} (unnamed)"
+msgstr "ब्रेन {number} (बिना नाम)"
+
 msgid "Brain capacity"
 msgstr "ब्रेन की क्षमता"
 
@@ -16499,6 +16502,9 @@ msgstr "इस ब्रेन की संपादन क्षमता भ�
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "इस ब्रेन का फ़ोल्डर इतना बड़ा है या पढ़ा नहीं जा सकता कि ऐसी फ़ाइलें पूरी तरह जाँची नहीं जा सकतीं जिनसे AI टूल आपके कंप्यूटर पर कमांड चला सकते हैं।"
 
+msgid "This brain's folder wasn't found. It may have been moved, renamed or deleted, or it may be on a drive or network share that isn't connected."
+msgstr "इस ब्रेन का फ़ोल्डर नहीं मिला। हो सकता है इसे ले जाया गया हो, इसका नाम बदला गया हो या इसे हटा दिया गया हो, या यह किसी ऐसी ड्राइव या नेटवर्क शेयर पर हो जो कनेक्ट नहीं है।"
+
 msgid "This brain's local database is damaged."
 msgstr "इस ब्रेन का स्थानीय डेटाबेस क्षतिग्रस्त है।"
 
@@ -17346,6 +17352,9 @@ msgstr "OpenKnowledge का यह संस्करण सहेजे गए
 msgid "This version of OpenKnowledge doesn't recognize the saved value, so the default is in effect. Choose a value, or update OpenKnowledge to use it."
 msgstr "OpenKnowledge का यह संस्करण सहेजे गए मान को नहीं पहचानता, इसलिए डिफ़ॉल्ट लागू है। कोई मान चुनें, या इसका उपयोग करने के लिए OpenKnowledge को अपडेट करें।"
 
+msgid "This version of OpenKnowledge doesn't recognize this brain's status. Updating OpenKnowledge may open it."
+msgstr "OpenKnowledge का यह संस्करण इस ब्रेन की स्थिति को नहीं पहचानता। OpenKnowledge को अपडेट करने के बाद शायद आप इसे खोल सकें।"
+
 msgid "This version of OpenKnowledge doesn't recognize this brain's Workspace access. Reload the page to get the latest version, or transfer now to replace it with the Workspace access after the transfer."
 msgstr "OpenKnowledge का यह संस्करण इस ब्रेन की कार्यक्षेत्र की पहुँच को नहीं पहचानता। नवीनतम संस्करण पाने के लिए पेज फिर से लोड करें, या अभी ट्रांसफ़र करके इसे ट्रांसफ़र के बाद की कार्यक्षेत्र की पहुँच से बदल दें।"
 
@@ -17970,6 +17979,9 @@ msgstr "असीमित"
 
 msgid "Unnamed app"
 msgstr "बिना नाम वाला ऐप"
+
+msgid "Unnamed brain"
+msgstr "बिना नाम वाला ब्रेन"
 
 msgid "Unpin {accessibleLabel}"
 msgstr "{accessibleLabel} अनपिन करें"

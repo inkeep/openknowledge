@@ -187,6 +187,7 @@ export interface ShellBrainTreeHandle {
 
 export interface ShellBrainTreeRowState {
   readonly text: string;
+  readonly detail?: string;
   readonly icon?: string;
 }
 
@@ -368,9 +369,9 @@ export function ShellBrainTree<Row>({
     const stopLabel = keepFileTreeSearchInputLabeled(shadow, searchLabel);
     const titleOf = (path: string) => {
       const row = live.current.rows.get(path);
-      return escapeNameForDisplay(
-        (row === undefined ? undefined : live.current.view(row).title) ?? path,
-      );
+      const { title, state } = row === undefined ? {} : live.current.view(row);
+      const name = escapeNameForDisplay(title ?? path);
+      return state?.detail === undefined ? name : `${name}\n${state.detail}`;
     };
     const stamp = () => {
       shadow.querySelector('[role="tree"]')?.setAttribute('aria-label', treeLabel);
@@ -384,7 +385,11 @@ export function ShellBrainTree<Row>({
         if (!opens) element.setAttribute('aria-disabled', 'true');
         else element.removeAttribute('aria-disabled');
         if (state === null) element.removeAttribute('aria-description');
-        else element.setAttribute('aria-description', state.text);
+        else
+          element.setAttribute(
+            'aria-description',
+            state.detail === undefined ? state.text : `${state.text}. ${state.detail}`,
+          );
       }
       stampRowTitles(shadow, titleOf);
       const withMenuButton = shadow.querySelector<HTMLElement>(

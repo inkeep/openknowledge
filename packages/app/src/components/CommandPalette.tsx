@@ -162,6 +162,7 @@ import {
   cloudUnavailableOfflineCopy,
 } from '@/lib/cloud-connection-copy';
 import { isCloudNetworkError } from '@/lib/cloud-network-error';
+import { shownLocalBrainName } from '@/lib/data/this-computer-brains';
 import type { OkDesktopBridge, OkMenuAction } from '@/lib/desktop-bridge-types';
 import {
   hashFromAssetPath,
@@ -659,7 +660,12 @@ function CommandPaletteBody({
     workspaceEntries.map((entry) => makeOmnibarRecentKey(entry.kind, entry.path)),
   );
   const visibleRecents = filterOmnibarRecents(recentNavigation, validRecentKeys);
-  const otherRecentBrains = recentBrains.filter((entry) => !isShownBrain(entry.brain, shownBrain));
+  const otherRecentBrains = recentBrains
+    .filter((entry) => !isShownBrain(entry.brain, shownBrain))
+    .map((entry) => ({
+      ...entry,
+      name: shownLocalBrainName({ brainId: entry.brain.brainId, name: entry.name }),
+    }));
   const fallbackSearchResults =
     trimmedDeferredQuery === '' || !searchesShownBrain
       ? []

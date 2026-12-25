@@ -55,6 +55,13 @@ describe('Recent brain in the drawn File menu', () => {
     expect(land).toHaveBeenCalledWith({ kind: 'brain', brain: FIELD_NOTES.brain });
   });
 
+  test('a brain main remembers only by its ID has words for its name', async () => {
+    installBridge([{ ...FIELD_NOTES, name: FIELD_NOTES.brain.brainId }]);
+    await openRecentBrainMenu();
+
+    expect(await screen.findByRole('menuitem', { name: 'Unnamed brain' })).toBeVisible();
+  });
+
   test('Clear menu still asks main to clear its recent brains', async () => {
     const { dispatch } = installBridge([FIELD_NOTES]);
     await openRecentBrainMenu();

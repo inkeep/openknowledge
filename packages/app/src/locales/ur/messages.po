@@ -3292,6 +3292,9 @@ msgstr "{fileName} میں دونوں ورژن رکھے گئے۔ فائل OpenKno
 msgid "Brain"
 msgstr "دماغ"
 
+msgid "Brain {number} (unnamed)"
+msgstr "دماغ {number} (بے نام)"
+
 msgid "Brain capacity"
 msgstr "دماغ کی گنجائش"
 
@@ -16499,6 +16502,9 @@ msgstr "اس دماغ کی ترمیم کی گنجائش بھر گئی ہے۔ آ�
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "اس دماغ کا فولڈر اتنا بڑا ہے یا پڑھا نہیں جا سکتا کہ ایسی فائلوں کے لیے اس کی مکمل جانچ نہیں ہو سکتی جنہیں AI ٹولز آپ کے کمپیوٹر پر کمانڈز چلانے کے لیے استعمال کر سکتے ہیں۔"
 
+msgid "This brain's folder wasn't found. It may have been moved, renamed or deleted, or it may be on a drive or network share that isn't connected."
+msgstr "اس دماغ کا فولڈر نہیں ملا۔ ہو سکتا ہے اسے منتقل کیا گیا ہو، اس کا نام بدلا گیا ہو یا اسے حذف کر دیا گیا ہو، یا یہ کسی ایسی ڈرائیو یا نیٹ ورک شیئر پر ہو جو منسلک نہیں ہے۔"
+
 msgid "This brain's local database is damaged."
 msgstr "اس دماغ کا مقامی ڈیٹابیس خراب ہے۔"
 
@@ -17346,6 +17352,9 @@ msgstr "OpenKnowledge کا یہ ورژن محفوظ کردہ قدر کو نہی�
 msgid "This version of OpenKnowledge doesn't recognize the saved value, so the default is in effect. Choose a value, or update OpenKnowledge to use it."
 msgstr "OpenKnowledge کا یہ ورژن محفوظ کردہ قدر کو نہیں پہچانتا، اس لیے ڈیفالٹ لاگو ہے۔ کوئی قدر منتخب کریں، یا اسے استعمال کرنے کے لیے OpenKnowledge اپ ڈیٹ کریں۔"
 
+msgid "This version of OpenKnowledge doesn't recognize this brain's status. Updating OpenKnowledge may open it."
+msgstr "OpenKnowledge کا یہ ورژن اس دماغ کی حالت کو نہیں پہچانتا۔ ہو سکتا ہے کہ OpenKnowledge اپ ڈیٹ کرنے کے بعد آپ اسے کھول سکیں۔"
+
 msgid "This version of OpenKnowledge doesn't recognize this brain's Workspace access. Reload the page to get the latest version, or transfer now to replace it with the Workspace access after the transfer."
 msgstr "OpenKnowledge کا یہ ورژن اس دماغ کی ورک اسپیس کی رسائی کو نہیں پہچانتا۔ تازہ ترین ورژن حاصل کرنے کے لیے صفحہ دوبارہ لوڈ کریں، یا ابھی منتقل کر کے اسے منتقلی کے بعد کی ورک اسپیس کی رسائی سے بدل دیں۔"
 
@@ -17970,6 +17979,9 @@ msgstr "لامحدود"
 
 msgid "Unnamed app"
 msgstr "بے نام ایپ"
+
+msgid "Unnamed brain"
+msgstr "بے نام دماغ"
 
 msgid "Unpin {accessibleLabel}"
 msgstr "{accessibleLabel} کی پن ہٹائیں"

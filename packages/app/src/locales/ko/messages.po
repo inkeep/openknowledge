@@ -3292,6 +3292,9 @@ msgstr "{fileName}에 두 버전이 모두 유지되었습니다. 이 파일이 
 msgid "Brain"
 msgstr "브레인"
 
+msgid "Brain {number} (unnamed)"
+msgstr "브레인 {number}(이름 없음)"
+
 msgid "Brain capacity"
 msgstr "브레인 용량"
 
@@ -16499,6 +16502,9 @@ msgstr "이 브레인의 편집 용량이 가득 찼습니다. 로컬 파일은 
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "이 브레인의 폴더가 너무 크거나 읽을 수 없어, AI 도구가 컴퓨터에서 명령을 실행하는 데 사용할 수 있는 파일이 있는지 전부 확인할 수 없습니다."
 
+msgid "This brain's folder wasn't found. It may have been moved, renamed or deleted, or it may be on a drive or network share that isn't connected."
+msgstr "이 브레인의 폴더를 찾을 수 없습니다. 폴더가 이동되었거나 이름이 바뀌었거나 삭제되었을 수 있고, 연결되지 않은 드라이브나 네트워크 공유에 있을 수도 있습니다."
+
 msgid "This brain's local database is damaged."
 msgstr "이 브레인의 로컬 데이터베이스가 손상되었습니다."
 
@@ -17346,6 +17352,9 @@ msgstr "이 버전의 OpenKnowledge는 저장된 값을 인식하지 못해 기�
 msgid "This version of OpenKnowledge doesn't recognize the saved value, so the default is in effect. Choose a value, or update OpenKnowledge to use it."
 msgstr "이 버전의 OpenKnowledge는 저장된 값을 인식하지 못해 기본값이 적용됩니다. 값을 선택하거나, 사용하려면 OpenKnowledge를 업데이트하세요."
 
+msgid "This version of OpenKnowledge doesn't recognize this brain's status. Updating OpenKnowledge may open it."
+msgstr "이 버전의 OpenKnowledge에서는 이 브레인의 상태를 인식할 수 없습니다. OpenKnowledge를 업데이트하면 열 수 있을 수도 있습니다."
+
 msgid "This version of OpenKnowledge doesn't recognize this brain's Workspace access. Reload the page to get the latest version, or transfer now to replace it with the Workspace access after the transfer."
 msgstr "이 버전의 OpenKnowledge는 이 브레인의 워크스페이스 접근 권한을 인식하지 못합니다. 최신 버전을 받으려면 페이지를 새로 고침하거나, 지금 이전하여 이전한 후의 워크스페이스 접근 권한으로 바꾸세요."
 
@@ -17970,6 +17979,9 @@ msgstr "무제한"
 
 msgid "Unnamed app"
 msgstr "이름 없는 앱"
+
+msgid "Unnamed brain"
+msgstr "이름 없는 브레인"
 
 msgid "Unpin {accessibleLabel}"
 msgstr "{accessibleLabel} 고정 해제"

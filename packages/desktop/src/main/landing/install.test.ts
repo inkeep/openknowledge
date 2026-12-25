@@ -1000,6 +1000,28 @@ describe('the recent brains a page reads and lands', () => {
     expect(r.landing.recentBrains()).toEqual([]);
   });
 
+  test('name-recents names a brain on this computer that was remembered by its id, and never replaces a name already known', async () => {
+    const byId = localBrain(1);
+    const r = installRig({
+      initial: remembered(
+        remembered(emptyState(), byId, byId.brainId),
+        localBrain(2),
+        'Garden plans',
+      ),
+    });
+    r.landing.openNewWindow();
+    await r.load(1);
+    await r.ask(1, LANDING, {
+      kind: 'name-recents',
+      brains: [
+        { brain: byId, name: 'Recipes' },
+        { brain: localBrain(2), name: 'garden-plans' },
+      ],
+    });
+
+    expect(r.landing.recentBrains().map(({ name }) => name)).toEqual(['Garden plans', 'Recipes']);
+  });
+
   test('land hands a target to the window the rule picks, not to the window that asked', async () => {
     const r = installRig();
     r.landing.openNewWindow();

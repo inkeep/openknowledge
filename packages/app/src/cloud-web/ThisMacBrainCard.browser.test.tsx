@@ -75,11 +75,18 @@ function renderOneBrain(
 }
 
 describe("a brain's card", () => {
-  test.each<{ label: string; availability: LocalBrainAvailability; badge: string | null }>([
+  test.each<{
+    label: string;
+    availability: LocalBrainAvailability;
+    badge: string | null;
+    reason?: string;
+  }>([
     {
       label: 'with an unfamiliar status',
       availability: { kind: 'unknown', raw: { kind: 'archived' } },
       badge: 'Unavailable',
+      reason:
+        "This version of OpenKnowledge doesn't recognize this brain's status. Updating OpenKnowledge may open it.",
     },
     { label: 'available', availability: { kind: 'available' }, badge: null },
     { label: 'whose check did not answer', availability: { kind: 'unchecked' }, badge: null },
@@ -98,25 +105,32 @@ describe("a brain's card", () => {
       label: 'whose folder is missing',
       availability: { kind: 'unavailable', reason: 'folder-missing' },
       badge: 'Not found',
+      reason:
+        "This brain's folder wasn't found. It may have been moved, renamed or deleted, or it may be on a drive or network share that isn't connected.",
     },
     {
       label: 'changed by a newer version',
       availability: { kind: 'unavailable', reason: 'newer-version' },
       badge: 'Unavailable',
+      reason:
+        'This brain was saved by a newer version of OpenKnowledge. Updating OpenKnowledge may open it.',
     },
     {
       label: 'whose record cannot be read',
       availability: { kind: 'unavailable', reason: 'damaged' },
       badge: 'Unavailable',
+      reason: "This brain's local database is damaged.",
     },
     {
       label: 'unavailable for a reason this version does not know',
       availability: { kind: 'unavailable', reason: 'a-later-reason' },
       badge: 'Unavailable',
+      reason:
+        "This version of OpenKnowledge doesn't recognize this brain's status. Updating OpenKnowledge may open it.",
     },
   ])(
-    'a brain $label carries the badge $badge, and a click on its card opens it',
-    async ({ availability, badge }) => {
+    'a brain $label carries the badge $badge and says why on the card and with its link, and a click on its card opens it',
+    async ({ availability, badge, reason = '' }) => {
       const { inputs } = renderOneBrain({}, localBrain('wiki', 'Wiki', { availability }));
       const card = await findCard('Wiki');
       const clicks = recordClicks();
@@ -124,6 +138,8 @@ describe("a brain's card", () => {
       expect(card.querySelector('[data-slot="badge"]')?.textContent ?? null).toBe(badge);
       const link = within(card).getByRole('link', { name: 'Wiki' });
       expect(link).toHaveAttribute('href', `${THIS_MAC_HOME_PATH}/wiki/`);
+      expect(link).toHaveAccessibleDescription(reason);
+      if (reason !== '') expect(within(card).getByText(reason)).toBeVisible();
       await userEvent.click(link);
 
       expect(inputs.openBrain).toHaveBeenCalledExactlyOnceWith('wiki');
@@ -180,7 +196,9 @@ describe("a brain's card", () => {
     );
     const card = await findCard('Wiki');
 
-    expect(card.textContent).toBe('WWikiUnavailableNot opened yet');
+    expect(card.textContent).toBe(
+      "WWikiUnavailableThis brain's local database is damaged.Not opened yet",
+    );
   });
 
   test('shows the description under the name, and nothing for a brain with none', async () => {
