@@ -473,7 +473,7 @@ test.skipIf(process.platform === 'win32')(
       error: {
         code: 'brain-stop-failed',
         message: expect.stringContaining(
-          'is missing; if it moved, open it in OpenKnowledge from its new location',
+          'is missing. To get the brain back, put the original folder back there.',
         ),
       },
     });
@@ -506,7 +506,7 @@ test.skipIf(process.platform === 'win32')(
       error: {
         code: 'brain-stop-failed',
         message: expect.stringContaining(
-          'is missing; if it moved, open it in OpenKnowledge from its new location',
+          'is missing. To get the brain back, put the original folder back there.',
         ),
       },
     });

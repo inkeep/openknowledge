@@ -20,8 +20,10 @@ import {
 import {
   aliasBase,
   type BrainConversionStatus,
+  CHANGED_FOLDER_ADVICE,
   isConversionOf,
   type LocalBrainLookup,
+  MISSING_FOLDER_ADVICE,
 } from '@inkeep/openknowledge-local-brain';
 import { lockFilePath } from '@inkeep/openknowledge-server/cli-support';
 import type { z } from 'zod';
@@ -153,7 +155,7 @@ function noPlaceGiven(
 function folderMissing(folder: string): ResolvedTarget {
   return failedWith({
     kind: 'project-folder-missing',
-    message: `The folder ${folder}, where this brain was last opened, is missing; if it moved, open it in OpenKnowledge from its new location to reconnect its brain.`,
+    message: `The folder ${folder}, where this brain was last opened, is missing. ${MISSING_FOLDER_ADVICE}`,
     folder,
   });
 }
@@ -161,7 +163,7 @@ function folderMissing(folder: string): ResolvedTarget {
 function folderChanged(folder: string): ResolvedTarget {
   return failedWith({
     kind: 'project-folder-changed',
-    message: `The folder ${folder}, where this brain was last opened, no longer holds it; if the brain's folder moved, open it in OpenKnowledge from its new location to reconnect it.`,
+    message: `The folder ${folder}, where this brain was last opened, no longer holds it. ${CHANGED_FOLDER_ADVICE}`,
     folder,
   });
 }

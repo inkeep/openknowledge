@@ -355,7 +355,9 @@ test('a folder with files and no upload consent is refused with its size and who
     uploadTo,
   });
   if (refusal.kind !== 'refused') throw new Error('unreachable');
-  expect(refusal.message).toContain(`to be uploaded to ${uploadTo}. That needs the user's consent`);
+  expect(refusal.message).toContain(
+    `The folder has 2 files (8 B). Files that ignore rules or size limits skip stay on this computer, and the others upload to ${uploadTo}. Uploading needs the user's consent`,
+  );
   expect(refusal.message).toContain('who will be able to open the files');
   expect(r.created).toEqual([]);
   expect(pending.get(folder)).toBeNull();
@@ -1162,7 +1164,7 @@ test('a folder that gains files between the check and the bind sends the agent b
   if (created.result !== 'created-not-synced') throw new Error('unreachable');
   expect(created.failure.message).toContain('2 files');
   expect(created.failure.message).toContain(
-    'to be uploaded to the Cloud brain acme/notes, which everyone in its workspace can open.',
+    'the others upload to the Cloud brain acme/notes, which everyone in its workspace can open.',
   );
   expect(created.retry.command).not.toContain('--op.uploadConsent');
   expect(created.next).toMatch(

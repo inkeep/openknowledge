@@ -32,6 +32,7 @@ import {
 } from '@inkeep/openknowledge-server/cli-support';
 import checkbox from '@inquirer/checkbox';
 import { Command, Option } from 'commander';
+import { EXIT } from '../brain/generator/exit-codes.ts';
 import { PACKAGE_VERSION } from '../constants.ts';
 import { desktopUserDataDir, readDesktopRecentBrains } from '../integrations/desktop-state.ts';
 import { readPathInstallMarker } from '../integrations/path-shim.ts';
@@ -294,6 +295,7 @@ export interface ResolveRecentBrainsInput {
   allBrains?: boolean;
   dryRun?: boolean;
   isTTY?: boolean;
+  confirmStream?: NodeJS.ReadableStream;
   promptFn?: (candidates: BrainCandidate[]) => Promise<string[]>;
   readRecents?: (userDataDir: string) => Array<{ path: string }>;
   findRoot?: typeof findEnclosingBrainRoot;
@@ -324,7 +326,9 @@ export async function resolveRecentBrains(input: ResolveRecentBrainsInput): Prom
   }
   if (offered.length === 0) return [];
   if (input.yes || input.dryRun || !(input.isTTY ?? process.stdout.isTTY)) return [];
-  const prompt = input.promptFn ?? defaultBrainCheckbox;
+  const prompt =
+    input.promptFn ??
+    ((candidates: BrainCandidate[]) => defaultBrainCheckbox(candidates, input.confirmStream));
   const chosen = await prompt(
     offered.map(({ folderPath: path }): BrainCandidate => {
       const current = path === currentRoot;
@@ -342,21 +346,29 @@ export async function resolveRecentBrains(input: ResolveRecentBrainsInput): Prom
   return offered.filter(({ folderPath }) => chosen.includes(folderPath));
 }
 
-async function defaultBrainCheckbox(candidates: BrainCandidate[]): Promise<string[]> {
-  return checkbox({
-    message:
-      `Also remove ${currentDesktopProduct().productName} from these brains? (Space to toggle, none selected by default)\n` +
-      '  For each selected folder, cleanup tries to stop this edition’s server before removing its brain ID. Other editions keep their IDs.\n' +
-      `  Cleanup removes ${OPENKNOWLEDGE_DIR}/ unless it holds another edition’s ID. It also removes editor MCP entries and pre-upgrade history (.git/ok/).\n` +
-      `  Your Markdown notes are kept. To set up a folder again, run \`${currentSetUpCommand()}\` there.\n`,
-    required: false,
-    theme: { icon: { checked: '[x]', unchecked: '[ ]' } },
-    choices: candidates.map((c) => ({
-      name: `${c.path}${c.current ? '  (current)' : ''}${c.serverHint ? `  (${c.serverHint})` : ''}`,
-      value: c.path,
-      checked: false,
-    })),
-  });
+async function defaultBrainCheckbox(
+  candidates: BrainCandidate[],
+  input: NodeJS.ReadableStream = process.stdin,
+): Promise<string[]> {
+  const closed = new AbortController();
+  input.once('pause', () => closed.abort());
+  return checkbox(
+    {
+      message:
+        `Also remove ${currentDesktopProduct().productName} from these brains? (Space to toggle, none selected by default)\n` +
+        '  For each selected folder, cleanup tries to stop this edition’s server before removing its brain ID. Other editions keep their IDs.\n' +
+        `  Cleanup removes ${OPENKNOWLEDGE_DIR}/ unless it holds another edition’s ID. It also removes editor MCP entries and pre-upgrade history (.git/ok/).\n` +
+        `  Your Markdown notes are kept. To set up a folder again, run \`${currentSetUpCommand()}\` there.\n`,
+      required: false,
+      theme: { icon: { checked: '[x]', unchecked: '[ ]' } },
+      choices: candidates.map((c) => ({
+        name: `${c.path}${c.current ? '  (current)' : ''}${c.serverHint ? `  (${c.serverHint})` : ''}`,
+        value: c.path,
+        checked: false,
+      })),
+    },
+    { input, signal: closed.signal },
+  );
 }
 
 interface UninstallDeps {
@@ -412,6 +424,10 @@ function lockOwnedByOtherChannel(lockDir: string, selfOwner: DesktopOwner): bool
     return false;
   const holder = toProcessLockMetadata(parsed as { pid: number }).channel;
   return typeof holder === 'string' && holder.length > 0 && holder !== selfOwner;
+}
+
+function cancelled(exitCode: number): UninstallResult {
+  return { status: 'cancelled', message: dim('Cancelled. Nothing was removed.'), exitCode };
 }
 
 export async function runUninstall(opts: UninstallOptions = {}): Promise<UninstallResult> {
@@ -509,7 +525,13 @@ export async function runUninstall(opts: UninstallOptions = {}): Promise<Uninsta
       allBrains: opts.allBrains,
       dryRun: opts.dryRun,
       isTTY: opts.isTTY,
+      confirmStream: opts.confirmStream,
+    }).catch((error: unknown) => {
+      if (error instanceof Error && ['ExitPromptError', 'AbortPromptError'].includes(error.name))
+        return undefined;
+      throw error;
     });
+    if (picked === undefined) return cancelled(EXIT.cancelled);
     const verifiedPicked = new Map<string, CleanupFolder>();
     for (const shown of picked) {
       if ('failure' in shown) refuse(shown.folderPath, shown.failure);
@@ -600,7 +622,7 @@ export async function runUninstall(opts: UninstallOptions = {}): Promise<Uninsta
       opts.confirmStream,
     );
     if (!confirmed) {
-      return { status: 'cancelled', message: dim('Cancelled. Nothing was removed.'), exitCode: 0 };
+      return cancelled(confirmed === undefined ? EXIT.cancelled : EXIT.ok);
     }
   }
 

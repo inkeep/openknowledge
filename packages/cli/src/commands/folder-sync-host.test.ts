@@ -48,9 +48,9 @@ vi.mock('../brain/gateway-route.ts', async (importOriginal) => {
 const BRAIN_URL = 'https://app.openknowledge.com/projects/44444444-4444-4444-8444-444444444444';
 const LINKED_URL = 'https://app.openknowledge.com/brains/55555555-5555-4555-8555-555555555555';
 const NOT_RUNNING =
-  'Folder sync is not running now: the app is closed and the icon is off. It runs while the app is open or the icon is on (setting: Show icon). Without the app open, `brains sync_folder` in the CLI runs it for about two minutes after it answers, and `brains sync_folder --watch` until Ctrl-C.';
+  'Folder sync is not running now: the app is closed and its icon is not running. It runs while the app or its icon is open. The Show icon setting keeps the icon on after you close the app. Without the app open, `brains sync_folder` in the CLI runs it for about two minutes after it answers, and `brains sync_folder --watch` until Ctrl-C.';
 const NOT_RUNNING_APP_ACCOUNT =
-  'Folder sync is not running now: the app is closed and the icon is off. The app is signed in on this computer, so folder sync runs with its account, while the app is open or the icon is on (setting: Show icon). Open the app.';
+  'Folder sync is not running now: the app is closed and its icon is not running. The app is signed in on this computer, so folder sync runs with its account, while the app or its icon is open. Open the app.';
 
 let hostHome: HostHome;
 let hosts: HostProcess[];
@@ -231,7 +231,7 @@ test('with no app or icon attached, status names the linked folder and says no f
   const status = await cli(['folder-sync', 'status', '--brain', LINKED_URL]);
   expect(status.code, status.err).toBe(0);
   expect(status.out).toBe(
-    `Folder sync for ${LINKED_URL}\nFolder: ${folder}\nNo folder is being kept in step: the app is closed and the icon is off.\n`,
+    `Folder sync for ${LINKED_URL}\nFolder: ${folder}\nNo folder is being kept in step: the app is closed and its icon is not running.\n`,
   );
   const json = await cli(['folder-sync', 'status', '--brain', LINKED_URL, '--format', 'json']);
   expect(JSON.parse(json.out)).toEqual({

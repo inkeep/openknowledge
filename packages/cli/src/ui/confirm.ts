@@ -1,14 +1,20 @@
-import { createInterface } from 'node:readline/promises';
+import { createInterface } from 'node:readline';
 
-export async function confirmDestructive(
+export function confirmDestructive(
   prompt: string,
-  input?: NodeJS.ReadableStream,
-): Promise<boolean> {
-  const rl = createInterface({ input: input ?? process.stdin, output: process.stderr });
-  try {
-    const answer = (await rl.question(prompt)).trim().toLowerCase();
-    return answer === 'y' || answer === 'yes';
-  } finally {
-    rl.close();
-  }
+  input: NodeJS.ReadableStream = process.stdin,
+): Promise<boolean | undefined> {
+  const rl = createInterface({ input, output: process.stderr });
+  return new Promise((resolve) => {
+    const closedUnanswered = () => {
+      process.stderr.write('\n');
+      resolve(undefined);
+    };
+    rl.once('close', closedUnanswered);
+    rl.question(prompt, (typed) => {
+      rl.off('close', closedUnanswered);
+      rl.close();
+      resolve(['y', 'yes'].includes(typed.trim().toLowerCase()));
+    });
+  });
 }

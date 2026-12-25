@@ -15,7 +15,7 @@ import {
 import { forwardedTypeHeaders } from '../../brain/identity.ts';
 import { startHostLivenessWatch } from '../shared/host-liveness.ts';
 import { createFederatedLocalBrains } from './federated-brains.ts';
-import { hostAnswer, localToolError, probeBrainHost } from './local-brains.ts';
+import { hostAnswer, nothingRan, probeBrainHost } from './local-brains.ts';
 
 export interface UnifiedMcpOptions {
   readonly startupCwd: string;
@@ -122,8 +122,9 @@ export async function fixedPortBrains(
     list: async () => [brain],
     current: async () => brain,
     async call(target, call) {
+      const fail = nothingRan(call.tool);
       if (target.id !== brain.id)
-        return localToolError('unknown-brain', 'This connection serves one brain only.');
+        return fail('unknown-brain', 'This connection serves one brain only.');
       const { forwardToolCall } = await loadFederatedTools();
       return forwardToolCall(
         send,
@@ -134,7 +135,7 @@ export async function fixedPortBrains(
         },
         { ...call, arguments: withoutSelectors(call.arguments) },
         () =>
-          localToolError(
+          fail(
             'brain-unavailable',
             `The server on port ${port} stopped answering, so nothing ran. Restart it, then retry.`,
             true,
@@ -143,7 +144,7 @@ export async function fixedPortBrains(
         {
           brainServer: true,
           onHostMismatch: () =>
-            localToolError(
+            fail(
               'host-mismatch',
               `The server on port ${port} now serves a different brain than this connection started with, so nothing ran. Restart the connection, then retry.`,
             ),

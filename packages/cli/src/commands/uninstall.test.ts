@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { promisify } from 'node:util';
 import {
   currentDesktopProduct,
@@ -973,7 +973,10 @@ describe('runUninstall', () => {
     }
   });
 
-  test('empty prompt input aborts and removes nothing', async () => {
+  test.each([
+    ['an empty answer', ['\n'], 0],
+    ['input that ends without an answer', [], 130],
+  ])('%s at the question removes nothing', async (_, input, exitCode) => {
     const home = mkdtempSync(join(tmpdir(), 'ok-uninst-cmd-'));
     try {
       write(join(home, '.openknowledge', 'auth.yml'), 'x\n');
@@ -982,11 +985,44 @@ describe('runUninstall', () => {
         platform: 'darwin',
         cwd: home,
         isTTY: true,
-        confirmStream: Readable.from(['\n']),
+        confirmStream: Readable.from(input),
         deps: { discoverLockDirs: async () => [] },
       });
-      expect(result.status).toBe('cancelled');
-      expect(existsSync(join(home, '.openknowledge'))).toBe(true);
+      expect(result).toMatchObject({
+        status: 'cancelled',
+        message: expect.stringContaining('Cancelled. Nothing was removed.'),
+        exitCode,
+      });
+      expect(existsSync(join(home, '.openknowledge', 'auth.yml'))).toBe(true);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test.each([
+    ['Ctrl+C', '\x03'],
+    ['Ctrl+D', '\x04'],
+  ])('%s while choosing folders removes nothing', async (_, key) => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-uninst-cmd-'));
+    try {
+      write(join(home, '.openknowledge', 'auth.yml'), 'x\n');
+      const notes = join(home, 'notes');
+      write(join(notes, '.openknowledge', 'config.yml'), '');
+      const shown = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+      onTestFinished(() => shown.mockRestore());
+      const keyboard = new PassThrough();
+      const result = runUninstall({
+        home,
+        platform: 'darwin',
+        cwd: notes,
+        isTTY: true,
+        confirmStream: keyboard,
+        deps: { discoverLockDirs: async () => [] },
+      });
+      await expect.poll(() => shown.mock.calls.join('')).toContain(`[ ] ${notes}`);
+      keyboard.write(key);
+      expect(await result).toMatchObject({ status: 'cancelled', exitCode: 130 });
+      expect(existsSync(join(home, '.openknowledge', 'auth.yml'))).toBe(true);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

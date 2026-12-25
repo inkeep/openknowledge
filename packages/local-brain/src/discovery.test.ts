@@ -851,11 +851,12 @@ describe('discoverLocalBrains', () => {
     expect(localBrainEntry(staleId, { stateRoot })).toMatchObject({ reason: 'folder-changed' });
   });
 
-  test('a moved folder stays listed as unavailable instead of disappearing or retargeting', async () => {
+  test('a moved folder stays listed as unavailable until the original folder is back in its place', async () => {
     const { contentRoot } = await folderBrain('travel');
     const importedId = await importFolder(contentRoot);
     await backfillLocalBrainMetadata({ stateRoot });
-    await rename(contentRoot, join(base, 'travel-moved'));
+    const moved = join(base, 'travel-moved');
+    await rename(contentRoot, moved);
     expect(discoverLocalBrains({ stateRoot })).toEqual([
       expect.objectContaining({
         kind: 'unavailable',
@@ -863,7 +864,13 @@ describe('discoverLocalBrains', () => {
         projectId: importedId,
         name: 'travel',
         alias: 'travel',
+        message: expect.stringContaining('put the original folder back there'),
       }),
+    ]);
+
+    await rename(moved, contentRoot);
+    expect(discoverLocalBrains({ stateRoot })).toEqual([
+      expect.objectContaining({ kind: 'imported', projectId: importedId, contentRoot }),
     ]);
   });
 
@@ -902,21 +909,31 @@ describe('discoverLocalBrains', () => {
     ]);
   });
 
-  test('an unrelated folder at the recorded path is listed as changed, not as the brain', async () => {
+  test('an unrelated folder at the recorded path is listed as changed, and the brain is back once the original folder is put back and opened', async () => {
     const { contentRoot } = await folderBrain('replaced');
     const importedId = await importFolder(contentRoot);
     await backfillLocalBrainMetadata({ stateRoot });
-    await rename(contentRoot, join(base, 'replaced-moved'));
+    const moved = join(base, 'replaced-moved');
+    await rename(contentRoot, moved);
     await mkdir(contentRoot);
     await writeFile(join(contentRoot, 'other.md'), '# other\n');
 
-    expect(discoverLocalBrains({ stateRoot })).toEqual([
-      expect.objectContaining({
-        kind: 'unavailable',
-        reason: 'folder-changed',
-        projectId: importedId,
-      }),
-    ]);
+    const changed = {
+      kind: 'unavailable',
+      reason: 'folder-changed',
+      projectId: importedId,
+      message: expect.stringContaining(
+        'Put the original folder back there if it moved, then open it in OpenKnowledge',
+      ),
+    };
+    expect(discoverLocalBrains({ stateRoot })).toEqual([expect.objectContaining(changed)]);
+
+    expect(await importFolder(contentRoot)).not.toBe(importedId);
+    await rename(contentRoot, join(base, 'other'));
+    await rename(moved, contentRoot);
+    expect(localBrainEntry(importedId, { stateRoot })).toMatchObject(changed);
+    expect(await importFolder(contentRoot)).toBe(importedId);
+    expect(localBrainEntry(importedId, { stateRoot })).toMatchObject({ kind: 'imported' });
   });
 
   test('a folder whose brain marker does not parse is listed as unreadable, not as gone or as the brain', async () => {

@@ -29,7 +29,12 @@ import {
   lockBaseUrl,
   readServerLock,
 } from '@inkeep/openknowledge-server';
-import { namesLocalBrain, withoutSelectors } from '@inkeep/openknowledge-server/brain-forwarding';
+import {
+  forwardedToolFailure,
+  namesLocalBrain,
+  toolError,
+  withoutSelectors,
+} from '@inkeep/openknowledge-server/brain-forwarding';
 import type {
   FederatedBrain,
   FederatedBrains,
@@ -99,6 +104,7 @@ export function liveHost(brain: ImportedLocalBrain) {
   if (!brain.lockDir) return undefined;
   const lock = readServerLock(brain.lockDir);
   if (!lock || lock.draining === true || !isProcessAlive(lock.pid)) return undefined;
+  if (lock.brainId !== undefined && lock.brainId !== brain.projectId) return undefined;
   const base = lockBaseUrl(lock, { fallbackHost: DEFAULT_SERVER_HOST });
   return base === null
     ? undefined
@@ -136,7 +142,6 @@ export interface LocalBrainsOptions {
   readonly log?: (message: string) => void;
   readonly onCall?: (brainId: string) => void;
   readonly onConnectionError?: (error: unknown) => CallToolResult | undefined;
-  readonly toolError?: (code: ErrorName, message: string, retryable?: boolean) => CallToolResult;
 }
 
 export interface SpawnableFolder {
@@ -222,13 +227,9 @@ function within(path: string, root: string): boolean {
   return path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
 }
 
-export function localToolError(
-  code: ErrorName,
-  message: string,
-  retryable = false,
-): CallToolResult {
-  const error = { code, message, retryable };
-  return { content: [{ type: 'text', text: JSON.stringify({ error }) }], isError: true };
+export function nothingRan(tool: string) {
+  return (code: ErrorName, message: string, retryable = false): CallToolResult =>
+    forwardedToolFailure(tool, { code, message, retryable }, true);
 }
 
 function toFederated(brain: ImportedLocalBrain): FederatedBrain {
@@ -380,7 +381,6 @@ function safeKeepaliveCause(event: string, context?: Record<string, unknown>): s
 
 export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
   const send = options.fetch ?? fetch;
-  const fail = options.toolError ?? localToolError;
   const log = options.log ?? ((message: string) => process.stderr.write(`[mcp] ${message}\n`));
   const logEvent = (
     source: 'keepalive' | 'brain-mcp',
@@ -678,7 +678,8 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
     return next;
   };
 
-  const failure = (brain: ImportedLocalBrain, error: unknown): CallToolResult => {
+  const failure = (tool: string, brain: ImportedLocalBrain, error: unknown): CallToolResult => {
+    const fail = nothingRan(tool);
     if (error instanceof ConnectionBlockedError) return error.result;
     const label = `${LOCAL_BRAIN_SCOPE}/${brain.alias}`;
     if (error instanceof HostNotReadyError)
@@ -766,6 +767,7 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
     startupContextFor,
     startupContextAt,
     async call(target, call) {
+      const fail = nothingRan(call.tool);
       if (closed) return fail('brain-unavailable', 'The local brain connection has closed.');
       const brain =
         byId(target.id) ?? (await refresh()).find((entry) => entry.projectId === target.id);
@@ -794,7 +796,7 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
           true,
         );
       const interrupted = () =>
-        fail(
+        toolError(
           'local-request-interrupted',
           call.readOnly
             ? 'The connection was interrupted. Retry.'
@@ -817,7 +819,7 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
           if (call.signal.aborted) throw error;
           invalidate();
           logMismatch('rediscovery-failed');
-          return failure(brain, error);
+          return failure(call.tool, brain, error);
         }
         logMismatch(recovery.outcome);
         return recovery.result;
@@ -876,7 +878,7 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
                   refused = true;
                   if (mode === 'first') return recoverMismatch();
                   if (mode === 'retry') logMismatch('not-resent');
-                  return failure(brain, new HostNotReadyError('other-project'));
+                  return failure(call.tool, brain, new HostNotReadyError('other-project'));
                 },
               },
             );
@@ -941,13 +943,13 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
           error instanceof LocalBrainStartTimedOutError ||
           isBrainStillImporting(error)
         )
-          return failure(brain, error);
+          return failure(call.tool, brain, error);
         try {
           return (await forward('retry')).result;
         } catch (retryError) {
           if (call.signal.aborted) throw retryError;
           invalidate();
-          return failure(brain, retryError);
+          return failure(call.tool, brain, retryError);
         }
       } finally {
         if (call.tool === 'brains' && !call.readOnly) discoveredAt = Number.NEGATIVE_INFINITY;

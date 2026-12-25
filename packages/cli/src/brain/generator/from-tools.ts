@@ -95,15 +95,15 @@ function uploadConsentQuestion(
   const data = object(body.error.data) ? body.error.data : {};
   const files =
     typeof data.files !== 'number'
-      ? 'the files'
+      ? 'files'
       : data.countComplete === false
         ? `at least ${data.files} files`
         : `${data.files} files`;
-  const folder = typeof data.folder === 'string' ? ` from ${printable(data.folder)}` : '';
+  const folder = typeof data.folder === 'string' ? ` ${printable(data.folder)}` : '';
   const uploadTo =
     typeof data.uploadTo === 'string' ? printable(data.uploadTo) : 'OpenKnowledge Cloud';
   return {
-    question: `Upload ${files}${folder} to ${uploadTo}? [y/N] `,
+    question: `The folder${folder} has ${files}. Files that ignore rules or size limits skip stay on this computer. Upload the others to ${uploadTo}? [y/N] `,
     ...(kind === 'create_from_folder' && typeof data.approvalId === 'string'
       ? { approvalId: data.approvalId }
       : {}),
@@ -154,6 +154,9 @@ export function addToolCommands(
           '\nread_asset finds the file by path or by file ID and prints its details and link. To save the file on this computer, add --out FILE.',
         );
     const branches = operationBranches(json.inputSchema);
+    const chooseOperation = () =>
+      `Choose an operation for \`${options.name} ${definition.name}\`: ${tool.commands.map((entry) => entry.name()).join(', ')}. Add --help to see what each one does.`;
+    if (branches.size > 0) tool.allowExcessArguments();
     const setup = (
       target: Command,
       kind?: string,
@@ -205,6 +208,8 @@ export function addToolCommands(
           )
           .addOption(skillScopeOption('Import into brain or global skill storage.'));
       target.action(async (...values: unknown[]) => {
+        if (target === tool && branches.size > 0 && tool.args.length > 0)
+          throw new UsageError(`Unknown operation '${tool.args[0]}'. ${chooseOperation()}`);
         const opts = target.optsWithGlobals<Record<string, unknown>>();
         if (opts.schema) {
           options.io.out(`${JSON.stringify(inputSchema, null, 2)}\n`);
@@ -259,7 +264,11 @@ export function addToolCommands(
         if (!parsed.success)
           throw new UsageError(
             parsed.error.issues
-              .map((issue) => `${issue.path.join('.') || 'arguments'}: ${issue.message}`)
+              .map((issue) =>
+                operation === undefined && issue.path[0] === 'op'
+                  ? chooseOperation()
+                  : `${issue.path.join('.') || 'arguments'}: ${issue.message}`,
+              )
               .join('; '),
           );
         const args = parsed.data;

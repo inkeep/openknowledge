@@ -149,7 +149,7 @@ export interface FolderSyncDeps {
   readonly bindingAt: (cwd: string) => string | null;
   readonly control: () => Promise<FolderSyncControl>;
   readonly appOwnsSync?: () => Promise<boolean>;
-  readonly confirm?: (prompt: string) => Promise<boolean>;
+  readonly confirm?: (prompt: string) => Promise<boolean | undefined>;
 }
 
 const holdCauseSchema = z.object({
@@ -1456,8 +1456,10 @@ export function cloudFolderSyncCommands(deps: FolderSyncDeps): {
               EXIT.usage,
             );
           deps.out(`${switchConfirmText(folderSync, action)}\n`);
-          if (!(await (deps.confirm ?? confirmDestructive)('Continue? [y/N] '))) {
+          const confirmed = await (deps.confirm ?? confirmDestructive)('Continue? [y/N] ');
+          if (!confirmed) {
             deps.out('Cancelled.\n');
+            if (confirmed === undefined) throw exitWith(EXIT.cancelled);
             return;
           }
         }

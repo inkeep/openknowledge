@@ -93,6 +93,7 @@ test.runIf(process.getuid !== undefined)(
           `Once no OpenKnowledge server is using this folder, remove the lock file at ${lockPath}`,
         ),
         retryable: false,
+        data: { appliedNothing: true },
       },
     });
   },
@@ -111,6 +112,7 @@ test('an agent call to a brain whose server refuses it for a named reason starts
     code: 'brain-unavailable',
     message: expect.stringContaining('Make sure your account can read the brain file'),
     retryable: false,
+    data: { appliedNothing: true },
   });
 }, 30_000);
 

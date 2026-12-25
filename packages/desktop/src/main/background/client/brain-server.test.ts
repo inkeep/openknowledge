@@ -71,7 +71,7 @@ const folderMissing = {
   failure: {
     kind: 'project-folder-missing',
     message:
-      'The folder /work/notes, where this brain was last opened, is missing; if it moved, open it in OpenKnowledge from its new location to reconnect its brain.',
+      'The folder /work/notes, where this brain was last opened, is missing. To get the brain back, put the original folder back there. Opening a copy, or the folder somewhere else, usually starts a new brain without the earlier history and comments.',
     folder: '/work/notes',
   },
 } as const;
@@ -81,7 +81,7 @@ const folderChanged = {
   failure: {
     kind: 'project-folder-changed',
     message:
-      "The folder /work/notes, where this brain was last opened, no longer holds it; if the brain's folder moved, open it in OpenKnowledge from its new location to reconnect it.",
+      'The folder /work/notes, where this brain was last opened, no longer holds it. Put the original folder back there if it moved, then open it in OpenKnowledge: this usually brings the brain back. Opening a copy, or the folder somewhere else, usually starts a new brain without the earlier history and comments.',
     folder: '/work/notes',
   },
 } as const;

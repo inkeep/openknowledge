@@ -242,7 +242,6 @@ export function createBrainRouting(options: BrainRoutingOptions): FederatedBrain
           stateRoot,
           keepalive: false,
           log: () => undefined,
-          toolError,
           onConnectionError: (error) =>
             blockedConnection(error) ? blockedConnectionError(env) : undefined,
           ...(options.fetch ? { fetch: options.fetch } : {}),

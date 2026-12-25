@@ -13,6 +13,7 @@ import {
 import { listFederatedBrains } from '@inkeep/openknowledge-server/brain-forwarding';
 import { BRAIN_MCP_CONTRACT } from '@inkeep/openknowledge-server/brain-mcp';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { printBrainResult } from '../../brain/output.ts';
 import { writeSyncedFolderRegistry } from '../../brain/synced-folder-registry.test-helper.ts';
 import {
   createFederatedLocalBrains,
@@ -1126,7 +1127,7 @@ describe('local brain errors', () => {
     },
   );
 
-  test('a folder brain that cannot be reached answers with its error in the text content only', async () => {
+  test('a folder brain that cannot be reached answers with its reason, which the command line prints', async () => {
     const brains = createLocalBrains({
       keepalive: false,
       log: () => undefined,
@@ -1152,11 +1153,17 @@ describe('local brain errors', () => {
       signal: new AbortController().signal,
     });
     expect(result.isError).toBe(true);
-    expect(result.structuredContent).toBeUndefined();
-    const first = result.content[0];
-    expect(JSON.parse(first?.type === 'text' ? first.text : '')).toEqual({
+    const answer = {
       error: { code: 'brain-root-unknown', message: expect.any(String), retryable: false },
-    });
+    };
+    const first = result.content[0];
+    expect(JSON.parse(first?.type === 'text' ? first.text : '')).toEqual(answer);
+    expect(result.structuredContent).toEqual(answer);
+    const err = vi.fn();
+    printBrainResult('search', result, 'text', { out: () => undefined, err });
+    expect(err.mock.calls.join('')).toContain(
+      'brain-root-unknown: `this-device/notes` is the folder /work/notes',
+    );
   });
 });
 

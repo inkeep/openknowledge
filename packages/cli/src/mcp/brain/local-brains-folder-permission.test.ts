@@ -212,6 +212,7 @@ test('on a Mac, a brain kept outside the folders macOS protects whose server doe
       message:
         '`this-device/notes` could not be started, so nothing ran: `notes` could not be started: it did not become ready in time',
       retryable: true,
+      data: { appliedNothing: true },
     },
   });
 }, 60_000);

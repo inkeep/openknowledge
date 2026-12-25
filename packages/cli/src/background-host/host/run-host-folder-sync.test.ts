@@ -347,8 +347,8 @@ const notKeptInStep = (folder: string, terminalCommand: 'added' | 'missing' = 'm
   type: 'text',
   text: `Synced folder ${folder} is not being kept in step: ${
     terminalCommand === 'added'
-      ? `the app is closed and the icon is off (setting: Show icon). Run \`openknowledge-cloud brains sync_folder --op.folder ${commandWord(folder)}\` to sync it now.`
-      : 'the app, which syncs it with the account signed in there, is closed and its icon is off (setting: Show icon). Ask the user to open the app.'
+      ? `the app is closed and its icon is not running. Run \`openknowledge-cloud brains sync_folder --op.folder ${commandWord(folder)}\` to sync it now.`
+      : 'the app, which syncs it with the account signed in there, is closed and its icon is not running. Ask the user to open the app.'
   }`,
 });
 

@@ -67,6 +67,31 @@ test.each([
   },
 );
 
+test.each([
+  { argv: ['workspaces'], says: /^Choose an operation for `test-ok workspaces`: .*\blist\b/ },
+  {
+    argv: ['workspaces', '--op.name', 'Acme'],
+    says: /^Choose an operation for `test-ok workspaces`: .*\blist\b/,
+  },
+  {
+    argv: ['skills', 'instaled'],
+    says: /^Unknown operation 'instaled'\. Choose an operation for `test-ok skills`: .*\binstalled\b/,
+  },
+])('$argv is refused with the operations there are', async ({ argv, says }) => {
+  const dispatch = vi.fn();
+  const err = vi.fn();
+  const cli = createBrainCommand({
+    name: 'test-ok',
+    version: '1.2.3',
+    cwd: '/invoked',
+    dispatch,
+    io: { out: () => {}, err },
+  });
+  expect(await cli.run(argv)).toBe(64);
+  expect(err.mock.calls.join('')).toMatch(says);
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
 const CONSENT_REFUSAL = {
   content: [],
   isError: true,
@@ -101,7 +126,7 @@ const PARTIAL_COUNT_REFUSAL = {
 };
 
 function consentCli(
-  confirm?: (question: string) => Promise<boolean>,
+  confirm?: (question: string) => Promise<boolean | undefined>,
   refusal: typeof CONSENT_REFUSAL | typeof PARTIAL_COUNT_REFUSAL = CONSENT_REFUSAL,
 ) {
   const dispatch = vi.fn(async (call: { arguments: Record<string, unknown> }) =>
@@ -109,7 +134,6 @@ function consentCli(
       ? { content: [], structuredContent: { result: 'synced', folder: '/notes' } }
       : refusal,
   );
-  let exit = 0;
   const cli = createBrainCommand({
     name: 'test-ok',
     version: '1.2.3',
@@ -120,12 +144,7 @@ function consentCli(
     ...(confirm === undefined ? {} : { confirm }),
   });
   return {
-    run: async (argv: readonly string[]) => {
-      await cli.run([...argv]).catch((error: { exitCode?: number }) => {
-        exit = error.exitCode ?? 1;
-      });
-      return exit;
-    },
+    run: (argv: readonly string[]) => cli.run([...argv]),
     lastOp: () => dispatch.mock.calls.at(-1)?.[0].arguments.op,
     sent: () =>
       dispatch.mock.calls.map(
@@ -142,7 +161,7 @@ test('in a terminal, a folder upload refused for consent asks the person and res
   });
   await cli.run(['brains', 'create_from_folder', '--op.folder', '/notes']);
   expect(asked).toEqual([
-    'Upload 4 files from /notes to a new Cloud brain in the workspace Acme, which everyone in that workspace can open? [y/N] ',
+    'The folder /notes has 4 files. Files that ignore rules or size limits skip stay on this computer. Upload the others to a new Cloud brain in the workspace Acme, which everyone in that workspace can open? [y/N] ',
   ]);
   expect(cli.sent()).toEqual([undefined, true]);
   expect(cli.lastOp()).toMatchObject({ approvalId: 'question-1' });
@@ -155,7 +174,9 @@ test('a count the folder walk could not finish is asked about as a lower bound',
     return false;
   }, PARTIAL_COUNT_REFUSAL);
   await cli.run(['brains', 'create_from_folder', '--op.folder', '/notes']);
-  expect(asked).toEqual(['Upload at least 4 files from /notes to OpenKnowledge Cloud? [y/N] ']);
+  expect(asked).toEqual([
+    'The folder /notes has at least 4 files. Files that ignore rules or size limits skip stay on this computer. Upload the others to OpenKnowledge Cloud? [y/N] ',
+  ]);
 });
 
 test('control characters in the folder or the destination never reach the terminal question', async () => {
@@ -184,13 +205,18 @@ test('control characters in the folder or the destination never reach the termin
   );
   await cli.run(['brains', 'create_from_folder', '--op.folder', '/notes']);
   expect(asked).toEqual([
-    'Upload 4 files from /notes to a new Cloud brain in the workspace [2JAcme]0;x? [y/N] ',
+    'The folder /notes has 4 files. Files that ignore rules or size limits skip stay on this computer. Upload the others to a new Cloud brain in the workspace [2JAcme]0;x? [y/N] ',
   ]);
 });
 
-test('a no in the terminal sends nothing more', async () => {
-  const cli = consentCli(async () => false);
-  await cli.run(['brains', 'bind_folder', '--brain', 'acme/notes', '--op.folder', '/notes']);
+test.each([
+  ['a no', false],
+  ['Ctrl+C or Ctrl+D', undefined],
+])('%s in the terminal sends nothing more and exits as cancelled', async (_, answer) => {
+  const cli = consentCli(async () => answer);
+  expect(
+    await cli.run(['brains', 'bind_folder', '--brain', 'acme/notes', '--op.folder', '/notes']),
+  ).toBe(130);
   expect(cli.sent()).toEqual([undefined]);
 });
 

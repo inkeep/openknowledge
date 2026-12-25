@@ -95,6 +95,7 @@ export {
   type BackfillLocalBrainsOptions,
   type BackfillLocalBrainsResult,
   backfillLocalBrainMetadata,
+  CHANGED_FOLDER_ADVICE,
   type CheckedImport,
   type CheckedLocalBrain,
   checkLocalBrainFolder,
@@ -117,6 +118,7 @@ export {
   localBrainsRoot,
   lookupFolderOwner,
   lookupLocalBrain,
+  MISSING_FOLDER_ADVICE,
   type RecordedLocalBrain,
   type UnavailableLocalBrain,
 } from './discovery.ts';

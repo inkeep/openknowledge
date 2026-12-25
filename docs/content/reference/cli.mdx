@@ -264,7 +264,7 @@ Before uploading a folder with files, the CLI shows the file count, workspace an
 - `created-not-synced`: the brain exists. Follow `retry.command`.
 - `app-account-owns-sync`: use the signed-in desktop app.
 
-`--op.waitSeconds` sets how long to wait, up to 240 seconds; the default is 50. If macOS asks for access to the folder, `brains create_from_folder` and `brains bind_folder` wait for your answer on top of that time and print nothing until then, so look for the question. If the result is `syncing`, run `brains sync_folder` to wait longer. Sync runs while the app or its tray icon is on, or while `--watch` runs. Press `Ctrl+C` once to release the folder, which can take two minutes.
+`--op.waitSeconds` sets how long to wait, up to 240 seconds; the default is 50. If macOS asks for access to the folder, `brains create_from_folder` and `brains bind_folder` wait for your answer on top of that time and print nothing until then, so look for the question. If the result is `syncing`, run `brains sync_folder` to wait longer. Sync runs while the app is open or its icon is running, or while `--watch` runs. Press `Ctrl+C` once to release the folder, which can take two minutes.
 
 ### Check status
 
@@ -438,7 +438,7 @@ Once `exec` runs a shell command, it returns that command's status. For other ou
 | 69 | Service, sign-in or connection failure. A connection that never opened sent nothing. For `local-connection-blocked`, the sandbox refused the connection and nothing ran. Check uncertain writes before retrying. |
 | 75 | Busy or retryable. Retry later, after the suggested delay. Check [special cases](#special-cases) for partial changes first. |
 | 78 | This version is too old. <PublicOnly otherwise="Internal builds do not update. Build a new copy from source with the same origins.">Open the desktop app and run its `openknowledge update`. With npm, follow the printed update command.</PublicOnly> |
-| 130 | Canceled with Ctrl+C or declined a folder upload. Check for interrupted writes. |
+| 130 | Canceled with Ctrl+C, with Ctrl+D at an uninstall, upload or branch question, or by declining a folder upload. Check for interrupted writes. |
 | 143 | Terminated by SIGTERM. Check the destination before repeating a write. |
 
 For `brain-open-failed`, [check the import](/docs/reference/local-host-upgrade#when-the-import-check-fails). For `storage-full`, [free space](../cloud/storage-and-limits.mdx#when-brain-storage-is-full).

@@ -71,6 +71,13 @@ import { parseLocatorConversion, UnsafeBrainMetadataError } from './locator-read
 import { importMappingPath, readImportMappingSync } from './mapping.ts';
 import { BRAIN_DATABASE_FILE, isRegularFile, scanStateRoot } from './state-root.ts';
 
+const OPENED_ELSEWHERE =
+  'Opening a copy, or the folder somewhere else, usually starts a new brain without the earlier history and comments.';
+
+export const MISSING_FOLDER_ADVICE = `To get the brain back, put the original folder back there. ${OPENED_ELSEWHERE}`;
+
+export const CHANGED_FOLDER_ADVICE = `Put the original folder back there if it moved, then open it in OpenKnowledge: this usually brings the brain back. ${OPENED_ELSEWHERE}`;
+
 export interface ImportedLocalBrain {
   readonly kind: 'imported';
   readonly scope: typeof LOCAL_BRAIN_SCOPE;
@@ -527,14 +534,14 @@ function importedEntryFrom(
           return unavailable(
             directory,
             'folder-missing',
-            `The folder ${binding.rootPath} is missing; if it moved, open it in OpenKnowledge from its new location to reconnect its brain.`,
+            `The folder ${binding.rootPath} is missing. ${MISSING_FOLDER_ADVICE}`,
             located,
           );
         case 'changed':
           return unavailable(
             directory,
             'folder-changed',
-            `The folder at ${binding.rootPath} is no longer the imported brain; if the brain's folder moved, open it in OpenKnowledge from its new location to reconnect it.`,
+            `The folder at ${binding.rootPath} is no longer the imported brain. ${CHANGED_FOLDER_ADVICE}`,
             located,
           );
         case 'unstatable':

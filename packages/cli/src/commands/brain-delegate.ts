@@ -154,15 +154,20 @@ export function isRootHelpRequest(argv: readonly string[]): boolean {
   return topic === undefined || topic.startsWith('-');
 }
 
+export function requestedCommand(argv: readonly string[]): string | undefined {
+  const index = commandIndex(argv);
+  const word = helpTopic(argv, index) ?? argv[index];
+  return word?.startsWith('-') ? undefined : word;
+}
+
 function owner(argv: readonly string[]): 'main' | 'project' | 'root-help' | null {
   const index = commandIndex(argv);
   if (index === -1) return null;
   if (isRootHelpRequest(argv)) return 'root-help';
-  const token = argv[index] as string;
-  const command = token === 'help' ? (helpTopic(argv, index) as string) : token;
-  if (BRAIN_CLI_COMMANDS.has(command)) return 'project';
-  if (VERSION_REQUESTS.includes(token)) return 'main';
-  return command.startsWith('-') ? null : 'main';
+  if (VERSION_REQUESTS.includes(argv[index] as string)) return 'main';
+  const command = requestedCommand(argv);
+  if (command === undefined) return null;
+  return BRAIN_CLI_COMMANDS.has(command) ? 'project' : 'main';
 }
 
 export async function delegateToMainCli(

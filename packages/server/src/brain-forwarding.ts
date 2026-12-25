@@ -57,7 +57,7 @@ export {
   withoutSelectors,
 } from './mcp/brain/shared/previous-names.ts';
 export type { ToolError } from './mcp/brain/shared/schemas.ts';
-export { toolResult } from './mcp/brain/shared/tool-result.ts';
+export { forwardedToolFailure, toolResult } from './mcp/brain/shared/tool-result.ts';
 export {
   storageWarningAnswer,
   uploadToolError,

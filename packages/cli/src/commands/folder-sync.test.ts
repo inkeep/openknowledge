@@ -158,7 +158,7 @@ async function run(
   host: ReturnType<typeof fakeHost>,
   bindingAt: (cwd: string) => string | null = () => null,
   withRoot = false,
-  confirm: (prompt: string) => Promise<boolean> = async () => false,
+  confirm: (prompt: string) => Promise<boolean | undefined> = async () => false,
   appOwnsSync = false,
 ) {
   let out = '';
@@ -788,6 +788,13 @@ describe('folder-sync branch', () => {
     expect(json(result.out)).toMatchObject({ switched: true, policyRevision: 2 });
   });
 
+  test('Ctrl+C at the question switches nothing and exits as cancelled', async () => {
+    const host = pausedHost();
+    const result = await run(['branch'], host, undefined, false, async () => undefined);
+    expect(result).toMatchObject({ code: 130, out: expect.stringContaining('Cancelled.') });
+    expect(host.calls.map(({ method }) => method)).not.toContain('confirmGitCoverage');
+  });
+
   test('says what the switch does before it asks, in the words the local command uses', async () => {
     const host = pausedHost();
     const result = await syncBranch([], host);
@@ -1081,7 +1088,7 @@ describe('folder-sync failures', () => {
     const plain = await run(['branches'], stoppedBetweenRequests([true, false]));
     expect({ code: plain.code, err: plain.err }).toEqual({
       code: 69,
-      err: 'Folder sync is not running now: the app is closed and the icon is off. It runs while the app is open or the icon is on (setting: Show icon). Without the app open, `brains sync_folder` in the CLI runs it for about two minutes after it answers, and `brains sync_folder --watch` until Ctrl-C.\n',
+      err: 'Folder sync is not running now: the app is closed and its icon is not running. It runs while the app or its icon is open. The Show icon setting keeps the icon on after you close the app. Without the app open, `brains sync_folder` in the CLI runs it for about two minutes after it answers, and `brains sync_folder --watch` until Ctrl-C.\n',
     });
     const structured = await run(
       ['branches', '--format', 'json'],
@@ -1092,7 +1099,7 @@ describe('folder-sync failures', () => {
       error: {
         code: 'folder-sync-not-running',
         message:
-          'Folder sync is not running now: the app is closed and the icon is off. It runs while the app is open or the icon is on (setting: Show icon). Without the app open, `brains sync_folder` in the CLI runs it for about two minutes after it answers, and `brains sync_folder --watch` until Ctrl-C.',
+          'Folder sync is not running now: the app is closed and its icon is not running. It runs while the app or its icon is open. The Show icon setting keeps the icon on after you close the app. Without the app open, `brains sync_folder` in the CLI runs it for about two minutes after it answers, and `brains sync_folder --watch` until Ctrl-C.',
       },
     });
   });

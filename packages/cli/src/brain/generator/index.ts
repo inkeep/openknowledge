@@ -52,7 +52,7 @@ export interface BrainCommandOptions {
   readonly env?: AgentEnvironment;
   readonly deviceSettings?: FederatedDeviceSettings;
   readonly watchFolder?: (folder: string) => Promise<number>;
-  readonly confirm?: (question: string) => Promise<boolean>;
+  readonly confirm?: (question: string) => Promise<boolean | undefined>;
 }
 
 export const CLI_ONLY_TOOLS: ReadonlySet<string> = new Set(['upload']);
@@ -88,8 +88,8 @@ Supported now:
               --op.approvalId ID when the question returns one. A folder another
               app on this computer syncs is refused. brains sync_folder runs one
               pass; with --watch it keeps syncing until Ctrl-C. While the app is
-              closed and its icon is off, sync runs for about two minutes after
-              each call. With the app not signed in on this computer, the
+              closed and its icon is not running, sync runs for about two minutes
+              after each call. With the app not signed in on this computer, the
               background process this CLI starts runs it with this CLI's sign-in;
               with the app signed in, the app must be open.
   Tools       ${tools.join(', ')}.

@@ -406,6 +406,32 @@ function runMainCli(args: readonly string[], channel: 'stable' | 'beta' | 'cloud
   });
 }
 
+describe('a word that is no command', () => {
+  test.each([
+    [['serch'], 'serch'],
+    [['serch', '--json'], 'serch'],
+    [['--brain', 'x', 'serch'], 'serch'],
+    [['help', 'serch'], 'serch'],
+    [['comments --op.kind list'], 'comments --op.kind list'],
+  ])(
+    '%j is refused by its name',
+    async (args, word) => {
+      const result = await runMainCli(args, 'beta');
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr.toString()).toContain(
+        `error: unknown command '${word}'\nRun \`openknowledge-beta --help\` to see the commands.\n`,
+      );
+    },
+    30_000,
+  );
+
+  test('--help beside it still shows the commands', async () => {
+    const result = await runMainCli(['serch', '--help'], 'stable');
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toMatch(/^Usage: openknowledge /m);
+  }, 30_000);
+});
+
 describe('opening a file beside an option the file launcher does not know', () => {
   test.each([
     [['notes.md', '--project', '/work/wiki'], '--project'],

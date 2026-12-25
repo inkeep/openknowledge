@@ -25,13 +25,13 @@ export const SAVED_STATE_FOLDER_METHODS: ReadonlySet<unknown> = new Set([
 ] satisfies (typeof RELAYED_FOLDER_METHODS)[number][]);
 
 export const FOLDER_SYNC_NOT_RUNNING =
-  'Folder sync is not running now: the app is closed and the icon is off. It runs while the app is open or the icon is on (setting: Show icon). Without the app open, `brains sync_folder` in the CLI runs it for about two minutes after it answers, and `brains sync_folder --watch` until Ctrl-C.';
+  'Folder sync is not running now: the app is closed and its icon is not running. It runs while the app or its icon is open. The Show icon setting keeps the icon on after you close the app. Without the app open, `brains sync_folder` in the CLI runs it for about two minutes after it answers, and `brains sync_folder --watch` until Ctrl-C.';
 
 export const FOLDER_SYNC_NOT_RUNNING_APP_ACCOUNT =
-  'Folder sync is not running now: the app is closed and the icon is off. The app is signed in on this computer, so folder sync runs with its account, while the app is open or the icon is on (setting: Show icon). Open the app.';
+  'Folder sync is not running now: the app is closed and its icon is not running. The app is signed in on this computer, so folder sync runs with its account, while the app or its icon is open. Open the app.';
 
 export const NO_FOLDER_KEPT_IN_STEP =
-  'No folder is being kept in step: the app is closed and the icon is off.';
+  'No folder is being kept in step: the app is closed and its icon is not running.';
 
 export function commandWord(text: string, platform: NodeJS.Platform = process.platform): string {
   if (/^[\w./:-]+$/.test(text)) return text;
@@ -40,6 +40,6 @@ export function commandWord(text: string, platform: NodeJS.Platform = process.pl
 
 export function folderNotKeptInStep(folder: string, cliCommand: string, needsApp: boolean): string {
   return needsApp
-    ? `Synced folder ${folder} is not being kept in step: the app, which syncs it with the account signed in there, is closed and its icon is off (setting: Show icon). Ask the user to open the app.`
-    : `Synced folder ${folder} is not being kept in step: the app is closed and the icon is off (setting: Show icon). Run \`${cliCommand} brains sync_folder --op.folder ${commandWord(folder)}\` to sync it now.`;
+    ? `Synced folder ${folder} is not being kept in step: the app, which syncs it with the account signed in there, is closed and its icon is not running. Ask the user to open the app.`
+    : `Synced folder ${folder} is not being kept in step: the app is closed and its icon is not running. Run \`${cliCommand} brains sync_folder --op.folder ${commandWord(folder)}\` to sync it now.`;
 }

@@ -2208,6 +2208,35 @@ describe('brain child supervisor', () => {
     expect((await fetch(`${running.url}/v1/brains/local/bootstrap`)).status).toBe(200);
   }, 60_000);
 
+  test("a call to a brain whose folder another app's server holds under its own brain ID names that app", async () => {
+    const brain = await folderBrain('notes');
+    await startExternalHost(brain);
+    const { supervisor: host } = supervisor({ channel: 'cloud' });
+    const local = createLocalBrains({
+      discover: () => [{ ...brain, projectId: 'c1345678-1234-4234-8234-123456789012' }],
+      startFolder: (entry) => host.startFolder(entry),
+      keepalive: false,
+      log: () => undefined,
+    });
+    onTestFinished(() => local.close());
+    const [target] = await local.list();
+    const result = await local.call(target, {
+      tool: 'exec',
+      readOnly: true,
+      arguments: { command: 'pwd' },
+      client: undefined,
+      signal: new AbortController().signal,
+    });
+    expect(result.structuredContent).toEqual({
+      error: {
+        code: 'brain-unavailable',
+        message: expect.stringContaining('is open in another OpenKnowledge channel (stable)'),
+        retryable: true,
+        data: { appliedNothing: true },
+      },
+    });
+  }, 60_000);
+
   test('holding a brain for deletion asks only a server of that brain to stop, never another brain now served at its old folder', async () => {
     const brain = await folderBrain('notes');
     const running = await startExternalHost(brain);
@@ -4136,6 +4165,7 @@ describe('brain child supervisor', () => {
       expect(error).toEqual({
         code: 'brain-unavailable',
         retryable: true,
+        data: { appliedNothing: true },
         message: expect.stringMatching(
           /^`this-device\/notes` is still opening: its import is still running/,
         ),

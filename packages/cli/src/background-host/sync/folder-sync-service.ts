@@ -344,7 +344,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     `${cliCommand} brains sync_folder --op.folder ${commandWord(folder)}`;
 
   const keepsSyncing = (folder: string) =>
-    `The ${deps.productName} app keeps this folder in sync while it is open or its icon is on. With both off, sync stops about two minutes after this call: call \`sync_folder\` again for another pass, run \`${syncCommand(folder)} --watch\` in a terminal to keep it syncing until Ctrl-C, or open the app.`;
+    `The ${deps.productName} app keeps this folder in sync while it is open or its icon is running. With neither, sync stops about two minutes after this call: call \`sync_folder\` again for another pass, run \`${syncCommand(folder)} --watch\` in a terminal to keep it syncing until Ctrl-C, or open the app.`;
 
   const whileRunning = (folder: string) =>
     `It works while sync runs, which this call keeps on for about two minutes; after that, call \`sync_folder\` (\`${syncCommand(folder)}\`) first.`;
@@ -460,7 +460,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
   };
 
   const consentText = (size: FolderSize, uploadTo: string) =>
-    `The folder has ${folderContents(size)}, to be uploaded to ${uploadTo}. That needs the user's consent: tell the user the folder, the file count, the size and who will be able to open the files, ask, and only after a yes call again with uploadConsent.`;
+    `The folder has ${folderContents(size)}. Files that ignore rules or size limits skip stay on this computer, and the others upload to ${uploadTo}. Uploading needs the user's consent: tell the user the folder, the file count, the size and who will be able to open the files, ask, and only after a yes call again with uploadConsent.`;
 
   const consentRefusal = async (folder: string, uploadTo: string): Promise<FolderSyncRefusal> => {
     const size = await folderSize(folder);
@@ -1739,7 +1739,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
       return Promise.resolve(
         refused(
           'app-account-owns-sync',
-          `The ${deps.productName} app is signed in on this computer, so its folders sync with its account, while the app is open or its icon is on. Ask the user to open the app, then try again.`,
+          `The ${deps.productName} app is signed in on this computer, so its folders sync with its account, while the app is open or its icon is running. Ask the user to open the app, then try again.`,
         ),
       );
     switch (request.kind) {

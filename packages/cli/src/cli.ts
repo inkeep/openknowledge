@@ -24,7 +24,7 @@ import { followsEnvironmentProxy } from './background-process-command.ts';
 import { DEVICE_ADVICE } from './brain/running-product.ts';
 import { resolveBrainAnchor } from './brain-anchor.ts';
 import { getCliLogger, initCliLogger, logCliPhase } from './cli-logger.ts';
-import { helpTopic, isRootHelpRequest } from './commands/brain-delegate.ts';
+import { helpTopic, isRootHelpRequest, requestedCommand } from './commands/brain-delegate.ts';
 import { bugReportCommand } from './commands/bug-report.ts';
 import {
   createRealDetectDeps,
@@ -41,7 +41,11 @@ import {
   REMOVED_TOP_LEVEL_COMMANDS,
   removedCommand,
 } from './commands/removed-command.ts';
-import { isFileishTarget, resolveRootDispatch } from './commands/single-file-dispatch.ts';
+import {
+  isFileishTarget,
+  resolveRootDispatch,
+  scanRootArgv,
+} from './commands/single-file-dispatch.ts';
 import { createRealSingleFileOpenDeps, runSingleFileOpen } from './commands/single-file-open.ts';
 import { runStartCommand, startCommand } from './commands/start.ts';
 import { uninstallCommand } from './commands/uninstall.ts';
@@ -235,8 +239,9 @@ if (isRootHelpRequest(argv)) {
       }
     }
   }
+  const knownSubcommands = new Set(program.commands.map((c) => c.name()));
   const dispatch = resolveRootDispatch(argv, {
-    knownSubcommands: new Set(program.commands.map((c) => c.name())),
+    knownSubcommands,
     cwd: process.cwd(),
     isFileish: isFileishTarget,
     resolvePath: (base, token) => resolve(base, token),
@@ -252,6 +257,17 @@ if (isRootHelpRequest(argv)) {
     });
     process.exit(code);
   }
+  const requested = requestedCommand(argv);
+  const { cwd, sawTerminalFlag } = scanRootArgv(argv);
+  if (
+    requested !== undefined &&
+    !sawTerminalFlag &&
+    !knownSubcommands.has(requested) &&
+    !isFileishTarget(resolve(cwd ?? '', requested), requested)
+  )
+    program.error(
+      `error: unknown command '${requested}'\nRun \`${program.name()} --help\` to see the commands.`,
+    );
 }
 
 await program.parseAsync(process.argv, { from: 'node' });
