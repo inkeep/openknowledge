@@ -8,6 +8,20 @@ export const HELD_PAGE_MOVE_ORIGIN = Object.freeze({ kind: 'held-page-move' } as
 
 export const HELD_PAGE_RESTORE_ORIGIN = Object.freeze({ kind: 'held-page-restore' } as const);
 
+export function shareChanges(one: Y.Doc, other: Y.Doc): () => void {
+  const passTo = (receiver: Y.Doc) => (update: Uint8Array, origin: unknown) => {
+    if (origin !== HELD_PAGE_MOVE_ORIGIN) Y.applyUpdate(receiver, update, HELD_PAGE_MOVE_ORIGIN);
+  };
+  const toOther = passTo(other);
+  const toOne = passTo(one);
+  one.on('update', toOther);
+  other.on('update', toOne);
+  return () => {
+    one.off('update', toOther);
+    other.off('update', toOne);
+  };
+}
+
 export function clientsThatWrote(doc: Y.Doc): ReadonlySet<number> {
   return new Set(Y.decodeStateVector(Y.encodeStateVector(doc)).keys());
 }

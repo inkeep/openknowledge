@@ -1,8 +1,7 @@
 import type { Editor } from '@tiptap/core';
-import type { EditorView } from '@tiptap/pm/view';
 import { useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { isImeCompositionKey } from '@/lib/ime-composition';
-import { caretAfterBlock } from '../selection/place-caret.ts';
+import { caretAfterBlock, isInHiddenPart } from '../selection/place-caret.ts';
 import { getEditorView } from '../utils/get-editor-view.ts';
 import { useJsxComponentHost } from './jsx-host-context.tsx';
 
@@ -42,12 +41,6 @@ function editOnSecondClick(title: HTMLElement, startEdit: () => void): void {
   );
 }
 
-function insideHiddenContent(view: EditorView, pos: number): boolean {
-  const { node } = view.domAtPos(pos);
-  const element = node instanceof Element ? node : node.parentElement;
-  return element?.closest('[aria-hidden="true"]') != null;
-}
-
 function leaveField(el: HTMLElement, editor: Editor): void {
   const view = getEditorView(editor);
   if (!view) {
@@ -57,7 +50,7 @@ function leaveField(el: HTMLElement, editor: Editor): void {
   const afterBlock = view.state.doc.resolve(view.posAtDOM(el, 0)).after();
   el.blur();
   const caret = caretAfterBlock(view.state.doc.resolve(afterBlock));
-  if (!caret || insideHiddenContent(view, caret.head)) return;
+  if (!caret || isInHiddenPart(view, view.domAtPos(caret.head).node)) return;
   view.dispatch(view.state.tr.setSelection(caret));
   view.focus();
 }

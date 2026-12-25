@@ -1,15 +1,16 @@
 import { incrementJsxArrowNodeSelectFailed } from '@inkeep/openknowledge-core/metrics/parse-health';
 import type { Editor } from '@tiptap/core';
-import { Extension } from '@tiptap/core';
+import { Extension, isiOS, isMacOS } from '@tiptap/core';
 import type { Node as PMNode, ResolvedPos } from '@tiptap/pm/model';
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
+import { DOCUMENT_SCROLL_HOST_SELECTOR } from '../document-scrollports.ts';
 import { isLocalUserActivityOrigin } from '../extensions/autonomous-fragment-edit.ts';
 import {
   isSelfClosingComponent,
   positionOutsideSelfClosingComponent,
 } from '../extensions/self-closing-component-selection.ts';
-import { isShownSelection } from '../selection/place-caret.ts';
+import { gapCursorAt, isShownSelection } from '../selection/place-caret.ts';
 
 type ArrowDirection = 'up' | 'down' | 'left' | 'right';
 
@@ -183,6 +184,61 @@ function lastShownCaret(view: EditorView, $end: ResolvedPos): Selection | null {
   return lastShownCaret(view, $end.doc.resolve(caret.$from.before()));
 }
 
+function isBlockShownFrom(view: EditorView, start: number): boolean {
+  const { doc } = view.state;
+  let isShown = false;
+  doc.nodesBetween(start, doc.content.size, (_node, pos) => {
+    if (pos < start) return true;
+    const dom = view.nodeDOM(pos);
+    isShown ||= dom instanceof Element && dom.checkVisibility();
+    return false;
+  });
+  return isShown;
+}
+
+function caretEndingPage(view: EditorView): Selection | null {
+  const { doc } = view.state;
+  const caret = lastShownCaret(view, doc.resolve(doc.content.size));
+  return caret && !isBlockShownFrom(view, caret.$head.after()) ? caret : null;
+}
+
+function scrollToLastBlock(view: EditorView): void {
+  const { doc } = view.state;
+  const block = view.nodeDOM(doc.content.size - (doc.lastChild?.nodeSize ?? 0));
+  const pane = view.dom.closest(DOCUMENT_SCROLL_HOST_SELECTOR);
+  if (!(block instanceof Element) || !pane) return;
+  const { top, bottom } = pane.getBoundingClientRect();
+  const coveredHeight = Number.parseFloat(getComputedStyle(pane).scrollPaddingBottom);
+  const end = block.getBoundingClientRect().bottom;
+  if (end < top || end > bottom - coveredHeight) block.scrollIntoView({ block: 'end' });
+}
+
+function goToPageEnd({ view }: Editor): boolean {
+  const { doc, selection, tr } = view.state;
+  const $end = doc.resolve(doc.content.size);
+  const isBehindLastBlock = selection.empty && selection.head === $end.pos;
+  const place = isBehindLastBlock
+    ? selection
+    : (caretEndingPage(view) ?? gapCursorAt($end) ?? lastShownCaret(view, $end));
+  if (!place) return false;
+  scrollToLastBlock(view);
+  view.dispatch(tr.setSelection(place).scrollIntoView());
+  return true;
+}
+
+function extendToPageEnd({ view }: Editor): boolean {
+  const { doc, selection, tr } = view.state;
+  const { $anchor, anchor, to } = selection;
+  if (to < doc.content.size) {
+    const caret = caretEndingPage(view);
+    const endsInText = caret && (caret.$head.parentOffset > 0 || caret.$head.sameParent($anchor));
+    tr.setSelection(TextSelection.create(doc, anchor, endsInText ? caret.head : doc.content.size));
+  }
+  scrollToLastBlock(view);
+  view.dispatch(tr.scrollIntoView());
+  return true;
+}
+
 export const KeyboardNav = Extension.create<object, { escapedInText: boolean }>({
   name: 'keyboardNav',
   priority: 50,
@@ -201,7 +257,13 @@ export const KeyboardNav = Extension.create<object, { escapedInText: boolean }>(
   },
 
   addKeyboardShortcuts() {
+    const goToEnd = ({ editor }: { editor: Editor }) => goToPageEnd(editor);
+    const extendToEnd = ({ editor }: { editor: Editor }) => extendToPageEnd(editor);
     return {
+      ...(isMacOS() || isiOS()
+        ? { 'Mod-ArrowDown': goToEnd, 'Shift-Mod-ArrowDown': extendToEnd, 'Shift-End': extendToEnd }
+        : { 'Mod-End': goToEnd, 'Shift-Mod-End': extendToEnd }),
+
       Escape: ({ editor }) => {
         const { state } = editor;
 

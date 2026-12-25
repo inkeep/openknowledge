@@ -3,6 +3,7 @@ import {
   claimArrivalEditorFocus,
   forgetMovedArrivalPage,
   handFocusToMovedPage,
+  isMovedTo,
   moveArrivalEditorFocus,
   nameArrivalPage,
   requestArrivalEditorFocus,
@@ -63,6 +64,18 @@ describe('focus on a new page that moves to another name before its create answe
     handFocusToMovedPage('/acme/roadmap', 'untitled', { anchor: 1, head: 1 });
 
     expect(claimArrivalEditorFocus('/acme/roadmap', 'untitled-2')).toEqual({
+      selection: { anchor: 5, head: 5 },
+    });
+  });
+
+  test('an editor still shown under the first name hands its focus to the last one', () => {
+    moveArrivalEditorFocus('/acme/roadmap', 'untitled', 'untitled-2', true);
+    moveArrivalEditorFocus('/acme/roadmap', 'untitled-2', 'untitled-3', false);
+    expect(isMovedTo('untitled', 'untitled-3')).toBe(true);
+
+    handFocusToMovedPage('/acme/roadmap', 'untitled', { anchor: 5, head: 5 });
+
+    expect(claimArrivalEditorFocus('/acme/roadmap', 'untitled-3')).toEqual({
       selection: { anchor: 5, head: 5 },
     });
   });
