@@ -3,7 +3,7 @@ import { msg, plural, t } from '@lingui/core/macro';
 import { createElement, Fragment, type ReactNode } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import type { FileTreeTarget } from '@/components/file-tree-operations';
-import type { FileEntry, FileTreeLink } from '@/components/file-tree-utils';
+import { type FileEntry, type FileTreeLink, linkLookup } from '@/components/file-tree-utils';
 import { useContentTrashRetentionDays, useDeleteUndo } from '@/lib/content-trash';
 import { usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
@@ -83,12 +83,12 @@ function linkDestination(linkPath: string, target: string): string {
 
 function folderLinkAbove(
   path: string,
-  links: ReadonlyMap<string, FileTreeLink>,
+  linkAt: (path: string) => FileTreeLink | undefined,
 ): [string, FileTreeLink] | undefined {
   const segments = path.split('/');
   for (let length = segments.length - 1; length > 0; length -= 1) {
     const prefix = segments.slice(0, length).join('/');
-    const link = links.get(prefix);
+    const link = linkAt(prefix);
     if (link) return [prefix, link];
   }
   return undefined;
@@ -98,7 +98,7 @@ function realPathThroughLinks(
   path: string,
   entries: readonly FileEntry[],
 ): { readonly linkPath: string; readonly realPath: string } | undefined {
-  const folderLinks = new Map(
+  const folderLinkAt = linkLookup(
     entries.flatMap((entry) =>
       entry.kind === 'folder' && entry.link && !entry.link.broken
         ? [[entry.path, entry.link] as const]
@@ -108,7 +108,7 @@ function realPathThroughLinks(
   let firstLink: string | undefined;
   let current = path;
   for (let hop = 0; hop < LINK_HOP_LIMIT; hop += 1) {
-    const above = folderLinkAbove(current, folderLinks);
+    const above = folderLinkAbove(current, folderLinkAt);
     if (!above) break;
     const [linkPath, link] = above;
     firstLink ??= linkPath;

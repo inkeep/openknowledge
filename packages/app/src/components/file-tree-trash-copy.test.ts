@@ -445,4 +445,32 @@ describe('folderPageThroughLinks', () => {
   ])('the folder page for %s is %s', (path, page) => {
     expect(folderPageThroughLinks(path, entries)).toBe(page);
   });
+
+  const folderLink = (path: string, target: string): FileEntry => ({
+    kind: 'folder',
+    path,
+    size: 0,
+    modified: '',
+    hasChildren: true,
+    link: { target, broken: false },
+  });
+
+  test.each([
+    ['other capitals', folderLink('current', 'releases/2026'), '../Current/notes'],
+    [
+      'the other Unicode form',
+      folderLink('re\u0301sume\u0301', 'releases/2026'),
+      '../r\u00e9sum\u00e9/notes',
+    ],
+  ])('a linked folder opens through a link its target names in %s', (_, through, target) => {
+    expect(
+      folderPageThroughLinks('docs/latest', [through, folderLink('docs/latest', target)]),
+    ).toBe('releases/2026/notes');
+  });
+
+  test('a folder beside one whose name differs only in capitals opens as itself, not through a link in the other', () => {
+    expect(folderPageThroughLinks('docs/latest', [folderLink('Docs/latest', '../releases')])).toBe(
+      'docs/latest',
+    );
+  });
 });

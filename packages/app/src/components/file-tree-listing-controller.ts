@@ -581,6 +581,7 @@ export class FileTreeListingController {
       .catch((cause: unknown) => ({ kind: 'network-error' as const, cause }));
     if (active.revisions.signal.aborted) return;
     if (removalGeneration !== this.#removalGeneration) {
+      if (result.kind === 'revisions') this.#invalidateChanged(result.revisions);
       active.recoverAgain = true;
       return;
     }
@@ -1559,6 +1560,7 @@ export class FileTreeListingController {
       .catch(() => undefined);
     if (active.revisions.signal.aborted) return;
     if (removalGeneration !== this.#removalGeneration) {
+      if (result?.kind === 'revisions') this.#invalidateChanged(result.revisions);
       const retained = paths.filter((path) => this.#directories.has(this.#directoryKey(path)));
       if (retained.length > 0) void this.#probeKeptChildFolders(retained);
       return;
@@ -1790,6 +1792,13 @@ export class FileTreeListingController {
       if (this.#isVisible(path)) void this.#loadWindow(path, 'refresh');
       else meta.stale = true;
     }
+  }
+
+  #invalidateChanged(revisions: ReadonlyMap<string, string | null>): void {
+    const changed: string[] = [];
+    for (const [path, revision] of revisions)
+      if (revision !== null && revision !== this.#directory(path)?.revision) changed.push(path);
+    this.#invalidate(changed);
   }
 
   #resort(sortKey: string): void {

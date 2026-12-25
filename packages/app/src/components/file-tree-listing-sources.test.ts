@@ -2016,6 +2016,48 @@ describe('the tree over the files listing', () => {
     controller.dispose();
   });
 
+  test.for<[string, (controller: FileTreeListingController) => void]>([
+    ['a check for changes', (controller) => void controller.recover()],
+    ['a re-read of its parent', (controller) => controller.handleFilesChanged([''])],
+  ])(
+    'a folder replaced by one of the same name and revision is read again after %s, though a file is deleted here before the answer',
+    async ([, check]) => {
+      const lookup = Promise.withResolvers<void>();
+      let rootFiles = [documentItem('bin.md')];
+      let deepFiles = [documentItem('deep/old.md')];
+      const { asked, controller, shown } = tree(async (next) => {
+        if (next.route === 'lookup') {
+          await lookup.promise;
+          return Response.json(folderItem('deep'));
+        }
+        if (next.route === 'revisions')
+          return revisions(next.folderIds.map((folderId) => ({ folderId, revision: 'r1' })));
+        if (next.query.get('folderPath') === 'deep')
+          return page(deepFiles, { folderRevision: 'r1' });
+        return page(rootFiles, { nextCursor: 'more', folderRevision: 'r1' });
+      }, 1);
+      onTestFinished(() => controller.dispose());
+      await settle();
+      controller.ensureDirectoriesLoaded(['deep']);
+      await settle();
+      expect(shown()).toEqual(['bin.md', 'deep/', 'deep/old.md']);
+
+      deepFiles = [documentItem('deep/new.md')];
+      check(controller);
+      await settle();
+      expect(asked.at(-1)?.route).toBe('lookup');
+      rootFiles = [documentItem('keep.md')];
+      controller.setEntries((entries) =>
+        entries.filter((entry) => fileEntryToTreePath(entry) !== 'bin.md'),
+      );
+      lookup.resolve();
+      await settle();
+
+      expect(asked.filter(({ route }) => route === 'lookup')).toHaveLength(1);
+      expect(shown()).toEqual(['deep/', 'deep/new.md', 'keep.md']);
+    },
+  );
+
   test.for<[string, (controller: FileTreeListingController) => void | Promise<void>]>([
     ['on a recovery', (controller) => controller.recover()],
     ['when its parent changes', (controller) => controller.handleFilesChanged([''])],

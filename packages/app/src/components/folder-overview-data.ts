@@ -13,6 +13,7 @@ import {
   filterVisibleEntries,
   isAssetEntry,
   isDocumentEntry,
+  linkLookup,
   synthesizeFileAssetExt,
 } from './file-tree-utils';
 import type { ListedLink, PageListContextValue, PageMeta } from './PageListContext';
@@ -123,10 +124,10 @@ function shownChildren(
 function linkFileEntry(
   path: string,
   { target, targetKind, broken }: ListedLink,
-  links: PageListContextValue['links'],
+  linkAt: (path: string) => ListedLink | undefined,
 ): FileEntry {
   const resolved = resolveLinkPath(
-    { linkTarget: (at) => links.get(at)?.target, exists: () => true },
+    { linkTarget: (at) => linkAt(at)?.target, exists: () => true },
     path,
   );
   const unsupported = !broken && targetKind === 'unknown';
@@ -164,9 +165,10 @@ export function listedFolderFiles(
         ...(uploadState === undefined ? {} : { uploadState }),
       };
     });
+  const linkAt = linkLookup(listing.links);
   const links = [...listing.links]
     .filter(([path]) => nameInFolder(folderPath, path) !== null)
-    .map(([path, link]) => linkFileEntry(path, link, listing.links));
+    .map(([path, link]) => linkFileEntry(path, link, linkAt));
   return filterVisibleEntries([...files, ...links], visibility);
 }
 

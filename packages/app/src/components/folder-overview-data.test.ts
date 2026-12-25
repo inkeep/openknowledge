@@ -217,6 +217,7 @@ describe('buildFolderOverviewData', () => {
         ['.tool/c-gone', { target: '../missing', targetKind: 'unknown', broken: true }],
         ['.tool/d-newer', { target: '../board', targetKind: 'unknown', broken: false }],
         ['.tool/skills', { target: '../.agents/skills', targetKind: 'folder', broken: false }],
+        ['.tool/z-refs', { target: './Skills/refs', targetKind: 'folder', broken: false }],
       ]),
     });
 
@@ -228,6 +229,7 @@ describe('buildFolderOverviewData', () => {
 
     expect(children.map((child) => [child.name, child.kind, entryTarget(child)])).toEqual([
       ['skills', 'link', { kind: 'folder', path: '.agents/skills' }],
+      ['z-refs', 'link', { kind: 'folder', path: '.agents/skills/refs' }],
       ['a-page.md', 'link', { kind: 'file', path: 'notes/today.md' }],
       ['b-photo.png', 'link', { kind: 'asset', path: '.agents/skills/photo.png' }],
       ['c-gone', 'link', null],

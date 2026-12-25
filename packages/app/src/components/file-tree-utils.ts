@@ -1,3 +1,4 @@
+import { foldAssetName } from '@inkeep/openknowledge-core/asset-naming';
 import { isManagedArtifactRoom } from '@inkeep/openknowledge-core/constants/cc1';
 import { isReservedConfigSegment } from '@inkeep/openknowledge-core/constants/openknowledge-dir';
 import type { InlineAssetMediaKind } from '@inkeep/openknowledge-core/constants/upload';
@@ -14,6 +15,18 @@ export interface FileTreeLink {
   readonly target: string;
   readonly broken: boolean;
   readonly unsupported?: boolean;
+}
+
+function foldedLinkPath(path: string): string {
+  const name = path.lastIndexOf('/') + 1;
+  return path.slice(0, name) + foldAssetName(path.slice(name));
+}
+
+export function linkLookup<Link>(
+  links: Iterable<readonly [path: string, link: Link]>,
+): (path: string) => Link | undefined {
+  const byFoldedPath = new Map(Array.from(links, ([path, link]) => [foldedLinkPath(path), link]));
+  return (path) => byFoldedPath.get(foldedLinkPath(path));
 }
 
 export interface DocumentEntry {
