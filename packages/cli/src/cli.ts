@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-applyColorFlags(process.argv, process.env);
 logCliPhase('modules-loaded');
 trustSystemCertificates();
 logCliPhase('system-certificates-trusted');
@@ -58,7 +57,6 @@ import { PACKAGE_VERSION } from './constants.ts';
 import { followEnvironmentProxy } from './environment-proxy.ts';
 import { formatLaunchExamples } from './launch-examples.ts';
 import {
-  applyColorFlags,
   chosenLogLevel,
   MAIN_ROOT_OPTIONS,
   unsupportedLogLevelMessage,

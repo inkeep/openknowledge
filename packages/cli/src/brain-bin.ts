@@ -4,6 +4,7 @@ import { excludeWorkingDirectoryFromProgramLookup } from '@inkeep/openknowledge-
 import { sendConsoleLogsToStderr } from '@inkeep/openknowledge-server/runtime-logger';
 import { admitOssProcess } from './brain/oss-admission.ts';
 import { delegateToMainCli } from './commands/brain-delegate.ts';
+import { applyColorFlags } from './main-root-options.ts';
 import { enablePrivateCompileCache } from './private-compile-cache.ts';
 import { settleRetiredHomesAtStart } from './retired-homes-at-start.ts';
 import { enterWorkingDirectory } from './working-directory.ts';
@@ -13,6 +14,7 @@ excludeWorkingDirectoryFromProgramLookup();
 enablePrivateCompileCache();
 exportReleaseVersion(process.env, fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
+applyColorFlags(argv, process.env);
 if (enterWorkingDirectory(argv)) {
   const admission = await admitOssProcess();
   const delegated = (await settleRetiredHomesAtStart(argv)) ? await delegateToMainCli(argv) : 1;

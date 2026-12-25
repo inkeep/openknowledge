@@ -348,6 +348,7 @@ describe('CustodyStore', () => {
         { status: 'rejected', reason: new Error('disk full') },
         { status: 'rejected', reason: new Error('disk full') },
       ]);
+      expect(commit.mock.calls.filter(([sql]) => sql === 'COMMIT')).toHaveLength(1);
     } finally {
       commit.mockRestore();
     }

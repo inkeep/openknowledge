@@ -18,6 +18,7 @@ enablePrivateCompileCache();
 if (process.argv[2] === BRAIN_CHECK_HELPER_COMMAND) {
   await import('./brain-check-helper.ts');
 } else if (enterWorkingDirectory(process.argv.slice(2))) {
+  applyColorFlags(process.argv, process.env);
   const fullMcp = process.argv[2] === FULL_MCP_COMMAND;
   if (fullMcp) relaySession.connectionId = process.argv.splice(2, 2)[1];
   const brainCli = bundledBrainCli();
@@ -38,7 +39,6 @@ if (process.argv[2] === BRAIN_CHECK_HELPER_COMMAND) {
   if (await settleRetiredHomesAtStart(process.argv.slice(2))) {
     if (relay) await relay();
     else if (handsOver) {
-      applyColorFlags(process.argv, process.env);
       exportReleaseVersion(process.env, fileURLToPath(import.meta.url));
       process.exit(await delegateToBrainCli(process.argv.slice(2), brainCli));
     } else {

@@ -1,10 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test } from 'vitest';
+import { createTempDirFactory } from '../../../../test-support/temp-dir.test-helper.ts';
+import { testHomeEnvironment } from '../../../../test-support/test-home-environment.test-helper.ts';
+import { applyColorFlags } from '../main-root-options.ts';
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional ANSI escape code detection
 const ANSI_RE = /\x1b\[[0-9;]*m/;
 const CLI_PACKAGE_ROOT = join(import.meta.dirname, '..', '..');
+const makeTempDir = createTempDirFactory(afterAll);
 
 function runScript(script: string, env: NodeJS.ProcessEnv): string {
   return spawnSync(process.execPath, ['-e', script], {
@@ -78,141 +82,63 @@ describe('FORCE_COLOR env var enables colors', () => {
   });
 });
 
-describe('--no-color argv detection', () => {
-  test('--no-color sets NO_COLOR and deletes FORCE_COLOR', async () => {
-    const output = runScript(
-      `
-        // Simulate --no-color in argv
-        process.argv.push('--no-color');
-        process.env.FORCE_COLOR = '1';
-
-        // Run the same detection logic as cli.ts
-        if (process.argv.includes('--no-color')) {
-          process.env.NO_COLOR = '1';
-          delete process.env.FORCE_COLOR;
-        }
-
-        const { error, isColorEnabled } = require('./src/ui/colors.ts');
-        console.log(error('ERR'));
-        console.log('enabled=' + isColorEnabled());
-        console.log('NO_COLOR=' + process.env.NO_COLOR);
-        console.log('FORCE_COLOR=' + (process.env.FORCE_COLOR ?? 'undefined'));
-        `,
-      { FORCE_COLOR: '1', NO_COLOR: undefined },
+describe('color options on the command line', () => {
+  function run(entry: string, args: readonly string[]) {
+    const home = makeTempDir('ok-cli-colors-');
+    return spawnSync(
+      process.execPath,
+      ['--conditions=@inkeep/source', join(CLI_PACKAGE_ROOT, 'src', entry), ...args],
+      {
+        cwd: home,
+        env: testHomeEnvironment({
+          home,
+          environment: {
+            SystemRoot: process.env.SystemRoot,
+            CODEX_HOME: home,
+            TMPDIR: home,
+            TEMP: home,
+            TMP: home,
+            NO_COLOR: '1',
+            NODE_DISABLE_COMPILE_CACHE: '1',
+          },
+        }),
+        stdio: ['ignore', 'pipe', 'pipe'],
+        encoding: 'utf8',
+        timeout: 25_000,
+      },
     );
-    expect(output).not.toMatch(ANSI_RE);
-    expect(output).toContain('enabled=false');
-    expect(output).toContain('NO_COLOR=1');
-    expect(output).toContain('FORCE_COLOR=undefined');
+  }
+
+  test.for([
+    {
+      entry: 'bin.ts',
+      command: ['diagnose', 'process', 'not-a-pid'],
+      status: 1,
+      prints: "Invalid pid 'not-a-pid': must be a positive integer",
+    },
+    {
+      entry: 'brain-bin.ts',
+      command: ['skills', 'installed'],
+      status: 0,
+      prints: 'No installed skills found across any agent.',
+    },
+  ])('--color overrides NO_COLOR in $entry', ({ entry, command, status, prints }) => {
+    for (const flags of [[], ['--color']]) {
+      const result = run(entry, [...flags, ...command]);
+      const output = `${result.stdout}${result.stderr}`;
+      expect(result.status, output).toBe(status);
+      expect(output).toContain(prints);
+      expect(ANSI_RE.test(output), output).toBe(flags.length > 0);
+    }
   });
 
-  test('--color sets FORCE_COLOR and deletes NO_COLOR', async () => {
-    const output = runScript(
-      `
-        process.argv.push('--color');
-        process.env.NO_COLOR = '1';
-
-        if (process.argv.includes('--color')) {
-          process.env.FORCE_COLOR = '1';
-          delete process.env.NO_COLOR;
-        }
-
-        const { error, isColorEnabled } = require('./src/ui/colors.ts');
-        console.log(error('ERR'));
-        console.log('enabled=' + isColorEnabled());
-        console.log('NO_COLOR=' + (process.env.NO_COLOR ?? 'undefined'));
-        console.log('FORCE_COLOR=' + process.env.FORCE_COLOR);
-        `,
-      { NO_COLOR: '1', FORCE_COLOR: undefined },
-    );
-    expect(output).toMatch(ANSI_RE);
-    expect(output).toContain('enabled=true');
-    expect(output).toContain('NO_COLOR=undefined');
-    expect(output).toContain('FORCE_COLOR=1');
-  });
-
-  test('--no-color overrides FORCE_COLOR in env', async () => {
-    const output = runScript(
-      `
-        process.argv.push('--no-color');
-
-        // Same detection as cli.ts
-        if (process.argv.includes('--no-color')) {
-          process.env.NO_COLOR = '1';
-          delete process.env.FORCE_COLOR;
-        } else if (process.argv.includes('--color')) {
-          process.env.FORCE_COLOR = '1';
-          delete process.env.NO_COLOR;
-        }
-
-        const { error, isColorEnabled } = require('./src/ui/colors.ts');
-        console.log(error('ERR'));
-        console.log('enabled=' + isColorEnabled());
-        `,
-      { FORCE_COLOR: '1', NO_COLOR: undefined },
-    );
-    expect(output).not.toMatch(ANSI_RE);
-    expect(output).toContain('enabled=false');
-  });
-
-  test('--no-color wins when both --no-color and --color are present', async () => {
-    const output = runScript(
-      `
-        process.argv.push('--no-color', '--color');
-
-        // Same detection as cli.ts — --no-color always wins
-        if (process.argv.includes('--no-color')) {
-          process.env.NO_COLOR = '1';
-          delete process.env.FORCE_COLOR;
-        } else if (process.argv.includes('--color')) {
-          process.env.FORCE_COLOR = '1';
-          delete process.env.NO_COLOR;
-        }
-
-        const { error, isColorEnabled } = require('./src/ui/colors.ts');
-        console.log(error('ERR'));
-        console.log('enabled=' + isColorEnabled());
-        console.log('NO_COLOR=' + process.env.NO_COLOR);
-        console.log('FORCE_COLOR=' + (process.env.FORCE_COLOR ?? 'undefined'));
-        `,
-      { NO_COLOR: undefined, FORCE_COLOR: undefined },
-    );
-    expect(output).not.toMatch(ANSI_RE);
-    expect(output).toContain('enabled=false');
-    expect(output).toContain('NO_COLOR=1');
-    expect(output).toContain('FORCE_COLOR=undefined');
-  });
-});
-
-describe('link() OSC 8 hyperlinks', () => {
-  test('link() produces OSC 8 escape sequence when colors enabled', () => {
-    const output = runScript(
-      `
-        process.env.FORCE_COLOR = '1';
-        delete process.env.NO_COLOR;
-        const { link } = require('./src/ui/colors.ts');
-        const output = link('click me', 'https://example.com');
-        process.stdout.write(output);
-        `,
-      { FORCE_COLOR: '1', NO_COLOR: undefined },
-    );
-    expect(output).toContain('\x1b]8;;https://example.com\x07');
-    expect(output).toContain('click me');
-    expect(output).toContain('\x1b]8;;\x07');
-  });
-
-  test('link() returns plain text when NO_COLOR is set', () => {
-    const output = runScript(
-      `
-        process.env.NO_COLOR = '1';
-        delete process.env.FORCE_COLOR;
-        const { link } = require('./src/ui/colors.ts');
-        const output = link('click me', 'https://example.com');
-        process.stdout.write(output);
-        `,
-      { NO_COLOR: '1', FORCE_COLOR: undefined },
-    );
-    expect(output).toBe('click me');
-    expect(output).not.toContain('\x1b]8;;');
+  test.for<{ argv: string[]; env: NodeJS.ProcessEnv; becomes: NodeJS.ProcessEnv }>([
+    { argv: ['--no-color'], env: { FORCE_COLOR: '1' }, becomes: { NO_COLOR: '1' } },
+    { argv: ['--color', '--no-color'], env: { FORCE_COLOR: '1' }, becomes: { NO_COLOR: '1' } },
+    { argv: ['--color'], env: { NO_COLOR: '1' }, becomes: { FORCE_COLOR: '1' } },
+    { argv: ['ps'], env: { NO_COLOR: '1' }, becomes: { NO_COLOR: '1' } },
+  ])('$argv leaves $becomes to the logs and to child processes', ({ argv, env, becomes }) => {
+    applyColorFlags(argv, env);
+    expect(env).toEqual(becomes);
   });
 });

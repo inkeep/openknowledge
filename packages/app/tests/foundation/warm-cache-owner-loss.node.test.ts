@@ -90,6 +90,7 @@ test('warm-cache chain terminates when its setup owner exits', async () => {
     OK_TEST_VITE_SEED_DIR: join(runDir, 'seed'),
     TMPDIR: runtimeTmp,
     OTEL_SDK_DISABLED: 'true',
+    TURBO_HASH: process.env.TURBO_HASH || 'prepared',
   };
   const holder = spawn(process.execPath, ['--conditions=@inkeep/source', HOLDER], {
     cwd: APP_ROOT,

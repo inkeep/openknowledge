@@ -419,12 +419,17 @@ describe('Materializer', () => {
 
   test.skipIf(process.platform === 'win32')(
     'downloads landing together share folder flushes that began after their own stage write and their own link',
-    async () => {
+    async ({ task }) => {
+      const endsAt = performance.now() + task.timeout - 2_000;
+      const remaining = () => ({ timeout: endsAt - performance.now() });
       const materializer = new Materializer({ boundFolder: folder, custody });
       const native = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
       const pages = Array.from({ length: 12 }, (_, index) => `page-${index}.md`);
       const events: string[] = [];
       let syncs = 0;
+      let pagesAtLink = 0;
+      const everyPageAtLink = Promise.withResolvers<void>();
+      let syncsAfterLink = 0;
       const stageOf = new Map<string, string>();
       vi.mocked(writeFile).mockImplementation(async (path, content, options) => {
         await native.writeFile(path, content, options);
@@ -437,6 +442,9 @@ describe('Materializer', () => {
         events.push(`wrote ${page}`);
       });
       vi.mocked(link).mockImplementation(async (from, to) => {
+        pagesAtLink += 1;
+        if (pagesAtLink === pages.length) everyPageAtLink.resolve();
+        await everyPageAtLink.promise;
         await native.link(from, to);
         events.push(`linked ${stageOf.get(String(from))}`);
       });
@@ -453,7 +461,12 @@ describe('Materializer', () => {
         vi.spyOn(handle, 'sync').mockImplementation(async () => {
           events.push(`began ${id}`);
           if (id === 1)
-            await vi.waitFor(() => expect(stageOf.size).toBe(pages.length), { timeout: 10_000 });
+            await vi.waitFor(() => expect(stageOf.size).toBe(pages.length), remaining());
+          if (pagesAtLink === pages.length && ++syncsAfterLink === 1)
+            await vi.waitFor(
+              () => expect([...stageOf.keys()].filter((path) => existsSync(path))).toEqual([]),
+              remaining(),
+            );
           await sync();
           events.push(`synced ${id}`);
         });
@@ -499,6 +512,7 @@ describe('Materializer', () => {
       expect(beforeLinks.filter((event) => event.startsWith('began')).length).toBeLessThanOrEqual(
         2,
       );
+      expect(syncsAfterLink).toBeLessThan(pages.length);
     },
     20_000,
   );
@@ -523,7 +537,7 @@ describe('Materializer', () => {
       });
       let flushedBeforeSettling: string[] = [];
       try {
-        await materializer.materialize({
+        const result = await materializer.materialize({
           key: KEY,
           relPath,
           absPath,
@@ -536,9 +550,12 @@ describe('Materializer', () => {
             flushedBeforeSettling = [...flushed];
           },
         });
+        expect(result.kind).toBe('settled');
       } finally {
         vi.mocked(open).mockReset();
       }
+      expect(custody.readPublication(KEY)).toBeNull();
+      expect(custody.readBase(KEY)?.baseBytes).toEqual(new TextEncoder().encode('body'));
       expect(flushedBeforeSettling).toEqual(
         expect.arrayContaining([folder, join(folder, 'one'), join(folder, 'one/two')]),
       );

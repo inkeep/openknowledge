@@ -116,13 +116,8 @@ async function pollFor<T>(read: () => T | null, timeoutMs = 10_000): Promise<T |
   return read();
 }
 
-async function nextLifecycleMark(
-  probe: Int32Array,
-  slot: number,
-  after: number,
-  timeoutMs = 10_000,
-): Promise<number> {
-  const waited = Atomics.waitAsync(probe, slot, after, timeoutMs);
+async function nextLifecycleMark(probe: Int32Array, slot: number, after: number): Promise<number> {
+  const waited = Atomics.waitAsync(probe, slot, after);
   if (waited.async) await waited.value;
   return Atomics.load(probe, slot);
 }
@@ -827,18 +822,21 @@ describe('stallLogFields', () => {
 describe('the worker witness', () => {
   test('a stop that arrives while the stall session is connected waits until main has released the session, and the next start waits for the exit', async ({
     signal,
+    task,
   }) => {
+    const deadline = performance.now() + task.timeout;
     const dir = makeDir();
     const lifecycleProbeForTests = createLifecycleProbeForTests();
     const probe = new Int32Array(lifecycleProbeForTests);
     const markOf = (slot: keyof typeof LIFECYCLE_PROBE_SLOTS): number =>
       Atomics.load(probe, LIFECYCLE_PROBE_SLOTS[slot]);
-    signal.addEventListener('abort', () => {
+    const stepsReached = () => {
       const reached = Object.entries(LIFECYCLE_PROBE_SLOTS).map(
         ([slot, index]) => `${slot}=${Atomics.load(probe, index)}`,
       );
-      console.error(`watchdog lifecycle steps reached, 0 for never: ${reached.join(' ')}`);
-    });
+      return `watchdog lifecycle steps reached, 0 for never: ${reached.join(' ')}; its last record: ${JSON.stringify(watchdog.readPrevious())}`;
+    };
+    signal.addEventListener('abort', () => console.error(stepsReached()));
     const watchdog = createMainThreadWatchdog({
       path: join(dir, 'watchdog.json'),
       stallPath: join(dir, 'stall.json'),
@@ -851,9 +849,10 @@ describe('the worker witness', () => {
     const firstSpawn = await nextLifecycleMark(probe, LIFECYCLE_PROBE_SLOTS.workerSpawned, 0);
     expect(firstSpawn).toBeGreaterThan(0);
 
-    expect(Atomics.wait(probe, LIFECYCLE_PROBE_SLOTS.sessionConnected, 0, 10_000)).not.toBe(
-      'timed-out',
-    );
+    expect(
+      Atomics.wait(probe, LIFECYCLE_PROBE_SLOTS.sessionConnected, 0, deadline - performance.now()),
+      stepsReached(),
+    ).not.toBe('timed-out');
     const connected = markOf('sessionConnected');
     expect(connected).toBeGreaterThan(firstSpawn);
     expect(markOf('sessionDisconnected')).toBe(0);
