@@ -272,44 +272,50 @@ describe('PropertyPanel — a menu opened for a list item that someone else repl
     {
       label: 'a type',
       open: 'role type: Text. Click to change.',
-      pick: () => page.getByRole('menuitemradio', { name: 'List' }).click(),
+      choice: () => page.getByRole('menuitemradio', { name: 'List' }),
     },
     {
       label: 'a date',
       open: 'Open date picker for due',
-      pick: () => page.getByRole('button', { name: /January 9.*2026/ }).click(),
+      choice: () => page.getByRole('button', { name: /January 9.*2026/ }),
     },
     {
       label: 'an emoji',
       open: 'Open emoji picker for icon',
+      choice: () => page.getByText('🎉'),
       pick: async () => {
-        await expect.element(page.getByText('🎉')).toBeVisible();
         await page.getByPlaceholder('Search emoji').fill('party popper');
         await userEvent.keyboard('{Enter}');
       },
     },
-  ])('$label chosen there changes nothing', async ({ open, pick }) => {
-    serveEmojiData();
-    const { readItems, peerWrites } = renderList([{ ...A, ...fields }, B]);
-    await item(1).getByRole('button', { name: open }).click();
+  ])(
+    '$label chosen there changes nothing',
+    async ({ open, choice, pick = () => choice().click() }) => {
+      serveEmojiData();
+      const { readItems, peerWrites } = renderList([{ ...A, ...fields }, B]);
+      await item(1).getByRole('button', { name: open }).click();
+      await expect.element(choice()).toBeVisible();
 
-    const live = [{ ...C, ...fields }, B];
-    peerWrites(live);
-    await expect.poll(shownNames).toEqual(['C', 'B']);
-    await pick();
+      const live = [{ ...C, ...fields }, B];
+      peerWrites(live);
+      await expect.poll(shownNames).toEqual(['C', 'B']);
+      await pick();
 
-    await expect.element(item(1).getByText(LIST_CHANGED)).toBeVisible();
-    expect(readItems()).toEqual(live);
-  });
+      await expect.element(item(1).getByText(LIST_CHANGED)).toBeVisible();
+      expect(readItems()).toEqual(live);
+    },
+  );
 });
 
 test('PropertyPanel — a type chosen for a list of text values that someone else changed meanwhile changes nothing', async () => {
   const { readItems, peerWrites } = renderList(['one']);
   await button('items type: List. Click to change.').click();
+  const text = page.getByRole('menuitemradio', { name: 'Text' });
+  await expect.element(text).toBeVisible();
 
   peerWrites(['two', 'one']);
   await expect.element(button('Remove two')).toBeInTheDocument();
-  await page.getByRole('menuitemradio', { name: 'Text' }).click();
+  await text.click();
 
   await expect.element(page.getByText(LIST_CHANGED)).toBeVisible();
   expect(readItems()).toEqual(['two', 'one']);
