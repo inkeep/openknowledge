@@ -294,13 +294,10 @@ describe('folder-sync status', () => {
           ]),
         }),
         retiredFolders: () => [],
-        reviewStatus: () => ({
+        reviewPage: () => ({
           ok: true,
           status: safety([hold('bulk-review-required')]),
           review: REVIEW_SUMMARY,
-          freshness: { checked: true, stale: false, reasons: [] },
-          settling: null,
-          history: [],
         }),
       },
     });
@@ -335,7 +332,10 @@ describe('folder-sync status', () => {
     expect(host.calls).toEqual([
       { method: 'retiredFolders', args: [URL_A] },
       { method: 'safetyStatus', args: [URL_A] },
-      { method: 'reviewStatus', args: [URL_A, { bindingId: 'binding-1', generation: 7 }] },
+      {
+        method: 'reviewPage',
+        args: [URL_A, { bindingId: 'binding-1', generation: 7, cursor: null }],
+      },
     ]);
   });
 
@@ -401,13 +401,10 @@ describe('folder-sync status', () => {
     const host = fakeHost({
       answers: {
         safetyStatus: () => ({ ok: true, status: safety([hold('bulk-review-required')]) }),
-        reviewStatus: () => ({
+        reviewPage: () => ({
           ok: true,
           status: safety([hold('bulk-review-required')]),
           review: { ...REVIEW_SUMMARY, counts },
-          freshness: { checked: true, stale: false, reasons: [] },
-          settling: null,
-          history: [],
         }),
       },
     });
@@ -415,6 +412,29 @@ describe('folder-sync status', () => {
     expect(text).toContain(
       'Review review-1 waits with 1 additions, 1 edits, 0 renames and 2 deletions.',
     );
+  });
+
+  test('status still names the waiting review when its first page cannot be made', async () => {
+    const host = fakeHost({
+      answers: {
+        safetyStatus: () => ({ ok: true, status: safety([hold('bulk-review-required')]) }),
+        reviewPage: () => ({
+          ok: false,
+          reason: 'failed',
+          message: 'review page exceeds limit',
+          status: safety([hold('bulk-review-required')]),
+          review: REVIEW_SUMMARY,
+          staleReasons: [],
+          missingVariants: [],
+        }),
+      },
+    });
+    const result = await run(['status', '--format', 'json'], host);
+    expect(result.code).toBe(0);
+    expect(json(result.out)).toMatchObject({
+      review: { reviewId: 'review-1', revision: REVIEW_REVISION, counts: REVIEW_COUNTS },
+    });
+    expect((await run(['status'], host)).out).toContain('Review review-1 waits with');
   });
 
   test('a settling folder says it waits for local changes to finish, a ready one does not', async () => {

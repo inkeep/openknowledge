@@ -173,6 +173,14 @@ export type ReviewItemResult =
       readonly message: string;
     };
 
+interface StatusCheck {
+  readonly snapshot: ReviewSnapshot;
+  readonly safetyGeneration: number;
+  readonly stagedChoicesRevision: string;
+  readonly lastRelevantAtMs: number | null;
+  readonly freshness: Promise<ReviewFreshness>;
+}
+
 interface GatheredReview {
   readonly operations: readonly ReviewOperation[];
   readonly gaps: readonly DependencyGap[];
@@ -254,6 +262,7 @@ export class BindingSettling {
   #classificationOwed = false;
   readonly #unsubscribeGate: () => void;
   #reviewCommandInFlight = false;
+  #statusCheck: StatusCheck | null = null;
   #classificationFailures = 0;
   #classificationRetryAt = 0;
   #classificationRetryTimer: unknown = null;
@@ -421,10 +430,7 @@ export class BindingSettling {
     let freshness: ReviewFreshness;
     if (this.#gate.rootHeld()) freshness = { checked: false, why: 'root-unavailable' };
     else if (!this.#quietNow()) freshness = { checked: false, why: 'settling' };
-    else {
-      const snapshot = this.#current;
-      freshness = await this.#host.schedule(async () => this.#check(snapshot));
-    }
+    else freshness = await this.#statusFreshness(this.#current);
     return {
       ok: true,
       status: this.#gate.status,
@@ -433,6 +439,34 @@ export class BindingSettling {
       settling: this.detail(),
       history,
     };
+  }
+
+  async #statusFreshness(snapshot: ReviewSnapshot): Promise<ReviewFreshness> {
+    const asked = {
+      snapshot,
+      safetyGeneration: this.#gate.generation,
+      stagedChoicesRevision: this.#stagedChoicesRevision,
+      lastRelevantAtMs: this.#settler.status().lastRelevantAtMs,
+    };
+    const running = this.#statusCheck;
+    if (
+      running !== null &&
+      running.snapshot === asked.snapshot &&
+      running.safetyGeneration === asked.safetyGeneration &&
+      running.stagedChoicesRevision === asked.stagedChoicesRevision &&
+      running.lastRelevantAtMs === asked.lastRelevantAtMs
+    )
+      return running.freshness;
+    const check: StatusCheck = {
+      ...asked,
+      freshness: this.#host.schedule(async () => this.#check(snapshot)),
+    };
+    this.#statusCheck = check;
+    try {
+      return await check.freshness;
+    } finally {
+      if (this.#statusCheck === check) this.#statusCheck = null;
+    }
   }
 
   reviewPage(request: ReviewPageRequest): ReviewPageResult {
@@ -528,6 +562,11 @@ export class BindingSettling {
         );
       const fresh = await this.#host.schedule(async () => this.#check(snapshot));
       if (fresh.checked && fresh.stale) return this.#refuseStale(fresh.reasons);
+      if (!fresh.checked)
+        return {
+          ...this.#refuse('failed', REVIEW_FAILURE_MESSAGE[fresh.failureCode ?? 'start-failed']),
+          failureCode: fresh.failureCode ?? 'start-failed',
+        };
       for (const kind of [REVIEW_HOLD, INTERRUPTED_HOLD] as const) {
         if (this.#gate.has(kind) && !this.#gate.clear(kind))
           return this.#refuse('persist-failed', 'the resume could not be recorded');

@@ -404,6 +404,47 @@ describe('folder-sync review approve and resume', () => {
     expect(call?.options?.timeoutMs).toBeGreaterThan(60_000);
   });
 
+  test.each([
+    ['review', 'reviewStatus', ['review']],
+    ['review refresh', 'reviewRefresh', ['review', 'refresh']],
+    [
+      'review resume',
+      'reviewResume',
+      ['review', 'resume', '--review', 'review-1', '--revision', REVISION],
+    ],
+  ] as const)(
+    '%s waits as long as approve does, since each of them reads the whole folder',
+    async (_, method, argv) => {
+      const answered = () => ({ ok: true, status: safety([]), review: null });
+      const host = fakeHost({
+        reviewApprove: answered,
+        reviewRefresh: answered,
+        reviewResume: answered,
+      });
+      await run(['review', 'approve', '--review', 'review-1', '--revision', REVISION], host);
+      const [approve] = called(host, 'reviewApprove');
+      const before = called(host, method).length;
+      await run(argv, host);
+      const call = called(host, method)[before];
+      expect(approve?.options?.timeoutMs).toBeGreaterThan(60_000);
+      expect(call?.options?.timeoutMs).toBe(approve?.options?.timeoutMs);
+    },
+  );
+
+  test('the folder sync status names the waiting review without asking for a read of the folder', async () => {
+    const host = fakeHost({
+      reviewStatus: () => {
+        throw new Error('the status command asked for a read of the whole folder');
+      },
+      reviewPage: () => pageAnswer([DELETE_OP], 0, 1),
+    });
+    const result = await run(['status', '--format', 'json'], host);
+    expect(result.code, result.err).toBe(0);
+    expect(json(result.out)).toMatchObject({
+      review: { reviewId: 'review-1', revision: REVISION, counts: COUNTS },
+    });
+  });
+
   test('reject sends exactly the named review with the current generation, waits for the whole batch and refuses without the exact ids', async () => {
     const host = fakeHost({
       reviewReject: () => ({ ok: true, status: safety([]), review: null }),
@@ -1120,7 +1161,7 @@ for (const cause of ['local-recovery', 'recovery-pending']) {
       const shown = await run(['status'], host);
       expect(shown.code).toBe(0);
       expect(shown.out).not.toContain('Review ');
-      expect(host.calls.slice(mark).some((call) => call.method === 'reviewStatus')).toBe(false);
+      expect(host.calls.slice(mark).some((call) => call.method.startsWith('review'))).toBe(false);
     });
   }
 }
@@ -1155,6 +1196,10 @@ for (const cause of ['local-recovery', 'recovery-pending']) {
                   ? { freshness: hasReview ? { checked: false, why: 'root-unavailable' } : null }
                   : {}),
               }),
+            reviewPage: () =>
+              hasReview
+                ? { ...pageAnswer([], 0, 0), status }
+                : refusal('no-review', { review: null }),
           });
           const result = await run(['review', '--format', 'json'], host);
           expect(result.code).toBe(0);
@@ -1174,7 +1219,7 @@ for (const cause of ['local-recovery', 'recovery-pending']) {
           expect(json(shown.out)).toMatchObject({
             review: hasReview ? { reviewId: 'review-1' } : null,
           });
-          expect(host.calls.slice(mark).some((call) => call.method === 'reviewStatus')).toBe(true);
+          expect(host.calls.slice(mark).map((call) => call.method)).not.toContain('reviewStatus');
         });
       }
     }

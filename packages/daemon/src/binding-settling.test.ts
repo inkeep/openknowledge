@@ -599,6 +599,50 @@ describe('BindingSettling over a real gate and custody', () => {
     expect(gate.holds()).toEqual([]);
   });
 
+  function holdFolderReads() {
+    const read = host.observe;
+    const release = Promise.withResolvers<void>();
+    let started = 0;
+    host.observe = async (dirty) => {
+      started += 1;
+      const seen = await read(dirty);
+      await release.promise;
+      return seen;
+    };
+    return { release: release.resolve, started: () => started };
+  }
+
+  test('questions about a review that arrive while its folder is read share that read, and a later one reads the folder again', async () => {
+    await heldForFiftyDeletes();
+    const reads = holdFolderReads();
+    const first = settling.reviewStatus(expectation());
+    await vi.waitFor(() => expect(reads.started()).toBe(1));
+    const second = settling.reviewStatus(expectation());
+    reads.release();
+    for (const answer of [await first, await second])
+      expect(answer).toMatchObject({ ok: true, freshness: { checked: true, stale: false } });
+    expect(reads.started()).toBe(1);
+    host.local = host.local.slice(1);
+    expect(await settling.reviewStatus(expectation())).toMatchObject({
+      freshness: { checked: true, stale: true },
+    });
+    expect(gate.holds()).toEqual(['bulk-review-required']);
+  });
+
+  test('a question asked after a local change does not get the answer of a read that began before it', async () => {
+    await heldForFiftyDeletes();
+    const reads = holdFolderReads();
+    const first = settling.reviewStatus(expectation());
+    await vi.waitFor(() => expect(reads.started()).toBe(1));
+    host.local = host.local.slice(1);
+    settling.signal({ scope: 'path', relPath: 'd0.md' }, 'relevant');
+    await quiet();
+    const second = settling.reviewStatus(expectation());
+    reads.release();
+    await first;
+    expect(await second).toMatchObject({ freshness: { checked: true, stale: true } });
+  });
+
   test.each(['local-path-refused', 'local-unreadable', 'unsupported-attachment'] as const)(
     'a pre-registration %s result names a file remedy without an interrupted hold',
     async (code) => {
@@ -1055,6 +1099,28 @@ describe('BindingSettling over a real gate and custody', () => {
     });
     expect(resumed).toMatchObject({ ok: true, review: null });
     expect(gate.holds()).toEqual(['git-unverified']);
+  });
+
+  test('resume refuses while the folder cannot be read again, and works once it can', async () => {
+    await heldForFiftyDeletes();
+    host.local = host.baseline.map((entity) => present(entity.relPath.slice(0, -3), entity.digest));
+    const zero = await settling.reviewRefresh(expectation());
+    if (!zero.ok || zero.review === null) throw new Error('refresh failed');
+    const request = {
+      ...expectation(),
+      reviewId: zero.review.reviewId,
+      revision: zero.review.revision,
+    };
+    host.observeError = Object.assign(new Error('EACCES'), { code: 'EACCES' });
+    expect(await settling.reviewResume(request)).toMatchObject({
+      ok: false,
+      reason: 'failed',
+      review: { reviewId: zero.review.reviewId },
+    });
+    expect(gate.holds()).toEqual(['bulk-review-required']);
+    host.observeError = null;
+    expect(await settling.reviewResume(request)).toMatchObject({ ok: true, review: null });
+    expect(gate.holds()).toEqual([]);
   });
 
   test('resume refuses a review that still holds changes', async () => {

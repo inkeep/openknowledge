@@ -21,8 +21,8 @@ import { type OutputFormatOptions, outputFormat } from '../output-format.ts';
 import { folderRecoveryText, onlyFolderRecovery } from './folder-recovery.ts';
 import type { FolderSyncBinding, FolderSyncControl, FolderSyncSafety } from './folder-sync.ts';
 
-const REVIEW_APPLY_TIMEOUT_MS = 30 * 60_000;
-const REVIEW_REFRESH_TIMEOUT_MS = 2 * 60_000;
+const BACKGROUND_PROCESS_GIVES_UP_AFTER_MS = 30 * 60_000;
+const REVIEW_COMMAND_TIMEOUT_MS = BACKGROUND_PROCESS_GIVES_UP_AFTER_MS + 60_000;
 const MAX_DIFF_LINES = 2000;
 const STRATEGIES = ['mine', 'cloud', 'both', 'content'] as const;
 
@@ -777,10 +777,13 @@ export function folderReviewCommands(kit: FolderSyncCommandKit): readonly [Comma
       const result = kit.parsed(
         json,
         schemas.status,
-        await kit.callValue(json, host, 'reviewStatus', [
-          brainUrl,
-          { bindingId: bindingIdOf(json, safety), generation: safety.generation },
-        ]),
+        await kit.callValue(
+          json,
+          host,
+          'reviewStatus',
+          [brainUrl, { bindingId: bindingIdOf(json, safety), generation: safety.generation }],
+          { timeoutMs: REVIEW_COMMAND_TIMEOUT_MS },
+        ),
         'the review',
       );
       if (!result.ok) return refusedReview(json, result, brainUrl);
@@ -984,7 +987,7 @@ export function folderReviewCommands(kit: FolderSyncCommandKit): readonly [Comma
           host,
           'reviewRefresh',
           [brainUrl, { bindingId: bindingIdOf(json, safety), generation }],
-          { timeoutMs: REVIEW_REFRESH_TIMEOUT_MS },
+          { timeoutMs: REVIEW_COMMAND_TIMEOUT_MS },
         ),
         'the refreshed review',
       );
@@ -1035,7 +1038,7 @@ export function folderReviewCommands(kit: FolderSyncCommandKit): readonly [Comma
             host,
             'reviewApprove',
             [brainUrl, { bindingId: bindingIdOf(json, safety), generation, ...ids }],
-            { timeoutMs: REVIEW_APPLY_TIMEOUT_MS },
+            { timeoutMs: REVIEW_COMMAND_TIMEOUT_MS },
           ),
           'the approval',
         );
@@ -1072,7 +1075,7 @@ export function folderReviewCommands(kit: FolderSyncCommandKit): readonly [Comma
             host,
             'reviewReject',
             [brainUrl, { bindingId: bindingIdOf(json, safety), generation, ...ids }],
-            { timeoutMs: REVIEW_APPLY_TIMEOUT_MS },
+            { timeoutMs: REVIEW_COMMAND_TIMEOUT_MS },
           ),
           'the rejection',
         );
@@ -1136,10 +1139,13 @@ export function folderReviewCommands(kit: FolderSyncCommandKit): readonly [Comma
         const result = kit.parsed(
           json,
           schemas.plain,
-          await kit.callValue(json, host, 'reviewResume', [
-            brainUrl,
-            { bindingId: bindingIdOf(json, safety), generation, ...ids },
-          ]),
+          await kit.callValue(
+            json,
+            host,
+            'reviewResume',
+            [brainUrl, { bindingId: bindingIdOf(json, safety), generation, ...ids }],
+            { timeoutMs: REVIEW_COMMAND_TIMEOUT_MS },
+          ),
           'the resume answer',
         );
         if (!result.ok) return refusedReview(json, result, brainUrl);
@@ -1346,13 +1352,13 @@ export async function reviewForStatus(
     )
   )
     return null;
-  const read = reviewSchemas(kit.safetySchema).status.safeParse(
-    await kit.callValue(json, host, 'reviewStatus', [
+  const read = reviewSchemas(kit.safetySchema).plain.safeParse(
+    await kit.callValue(json, host, 'reviewPage', [
       brainUrl,
-      { bindingId: safety.bindingId, generation: safety.generation },
+      { bindingId: safety.bindingId, generation: safety.generation, cursor: null },
     ]),
   );
-  return read.success && read.data.ok ? reviewJson(read.data.review) : null;
+  return read.success ? reviewJson(read.data.review) : null;
 }
 
 const FAILURE_TEXT: Readonly<Record<CloudFolderReviewFailureCode, string>> = {

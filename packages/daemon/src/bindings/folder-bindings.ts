@@ -249,7 +249,7 @@ const ACTIVITY_ROW_CAP = 50;
 export const ACTIVITY_COALESCE_WINDOW_MS = 5000;
 export const CRASH_WINDOW_MS = 10 * 60 * 1000;
 const COMMAND_TIMEOUT_MS = 30_000;
-const REVIEW_APPLY_TIMEOUT_MS = 30 * 60_000;
+const REVIEW_COMMAND_TIMEOUT_MS = 30 * 60_000;
 
 const RETENTION_PENDING_MESSAGE =
   'Cloud sync cannot stop while recovery storage is unavailable. Some unsaved edits remain in memory. Restore storage access and retry. Forcing this process to quit can lose those edits.';
@@ -4585,7 +4585,7 @@ export function createFolderBindingManager(
       sendReviewCommand(
         brainUrl,
         reviewExpectationCommand('review-status', expect),
-        reviewAnswer(normalizeReviewStatusResult),
+        reviewAnswer(normalizeReviewStatusResult, REVIEW_COMMAND_TIMEOUT_MS),
       ),
     reviewPage: (brainUrl: string, request: CloudFolderReviewPageRequest) =>
       sendReviewCommand(
@@ -4597,7 +4597,7 @@ export function createFolderBindingManager(
       sendReviewCommand(
         brainUrl,
         reviewExpectationCommand('review-refresh', expect),
-        reviewAnswer(normalizeReviewResult),
+        reviewAnswer(normalizeReviewResult, REVIEW_COMMAND_TIMEOUT_MS),
       ),
     reviewKeepPaused: (brainUrl: string, expect: FolderSafetyExpectation) =>
       sendReviewCommand(
@@ -4609,19 +4609,19 @@ export function createFolderBindingManager(
       sendReviewCommand(
         brainUrl,
         reviewRevisionCommand('review-resume', expect),
-        reviewAnswer(normalizeReviewResult),
+        reviewAnswer(normalizeReviewResult, REVIEW_COMMAND_TIMEOUT_MS),
       ),
     reviewApprove: (brainUrl: string, expect: CloudFolderReviewRevisionExpectation) =>
       sendReviewCommand(
         brainUrl,
         reviewRevisionCommand('review-approve', expect),
-        reviewAnswer(normalizeReviewResult, REVIEW_APPLY_TIMEOUT_MS),
+        reviewAnswer(normalizeReviewResult, REVIEW_COMMAND_TIMEOUT_MS),
       ),
     reviewReject: (brainUrl: string, expect: CloudFolderReviewRevisionExpectation) =>
       sendReviewCommand(
         brainUrl,
         reviewRevisionCommand('review-reject', expect),
-        reviewAnswer(normalizeReviewResult, REVIEW_APPLY_TIMEOUT_MS),
+        reviewAnswer(normalizeReviewResult, REVIEW_COMMAND_TIMEOUT_MS),
       ),
     reviewItemContent: (brainUrl: string, request: CloudFolderReviewItemRequest) => {
       const parsed = parseReviewItemRequest(request);

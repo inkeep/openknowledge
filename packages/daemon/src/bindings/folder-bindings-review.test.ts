@@ -369,28 +369,44 @@ describe('review commands relayed by the binding manager', () => {
     });
   });
 
-  test('a review command the folder host does not answer in time reads as busy, but an approval waits much longer', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      const { manager, host } = await bound({ commandTimeoutMs: 1000 });
-      const status = manager.reviewStatus(URL_A, EXPECT);
-      const approve = manager.reviewApprove(URL_A, EXACT);
-      await sent(host, 'review-status');
-      const approval = await sent(host, 'review-approve');
-      await vi.advanceTimersByTimeAsync(1001);
-      await expect(status).resolves.toMatchObject({ ok: false, reason: 'busy' });
-      let settled = false;
-      void approve.then(() => {
-        settled = true;
-      });
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(settled).toBe(false);
-      answer(host, approval, { ok: true, status: safety(6), review: null });
-      await expect(approve).resolves.toMatchObject({ ok: true });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+  test.each([
+    ['status', 'review-status'],
+    ['refresh', 'review-refresh'],
+    ['approval', 'review-approve'],
+    ['rejection', 'review-reject'],
+    ['resume', 'review-resume'],
+  ] as const)(
+    'a review %s, which reads the whole folder, is still answered long after a short review command reads as busy',
+    async (_, kind) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const { manager, host } = await bound({ commandTimeoutMs: 1000 });
+        const keep = manager.reviewKeepPaused(URL_A, EXPECT);
+        const asked = {
+          'review-status': () => manager.reviewStatus(URL_A, EXPECT),
+          'review-refresh': () => manager.reviewRefresh(URL_A, EXPECT),
+          'review-approve': () => manager.reviewApprove(URL_A, EXACT),
+          'review-reject': () => manager.reviewReject(URL_A, EXACT),
+          'review-resume': () => manager.reviewResume(URL_A, EXACT),
+        }[kind]();
+        await sent(host, 'review-keep-paused');
+        const command = await sent(host, kind);
+        await vi.advanceTimersByTimeAsync(60_000);
+        await expect(keep).resolves.toMatchObject({ ok: false, reason: 'busy' });
+        answer(host, command, {
+          ok: true,
+          status: safety(6),
+          review: null,
+          freshness: null,
+          settling: null,
+          history: [],
+        });
+        await expect(asked).resolves.toMatchObject({ ok: true });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   test('a resolve held for safety comes back as held-stage-instead so the app can offer to stage it', async () => {
     const { manager, host } = await bound();
