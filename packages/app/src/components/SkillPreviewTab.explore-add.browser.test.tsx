@@ -95,21 +95,15 @@ function onTheCloudWebApp() {
 }
 
 describe('adding an Explore skill', () => {
-  test('on the Cloud web app the preview offers only Add to brain', async () => {
-    onTheCloudWebApp();
-    renderPreview();
-
-    expect(await screen.findByRole('button', { name: 'Add to brain' })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: 'Add to Global' })).toBeNull();
-  });
-
-  test('Add to brain makes one import and no install call, shows Adding, then Added with Open', async () => {
+  test('on the Cloud web app Add to brain is the only add; it makes one import and no install call, shows Adding, then Added with Open', async () => {
     onTheCloudWebApp();
     const answered = Promise.withResolvers<Imported>();
     answerImport = () => answered.promise;
     renderPreview();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Add to brain' }));
+    const add = await screen.findByRole('button', { name: 'Add to brain' });
+    expect(screen.queryByRole('button', { name: 'Add to Global' })).toBeNull();
+    await userEvent.click(add);
     const pending = await screen.findByRole('button', { name: 'Adding to brain' });
     expect(pending).toHaveAttribute('aria-disabled', 'true');
     expect(pending).toHaveFocus();

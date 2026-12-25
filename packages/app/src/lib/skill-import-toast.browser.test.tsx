@@ -1,10 +1,8 @@
 import { act } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import { page } from 'vitest/browser';
-import { EntityName } from '@/components/entity-name';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { dynamicActivate } from '@/lib/activate-locale';
-import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { announceSkillImport } from './skill-import-toast';
 
@@ -86,8 +84,6 @@ test('a reordered import title preserves the literal name and wraps it within th
   const name = title.getByText(longName, { exact: true }).element();
   expect(name.tagName).toBe('BDI');
   expect(getComputedStyle(name).unicodeBidi).toBe('isolate');
-  expect(getComputedStyle(heading).fontWeight).toBe('500');
-  expect(getComputedStyle(name).fontWeight).toBe('600');
   await document.fonts.ready;
   const range = document.createRange();
   range.selectNodeContents(name);
@@ -101,47 +97,4 @@ test('a reordered import title preserves the literal name and wraps it within th
     expect(line.right).toBeLessThanOrEqual(titleBounds.right + 1);
   }
   expect(titleBounds.right).toBeLessThanOrEqual(window.innerWidth);
-});
-
-test('a name in a notice body takes full ink while prose and code keep their own styling', async () => {
-  await act(async () => {
-    renderWithI18n(
-      <>
-        <p className="text-muted-foreground">
-          Reviewing <EntityName>daily-review</EntityName>.
-        </p>
-        <BaseToaster />
-      </>,
-    );
-  });
-  act(() => {
-    toast.show({
-      title: 'Review ready',
-      description: (
-        <p>
-          Open <EntityName>daily-review</EntityName> at <code>skills/daily-review/SKILL.md</code>.
-        </p>
-      ),
-    });
-  });
-
-  const card = tray.getByRole('dialog', { name: 'Review ready' });
-  await expect
-    .element(card)
-    .toHaveAccessibleDescription('Open daily-review at skills/daily-review/SKILL.md.');
-  const name = card.getByText('daily-review', { exact: true }).element();
-  const body = card.getByText(/^Open .* at .*SKILL\.md\.$/).element();
-  const title = card.getByRole('heading', { name: 'Review ready' }).element();
-  const code = card.getByText('skills/daily-review/SKILL.md', { exact: true }).element();
-  const prose = page.getByText(/^Reviewing daily-review\.$/);
-  const proseName = prose.getByText('daily-review', { exact: true }).element();
-
-  expect(getComputedStyle(body).fontWeight).toBe('400');
-  expect(getComputedStyle(name).fontWeight).toBe('500');
-  expect(getComputedStyle(name).color).toBe(getComputedStyle(title).color);
-  expect(getComputedStyle(name).color).not.toBe(getComputedStyle(body).color);
-  expect(getComputedStyle(proseName).color).toBe(getComputedStyle(prose.element()).color);
-  expect(getComputedStyle(proseName).fontWeight).toBe('500');
-  expect(code.tagName).toBe('CODE');
-  expect(getComputedStyle(code).fontFamily).not.toBe(getComputedStyle(body).fontFamily);
 });

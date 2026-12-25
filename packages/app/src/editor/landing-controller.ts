@@ -52,7 +52,7 @@ const DEFAULT_DRIFT_THRESHOLD_PX = 2;
 const DEFAULT_SETTLE_QUIET_MS = 150;
 const DEFAULT_ABANDON_MS = 2000;
 
-export function centeredScrollTop(metrics: TargetMetrics, viewportHeight: number): number {
+function centeredScrollTop(metrics: TargetMetrics, viewportHeight: number): number {
   return metrics.top + metrics.height / 2 - viewportHeight / 2;
 }
 

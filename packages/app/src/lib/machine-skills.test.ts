@@ -11,6 +11,7 @@ import { i18n } from './i18n';
 import { setBrainRuntime } from './runtime-profile';
 import {
   deleteSkill,
+  deleteSkillFile,
   duplicateSkill,
   fetchSkillPreview,
   installSkill,
@@ -118,6 +119,12 @@ describe('machine skills routing', () => {
       ok: true,
       name: 'notes-copy',
     });
+    expect(
+      await duplicateSkill({ ...copy, existingNames: new Set(['notes', 'notes-copy']) }),
+    ).toMatchObject({ ok: true, name: 'notes-copy-2' });
+    expect(readFileSync(join(home, '.agents/skills/notes-copy-2/SKILL.md'), 'utf8')).toContain(
+      'Claude copy.',
+    );
     expect(readFileSync(join(home, '.agents/skills/notes-copy/SKILL.md'), 'utf8')).toContain(
       'Claude copy.',
     );
@@ -128,6 +135,19 @@ describe('machine skills routing', () => {
       to: '.claude/skills/jots',
     });
     expect(readFileSync(join(home, '.agents/skills/notes/SKILL.md'), 'utf8')).toBe(SKILL);
+  });
+
+  test('deleting a file of a Global skill removes that file and nothing else', async () => {
+    setBrainRuntime(true);
+    const home = homeWithNotesSkill();
+    const endpoint = serveDeviceSkillsFrom(home);
+
+    expect(
+      await deleteSkillFile({ scope: 'global', name: 'notes', host: undefined, path: 'a.md' }),
+    ).toEqual({ ok: true, existed: true });
+    expect(existsSync(join(home, '.agents/skills/notes/a.md'))).toBe(false);
+    expect(readFileSync(join(home, '.agents/skills/notes/SKILL.md'), 'utf8')).toBe(SKILL);
+    expect(endpoint.skillRequests).toEqual(['DELETE /v1/local/device/skills/notes/files']);
   });
 
   test('deleting the shown copy of a Global skill whose copies differ removes only that copy', async () => {

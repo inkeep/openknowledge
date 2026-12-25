@@ -34,4 +34,19 @@ describe('dock move palette commands', () => {
     expect(moves).toHaveLength(12);
     expect(new Set(moves.map((entry) => entry.visibility))).toEqual(new Set(['search-only']));
   });
+
+  test.each([
+    { window: 'a browser tab', bridge: null, panes: ['agents', 'editor'] },
+    {
+      window: 'a desktop window with a terminal',
+      bridge: { config: { ptyAvailable: true }, terminal: {} },
+      panes: ['agents', 'editor', 'terminal'],
+    },
+  ])('$window offers to move $panes', ({ bridge, panes }) => {
+    const context = { bridge, viewMenuState: {} } as unknown as PaletteCommandContext;
+    const offered = PALETTE_COMMANDS.filter((entry) => entry.available(context)).flatMap(
+      (entry) => /^move-(editor|agents|terminal)-/.exec(entry.id)?.[1] ?? [],
+    );
+    expect([...new Set(offered)].toSorted()).toEqual(panes);
+  });
 });

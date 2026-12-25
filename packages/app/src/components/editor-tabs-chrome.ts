@@ -40,7 +40,7 @@ export const TAB_SELECTED_SURFACE_IMPORTANT_CLASS =
   'bg-sidebar-selected! text-sidebar-selected-foreground!';
 export const TAB_HOVER_SURFACE_IMPORTANT_CLASS = 'bg-sidebar-hover! text-sidebar-hover-foreground!';
 const DRAGGING_TAB_ACTIVE_CLASS = `${TAB_SELECTED_SURFACE_CLASS} hover:bg-sidebar-selected focus-visible:bg-sidebar-selected`;
-export const DRAGGING_TAB_Z_INDEX = 20;
+const DRAGGING_TAB_Z_INDEX = 20;
 export const TAB_REORDER_AUTO_SCROLL = false;
 export const TAB_KEYBOARD_DRAG_CODES = {
   start: [KeyboardCode.Space],
@@ -86,9 +86,7 @@ export function getSortableTabClassName({
   return cn(className, isDragging && DRAGGING_TAB_ACTIVE_CLASS);
 }
 
-export function shouldActivateSortableTabFromKeyDown(
-  event: SortableTabActivationKeyEvent,
-): boolean {
+function shouldActivateSortableTabFromKeyDown(event: SortableTabActivationKeyEvent): boolean {
   return event.code === KeyboardCode.Enter;
 }
 

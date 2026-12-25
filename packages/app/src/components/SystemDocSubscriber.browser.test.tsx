@@ -1,15 +1,20 @@
 import { type HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
 import { DerivedViewChannelSchema } from '@inkeep/openknowledge-core';
+import { CC1_CONTRACT_VERSION } from '@inkeep/openknowledge-core/constants/cc1';
+import type { FolderSync } from '@inkeep/openknowledge-core/schemas/cc1';
 import { QueryObserver } from '@tanstack/react-query';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { bindPendingBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
+import { BRAIN_OPEN, getBrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
 import { CollaborationLifecycle } from '@/lib/collaboration-lifecycle';
 import { CollaborationSession } from '@/lib/collaboration-session';
 import { queryClient, readFailedAgain } from '@/lib/data/query-client';
 import { subscribeToDocumentsChanged } from '@/lib/documents-events';
+import { getFolderSync, setFolderSync } from '@/lib/folder-sync-store';
 import { pollWhileActive } from '@/lib/page-polling';
+import { BRAIN_CHANGES, createFreshness, stampFetch } from '@/lib/return-refresh';
 
 function bindAccount() {
   setBrowserBrainId('p1');
@@ -29,12 +34,18 @@ let restoreSession: (() => void) | null = null;
 let providerConfig: {
   token?: string;
   onAuthenticationFailed?: (event: { reason: string }) => void;
+  onStateless?: (event: { payload: string }) => void;
 } | null = null;
 const reportAccountChanged = vi.fn();
 let collaborationSession: CollaborationSession;
 let provider: HocuspocusProvider | null = null;
 const emittedChannels: string[][] = [];
 const setSystemProvider = vi.fn();
+const updateServerInstanceId = vi.fn();
+const refreshServerInfo = vi.fn(async () => {});
+const recheckBrainAccess = vi.fn(async () => {});
+
+vi.doMock('@/lib/brain-admission', () => ({ recheckBrainAccess }));
 
 vi.doMock('@/lib/brain-session-ended', () => ({
   reportBrainAccountChanged: reportAccountChanged,
@@ -51,9 +62,9 @@ vi.doMock('@/editor/DocumentContext', () => ({
     collabUrl: 'ws://localhost:1/collab',
     collaborationSession,
     setSystemProvider,
-    updateServerInstanceId: () => {},
+    updateServerInstanceId,
     observeDiskAck: () => {},
-    refreshServerInfo: async () => {},
+    refreshServerInfo,
   }),
 }));
 
@@ -84,21 +95,42 @@ afterEach(() => {
   setBrowserBrainId(null);
   providerConfig = null;
   reportAccountChanged.mockClear();
+  updateServerInstanceId.mockClear();
+  refreshServerInfo.mockClear();
+  recheckBrainAccess.mockClear();
+  setBrainOpenState(BRAIN_OPEN);
+  setFolderSync(undefined);
 });
+
+const send = (payload: object) =>
+  act(() =>
+    providerConfig?.onStateless?.({
+      payload: JSON.stringify({ v: CC1_CONTRACT_VERSION, ...payload }),
+    }),
+  );
+
+function setSynced(synced: boolean) {
+  act(() => {
+    if (!provider) throw new Error('system provider missing');
+    provider.synced = synced;
+  });
+}
 
 test('every system sync refreshes every derived view', () => {
   render(<SystemDocSubscriber />);
-  expect(provider).not.toBeNull();
-
-  act(() => {
-    if (!provider) throw new Error('system provider missing');
-    provider.synced = true;
-    provider.synced = false;
-    provider.synced = true;
-  });
+  setSynced(true);
+  setSynced(false);
+  setSynced(true);
 
   const everyChannel = [...DerivedViewChannelSchema.options];
   expect(emittedChannels).toEqual([everyChannel, everyChannel]);
+});
+
+test('a local window with no signed-in account still names its connection type', () => {
+  render(<SystemDocSubscriber />);
+  const token = JSON.parse(providerConfig?.token ?? '{}');
+  expect(token.clientConnectionType).toBe('browser');
+  expect(token).not.toHaveProperty('principalId');
 });
 
 function loseLiveConnection(): () => void {
@@ -224,16 +256,10 @@ test('a burst of server change signals refreshes derived views once per interval
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   try {
     render(<SystemDocSubscriber />);
-    const onStateless = (providerConfig as { onStateless?: (event: { payload: string }) => void })
-      .onStateless;
-    if (!onStateless) throw new Error('system provider has no stateless handler');
-
     for (let seq = 1; seq <= 20; seq += 1) {
-      act(() => {
-        onStateless({ payload: JSON.stringify({ v: 1, ch: 'files', seq }) });
-        onStateless({ payload: JSON.stringify({ v: 1, ch: 'comments', seq }) });
-        vi.advanceTimersByTime(100);
-      });
+      send({ ch: 'files', seq });
+      send({ ch: 'comments', seq });
+      act(() => vi.advanceTimersByTime(100));
     }
     act(() => {
       vi.advanceTimersByTime(DERIVED_VIEW_SIGNAL_INTERVAL_MS);
@@ -254,12 +280,8 @@ test('an agent reply raises a desktop banner only while the window is unfocused'
   const hasFocus = vi.spyOn(document, 'hasFocus');
   try {
     render(<SystemDocSubscriber />);
-    const onStateless = (providerConfig as { onStateless?: (event: { payload: string }) => void })
-      .onStateless;
-    if (!onStateless) throw new Error('system provider has no stateless handler');
     const reply = (seq: number) =>
-      JSON.stringify({
-        v: 1,
+      send({
         ch: 'agent-reply',
         seq,
         threadId: 'thread-7',
@@ -268,9 +290,9 @@ test('an agent reply raises a desktop banner only while the window is unfocused'
       });
 
     hasFocus.mockReturnValue(true);
-    onStateless({ payload: reply(1) });
+    reply(1);
     hasFocus.mockReturnValue(false);
-    onStateless({ payload: reply(2) });
+    reply(2);
 
     expect(show.mock.calls).toEqual([
       [
@@ -288,4 +310,122 @@ test('an agent reply raises a desktop banner only while the window is unfocused'
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+test('brain access is rechecked if stale on the first sync, at once on a resync, and on an authorization broadcast only', () => {
+  render(<SystemDocSubscriber />);
+  setSynced(true);
+  expect(recheckBrainAccess.mock.calls).toEqual([['passive']]);
+  setSynced(false);
+  setSynced(true);
+  send({ ch: 'files', seq: 1 });
+  expect(recheckBrainAccess.mock.calls).toEqual([['passive'], ['immediate']]);
+  send({ ch: 'project-authorization', seq: 1 });
+  expect(recheckBrainAccess.mock.calls).toEqual([
+    ['passive'],
+    ['immediate'],
+    ['authorization-changed'],
+  ]);
+});
+
+const CHECKING = { phase: 'checking', done: 3, total: 10 } as const;
+const serverInfo = (fields: object = {}) =>
+  send({ ch: 'server-info', seq: 0, serverInstanceId: 'instance-1', ...fields });
+const brainOpen = (phase: object) => send({ ch: 'project-open', seq: 1, ...phase });
+
+test('the opening phase from server-info and brain-open messages reaches the store', () => {
+  render(<SystemDocSubscriber />);
+
+  serverInfo({ projectOpen: CHECKING });
+  expect(getBrainOpenState()).toEqual(CHECKING);
+  brainOpen({ phase: 'checking', done: 9, total: 10 });
+  expect(getBrainOpenState()).toEqual({ phase: 'checking', done: 9, total: 10 });
+  brainOpen({ phase: 'open' });
+  expect(getBrainOpenState()).toBe(BRAIN_OPEN);
+
+  serverInfo({ projectOpen: CHECKING });
+  serverInfo();
+  expect(getBrainOpenState()).toBe(BRAIN_OPEN);
+});
+
+test('a phase the app cannot read leaves the brain editable and is reported, on either message', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  render(<SystemDocSubscriber />);
+
+  serverInfo({ projectOpen: CHECKING });
+  brainOpen({ phase: 'later' });
+  expect(getBrainOpenState()).toBe(BRAIN_OPEN);
+  serverInfo({ projectOpen: CHECKING });
+  serverInfo({ projectOpen: { phase: 'later' } });
+  expect(getBrainOpenState()).toBe(BRAIN_OPEN);
+
+  expect(warn).toHaveBeenCalledTimes(2);
+});
+
+test('a pause and a switch reach the folder sync store without a reload or an editor recycle', () => {
+  const paused: FolderSync = {
+    kind: 'paused',
+    repositories: [{ path: '', lockedBranch: 'main', checkedOutBranch: 'feature' }],
+    pauses: [{ kind: 'mismatch', path: '', lockedBranch: 'main', checkedOutBranch: 'feature' }],
+    action: 'switch',
+  };
+  const switched: FolderSync = {
+    kind: 'syncing',
+    repositories: [{ path: '', lockedBranch: 'feature', checkedOutBranch: 'feature' }],
+  };
+  const address = window.location.href;
+  render(<SystemDocSubscriber />);
+
+  serverInfo({ currentBranch: 'main', folderSync: paused });
+  expect(getFolderSync()).toEqual(paused);
+  serverInfo({ currentBranch: 'feature', folderSync: switched });
+  expect(getFolderSync()).toEqual(switched);
+
+  expect(updateServerInstanceId.mock.calls).toEqual([['instance-1'], ['instance-1']]);
+  expect(refreshServerInfo).not.toHaveBeenCalled();
+  expect(window.location.href).toBe(address);
+});
+
+const fetchedNow = () => createFreshness(BRAIN_CHANGES, stampFetch());
+
+function disconnect() {
+  act(() => {
+    if (!provider) throw new Error('system provider missing');
+    provider.onClose();
+    provider.forwardDisconnect({ event: new CloseEvent('close', { code: 1006 }) });
+  });
+}
+
+test('views count as current only while the system channel stays synced since they loaded', () => {
+  const { unmount } = render(<SystemDocSubscriber />);
+  expect(stampFetch().connection).toBeNull();
+
+  setSynced(true);
+  expect(stampFetch().connection).not.toBeNull();
+  const firstConnection = fetchedNow();
+  expect(firstConnection.isDue()).toBe(false);
+
+  disconnect();
+  expect(stampFetch().connection).toBeNull();
+  expect(firstConnection.isDue()).toBe(false);
+
+  setSynced(true);
+  expect(firstConnection.isDue()).toBe(true);
+  expect(fetchedNow().isDue()).toBe(false);
+
+  unmount();
+  expect(stampFetch().connection).toBeNull();
+  expect(firstConnection.isDue()).toBe(true);
+});
+
+test('a refetch started by the resync is already current for the new connection', () => {
+  render(<SystemDocSubscriber />);
+  const loadedAtResync: ReturnType<typeof fetchedNow>[] = [];
+  onTestFinished(subscribeToDocumentsChanged(() => loadedAtResync.push(fetchedNow())));
+
+  setSynced(true);
+  disconnect();
+  setSynced(true);
+
+  expect(loadedAtResync.map((freshness) => freshness.isDue())).toEqual([true, false]);
 });

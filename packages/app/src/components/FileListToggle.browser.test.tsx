@@ -70,10 +70,13 @@ describe('FileListToggle', () => {
   test('pressing it closes the file list and pressing it again reopens it', async () => {
     renderWithI18n(<ToggleHarness initiallyOpen />);
 
-    const button = toggleButton();
+    const shortcut = formatShortcutLabel('toggle-files-sidebar');
+    const button = screen.getByRole('button', { name: `Hide Files (${shortcut})` });
     expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(button.hasAttribute('title')).toBe(false);
     await userEvent.click(button);
     expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(button).toHaveAccessibleName(`Show Files (${shortcut})`);
     await userEvent.click(button);
     expect(button.getAttribute('aria-expanded')).toBe('true');
   });
@@ -99,16 +102,5 @@ describe('FileListToggle', () => {
     expect(zone.hasAttribute('data-electron-drag')).toBe(false);
     expect(dragRegion(zone)).toBe('none');
     expect(dragRegion(button)).toBe('none');
-  });
-
-  test('a divider separates the toggle from whatever follows it', () => {
-    const { container } = renderWithI18n(<ToggleHarness initiallyOpen />);
-
-    const divider = container.querySelector('[data-slot="separator"]');
-    if (divider === null) throw new Error('No divider rendered beside the file toggle');
-    expect(divider.getBoundingClientRect().height).toBeGreaterThan(0);
-    expect(divider.getBoundingClientRect().left).toBeGreaterThanOrEqual(
-      toggleButton().getBoundingClientRect().right,
-    );
   });
 });

@@ -139,25 +139,6 @@ describe('editor-tab Duplicate against the file-operation capability', () => {
     expect(duplicate.textContent).toContain(duplicateUnavailableHint());
   });
 
-  test('stays actionable and unlabelled on a disk-backed server', () => {
-    renderTabMenu();
-
-    const duplicate = screen.getByRole('menuitem', { name: /duplicate/i }) as HTMLButtonElement;
-    expect(duplicate.disabled).toBe(false);
-    expect(duplicate.getAttribute('aria-label')).toBeNull();
-    expect(duplicate.textContent).not.toContain(duplicateUnavailableHint());
-  });
-
-  test('stays actionable on a store-backed server that offers Duplicate', () => {
-    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: true, upload: false });
-    renderTabMenu();
-
-    const duplicate = screen.getByRole('menuitem', { name: /duplicate/i }) as HTMLButtonElement;
-    expect(duplicate.disabled).toBe(false);
-    expect(duplicate.getAttribute('aria-label')).toBeNull();
-    expect(duplicate.textContent).not.toContain(duplicateUnavailableHint());
-  });
-
   test('an asset tab greys Duplicate with the reason when the server does not offer asset Duplicate', () => {
     setFileOpsCapabilities(capabilitiesWithoutAssetDuplicate());
     renderTabMenu(ASSET_TARGET);
@@ -192,6 +173,7 @@ describe('editor-tab Duplicate against the file-operation capability', () => {
     const duplicate = screen.getByRole('menuitem', { name: /duplicate/i }) as HTMLButtonElement;
     expect(duplicate.disabled).toBe(false);
     expect(duplicate.getAttribute('aria-label')).toBeNull();
+    expect(duplicate.textContent).not.toContain(duplicateUnavailableHint());
   });
 });
 

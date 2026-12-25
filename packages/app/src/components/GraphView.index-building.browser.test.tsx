@@ -1,10 +1,11 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { fallbackGraphPalette } from '@/components/graph-theme';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
+import { advanceTime, makeTimeSkippable } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
@@ -53,10 +54,6 @@ let graphAnswers: (() => Response)[];
 let graphRequests = 0;
 let stats: [number, number, boolean][];
 
-function settled(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 20));
-}
-
 function mount(): void {
   renderWithI18n(
     <GraphView
@@ -86,31 +83,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('the graph while the link index is building', () => {
-  test('shows Preparing graph as a status instead of the server message', async () => {
-    graphAnswers = [() => indexBuilding(45)];
-    mount();
+test('while the link index is building the graph says so, then asks again after Retry-After and draws', async () => {
+  makeTimeSkippable();
+  graphAnswers = [() => indexBuilding(30), () => Response.json(GRAPH_BODY)];
+  mount();
 
-    const status = await screen.findByText('Preparing graph');
-    expect(status.getAttribute('role')).toBe('status');
-    expect(screen.queryByText('Link index is building')).toBeNull();
-    await settled();
-    expect(stats).toEqual([[0, 0, true]]);
-    expect(graphRequests).toBe(1);
-  });
+  const status = await screen.findByText('Preparing graph');
+  expect(status.getAttribute('role')).toBe('status');
+  expect(screen.queryByText('Link index is building')).toBeNull();
 
-  test('asks again after Retry-After and draws the graph once the index answers', async () => {
-    graphAnswers = [() => indexBuilding(1), () => Response.json(GRAPH_BODY)];
-    mount();
+  expect(graphRequests).toBe(1);
 
-    await screen.findByText('Preparing graph');
-    await waitFor(() => expect(stats.at(-1)).toEqual([2, 1, false]), { timeout: 5_000 });
-    expect(screen.queryByText('Preparing graph')).toBeNull();
-    expect(
-      screen.getByRole('listbox', { name: 'Graph visualization of document links' }),
-    ).toBeTruthy();
-    expect(graphRequests).toBe(2);
-  });
+  await advanceTime(30_000);
+  await waitFor(() => expect(stats.at(-1)).toEqual([2, 1, false]));
+  expect(stats.slice(0, -1).every(([, , loading]) => loading)).toBe(true);
+  expect(screen.queryByText('Preparing graph')).toBeNull();
+  expect(
+    screen.getByRole('listbox', { name: 'Graph visualization of document links' }),
+  ).toBeTruthy();
+  expect(graphRequests).toBe(2);
 });
 
 expectPageListDoublesToConform('usePageList');

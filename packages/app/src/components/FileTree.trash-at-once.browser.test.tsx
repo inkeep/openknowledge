@@ -3,44 +3,16 @@ import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { offlineWithoutServer } from '@/lib/server-reachability';
 import { documentItem } from '@/test-utils/file-items.test-helper';
-import {
-  fileDeletedAnswer,
-  type SentFileDelete,
-  sentFileDelete,
-} from './file-tree-delete-window.test-helper';
-import { fixtureId, serveFolderListings } from './file-tree-namespace.test-helper';
+import { sentFileDelete } from './file-tree-delete-window.test-helper';
 import { openPaneWindow } from './pane-window.test-helper';
 
-const MODIFIED = '2026-11-01T00:00:00.000Z';
 const FILE_ERROR =
   'The trash could not keep this item, so nothing was deleted. OpenKnowledge could not move the file to the trash (EBUSY: resource busy or locked). Delete it again once that error clears.';
 const CHECK_FILES = 'Could not confirm the change. Check Files before trying again.';
 
-type DeleteAnswer = (sent: { readonly path: string }) => Response | Promise<Response>;
+type DeleteAnswer = (trash: () => Response) => Response | Promise<Response>;
 
-interface ListedItem {
-  readonly kind: 'document' | 'folder';
-  readonly path: string;
-}
-
-interface TrashServer {
-  readonly deletes: SentFileDelete[];
-  readonly pathOf: (sent: SentFileDelete) => string;
-  readonly restores: string[];
-  readonly listings: () => number;
-  readonly holdListings: () => () => void;
-}
-
-function sentDelete(path: string): SentFileDelete {
-  return { kind: 'document', id: fixtureId('document', path), permanent: false };
-}
-
-function trashed({ path }: { readonly path: string }): Response {
-  return fileDeletedAnswer(
-    documentItem(path, { id: fixtureId('document', path) }),
-    `doc:${path}:1`,
-  );
-}
+const trashed: DeleteAnswer = (trash) => trash();
 
 function refusedByTrash(): Response {
   const envelope = publicApiErrorEnvelope('SERVICE_UNAVAILABLE', FILE_ERROR, undefined, {
@@ -56,94 +28,51 @@ function unconfirmedByGateway(): Response {
   return new Response(envelope.body, envelope);
 }
 
-function held(): { answer: DeleteAnswer; release: (response: Response) => void } {
-  const answered = Promise.withResolvers<Response>();
-  onTestFinished(() => answered.resolve(refusedByTrash()));
-  return { answer: () => answered.promise, release: answered.resolve };
+function neverAnswered(): Response {
+  throw new TypeError('Failed to fetch');
 }
 
-async function openTrashWindow(answerDelete: DeleteAnswer): Promise<TrashServer> {
-  const listed: ListedItem[] = [
-    { kind: 'document', path: 'source.md' },
-    { kind: 'document', path: 'other.md' },
-    { kind: 'folder', path: 'notes' },
-    { kind: 'document', path: 'notes/Ideas.md' },
-  ];
+function held() {
+  const answered = Promise.withResolvers<DeleteAnswer>();
+  onTestFinished(() => answered.resolve(refusedByTrash));
+  const answer: DeleteAnswer = (trash) => answered.promise.then((settled) => settled(trash));
+  return { answer, release: answered.resolve };
+}
+
+async function openTrashWindow(answerDelete: DeleteAnswer) {
+  const deletes: string[] = [];
   let listings = 0;
-  let listingHold: Promise<void> | null = null;
-  const pathsById = new Map(listed.map((item) => [fixtureId(item.kind, item.path), item.path]));
-  const server: TrashServer = {
-    deletes: [],
-    pathOf: (sent) => pathsById.get(sent.id) ?? sent.id,
-    restores: [],
+  let listingHold: Promise<void> | undefined;
+  const { files } = await openPaneWindow({
+    documents: ['source.md', 'other.md', 'notes/Ideas.md'],
+    answerRequest: (url, init, files) => {
+      const answered = () => files.answer(url, init) ?? Response.error();
+      if (url.pathname.endsWith('/files') && listingHold !== undefined) {
+        listings += 1;
+        return listingHold.then(answered);
+      }
+      const sent = sentFileDelete(url, init);
+      if (sent === undefined) return undefined;
+      const item = files.listed().find(({ id }) => id === sent.id);
+      if (item === undefined || sent.permanent) throw new Error(`Unexpected delete of ${sent.id}`);
+      deletes.push(item.path);
+      return answerDelete(answered);
+    },
+  });
+  return {
+    files,
+    deletes,
     listings: () => listings,
     holdListings: () => {
       const gate = Promise.withResolvers<void>();
       onTestFinished(() => gate.resolve());
       listingHold = gate.promise;
       return () => {
-        listingHold = null;
+        listingHold = undefined;
         gate.resolve();
       };
     },
   };
-  const files = serveFolderListings(
-    async () => {
-      listings += 1;
-      if (listingHold !== null) await listingHold;
-      return listed.map((item) =>
-        item.kind === 'document'
-          ? {
-              kind: 'document',
-              documentPath: item.path,
-              docExt: '.md',
-              size: 1,
-              modified: MODIFIED,
-            }
-          : { kind: 'folder', path: item.path, size: 0, modified: MODIFIED },
-      );
-    },
-    { revisionOf: () => JSON.stringify(listed) },
-  );
-  await openPaneWindow({
-    documents: ['source.md', 'other.md'],
-    answerRequest: (url, init) => {
-      const method = init?.method ?? 'GET';
-      const answered = files.answer(url.href, init);
-      if (answered !== undefined) return answered;
-      const sent = sentFileDelete(url, init);
-      if (sent !== undefined) {
-        server.deletes.push(sent);
-        return Promise.resolve(answerDelete({ path: server.pathOf(sent) })).then((answer) => {
-          const at = listed.findIndex((item) => fixtureId(item.kind, item.path) === sent.id);
-          if (answer.ok && at >= 0) listed.splice(at, 1);
-          return answer;
-        });
-      }
-      const restore = /\/trash\/([^/]+)\/restore$/.exec(url.pathname);
-      if (restore !== null && method === 'POST') {
-        const entryId = decodeURIComponent(restore[1] ?? '');
-        server.restores.push(entryId);
-        listed.unshift({ kind: 'document', path: 'source.md' });
-        return Response.json({
-          entry: {
-            id: entryId,
-            kind: 'document',
-            path: 'source.md',
-            deletedAt: new Date(1).toISOString(),
-            createdAt: new Date(1).toISOString(),
-            expiresAt: new Date(86_400_001).toISOString(),
-            bytes: 1,
-            fileCount: 1,
-          },
-          restoredPath: 'source.md',
-          filesMissing: false,
-        });
-      }
-      return undefined;
-    },
-  });
-  return server;
 }
 
 const SENDS_OF_A_LOST_CHANGE = 4;
@@ -176,13 +105,13 @@ test('Move to Trash takes the row away before the server answers, and offers Und
 
   await moveToTrash('source.md');
 
-  await expect.poll(() => server.deletes).toEqual([sentDelete('source.md')]);
+  await expect.poll(() => server.deletes).toEqual(['source.md']);
   await expect.element(row('source.md')).not.toBeInTheDocument();
   expect(page.getByText('Moved source.md to the Trash', { exact: true }).elements()).toHaveLength(
     0,
   );
 
-  pending.release(trashed({ path: 'source.md' }));
+  pending.release(trashed);
 
   await expect
     .element(page.getByText('Moved source.md to the Trash', { exact: true }))
@@ -190,6 +119,27 @@ test('Move to Trash takes the row away before the server answers, and offers Und
   await expect.element(page.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
   await expect.element(row('source.md')).not.toBeInTheDocument();
   await expect.element(row('other.md')).toBeVisible();
+});
+
+test('Move to Trash takes the page a person saw, not the one another person has put under its name since', async () => {
+  const { files, deletes } = await openTrashWindow(trashed);
+  const seen = files.listed().find((item) => item.path === 'source.md');
+  const move = new URL(`/v1/brains/local/documents/${seen?.id}/move`, window.location.origin);
+  files.answer(move, {
+    method: 'POST',
+    body: JSON.stringify({ path: 'kept.md', idempotencyKey: crypto.randomUUID() }),
+  });
+  const { id: _id, ...newcomer } = documentItem('source.md');
+  files.add({ ...newcomer, id: documentItem('newcomer.md').id });
+
+  await moveToTrash('source.md');
+
+  await expect.poll(() => deletes).toEqual(['kept.md']);
+  await expect
+    .element(page.getByText('Moved source.md to the Trash', { exact: true }))
+    .toBeVisible();
+  expect(files.listed().map((item) => item.path)).toContain('source.md');
+  expect(files.listed().map((item) => item.id)).not.toContain(seen?.id);
 });
 
 test('a Move to Trash the server refuses brings the row back and says why', async () => {
@@ -200,18 +150,19 @@ test('a Move to Trash the server refuses brings the row back and says why', asyn
   await expect.poll(() => server.deletes).toHaveLength(1);
   await expect.element(row('source.md')).not.toBeInTheDocument();
 
-  pending.release(refusedByTrash());
+  pending.release(refusedByTrash);
 
   await expect.element(page.getByText(FILE_ERROR, { exact: true })).toBeVisible();
   await expect.element(row('source.md')).toBeVisible();
   expect(page.getByRole('button', { name: 'Undo', exact: true }).elements()).toHaveLength(0);
+  expect(server.deletes).toEqual(['source.md']);
 });
 
 test('moving two rows to the Trash when the second is refused keeps the first in the Trash and names the one that came back', async () => {
   let answered = 0;
-  const server = await openTrashWindow((sent) => {
+  const server = await openTrashWindow((trash) => {
     answered += 1;
-    return answered === 1 ? trashed(sent) : refusedByTrash();
+    return answered === 1 ? trash() : refusedByTrash();
   });
 
   await row('source.md').click();
@@ -221,32 +172,30 @@ test('moving two rows to the Trash when the second is refused keeps the first in
   await confirmTrash();
 
   await expect.poll(() => server.deletes).toHaveLength(2);
-  const [first, second] = server.deletes.map(server.pathOf);
+  const [first, second] = server.deletes;
   await expect.element(page.getByText(FILE_ERROR, { exact: true })).toBeVisible();
   await expect
     .element(page.getByText(`Not moved to the Trash: ${second}.`, { exact: true }))
     .toBeVisible();
   await expect.element(row(second ?? '')).toBeVisible();
   await expect.element(row(first ?? '')).not.toBeInTheDocument();
+  expect(server.deletes).toEqual([first, second]);
 });
 
 test('a Move to Trash that gets no answer keeps the row away, says it could not confirm, and the files read again decide', async () => {
-  const server = await openTrashWindow(() => {
-    throw new TypeError('Failed to fetch');
-  });
-  const listingsBefore = server.listings();
+  const server = await openTrashWindow(neverAnswered);
   const releaseListings = server.holdListings();
 
   await moveToTrash('source.md');
 
   await expect.element(page.getByText(CHECK_FILES, { exact: true })).toBeVisible();
-  await expect.poll(() => server.listings()).toBeGreaterThan(listingsBefore);
+  await expect.poll(() => server.listings()).toBeGreaterThan(0);
   await expect.element(row('source.md')).not.toBeInTheDocument();
 
   releaseListings();
 
   await expect.element(row('source.md')).toBeVisible();
-  expect(server.deletes).toEqual(Array(SENDS_OF_A_LOST_CHANGE).fill(sentDelete('source.md')));
+  expect(server.deletes).toEqual(Array(SENDS_OF_A_LOST_CHANGE).fill('source.md'));
 });
 
 test('while a Move to Trash waits for the server, another row can still be renamed', async () => {
@@ -262,7 +211,7 @@ test('while a Move to Trash waits for the server, another row can still be renam
     .element(page.getByRole('textbox', { name: 'Rename other.md', exact: true }))
     .toBeVisible();
   await userEvent.keyboard('{Escape}');
-  pending.release(trashed({ path: 'source.md' }));
+  pending.release(trashed);
   await expect
     .element(page.getByText('Moved source.md to the Trash', { exact: true }))
     .toBeVisible();
@@ -271,9 +220,9 @@ test('while a Move to Trash waits for the server, another row can still be renam
 test('moving a row to the Trash again after Undo takes it away before the server answers', async () => {
   let answered = 0;
   const pending = held();
-  const server = await openTrashWindow((sent) => {
+  const server = await openTrashWindow((trash) => {
     answered += 1;
-    return answered === 1 ? trashed(sent) : pending.answer(sent);
+    return answered === 1 ? trash() : pending.answer(trash);
   });
 
   await moveToTrash('source.md');
@@ -281,8 +230,8 @@ test('moving a row to the Trash again after Undo takes it away before the server
     .element(page.getByText('Moved source.md to the Trash', { exact: true }))
     .toBeVisible();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect.poll(() => server.restores).toEqual(['doc:source.md:1']);
   await expect.element(row('source.md')).toBeVisible();
+  expect(server.files.listed().map((item) => item.path)).toContain('source.md');
 
   await moveToTrash('source.md');
 
@@ -305,9 +254,7 @@ test('a Move to Trash the gateway times out keeps the row away, says it could no
 });
 
 test('a Move to Trash that gets no answer while the computer is offline but this brain’s server still answers keeps the row away and says it could not confirm', async () => {
-  const server = await openTrashWindow(() => {
-    throw new TypeError('Failed to fetch');
-  });
+  const server = await openTrashWindow(neverAnswered);
   const releaseListings = server.holdListings();
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
   window.dispatchEvent(new Event('offline'));
@@ -341,9 +288,7 @@ test('a Move to Trash whose connection drops after it was sent keeps the row awa
 });
 
 test('moving two rows to the Trash when the first gets no answer names the row that came back', async () => {
-  const server = await openTrashWindow(() => {
-    throw new TypeError('Failed to fetch');
-  });
+  const server = await openTrashWindow(neverAnswered);
   const releaseListings = server.holdListings();
 
   await row('source.md').click();
@@ -354,8 +299,8 @@ test('moving two rows to the Trash when the first gets no answer names the row t
 
   await expect.element(page.getByText(CHECK_FILES, { exact: true })).toBeVisible();
   expect(server.deletes).toHaveLength(SENDS_OF_A_LOST_CHANGE);
-  expect(new Set(server.deletes.map(server.pathOf)).size).toBe(1);
-  const [sent] = server.deletes.map(server.pathOf);
+  expect(new Set(server.deletes).size).toBe(1);
+  const [sent] = server.deletes;
   const unsent = sent === 'source.md' ? 'other.md' : 'source.md';
   await expect
     .element(page.getByText(`Not moved to the Trash: ${unsent}.`, { exact: true }))

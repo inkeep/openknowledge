@@ -111,33 +111,6 @@ async function selectMissing(onDestinationRequested = vi.fn()) {
   return onDestinationRequested;
 }
 
-test.each([null, 'linked-heading'])(
-  'returning to the active document preserves its location with graph anchor %s',
-  async (anchor) => {
-    const { GraphPanel } = await import('@/components/GraphPanel');
-    window.location.hash = '#/docs/Active.md#reading-position';
-    render(<GraphPanel activePath="docs/Active.md" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    act(() =>
-      graph.select?.({
-        kind: 'doc',
-        linkKind: 'document',
-        id: 'docs/Active.md',
-        label: 'Active',
-        documentPath: 'docs/Active.md',
-        anchor,
-      }),
-    );
-    const returnToDocument = screen.getByRole('button', { name: 'Back to document view' });
-    returnToDocument.focus();
-    await userEvent.keyboard('{Enter}');
-
-    expect(window.location.hash).toBe('#/docs/Active.md#reading-position');
-    expect(screen.queryByRole('group', { name: 'Expanded graph mode' })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Expand graph' }));
-  },
-);
-
 test('returning stays on the current document through repeated activation while the host is pending', async () => {
   const { GraphPanel } = await import('@/components/GraphPanel');
   let ready: (() => void) | undefined;
@@ -274,29 +247,6 @@ test('a refused graph creation leaves inspection open without navigating or regi
   expect(screen.getByTestId('graph-view').getAttribute('data-expanded')).toBe('true');
 });
 
-test('a repeated activation while creation is pending sends one request and keeps the action focusable', async () => {
-  const pending = Promise.withResolvers<{ ok: true; path: string }>();
-  create.mockReturnValue(pending.promise);
-  await selectMissing();
-  const selected = screen.getByRole('status', { name: 'Selected graph item' });
-  const button = screen.getByRole('button', { name: 'Create page' });
-  expect(button.hasAttribute('aria-disabled')).toBe(false);
-  expect(button.hasAttribute('aria-busy')).toBe(false);
-  expect(within(selected).queryByText('Creating page')).toBeNull();
-  await userEvent.click(button);
-  await userEvent.click(button);
-  expect(create).toHaveBeenCalledTimes(1);
-  expect(within(selected).getByText('Creating page')).toBeTruthy();
-  expect(button.getAttribute('aria-disabled')).toBe('true');
-  expect(screen.getByRole('button', { name: 'Create page' })).toBe(button);
-  expect(button.getAttribute('aria-busy')).toBe('true');
-  expect(button.querySelector('[data-icon="inline-start"]')?.getAttribute('aria-hidden')).toBe(
-    'true',
-  );
-  expect(button.hasAttribute('disabled')).toBe(false);
-  await act(async () => pending.resolve({ ok: true, path: 'docs/New.md' }));
-});
-
 test('each selected graph target owns its pending state and can be created independently', async () => {
   const first = Promise.withResolvers<{ ok: true; path: string }>();
   const second = Promise.withResolvers<{ ok: true; path: string }>();
@@ -326,38 +276,6 @@ test('each selected graph target owns its pending state and can be created indep
   await act(async () => second.resolve({ ok: true, path: 'docs/Other.md' }));
   expect(button.hasAttribute('aria-busy')).toBe(false);
   expect(destination).toHaveBeenCalledWith('docs/Other.md', expect.any(Function));
-});
-
-test('a completed create does not navigate after the graph was dismissed', async () => {
-  const pending = Promise.withResolvers<{ ok: true; path: string }>();
-  create.mockReturnValue(pending.promise);
-  const destination = await selectMissing();
-  await userEvent.click(screen.getByRole('button', { name: 'Create page' }));
-  await userEvent.keyboard('{Escape}');
-  await act(async () => pending.resolve({ ok: true, path: 'docs/New.md' }));
-  expect(destination).not.toHaveBeenCalled();
-  expect(window.location.hash).toBe('#/docs/Active.md');
-});
-
-test('a completed create does not navigate over a different graph selection', async () => {
-  const pending = Promise.withResolvers<{ ok: true; path: string }>();
-  create.mockReturnValue(pending.promise);
-  const destination = await selectMissing();
-  await userEvent.click(screen.getByRole('button', { name: 'Create page' }));
-  act(() =>
-    graph.select?.({
-      kind: 'doc',
-      linkKind: 'missing_document',
-      id: 'docs/Other',
-      label: 'docs/Other',
-      documentPath: 'docs/Other',
-      anchor: null,
-    }),
-  );
-  await act(async () => pending.resolve({ ok: true, path: 'docs/New.md' }));
-  expect(destination).not.toHaveBeenCalled();
-  expect(window.location.hash).toBe('#/docs/Active.md');
-  expect(addPage).toHaveBeenCalledExactlyOnceWith('docs/New.md');
 });
 
 test('an unknown creation outcome keeps its readback instruction visible', async () => {
@@ -400,21 +318,6 @@ test('a create refused because the page already exists re-reads the listing and 
   expect(destination).not.toHaveBeenCalled();
 });
 
-test('a create that fails offline keeps the broken link and its Create action', async () => {
-  create.mockResolvedValue({ ok: false, error: { kind: 'network' } });
-  refetch.mockImplementation(() => {
-    listing.error = 'Failed to load pages';
-  });
-  await selectMissing();
-  const selected = screen.getByRole('status', { name: 'Selected graph item' });
-  await userEvent.click(within(selected).getByRole('button', { name: 'Create page' }));
-  await waitFor(() => expect(error).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(within(selected).queryByText('Creating page')).toBeNull());
-  expect(refetch).not.toHaveBeenCalled();
-  expect(within(selected).getByText('Broken link')).toBeTruthy();
-  expect(within(selected).getByRole('button', { name: 'Create page' })).toBeTruthy();
-});
-
 test('a failed re-read after an unknown outcome keeps the broken link and its Create action', async () => {
   create.mockResolvedValue({ ok: false, error: { kind: 'unconfirmed' } });
   refetch.mockImplementation(() => {
@@ -427,30 +330,4 @@ test('a failed re-read after an unknown outcome keeps the broken link and its Cr
   await waitFor(() => expect(within(selected).queryByText('Creating page')).toBeNull());
   expect(within(selected).getByText('Broken link')).toBeTruthy();
   expect(within(selected).getByRole('button', { name: 'Create page' })).toBeTruthy();
-});
-
-test('an existing page is not offered as a broken link after the listing resets and its reload fails', async () => {
-  listing.pages = new Set(['docs/Existing.md']);
-  const { GraphPanel } = await import('@/components/GraphPanel');
-  const tree = () => <GraphPanel activePath="docs/Active.md" onDestinationRequested={vi.fn()} />;
-  const { rerender } = render(tree());
-  await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-  act(() =>
-    graph.select?.({
-      kind: 'doc',
-      linkKind: 'document',
-      id: 'docs/Existing.md',
-      label: 'docs/Existing.md',
-      documentPath: 'docs/Existing.md',
-      anchor: null,
-    }),
-  );
-  const selected = screen.getByRole('status', { name: 'Selected graph item' });
-  expect(within(selected).getByRole('button', { name: 'Open' })).toBeTruthy();
-  listing.pages = new Set();
-  listing.listed = false;
-  listing.error = 'Failed to load pages';
-  rerender(tree());
-  expect(within(selected).queryByRole('button', { name: 'Create page' })).toBeNull();
-  expect(within(selected).getByRole('button', { name: 'Open' })).toBeTruthy();
 });

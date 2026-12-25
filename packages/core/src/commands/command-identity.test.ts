@@ -40,6 +40,8 @@ describe('evaluateCommandAvailability', () => {
     expect(evaluateCommandAvailability({ host: 'desktop' }, ctx({ host: 'web' }))).toBe(false);
     expect(evaluateCommandAvailability({ host: 'desktop' }, ctx({ host: 'desktop' }))).toBe(true);
     expect(evaluateCommandAvailability({ host: 'all' }, ctx({ host: 'web' }))).toBe(true);
+    const duplicate = commandAvailabilitySpecById('duplicate');
+    expect(evaluateCommandAvailability(duplicate, ctx({ host: 'web' }))).toBe(false);
   });
 
   test('requiresTargetKinds gates on the projected kind', () => {

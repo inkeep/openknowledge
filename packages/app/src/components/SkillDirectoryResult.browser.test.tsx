@@ -6,7 +6,7 @@ import { SkillDirectoryResult } from '@/components/SkillDirectoryResult';
 import { __resetBrainRuntimeForTests, setBrainRuntime } from '@/lib/runtime-profile';
 import { clearSkillCardCostCache } from '@/lib/skill-card-cost';
 
-import { refuse, registryListing, serveBrain } from '@/test-utils/brain-stand-in.test-helper';
+import { registryListing, serveBrain } from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
 let sourceCounter = 0;
@@ -116,29 +116,25 @@ describe('SkillDirectoryResult context cost', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  test.each(['rate-limited', 'network'] as const)(
-    'a %s explicit preview does not prevent a later successful preview and badge',
-    async (failure) => {
-      const fetch = vi.fn<RegistryAnswer>();
-      if (failure === 'network') fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-      else fetch.mockResolvedValueOnce(refuse('TOO_MANY_REQUESTS', 'Registry limit reached.'));
-      fetch.mockImplementation(async () => previewOk());
-      answerRegistry(fetch);
-      const skill = result();
-      const first = renderPreview(skill);
-      expect(await screen.findByText('No bundle loaded')).toBeTruthy();
-      first.unmount();
+  test('a preview that never reached the registry fetches nothing on hover and does not prevent a later preview and badge', async () => {
+    const fetch = vi.fn<RegistryAnswer>();
+    fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    fetch.mockImplementation(async () => previewOk());
+    answerRegistry(fetch);
+    const skill = result();
+    const first = renderPreview(skill);
+    expect(await screen.findByText('No bundle loaded')).toBeTruthy();
+    first.unmount();
 
-      renderCard(skill);
-      fireEvent.mouseEnter(screen.getByRole('listitem'));
-      expect(screen.queryByTestId('skill-card-always-on')).toBeNull();
-      expect(fetch).toHaveBeenCalledTimes(1);
-      const second = renderPreview(skill);
-      expect(await screen.findByText('Explicit bundle contents')).toBeTruthy();
-      second.unmount();
-      fireEvent.focus(screen.getByRole('listitem'));
-      expect(screen.getByTestId('skill-card-always-on').textContent).toContain('52');
-      expect(fetch).toHaveBeenCalledTimes(2);
-    },
-  );
+    renderCard(skill);
+    fireEvent.mouseEnter(screen.getByRole('listitem'));
+    expect(screen.queryByTestId('skill-card-always-on')).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const second = renderPreview(skill);
+    expect(await screen.findByText('Explicit bundle contents')).toBeTruthy();
+    second.unmount();
+    fireEvent.focus(screen.getByRole('listitem'));
+    expect(screen.getByTestId('skill-card-always-on').textContent).toContain('52');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 });

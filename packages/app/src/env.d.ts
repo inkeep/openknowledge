@@ -57,8 +57,6 @@ declare namespace globalThis {
   var __graphHarness:
     | {
         clickDoc: (documentPath: string) => boolean;
-        clickBackground: () => boolean;
-        clickExternal: (url: string) => boolean;
         getNodeVisualState: (
           documentPath: string,
         ) => import('@/components/graph-view-utils').GraphNodeVisualState | null;
@@ -66,11 +64,6 @@ declare namespace globalThis {
           x: number;
           y: number;
         } | null;
-        getLayoutMetrics: () => {
-          graphHeight: number;
-          containerHeight: number;
-          availableHeight: number;
-        };
         getLinkClickPoint: (
           sourceDocumentPath: string,
           targetPath: string,
@@ -94,28 +87,6 @@ declare namespace globalThis {
    * bundles by the `import.meta.env.DEV` guard in `DocumentContext.tsx`.
    */
   var __activeEditor: import('@tiptap/core').Editor | null;
-  /**
-   * Test-only hook: force-reject the cached syncPromise for a docName.
-   * Returns true if an entry was rejected, false otherwise.
-   */
-  var __test_rejectSyncPromise:
-    | ((documentPath: string, kind?: 'timeout' | 'disconnect') => boolean)
-    | undefined;
-  /**
-   * Test-only hook: arm a rejection to fire on the NEXT syncPromise creation
-   * for `docName`. Race-free alternative to `__test_rejectSyncPromise` for
-   * localhost where the real sync completes in <10ms and a post-hoc polling
-   * loop cannot reliably observe the pending entry before it resolves.
-   * See sync-promise.ts for timing rationale.
-   */
-  var __test_armPendingRejection:
-    | ((documentPath: string, kind?: 'timeout' | 'predisconnect') => void)
-    | undefined;
-  /**
-   * Test-only hook: close the active HocuspocusProvider's WebSocket to exercise
-   * post-sync reconnect paths.
-   */
-  var __test_closeActiveWebSocket: (() => boolean) | undefined;
 }
 
 declare module '*?layout-asset' {

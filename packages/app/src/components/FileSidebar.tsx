@@ -161,7 +161,7 @@ const FILE_SIDEBAR_MENU_ACTIONS = [
 const SIDEBAR_INTERACTIVE_CONTROL_SELECTOR =
   'button, [role="button"], [role="menuitem"], input, textarea, select, a[href]';
 
-export function isInteractiveSidebarControl(target: EventTarget | null): boolean {
+function isInteractiveSidebarControl(target: EventTarget | null): boolean {
   if (typeof Element === 'undefined' || !(target instanceof Element)) return false;
   return target.closest(SIDEBAR_INTERACTIVE_CONTROL_SELECTOR) !== null;
 }

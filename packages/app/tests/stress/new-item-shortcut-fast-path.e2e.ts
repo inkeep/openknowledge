@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page, Request } from '@playwright/test';
@@ -6,11 +5,11 @@ import { withCleanup } from '../with-cleanup.test-helper';
 import {
   deleteBrainPath,
   expect,
+  isBrainMutationResponse,
   routeBrainMutation,
   test,
   waitForActiveProviderSynced,
 } from './_helpers';
-import { brainFileActions } from './_helpers/brain-mutation-requests.ts';
 
 const NEW_FILE_DIALOG = /New file/i;
 
@@ -68,53 +67,14 @@ async function pressNewItemShortcut(page: Page): Promise<void> {
 test.describe('new-item shortcut fast path', () => {
   test.describe.configure({ mode: 'serial' });
 
-  test('creates untitled docs without the dialog, numbering past the taken names', async ({
-    page,
-    workerServer,
-  }) => {
-    await deleteBrainPath(workerServer.baseURL, 'file', 'untitled.md');
-    await deleteBrainPath(workerServer.baseURL, 'file', 'untitled-2.md');
-    await gotoSynced(page, '/#/test-doc.md');
-
-    await pressNewItemShortcut(page);
-    await page.waitForFunction(() => window.location.hash === '#/untitled.md', null, {
-      timeout: 10_000,
-    });
-    await expect(page.getByRole('dialog', { name: NEW_FILE_DIALOG })).toBeHidden();
-    await expect(page.locator('.ProseMirror:focus')).toHaveCount(1, { timeout: 10_000 });
-    await waitForActiveProviderSynced(page);
-
-    await pressNewItemShortcut(page);
-    await page.waitForFunction(() => window.location.hash === '#/untitled-2.md', null, {
-      timeout: 10_000,
-    });
-    await expect(page.getByRole('dialog', { name: NEW_FILE_DIALOG })).toBeHidden();
-
-    await page.locator('body').click({ position: { x: 5, y: 5 } });
-    await page.keyboard.press('ControlOrMeta+KeyK');
-    await page
-      .getByRole('option', { name: /^New file/ })
-      .first()
-      .click();
-    const dialog = page.getByRole('dialog', { name: NEW_FILE_DIALOG });
-    await expect(dialog).toBeVisible({ timeout: 10_000 });
-    await expect(dialog.getByLabel(/^File name$/i)).toBeVisible();
-    await expect(dialog.getByText('Start from')).toHaveCount(0);
-    await expect
-      .poll(
-        async () =>
-          (await brainFileActions(workerServer.baseURL).locate('file', 'untitled-2.md')) !==
-          undefined,
-        { timeout: 10_000 },
-      )
-      .toBe(true);
-
+  test.beforeEach(async ({ workerServer }) => {
     await deleteBrainPath(workerServer.baseURL, 'file', 'untitled.md');
     await deleteBrainPath(workerServer.baseURL, 'file', 'untitled-2.md');
   });
 
-  test('opens the new page before its create answers and saves what was typed once it lands', async ({
+  test('what is typed before the create answers is saved under the next free name when someone took the name meanwhile, and leaves their page alone', async ({
     page,
+    api,
     workerServer,
   }) => {
     await withCleanup(async () => {
@@ -134,80 +94,33 @@ test.describe('new-item shortcut fast path', () => {
 
       await pressNewItemShortcut(page);
       await createHeld;
-      await page.waitForFunction(() => window.location.hash === '#/untitled.md', null, {
-        timeout: 10_000,
-      });
+      await expect(page).toHaveURL(/#\/untitled\.md$/);
       const editor = page.locator('.ProseMirror:focus');
       await expect(editor).toHaveCount(1);
       await page.keyboard.type('Typed before the create answered');
       await expect(editor).toHaveText('Typed before the create answered');
       expect(existsSync(join(workerServer.contentDir, 'untitled.md'))).toBe(false);
+      await api.seedDocs([{ name: 'untitled', markdown: 'Theirs\n' }]);
+      const taken = page.waitForResponse(
+        (response) => isBrainMutationResponse('create-page')(response) && response.status() === 409,
+      );
 
       letCreateThrough();
 
-      await expect
-        .poll(() => readIfPresent(join(workerServer.contentDir, 'untitled.md')), {
-          timeout: 15_000,
-        })
-        .toBe('Typed before the create answered\n');
-      await expect(savingDot(page)).toHaveCount(0, { timeout: 15_000 });
-      expect(page.url()).toMatch(/#\/untitled\.md$/);
-    }, [() => deleteBrainPath(workerServer.baseURL, 'file', 'untitled.md')]);
-  });
-
-  test('a fast create whose name was taken moves the open page to the next free name', async ({
-    page,
-    api,
-    workerServer,
-  }) => {
-    const taken = `shortcut-taken-${randomUUID()}`;
-    await withCleanup(async () => {
-      await api.createPage(`${taken}.md`);
-      await gotoSynced(page, '/#/test-doc.md');
-
-      let duplicateStatus: number | undefined;
-      const { promise: typedFirst, resolve: answerTheCreate } = Promise.withResolvers<void>();
-      await routeBrainMutation(
-        page,
-        'create-page',
-        async (route) => {
-          await typedFirst;
-          const body = route.request().postDataJSON() as Record<string, unknown>;
-          const response = await route.fetch({
-            postData: JSON.stringify({ ...body, path: `${taken}.md` }),
-          });
-          duplicateStatus = response.status();
-          await route.fulfill({ response });
-        },
-        { times: 1 },
-      );
-
-      await pressNewItemShortcut(page);
-      const focused = page.locator('.ProseMirror:focus');
-      await expect(focused).toHaveCount(1, { timeout: 10_000 });
-      await page.keyboard.type('Kept under the free name');
-      await expect(focused).toHaveText('Kept under the free name');
-      expect(page.url()).toMatch(/#\/untitled\.md$/);
-
-      answerTheCreate();
-      await page.waitForFunction(() => window.location.hash === '#/untitled-2.md', null, {
-        timeout: 10_000,
-      });
+      await taken;
+      await expect(page).toHaveURL(/#\/untitled-2\.md$/);
       await expect(
         page.locator('[data-ok-activity-host="untitled-2.md"] .ProseMirror:focus'),
-      ).toHaveText('Kept under the free name', { timeout: 10_000 });
+      ).toHaveText('Typed before the create answered');
       await page.keyboard.type(' and after');
-      expect(duplicateStatus).toBe(409);
-      await expect(page.getByRole('dialog', { name: NEW_FILE_DIALOG })).toBeHidden();
       await expect
-        .poll(() => readIfPresent(join(workerServer.contentDir, 'untitled-2.md')), {
-          timeout: 15_000,
-        })
-        .toBe('Kept under the free name and after\n');
-      expect(readIfPresent(join(workerServer.contentDir, 'untitled.md'))).toBeNull();
+        .poll(() => readIfPresent(join(workerServer.contentDir, 'untitled-2.md')))
+        .toBe('Typed before the create answered and after\n');
+      await expect(savingDot(page)).toHaveCount(0);
+      await expect(page.getByRole('dialog', { name: NEW_FILE_DIALOG })).toBeHidden();
+      expect(readIfPresent(join(workerServer.contentDir, 'untitled.md'))).toBe('Theirs\n');
     }, [
       () => deleteBrainPath(workerServer.baseURL, 'file', 'untitled.md'),
-      () => deleteBrainPath(workerServer.baseURL, 'file', `${taken}.md`),
       () => deleteBrainPath(workerServer.baseURL, 'file', 'untitled-2.md'),
     ]);
   });

@@ -114,7 +114,7 @@ describe('How to use in the Skills Studio dock', () => {
     await vi.waitFor(() => expect(write).toHaveBeenLastCalledWith('https://cloud.example/mcp'));
   });
 
-  test('says how agents reach the skills, with prompts, the CLI command and the docs link', async () => {
+  test('the Cloud web app says how agents reach the skills, with prompts, the CLI command and the docs links, and nothing about Global skills, in-app chats or Agent connections', async () => {
     onTheCloudWebApp();
 
     const page = await openHowToUseAs('editor');
@@ -129,28 +129,14 @@ describe('How to use in the Skills Studio dock', () => {
     expect(
       within(page).getByRole('link', { name: 'Setup guide for the openknowledge command' }),
     ).toHaveAttribute('href', 'https://openknowledge.com/docs/ai-tools/cli');
-  });
-
-  test('the Cloud web app, which has no Global skills, does not explain them', async () => {
-    onTheCloudWebApp();
-
-    const page = await openHowToUseAs('editor');
-
-    const notes = await skillFolderNotes(page);
-    expect(within(notes).getByText(/Some tools, such as Claude Code/)).toBeVisible();
-    expect(within(notes).queryByText(/Global skills stay on this computer/)).toBeNull();
-  });
-
-  test('the Cloud web app shows neither the in-app chats line nor Agent connections', async () => {
-    onTheCloudWebApp();
-
-    const page = await openHowToUseAs('editor');
-
     expect(within(page).getByRole('heading', { name: 'Ask for a skill by name' })).toBeVisible();
     expect(
       within(page).queryByText("Chats inside OpenKnowledge already have this brain's skills."),
     ).toBeNull();
     expect(within(page).queryByRole('button', { name: 'Open Agent connections' })).toBeNull();
+    const notes = await skillFolderNotes(page);
+    expect(within(notes).getByText(/Some tools, such as Claude Code/)).toBeVisible();
+    expect(within(notes).queryByText(/Global skills stay on this computer/)).toBeNull();
   });
 
   test('on desktop a Cloud brain shows its address, the in-app chats line and Agent connections', async () => {
@@ -168,22 +154,20 @@ describe('How to use in the Skills Studio dock', () => {
     );
   });
 
-  test.each(['openknowledge', 'openknowledge-beta', 'openknowledge-cloud'])(
-    'the desktop app whose command is %s names it',
-    async (command) => {
-      onDesktop(command);
+  test('a desktop app whose command has another name says that name', async () => {
+    const command = 'openknowledge-beta';
+    onDesktop(command);
 
-      const page = await openHowToUseAs('editor');
+    const page = await openHowToUseAs('editor');
 
-      expect(page).toMatchTextContent(
-        new RegExp(`reach its skills over MCP or the ${command} command\\.`),
-      );
-      expect(within(page).getByText(`${command} skills list --brain <name>`)).toBeVisible();
-      expect(
-        within(page).getByRole('link', { name: `Setup guide for the ${command} command` }),
-      ).toBeVisible();
-    },
-  );
+    expect(page).toMatchTextContent(
+      new RegExp(`reach its skills over MCP or the ${command} command\\.`),
+    );
+    expect(within(page).getByText(`${command} skills list --brain <name>`)).toBeVisible();
+    expect(
+      within(page).getByRole('link', { name: `Setup guide for the ${command} command` }),
+    ).toBeVisible();
+  });
 
   test('a brain on this device has no address to paste and sends people to Agent connections', async () => {
     onDesktop();

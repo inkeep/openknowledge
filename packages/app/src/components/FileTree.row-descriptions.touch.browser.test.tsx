@@ -166,6 +166,7 @@ test('tapping an invalid name explains it without ending the rename', async () =
 
   const file = page.getByRole('treeitem', { name: 'welcome.md', exact: true });
   await expect.element(file).toBeVisible();
+  await expect.element(page.getByRole('treeitem', { name: '.env', exact: true })).toBeVisible();
   const dots = issued(file.element().querySelector('[data-item-action-affordance]') ?? undefined);
   await tapElementCenter(dots);
   await tapElementCenter(await screen.findByRole('menuitem', { name: 'Rename' }));

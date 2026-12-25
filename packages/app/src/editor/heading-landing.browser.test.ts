@@ -77,7 +77,7 @@ test('media after the target does not delay the heading landing', () => {
   expect(isScrollRestoreSuppressed('heading')).toBe(false);
 });
 
-function deferredImageFixture() {
+function deferredImageFixture(broken = false) {
   const pane = document.createElement('div');
   pane.style.cssText = 'height: 240px; overflow: clip';
   const container = document.createElement('div');
@@ -88,7 +88,7 @@ function deferredImageFixture() {
   const image = document.createElement('img');
   image.loading = 'lazy';
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="96"><desc>${crypto.randomUUID()}</desc></svg>`;
-  image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  image.src = `data:image/svg+xml,${encodeURIComponent(broken ? svg.slice(1) : svg)}`;
   const target = document.createElement('h2');
   target.textContent = 'Section heading';
   content.append(spacer, image, spacer.cloneNode(), target, spacer.cloneNode());
@@ -98,50 +98,59 @@ function deferredImageFixture() {
   return { container, content, target, image };
 }
 
-test('an outline jump settles past a deferred lazy image', async ({ onTestFinished, signal }) => {
-  vi.unstubAllGlobals();
-  vi.useRealTimers();
+test.for([
+  { name: 'loads', broken: false },
+  { name: 'fails to load', broken: true },
+])(
+  'an outline jump settles once a deferred lazy image above $name',
+  async ({ broken }, { onTestFinished, signal }) => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
 
-  const { container, content, target, image } = deferredImageFixture();
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  expect(image.complete).toBe(false);
+    const { container, content, target, image } = deferredImageFixture(broken);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    expect(image.complete).toBe(false);
 
-  const observation = new AbortController();
-  onTestFinished(() => observation.abort());
-  const imageSignal = AbortSignal.any([signal, observation.signal, AbortSignal.timeout(1000)]);
-  const imageEvent = new Promise<Event>((resolve) => {
-    image.addEventListener('load', resolve, { once: true, signal: imageSignal });
-    image.addEventListener('error', resolve, { once: true, signal: imageSignal });
-    imageSignal.addEventListener('abort', resolve, { once: true });
-  });
+    const observation = new AbortController();
+    onTestFinished(() => observation.abort());
+    const imageSignal = AbortSignal.any([signal, observation.signal, AbortSignal.timeout(1000)]);
+    const imageEvent = new Promise<Event>((resolve) => {
+      image.addEventListener('load', resolve, { once: true, signal: imageSignal });
+      image.addEventListener('error', resolve, { once: true, signal: imageSignal });
+      imageSignal.addEventListener('abort', resolve, { once: true });
+    });
 
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const { accepted, landing } = startHeadingLanding(
-    'heading',
-    target,
-    container,
-    content,
-    'outline',
-  );
-  assert.isNotNull(landing);
-  onTestFinished(() => landing.cancel('superseded'));
-  expect(accepted).toBe(true);
-  expect(isScrollRestoreSuppressed('heading')).toBe(true);
-  expect(getDocScrollState('heading')).toBeUndefined();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { accepted, landing } = startHeadingLanding(
+      'heading',
+      target,
+      container,
+      content,
+      'outline',
+    );
+    assert.isNotNull(landing);
+    onTestFinished(() => landing.cancel('superseded'));
+    expect(accepted).toBe(true);
+    expect(isScrollRestoreSuppressed('heading')).toBe(true);
+    expect(getDocScrollState('heading')).toBeUndefined();
 
-  const observed = await imageEvent;
-  observation.abort();
-  signal.throwIfAborted();
-  vi.runOnlyPendingTimers();
-  expect(
-    getDocScrollState('heading'),
-    `Image event before the quiet timer: ${observed.type}`,
-  ).toBeDefined();
-  expect(observed.type).toBe('load');
-  expect(image.naturalHeight).toBeGreaterThan(0);
-  expect(image.loading).toBe('lazy');
-  expect(target.getBoundingClientRect().top).toBeCloseTo(container.getBoundingClientRect().top, 0);
-});
+    const observed = await imageEvent;
+    observation.abort();
+    signal.throwIfAborted();
+    vi.runOnlyPendingTimers();
+    expect(
+      getDocScrollState('heading'),
+      `Image event before the quiet timer: ${observed.type}`,
+    ).toBeDefined();
+    expect(observed.type).toBe(broken ? 'error' : 'load');
+    expect(image.naturalHeight > 0).toBe(!broken);
+    expect(image.loading).toBe('lazy');
+    expect(target.getBoundingClientRect().top).toBeCloseTo(
+      container.getBoundingClientRect().top,
+      0,
+    );
+  },
+);
 
 test.for([
   { name: 'cancelling an outline jump preserves a new eager loading setting', loading: 'eager' },

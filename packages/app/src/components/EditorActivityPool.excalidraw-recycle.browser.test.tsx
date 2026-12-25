@@ -1,5 +1,6 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { useState } from 'react';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
@@ -50,9 +51,10 @@ vi.mock('@excalidraw/excalidraw', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@excalidraw/excalidraw')>();
   return {
     ...actual,
-    Excalidraw: (props: BoardProps) => (
-      <div data-testid="excalidraw-canvas" data-elements={elementIds(props)} />
-    ),
+    Excalidraw: (props: BoardProps) => {
+      const [mountedWith] = useState(() => elementIds(props));
+      return <div data-testid="excalidraw-canvas" data-elements={mountedWith} />;
+    },
   };
 });
 
@@ -136,66 +138,37 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('an Excalidraw board whose pool entry is recycled under the same name', () => {
-  test('shows the notice when the new provider holds text that does not parse', async () => {
-    poolEntries.push(makeEntry(boardText('first'), 'pool-1'));
-    const { rerender } = await act(async () => render(pool()));
-    await waitFor(() => expect(drawnElementIds()).toBe('first'));
+test("a board whose pool entry is recycled under the same name shows the new provider's text", async () => {
+  poolEntries.push(makeEntry(boardText('first'), 'pool-1'));
+  const { rerender } = await act(async () => render(pool()));
+  await waitFor(() => expect(drawnElementIds()).toBe('first'));
 
-    replaceEntry(makeEntry(UNREADABLE_BOARD, 'pool-2'));
-    await act(async () => rerender(pool()));
+  replaceEntry(makeEntry(boardText('second'), 'pool-2'));
+  await act(async () => rerender(pool()));
+  await waitFor(() => expect(drawnElementIds()).toBe('second'));
 
-    await waitFor(() =>
-      expect(screen.getByRole('heading', { name: "This board can't be read" })).toBeTruthy(),
-    );
-    expect(screen.queryByTestId('excalidraw-canvas')).toBeNull();
-  });
-
-  test("draws the new provider's board", async () => {
-    poolEntries.push(makeEntry(boardText('first'), 'pool-1'));
-    const { rerender } = await act(async () => render(pool()));
-    await waitFor(() => expect(drawnElementIds()).toBe('first'));
-
-    replaceEntry(makeEntry(boardText('second'), 'pool-2'));
-    await act(async () => rerender(pool()));
-
-    await waitFor(() => expect(drawnElementIds()).toBe('second'));
-  });
+  replaceEntry(makeEntry(UNREADABLE_BOARD, 'pool-3'));
+  await act(async () => rerender(pool()));
+  expect(await screen.findByRole('heading', { name: "This board can't be read" })).toBeTruthy();
+  expect(screen.queryByTestId('excalidraw-canvas')).toBeNull();
+  const notice = screen.getByRole('region', { name: "This board can't be read" });
+  expect(notice.contains(document.activeElement)).toBe(true);
 });
 
-describe('an unreadable board in the pool', () => {
-  function focusElsewhere(): HTMLElement {
-    const elsewhere = document.createElement('button');
-    elsewhere.textContent = 'another pane';
-    document.body.append(elsewhere);
-    onTestFinished(() => elsewhere.remove());
-    elsewhere.focus();
-    return elsewhere;
-  }
+test('an unreadable board takes focus only once its pane owns the focused input', async () => {
+  const elsewhere = document.createElement('button');
+  elsewhere.textContent = 'another pane';
+  document.body.append(elsewhere);
+  onTestFinished(() => elsewhere.remove());
+  elsewhere.focus();
+  poolEntries.push(makeEntry(UNREADABLE_BOARD, 'pool-1'));
 
-  test('leaves focus in the pane that owns it', async () => {
-    const elsewhere = focusElsewhere();
-    poolEntries.push(makeEntry(UNREADABLE_BOARD, 'pool-1'));
+  const { rerender } = await act(async () => render(pool('notes/other')));
+  const notice = await screen.findByRole('region', { name: "This board can't be read" });
+  expect(document.activeElement).toBe(elsewhere);
 
-    await act(async () => render(pool('notes/other')));
-
-    await waitFor(() =>
-      expect(screen.getByRole('heading', { name: "This board can't be read" })).toBeTruthy(),
-    );
-    expect(document.activeElement).toBe(elsewhere);
-  });
-
-  test('takes focus when its pane owns the focused input', async () => {
-    const elsewhere = focusElsewhere();
-    poolEntries.push(makeEntry(UNREADABLE_BOARD, 'pool-1'));
-
-    await act(async () => render(pool()));
-
-    const heading = await screen.findByRole('heading', { name: "This board can't be read" });
-    const notice = heading.closest('[role="region"]');
-    await waitFor(() => expect(document.activeElement).not.toBe(elsewhere));
-    expect(notice?.contains(document.activeElement)).toBe(true);
-  });
+  await act(async () => rerender(pool()));
+  expect(notice.contains(document.activeElement)).toBe(true);
 });
 
 expectPageListDoublesToConform('usePageList');

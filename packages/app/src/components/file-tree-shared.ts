@@ -29,11 +29,6 @@ function iconNodeToSvg(iconNode: IconNode): string {
     .join('');
 }
 
-export function lucideMaskDataUri(iconNode: IconNode): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${iconNodeToSvg(iconNode)}</svg>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
-
 export function createLucideSpriteSymbol(id: string, iconNode: IconNode): string {
   const symbolContent = iconNodeToSvg(iconNode);
   return `<symbol id="${id}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${symbolContent}</symbol>`;

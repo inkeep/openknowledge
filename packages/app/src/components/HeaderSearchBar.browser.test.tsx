@@ -9,24 +9,17 @@ afterEach(() => {
   cleanup();
 });
 
-test('the search bar is one button named Search that opens search when pressed', async () => {
+test('the search bar is one button named Search that shows and announces its shortcut and opens search when pressed', async () => {
   const onClick = vi.fn();
   renderWithI18n(<HeaderSearchBar onClick={onClick} />);
   const button = screen.getByRole('button', { name: 'Search' });
 
   expect(screen.getAllByRole('button')).toEqual([button]);
-  await userEvent.click(button);
-  expect(onClick).toHaveBeenCalledOnce();
-});
-
-test('the search bar shows its label and shortcut without reading the shortcut into its name', () => {
-  renderWithI18n(<HeaderSearchBar onClick={() => {}} />);
-  const button = screen.getByRole('button', { name: 'Search' });
-
-  expect(button).toBeVisible();
   expect(within(button).getByText('Search', { exact: true })).toBeVisible();
   expect(button.querySelector('kbd')).toBeVisible();
-  expect(button).toHaveAccessibleName('Search');
+  expect(button).toHaveAttribute('aria-keyshortcuts', expect.stringMatching(/^(Meta|Control)\+K$/));
+  await userEvent.click(button);
+  expect(onClick).toHaveBeenCalledOnce();
 });
 
 test('pointing at or focusing the search bar signals intent to search', async () => {
@@ -78,15 +71,6 @@ test('in a brain the search bar shows the brain name as written and is named by 
   expect(button.textContent).toContain(`Search ${name}`);
   expect(within(button).getByText(name, { exact: true })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Search' })).toBeNull();
-});
-
-test('the search bar announces its keyboard shortcut', () => {
-  renderWithI18n(<HeaderSearchBar onClick={() => {}} />);
-
-  expect(screen.getByRole('button', { name: 'Search' })).toHaveAttribute(
-    'aria-keyshortcuts',
-    expect.stringMatching(/^(Meta|Control)\+K$/),
-  );
 });
 
 test('the focused search bar keeps focus when it turns into the icon button and back', async () => {

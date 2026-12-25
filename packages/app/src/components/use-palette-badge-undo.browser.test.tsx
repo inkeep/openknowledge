@@ -21,24 +21,17 @@ function mountUndo(restore: (badges: string) => void) {
   });
 }
 
-test('undo restores the badge that was removed last under the same key', () => {
+test('undo restores a removed badge, but not after a switch to another workspace and back', () => {
   const restore = vi.fn();
   const view = mountUndo(restore);
-
-  view.result.current.remember('tag: plan');
+  view.result.current.remember('tag: draft');
   view.result.current.undo(undoKey());
-
-  expect(restore).toHaveBeenCalledExactlyOnceWith('tag: plan');
-});
-
-test('a switch to another workspace and back does not bring an old badge back', () => {
-  const restore = vi.fn();
-  const view = mountUndo(restore);
+  expect(restore).toHaveBeenCalledExactlyOnceWith('tag: draft');
   view.result.current.remember('tag: plan');
 
   view.rerender({ historyKey: 'workspace-b' });
   view.rerender({ historyKey: 'workspace-a' });
   view.result.current.undo(undoKey());
 
-  expect(restore).not.toHaveBeenCalled();
+  expect(restore).toHaveBeenCalledOnce();
 });

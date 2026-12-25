@@ -6,6 +6,10 @@ import {
 } from './graph-label-layout';
 import { buildGraphLabelDescriptors } from './graph-label-utils';
 
+function placed(id: string, label: string, x: number, y: number): GraphLabelLayoutNode {
+  return { kind: 'doc', linkKind: 'document', id, label, documentPath: id, anchor: null, x, y };
+}
+
 function plan({
   nodes,
   links = [],
@@ -40,13 +44,13 @@ describe('planGraphLabels', () => {
     expect(plan({ nodes: [] })).toEqual([]);
     expect(
       plan({
-        nodes: [{ id: 'alpha', label: 'Alpha', x: 50, y: 50 }],
+        nodes: [placed('alpha', 'Alpha', 50, 50)],
         maxLabels: 0,
       }),
     ).toEqual([]);
     expect(
       plan({
-        nodes: [{ id: 'alpha', label: 'Alpha', x: 50, y: 50 }],
+        nodes: [placed('alpha', 'Alpha', 50, 50)],
         viewport: { width: 0, height: 120 },
       }),
     ).toEqual([]);
@@ -54,8 +58,8 @@ describe('planGraphLabels', () => {
 
   test('active node wins when two labels would collide', () => {
     const nodes: GraphLabelLayoutNode[] = [
-      { id: 'active', label: 'Alpha', x: 92, y: 40 },
-      { id: 'other', label: 'Bravo', x: 108, y: 40 },
+      placed('active', 'Alpha', 92, 40),
+      placed('other', 'Bravo', 108, 40),
     ];
 
     const placements = plan({ nodes, activePath: 'active', maxLabels: 1 });
@@ -66,8 +70,8 @@ describe('planGraphLabels', () => {
 
   test('higher-degree node wins a non-active collision', () => {
     const nodes: GraphLabelLayoutNode[] = [
-      { id: 'hub', label: 'Hub Node', x: 92, y: 40 },
-      { id: 'leaf', label: 'Leaf Node', x: 108, y: 40 },
+      placed('hub', 'Hub Node', 92, 40),
+      placed('leaf', 'Leaf Node', 108, 40),
     ];
 
     const placements = plan({
@@ -83,29 +87,10 @@ describe('planGraphLabels', () => {
     expect(placements[0]?.nodeId).toBe('hub');
   });
 
-  test('degree ranking handles numeric object ref ids by stringifying them', () => {
-    const nodes: GraphLabelLayoutNode[] = [
-      { id: '42', label: 'Hub Node', x: 92, y: 40 },
-      { id: 'leaf', label: 'Leaf Node', x: 108, y: 40 },
-    ];
-
-    const placements = plan({
-      nodes,
-      links: [
-        { source: { id: 42 }, target: { id: 'doc-a' } },
-        { source: { id: 42 }, target: { id: 'doc-b' } },
-      ],
-      maxLabels: 1,
-    });
-
-    expect(placements).toHaveLength(1);
-    expect(placements[0]?.nodeId).toBe('42');
-  });
-
   test('degree ranking still works when links contain force-graph object refs', () => {
     const nodes: GraphLabelLayoutNode[] = [
-      { id: 'hub', label: 'Hub Node', x: 92, y: 40 },
-      { id: 'leaf', label: 'Leaf Node', x: 108, y: 40 },
+      placed('hub', 'Hub Node', 92, 40),
+      placed('leaf', 'Leaf Node', 108, 40),
     ];
 
     const placements = plan({
@@ -122,9 +107,7 @@ describe('planGraphLabels', () => {
   });
 
   test('planner chooses a fallback anchor when the preferred anchor would leave the viewport', () => {
-    const nodes: GraphLabelLayoutNode[] = [
-      { id: 'bottom-edge', label: 'Near Bottom', x: 60, y: 92 },
-    ];
+    const nodes: GraphLabelLayoutNode[] = [placed('bottom-edge', 'Near Bottom', 60, 92)];
 
     const placements = plan({
       nodes,
@@ -139,11 +122,11 @@ describe('planGraphLabels', () => {
 
   test('planner rejects a label that would cover another node circle', () => {
     const nodes: GraphLabelLayoutNode[] = [
-      { id: 'active', label: 'Center', x: 100, y: 100 },
-      { id: 'above', label: 'Above', x: 100, y: 81 },
-      { id: 'below', label: 'Below', x: 100, y: 119 },
-      { id: 'left', label: 'Lefty', x: 79, y: 100 },
-      { id: 'right', label: 'Right', x: 121, y: 100 },
+      placed('active', 'Center', 100, 100),
+      placed('above', 'Above', 100, 81),
+      placed('below', 'Below', 100, 119),
+      placed('left', 'Lefty', 79, 100),
+      placed('right', 'Right', 121, 100),
     ];
 
     const placements = plan({
@@ -158,8 +141,8 @@ describe('planGraphLabels', () => {
 
   test('closer-to-center node wins when active state and degree are equal', () => {
     const nodes: GraphLabelLayoutNode[] = [
-      { id: 'far', label: 'Near', x: 20, y: 20 },
-      { id: 'near', label: 'Near', x: 100, y: 60 },
+      placed('far', 'Near', 20, 20),
+      placed('near', 'Near', 100, 60),
     ];
 
     const placements = plan({
@@ -174,9 +157,9 @@ describe('planGraphLabels', () => {
 
   test('planner honors maxLabels deterministically', () => {
     const nodes: GraphLabelLayoutNode[] = [
-      { id: 'a', label: 'Node', x: 60, y: 120 },
-      { id: 'b', label: 'Node', x: 120, y: 60 },
-      { id: 'c', label: 'Node', x: 180, y: 120 },
+      placed('a', 'Node', 60, 120),
+      placed('b', 'Node', 120, 60),
+      placed('c', 'Node', 180, 120),
     ];
 
     const placements = plan({

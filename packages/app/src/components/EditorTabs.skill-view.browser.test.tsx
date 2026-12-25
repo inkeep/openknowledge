@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { skillFileTabId } from '@/editor/editor-tabs';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { publishStudioPaths } from '@/lib/studio-doc-views';
@@ -19,7 +20,11 @@ const SKILL = {
   managed: false,
 };
 
-const rig = vi.hoisted(() => ({ tabs: [] as string[], managed: false }));
+const rig = vi.hoisted(() => ({
+  tabs: [] as string[],
+  managed: false,
+  globalSkills: [] as object[],
+}));
 
 vi.mock('@/lib/use-brain', () => ({
   useBrain: () => ({ contentDir: '/tmp/handbook', pathSeparator: '/' }),
@@ -34,7 +39,10 @@ vi.mock('@/components/handoff/useHandoffDispatch', () => ({
   useHandoffDispatch: () => ({ dispatch: vi.fn() }),
 }));
 vi.mock('@/hooks/use-skills', () => ({
-  useSkills: () => ({ status: 'ready', data: [{ ...SKILL, managed: rig.managed }] }),
+  useSkills: () => ({
+    status: 'ready',
+    data: [{ ...SKILL, managed: rig.managed }, ...rig.globalSkills],
+  }),
 }));
 vi.mock('@/hooks/use-conflicts', () => ({ useDocConflict: () => null }));
 vi.mock('@/components/PageListContext', () => ({
@@ -47,9 +55,15 @@ vi.mock('@/components/skill-actions', () => ({
       Delete skill {skill.name}
     </div>
   ),
-  SkillFileContextMenuItems: ({ filePath }: { filePath: string }) => (
+  SkillFileContextMenuItems: ({
+    filePath,
+    skill,
+  }: {
+    filePath: string;
+    skill: { path: string };
+  }) => (
     <div role="menuitem" tabIndex={-1}>
-      Rename skill file {filePath}
+      Rename skill file {filePath} of {skill.path}
     </div>
   ),
   useSkillActions: () => ({ dialogs: null }),
@@ -107,6 +121,7 @@ afterEach(() => {
   publishStudioPaths(new Set());
   setBrowserBrainId(null);
   rig.managed = false;
+  rig.globalSkills = [];
 });
 
 async function openTabMenu(tabs: string[], tabName: string) {
@@ -151,6 +166,7 @@ describe("a skill's SKILL.md tab", () => {
     for (const name of FILE_ACTIONS)
       expect(await within(menu).findByRole('menuitem', { name })).toBeTruthy();
     expect(within(menu).queryByRole('menuitem', { name: 'Delete skill ask-matt' })).toBeNull();
+    expect(within(menu).queryByRole('menuitem', { name: 'Open in New Window' })).toBeNull();
   });
 });
 
@@ -161,5 +177,33 @@ describe("a skill's reference file tab", () => {
     for (const name of FILE_ACTIONS)
       expect(await within(menu).findByRole('menuitem', { name })).toBeTruthy();
     expect(within(menu).queryByRole('menuitem', { name: /^Rename skill file/ })).toBeNull();
+  });
+
+  test('of a global skill acts on the copy its host owns, and offers no file action while two copies fit', async () => {
+    const copy = (host: string) => ({
+      scope: 'global',
+      name: 'release',
+      path: `.${host}/skills/release/SKILL.md`,
+      hosts: [host],
+      managed: false,
+    });
+    const file = { scope: 'global', name: 'release', path: 'agents/openai.yml' } as const;
+    rig.globalSkills = [copy('claude'), copy('agents')];
+
+    const owned = await openTabMenu([skillFileTabId({ ...file, host: 'agents' })], file.path);
+    expect(
+      within(owned).getByRole('menuitem', {
+        name: 'Rename skill file agents/openai.yml of .agents/skills/release/SKILL.md',
+      }),
+    ).toBeTruthy();
+    cleanup();
+
+    const unowned = await openTabMenu([skillFileTabId(file)], file.path);
+    expect(within(unowned).queryByRole('menuitem', { name: /^Rename skill file/ })).toBeNull();
+    cleanup();
+
+    rig.globalSkills = [copy('agents')];
+    const only = await openTabMenu([skillFileTabId(file)], file.path);
+    expect(within(only).getByRole('menuitem', { name: /^Rename skill file/ })).toBeTruthy();
   });
 });

@@ -235,29 +235,19 @@ test('reveals the first current heading when the outline has not been scrolled',
   }
 });
 
-test('follows the reader during paragraph edits before the outline republishes', async () => {
-  const view = await openBesideOutline(SHORT_LAST_SECTION);
-  const scroller = view.getByTestId('editor-scroll-container');
-  await waitFor(() => expect(markedRow()).toBe('Alpha'));
-
-  useControlledTime();
-  view.source.insert(view.source.length, ' More prose.');
-  await act(() => scrollToEnd(scroller));
-  expect(markedRow()).toBe('Beta');
-});
-
-test('releases a clicked row when the reader scrolls while a heading edit is pending', async ({
+test('follows the reader, and lets go of a clicked row, while an edit is on its way to the outline', async ({
   signal,
 }) => {
   const view = await openBesideOutline(SHORT_LAST_SECTION);
   const scroller = view.getByTestId('editor-scroll-container');
-  await scrollToEnd(scroller);
-  await waitFor(() => expect(markedRow()).toBe('Beta'));
+  await waitFor(() => expect(markedRow()).toBe('Alpha'));
 
   const addition = '\n\n## Delta';
   useControlledTime();
   view.source.insert(view.source.length, addition);
   view.opened.commands.setContent(manager.parse(SHORT_LAST_SECTION + addition));
+  await act(() => scrollToEnd(scroller));
+  expect(markedRow()).toBe('Beta');
   await clickAndFlush(within(outline()).getByRole('button', { name: 'Gamma' }));
   expect(markedRow()).toBe('Gamma');
   scroller.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -100 }));
@@ -428,39 +418,25 @@ test('rows that share a link name tell the editor which of them was clicked', as
   ]);
 });
 
-test('the outline shows the heading text when a trailing space is bold', async () => {
-  const view = await openBesideOutline('## Cedar**&#x20;**');
-  const heading = view.getByRole('heading', { level: 2, name: 'Cedar' });
-  expect(heading.innerText.trimEnd()).toBe('Cedar');
-
-  const navigation = await view.findByRole('navigation', { name: 'Document outline' });
-  const row = await within(navigation).findByRole('button', { name: /^Cedar/ });
-  expect(row.innerText.trimEnd()).toBe('Cedar');
-});
-
-test('the outline keeps literal punctuation while showing the words of a formatted heading', async () => {
+test('each outline row shows and names the words a person reads in its heading', async () => {
   const view = await openBesideOutline(
-    '## 1. **Maple** `**Juniper**` [Willow](https://example.invalid/leaf) Birch\\* and **North',
+    [
+      '## Cedar**&#x20;**',
+      '## 1. **Maple** `**Juniper**` [Willow](https://example.invalid/leaf) Birch\\* and **North',
+      '## **&#x20;**',
+    ].join('\n\n'),
   );
-  const expected = '1. Maple **Juniper** Willow Birch* and **North';
-  expect(within(view.getByRole('textbox')).getByRole('heading', { level: 2 }).innerText).toBe(
-    expected,
+  const maple = '1. Maple **Juniper** Willow Birch* and **North';
+  const headings = within(view.getByRole('textbox')).getAllByRole('heading', { level: 2 });
+  await waitFor(() =>
+    expect(headings.map((heading) => heading.innerText.trim())).toEqual(['Cedar', maple, '']),
   );
 
-  const navigation = await view.findByRole('navigation', { name: 'Document outline' });
-  const row = await within(navigation).findByRole('button', { name: /^(?!Copy link to ).*Maple/ });
-  const copy = within(navigation).getByRole('button', { name: /^Copy link to / });
-  expect.soft(row.innerText).toBe(expected);
-  expect.soft(row.title).toBe(expected);
-  expect(copy).toHaveAccessibleName(`Copy link to ${expected}`);
-});
-
-test('the outline keeps a named navigation button when a heading has only a marked space', async () => {
-  const view = await openBesideOutline('## **&#x20;**');
-  const heading = within(view.getByRole('textbox')).getByRole('heading', { level: 2 });
-  expect(heading.innerText.trim()).toBe('');
-
-  const navigation = await view.findByRole('navigation', { name: 'Document outline' });
-  const row = await within(navigation).findByRole('button', { name: /^(?!Copy link to\b)/ });
-  expect(row).toHaveAccessibleName(/\S/);
+  const rows = () => within(outline()).getAllByRole('button', { name: /^(?!Copy link to\b)/ });
+  await waitFor(() => expect(rows()).toHaveLength(3));
+  expect(rows()[0].innerText.trimEnd()).toBe('Cedar');
+  expect(rows()[1]).toHaveProperty('innerText', maple);
+  expect(rows()[1]).toHaveProperty('title', maple);
+  expect(within(outline()).getByRole('button', { name: `Copy link to ${maple}` })).toBeTruthy();
+  expect(rows()[2]).toHaveAccessibleName(/\S/);
 });

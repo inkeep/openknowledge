@@ -185,9 +185,9 @@ describe('the hidden files switch for a brain on this computer', () => {
 
     await userEvent.click(screen.getByText('Files'), { button: 'right' });
     const emptySpaceMenu = await screen.findByRole('menu', { name: 'Files' });
-    const emptySpaceOption = within(emptySpaceMenu).getByTestId(
-      'empty-space-menu-show-hidden-files',
-    );
+    const emptySpaceOption = within(emptySpaceMenu).getByRole('menuitemcheckbox', {
+      name: 'Show hidden files',
+    });
     expect(emptySpaceOption.getAttribute('aria-checked')).toBe('true');
     await userEvent.click(emptySpaceOption);
     await vi.waitFor(async () =>

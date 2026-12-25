@@ -558,6 +558,7 @@ const { setBrainRuntime } = await import('@/lib/runtime-profile');
 const { emitFileTreeMenuActionDelete } = await import('@/lib/file-tree-menu-action-events');
 const { subscribeToDocumentsChanged } = await import('@/lib/documents-events');
 const { offlineWithoutServer } = await import('@/lib/server-reachability');
+const { notifyConnectionRecovered } = await import('@/lib/connectivity-retry');
 const { assetTabId, docTabId, folderTabId } = await import('@/editor/editor-tabs');
 const { __resetContentTrashForTests, setDeleteUndo } = await import('@/lib/content-trash');
 const {
@@ -883,38 +884,25 @@ describe('a link row in the tree', () => {
   });
 });
 
-describe('creating in the tree when Cloud cannot confirm the change', () => {
-  beforeEach(() => {
-    menuItem = { kind: 'directory', path: 'notes/' };
-    createPageAnswers = lostAnswers();
-  });
+test('a new folder Cloud cannot confirm is sent again with its key, then says it may already be created and leaves the message up', async () => {
+  menuItem = { kind: 'directory', path: 'notes/' };
+  createPageAnswers = lostAnswers();
+  await renderTree();
 
-  test.each([
+  await namePlaceholderAs('notes/plan', /new folder/i);
+  await waitFor(() => expect(shownNotices()).toHaveLength(1));
+  await waitPastDefaultToastLifetime();
+
+  expect(writeRequests()).toHaveLength(SENDS_OF_A_LOST_CHANGE);
+  expect(sentWithOneKey(writeRequests())).toBe(true);
+  expect(shownNotices()).toEqual([
     {
-      item: /new file/i,
-      typed: 'notes/plan.py',
-      copy: 'Your page may already be created. Check Files before trying again.',
+      type: 'error',
+      title: 'Your folder may already be created. Check Files before trying again.',
+      description: null,
     },
-    {
-      item: /new folder/i,
-      typed: 'notes/plan',
-      copy: 'Your folder may already be created. Check Files before trying again.',
-    },
-  ])(
-    '($item) once named sends it again with its key, then says it may already be created and leaves the message up',
-    async ({ item, typed, copy }) => {
-      await renderTree();
-
-      await namePlaceholderAs(typed, item);
-      await waitFor(() => expect(shownNotices()).toHaveLength(1));
-      await waitPastDefaultToastLifetime();
-
-      expect(writeRequests()).toHaveLength(SENDS_OF_A_LOST_CHANGE);
-      expect(sentWithOneKey(writeRequests())).toBe(true);
-      expect(shownNotices()).toEqual([{ type: 'error', title: copy, description: null }]);
-      expect(onlyToastCanBeClosed()).toBe(true);
-    },
-  );
+  ]);
+  expect(onlyToastCanBeClosed()).toBe(true);
 });
 
 describe('a file action whose first answer is lost', () => {
@@ -1404,15 +1392,28 @@ describe('a file action whose request gets no answer at all', () => {
     releaseListings();
   });
 
-  test('says the browser is offline, not that it could not confirm, when the browser reports no connection', async () => {
+  test('says the browser is offline, not that it could not confirm, and does not send the change once the connection is back', async () => {
     await renderTree();
     goOffline();
     expect(offlineWithoutServer()).toBe(true);
 
     await userEvent.click(await screen.findByRole('menuitem', { name: /duplicate/i }));
 
-    await waitFor(() => expect(shownNotices()).toHaveLength(1));
-    expect(shownNotices()[0]?.title).toBe('Could not duplicate item');
+    await waitFor(() =>
+      expect(shownNotices()).toEqual([
+        {
+          type: 'error',
+          title: 'Could not duplicate item',
+          description: "You're offline or can't reach the cloud. Reconnect and try again.",
+        },
+      ]),
+    );
+    const sent = writeRequests().length;
+    act(() => notifyConnectionRecovered());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(writeRequests()).toHaveLength(sent);
   });
 });
 

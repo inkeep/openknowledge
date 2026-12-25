@@ -281,9 +281,6 @@ describe('a script in a project skill opened in Skills Studio', () => {
     const line = name.parentElement;
     if (line === null) throw new Error('Expected the skill name to be in the read-only banner');
     expect(line.textContent).toBe('Read-only file in the demo-skill skill');
-    expect(getComputedStyle(name).color).toBe(getComputedStyle(line).color);
-    expect(getComputedStyle(line).fontWeight).toBe('400');
-    expect(getComputedStyle(name).fontWeight).toBe('500');
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
 

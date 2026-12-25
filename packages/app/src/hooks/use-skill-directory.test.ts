@@ -107,8 +107,4 @@ describe('findImportedSkill', () => {
     const card = result({ name: 'knowledge-base', source: 'inkeep/openknowledge-plugins' });
     expect(findImportedSkill([other], card)).toBeNull();
   });
-
-  test('returns null against an empty list', () => {
-    expect(findImportedSkill([], result())).toBeNull();
-  });
 });

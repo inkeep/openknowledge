@@ -123,7 +123,7 @@ function assertNever(value: never): never {
   throw new Error(`Unhandled AnchorMeasurement variant: ${JSON.stringify(value)}`);
 }
 
-export const SCROLL_LANDING_TOLERANCE_PX = 1;
+const SCROLL_LANDING_TOLERANCE_PX = 1;
 
 export function hasLandedAt(scrollTop: number, target: number): boolean {
   return Math.abs(scrollTop - target) <= SCROLL_LANDING_TOLERANCE_PX;

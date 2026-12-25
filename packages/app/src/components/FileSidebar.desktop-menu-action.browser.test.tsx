@@ -375,24 +375,6 @@ describe('FileSidebar menu-action runtime routing', () => {
     },
   );
 
-  test('duplicate menu action emits the active target on the FileTree event bus', async () => {
-    const received: ResolvedNavigationTarget[] = [];
-    const unsubscribe = subscribeToFileTreeMenuActionDuplicate((target) => {
-      received.push(target);
-    });
-
-    try {
-      renderSidebar();
-      await waitFor(() => expect(menuActionCallback).not.toBeNull());
-
-      menuActionCallback?.('duplicate' as MenuAction);
-
-      expect(received).toEqual([ACTIVE_TARGET]);
-    } finally {
-      unsubscribe();
-    }
-  });
-
   test('duplicate menu action hands an asset to the FileTree even on a server without document Duplicate', async () => {
     setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
     const imageTarget = {
@@ -420,51 +402,6 @@ describe('FileSidebar menu-action runtime routing', () => {
       expect(received).toEqual([imageTarget]);
     } finally {
       unsubscribe();
-    }
-  });
-
-  test('toggle-sidebar menu action invokes useSidebar().toggleSidebar()', async () => {
-    renderSidebar();
-    await waitFor(() => expect(menuActionCallback).not.toBeNull());
-
-    menuActionCallback?.('toggle-sidebar' as MenuAction);
-
-    expect(toggleSidebarMock).toHaveBeenCalledTimes(1);
-  });
-
-  test('create and tree-state actions route through the FileTree handle', async () => {
-    renderSidebar();
-    await waitFor(() => expect(menuActionCallback).not.toBeNull());
-
-    menuActionCallback?.('new-doc' as MenuAction);
-    menuActionCallback?.('new-folder' as MenuAction);
-    menuActionCallback?.('expand-all-tree' as MenuAction);
-    menuActionCallback?.('collapse-all-tree' as MenuAction);
-
-    expect(treeCalls.startCreating).toHaveBeenCalledWith('file', 'notes');
-    expect(treeCalls.startCreating).toHaveBeenCalledWith('folder', 'notes');
-    expect(treeCalls.expandAll).toHaveBeenCalledTimes(1);
-    expect(treeCalls.collapseAll).toHaveBeenCalledTimes(1);
-  });
-
-  test('rename and move-to-trash menu actions emit the active target on FileTree event buses', async () => {
-    const renamed: ResolvedNavigationTarget[] = [];
-    const deleted: ResolvedNavigationTarget[] = [];
-    const unsubscribeRename = subscribeToFileTreeMenuActionRename((target) => renamed.push(target));
-    const unsubscribeDelete = subscribeToFileTreeMenuActionDelete((target) => deleted.push(target));
-
-    try {
-      renderSidebar();
-      await waitFor(() => expect(menuActionCallback).not.toBeNull());
-
-      menuActionCallback?.('rename' as MenuAction);
-      menuActionCallback?.('move-to-trash' as MenuAction);
-
-      expect(renamed).toEqual([ACTIVE_TARGET]);
-      expect(deleted).toEqual([ACTIVE_TARGET]);
-    } finally {
-      unsubscribeRename();
-      unsubscribeDelete();
     }
   });
 

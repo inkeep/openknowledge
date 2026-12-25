@@ -1,0 +1,203 @@
+import { describe, expect, test } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
+import {
+  button,
+  dragOnto,
+  dragProperty,
+  newName,
+  newValue,
+  openProperties,
+  shownProperties,
+  startPropertyInside,
+} from './property-panel.test-helper';
+
+withAppStylesheet();
+
+const UNCHECKED =
+  'This change cannot be checked here. Copy what you typed, then make the change in source mode.';
+
+const item = (index: number) => page.getListItem(index);
+
+const TWO_ITEMS =
+  '---\nitems:\n  - name: A\n    details:\n      x: one\n  - name: B\n    details:\n      y: two\n---\n\n# Body\n';
+
+describe('a property you have typed and not saved', () => {
+  test('stays in its row when a move of another property shifts that row', async () => {
+    const { source } = openProperties(
+      '---\nmetadata:\n  a: one\n  child:\n    x: 1\n  b: two\n---\n\n# Body\n',
+    );
+    await startPropertyInside(page.getPropertyRow('child'), 'child', 'draft');
+
+    await dragProperty('b', 'child');
+
+    await expect.poll(shownProperties).toEqual(['metadata', 'a', 'b', 'child', 'x']);
+    await expect.element(newName(page.getPropertyRow('child'))).toHaveValue('draft');
+    expect(source()).toBe(
+      '---\nmetadata:\n  a: one\n  b: two\n  child:\n    x: 1\n---\n\n# Body\n',
+    );
+  });
+
+  test('goes with its list item when you swap the items, and is saved there', async () => {
+    const { source } = openProperties(
+      '---\nitems:\n  - name: A\n    details:\n      x: one\n  - details:\n      y: two\n    name: B\n---\n\n# Body\n',
+    );
+    await startPropertyInside(item(0), 'details', 'draft');
+
+    await dragOnto(
+      button(page, 'Drag item 2 to reorder'),
+      item(1),
+      item(0),
+      /Item 2 is over Item 1\./,
+    );
+
+    await expect.element(item(0).getByText('B', { exact: true })).toBeVisible();
+    await expect.element(newName(item(0))).not.toBeInTheDocument();
+    await expect.element(newName(item(1))).toHaveValue('draft');
+    await newValue(item(1)).fill('three');
+    await userEvent.keyboard('{Enter}');
+    await expect
+      .poll(source)
+      .toBe(
+        '---\nitems:\n  - details:\n      y: two\n    name: B\n  - name: A\n    details:\n      x: one\n      draft: three\n---\n\n# Body\n',
+      );
+  });
+
+  test('stays in its list item when you add an item, and goes only with the item you remove', async () => {
+    const { source } = openProperties('---\nitems:\n  - {}\n---\n\n# Body\n');
+    expect(shownProperties()).toEqual(['items']);
+    await button(item(0), 'Add property to items[0]').click();
+    await newName(item(0)).fill('first');
+
+    await button(page, 'Add item to items').click();
+    await expect.element(item(1)).toBeVisible();
+    await expect.element(newName(item(0))).toHaveValue('first');
+    await expect.element(newName(item(1))).not.toBeInTheDocument();
+
+    await button(item(0), 'Remove item 1').click();
+    await expect.element(item(1)).not.toBeInTheDocument();
+    await expect.element(newName(item(0))).not.toBeInTheDocument();
+    expect(source()).toBe('---\nitems:\n  - {}\n---\n\n# Body\n');
+  });
+
+  test.each([
+    {
+      change: 'edits another item into its twin',
+      draftIn: 1,
+      next: TWO_ITEMS.replace(
+        'name: A\n    details:\n      x: one',
+        'name: B\n    details:\n      y: two',
+      ),
+      saved:
+        '---\nitems:\n  - name: B\n    details:\n      y: two\n  - name: B\n    details:\n      y: two\n      draft: three\n---\n\n# Body\n',
+    },
+    {
+      change: 'puts the items in another order',
+      draftIn: 0,
+      next: '---\nitems:\n  - name: B\n    details:\n      y: two\n  - name: A\n    details:\n      x: one\n---\n\n# Body\n',
+      saved:
+        '---\nitems:\n  - name: B\n    details:\n      y: two\n  - name: A\n    details:\n      x: one\n      draft: three\n---\n\n# Body\n',
+    },
+  ])('stays with its list item when someone else $change', async ({ draftIn, next, saved }) => {
+    const { source, someoneElseSaves } = openProperties(TWO_ITEMS);
+    await startPropertyInside(item(draftIn), 'details', 'draft');
+
+    someoneElseSaves(next);
+
+    await expect.element(item(0).getByText('B', { exact: true })).toBeVisible();
+    await expect.element(newName(item(0))).not.toBeInTheDocument();
+    await expect.element(newName(item(1))).toHaveValue('draft');
+    await newValue(item(1)).fill('three');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(source).toBe(saved);
+  });
+
+  test('goes only with its list item when someone else removes one, even where another item looks the same', async () => {
+    const { someoneElseSaves } = openProperties(
+      '---\nitems:\n  - name: A\n  - name: B\n  - name: A\n---\n\n# Body\n',
+    );
+    const nameValue = (index: number) =>
+      item(index).getByRole('textbox', { name: 'name value', exact: true });
+    await button(item(0), 'Add property to items[0]').click();
+    await newName(item(0)).fill('fromA');
+    await button(item(1), 'Add property to items[1]').click();
+    await newName(item(1)).fill('fromB');
+
+    someoneElseSaves('---\nitems:\n  - name: B\n  - name: A\n---\n\n# Body\n');
+
+    await expect.element(item(2)).not.toBeInTheDocument();
+    await expect.element(nameValue(0)).toHaveValue('B');
+    await expect.element(newName(item(0))).toHaveValue('fromB');
+    await expect.element(nameValue(1)).toHaveValue('A');
+    await expect.element(newName(item(1))).not.toBeInTheDocument();
+  });
+});
+
+describe('a change that cannot be checked', () => {
+  test('inside a list item is refused, and what you typed there and in other items stays', async () => {
+    const before =
+      '---\nitems:\n  - name: A\n    meta:\n      x: one\n  - null\n  - name: B\n---\n\n# Body\n';
+    const { source } = openProperties(before);
+    await startPropertyInside(item(0), 'meta', 'draft');
+
+    const name = item(1).getByRole('textbox', { name: 'name value', exact: true });
+    await name.fill('C');
+    await userEvent.tab();
+    await expect.element(item(1).getByText(UNCHECKED)).toBeVisible();
+    await expect.element(name).toHaveValue('C');
+    expect(source()).toBe(before);
+
+    await button(item(0), 'Remove meta').click();
+    await expect.element(item(0).getByText(UNCHECKED)).toBeVisible();
+    await expect.element(newName(item(0))).toHaveValue('draft');
+    expect(source()).toBe(before);
+  });
+
+  test('to a list with an empty item is refused, and the list and what you typed stay', async () => {
+    const before =
+      '---\nstatus: [draft, null, done]\nitems:\n  - name: A\n  - null\n---\n\n# Body\n';
+    const { source } = openProperties(before);
+    const status = page.getPropertyRow('status');
+    const entry = status.getByRole('textbox', { name: 'status value', exact: true });
+    await entry.fill('next');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(status.getByText(UNCHECKED)).toBeVisible();
+    await expect.element(entry).toHaveValue('next');
+    expect(source()).toBe(before);
+
+    await button(status, 'status type: List. Click to change.').click();
+    await page.getByRole('menuitemradio', { name: 'Text', exact: true }).click();
+    await expect.element(page.getByTestId('type-picker-menu')).not.toBeInTheDocument();
+    await expect.element(status.getByText(UNCHECKED)).toBeVisible();
+    await expect.element(status.getByTestId('list-widget')).toBeVisible();
+    await expect.element(entry).toHaveValue('next');
+    expect(source()).toBe(before);
+
+    const items = page.getPropertyRow('items');
+    await button(items, 'Remove item 1').click();
+    await expect.element(items.getByText(UNCHECKED)).toBeVisible();
+    expect(source()).toBe(before);
+  });
+});
+
+test('leaving a field you did not change keeps the value someone else saved meanwhile', async () => {
+  const { source, someoneElseSaves } = openProperties(
+    '---\ntitle: Initial\nstatus: draft\ncluster: research\n---\n\n# Body\n',
+  );
+  const field = (key: string) => page.getByRole('textbox', { name: `${key} value`, exact: true });
+  await field('status').click();
+  await expect.element(field('status')).toHaveFocus();
+
+  someoneElseSaves(
+    '---\ntitle: Initial\nowner: Alex\nstatus: ready\ncluster: research\n---\n\n# Body\n',
+  );
+  await expect.poll(shownProperties).toEqual(['title', 'owner', 'status', 'cluster']);
+  await expect.element(field('status')).toHaveFocus();
+  await field('cluster').fill('design');
+  await userEvent.keyboard('{Enter}');
+
+  await expect.element(field('status')).toHaveValue('ready');
+  await expect
+    .poll(source)
+    .toBe('---\ntitle: Initial\nowner: Alex\nstatus: ready\ncluster: design\n---\n\n# Body\n');
+});

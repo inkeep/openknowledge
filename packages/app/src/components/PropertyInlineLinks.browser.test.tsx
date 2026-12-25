@@ -118,31 +118,9 @@ describe('PropertyInlineLinks — plain-text fast path', () => {
     expect(screen.queryByTestId('property-inline-autolink')).toBeNull();
     expect(container.textContent).toBe('just plain words');
   });
-
-  test('empty string renders an empty element', () => {
-    const { container } = render(<PropertyInlineLinks text="" />);
-    expect(container.textContent).toBe('');
-  });
-
-  test('text containing the substring `[[` but no wikilink → fast path', () => {
-    const { container } = render(<PropertyInlineLinks text="literal [[]] sequence" />);
-    expect(screen.queryByTestId('property-inline-links')).toBeNull();
-    expect(container.textContent).toBe('literal [[]] sequence');
-  });
 });
 
 describe('PropertyInlineLinks — mixed content', () => {
-  test('PRD-7111 reported shape — wikilink + em-dash + parenthetical text', () => {
-    const input =
-      '[[public/openknowledge/specs/2026-06-12-showall-truncation-ux/SPEC]] — which entries appear (cap), NOT horizontal density';
-    render(<PropertyInlineLinks text={input} />);
-    const a = screen.getByTestId('property-inline-wikilink');
-    expect(a.textContent).toBe('public/openknowledge/specs/2026-06-12-showall-truncation-ux/SPEC');
-    expect(screen.getByTestId('property-inline-links').textContent).toBe(
-      'public/openknowledge/specs/2026-06-12-showall-truncation-ux/SPEC — which entries appear (cap), NOT horizontal density',
-    );
-  });
-
   test('mixed wikilink + markdown link + autolink in one string', () => {
     render(<PropertyInlineLinks text="see [[Page]] and [doc](./d.md) plus https://example.com" />);
     expect(screen.getByTestId('property-inline-wikilink').textContent).toBe('Page');

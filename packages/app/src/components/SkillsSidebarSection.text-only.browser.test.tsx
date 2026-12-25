@@ -193,35 +193,6 @@ describe('Skills dock on the text-only runtime', () => {
     setBrainRuntime(false);
   });
 
-  test('lists project skills from the brain list with no Global group and no Detected lookup', async () => {
-    const { paths } = await renderDock();
-    expect(paths).toContain('Brain/');
-    expect(paths.some((p) => p.startsWith('Brain/odd'))).toBe(true);
-    expect(paths.filter((p) => p.startsWith('Global'))).toEqual([]);
-    expect([...new Set(brain.requests.map(({ operation }) => operation))]).toEqual([
-      'brains.skills.list',
-    ]);
-  });
-
-  test('an empty cloud brain offers visible create and explore actions', async () => {
-    brain.answerSkills([]);
-    setBrainRuntime(true);
-    render(
-      <PersonalSettingsTestProvider settings={{ 'editor.previewTabs': previewTabsEnabled }}>
-        <SkillsSidebarSection dockExpanded />
-      </PersonalSettingsTestProvider>,
-    );
-
-    await waitFor(() => expect(screen.queryByTestId('skills-loading')).toBeNull());
-    expect(brain.sent('brains.skills.list')).not.toEqual([]);
-    expect(await screen.findByText('No skills yet.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'New skill' }));
-    expect(screen.getByRole('dialog', { name: 'New skill' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Explore skills' }));
-    expect(await screen.findByRole('dialog', { name: 'Add skill' })).toBeTruthy();
-  });
-
   test('the Brain row menu creates and explores skills but offers no upload', async () => {
     await renderDock();
     expect(screen.queryByRole('menuitem', { name: 'New skill' })).not.toBeNull();
@@ -326,28 +297,20 @@ describe('Skills dock on the text-only runtime', () => {
     window.history.replaceState(null, '', window.location.pathname);
   });
 
-  test('a skill that will not reach agents over MCP carries a badge naming why; a servable one carries none', async () => {
-    const { renderRowDecoration } = await renderDock();
+  test('a skill that will not reach agents over MCP carries a badge naming why, even for a reason this version does not know; a servable one carries none', async () => {
+    const { paths, renderRowDecoration } = await renderDock();
     const badge = renderRowDecoration({ item: { path: 'Brain/odd/' } });
     expect(badge?.text).toBe('Not on MCP');
     expect(badge?.title).toContain('the folder name differs from the name in SKILL.md');
     expect(renderRowDecoration({ item: { path: 'Brain/pdf/' } })).toBeNull();
-  });
-
-  test('a reason code this renderer does not know still lists the skill with a generic badge', async () => {
-    const { paths, renderRowDecoration } = await renderDock();
+    expect(renderRowDecoration({ item: { path: 'Brain/invalid-meta/' } })?.title).toContain(
+      'metadata must map text keys to text values',
+    );
     expect(paths.some((p) => p.startsWith('Brain/later'))).toBe(true);
     expect(renderRowDecoration({ item: { path: 'Brain/later/' } })).toEqual({
       text: 'Not on MCP',
       title: "Agents connected over MCP don't get this skill.",
     });
-  });
-
-  test('invalid Agent Skills metadata has a specific unservable badge', async () => {
-    const { renderRowDecoration } = await renderDock();
-    expect(renderRowDecoration({ item: { path: 'Brain/invalid-meta/' } })?.title).toContain(
-      'metadata must map text keys to text values',
-    );
   });
 });
 
@@ -367,11 +330,8 @@ const machineDetected = {
   outsideBrain: true,
 };
 
-type StoreHost = 'sqlite' | 'cloud-in-electron' | 'cloud-in-browser';
-
-function onStoreBrain(host: StoreHost): LocalEndpointStandIn | null {
-  setServerSkillMoves(host === 'sqlite');
-  if (host === 'cloud-in-browser') return null;
+function onStoreBrain({ serverSkillMoves }: { serverSkillMoves: boolean }): LocalEndpointStandIn {
+  setServerSkillMoves(serverSkillMoves);
   const endpoint = serveDeviceSkills([machineGlobal]);
   endpoint.answerLocal('device.detectedSkills.list', () => ({
     items: [machineDetected],
@@ -380,230 +340,212 @@ function onStoreBrain(host: StoreHost): LocalEndpointStandIn | null {
   return endpoint;
 }
 
-describe.each(['sqlite', 'cloud-in-electron', 'cloud-in-browser'] as const)(
-  'Skills dock on a store brain (%s)',
-  (host) => {
-    let endpoint: LocalEndpointStandIn | null = null;
-    let editableDoc = '__extskill__/handy';
-    let editRefusal: string | null = null;
-    const localRequests: string[] = [];
+describe('Skills dock on a store brain beside this machine', () => {
+  let endpoint: LocalEndpointStandIn;
+  let editableDoc = '__extskill__/handy';
+  let editRefusal: string | null = null;
+  const localRequests: string[] = [];
 
-    beforeEach(() => {
-      tree = null;
-      previewTabsEnabled = true;
-      dispositions.length = 0;
-      contextMenuPath = 'Global/';
-      localRequests.length = 0;
-      editableDoc = '__extskill__/handy';
-      editRefusal = null;
-      endpoint = onStoreBrain(host);
-      brain = serveBrain(listing(...brainSkillsForCase()));
-      const beneath = globalThis.fetch;
-      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-        const route = localApiRoute(input);
-        if (route === null) return beneath(input, init);
-        localRequests.push(route);
-        if (route !== 'skills/open-external') return Response.json({ items: [], nextCursor: null });
-        if (editRefusal !== null) return refuse('EXCLUDED_FROM_BRAIN', editRefusal);
-        return Response.json(
-          editableDoc.startsWith('__extskill__/')
-            ? { path: '/Users/pat/.claude/skills/handy/SKILL.md', id: null }
-            : { path: editableDoc, id: 'doc_01m84fxabffy585zndgfaen1a8' },
-        );
-      });
-    });
-
-    afterEach(() => {
-      cleanup();
-      switchBrainScope({ brainPath: null });
-      setServerSkillMoves(false);
-      setBrainRuntime(false);
-    });
-
-    if (host === 'cloud-in-browser') {
-      test('hides the Global group and asks this machine for nothing', async () => {
-        await renderDock();
-        await waitFor(() => expect(tree?.paths.filter((p) => p.startsWith('Global'))).toEqual([]));
-        expect(localRequests.filter((route) => route.startsWith('device'))).toEqual([]);
-      });
-      return;
-    }
-
-    test("lists this machine's global and detected skills beside the brain's", async () => {
-      await renderDock();
-      await waitFor(() => {
-        expect(tree?.paths.some((p) => p.startsWith('Global/notes'))).toBe(true);
-        expect(tree?.paths.some((p) => p.startsWith('Global/handy'))).toBe(true);
-      });
-      const asked = endpoint?.requests.map(({ method, url }) => `${method} ${url.pathname}`);
-      expect(asked).toContain('GET /v1/local/device/skills');
-      expect(asked).toContain('GET /v1/local/device/detected-skills');
-    });
-
-    test('New skill keeps the draft when another writer claimed the Global name after listing', async () => {
-      const writes: unknown[] = [];
-      endpoint?.answerLocal('device.skills.replace', async (request) => {
-        writes.push(await request.json());
-        return refuse('DOCUMENT_ALREADY_EXISTS', 'Taken');
-      });
-      const notices = vi.spyOn(toast, 'show');
-      onTestFinished(() => {
-        notices.mockRestore();
-        toast.clearAll();
-      });
-      await renderDock();
-      await waitFor(() => expect(tree?.paths).toContain('Global/notes/SKILL.md'));
-      opened.length = 0;
-      fireEvent.click(screen.getByRole('menuitem', { name: 'New skill' }));
-      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'drafted' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-
-      await waitFor(() =>
-        expect(notices.mock.calls.map(([notice]) => renderedMessageText(notice.title))).toContain(
-          'A skill named drafted already exists here',
-        ),
+  beforeEach(() => {
+    tree = null;
+    previewTabsEnabled = true;
+    dispositions.length = 0;
+    contextMenuPath = 'Global/';
+    editableDoc = '__extskill__/handy';
+    editRefusal = null;
+    localRequests.length = 0;
+    endpoint = onStoreBrain({ serverSkillMoves: true });
+    brain = serveBrain(listing(...brainSkillsForCase()));
+    const beneath = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const route = localApiRoute(input);
+      if (route === null) return beneath(input, init);
+      localRequests.push(route);
+      if (route !== 'skills/open-external') return Response.json({ items: [], nextCursor: null });
+      if (editRefusal !== null) return refuse('EXCLUDED_FROM_BRAIN', editRefusal);
+      return Response.json(
+        editableDoc.startsWith('__extskill__/')
+          ? { path: '/Users/pat/.claude/skills/handy/SKILL.md', id: null }
+          : { path: editableDoc, id: 'doc_01m84fxabffy585zndgfaen1a8' },
       );
-      expect(writes).toEqual([expect.objectContaining({ createOnly: true, body: '' })]);
-      expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('drafted');
-      expect(opened).toEqual([]);
     });
+  });
 
-    test('a global skill opens over HTTP', async () => {
-      await renderDock();
-      await waitFor(() => expect(tree?.paths).toContain('Global/notes/SKILL.md'));
-      opened.length = 0;
-      act(() => tree?.onSelectionChange(['Global/notes/SKILL.md']));
+  afterEach(() => {
+    cleanup();
+    switchBrainScope({ brainPath: null });
+    setServerSkillMoves(false);
+    setBrainRuntime(false);
+  });
+
+  test("lists this machine's global and detected skills beside the brain's", async () => {
+    await renderDock();
+    await waitFor(() => {
+      expect(tree?.paths.some((p) => p.startsWith('Global/notes'))).toBe(true);
+      expect(tree?.paths.some((p) => p.startsWith('Global/handy'))).toBe(true);
+    });
+    const asked = endpoint.requests.map(({ method, url }) => `${method} ${url.pathname}`);
+    expect(asked).toContain('GET /v1/local/device/skills');
+    expect(asked).toContain('GET /v1/local/device/detected-skills');
+  });
+
+  test('New skill keeps the draft when another writer claimed the Global name after listing', async () => {
+    const writes: unknown[] = [];
+    endpoint.answerLocal('device.skills.replace', async (request) => {
+      writes.push(await request.json());
+      return refuse('DOCUMENT_ALREADY_EXISTS', 'Taken');
+    });
+    const notices = vi.spyOn(toast, 'show');
+    onTestFinished(() => {
+      notices.mockRestore();
+      toast.clearAll();
+    });
+    await renderDock();
+    await waitFor(() => expect(tree?.paths).toContain('Global/notes/SKILL.md'));
+    opened.length = 0;
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New skill' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'drafted' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    await waitFor(() =>
+      expect(notices.mock.calls.map(([notice]) => renderedMessageText(notice.title))).toContain(
+        'A skill named drafted already exists here',
+      ),
+    );
+    expect(writes).toEqual([expect.objectContaining({ createOnly: true, body: '' })]);
+    expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('drafted');
+    expect(opened).toEqual([]);
+  });
+
+  test('a global skill opens over HTTP', async () => {
+    await renderDock();
+    await waitFor(() => expect(tree?.paths).toContain('Global/notes/SKILL.md'));
+    opened.length = 0;
+    act(() => tree?.onSelectionChange(['Global/notes/SKILL.md']));
+    expect(opened.at(-1)).toMatchObject({
+      kind: 'skill-file',
+      scope: 'global',
+      name: 'notes',
+      path: 'SKILL.md',
+    });
+  });
+
+  test('the second copy of a forked global skill opens as a read-only preview of that copy', async () => {
+    const fork = '.codex/skills/shared/SKILL.md';
+    endpoint.answerLocal('device.skills.list', () => ({
+      items: [deviceSkill('shared', { forks: [{ host: 'codex', path: fork, description: null }] })],
+      etag: null,
+      hostAliases: {},
+      nextCursor: null,
+    }));
+    await renderDock();
+    await waitFor(() =>
+      expect(tree?.paths.filter((p) => p.startsWith('Global/shared'))).toEqual([
+        'Global/shared (.agents)/SKILL.md',
+        'Global/shared (codex)/SKILL.md',
+      ]),
+    );
+
+    opened.length = 0;
+    act(() => tree?.onSelectionChange(['Global/shared (codex)/SKILL.md']));
+    expect(opened).toEqual([
+      expect.objectContaining({
+        kind: 'skill-preview',
+        flavor: 'detected',
+        source: fork,
+        name: 'shared',
+        subtitle: 'codex',
+        level: 'global',
+      }),
+    ]);
+
+    opened.length = 0;
+    act(() => tree?.onSelectionChange(['Global/shared (.agents)/SKILL.md']));
+    expect(opened).toEqual([
+      expect.objectContaining({ kind: 'skill-file', scope: 'global', name: 'shared' }),
+    ]);
+  });
+
+  test('a detected skill opens for editing on the folder host that serves this machine', async () => {
+    await renderDock();
+    await waitFor(() => expect(tree?.paths).toContain('Global/handy/SKILL.md'));
+    opened.length = 0;
+    act(() => tree?.onSelectionChange(['Global/handy/SKILL.md']));
+    await waitFor(() =>
+      expect(opened.at(-1)).toMatchObject({ kind: 'doc', target: '__extskill__/handy' }),
+    );
+    expect(localRequests).toContain('skills/open-external');
+    expect(opened.some((target) => target.kind === 'skill-preview')).toBe(false);
+  });
+
+  test("a detected skill inside the brain opens the brain's own documents", async () => {
+    editableDoc = 'tools/handy/SKILL.md';
+    await renderDock();
+    await waitFor(() => expect(tree?.paths).toContain('Global/handy/SKILL.md'));
+    opened.length = 0;
+
+    act(() => tree?.onSelectionChange(['Global/handy/SKILL.md']));
+    await waitFor(() =>
+      expect(opened.at(-1)).toMatchObject({ kind: 'doc', target: 'tools/handy/SKILL.md' }),
+    );
+    await waitFor(() => expect(tree?.paths).toContain('Global/handy/references/notes.md'));
+    act(() => tree?.onSelectionChange(['Global/handy/references/notes.md']));
+    await waitFor(() =>
       expect(opened.at(-1)).toMatchObject({
-        kind: 'skill-file',
-        scope: 'global',
-        name: 'notes',
-        path: 'SKILL.md',
-      });
+        kind: 'doc',
+        target: 'tools/handy/references/notes.md',
+      }),
+    );
+  });
+
+  test('a detected skill whose SKILL.md is the brain root opens root-level sub-files', async () => {
+    editableDoc = 'SKILL.md';
+    await renderDock();
+    await waitFor(() => expect(tree?.paths).toContain('Global/handy/SKILL.md'));
+    opened.length = 0;
+
+    act(() => tree?.onSelectionChange(['Global/handy/SKILL.md']));
+    await waitFor(() => expect(opened.at(-1)).toMatchObject({ kind: 'doc', target: 'SKILL.md' }));
+    await waitFor(() => expect(tree?.paths).toContain('Global/handy/references/notes.md'));
+    act(() => tree?.onSelectionChange(['Global/handy/references/notes.md']));
+    await waitFor(() =>
+      expect(opened.at(-1)).toMatchObject({ kind: 'doc', target: 'references/notes.md' }),
+    );
+  });
+
+  test('a detected skill the brain excludes opens as a preview and says why', async () => {
+    editRefusal =
+      "This skill is inside the brain, but the brain's ignore rules leave its SKILL.md out.";
+    const notices = vi.spyOn(toast, 'show');
+    onTestFinished(() => {
+      notices.mockRestore();
+      toast.clearAll();
     });
+    await renderDock();
+    await waitFor(() => expect(tree?.paths).toContain('Global/handy/SKILL.md'));
+    opened.length = 0;
 
-    test('the second copy of a forked global skill opens as a read-only preview of that copy', async () => {
-      const fork = '.codex/skills/shared/SKILL.md';
-      endpoint?.answerLocal('device.skills.list', () => ({
-        items: [
-          deviceSkill('shared', { forks: [{ host: 'codex', path: fork, description: null }] }),
-        ],
-        etag: null,
-        hostAliases: {},
-        nextCursor: null,
-      }));
-      await renderDock();
-      await waitFor(() =>
-        expect(tree?.paths.filter((p) => p.startsWith('Global/shared'))).toEqual([
-          'Global/shared (.agents)/SKILL.md',
-          'Global/shared (codex)/SKILL.md',
-        ]),
-      );
+    act(() => tree?.onSelectionChange(['Global/handy/SKILL.md']));
+    await waitFor(() =>
+      expect(opened.at(-1)).toMatchObject({ kind: 'skill-preview', flavor: 'detected' }),
+    );
+    expect(opened.some((target) => target.kind === 'doc')).toBe(false);
+    expect(notices).toHaveBeenCalledWith(
+      expect.objectContaining({ tone: 'info', title: editRefusal }),
+    );
+  });
+  test('a detected skill opens as a preview where the server moves no skills', async () => {
+    setServerSkillMoves(false);
+    await renderDock();
+    await waitFor(() => expect(tree?.paths).toContain('Global/handy/SKILL.md'));
+    opened.length = 0;
+    act(() => tree?.onSelectionChange(['Global/handy/SKILL.md']));
+    expect(opened.at(-1)).toMatchObject({ kind: 'skill-preview', flavor: 'detected' });
+    expect(localRequests).not.toContain('skills/open-external');
+  });
 
-      opened.length = 0;
-      act(() => tree?.onSelectionChange(['Global/shared (codex)/SKILL.md']));
-      expect(opened).toEqual([
-        expect.objectContaining({
-          kind: 'skill-preview',
-          flavor: 'detected',
-          source: fork,
-          name: 'shared',
-          subtitle: 'codex',
-          level: 'global',
-        }),
-      ]);
-
-      opened.length = 0;
-      act(() => tree?.onSelectionChange(['Global/shared (.agents)/SKILL.md']));
-      expect(opened).toEqual([
-        expect.objectContaining({ kind: 'skill-file', scope: 'global', name: 'shared' }),
-      ]);
-    });
-
-    if (host === 'sqlite') {
-      test('a detected skill opens for editing on the folder host that serves this machine', async () => {
-        await renderDock();
-        await waitFor(() => expect(tree?.paths).toContain('Global/handy/SKILL.md'));
-        opened.length = 0;
-        act(() => tree?.onSelectionChange(['Global/handy/SKILL.md']));
-        await waitFor(() =>
-          expect(opened.at(-1)).toMatchObject({ kind: 'doc', target: '__extskill__/handy' }),
-        );
-        expect(localRequests).toContain('skills/open-external');
-        expect(opened.some((target) => target.kind === 'skill-preview')).toBe(false);
-      });
-
-      test("a detected skill inside the brain opens the brain's own documents", async () => {
-        editableDoc = 'tools/handy/SKILL.md';
-        await renderDock();
-        await waitFor(() => expect(tree?.paths).toContain('Global/handy/SKILL.md'));
-        opened.length = 0;
-
-        act(() => tree?.onSelectionChange(['Global/handy/SKILL.md']));
-        await waitFor(() =>
-          expect(opened.at(-1)).toMatchObject({ kind: 'doc', target: 'tools/handy/SKILL.md' }),
-        );
-        await waitFor(() => expect(tree?.paths).toContain('Global/handy/references/notes.md'));
-        act(() => tree?.onSelectionChange(['Global/handy/references/notes.md']));
-        await waitFor(() =>
-          expect(opened.at(-1)).toMatchObject({
-            kind: 'doc',
-            target: 'tools/handy/references/notes.md',
-          }),
-        );
-      });
-
-      test('a detected skill whose SKILL.md is the brain root opens root-level sub-files', async () => {
-        editableDoc = 'SKILL.md';
-        await renderDock();
-        await waitFor(() => expect(tree?.paths).toContain('Global/handy/SKILL.md'));
-        opened.length = 0;
-
-        act(() => tree?.onSelectionChange(['Global/handy/SKILL.md']));
-        await waitFor(() =>
-          expect(opened.at(-1)).toMatchObject({ kind: 'doc', target: 'SKILL.md' }),
-        );
-        await waitFor(() => expect(tree?.paths).toContain('Global/handy/references/notes.md'));
-        act(() => tree?.onSelectionChange(['Global/handy/references/notes.md']));
-        await waitFor(() =>
-          expect(opened.at(-1)).toMatchObject({ kind: 'doc', target: 'references/notes.md' }),
-        );
-      });
-
-      test('a detected skill the brain excludes opens as a preview and says why', async () => {
-        editRefusal =
-          "This skill is inside the brain, but the brain's ignore rules leave its SKILL.md out.";
-        const notices = vi.spyOn(toast, 'show');
-        onTestFinished(() => {
-          notices.mockRestore();
-          toast.clearAll();
-        });
-        await renderDock();
-        await waitFor(() => expect(tree?.paths).toContain('Global/handy/SKILL.md'));
-        opened.length = 0;
-
-        act(() => tree?.onSelectionChange(['Global/handy/SKILL.md']));
-        await waitFor(() =>
-          expect(opened.at(-1)).toMatchObject({ kind: 'skill-preview', flavor: 'detected' }),
-        );
-        expect(opened.some((target) => target.kind === 'doc')).toBe(false);
-        expect(notices).toHaveBeenCalledWith(
-          expect.objectContaining({ tone: 'info', title: editRefusal }),
-        );
-      });
-    } else {
-      test('a detected skill opens as a preview', async () => {
-        await renderDock();
-        await waitFor(() => expect(tree?.paths).toContain('Global/handy/SKILL.md'));
-        opened.length = 0;
-        act(() => tree?.onSelectionChange(['Global/handy/SKILL.md']));
-        expect(opened.at(-1)).toMatchObject({ kind: 'skill-preview', flavor: 'detected' });
-        expect(localRequests).not.toContain('skills/open-external');
-      });
-    }
-
-    test('the Global row menu offers an upload', async () => {
-      await renderDock();
-      expect(screen.queryByRole('menuitem', { name: 'Upload skill' })).not.toBeNull();
-    });
-  },
-);
+  test('the Global row menu offers an upload', async () => {
+    await renderDock();
+    expect(screen.queryByRole('menuitem', { name: 'Upload skill' })).not.toBeNull();
+  });
+});

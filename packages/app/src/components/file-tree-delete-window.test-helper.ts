@@ -1,4 +1,3 @@
-import type { AssetItem, DocumentItem, FolderItem } from '@inkeep/openknowledge-core/schemas/api';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { expect, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -37,29 +36,6 @@ export function sentFileDelete(
     id: decodeURIComponent(id),
     permanent: url.searchParams.get('permanent') === 'true',
   };
-}
-
-export function fileDeletedAnswer(
-  item: DocumentItem | FolderItem | AssetItem,
-  trashEntryId: string | null,
-): Response {
-  const deletedAt = new Date().toISOString();
-  return Response.json({
-    [item.kind]: item,
-    trashEntry:
-      trashEntryId === null
-        ? null
-        : {
-            id: trashEntryId,
-            kind: item.kind,
-            path: item.path,
-            deletedAt,
-            createdAt: deletedAt,
-            expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
-            bytes: null,
-            fileCount: item.kind === 'folder' ? 0 : 1,
-          },
-  });
 }
 
 export const TRASH_REFUSAL =

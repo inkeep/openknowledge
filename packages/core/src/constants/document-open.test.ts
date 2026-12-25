@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   DOCUMENT_OPEN_BYTE_LIMIT,
   growsPastPageLine,
+  isDocumentOverOpenByteLimit,
   pageGrowthLimitDetail,
 } from './document-open.ts';
 
@@ -40,6 +41,11 @@ describe('the 512 KiB page line', () => {
   ])('$case is refused: $refused', ({ before, after, refused }) => {
     expect(DOCUMENT_OPEN_BYTE_LIMIT).toBe(LINE);
     expect(growsPastPageLine(before, after)).toBe(refused);
+  });
+
+  test('a page is over the line from its first byte past it', () => {
+    expect(isDocumentOverOpenByteLimit(LINE)).toBe(false);
+    expect(isDocumentOverOpenByteLimit(LINE + 1)).toBe(true);
   });
 
   test('the size message names the document size and the line in KiB', () => {

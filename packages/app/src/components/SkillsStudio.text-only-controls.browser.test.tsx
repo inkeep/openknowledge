@@ -18,54 +18,6 @@ afterEach(() => {
   setBrainRuntime(false);
 });
 
-describe('Skills Studio controls on the text-only runtime', () => {
-  test('the project or machine scope choice is not offered', () => {
-    setBrainRuntime(true);
-    renderWithI18n(<SkillLevelSelect value="project" onRequestMove={() => {}} />);
-    expect(screen.queryByTestId('skill-level-select')).toBeNull();
-    cleanup();
-
-    setBrainRuntime(false);
-    serveDeviceSkills();
-    renderWithI18n(<SkillLevelSelect value="project" onRequestMove={() => {}} />);
-    expect(screen.queryByTestId('skill-level-select')).not.toBeNull();
-  });
-
-  test('the add-skill dialog offers Explore without an Upload tab, even when asked to open on it', () => {
-    setBrainRuntime(true);
-    renderWithI18n(
-      <ImportSkillDialog
-        defaultScope="project"
-        defaultTab="upload"
-        open
-        onOpenChange={() => {}}
-        onImported={() => {}}
-      />,
-    );
-    expect(screen.queryByRole('tab', { name: 'Upload' })).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Explore', selected: true })).toBeVisible();
-    expect(screen.getByLabelText('Search skills')).toBeVisible();
-    expect(screen.getByRole('dialog', { name: 'Add skill' }).textContent).not.toMatch(/upload/i);
-    cleanup();
-
-    setBrainRuntime(false);
-    serveDeviceSkills();
-    renderWithI18n(
-      <ImportSkillDialog
-        defaultScope="project"
-        defaultTab="upload"
-        open
-        onOpenChange={() => {}}
-        onImported={() => {}}
-      />,
-    );
-    expect(screen.queryByRole('tab', { name: 'Upload' })).not.toBeNull();
-    expect(screen.getByRole('dialog', { name: 'Add skill' }).textContent).toContain(
-      'Browse or upload a skill for this brain.',
-    );
-  });
-});
-
 describe.each([
   ['the desktop app', true],
   ['a browser', false],
@@ -81,7 +33,7 @@ describe.each([
     expect(screen.queryByTestId('skill-level-select') !== null).toBe(machine);
   });
 
-  test(`the add-skill dialog ${machine ? 'offers' : 'hides'} the Upload tab`, () => {
+  test(`the add-skill dialog asked to open on Upload ${machine ? 'opens there' : 'opens on Explore and never mentions it'}`, () => {
     renderWithI18n(
       <ImportSkillDialog
         defaultScope="global"
@@ -91,8 +43,15 @@ describe.each([
         onImported={() => {}}
       />,
     );
-    expect(screen.queryByRole('tab', { name: 'Explore' })).not.toBeNull();
+    const dialog = screen.getByRole('dialog', { name: 'Add skill' });
     expect(screen.queryByRole('tab', { name: 'Upload' }) !== null).toBe(machine);
     expect(screen.queryByTestId('skill-import-disclosure') !== null).toBe(machine);
+    expect(screen.getByRole('tab', { name: 'Explore', selected: !machine })).toBeVisible();
+    if (machine) {
+      expect(dialog).toMatchTextContent('Browse or upload a skill for this brain.');
+    } else {
+      expect(dialog).not.toMatchTextContent(/upload/i);
+      expect(screen.getByLabelText('Search skills')).toBeVisible();
+    }
   });
 });

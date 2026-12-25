@@ -20,7 +20,7 @@ import { BuiltinHeaderActions } from './SkillPreviewTab';
 
 type OriginState = ReturnType<typeof useSkillOrigin>;
 
-function mockOrigin(overrides: Partial<OriginState> = {}): OriginState {
+function mockOrigin(overrides: Partial<OriginState> = {}): void {
   const state: OriginState = {
     origin: {
       source: 'inkeep/open-knowledge-skills',
@@ -37,8 +37,11 @@ function mockOrigin(overrides: Partial<OriginState> = {}): OriginState {
     updatable: false,
     ...overrides,
   };
-  useSkillOriginMock.mockReturnValue(state);
-  return state;
+  useSkillOriginMock.mockImplementation(({ scope, name }) =>
+    scope === 'project' && name === 'openknowledge'
+      ? state
+      : { ...state, origin: null, github: null },
+  );
 }
 
 afterEach(() => {
@@ -55,26 +58,20 @@ describe('BuiltinHeaderActions', () => {
     expect(screen.queryByRole('button', { name: /update/i })).toBeNull();
   });
 
+  test('omits the link when no source URL resolves', () => {
+    mockOrigin({ github: null });
+    render(<BuiltinHeaderActions scope="project" name="openknowledge" />);
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByTestId('install-control')).toBeTruthy();
+  });
+
   test('an up-to-date skill offers Install and a source link without New file or Update', () => {
     mockOrigin();
-    render(<BuiltinHeaderActions scope="global" name="open-knowledge-discovery" />);
+    render(<BuiltinHeaderActions scope="project" name="openknowledge" />);
     expect(screen.getByTestId('install-control').getAttribute('data-show-new-file')).toBe('false');
     expect(screen.getByRole('link').getAttribute('href')).toBe(
       'https://github.com/inkeep/open-knowledge-skills',
     );
     expect(screen.queryByRole('button', { name: /update/i })).toBeNull();
-  });
-
-  test('omits the link when no source URL resolves', () => {
-    mockOrigin({ github: null });
-    render(<BuiltinHeaderActions scope="global" name="open-knowledge-discovery" />);
-    expect(screen.queryByRole('link')).toBeNull();
-    expect(screen.getByTestId('install-control')).toBeTruthy();
-  });
-
-  test('addresses the hook by the skill it was given', () => {
-    mockOrigin();
-    render(<BuiltinHeaderActions scope="project" name="openknowledge" />);
-    expect(useSkillOriginMock).toHaveBeenCalledWith({ scope: 'project', name: 'openknowledge' });
   });
 });

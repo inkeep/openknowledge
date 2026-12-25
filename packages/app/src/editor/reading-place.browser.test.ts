@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
-import { eventually } from '@/components/file-tree-window.test-helper';
 import { openPaneWindow } from '@/components/pane-window.test-helper';
 import { getEditorForDoc } from './active-editor';
 import { peekTiptap } from './editor-cache';
@@ -10,16 +9,6 @@ import { isScrollRestoreSuppressed } from './scroll-restore-coordination';
 import { insertParagraphAt } from './y-fragment-seed.test-helper';
 
 const WRAPPING_TEXT = 'Words that wrap onto more lines when the editor gets narrower. '.repeat(5);
-const LONG_PAGE = [
-  '# Long page',
-  ...Array.from({ length: 40 }, (_, index) => [
-    ...(index % 10 === 0 ? [`## Part ${index / 10 + 1}`] : []),
-    `Paragraph ${index + 1}. ${WRAPPING_TEXT}`,
-  ]).flat(),
-  Array.from({ length: 80 }, (_, index) => `- Item ${index + 1}. ${WRAPPING_TEXT}`).join('\n'),
-  'Last paragraph.',
-].join('\n\n');
-
 const PROPERTIES = `---
 type: daily-note
 date: 2026-07-21
@@ -30,27 +19,33 @@ gratitude: []
 tags: [daily]
 ---
 `;
-const LINKING_PAGE = `${PROPERTIES}# Log\n\n${Array.from(
-  { length: 60 },
-  (_, index) => `Entry ${index + 1}. ${WRAPPING_TEXT} See [[other]] for detail.`,
+const LONG_PAGE = [
+  `${PROPERTIES}# Long page`,
+  ...Array.from({ length: 40 }, (_, index) => [
+    ...(index % 10 === 0 ? [`## Part ${index / 10 + 1}`] : []),
+    `Paragraph ${index + 1}. ${WRAPPING_TEXT} See [[other]].`,
+  ]).flat(),
+  Array.from({ length: 80 }, (_, index) => `- Item ${index + 1}. ${WRAPPING_TEXT}`).join('\n'),
+  'Last paragraph.',
+].join('\n\n');
+const TALL_PAGE = `${PROPERTIES}# Tall page\n\n${Array.from(
+  { length: 40 },
+  (_, index) => `Entry ${index + 1}. ${WRAPPING_TEXT.repeat(4)} See [[other]].`,
 ).join('\n\n')}\n`;
 const OTHER_PAGE = `${PROPERTIES}# Other page\n\nA short page.`;
 
-const TEXTS: Record<string, string> = {
-  'long.md': LONG_PAGE,
-  'log.md': LINKING_PAGE,
-  'other.md': OTHER_PAGE,
-};
+const SETTLES = { timeout: 10_000 };
 
 const row = (name: string) => page.getByRole('treeitem', { name, exact: true });
 const markdownButton = page.getByRole('button', { name: 'Markdown editor', exact: true });
+const properties = page.getByTestId('property-panel').getByRole('button', { name: /^properties/i });
 
-async function openPages(first: string) {
+async function openPages(text = LONG_PAGE) {
   await openPaneWindow({
-    documents: [first, 'other.md'],
-    documentText: (path) => TEXTS[path] ?? '',
+    documents: ['long.md', 'other.md'],
+    documentText: (path) => (path === 'long.md' ? text : OTHER_PAGE),
   });
-  await row(first).dblClick();
+  await row('long.md').dblClick();
   await expect.element(page.getByText(/^(Paragraph|Entry) 2\./)).toBeVisible();
 }
 
@@ -82,16 +77,30 @@ function topOf(target: Range | Element): number {
 }
 
 interface Place {
-  readonly block: string | undefined;
+  readonly block: string;
   readonly top: number;
 }
 
 function place(): Place {
-  const block = characterAtTop().startContainer.parentElement?.closest('p, h1, h2, .cm-line');
-  return {
-    block: block?.textContent?.match(/\w+ \d+/)?.[0],
-    top: block ? Math.round(topOf(block)) : Number.NaN,
-  };
+  const view = scroller().getBoundingClientRect();
+  for (const below of [1, 12, 40]) {
+    const shown = document
+      .elementFromPoint(view.left + view.width / 2, view.top + below)
+      ?.closest('p, h1, h2, .cm-line');
+    const block = shown?.textContent?.match(/\w+ \d+/)?.[0];
+    if (shown && block !== undefined) return { block, top: Math.round(topOf(shown)) };
+  }
+  throw new Error('the top of the page shows no numbered block');
+}
+
+async function otherPageShows() {
+  await expect.element(page.getByText('A short page.')).toBeVisible();
+}
+
+const propertiesOpen = () => properties.element().getAttribute('aria-expanded');
+
+function returnHoldsPage(): boolean {
+  return scroller().style.overflowAnchor === 'none';
 }
 
 function frames(count: number): Promise<void> {
@@ -123,7 +132,7 @@ async function expectPlace(expected: Place, when: string) {
     const now = place();
     return now.block === expected.block && Math.abs(now.top - expected.top) <= 1 ? expected : now;
   };
-  await expect.poll(placeWithinAPixel, { message: when }).toEqual(expected);
+  await expect.poll(placeWithinAPixel, { ...SETTLES, message: when }).toEqual(expected);
   await pageHoldsStill();
   expect(placeWithinAPixel(), `${when}, once the page held still`).toEqual(expected);
 }
@@ -167,7 +176,7 @@ function anotherPersonAddsAtTheTop(documentPath: string, text: string) {
 async function toggleSidePanel() {
   const width = scroller().clientWidth;
   await page.getByRole('button', { name: /^(Hide|Show) panel/ }).click();
-  await expect.poll(() => Math.abs(scroller().clientWidth - width)).toBeGreaterThan(50);
+  await expect.poll(() => Math.abs(scroller().clientWidth - width), SETTLES).toBeGreaterThan(50);
 }
 
 async function sidePanelKeepsLine(where: string) {
@@ -181,24 +190,37 @@ async function sidePanelKeepsLine(where: string) {
   }
 }
 
-test('opening and closing the side panel keeps the line being read', async () => {
-  await openPages('long.md');
+test('opening and closing the side panel keeps a reader inside a long list', async () => {
+  await openPages();
   await page.getByText(/^Paragraph 2\./).click();
-
-  await scrollTo(/^Paragraph 28\./, 300);
-  await sidePanelKeepsLine('a paragraph');
-
-  await scrollTo(/^Paragraph 28\./);
-  scroller().scrollTop += 25;
-  await pageHoldsStill();
-  await sidePanelKeepsLine('a paragraph whose first letters are just above the view');
-
   await scrollTo(/^Item 40\./, 300);
+  expect(place().block).toMatch(/^Item/);
   await sidePanelKeepsLine('a long list');
 });
 
-test('a page returned to shows the line that was being read, and the side panel keeps it', async () => {
-  await openPages('log.md');
+test('opening and closing the side panel keeps a line whose letters are just above the view, and a section jumped to', async () => {
+  await openPages();
+  await page.getByText(/^Paragraph 2\./).click();
+  await scrollTo(/^Paragraph 28\./);
+  const letter = characterAtTop();
+  const lettersEnd = () => topOf(letter) + letter.getBoundingClientRect().height;
+  scroller().scrollTop += lettersEnd() + 1;
+  await pageHoldsStill();
+  expect(lettersEnd()).toBeLessThan(0);
+  expect(topOf(characterAtTop())).toBe(topOf(letter));
+  await sidePanelKeepsLine('a line whose letters are just above the view');
+
+  await page
+    .getByRole('navigation', { name: 'Document outline' })
+    .getByRole('button', { name: 'Part 4', exact: true })
+    .click();
+  await expectPlace({ block: 'Part 4', top: 0 }, 'after the jump');
+  await expect.poll(() => isScrollRestoreSuppressed('long.md'), SETTLES).toBe(false);
+  await sidePanelKeepsLine('a section jumped to');
+});
+
+test('closing the page in front shows the line that was being read, and the side panel keeps it', async () => {
+  await openPages(TALL_PAGE);
   const spaceBelowText = () => {
     const text = scroller().querySelector('.ProseMirror');
     if (text === null) throw new Error('the page has no text');
@@ -207,60 +229,83 @@ test('a page returned to shows the line that was being read, and the side panel 
     );
   };
   const spaceAtFirst = spaceBelowText();
-  const properties = () =>
-    page.getByTestId('property-panel').getByRole('button', { name: /^properties/i });
 
-  await userEvent.wheel(scroller(), { delta: { y: 3000 } });
-  await expect.poll(() => scroller().scrollTop).toBeGreaterThan(2500);
+  const last = shownBlock(/^Entry 34\./);
+  while (topOf(last) > 100) {
+    scroller().scrollTop += 600;
+    await frames(2);
+  }
   await pageHoldsStill();
-  const read = place();
-  expect(read.block, 'a line in the middle of the page').toMatch(/^Entry [1-4]\d$/);
-  const block = document.elementFromPoint(
-    scroller().getBoundingClientRect().left + scroller().clientWidth / 2,
-    scroller().getBoundingClientRect().top + scroller().clientHeight / 2,
-  );
-  if (block === null) throw new Error('nothing under the pointer');
-  await userEvent.hover(block);
-  await expect
-    .poll(() =>
-      scroller().querySelector('.ok-block-controls')?.checkVisibility({ visibilityProperty: true }),
-    )
-    .toBe(true);
-
+  const paragraph = place();
+  const heightRead = scroller().scrollHeight;
+  const propertiesBefore = propertiesOpen();
+  expect(paragraph.block).toMatch(/^Entry 3\d$/);
   const link = [...scroller().querySelectorAll('[data-wiki-link]')].find(
     (candidate) => topOf(candidate) > 100,
   );
   if (link === undefined) throw new Error('no link on screen');
+  await userEvent.hover(link);
+  const blockHandle = scroller().querySelector('.ok-block-controls');
+  await expect
+    .poll(() => blockHandle?.checkVisibility({ visibilityProperty: true }), {
+      ...SETTLES,
+      message: 'the handle of a block far down the page shows',
+    })
+    .toBe(true);
   await userEvent.click(link);
-  await expect.element(page.getByText('A short page.')).toBeVisible();
-  await properties().click();
+  await otherPageShows();
+  await properties.click();
   await page.getByRole('button', { name: 'Close other.md' }).click();
   await expect.element(page.getByText(/^Entry 2\./)).toBeVisible();
-  await expectPlace(read, 'after closing the other page');
+  await expectPlace(paragraph, 'after closing the other page');
+  expect(scroller().scrollHeight, 'the text above is estimated shorter again').toBeLessThan(
+    heightRead - scroller().clientHeight,
+  );
+  expect(propertiesOpen()).not.toBe(propertiesBefore);
   expect(spaceBelowText()).toBeLessThanOrEqual(spaceAtFirst + 64);
+  expect(returnHoldsPage()).toBe(true);
+  await sidePanelKeepsLine('a paragraph just returned to');
+});
 
+test('going back to a page in the file list shows the line that was being read, and the side panel keeps it', async () => {
+  await openPages();
+  await scrollTo(/^Item 40\./, 300);
+  const item = place();
+  const propertiesBefore = propertiesOpen();
+  expect(item.block).toMatch(/^Item/);
   await row('other.md').click();
-  await expect.element(page.getByText('A short page.')).toBeVisible();
-  await properties().click();
-  await row('log.md').click();
-  await expect.element(page.getByText(/^Entry 2\./)).toBeVisible();
-  await expectPlace(read, 'after opening Properties on the other page');
-  expect(scroller().style.overflowAnchor, 'the return still holds the page').toBe('none');
-  anotherPersonAddsAtTheTop('log.md', 'A paragraph from someone else.');
+  await otherPageShows();
+  await properties.click();
+  await row('long.md').click();
+  await expect.element(page.getByText(/^Paragraph 2\./)).toBeVisible();
+  await expectPlace(item, 'after toggling Properties on the other page');
+  expect(propertiesOpen()).not.toBe(propertiesBefore);
+  expect(returnHoldsPage()).toBe(true);
+  anotherPersonAddsAtTheTop('long.md', 'A paragraph from someone else.');
   await expect.element(page.getByText('A paragraph from someone else.')).toBeInTheDocument();
-  await expectPlace(read, 'after someone else added a paragraph above');
+  await expectPlace(item, 'after someone else added a paragraph above');
 
   await row('other.md').click();
-  await expect.element(page.getByText('A short page.')).toBeVisible();
-  anotherPersonAddsAtTheTop('log.md', 'A paragraph added while away.');
-  await row('log.md').click();
+  await otherPageShows();
+  anotherPersonAddsAtTheTop('long.md', 'A paragraph added while away.');
+  await row('long.md').click();
   await expect.element(page.getByText('A paragraph added while away.')).toBeVisible();
-  await expectPlace(read, 'after someone else added a paragraph while another page was open');
-  await sidePanelKeepsLine('a page just returned to');
+  await expectPlace(item, 'after someone else added a paragraph while another page was open');
+  await sidePanelKeepsLine('a list just returned to');
+
+  const last = place();
+  await row('other.md').click();
+  await otherPageShows();
+  await row('long.md').click();
+  await expect.element(page.getByText(/^Paragraph 2\./)).toBeVisible();
+  await expectPlace(last, 'after a second return');
+  await userEvent.click(scroller());
+  expect(returnHoldsPage()).toBe(false);
+  await sidePanelKeepsLine('a page clicked after the return');
 });
 
 test('switching to Markdown and back keeps the block being read and both carets', async () => {
-  await openPages('long.md');
+  await openPages();
   const caret = () => getEditorForDoc('long.md')?.state.selection.head;
   const markdownCaret = () => getMarkdownSourceViewForDoc('long.md')?.state.selection.main.head;
   await page.getByText(/^Paragraph 2\./).click();
@@ -270,21 +315,28 @@ test('switching to Markdown and back keeps the block being read and both carets'
   const switchTo = async (mode: 'Markdown' | 'visual') => {
     await markdownButton.click();
     await expect
-      .element(markdownButton)
-      .toHaveAttribute('aria-pressed', String(mode === 'Markdown'));
-    await eventually(
-      () => characterAtTop().startContainer.parentElement?.closest('.cm-line') !== null,
-    ).toBe(mode === 'Markdown');
+      .poll(
+        () => characterAtTop().startContainer.parentElement?.closest('.cm-line') !== null,
+        SETTLES,
+      )
+      .toBe(mode === 'Markdown');
   };
   for (const paragraph of ['Paragraph 14', 'Paragraph 33']) {
     await scrollTo(new RegExp(`^${paragraph}\\.`));
     await switchTo('Markdown');
     await expectPlace({ block: paragraph, top: 0 }, 'in Markdown');
     expect(markdownCaret()).toBe(0);
+    const from = scroller().scrollTop;
+    await userEvent.wheel(scroller(), { delta: { y: -900 } });
+    await expect.poll(() => scroller().scrollTop).toBeLessThan(from);
+    await pageHoldsStill();
+    const { block } = place();
+    expect(block).toMatch(/^Paragraph/);
+    expect(block).not.toBe(paragraph);
     await switchTo('visual');
-    await expectPlace({ block: paragraph, top: 0 }, 'back in the visual editor');
+    await expectPlace({ block, top: 0 }, 'back in the visual editor');
     expect(caret()).toBe(caretBefore);
   }
-  await expect.poll(() => isScrollRestoreSuppressed('long.md')).toBe(false);
+  await expect.poll(() => isScrollRestoreSuppressed('long.md'), SETTLES).toBe(false);
   await sidePanelKeepsLine('a page back from Markdown');
 });

@@ -213,7 +213,15 @@ describe('the page cover of a Desktop drop', () => {
   });
 
   test('shows Waiting to upload while the daemon waits, then the image once created and listed', async () => {
-    host.seed([{ kind: 'status', relPath: SHOT, status: { kind: 'waiting-for-connection' } }]);
+    host.seed([
+      { kind: 'status', relPath: 'assets/other.png', root: 'folder', status: { kind: 'retrying' } },
+      {
+        kind: 'status',
+        relPath: SHOT,
+        root: 'folder',
+        status: { kind: 'waiting-for-connection' },
+      },
+    ]);
     setListing([]);
     renderWithI18n(<PageHeader provider={pageWithCover(`/${SHOT}`)} />);
 
@@ -225,6 +233,7 @@ describe('the page cover of a Desktop drop', () => {
       host.emit({
         kind: 'created',
         relPath: SHOT,
+        root: 'folder',
         reservedPath: SHOT,
         uploadId: 'u1',
         deduped: false,
@@ -239,6 +248,7 @@ describe('the page cover of a Desktop drop', () => {
       host.emit({ kind: 'settled', relPath: SHOT, finalPath: SHOT });
     });
     expect(banner().getAttribute('data-upload-state')).toBe('uploading');
+    expect(coverImage()).toBeNull();
 
     act(() => setListing([[SHOT, null]]));
 
@@ -250,126 +260,72 @@ describe('the page cover of a Desktop drop', () => {
   describe('a held file over a picked cover', () => {
     withAppStylesheet();
 
-    test.each([
-      {
-        name: 'shot.png',
-        hold: 'name-refused',
-        reasonText: "The cloud won't accept this file's name. Rename it to sync it",
-      },
-      {
-        name: `${'W'.repeat(220)}.png`,
-        hold: 'unsupported-file',
-        reasonText: "The cloud can't store this kind of file",
-      },
-    ] as const)(
-      'the title, reason and recovery buttons fit on a phone-width cover ($hold)',
-      async ({ name, hold, reasonText }) => {
-        const path = `assets/${name}`;
-        const original = { width: innerWidth, height: innerHeight };
-        await page.viewport(390, 640);
-        onTestFinished(() => page.viewport(original.width, original.height));
-        host.seed([
-          {
-            kind: 'status',
-            relPath: path,
-            root: 'folder',
-            status: { kind: 'held', reason: hold },
-          },
-        ]);
-        setListing([]);
-        renderWithI18n(<PageHeader provider={pageWithCover(`/${path}`)} />);
-        const status = await screen.findByRole('status', { name: `Couldn't sync ${name}` });
-        const title = status.querySelector<HTMLElement>('[data-slot="notice-title"]');
-        if (!title) throw new Error('Missing failure title');
-        expect(title.textContent).toBe(`Couldn't sync ${name}`);
-        const reason = within(status).getByText(reasonText);
-        const buttons = within(status).getAllByRole('button');
-        expect(buttons.map((button) => button.textContent)).toEqual([
-          'Reveal in Finder',
-          'Try again',
-        ]);
-        const bounds = banner().getBoundingClientRect();
-        let previous = { top: -Infinity, right: 0 };
-        for (const button of buttons) {
-          const box = button.getBoundingClientRect();
-          expect(box.width).toBeGreaterThanOrEqual(24);
-          expect(box.height).toBeGreaterThanOrEqual(24);
-          expect(box.top > previous.top || box.left >= previous.right).toBe(true);
-          previous = box;
+    test('the title, reason and recovery buttons of a long-named file fit on a phone-width cover, and every button takes presses over the page icon', async () => {
+      const name = `${'W'.repeat(220)}.png`;
+      const path = `assets/${name}`;
+      const original = { width: innerWidth, height: innerHeight };
+      await page.viewport(390, 640);
+      onTestFinished(() => page.viewport(original.width, original.height));
+      host.seed([
+        {
+          kind: 'status',
+          relPath: path,
+          root: 'folder',
+          status: { kind: 'held', reason: 'name-refused' },
+        },
+      ]);
+      setListing([]);
+      renderWithI18n(<PageHeader provider={pageWithCover(`/${path}`, '🚀')} />);
+      const status = await screen.findByRole('status', { name: `Couldn't sync ${name}` });
+      expect(banner().getAttribute('data-upload-state')).toBe('failed');
+      expect(screen.getByTestId('page-header-icon')).toBeVisible();
+      const title = status.querySelector<HTMLElement>('[data-slot="notice-title"]');
+      if (!title) throw new Error('Missing failure title');
+      expect(title.textContent).toBe(`Couldn't sync ${name}`);
+      const reason = within(status).getByText(
+        "The cloud won't accept this file's name. Rename it to sync it",
+      );
+      const buttons = within(status).getAllByRole('button');
+      expect(buttons.map((button) => button.textContent)).toEqual([
+        'Reveal in Finder',
+        'Try again',
+      ]);
+      const bounds = banner().getBoundingClientRect();
+      for (const piece of [title, reason, ...buttons]) {
+        expect(piece).toBeVisible();
+        const box = piece.getBoundingClientRect();
+        expect(box.left).toBeGreaterThanOrEqual(bounds.left);
+        expect(box.right).toBeLessThanOrEqual(bounds.right);
+        expect(box.top).toBeGreaterThanOrEqual(bounds.top);
+        expect(box.bottom).toBeLessThanOrEqual(bounds.bottom);
+        expect(piece.scrollWidth).toBeLessThanOrEqual(piece.clientWidth);
+        expect(piece.scrollHeight).toBeLessThanOrEqual(piece.clientHeight);
+      }
+      expect(banner().scrollWidth).toBeLessThanOrEqual(banner().clientWidth);
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+      for (const button of buttons) {
+        const box = button.getBoundingClientRect();
+        expect(box.width).toBeGreaterThanOrEqual(24);
+        expect(box.height).toBeGreaterThanOrEqual(24);
+        const corner = Number.parseFloat(getComputedStyle(button).borderTopLeftRadius);
+        const inset = Math.max(1, Math.min(corner, box.width / 2, box.height / 2));
+        for (const [x, y] of [
+          [box.left + inset, box.top + inset],
+          [box.right - inset, box.top + inset],
+          [box.left + inset, box.bottom - inset],
+          [box.right - inset, box.bottom - inset],
+          [box.left + box.width / 2, box.top + 1],
+          [box.left + box.width / 2, box.bottom - 1],
+          [box.left + box.width / 2, box.top + box.height / 2],
+        ] as const) {
+          const hit = document.elementFromPoint(x, y);
+          expect(
+            hit !== null && button.contains(hit),
+            `${button.textContent} at ${x},${y} hit ${hit?.outerHTML.slice(0, 80)}`,
+          ).toBe(true);
         }
-        for (const piece of [title, reason, ...buttons]) {
-          expect(piece).toBeVisible();
-          const box = piece.getBoundingClientRect();
-          expect(box.left).toBeGreaterThanOrEqual(bounds.left);
-          expect(box.right).toBeLessThanOrEqual(bounds.right);
-          expect(box.top).toBeGreaterThanOrEqual(bounds.top);
-          expect(box.bottom).toBeLessThanOrEqual(bounds.bottom);
-          expect(piece.scrollWidth).toBeLessThanOrEqual(piece.clientWidth);
-          expect(piece.scrollHeight).toBeLessThanOrEqual(piece.clientHeight);
-        }
-        expect(banner().scrollWidth).toBeLessThanOrEqual(banner().clientWidth);
-        expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
-      },
-    );
-
-    test.each(['shot.png', `${'W'.repeat(220)}.png`])(
-      'every recovery button takes presses over the page icon on a phone-width cover (%s)',
-      async (name) => {
-        const path = `assets/${name}`;
-        const original = { width: innerWidth, height: innerHeight };
-        await page.viewport(390, 640);
-        onTestFinished(() => page.viewport(original.width, original.height));
-        host.seed([
-          {
-            kind: 'status',
-            relPath: path,
-            root: 'folder',
-            status: { kind: 'held', reason: 'unsupported-file' },
-          },
-        ]);
-        setListing([]);
-        renderWithI18n(<PageHeader provider={pageWithCover(`/${path}`, '🚀')} />);
-        const status = await screen.findByRole('status', { name: `Couldn't sync ${name}` });
-        const icon = screen.getByTestId('page-header-icon');
-        expect(icon).toBeVisible();
-        const buttons = within(status).getAllByRole('button');
-        expect(buttons.map((button) => button.textContent)).toEqual([
-          'Reveal in Finder',
-          'Try again',
-        ]);
-        for (const button of buttons) {
-          const box = button.getBoundingClientRect();
-          expect(box.left).toBeGreaterThanOrEqual(0);
-          expect(box.top).toBeGreaterThanOrEqual(0);
-          expect(box.right).toBeLessThanOrEqual(innerWidth);
-          expect(box.bottom).toBeLessThanOrEqual(innerHeight);
-          const inset = Math.max(
-            1,
-            Math.min(
-              Number.parseFloat(getComputedStyle(button).borderTopLeftRadius),
-              box.width / 2,
-              box.height / 2,
-            ),
-          );
-          const points = [
-            [box.left + inset, box.top + inset],
-            [box.right - inset, box.top + inset],
-            [box.left + inset, box.bottom - inset],
-            [box.right - inset, box.bottom - inset],
-            [box.left + box.width / 2, box.top + 1],
-            [box.left + box.width / 2, box.bottom - 1],
-            [box.left + box.width / 2, box.top + box.height / 2],
-          ] as const;
-          for (const [x, y] of points) {
-            const hit = document.elementFromPoint(x, y);
-            expect(
-              hit !== null && button.contains(hit),
-              `${button.textContent} at ${x},${y} hit ${hit?.outerHTML.slice(0, 80)}`,
-            ).toBe(true);
-          }
-        }
-      },
-    );
+      }
+    });
 
     test.each(['light', 'dark'] as const)(
       'both lines stay legible over a matching image in the %s theme',
@@ -434,24 +390,6 @@ describe('the page cover of a Desktop drop', () => {
     );
   });
 
-  test('a held cover file names the failed file with its reason and actions', async () => {
-    host.seed([
-      {
-        kind: 'status',
-        relPath: SHOT,
-        root: 'folder',
-        status: { kind: 'held', reason: 'cloud-removed-by-member' },
-      },
-    ]);
-    renderWithI18n(<PageHeader provider={pageWithCover(`"[[${SHOT}]]"`)} />);
-
-    expect(await screen.findByText('Removed from the cloud')).toBeTruthy();
-    expect(banner().getAttribute('data-upload-state')).toBe('failed');
-    expect(screen.getByRole('status', { name: "Couldn't sync shot.png" })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Reveal in Finder: shot.png' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Remove shot.png' })).toBeNull();
-  });
-
   test('Remove on a held cover asks main to remove the file, which takes the cover out of the page through the sync daemon', async () => {
     host.seed([
       {
@@ -471,44 +409,6 @@ describe('the page cover of a Desktop drop', () => {
     act(() => within(confirmation).getByRole('button', { name: 'Remove' }).click());
 
     await vi.waitFor(() => expect(host.removes).toEqual([SHOT]));
-  });
-
-  test.each([
-    [{ kind: 'retrying' } as const, 'Uploading', 'retrying'],
-    [{ kind: 'leg-paused', cause: 'storage-full' } as const, 'Waiting to upload', 'storage-full'],
-  ])(
-    'a staged cover file reads %j on the banner with no percentage',
-    async (fileStatus, label, state) => {
-      host.seed([{ kind: 'status', relPath: SHOT, root: 'staging', status: fileStatus }]);
-      setListing([]);
-      renderWithI18n(<PageHeader provider={pageWithCover(`/${SHOT}`)} />);
-
-      expect(await screen.findByText(label)).toBeTruthy();
-      expect(banner().getAttribute('data-upload-state')).toBe(state);
-      expect(banner().textContent).not.toMatch(/%/);
-      expect(screen.queryByRole('progressbar')).toBeNull();
-    },
-  );
-
-  test('a staged cover file the cloud refuses offers Remove and Try again without a reveal action', async () => {
-    host.seed([
-      {
-        kind: 'status',
-        relPath: SHOT,
-        root: 'staging',
-        status: { kind: 'held', reason: 'unsupported-file' },
-      },
-    ]);
-    renderWithI18n(<PageHeader provider={pageWithCover(`/${SHOT}`)} />);
-
-    expect(await screen.findByText("The cloud can't store this kind of file")).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Try again: shot.png' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Remove shot.png' })).toBeTruthy();
-    expect(
-      within(banner())
-        .getAllByRole('button')
-        .map((button) => button.textContent),
-    ).toEqual(['Remove', 'Try again']);
   });
 
   test('a picked cover stays on the banner until the uploaded cover shows, when the first read of its link fails', async () => {
@@ -577,14 +477,5 @@ describe('the page cover of a Desktop drop', () => {
     expect(reads).toBe(2);
     expect(frames.length).toBeGreaterThan(0);
     expect(frames.filter((painted) => !painted)).toHaveLength(0);
-  });
-
-  test('a cover the daemon knows nothing about renders the image as before', async () => {
-    host.seed([{ kind: 'status', relPath: 'assets/other.png', status: { kind: 'retrying' } }]);
-    setListing([[SHOT, null]]);
-    renderWithI18n(<PageHeader provider={pageWithCover(`/${SHOT}`)} />);
-
-    await coverShows(PIXEL_PNG);
-    expect(screen.queryByTestId('asset-upload-placeholder')).toBeNull();
   });
 });

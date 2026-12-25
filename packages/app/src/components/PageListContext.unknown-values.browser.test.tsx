@@ -15,8 +15,15 @@ vi.mock('@/lib/brain-listing', () => ({ listBrainEntries }));
 await loadBrainListing();
 
 function Reader() {
-  const { assetPaths, assetSizes, assetVersions, filePaths, storedFileReasons, uploadStates } =
-    usePageList();
+  const {
+    assetModified,
+    assetPaths,
+    assetSizes,
+    assetVersions,
+    filePaths,
+    storedFileReasons,
+    uploadStates,
+  } = usePageList();
   return (
     <>
       <span data-testid="asset-paths">{[...assetPaths].sort().join(',')}</span>
@@ -26,6 +33,9 @@ function Reader() {
           .sort(([a], [b]) => a.localeCompare(b))
           .map(([path, size]) => `${path}=${size}`)
           .join(',')}
+      </span>
+      <span data-testid="asset-modified">
+        {[...assetModified].map(([path, modified]) => `${path}=${modified}`).join(',')}
       </span>
       <span data-testid="asset-versions">
         {[...assetVersions]
@@ -81,7 +91,7 @@ test('a stored file whose reason this app does not know is listed without a reas
   expect(screen.getByTestId('stored-file-reasons').textContent).toBe('art/logo.svg=svg');
 });
 
-test('an asset in an upload state this app does not know is listed as uploading', async () => {
+test('an unfinished upload is listed with its state, one this app does not know as uploading', async () => {
   listBrainEntries.mockResolvedValue(
     listingOf([
       {
@@ -98,6 +108,8 @@ test('an asset in an upload state this app does not know is listed as uploading'
         referencedBy: [],
         state: 'incomplete',
       },
+      { kind: 'asset', path: 'art/done.png', assetExt: 'png', referencedBy: [], assetId: 'a3' },
+      { kind: 'file', path: 'data/notes.csv', state: 'uploading' },
     ]),
   );
   render(
@@ -111,13 +123,22 @@ test('an asset in an upload state this app does not know is listed as uploading'
       'art/coming.png=uploading,art/paused.png=incomplete',
     ),
   );
+  expect(screen.getByTestId('asset-paths').textContent).toBe(
+    'art/coming.png,art/done.png,art/paused.png',
+  );
 });
 
 test('an entry of a kind this app does not know is listed as a file, as the file tree shows it', async () => {
   listBrainEntries.mockResolvedValue(
     listingOf([
       { kind: 'file', path: 'notes/config.json', size: 4, changeKey: 'k1' },
-      { kind: 'mount', path: 'shared/drive.bin', size: 8, changeKey: 'k2' },
+      {
+        kind: 'mount',
+        path: 'shared/drive.bin',
+        size: 8,
+        changeKey: 'k2',
+        modified: '2026-01-01T00:00:00.000Z',
+      },
     ]),
   );
   render(
@@ -133,6 +154,9 @@ test('an entry of a kind this app does not know is listed as a file, as the file
   expect(screen.getByTestId('asset-paths').textContent).toBe('');
   expect(screen.getByTestId('asset-sizes').textContent).toBe(
     'notes/config.json=4,shared/drive.bin=8',
+  );
+  expect(screen.getByTestId('asset-modified').textContent).toBe(
+    'shared/drive.bin=2026-01-01T00:00:00.000Z',
   );
   expect(screen.getByTestId('asset-versions').textContent).toBe(
     'notes/config.json=k1,shared/drive.bin=k2',

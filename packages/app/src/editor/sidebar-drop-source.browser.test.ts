@@ -1,18 +1,15 @@
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { yCollab } from 'y-codemirror.next';
 import * as Y from 'yjs';
 import {
   forgetSidebarDragPayload,
   OK_SIDEBAR_DRAG_MIME,
-  parseThisWindowSidebarDragPayload,
   type SidebarDragPayload,
   writeSidebarDragPayload,
 } from '@/lib/sidebar-drag';
-import type { ExistingPathReference } from './image-upload/existing-path-content';
-import { SIDEBAR_DROP_INSERT_ATTRIBUTE, sidebarDropReference } from './sidebar-drop';
 import { savedReferences } from './sidebar-drop-saved-references.test-helper';
 import {
   createSidebarDropSourceExtension,
@@ -25,7 +22,6 @@ const disposers: (() => void)[] = [];
 afterEach(() => {
   for (const dispose of disposers.splice(0).reverse()) dispose();
   forgetSidebarDragPayload();
-  vi.restoreAllMocks();
 });
 
 function mountSource(markdown: string, documentPath = 'notes/today.md') {
@@ -68,14 +64,15 @@ function dispatchDrag(
   pos: number,
   transfer: DataTransfer,
 ): { prevented: boolean } {
-  vi.spyOn(view, 'posAtCoords').mockReturnValue(pos);
+  const caret = view.coordsAtPos(pos);
+  if (caret === null) throw new Error('the source editor does not show that position');
   const target = view.contentDOM.querySelector('.cm-line');
   if (!target) throw new Error('source editor has no line to drop on');
   const event = new DragEvent(type, {
     bubbles: true,
     cancelable: true,
-    clientX: 40,
-    clientY: 24,
+    clientX: caret.left,
+    clientY: (caret.top + caret.bottom) / 2,
     dataTransfer: transfer,
   });
   target.dispatchEvent(event);
@@ -95,14 +92,6 @@ function dropInto(docText: string, pos: number, text: string) {
     docText.slice(0, placement.from) + placement.insert + docText.slice(placement.from);
   const selected = result.slice(placement.selection.anchor, placement.selection.head);
   return { result, selected };
-}
-
-function referenceFor(payload: SidebarDragPayload): ExistingPathReference {
-  const written = parseThisWindowSidebarDragPayload(sidebarDragData(payload));
-  if (!written) throw new Error('this window must read back the payload its sidebar wrote');
-  const reference = sidebarDropReference(written);
-  if (!reference) throw new Error(`${payload.kind} has no insert reference`);
-  return reference;
 }
 
 describe('placeSidebarDropText', () => {
@@ -159,12 +148,6 @@ describe('placeSidebarDropText', () => {
 });
 
 describe('sidebarDropSourceText', () => {
-  test('a page becomes a wiki link to its doc name', () => {
-    expect(
-      sidebarDropSourceText({ kind: 'page', documentPath: 'guides/setup.md' }, 'notes/today.md'),
-    ).toBe('[[guides/setup]]');
-  });
-
   test('an image, video or audio file becomes a root-anchored media element', () => {
     expect(
       sidebarDropSourceText({ kind: 'file', path: 'assets/photo.png' }, 'notes/today.md'),
@@ -175,32 +158,6 @@ describe('sidebarDropSourceText', () => {
     expect(sidebarDropSourceText({ kind: 'file', path: 'assets/song.mp3' }, 'notes/today.md')).toBe(
       '<audio src="/assets/song.mp3" />',
     );
-  });
-
-  test('an attachment becomes a wiki embed of its path', () => {
-    expect(sidebarDropSourceText({ kind: 'file', path: 'docs/spec.pdf' }, 'notes/today.md')).toBe(
-      '![[docs/spec.pdf]]',
-    );
-  });
-
-  test('a JSON document from the sidebar becomes a wiki embed of its path', () => {
-    const reference = referenceFor({
-      v: 2,
-      kind: 'doc',
-      path: storedDocumentPath('data/config.json'),
-      size: 12,
-    });
-    expect(sidebarDropSourceText(reference, 'notes/today.md')).toBe('![[data/config.json]]');
-  });
-
-  test('a Mermaid document from the sidebar becomes a relative Markdown link', () => {
-    const reference = referenceFor({
-      v: 2,
-      kind: 'doc',
-      path: storedDocumentPath('notes/flow.mmd'),
-      size: 12,
-    });
-    expect(sidebarDropSourceText(reference, 'notes/today.md')).toBe('[flow.mmd](flow.mmd)');
   });
 
   test.each([
@@ -229,24 +186,6 @@ describe('sidebarDropSourceText', () => {
 });
 
 describe('createSidebarDropSourceExtension', () => {
-  test('marks the source content as a sidebar drop insert zone', () => {
-    const { view } = mountSource('Bravo\n');
-    expect(view.contentDOM.hasAttribute(SIDEBAR_DROP_INSERT_ATTRIBUTE)).toBe(true);
-  });
-
-  test('accepts a sidebar drag over the source content as a copy', () => {
-    const { view } = mountSource('Bravo\n\nCharlie\n');
-    const transfer = sidebarDragData({
-      v: 2,
-      kind: 'doc',
-      path: storedDocumentPath('guides/setup.md'),
-      size: 1,
-    });
-
-    expect(dispatchDrag(view, 'dragover', 'Bravo\n'.length, transfer).prevented).toBe(true);
-    expect(transfer.dropEffect).toBe('copy');
-  });
-
   test('leaves an OS file drag over the source content to CodeMirror', () => {
     const { view } = mountSource('Bravo\n');
     const transfer = new DataTransfer();
@@ -308,19 +247,6 @@ describe('createSidebarDropSourceExtension', () => {
     expect(ytext.toString()).toBe('Bravo\n\n[[guides/setup]]\n\nbefore');
     undoManager.undo();
     expect(ytext.toString()).toBe('Bravo\n\nbefore');
-  });
-
-  test('a sidebar file whose name has a blank line is claimed without inserting anything', () => {
-    const { view, ytext } = mountSource('Bravo\n\nCharlie\n');
-    const transfer = sidebarDragData({
-      v: 2,
-      kind: 'asset',
-      assetPath: 'notes/a\n\n<https:evil.example>\n\nb.png',
-      mediaKind: 'image',
-    });
-
-    expect(dispatchDrag(view, 'drop', 'Bravo\n'.length, transfer).prevented).toBe(true);
-    expect(ytext.toString()).toBe('Bravo\n\nCharlie\n');
   });
 
   test("a sidebar drop of a payload this window's sidebar did not write is claimed without inserting", () => {

@@ -1,4 +1,3 @@
-import { DocumentListEntrySchema } from '@inkeep/openknowledge-core';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -83,16 +82,6 @@ function EmptyEditorState({ agentsOpen }: { agentsOpen?: boolean }) {
 const { subscribeToCreateTopLevelFile } = await import('@/lib/create-file-events');
 
 describe('EmptyEditorState file creation with session panels', () => {
-  test.each([[[]], [['welcome']]])(
-    'the document-list fixture satisfies the real entry schema: %j',
-    (documentPaths) => {
-      const invalid = documentListResult(documentPaths).entries.filter(
-        (entry) => !DocumentListEntrySchema.safeParse(entry).success,
-      );
-      expect(invalid).toEqual([]);
-    },
-  );
-
   test('closed panels on a non-empty brain show the composer and create-file action', async () => {
     const onCreate = vi.fn();
     const unsubscribe = subscribeToCreateTopLevelFile(onCreate);
@@ -140,41 +129,22 @@ describe('EmptyEditorState file creation with session panels', () => {
     expect(screen.queryByRole('link', { name: /^welcome/ })).toBeNull();
   });
 
-  test('closed panels on an empty brain show the composer and create-file action', async () => {
+  test('an empty brain shows the composer and create-file action, with the Agents panel closed or open', async () => {
     fetchDocumentListShared.mockResolvedValue(documentListResult([]));
     const onCreate = vi.fn();
     const unsubscribe = subscribeToCreateTopLevelFile(onCreate);
     try {
-      render(<EmptyEditorState />);
+      const { rerender } = render(<EmptyEditorState />);
       expect(await screen.findByTestId('create-prompt-composer')).toBeTruthy();
       expect(screen.getByRole('heading', { name: 'What would you like to build?' })).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: /or create a new file/ }));
       expect(onCreate).toHaveBeenLastCalledWith({});
+      rerender(<EmptyEditorState agentsOpen />);
+      expect(screen.getByTestId('create-prompt-composer')).toBeTruthy();
     } finally {
       unsubscribe();
     }
   });
-
-  test.each([
-    { project: 'with files', documentPaths: ['welcome'] },
-    { project: 'with no files', documentPaths: [] },
-  ])(
-    'only the Agents panel open on a brain $project shows the closed-panel view with its composer',
-    async ({ documentPaths }) => {
-      fetchDocumentListShared.mockResolvedValue(documentListResult(documentPaths));
-      const onCreate = vi.fn();
-      const unsubscribe = subscribeToCreateTopLevelFile(onCreate);
-      try {
-        render(<EmptyEditorState agentsOpen />);
-        expect(await screen.findByTestId('create-prompt-composer')).toBeTruthy();
-        expect(screen.getByTestId('create-view')).toBeTruthy();
-        fireEvent.click(screen.getByRole('button', { name: /or create a new file/ }));
-        expect(onCreate).toHaveBeenLastCalledWith({});
-      } finally {
-        unsubscribe();
-      }
-    },
-  );
 
   test('toggling the Agents panel keeps the same composer and the create-file action', async () => {
     const { rerender } = render(<EmptyEditorState />);
@@ -247,35 +217,21 @@ describe('EmptyEditorState by what the host serves', () => {
     expect(screen.queryByRole('button', { name: 'New file' })).toBeNull();
   });
 
-  test('a store-backed folder host shows the regular empty state on a non-empty brain', async () => {
-    serveHost(true);
+  test('a store-backed host without local files offers only a new file, even in an empty brain', async () => {
+    serveHost(false);
+    fetchDocumentListShared.mockResolvedValue(documentListResult([]));
+    const onCreate = vi.fn();
+    onTestFinished(subscribeToCreateTopLevelFile(onCreate));
     render(<EmptyEditorState />);
-    expect(await screen.findByTestId('create-view')).toBeTruthy();
-    expect(screen.getByTestId('create-prompt-composer')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'New file' }));
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await fetchDocumentListShared.mock.results.at(-1)?.value;
+    });
+    expect(screen.queryByTestId('empty-editor-state')).toBeNull();
+    expect(screen.queryByTestId('create-view')).toBeNull();
+    expect(screen.queryByTestId('create-prompt-composer')).toBeNull();
   });
-
-  test.each([[[]], [['welcome']]])(
-    'a store-backed host without local files keeps the minimal create affordance: %j',
-    async (documentPaths) => {
-      serveHost(false);
-      fetchDocumentListShared.mockResolvedValue(documentListResult(documentPaths));
-      const onCreate = vi.fn();
-      const unsubscribe = subscribeToCreateTopLevelFile(onCreate);
-      try {
-        render(<EmptyEditorState />);
-        fireEvent.click(await screen.findByRole('button', { name: 'New file' }));
-        expect(onCreate).toHaveBeenCalledTimes(1);
-        await act(async () => {
-          await fetchDocumentListShared.mock.results.at(-1)?.value;
-        });
-        expect(screen.queryByTestId('empty-editor-state')).toBeNull();
-        expect(screen.queryByTestId('create-view')).toBeNull();
-        expect(screen.queryByTestId('create-prompt-composer')).toBeNull();
-      } finally {
-        unsubscribe();
-      }
-    },
-  );
 
   test('a host without local files that runs agent chats shows the composer', async () => {
     setBrainRuntime(true);

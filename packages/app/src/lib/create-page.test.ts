@@ -260,4 +260,15 @@ describe('createPageFromSeedAndUpdate', () => {
     expect(createPageErrorMessage({ kind: 'unconfirmed' })).toBe(PAGE_MAY_EXIST);
     expect(createPageErrorMessage({ kind: 'network' })).toBe('Network error — please try again');
   });
+
+  it('says a Cloud brain is out of reach when a create gets no answer', () => {
+    vi.stubGlobal(
+      'window',
+      windowAt('http://localhost/projects/0195ca00-0000-7000-8000-000000000001/'),
+    );
+
+    expect(createPageErrorMessage({ kind: 'network' })).toBe(
+      "You're offline or can't reach the cloud. Reconnect to create files or folders.",
+    );
+  });
 });

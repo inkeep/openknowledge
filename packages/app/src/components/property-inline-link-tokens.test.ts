@@ -62,20 +62,6 @@ describe('tokenizePropertyInlineLinks — wiki-links', () => {
     expectRoundTrip(input, segs);
   });
 
-  test('PRD-7111 reported shape — wikilink + em-dash + parenthetical', () => {
-    const input =
-      '[[public/openknowledge/specs/2026-06-12-showall-truncation-ux/SPEC]] — which entries appear (cap), NOT horizontal density';
-    const segs = tokenizePropertyInlineLinks(input);
-    expect(segs[0]).toEqual({
-      type: 'wikilink',
-      raw: '[[public/openknowledge/specs/2026-06-12-showall-truncation-ux/SPEC]]',
-      target: 'public/openknowledge/specs/2026-06-12-showall-truncation-ux/SPEC',
-      alias: null,
-      anchor: null,
-    });
-    expectRoundTrip(input, segs);
-  });
-
   test('empty wikilink `[[]]` is not a wikilink — renders as plain text', () => {
     const input = '[[]]';
     const segs = tokenizePropertyInlineLinks(input);
@@ -107,15 +93,8 @@ describe('tokenizePropertyInlineLinks — markdown links', () => {
     const input = 'see [the page](./foo.md) for details';
     const segs = tokenizePropertyInlineLinks(input);
     expect(segs.map((s) => s.type)).toEqual(['text', 'link', 'text']);
+    expect(segs[1]).toMatchObject({ text: 'the page', url: './foo.md' });
     expectRoundTrip(input, segs);
-  });
-
-  test('relative markdown link', () => {
-    const input = '[doc](./folder/doc.md)';
-    const segs = tokenizePropertyInlineLinks(input);
-    expect(segs).toEqual([
-      { type: 'link', raw: '[doc](./folder/doc.md)', text: 'doc', url: './folder/doc.md' },
-    ]);
   });
 
   test.each([

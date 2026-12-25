@@ -4,12 +4,10 @@ import {
   closeSync,
   cpSync,
   existsSync,
-  fstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
   readFileSync,
-  readSync,
   watch,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -111,36 +109,6 @@ export function tailServerLog(log: ServerLog, lines = 40): string {
     return content.split('\n').slice(-lines).join('\n');
   } catch {
     return '(server log unreadable)';
-  }
-}
-
-export function readServerLogSlice(path: string, start: number, maxBytes: number) {
-  try {
-    const fd = openSync(path, 'r');
-    try {
-      const end = fstatSync(fd).size;
-      if (end < start) return { state: 'unavailable' as const, reason: 'Server log shrank' };
-      const readFrom = Math.max(start, end - maxBytes);
-      const length = end - readFrom;
-      const bytes = Buffer.alloc(length);
-      const bytesRead = readSync(fd, bytes, 0, length, readFrom);
-      return {
-        state: 'read' as const,
-        start,
-        readFrom,
-        end,
-        bytesRead,
-        truncated: readFrom > start || bytesRead < length,
-        text: bytes.subarray(0, bytesRead).toString('utf8'),
-      };
-    } finally {
-      closeSync(fd);
-    }
-  } catch (error) {
-    return {
-      state: 'unavailable' as const,
-      reason: error instanceof Error ? error.message : String(error),
-    };
   }
 }
 

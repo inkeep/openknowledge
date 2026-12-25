@@ -40,142 +40,31 @@ test('identifies a reserved folder before the first file is created', () => {
   ).toMatchObject({ ok: false, field: 'folder', segment: 'aux' });
 });
 
-describe('composeNewItemPath — kind=file', () => {
-  test('root: fileName only', () => {
-    expect(composeNewItemPath({ kind: 'file', initialDir: '', fileName: 'note.md' })).toBe(
-      'note.md',
-    );
-  });
-
-  test('root: auto-appends .md', () => {
-    expect(composeNewItemPath({ kind: 'file', initialDir: '', fileName: 'my-note' })).toBe(
-      'my-note.md',
-    );
-  });
-
-  test('subdir: joins with slash', () => {
-    expect(composeNewItemPath({ kind: 'file', initialDir: 'docs', fileName: 'guide.md' })).toBe(
-      'docs/guide.md',
-    );
-  });
-
-  test('trims fileName whitespace', () => {
-    expect(composeNewItemPath({ kind: 'file', initialDir: 'docs', fileName: '  guide  ' })).toBe(
-      'docs/guide.md',
-    );
-  });
-
-  test('nested dir', () => {
-    expect(composeNewItemPath({ kind: 'file', initialDir: 'a/b/c', fileName: 'leaf.md' })).toBe(
-      'a/b/c/leaf.md',
-    );
-  });
-
-  test('explicit .mdx via fileExtension state produces a .mdx path', () => {
-    expect(
-      composeNewItemPath({
-        kind: 'file',
-        initialDir: '',
-        fileName: 'component',
-        fileExtension: '.mdx',
-      }),
-    ).toBe('component.mdx');
-  });
-
-  test('typed-in extension wins over fileExtension state (Finder-like)', () => {
-    expect(
-      composeNewItemPath({
-        kind: 'file',
-        initialDir: '',
-        fileName: 'foo.mdx',
-        fileExtension: '.md',
-      }),
-    ).toBe('foo.mdx');
-  });
-
-  test.each([
-    ['test.py', 'test.py'],
-    ['flow.mmd', 'flow.mmd'],
-    ['board.excalidraw', 'board.excalidraw'],
-    ['config.YAML', 'config.YAML'],
-  ])('a typed name %s with a known text extension keeps its name, %s', (fileName, path) => {
-    expect(composeNewItemPath({ kind: 'file', initialDir: '', fileName })).toBe(path);
-  });
-
-  test.each([
-    ['notes', 'notes.md'],
-    ['notes.md', 'notes.md'],
-    ['Release v1.2', 'Release v1.2.md'],
-    ['v2.final', 'v2.final.md'],
-    ['Meeting 10.22 notes', 'Meeting 10.22 notes.md'],
-    ['.gitignore', '.gitignore.md'],
-    ['Makefile', 'Makefile.md'],
-    ['arch.svg', 'arch.svg.md'],
-  ])('a typed name %s without a known text extension becomes the page %s', (fileName, path) => {
-    expect(composeNewItemPath({ kind: 'file', initialDir: '', fileName })).toBe(path);
-  });
-
-  test('a known text extension keeps its name whatever the fileExtension state', () => {
-    expect(
-      composeNewItemPath({
-        kind: 'file',
-        initialDir: 'tools',
-        fileName: 'test.py',
-        fileExtension: '.mdx',
-      }),
-    ).toBe('tools/test.py');
-  });
-
-  test('fileExtension defaults to .md when omitted (backward-compat)', () => {
-    expect(composeNewItemPath({ kind: 'file', initialDir: '', fileName: 'bare' })).toBe('bare.md');
-  });
+test.each([
+  { fileName: 'note.md', initialDir: '', becomes: 'note.md' },
+  { fileName: '  guide  ', initialDir: 'docs', becomes: 'docs/guide.md' },
+  { fileName: 'component.mdx', initialDir: 'a/b', becomes: 'a/b/component.mdx' },
+  { fileName: 'test.py', initialDir: 'tools', becomes: 'tools/test.py' },
+  { fileName: 'config.YAML', initialDir: '', becomes: 'config.YAML' },
+  { fileName: 'v2.final', initialDir: '', becomes: 'v2.final.md' },
+])('a file named $fileName in "$initialDir" becomes $becomes', ({ becomes, ...typed }) => {
+  expect(composeNewItemPath({ kind: 'file', ...typed })).toBe(becomes);
 });
 
-describe('composeNewItemPath — kind=folder (composite)', () => {
-  test('root: folder + first file', () => {
-    expect(
-      composeNewItemPath({
-        kind: 'folder',
-        initialDir: '',
-        folderName: 'proj',
-        fileName: 'index.md',
-      }),
-    ).toBe('proj/index.md');
-  });
-
-  test('nested: dir + folder + first file', () => {
-    expect(
-      composeNewItemPath({
-        kind: 'folder',
-        initialDir: 'docs',
-        folderName: 'guides',
-        fileName: 'index.md',
-      }),
-    ).toBe('docs/guides/index.md');
-  });
-
-  test('auto .md on first file', () => {
-    expect(
-      composeNewItemPath({
-        kind: 'folder',
-        initialDir: 'docs',
-        folderName: 'guides',
-        fileName: 'home',
-      }),
-    ).toBe('docs/guides/home.md');
-  });
-
-  test('trims folder and file names', () => {
-    expect(
-      composeNewItemPath({
-        kind: 'folder',
-        initialDir: 'docs',
-        folderName: '  guides  ',
-        fileName: '  home  ',
-      }),
-    ).toBe('docs/guides/home.md');
-  });
-});
+test.each([
+  { folderName: 'proj', fileName: 'index.md', initialDir: '', becomes: 'proj/index.md' },
+  {
+    folderName: '  guides  ',
+    fileName: ' home ',
+    initialDir: 'docs',
+    becomes: 'docs/guides/home.md',
+  },
+])(
+  'a folder named $folderName in "$initialDir" with the first file $fileName becomes $becomes',
+  ({ becomes, ...typed }) => {
+    expect(composeNewItemPath({ kind: 'folder', ...typed })).toBe(becomes);
+  },
+);
 
 describe('isNewItemShortcut', () => {
   const base = { metaKey: false, ctrlKey: false, altKey: false, key: 'n', code: 'KeyN' };

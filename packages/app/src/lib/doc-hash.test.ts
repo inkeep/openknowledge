@@ -58,66 +58,30 @@ const listing = documentIndexOf(
 );
 
 describe('docPathFromHash', () => {
-  test('returns null for empty hash', () => {
-    expect(docPathFromHash('')).toBeNull();
+  test.each([
+    ['#/README', 'README'],
+    ['#/guides/setup.md', 'guides/setup.md'],
+    ['#/beta.md.md', 'beta.md.md'],
+    ['#/doc.md?branch=feature', 'doc.md'],
+    ['#/doc.md#heading', 'doc.md'],
+    ['#/folder/doc.md?branch=feature&foo=bar', 'folder/doc.md'],
+    ['#/folder/doc.md#heading', 'folder/doc.md'],
+    ['#/My%20Notes/draft.md', 'My Notes/draft.md'],
+    ['#/Ideas%20%E2%80%94%202026/draft.md', 'Ideas — 2026/draft.md'],
+  ])('%s names the file %s', (hash, path) => {
+    expect(docPathFromHash(hash)).toBe(path);
   });
 
-  test('returns null for bare #/', () => {
-    expect(docPathFromHash('#/')).toBeNull();
-  });
-
-  test('returns null for non-#/ hash', () => {
-    expect(docPathFromHash('#heading')).toBeNull();
-  });
-
-  test('reads the file path the address names, extension included', () => {
-    expect(docPathFromHash('#/README')).toBe('README');
-    expect(docPathFromHash('#/guides/setup.md')).toBe('guides/setup.md');
-    expect(docPathFromHash('#/beta.md.md')).toBe('beta.md.md');
-  });
-
-  test('parses nested path', () => {
-    expect(docPathFromHash('#/folder/sub/page.mdx')).toBe('folder/sub/page.mdx');
-  });
-
-  test('a folder address names no file', () => {
-    expect(docPathFromHash('#/folder/sub/')).toBeNull();
-  });
-
-  test('strips query string', () => {
-    expect(docPathFromHash('#/doc.md?branch=feature')).toBe('doc.md');
-  });
-
-  test('strips browser-style anchor fragment', () => {
-    expect(docPathFromHash('#/doc.md#heading')).toBe('doc.md');
-  });
-
-  test('strips query string from nested path', () => {
-    expect(docPathFromHash('#/folder/doc.md?branch=feature&foo=bar')).toBe('folder/doc.md');
-  });
-
-  test('strips browser-style anchor fragment from nested path', () => {
-    expect(docPathFromHash('#/folder/doc.md#heading')).toBe('folder/doc.md');
-  });
-
-  test('decodes percent-encoded spaces', () => {
-    expect(docPathFromHash('#/My%20Notes/draft.md')).toBe('My Notes/draft.md');
-  });
-
-  test('decodes non-ASCII (em dash)', () => {
-    expect(docPathFromHash('#/Ideas%20%E2%80%94%202026/draft.md')).toBe('Ideas — 2026/draft.md');
-  });
-
-  test('refuses a malformed escape instead of opening the raw text as a page', () => {
-    expect(docPathFromHash('#/bad%ZZpath')).toBeNull();
-  });
-
-  test('a malformed segment refuses the whole address', () => {
-    expect(docPathFromHash('#/good%20segment/%ZZ/other')).toBeNull();
-  });
-
-  test('an escaped attachment prefix is not a page', () => {
-    expect(docPathFromHash('#/%5F%5Fasset%5F%5F/x.png')).toBeNull();
+  test.each([
+    '',
+    '#/',
+    '#heading',
+    '#/folder/sub/',
+    '#/bad%ZZpath',
+    '#/good%20segment/%ZZ/other',
+    '#/%5F%5Fasset%5F%5F/x.png',
+  ])('%j names no file', (hash) => {
+    expect(docPathFromHash(hash)).toBeNull();
   });
 });
 
@@ -260,39 +224,25 @@ describe('hashAddressesPage', () => {
 });
 
 describe('anchorFromHash', () => {
-  test('returns null for hashes outside document routing', () => {
-    expect(anchorFromHash('')).toBeNull();
-    expect(anchorFromHash('#heading')).toBeNull();
-    expect(anchorFromHash('#/doc')).toBeNull();
+  test.each([
+    ['#/ARCHITECTURE#the-problem', 'the-problem'],
+    ['#/doc#hello%20world', 'hello world'],
+    ['#/doc?anchor=query-anchor#fragment-anchor', 'fragment-anchor'],
+  ])('%s names the section %s', (hash, anchor) => {
+    expect(anchorFromHash(hash)).toBe(anchor);
   });
 
-  test('ignores query-param anchors', () => {
-    expect(anchorFromHash('#/doc?anchor=heading')).toBeNull();
-    expect(anchorFromHash('#/doc?foo=bar&anchor=heading')).toBeNull();
-  });
-
-  test('parses browser-style anchor fragment', () => {
-    expect(anchorFromHash('#/ARCHITECTURE#the-problem')).toBe('the-problem');
-  });
-
-  test('decodes browser-style anchor fragment', () => {
-    expect(anchorFromHash('#/doc#hello%20world')).toBe('hello world');
-  });
-
-  test('returns null for empty browser-style fragment', () => {
-    expect(anchorFromHash('#/doc#')).toBeNull();
-  });
-
-  test('drops an anchor with a malformed escape', () => {
-    expect(anchorFromHash('#/doc#bad%ZZencoding')).toBeNull();
-  });
-
-  test('uses fragment anchor when query params are also present', () => {
-    expect(anchorFromHash('#/doc?anchor=query-anchor#fragment-anchor')).toBe('fragment-anchor');
-  });
-
-  test('asset hashes do not parse as anchor hashes', () => {
-    expect(anchorFromHash(hashFromAssetPath('docs/photo.png'))).toBeNull();
+  test.each([
+    '',
+    '#heading',
+    '#/doc',
+    '#/doc?anchor=heading',
+    '#/doc?foo=bar&anchor=heading',
+    '#/doc#',
+    '#/doc#bad%ZZencoding',
+    hashFromAssetPath('docs/photo.png'),
+  ])('%j names no section', (hash) => {
+    expect(anchorFromHash(hash)).toBeNull();
   });
 });
 
@@ -445,38 +395,21 @@ describe('doc and folder hashes round-trip through the browser', () => {
     );
   }
 
-  test('a spaced name round-trips (control — the already-working common path)', () => {
-    expect(roundTripDoc('My Notes/Ideas')).toBe('My Notes/Ideas');
-    expect(roundTripFolder('My Notes')).toBe('My Notes/');
-  });
-
-  test('a doc named with a leading `# ` round-trips', () => {
-    expect(roundTripDoc('# 2 - Tokens')).toBe('# 2 - Tokens');
-  });
-
-  test('a doc named with a leading `#` and no space round-trips', () => {
-    expect(roundTripDoc('#Heading')).toBe('#Heading');
-  });
-
-  test('a doc with a mid-name `#` round-trips', () => {
-    expect(roundTripDoc('A # B')).toBe('A # B');
-  });
-
-  test('a `#` doc inside a folder resolves to the doc, not to its folder', () => {
-    expect(roundTripDoc('My Notes/# 2 - Tokens')).toBe('My Notes/# 2 - Tokens');
+  test.each([
+    'My Notes/Ideas',
+    '# 2 - Tokens',
+    '#Heading',
+    'A # B',
+    'My Notes/# 2 - Tokens',
+    'What now?',
+    '100% done',
+  ])('a page named %s round-trips', (path) => {
+    expect(roundTripDoc(path)).toBe(path);
   });
 
   test('the separator survives as a separator, not as an escape', () => {
     expect(hashFromDocPath(at('My Notes/Ideas'))).toBe('#/My%20Notes/Ideas');
     expect(hashFromFolderPath('My Notes/Ideas')).toBe('#/My%20Notes/Ideas/');
-  });
-
-  test('a doc with a `?` round-trips', () => {
-    expect(roundTripDoc('What now?')).toBe('What now?');
-  });
-
-  test('a doc with a `%` round-trips', () => {
-    expect(roundTripDoc('100% done')).toBe('100% done');
   });
 
   test('an anchor stays separable from a `#` in the doc name', () => {
@@ -486,6 +419,7 @@ describe('doc and folder hashes round-trip through the browser', () => {
   });
 
   test('folder paths carrying route metacharacters round-trip', () => {
+    expect(roundTripFolder('My Notes')).toBe('My Notes/');
     expect(roundTripFolder('# Notes')).toBe('# Notes/');
     expect(roundTripFolder('A # B')).toBe('A # B/');
     expect(roundTripFolder('What now?')).toBe('What now?/');
@@ -732,30 +666,15 @@ describe('encodeShareTargetForHash', () => {
   });
 });
 
-describe('isContentRootHash', () => {
-  test('true for the bare root sentinel #/', () => {
-    expect(isContentRootHash('#/')).toBe(true);
-  });
-
-  test('true for #/ with a trailing query', () => {
-    expect(isContentRootHash('#/?anchor=x')).toBe(true);
-  });
-
-  test('false for an empty hash (clear, not root)', () => {
-    expect(isContentRootHash('')).toBe(false);
-  });
-
-  test('false for a folder hash with a path segment', () => {
-    expect(isContentRootHash('#/docs/sub/')).toBe(false);
-  });
-
-  test('false for a doc hash', () => {
-    expect(isContentRootHash('#/intro.md')).toBe(false);
-  });
-
-  test('round-trips with hashFromFolderpath of the root', () => {
-    expect(isContentRootHash(hashFromFolderPath(''))).toBe(true);
-  });
+test.each([
+  ['#/', true],
+  ['#/?anchor=x', true],
+  [hashFromFolderPath(''), true],
+  ['', false],
+  ['#/docs/sub/', false],
+  ['#/intro.md', false],
+])('%j is the content root: %s', (hash, root) => {
+  expect(isContentRootHash(hash)).toBe(root);
 });
 
 describe('asset hash helpers', () => {

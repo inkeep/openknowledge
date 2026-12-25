@@ -1,85 +1,108 @@
-import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
-import { readFmMap } from '@inkeep/openknowledge-core';
-import { describe, expect, onTestFinished, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
-import { PropertyProvider } from './PropertyContext';
-import { PropertyPanel } from './PropertyPanel';
+import {
+  button,
+  newName,
+  newValue,
+  openProperties,
+  shownProperties,
+} from './property-panel.test-helper';
 
 withAppStylesheet();
 
-function renderPanel(documentPath: string, fenced: string) {
-  const websocketProvider = new HocuspocusProviderWebsocket({
-    url: 'ws://127.0.0.1:1',
-    autoConnect: false,
-  });
-  onTestFinished(() => websocketProvider.destroy());
-  const provider = new HocuspocusProvider({ websocketProvider, name: documentPath });
-  onTestFinished(() => provider.destroy());
-  const source = provider.document.getText('source');
-  source.insert(0, fenced);
-
-  renderWithI18n(
-    <PropertyProvider>
-      <PropertyPanel provider={provider} />
-    </PropertyProvider>,
-  );
-
-  return { readMap: () => readFmMap(source.toString()), readSource: () => source.toString() };
-}
+const METADATA = '---\nmetadata:\n  version: "1.0.0"\n  author: Inkeep\n---\n';
 
 const firstItemRemove = page.getByRole('button', { name: 'Remove item 1', exact: true });
 
-describe('PropertyPanel — nested CRUD (US-007)', () => {
-  test('editing a nested scalar leaf commits via binding.patchPath and persists', async () => {
-    const { readMap } = renderPanel(
-      'nested-edit-leaf-doc',
-      '---\nname: skill\nmetadata:\n  version: "1.0.0"\n  author: Inkeep\n---\n',
-    );
-    const version = page.getByRole('textbox', { name: 'version value', exact: true });
-    await expect.element(version).toHaveValue('1.0.0');
+test('Remove takes a property off the page, whether it holds a value or other properties', async () => {
+  const { properties } = openProperties(
+    '---\ntitle: A\nstatus: draft\nmetadata:\n  author: Inkeep\n---\n',
+  );
+  await button(page, 'Remove metadata').click();
+  await expect.poll(properties).toEqual({ title: 'A', status: 'draft' });
 
-    await version.fill('2.0.0');
-    await expect.element(version).toHaveFocus();
+  await button(page, 'Remove title').click();
+  await expect.poll(properties).toEqual({ status: 'draft' });
+});
+
+test('a new property whose name the page already uses is refused, and the value there stays', async () => {
+  const before = '---\ntitle: A\n---\n';
+  const { source } = openProperties(before);
+  await button(page, 'Add property').click();
+  await newName(page).fill('title');
+  await newValue(page).fill('B');
+  await userEvent.keyboard('{Enter}');
+
+  await expect.element(page.getByText('Property "title" already exists')).toBeVisible();
+  expect(source()).toBe(before);
+});
+
+test('a page whose properties cannot be read says that they have a formatting error', async () => {
+  openProperties('---\n: : : invalid\n---\n# Body\n');
+
+  await expect
+    .element(page.getByRole('alert'))
+    .toMatchTextContent(/^The properties block at the top of this doc has a formatting error\./);
+  await expect.element(page.getByRole('alert')).toBeVisible();
+});
+
+describe('a property inside another', () => {
+  test('Enter in a new one asks for a value, then saves it after its siblings', async () => {
+    const { source } = openProperties(METADATA);
+    await button(page, 'Add property to metadata').click();
+    await newName(page).fill('license');
     await userEvent.tab();
+    await expect.element(newValue(page)).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(page.getByText('Value is required')).toBeVisible();
+    expect(shownProperties()).toEqual(['metadata', 'version', 'author']);
+    expect(source()).toBe(METADATA);
 
-    expect(readMap()).toEqual({
-      name: 'skill',
-      metadata: { version: '2.0.0', author: 'Inkeep' },
-    });
-  });
-
-  test('one click on Add saves a new nested property while its value is still being typed', async () => {
-    const { readSource } = renderPanel(
-      'nested-add-one-click-doc',
-      '---\nmetadata:\n  version: "1.0.0"\n  author: Inkeep\n---\n',
-    );
-    await page.getByRole('button', { name: 'Add property to metadata', exact: true }).click();
-    await page.getByTestId('add-property-name-input').fill('license');
-    const value = page.getByRole('textbox', { name: '__add__ value', exact: true });
-    await value.fill('MIT');
-    await expect.element(value).toHaveFocus();
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await newValue(page).fill('MIT');
+    await userEvent.keyboard('{Enter}');
 
     await expect
-      .poll(readSource)
+      .poll(source)
       .toBe('---\nmetadata:\n  version: "1.0.0"\n  author: Inkeep\n  license: MIT\n---\n');
   });
 
-  test('deleting a nested key removes ONLY that leaf and preserves siblings', async () => {
-    const { readMap } = renderPanel(
-      'nested-delete-leaf-doc',
+  test('one click on Add saves a new one, with the value still being typed', async () => {
+    const { source } = openProperties(METADATA);
+    await button(page, 'Add property to metadata').click();
+    await newName(page).fill('license');
+    await newValue(page).fill('MIT');
+    await expect.element(newValue(page)).toHaveFocus();
+    await button(page, 'Add').click();
+
+    await expect
+      .poll(source)
+      .toBe('---\nmetadata:\n  version: "1.0.0"\n  author: Inkeep\n  license: MIT\n---\n');
+  });
+
+  test('a new one whose name is taken is refused, and says so', async () => {
+    const { source } = openProperties(METADATA);
+    await button(page, 'Add property to metadata').click();
+    await newName(page).fill('version');
+    await newValue(page).fill('whatever');
+    await userEvent.tab();
+    await button(page, 'Add').click();
+
+    await expect.element(page.getByText('Property "version" already exists')).toBeVisible();
+    expect(source()).toBe(METADATA);
+  });
+
+  test('removing one leaves its siblings', async () => {
+    const { properties } = openProperties(
       '---\nmetadata:\n  version: "1.0.0"\n  author: Inkeep\n  license: MIT\n---\n',
     );
 
-    await page.getByRole('button', { name: 'Remove version', exact: true }).click();
-    expect(readMap()).toEqual({ metadata: { author: 'Inkeep', license: 'MIT' } });
+    await button(page, 'Remove version').click();
+    expect(properties()).toEqual({ metadata: { author: 'Inkeep', license: 'MIT' } });
   });
 
-  test('renaming a nested key uses binding.renamePath (preserves source position)', async () => {
-    const { readMap, readSource } = renderPanel(
-      'nested-rename-leaf-doc',
+  test('a renamed one keeps its place', async () => {
+    const { properties, source } = openProperties(
       '---\nmetadata:\n  version: "1.0.0"\n  author: Inkeep\n  license: MIT\n---\n',
     );
 
@@ -89,18 +112,17 @@ describe('PropertyPanel — nested CRUD (US-007)', () => {
     await expect.element(rename).toHaveFocus();
     await userEvent.keyboard('{Enter}');
 
-    expect(readMap()).toEqual({
+    expect(properties()).toEqual({
       metadata: { version: '1.0.0', maintainer: 'Inkeep', license: 'MIT' },
     });
-    const fenced = readSource();
+    const fenced = source();
     expect(fenced.indexOf('version:')).toBeLessThan(fenced.indexOf('maintainer:'));
     expect(fenced.indexOf('maintainer:')).toBeLessThan(fenced.indexOf('license:'));
   });
 
-  test('editing a deeply nested leaf (depth 2) commits via the path API', async () => {
-    const { readMap } = renderPanel(
-      'nested-edit-depth2-doc',
-      '---\nouter:\n  inner:\n    leaf: "old"\n    other: keep\n---\n',
+  test('a value two levels down is saved in its place', async () => {
+    const { properties } = openProperties(
+      '---\nouter:\n  inner:\n    leaf: "old"\n    other: keep\ntitle: Page\n---\n',
     );
 
     await page.getByRole('button', { name: 'Expand inner', exact: true }).click();
@@ -110,12 +132,14 @@ describe('PropertyPanel — nested CRUD (US-007)', () => {
     await expect.element(leaf).toHaveFocus();
     await userEvent.tab();
 
-    expect(readMap()).toEqual({ outer: { inner: { leaf: 'new', other: 'keep' } } });
+    expect(properties()).toEqual({
+      outer: { inner: { leaf: 'new', other: 'keep' } },
+      title: 'Page',
+    });
   });
 
-  test('nested rename to an existing sibling shows duplicate-name error and does not mutate', async () => {
-    const { readMap } = renderPanel(
-      'nested-rename-dup-doc',
+  test('renaming one to the name of a sibling is refused, and says so', async () => {
+    const { properties } = openProperties(
       '---\nmetadata:\n  version: "1.0.0"\n  author: Inkeep\n---\n',
     );
 
@@ -128,54 +152,16 @@ describe('PropertyPanel — nested CRUD (US-007)', () => {
     await expect
       .element(page.getByTestId('property-name-rename-error'))
       .toMatchTextContent(/author/);
-    expect(readMap()).toEqual({ metadata: { version: '1.0.0', author: 'Inkeep' } });
+    expect(properties()).toEqual({ metadata: { version: '1.0.0', author: 'Inkeep' } });
   });
 });
 
-describe('PropertyPanel — array-of-objects CRUD (US-008)', () => {
-  test('adding an item appends an empty object at end via binding.patchPath', async () => {
-    const { readMap } = renderPanel(
-      'aoo-add-doc',
-      '---\nauthors:\n  - name: A\n  - name: B\n---\n',
-    );
+describe('a list of items with properties', () => {
+  test('a new item goes to the end, and a value in one item is saved in that item', async () => {
+    const { properties } = openProperties('---\nauthors:\n  - name: A\n  - name: B\n---\n');
 
-    await page.getByRole('button', { name: 'Add item to authors', exact: true }).click();
-    expect(readMap()).toEqual({ authors: [{ name: 'A' }, { name: 'B' }, {}] });
-  });
-
-  test('removing an item splices the sequence and renumbers remaining indices', async () => {
-    const { readMap } = renderPanel(
-      'aoo-remove-doc',
-      '---\nauthors:\n  - name: A\n  - name: B\n  - name: C\n---\n',
-    );
-
-    await firstItemRemove.click();
-    expect(readMap()).toEqual({ authors: [{ name: 'B' }, { name: 'C' }] });
-  });
-
-  test('removing the last item drops the property (no bare-[] scalar-list dead-end)', async () => {
-    const { readMap } = renderPanel('aoo-last-remove-doc', '---\nauthors:\n  - name: Solo\n---\n');
-
-    await firstItemRemove.click();
-    expect(readMap()).toEqual({});
-  });
-
-  test('a successful item delete leaves no array-item-error markers', async () => {
-    const { readMap } = renderPanel(
-      'aoo-error-clear-doc',
-      '---\nauthors:\n  - name: A\n  - name: B\n---\n',
-    );
-
-    await firstItemRemove.click();
-    expect(readMap()).toEqual({ authors: [{ name: 'B' }] });
-    await expect.element(page.getByTestId('array-item-error'), { timeout: 0 }).toHaveLength(0);
-  });
-
-  test('editing a field within an item commits at item-index path', async () => {
-    const { readMap } = renderPanel(
-      'aoo-edit-doc',
-      '---\nauthors:\n  - name: A\n  - name: B\n---\n',
-    );
+    await button(page, 'Add item to authors').click();
+    expect(properties()).toEqual({ authors: [{ name: 'A' }, { name: 'B' }, {}] });
 
     const names = page.getByRole('textbox', { name: 'name value', exact: true });
     await expect.element(names).toHaveLength(2);
@@ -184,25 +170,38 @@ describe('PropertyPanel — array-of-objects CRUD (US-008)', () => {
     await second.fill('Bee');
     await expect.element(second).toHaveFocus();
     await userEvent.tab();
-
-    expect(readMap()).toEqual({ authors: [{ name: 'A' }, { name: 'Bee' }] });
+    expect(properties()).toEqual({ authors: [{ name: 'A' }, { name: 'Bee' }, {}] });
   });
 
-  test('scalar arrays still render via the chip ListWidget (no regression)', async () => {
-    renderPanel('aoo-scalar-regression-doc', '---\ntags:\n  - alpha\n  - beta\n---\n');
+  test('removing an item leaves the others in order', async () => {
+    const { properties } = openProperties(
+      '---\nauthors:\n  - name: A\n  - name: B\n  - name: C\n---\n',
+    );
 
-    const tags = page.getByTestId('list-widget');
-    await expect
-      .element(tags.getByRole('button', { name: 'Open documents tagged #alpha', exact: true }))
-      .toBeVisible();
-    await expect
-      .element(tags.getByRole('button', { name: 'Open documents tagged #beta', exact: true }))
-      .toBeVisible();
-    await expect
-      .element(page.getByTestId('array-of-objects-widget'), {
-        timeout: 0,
-      })
-      .not.toBeInTheDocument();
+    await firstItemRemove.click();
+    expect(properties()).toEqual({ authors: [{ name: 'B' }, { name: 'C' }] });
+  });
+
+  test('removing the only item removes the property', async () => {
+    const { properties } = openProperties('---\nauthors:\n  - name: Solo\n---\n');
+
+    await firstItemRemove.click();
+    expect(properties()).toEqual({});
+  });
+
+  test('the reason an item could not be removed goes away once it is removed', async () => {
+    const withEmptyItem = '---\nauthors:\n  - name: A\n  - null\n  - name: B\n---\n';
+    const { properties, source, someoneElseSaves } = openProperties(withEmptyItem);
+    const reason = page.getByText(/^This change cannot be checked here/);
+    await firstItemRemove.click();
+    await expect.element(reason).toBeVisible();
+    expect(source()).toBe(withEmptyItem);
+
+    someoneElseSaves('---\nauthors:\n  - name: A\n  - name: B\n---\n');
+    await firstItemRemove.click();
+
+    await expect.element(reason).not.toBeInTheDocument();
+    expect(properties()).toEqual({ authors: [{ name: 'B' }] });
   });
 });
 
@@ -217,7 +216,7 @@ describe('PropertyPanel — where the keyboard rests after a removal', () => {
     { removed: 'c', next: 'Drag tags to reorder' },
     { removed: 'tags', next: 'Add property' },
   ])('removing $removed with a click moves it to "$next"', async ({ removed, next }) => {
-    renderPanel('remove-focus-doc', FENCED);
+    openProperties(FENCED);
 
     await page.getByRole('button', { name: `Remove ${removed}`, exact: true }).click();
 

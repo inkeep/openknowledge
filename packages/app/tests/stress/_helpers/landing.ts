@@ -2,12 +2,10 @@ import { expect, type Page } from '@playwright/test';
 
 type LandingMode = 'wysiwyg' | 'source';
 
-type LandingPlacement = 'top' | 'center';
-
 const SCROLL_CONTAINER_SELECTOR = '[data-testid="editor-scroll-container"]';
 const WYSIWYG_SELECTOR = '.ProseMirror:not(.composer-prosemirror)';
 const SOURCE_SELECTOR = '.cm-editor';
-export const CHUNK_WRAPPER_SELECTOR = `${WYSIWYG_SELECTOR} .ok-chunk-wrapper`;
+const CHUNK_WRAPPER_SELECTOR = `${WYSIWYG_SELECTOR} .ok-chunk-wrapper`;
 
 export async function toggleMode(page: Page, to: LandingMode): Promise<void> {
   await page.getByRole('button', { name: 'Markdown editor', pressed: to === 'wysiwyg' }).click();
@@ -84,31 +82,6 @@ export async function waitForLandingSettled(
   return parseMark(raw);
 }
 
-export async function injectForcedEstimateError(page: Page, cvHeightPx = 400): Promise<void> {
-  const value = `${cvHeightPx}px`;
-  await page.addStyleTag({
-    content: `
-      :root { --ok-cv-h: ${value}; --test-landing-estimate: var(--ok-cv-h); }
-      ${CHUNK_WRAPPER_SELECTOR} { --ok-cv-h: var(--test-landing-estimate) !important; }
-    `,
-  });
-  const applied = await page.evaluate(
-    ([wrapperSelector]) => {
-      const root = getComputedStyle(document.documentElement).getPropertyValue('--ok-cv-h').trim();
-      const wrapper = document.querySelector<HTMLElement>(wrapperSelector);
-      const onWrapper = wrapper
-        ? getComputedStyle(wrapper).getPropertyValue('--ok-cv-h').trim()
-        : null;
-      return { root, onWrapper };
-    },
-    [CHUNK_WRAPPER_SELECTOR] as const,
-  );
-  expect(applied.root, 'forced --ok-cv-h did not apply on :root at runtime').toBe(value);
-  if (applied.onWrapper !== null) {
-    expect(applied.onWrapper, 'forced --ok-cv-h did not inherit to the chunk wrapper').toBe(value);
-  }
-}
-
 export interface ReadingPlace {
   readonly block: string;
   readonly top: number;
@@ -157,225 +130,6 @@ export async function expectReadingPlace(
       { message: when },
     )
     .toEqual(expected);
-}
-
-interface SourceLandingProbe {
-  materialized: boolean;
-  visible: boolean;
-  topOffsetFromReadableTop: number;
-  centerOffsetFromReadableCenter: number;
-  readableHeight: number;
-  caretHead: number;
-}
-
-interface WysiwygLandingProbe {
-  materialized: boolean;
-  visible: boolean;
-  decoyVisible: boolean | null;
-  topOffsetFromReadableTop: number;
-  centerOffsetFromReadableCenter: number;
-  readableHeight: number;
-}
-
-interface AssertLandedSourceOptions {
-  mode: 'source';
-  targetText: string;
-  placement?: LandingPlacement;
-}
-
-interface AssertLandedWysiwygOptions {
-  mode: 'wysiwyg';
-  targetMarker: string;
-  decoyMarker?: string;
-  placement?: LandingPlacement;
-}
-
-type AssertLandedOptions = AssertLandedSourceOptions | AssertLandedWysiwygOptions;
-
-export async function assertLanded(page: Page, options: AssertLandedOptions): Promise<void> {
-  const { placement } = options;
-  if (options.mode === 'source') {
-    await assertLandedSource(page, options.targetText, placement);
-  } else {
-    await assertLandedWysiwyg(page, options.targetMarker, options.decoyMarker, placement);
-  }
-}
-
-async function assertLandedSource(
-  page: Page,
-  targetText: string,
-  placement: LandingPlacement | undefined,
-): Promise<void> {
-  const probe = await page.evaluate(
-    ({ targetText, scrollSelector, sourceSelector }): SourceLandingProbe => {
-      const scroller = Array.from(document.querySelectorAll<HTMLElement>(scrollSelector)).find(
-        (el) => el.getClientRects().length > 0,
-      );
-      if (!scroller) throw new Error('assertLanded(source): no visible scroll container');
-
-      const content = Array.from(document.querySelectorAll<HTMLElement>(sourceSelector))
-        .find((el) => el.getClientRects().length > 0)
-        ?.querySelector('.cm-content');
-      const handle = content as
-        | (Element & {
-            cmTile?: { root?: { view?: unknown } };
-            cmView?: { rootView?: { view?: unknown } };
-          })
-        | null
-        | undefined;
-      const view = (handle?.cmTile?.root?.view ?? handle?.cmView?.rootView?.view) as
-        | {
-            state: {
-              doc: { toString(): string; length: number };
-              selection: { main: { head: number } };
-            };
-            viewport: { from: number; to: number };
-            coordsAtPos(pos: number): { top: number; bottom: number } | null;
-          }
-        | undefined;
-      if (!view)
-        throw new Error('assertLanded(source): no CodeMirror EditorView on the content DOM');
-
-      const docText = view.state.doc.toString();
-      const idx = docText.indexOf(targetText);
-      if (idx === -1) {
-        throw new Error(`assertLanded(source): target text "${targetText}" not in the document`);
-      }
-
-      const scrollRect = scroller.getBoundingClientRect();
-      const readableTop = scrollRect.top;
-      const readableHeight = scrollRect.bottom - readableTop;
-      const inViewport = idx >= view.viewport.from && idx <= view.viewport.to;
-      const coords = view.coordsAtPos(idx);
-      if (!inViewport || !coords) {
-        return {
-          materialized: false,
-          visible: false,
-          topOffsetFromReadableTop: Number.NaN,
-          centerOffsetFromReadableCenter: Number.NaN,
-          readableHeight,
-          caretHead: view.state.selection.main.head,
-        };
-      }
-      const center = (coords.top + coords.bottom) / 2;
-      return {
-        materialized: true,
-        visible: coords.top < scrollRect.bottom && coords.bottom > readableTop,
-        topOffsetFromReadableTop: coords.top - readableTop,
-        centerOffsetFromReadableCenter: center - (readableTop + scrollRect.bottom) / 2,
-        readableHeight,
-        caretHead: view.state.selection.main.head,
-      };
-    },
-    {
-      targetText,
-      scrollSelector: SCROLL_CONTAINER_SELECTOR,
-      sourceSelector: SOURCE_SELECTOR,
-    },
-  );
-
-  assertPlacement('source', probe, placement);
-}
-
-async function assertLandedWysiwyg(
-  page: Page,
-  targetMarker: string,
-  decoyMarker: string | undefined,
-  placement: LandingPlacement | undefined,
-): Promise<void> {
-  const probe = await page.evaluate(
-    ({ targetMarker, decoyMarker, scrollSelector, wrapperSelector }): WysiwygLandingProbe => {
-      const scroller = Array.from(document.querySelectorAll<HTMLElement>(scrollSelector)).find(
-        (el) => el.getClientRects().length > 0,
-      );
-      if (!scroller) throw new Error('assertLanded(wysiwyg): no visible scroll container');
-
-      const wrappers = Array.from(document.querySelectorAll<HTMLElement>(wrapperSelector));
-      const findWrapper = (marker: string): HTMLElement | undefined =>
-        wrappers.find((w) => w.textContent?.includes(marker));
-
-      const target = findWrapper(targetMarker);
-      if (!target) {
-        throw new Error(`assertLanded(wysiwyg): target block "${targetMarker}" not in the DOM`);
-      }
-      const targetProbe = target.firstElementChild;
-      if (!targetProbe) {
-        throw new Error(
-          `assertLanded(wysiwyg): target block "${targetMarker}" has no element child to probe`,
-        );
-      }
-      const materialized = targetProbe.getBoundingClientRect().height > 0;
-
-      const scrollRect = scroller.getBoundingClientRect();
-      const readableTop = scrollRect.top;
-      const readableHeight = scrollRect.bottom - readableTop;
-      const inBand = (r: DOMRect): boolean => r.top < scrollRect.bottom && r.bottom > readableTop;
-
-      let decoyVisible: boolean | null = null;
-      if (decoyMarker !== undefined) {
-        const decoy = findWrapper(decoyMarker);
-        if (!decoy) {
-          throw new Error(`assertLanded(wysiwyg): decoy block "${decoyMarker}" not in the DOM`);
-        }
-        decoyVisible = inBand(decoy.getBoundingClientRect());
-      }
-
-      const rect = target.getBoundingClientRect();
-      const center = rect.top + rect.height / 2;
-      return {
-        materialized,
-        visible: inBand(rect),
-        decoyVisible,
-        topOffsetFromReadableTop: rect.top - readableTop,
-        centerOffsetFromReadableCenter: center - (readableTop + scrollRect.bottom) / 2,
-        readableHeight,
-      };
-    },
-    {
-      targetMarker,
-      decoyMarker: decoyMarker ?? undefined,
-      scrollSelector: SCROLL_CONTAINER_SELECTOR,
-      wrapperSelector: CHUNK_WRAPPER_SELECTOR,
-    },
-  );
-
-  expect(
-    probe.materialized,
-    `WYSIWYG target "${targetMarker}" is content-visibility-skipped (not landed)`,
-  ).toBe(true);
-  if (probe.decoyVisible !== null) {
-    expect(
-      probe.decoyVisible,
-      `WYSIWYG decoy "${decoyMarker}" is within the readable area — the landing rendered the wrong region`,
-    ).toBe(false);
-  }
-  assertPlacement('wysiwyg', probe, placement);
-}
-
-function assertPlacement(
-  mode: LandingMode,
-  probe: SourceLandingProbe | WysiwygLandingProbe,
-  placement: LandingPlacement | undefined,
-): void {
-  expect(
-    probe.materialized,
-    `${mode} target is not materialized (not rendered in the viewport)`,
-  ).toBe(true);
-  expect(probe.visible, `${mode} target is not within the readable area after landing`).toBe(true);
-
-  const band = probe.readableHeight;
-  if (placement === 'top') {
-    expect(
-      probe.topOffsetFromReadableTop,
-      `${mode} top-placed target is not near the top of the readable area`,
-    ).toBeLessThan(band * 0.5);
-    expect(probe.topOffsetFromReadableTop).toBeGreaterThan(-band * 0.25);
-  } else if (placement === 'center') {
-    expect(
-      Math.abs(probe.centerOffsetFromReadableCenter),
-      `${mode} center-placed target is not near the readable-area center`,
-    ).toBeLessThan(band * 0.3);
-  }
 }
 
 export async function scrollWysiwygBlockToTop(page: Page, marker: string): Promise<number> {
@@ -488,12 +242,4 @@ export function readEditorCaretLine(element: Element, mode: 'source' | 'visual')
       selection.$from.parentOffset === selection.$from.parent.content.size,
     text: selection.$from.parent.textContent,
   };
-}
-
-export async function readWysiwygCaretHead(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const editor = window.__activeEditor;
-    if (!editor) throw new Error('readWysiwygCaretHead: window.__activeEditor not set');
-    return editor.state.selection.head;
-  });
 }

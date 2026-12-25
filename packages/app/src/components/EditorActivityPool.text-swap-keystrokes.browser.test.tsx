@@ -1,18 +1,20 @@
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { cleanup, waitFor } from '@testing-library/react';
+import { act, cleanup, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { __resetSyncPromiseCache } from '@/editor/sync-promise';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 interface FakePoolEntry {
   documentPath: string;
   provider: {
+    synced: true;
     document: Y.Doc;
     awareness: Awareness;
     configuration: { name: string };
@@ -30,13 +32,8 @@ vi.mock('@/editor/DocumentContext', () => ({
   useOptionalDocumentContext: () => ({ poolEntries, serverRestartRecovery: { kind: 'idle' } }),
 }));
 vi.mock('./PageListContext', () => ({
+  useOptionalPageList: () => null,
   usePageList: () => pageListDouble(),
-}));
-vi.mock('./DocumentBoundary', () => ({
-  DocumentBoundary: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-}));
-vi.mock('./DocumentErrorBoundary', () => ({
-  DocumentErrorBoundary: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
 const { EditorActivityPool } = await import('./EditorActivityPool');
@@ -54,9 +51,10 @@ const created: FakePoolEntry[] = [];
 function makeEntry(documentPath: string): FakePoolEntry {
   const document = new Y.Doc();
   document.getText('source').insert(0, TEXT);
-  const entry = {
+  const entry: FakePoolEntry = {
     documentPath,
     provider: {
+      synced: true,
       document,
       awareness: new Awareness(document),
       configuration: { name: documentPath },
@@ -105,8 +103,8 @@ async function onlyTextEditor(): Promise<EditorView> {
 async function focusedOpenEditor(): Promise<{ opened: FakePoolEntry; view: EditorView }> {
   const opened = makeEntry(OPEN_DOC);
   poolEntries.push(opened);
-  const rendered = renderWithI18n(pool(OPEN_DOC));
-  rerenderPool = rendered.rerender;
+  const rendered = await act(async () => renderWithI18n(pool(OPEN_DOC)));
+  rerenderPool = (ui) => act(async () => rendered.rerender(ui));
   const view = await onlyTextEditor();
   view.focus();
   view.dispatch({ selection: EditorSelection.cursor(TEXT.length) });
@@ -115,7 +113,7 @@ async function focusedOpenEditor(): Promise<{ opened: FakePoolEntry; view: Edito
   return { opened, view };
 }
 
-let rerenderPool: (ui: ReactNode) => void = () => {};
+let rerenderPool: (ui: ReactNode) => Promise<void> = async () => {};
 
 describe('keys typed while an open text document is renamed', () => {
   beforeEach(() => {
@@ -134,6 +132,7 @@ describe('keys typed while an open text document is renamed', () => {
     cleanup();
     clearRenameFocusIdentity();
     __resetCacheForTests();
+    __resetSyncPromiseCache();
     __resetRenameSnapshotStore();
     for (const entry of created) {
       entry.provider.awareness.destroy();
@@ -151,14 +150,14 @@ describe('keys typed while an open text document is renamed', () => {
     await userEvent.keyboard('g');
 
     poolEntries.splice(0, 1);
-    rerenderPool(pool(RENAMED_DOC));
+    await rerenderPool(pool(RENAMED_DOC));
     await waitFor(() => expect(textEditors()).toHaveLength(0));
     expect(document.activeElement).toBe(document.body);
     await userEvent.keyboard('h');
 
     const renamed = makeEntry(RENAMED_DOC);
     poolEntries.push(renamed);
-    rerenderPool(pool(RENAMED_DOC));
+    await rerenderPool(pool(RENAMED_DOC));
     const renamedView = await waitFor(async () => {
       const view = await onlyTextEditor();
       expect(view).not.toBe(openView);
@@ -180,7 +179,7 @@ describe('keys typed while an open text document is renamed', () => {
     poolEntries.splice(0, 1);
     const renamed = makeEntry(RENAMED_DOC);
     poolEntries.push(renamed);
-    rerenderPool(pool(RENAMED_DOC));
+    await rerenderPool(pool(RENAMED_DOC));
     const renamedView = await onlyTextEditor();
     await waitFor(() => expect(renamedView.contentDOM.contains(document.activeElement)).toBe(true));
 
@@ -199,17 +198,41 @@ describe('keys typed while an open text document is renamed', () => {
     expect(view.contentDOM.contains(document.activeElement)).toBe(true);
   });
 
-  test('typing on the page with no swap in flight is left alone', async () => {
-    const { opened } = await focusedOpenEditor();
+  test('the renamed editor takes focus and the caret the open one had', async () => {
+    const { view: openView } = await focusedOpenEditor();
+    openView.dispatch({ selection: EditorSelection.cursor(5) });
+
+    beginDomOwnedRenameFocus(OPEN_DOC, RENAMED_DOC);
+    poolEntries.splice(0, 1);
+    poolEntries.push(makeEntry(RENAMED_DOC));
+    await rerenderPool(pool(RENAMED_DOC));
+
+    const renamedView = await waitFor(async () => {
+      const view = await onlyTextEditor();
+      expect(view).not.toBe(openView);
+      return view;
+    });
+    await waitFor(() => expect(renamedView.contentDOM.contains(document.activeElement)).toBe(true));
+    expect(renamedView.state.selection.main.head).toBe(5);
+  });
+
+  test('typing in another control is left alone, and a rename leaves focus there', async () => {
+    const { opened, view: openView } = await focusedOpenEditor();
     const outside = document.createElement('input');
     document.body.append(outside);
+    onTestFinished(() => outside.remove());
     outside.focus();
 
     await userEvent.keyboard('q');
-
     expect(outside.value).toBe('q');
     expect(textOf(opened)).toBe(`${TEXT}x`);
-    outside.remove();
+
+    beginDomOwnedRenameFocus(OPEN_DOC, RENAMED_DOC);
+    poolEntries.splice(0, 1);
+    poolEntries.push(makeEntry(RENAMED_DOC));
+    await rerenderPool(pool(RENAMED_DOC));
+    await waitFor(async () => expect(await onlyTextEditor()).not.toBe(openView));
+    expect(document.activeElement).toBe(outside);
   });
 });
 

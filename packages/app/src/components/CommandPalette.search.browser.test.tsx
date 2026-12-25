@@ -1,14 +1,18 @@
+import { commentMentionToken } from '@inkeep/openknowledge-core/comments-api';
 import { act, cleanup } from '@testing-library/react';
 import { type ComponentType, useEffect, useState } from 'react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { setCommentsAvailable } from '@/comments/provider';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { Button } from '@/components/ui/base-button';
 import { CommandGroup, CommandItem } from '@/components/ui/command';
+import { __resetMentionDirectoryForTests } from '@/editor/mentions/mention-discovery';
 import { currentRoute } from '@/lib/app-route';
 import { resetBrainApiReportsForTests } from '@/lib/brain-api-support';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
+import { queryClient } from '@/lib/data/query-client';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 import {
@@ -308,6 +312,67 @@ test('a refined query keeps its listed path and the preparing notice until an em
   expect(row.query()).toBeNull();
 });
 
+test('typing on keeps the found rows until the new answer replaces them, and a match by name alone says search covers page contents', async () => {
+  listing = pageListDouble({ pages: new Set(['quarry.md']) });
+  const queue = { kind: 'document', path: 'aa.md', title: 'aa' };
+  const quartz = { kind: 'document', path: 'bb.md', title: 'bb', snippet: 'The quartz crystal.' };
+  const queries: string[] = [];
+  const nextAnswer = Promise.withResolvers<Response>();
+  onTestFinished(() => nextAnswer.resolve(Response.json({ items: [] })));
+  stubBrainSearch((_call, query) => {
+    queries.push(query);
+    return query === 'q'
+      ? Response.json({ items: [{ ...queue, snippet: 'The queue manager.' }, quartz] })
+      : nextAnswer.promise;
+  });
+  const route = currentRoute();
+  const dialog = await typeInPalette('q');
+  const rows = dialog.getByRole('group', { name: 'Search' }).getByRole('option');
+  await expect.element(rows).toHaveLength(2);
+  await expect.element(rows.first()).toMatchTextContent('The queue manager.');
+  const contentsHint = dialog.getByText(/^Search matches file names, .*page contents\./);
+  expect(contentsHint.query()).toBeNull();
+
+  const list = dialog.getByRole('listbox').element();
+  const shown: string[] = [];
+  const record = () => {
+    const found = [...list.querySelectorAll('[data-testid^="command-palette-nav-"]')]
+      .map((row) => row.getAttribute('data-testid')?.replace('command-palette-nav-file-', ''))
+      .join(' ');
+    if (shown.at(-1) !== found) shown.push(found);
+  };
+  record();
+  const observer = new MutationObserver(record);
+  observer.observe(list, { childList: true, subtree: true });
+  onTestFinished(() => observer.disconnect());
+
+  await userEvent.fill(dialog.getByRole('combobox'), 'qu');
+  await expect.poll(() => queries).toEqual(['q', 'qu']);
+  await act(() => Promise.resolve());
+  nextAnswer.resolve(Response.json({ items: [queue] }));
+  await expect.element(rows).toHaveLength(1);
+
+  expect(shown).toEqual(['aa.md bb.md', 'aa.md']);
+  await expect.element(rows).not.toMatchTextContent('The queue manager.');
+  await expect.element(contentsHint).toBeVisible();
+  expect(currentRoute()).toBe(route);
+});
+
+test('a file with a long extension keeps its whole row inside the palette', async () => {
+  const path = 'boards/sync-plan.excalidraw';
+  stubBrainSearch(() => Response.json({ items: [{ kind: 'asset', path, title: path }] }));
+  const dialog = await typeInPalette('sync-plan');
+  const row = dialog.getByTestId(`command-palette-nav-file-${path}`);
+  await expect.element(row).toBeVisible();
+
+  const list = dialog.getByRole('listbox').element().getBoundingClientRect();
+  const parts = [...row.element().querySelectorAll('*')].map((part) =>
+    part.getBoundingClientRect(),
+  );
+  expect(parts.length).toBeGreaterThan(0);
+  expect(Math.min(...parts.map((part) => part.left))).toBeGreaterThanOrEqual(list.left);
+});
+
 test('a matching command has no empty footer when file search settles', async () => {
   const dialog = await searchPalette('hidden files');
 
@@ -489,18 +554,119 @@ test('removing the brain filter sends the highlight back to the first row', asyn
   await expect.element(rows.first()).toHaveAttribute('aria-selected', 'true');
 });
 
-test('a label match in View leads a keyword-only match in an earlier group', async () => {
-  setAdvertisedServerCapabilities({ linkGraph: true });
-  const dialog = await searchPalette('show');
-  const rows = dialog.getByRole('option').elements();
-  const hidden = dialog.getByTestId(HIDDEN_FILES_PALETTE_ROW.testid).element();
-  const graph = dialog.getByTestId('command-palette-open-graph').element();
-  expect(rows).toContain(hidden);
-  expect(rows).toContain(graph);
-  expect(rows.indexOf(hidden)).toBeLessThan(rows.indexOf(graph));
+test('a person picked with @ lists the pages that mention them, not a namesake, under a badge that Backspace removes and undo restores', async () => {
+  window.history.replaceState(null, '', '/');
+  setBrowserBrainId(null);
+  setCommentsAvailable(true);
+  onTestFinished(() => {
+    cleanup();
+    setCommentsAvailable(false);
+    __resetMentionDirectoryForTests();
+    queryClient.clear();
+  });
+  const people = ['usr_alex00000001', 'usr_alex00000002'].map((userId) => ({
+    userId,
+    displayName: 'Alex Rivera',
+    email: null,
+    mentionToken: commentMentionToken(userId),
+  }));
+  const mentioning: Record<string, { kind: 'document'; path: string; title: string }[]> = {
+    usr_alex00000001: [
+      { kind: 'document', path: 'launch.md', title: 'Launch plan' },
+      { kind: 'document', path: 'week.md', title: 'Weekly notes' },
+    ],
+    usr_alex00000002: [{ kind: 'document', path: 'other.md', title: 'Other plan' }],
+  };
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input, window.location.href);
+    if (url.pathname === '/v1/local/comments/mention-candidates') {
+      return Response.json({
+        items: people,
+        nextCursor: null,
+        people: people.map(({ userId, displayName }) => ({ userId, displayName, removed: false })),
+        peopleComplete: true,
+      });
+    }
+    if (!url.pathname.endsWith('/search')) return Response.json({ items: [], truncated: false });
+    const { query } = (await new Request(input, init).json()) as { query: string };
+    return Response.json({ items: mentioning[query] ?? [] });
+  });
+  renderWithI18n(<CommandPalette open onOpenChange={() => {}} />);
+  const dialog = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+  const input = dialog.getByRole('combobox');
+  const chip = dialog.getByRole('button', { name: 'By mention' });
+  const badge = dialog.getByTestId('command-palette-badge-mention');
+  const docs = dialog.getByTestId(/^command-palette-mention-doc-/);
+  const docPaths = () =>
+    docs
+      .elements()
+      .map((row) => row.getAttribute('data-testid')?.replace('command-palette-mention-doc-', ''));
+
+  await chip.click();
+  await expect.element(badge).toHaveTextContent('@');
+  await expect.element(input).toHaveValue('');
+  await expect.element(chip).toHaveAttribute('aria-pressed', 'true');
+  await chip.click();
+  await expect.element(badge).not.toBeInTheDocument();
+  await expect.element(chip).toHaveAttribute('aria-pressed', 'false');
+  await chip.click();
+  await expect.element(badge).toBeVisible();
+  await expect.element(input).toHaveFocus();
+  await userEvent.keyboard('{Backspace}');
+  await expect.element(badge).not.toBeInTheDocument();
+  await expect.element(chip).toHaveAttribute('aria-pressed', 'false');
+
+  await userEvent.fill(input, '\uff20Alex');
+  await expect.element(chip).toHaveAttribute('aria-pressed', 'true');
+  await expect
+    .element(dialog.getByTestId('command-palette-mention-usr_alex00000002'))
+    .toBeVisible();
+  await dialog.getByTestId('command-palette-mention-usr_alex00000001').click();
+  await expect.element(badge).toMatchTextContent('Alex Rivera');
+  await expect.element(input).toHaveValue('');
+  await expect.poll(docPaths).toEqual(['launch.md', 'week.md']);
+
+  await expect.element(input).toHaveFocus();
+  await userEvent.keyboard('{Backspace}');
+  await expect.element(badge).not.toBeInTheDocument();
+  await expect.poll(docPaths).toEqual([]);
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await expect.element(badge).toMatchTextContent('Alex Rivera');
+  await expect.poll(docPaths).toEqual(['launch.md', 'week.md']);
+
+  await userEvent.fill(input, 'weekly');
+  await expect.poll(docPaths).toEqual(['week.md']);
+  await userEvent.fill(input, 'launch.md');
+  await expect.poll(docPaths).toEqual(['launch.md']);
+  await userEvent.fill(input, 'no-such-page');
+  await expect.element(dialog.getByText('No matches.', { exact: true })).toBeVisible();
+  expect(docPaths()).toEqual([]);
+  await expect.element(badge).toMatchTextContent('Alex Rivera');
+  await userEvent.fill(input, '');
+  await expect.poll(docPaths).toEqual(['launch.md', 'week.md']);
+  await dialog.getByTestId('command-palette-mention-doc-launch.md').click();
+  expect(currentRoute()).toBe('#/launch.md');
 });
 
-test('running Show hidden files dispatches its command and returns focus to the file row', async () => {
+test('a label match in View leads a keyword-only match in an earlier group, and the highlight moves up to it', async () => {
+  setAdvertisedServerCapabilities({ linkGraph: true });
+  stubBrainSearch(() => Response.json({ items: [] }));
+  const dialog = await typeInPalette('graph');
+  const input = dialog.getByRole('combobox');
+  const rows = dialog.getByRole('option');
+  const hidden = dialog.getByTestId(HIDDEN_FILES_PALETTE_ROW.testid);
+  const graph = dialog.getByTestId('command-palette-open-graph');
+  await expect.element(graph).toHaveAttribute('aria-selected', 'true');
+
+  await userEvent.fill(input, 'show');
+
+  await expect.element(hidden).toHaveAttribute('aria-selected', 'true');
+  expect(rows.elements().indexOf(hidden.element())).toBe(0);
+  await expect.element(graph).toHaveAttribute('aria-selected', 'false');
+  await expect.element(input).toHaveAttribute('aria-activedescendant', hidden.element().id);
+});
+
+test('running Show hidden files dispatches its command, and it and Escape return focus to the file row', async () => {
   vi.stubGlobal('fetch', async () => Response.json({ items: [], skills: [], truncated: false }));
   const ran = vi.fn();
   const unsubscribe = subscribeLocalMenuAction([HIDDEN_FILES_PALETTE_ROW.id], ran);
@@ -526,6 +692,13 @@ test('running Show hidden files dispatches its command and returns focus to the 
     await userEvent.keyboard('{Enter}');
     await expect.poll(() => ran.mock.calls.length).toBe(1);
     await expect.element(row).toHaveFocus();
+
+    await userEvent.keyboard('{Enter}');
+    await expect.element(page.getByRole('combobox')).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(page.getByRole('combobox')).not.toBeInTheDocument();
+    await expect.element(row).toHaveFocus();
+    expect(ran).toHaveBeenCalledOnce();
   } finally {
     unsubscribe();
   }

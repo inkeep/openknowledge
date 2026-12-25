@@ -35,14 +35,13 @@ export {
 export { serveDeviceSkills } from './device-skills.ts';
 export { readFolderPaths, recordDirectoryReads } from './directory-reads.ts';
 export { expectDocumentOpen } from './document-open.ts';
-export { documentContentUrl, documentHeadingsUrl, documentLookupUrl } from './document-reads.ts';
+export { documentContentUrl, documentLookupUrl } from './document-reads.ts';
 export { afterEditorFocusSync, PROSEMIRROR_FOCUS_SYNC_DELAY_MS } from './editor-focus-sync.ts';
 export { waitForActiveEditor } from './editor-ready.ts';
 export {
   type CaretPlacement,
   focusEditor,
   placeCaretAtEndOfText,
-  primeFullLayout,
   selectAllAndWaitForSelection,
   selectText,
   waitForPmCaretAt,
@@ -71,15 +70,11 @@ export { centerOf, ownsItsCentre } from './geometry.ts';
 export { waitForGraphSimulationSettled } from './graph.ts';
 export { waitForImageDecoded } from './image.ts';
 export {
-  assertLanded,
-  CHUNK_WRAPPER_SELECTOR,
   expectReadingPlace,
-  injectForcedEstimateError,
   landingMarkCount,
   readEditorCaretLine,
   readingPlace,
   readSourceCaretHead,
-  readWysiwygCaretHead,
   scrollWysiwygBlockToTop,
   toggleMode,
   waitForLandingSettled,
@@ -123,16 +118,12 @@ export {
   killGracefully,
   openServerLog,
   prepareViteCacheDir,
-  readServerLogSlice,
   type ServerLog,
   tailServerLog,
   waitForBoundViteEndpoint,
   waitForHttpReady,
 } from './server-process.ts';
 export {
-  clickEmptyTreeArea,
-  createFileViaSidebar,
-  createFolderViaSidebar,
   dragTreeRowToEmptyRootArea,
   dropExternalFilesOnTreeRow,
   type ExternalDropFile,

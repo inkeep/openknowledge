@@ -131,7 +131,6 @@ interface EditorMountGateArgs {
   isSourceMode: boolean;
   visitedSource: boolean;
   visitedVisual: boolean;
-  threshold?: number;
 }
 
 interface EditorMountGate {
@@ -141,8 +140,7 @@ interface EditorMountGate {
 }
 
 export function computeEditorMountGate(args: EditorMountGateArgs): EditorMountGate {
-  const threshold = args.threshold ?? LARGE_DOC_CHAR_THRESHOLD;
-  const isLarge = args.ytextLength > threshold;
+  const isLarge = args.ytextLength > LARGE_DOC_CHAR_THRESHOLD;
   if (!isLarge) {
     return { renderSource: true, renderVisual: true, isLarge: false };
   }
@@ -159,14 +157,14 @@ interface ShouldEmitFirstToggleArgs {
   hasEmittedFirstToggle: boolean;
 }
 
-export function shouldEmitFirstToggle(args: ShouldEmitFirstToggleArgs): boolean {
+function shouldEmitFirstToggle(args: ShouldEmitFirstToggleArgs): boolean {
   if (args.hasEmittedFirstToggle) return false;
   if (!args.isActive) return false;
   if (!args.isLarge) return false;
   return args.renderSource && args.renderVisual;
 }
 
-export function computeEffectiveSourceMode(
+function computeEffectiveSourceMode(
   isActive: boolean,
   isSourceMode: boolean,
   lastActiveIsSourceMode: boolean,
@@ -192,7 +190,7 @@ export function computeIsNewDoc(args: {
  * `ACTIVITY_MOUNT_LIMIT` and `MAX_POOL` in `provider-pool.ts` are coupled by design; changing
  * either requires auditing the other (precedent #activity-suspense-use-promise(bounded-activity-mounts) / precedent #per-session-actor-identity).
  */
-export const ACTIVITY_MOUNT_LIMIT = readNumericOverride('ACTIVITY_MOUNT_LIMIT', 3);
+const ACTIVITY_MOUNT_LIMIT = readNumericOverride('ACTIVITY_MOUNT_LIMIT', 3);
 
 const LazySourceEditor = lazyWithPreload(async () => {
   const mod = await loadSourceEditorModule();
@@ -216,27 +214,12 @@ interface EditorActivityPoolProps {
 
 export function computeActivityMountList<
   T extends { documentPath: string; lastAccessedAt: number },
->(
-  entries: ReadonlyArray<T>,
-  visiblePaths: ReadonlySet<string> | string | null,
-  limit: number,
-): ReadonlyArray<T> {
-  if (limit <= 0) return [];
+>(entries: ReadonlyArray<T>, visiblePaths: ReadonlySet<string>, limit: number): ReadonlyArray<T> {
   const filtered = entries.filter((e) => !isSystemDoc(e.documentPath));
   const sorted = [...filtered].sort((a, b) => b.lastAccessedAt - a.lastAccessedAt);
 
-  if (typeof visiblePaths === 'string' || visiblePaths === null) {
-    const top = sorted.slice(0, limit);
-    if (visiblePaths === null || top.some((entry) => entry.documentPath === visiblePaths)) {
-      return top;
-    }
-    const active = filtered.find((entry) => entry.documentPath === visiblePaths);
-    return active === undefined ? top : [...top.slice(0, limit - 1), active];
-  }
-
-  const visibleNames = visiblePaths;
   const entriesByPath = new Map(filtered.map((entry) => [entry.documentPath, entry]));
-  const visible = [...visibleNames]
+  const visible = [...visiblePaths]
     .filter((documentPath) => !isSystemDoc(documentPath))
     .map((documentPath) => entriesByPath.get(documentPath))
     .filter((entry): entry is T => entry !== undefined);

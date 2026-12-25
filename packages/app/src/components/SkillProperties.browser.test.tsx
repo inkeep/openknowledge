@@ -173,23 +173,18 @@ function renderFoo(onRename = vi.fn<(next: string) => void>()) {
 }
 
 describe('SkillProperties (CRDT)', () => {
-  test('shows the skill name and description together in the property panel', () => {
-    renderFoo();
-
-    expect(screen.getByTestId('property-panel')).toBeVisible();
-    expect(screen.getByDisplayValue('initial desc')).toBeVisible();
-    expect(screen.getByTestId('property-panel')).toContainElement(
-      screen.getByRole('textbox', { name: 'name' }),
-    );
-  });
-
-  test('committing a changed name fires onRename (a git-mv rename), not a patch', () => {
+  test('leaving the name unchanged renames nothing, and a changed name asks for a rename without editing the page', () => {
     const { onRename, source } = renderFoo();
+    expect(screen.getByDisplayValue('initial desc')).toBeVisible();
     const name = screen.getByRole('textbox', { name: 'name' });
+    expect(screen.getByTestId('property-panel')).toBeVisible();
+    expect(screen.getByTestId('property-panel')).toContainElement(name);
+    fireEvent.blur(name);
+    expect(onRename).not.toHaveBeenCalled();
+
     fireEvent.change(name, { target: { value: 'bar' } });
     fireEvent.blur(name);
-
-    expect(onRename).toHaveBeenCalledWith('bar');
+    expect(onRename).toHaveBeenCalledExactlyOnceWith('bar');
     expect(source.toString()).toContain('name: foo');
   });
 
@@ -205,13 +200,6 @@ describe('SkillProperties (CRDT)', () => {
     await expect.element(status).toHaveTextContent('Use lowercase letters, digits, and - only.');
     expect(name).toHaveAccessibleDescription('Use lowercase letters, digits, and - only.');
     expect(name).toBeInvalid();
-    expect(onRename).not.toHaveBeenCalled();
-  });
-
-  test('an unchanged name does not fire onRename', () => {
-    const { onRename } = renderFoo();
-    fireEvent.blur(screen.getByRole('textbox', { name: 'name' }));
-
     expect(onRename).not.toHaveBeenCalled();
   });
 });

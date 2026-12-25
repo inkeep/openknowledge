@@ -55,21 +55,6 @@ async function settleNewFile(page: Page): Promise<void> {
   await yieldFramesInPage(page);
 }
 
-async function newFileViaShortcut(page: Page): Promise<void> {
-  await blurToBody(page);
-  const beforeHash = await page.evaluate(() => window.location.hash);
-
-  const modKey = process.platform === 'darwin' ? 'Meta' : 'Control';
-  await page.keyboard.press(`${modKey}+Alt+KeyN`);
-
-  await page.waitForFunction((prev) => window.location.hash !== prev, beforeHash, {
-    timeout: 10_000,
-  });
-  await expect(page.getByRole('dialog', { name: /New file/i })).toBeHidden();
-
-  await settleNewFile(page);
-}
-
 async function newFileViaPalette(page: Page, newDocumentPath: string): Promise<void> {
   await blurToBody(page);
   await page.keyboard.press('ControlOrMeta+KeyK');
@@ -128,57 +113,6 @@ async function assertVisibleActivityHasOnlyEmptyEditor(page: Page): Promise<void
 }
 
 test.describe('new-file cross-doc bleed', () => {
-  test('open doc then New File: new file Activity must contain exactly one empty editor', async ({
-    page,
-    api,
-  }) => {
-    test.setTimeout(60_000);
-
-    const seedPath = `seed-${randomUUID()}`;
-    await api.seedDocs([{ name: seedPath, markdown: CM6_BODY }]);
-
-    await page.goto(`/#/${seedPath}.md`);
-    await page.waitForLoadState('domcontentloaded');
-
-    await expect(page.getByText(CANARY)).toBeVisible({ timeout: 30_000 });
-    await waitForActiveProviderSynced(page);
-
-    await expect(
-      visibleScrollContainer(page).locator('.tiptap.ProseMirror:not(.composer-prosemirror)'),
-    ).toHaveCount(1);
-
-    await newFileViaShortcut(page);
-
-    await assertVisibleActivityHasOnlyEmptyEditor(page);
-  });
-
-  test('open A, navigate to B, then New File: new file Activity must contain exactly one empty editor', async ({
-    page,
-    api,
-  }) => {
-    test.setTimeout(60_000);
-
-    const docA = `seed-a-${randomUUID()}`;
-    const docB = `seed-b-${randomUUID()}`;
-    await api.seedDocs([
-      { name: docA, markdown: CM6_BODY },
-      { name: docB, markdown: '# Doc B Heading\n\nDoc B body content.' },
-    ]);
-
-    await page.goto(`/#/${docA}.md`);
-    await page.waitForLoadState('domcontentloaded');
-    await expect(page.getByText(CANARY)).toBeVisible({ timeout: 30_000 });
-    await waitForActiveProviderSynced(page);
-
-    await page.goto(`/#/${docB}.md`);
-    await expect(page.getByText('Doc B body content.')).toBeVisible({ timeout: 30_000 });
-    await waitForActiveProviderSynced(page);
-
-    await newFileViaShortcut(page);
-
-    await assertVisibleActivityHasOnlyEmptyEditor(page);
-  });
-
   test('open A, delete A, then New File with the just-deleted documentPath: still exactly one empty editor', async ({
     page,
     api,

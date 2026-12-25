@@ -125,25 +125,22 @@ test('a node the server marks as a document never draws as a broken link', async
   expect(await drawsBrokenLink('elsewhere')).toBe(false);
 });
 
-test.each([false, true])(
-  'clicking a canvas document opens the path the graph gives it (listed: %s)',
-  async (listed) => {
-    const startingAddress = window.location.href;
-    onTestFinished(() => window.history.replaceState(null, '', startingAddress));
-    listing = { pages: new Set(['notes']), listed, error: null };
-    window.location.hash = '#/notes.md';
-    const destination = vi.fn();
-    renderWithI18n(
-      <GraphView
-        activePath="notes"
-        onDestinationRequested={destination}
-        palette={fallbackGraphPalette('light')}
-      />,
-    );
-    await waitFor(() => expect(window.__graphHarness?.clickDoc('.ok/config')).toBe(true));
-    expect(destination).toHaveBeenCalledWith('.ok/config');
-    expect(window.location.hash).toBe('#/.ok/config.md');
-  },
-);
+test('a click on a page the list does not hold tells the host and opens the path the graph gives it', async () => {
+  const startingAddress = window.location.href;
+  onTestFinished(() => window.history.replaceState(null, '', startingAddress));
+  listing = { pages: new Set(['notes']), listed: false, error: null };
+  window.location.hash = '#/notes.md';
+  const destination = vi.fn();
+  renderWithI18n(
+    <GraphView
+      activePath="notes"
+      onDestinationRequested={destination}
+      palette={fallbackGraphPalette('light')}
+    />,
+  );
+  await waitFor(() => expect(window.__graphHarness?.clickDoc('.ok/config')).toBe(true));
+  expect(destination).toHaveBeenCalledWith('.ok/config');
+  expect(window.location.hash).toBe('#/.ok/config.md');
+});
 
 expectPageListDoublesToConform('usePageList');

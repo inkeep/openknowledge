@@ -12,7 +12,7 @@ export function getFileExtension(path: string): string {
   return basename.slice(lastDot);
 }
 
-export function replaceFileExtension(path: string, newExt: string): string {
+function replaceFileExtension(path: string, newExt: string): string {
   const lastSlash = path.lastIndexOf('/');
   const dir = lastSlash < 0 ? '' : path.slice(0, lastSlash + 1);
   const basename = lastSlash < 0 ? path : path.slice(lastSlash + 1);

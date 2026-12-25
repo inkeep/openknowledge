@@ -2,7 +2,7 @@ import { FILE_TREE_TAG_NAME, type FileTree as PierreFileTreeModel } from '@pierr
 import { useFileTree } from '@pierre/trees/react';
 import { render } from '@testing-library/react';
 import { useEffect, useRef, useState } from 'react';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { createFileTreeStyle } from '@/components/file-tree-density';
 import {
   applyExtensionBadges,
@@ -302,6 +302,69 @@ async function renderUnsafeRow(width: string, name: string) {
     rawOverrideRendered: renderedRowText(host, name).includes(RIGHT_TO_LEFT_OVERRIDE),
   };
 }
+
+function leftOf(row: Element | null, glyph: string): number {
+  const name = row?.querySelector('[data-item-section="content"]');
+  if (!row || !name) throw new Error('The row shows no name');
+  const walker = document.createTreeWalker(name, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const at = node.textContent?.indexOf(glyph) ?? -1;
+    if (at < 0 || isUnderAriaHidden(node, row)) continue;
+    const range = document.createRange();
+    range.setStart(node, at);
+    range.setEnd(node, at + 1);
+    return range.getBoundingClientRect().left;
+  }
+  throw new Error(`The row does not show ${glyph}`);
+}
+
+test('in an app that reads right to left, a name written left to right keeps its own direction', async () => {
+  document.documentElement.dir = 'rtl';
+  onTestFinished(() => document.documentElement.removeAttribute('dir'));
+  const name = '(draft) plan.md';
+
+  const { host } = await renderSidebar(DEFAULT_SIDEBAR_WIDTH, {
+    paths: [name, MERGE_BASE_FORM_COPY].map((path) => `src/${path}`),
+    rowNames: [name, MERGE_BASE_FORM_COPY],
+  });
+
+  const row = rowElement(host, name);
+  expect(getComputedStyle(host).direction).toBe('rtl');
+  expect(leftOf(row, '(')).toBeLessThan(leftOf(row, 'd'));
+});
+
+const FITTING_NAME = 'README.md';
+const OVERFLOWING_NAME =
+  'this-document-name-is-deliberately-long-enough-to-overflow-the-sidebar-file-tree.md';
+const APP_ZOOMS = [-2, -1.5, -1, -0.5, 0.5, 1, 1.5, 2].map((level) => 1.2 ** level);
+const BROWSER_ZOOMS = [0.25, 1 / 3, 0.5, 2 / 3, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+
+test('at every zoom the app and the browser offer, only a name that overflows fades at its end', async () => {
+  const { host } = await renderSidebar(DEFAULT_SIDEBAR_WIDTH, {
+    paths: [FITTING_NAME, OVERFLOWING_NAME, MERGE_BASE_FORM_COPY].map((name) => `src/${name}`),
+    rowNames: [FITTING_NAME, OVERFLOWING_NAME, MERGE_BASE_FORM_COPY],
+  });
+  onTestFinished(() => {
+    document.documentElement.style.zoom = '';
+  });
+  const fades = (name: string) => {
+    const row = rowElement(host, name);
+    if (!row?.querySelector('[data-truncate-marker]')) throw new Error(`${name} has no end marker`);
+    return shownMarkers(row).length > 0;
+  };
+
+  for (const zoom of [...APP_ZOOMS, ...BROWSER_ZOOMS]) {
+    document.documentElement.style.zoom = String(zoom);
+    await vi.waitFor(() => {
+      if (!markersSettled(host)) throw new Error('Truncation markers are still fading');
+      expect({ zoom, fitting: fades(FITTING_NAME), overflowing: fades(OVERFLOWING_NAME) }).toEqual({
+        zoom,
+        fitting: false,
+        overflowing: true,
+      });
+    });
+  }
+});
 
 describe('file tree rows read as their file names', () => {
   describe.each(SIDEBAR_WIDTHS)('at the $label sidebar width ($width)', ({ width }) => {

@@ -2,7 +2,7 @@ import { expect, test, waitForActiveProviderSynced } from './_helpers';
 
 const MARKDOWN = '# Sidebar route probe\n\nThe document survives sidebar switching.\n';
 
-test('header, shortcuts and palette switch constrained sidebars without changing stored state', async ({
+test('header, shortcuts and palette switch constrained sidebars without changing stored widths, and a reload keeps hidden ones hidden', async ({
   page,
   api,
   baseURL,
@@ -13,6 +13,7 @@ test('header, shortcuts and palette switch constrained sidebars without changing
   await api.seedDocs([{ name: documentPath, markdown: MARKDOWN }]);
   await page.context().addCookies([{ name: 'sidebar_width', value: '288px', url: baseURL }]);
   await page.addInitScript(() => {
+    if (localStorage.getItem('ok-sidebar-pins-v2') !== null) return;
     localStorage.setItem('ok-doc-panel-width-v1', '600');
     localStorage.setItem(
       'ok-sidebar-pins-v2',
@@ -81,6 +82,17 @@ test('header, shortcuts and palette switch constrained sidebars without changing
     await page.setViewportSize({ width: 1600, height: 800 });
     await assertDock('both');
   }
+
+  await page.keyboard.press('ControlOrMeta+Alt+KeyS');
+  await assertDock('information');
+  await page.keyboard.press('ControlOrMeta+Alt+KeyB');
+  await expect(information).toHaveAttribute('aria-expanded', 'false');
+  await page.reload();
+  await waitForActiveProviderSynced(page);
+  await expect(files).toHaveAttribute('aria-expanded', 'false');
+  await expect(information).toHaveAttribute('aria-expanded', 'false');
+  await information.click();
+  await assertDock('information');
 
   await expect(page.locator('.ProseMirror:not(.composer-prosemirror)').first()).toContainText(
     'The document survives sidebar switching.',

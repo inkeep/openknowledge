@@ -392,36 +392,3 @@ export async function waitForPmCaretAt(
     )
     .toEqual(expected);
 }
-
-export async function primeFullLayout(page: Page): Promise<void> {
-  let lastHeight = -1;
-  await expect
-    .poll(
-      async () => {
-        const h = await page.evaluate(() => {
-          const s = document.querySelector('[data-testid="editor-scroll-container"]');
-          if (!(s instanceof HTMLElement)) return -1;
-          s.scrollTop = s.scrollHeight;
-          return s.scrollHeight;
-        });
-        const stable = h > 0 && h === lastHeight;
-        lastHeight = h;
-        return stable;
-      },
-      { timeout: 6_000, intervals: [150, 250, 350] },
-    )
-    .toBe(true);
-
-  await expect
-    .poll(
-      () =>
-        page.evaluate(() => {
-          const s = document.querySelector('[data-testid="editor-scroll-container"]');
-          if (!(s instanceof HTMLElement)) return -1;
-          if (s.scrollTop !== 0) s.scrollTop = 0;
-          return s.scrollTop;
-        }),
-      { timeout: 3_000, intervals: [100, 200] },
-    )
-    .toBe(0);
-}

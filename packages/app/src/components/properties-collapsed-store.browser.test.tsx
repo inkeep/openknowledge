@@ -2,7 +2,6 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   __resetPropertiesCollapsedForTests,
-  setPropertiesCollapsed,
   usePropertiesCollapsed,
 } from './properties-collapsed-store';
 
@@ -19,40 +18,26 @@ describe('usePropertiesCollapsed (live shared state)', () => {
     __resetPropertiesCollapsedForTests();
   });
 
-  it.each([
-    ['true', true],
-    ['false', false],
-    ['garbage', false],
-  ])('seeds from a persisted %s at mount', (saved, collapsed) => {
-    localStorage.setItem(STORAGE_KEY, saved);
-    const { result } = renderHook(() => usePropertiesCollapsed());
-    expect(result.current[0]).toBe(collapsed);
-  });
-
-  it('updates live when another panel toggles the shared store', () => {
-    const { result } = renderHook(() => usePropertiesCollapsed());
-    expect(result.current[0]).toBe(false);
-
-    act(() => setPropertiesCollapsed(true));
-    expect(result.current[0]).toBe(true);
-  });
-
-  it('keeps two mounted panels in lockstep', () => {
+  it('opens two mounted panels as they were left, and keeps them in lockstep', () => {
+    localStorage.setItem(STORAGE_KEY, 'true');
     const a = renderHook(() => usePropertiesCollapsed());
     const b = renderHook(() => usePropertiesCollapsed());
-    expect(a.result.current[0]).toBe(false);
-    expect(b.result.current[0]).toBe(false);
-
-    act(() => a.result.current[1](true));
     expect(a.result.current[0]).toBe(true);
     expect(b.result.current[0]).toBe(true);
+
+    act(() => a.result.current[1](false));
+    expect(a.result.current[0]).toBe(false);
+    expect(b.result.current[0]).toBe(false);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('false');
+
+    act(() => a.result.current[1](true));
+    expect(b.result.current[0]).toBe(true);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('true');
   });
 
-  it('persists the preference for future mounts', () => {
+  it.each(['false', 'garbage'])('opens a panel whose saved state is %s', (saved) => {
+    localStorage.setItem(STORAGE_KEY, saved);
     const { result } = renderHook(() => usePropertiesCollapsed());
-    act(() => result.current[1](true));
-    expect(localStorage.getItem(STORAGE_KEY)).toBe('true');
-    act(() => result.current[1](false));
-    expect(localStorage.getItem(STORAGE_KEY)).toBe('false');
+    expect(result.current[0]).toBe(false);
   });
 });

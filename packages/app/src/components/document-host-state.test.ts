@@ -4,14 +4,11 @@ import { type DocumentHost, deriveDocumentHost } from './document-host-state';
 const TOKEN = 't'.repeat(43);
 
 describe('which app a document hosts', () => {
-  test.each(['/', '/welcome', '/setup', '/invitations/inv-1'])(
-    'a page served without the launcher shell at %s hosts the app',
-    (pathname) => {
-      expect(deriveDocumentHost({ launcherShell: false, pathname, search: '' })).toEqual({
-        kind: 'app',
-      });
-    },
-  );
+  test('a page served without the launcher shell hosts the app, whatever its address', () => {
+    expect(deriveDocumentHost({ launcherShell: false, pathname: '/setup', search: '' })).toEqual({
+      kind: 'app',
+    });
+  });
 
   test.each<[string, string, DocumentHost]>([
     ['/setup', '', { kind: 'launcher', page: { kind: 'setup' } }],

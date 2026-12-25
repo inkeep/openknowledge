@@ -169,6 +169,26 @@ test('swiping through Files opens nothing and leaves no row looking picked', asy
   }
 });
 
+test('on a phone a tap on a page in Files shows that page in place of the list', async () => {
+  await openPaneWindow({
+    viewport: { width: 390, height: 800 },
+    documents: ['Overview.md', 'Packing.md'],
+    documentText,
+  });
+  const showFiles = page.getByRole('button', { name: /^Show Files/ });
+  const back = page.getByRole('button', { name: 'Back to editor', exact: true });
+  for (const path of ['Overview.md', 'Packing.md']) {
+    await showFiles.click();
+    await expect.element(back).toBeVisible();
+    await expect.element(treeRow(path)).toBeInViewport();
+
+    await tapElementCenter(treeRow(path).element());
+
+    await expect.element(back).not.toBeInTheDocument();
+    await expect.element(page.getByText(documentText(path), { exact: true })).toBeVisible();
+  }
+});
+
 test('the row whose menu is open on a touch screen stands out until the menu closes', async () => {
   await openPaneWindow({ documents: ['Overview.md', 'Menu target.md'], documentText });
   expect(matchMedia('(hover: hover)').matches).toBe(false);

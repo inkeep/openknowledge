@@ -1,12 +1,17 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { notifyConnectionRecovered } from '@/lib/connectivity-retry';
 import { reconnectQueries } from '@/lib/data/reconnect-queries.test-helper';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
+import {
+  advanceTime,
+  framesPassed,
+  makeTimeSkippable,
+} from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 vi.mock('@/components/PageListContext', () => ({
@@ -22,7 +27,6 @@ const { queryClient } = await import('@/lib/data/query-client');
 
 const OFFLINE = 'Not available offline. This will load when you reconnect.';
 const BRAIN_ID = '0195ca00-0000-7000-8000-000000000001';
-const AFTER_ONE_RETRY = { timeout: 4_000 };
 let failure: Error | null;
 let graphOnlyFailure = false;
 let pendingGraph: Promise<Response> | null = null;
@@ -121,78 +125,83 @@ const modes = [
   },
 ];
 
-describe.each(modes)('$mode offline loading', ({ mode, empty }) => {
-  async function mount() {
-    renderWithI18n(<GraphPanel activePath="notes" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode }));
-  }
-
-  test('a graph-only offline failure keeps rows and recovers without a retry control', async () => {
-    window.history.replaceState(null, '', `/projects/${BRAIN_ID}/`);
-    graphOnlyFailure = true;
-    await mount();
-    await screen.findByText(OFFLINE, {}, AFTER_ONE_RETRY);
-    expect(screen.getByRole('button', { name: /Notes/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-    expect(screen.queryByText('No results')).toBeNull();
-    const offlineNotice = screen.getByText(OFFLINE);
-    const pending = Promise.withResolvers<Response>();
-    pendingGraph = pending.promise;
-    const attempts = vi
-      .mocked(fetch)
-      .mock.calls.filter(([input]) => brainApiRoute(input) === 'links/graph').length;
-    await vi.waitFor(
-      () =>
-        expect(
-          vi.mocked(fetch).mock.calls.filter(([input]) => brainApiRoute(input) === 'links/graph')
-            .length,
-        ).toBe(attempts + 1),
-      { timeout: 7_000 },
-    );
-    expect(screen.getByText(OFFLINE)).toBe(offlineNotice);
-    expect(offlineNotice.isConnected).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-    failure = null;
-    pending.resolve(Response.json({ nodes: [SKILL_NODE], links: [], truncated: false }));
-    await screen.findByRole('button', { name: /Team skill/ });
-    expect(screen.queryByText(OFFLINE)).toBeNull();
+async function advanceUntil<Shown>(read: () => Shown): Promise<Shown> {
+  return vi.waitFor(async () => {
+    await advanceTime(1_000);
+    return read();
   });
+}
 
-  test('cloud network failure shows plain copy and reloads on reconnect', async () => {
+async function openList(mode: string) {
+  makeTimeSkippable();
+  renderWithI18n(<GraphPanel activePath="notes" />);
+  await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
+  await userEvent.click(screen.getByRole('button', { name: mode }));
+}
+
+const graphReads = () =>
+  vi.mocked(fetch).mock.calls.filter(([input]) => brainApiRoute(input) === 'links/graph').length;
+
+test('a graph-only offline failure keeps rows and recovers without a retry control', async () => {
+  window.history.replaceState(null, '', `/projects/${BRAIN_ID}/`);
+  graphOnlyFailure = true;
+  await openList('Orphans');
+  const offlineNotice = await advanceUntil(() => screen.getByText(OFFLINE));
+  expect(screen.getByRole('button', { name: /Notes/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(screen.queryByText('No results')).toBeNull();
+  const pending = Promise.withResolvers<Response>();
+  pendingGraph = pending.promise;
+  const reads = graphReads();
+  act(() => notifyConnectionRecovered());
+  await advanceUntil(() => expect(graphReads()).toBe(reads + 1));
+  expect(screen.getByText(OFFLINE)).toBe(offlineNotice);
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  failure = null;
+  pending.resolve(Response.json({ nodes: [SKILL_NODE], links: [], truncated: false }));
+  await screen.findByRole('button', { name: /Team skill/ });
+  expect(screen.queryByText(OFFLINE)).toBeNull();
+});
+
+test.each(modes)(
+  '$mode: a cloud network failure shows plain copy and reloads on reconnect',
+  async ({ mode, empty }) => {
     window.history.replaceState(null, '', `/projects/${BRAIN_ID}/`);
-    await mount();
-    expect((await screen.findAllByText(OFFLINE, {}, AFTER_ONE_RETRY)).length).toBeGreaterThan(0);
+    await openList(mode);
+    await advanceUntil(() => screen.getAllByText(OFFLINE));
     expect(screen.queryByText('Failed to fetch')).toBeNull();
     failure = null;
     act(() => reconnectQueries());
     await waitFor(() => expect(screen.queryByText(OFFLINE)).toBeNull());
     expect(await screen.findByText(empty)).toBeTruthy();
-  });
+  },
+);
 
-  test.each([new Error('Permission denied'), new TypeError('Cannot read properties of undefined')])(
-    'non-network failures retain the existing error: %s',
-    async (error) => {
-      window.history.replaceState(null, '', `/projects/${BRAIN_ID}/`);
-      failure = error;
-      await mount();
-      expect(
-        (await screen.findAllByText(error.message, {}, AFTER_ONE_RETRY)).length,
-      ).toBeGreaterThan(0);
-      expect(screen.queryByText(OFFLINE)).toBeNull();
-    },
-  );
-
-  test('local network failures retain the existing error', async () => {
-    await mount();
-    expect(
-      (await screen.findAllByText('Failed to fetch', {}, AFTER_ONE_RETRY)).length,
-    ).toBeGreaterThan(0);
+test.for([
+  {
+    failing: 'a failure that is not the network',
+    address: `/projects/${BRAIN_ID}/`,
+    error: new Error('Permission denied'),
+  },
+  {
+    failing: 'a network failure of a local brain',
+    address: '/',
+    error: new TypeError('Failed to fetch'),
+  },
+])(
+  '$failing shows its own message and is not read again on reconnect',
+  async ({ address, error }, { signal }) => {
+    window.history.replaceState(null, '', address);
+    failure = error;
+    await openList('Orphans');
+    await advanceUntil(() => screen.getAllByText(error.message));
     expect(screen.queryByText(OFFLINE)).toBeNull();
     const attempts = vi.mocked(fetch).mock.calls.length;
     act(() => notifyConnectionRecovered());
+    for (let second = 0; second < 5; second += 1) await advanceTime(1_000);
+    await framesPassed(signal);
     expect(vi.mocked(fetch).mock.calls.length).toBe(attempts);
-  });
-});
+  },
+);
 
 expectPageListDoublesToConform('usePageList');

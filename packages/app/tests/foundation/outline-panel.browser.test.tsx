@@ -172,17 +172,20 @@ describe('OutlinePanel under the production compiler', () => {
     expect.soft(outlineHeadings(view)).toEqual([]);
   });
 
-  test('a section link copies the address of its heading and says "Copied" at the icon', async () => {
+  test('a section link copies the address of its heading and says "Copied", and typing stays where it was', async () => {
     const write = clipboardAccepts();
     const view = renderOutline();
     const copy = await view.findByRole('button', { name: 'Copy link to What is it' });
+    const editor = view.getByRole('textbox', { name: 'Editor stand-in' });
+    editor.focus();
 
     await userEvent.click(copy);
 
     await vi.waitFor(() => expect(statusTexts(view)).toContain('Copied'));
-    expect(write).toHaveBeenCalledWith(
+    expect(write).toHaveBeenCalledExactlyOnceWith(
       `${window.location.origin}${window.location.pathname}#/${DOC_PATH}#what-is-it`,
     );
+    expect(document.activeElement).toBe(editor);
   });
 
   test('a refused section link copy says "Couldn\'t copy" at the icon', async () => {
@@ -195,20 +198,8 @@ describe('OutlinePanel under the production compiler', () => {
     await vi.waitFor(() => expect(statusTexts(view)).toContain("Couldn't copy"));
   });
 
-  test('pressing a section link leaves keyboard focus where it was', async () => {
-    clipboardAccepts();
-    const view = renderOutline();
-    const copy = await view.findByRole('button', { name: 'Copy link to What is it' });
-    const editor = view.getByRole('textbox', { name: 'Editor stand-in' });
-    editor.focus();
-
-    await userEvent.click(copy);
-
-    await vi.waitFor(() => expect(statusTexts(view)).toContain('Copied'));
-    expect(document.activeElement).toBe(editor);
-  });
-
-  test('a section link is hidden at rest and shows when its row is pointed at or the link is tabbed to', async () => {
+  test('a section link is hidden at rest, shows when its row is pointed at or it is tabbed to, and works by keyboard', async () => {
+    const write = clipboardAccepts();
     const view = renderOutline();
     const heading = await view.findByRole('button', { name: 'What is it' });
     const copy = view.getByRole('button', { name: 'Copy link to What is it' });
@@ -224,6 +215,12 @@ describe('OutlinePanel under the production compiler', () => {
     await userEvent.keyboard('{Tab}');
     expect(document.activeElement).toBe(copy);
     await vi.waitFor(() => expect(shown(copy)).toBe(true));
+    const address = window.location.href;
+    await userEvent.keyboard('{Enter}');
+    await vi.waitFor(() => expect(statusTexts(view)).toContain('Copied'));
+    expect(write).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/#what-is-it$/));
+    expect(document.activeElement).toBe(copy);
+    expect(window.location.href).toBe(address);
   });
 
   test('a section link stays shown while "Copied" lasts after the pointer leaves, then hides again', async () => {

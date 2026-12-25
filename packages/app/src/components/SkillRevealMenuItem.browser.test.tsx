@@ -53,30 +53,25 @@ describe('SkillRevealMenuItem', () => {
     expect(showItemInFolder).toHaveBeenCalledWith('/Users/tester/.claude/skills/demo/SKILL.md');
   });
 
-  test('renders nothing when the path is unknown', async () => {
+  test('is left out where the path is unknown or there is no desktop app to reveal through', async () => {
     await renderItem(undefined);
+    expect(screen.queryByRole('menuitem')).toBeNull();
+    cleanup();
 
-    expect(screen.queryByText('Reveal in Finder')).toBeNull();
-    expect(showItemInFolder).not.toHaveBeenCalled();
-  });
-
-  test('renders nothing off desktop, where there is no bridge to reveal through', async () => {
     setBridge(null);
     await renderItem('/Users/tester/.claude/skills/demo/SKILL.md');
-
-    expect(screen.queryByText('Reveal in Finder')).toBeNull();
+    expect(screen.queryByRole('menuitem')).toBeNull();
   });
 
-  test('names the platform file manager rather than always saying Finder', async () => {
-    setBridge('win32');
-    await renderItem('C:\\Users\\tester\\.claude\\skills\\demo\\SKILL.md');
-    expect(screen.getByText('Reveal in File Explorer')).toBeTruthy();
-    expect(screen.queryByText('Reveal in Finder')).toBeNull();
-  });
-
-  test('uses the neutral Linux verb — no stable file-manager brand to reveal in', async () => {
-    setBridge('linux');
-    await renderItem('/home/tester/.claude/skills/demo/SKILL.md');
-    expect(screen.getByText('Open containing folder')).toBeTruthy();
+  test('names the file manager of each platform', async () => {
+    for (const [platform, label] of [
+      ['win32', 'Reveal in File Explorer'],
+      ['linux', 'Open containing folder'],
+    ] as const) {
+      setBridge(platform);
+      await renderItem('/home/tester/.claude/skills/demo/SKILL.md');
+      expect(screen.getByRole('menuitem', { name: label })).toBeVisible();
+      cleanup();
+    }
   });
 });

@@ -19,7 +19,6 @@ const TRIP = 'zz-undo-trip';
 const INNER = 'zz-undo-inner';
 const NUDGE = 'zz-undo-nudge';
 const CREATED = 'zz-undo-new';
-const SHOTS = process.env.OK_TRASH_EVIDENCE_DIR;
 
 interface TrashEntry {
   readonly kind: string;
@@ -42,6 +41,10 @@ function toast(page: Page, text: string) {
   return page
     .locator('[data-slot="toast-viewport"] [data-slot="notice-card"]')
     .filter({ hasText: text });
+}
+
+function leafHeading(page: Page) {
+  return page.getByRole('main').getByRole('heading', { name: 'Leaf', exact: true });
 }
 
 async function pressOutsideTextFields(page: Page, chord: string): Promise<void> {
@@ -73,17 +76,12 @@ async function removeAndEmptyTrash(
   });
 }
 
-async function shoot(page: Page, name: string): Promise<void> {
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`), animations: 'disabled' });
-}
-
 async function deleteFolderFromSidebar(page: Page): Promise<string> {
   await sidebarTreeItem(page, FOLDER).click({ button: 'right' });
   await page.getByRole('menuitem', { name: /^Move to Trash$/ }).click({ timeout: 5_000 });
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toContainText('the Trash in brain settings for 30 days');
   await expect(dialog).not.toContainText('cannot be undone');
-  await shoot(page, '1-delete-dialog');
   const deleted = page.waitForResponse(isBrainMutationResponse('delete-path'));
   await dialog.getByRole('button', { name: /^Move to Trash$/ }).click();
   const response = await deleted;
@@ -98,12 +96,12 @@ async function deleteFolderFromSidebar(page: Page): Promise<string> {
   return trashEntryId as string;
 }
 
-test('a folder deleted from the sidebar comes back with Cmd/Ctrl+Z', async ({
+test('a folder deleted from the sidebar and a page created there go to the trash and come back with Cmd/Ctrl+Z and Shift+Cmd/Ctrl+Z', async ({
   page,
   workerServer,
 }) => {
-  test.setTimeout(180_000);
   const folder = join(workerServer.contentDir, FOLDER);
+  const created = join(workerServer.contentDir, `${CREATED}.md`);
   const map = randomBytes(4096);
   await mkdir(join(folder, 'photos'), { recursive: true });
   await writeFile(join(folder, 'notes.md'), '# Trip notes\n\n![Map](map.png)\n');
@@ -113,35 +111,60 @@ test('a folder deleted from the sidebar comes back with Cmd/Ctrl+Z', async ({
 
   try {
     await page.goto('/');
-    await expect(sidebarTreeItem(page, FOLDER)).toBeVisible({ timeout: 60_000 });
-    await shoot(page, '0-before-delete');
+    await expect(sidebarTreeItem(page, FOLDER)).toBeVisible({ timeout: 20_000 });
 
     await deleteFolderFromSidebar(page);
     expect(existsSync(folder)).toBe(false);
     const deleted = toast(page, `Moved ${FOLDER}/ to the Trash`);
     await expect(deleted).toBeVisible();
     await expect(deleted.getByRole('button', { name: 'Undo' })).toBeVisible();
-    await shoot(page, '2-deleted-toast');
 
     await pressOutsideTextFields(page, 'ControlOrMeta+z');
     await expect(sidebarTreeItem(page, FOLDER)).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => existsSync(join(folder, 'notes.md')), { timeout: 15_000 }).toBe(true);
     expect(await readFile(join(folder, 'map.png'))).toEqual(map);
     await expect(toast(page, `Restored ${FOLDER}/`)).toBeVisible();
-    await shoot(page, '3-restored-after-undo');
-  } finally {
-    await removeAndEmptyTrash(
-      workerServer.baseURL,
-      existsSync(folder) ? [{ kind: 'folder', path: FOLDER }] : [],
+
+    await page
+      .getByTestId('sidebar-toolbar')
+      .getByRole('button', { name: 'New file', exact: true })
+      .click();
+    const input = page.getByRole('textbox', { name: /rename Untitled\.md/i });
+    await input.fill(CREATED);
+    await input.press('Enter');
+    await expect(sidebarTreeItem(page, `${CREATED}.md`)).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => existsSync(created)).toBe(true);
+
+    await pressOutsideTextFields(page, 'ControlOrMeta+z');
+    await expect(sidebarTreeItem(page, `${CREATED}.md`)).toHaveCount(0, { timeout: 15_000 });
+    await expect.poll(() => existsSync(created), { timeout: 15_000 }).toBe(false);
+    await expect(toast(page, `Undid creation of ${CREATED}.md`)).toBeVisible();
+    expect(await listTrash(workerServer.baseURL)).toContainEqual(
+      expect.objectContaining({
+        kind: 'document',
+        path: `${CREATED}.md`,
+      }),
     );
+
+    await pressOutsideTextFields(page, 'ControlOrMeta+Shift+z');
+    await expect(sidebarTreeItem(page, `${CREATED}.md`)).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => existsSync(created), { timeout: 15_000 }).toBe(true);
+    await expect(toast(page, `Redid creation of ${CREATED}.md`)).toBeVisible();
+    expect(await listTrash(workerServer.baseURL)).not.toContainEqual(
+      expect.objectContaining({ path: `${CREATED}.md` }),
+    );
+  } finally {
+    await removeAndEmptyTrash(workerServer.baseURL, [
+      ...(existsSync(folder) ? [{ kind: 'folder' as const, path: FOLDER }] : []),
+      { kind: 'file', path: `${CREATED}.md` },
+    ]);
   }
 });
 
-test('a rename and a drag move in the sidebar undo with Cmd/Ctrl+Z, and the rename redoes with Shift+Cmd/Ctrl+Z', async ({
+test('a rename and a drag move in the sidebar undo with Cmd/Ctrl+Z, the rename redoes with Shift+Cmd/Ctrl+Z, and the open page goes with its folder', async ({
   page,
   workerServer,
 }) => {
-  test.setTimeout(180_000);
   const root = workerServer.contentDir;
   await mkdir(join(root, TRIP, INNER), { recursive: true });
   await writeFile(join(root, TRIP, INNER, 'leaf.md'), '# Leaf\n');
@@ -149,7 +172,7 @@ test('a rename and a drag move in the sidebar undo with Cmd/Ctrl+Z, and the rena
 
   try {
     await page.goto('/');
-    await expect(sidebarTreeItem(page, `${PAGE}.md`)).toBeVisible({ timeout: 60_000 });
+    await expect(sidebarTreeItem(page, `${PAGE}.md`)).toBeVisible({ timeout: 20_000 });
 
     const { promise: renameHeld, resolve: releaseRename } = Promise.withResolvers<void>();
     const { promise: renameSent, resolve: markRenameSent } = Promise.withResolvers<void>();
@@ -174,7 +197,6 @@ test('a rename and a drag move in the sidebar undo with Cmd/Ctrl+Z, and the rena
     await expect
       .poll(() => existsSync(join(root, `${RENAMED}.md`)), { timeout: 15_000 })
       .toBe(true);
-    await shoot(page, '7-page-renamed');
 
     await pressOutsideTextFields(page, 'ControlOrMeta+z');
     releaseRename();
@@ -184,7 +206,6 @@ test('a rename and a drag move in the sidebar undo with Cmd/Ctrl+Z, and the rena
       .poll(() => existsSync(join(root, `${RENAMED}.md`)), { timeout: 15_000 })
       .toBe(false);
     await expect(toast(page, `Undid rename of ${PAGE}.md`)).toBeVisible();
-    await shoot(page, '8-rename-undone');
 
     await pressOutsideTextFields(page, 'ControlOrMeta+Shift+z');
     await expect(sidebarTreeItem(page, `${RENAMED}.md`)).toBeVisible({ timeout: 15_000 });
@@ -193,16 +214,19 @@ test('a rename and a drag move in the sidebar undo with Cmd/Ctrl+Z, and the rena
       .toBe(true);
     await expect.poll(() => existsSync(join(root, `${PAGE}.md`)), { timeout: 15_000 }).toBe(false);
     await expect(toast(page, `Redid rename of ${PAGE}.md`)).toBeVisible();
-    await shoot(page, '9-rename-redone');
 
     await sidebarTreeItem(page, TRIP).click();
-    await expect(sidebarTreeItem(page, INNER)).toBeVisible({ timeout: 10_000 });
+    await sidebarTreeItem(page, INNER).click();
+    await sidebarTreeItem(page, 'leaf.md').dblclick();
+    await expect(page).toHaveURL(new RegExp(`#/${TRIP}/${INNER}/leaf\\.md$`));
+    await expect(leafHeading(page)).toBeVisible();
     await dragTreeRowToEmptyRootArea(page, `${TRIP}/${INNER}`, true);
     await expect
       .poll(() => existsSync(join(root, INNER, 'leaf.md')), { timeout: 15_000 })
       .toBe(true);
     await expect(sidebarRowAt(page, `${INNER}/`)).toBeVisible({ timeout: 10_000 });
-    await shoot(page, '10-folder-moved');
+    await expect(page).toHaveURL(new RegExp(`#/${INNER}/leaf\\.md$`));
+    await expect(leafHeading(page)).toBeVisible();
 
     const { promise: undoHeld, resolve: releaseUndo } = Promise.withResolvers<void>();
     const { promise: undoSent, resolve: markUndoSent } = Promise.withResolvers<void>();
@@ -229,7 +253,20 @@ test('a rename and a drag move in the sidebar undo with Cmd/Ctrl+Z, and the rena
     await expect(toast(page, `Undid move of ${INNER}/`)).toBeVisible();
     await expect(sidebarRowAt(page, `${TRIP}/${INNER}/`)).toBeVisible({ timeout: 10_000 });
     await expect(sidebarRowAt(page, `${INNER}/`)).toHaveCount(0);
-    await shoot(page, '11-move-undone');
+    await expect(page).toHaveURL(new RegExp(`#/${TRIP}/${INNER}/leaf\\.md$`));
+    const tabs = page.locator('[data-editor-tab-sortable]');
+    const openTabs = await tabs.count();
+
+    await page.reload();
+    await expect(page).toHaveURL(new RegExp(`#/${TRIP}/${INNER}/leaf\\.md$`));
+    await expect(leafHeading(page)).toBeVisible();
+    await expect(sidebarTreeItem(page, 'leaf.md')).toHaveAttribute('aria-selected', 'true');
+    await expect(
+      page
+        .locator('[data-active-tab="true"]')
+        .getByRole('button', { name: `${TRIP}/${INNER}/leaf.md`, exact: true }),
+    ).toBeVisible();
+    await expect(tabs).toHaveCount(openTabs);
   } finally {
     await removeAndEmptyTrash(workerServer.baseURL, [
       { kind: 'file', path: `${PAGE}.md` },
@@ -238,54 +275,5 @@ test('a rename and a drag move in the sidebar undo with Cmd/Ctrl+Z, and the rena
       { kind: 'folder', path: INNER },
       { kind: 'file', path: NUDGE },
     ]);
-  }
-});
-
-test('a page created in the sidebar goes to the trash with Cmd/Ctrl+Z and comes back with Shift+Cmd/Ctrl+Z', async ({
-  page,
-  workerServer,
-}) => {
-  test.setTimeout(180_000);
-  const file = join(workerServer.contentDir, `${CREATED}.md`);
-
-  try {
-    await page.goto('/');
-    await expect(
-      page.locator('[data-slot="sidebar-container"]').getByRole('treeitem').first(),
-    ).toBeVisible({ timeout: 60_000 });
-
-    await page
-      .getByTestId('sidebar-toolbar')
-      .getByRole('button', { name: 'New file', exact: true })
-      .click();
-    const input = page.getByRole('textbox', { name: /rename Untitled\.md/i });
-    await input.fill(CREATED);
-    await input.press('Enter');
-    await expect(sidebarTreeItem(page, `${CREATED}.md`)).toBeVisible({ timeout: 15_000 });
-    await expect.poll(() => existsSync(file)).toBe(true);
-    await shoot(page, '12-page-created');
-
-    await pressOutsideTextFields(page, 'ControlOrMeta+z');
-    await expect(sidebarTreeItem(page, `${CREATED}.md`)).toHaveCount(0, { timeout: 15_000 });
-    await expect.poll(() => existsSync(file), { timeout: 15_000 }).toBe(false);
-    await expect(toast(page, `Undid creation of ${CREATED}.md`)).toBeVisible();
-    expect(await listTrash(workerServer.baseURL)).toContainEqual(
-      expect.objectContaining({
-        kind: 'document',
-        path: `${CREATED}.md`,
-      }),
-    );
-    await shoot(page, '13-create-undone');
-
-    await pressOutsideTextFields(page, 'ControlOrMeta+Shift+z');
-    await expect(sidebarTreeItem(page, `${CREATED}.md`)).toBeVisible({ timeout: 15_000 });
-    await expect.poll(() => existsSync(file), { timeout: 15_000 }).toBe(true);
-    await expect(toast(page, `Redid creation of ${CREATED}.md`)).toBeVisible();
-    expect(await listTrash(workerServer.baseURL)).not.toContainEqual(
-      expect.objectContaining({ path: `${CREATED}.md` }),
-    );
-    await shoot(page, '14-create-redone');
-  } finally {
-    await removeAndEmptyTrash(workerServer.baseURL, [{ kind: 'file', path: `${CREATED}.md` }]);
   }
 });

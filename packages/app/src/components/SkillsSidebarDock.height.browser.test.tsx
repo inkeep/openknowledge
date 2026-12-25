@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -14,6 +14,9 @@ vi.mock('@/hooks/use-create-blank-skill', () => ({
 vi.mock('@/hooks/use-open-skill', () => ({ useOpenSkill: () => () => {} }));
 
 const { SkillsSidebarDock } = await import('./SkillsSidebarDock');
+const { requestSkillsDockExpanded, requestSkillsDockOpen } = await import(
+  './skills-dock-expanded-store'
+);
 
 afterEach(() => {
   cleanup();
@@ -91,35 +94,6 @@ test('the resize handle reports the panel it is actually attached to', async () 
   expect(content().style.height).toBe('');
 });
 
-test('a dragged height is honoured, and is the only thing that sets one', () => {
-  renderDock();
-  expand();
-  const handle = screen.getByTestId('skills-dock-resize');
-
-  fireEvent.keyDown(handle, { key: 'ArrowUp' });
-
-  expect(content().style.height).toBe('96px');
-  expect(readSkillsDockHeight()).toBe(96);
-});
-
-test('with Files collapsed the dock fills the sidebar instead of capping at 45vh', () => {
-  renderDock({ filesOpen: false });
-  expand();
-
-  expect(content().style.maxHeight).toBe('');
-  expect(content().clientHeight).toBeGreaterThan(innerHeight * 0.45);
-  expect(content().style.height).toBe('');
-  expect(screen.queryByTestId('skills-dock-resize')).toBeNull();
-});
-
-test('with Files open the cap still protects the file tree body', () => {
-  renderDock({ filesOpen: true });
-  expand();
-
-  expect(content().style.maxHeight).toBe('45vh');
-  expect(content().clientHeight).toBe(16);
-});
-
 test('a dragged height binds while Files is open; with Files collapsed the dock fills', () => {
   renderDock({ filesOpen: true });
   expand();
@@ -130,8 +104,22 @@ test('a dragged height binds while Files is open; with Files collapsed the dock 
   cleanup();
   renderDock({ filesOpen: false });
   expand();
+  expect(screen.queryByTestId('skills-dock-resize')).toBeNull();
   expect(content().style.height).toBe('');
   expect(content().clientHeight).toBeGreaterThan(innerHeight * 0.45);
+});
+
+test('a request from outside opens the dock, leaves an open one open, and can close it', () => {
+  renderDock();
+  expect(screen.queryByTestId('rows')).toBeNull();
+
+  act(() => requestSkillsDockExpanded());
+  expect(screen.getByTestId('rows')).toBeVisible();
+  act(() => requestSkillsDockExpanded());
+  expect(screen.getByTestId('rows')).toBeVisible();
+
+  act(() => requestSkillsDockOpen(false));
+  expect(screen.queryByTestId('rows')).toBeNull();
 });
 
 test('only an EXPANDED dock claims the slack', () => {

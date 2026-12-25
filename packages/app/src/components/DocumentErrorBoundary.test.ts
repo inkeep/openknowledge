@@ -68,29 +68,14 @@ describe('errorCopy', () => {
     expect(renderedMessageText(copy.summary)).not.toMatch(/\bsync/i);
   });
 
-  test('unknown Error subclass → a calm heading without technical details', () => {
-    const copy = errorCopy(new Error('wss handshake rejected'));
-    expect(copy.title).toBe("Couldn't open this document");
-    expect(renderedMessageText(copy.summary)).toBe('Try again.');
-  });
-
-  test('Error without message → a calm heading and retry guidance', () => {
-    const copy = errorCopy(new Error());
-    expect(copy.title).toBe("Couldn't open this document");
-    expect(renderedMessageText(copy.summary)).toBe('Try again.');
-  });
-
-  test('non-Error thrown value → a calm heading and retry guidance', () => {
-    const copy = errorCopy('just a string');
-    expect(copy.title).toBe("Couldn't open this document");
-    expect(renderedMessageText(copy.summary)).toBe('Try again.');
-  });
-
-  test('null thrown → a calm heading and retry guidance', () => {
-    const copy = errorCopy(null);
-    expect(copy.title).toBe("Couldn't open this document");
-    expect(renderedMessageText(copy.summary)).toBe('Try again.');
-  });
+  test.each([new Error('wss handshake rejected'), new Error(), 'just a string', null])(
+    'an error of no known kind (%s) gets a calm heading without technical details',
+    (error) => {
+      const copy = errorCopy(error);
+      expect(copy.title).toBe("Couldn't open this document");
+      expect(renderedMessageText(copy.summary)).toBe('Try again.');
+    },
+  );
 
   test('a cloud page size refusal covers both content and edit history', () => {
     expect(errorCopy(new SyncPageSizeError('large-page'))).toEqual({
@@ -131,39 +116,16 @@ describe('isServerReachError (gates the "Restart server" affordance)', () => {
   });
 });
 
-describe('errorPath', () => {
-  test('SyncTimeoutError → documentPath', () => {
-    expect(errorPath(new SyncTimeoutError('docs/timeout', 30_000, 'none'))).toBe('docs/timeout');
-  });
-
-  test('PreSyncDisconnectError → documentPath', () => {
-    expect(errorPath(new PreSyncDisconnectError('docs/dropped', 'none'))).toBe('docs/dropped');
-  });
-
-  test('DocumentNotFoundError → documentPath', () => {
-    expect(errorPath(new DocumentNotFoundError('docs/missing'))).toBe('docs/missing');
-  });
-
-  test('BridgeSetupError → documentPath', () => {
-    expect(errorPath(new BridgeSetupError('docs/bridge', new Error('observer')))).toBe(
-      'docs/bridge',
-    );
-  });
-
-  test('ServerCapabilityMismatchError → documentPath', () => {
-    expect(errorPath(new ServerCapabilityMismatchError('docs/caps', 'ws'))).toBe('docs/caps');
-  });
-
-  test('MountAbortError → documentPath', () => {
-    expect(errorPath(new MountAbortError('docs/abort'))).toBe('docs/abort');
-  });
-
-  test('untyped Error → null', () => {
-    expect(errorPath(new Error('plain'))).toBeNull();
-  });
-
-  test('non-Error value → null', () => {
-    expect(errorPath('string-thrown')).toBeNull();
-    expect(errorPath(null)).toBeNull();
-  });
+test('errorPath names the page a page error is about, and nothing for any other', () => {
+  for (const error of [
+    new SyncTimeoutError('docs/a', 30_000, 'none'),
+    new PreSyncDisconnectError('docs/a', 'none'),
+    new DocumentNotFoundError('docs/a'),
+    new BridgeSetupError('docs/a', new Error('observer')),
+    new ServerCapabilityMismatchError('docs/a', 'ws'),
+    new MountAbortError('docs/a'),
+  ])
+    expect(errorPath(error), error.name).toBe('docs/a');
+  for (const other of [new Error('plain'), 'string-thrown', null])
+    expect(errorPath(other)).toBeNull();
 });

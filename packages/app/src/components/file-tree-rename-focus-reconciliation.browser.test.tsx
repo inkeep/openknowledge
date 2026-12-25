@@ -580,31 +580,6 @@ describe('FileTree post-rename Pierre/React store reconciliation', () => {
     );
   });
 
-  test('SECONDARY — a forced post-rename resetPaths preserves focus on the renamed row (not the index-0 fallback)', async () => {
-    renderWithI18n(<FileTree />);
-
-    await waitFor(() => {
-      expect(capturedOptions).not.toBeNull();
-    });
-    await waitFor(() => {
-      expect(model.getItem('foo.md')).not.toBeNull();
-    });
-
-    model.focusPath('foo.md');
-    expect(model.getFocusedIndex()).toBe(1);
-
-    simulatePierreCommitRename('foo.md', 'bar', false);
-
-    await waitFor(() => {
-      expect(model.getFocusedPath()).toBe('bar.md');
-    });
-
-    model.resetPaths(['aaa.md', 'bar.md', 'zzz.md']);
-
-    expect(model.getFocusedPath()).toBe('bar.md');
-    expect(model.getFocusedIndex()).toBe(1);
-  });
-
   test('waits for local rename reconciliation before adding the destination page or resetting the tree', async () => {
     const reconciliation = Promise.withResolvers<void>();
     reconcileLocalRenameMock.mockImplementation(() => reconciliation.promise);

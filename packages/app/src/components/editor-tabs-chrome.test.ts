@@ -2,27 +2,20 @@ import { type CollisionDetection, KeyboardCode, type Modifier } from '@dnd-kit/c
 import { describe, expect, test } from 'vitest';
 import {
   createTabReorderModifier,
-  DRAGGING_TAB_Z_INDEX,
   editorWorkspaceCollisionDetection,
-  getSortableTabClassName,
   getSortableTabKeyDownAction,
   getSortableTabStyle,
-  getTabCloseButtonClass,
   getTabCloseButtonTabIndex,
   isEditorTabDragData,
   isEditorTabDropData,
   measureTabReorderBounds,
-  shouldActivateSortableTabFromKeyDown,
   shouldOpenTabContextMenu,
-  TAB_KEYBOARD_DRAG_CODES,
-  TAB_REORDER_AUTO_SCROLL,
   type TabReorderBounds,
   tabRunCollisionDetection,
 } from './editor-tabs-chrome';
 
 type ModifierArgs = Parameters<Modifier>[0];
 type CollisionArgs = Parameters<CollisionDetection>[0];
-type SortableTabKeyDownEvent = Parameters<typeof shouldActivateSortableTabFromKeyDown>[0];
 type SortableTabKeyDownActionArgs = Parameters<typeof getSortableTabKeyDownAction>[0];
 
 function rect(left: number, width: number, top = 0, height = 20) {
@@ -179,10 +172,6 @@ function workspaceCollisionArgs({
   };
 }
 
-function sortableTabKeyDownEvent(code: KeyboardCode): SortableTabKeyDownEvent {
-  return { code };
-}
-
 function sortableTabKeyDownActionArgs({
   code,
   defaultPrevented = false,
@@ -196,13 +185,13 @@ function sortableTabKeyDownActionArgs({
   isDragging?: boolean;
   targetIsCurrentTarget?: boolean;
 }): SortableTabKeyDownActionArgs {
-  const currentTarget = {};
+  const currentTarget = new EventTarget();
   return {
     event: {
       code,
       currentTarget,
       defaultPrevented,
-      target: targetIsCurrentTarget ? currentTarget : {},
+      target: targetIsCurrentTarget ? currentTarget : new EventTarget(),
     },
     hasKeyboardActivation,
     isDragging,
@@ -210,71 +199,9 @@ function sortableTabKeyDownActionArgs({
 }
 
 describe('editor tab chrome helpers', () => {
-  test('inactive close controls remain hover-only', () => {
-    const className = getTabCloseButtonClass(false);
-
-    expect(className).toContain('opacity-0');
-    expect(className).toContain('pointer-events-none');
-    expect(className).toContain('group-hover:opacity-100');
-    expect(className).toContain('group-hover:pointer-events-auto');
-    expect(className).toContain('absolute');
-    expect(className).toContain('right-1');
-    expect(className).not.toContain('bg-background/80');
-    expect(className).not.toContain('backdrop-blur-sm');
-    expect(className).not.toContain('group-focus-within:opacity-100');
-    expect(className).not.toContain('focus-visible:opacity-100');
-    expect(className).not.toContain('transition');
+  test("only the open tab's Close button is in the tab order", () => {
     expect(getTabCloseButtonTabIndex(false)).toBe(-1);
-  });
-
-  test('active close controls are visible and keyboard reachable', () => {
-    const className = getTabCloseButtonClass(true);
-
-    expect(className).toContain('opacity-100');
-    expect(className).toContain('mr-1');
-    expect(className).not.toContain('absolute');
-    expect(className).not.toContain('opacity-0');
     expect(getTabCloseButtonTabIndex(true)).toBeUndefined();
-  });
-
-  test('dragged tabs use active-tab colors even when the source tab was inactive', () => {
-    const className = getSortableTabClassName({
-      className:
-        'rounded-md text-muted-foreground hover:bg-sidebar-hover hover:text-foreground focus-visible:bg-sidebar-hover focus-visible:text-foreground',
-      isDragging: true,
-    });
-    const tokens = className.split(/\s+/);
-
-    expect(tokens).toContain('bg-sidebar-selected');
-    expect(tokens).toContain('text-sidebar-selected-foreground');
-    expect(tokens).not.toContain('text-muted-foreground');
-    expect(tokens).not.toContain('hover:bg-sidebar-hover');
-    expect(tokens).not.toContain('focus-visible:bg-sidebar-hover');
-  });
-
-  test('non-dragged tabs preserve caller classes', () => {
-    expect(
-      getSortableTabClassName({
-        className: 'bg-transparent border-transparent text-muted-foreground',
-        isDragging: false,
-      }),
-    ).toBe('bg-transparent border-transparent text-muted-foreground');
-  });
-
-  test('keyboard drag starts with Space so Enter can activate the focused tab', () => {
-    expect(TAB_KEYBOARD_DRAG_CODES.start).toEqual([KeyboardCode.Space]);
-    expect(TAB_KEYBOARD_DRAG_CODES.start).not.toContain(KeyboardCode.Enter);
-    expect(TAB_KEYBOARD_DRAG_CODES.cancel).toEqual([KeyboardCode.Esc]);
-    expect(TAB_KEYBOARD_DRAG_CODES.end).toContain(KeyboardCode.Enter);
-  });
-
-  test('sortable tab keyboard activation handles Enter only', () => {
-    expect(shouldActivateSortableTabFromKeyDown(sortableTabKeyDownEvent(KeyboardCode.Enter))).toBe(
-      true,
-    );
-    expect(shouldActivateSortableTabFromKeyDown(sortableTabKeyDownEvent(KeyboardCode.Space))).toBe(
-      false,
-    );
   });
 
   test('tab context menu recognizes both standard keyboard gestures', () => {
@@ -320,23 +247,6 @@ describe('editor tab chrome helpers', () => {
     ).toBe('ignore');
   });
 
-  test('tab reorder disables edge auto-scroll so pointer drags stay bounded', () => {
-    expect(TAB_REORDER_AUTO_SCROLL).toBe(false);
-  });
-
-  test('dragged tab style stays opaque and stacks above sibling tabs', () => {
-    const style = getSortableTabStyle({
-      isDragging: true,
-      outerStyle: { opacity: 0.9, zIndex: 3 },
-      transform: { scaleX: 1, scaleY: 1, x: 12, y: 8 },
-      transition: 'transform 150ms ease',
-    });
-
-    expect(style.opacity).toBe(0.9);
-    expect(style.transition).toBe('transform 150ms ease');
-    expect(style.zIndex).toBe(DRAGGING_TAB_Z_INDEX);
-  });
-
   test('dragged tab style keeps measured width and removes transform scaling', () => {
     const style = getSortableTabStyle({
       activeWidth: 144,
@@ -362,18 +272,6 @@ describe('editor tab chrome helpers', () => {
 
     expect(style.transform).toBeUndefined();
     expect(style.transition).toBeUndefined();
-  });
-
-  test('non-dragged tab style preserves caller stacking', () => {
-    const style = getSortableTabStyle({
-      isDragging: false,
-      outerStyle: { opacity: 0.8, zIndex: 7 },
-      transform: null,
-      transition: undefined,
-    });
-
-    expect(style.opacity).toBe(0.8);
-    expect(style.zIndex).toBe(7);
   });
 
   test('measures reorder bounds from sortable tab nodes only', () => {

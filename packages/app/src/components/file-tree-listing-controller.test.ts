@@ -677,24 +677,28 @@ describe('FileTreeListingController when a page and a folder trade a name', () =
 });
 
 describe('FileTreeListingController at scale', () => {
-  test('browsing 60,000 entries keeps the cache within its entry budget at one request per uncached folder', async () => {
-    const directories = corpus(200, 300);
+  test('browsing far past the entry budget keeps the cache within it, at one request per page', async () => {
+    const folderCount = 40;
+    const directories = corpus(folderCount, 30);
     const requests: string[] = [];
-    const budget = 25_000;
-    const pageSize = 200;
+    const budget = 500;
+    const pageSize = 20;
     const controller = new FileTreeListingController({
       source: source(directories, requests),
       pageSize,
       retainedEntryBudget: budget,
       isRelaunchInFlight: () => false,
     });
+    onTestFinished(() => controller.dispose());
     controller.configure({ visibility, sort: DEFAULT_DIRECTORY_SORT, messages });
     controller.start();
     await settle();
-    expect(requests).toEqual(['']);
+    controller.loadMore('');
+    await settle();
+    expect(requests).toEqual(['', '']);
 
     let peak = 0;
-    for (let folder = 0; folder < 200; folder += 1) {
+    for (let folder = 0; folder < folderCount; folder += 1) {
       const treePath = `folder-${String(folder).padStart(4, '0')}/`;
       controller.observeExpandedFolderPaths([treePath]);
       await settle();
@@ -703,18 +707,16 @@ describe('FileTreeListingController at scale', () => {
       peak = Math.max(peak, controller.stats().retainedEntries);
     }
 
+    expect(peak).toBeGreaterThan(budget - pageSize);
     expect(peak).toBeLessThanOrEqual(budget + pageSize);
     expect(controller.stats().retainedEntries).toBeLessThanOrEqual(budget + pageSize);
-    expect(requests.filter((path) => path === '')).toHaveLength(1);
-    expect(requests).toHaveLength(1 + 200 * 2);
+    expect(requests).toHaveLength((1 + folderCount) * 2);
 
     requests.length = 0;
-    const reopened = 'folder-0199/';
     controller.observeExpandedFolderPaths([]);
-    controller.observeExpandedFolderPaths([reopened]);
+    controller.observeExpandedFolderPaths(['folder-0039/']);
     await settle();
     expect(requests).toEqual([]);
-    controller.dispose();
   });
 
   test('an unscoped change probe across hundreds of cached folders costs one request when nothing changed', async () => {

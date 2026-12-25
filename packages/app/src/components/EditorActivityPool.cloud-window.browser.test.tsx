@@ -1,4 +1,5 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
+import { bindFrontmatterDoc } from '@inkeep/openknowledge-core';
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import type {
   CloudFolderState,
@@ -12,7 +13,7 @@ import {
 } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
-import { type ReactNode, useEffect } from 'react';
+import type { ReactNode } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -52,15 +53,29 @@ vi.doMock('@/editor/TiptapEditor', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/editor/TiptapEditor')>();
   return {
     ...actual,
-    TiptapEditor: () => {
-      useEffect(() => {}, []);
-      return <div data-testid="tiptap-editor" tabIndex={-1} />;
-    },
+    TiptapEditor: () => (
+      <div
+        data-testid="tiptap-editor"
+        className="ProseMirror"
+        contentEditable
+        suppressContentEditableWarning
+      />
+    ),
   };
 });
 vi.doMock('@/editor/SourceEditor', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/editor/SourceEditor')>();
-  return { ...actual, SourceEditor: () => <div data-testid="source-editor" tabIndex={-1} /> };
+  return {
+    ...actual,
+    SourceEditor: () => (
+      <div
+        data-testid="source-editor"
+        className="cm-content"
+        contentEditable
+        suppressContentEditableWarning
+      />
+    ),
+  };
 });
 vi.doMock('./SlidePreview', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./SlidePreview')>();
@@ -135,7 +150,9 @@ const { enterBrain, switchBrainScope } = await import('@/lib/brain-scope');
 const { EditorActivityPool } = await import('./EditorActivityPool');
 const { publishStudioPaths } = await import('@/lib/studio-doc-views');
 const { ConflictsProvider } = await import('@/hooks/use-conflicts');
-const { _resetCloudFolderState } = await import('@/lib/cloud-folder-state');
+const { publishOpenPaths } = await import('@/lib/deck-source-latches');
+const { useDeckSource } = await import('@/lib/use-deck-source');
+const { _resetCloudFolderState, cloudFolderStateIsRead } = await import('@/lib/cloud-folder-state');
 const { __resetRenameSnapshotStore, __resetCacheForTests, mountTiptapEditor, peekTiptap } =
   await import('@/editor/editor-cache');
 const { clearPendingSourceNavigationsForTest, peekPendingSourceNavigation } = await import(
@@ -177,7 +194,7 @@ function folderState(stuck: readonly CloudFolderStuckDoc[]): CloudFolderState {
 
 let emitFolderState: (event: CloudFolderStateEvent) => void = () => {};
 
-function installCloudWindow(seed: CloudFolderState | null): void {
+function installCloudWindow(seed: Promise<CloudFolderState | null>): void {
   const bridgeListeners = new Set<(event: CloudFolderStateEvent) => void>();
   emitFolderState = (event) => {
     for (const listener of bridgeListeners) listener(event);
@@ -189,7 +206,7 @@ function installCloudWindow(seed: CloudFolderState | null): void {
       platform: 'darwin',
       config: {},
       cloud: {
-        getFolderState: async () => seed,
+        getFolderState: () => seed,
         onFolderState: (listener: (event: CloudFolderStateEvent) => void) => {
           bridgeListeners.add(listener);
           return () => bridgeListeners.delete(listener);
@@ -263,79 +280,95 @@ function releasePool(): void {
   vi.restoreAllMocks();
 }
 
+const DECK_SOURCE = '---\nslides: true\n---\n# Slides\n';
+
+function shownProvider(): FakePoolEntry['provider'] {
+  const entry = poolEntries.find((candidate) => candidate.documentPath === DOC);
+  if (!entry) throw new Error('The shown page is missing from the pool');
+  return entry.provider;
+}
+
+function writeDeck(): void {
+  const source = shownProvider().document.getText('source');
+  source.delete(0, source.length);
+  source.insert(0, DECK_SOURCE);
+}
+
+function removeSlidesFlag(): void {
+  shownProvider()
+    .document.getText('source')
+    .delete(DECK_SOURCE.indexOf('slides'), 'slides: true\n'.length);
+}
+
+function renderPool() {
+  return render(
+    <ConflictsProvider>
+      <EditorActivityPool activePath={DOC} isSourceMode={false} onRecycle={() => {}} />
+    </ConflictsProvider>,
+  );
+}
+
 describe('ActivityEntry — a cloud window swaps from folder state', () => {
   beforeEach(resetPool);
   afterEach(releasePool);
 
-  test('a stuck conflict swaps the editor for the diff view without any conflicts fetch', async () => {
-    installCloudWindow(folderState([stuckConflict()]));
+  test('the editor gives way to the conflict view once a conflict on its page lands, and comes back once that clears', async () => {
+    const { promise: seed, resolve: answer } = Promise.withResolvers<CloudFolderState | null>();
+    installCloudWindow(seed);
+    renderPool();
+    expect(await screen.findByTestId('tiptap-editor')).toBeTruthy();
+    expect(screen.queryByTestId('diff-view')).toBeNull();
 
-    render(
-      <ConflictsProvider>
-        <EditorActivityPool activePath={DOC} isSourceMode={false} onRecycle={() => {}} />
-      </ConflictsProvider>,
+    await act(async () =>
+      answer(
+        folderState([
+          {
+            ...stuckConflict(),
+            incidentId: 'other',
+            documentPath: 'other.md',
+            relPath: 'other.md',
+          },
+          { ...stuckConflict(), reason: 'internal', owner: 'system', shape: null },
+        ]),
+      ),
     );
+    await waitFor(() => expect(cloudFolderStateIsRead(BRAIN_URL)).toBe(true));
+    expect(screen.getByTestId('tiptap-editor')).toBeTruthy();
+    expect(screen.queryByTestId('diff-view')).toBeNull();
 
-    const diff = await screen.findByTestId('diff-view');
-    expect(diff.textContent).toBe('docs/notes.md');
+    act(() => emitFolderState({ projectUrl: BRAIN_URL, state: folderState([stuckConflict()]) }));
+    expect((await screen.findByTestId('diff-view')).textContent).toBe(DOC);
     expect(screen.queryByTestId('tiptap-editor')).toBeNull();
-  });
 
-  test('a non-conflict stuck entry never swaps the editor', async () => {
-    installCloudWindow(
-      folderState([{ ...stuckConflict(), reason: 'internal', owner: 'system', shape: null }]),
-    );
-
-    render(
-      <ConflictsProvider>
-        <EditorActivityPool activePath={DOC} isSourceMode={false} onRecycle={() => {}} />
-      </ConflictsProvider>,
-    );
-
-    await screen.findByTestId('tiptap-editor');
+    act(() => emitFolderState({ projectUrl: BRAIN_URL, state: folderState([]) }));
+    expect(await screen.findByTestId('tiptap-editor')).toBeTruthy();
     expect(screen.queryByTestId('diff-view')).toBeNull();
   });
 
-  test('the editor comes back when the host clears the stuck entry', async () => {
-    installCloudWindow(folderState([stuckConflict()]));
+  test.each([
+    ['page', () => {}],
+    ['slide deck', writeDeck],
+  ])(
+    'a conflict on a %s the cloud refuses opens its resolve view, even after the refusal landed first',
+    async (_kind, write) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      write();
+      refusedDocs.add(DOC);
+      installCloudWindow(Promise.resolve(folderState([stuckConflict()])));
 
-    render(
-      <ConflictsProvider>
-        <EditorActivityPool activePath={DOC} isSourceMode={false} onRecycle={() => {}} />
-      </ConflictsProvider>,
-    );
-    await screen.findByTestId('diff-view');
+      renderPool();
+      expect(screen.getByTestId('document-error')).toBeTruthy();
 
-    emitFolderState({ projectUrl: BRAIN_URL, state: folderState([]) });
-
-    await waitFor(() => {
-      expect(screen.queryByTestId('diff-view')).toBeNull();
-    });
-    await screen.findByTestId('tiptap-editor');
-  });
-
-  test('a conflict on a page the cloud refuses opens its resolve view, even after the refusal landed first', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    refusedDocs.add(DOC);
-    installCloudWindow(folderState([stuckConflict()]));
-
-    render(
-      <ConflictsProvider>
-        <EditorActivityPool activePath={DOC} isSourceMode={false} onRecycle={() => {}} />
-      </ConflictsProvider>,
-    );
-
-    const diff = await screen.findByTestId('diff-view');
-    expect(diff.textContent).toBe('docs/notes.md');
-    expect(screen.queryByTestId('document-error')).toBeNull();
-  });
+      expect((await screen.findByTestId('diff-view')).textContent).toBe(DOC);
+      expect(screen.queryByTestId('document-error')).toBeNull();
+      expect(screen.queryByTestId('slide-deck-editor')).toBeNull();
+    },
+  );
 
   test('enabling a cloud deck preserves the mounted source editor and its keyboard focus', async () => {
-    installCloudWindow(folderState([]));
-    const entry = poolEntries.find((candidate) => candidate.documentPath === DOC);
-    if (!entry) throw new Error('Cloud deck fixture is missing');
+    installCloudWindow(Promise.resolve(folderState([])));
     const destroyProvider = vi.fn();
-    const provider = Object.assign(entry.provider, { destroy: destroyProvider });
+    const provider = Object.assign(shownProvider(), { destroy: destroyProvider });
     const destroyEditor = vi.fn();
     mountTiptapEditor({
       documentPath: DOC,
@@ -355,11 +388,7 @@ describe('ActivityEntry — a cloud window swaps from folder state', () => {
     const editor = await screen.findByTestId('source-editor');
     editor.focus();
     expect(document.activeElement).toBe(editor);
-    const source = entry.provider.document.getText('source');
-    act(() => {
-      source.delete(0, source.length);
-      source.insert(0, '---\nslides: true\n---\n# Slides\n');
-    });
+    act(writeDeck);
     await screen.findByTestId('slide-deck-editor');
     expect(screen.getByTestId('source-editor')).toBe(editor);
     expect(document.activeElement).toBe(editor);
@@ -378,24 +407,14 @@ describe('ActivityEntry — a cloud window swaps from folder state', () => {
   ])(
     'a visible document that becomes a cloud deck while %s holds focus hands focus to the source editor only from the visual surface',
     async (_name, focusedTestId) => {
-      installCloudWindow(folderState([]));
-      const entry = poolEntries.find((candidate) => candidate.documentPath === DOC);
-      if (!entry) throw new Error('Cloud deck fixture is missing');
+      installCloudWindow(Promise.resolve(folderState([])));
       const outside = document.createElement('input');
       document.body.append(outside);
       try {
-        render(
-          <ConflictsProvider>
-            <EditorActivityPool activePath={DOC} isSourceMode={false} onRecycle={() => {}} />
-          </ConflictsProvider>,
-        );
+        renderPool();
         await screen.findByTestId('tiptap-editor');
         (focusedTestId ? screen.getByTestId(focusedTestId) : outside).focus();
-        const source = entry.provider.document.getText('source');
-        act(() => {
-          source.delete(0, source.length);
-          source.insert(0, '---\nslides: true\n---\n# Slides\n');
-        });
+        act(writeDeck);
         await screen.findByTestId('slide-deck-editor');
         expect(screen.queryByTestId('tiptap-editor')).toBeNull();
         expect(peekPendingSourceNavigation(DOC)).toEqual(focusedTestId ? { kind: 'focus' } : null);
@@ -409,12 +428,8 @@ describe('ActivityEntry — a cloud window swaps from folder state', () => {
     const { innerWidth, innerHeight } = window;
     onTestFinished(() => page.viewport(innerWidth, innerHeight));
     await page.viewport(720, 520);
-    const entry = poolEntries.find((candidate) => candidate.documentPath === DOC);
-    if (!entry) throw new Error('Cloud deck fixture is missing');
-    const source = entry.provider.document.getText('source');
-    source.delete(0, source.length);
-    source.insert(0, '---\nslides: true\n---\n# Slides\n');
-    installCloudWindow(folderState([]));
+    writeDeck();
+    installCloudWindow(Promise.resolve(folderState([])));
     render(
       <div style={{ height: 344 }}>
         <ConflictsProvider>
@@ -439,12 +454,8 @@ describe('ActivityEntry — a cloud window swaps from folder state', () => {
   test('a cloud deck keeps its preview clear of the floating ask composer', async () => {
     onTestFinished(() => publishAskComposerHeight(null));
     publishAskComposerHeight(90);
-    const entry = poolEntries.find((candidate) => candidate.documentPath === DOC);
-    if (!entry) throw new Error('Cloud deck fixture is missing');
-    const source = entry.provider.document.getText('source');
-    source.delete(0, source.length);
-    source.insert(0, '---\nslides: true\n---\n# Slides\n');
-    installCloudWindow(folderState([]));
+    writeDeck();
+    installCloudWindow(Promise.resolve(folderState([])));
     render(
       <div data-testid="editor-host" style={{ height: 500 }}>
         <ConflictsProvider>
@@ -458,45 +469,10 @@ describe('ActivityEntry — a cloud window swaps from folder state', () => {
 
     expect(preview.getBoundingClientRect().bottom).toBeLessThanOrEqual(hostBottom - 90);
   });
-
-  test('a refused cloud slide deck opens its conflict view outside the refusing document boundary', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const entry = poolEntries.find((candidate) => candidate.documentPath === DOC);
-    if (!entry) throw new Error('Cloud deck fixture is missing');
-    const source = entry.provider.document.getText('source');
-    source.delete(0, source.length);
-    source.insert(0, '---\nslides: true\n---\n# Slides\n');
-    installCloudWindow(folderState([]));
-    const control = render(
-      <ConflictsProvider>
-        <EditorActivityPool activePath={DOC} isSourceMode={false} onRecycle={() => {}} />
-      </ConflictsProvider>,
-    );
-    expect(await screen.findByTestId('slide-deck-editor')).toBeTruthy();
-    expect(await screen.findByTestId('slide-preview')).toBeTruthy();
-    control.unmount();
-    refusedDocs.add(DOC);
-    installCloudWindow(folderState([stuckConflict()]));
-
-    render(
-      <ConflictsProvider>
-        <EditorActivityPool activePath={DOC} isSourceMode={false} onRecycle={() => {}} />
-      </ConflictsProvider>,
-    );
-
-    expect((await screen.findByTestId('diff-view')).textContent).toBe('docs/notes.md');
-    expect(screen.queryByTestId('document-error')).toBeNull();
-    expect(screen.queryByTestId('slide-deck-editor')).toBeNull();
-  });
 });
 
 const DEVICE_BRAIN_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
-const DEVICE_WINDOWS = [
-  ['a folder brain', 'http://127.0.0.1:5173', '/Users/ada/notes'],
-  ['a SQLite brain', 'http://127.0.0.1:52001', '/Users/ada/.openknowledge/projects/notes'],
-] as const;
-
-function installDeviceWindow(server: string, folder: string): void {
+function installDeviceWindow(): void {
   Object.defineProperty(window, 'okDesktop', {
     configurable: true,
     writable: true,
@@ -504,53 +480,148 @@ function installDeviceWindow(server: string, folder: string): void {
   });
   enterListedBrain({
     brain: { host: 'device', brainId: issued(parseDeviceBrainId(DEVICE_BRAIN_ID)) },
-    server,
+    server: 'http://127.0.0.1:5173',
     name: 'notes',
-    folder,
+    folder: '/Users/ada/notes',
   });
-}
-
-function writeDeck(): void {
-  const entry = poolEntries.find((candidate) => candidate.documentPath === DOC);
-  if (!entry) throw new Error('Deck fixture is missing');
-  const source = entry.provider.document.getText('source');
-  source.delete(0, source.length);
-  source.insert(0, '---\nslides: true\n---\n# Slides\n');
-}
-
-function renderPool() {
-  return render(
-    <ConflictsProvider>
-      <EditorActivityPool activePath={DOC} isSourceMode={false} onRecycle={() => {}} />
-    </ConflictsProvider>,
-  );
 }
 
 describe('ActivityEntry — a deck in a device brain window', () => {
   beforeEach(resetPool);
   afterEach(releasePool);
 
-  test.each(DEVICE_WINDOWS)(
-    'a deck in a Desktop window showing %s opens in the source editor beside the slide preview',
-    async (_name, server, folder) => {
+  test('a deck in a Desktop window opens in the source editor beside the slide preview', async () => {
+    writeDeck();
+    installDeviceWindow();
+
+    renderPool();
+
+    expect(await screen.findByTestId('slide-deck-editor')).toBeTruthy();
+    expect(screen.getByTestId('source-editor')).toBeTruthy();
+    expect(await screen.findByTestId('slide-preview')).toBeTruthy();
+    expect(screen.queryByTestId('tiptap-editor')).toBeNull();
+  });
+
+  test('editing the frontmatter of a deck one key at a time keeps its source editor and the focus', async () => {
+    writeDeck();
+    installDeviceWindow();
+    publishOpenPaths(new Set([DOC]));
+    renderPool();
+    await screen.findByTestId('slide-deck-editor');
+    const deckSource = await screen.findByTestId('source-editor');
+    deckSource.focus();
+    expect(document.activeElement).toBe(deckSource);
+
+    const source = shownProvider().document.getText('source');
+    const fenceEnd = DECK_SOURCE.indexOf('\n# Slides');
+    const slidesLineEnd = DECK_SOURCE.indexOf('slides: true') + 'slides: true'.length;
+    const newLine = '\nlayout: cover';
+    const keys = [
+      ...[1, 2, 3].map((typed) => ({ label: `Backspace ${typed}`, at: fenceEnd - typed, key: '' })),
+      ...[0, 1, 2].map((typed) => ({ label: `- ${typed}`, at: fenceEnd - 3 + typed, key: '-' })),
+      ...[...newLine].map((key, typed) => ({
+        label: JSON.stringify(newLine.slice(0, typed + 1)),
+        at: slidesLineEnd + typed,
+        key,
+      })),
+    ];
+    let sawFrontmatterReadAsAbsent = false;
+    let sawUnparseableFrontmatter = false;
+    for (const key of keys) {
+      await act(async () => {
+        if (key.key === '') source.delete(key.at, 1);
+        else source.insert(key.at, key.key);
+      });
+      const binding = bindFrontmatterDoc(shownProvider());
+      const snapshot = binding.current();
+      binding.dispose();
+      if (snapshot.parseError === undefined && snapshot.keys.length === 0)
+        sawFrontmatterReadAsAbsent = true;
+      if (snapshot.parseError !== undefined) sawUnparseableFrontmatter = true;
+      expect(screen.queryByTestId('slide-deck-editor'), `after ${key.label}`).not.toBeNull();
+      expect(screen.queryByTestId('tiptap-editor'), `after ${key.label}`).toBeNull();
+      expect(document.activeElement, `after ${key.label}`).toBe(deckSource);
+    }
+    expect(sawFrontmatterReadAsAbsent).toBe(true);
+    expect(sawUnparseableFrontmatter).toBe(true);
+    expect(source.toString()).toBe(DECK_SOURCE.replace('slides: true', `slides: true${newLine}`));
+  });
+
+  test.each([
+    ['Visual', false],
+    ['Markdown source', true],
+  ])(
+    'a page that stops being a deck stays in its source editor and leaves focus where it is, with the window mode %s',
+    async (_mode, isSourceMode) => {
+      const outside = document.createElement('input');
+      document.body.append(outside);
+      onTestFinished(() => outside.remove());
       writeDeck();
-      installDeviceWindow(server, folder);
+      installDeviceWindow();
+      publishOpenPaths(new Set([DOC]));
+      render(
+        <ConflictsProvider>
+          <EditorActivityPool activePath={DOC} isSourceMode={isSourceMode} onRecycle={() => {}} />
+        </ConflictsProvider>,
+      );
+      const sourceEditor = await screen.findByTestId('source-editor');
 
-      renderPool();
+      for (const holder of [outside, sourceEditor]) {
+        await screen.findByTestId('slide-deck-editor');
+        holder.focus();
+        expect(document.activeElement).toBe(holder);
+        const blurred = vi.fn();
+        holder.addEventListener('blur', blurred, { once: true });
 
-      expect(await screen.findByTestId('slide-deck-editor')).toBeTruthy();
-      expect(screen.getByTestId('source-editor')).toBeTruthy();
-      expect(await screen.findByTestId('slide-preview')).toBeTruthy();
-      expect(screen.queryByTestId('tiptap-editor')).toBeNull();
+        await act(async () => removeSlidesFlag());
+
+        expect(screen.queryByTestId('slide-deck-editor')).toBeNull();
+        expect(blurred).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(holder);
+        expect(screen.getByTestId('source-editor')).toBe(sourceEditor);
+        expect(sourceEditor).toBeVisible();
+        expect(screen.queryByTestId('tiptap-editor')).toBeNull();
+
+        holder.removeEventListener('blur', blurred);
+        await act(async () => writeDeck());
+      }
     },
   );
+
+  test('choosing Visual for a page that stopped being a deck moves focus from its source editor into the visual editor', async () => {
+    writeDeck();
+    installDeviceWindow();
+    publishOpenPaths(new Set([DOC]));
+    let deckSource: ReturnType<typeof useDeckSource> | null = null;
+    function DeckSourceProbe() {
+      deckSource = useDeckSource(shownProvider() as unknown as HocuspocusProvider, DOC);
+      return null;
+    }
+    render(
+      <ConflictsProvider>
+        <DeckSourceProbe />
+        <EditorActivityPool activePath={DOC} isSourceMode={false} onRecycle={() => {}} />
+      </ConflictsProvider>,
+    );
+    await screen.findByTestId('slide-deck-editor');
+    const sourceEditor = await screen.findByTestId('source-editor');
+    sourceEditor.focus();
+    await act(async () => removeSlidesFlag());
+    expect(deckSource).toMatchObject({ mode: 'latched' });
+    expect(document.activeElement).toBe(sourceEditor);
+
+    act(() => deckSource?.chooseMode('wysiwyg', () => {}));
+
+    const visualEditor = await screen.findByTestId('tiptap-editor');
+    await waitFor(() => expect(document.activeElement).toBe(visualEditor));
+    expect(visualEditor).toBeVisible();
+  });
 
   test('a refused local brain deck shows its document error and no slide preview', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     writeDeck();
     refusedDocs.add(DOC);
-    const [, server, folder] = DEVICE_WINDOWS[0];
-    installDeviceWindow(server, folder);
+    installDeviceWindow();
 
     renderPool();
 

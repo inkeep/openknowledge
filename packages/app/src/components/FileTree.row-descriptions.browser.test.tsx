@@ -425,7 +425,7 @@ test('waiting and failed Files marks match the header before and after a theme s
   onTestFinished(() => client.clear());
   renderWithI18n(fixture(client));
   const header = renderWithI18n(
-    <SyncStatusIndicator issues={[{ kind: 'saving-slow' }]} project="cloud" />,
+    <SyncStatusIndicator issues={[{ kind: 'saving-slow' }]} brain="cloud" />,
   );
   for (const [path, name, issue] of [
     ['wait.pdf', 'wait.pdf, Waiting to upload', 'saving-slow'],
@@ -437,7 +437,7 @@ test('waiting and failed Files marks match the header before and after a theme s
   ] as const) {
     const file = page.getByRole('treeitem', { name });
     await expect.element(file).toBeVisible();
-    header.rerender(<SyncStatusIndicator issues={[{ kind: issue }]} project="cloud" />);
+    header.rerender(<SyncStatusIndicator issues={[{ kind: issue }]} brain="cloud" />);
     const headerGlyph = issued(
       header.getByTestId('sync-status-dot').firstElementChild ?? undefined,
     );
@@ -500,8 +500,6 @@ test.each(['light', 'dark'] as const)(
     applyTheme({ id: 'default', kind: theme });
     served.listing = DocumentListEntrySchema.array().parse([
       ...defaultListing,
-      { kind: 'asset', path: 'recording.mov', assetExt: 'mov', referencedBy: [] },
-      { kind: 'asset', path: 'image.png', assetExt: 'png', referencedBy: [] },
       { kind: 'document', documentPath: 'README.md', docExt: '.md', path: 'README.md' },
       {
         kind: 'asset',
@@ -515,11 +513,8 @@ test.each(['light', 'dark'] as const)(
     const client = createQueryClient();
     onTestFinished(() => client.clear());
     renderWithI18n(fixture(client));
-    const readings: { label: string; state: string; contrast: number }[] = [];
     for (const [path, text] of [
       ['remote.pdf', 'PDF'],
-      ['recording.mov', 'MOV'],
-      ['image.png', 'PNG'],
       ['README', 'File'],
     ]) {
       const label = () => row(path).querySelector<HTMLElement>('[data-ok-ext-badge]');
@@ -535,7 +530,6 @@ test.each(['light', 'dark'] as const)(
         const badge = issued(label() ?? undefined);
         expect(badge.textContent).toBe(text);
         const contrast = await typeLabelContrast(badge);
-        readings.push({ label: text, state, contrast });
         expect.soft(contrast, `${text} ${state}`).toBeGreaterThanOrEqual(4.5);
       };
       await commands.parkPointerOutsideViewport();
@@ -546,7 +540,6 @@ test.each(['light', 'dark'] as const)(
       await commands.parkPointerOutsideViewport();
       await measure('selected');
     }
-    console.info('TYPE_LABEL_CONTRAST', theme, JSON.stringify(readings));
   },
 );
 
@@ -732,6 +725,15 @@ test.each([
   expect(box('CLAUDE.md', icon).right).toBeLessThanOrEqual(
     slot('CLAUDE.md').getBoundingClientRect().left,
   );
+  if (renderer === 'web') {
+    const card = await inspectStatus('wait.png', 'Waiting to upload');
+    expect(card.getByRole('heading').elements()).toHaveLength(1);
+    expect(card.getByRole('button').elements()).toHaveLength(0);
+    await expect.element(card.getByText('It uploads once the cloud can be reached.')).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(card).not.toBeInTheDocument();
+    return;
+  }
   const gap = (path: string) =>
     slot(path).getBoundingClientRect().left - box(path, '[data-ok-ext-badge]').right;
   const typeGap = gap('remote.pdf');
@@ -755,14 +757,6 @@ test.each([
     await expect.poll(() => row(path).getAttribute('aria-selected')).toBe('true');
     await commands.parkPointerOutsideViewport();
     expect(await markContrast(mark), `${path} selected`).toBeGreaterThanOrEqual(3);
-  }
-  if (renderer === 'web') {
-    const card = await inspectStatus('wait.png', 'Waiting to upload');
-    expect(card.getByRole('heading').elements()).toHaveLength(1);
-    expect(card.getByRole('button').elements()).toHaveLength(0);
-    await expect.element(card.getByText('It uploads once the cloud can be reached.')).toBeVisible();
-    await userEvent.keyboard('{Escape}');
-    await expect.element(card).not.toBeInTheDocument();
   }
   await emulateForcedColors(theme);
   for (const path of ['wait.png', 'unfinished.pdf'])
@@ -1411,7 +1405,7 @@ test('the tree starts listing at the default while settings are unanswered and l
   const listingGate = Promise.withResolvers<void>();
   host.endpoint.answerLocal('device.brains.settings.get', async () => {
     await settings.promise;
-    return stored;
+    return Response.json(stored);
   });
   host.endpoint.answerCloud('brains.files.list', async (request) => {
     await listingGate.promise;

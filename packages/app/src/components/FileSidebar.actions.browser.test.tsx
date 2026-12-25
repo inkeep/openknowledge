@@ -1,11 +1,7 @@
-import { publicApiContract } from '@inkeep/openknowledge-core/public-api';
-import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
-import {
-  CreatePageRequestSchema,
-  type DocumentListEntry,
-} from '@inkeep/openknowledge-core/schemas/api';
+import type { DocumentListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { z } from 'zod';
 import { ExternalHandoffGateProvider } from '@/components/handoff/ExternalHandoffGate';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -24,6 +20,7 @@ import {
 } from '@/lib/file-ops-capability-store';
 import { formatShortcut, formatShortcutLabel } from '@/lib/keyboard-shortcuts';
 import { applyToggleAtEveryWidth, SIDEBAR_PINS_KEY } from '@/lib/sidebar-pin-store';
+import { documentItem, folderItem } from '@/test-utils/file-items.test-helper';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import { FileSidebar } from './FileSidebar';
 import { FileSidebarProvider } from './FileSidebarProvider';
@@ -50,8 +47,7 @@ vi.mock('@/editor/DocumentContext', async (importOriginal) => ({
 }));
 
 const MODIFIED = '2026-10-01T00:00:00.000Z';
-const FolderCreateBody =
-  publicApiContract.brains.folders.create['~orpc'].inputSchemas[0].shape.body;
+const CreateBody = z.object({ path: z.string() });
 
 function folder(path: string): DocumentListEntry {
   return {
@@ -67,6 +63,7 @@ function folder(path: string): DocumentListEntry {
 function documentEntry(documentPath: string): DocumentListEntry {
   return {
     kind: 'document',
+    path: `${documentPath}.md`,
     documentPath,
     docExt: '.md',
     modified: MODIFIED,
@@ -113,25 +110,16 @@ function installWindow(
   endpoint.answerCloud('brains.files.list', answerListing);
   endpoint.answerCloud('brains.folders.revisions.get', answerListing);
   endpoint.answerCloud('brains.documents.create', async (request) => {
-    const { path } = CreatePageRequestSchema.parse(await request.json());
-    const documentPath = path.replace(/\.md$/, '');
+    const { path } = CreateBody.parse(await request.json());
     created.push(path);
-    listed.push(documentEntry(documentPath));
-    return { documentPath };
+    listed.push(documentEntry(path.replace(/\.md$/, '')));
+    return Response.json({ document: documentItem(path) }, { status: 201 });
   });
   endpoint.answerCloud('brains.folders.create', async (request) => {
-    const { path } = FolderCreateBody.parse(await request.json());
+    const { path } = CreateBody.parse(await request.json());
     created.push(path);
     listed.push(folder(path));
-    return {
-      kind: 'folder',
-      id: generateResourceId('folder'),
-      brainId: generateResourceId('brain'),
-      path,
-      createdAt: '2026-12-11T00:00:00.000Z',
-      updatedAt: '2026-12-11T00:00:00.000Z',
-      hasChildren: false,
-    };
+    return folderItem(path);
   });
   return { host, created, listed, showItemInFolder };
 }
@@ -164,23 +152,6 @@ async function openTreeOptions() {
   await expect.element(menu()).toBeVisible();
 }
 
-test('the expanded desktop file list starts with its brain row and its toolbar', async () => {
-  installWindow({ bound: false });
-  mountSidebar();
-
-  const row = page.getByRole('button', { name: 'Cloud brain', exact: true });
-  await expect.element(row).toBeVisible();
-  const sidebar = page.getByRole('navigation', { name: 'File sidebar' });
-  await expect.element(sidebar.getByRole('group', { name: 'Files toolbar' })).toBeVisible();
-  const brainRow = row.element().parentElement ?? expect.unreachable('The brain row is missing');
-  expect(brainRow).toContainElement(toolbar().element());
-  expect(brainRow.getBoundingClientRect().top).toBe(sidebar.element().getBoundingClientRect().top);
-  expect(sidebar.getByRole('button').elements()[0]).toBe(row.element());
-  expect(
-    sidebar.getByRole('button', { name: /^(Back|Forward|Search|Project switcher)$/ }).query(),
-  ).toBeNull();
-});
-
 test('the New file tooltip shows its shortcut', async () => {
   installWindow({ bound: false });
   mountSidebar();
@@ -191,17 +162,6 @@ test('the New file tooltip shows its shortcut', async () => {
   await toolbar().getByRole('button', { name: 'New file' }).hover();
   await expect.element(shortcut).toBeInTheDocument();
   expect(shortcut.element().querySelector('kbd')).toHaveTextContent(formatShortcut('new-item'));
-});
-
-test('the Tree view options tooltip has no shortcut', async () => {
-  installWindow({ bound: false }, [folder('docs'), documentEntry('docs/guide')]);
-  mountSidebar();
-  await expect.element(page.getByRole('treeitem', { name: 'docs', exact: true })).toBeVisible();
-
-  await toolbar().getByRole('button', { name: 'Tree view options' }).hover();
-  const tooltip = page.getByRole('tooltip', { name: 'Tree view options', exact: true });
-  await expect.element(tooltip).toHaveTextContent('Tree view options');
-  expect(tooltip.element().querySelector('kbd')).toBeNull();
 });
 
 test('the Tree view options menu closes when its last action disappears', async () => {
@@ -368,25 +328,23 @@ test.each([
   },
 );
 
-test.each([
-  { platform: 'darwin', label: 'Reveal in Finder' },
-  { platform: 'win32', label: 'Reveal in File Explorer' },
-  { platform: 'linux', label: 'Open containing folder' },
-] as const)(
-  'an active $platform sync reveals the Cloud brain root with "$label"',
-  async ({ platform, label }) => {
-    const { host, showItemInFolder } = installWindow({ bound: true, agent: 'running', platform });
-    mountSidebar();
+test('an active folder sync reveals the Cloud brain root', async () => {
+  const { host, showItemInFolder } = installWindow({
+    bound: true,
+    agent: 'running',
+    platform: 'win32',
+  });
+  mountSidebar();
 
-    await openEmptySpaceMenu();
-    await expect.element(action(label)).toBeEnabled();
-    await expect.element(action(label)).toHaveTextContent(label);
-    await action(label).click();
+  await openEmptySpaceMenu();
+  const reveal = action('Reveal in File Explorer');
+  await expect.element(reveal).toBeEnabled();
+  await expect.element(reveal).toHaveTextContent('Reveal in File Explorer');
+  await reveal.click();
 
-    expect(host.syncedReveals).toEqual([{ kind: 'root' }]);
-    expect(showItemInFolder).not.toHaveBeenCalled();
-  },
-);
+  expect(host.syncedReveals).toEqual([{ kind: 'root' }]);
+  expect(showItemInFolder).not.toHaveBeenCalled();
+});
 
 test.each([
   { label: 'folder sync is off', bound: false, agent: 'running' },

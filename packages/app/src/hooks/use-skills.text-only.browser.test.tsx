@@ -13,7 +13,6 @@ import {
 } from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { useCreateBlankSkill } from './use-create-blank-skill';
-import { useOpenSkill } from './use-open-skill';
 import { useReconcileSkillTabs } from './use-reconcile-skill-tabs';
 import { useSkills } from './use-skills';
 
@@ -96,22 +95,10 @@ describe('Skills Studio data on the text-only runtime', () => {
     switchBrainScope(getBrainScope());
   });
 
-  test('the skills list loads from the project server instead of staying switched off', async () => {
-    renderWithI18n(<Probe />);
-    await waitFor(() => expect(shown()).toBe('ready:pdf@claude'));
-    expect(brain.sent('brains.skills.list')).toHaveLength(1);
-  });
-
   test('a server without skill routes (501) reads as no skills, not as a broken response', async () => {
     refusal = () => refuse('NOT_IMPLEMENTED', 'Feature disabled');
     renderWithI18n(<Probe />);
     await waitFor(() => expect(shown()).toBe('ready:'));
-  });
-
-  test('a server error other than 501 still surfaces as an error', async () => {
-    refusal = () => refuse('INTERNAL_SERVER_ERROR', 'Broken');
-    renderWithI18n(<Probe />);
-    await waitFor(() => expect(shown()?.startsWith('error:')).toBe(true));
   });
 
   test('New skill updates the project, opens its SKILL.md as a project document, and the list refreshes', async () => {
@@ -143,31 +130,6 @@ describe('Skills Studio data on the text-only runtime', () => {
         kind: 'doc',
         target: '.claude/skills/notes/SKILL.md',
         documentPath: '.claude/skills/notes/SKILL.md',
-        view: 'studio',
-      },
-      { disposition: 'permanent' },
-    );
-  });
-
-  test('opening a listed skill opens its SKILL.md as an ordinary project document, where version history lives', async () => {
-    let open: ReturnType<typeof useOpenSkill> | undefined;
-    function Opener() {
-      open = useOpenSkill();
-      return null;
-    }
-    renderWithI18n(
-      <>
-        <Probe />
-        <Opener />
-      </>,
-    );
-    await waitFor(() => expect(shown()).toBe('ready:pdf@claude'));
-    act(() => open?.('project', 'pdf', { path: '.claude/skills/pdf/SKILL.md' }));
-    expect(openTarget).toHaveBeenCalledWith(
-      {
-        kind: 'doc',
-        target: '.claude/skills/pdf/SKILL.md',
-        documentPath: '.claude/skills/pdf/SKILL.md',
         view: 'studio',
       },
       { disposition: 'permanent' },

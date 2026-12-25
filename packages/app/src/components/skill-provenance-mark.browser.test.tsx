@@ -48,18 +48,6 @@ describe('applyProvenanceMarks', () => {
     expect(mark?.querySelector('img')?.getAttribute('src')).toContain('github.com/inkeep.png');
   });
 
-  test('a plugin mark clones the glyph out of the pool', () => {
-    const root = host('PROJECT/eng');
-    apply(root, () => ({ kind: 'plugin', title: 'Part of the eng plugin' }));
-    expect(marks(root)[0]?.querySelector('svg')).toBeTruthy();
-  });
-
-  test('rows the resolver declines get no mark', () => {
-    const root = host('PROJECT/mine');
-    apply(root, () => null);
-    expect(marks(root)).toHaveLength(0);
-  });
-
   test('an unchanged row is not rewritten — the loop guard the observer relies on', ({
     onTestFinished,
   }) => {

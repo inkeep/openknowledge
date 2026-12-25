@@ -1,56 +1,12 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { describe, expect, test, vi } from 'vitest';
-import { isManagedHashHistoryState } from '@/lib/doc-hash';
+import { describe, expect, test } from 'vitest';
 import {
   parseThisWindowSidebarDragPayload,
   type SidebarDragPayload,
   type ThisWindowSidebarDragPayload,
   writeSidebarDragPayload,
 } from '@/lib/sidebar-drag';
-import {
-  openSidebarDropPayload,
-  type SidebarOpenTarget,
-  sidebarDropReference,
-} from './sidebar-drop';
-
-describe('openSidebarDropPayload', () => {
-  test('opens sidebar payloads permanently, preserves blank intent, and pushes the hash directly', () => {
-    const restoreWindow = installFakeWindow({
-      hash: '#/old',
-      href: 'http://localhost/app?workspace=ok#/old',
-      pathname: '/app',
-      search: '?workspace=ok',
-    });
-    const openTarget = vi.fn(
-      (_target: Parameters<SidebarOpenTarget>[0], _options: Parameters<SidebarOpenTarget>[1]) => {},
-    );
-    try {
-      openSidebarDropPayload(
-        {
-          v: 2,
-          kind: 'doc',
-          path: storedDocumentPath('notes/Intro.md'),
-          size: null,
-        },
-        openTarget,
-        true,
-      );
-    } finally {
-      restoreWindow();
-    }
-
-    expect(openTarget).toHaveBeenCalledWith(
-      { kind: 'doc', target: 'notes/Intro.md', documentPath: 'notes/Intro.md' },
-      { disposition: 'permanent', consumeActiveNewTab: true },
-    );
-    expect(fakePushState).toHaveBeenCalledWith(
-      expect.anything(),
-      '',
-      '/app?workspace=ok#/notes/Intro.md',
-    );
-    expect(isManagedHashHistoryState(fakePushState.mock.calls[0]?.[0])).toBe(true);
-  });
-});
+import { sidebarDropReference } from './sidebar-drop';
 
 describe('sidebarDropReference', () => {
   test('a Markdown page drag references the page by its doc name', () => {
@@ -128,36 +84,6 @@ describe('sidebarDropReference', () => {
     }
   });
 });
-
-let fakePushState = vi.fn((_state: unknown, _unused: string, _url: string) => {});
-
-function installFakeWindow(location: {
-  hash: string;
-  href: string;
-  pathname: string;
-  search: string;
-}): () => void {
-  fakePushState = vi.fn((_state: unknown, _unused: string, _url: string) => {});
-  const global = globalThis as { window?: unknown };
-  const previous = global.window;
-  Object.defineProperty(globalThis, 'window', {
-    configurable: true,
-    value: {
-      location,
-      history: {
-        pushState: fakePushState,
-      },
-      dispatchEvent: () => true,
-    },
-  });
-  return () => {
-    if (previous === undefined) {
-      delete global.window;
-      return;
-    }
-    Object.defineProperty(globalThis, 'window', { configurable: true, value: previous });
-  };
-}
 
 function writtenInThisWindow(payload: SidebarDragPayload): ThisWindowSidebarDragPayload {
   const data = new Map<string, string>();

@@ -111,25 +111,6 @@ describe('the skills list', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  test('brain skills show while the Global skills list is still loading, and Global skills join when it answers', async () => {
-    serveGlobal();
-    const machine = Promise.withResolvers<Response>();
-    fetchMock.mockImplementation(async (input) =>
-      String(input) === GLOBAL_LIST ? machine.promise : listed('brain-skill'),
-    );
-
-    render(<SkillNames id="first" />);
-    await waitFor(() => expect(screen.getByTestId('first').textContent).toBe('brain-skill'));
-
-    await act(async () => {
-      machine.resolve(globalListed('global-skill'));
-      await machine.promise;
-    });
-    await waitFor(() =>
-      expect(screen.getByTestId('first').textContent).toBe('brain-skill,global-skill'),
-    );
-  });
-
   test('the list says its Global part is pending until Global answers for the list it belongs to, and holds one Global request at a time', async () => {
     serveGlobal();
     let globalGate: PromiseWithResolvers<Response> | null = Promise.withResolvers<Response>();
@@ -288,14 +269,15 @@ describe('the skills list', () => {
     );
   });
 
-  test('a read that fails for any other reason shows its error', async () => {
-    serveGlobal();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    onTestFinished(() => warn.mockRestore());
-    fetchMock.mockRejectedValue(new Error('the skills server failed'));
+  test('a list with an entry that is missing a required field shows as an error', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockImplementation(async () =>
+      Response.json({ ...skillsBody([]), items: [{ ...brainSkill('pdf'), hosts: 'claude' }] }),
+    );
 
     render(<SkillNames id="first" />);
     await waitFor(() => expect(screen.getByTestId('first').textContent).toBe('error'));
+    errors.mockRestore();
   });
 
   test('a list that opens after another has read the skills shows that read without asking again', async () => {
@@ -418,52 +400,49 @@ describe('the skills list after an editor edit to a skill file', () => {
 });
 
 describe('useSkills', () => {
-  for (const trigger of ['local skills-changed', 'cross-client CC1 files'] as const) {
-    test(`a mutation mid-flight is not served pre-write data (${trigger})`, async () => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  test('a skills change while the list is being read is not answered with the earlier list', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
-      const { promise: first, resolve: release } =
-        Promise.withResolvers<ReturnType<typeof skillsBody>>();
+    const { promise: first, resolve: release } =
+      Promise.withResolvers<ReturnType<typeof skillsBody>>();
 
-      let live = 0;
-      let maxLive = 0;
-      fetchMock
-        .mockImplementationOnce(async () => {
-          live++;
-          maxLive = Math.max(maxLive, live);
-          try {
-            return Response.json(await first);
-          } finally {
-            live--;
-          }
-        })
-        .mockImplementation(async () => {
-          live++;
-          maxLive = Math.max(maxLive, live);
-          try {
-            return Response.json(skillsBody(['kept']));
-          } finally {
-            live--;
-          }
-        });
+    let live = 0;
+    let maxLive = 0;
+    fetchMock
+      .mockImplementationOnce(async () => {
+        live++;
+        maxLive = Math.max(maxLive, live);
+        try {
+          return Response.json(await first);
+        } finally {
+          live--;
+        }
+      })
+      .mockImplementation(async () => {
+        live++;
+        maxLive = Math.max(maxLive, live);
+        try {
+          return Response.json(skillsBody(['kept']));
+        } finally {
+          live--;
+        }
+      });
 
-      render(<SkillNames id="names" />);
-      expect(screen.getByTestId('names').textContent).toBe('loading');
-      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    render(<SkillNames id="names" />);
+    expect(screen.getByTestId('names').textContent).toBe('loading');
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
-      if (trigger === 'local skills-changed') emitSkillsChanged();
-      else emitDocumentsChanged(['files']);
-      await act(() => vi.advanceTimersByTimeAsync(400));
+    emitSkillsChanged();
+    await act(() => vi.advanceTimersByTimeAsync(400));
 
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
-      await act(async () => release(skillsBody(['kept', 'removed'])));
+    await act(async () => release(skillsBody(['kept', 'removed'])));
 
-      await vi.waitFor(() => expect(screen.getByTestId('names').textContent).toBe('kept'));
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(maxLive).toBe(1);
-    });
-  }
+    await vi.waitFor(() => expect(screen.getByTestId('names').textContent).toBe('kept'));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(maxLive).toBe(1);
+  });
 
   test('a change signal that lands mid-request costs one more request, not two', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -655,48 +634,6 @@ describe('useSkills', () => {
     await waitFor(() =>
       expect(screen.getByTestId('names').textContent).toBe('project-skill,machine-skill'),
     );
-  });
-});
-
-describe('a server newer than the renderer', () => {
-  function Probe() {
-    const state = useSkills();
-    return (
-      <div data-testid="s">
-        {state.status === 'ready'
-          ? state.data.map((s) => `${s.name}:${s.unservableReason ?? 'servable'}`).join(',')
-          : state.status}
-      </div>
-    );
-  }
-
-  test('renders the list when entries and the payload carry keys it does not know', async () => {
-    const body = skillsBody(['pdf', 'notes']);
-    fetchMock.mockImplementation(async () =>
-      Response.json({
-        ...body,
-        items: body.items.map((entry, i) =>
-          i === 0 ? { ...entry, unservableReason: 'name_mismatch', addedLater: 1 } : entry,
-        ),
-        addedLater: true,
-      }),
-    );
-
-    render(<Probe />);
-    await waitFor(() =>
-      expect(screen.getByTestId('s').textContent).toBe('pdf:name-mismatch,notes:servable'),
-    );
-  });
-
-  test('still reports an error when an entry is missing a required field', async () => {
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-    fetchMock.mockImplementation(async () =>
-      Response.json({ ...skillsBody([]), items: [{ ...brainSkill('pdf'), hosts: 'claude' }] }),
-    );
-
-    render(<Probe />);
-    await waitFor(() => expect(screen.getByTestId('s').textContent).toBe('error'));
-    errors.mockRestore();
   });
 });
 

@@ -1,5 +1,5 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import { __resetBrainListingForTests } from '@/lib/brain-listing';
 import { queryClient, refreshChannelReads } from '@/lib/data/query-client';
@@ -54,11 +54,11 @@ function sectionState(title: string) {
   };
 }
 
-function renderLinksTab(documentPath: string) {
-  renderWithI18n(
+function linksTab(documentPath: string) {
+  return (
     <PageListProvider>
       <LinksPanel documentPath={documentPath} />
-    </PageListProvider>,
+    </PageListProvider>
   );
 }
 
@@ -93,14 +93,6 @@ function stopListingAndPush(path: string) {
   });
 }
 
-function linkedTextDocument(documentPath: string) {
-  const linked = LINKED_TEXT_DOCUMENTS.find((candidate) => candidate.documentPath === documentPath);
-  if (linked === undefined) throw new Error(`${documentPath} is not a linked text document`);
-  return linked;
-}
-
-const MOVED_TEXT_DOCUMENTS = [linkedTextDocument('src/app.ts'), linkedTextDocument('config.yaml')];
-
 beforeEach(() => {
   servedItems = RECORDED_FILE_ITEMS;
   __resetPageListCacheForTests();
@@ -121,84 +113,42 @@ afterEach(() => {
   __resetBrainListingForTests();
 });
 
-describe('the Links tab of a local text document that pages link to', () => {
-  test.each(LINKED_TEXT_DOCUMENTS)(
-    'Backlinks lists the pages that link to $documentPath',
-    async ({ documentPath, linkedFrom }) => {
-      renderLinksTab(documentPath);
-
-      await waitFor(
-        () =>
-          expect(sectionState('Backlinks')).toEqual({
-            count: String(linkedFrom.length),
-            notice: null,
-            rows: [...linkedFrom].sort(),
-          }),
-        { timeout: SETTLED_PANEL_MS },
-      );
-    },
+async function settles(documentPath: string, linkedFrom: readonly string[]) {
+  await waitFor(
+    () =>
+      expect({ documentPath, ...linksTabState() }).toEqual({
+        documentPath,
+        ...settledLinksTab(linkedFrom),
+      }),
+    { timeout: SETTLED_PANEL_MS },
   );
+}
 
-  test.each(LINKED_TEXT_DOCUMENTS)(
-    'Outgoing and Local files show that $documentPath links to nothing',
-    async ({ documentPath }) => {
-      renderLinksTab(documentPath);
+test('moving between a Markdown page and each kind of text document lists the pages that link to it', async () => {
+  const { rerender } = renderWithI18n(linksTab('target.md'));
+  await settles('target.md', ['Page B']);
 
-      await waitFor(
-        () =>
-          expect({
-            outgoing: sectionState('Outgoing'),
-            localFiles: sectionState('Assets'),
-          }).toEqual({
-            outgoing: { count: '0', notice: "This page doesn't link to anything yet.", rows: [] },
-            localFiles: {
-              count: '0',
-              notice: 'This page references no assets.',
-              rows: [],
-            },
-          }),
-        { timeout: SETTLED_PANEL_MS },
-      );
-      expect(screen.queryByText('This page is no longer at this path.')).toBeNull();
-    },
-  );
+  for (const { documentPath, linkedFrom } of LINKED_TEXT_DOCUMENTS) {
+    rerender(linksTab(documentPath));
+    await settles(documentPath, linkedFrom);
+    rerender(linksTab('target.md'));
+    await settles('target.md', ['Page B']);
+  }
+});
 
-  test('the same Links tab on a Markdown page lists its backlink', async () => {
-    renderLinksTab('target.md');
+test.each([
+  ['a text document', 'src/app.ts', ['Page A', 'Page B']],
+  ['a Markdown page', 'target.md', ['Page B']],
+])(
+  'every section says %s is no longer at this path once a listing refresh drops it',
+  async (_kind, documentPath, linkedFrom) => {
+    renderWithI18n(linksTab(documentPath));
+    await settles(documentPath, linkedFrom);
 
-    await waitFor(
-      () =>
-        expect(sectionState('Backlinks')).toEqual({ count: '1', notice: null, rows: ['Page B'] }),
-      { timeout: SETTLED_PANEL_MS },
-    );
-  });
-
-  test.each(MOVED_TEXT_DOCUMENTS)(
-    'every section says $documentPath is no longer at this path once a listing refresh drops it',
-    async ({ documentPath, linkedFrom }) => {
-      renderLinksTab(documentPath);
-      await waitFor(() => expect(linksTabState()).toEqual(settledLinksTab(linkedFrom)), {
-        timeout: SETTLED_PANEL_MS,
-      });
-
-      stopListingAndPush(documentPath);
-
-      await waitFor(() => expect(linksTabState()).toEqual(movedLinksTab()), {
-        timeout: SETTLED_PANEL_MS,
-      });
-    },
-  );
-
-  test('the same sections say a Markdown page is no longer at this path once a listing refresh drops it', async () => {
-    renderLinksTab('target.md');
-    await waitFor(() => expect(linksTabState()).toEqual(settledLinksTab(['Page B'])), {
-      timeout: SETTLED_PANEL_MS,
-    });
-
-    stopListingAndPush('target.md');
+    stopListingAndPush(documentPath);
 
     await waitFor(() => expect(linksTabState()).toEqual(movedLinksTab()), {
       timeout: SETTLED_PANEL_MS,
     });
-  });
-});
+  },
+);

@@ -54,24 +54,32 @@ function renderTimeline() {
   return within(screen.getByRole('tabpanel', { name: 'Timeline' }));
 }
 
-test('the Timeline exposes separate version actions', async () => {
-  const earlier = editEntry('b'.repeat(40), 'Bea');
-  const summarized: TimelineEntry = {
-    ...editEntry('a'.repeat(40), 'Ada'),
-    summaries: ['Added introduction', 'Fixed typo'],
-  };
-  stubHistory([summarized, earlier]);
-
+test('each Timeline version offers its own actions, and clicking its contributor selects it', async () => {
+  stubHistory([
+    {
+      ...editEntry('a'.repeat(40), 'Ada'),
+      summaries: ['Added introduction', 'Fixed typo'],
+    },
+    editEntry('b'.repeat(40), 'Bea'),
+  ]);
   const timeline = renderTimeline();
-  expect(await timeline.findAllByTestId('timeline-entry-open')).toHaveLength(2);
-  expect(timeline.getAllByRole('button', { name: 'Restore to this point' })).toHaveLength(2);
+  const contributor = await timeline.findByText('Bea', { exact: true });
+  expect(timeline.getAllByTestId('timeline-entry-open')).toHaveLength(2);
   expect(timeline.getByRole('button', { name: 'Show 1 more' })).toBeTruthy();
-
+  const restores = timeline.getAllByRole('button', { name: 'Restore to this point' });
+  expect(restores).toHaveLength(2);
   const panel = screen.getByRole('tabpanel', { name: 'Timeline' });
   const result = await axe.run(panel, { runOnly: ['nested-interactive'] });
-
   expect(result.violations).toEqual([]);
   expect(result.passes.map(({ id }) => id)).toContain('nested-interactive');
+
+  await userEvent.click(contributor);
+
+  const opener = timeline.getByRole('button', { name: /Bea/ });
+  expect(opener.getAttribute('aria-pressed')).toBe('true');
+  expect(document.activeElement).toBe(opener);
+  await userEvent.keyboard('{Tab}');
+  expect(document.activeElement).toBe(restores[1]);
 });
 
 test('Tab and Enter open Restore confirmation and select a Timeline version', async () => {
@@ -105,18 +113,4 @@ test('Tab and Enter open Restore confirmation and select a Timeline version', as
   expect(older.getAttribute('aria-pressed')).toBe('false');
   await userEvent.keyboard('{Enter}');
   expect(older.getAttribute('aria-pressed')).toBe('true');
-});
-
-test('clicking the contributor selects an unsummarized Timeline version', async () => {
-  stubHistory([editEntry('a'.repeat(40), 'Ada'), editEntry('b'.repeat(40), 'Bea')]);
-  const timeline = renderTimeline();
-  const contributor = await timeline.findByText('Bea', { exact: true });
-  const opener = timeline.getByRole('button', { name: /Bea/ });
-  const [, restore] = timeline.getAllByRole('button', { name: 'Restore to this point' });
-  await userEvent.click(contributor);
-
-  expect(opener.getAttribute('aria-pressed')).toBe('true');
-  expect(document.activeElement).toBe(opener);
-  await userEvent.keyboard('{Tab}');
-  expect(document.activeElement).toBe(restore);
 });

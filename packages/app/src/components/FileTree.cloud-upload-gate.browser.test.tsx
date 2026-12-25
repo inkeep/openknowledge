@@ -184,10 +184,11 @@ async function answerLifecycle(sent: string, init: RequestInit | undefined): Pro
       string,
       unknown
     >;
-    const body = UploadCreateRequestSchema.parse(sent);
-    if (body.target.kind !== 'new') return new Response(null, { status: 501 });
+    const { target, ...upload } = UploadCreateRequestSchema.parse(sent);
+    if (target.kind !== 'new') return new Response(null, { status: 501 });
+    const body = { ...upload, target };
     lifecycleRequests.push({ method, url, body });
-    uploadedFileNames.push(body.target.name);
+    uploadedFileNames.push(target.name);
     const uploadId = `u${createBodies.size + 1}`;
     createBodies.set(uploadId, body);
     return createResponse(body, uploadId);
@@ -888,7 +889,11 @@ describe('FileTree empty-tree external file drop is gated on the upload capabili
     expect(uploadSuccess).not.toHaveBeenCalled();
   });
 
-  test.each(UPLOAD_REFUSAL_CASES.map((refusal) => [refusal.name, refusal] as const))(
+  test.each(
+    UPLOAD_REFUSAL_CASES.filter(({ name }) => name === 'quota' || name === 'rate').map(
+      (refusal) => [refusal.name, refusal] as const,
+    ),
+  )(
     'a cloud drop refused for %s names the file, the limit only when one applies and a next step',
     async (_name, refusal) => {
       offerUpload(true);

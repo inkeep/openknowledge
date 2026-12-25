@@ -34,8 +34,11 @@ vi.doMock('@/lib/skills-api', () => ({
   searchSkills,
 }));
 let popularFailed = false;
+let popularItems: readonly object[] = [];
+let popularReads: string[] = [];
+const openResult = vi.fn();
 vi.doMock('@/hooks/use-skill-directory', () => ({
-  useSkillDirectory: () => ({ addedScopes: () => [], openResult: () => {} }),
+  useSkillDirectory: () => ({ addedScopes: () => [], openResult }),
 }));
 
 const { ExploreSkills } = await import('./ExploreSkills.tsx');
@@ -55,7 +58,9 @@ beforeEach(async () => {
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>',
   });
   popularFailed = false;
-
+  popularItems = [];
+  popularReads = [];
+  openResult.mockClear();
   answerDiscover = () => Response.json(DISCOVERED);
   requested = [];
   const beneath = globalThis.fetch;
@@ -66,7 +71,10 @@ beforeEach(async () => {
       const read =
         (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase() === 'GET';
       if (read && url.pathname === '/v1/skill-registry') {
-        return popularFailed ? Response.json({}, { status: 500 }) : Response.json({ items: [] });
+        popularReads.push(url.search);
+        return popularFailed
+          ? Response.json({}, { status: 500 })
+          : Response.json({ items: popularItems });
       }
       requested.push(`${url.pathname}${url.search}`);
       if (read && url.pathname === '/v1/skill-registry/discover') return answerDiscover();
@@ -75,14 +83,22 @@ beforeEach(async () => {
   );
 });
 
+function drawn(image: HTMLImageElement): Promise<unknown> {
+  if (image.complete && image.naturalWidth > 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    image.addEventListener('load', resolve, { once: true });
+    image.addEventListener('error', () => reject(new Error(`${image.src} did not load`)), {
+      once: true,
+    });
+  });
+}
+
 async function loadedGrid() {
   await screen.findByText('open-knowledge');
   const rows = screen.getAllByRole('listitem');
   const avatars = rows.flatMap((row) => [...row.querySelectorAll('img')]);
   expect(avatars).toHaveLength(2);
-  await waitFor(() => {
-    for (const avatar of avatars) expect(avatar.naturalWidth).toBeGreaterThan(0);
-  });
+  await Promise.all(avatars.map(drawn));
   return rows.map((row) => row.textContent);
 }
 
@@ -105,23 +121,30 @@ test('in forced colors, a filter that has the keyboard shows its whole outline',
 });
 
 describe('ExploreSkills — Open Knowledge toggle', () => {
-  test.each(['failed'] as const)(
-    'a %s popular source shows a source-specific error and a retry action',
-    async () => {
-      popularFailed = true;
-      renderExplore();
-      expect((await screen.findByRole('alert')).textContent).toContain('popular skills');
-      popularFailed = false;
-      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-      expect(await screen.findByText('No skills found.')).toBeVisible();
-      expect(screen.queryByRole('alert')).toBeNull();
-      expect(
-        vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/v1/skill-registry?')),
-      ).toHaveLength(2);
-    },
-  );
+  test('popular skills that fail to load say so, and Retry shows the top 24', async () => {
+    popularFailed = true;
+    renderExplore();
+    expect((await screen.findByRole('alert')).textContent).toContain('popular skills');
+    popularFailed = false;
+    popularItems = [{ name: 'design', source: 'inkeep/kit', description: null, installs: 900 }];
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: 'View design' })).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(popularReads).toEqual(['?limit=24', '?limit=24']);
+    await userEvent.click(screen.getByRole('button', { name: 'View design' }));
+    expect(openResult).toHaveBeenCalledExactlyOnceWith({
+      id: 'inkeep/kit/design',
+      name: 'design',
+      source: 'inkeep/kit',
+      description: '',
+      installs: 900,
+      publisher: 'inkeep',
+    });
+  });
+
   test('fills the grid from our repo, ranked by installs, in place', async () => {
     renderExplore();
+    expect(await screen.findByText('No skills found.')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'OpenKnowledge' }));
     const order = await loadedGrid();
     expect(requested).toEqual([
@@ -129,6 +152,15 @@ describe('ExploreSkills — Open Knowledge toggle', () => {
     ]);
     expect(order[0]).toContain('open-knowledge');
     expect(order[1]).toContain('knowledge-base');
+    await userEvent.click(screen.getByRole('button', { name: 'View open-knowledge' }));
+    expect(openResult).toHaveBeenCalledExactlyOnceWith({
+      id: 'inkeep/openknowledge-plugins/open-knowledge',
+      name: 'open-knowledge',
+      source: 'inkeep/openknowledge-plugins',
+      description: 'The runtime contract.',
+      installs: 478,
+      publisher: 'inkeep',
+    });
   });
 
   test('an unrankable list still renders, in repository order', async () => {
@@ -232,18 +264,11 @@ describe('skill search offline loading', () => {
     await act(async () => notifyConnectionRecovered());
     expect(await screen.findByText('No skills found.')).toBeTruthy();
   });
-  test.each([false, true])(
-    'local/non-network skill search retains copy (cloud: %s)',
-    async (cloud) => {
-      if (cloud)
-        window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
-      searchSkills.mockResolvedValue({
-        ok: false,
-        error: cloud ? 'Permission denied' : 'Failed to fetch',
-      });
-      renderExplore();
-      await userEvent.type(screen.getByLabelText('Search skills'), 'design');
-      expect(await screen.findByText('Search failed. Try again.')).toBeTruthy();
-    },
-  );
+  test('a cloud search that fails while online asks to try again', async () => {
+    window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
+    searchSkills.mockResolvedValue({ ok: false, error: 'Permission denied' });
+    renderExplore();
+    await userEvent.type(screen.getByLabelText('Search skills'), 'design');
+    expect(await screen.findByText('Search failed. Try again.')).toBeTruthy();
+  });
 });

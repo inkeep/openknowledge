@@ -1,136 +1,83 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
-import { isMarkdownDocFile } from '@inkeep/openknowledge-core';
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
-import { Suspense, useEffect, useLayoutEffect, useState } from 'react';
+import { type ReactNode, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import * as Y from 'yjs';
 import { BaseToaster } from '@/components/ui/base-toast';
 import {
-  __consumeRenameSnapshot,
   __resetCacheForTests,
   __resetRenameSnapshotStore,
   captureRenameSnapshots,
-  clearRenameSnapshot,
   mountTiptapEditor,
   peekRenameSnapshot,
-  type RenameSnapshot,
-  storeRenameSnapshot,
 } from '@/editor/editor-cache';
 import { setEditorPath } from '@/editor/extensions/doc-context';
 import { ImageInlineZoom } from '@/editor/extensions/image-inline-zoom';
 import { toast } from '@/lib/toast';
-import { expectVisualClassTokens } from '@/test-utils/visual-contract';
 import { imageRequestsDuring } from '../../tests/foundation/image-requests.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { WarmContentFallback } from './WarmContentFallback';
 
-function WarmFallbackHost({ documentPath }: { documentPath: string }) {
-  const [warmSnapshot] = useState(() => peekRenameSnapshot(documentPath));
-  const warmHtml = isMarkdownDocFile(documentPath) ? (warmSnapshot?.html ?? null) : null;
+const NOTICE =
+  "Some typing wasn't entered because the document was still loading. Check your document and try again.";
 
-  useLayoutEffect(() => {
-    if (!warmSnapshot || warmSnapshot.scrollTop <= 0) return;
-    const scrollEl = document.querySelector<HTMLDivElement>(
-      '[data-testid="editor-scroll-container"]',
-    );
-    if (!scrollEl) return;
-    scrollEl.scrollTop = warmSnapshot.scrollTop;
-  }, [warmSnapshot]);
-
-  useEffect(() => {
-    clearRenameSnapshot(documentPath);
-  }, [documentPath]);
-
-  if (!warmHtml) return <div data-testid="cold-skeleton" />;
-  return <WarmContentFallback html={warmHtml} isActive />;
+function DuringCommit({ run, children }: { run: () => void; children: ReactNode }) {
+  useLayoutEffect(run, [run]);
+  return children;
 }
 
-const baseSnap = (html: string): RenameSnapshot => ({ html, scrollTop: 0, selection: null });
+function loadingPage(isActive: boolean) {
+  return (
+    <>
+      <BaseToaster />
+      <WarmContentFallback html="<p>hello</p>" isActive={isActive} />
+    </>
+  );
+}
 
-describe('doc-class gating (mirrors ActivityEntry isDualEditor)', () => {
-  test('a snapshot stored under a non-markdown documentPath renders the cold skeleton', () => {
-    storeRenameSnapshot('board.excalidraw', baseSnap('<p>stale markdown</p>'));
-    render(<WarmFallbackHost documentPath="board.excalidraw" />);
-    expect(screen.getByTestId('cold-skeleton')).not.toBeNull();
-    expect(screen.queryByText('stale markdown')).toBeNull();
-  });
+const COPIED_PAGE = '<p><a href="#/other.md">a copied link</a></p>';
+
+function Pane({ isActive, typesDuringCommit }: { isActive: boolean; typesDuringCommit?: boolean }) {
+  useLayoutEffect(() => {
+    if (typesDuringCommit) fireEvent.keyDown(document.body, { key: 'x' });
+  }, [typesDuringCommit]);
+  return loadingPage(isActive);
+}
+
+test('the copied page shows while its editor loads, out of reach of clicks and screen readers, and loading is announced', () => {
+  let statusDuringCommit: string | null = null;
+  render(
+    <DuringCommit
+      run={() => {
+        statusDuringCommit = document.querySelector('[role="status"]')?.textContent ?? null;
+      }}
+    >
+      <WarmContentFallback html={COPIED_PAGE} isActive />
+    </DuringCommit>,
+  );
+
+  const link = screen.getByText('a copied link');
+  expect(link).toBeVisible();
+  expect(link.closest('.tiptap-editor .tiptap.ProseMirror')?.innerHTML).toBe(COPIED_PAGE);
+  expect(link.closest('[aria-hidden="true"]')).not.toBeNull();
+  const { left, top, width, height } = link.getBoundingClientRect();
+  expect(document.elementFromPoint(left + width / 2, top + height / 2)).not.toBe(link);
+
+  const badge = screen.getByTestId('warm-content-loading-badge');
+  expect(badge.textContent).toBe('Loading document');
+  expect(badge.closest('[aria-busy="true"]')).not.toBeNull();
+  expect(badge.closest('[aria-hidden="true"]')).toBeNull();
+
+  expect(statusDuringCommit).toBe('');
+  const status = screen.getByRole('status');
+  expect(status.textContent).toBe('Loading document');
+  expect(status.closest('[aria-busy="true"]')).toBeNull();
 });
 
-describe('WarmContentFallback DOM geometry', () => {
-  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
-  let consoleWarnSpy: ReturnType<typeof vi.spyOn>;
-
-  beforeEach(() => {
-    __resetRenameSnapshotStore();
-    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    cleanup();
-    __resetRenameSnapshotStore();
-    consoleErrorSpy.mockRestore();
-    consoleWarnSpy.mockRestore();
-  });
-
-  test('outer div carries tiptap-editor, h-full, and pointer-events-none', () => {
-    const { container } = render(<WarmContentFallback html="<p>hello</p>" isActive />);
-    const outer = container.firstElementChild as HTMLElement;
-    expect(outer.tagName).toBe('DIV');
-    expectVisualClassTokens(outer.className, ['tiptap-editor', 'h-full', 'pointer-events-none']);
-    expect(outer.getAttribute('aria-hidden')).toBeNull();
-  });
-
-  test('inner div carries tiptap, ProseMirror, and tiptap-editor-portal-content', () => {
-    const { container } = render(<WarmContentFallback html="<p>hello</p>" isActive />);
-    const inner = container.querySelector('.ProseMirror') as HTMLElement;
-    expect(inner.tagName).toBe('DIV');
-    expectVisualClassTokens(inner.className, [
-      'tiptap',
-      'ProseMirror',
-      'tiptap-editor-portal-content',
-    ]);
-  });
-
-  test('inner div renders provided html as child content', () => {
-    const { container } = render(<WarmContentFallback html="<p>warm content</p>" isActive />);
-    const inner = container.querySelector('.ProseMirror') as HTMLElement;
-    expect(inner.innerHTML).toBe('<p>warm content</p>');
-  });
-
-  test('the live region exists empty before its loading text is inserted', () => {
-    let statusDuringLayout: string | null = null;
-    function ParentCommitProbe() {
-      useLayoutEffect(() => {
-        statusDuringLayout = document.querySelector('[role="status"]')?.textContent ?? null;
-      }, []);
-      return <WarmContentFallback html="<p>hello</p>" isActive />;
-    }
-    render(<ParentCommitProbe />);
-    expect(statusDuringLayout).toBe('');
-    expect(screen.getByRole('status').textContent).toBe('Loading document');
-  });
-
-  test('copied content stays hidden while the busy status remains visible to assistive technology', () => {
-    const { container } = render(<WarmContentFallback html="<p>hello</p>" isActive />);
-    expect(
-      container.querySelector('.ProseMirror')?.parentElement?.getAttribute('aria-hidden'),
-    ).toBe('true');
-    const badge = screen.getByTestId('warm-content-loading-badge');
-    expect(badge).not.toBeNull();
-    expect(badge.textContent).toBe('Loading document');
-    expect(badge.closest('[aria-busy="true"]')).not.toBeNull();
-    const status = screen.getByRole('status');
-    expect(status.closest('[aria-busy="true"]')).toBeNull();
-    expect(status.getAttribute('aria-busy')).toBeNull();
-    expect(status.textContent).toBe('Loading document');
-  });
-});
-
-describe('WarmContentFallback refused-input notice', () => {
+describe('typing refused while the copied page shows', () => {
   beforeEach(() => {
     toast.clearAll();
   });
@@ -138,11 +85,10 @@ describe('WarmContentFallback refused-input notice', () => {
   afterEach(() => {
     toast.clearAll();
     cleanup();
-    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   test.each([
-    ['printable key', () => fireEvent.keyDown(document.body, { key: 'x' })],
     ['paste', () => fireEvent.paste(document.body)],
     ['composition', () => fireEvent.compositionStart(document.body)],
     [
@@ -150,357 +96,80 @@ describe('WarmContentFallback refused-input notice', () => {
       () =>
         fireEvent(
           document.body,
-          new InputEvent('beforeinput', {
-            bubbles: true,
-            data: 'x',
-            inputType: 'insertText',
-          }),
+          new InputEvent('beforeinput', { bubbles: true, data: 'x', inputType: 'insertText' }),
         ),
     ],
-  ])('%s produces the explicit notice', async (_name, attempt) => {
-    render(
-      <>
-        <BaseToaster />
-        <WarmContentFallback html="<p>hello</p>" isActive />
-      </>,
-    );
+  ])('a %s is answered with the notice', async (_name, attempt) => {
+    render(loadingPage(true));
     attempt();
-    expect(
-      await screen.findByText(
-        "Some typing wasn't entered because the document was still loading. Check your document and try again.",
-      ),
-    ).toBeTruthy();
+    expect(await screen.findByText(NOTICE)).toBeTruthy();
   });
 
-  test('warns during the parent layout effect after fallback commit', async () => {
-    function ParentCommitProbe() {
-      useLayoutEffect(() => {
-        fireEvent.keyDown(document.body, { key: 'x' });
-      }, []);
-      return <WarmContentFallback html="<p>hello</p>" isActive />;
-    }
-    render(<BaseToaster />);
-    render(<ParentCommitProbe />);
-    expect(
-      await screen.findByText(
-        "Some typing wasn't entered because the document was still loading. Check your document and try again.",
-      ),
-    ).toBeTruthy();
+  test('a character typed the moment the copy appears is answered with the notice', async () => {
+    const typeX = () => {
+      fireEvent.keyDown(document.body, { key: 'x' });
+    };
+    render(<DuringCommit run={typeX}>{loadingPage(true)}</DuringCommit>);
+    expect(await screen.findByText(NOTICE)).toBeTruthy();
   });
 
-  test('a visibility commit removes the listener before a parent layout event', async () => {
-    function ParentCommitProbe({ active }: { active: boolean }) {
-      useLayoutEffect(() => {
-        if (!active) fireEvent.keyDown(document.body, { key: 'x' });
-      }, [active]);
-      return <WarmContentFallback html="<p>hello</p>" isActive={active} />;
-    }
-    const { rerender } = render(
-      <>
-        <BaseToaster />
-        <ParentCommitProbe active />
-      </>,
-    );
-    rerender(
-      <>
-        <BaseToaster />
-        <ParentCommitProbe active={false} />
-      </>,
-    );
-    expect(
-      screen.queryByText(
-        "Some typing wasn't entered because the document was still loading. Check your document and try again.",
-      ),
-    ).toBeNull();
+  test('an Option character on a Mac is answered with the notice', async () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    render(loadingPage(true));
+    fireEvent.keyDown(document.body, { key: 'é', altKey: true });
+    expect(await screen.findByText(NOTICE)).toBeTruthy();
   });
 
-  test.each([
-    [
-      'AltGraph',
-      {
-        key: '€',
-        ctrlKey: true,
-        altKey: true,
-        getModifierState: (key: string) => key === 'AltGraph',
-      },
-    ],
-    ['Option', { key: 'é', altKey: true }],
-  ])('warns for a %s printable character', async (kind, keyboard) => {
-    const platform = vi
-      .spyOn(navigator, 'platform', 'get')
-      .mockReturnValue(kind === 'Option' ? 'MacIntel' : 'Win32');
-    try {
-      render(
-        <>
-          <BaseToaster />
-          <WarmContentFallback html="<p>hello</p>" isActive />
-        </>,
-      );
-      if (kind === 'AltGraph') {
-        const event = new KeyboardEvent('keydown', {
-          key: '€',
-          ctrlKey: true,
-          altKey: true,
-          bubbles: true,
-        });
-        Object.defineProperty(event, 'getModifierState', {
-          value: (modifier: string) => modifier === 'AltGraph',
-        });
-        fireEvent(document.body, event);
-      } else {
-        fireEvent.keyDown(document.body, keyboard);
-      }
-      expect(
-        await screen.findByText(
-          "Some typing wasn't entered because the document was still loading. Check your document and try again.",
-        ),
-      ).toBeTruthy();
-    } finally {
-      platform.mockRestore();
-    }
-  });
-
-  test('an unfocused visible fallback leaves its one-shot available for later focus', async () => {
-    const { rerender } = render(
-      <>
-        <BaseToaster />
-        <WarmContentFallback html="<p>hello</p>" isActive={false} />
-      </>,
-    );
+  test('keys that lose no text raise no notice, and the next lost character still does', async () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+    const shown = vi.spyOn(toast, 'show');
+    const { rerender } = render(<Pane isActive={false} />);
     fireEvent.keyDown(document.body, { key: 'x' });
-    expect(screen.queryByText(/Some typing wasn't entered/)).toBeNull();
-    rerender(
-      <>
-        <BaseToaster />
-        <WarmContentFallback html="<p>hello</p>" isActive />
-      </>,
-    );
-    fireEvent.keyDown(document.body, { key: 'y' });
-    expect(await screen.findByText(/Some typing wasn't entered/)).toBeTruthy();
-  });
+    expect(shown, 'in a pane that does not own typing').not.toHaveBeenCalled();
 
-  test('control activation leaves the warning available for a body editing key', async () => {
-    render(
-      <>
-        <BaseToaster />
-        <WarmContentFallback html="<p>hello</p>" isActive />
-      </>,
-    );
+    rerender(<Pane isActive />);
+    for (const key of [
+      { key: 's', metaKey: true },
+      { key: 's', ctrlKey: true },
+      { key: 'x', altKey: true },
+      { key: 'ArrowLeft', altKey: true },
+      { key: 'ArrowLeft' },
+    ]) {
+      fireEvent.keyDown(document.body, key);
+      expect(shown, JSON.stringify(key)).not.toHaveBeenCalled();
+    }
+
+    const textarea = document.createElement('textarea');
     const button = document.createElement('button');
     const link = document.createElement('a');
     link.href = '/other';
     const ariaButton = document.createElement('div');
     ariaButton.setAttribute('role', 'button');
-    document.body.append(button, link, ariaButton);
+    const controls = [textarea, button, link, ariaButton];
+    document.body.append(...controls);
     try {
-      fireEvent.keyDown(button, { key: 'Enter' });
-      fireEvent.keyDown(button, { key: ' ' });
-      fireEvent.keyDown(link, { key: 'Enter' });
-      fireEvent.keyDown(ariaButton, { key: ' ' });
-      expect(screen.queryByText(/Some typing wasn't entered/)).toBeNull();
-      fireEvent.keyDown(document.body, { key: 'x' });
-      expect(await screen.findByText(/Some typing wasn't entered/)).toBeTruthy();
+      for (const control of controls) {
+        for (const key of ['x', 'Enter', ' ']) fireEvent.keyDown(control, { key });
+        expect(shown, control.outerHTML).not.toHaveBeenCalled();
+      }
     } finally {
-      button.remove();
-      link.remove();
-      ariaButton.remove();
+      for (const control of controls) control.remove();
     }
-  });
 
-  test('ignores shortcuts, navigation, inactive fallbacks, and editable controls', () => {
-    const { rerender } = render(
-      <>
-        <BaseToaster />
-        <WarmContentFallback html="<p>hello</p>" isActive={false} />
-      </>,
-    );
-    fireEvent.keyDown(document.body, { key: 'x' });
+    rerender(<Pane isActive={false} typesDuringCommit />);
+    expect(shown, 'as the pane stops owning typing').not.toHaveBeenCalled();
+    rerender(<Pane isActive />);
 
-    rerender(
-      <>
-        <BaseToaster />
-        <WarmContentFallback html="<p>hello</p>" isActive />
-      </>,
-    );
-    fireEvent.keyDown(document.body, { key: 's', metaKey: true });
-    fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
-    fireEvent.keyDown(document.body, { key: 'x', altKey: true });
-    fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true });
-    fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
-    const textarea = document.createElement('textarea');
-    document.body.appendChild(textarea);
-    fireEvent.keyDown(textarea, { key: 'x' });
-    textarea.remove();
-
-    expect(
-      screen.queryByText(
-        "Some typing wasn't entered because the document was still loading. Check your document and try again.",
-      ),
-    ).toBeNull();
-  });
-});
-
-describe('rename-snapshot store → warm-fallback selection contract', () => {
-  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
-  let consoleWarnSpy: ReturnType<typeof vi.spyOn>;
-
-  beforeEach(() => {
-    __resetRenameSnapshotStore();
-    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    cleanup();
-    __resetRenameSnapshotStore();
-    consoleErrorSpy.mockRestore();
-    consoleWarnSpy.mockRestore();
-  });
-
-  test('when snapshot exists, host renders warm content (not cold skeleton)', () => {
-    storeRenameSnapshot('notes/foo.md', baseSnap('<p>warmed content</p>'));
-    render(
-      <Suspense fallback={<div data-testid="suspense-fallback" />}>
-        <WarmFallbackHost documentPath="notes/foo.md" />
-      </Suspense>,
-    );
-    expect(document.querySelector('.tiptap-editor')).toBeTruthy();
-    expect(screen.queryByTestId('cold-skeleton')).toBeNull();
-  });
-
-  test('when no snapshot, host renders cold skeleton', () => {
-    render(
-      <Suspense fallback={<div data-testid="suspense-fallback" />}>
-        <WarmFallbackHost documentPath="notes/bar.md" />
-      </Suspense>,
-    );
-    expect(screen.getByTestId('cold-skeleton')).toBeTruthy();
-    expect(document.querySelector('.tiptap-editor')).toBeNull();
-  });
-
-  test('consume is one-shot: second render for same documentPath sees no snapshot', () => {
-    storeRenameSnapshot('notes/baz.md', baseSnap('<p>once only</p>'));
-
-    const { unmount } = render(<WarmFallbackHost documentPath="notes/baz.md" />);
-    expect(document.querySelector('.tiptap-editor')).toBeTruthy();
-    unmount();
-    cleanup();
-
-    render(
-      <Suspense fallback={null}>
-        <WarmFallbackHost documentPath="notes/baz.md" />
-      </Suspense>,
-    );
-    expect(screen.getByTestId('cold-skeleton')).toBeTruthy();
-    expect(document.querySelector('.tiptap-editor')).toBeNull();
-  });
-
-  test('snapshot for different documentPath does not bleed across', () => {
-    storeRenameSnapshot('notes/other.md', baseSnap('<p>other</p>'));
-    render(<WarmFallbackHost documentPath="notes/mine.md" />);
-    expect(screen.getByTestId('cold-skeleton')).toBeTruthy();
-    expect(__consumeRenameSnapshot('notes/other.md')?.html).toBe('<p>other</p>');
-  });
-});
-
-describe('warm-fallback scroll restoration', () => {
-  let scrollContainer: HTMLDivElement;
-  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
-  let consoleWarnSpy: ReturnType<typeof vi.spyOn>;
-
-  beforeEach(() => {
-    __resetRenameSnapshotStore();
-    scrollContainer = document.createElement('div');
-    scrollContainer.setAttribute('data-testid', 'editor-scroll-container');
-    scrollContainer.style.height = '500px';
-    scrollContainer.style.overflowY = 'auto';
-    const inner = document.createElement('div');
-    inner.style.height = '5000px';
-    scrollContainer.appendChild(inner);
-    document.body.appendChild(scrollContainer);
-
-    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    cleanup();
-    scrollContainer.remove();
-    __resetRenameSnapshotStore();
-    consoleErrorSpy.mockRestore();
-    consoleWarnSpy.mockRestore();
-  });
-
-  test('applies scrollTop to the scroll container on mount', () => {
-    storeRenameSnapshot('notes/scrolled.md', {
-      html: '<p>scrolled content</p>',
-      scrollTop: 500,
-      selection: null,
+    const altGraph = new KeyboardEvent('keydown', {
+      key: '€',
+      ctrlKey: true,
+      altKey: true,
+      modifierAltGraph: true,
+      bubbles: true,
     });
-    render(<WarmFallbackHost documentPath="notes/scrolled.md" />);
-    expect(scrollContainer.scrollTop).toBe(500);
-  });
-
-  test('skips scroll application when scrollTop <= 0', () => {
-    scrollContainer.scrollTop = 0;
-    storeRenameSnapshot('notes/at-top.md', {
-      html: '<p>at top</p>',
-      scrollTop: 0,
-      selection: null,
-    });
-    render(<WarmFallbackHost documentPath="notes/at-top.md" />);
-    expect(scrollContainer.scrollTop).toBe(0);
-  });
-
-  test('leaves scroll container untouched when no snapshot exists', () => {
-    scrollContainer.scrollTop = 123;
-    render(<WarmFallbackHost documentPath="notes/never-stored.md" />);
-    expect(scrollContainer.scrollTop).toBe(123);
-  });
-});
-
-describe('captureRenameSnapshots — scrollTop capture (DOM)', () => {
-  let scrollContainer: HTMLDivElement;
-  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
-  let consoleWarnSpy: ReturnType<typeof vi.spyOn>;
-
-  beforeEach(() => {
-    __resetRenameSnapshotStore();
-    scrollContainer = document.createElement('div');
-    scrollContainer.setAttribute('data-testid', 'editor-scroll-container');
-    scrollContainer.style.height = '500px';
-    scrollContainer.style.overflowY = 'auto';
-    const inner = document.createElement('div');
-    inner.style.height = '5000px';
-    scrollContainer.appendChild(inner);
-    document.body.appendChild(scrollContainer);
-    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    cleanup();
-    scrollContainer.remove();
-    __resetRenameSnapshotStore();
-    consoleErrorSpy.mockRestore();
-    consoleWarnSpy.mockRestore();
-  });
-
-  test('captures scrollTop from [data-testid="editor-scroll-container"]', () => {
-    scrollContainer.scrollTop = 333;
-    storeRenameSnapshot('notes/scrolled.md', {
-      html: '<p>x</p>',
-      scrollTop: scrollContainer.scrollTop,
-      selection: null,
-    });
-    const consumed = __consumeRenameSnapshot('notes/scrolled.md');
-    expect(consumed?.scrollTop).toBe(333);
-  });
-
-  test('captureRenameSnapshots with empty rename list is a no-op', () => {
-    scrollContainer.scrollTop = 100;
-    expect(() => captureRenameSnapshots([])).not.toThrow();
-    expect(__consumeRenameSnapshot('whatever')).toBeNull();
+    expect(altGraph.getModifierState('AltGraph')).toBe(true);
+    fireEvent(document.body, altGraph);
+    expect(await screen.findByText(NOTICE)).toBeTruthy();
   });
 });
 
@@ -557,7 +226,7 @@ describe('captureRenameSnapshots — inline images', () => {
 
     const asked = await imageRequestsDuring({ written, shown }, async () => {
       captureRenameSnapshots([{ fromPath, toPath }]);
-      render(<WarmFallbackHost documentPath={toPath} />);
+      render(<WarmContentFallback html={peekRenameSnapshot(toPath)?.html ?? ''} isActive />);
       const image = page.getByAltText('Plan');
       await expect.element(image).toHaveProperty('naturalWidth', requested.length === 0 ? 0 : 8);
     });

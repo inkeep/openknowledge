@@ -1,14 +1,14 @@
+import { DOCUMENT_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
-import { FILE_TREE_TAG_NAME } from '@pierre/trees';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import { deepActiveElement } from '@/lib/focus-return';
-import { idempotencyKeyOf, sentFileChange } from '@/lib/keyed-file-change.test-helper';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { SAVING_SLOW_AFTER_MS } from '@/lib/sync-status';
+import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { browserPoint } from '@/test-utils/chromium-touch.test-helper';
-import { documentItem } from '@/test-utils/file-items.test-helper';
+import { assetItem, documentItem, folderItem } from '@/test-utils/file-items.test-helper';
 import {
   advanceTime,
   clickAndFlush,
@@ -18,214 +18,44 @@ import {
 } from '../../tests/foundation/controlled-time.test-helper';
 import { BRAIN_NOTE_TEXT } from './brain-window.test-helper';
 import {
-  type FileActionFixtureRequest,
-  fileDeletedAnswer,
-  fileMovedAnswer,
-  fixtureFileItem,
-  fixtureLookupAnswer,
-  fixtureTrashEntry,
-  parseFileActionRequest,
-  serveFolderListings,
-} from './file-tree-namespace.test-helper';
-import { openPaneWindow, textBeforeTheCaret } from './pane-window.test-helper';
+  addFromOutside,
+  type ChangeAnswer,
+  chooseFromRowMenu,
+  focusedEditorPage,
+  held,
+  inTree,
+  inTurn,
+  lost,
+  menuItem,
+  nameField,
+  openFilesWindow,
+  refused,
+  renameInline,
+  row,
+  shownAddress,
+  tab,
+  treeRoot,
+} from './file-tree-changes.test-helper';
+import { eventually } from './file-tree-window.test-helper';
+import { textBeforeTheCaret } from './pane-window.test-helper';
 
-const MODIFIED = '2026-11-01T00:00:00.000Z';
-const NAME_TAKEN = 'Something with that name already exists.';
 const NO_NEW_PAGES = 'You cannot add pages to this brain.';
 const KEPT_ON_DEVICE =
   'Its text is kept on this device as you type, and offered as a recovery copy if you close the window or leave the brain.';
+const undoChord = '{ControlOrMeta>}z{/ControlOrMeta}';
 
-type ListedItem =
-  | { readonly kind: 'document'; readonly documentPath: string }
-  | { readonly kind: 'folder'; readonly path: string };
-
-type CreateAnswer = (body: { path: string }, listed: ListedItem[]) => Response | Promise<Response>;
-
-type MoveAnswer = (
-  request: FileActionFixtureRequest,
-  listed: ListedItem[],
-) => Response | Promise<Response>;
-
-interface CreateServer {
-  readonly creates: string[];
-  readonly createKeys: unknown[];
-  readonly folderCreates: string[];
-  readonly renames: unknown[];
-  readonly deletes: unknown[];
-  readonly listings: () => number;
-  readonly listed: ListedItem[];
-  readonly holdListings: () => () => void;
-}
-
-function listingItem(item: ListedItem) {
-  return item.kind === 'document'
-    ? {
-        kind: 'document',
-        documentPath: item.documentPath,
-        docExt: '.md',
-        title: item.documentPath,
-        size: 1,
-        modified: MODIFIED,
-      }
-    : { kind: 'folder', path: item.path, size: 0, modified: MODIFIED };
-}
-
-function forbidden(title: string): Response {
-  const envelope = publicApiErrorEnvelope('FORBIDDEN', title);
-  return new Response(envelope.body, envelope);
-}
-
-function pageCreated(path: string): Response {
-  return Response.json({ document: documentItem(path) }, { status: 201 });
-}
-
-function pageNameTaken(): Response {
-  const envelope = publicApiErrorEnvelope('CONFLICT', NAME_TAKEN, undefined, {
-    type: 'urn:openknowledge:error:document-already-exists',
-    committed: false,
-  });
-  return new Response(envelope.body, envelope);
-}
-
-function refusal(title: string): Response {
-  const envelope = publicApiErrorEnvelope('CONFLICT', title, undefined, {
-    type: 'urn:openknowledge:error:already-exists',
-    committed: false,
-  });
-  return new Response(envelope.body, envelope);
-}
-
-async function openCreateWindow(
-  answerCreate: CreateAnswer,
-  {
-    answerFolderCreate = answerCreate,
-    answerMove = () => refusal('a sidebar create must not rename'),
-    alsoListed = [],
-    trashRetentionDays,
-    viewport,
-  }: {
-    readonly answerFolderCreate?: CreateAnswer;
-    readonly answerMove?: MoveAnswer;
-    readonly alsoListed?: readonly ListedItem[];
-    readonly trashRetentionDays?: number;
-    readonly viewport?: { readonly width: number; readonly height: number };
-  } = {},
-): Promise<CreateServer> {
-  const listed: ListedItem[] = [
-    { kind: 'document', documentPath: 'source.md' },
-    { kind: 'folder', path: 'notes' },
-    ...alsoListed,
-  ];
-  let listings = 0;
-  let listingHold: Promise<void> | null = null;
-  const server: CreateServer = {
-    creates: [],
-    createKeys: [],
-    folderCreates: [],
-    renames: [],
-    deletes: [],
-    listings: () => listings,
-    listed,
-    holdListings: () => {
-      const gate = Promise.withResolvers<void>();
-      onTestFinished(() => gate.resolve());
-      listingHold = gate.promise;
-      return () => {
-        listingHold = null;
-        gate.resolve();
-      };
-    },
-  };
-  const files = serveFolderListings(
-    async () => {
-      listings += 1;
-      if (listingHold !== null) await listingHold;
-      return listed.map(listingItem);
-    },
-    { revisionOf: () => JSON.stringify(listed) },
-  );
-  await openPaneWindow({
-    documents: ['source.md'],
-    trashRetentionDays,
-    viewport,
-    answerRequest: (url, init) => {
-      const method = init?.method ?? 'GET';
-      const listedFiles = files.answer(url.href, init);
-      if (listedFiles !== undefined) return listedFiles;
-      if (url.pathname.endsWith('/documents') && method === 'POST') {
-        const body: { path: string } = sentFileChange(init.body);
-        server.creates.push(body.path);
-        server.createKeys.push(idempotencyKeyOf(init.body));
-        return answerCreate(body, listed);
-      }
-      if (url.pathname.endsWith('/folders') && method === 'POST') {
-        const body: { path: string } = sentFileChange(init.body);
-        server.folderCreates.push(body.path);
-        return answerFolderCreate(body, listed);
-      }
-      const lookup = fixtureLookupAnswer(url.href, init, (kind, path) =>
-        listed.some((item) =>
-          item.kind === 'folder'
-            ? kind === 'folder' && item.path === path
-            : kind === 'document' && item.documentPath === path,
-        ),
-      );
-      if (lookup !== undefined) return lookup;
-      const fileAction = parseFileActionRequest(url.href, init);
-      if (fileAction?.action === 'move') {
-        server.renames.push(fileAction.body);
-        return answerMove(fileAction, listed);
-      }
-      if (fileAction?.action === 'delete' && fileAction.kind !== 'symlink') {
-        const path = fileAction.path ?? fileAction.id;
-        server.deletes.push({ kind: fileAction.kind, path });
-        return fileDeletedAnswer(
-          fileAction,
-          fixtureTrashEntry(fileAction.kind, path, `trash:${path}`),
-        );
-      }
-      return undefined;
-    },
-  });
-  return server;
-}
-
-function folderCreated(path: string): Response {
-  return Response.json(fixtureFileItem('folder', path), { status: 201 });
-}
-
-const created: CreateAnswer = ({ path }, listed) => {
-  listed.push({ kind: 'document', documentPath: path });
-  return pageCreated(path);
-};
-
-function held(): { answer: CreateAnswer; release: (response: Response) => void } {
-  const answered = Promise.withResolvers<Response>();
-  onTestFinished(() => answered.resolve(forbidden('test over')));
-  return { answer: () => answered.promise, release: answered.resolve };
-}
-
-function treeRoot(): ShadowRoot | null {
-  return document.querySelector(FILE_TREE_TAG_NAME)?.shadowRoot ?? null;
-}
-
-function inTree(selector: string): Promise<HTMLElement> {
-  return vi.waitUntil(() => treeRoot()?.querySelector<HTMLElement>(selector), {
-    timeout: 10_000,
-  });
-}
+const documents = ['source.md', 'notes/draft.md'];
 
 function treeScroller(): Promise<HTMLElement> {
   return inTree('[data-file-tree-virtualized-scroll]');
 }
 
-async function clickStickyFolderHeader(folder: string): Promise<void> {
+const STICKY_NOTES = '[data-file-tree-sticky-row="true"][data-file-tree-sticky-path="notes/"]';
+
+async function clickStickyNotesHeader(): Promise<void> {
   const root = await inTree('[data-file-tree-virtualized-root]');
   await expect.poll(() => root.hasAttribute('data-is-scrolling')).toBe(false);
-  const header = await inTree(
-    `[data-file-tree-sticky-row="true"][data-file-tree-sticky-path="${folder}"]`,
-  );
-  await page.elementLocator(header).click();
+  await userEvent.click(await inTree(STICKY_NOTES));
 }
 
 function nextRenderingUpdate(): Promise<void> {
@@ -234,140 +64,228 @@ function nextRenderingUpdate(): Promise<void> {
   });
 }
 
-function row(name: string) {
-  return page.getByRole('treeitem', { name, exact: true });
-}
-
 function creatingIdeas() {
   return page.getByRole('button', { name: 'Creating Ideas', exact: true });
 }
 
-function focusedEditorPage(): string | null {
-  return (
-    document.activeElement
-      ?.closest('.ProseMirror')
-      ?.closest('[data-ok-activity-host]')
-      ?.getAttribute('data-ok-activity-host') ?? null
+function toolbar(item: 'New file' | 'New folder') {
+  return page.getByRole('button', { name: item, exact: true });
+}
+
+function editorsOf(documentPath: string): (string | null)[] {
+  return Array.from(
+    document.querySelectorAll(`[data-ok-activity-host="${documentPath}"] .ProseMirror`),
+    (editor) => editor.textContent,
   );
 }
 
-function editorText(documentPath: string): string | null {
-  return (
-    document.querySelector(`[data-ok-activity-host="${documentPath}"] .ProseMirror`)?.textContent ??
-    null
-  );
-}
-
-function storageRefusal(): Response {
+const outOfStorage: ChangeAnswer = () => {
   const envelope = publicApiErrorEnvelope('INSUFFICIENT_STORAGE', 'Out of storage', undefined, {
     type: 'urn:openknowledge:error:storage-limit-reached',
     committed: false,
   });
   return new Response(envelope.body, envelope);
-}
+};
 
-function folderRenamed(request: FileActionFixtureRequest, listed: ListedItem[]): Response {
-  const from = request.path ?? '';
-  const to = String(request.body.path);
-  for (const [index, item] of listed.entries()) {
-    if (item.kind === 'folder' && item.path === from) listed[index] = { kind: 'folder', path: to };
-    if (item.kind === 'document' && item.documentPath.startsWith(`${from}/`))
-      listed[index] = {
-        kind: 'document',
-        documentPath: `${to}/${item.documentPath.slice(from.length + 1)}`,
-      };
-  }
-  return fileMovedAnswer(request, to);
-}
-
-function nameField(name: string) {
-  return page.getByRole('textbox', { name: `Rename ${name}`, exact: true });
-}
+const nameUsed: ChangeAnswer = () =>
+  publicApiError(409, 'DOCUMENT_ALREADY_EXISTS', 'File already exists.');
 
 async function nameFieldReady(name: string): Promise<void> {
   await expect.element(nameField(name)).toBeVisible();
-  await expect.poll(deepActiveElement).toBe(nameField(name).element());
+  await eventually(deepActiveElement).toBe(nameField(name).element());
 }
-
-async function newItemIn(folder: string, item: 'New file' | 'New folder'): Promise<void> {
-  await row(folder).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: item, exact: true }).click();
-}
-
-async function openFolder(folder: string): Promise<void> {
-  await row(folder).click();
-  await expect.element(row(folder)).toHaveAttribute('aria-expanded', 'true');
-}
-
-test('New file shows the row and its name field before any request, then sends one create with the typed name', async () => {
-  const pending = held();
-  const server = await openCreateWindow(pending.answer);
-
-  await newItemIn('notes', 'New file');
-
-  await expect.element(nameField('Untitled.md')).toBeVisible();
-  expect(server.creates).toEqual([]);
-
-  await nameField('Untitled.md').fill('Ideas');
-  await userEvent.keyboard('{Enter}');
-
-  await expect.element(row('Ideas.md')).toBeVisible();
-  await expect.poll(() => server.creates).toEqual(['notes/Ideas.md']);
-  server.listed.push({ kind: 'document', documentPath: 'notes/Ideas.md' });
-  pending.release(pageCreated('notes/Ideas.md'));
-
-  await expect.poll(() => decodeURIComponent(location.href)).toContain('notes/Ideas');
-  await expect.element(row('Ideas.md')).toBeVisible();
-  expect(server.creates).toEqual(['notes/Ideas.md']);
-  expect(server.renames).toEqual([]);
-});
-
-test('a new page named in Files opens in the editor before the server answers, and its keyed create then confirms it', async () => {
-  makeTimeSkippable();
-  const pending = held();
-  const server = await openCreateWindow(pending.answer);
-
-  await newItemIn('notes', 'New file');
-  await nameField('Untitled.md').fill('Ideas');
-  await userEvent.keyboard('{Enter}');
-
-  await expect.poll(() => server.creates).toEqual(['notes/Ideas.md']);
-  await expect
-    .element(page.getByRole('button', { name: 'notes/Ideas.md', exact: true }))
-    .toBeVisible();
-  await expect.poll(() => decodeURIComponent(location.hash)).toBe('#/notes/Ideas.md');
-  await expect.element(row('Ideas.md')).toBeVisible();
-  await expect
-    .poll(async () => {
-      await advanceTime(SAVING_SLOW_AFTER_MS);
-      return creatingIdeas().query();
-    })
-    .toBeVisible();
-  expect(server.createKeys).toEqual([expect.any(String)]);
-
-  await expect.poll(focusedEditorPage).toBe('notes/Ideas.md');
-  await userEvent.keyboard('Written while the create is out');
-  await expect.poll(() => editorText('notes/Ideas.md')).toBe('Written while the create is out');
-
-  server.listed.push({ kind: 'document', documentPath: 'notes/Ideas.md' });
-  pending.release(pageCreated('notes/Ideas.md'));
-
-  await expect.element(creatingIdeas()).not.toBeInTheDocument();
-  await expect.element(row('Ideas.md')).toBeVisible();
-  expect(decodeURIComponent(location.hash)).toBe('#/notes/Ideas.md');
-  expect(server.creates).toEqual(['notes/Ideas.md']);
-});
 
 async function typeInSourcePage(): Promise<void> {
   await row('source.md').dblClick();
   await page.getByText(BRAIN_NOTE_TEXT).click({ position: { x: 40, y: 5 } });
-  await expect.poll(focusedEditorPage).toBe('source.md');
+  await eventually(focusedEditorPage).toBe('source.md');
   await userEvent.keyboard('1');
-  await expect.poll(() => editorText('source.md')).toContain('1');
+  await expect.poll(() => editorsOf('source.md').join()).toContain('1');
 }
 
+async function nameNewFile(folder: string, name: string): Promise<void> {
+  await chooseFromRowMenu(folder, 'New file');
+  await nameField('Untitled.md').fill(name);
+  await userEvent.keyboard('{Enter}');
+}
+
+async function chooseFromHeadingMenu(item: 'New file' | 'New folder'): Promise<void> {
+  const heading = document.querySelector('[data-sidebar-root-context]');
+  if (heading === null) throw new Error('Files has no heading');
+  await userEvent.click(heading, { button: 'right' });
+  await menuItem(item).click();
+}
+
+test.for([
+  {
+    menu: 'a folder',
+    choose: (item: 'New file' | 'New folder') => chooseFromRowMenu('notes', item),
+    folder: 'notes/',
+  },
+  { menu: 'the Files heading', choose: chooseFromHeadingMenu, folder: '' },
+])(
+  'a name typed right after leaving a page for the menu of $menu goes into the name field, also while files arrive',
+  async ({ choose, folder }) => {
+    const { files, paths } = await openFilesWindow({ documents });
+    const anyNameField = page.getByRole('textbox', { name: /^Rename / });
+
+    for (const [item, name, extension] of [
+      ['New file', 'Alpha', '.md'],
+      ['New folder', 'Beta', ''],
+    ] as const) {
+      await row('source.md').click();
+      await page.getByText(BRAIN_NOTE_TEXT, { exact: true }).click();
+      await eventually(focusedEditorPage).toBe('source.md');
+
+      await choose(item);
+      await expect.poll(() => treeRoot()?.activeElement?.matches('input')).toBe(true);
+      await userEvent.keyboard(name.slice(0, 2));
+      files.add(documentItem(`${folder}aaa ${name}/child.md`));
+      emitDocumentsChanged(['files']);
+      await expect.element(row(`aaa ${name}`)).toBeVisible();
+      await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+      await nextRenderingUpdate();
+      await expect.element(anyNameField).toHaveValue(`${name.slice(0, 2)}${extension}`);
+      await userEvent.keyboard(`${name.slice(2)}{Enter}`);
+
+      await expect.element(anyNameField).not.toBeInTheDocument();
+      await expect.element(row(`${name}${extension}`)).toBeVisible();
+      await expect.poll(paths).toContain(`${folder}${name}${extension}`);
+      await expect.poll(shownAddress).toBe(`${folder}${name}${extension === '' ? '/' : extension}`);
+    }
+  },
+);
+
+const CABINET = {
+  documents: ['source.md'],
+  items: [
+    assetItem('Cabinet/Tile.png'),
+    assetItem('Cabinet/Latin.md'),
+    documentItem('Cabinet/Note.md', { size: DOCUMENT_OPEN_BYTE_LIMIT + 1 }),
+  ],
+};
+const newFileDialog = () => page.getByRole('dialog', { name: 'New file' });
+
+async function selectInCabinet(name: string): Promise<void> {
+  await row(name).click();
+  await expect.element(row(name)).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(shownAddress).toContain(`Cabinet/${name}`);
+}
+
+test('a new item from the toolbar or the palette lands beside the selected file, also one no editor opens, or in the folder that is open', async () => {
+  const { paths } = await openFilesWindow(CABINET);
+  await row('Cabinet').click();
+
+  await selectInCabinet('Tile.png');
+  await toolbar('New folder').click();
+  await nameField('New Folder').fill('Plans');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(shownAddress).toBe('Cabinet/Plans/');
+  await toolbar('New file').click();
+  await nameField('Untitled.md').fill('first');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(shownAddress).toBe('Cabinet/Plans/first.md');
+
+  await selectInCabinet('Latin.md');
+  const storedFile = page.getByRole('region', { name: 'Latin.md', exact: true });
+  await expect.element(storedFile.getByRole('button', { name: 'Open file' })).toBeVisible();
+  expect(editorsOf('Cabinet/Latin.md')).toEqual([]);
+  await page
+    .getByRole('banner')
+    .getByRole('button', { name: /^Search(\s|$)/ })
+    .click();
+  await page
+    .getByRole('option', { name: /^New file/ })
+    .first()
+    .click();
+  await expect.element(newFileDialog().getByText('Create in Cabinet')).toBeVisible();
+  await newFileDialog().getByLabelText('File name').fill('memo');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(newFileDialog()).not.toBeInTheDocument();
+  await expect.poll(shownAddress).toBe('Cabinet/memo.md');
+  await expect.element(row('memo.md')).toBeVisible();
+
+  await selectInCabinet('Note.md');
+  await expect.element(page.getByTestId('read-only-edit-limit-note')).toBeVisible();
+  await toolbar('New file').click();
+  await nameField('Untitled.md').fill('second');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(shownAddress).toBe('Cabinet/second.md');
+
+  await expect
+    .poll(paths)
+    .toEqual([
+      'source.md',
+      'Cabinet',
+      'Cabinet/Tile.png',
+      'Cabinet/Latin.md',
+      'Cabinet/Note.md',
+      'Cabinet/Plans',
+      'Cabinet/Plans/first.md',
+      'Cabinet/memo.md',
+      'Cabinet/second.md',
+    ]);
+});
+
+test('the New file shortcut opens an untitled page beside the selected file, numbered past the names in the folder, and asks nothing', async () => {
+  const { paths } = await openFilesWindow(CABINET);
+  await row('Cabinet').click();
+
+  for (const made of ['untitled.md', 'untitled-2.md']) {
+    await selectInCabinet('Note.md');
+    await userEvent.keyboard('{ControlOrMeta>}n{/ControlOrMeta}');
+    await expect.poll(shownAddress).toBe(`Cabinet/${made}`);
+    await eventually(focusedEditorPage).toBe(`Cabinet/${made}`);
+    await expect.element(row(made)).toBeVisible();
+    await expect.poll(paths).toContain(`Cabinet/${made}`);
+    expect(newFileDialog().elements()).toHaveLength(0);
+  }
+});
+
+test('a new name given up leaves no row, no file and nothing to undo', async () => {
+  const { sent, paths } = await openFilesWindow({ documents, trashRetentionDays: 30 });
+  const before = paths();
+
+  await chooseFromRowMenu('notes', 'New file');
+  await expect.element(nameField('Untitled.md')).toBeVisible();
+  for (const composing of [{ isComposing: true }, { keyCode: 229 }])
+    nameField('Untitled.md')
+      .element()
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true, ...composing }),
+      );
+  await userEvent.keyboard('dr');
+  emitLocalMenuAction('new-doc');
+  await expect.element(nameField('Untitled.md')).toHaveValue('dr.md');
+  expect(page.getByRole('textbox', { name: /^Rename / }).elements()).toHaveLength(1);
+  await userEvent.keyboard('{Escape}');
+  await expect.element(row('Untitled.md')).not.toBeInTheDocument();
+
+  await chooseFromRowMenu('notes', 'New file');
+  await expect.element(nameField('Untitled.md')).toBeVisible();
+  await row('source.md').click();
+  await expect.element(row('Untitled.md')).not.toBeInTheDocument();
+
+  await toolbar('New file').click();
+  await expect.element(nameField('Untitled.md')).toBeVisible();
+  await toolbar('New folder').click();
+  await expect.element(nameField('New Folder')).toBeVisible();
+  await expect.element(row('Untitled.md')).not.toBeInTheDocument();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(row('New Folder')).not.toBeInTheDocument();
+  expect(tab('New Folder/').elements()).toHaveLength(0);
+  expect(tab('Untitled.md').elements()).toHaveLength(0);
+
+  await row('source.md').click();
+  await userEvent.keyboard(undoChord);
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+  await nameNewFile('notes', 'Ideas');
+  await expect.poll(paths).toEqual([...before, 'notes/Ideas.md']);
+  expect(sent.map(({ change, path }) => [change, path])).toEqual([['create', 'notes/Ideas.md']]);
+});
+
 test.each([
-  { by: 'a click', startNaming: () => newItemIn('notes', 'New file') },
+  { by: 'a click', startNaming: () => chooseFromRowMenu('notes', 'New file') },
   {
     by: 'the keyboard',
     startNaming: async () => {
@@ -383,9 +301,9 @@ test.each([
     },
   },
 ])(
-  'Escape on a new file name started by $by sends nothing, leaves no row, and the next letter goes to the cursor in the page',
+  'after Escape on a new file name started by $by, the next letter goes to the cursor in the page',
   async ({ startNaming }) => {
-    const server = await openCreateWindow(() => refusal('nothing should be sent'));
+    const { sent } = await openFilesWindow({ documents });
     await typeInSourcePage();
 
     await startNaming();
@@ -395,29 +313,31 @@ test.each([
     await expect.element(row('Untitled.md')).not.toBeInTheDocument();
     await expect.poll(textBeforeTheCaret).toMatch(/1$/);
     await userEvent.keyboard('2');
-    await expect.poll(() => editorText('source.md')).toContain('12');
-    expect(server.creates).toEqual([]);
-    expect(server.renames).toEqual([]);
+    await expect.poll(() => editorsOf('source.md').join()).toContain('12');
+    expect(sent).toEqual([]);
   },
 );
 
 test('Escape on the name of a new folder the server refused leads back to where it was started', async () => {
-  const server = await openCreateWindow(() => refusal('This name is taken'));
+  const { sentPaths } = await openFilesWindow({
+    documents,
+    changes: { 'create folder': nameUsed },
+  });
   await typeInSourcePage();
-  const tab = page.getByRole('button', { name: /^source(?:\.md)?$/ }).element();
-  if (!(tab instanceof HTMLElement)) throw new Error('The tab of source.md is missing');
-  tab.focus();
+  const sourceTab = page.getByRole('button', { name: /^source(?:\.md)?$/ }).element();
+  if (!(sourceTab instanceof HTMLElement)) throw new Error('The tab of source.md is missing');
+  sourceTab.focus();
 
   emitLocalMenuAction('new-folder');
   await nameFieldReady('New Folder');
   await nameField('New Folder').fill('Plans');
   await userEvent.keyboard('{Enter}');
-  await expect.poll(() => server.folderCreates).toEqual(['Plans']);
+  await expect.poll(() => sentPaths('create folder')).toEqual(['Plans']);
   await nameFieldReady('Plans');
   await userEvent.keyboard('{Escape}');
 
   await expect.element(row('Plans')).not.toBeInTheDocument();
-  await expect.poll(deepActiveElement).toBe(tab);
+  await expect.poll(deepActiveElement).toBe(sourceTab);
 });
 
 async function clickIntoSourcePage(): Promise<void> {
@@ -476,7 +396,7 @@ test.each([
     before: async () => {
       await page.viewport(390, 800);
       await page.getByRole('button', { name: /^Show Files \(/ }).click();
-      await newItemIn('notes', 'New file');
+      await chooseFromRowMenu('notes', 'New file');
       await nameFieldReady('Untitled.md');
       await userEvent.keyboard('{Escape}');
       await expect.element(row('Untitled.md')).not.toBeInTheDocument();
@@ -489,12 +409,11 @@ test.each([
 ])(
   "Escape on a rename from a row's menu stays in the file list after $earlier",
   async ({ before }) => {
-    await openCreateWindow(created);
+    await openFilesWindow({ documents });
     await typeInSourcePage();
     await before();
 
-    await row('notes').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+    await chooseFromRowMenu('notes', 'Rename');
     await nameFieldReady('notes');
     await userEvent.keyboard('{Escape}');
     await expect.element(nameField('notes')).not.toBeInTheDocument();
@@ -504,50 +423,163 @@ test.each([
   },
 );
 
-test('leaving a new file name unchanged and clicking away sends nothing and leaves no row', async () => {
-  const server = await openCreateWindow(() => refusal('nothing should be sent'));
+test('each new item is created once under the name typed, with .md added where the name has no file type', async () => {
+  const { paths, sent } = await openFilesWindow({ documents: ['source.md'] });
 
-  await newItemIn('notes', 'New file');
-  await expect.element(nameField('Untitled.md')).toBeVisible();
+  for (const { suggested, typed, made } of [
+    { suggested: 'Untitled.md', typed: 'Untitled.md', made: 'Untitled.md' },
+    { suggested: 'Untitled 2.md', typed: 'Untitled 2.md ', made: 'Untitled 2.md' },
+    { suggested: 'Untitled 3.md', typed: 'test.py', made: 'test.py' },
+    { suggested: 'Untitled 3.md', typed: 'v2.final', made: 'v2.final.md' },
+  ]) {
+    await toolbar('New file').click();
+    await nameField(suggested).fill(typed);
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(shownAddress).toBe(made);
+    await expect.poll(paths).toContain(made);
+  }
+  await toolbar('New file').click();
+  await nameField('Untitled 3.md').fill('Clicked away');
   await row('source.md').click();
-
-  await expect.element(row('Untitled.md')).not.toBeInTheDocument();
-  expect(server.creates).toEqual([]);
-});
-
-test('a new page named in Files whose name the server says is taken moves, open, to the next free name', async () => {
-  let answers = 0;
-  const server = await openCreateWindow((body, listed) => {
-    answers += 1;
-    return answers === 1 ? pageNameTaken() : created(body, listed);
-  });
-
-  await newItemIn('notes', 'New file');
-  await nameField('Untitled.md').fill('Ideas');
-  await userEvent.keyboard('{Enter}');
+  await expect.element(row('Clicked away.md')).toBeVisible();
+  await expect.element(nameField('Clicked away.md')).not.toBeInTheDocument();
+  await expect.poll(paths).toContain('Clicked away.md');
+  await toolbar('New folder').click();
+  await nameField('New Folder').fill('Plans');
+  await row('source.md').click();
+  await expect.element(row('Plans')).toBeVisible();
 
   await expect
-    .poll(() => server.creates, { timeout: 10_000 })
-    .toEqual(['notes/Ideas.md', 'notes/Ideas-2.md']);
-  await expect.poll(() => decodeURIComponent(location.hash)).toBe('#/notes/Ideas-2.md');
-  await expect.element(row('Ideas-2.md')).toBeVisible();
-  await expect.element(row('Ideas.md')).not.toBeInTheDocument();
-  expect(nameField('Ideas.md').elements()).toHaveLength(0);
+    .poll(paths)
+    .toEqual([
+      'source.md',
+      'Untitled.md',
+      'Untitled 2.md',
+      'test.py',
+      'v2.final.md',
+      'Clicked away.md',
+      'Plans',
+    ]);
+  expect(sent).toHaveLength(6);
 });
 
-test('a new page named in Files that the server refuses keeps its tab and text, takes its row away and offers Try again', async () => {
-  const pending = held();
-  const server = await openCreateWindow(pending.answer);
+test('Undo takes new items of any type back one by one, and Redo brings the last one back', async () => {
+  const { paths } = await openFilesWindow({ documents: ['source.md'], trashRetentionDays: 30 });
+  await toolbar('New file').click();
+  await nameField('Untitled.md').fill('test.py');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(shownAddress).toBe('test.py');
+  await toolbar('New folder').click();
+  await nameField('New Folder').fill('Plans');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(shownAddress).toBe('Plans/');
+  await expect.poll(paths).toEqual(['source.md', 'test.py', 'Plans']);
+  await row('source.md').click();
 
-  await newItemIn('notes', 'New file');
+  await userEvent.keyboard(undoChord);
+  await expect.element(page.getByText('Undid creation of Plans/')).toBeVisible();
+  await expect.element(row('Plans')).not.toBeInTheDocument();
+  expect(paths()).toEqual(['source.md', 'test.py']);
+  await userEvent.keyboard(undoChord);
+  await expect.element(page.getByText('Undid creation of test.py')).toBeVisible();
+  await expect.element(row('test.py')).not.toBeInTheDocument();
+  expect(paths()).toEqual(['source.md']);
+
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+  await expect.element(page.getByText('Redid creation of test.py')).toBeVisible();
+  await expect.element(row('test.py')).toBeVisible();
+  expect(paths()).toEqual(['source.md', 'test.py']);
+});
+
+test('a new page opens empty in the editor before the server answers, its keyed create then confirms it, and each page keeps its own text', async () => {
+  makeTimeSkippable();
+  const creating = held();
+  const { sent, paths } = await openFilesWindow({
+    documents,
+    changes: { create: creating.answer },
+  });
+  await row('source.md').click();
+  await expect.poll(() => editorsOf('source.md')).toEqual([BRAIN_NOTE_TEXT]);
+  await row('notes').click();
+  await row('draft.md').click();
+  await expect.poll(() => editorsOf('notes/draft.md')).toEqual([BRAIN_NOTE_TEXT]);
+
+  await chooseFromRowMenu('notes', 'New file');
+  await expect.element(nameField('Untitled.md')).toBeVisible();
+  expect(sent).toEqual([]);
   await nameField('Untitled.md').fill('Ideas');
   await userEvent.keyboard('{Enter}');
-  await expect.poll(() => server.creates).toEqual(['notes/Ideas.md']);
-  await expect.poll(focusedEditorPage).toBe('notes/Ideas.md');
-  await userEvent.keyboard('Not lost to a refusal');
-  await expect.poll(() => editorText('notes/Ideas.md')).toBe('Not lost to a refusal');
 
-  pending.release(forbidden(NO_NEW_PAGES));
+  await eventually(focusedEditorPage).toBe('notes/Ideas.md');
+  expect(shownAddress()).toBe('notes/Ideas.md');
+  expect(editorsOf('notes/Ideas.md')).toEqual(['']);
+  expect(
+    Array.from(document.querySelectorAll('[data-testid="editor-scroll-container"]')).filter(
+      (pane) => pane.checkVisibility(),
+    ),
+  ).toHaveLength(1);
+  expect(nameField('Ideas.md').elements()).toHaveLength(0);
+  await expect.element(tab('notes/Ideas.md')).toBeVisible();
+  await expect.element(row('Ideas.md')).toBeVisible();
+  await expect
+    .poll(async () => {
+      await advanceTime(SAVING_SLOW_AFTER_MS);
+      return creatingIdeas().query();
+    })
+    .toBeVisible();
+  await userEvent.keyboard('Written while the create is out');
+  await expect.poll(() => editorsOf('notes/Ideas.md')).toEqual(['Written while the create is out']);
+
+  creating.release();
+
+  await expect.element(creatingIdeas()).not.toBeInTheDocument();
+  await expect.element(row('Ideas.md')).toBeVisible();
+  expect(shownAddress()).toBe('notes/Ideas.md');
+  expect(editorsOf('notes/Ideas.md')).toEqual(['Written while the create is out']);
+  expect(sent).toEqual([{ change: 'create', path: 'notes/Ideas.md', key: expect.any(String) }]);
+  expect(paths()).toContain('notes/Ideas.md');
+
+  for (const [name, path, text] of [
+    ['source.md', 'source.md', BRAIN_NOTE_TEXT],
+    ['Ideas.md', 'notes/Ideas.md', 'Written while the create is out'],
+    ['draft.md', 'notes/draft.md', BRAIN_NOTE_TEXT],
+  ] as const) {
+    await row(name).click();
+    await expect.poll(shownAddress).toBe(path);
+    await expect.poll(() => editorsOf(path)).toEqual([text]);
+  }
+});
+
+test('a new page whose name someone took meanwhile moves, open and with its text, to the next free name', async () => {
+  const creating = held();
+  const { files, sentPaths, paths } = await openFilesWindow({
+    documents,
+    changes: { create: inTurn(creating.answer) },
+  });
+  await nameNewFile('notes', 'Ideas');
+  await eventually(focusedEditorPage).toBe('notes/Ideas.md');
+  await userEvent.keyboard('Kept under');
+  files.add(documentItem('notes/Ideas.md'));
+
+  creating.release();
+
+  await eventually(focusedEditorPage).toBe('notes/Ideas-2.md');
+  await userEvent.keyboard(' the free name');
+  await expect.poll(() => editorsOf('notes/Ideas-2.md')).toEqual(['Kept under the free name']);
+  expect(shownAddress()).toBe('notes/Ideas-2.md');
+  await expect.poll(paths).toContain('notes/Ideas-2.md');
+  await expect.element(row('Ideas-2.md')).toBeVisible();
+  expect(sentPaths('create')).toEqual(['notes/Ideas.md', 'notes/Ideas-2.md']);
+});
+
+test('a new page the server refuses keeps its tab and text, takes its row away and offers Try again', async () => {
+  const creating = held();
+  const { sentPaths } = await openFilesWindow({ documents, changes: { create: creating.answer } });
+
+  await nameNewFile('notes', 'Ideas');
+  await eventually(focusedEditorPage).toBe('notes/Ideas.md');
+  await userEvent.keyboard('Not lost to a refusal');
+  creating.release(refused(NO_NEW_PAGES));
 
   await expect.element(page.getByText(NO_NEW_PAGES, { exact: true }).first()).toBeVisible();
   await expect.element(page.getByText(KEPT_ON_DEVICE, { exact: true }).first()).toBeVisible();
@@ -555,301 +587,336 @@ test('a new page named in Files that the server refuses keeps its tab and text, 
     .element(page.getByRole('button', { name: 'Try again', exact: true }).first())
     .toBeVisible();
   await expect.element(row('Ideas.md')).not.toBeInTheDocument();
-  await expect
-    .element(page.getByRole('button', { name: 'notes/Ideas.md', exact: true }))
-    .toBeVisible();
-  expect(decodeURIComponent(location.hash)).toBe('#/notes/Ideas.md');
-  expect(editorText('notes/Ideas.md')).toBe('Not lost to a refusal');
+  await expect.element(tab('notes/Ideas.md')).toBeVisible();
+  expect(shownAddress()).toBe('notes/Ideas.md');
+  expect(editorsOf('notes/Ideas.md')).toEqual(['Not lost to a refusal']);
   expect(nameField('Ideas.md').elements()).toHaveLength(0);
-  expect(server.creates).toEqual(['notes/Ideas.md']);
+  expect(sentPaths('create')).toEqual(['notes/Ideas.md']);
 });
 
 test('naming the same page in Files again after its create was refused for storage opens the held page, and only its Try again creates it', async () => {
-  let answers = 0;
-  const server = await openCreateWindow((body, listed) => {
-    answers += 1;
-    return answers === 1 ? storageRefusal() : created(body, listed);
+  const { sentPaths, paths } = await openFilesWindow({
+    documents,
+    changes: { create: inTurn(outOfStorage) },
   });
-
-  await newItemIn('notes', 'New file');
-  await nameField('Untitled.md').fill('Ideas');
-  await userEvent.keyboard('{Enter}');
-  await expect.poll(focusedEditorPage).toBe('notes/Ideas.md');
+  await nameNewFile('notes', 'Ideas');
+  await eventually(focusedEditorPage).toBe('notes/Ideas.md');
   await userEvent.keyboard('Kept for a second try');
-  await expect.poll(() => editorText('notes/Ideas.md')).toBe('Kept for a second try');
-  await expect.poll(() => server.creates).toEqual(['notes/Ideas.md']);
   const tryAgain = page.getByRole('button', { name: 'Try again', exact: true }).first();
   await expect.element(tryAgain).toBeVisible();
   await expect.element(row('Ideas.md')).not.toBeInTheDocument();
-
   await row('source.md').click();
-  await expect.poll(() => decodeURIComponent(location.hash)).toBe('#/source.md');
-  await newItemIn('notes', 'New file');
-  await nameField('Untitled.md').fill('Ideas');
-  await userEvent.keyboard('{Enter}');
+  await expect.poll(shownAddress).toBe('source.md');
 
-  await expect.poll(() => decodeURIComponent(location.hash)).toBe('#/notes/Ideas.md');
+  await nameNewFile('notes', 'Ideas');
+
+  await expect.poll(shownAddress).toBe('notes/Ideas.md');
   await expect.element(nameField('Ideas.md')).not.toBeInTheDocument();
-  await expect.poll(() => editorText('notes/Ideas.md')).toBe('Kept for a second try');
-  expect(server.creates).toEqual(['notes/Ideas.md']);
+  await expect.poll(() => editorsOf('notes/Ideas.md')).toEqual(['Kept for a second try']);
+  expect(sentPaths('create')).toEqual(['notes/Ideas.md']);
 
   await tryAgain.click();
-  await expect
-    .poll(() => server.creates, { timeout: 10_000 })
-    .toEqual(['notes/Ideas.md', 'notes/Ideas.md']);
+  await expect.poll(paths, { timeout: 10_000 }).toContain('notes/Ideas.md');
   await expect.element(row('Ideas.md')).toBeVisible();
 });
 
-test('a name the server says is taken never moves a page from Files onto a name a rename in Files is still taking', async () => {
-  const rename = Promise.withResolvers<Response>();
-  onTestFinished(() => rename.resolve(refusal('test over')));
-  let answers = 0;
-  const server = await openCreateWindow(
-    (body, listed) => {
-      answers += 1;
-      return answers === 1 ? pageNameTaken() : created(body, listed);
-    },
-    {
-      alsoListed: [{ kind: 'document', documentPath: 'draft.md' }],
-      answerMove: () => rename.promise,
-    },
-  );
+test('a taken name never moves a new page onto a name a rename in Files is still taking', async () => {
+  const { files, sentPaths } = await openFilesWindow({
+    documents: ['source.md', 'other.md'],
+    changes: { rename: held().answer },
+  });
+  await renameInline('other.md', 'Ideas-2.md');
+  await expect.poll(() => sentPaths('rename')).toHaveLength(1);
+  files.add(documentItem('Ideas.md'));
 
-  await row('draft.md').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
-  await nameField('draft.md').fill('Ideas-2.md');
-  await userEvent.keyboard('{Enter}');
-  await expect.poll(() => server.renames).toHaveLength(1);
-
-  await page.getByRole('button', { name: 'New file', exact: true }).click();
+  await toolbar('New file').click();
   await nameField('Untitled.md').fill('Ideas');
   await userEvent.keyboard('{Enter}');
 
-  await expect.poll(() => server.creates, { timeout: 10_000 }).toEqual(['Ideas.md', 'Ideas-3.md']);
-  await expect.poll(() => decodeURIComponent(location.hash)).toBe('#/Ideas-3.md');
+  await expect.poll(shownAddress, { timeout: 10_000 }).toBe('Ideas-3.md');
+  await expect.poll(() => sentPaths('create')).toEqual(['Ideas.md', 'Ideas-3.md']);
 });
 
-test('Delete on a selection that includes a page from Files still being created moves the rest to the Trash and says what it left', async () => {
-  const server = await openCreateWindow(held().answer);
+const SKIPPED_ONE = '1 item is still being created and was not deleted.';
 
-  await newItemIn('notes', 'New file');
-  await nameField('Untitled.md').fill('Ideas');
-  await userEvent.keyboard('{Enter}');
-  await expect.poll(() => server.creates).toEqual(['notes/Ideas.md']);
-  await expect.poll(focusedEditorPage).toBe('notes/Ideas.md');
-
+async function deleteSourceAnd(name: string): Promise<void> {
   await row('source.md').click();
-  await row('Ideas.md').click({ modifiers: ['ControlOrMeta'] });
+  await row(name).click({ modifiers: ['ControlOrMeta'] });
   await expect.element(row('source.md')).toHaveAttribute('aria-selected', 'true');
-  await expect.element(row('Ideas.md')).toHaveAttribute('aria-selected', 'true');
+  await expect.element(row(name)).toHaveAttribute('aria-selected', 'true');
   await userEvent.keyboard('{Delete}');
 
   await expect.element(page.getByText(SKIPPED_ONE, { exact: true })).toBeVisible();
   const dialog = page.getByRole('alertdialog', { name: 'Move source.md to the Trash' });
-  await expect.element(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Move to Trash', exact: true }).click();
+}
 
-  await expect.poll(() => server.deletes).toEqual([{ kind: 'document', path: 'source.md' }]);
+test('Select all and Move to Trash right after leaving a new folder unnamed trashes every file and folder, closes their tabs and makes no folder', async () => {
+  const { paths, sentPaths } = await openFilesWindow({
+    documents,
+    items: [folderItem('empty')],
+    trashRetentionDays: 30,
+  });
+  const listed = ['source.md', 'notes', 'empty'];
+  await row('source.md').dblClick();
+  await expect.element(tab('source.md')).toBeVisible();
+  await row('empty').dblClick();
+  await expect.element(tab('empty/')).toBeVisible();
+
+  await toolbar('New folder').click();
+  await expect.element(nameField('New Folder')).toBeVisible();
+  await row('source.md').click();
+  await expect.element(row('New Folder')).not.toBeInTheDocument();
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+  for (const name of listed)
+    await expect.element(row(name)).toHaveAttribute('aria-selected', 'true');
+  await row('source.md').click({ button: 'right' });
+  await menuItem('Move 3 items to the Trash').click();
+  await page
+    .getByRole('alertdialog', { name: 'Move selected items to the Trash' })
+    .getByRole('button', { name: 'Move to Trash', exact: true })
+    .click();
+
+  for (const name of [...listed, 'New Folder'])
+    await expect.element(row(name)).not.toBeInTheDocument();
+  await expect.element(tab('source.md')).not.toBeInTheDocument();
+  await expect.element(tab('empty/')).not.toBeInTheDocument();
+  await expect.poll(paths).toEqual([]);
+  expect(sentPaths('delete').sort()).toEqual([...listed].sort());
+  expect(sentPaths('create folder')).toEqual([]);
+});
+
+test('Delete on a selection that includes a page from Files still being created moves the rest to the Trash and says what it left', async () => {
+  const { sentPaths, paths } = await openFilesWindow({
+    documents,
+    changes: { create: held().answer },
+  });
+  await nameNewFile('notes', 'Ideas');
+  await eventually(focusedEditorPage).toBe('notes/Ideas.md');
+
+  await deleteSourceAnd('Ideas.md');
+
+  await expect.poll(paths).not.toContain('source.md');
+  expect(sentPaths('delete')).toEqual(['source.md']);
   await expect.element(row('Ideas.md')).toBeVisible();
 });
 
 test('Delete on a selection with a page from Files that is listed before its create answers still moves the rest to the Trash', async () => {
-  const server = await openCreateWindow(held().answer);
+  const { files, sentPaths, paths } = await openFilesWindow({
+    documents,
+    changes: { create: held().answer },
+  });
+  await nameNewFile('notes', 'Ideas');
+  await eventually(focusedEditorPage).toBe('notes/Ideas.md');
+  files.add(documentItem('notes/Ideas.md'));
+  await addFromOutside(files, 'arrived.md');
 
-  await newItemIn('notes', 'New file');
-  await nameField('Untitled.md').fill('Ideas');
-  await userEvent.keyboard('{Enter}');
-  await expect.poll(() => server.creates).toEqual(['notes/Ideas.md']);
-  await expect.poll(focusedEditorPage).toBe('notes/Ideas.md');
-  server.listed.push(
-    { kind: 'document', documentPath: 'notes/Ideas.md' },
-    { kind: 'document', documentPath: 'listed-again.md' },
-  );
-  emitDocumentsChanged(['files']);
-  await expect.element(row('listed-again.md')).toBeVisible();
+  await deleteSourceAnd('Ideas.md');
 
-  await row('source.md').click();
-  await row('Ideas.md').click({ modifiers: ['ControlOrMeta'] });
-  await expect.element(row('source.md')).toHaveAttribute('aria-selected', 'true');
-  await expect.element(row('Ideas.md')).toHaveAttribute('aria-selected', 'true');
-  await userEvent.keyboard('{Delete}');
-
-  await expect.element(page.getByText(SKIPPED_ONE, { exact: true })).toBeVisible();
-  const dialog = page.getByRole('alertdialog', { name: 'Move source.md to the Trash' });
-  await expect.element(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Move to Trash', exact: true }).click();
-
-  await expect.poll(() => server.deletes).toEqual([{ kind: 'document', path: 'source.md' }]);
+  await expect.poll(paths).not.toContain('source.md');
+  expect(sentPaths('delete')).toEqual(['source.md']);
 });
 
 test('starting another item in Files before a new page has loaded keeps the new name field focused', async () => {
-  const server = await openCreateWindow(created);
-  const newFile = page.getByRole('button', { name: 'New file', exact: true });
-  await newFile.click();
+  const { sentPaths } = await openFilesWindow({ documents });
+  await toolbar('New file').click();
   const firstField = nameField('Untitled.md');
   await expect.element(firstField).toBeVisible();
   await expect.poll(() => treeRoot()?.activeElement).toBe(firstField.element());
 
-  const enter = new KeyboardEvent('keydown', {
-    key: 'Enter',
-    bubbles: true,
-    cancelable: true,
-    composed: true,
-  });
-  firstField.element().dispatchEvent(enter);
-  const newFileButton = newFile.element();
+  firstField.element().dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    }),
+  );
+  const newFileButton = toolbar('New file').element();
   if (!(newFileButton instanceof HTMLElement)) throw new Error('New file is not a button');
   newFileButton.click();
 
   const secondField = nameField('Untitled 2.md');
   await expect.element(secondField).toBeVisible();
-  await expect.poll(() => server.creates).toEqual(['Untitled.md']);
-  await expect.poll(() => editorText('Untitled.md')).not.toBeNull();
+  await expect.poll(() => sentPaths('create')).toEqual(['Untitled.md']);
+  await expect.poll(() => editorsOf('Untitled.md')).toEqual(['']);
   await nextRenderingUpdate();
   await nextRenderingUpdate();
   expect(treeRoot()?.activeElement).toBe(secondField.element());
   expect(focusedEditorPage()).toBeNull();
 });
 
-test('a server that names the new file differently moves the row to its name', async () => {
-  const server = await openCreateWindow(({ path }, listed) => {
-    const namedPath = path.replace(/\.md$/, ' 2.md');
-    listed.push({ kind: 'document', documentPath: namedPath });
-    return pageCreated(namedPath);
+test('a server that stores the new file under another name moves the open page and its row to that name', async () => {
+  const stored = documentItem('notes/Ideas 2.md');
+  const { files, sentPaths } = await openFilesWindow({
+    documents,
+    changes: {
+      create: () => {
+        files.add(stored);
+        return Response.json({ document: stored }, { status: 201 });
+      },
+    },
   });
 
-  await newItemIn('notes', 'New file');
-  await nameField('Untitled.md').fill('Ideas');
-  await userEvent.keyboard('{Enter}');
+  await nameNewFile('notes', 'Ideas');
 
   await expect.element(row('Ideas 2.md')).toBeVisible();
   await expect.element(row('Ideas.md')).not.toBeInTheDocument();
-  expect(server.creates).toEqual(['notes/Ideas.md']);
+  await expect.element(tab('notes/Ideas 2.md')).toBeVisible();
+  expect(shownAddress()).toBe('notes/Ideas 2.md');
+  expect(tab('notes/Ideas.md').elements()).toHaveLength(0);
+  expect(sentPaths('create')).toEqual(['notes/Ideas.md']);
 });
 
-test('clicking the new folder name leaves it editable without opening a folder tab', async () => {
-  const server = await openCreateWindow(created, {
-    answerFolderCreate: ({ path }, listed) => {
-      listed.push({ kind: 'folder', path });
-      return folderCreated(path);
-    },
+test('a new folder can be named by clicking into its field, and opens once the server has made it', async () => {
+  const creating = held();
+  const { sentPaths, paths } = await openFilesWindow({
+    documents,
+    changes: { 'create folder': creating.answer },
   });
-  await row('source.md').dblClick();
-  await expect.element(page.getByRole('button', { name: /^source(?:\.md)?$/ })).toBeVisible();
 
-  await page.getByRole('button', { name: 'New folder', exact: true }).click();
+  await toolbar('New folder').click();
   const field = nameField('New Folder');
-  await expect.element(field).toHaveValue('New Folder');
   await field.click();
-
-  const folderTab = page.getByRole('button', { name: 'New Folder/', exact: true });
-  expect(folderTab.elements()).toHaveLength(0);
-  expect(server.folderCreates).toEqual([]);
   await expect.element(field).toHaveValue('New Folder');
-  await userEvent.keyboard('{Enter}');
-
-  await expect.element(folderTab).toBeVisible();
-  expect(server.folderCreates).toEqual(['New Folder']);
-});
-
-test('New folder shows the row and its name field before any request, then sends one create with the typed name', async () => {
-  const pending = held();
-  const server = await openCreateWindow(() => refusal('a folder create must not create a page'), {
-    answerFolderCreate: pending.answer,
-  });
-
-  await newItemIn('notes', 'New folder');
-
-  await expect.element(nameField('New Folder')).toBeVisible();
-  expect(server.folderCreates).toEqual([]);
-
-  await nameField('New Folder').fill('Plans');
+  expect(tab('New Folder/').elements()).toHaveLength(0);
+  expect(sentPaths('create folder')).toEqual([]);
+  await field.fill('Plans');
   await userEvent.keyboard('{Enter}');
 
   await expect.element(row('Plans')).toBeVisible();
-  await expect.poll(() => server.folderCreates).toEqual(['notes/Plans']);
-  server.listed.push({ kind: 'folder', path: 'notes/Plans' });
-  pending.release(folderCreated('notes/Plans'));
+  await expect.poll(() => sentPaths('create folder')).toEqual(['Plans']);
+  creating.release();
 
+  await expect.element(tab('Plans/')).toBeVisible();
+  await expect.poll(shownAddress).toBe('Plans/');
   await expect.element(row('Plans')).toBeVisible();
-  expect(server.folderCreates).toEqual(['notes/Plans']);
-  expect(server.creates).toEqual([]);
-  expect(server.renames).toEqual([]);
+  expect(paths()).toEqual(['source.md', 'notes', 'notes/draft.md', 'Plans']);
 });
 
 test('clicking a new folder before the server answers opens no tab, and a refused create leaves none', async ({
   signal,
 }) => {
-  const pending = held();
-  const server = await openCreateWindow(() => refusal('a folder create must not create a page'), {
-    answerFolderCreate: pending.answer,
+  const creating = held();
+  const { sentPaths } = await openFilesWindow({
+    documents,
+    changes: { 'create folder': creating.answer },
   });
   await row('source.md').dblClick();
-  await expect.element(page.getByRole('button', { name: /^source(?:\.md)?$/ })).toBeVisible();
-  const address = window.location.href;
+  await expect.element(tab('source.md')).toBeVisible();
 
-  await page.getByRole('button', { name: 'New folder', exact: true }).click();
+  await toolbar('New folder').click();
   await expect.element(nameField('New Folder')).toBeVisible();
   await userEvent.keyboard('{Enter}');
-  await expect.poll(() => server.folderCreates).toEqual(['New Folder']);
+  await expect.poll(() => sentPaths('create folder')).toEqual(['New Folder']);
   await row('New Folder').click();
   await framesPassed(signal);
-  expect(window.location.href).toBe(address);
-  expect(page.getByRole('button', { name: 'New Folder/', exact: true }).elements()).toHaveLength(0);
+  expect(shownAddress()).toBe('source.md');
+  expect(tab('New Folder/').elements()).toHaveLength(0);
 
-  pending.release(refusal(NAME_TAKEN));
+  creating.release(nameUsed);
 
   await expect.element(nameField('New Folder')).toBeVisible();
   await userEvent.keyboard('{Escape}');
   await expect.element(row('New Folder')).not.toBeInTheDocument();
-  expect(window.location.href).toBe(address);
+  expect(shownAddress()).toBe('source.md');
 });
 
-test('a new folder the server made before its answer failed closes its name field and says it may already be created', async () => {
-  const server = await openCreateWindow(() => refusal('a folder create must not create a page'), {
-    answerFolderCreate: ({ path }, listed) => {
-      listed.push({ kind: 'folder', path });
-      const envelope = publicApiErrorEnvelope('SERVICE_UNAVAILABLE', 'Storage failed', undefined, {
-        reason: 'storage_error',
-        committed: true,
-      });
-      return new Response(envelope.body, envelope);
-    },
+const FOLDER_MAY_EXIST = 'Your folder may already be created. Check Files before trying again.';
+
+test('a new folder whose answer does not say it was made is asked for once, closes its name field, and the files read again decide', async () => {
+  const storageFailed: ChangeAnswer = (apply) => {
+    apply();
+    return publicApiError(503, 'SERVICE_UNAVAILABLE', 'Storage failed', {
+      reason: 'storage_error',
+      committed: true,
+    });
+  };
+  const { files, sentPaths } = await openFilesWindow({
+    documents,
+    changes: { 'create folder': inTurn(storageFailed, () => Response.json({})) },
   });
+  await row('source.md').click();
+  await expect.poll(shownAddress).toBe('source.md');
 
-  await newItemIn('notes', 'New folder');
-  await nameField('New Folder').fill('Plans');
-  await userEvent.keyboard('{Enter}');
+  for (const [name, arrived] of [
+    ['Plans', 'with-plans.md'],
+    ['Drafts', 'with-drafts.md'],
+  ] as const) {
+    files.add(documentItem(arrived));
+    await toolbar('New folder').click();
+    await nameField('New Folder').fill(name);
+    await userEvent.keyboard('{Enter}');
 
-  await expect
-    .element(
-      page.getByText('Your folder may already be created. Check Files before trying again.', {
-        exact: true,
-      }),
-    )
-    .toBeVisible();
-  await expect.element(nameField('Plans')).not.toBeInTheDocument();
+    const warning = page.getByRole('dialog', { name: FOLDER_MAY_EXIST });
+    await expect.element(warning).toBeVisible();
+    await expect.element(row(arrived)).toBeVisible();
+    await warning.getByRole('button', { name: 'Close toast' }).click();
+    await expect.element(warning).not.toBeInTheDocument();
+    expect(nameField(name).elements()).toHaveLength(0);
+  }
+
   await expect.element(row('Plans')).toBeVisible();
+  await expect.element(row('Drafts')).not.toBeInTheDocument();
+  expect(shownAddress()).toBe('source.md');
   expect(page.getByText('Storage failed', { exact: true }).elements()).toEqual([]);
-  expect(server.folderCreates).toEqual(['notes/Plans']);
+  expect(sentPaths('create folder')).toEqual(['Plans', 'Drafts']);
 });
 
-test('a new file named and created with Enter on its default name sends one create for that name', async () => {
-  const server = await openCreateWindow(created);
-
-  await newItemIn('notes', 'New file');
-  await expect.element(nameField('Untitled.md')).toBeVisible();
+async function nameFolderThatGetsNoAnswer(name: string) {
+  const opened = await openFilesWindow({ documents, changes: { 'create folder': lost } });
+  await toolbar('New folder').click();
+  await nameField('New Folder').fill(name);
+  const listingsBefore = opened.listingsAsked();
+  const releaseListings = opened.holdListings();
   await userEvent.keyboard('{Enter}');
+  await expect.poll(opened.listingsAsked).toBeGreaterThan(listingsBefore);
+  await expect.element(row(name)).toBeVisible();
+  return { ...opened, releaseListings };
+}
 
-  await expect.poll(() => server.creates).toEqual(['notes/Untitled.md']);
-  await expect.element(row('Untitled.md')).toBeVisible();
+test('a new folder that got no answer keeps a row no action can touch until the files are read again, then goes', async () => {
+  const { sentPaths, releaseListings } = await nameFolderThatGetsNoAnswer('Ideas');
+
+  await row('Ideas').click({ button: 'right' });
+  await expect.element(menuItem('Move to Trash')).toHaveAttribute('aria-disabled', 'true');
+  await userEvent.keyboard('{Escape}');
+  await row('Ideas').click();
+  await expect.element(row('Ideas')).toHaveAttribute('aria-selected', 'true');
+  await userEvent.keyboard('{Delete}');
+  await expect.element(page.getByText(SKIPPED_ONE, { exact: true })).toBeVisible();
+  expect(page.getByRole('alertdialog').elements()).toHaveLength(0);
+  await userEvent.keyboard('{F2}');
+  await userEvent.keyboard('Renamed{Enter}{Escape}');
+  await row('notes').click();
+  await userEvent.keyboard('{F2}');
+  await expect.element(nameField('notes')).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(row('Ideas')).toBeVisible();
+
+  releaseListings();
+
+  await expect.element(row('Ideas')).not.toBeInTheDocument();
+  await expect.element(page.getByText('Network error — please try again')).toBeVisible();
+  expect(sentPaths('delete')).toEqual([]);
+  expect(sentPaths('rename')).toEqual([]);
+});
+
+test('deleting a selection that includes a row whose create got no answer deletes the rest and says what it left', async () => {
+  const { sentPaths, paths } = await nameFolderThatGetsNoAnswer('Ideas');
+
+  await deleteSourceAnd('Ideas');
+
+  await expect.poll(paths).not.toContain('source.md');
+  expect(sentPaths('delete')).toEqual(['source.md']);
+  await expect.element(row('Ideas')).toBeVisible();
 });
 
 test.for(['mouse', 'pen'] as const)(
   'a %s press in the name field keeps its explanation open',
   async (pointerType) => {
-    await openCreateWindow(created);
-    await newItemIn('notes', 'New file');
+    await openFilesWindow({ documents });
+    await chooseFromRowMenu('notes', 'New file');
     const field = nameField('Untitled.md');
     await field.fill('Untitled.');
     const { left, top, width, height } = field.element().getBoundingClientRect();
@@ -884,8 +951,8 @@ test.for(['mouse', 'pen'] as const)(
 );
 
 test('inline filename feedback stays with the field without shifting the file list', async () => {
-  const server = await openCreateWindow(created);
-  await newItemIn('notes', 'New file');
+  const { sentPaths } = await openFilesWindow({ documents });
+  await chooseFromRowMenu('notes', 'New file');
   const field = nameField('Untitled.md');
   await expect.element(field).toBeVisible();
   const top = field.element().getBoundingClientRect().top;
@@ -936,38 +1003,12 @@ test('inline filename feedback stays with the field without shifting the file li
   await field.fill('Plan.md');
   expect(field.element().getBoundingClientRect().top).toBe(top);
   await userEvent.keyboard('{Enter}');
-  await expect.poll(() => server.creates).toEqual(['notes/Plan.md']);
+  await expect.poll(() => sentPaths('create')).toEqual(['notes/Plan.md']);
 });
 
-test('a hidden folder warning allows the typed name to be submitted', async () => {
-  const server = await openCreateWindow(created, {
-    answerFolderCreate: ({ path }, listed) => {
-      listed.push({ kind: 'folder', path });
-      return folderCreated(path);
-    },
-  });
-  await newItemIn('notes', 'New folder');
-  const field = nameField('New Folder');
-  await expect.element(field).toBeVisible();
-  const top = field.element().getBoundingClientRect().top;
-  await row('notes').hover();
-  await userEvent.keyboard('.drafts');
-  await expect
-    .element(page.getByRole('tooltip'))
-    .toHaveTextContent('Will be hidden from this list.');
-  expect(field.element().getBoundingClientRect().top).toBe(top);
-  await userEvent.keyboard('{Escape}');
-  await expect.element(page.getByRole('tooltip')).not.toBeInTheDocument();
-  expect(treeRoot()?.activeElement).toBe(field.element());
-  await expect.element(field).toHaveValue('.drafts');
-  await userEvent.keyboard('{Enter}');
-  await expect.poll(() => server.folderCreates).toEqual(['notes/.drafts']);
-  await expect.element(page.getByRole('tooltip')).not.toBeInTheDocument();
-});
-
-test('a reserved name keeps the field open until a valid name is submitted', async () => {
-  const server = await openCreateWindow(created);
-  await newItemIn('notes', 'New file');
+test('a reserved name keeps the field open, and a hidden one is allowed after its warning', async () => {
+  const { sentPaths } = await openFilesWindow({ documents });
+  await chooseFromRowMenu('notes', 'New file');
   const field = nameField('Untitled.md');
   await field.fill('CON.md');
   await userEvent.keyboard('{Enter}');
@@ -976,7 +1017,7 @@ test('a reserved name keeps the field open until a valid name is submitted', asy
     .toHaveTextContent('Windows reserves “CON.md”. Choose another name.');
   await expect.element(field).toHaveValue('CON.md');
   await expect.element(field).toHaveAttribute('aria-invalid', 'true');
-  expect(server.creates).toEqual([]);
+  expect(sentPaths('create')).toEqual([]);
 
   await field.fill(' .private ');
   await expect.element(field).toHaveAccessibleDescription(/hidden by default.*Show hidden files/);
@@ -985,22 +1026,25 @@ test('a reserved name keeps the field open until a valid name is submitted', asy
     .element(page.getByRole('tooltip'))
     .toHaveTextContent('Will be hidden from this list.');
   await expect.element(field).not.toHaveAttribute('aria-invalid', 'true');
-  await field.fill('plan.md');
   await userEvent.keyboard('{Enter}');
-  await expect.poll(() => server.creates).toEqual(['notes/plan.md']);
+  await expect.poll(() => sentPaths('create')).toEqual(['notes/.private.md']);
+  await expect.element(page.getByRole('tooltip')).not.toBeInTheDocument();
 });
 
-test('canceling rename clears its hint and keeps a legacy path in the row title', async () => {
-  await openCreateWindow(created, {
-    alsoListed: [{ kind: 'document', documentPath: 'notes/what?.md' }],
+test('a rename types over the whole name after select all, and canceling it clears its hint and keeps the old name', async () => {
+  const { sentPaths } = await openFilesWindow({
+    documents,
+    items: [documentItem('notes/what?.md')],
   });
-  await openFolder('notes');
+  await row('notes').click();
   const legacy = row('what?.md');
   await expect.element(legacy).toHaveAttribute('title', 'notes/what?.md');
-  await legacy.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  await chooseFromRowMenu('what?.md', 'Rename');
   const field = nameField('what?.md');
-  await field.fill('CON.md');
+  await expect.element(field).toHaveValue('what?.md');
+  await userEvent.keyboard('{End}{ControlOrMeta>}a{/ControlOrMeta}CON.md');
+  await expect.element(field).toHaveValue('CON.md');
+  expect(row('source.md').element().getAttribute('aria-selected')).not.toBe('true');
   await expect.element(field).toHaveAccessibleDescription(/Windows reserves/);
   await field.hover();
   await expect
@@ -1011,35 +1055,35 @@ test('canceling rename clears its hint and keeps a legacy path in the row title'
   expect(treeRoot()?.activeElement).toBe(field.element());
   await expect.element(field).toHaveValue('CON.md');
   await userEvent.keyboard('{Escape}');
-  await expect.element(nameField('what?.md')).not.toBeInTheDocument();
-  await expect.element(page.getByRole('tooltip')).not.toBeInTheDocument();
+  await expect.element(field).not.toBeInTheDocument();
   await expect.element(page.getByText(/Windows reserves/)).not.toBeInTheDocument();
   await expect.element(legacy).toHaveAttribute('title', 'notes/what?.md');
+  expect(sentPaths('rename')).toEqual([]);
 });
 
-test('a name already used in the folder keeps the name field open, says so and sends nothing', async () => {
-  const server = await openCreateWindow(created, {
-    alsoListed: [{ kind: 'document', documentPath: 'notes/plan.md' }],
-  });
+test('a name already used in the folder keeps the name field open, says so and sends nothing, on a click on the folder and on Enter', async () => {
+  const { sentPaths } = await openFilesWindow({ documents });
+  await chooseFromRowMenu('notes', 'New file');
+  await nameField('Untitled.md').fill('draft.md');
 
-  await newItemIn('notes', 'New file');
-  await expect.element(row('plan.md')).toBeVisible();
-  await nameField('Untitled.md').fill('plan.md');
-  await userEvent.keyboard('{Enter}');
-
-  await expect.element(page.getByText(/already exists/)).toBeVisible();
-  await expect.element(nameField('Untitled.md')).toBeVisible();
-  expect(server.creates).toEqual([]);
+  for (const leave of [() => row('notes').click(), () => userEvent.keyboard('{Enter}')]) {
+    await leave();
+    await expect.element(page.getByText(/already exists/).first()).toBeVisible();
+    await expect.element(nameField('Untitled.md')).toBeVisible();
+    await expect.element(row('notes')).toHaveAttribute('aria-expanded', 'true');
+    await nameField('Untitled.md').fill('draft.md');
+  }
+  expect(sentPaths('create')).toEqual([]);
 });
 
-const TALL_NOTES_DOCUMENTS: readonly ListedItem[] = Array.from({ length: 40 }, (_, index) => ({
-  kind: 'document' as const,
-  documentPath: `notes/a-${String(index).padStart(2, '0')}.md`,
-}));
+const TALL_NOTES = Array.from({ length: 40 }, (_, index) =>
+  documentItem(`notes/a-${String(index).padStart(2, '0')}.md`),
+);
 
 const TALL_NOTES_WINDOW = {
   viewport: { width: 1600, height: 480 },
-  alsoListed: TALL_NOTES_DOCUMENTS,
+  documents: ['source.md'],
+  items: TALL_NOTES,
 };
 
 function nameFieldShown(name: string, scroller: HTMLElement): boolean {
@@ -1061,9 +1105,9 @@ async function settledScrollTop(scroller: HTMLElement): Promise<number> {
 }
 
 test('a wheel over the Files tree while a new file is being named scrolls the tree, keeps the name, and the next key brings the name field back into view', async () => {
-  const server = await openCreateWindow(created, TALL_NOTES_WINDOW);
+  const { sentPaths } = await openFilesWindow(TALL_NOTES_WINDOW);
 
-  await newItemIn('notes', 'New file');
+  await chooseFromRowMenu('notes', 'New file');
   await expect.element(nameField('Untitled.md')).toBeInViewport();
   const scroller = await treeScroller();
   const before = await settledScrollTop(scroller);
@@ -1073,19 +1117,19 @@ test('a wheel over the Files tree while a new file is being named scrolls the tr
   const scrolledAway = await settledScrollTop(scroller);
   expect(scrolledAway).toBeLessThan(before);
   expect(nameFieldShown('Untitled.md', scroller)).toBe(false);
-  expect(server.creates).toEqual([]);
+  expect(sentPaths('create')).toEqual([]);
 
   await userEvent.keyboard('Ideas');
   await expect.poll(() => nameFieldShown('Untitled.md', scroller)).toBe(true);
   await expect.element(nameField('Untitled.md')).toHaveValue('Ideas.md');
   await userEvent.keyboard('{Enter}');
-  await expect.poll(() => server.creates).toEqual(['notes/Ideas.md']);
+  await expect.poll(() => sentPaths('create')).toEqual(['notes/Ideas.md']);
 });
 
 test('a wheel over the Files tree while a file is being renamed scrolls its row under the sticky folder, and the next key brings the name field back with the typed text', async () => {
-  const server = await openCreateWindow(created, TALL_NOTES_WINDOW);
+  const { sentPaths } = await openFilesWindow(TALL_NOTES_WINDOW);
 
-  await openFolder('notes');
+  await row('notes').click();
   await row('a-05.md').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
   await expect.element(nameField('a-05.md')).toBeInViewport();
@@ -1101,18 +1145,18 @@ test('a wheel over the Files tree while a file is being renamed scrolls its row 
   await expect.element(nameField('a-05.md')).toHaveValue('b.md');
   await userEvent.keyboard('{Escape}');
   await expect.element(nameField('a-05.md')).not.toBeInTheDocument();
-  expect(server.renames).toEqual([]);
+  expect(sentPaths('rename')).toEqual([]);
 });
 
-const TALL_ROOT_DOCUMENTS: readonly ListedItem[] = Array.from({ length: 40 }, (_, index) => ({
-  kind: 'document' as const,
-  documentPath: `z-${String(index).padStart(2, '0')}.md`,
-}));
+const TALL_ROOT = Array.from({ length: 40 }, (_, index) =>
+  documentItem(`z-${String(index).padStart(2, '0')}.md`),
+);
 
 test('Rename from the app menu on the open document, while the Files tree is scrolled away from its focused row and focus is outside the tree, shows the name field before any key', async () => {
-  const server = await openCreateWindow(created, {
+  const { sentPaths } = await openFilesWindow({
     viewport: TALL_NOTES_WINDOW.viewport,
-    alsoListed: TALL_ROOT_DOCUMENTS,
+    documents,
+    items: TALL_ROOT,
   });
 
   await row('source.md').dblClick();
@@ -1135,7 +1179,7 @@ test('Rename from the app menu on the open document, while the Files tree is scr
   await expect.element(nameField('source.md')).toHaveValue('source.md');
   await userEvent.keyboard('{Escape}');
   await expect.element(nameField('source.md')).not.toBeInTheDocument();
-  await expect.poll(focusedEditorPage).toBe('source.md');
+  await eventually(focusedEditorPage).toBe('source.md');
 
   await userEvent.keyboard('{Shift}');
   row('notes').element().focus();
@@ -1144,16 +1188,16 @@ test('Rename from the app menu on the open document, while the Files tree is scr
   emitLocalMenuAction('rename');
   await userEvent.keyboard('{Escape}');
   await expect.poll(deepActiveElement).toBe(row('notes').element());
-  expect(server.renames).toEqual([]);
+  expect(sentPaths('rename')).toEqual([]);
 });
 
 test('Enter on a new file name already used, while its field is scrolled out of view, says so and brings the reopened field back into view', async () => {
-  const server = await openCreateWindow(created, {
+  const { sentPaths } = await openFilesWindow({
     ...TALL_NOTES_WINDOW,
-    alsoListed: [{ kind: 'document', documentPath: 'notes/plan.md' }, ...TALL_NOTES_DOCUMENTS],
+    items: [documentItem('notes/plan.md'), ...TALL_NOTES],
   });
 
-  await newItemIn('notes', 'New file');
+  await chooseFromRowMenu('notes', 'New file');
   await nameField('Untitled.md').fill('plan.md');
   const scroller = await treeScroller();
   const before = await settledScrollTop(scroller);
@@ -1165,18 +1209,18 @@ test('Enter on a new file name already used, while its field is scrolled out of 
 
   await expect.element(page.getByText(/already exists/).first()).toBeVisible();
   await expect.poll(() => nameFieldShown('Untitled.md', scroller)).toBe(true);
-  expect(server.creates).toEqual([]);
+  expect(sentPaths('create')).toEqual([]);
 });
 
 test('clicking the sticky folder header while a new file below it keeps its suggested name leaves the focused name field where it is and opens nothing', async () => {
-  const server = await openCreateWindow(created, TALL_NOTES_WINDOW);
+  const { sentPaths } = await openFilesWindow(TALL_NOTES_WINDOW);
 
-  await newItemIn('notes', 'New file');
+  await chooseFromRowMenu('notes', 'New file');
   await expect.element(nameField('Untitled.md')).toBeInViewport();
   const scroller = await treeScroller();
   const before = scroller.scrollTop;
   const routeBefore = window.location.hash;
-  await clickStickyFolderHeader('notes/');
+  await clickStickyNotesHeader();
   await nextRenderingUpdate();
   await nextRenderingUpdate();
 
@@ -1187,21 +1231,21 @@ test('clicking the sticky folder header while a new file below it keeps its sugg
   await expect
     .poll(() => treeRoot()?.activeElement?.matches('[data-item-rename-input]') ?? false)
     .toBe(true);
-  expect(server.creates).toEqual([]);
+  expect(sentPaths('create')).toEqual([]);
 });
 
 test.for([
-  { scenario: 'in a tall folder', documents: TALL_NOTES_DOCUMENTS, moveCaret: false },
+  { scenario: 'in a tall folder', items: TALL_NOTES, moveCaret: false },
   {
     scenario: 'with the row just below the viewport',
-    documents: TALL_NOTES_DOCUMENTS.slice(0, 16),
+    items: TALL_NOTES.slice(0, 16),
     moveCaret: false,
   },
-  { scenario: 'after moving the caret', documents: TALL_NOTES_DOCUMENTS, moveCaret: true },
+  { scenario: 'after moving the caret', items: TALL_NOTES, moveCaret: true },
 ])(
   'a click on the sticky folder header during the new file reveal keeps the name field open $scenario',
-  async ({ documents, moveCaret }, { signal }) => {
-    const server = await openCreateWindow(created, { ...TALL_NOTES_WINDOW, alsoListed: documents });
+  async ({ items, moveCaret }, { signal }) => {
+    const { sentPaths } = await openFilesWindow({ ...TALL_NOTES_WINDOW, items });
     await row('notes').click({ button: 'right' });
     const newFile = page.getByRole('menuitem', { name: 'New file', exact: true });
     await expect.element(newFile).toBeVisible();
@@ -1225,10 +1269,8 @@ test.for([
       await framesPassed(signal);
       expect(revealed, 'New file should scroll the name field into view').toBe(true);
 
-      const header = scroller.querySelector(
-        '[data-file-tree-sticky-row="true"][data-file-tree-sticky-path="notes/"]',
-      );
-      if (header === null) throw new Error('Missing the sticky header of notes');
+      const header = treeRoot()?.querySelector<HTMLElement>(STICKY_NOTES);
+      if (header == null) throw new Error('The folder has no sticky header');
       const field = nameField('Untitled.md').element();
       expect(header.checkVisibility({ visibilityProperty: true })).toBe(true);
       expect(nameFieldShown('Untitled.md', scroller)).toBe(true);
@@ -1267,131 +1309,40 @@ test.for([
       expect.soft(treeRoot()?.activeElement).toBe(field);
       expect.soft(nameFieldShown('Untitled.md', scroller)).toBe(true);
       expect(window.location.hash).toBe(routeBefore);
-      expect(server.creates).toEqual([]);
+      expect(sentPaths('create')).toEqual([]);
     } finally {
       vi.useRealTimers();
     }
   },
 );
 
-test('clicking the folder while a new file in it has a name already used keeps the folder open and the name field reachable', async () => {
-  const server = await openCreateWindow(created, {
-    alsoListed: [{ kind: 'document', documentPath: 'notes/plan.md' }],
-  });
-
-  await newItemIn('notes', 'New file');
-  await nameField('Untitled.md').fill('plan.md');
-  await row('notes').click();
-
-  await expect.element(page.getByText(/already exists/).first()).toBeVisible();
-  await expect.element(nameField('Untitled.md')).toBeVisible();
-  await expect.element(row('notes')).toHaveAttribute('aria-expanded', 'true');
-  expect(server.creates).toEqual([]);
-});
-
 test('clicking the sticky folder header while a new file below it has a name already used keeps the folder open and the name field reachable', async () => {
-  const server = await openCreateWindow(created, {
+  const { sentPaths } = await openFilesWindow({
     ...TALL_NOTES_WINDOW,
-    alsoListed: [{ kind: 'document', documentPath: 'notes/plan.md' }, ...TALL_NOTES_DOCUMENTS],
+    items: [documentItem('notes/plan.md'), ...TALL_NOTES],
   });
 
-  await newItemIn('notes', 'New file');
+  await chooseFromRowMenu('notes', 'New file');
   await nameField('Untitled.md').fill('plan.md');
-  await clickStickyFolderHeader('notes/');
+  await clickStickyNotesHeader();
 
   await expect.element(page.getByText(/already exists/).first()).toBeVisible();
   await expect.element(nameField('Untitled.md')).toBeVisible();
   await expect.element(row('plan.md')).toBeVisible();
-  expect(server.creates).toEqual([]);
+  expect(sentPaths('create')).toEqual([]);
 });
 
-const SKIPPED_ONE = '1 item is still being created and was not deleted.';
-
-async function holdUnconfirmedFolderCreate(name: string): Promise<CreateServer> {
-  const server = await openCreateWindow(() => refusal('a folder create must not create a page'), {
-    answerFolderCreate: () => {
-      throw new TypeError('Failed to fetch');
-    },
+test('the first file of an empty sidebar opens in the editor with its row before the server answers', async () => {
+  const creating = held();
+  const { sentPaths, paths } = await openFilesWindow({
+    documents: ['source.md'],
+    changes: { create: creating.answer },
   });
-  await newItemIn('notes', 'New folder');
-  await nameField('New Folder').fill(name);
-  const listingsBefore = server.listings();
-  server.holdListings();
-  await userEvent.keyboard('{Enter}');
-  await expect.poll(() => server.listings()).toBeGreaterThan(listingsBefore);
-  await expect.element(row(name)).toBeVisible();
-  return server;
-}
-
-test('a row whose create got no answer offers no actions while the files are read again', async () => {
-  const server = await holdUnconfirmedFolderCreate('Ideas');
-
-  await row('Ideas').click({ button: 'right' });
-  await expect
-    .element(page.getByRole('menuitem', { name: 'Move to Trash', exact: true }))
-    .toHaveAttribute('aria-disabled', 'true');
-  await userEvent.keyboard('{Escape}');
-  await row('Ideas').click();
-  await expect.element(row('Ideas')).toHaveAttribute('aria-selected', 'true');
-  await userEvent.keyboard('{Delete}');
-
-  await expect.element(page.getByText(SKIPPED_ONE, { exact: true })).toBeVisible();
-  expect(page.getByRole('alertdialog').elements()).toHaveLength(0);
-  expect(server.deletes).toEqual([]);
-  await expect.element(row('Ideas')).toBeVisible();
-});
-
-test('F2 on a row whose create got no answer starts no rename, while F2 on a listed row does', async () => {
-  const server = await holdUnconfirmedFolderCreate('Ideas');
-
-  await row('Ideas').click();
-  await expect.element(row('Ideas')).toHaveAttribute('aria-selected', 'true');
-  await userEvent.keyboard('{F2}');
-  await userEvent.keyboard('Renamed{Enter}{Escape}');
-  await row('notes').click();
-  await userEvent.keyboard('{F2}');
-
-  await expect.element(nameField('notes')).toBeVisible();
-  await userEvent.keyboard('{Escape}');
-  expect(server.renames).toEqual([]);
-});
-
-test('deleting a selection that includes a row whose create got no answer deletes the rest and says what it left', async () => {
-  const server = await holdUnconfirmedFolderCreate('Ideas');
-
-  await row('source.md').click();
-  await row('Ideas').click({ modifiers: ['ControlOrMeta'] });
-  await expect.element(row('source.md')).toHaveAttribute('aria-selected', 'true');
-  await expect.element(row('Ideas')).toHaveAttribute('aria-selected', 'true');
-  await userEvent.keyboard('{Delete}');
-
-  await expect.element(page.getByText(SKIPPED_ONE, { exact: true })).toBeVisible();
-  const dialog = page.getByRole('alertdialog', { name: 'Move source.md to the Trash' });
-  await expect.element(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Move to Trash', exact: true }).click();
-
-  await expect.poll(() => server.deletes).toEqual([{ kind: 'document', path: 'source.md' }]);
-  await expect.element(row('Ideas')).toBeVisible();
-});
-
-async function emptySidebar(server: CreateServer): Promise<void> {
-  await row('source.md').click();
-  await row('notes').click({ modifiers: ['ControlOrMeta'] });
-  await userEvent.keyboard('{Delete}');
-  server.listed.splice(0);
+  await chooseFromRowMenu('source.md', 'Move to Trash');
   await page
     .getByRole('alertdialog')
     .getByRole('button', { name: 'Move to Trash', exact: true })
     .click();
-  await expect
-    .element(page.getByRole('button', { name: 'Create your first file', exact: true }))
-    .toBeVisible();
-}
-
-test('the first file of an empty sidebar opens in the editor with its row before the server answers', async () => {
-  const pending = held();
-  const server = await openCreateWindow(pending.answer);
-  await emptySidebar(server);
 
   await page.getByRole('button', { name: 'Create your first file', exact: true }).click();
   const field = nameField('Untitled.md');
@@ -1405,132 +1356,94 @@ test('the first file of an empty sidebar opens in the editor with its row before
   await field.fill('Ideas');
   await userEvent.keyboard('{Enter}');
 
-  await expect.poll(() => server.creates).toEqual(['Ideas.md']);
-  await expect.poll(() => decodeURIComponent(location.hash)).toBe('#/Ideas.md');
+  await eventually(focusedEditorPage).toBe('Ideas.md');
   await expect.element(row('Ideas.md')).toBeVisible();
-  await expect.poll(focusedEditorPage).toBe('Ideas.md');
-
-  server.listed.push({ kind: 'document', documentPath: 'Ideas.md' });
-  pending.release(pageCreated('Ideas.md'));
-
+  await expect.poll(() => sentPaths('create')).toEqual(['Ideas.md']);
+  creating.release();
+  await expect.poll(paths).toEqual(['Ideas.md']);
   await expect.element(row('Ideas.md')).toBeVisible();
-  expect(server.creates).toEqual(['Ideas.md']);
 });
 
 test('Undo pressed while a page from Files is still being created waits for it, then undoes that page', async () => {
   const beta = held();
-  let answered = 0;
-  const server = await openCreateWindow(
-    (body, listed) => {
-      answered += 1;
-      if (answered > 1) return beta.answer(body, listed);
-      return created(body, listed);
-    },
-    { trashRetentionDays: 30 },
-  );
-
-  await newItemIn('notes', 'New file');
-  await nameField('Untitled.md').fill('Alpha');
-  await userEvent.keyboard('{Enter}');
-  await expect.element(row('Alpha.md')).toBeVisible();
-
-  await newItemIn('notes', 'New file');
-  await nameField('Untitled.md').fill('Beta');
-  await userEvent.keyboard('{Enter}');
-  await expect.poll(() => server.creates).toEqual(['notes/Alpha.md', 'notes/Beta.md']);
+  const { sentPaths, paths } = await openFilesWindow({
+    documents,
+    trashRetentionDays: 30,
+    changes: { create: inTurn((apply) => apply(), beta.answer) },
+  });
+  await nameNewFile('notes', 'Alpha');
+  await expect.poll(paths).toContain('notes/Alpha.md');
+  await nameNewFile('notes', 'Beta');
+  await expect.poll(() => sentPaths('create')).toEqual(['notes/Alpha.md', 'notes/Beta.md']);
   await row('notes').click();
-  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await userEvent.keyboard(undoChord);
 
-  server.listed.push({ kind: 'document', documentPath: 'notes/Beta.md' });
-  beta.release(pageCreated('notes/Beta.md'));
+  beta.release();
 
-  await expect.poll(() => server.deletes).toEqual([{ kind: 'document', path: 'notes/Beta.md' }]);
-  expect(server.creates).toEqual(['notes/Alpha.md', 'notes/Beta.md']);
+  await expect.poll(() => sentPaths('delete')).toEqual(['notes/Beta.md']);
+  expect(paths()).toEqual(['source.md', 'notes', 'notes/draft.md', 'notes/Alpha.md']);
 });
 
 test('a page from Files the server confirmed can be changed and undone while the files are still being read again', async () => {
-  const server = await openCreateWindow(created, { trashRetentionDays: 30 });
-  server.holdListings();
-
-  await newItemIn('notes', 'New file');
+  const { sentPaths, paths, holdListings } = await openFilesWindow({
+    documents,
+    trashRetentionDays: 30,
+  });
+  await chooseFromRowMenu('notes', 'New file');
   await nameField('Untitled.md').fill('Ideas');
+  holdListings();
   await userEvent.keyboard('{Enter}');
-  await expect.poll(() => server.creates).toEqual(['notes/Ideas.md']);
+  await expect.poll(paths).toContain('notes/Ideas.md');
 
   await row('Ideas.md').click({ button: 'right' });
-  await expect
-    .element(page.getByRole('menuitem', { name: 'Move to Trash', exact: true }))
-    .not.toHaveAttribute('aria-disabled', 'true');
+  await expect.element(menuItem('Move to Trash')).not.toHaveAttribute('aria-disabled', 'true');
   await userEvent.keyboard('{Escape}');
   await row('Ideas.md').click();
   await expect.element(row('Ideas.md')).toHaveAttribute('aria-selected', 'true');
-  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await userEvent.keyboard(undoChord);
 
-  await expect.poll(() => server.deletes).toEqual([{ kind: 'document', path: 'notes/Ideas.md' }]);
+  await expect.poll(() => sentPaths('delete')).toEqual(['notes/Ideas.md']);
+  expect(paths()).not.toContain('notes/Ideas.md');
 });
 
 test('Undo pressed while Try again is creating a refused page from Files waits for it, then undoes that page', async () => {
   const retry = held();
-  let answered = 0;
-  const server = await openCreateWindow(
-    (body, listed) => {
-      answered += 1;
-      if (answered === 1) return created(body, listed);
-      if (answered === 2) return forbidden(NO_NEW_PAGES);
-      return retry.answer(body, listed);
-    },
-    { trashRetentionDays: 30 },
-  );
-
-  await newItemIn('notes', 'New file');
-  await nameField('Untitled.md').fill('Alpha');
-  await userEvent.keyboard('{Enter}');
-  await expect.element(row('Alpha.md')).toBeVisible();
-
-  await newItemIn('notes', 'New file');
-  await nameField('Untitled.md').fill('Beta');
-  await userEvent.keyboard('{Enter}');
-  const tryAgain = page.getByRole('button', { name: 'Try again', exact: true }).first();
-  await expect.element(tryAgain).toBeVisible();
-  await tryAgain.click();
-  await expect
-    .poll(() => server.creates, { timeout: 10_000 })
-    .toEqual(['notes/Alpha.md', 'notes/Beta.md', 'notes/Beta.md']);
+  const { sentPaths, paths } = await openFilesWindow({
+    documents,
+    trashRetentionDays: 30,
+    changes: { create: inTurn((apply) => apply(), refused(NO_NEW_PAGES), retry.answer) },
+  });
+  await nameNewFile('notes', 'Alpha');
+  await expect.poll(paths).toContain('notes/Alpha.md');
+  await nameNewFile('notes', 'Beta');
+  await page.getByRole('button', { name: 'Try again', exact: true }).first().click();
+  await expect.poll(() => sentPaths('create'), { timeout: 10_000 }).toHaveLength(3);
   await row('notes').click();
-  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await userEvent.keyboard(undoChord);
 
-  server.listed.push({ kind: 'document', documentPath: 'notes/Beta.md' });
-  retry.release(pageCreated('notes/Beta.md'));
+  retry.release();
 
-  await expect.poll(() => server.deletes).toEqual([{ kind: 'document', path: 'notes/Beta.md' }]);
+  await expect.poll(() => sentPaths('delete')).toEqual(['notes/Beta.md']);
+  expect(paths()).toContain('notes/Alpha.md');
 });
 
 test('Undo after renaming a folder and naming a page in it waits for the page, then undoes the page, not the rename', async () => {
-  const pending = held();
-  const server = await openCreateWindow(pending.answer, {
-    answerMove: folderRenamed,
+  const creating = held();
+  const { sentPaths, paths } = await openFilesWindow({
+    documents,
     trashRetentionDays: 30,
+    changes: { create: creating.answer },
   });
-
-  await row('notes').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
-  await nameField('notes').fill('plans');
-  await userEvent.keyboard('{Enter}');
-  await expect.element(row('plans')).toBeVisible();
-  await expect.poll(() => server.renames).toHaveLength(1);
+  await renameInline('notes', 'plans');
+  await expect.poll(paths).toContain('plans');
   await expect.element(row('plans')).not.toHaveAttribute('aria-busy', 'true');
-
-  await newItemIn('plans', 'New file');
-  await nameField('Untitled.md').fill('Ideas');
-  await userEvent.keyboard('{Enter}');
-  await expect.poll(() => server.creates).toEqual(['plans/Ideas.md']);
+  await nameNewFile('plans', 'Ideas');
+  await expect.poll(() => sentPaths('create')).toEqual(['plans/Ideas.md']);
   await row('plans').click();
-  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await userEvent.keyboard(undoChord);
 
-  server.listed.push({ kind: 'document', documentPath: 'plans/Ideas.md' });
-  pending.release(pageCreated('plans/Ideas.md'));
+  creating.release();
 
-  await expect.poll(() => server.deletes).toEqual([{ kind: 'document', path: 'plans/Ideas.md' }]);
-  await expect.element(row('plans')).toBeVisible();
-  expect(server.renames).toHaveLength(1);
+  await expect.poll(() => sentPaths('delete')).toEqual(['plans/Ideas.md']);
+  expect(paths()).toEqual(['source.md', 'plans', 'plans/draft.md']);
 });

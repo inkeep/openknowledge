@@ -1,6 +1,6 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { type FileAccess, FileAccessContext } from '@/cloud-web/file-access';
 import { fetchApiConfig, readSharedApiConfig } from '@/lib/api-config';
@@ -92,6 +92,7 @@ describe('local single-file host in a desktop window', () => {
     expect(readLocalSingleFileHost()).toBe('desktop');
     renderProbe();
 
+    expect(screen.getByTestId('host').getAttribute('data-single-file')).toBe('yes');
     expect(shownHost()).toBe('desktop');
     expect(readLocalSingleFileHost()).toBe('desktop');
     expect(config.asked()).toBe(0);
@@ -133,6 +134,9 @@ describe('local single-file host in a browser session', () => {
 
     renderProbe();
     await waitFor(() => expect(answers).toBe(1));
+    await act(async () => {});
+    expect(shownHost()).toBe('none');
+    expect(screen.getByTestId('host').getAttribute('data-single-file')).toBe('no');
     await expect(fetchApiConfig()).resolves.toMatchObject({
       status: 'ok',
       config: { singleFile: true },
@@ -150,6 +154,7 @@ describe('local single-file host in a browser session', () => {
     const answered = await readSharedApiConfig();
 
     expect(answered).toMatchObject({ status: 'ok', config: { singleFile: false } });
+    expect(screen.getByTestId('host').getAttribute('data-single-file')).toBe('no');
     expect(shownHost()).toBe('none');
     expect(readLocalSingleFileHost()).toBeNull();
   });

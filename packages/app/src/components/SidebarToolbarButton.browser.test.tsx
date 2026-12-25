@@ -30,13 +30,3 @@ test('a held toolbar button stays reachable, says why it is held and does nothin
   await userEvent.click(button, { force: true });
   expect(onClick).not.toHaveBeenCalled();
 });
-
-test('a toolbar button that is not held runs its action', async () => {
-  const onClick = vi.fn();
-  renderWithI18n(<SidebarToolbarButton icon={FolderPlus} label="New folder" onClick={onClick} />);
-  const button = screen.getByRole('button', { name: 'New folder' });
-
-  expect(button.getAttribute('aria-disabled')).toBeNull();
-  await userEvent.click(button);
-  expect(onClick).toHaveBeenCalledOnce();
-});

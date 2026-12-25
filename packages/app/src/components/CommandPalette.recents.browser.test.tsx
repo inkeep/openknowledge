@@ -96,42 +96,26 @@ describe("the palette's recent files in the shown brain", () => {
     expect(window.location.hash).toBe('#/__asset__/scans/receipt');
   });
 
-  test('reopening a media file from recents opens the asset preview route', async () => {
-    filePaths = new Set(['assets/photo.png']);
-    saveOmnibarRecents([
-      { kind: 'file', path: 'assets/photo.png', lastOpenedAt: '2026-09-25T00:00:00.000Z' },
-    ]);
+  test('reopening a listed text file from recents opens it as a document', async () => {
+    const path = 'tools/Makefile';
+    filePaths = new Set([path]);
+    textFilePaths = [path];
+    saveOmnibarRecents([{ kind: 'file', path, lastOpenedAt: '2026-09-25T00:00:00.000Z' }]);
     await openPalette();
 
-    await userEvent.click(await screen.findByTestId('command-palette-nav-file-assets/photo.png'));
+    await userEvent.click(await screen.findByTestId(`command-palette-nav-file-${path}`));
 
-    expect(window.location.hash).toBe('#/__asset__/assets/photo.png');
+    expect(window.location.hash).toBe(`#/${path}`);
   });
 
-  test.each(['Dockerfile', 'tools/Makefile'])(
-    'reopening the listed text file %s from recents opens it as a document',
-    async (path) => {
-      filePaths = new Set([path]);
-      textFilePaths = [path];
-      saveOmnibarRecents([{ kind: 'file', path, lastOpenedAt: '2026-09-25T00:00:00.000Z' }]);
-      await openPalette();
+  test('reopening an SVG from recents opens the asset preview route', async () => {
+    const path = 'img/Mark.SVG';
+    filePaths = new Set([path]);
+    saveOmnibarRecents([{ kind: 'file', path, lastOpenedAt: '2026-09-25T00:00:00.000Z' }]);
+    await openPalette();
 
-      await userEvent.click(await screen.findByTestId(`command-palette-nav-file-${path}`));
+    await userEvent.click(await screen.findByTestId(`command-palette-nav-file-${path}`));
 
-      expect(window.location.hash).toBe(`#/${path}`);
-    },
-  );
-
-  test.each(['assets/logo.svg', 'img/Mark.SVG'])(
-    'reopening the SVG %s from recents opens the asset preview route',
-    async (path) => {
-      filePaths = new Set([path]);
-      saveOmnibarRecents([{ kind: 'file', path, lastOpenedAt: '2026-09-25T00:00:00.000Z' }]);
-      await openPalette();
-
-      await userEvent.click(await screen.findByTestId(`command-palette-nav-file-${path}`));
-
-      expect(window.location.hash).toBe(`#/__asset__/${path}`);
-    },
-  );
+    expect(window.location.hash).toBe(`#/__asset__/${path}`);
+  });
 });

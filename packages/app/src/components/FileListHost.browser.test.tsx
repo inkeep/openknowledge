@@ -127,13 +127,6 @@ function mountFileList(initialSlot: 'dock' | 'cover' | null = 'dock', enabled = 
   return { listen, unlisten, setSlot: (slot: 'dock' | 'cover' | null) => rerender(shell(slot)) };
 }
 
-test('draws the file list inside the editor card slot', () => {
-  const { listen } = mountFileList();
-
-  expect(screen.getByTestId('file-list-slot')).toContainElement(screen.getByTestId('file-list'));
-  expect(listen).toHaveBeenCalledTimes(1);
-});
-
 test('keeps the file list mounted, with its state, while the slot is gone and after it returns', async () => {
   const { listen, unlisten, setSlot } = mountFileList();
   const fileList = screen.getByTestId('file-list');

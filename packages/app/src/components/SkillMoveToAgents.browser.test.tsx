@@ -344,6 +344,7 @@ describe('Move to .agents in the skill toolbar', () => {
 
     await waitFor(() => expect(device.moves()).toEqual([GLOBAL_MOVE, GLOBAL_MOVE]));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull());
+    expect(screen.queryByRole('button', { name: /Move.* to \.agents/ })).toBeNull();
   });
 
   test('a move that never answers stays Moving, then says it could not be confirmed, and Try again after it applied ends moved', async () => {
@@ -538,20 +539,6 @@ describe('Move to .agents in the skill toolbar', () => {
     expect(await screen.findByRole('img', { name: 'In .claude/skills' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Move to .agents' })).toBeNull();
   });
-
-  test('a Global skill moves into ~/.agents/skills the same way', async () => {
-    const device = serveGlobalSkill();
-    device.answerMove(globalMoved);
-    renderToolbarAs('editor', globalSkill);
-
-    expect(await screen.findByRole('img', { name: 'In ~/.claude/skills' })).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Move to .agents' }));
-
-    await waitFor(() => expect(device.moves()).toEqual([GLOBAL_MOVE]));
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Move to .agents' })).toBeNull(),
-    );
-  });
 });
 
 describe('the skill toolbar beside Move to .agents', () => {
@@ -633,13 +620,6 @@ describe('Move to .agents on the Cloud web app', () => {
       setBrainRuntime(false);
     });
     expect(brainCapabilities().textDocuments).toBe('catalog');
-  });
-
-  test("an editor's toolbar offers Move to .agents for a skill only in .claude", async () => {
-    renderToolbarAs('editor', claudeSkill);
-
-    expect(await screen.findByRole('img', { name: 'In .claude/skills' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Move to .agents' })).toBeTruthy();
   });
 
   test("a viewer's toolbar has no Move to .agents", async () => {

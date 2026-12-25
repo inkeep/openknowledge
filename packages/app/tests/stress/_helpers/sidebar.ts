@@ -2,38 +2,6 @@ import type { Locator, Page } from '@playwright/test';
 import { expect } from './fixtures.ts';
 import { testDocumentPath } from './test-document-path.ts';
 
-const TREE_SCROLL = '[data-slot="collapsible-content"] [data-file-tree-virtualized-scroll]';
-
-export async function clickEmptyTreeArea(page: Page): Promise<void> {
-  const scroll = page.locator(TREE_SCROLL);
-  await expect(scroll).toBeVisible();
-  const region = await scroll.evaluate((el) => {
-    const scrollRect = el.getBoundingClientRect();
-    const lowestRowBottom = Array.from(el.querySelectorAll('[data-item-path]')).reduce(
-      (lowest, row) => Math.max(lowest, row.getBoundingClientRect().bottom),
-      scrollRect.top,
-    );
-    return {
-      x: scrollRect.left + scrollRect.width / 2,
-      top: lowestRowBottom,
-      bottom: scrollRect.bottom,
-    };
-  });
-  const slack = region.bottom - region.top;
-  if (slack < 4) {
-    throw new Error(
-      `no empty area below the last row to click (${slack}px) — the tree fills its pane`,
-    );
-  }
-  await page.mouse.click(region.x, (region.top + region.bottom) / 2);
-}
-
-function sidebarTreeItem(page: Page, name: string): Locator {
-  return page
-    .locator('[data-slot="sidebar-container"]')
-    .getByRole('treeitem', { name, exact: true });
-}
-
 function activeEditorTabButton(page: Page, name: string): Locator {
   return page.locator('[data-active-tab="true"]').getByRole('button', { name, exact: true });
 }
@@ -169,36 +137,6 @@ export async function expectActiveEditorTab(
     }
     throw wrapped;
   }
-}
-
-export async function createFolderViaSidebar(page: Page, name: string): Promise<void> {
-  await page.getByRole('button', { name: 'New folder', exact: true }).click();
-  const input = page.getByRole('textbox', { name: /rename New Folder/i });
-  await expect(input).toBeVisible({ timeout: CREATE_CONVERGED_TIMEOUT });
-  await input.fill(name);
-  await input.press('Enter');
-
-  await expect(sidebarTreeItem(page, name)).toBeVisible({ timeout: CREATE_CONVERGED_TIMEOUT });
-  await expectActiveEditorTab(page, `${name}/`);
-  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(name)}/$`), {
-    timeout: CREATE_CONVERGED_TIMEOUT,
-  });
-}
-
-export async function createFileViaSidebar(page: Page, name: string): Promise<void> {
-  await page.getByRole('button', { name: 'New file', exact: true }).click();
-  const input = page.getByRole('textbox', { name: /rename Untitled\.md/i });
-  await expect(input).toBeVisible({ timeout: CREATE_CONVERGED_TIMEOUT });
-  await input.fill(name);
-  await input.press('Enter');
-
-  await expect(sidebarTreeItem(page, `${name}.md`)).toBeVisible({
-    timeout: CREATE_CONVERGED_TIMEOUT,
-  });
-  await expectActiveEditorTab(page, `${name}.md`);
-  await expect(page).toHaveURL(new RegExp(`#/${RegExp.escape(name)}\\.md$`), {
-    timeout: CREATE_CONVERGED_TIMEOUT,
-  });
 }
 
 export async function dragTreeRowToEmptyRootArea(

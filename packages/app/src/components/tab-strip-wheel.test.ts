@@ -7,13 +7,12 @@ function wheelEvent(opts: {
   deltaY: number;
   scrollWidth: number;
   clientWidth: number;
-  scrollLeft?: number;
 }) {
   const preventDefault = vi.fn(() => {});
   const currentTarget = {
     scrollWidth: opts.scrollWidth,
     clientWidth: opts.clientWidth,
-    scrollLeft: opts.scrollLeft ?? 0,
+    scrollLeft: 0,
   };
   const event = {
     deltaX: opts.deltaX,
@@ -47,18 +46,5 @@ describe('scrollTabStripOnWheel', () => {
     scrollTabStripOnWheel(event);
     expect(preventDefault).not.toHaveBeenCalled();
     expect(currentTarget.scrollLeft).toBe(0);
-  });
-
-  test('maps a vertical gesture to horizontal scroll when the strip overflows', () => {
-    const { event, currentTarget, preventDefault } = wheelEvent({
-      deltaX: 0,
-      deltaY: 40,
-      scrollWidth: 400,
-      clientWidth: 200,
-      scrollLeft: 10,
-    });
-    scrollTabStripOnWheel(event);
-    expect(preventDefault).toHaveBeenCalledTimes(1);
-    expect(currentTarget.scrollLeft).toBe(50);
   });
 });

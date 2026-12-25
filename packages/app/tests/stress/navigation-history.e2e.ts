@@ -53,6 +53,11 @@ async function expectAsset(page: Page, hash: string, assetName: string): Promise
   });
 }
 
+const tabs = (page: Page) => page.locator('[data-editor-tab-sortable]');
+
+const previewTab = (page: Page, path: string) =>
+  page.locator(`[data-editor-tab-id="${path}"][data-preview-tab="true"]`);
+
 async function expectSkillFile(
   page: Page,
   hash: string,
@@ -65,7 +70,7 @@ async function expectSkillFile(
   await expect(viewer).toContainText(marker);
 }
 
-test('browser history traverses every user-facing navigation target and truncates forward branches', async ({
+test('Back and Forward retrace every kind of page in one reused tab, until an edit or a double-click keeps it', async ({
   page,
   api,
   workerServer,
@@ -86,7 +91,10 @@ test('browser history traverses every user-facing navigation target and truncate
 
   await api.seedDocs([
     { name: baselineDoc, markdown: `# Navigation Baseline ${id}\n` },
-    { name: secondDoc, markdown: `# Navigation Second ${id}\n` },
+    {
+      name: secondDoc,
+      markdown: `# Navigation Second ${id}\n\n<Steps>\n\n<Step>\n\nContent one.\n\n</Step>\n\n</Steps>\n`,
+    },
     { name: indexDoc, markdown: indexMarkdown },
   ]);
 
@@ -161,15 +169,21 @@ test('browser history traverses every user-facing navigation target and truncate
     await expectAsset(page, assetHash, assetName);
     await page.goBack();
     await expectDocument(page, indexHash, `Navigation Index ${id}`);
+    await expect(previewTab(page, `${indexDoc}.md`)).toHaveCount(1);
+    await expect(tabs(page)).toHaveCount(2);
     await page.goBack();
     await expectFolder(page, folderHash, folder);
     await page.goBack();
     await expectDocument(page, secondHash, `Navigation Second ${id}`);
+    await expect(previewTab(page, `${secondDoc}.md`)).toHaveCount(1);
+    await expect(tabs(page)).toHaveCount(2);
     await page.goBack();
     await expectDocument(page, baselineHash, `Navigation Baseline ${id}`);
 
     await page.goForward();
     await expectDocument(page, secondHash, `Navigation Second ${id}`);
+    await expect(previewTab(page, `${secondDoc}.md`)).toHaveCount(1);
+    await expect(tabs(page)).toHaveCount(2);
     await page.goForward();
     await expectFolder(page, folderHash, folder);
     await page.goForward();
@@ -189,6 +203,26 @@ test('browser history traverses every user-facing navigation target and truncate
     await expectDocument(page, baselineHash, `Navigation Baseline ${id}`);
     await page.goForward();
     await expectDocument(page, baselineHash, `Navigation Baseline ${id}`);
+
+    const secondRow = sidebarTreeItem(page, `${secondDoc}.md`);
+    const indexRow = sidebarTreeItem(page, 'index.md');
+    await secondRow.click();
+    await expectDocument(page, secondHash, 'Content one.');
+    await expect(page.locator('.raw-mdx-fallback-wrapper').first()).toBeAttached();
+    await api.appendDoc(secondDoc, `\nWritten by an agent ${id}\n`);
+    await expectDocument(page, secondHash, `Written by an agent ${id}`);
+    await expect(previewTab(page, `${secondDoc}.md`)).toHaveCount(1);
+    await indexRow.click();
+    await expectDocument(page, indexHash, `Navigation Index ${id}`);
+    await expect(tabs(page)).toHaveCount(2);
+
+    await page.getByRole('heading', { name: `Navigation Index ${id}` }).click();
+    await page.keyboard.insertText('Typed ');
+    await expect(previewTab(page, `${indexDoc}.md`)).toHaveCount(0);
+    await secondRow.dblclick();
+    await expectDocument(page, secondHash, 'Content one.');
+    await expect(previewTab(page, `${secondDoc}.md`)).toHaveCount(0);
+    await expect(tabs(page)).toHaveCount(3);
   } finally {
     rmSync(join(workerServer.contentDir, assetPath), { force: true });
   }

@@ -487,9 +487,8 @@ test('Files shows a page that takes the name of an open folder in a long list', 
 });
 
 describe('Folders first, nested files', () => {
-  test('a page holds its same-name files under a collapsed disclosure, and folders stay separate', async () => {
+  test('a page holds its same-name files folded, and its chevron shows them right under it, one level deeper', async () => {
     await mountTree();
-
     await waitFor(() =>
       expect(visibleOrder()).toEqual([
         'roadmap/',
@@ -504,12 +503,8 @@ describe('Folders first, nested files', () => {
     expect(row('budget.md').getAttribute('aria-expanded')).toBe('false');
     expect(row('roadmap.md').hasAttribute('aria-expanded')).toBe(false);
     expect(row('logo.png').hasAttribute('aria-expanded')).toBe(false);
-  });
 
-  test('the chevron shows the nested files right under their page, one level deeper', async () => {
-    await mountTree();
-
-    await userEvent.click(await waitFor(() => toggleOf('architecture.md')));
+    await userEvent.click(toggleOf('architecture.md'));
 
     await waitFor(() =>
       expect(visibleOrder()).toEqual([
@@ -545,19 +540,12 @@ describe('Folders first, nested files', () => {
     expect(row('architecture.md').getAttribute('aria-expanded')).toBe('false');
   });
 
-  test('clicking the page row itself still opens the page', async () => {
+  test('a click on the row opens the page, and the arrow keys expand it, walk into its files, and back out', async () => {
     await mountTree();
-
     await userEvent.click(row('budget.md'));
-
     await waitFor(() => expect(scenario.opened).toContain('budget.md'));
-    expect(visibleOrder()).not.toContain('budget.csv');
-  });
-
-  test('the arrow keys expand a page, walk into its files, and back out', async () => {
-    await mountTree();
-    await userEvent.click(row('budget.md'));
     await waitFor(() => expect(row('budget.md').getAttribute('tabindex')).toBe('0'));
+    expect(visibleOrder()).not.toContain('budget.csv');
 
     await userEvent.keyboard('{ArrowRight}');
     await waitFor(() => expect(row('budget.md').getAttribute('aria-expanded')).toBe('true'));
@@ -572,15 +560,6 @@ describe('Folders first, nested files', () => {
     await userEvent.keyboard('{ArrowLeft}');
     await waitFor(() => expect(visibleOrder()).not.toContain('budget.csv'));
     expect(row('budget.md').getAttribute('aria-expanded')).toBe('false');
-  });
-
-  test('an open nested file expands its page and stays highlighted', async () => {
-    scenario.activeAsset = 'architecture.png';
-
-    await mountTree();
-
-    await waitFor(() => expect(row('architecture.png').getAttribute('aria-selected')).toBe('true'));
-    expect(row('architecture.md').getAttribute('aria-expanded')).toBe('true');
   });
 
   test('files that arrive on a later listing page nest under their page, in either direction', async () => {
@@ -613,27 +592,18 @@ describe('Folders first, nested files', () => {
     );
   });
 
-  test('Collapse all folds pages back up too', async () => {
-    await mountTree();
-    await userEvent.click(await waitFor(() => toggleOf('architecture.md')));
-    await waitFor(() => expect(visibleOrder()).toContain('architecture.png'));
-
-    handle.current?.collapseAll();
-
-    await waitFor(() => expect(visibleOrder()).not.toContain('architecture.png'));
-    expect(row('architecture.md').getAttribute('aria-expanded')).toBe('false');
-  });
-
-  test('Collapse all keeps the page of the open file expanded', async () => {
+  test('an open nested file expands its page, and Collapse all folds every page but that one', async () => {
     scenario.activeAsset = 'architecture.png';
     await mountTree();
     await waitFor(() => expect(row('architecture.png').getAttribute('aria-selected')).toBe('true'));
+    expect(row('architecture.md').getAttribute('aria-expanded')).toBe('true');
     await userEvent.click(await waitFor(() => toggleOf('budget.md')));
     await waitFor(() => expect(visibleOrder()).toContain('budget.csv'));
 
     handle.current?.collapseAll();
 
     await waitFor(() => expect(visibleOrder()).not.toContain('budget.csv'));
+    expect(row('budget.md').getAttribute('aria-expanded')).toBe('false');
     expect(row('architecture.md').getAttribute('aria-expanded')).toBe('true');
     expect(visibleOrder()).toContain('architecture.png');
   });
@@ -688,6 +658,7 @@ describe('Folders first, nested files', () => {
     await changeOrder('default');
 
     await waitFor(() => expect(visibleOrder()).toContain('architecture.png'));
+    expect(visibleOrder()).toContain('budget.csv');
     expect(row('architecture.md').hasAttribute('aria-expanded')).toBe(false);
     expect(row('architecture.md').querySelector('[data-ok-nest-toggle]')).toBeNull();
 
@@ -697,54 +668,38 @@ describe('Folders first, nested files', () => {
     expect(row('architecture.md').getAttribute('aria-expanded')).toBe('false');
     expect(toggleOf('architecture.md')).toBeDefined();
   });
-
-  test('every other sort keeps same-name files as their own rows', async () => {
-    scenario.sortOrder = 'default';
-
-    await mountTree();
-
-    await waitFor(() => expect(visibleOrder()).toContain('architecture.png'));
-    expect(visibleOrder()).toContain('budget.csv');
-    expect(row('architecture.md').hasAttribute('aria-expanded')).toBe(false);
-    expect(row('architecture.md').querySelector('[data-ok-nest-toggle]')).toBeNull();
-  });
 });
 
 describe('Renaming a page with an input method', () => {
-  test.each([
-    { reportedBy: 'isComposing', event: { isComposing: true } },
-    { reportedBy: 'keyCode 229', event: { keyCode: 229 } },
-  ])(
-    'Enter and Escape that belong to the word being typed ($reportedBy) leave the name open',
-    async ({ event }) => {
-      await mountTree();
-      await waitFor(() => expect(visibleOrder()).toContain('architecture-notes.md'));
-      act(() =>
-        emitFileTreeMenuActionRename({
-          kind: 'doc',
-          target: 'architecture-notes.md',
-          documentPath: 'architecture-notes.md',
-        }),
-      );
-      const nameField = () =>
-        treeRoot().querySelector<HTMLInputElement>('input[data-item-rename-input]');
-      const input = await waitFor(() => nameField() ?? expect.unreachable());
-      await userEvent.fill(input, 'にほん.md');
+  test('Enter and Escape that belong to the word being typed leave the name open', async () => {
+    await mountTree();
+    await waitFor(() => expect(visibleOrder()).toContain('architecture-notes.md'));
+    act(() =>
+      emitFileTreeMenuActionRename({
+        kind: 'doc',
+        target: 'architecture-notes.md',
+        documentPath: 'architecture-notes.md',
+      }),
+    );
+    const nameField = () =>
+      treeRoot().querySelector<HTMLInputElement>('input[data-item-rename-input]');
+    const input = await waitFor(() => nameField() ?? expect.unreachable());
+    await userEvent.fill(input, 'にほん.md');
 
+    for (const event of [{ isComposing: true }, { keyCode: 229 }]) {
       fireEvent.keyDown(input, { key: 'Enter', ...event });
       fireEvent.keyDown(input, { key: 'Escape', ...event });
       await act(async () => {});
-
       expect(nameField()).toBe(input);
       expect(input.value).toBe('にほん.md');
-      expect(vi.mocked(fetch).mock.calls.some(([request]) => request === 'brain:moveItem')).toBe(
-        false,
-      );
+    }
+    expect(vi.mocked(fetch).mock.calls.some(([request]) => request === 'brain:moveItem')).toBe(
+      false,
+    );
 
-      await userEvent.keyboard('{Escape}');
-      await waitFor(() => expect(nameField()).toBeNull());
-    },
-  );
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(nameField()).toBeNull());
+  });
 });
 
 describe('Renaming a page to a text name', () => {

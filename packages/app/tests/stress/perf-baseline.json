@@ -34,14 +34,5 @@
     "capturedAt": "2026-04-20",
     "capturedFrom": "Production target for switching editor modes.",
     "notes": "Mode toggle p95 target is below 200 ms. No median has been captured."
-  },
-  "f0ShellSnapCoupling": {
-    "couplingP50": 3.18,
-    "couplingObservedMax": 4.08,
-    "couplingCeiling": 5.5,
-    "absoluteBackstopMs": 1500,
-    "capturedAt": "2026-08-05",
-    "capturedFrom": "40 warm navigation samples on one machine, 8 with one worker and 32 with four workers.",
-    "notes": "Divide shell snap time for a mark-heavy document by the time for a trivial document in the same run. The ceiling of 5.5 catches a doubling even from the lowest healthy sample (2.804). The 1500 ms backstop catches slowdowns affecting both documents equally. Recalibrate from the distribution of paired samples."
   }
 }

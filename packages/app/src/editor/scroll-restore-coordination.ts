@@ -193,7 +193,7 @@ const NAVIGATION_DECLINED_MARK = 'ok/scroll-nav/declined';
 
 const markedDeclines = new Map<string, Set<NavigationSeam>>();
 
-export const MAX_TRACKED_DECLINE_DOCS = 32;
+const MAX_TRACKED_DECLINE_DOCS = 32;
 
 function shouldMarkDecline(documentPath: string, seam: NavigationSeam): boolean {
   const marked = markedDeclines.get(documentPath) ?? new Set<NavigationSeam>();

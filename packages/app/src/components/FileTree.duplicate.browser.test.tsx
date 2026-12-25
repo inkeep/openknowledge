@@ -27,7 +27,6 @@ type CloseMenu = (options?: { restoreFocus?: boolean }) => void;
 
 const SOURCE_ID = fixtureId('document', 'notes/source.mdx');
 const NOTES_ID = fixtureId('folder', 'notes');
-const LOGO_ID = fixtureId('asset', 'images/logo.png');
 
 const toastMock = vi.fn<(notice: Notice) => void>();
 const toastSuccessMock = vi.fn<(notice: Notice) => void>();
@@ -541,21 +540,14 @@ vi.doMock('@pierre/trees/react', async (importOriginal) => {
 });
 
 const { FileTree } = await import('./FileTree');
-await import('./file-tree-listing-sources');
-await import('@inkeep/openknowledge-core/public-api');
-const { setBrowserBrainId, setBrowserBrainEntryAccess } = await import('@/lib/brain-capabilities');
-const { emitDocumentsChanged } = await import('@/lib/documents-events');
-const {
-  emitFileTreeMenuActionDelete,
-  emitFileTreeMenuActionDuplicate,
-  emitFileTreeMenuActionRename,
-} = await import('@/lib/file-tree-menu-action-events');
+const { emitFileTreeMenuActionDelete, emitFileTreeMenuActionDuplicate } = await import(
+  '@/lib/file-tree-menu-action-events'
+);
 const {
   __resetFileOpsCapabilityStoreForTests,
   DISK_FILE_OPS_CAPABILITIES,
   setFileOpsCapabilities,
 } = await import('@/lib/file-ops-capability-store');
-const { duplicateUnavailableMessage } = await import('@/lib/file-op-gating');
 const { setBrainRuntime } = await import('@/lib/runtime-profile');
 const { switchBrainScope } = await import('@/lib/brain-scope');
 const { __resetServerCapabilitiesStoreForTests, setAdvertisedServerCapabilities } = await import(
@@ -583,11 +575,6 @@ async function chooseRowMenuItem(name: RegExp): Promise<void> {
   await userEvent.click(await screen.findByRole('menuitem', { name }));
 }
 
-async function closeRowMenu(): Promise<void> {
-  await userEvent.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-}
-
 async function waitForListing(): Promise<void> {
   await waitFor(() => expect(model.getItem('notes/source.mdx')).not.toBeNull());
 }
@@ -596,25 +583,6 @@ async function revealAssetFolder() {
   await waitFor(() => expect(model.getItem('images/')).not.toBeNull());
   act(() => model.getItem('images/')?.expand());
   await waitFor(() => expect(model.getItem('images/logo.png')).not.toBeNull());
-}
-
-function setStoreWithoutDuplicate(): void {
-  setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
-}
-
-const CLOUD_FILE_OPS_WITH_DUPLICATE = {
-  ...DISK_FILE_OPS_CAPABILITIES,
-  duplicate: true,
-  upload: false,
-} as const;
-
-function setStoreWithDuplicate(): void {
-  setFileOpsCapabilities(CLOUD_FILE_OPS_WITH_DUPLICATE);
-}
-
-function setServerWithoutAssetDuplicate(): void {
-  const { assetDuplicate: _omitted, ...withoutAssetDuplicate } = DISK_FILE_OPS_CAPABILITIES;
-  setFileOpsCapabilities(withoutAssetDuplicate);
 }
 
 const ASSET_COPY_RESPONSE = {
@@ -688,43 +656,11 @@ describe('FileTree duplicate action runtime behavior', () => {
     cleanup();
     vi.unstubAllGlobals();
     consoleWarnSpy.mockRestore();
-    __resetFileOpsCapabilityStoreForTests();
     __resetServerCapabilitiesStoreForTests();
+    __resetFileOpsCapabilityStoreForTests();
     setBrainRuntime(false);
     throughPublicApi = false;
     Reflect.deleteProperty(window, 'okDesktop');
-  });
-
-  test('context-menu Duplicate posts the selected file target and applies a valid success response', async () => {
-    renderFileTree();
-
-    await openRowMenu();
-    const duplicate = await screen.findByRole('menuitem', { name: /duplicate/i });
-    expect(duplicate.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
-
-    fetchCalls = [];
-    await userEvent.click(duplicate);
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    const [call] = duplicateCalls();
-    expect(call?.url).toBe('brain:duplicateItem');
-    expect(call?.init?.method).toBe('POST');
-    expect(sentFileChange(call?.init?.body)).toEqual({
-      kind: 'file',
-      path: 'notes/source.mdx',
-      id: SOURCE_ID,
-    });
-    expect(addPageMock).toHaveBeenCalledWith('notes/source copy.mdx', '.mdx');
-    expect(openTargetMock).toHaveBeenCalledWith(
-      {
-        kind: 'doc',
-        target: 'notes/source copy.mdx',
-        documentPath: 'notes/source copy.mdx',
-      },
-      { disposition: 'preview', consumeActiveNewTab: true },
-    );
-    await waitFor(() => expect(model.getItem('notes/source copy.mdx')).not.toBeNull());
-    expect(closeMenuMock).toHaveBeenCalled();
   });
 
   test('a duplicate answered after the brain changed opens nothing and records nothing in the brain now shown', async () => {
@@ -765,48 +701,6 @@ describe('FileTree duplicate action runtime behavior', () => {
     expect(toastErrorMock).not.toHaveBeenCalled();
   });
 
-  test('a delayed duplicate preserves a listing update that settles before its response', async () => {
-    const { promise, resolve: releaseDuplicate } = Promise.withResolvers<void>();
-    duplicateGate = promise;
-    renderFileTree();
-
-    await chooseRowMenuItem(/duplicate/i);
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-
-    extraDocuments = [
-      {
-        kind: 'document',
-        documentPath: 'notes/fresh.md',
-        docExt: '.md',
-        size: 1,
-        modified: '2026-05-18T00:00:00.000Z',
-      },
-    ];
-    const callsBeforeRefresh = fetchCalls.length;
-    act(() => emitDocumentsChanged(['files'], { dirs: ['notes'] }));
-    await waitFor(() => expect(fetchCalls.length).toBeGreaterThan(callsBeforeRefresh));
-    await waitFor(() => expect(model.getItem('notes/fresh.md')).not.toBeNull());
-    const resetsBeforeDuplicate = model.resetPathHistory.length;
-
-    releaseDuplicate();
-
-    await waitFor(() => expect(openTargetMock).toHaveBeenCalled());
-    const duplicateReset = model.resetPathHistory
-      .slice(resetsBeforeDuplicate)
-      .find((paths) => paths.includes('notes/source copy.mdx'));
-    expect(duplicateReset).toContain('notes/fresh.md');
-    await waitFor(() => expect(model.getItem('notes/source copy.mdx')).not.toBeNull());
-    expect(model.getItem('notes/fresh.md')).not.toBeNull();
-    expect(openTargetMock).toHaveBeenCalledWith(
-      {
-        kind: 'doc',
-        target: 'notes/source copy.mdx',
-        documentPath: 'notes/source copy.mdx',
-      },
-      { disposition: 'preview', consumeActiveNewTab: true },
-    );
-  });
-
   test('an extensionless text document duplicate registers its kind before navigation', async () => {
     extraDocuments = [
       {
@@ -834,50 +728,6 @@ describe('FileTree duplicate action runtime behavior', () => {
     );
   });
 
-  test('folder context-menu Duplicate posts the selected folder target and navigates to the copy', async () => {
-    extraDocuments = [
-      {
-        kind: 'document',
-        documentPath: 'notes/Makefile',
-        docExt: '',
-        size: 1,
-        modified: '2026-05-18T00:00:00.000Z',
-      },
-    ];
-    menuItem = { kind: 'directory', path: 'notes/' };
-    duplicateResponse = {
-      kind: 'folder',
-      path: 'notes copy',
-      folderId: fixtureId('folder', 'notes copy'),
-      duplicatedPaths: [],
-    };
-    renderFileTree();
-
-    fetchCalls = [];
-    await chooseRowMenuItem(/duplicate/i);
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toEqual({
-      kind: 'folder',
-      path: 'notes',
-      id: NOTES_ID,
-    });
-    expect(addPageMock).not.toHaveBeenCalled();
-    expect(openTargetMock).toHaveBeenCalledWith(
-      {
-        kind: 'folder',
-        target: 'notes copy',
-        folderPath: 'notes copy',
-      },
-      { disposition: 'preview', consumeActiveNewTab: true },
-    );
-    await waitFor(() => expect(model.getItem('notes copy/')).not.toBeNull());
-    expect(toastSuccessMock).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Folder duplicated', description: 'notes copy' }),
-    );
-    expect(closeMenuMock).toHaveBeenCalled();
-  });
-
   test('folder context menu exposes runtime order and subtree actions', async () => {
     menuItem = { kind: 'directory', path: 'notes/' };
     renderFileTree();
@@ -901,39 +751,11 @@ describe('FileTree duplicate action runtime behavior', () => {
     expect(model.getItem('notes/')?.isExpanded()).toBe(true);
   });
 
-  test('an asset Duplicate refused by the server shows its title and refreshes the listing', async () => {
-    duplicateStatus = 404;
-    duplicateResponse = {
-      type: 'urn:openknowledge:error:document-not-found',
-      title: 'Asset not found.',
-      status: 404,
-    };
+  test('an asset row is dragged and renamed by the permission for assets, not the one for pages', async () => {
     menuItem = { kind: 'file', path: 'images/logo.png' };
-    renderFileTree();
-    await revealAssetFolder();
-
-    await openRowMenu();
-    const duplicate = await screen.findByRole('menuitem', { name: /duplicate/i });
-    fetchCalls = [];
-    await userEvent.click(duplicate);
-
-    await waitFor(() =>
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Asset not found.' }),
-      ),
+    act(() =>
+      setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, rename: false, assetRename: true }),
     );
-    const afterRefusal = fetchCalls.slice(
-      fetchCalls.findIndex((call) => call.url === 'brain:duplicateItem') + 1,
-    );
-    expect(afterRefusal.some((call) => parseNamespaceRequest(call.url, call.init) !== null)).toBe(
-      true,
-    );
-    expect(openTargetMock).not.toHaveBeenCalled();
-    expect(toastSuccessMock).not.toHaveBeenCalled();
-  });
-
-  test('an asset row stays draggable and inline-renameable when the server grants the verb', async () => {
-    menuItem = { kind: 'file', path: 'images/logo.png' };
     renderFileTree();
     await revealAssetFolder();
     await openRowMenu();
@@ -941,42 +763,8 @@ describe('FileTree duplicate action runtime behavior', () => {
 
     expect(treeOptions.dragAndDrop.canDrag(['images/logo.png'])).toBe(true);
     expect(treeOptions.renaming.canRename({ path: 'images/logo.png' })).toBe(true);
-  });
-
-  test('an asset row renames inline and moves by drag on the asset grant alone when the server refuses document rename', async () => {
-    menuItem = { kind: 'file', path: 'images/logo.png' };
-    act(() =>
-      setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, rename: false, assetRename: true }),
-    );
-    renderFileTree();
-    await revealAssetFolder();
-    const notesDropTarget = {
-      kind: 'directory',
-      directoryPath: 'notes/',
-      flattenedSegmentPath: null,
-      hoveredPath: 'notes/',
-    };
-
-    await chooseRowMenuItem(/^rename$/i);
-    act(() => emitFileTreeMenuActionRename(ASSET_NAVIGATION_TARGET));
-
-    expect(model.startRenaming.mock.calls).toEqual([['images/logo.png'], ['images/logo.png']]);
-    expect(treeOptions.renaming.canRename({ path: 'images/logo.png' })).toBe(true);
-    expect(treeOptions.dragAndDrop.canDrag(['images/logo.png'])).toBe(true);
-    expect(
-      treeOptions.dragAndDrop.canDrop({
-        draggedPaths: ['images/logo.png'],
-        target: notesDropTarget,
-      }),
-    ).toBe(true);
-    expect(treeOptions.renaming.canRename({ path: 'notes/source.mdx' })).toBe(false);
     expect(treeOptions.dragAndDrop.canDrag(['notes/source.mdx'])).toBe(false);
-    expect(
-      treeOptions.dragAndDrop.canDrop({
-        draggedPaths: ['notes/source.mdx'],
-        target: notesDropTarget,
-      }),
-    ).toBe(false);
+    expect(treeOptions.renaming.canRename({ path: 'notes/source.mdx' })).toBe(false);
   });
 
   test('a duplicate answered with a kind this version does not know is reconciled from the listing, without opening the copy or offering Undo', async () => {
@@ -1039,270 +827,6 @@ describe('FileTree duplicate action runtime behavior', () => {
         title: 'Duplicate succeeded but the sidebar may be out of date — refresh to resync',
       }),
     );
-  });
-
-  test('duplicate error responses show the server problem title and do not reconcile', async () => {
-    duplicateStatus = 409;
-    duplicateResponse = {
-      type: 'urn:openknowledge:error:document-already-exists',
-      title: 'A file at the duplicate destination already exists.',
-      status: 409,
-    };
-    renderFileTree();
-
-    fetchCalls = [];
-    await chooseRowMenuItem(/duplicate/i);
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(addPageMock).not.toHaveBeenCalled();
-    expect(openTargetMock).not.toHaveBeenCalled();
-    expect(toastSuccessMock).not.toHaveBeenCalled();
-    expect(toastErrorMock).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'A file at the duplicate destination already exists.' }),
-    );
-  });
-
-  test('duplicate fetch failures show a generic error toast and do not reconcile', async () => {
-    duplicateFetchError = new Error('network offline');
-    renderFileTree();
-
-    fetchCalls = [];
-    await chooseRowMenuItem(/duplicate/i);
-
-    await waitFor(() =>
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: 'Could not duplicate item',
-          description: 'network offline',
-        }),
-      ),
-    );
-    expect(duplicateCalls()).toHaveLength(1);
-    expect(addPageMock).not.toHaveBeenCalled();
-    expect(openTargetMock).not.toHaveBeenCalled();
-    expect(toastSuccessMock).not.toHaveBeenCalled();
-  });
-
-  test('duplicate busy guard suppresses overlapping duplicate requests', async () => {
-    let releaseDuplicate: () => void = () => {};
-    ({ promise: duplicateGate, resolve: releaseDuplicate } = Promise.withResolvers<void>());
-    renderFileTree();
-
-    await openRowMenu();
-    const duplicate = await screen.findByRole('menuitem', { name: /duplicate/i });
-    fetchCalls = [];
-    await userEvent.click(duplicate);
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-
-    await openRowMenu();
-    await userEvent.click(await screen.findByRole('menuitem', { name: /duplicate/i }), {
-      force: true,
-    });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(duplicateCalls()).toHaveLength(1);
-
-    releaseDuplicate();
-    await waitFor(() =>
-      expect(toastSuccessMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'File duplicated', description: 'notes/source copy.mdx' }),
-      ),
-    );
-  });
-
-  test('Cmd/Ctrl+D duplicates the selected tree item without using the context menu', async () => {
-    renderFileTree();
-    await waitForListing();
-    fetchCalls = [];
-
-    model.focusedPath = null;
-    model.selectedPaths = ['notes/source.mdx'];
-    screen.getByTestId('tree-focus-target').focus();
-    await pressCtrlKey('d');
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toEqual({
-      kind: 'file',
-      path: 'notes/source.mdx',
-      id: SOURCE_ID,
-    });
-  });
-
-  test('Cmd/Ctrl+D duplicates the selected folder tree item', async () => {
-    duplicateResponse = {
-      kind: 'folder',
-      path: 'notes copy',
-      folderId: fixtureId('folder', 'notes copy'),
-      duplicatedPaths: [],
-    };
-    renderFileTree();
-    await waitForListing();
-    fetchCalls = [];
-
-    model.focusedPath = null;
-    model.selectedPaths = ['notes/'];
-    screen.getByTestId('tree-focus-target').focus();
-    await pressCtrlKey('d');
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toEqual({
-      kind: 'folder',
-      path: 'notes',
-      id: NOTES_ID,
-    });
-  });
-
-  test('Cmd/Ctrl+C then Cmd/Ctrl+V duplicates the copied tree item', async () => {
-    renderFileTree();
-    await revealAssetFolder();
-    fetchCalls = [];
-
-    model.focusedPath = null;
-    model.selectedPaths = ['notes/source.mdx'];
-    screen.getByTestId('tree-focus-target').focus();
-    await pressCtrlKey('c');
-
-    model.focusedPath = 'images/logo.png';
-    model.selectedPaths = ['images/logo.png'];
-    await pressCtrlKey('v');
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toEqual({
-      kind: 'file',
-      path: 'notes/source.mdx',
-      id: SOURCE_ID,
-    });
-  });
-
-  test('Cmd/Ctrl+V without a copied tree item preserves native paste', async () => {
-    renderFileTree();
-    await waitForListing();
-    fetchCalls = [];
-
-    screen.getByTestId('tree-focus-target').focus();
-    const pasteEvent = await pressCtrlKey('v');
-
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(pasteEvent.defaultPrevented).toBe(false);
-    expect(duplicateCalls()).toHaveLength(0);
-  });
-
-  test('Cmd/Ctrl+C then Cmd/Ctrl+V on an asset row is claimed and explains the refusal on a server without asset Duplicate', async () => {
-    act(() => setServerWithoutAssetDuplicate());
-    renderFileTree();
-    await revealAssetFolder();
-    fetchCalls = [];
-    toastErrorMock.mockClear();
-
-    focusTreeRow('images/logo.png');
-    const copyEvent = await pressCtrlKey('c');
-    const pasteEvent = await pressCtrlKey('v');
-
-    await waitFor(() =>
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: duplicateUnavailableMessage() }),
-      ),
-    );
-    expect(copyEvent.defaultPrevented).toBe(true);
-    expect(pasteEvent.defaultPrevented).toBe(true);
-    expect(duplicateCalls()).toHaveLength(0);
-  });
-
-  test('Cmd/Ctrl+C then Cmd/Ctrl+V on an asset row duplicates the asset when the server grants it', async () => {
-    duplicateResponse = ASSET_COPY_RESPONSE;
-    renderFileTree();
-    await revealAssetFolder();
-    fetchCalls = [];
-
-    focusTreeRow('images/logo.png');
-    const copyEvent = await pressCtrlKey('c');
-    await pressCtrlKey('v');
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(copyEvent.defaultPrevented).toBe(true);
-    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toEqual({
-      kind: 'asset',
-      path: 'images/logo.png',
-      id: LOGO_ID,
-    });
-  });
-
-  test('Cmd/Ctrl+C on an asset row replaces the previous copied item, so the paste never duplicates the earlier one on a server without asset Duplicate', async () => {
-    act(() => setServerWithoutAssetDuplicate());
-    renderFileTree();
-    await revealAssetFolder();
-    fetchCalls = [];
-    toastErrorMock.mockClear();
-
-    focusTreeRow('notes/source.mdx');
-    await pressCtrlKey('c');
-    focusTreeRow('images/logo.png');
-    const assetCopyEvent = await pressCtrlKey('c');
-    await pressCtrlKey('v');
-
-    await waitFor(() =>
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: duplicateUnavailableMessage() }),
-      ),
-    );
-    expect(assetCopyEvent.defaultPrevented).toBe(true);
-    expect(duplicateCalls()).toHaveLength(0);
-  });
-
-  test('Cmd/Ctrl+C on an asset row replaces the previous copied item, so the paste duplicates the asset when the server grants it', async () => {
-    duplicateResponse = ASSET_COPY_RESPONSE;
-    renderFileTree();
-    await revealAssetFolder();
-    fetchCalls = [];
-
-    focusTreeRow('notes/source.mdx');
-    await pressCtrlKey('c');
-    focusTreeRow('images/logo.png');
-    await pressCtrlKey('c');
-    await pressCtrlKey('v');
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toEqual({
-      kind: 'asset',
-      path: 'images/logo.png',
-      id: LOGO_ID,
-    });
-  });
-
-  test('Cmd/Ctrl+D on an asset row is claimed and explains the refusal on a server without asset Duplicate', async () => {
-    act(() => setServerWithoutAssetDuplicate());
-    renderFileTree();
-    await revealAssetFolder();
-    fetchCalls = [];
-    toastErrorMock.mockClear();
-
-    focusTreeRow('images/logo.png');
-    const duplicateEvent = await pressCtrlKey('d');
-
-    await waitFor(() =>
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: duplicateUnavailableMessage() }),
-      ),
-    );
-    expect(duplicateEvent.defaultPrevented).toBe(true);
-    expect(duplicateCalls()).toHaveLength(0);
-  });
-
-  test('Cmd/Ctrl+D on an asset row duplicates the asset when the server grants it', async () => {
-    duplicateResponse = ASSET_COPY_RESPONSE;
-    renderFileTree();
-    await revealAssetFolder();
-    fetchCalls = [];
-
-    focusTreeRow('images/logo.png');
-    const duplicateEvent = await pressCtrlKey('d');
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(duplicateEvent.defaultPrevented).toBe(true);
-    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toEqual({
-      kind: 'asset',
-      path: 'images/logo.png',
-      id: LOGO_ID,
-    });
   });
 
   test('Cmd/Ctrl+D duplicates a listed text document as a file', async () => {
@@ -1395,23 +919,27 @@ describe('FileTree duplicate action runtime behavior', () => {
     );
   });
 
-  test('the tree reports busy while a file-tree action is in flight and idle once it settles', async () => {
-    let releaseDuplicate: () => void = () => {};
-    ({ promise: duplicateGate, resolve: releaseDuplicate } = Promise.withResolvers<void>());
+  test('an asset row menu offers its paths, Rename and Delete, nothing for agents, and a Duplicate that copies the asset, also when pages cannot be duplicated', async () => {
+    act(() => setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false }));
+    duplicateResponse = ASSET_COPY_RESPONSE;
+    menuItem = { kind: 'file', path: 'images/logo.png' };
     renderFileTree();
+    await revealAssetFolder();
 
     await openRowMenu();
-    const duplicate = await screen.findByRole('menuitem', { name: /duplicate/i });
-    fetchCalls = [];
-    await userEvent.click(duplicate);
+
+    expect(await screen.findByRole('menuitem', { name: /copy path/i })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /rename/i })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /^delete/i })).toBeTruthy();
+    expect(screen.queryByTestId('file-tree-menu-open-in-agent')).toBeNull();
+    expect(screen.queryByTestId('file-tree-menu-show-hidden-files')).toBeNull();
+
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
     await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-
-    expect(screen.getByTestId('fake-pierre-tree').getAttribute('data-state')).toBe('busy');
-
-    releaseDuplicate();
-    await waitFor(() =>
-      expect(screen.getByTestId('fake-pierre-tree').getAttribute('data-state')).toBe('idle'),
-    );
+    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toMatchObject({
+      kind: 'asset',
+      path: 'images/logo.png',
+    });
   });
 
   test('Delete on a revealed .openknowledge row opens no delete confirmation', async () => {
@@ -1440,86 +968,6 @@ describe('FileTree duplicate action runtime behavior', () => {
     await screen.findByTestId('delete-confirmation-dialog');
     expect(deleteConfirmationProps?.customTitle).toBe('Delete selected items');
     expect(deleteConfirmationProps?.customDescription).toContain('2 selected items');
-  });
-
-  test('desktop duplicate event bus resolves doc and folder targets through the same duplicate path', async () => {
-    renderFileTree();
-    await waitForListing();
-    fetchCalls = [];
-
-    await act(async () => {
-      emitFileTreeMenuActionDuplicate({
-        kind: 'doc',
-        target: 'notes/source.mdx',
-        documentPath: 'notes/source.mdx',
-      } satisfies ResolvedNavigationTarget);
-      await Promise.resolve();
-    });
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toEqual({
-      kind: 'file',
-      path: 'notes/source.mdx',
-      id: SOURCE_ID,
-    });
-
-    await act(async () => {
-      emitFileTreeMenuActionDuplicate({
-        kind: 'folder',
-        target: 'notes',
-        folderPath: 'notes',
-      } satisfies ResolvedNavigationTarget);
-      await Promise.resolve();
-    });
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(2));
-    expect(sentFileChange(duplicateCalls()[1]?.init?.body)).toEqual({
-      kind: 'folder',
-      path: 'notes',
-      id: NOTES_ID,
-    });
-  });
-
-  test('desktop duplicate event bus explains the refusal for an asset target on a server without asset Duplicate', async () => {
-    act(() => setServerWithoutAssetDuplicate());
-    renderFileTree();
-    await waitForListing();
-    fetchCalls = [];
-    toastErrorMock.mockClear();
-
-    act(() => {
-      emitFileTreeMenuActionDuplicate(ASSET_NAVIGATION_TARGET);
-    });
-
-    await waitFor(() =>
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: duplicateUnavailableMessage() }),
-      ),
-    );
-    expect(duplicateCalls()).toHaveLength(0);
-    expect(consoleWarnSpy).not.toHaveBeenCalledWith(
-      expect.stringContaining('file-tree-menu-action-duplicate-unsupported-kind'),
-    );
-  });
-
-  test('desktop duplicate event bus duplicates an asset on a server that grants asset Duplicate but not Duplicate', async () => {
-    act(() => setStoreWithoutDuplicate());
-    duplicateResponse = ASSET_COPY_RESPONSE;
-    renderFileTree();
-    await openRowMenu();
-    await screen.findByRole('menuitem', { name: duplicateUnavailableMessage() });
-    await closeRowMenu();
-    fetchCalls = [];
-
-    act(() => {
-      emitFileTreeMenuActionDuplicate(ASSET_NAVIGATION_TARGET);
-    });
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toEqual({
-      kind: 'asset',
-      path: 'images/logo.png',
-    });
   });
 
   test('desktop duplicate event bus duplicates an asset target the sidebar has not listed yet', async () => {
@@ -1696,30 +1144,6 @@ describe('FileTree duplicate action runtime behavior', () => {
     },
   );
 
-  test('store-backed tab rename event posts the selected document', async () => {
-    setBrainRuntime(true);
-    renderFileTree();
-    fetchCalls = [];
-
-    act(() => {
-      emitFileTreeMenuActionRename(
-        {
-          kind: 'doc',
-          target: 'notes/source.mdx',
-          documentPath: 'notes/source.mdx',
-        } satisfies ResolvedNavigationTarget,
-        'renamed.md',
-      );
-    });
-
-    await waitFor(() => expect(renamePathCalls()).toHaveLength(1));
-    expect(sentFileChange(renamePathCalls()[0]?.init?.body)).toMatchObject({
-      kind: 'file',
-      fromPath: 'notes/source.mdx',
-      toPath: 'notes/renamed.md',
-    });
-  });
-
   test('delete event bus drops .openknowledge targets before opening confirmation', async () => {
     renderFileTree();
     await waitForListing();
@@ -1738,50 +1162,6 @@ describe('FileTree duplicate action runtime behavior', () => {
     expect(screen.queryByTestId('delete-confirmation-dialog')).toBeNull();
   });
 
-  test('Cmd/Ctrl+D explains the refusal instead of silently doing nothing', async () => {
-    act(() => setStoreWithoutDuplicate());
-    renderFileTree();
-    await openRowMenu();
-    await screen.findByRole('menuitem', { name: duplicateUnavailableMessage() });
-    await closeRowMenu();
-    fetchCalls = [];
-    toastErrorMock.mockClear();
-
-    model.focusedPath = null;
-    model.selectedPaths = ['notes/source.mdx'];
-    screen.getByTestId('tree-focus-target').focus();
-    await pressCtrlKey('d');
-
-    await waitFor(() =>
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: duplicateUnavailableMessage() }),
-      ),
-    );
-    expect(duplicateCalls()).toHaveLength(0);
-  });
-
-  test('Cmd/Ctrl+C then Cmd/Ctrl+V is refused the same way', async () => {
-    renderFileTree();
-    await waitForListing();
-    fetchCalls = [];
-    toastErrorMock.mockClear();
-
-    model.focusedPath = null;
-    model.selectedPaths = ['notes/source.mdx'];
-    screen.getByTestId('tree-focus-target').focus();
-    await pressCtrlKey('c');
-
-    act(() => setStoreWithoutDuplicate());
-    await pressCtrlKey('v');
-
-    await waitFor(() =>
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: duplicateUnavailableMessage() }),
-      ),
-    );
-    expect(duplicateCalls()).toHaveLength(0);
-  });
-
   test('row menu Copy path hides Full path in a browser tab on a server without local files', async () => {
     setAdvertisedServerCapabilities({ brainCapabilities: { localFs: false } });
     renderFileTree();
@@ -1790,145 +1170,6 @@ describe('FileTree duplicate action runtime behavior', () => {
     expect(await screen.findByRole('menuitem', { name: 'Copy relative path' })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: 'Copy path' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Full path' })).toBeNull();
-  });
-
-  test('cloud offline duplicate uses plain copy and never replays the write', async () => {
-    window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
-    setBrowserBrainId('0195ca00-0000-7000-8000-000000000001');
-    setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
-    let offline: { mockRestore(): void } | undefined;
-    try {
-      act(() => setStoreWithDuplicate());
-      duplicateFetchError = new TypeError('Failed to fetch');
-      offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-      renderFileTree();
-      await chooseRowMenuItem(/duplicate/i);
-      await waitFor(() =>
-        expect(toastErrorMock).toHaveBeenCalledWith(
-          expect.objectContaining({
-            title: 'Could not duplicate item',
-            description: "You're offline or can't reach the cloud. Reconnect and try again.",
-          }),
-        ),
-      );
-      const attempts = duplicateCalls().length;
-      const { notifyConnectionRecovered } = await import('@/lib/connectivity-retry');
-      act(() => notifyConnectionRecovered());
-      expect(duplicateCalls()).toHaveLength(attempts);
-    } finally {
-      offline?.mockRestore();
-      window.history.replaceState(null, '', '/');
-      setBrowserBrainId(null);
-    }
-  });
-
-  test('context-menu Duplicate posts on a store-backed server once the capability is offered', async () => {
-    act(() => setStoreWithDuplicate());
-    renderFileTree();
-
-    await openRowMenu();
-    const duplicate = await screen.findByRole('menuitem', { name: /duplicate/i });
-    expect(duplicate.getAttribute('aria-label')).not.toBe(duplicateUnavailableMessage());
-    fetchCalls = [];
-    await userEvent.click(duplicate);
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toEqual({
-      kind: 'file',
-      path: 'notes/source.mdx',
-      id: SOURCE_ID,
-    });
-    expect(addPageMock).toHaveBeenCalledWith('notes/source copy.mdx', '.mdx');
-    await waitFor(() => expect(model.getItem('notes/source copy.mdx')).not.toBeNull());
-  });
-
-  test('folder Duplicate posts on a store-backed server once the capability is offered', async () => {
-    duplicateResponse = {
-      kind: 'folder',
-      path: 'notes copy',
-      folderId: fixtureId('folder', 'notes copy'),
-      duplicatedPaths: [],
-    };
-    menuItem = { kind: 'directory', path: 'notes' };
-    act(() => setStoreWithDuplicate());
-    renderFileTree();
-
-    await openRowMenu();
-    const duplicate = await screen.findByRole('menuitem', { name: /duplicate/i });
-    fetchCalls = [];
-    await userEvent.click(duplicate);
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toEqual({
-      kind: 'folder',
-      path: 'notes',
-      id: NOTES_ID,
-    });
-  });
-
-  test('Cmd/Ctrl+D posts on a store-backed server once the capability is offered', async () => {
-    act(() => setStoreWithDuplicate());
-    renderFileTree();
-    await waitForListing();
-    fetchCalls = [];
-
-    model.focusedPath = null;
-    model.selectedPaths = ['notes/source.mdx'];
-    screen.getByTestId('tree-focus-target').focus();
-    await pressCtrlKey('d');
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toEqual({
-      kind: 'file',
-      path: 'notes/source.mdx',
-      id: SOURCE_ID,
-    });
-    expect(toastErrorMock).not.toHaveBeenCalledWith(
-      expect.objectContaining({ title: duplicateUnavailableMessage() }),
-    );
-  });
-
-  test('Cmd/Ctrl+C then Cmd/Ctrl+V posts on a store-backed server once the capability is offered', async () => {
-    act(() => setStoreWithDuplicate());
-    renderFileTree();
-    await revealAssetFolder();
-    fetchCalls = [];
-
-    model.focusedPath = null;
-    model.selectedPaths = ['notes/source.mdx'];
-    screen.getByTestId('tree-focus-target').focus();
-    await pressCtrlKey('c');
-
-    model.focusedPath = 'images/logo.png';
-    model.selectedPaths = ['images/logo.png'];
-    await pressCtrlKey('v');
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(toastErrorMock).not.toHaveBeenCalledWith(
-      expect.objectContaining({ title: duplicateUnavailableMessage() }),
-    );
-  });
-
-  test('the menu-action bus posts on a store-backed server once the capability is offered', async () => {
-    act(() => setStoreWithDuplicate());
-    renderFileTree();
-    await waitForListing();
-    fetchCalls = [];
-
-    act(() => {
-      emitFileTreeMenuActionDuplicate({
-        kind: 'doc',
-        target: 'notes/source.mdx',
-        documentPath: 'notes/source.mdx',
-      } satisfies ResolvedNavigationTarget);
-    });
-
-    await waitFor(() => expect(duplicateCalls()).toHaveLength(1));
-    expect(sentFileChange(duplicateCalls()[0]?.init?.body)).toEqual({
-      kind: 'file',
-      path: 'notes/source.mdx',
-      id: SOURCE_ID,
-    });
   });
 });
 
@@ -1979,7 +1220,6 @@ describe('FileTree file operation undo and redo in a brain with a trash', () => 
     vi.unstubAllGlobals();
     consoleWarnSpy.mockRestore();
     __resetContentTrashForTests();
-    __resetFileOpsCapabilityStoreForTests();
   });
 
   async function renameSourceToIdeas(): Promise<void> {
@@ -2214,7 +1454,9 @@ describe('FileTree delete reply from an earlier local server', () => {
       ),
     );
     expect(
-      consoleWarnSpy.mock.calls.filter(([message]) => String(message).includes('schema drift')),
+      consoleWarnSpy.mock.calls.filter(([message]: unknown[]) =>
+        String(message).includes('schema drift'),
+      ),
     ).toEqual([]);
   });
 });

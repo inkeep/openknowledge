@@ -1,6 +1,6 @@
 import { renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { isSkillsListCurrent, useSkills } from '@/hooks/use-skills';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
@@ -119,6 +119,34 @@ test('the palette offers no setting a brain page would not show the person', asy
   await input.fill('workspace');
   await expect.element(palette.getByRole('option', { name: /Workspace capacity/ })).toBeVisible();
   expect(palette.getByRole('option', { name: /Transfer to another workspace/ }).query()).toBeNull();
+});
+
+test("Hide sidebar run from the palette hides the brain's files, and the palette then offers Show sidebar", async () => {
+  const { palette } = await openPaletteInBrain('editor');
+  const files = page.getByRole('button', { name: /^(Hide|Show) Files \(/, includeHidden: true });
+  await expect.element(files).toHaveAttribute('aria-expanded', 'true');
+  const input = palette.getByRole('combobox');
+  const rows = palette.getByRole('option');
+  const hide = palette.getByRole('option', { name: /^Hide sidebar/ });
+  await expect.element(rows.first()).toHaveAttribute('aria-selected', 'true');
+  const openingRow = rows.first().element();
+  expect(hide.query()).toBeNull();
+
+  await input.fill('sidebar toggle');
+  await expect.element(hide).toBeVisible();
+  await input.fill('sidebar zzzznomatch');
+  await expect.element(hide).not.toBeInTheDocument();
+  await input.fill('sidebar');
+  await expect.element(hide).toHaveAttribute('aria-selected', 'true');
+  expect(rows.elements()[0]).toBe(hide.element());
+  expect(openingRow.isConnected).toBe(false);
+  await userEvent.keyboard('{Enter}');
+
+  await expect.element(palette).not.toBeInTheDocument();
+  await expect.element(files).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('banner').getByRole('button', { name: SEARCH_NAME }).click();
+  await input.fill('sidebar');
+  await expect.element(palette.getByRole('option', { name: /^Show sidebar/ })).toBeVisible();
 });
 
 test('typing in the palette reads the access the pages are gated on, once, and no settings page', async () => {

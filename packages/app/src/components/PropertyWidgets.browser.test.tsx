@@ -73,15 +73,6 @@ describe('ListWidget chips', () => {
     for (const chip of chips) expect(chip).not.toHaveAttribute('data-tag-invalid');
   });
 
-  test('hovering an invalid tag explains the tag grammar', async () => {
-    const { input } = renderList('tags', ['bad!']);
-    const tooltip = page.getByRole('tooltip');
-    await input.hover();
-    await expect.element(tooltip).not.toBeInTheDocument();
-    await page.getByText('bad!', { exact: true }).hover();
-    await expect.element(tooltip).toMatchTextContent('Tags must start with a letter or digit');
-  });
-
   test('hovering a valid tag shows no grammar warning', async () => {
     const { input } = renderList('tags', ['showcase', 'bad!']);
     const tooltip = page.getByRole('tooltip');
@@ -93,12 +84,6 @@ describe('ListWidget chips', () => {
     await expect.element(tooltip).toMatchTextContent('Tags must start with a letter or digit');
   });
 
-  test('a valid tag shows its hash-prefixed value on the button to open matching documents', () => {
-    renderList('tags', ['showcase']);
-    const tag = page.getByRole('button', { name: 'Open documents tagged #showcase' });
-    expect(tag.element()).toHaveTextContent('#showcase');
-  });
-
   test('the Remove button of a value takes out that value alone', async () => {
     const { commits } = renderList('aliases', ['first', 'second', 'third']);
     await userEvent.click(page.getByRole('button', { name: 'Remove second' }));
@@ -107,7 +92,7 @@ describe('ListWidget chips', () => {
 });
 
 describe('ListWidget drafts', () => {
-  test('Enter keeps an invalid tag for correction and explains the error', async () => {
+  test('Enter keeps an invalid tag for correction and explains the error until the next keystroke', async () => {
     const { input, commits } = renderList('tags');
     await userEvent.type(input, 'bad!{Enter}');
     await expect
@@ -118,6 +103,11 @@ describe('ListWidget drafts', () => {
     expect(input.element()).toHaveAttribute('data-tag-invalid', 'true');
     expect(input.element()).toHaveValue('bad!');
     expect(commits).toEqual([]);
+
+    await userEvent.keyboard('x');
+    expect(input.element()).toHaveValue('bad!x');
+    expect(input.element()).not.toHaveAttribute('aria-invalid');
+    expect(page.getByRole('alert').query()).toBeNull();
   });
 
   test.each([
@@ -136,18 +126,6 @@ describe('ListWidget drafts', () => {
     expect(commits).toEqual([[saved]]);
     expect(input.element()).not.toHaveAttribute('aria-invalid');
     expect(page.getByRole('alert').query()).toBeNull();
-  });
-
-  test('typing after a rejection clears the error immediately', async () => {
-    const { input } = renderList('tags');
-    await userEvent.type(input, 'bad!{Enter}');
-    await expect.element(input).toHaveAttribute('aria-invalid', 'true');
-    const alert = page.getByRole('alert');
-    expect(alert.element()).toBeVisible();
-    await userEvent.keyboard('x');
-    expect(input.element()).toHaveValue('bad!x');
-    expect(input.element()).not.toHaveAttribute('aria-invalid');
-    expect(alert.query()).toBeNull();
   });
 
   test('Escape clears a rejected tag and its grammar error without committing', async () => {
@@ -251,6 +229,16 @@ describe('ListWidget drafts', () => {
 });
 
 describe('TextWidget links', () => {
+  function renderValues(values: readonly string[]) {
+    renderWithI18n(
+      <WithOtherButton>
+        {values.map((value) => (
+          <TextWidget key={value} keyName="site" value={value} onCommit={() => {}} />
+        ))}
+      </WithOtherButton>,
+    );
+  }
+
   function renderText(value: string) {
     const commits: string[] = [];
     renderWithI18n(
@@ -266,47 +254,47 @@ describe('TextWidget links', () => {
     };
   }
 
-  test.each(['https://example.com/issues/123', 'HTTPS://example.com', 'http://example.com'])(
-    'shows %s as a named link that opens in a new tab',
-    (url) => {
-      const { link, input } = renderText(url);
-      expect(link.element()).toHaveAttribute('href', url);
-      expect(link.element()).toHaveAttribute('target', '_blank');
-      expect(link.element()).toHaveAttribute('rel', 'noopener noreferrer');
-      expect(input.query()).toBeNull();
-    },
-  );
-
-  test.each([
-    ['empty string', ''],
-    ['whitespace', '   '],
-    ['relative path', '/abs/path'],
-    ['relative sibling', './sib'],
-    ['anchor', '#section'],
-    ['query', '?q=1'],
-    ['mailto scheme', 'mailto:user@example.com'],
-    ['tel scheme', 'tel:+15551234567'],
-    ['ftp scheme', 'ftp://files.example.com'],
-    ['plain text', 'just some notes'],
-  ])('keeps the value as editable text without a link (%s)', (_label, value) => {
-    const { input } = renderText(value);
-    expect(input.element()).toHaveValue(value);
-    expect(page.getByRole('link').query()).toBeNull();
+  test('a web address shows as a named link that opens in a new tab', () => {
+    const urls = ['https://example.com/issues/123', 'HTTPS://example.com', 'http://example.com'];
+    renderValues(urls);
+    const links = page.getByRole('link', { name: 'Open site in browser' }).elements();
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(urls);
+    for (const link of links) {
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+    expect(page.getByRole('textbox').query()).toBeNull();
   });
 
-  test('Edit replaces the link with a focused text field', async () => {
-    const { link, edit, input } = renderText('https://example.com');
-    expect(link.element()).toBeVisible();
-    await edit.click();
-    await expect.element(input).toHaveFocus();
-    expect(input.element()).toHaveValue('https://example.com');
-    expect(link.query()).toBeNull();
+  test('any other value stays editable text without a link', () => {
+    const values = [
+      '',
+      '   ',
+      '/abs/path',
+      './sib',
+      '#section',
+      '?q=1',
+      'mailto:user@example.com',
+      'tel:+15551234567',
+      'ftp://files.example.com',
+      'just some notes',
+    ];
+    renderValues(values);
+    expect(
+      page
+        .getByRole('textbox')
+        .elements()
+        .map((field) => (field as HTMLTextAreaElement).value),
+    ).toEqual(values);
+    expect(page.getByRole('link').query()).toBeNull();
   });
 
   test('leaving an unchanged URL restores the link without saving', async () => {
     const { link, edit, input, commits } = renderText('https://example.com');
     await edit.click();
     await expect.element(input).toHaveFocus();
+    expect(input.element()).toHaveValue('https://example.com');
+    expect(link.query()).toBeNull();
     await leaveField();
     await expect.element(link).toBeVisible();
     expect(input.query()).toBeNull();

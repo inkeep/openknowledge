@@ -1,6 +1,6 @@
-import { cleanup, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { discoverSkillsInSource, importSkill } from '@/lib/skills-api';
 import type { Notice } from '@/lib/toast';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -46,32 +46,40 @@ test('a taken name names only actions this form offers, not an import with repla
   expect(message).not.toContain('replace');
 });
 
-test('the Scope choice is labelled and names the place a skill is imported to', () => {
+test('the form names its controls and the place a skill is imported to', async () => {
   render(<ImportSkillForm onOpenChange={() => {}} onImported={() => {}} />);
 
   expect(screen.getByRole('combobox', { name: 'Scope' })).toHaveTextContent('Global');
+  expect(screen.getByTestId('skill-import-disclosure').textContent).toContain(
+    'Saved into your global skills folder',
+  );
+  await userEvent.click(screen.getByRole('radio', { name: /Zip file/ }));
+  expect(screen.getByLabelText('Choose a skill archive')).toHaveAttribute('type', 'file');
 });
 
-test.each([
-  './skills/writer',
-  'https://github.com/owner/repo.git',
-  'https://www.skills.sh/site/docs.example.com/bad%',
-])(
-  'a source the registry cannot browse (%s) never reports that no skill was found',
-  async (source) => {
-    vi.mocked(discoverSkillsInSource).mockResolvedValue({ ok: false, error: 'none' } as never);
-    render(<ImportSkillForm onOpenChange={() => {}} onImported={() => {}} />);
-    const input = screen.getByRole('textbox', { name: 'Remote skill source' });
+test('a source the registry cannot browse is not looked up, so it is never reported missing', async () => {
+  vi.mocked(discoverSkillsInSource).mockResolvedValue({ ok: false, error: 'none' } as never);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  render(<ImportSkillForm onOpenChange={() => {}} onImported={() => {}} />);
+  const input = screen.getByRole('textbox', { name: 'Remote skill source' });
 
-    await userEvent.type(input, source);
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    expect(screen.queryByText(/No skill found at that source/)).toBeNull();
+  for (const source of [
+    './skills/writer',
+    'https://github.com/owner/repo.git',
+    'https://www.skills.sh/site/docs.example.com/bad%',
+  ]) {
+    fireEvent.change(input, { target: { value: source } });
+    await act(() => vi.runAllTimersAsync());
+    expect(discoverSkillsInSource, source).not.toHaveBeenCalled();
+  }
 
-    await userEvent.clear(input);
-    await userEvent.type(input, 'owner/repo');
-    await expect.poll(() => screen.queryByText(/No skill found at that source/)).not.toBeNull();
-  },
-);
+  fireEvent.change(input, { target: { value: 'owner/repo' } });
+  await act(() => vi.runAllTimersAsync());
+  expect(screen.getByText(/No skill found at that source/)).toBeVisible();
+});
 
 test('importing a new source before it is checked never asks for the previous source’s skill', async () => {
   const second = Promise.withResolvers<never>();

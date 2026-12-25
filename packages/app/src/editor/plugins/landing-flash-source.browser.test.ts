@@ -1,114 +1,69 @@
 import { EditorState } from '@codemirror/state';
-import { type DecorationSet, EditorView } from '@codemirror/view';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { EditorView } from '@codemirror/view';
+import { expect, onTestFinished, test, vi } from 'vitest';
+import { cdp } from 'vitest/browser';
 import { FLASH_DURATION_MS } from './flash-shared';
 import { OK_LANDING_FLASH_CLASS } from './landing-flash-shared';
-import { flashSourceLanding, landingFlashField, landingFlashSource } from './landing-flash-source';
+import { flashSourceLanding, landingFlashSource } from './landing-flash-source';
 
-function mountedView(selection?: { anchor: number }) {
+function openLines() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const view = new EditorView({
     state: EditorState.create({
       doc: 'alpha\nbeta\ngamma',
-      selection,
+      selection: { anchor: 3 },
       extensions: [landingFlashSource()],
     }),
     parent: document.body,
   });
-  onTestFinished(() => view.destroy());
-  return view;
+  onTestFinished(() => {
+    view.destroy();
+    vi.useRealTimers();
+  });
+  const highlights = () => [...view.dom.querySelectorAll(`.${OK_LANDING_FLASH_CLASS}`)];
+  return { view, highlights, highlighted: () => highlights().map((mark) => mark.textContent) };
 }
 
-function ranges(set: DecorationSet): Array<{ from: number; to: number }> {
-  const out: Array<{ from: number; to: number }> = [];
-  const cursor = set.iter();
-  while (cursor.value) {
-    out.push({ from: cursor.from, to: cursor.to });
-    cursor.next();
-  }
-  return out;
-}
+test('highlights the lines landed on, follows them through an edit, then clears', () => {
+  const { view, highlighted } = openLines();
+  flashSourceLanding(view, 0, 5, 'exact');
+  expect(highlighted()).toEqual(['alpha']);
+  vi.advanceTimersByTime(FLASH_DURATION_MS / 2);
 
-describe('landing flash — source', () => {
-  test('flashes the landed range at a precise grade', () => {
-    const view = mountedView();
-    flashSourceLanding(view, 0, 5, 'exact');
-    expect(ranges(view.state.field(landingFlashField))).toEqual([{ from: 0, to: 5 }]);
-  });
+  flashSourceLanding(view, 6, 99_999, 'exact');
+  expect(highlighted()).toEqual(['beta', 'gamma']);
+  view.dispatch({ changes: { from: 0, insert: 'XX' } });
+  expect(highlighted()).toEqual(['beta', 'gamma']);
+  expect(view.state.selection.main).toMatchObject({ anchor: 5, head: 5 });
 
-  test('suppresses the flash at a clamped grade', () => {
-    const view = mountedView();
-    flashSourceLanding(view, 0, 5, 'clamped');
-    expect(view.state.field(landingFlashField).size).toBe(0);
-  });
+  vi.advanceTimersByTime(FLASH_DURATION_MS - 1);
+  expect(highlighted()).toEqual(['beta', 'gamma']);
+  vi.advanceTimersByTime(1);
+  expect(highlighted()).toEqual([]);
+});
 
-  test('suppresses the flash at an unverified ordinal grade', () => {
-    const view = mountedView();
-    flashSourceLanding(view, 0, 5, 'ordinal');
-    expect(view.state.field(landingFlashField).size).toBe(0);
-  });
+test.for(['clamped', 'ordinal'] as const)(
+  'highlights nothing when the landing is only a guess (%s)',
+  (grade) => {
+    const { view, highlighted } = openLines();
+    flashSourceLanding(view, 0, 5, grade);
+    expect(highlighted()).toEqual([]);
+  },
+);
 
-  test('clears the flash after the shared duration', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    const view = mountedView();
-    flashSourceLanding(view, 0, 5, 'exact');
-    expect(view.state.field(landingFlashField).size).toBe(1);
-    vi.advanceTimersByTime(FLASH_DURATION_MS);
-    expect(view.state.field(landingFlashField).size).toBe(0);
-  });
+test('the highlight moves, and stands still for a reader who asked for less motion', async () => {
+  const { view, highlights } = openLines();
+  flashSourceLanding(view, 0, 5, 'exact');
+  const [highlight] = highlights();
+  const motion = () => getComputedStyle(highlight).animationName;
+  expect(motion()).not.toBe('none');
 
-  test('maps the flash through a later document change', () => {
-    const view = mountedView();
-    flashSourceLanding(view, 6, 10, 'exact');
-    view.dispatch({ changes: { from: 0, insert: 'XX' } });
-    expect(ranges(view.state.field(landingFlashField))).toEqual([{ from: 8, to: 12 }]);
+  onTestFinished(async () => {
+    await cdp().send('Emulation.setEmulatedMedia', { features: [] });
   });
-
-  test('never changes the selection', () => {
-    const view = mountedView({ anchor: 3 });
-    const before = view.state.selection.main;
-    flashSourceLanding(view, 6, 10, 'exact');
-    const after = view.state.selection.main;
-    expect(after.anchor).toBe(before.anchor);
-    expect(after.head).toBe(before.head);
+  await cdp().send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
   });
-
-  test('clamps an out-of-range target to the document', () => {
-    const view = mountedView();
-    flashSourceLanding(view, 0, 99999, 'exact');
-    const [range] = ranges(view.state.field(landingFlashField));
-    expect(range?.to).toBe(view.state.doc.length);
-  });
-
-  test('a superseding landing replaces the prior flash', () => {
-    const view = mountedView();
-    flashSourceLanding(view, 0, 5, 'exact');
-    flashSourceLanding(view, 6, 10, 'exact');
-    expect(ranges(view.state.field(landingFlashField))).toEqual([{ from: 6, to: 10 }]);
-  });
-
-  test('landingFlashSource wires the field into a state', () => {
-    const state = EditorState.create({ doc: 'x', extensions: [landingFlashSource()] });
-    expect(state.field(landingFlashField).size).toBe(0);
-  });
-
-  test('paints the shared landing-flash class onto the landed range in the DOM', () => {
-    const view = mountedView();
-    flashSourceLanding(view, 0, 5, 'exact');
-    expect(view.dom.querySelector(`.${OK_LANDING_FLASH_CLASS}`)?.textContent).toBe('alpha');
-  });
-
-  test('removes the flashed class from the DOM after the shared duration', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    const view = mountedView();
-    flashSourceLanding(view, 0, 5, 'exact');
-    expect(view.dom.querySelector(`.${OK_LANDING_FLASH_CLASS}`)).not.toBeNull();
-    vi.advanceTimersByTime(FLASH_DURATION_MS);
-    expect(view.dom.querySelector(`.${OK_LANDING_FLASH_CLASS}`)).toBeNull();
-  });
+  await expect.poll(motion).toBe('none');
+  expect(getComputedStyle(highlight).boxShadow).not.toBe('none');
 });

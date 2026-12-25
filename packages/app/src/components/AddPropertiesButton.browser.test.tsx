@@ -49,31 +49,32 @@ describe.each([
       await userEvent.click(button);
       expect(onAddProperty).toHaveBeenCalledOnce();
     });
-
-    test('the overflow menu item is held with the reason shown in the menu, and the menu stays open', async () => {
-      act(() => setBrainOpenState(state));
-      const onAddProperty = vi.fn();
-      renderWithI18n(
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button>More</Button>} />
-          <DropdownMenuContent>
-            <AddPropertiesButton menu onAddProperty={onAddProperty} />
-          </DropdownMenuContent>
-        </DropdownMenu>,
-      );
-      await userEvent.click(screen.getByRole('button', { name: 'More' }));
-      const item = await screen.findByRole('menuitem', { name: 'Add properties' });
-      expect(item.getAttribute('aria-disabled')).toBe('true');
-      expect(item).toHaveAccessibleDescription(reason);
-      expect(item.textContent).toContain(reason);
-      await userEvent.click(item, { force: true });
-      expect(onAddProperty).not.toHaveBeenCalled();
-      expect(screen.getByRole('menuitem', { name: 'Add properties' })).toBe(item);
-
-      act(() => setBrainOpenState(BRAIN_OPEN));
-      await waitFor(() => expect(item.getAttribute('aria-disabled')).toBeNull());
-      await userEvent.click(item);
-      expect(onAddProperty).toHaveBeenCalledOnce();
-    });
   },
 );
+
+test('the overflow menu item is held with the reason shown in the menu, and the menu stays open', async () => {
+  act(() => setBrainOpenState({ phase: 'checking', done: 1, total: 10 }));
+  const reason = 'Finishing opening. You can edit in a few seconds.';
+  const onAddProperty = vi.fn();
+  renderWithI18n(
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button>More</Button>} />
+      <DropdownMenuContent>
+        <AddPropertiesButton menu onAddProperty={onAddProperty} />
+      </DropdownMenuContent>
+    </DropdownMenu>,
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'More' }));
+  const item = await screen.findByRole('menuitem', { name: 'Add properties' });
+  expect(item.getAttribute('aria-disabled')).toBe('true');
+  expect(item).toHaveAccessibleDescription(reason);
+  expect(item.textContent).toContain(reason);
+  await userEvent.click(item, { force: true });
+  expect(onAddProperty).not.toHaveBeenCalled();
+  expect(screen.getByRole('menuitem', { name: 'Add properties' })).toBe(item);
+
+  act(() => setBrainOpenState(BRAIN_OPEN));
+  await waitFor(() => expect(item.getAttribute('aria-disabled')).toBeNull());
+  await userEvent.click(item);
+  expect(onAddProperty).toHaveBeenCalledOnce();
+});

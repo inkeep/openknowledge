@@ -4,12 +4,21 @@ import { render } from '@testing-library/react';
 import { useEffect, useRef, useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 import { createFileTreeStyle } from '@/components/file-tree-density';
-import { buildOkFileTreeOptions } from '@/components/file-tree-shared';
+import { buildOkFileTreeOptions, MARKDOWN_FILE_ICON_ID } from '@/components/file-tree-shared';
 import { OkFileTree } from '@/components/OkFileTree';
 
 const ROWS_SETTLED_TIMEOUT_MS = 10_000;
 
-const NAMES = ['shot.png', 'shot.png ', 'clip.mp4', 'clip.mp4 ', 'tabbed.png\t', 'wide.png　'];
+const NAMES = [
+  'page.md',
+  'page.mdx',
+  'shot.png',
+  'shot.png ',
+  'clip.mp4',
+  'clip.mp4 ',
+  'tabbed.png\t',
+  'wide.png　',
+];
 
 function SidebarTree({ paths }: { paths: readonly string[] }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -44,8 +53,8 @@ function rowIcon(
   };
 }
 
-describe('file tree icons for names with trailing whitespace', () => {
-  test('a stored name ending in whitespace gets the icon of its extension', async () => {
+describe('file tree icons', () => {
+  test('a page has the icon of a page, and a stored name ending in whitespace gets the icon of its extension', async () => {
     const { container } = render(<SidebarTree paths={NAMES} />);
     const host = await vi.waitUntil(() => container.querySelector(FILE_TREE_TAG_NAME), {
       timeout: ROWS_SETTLED_TIMEOUT_MS,
@@ -64,5 +73,10 @@ describe('file tree icons for names with trailing whitespace', () => {
     expect(byName.get('tabbed.png\t')).toEqual(byName.get('shot.png'));
     expect(byName.get('wide.png　')).toEqual(byName.get('shot.png'));
     expect(byName.get('clip.mp4 ')).toEqual(byName.get('clip.mp4'));
+
+    const pageIcon = `#${MARKDOWN_FILE_ICON_ID}`;
+    expect(byName.get('page.md')?.href).toBe(pageIcon);
+    expect(byName.get('page.mdx')?.href).toBe(pageIcon);
+    expect(host.shadowRoot?.querySelector(`symbol${pageIcon} *`)).not.toBeNull();
   });
 });

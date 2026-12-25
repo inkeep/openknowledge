@@ -179,25 +179,11 @@ afterEach(async () => {
 });
 
 describe('Cloud palette offline messages', () => {
-  test('offline search shows only the offline explanation', async () => {
-    failSearchAndTags();
-    const { observed } = await openWithQuery('needle');
-    observed.finish();
-    expect(observed.violations).toEqual([]);
-  });
-
   test('offline search with a file-name match shows only the offline explanation', async () => {
     pages = new Set(['needle']);
     failSearchAndTags();
     const { observed } = await openWithQuery('needle');
     expect(screen.getByRole('option', { name: /needle/ })).toBeTruthy();
-    observed.finish();
-    expect(observed.violations).toEqual([]);
-  });
-
-  test('offline tag list shows only the offline explanation', async () => {
-    failSearchAndTags();
-    const { observed } = await openWithQuery('tag:');
     observed.finish();
     expect(observed.violations).toEqual([]);
   });

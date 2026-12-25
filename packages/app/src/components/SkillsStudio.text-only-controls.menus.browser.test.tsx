@@ -74,25 +74,6 @@ const pdf: SkillsListEntry = {
   hubOffered: true,
 };
 
-const imported: SkillsListEntry = {
-  name: 'imported',
-  description: 'From a marketplace.',
-  scope: 'project',
-  path: '.claude/skills/imported/SKILL.md',
-  installed: true,
-  hosts: ['claude'],
-  hubOffered: true,
-  origin: {
-    source: 'acme/skills',
-    publisher: null,
-    skill: null,
-    autoUpdate: null,
-    importedAt: '2026-09-01T00:00:00.000Z',
-  },
-  modified: true,
-  revertable: true,
-};
-
 const actions = {
   installingName: null,
   install: vi.fn(async () => ({ ok: true, hosts: [] })),
@@ -113,36 +94,6 @@ async function inOpenMenu(children: ReactNode) {
 }
 
 const menuItem = (name: string) => screen.queryByRole('menuitem', { name });
-
-describe('Skills Studio controls on the text-only runtime', () => {
-  beforeEach(() => {
-    globalThis.fetch = (async () =>
-      Response.json({ skills: [pdf, imported], truncated: false })) as unknown as typeof fetch;
-  });
-
-  afterEach(() => {
-    cleanup();
-    globalThis.fetch = originalFetch;
-    setBrainRuntime(false);
-  });
-
-  test('a skill context menu offers no move between brain and global', async () => {
-    setBrainRuntime(true);
-    await inOpenMenu(
-      <SkillContextMenuItems skill={pdf} actions={actions} existingNames={new Set()} />,
-    );
-    expect(menuItem('Delete')).not.toBeNull();
-    expect(menuItem('Move to Global')).toBeNull();
-    cleanup();
-
-    setBrainRuntime(false);
-    serveDeviceSkills();
-    await inOpenMenu(
-      <SkillContextMenuItems skill={pdf} actions={actions} existingNames={new Set()} />,
-    );
-    expect(menuItem('Move to Global')).not.toBeNull();
-  });
-});
 
 describe.each([
   ['the desktop app', true],

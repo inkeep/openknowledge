@@ -193,12 +193,7 @@ import {
   clearRenameFocusIdentity,
   isExplicitRenameOf,
 } from './rename-focus-intent';
-import {
-  __rejectSyncPromise,
-  __test_armPendingRejection,
-  type CollaborationError,
-  syncPromise,
-} from './sync-promise';
+import { type CollaborationError, syncPromise } from './sync-promise';
 import { tabSessionId } from './tab-identity';
 import { remapTabOpeners, type TabOpener, trackTabOpeners } from './tab-openers';
 
@@ -1959,23 +1954,6 @@ export function DocumentProvider({
         },
         configurable: true,
       });
-      window.__test_rejectSyncPromise = (documentPath, kind) =>
-        __rejectSyncPromise(documentPath, kind);
-      window.__test_armPendingRejection = (documentPath, kind) =>
-        __test_armPendingRejection(documentPath, kind);
-      window.__test_closeActiveWebSocket = () => {
-        const provider = p.getActive()?.provider;
-        if (!provider) return false;
-        const cfg = provider.configuration as unknown as {
-          websocketProvider?: { webSocket?: { close?: () => void } };
-        };
-        const ws = cfg.websocketProvider?.webSocket;
-        if (ws && typeof ws.close === 'function') {
-          ws.close();
-          return true;
-        }
-        return false;
-      };
     }
 
     return () => {
@@ -3079,9 +3057,6 @@ if (import.meta.hot) {
         delete (window as { __providerPool?: unknown }).__providerPool;
         delete (window as { __activeProvider?: unknown }).__activeProvider;
         delete (window as { __activeEditor?: unknown }).__activeEditor;
-        delete (window as { __test_rejectSyncPromise?: unknown }).__test_rejectSyncPromise;
-        delete (window as { __test_armPendingRejection?: unknown }).__test_armPendingRejection;
-        delete (window as { __test_closeActiveWebSocket?: unknown }).__test_closeActiveWebSocket;
       } catch {}
     }
   });

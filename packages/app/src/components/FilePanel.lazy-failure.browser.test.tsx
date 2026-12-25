@@ -90,19 +90,6 @@ test('after the file Timeline failed to load, a file opened while the device rea
   expect(screen.getByRole('button', { name: 'Reload' }).getAttribute('aria-disabled')).toBeNull();
 });
 
-test('a file Timeline that failed to load shows the failure with Reload for another file opened afterwards', async () => {
-  readsOnline(true);
-  const { open } = await renderAppWithFreshFilePanel(REST_OF_APP);
-  const firstFile = await screen.findByRole('alert');
-
-  open(OTHER_PATH);
-
-  const alert = await screen.findByRole('alert');
-  expect(alert).not.toBe(firstFile);
-  expect(alert.textContent).toContain(CHUNK_FAILURE);
-  expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
-});
-
 test.each([
   {
     answer: 'its status',

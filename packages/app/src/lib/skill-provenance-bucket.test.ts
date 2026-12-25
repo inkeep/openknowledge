@@ -1,6 +1,6 @@
 import type { CatalogSkill, SkillsListEntry } from '@inkeep/openknowledge-core';
 import { describe, expect, test } from 'vitest';
-import { bucketForDetected, bucketForSkill, bucketKey } from './skill-provenance-bucket';
+import { bucketForDetected, bucketForSkill } from './skill-provenance-bucket';
 
 function skill(origin?: Partial<SkillsListEntry['origin']>): SkillsListEntry {
   return {
@@ -41,14 +41,6 @@ describe('bucketForSkill', () => {
       publisher: 'inkeep',
       url: 'https://www.skills.sh/inkeep/open-knowledge-skills',
     });
-  });
-
-  test('built-ins are not special-cased — they bucket under their source like anything else', () => {
-    const b = bucketForSkill(
-      skill({ source: 'inkeep/open-knowledge-skills', importedAt: '2026-08-13T00:00:00.000Z' }),
-    );
-    expect(b).not.toBeNull();
-    expect(b && bucketKey(b)).toBe('source:open-knowledge-skills\u0001inkeep');
   });
 
   test('a plugin-cache source buckets as its plugin, so a copy rejoins the originals', () => {

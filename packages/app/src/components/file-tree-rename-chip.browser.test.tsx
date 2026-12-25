@@ -58,152 +58,27 @@ function buildPierreRenameRow(init: PierreRenameRowInit): {
   return { row, input };
 }
 
-function buildPierreShadowRoot(): ShadowRoot {
-  const host = document.createElement('div');
-  fixture.appendChild(host);
-  const shadow = host.attachShadow({ mode: 'open' });
-  return shadow;
-}
+test.each([
+  { path: 'AGENTS.md', name: 'AGENTS.md', selected: 'AGENTS' },
+  { path: 'notes/ideas.mdx', name: 'ideas.mdx', selected: 'ideas' },
+  { path: '.mcp.json', name: '.mcp.json', selected: '.mcp' },
+  { path: 'Makefile', name: 'Makefile', selected: 'Makefile' },
+])('renaming $path selects $selected and leaves the name whole', ({ path, name, selected }) => {
+  const { input } = buildPierreRenameRow({ path, initialValue: name });
 
-describe('applyRenameInputAffordance — keep extension editable + select filename stem', () => {
-  test('keeps `.md` in the input value and selects only the filename stem', () => {
-    const { input } = buildPierreRenameRow({
-      path: 'AGENTS.md',
-      initialValue: 'AGENTS.md',
-    });
-    applyRenameInputAffordance(document);
+  applyRenameInputAffordance(document);
 
-    expect(input.value).toBe('AGENTS.md');
-    expect(input.selectionStart).toBe(0);
-    expect(input.selectionEnd).toBe('AGENTS'.length);
-  });
+  expect(input.value).toBe(name);
+  expect(input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0)).toBe(selected);
+});
 
-  test('keeps `.mdx` editable and selects only the filename stem', () => {
-    const { input } = buildPierreRenameRow({
-      path: 'notes/ideas.mdx',
-      initialValue: 'ideas.mdx',
-    });
-    applyRenameInputAffordance(document);
+test('renaming a folder keeps its whole name selected, also with a dot in it', () => {
+  const { input } = buildPierreRenameRow({ path: 'release-1.2/', initialValue: 'release-1.2' });
+  input.select();
 
-    expect(input.value).toBe('ideas.mdx');
-    expect(input.selectionStart).toBe(0);
-    expect(input.selectionEnd).toBe('ideas'.length);
-  });
+  applyRenameInputAffordance(document);
 
-  test('keeps asset extensions editable and selects only the stem', () => {
-    const { input } = buildPierreRenameRow({
-      path: '.mcp.json',
-      initialValue: '.mcp.json',
-    });
-    applyRenameInputAffordance(document);
-
-    expect(input.value).toBe('.mcp.json');
-    expect(input.selectionStart).toBe(0);
-    expect(input.selectionEnd).toBe('.mcp'.length);
-  });
-
-  test('new file placeholder shows `Untitled.md` and selects `Untitled`', () => {
-    const { input } = buildPierreRenameRow({
-      path: 'Untitled.md',
-      initialValue: 'Untitled.md',
-    });
-    applyRenameInputAffordance(document);
-
-    expect(input.value).toBe('Untitled.md');
-    expect(input.selectionStart).toBe(0);
-    expect(input.selectionEnd).toBe('Untitled'.length);
-  });
-
-  test('folder rows (path ends with `/`) are ignored', () => {
-    const { input } = buildPierreRenameRow({
-      path: 'docs/',
-      initialValue: 'docs',
-    });
-    input.setSelectionRange(2, 2);
-    applyRenameInputAffordance(document);
-
-    expect(input.value).toBe('docs');
-    expect(input.selectionStart).toBe(2);
-    expect(input.selectionEnd).toBe(2);
-  });
-
-  test('extension-less files keep their value and select the full filename', () => {
-    const { input } = buildPierreRenameRow({
-      path: 'Makefile',
-      initialValue: 'Makefile',
-    });
-    applyRenameInputAffordance(document);
-
-    expect(input.value).toBe('Makefile');
-    expect(input.selectionStart).toBe(0);
-    expect(input.selectionEnd).toBe('Makefile'.length);
-  });
-
-  test('idempotent — repeated calls during the same rename session do not re-select', () => {
-    const { input } = buildPierreRenameRow({
-      path: 'AGENTS.md',
-      initialValue: 'AGENTS.md',
-    });
-    applyRenameInputAffordance(document);
-    expect(input.value).toBe('AGENTS.md');
-
-    input.value = 'AGENTS-edited.md';
-    input.setSelectionRange(10, 13);
-
-    applyRenameInputAffordance(document);
-    expect(input.value).toBe('AGENTS-edited.md');
-    expect(input.selectionStart).toBe(10);
-    expect(input.selectionEnd).toBe(13);
-  });
-
-  test('idempotent across user editing the extension', () => {
-    const { input } = buildPierreRenameRow({
-      path: 'AGENTS.md',
-      initialValue: 'AGENTS.md',
-    });
-    applyRenameInputAffordance(document);
-    expect(input.value).toBe('AGENTS.md');
-
-    input.value = 'AGENTS.mdx';
-    input.setSelectionRange('AGENTS.'.length, 'AGENTS.mdx'.length);
-    applyRenameInputAffordance(document);
-    expect(input.value).toBe('AGENTS.mdx');
-    expect(input.selectionStart).toBe('AGENTS.'.length);
-    expect(input.selectionEnd).toBe('AGENTS.mdx'.length);
-  });
-
-  test('survives ShadowRoot context — find works through the open shadow root', () => {
-    const shadow = buildPierreShadowRoot();
-    const row = document.createElement('div');
-    row.setAttribute('data-type', 'item');
-    row.setAttribute('data-item-path', 'AGENTS.md');
-    const content = document.createElement('div');
-    content.setAttribute('data-item-section', 'content');
-    row.appendChild(content);
-    const input = document.createElement('input');
-    input.setAttribute('data-item-rename-input', 'true');
-    input.value = 'AGENTS.md';
-    content.appendChild(input);
-    shadow.appendChild(row);
-
-    applyRenameInputAffordance(shadow);
-
-    expect(input.value).toBe('AGENTS.md');
-    expect(input.selectionStart).toBe(0);
-    expect(input.selectionEnd).toBe('AGENTS'.length);
-  });
-
-  test('no rename input present — no-op', () => {
-    const row = document.createElement('div');
-    row.setAttribute('data-type', 'item');
-    row.setAttribute('data-item-path', 'AGENTS.md');
-    const content = document.createElement('div');
-    content.setAttribute('data-item-section', 'content');
-    row.appendChild(content);
-    fixture.appendChild(row);
-
-    expect(() => applyRenameInputAffordance(document)).not.toThrow();
-  });
+  expect(input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0)).toBe('release-1.2');
 });
 
 describe('applyRenameInputAffordance — overlay marker for symptom 2 (icon-flash bridge)', () => {

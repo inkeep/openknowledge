@@ -64,25 +64,16 @@ async function openCopyPath(): Promise<HTMLElement> {
 }
 
 describe('Copy path in a skill file menu', () => {
-  test('offers the full and the relative path under "Copy path"', async () => {
-    mountFileMenu();
-
-    const submenu = await openCopyPath();
-
-    expect(
-      within(submenu)
-        .getAllByRole('menuitem')
-        .map((item) => item.textContent),
-    ).toEqual(['Full path', 'Relative path']);
-  });
-
   test('Full path copies the file path and the toast shows it', async () => {
     const written = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     mountFileMenu();
 
-    await userEvent.click(
-      within(await openCopyPath()).getByRole('menuitem', { name: 'Full path' }),
-    );
+    const submenu = within(await openCopyPath());
+    expect(submenu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Full path',
+      'Relative path',
+    ]);
+    await userEvent.click(submenu.getByRole('menuitem', { name: 'Full path' }));
 
     await vi.waitFor(() =>
       expect(shownNotices()).toEqual([

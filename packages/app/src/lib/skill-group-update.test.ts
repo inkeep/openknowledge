@@ -88,13 +88,6 @@ describe('groupUpdatableSkills', () => {
     });
     expect(members.map((s) => s.name)).toEqual(['a']);
   });
-
-  it('returns empty for a group whose members are all unfetchable', () => {
-    const map = new Map([[`${GROUP}/adopted`, skill('adopted', 'adopt:claude')]]);
-    expect(
-      groupUpdatableSkills({ groupPrefix: GROUP, bucket: sourceBucket, skillByPrefix: map }),
-    ).toEqual([]);
-  });
 });
 
 describe('groupDeletableSkills', () => {

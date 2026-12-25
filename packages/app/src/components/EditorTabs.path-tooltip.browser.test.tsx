@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
+import type { PageMeta } from '@/components/PageListContext';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { assetTabId, folderTabId, skillFileTabId } from '@/editor/editor-tabs';
@@ -15,7 +16,7 @@ import { TAB_KEYBOARD_DRAG_CODES } from './editor-tabs-chrome';
 const rig = vi.hoisted(() => ({
   tabs: [] as string[],
   activeTabId: null as string | null,
-  pageMeta: new Map<string, { docExt?: string }>(),
+  pageMeta: new Map<string, PageMeta>(),
   conflicted: new Set<string>(),
 }));
 
@@ -143,7 +144,9 @@ function Tabs() {
 function renderTabs(tabs: string[], pageMeta: [string, { docExt?: string }][] = []) {
   rig.tabs = tabs;
   rig.activeTabId = tabs[0] ?? null;
-  rig.pageMeta = new Map(pageMeta);
+  rig.pageMeta = new Map(
+    pageMeta.map(([path, meta]) => [path, { size: 0, modified: '', ...meta }]),
+  );
   setBrowserBrainId('11111111-2222-4333-8444-555555555555');
   bindBrowserBrainPrincipal(brainPrincipalFor('editor'));
   renderWithI18n(<Tabs />);
@@ -226,7 +229,7 @@ describe('editor tab path tooltips', () => {
     await expect.poll(openTooltipText).toBe('readme.txt');
   });
 
-  test('a name with a bidi override shows escaped on document, folder and asset tabs and on hover', async () => {
+  test('a name with a bidi override shows escaped on its tab and on hover, and is renamed from the stored name', async () => {
     const documentPath = `docs/inv${RLO}fdp.md`;
     renderTabs(
       [documentPath, folderTabId(`dir${RLO}x`), assetTabId(`img/a${RLO}gnp.exe`)],
@@ -242,6 +245,11 @@ describe('editor tab path tooltips', () => {
     await userEvent.hover(docTab);
 
     await expect.poll(openTooltipText).toBe(`docs/inv${SHOWN_RLO}fdp.md`);
+
+    await userEvent.click(docTab, { button: 'right' });
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('textbox')).toHaveValue(`inv${RLO}fdp.md`);
   });
 
   test('a conflicted tab discloses its path and its conflict on hover', async () => {

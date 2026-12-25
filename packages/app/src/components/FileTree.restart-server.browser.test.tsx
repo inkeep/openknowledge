@@ -1,4 +1,4 @@
-import type { DocumentListEntry } from '@inkeep/openknowledge-core';
+import { type DocumentListEntry, DocumentListEntrySchema } from '@inkeep/openknowledge-core';
 import {
   parseCloudBrainId,
   parseCloudServer,
@@ -40,13 +40,14 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 function docEntry(path: string): DocumentListEntry {
-  return {
+  return DocumentListEntrySchema.parse({
     kind: 'document',
     documentPath: path,
+    path,
     docExt: '.md',
     size: 1,
     modified: '2026-08-18T00:00:00.000Z',
-  };
+  });
 }
 
 function makeFetchMock() {
@@ -488,6 +489,16 @@ describe('FileTree empty-tree notices', () => {
       </div>,
     );
   }
+
+  test('Files says it is loading, then that a brain with only hidden files has no files yet', async () => {
+    installBridge();
+    listingDocuments = [docEntry('.draft.md')];
+    renderInSidebar();
+    expect(screen.getByRole('status', { name: 'Loading files' })).toBeTruthy();
+
+    expect(await screen.findByText('No files yet.')).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Loading files' })).toBeNull();
+  });
 
   test.each(THEMES)('keeps a failed listing readable in the %s theme', async (theme) => {
     applyTheme(theme);

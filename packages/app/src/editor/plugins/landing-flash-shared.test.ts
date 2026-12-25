@@ -1,31 +1,23 @@
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { clampFlashRange } from './landing-flash-shared';
 
-describe('clampFlashRange', () => {
-  test('admits a range at a verified grade', () => {
-    expect(clampFlashRange(100, 10, 20, 'exact')).toEqual({ from: 10, to: 20 });
-    expect(clampFlashRange(100, 10, 20, 'same-type-ordinal')).toEqual({ from: 10, to: 20 });
-  });
-
-  test('refuses the flash at an unverified grade', () => {
-    expect(clampFlashRange(100, 10, 20, 'clamped')).toBeNull();
-    expect(clampFlashRange(100, 10, 20, 'ordinal')).toBeNull();
-  });
-
-  test('clamps a range that runs past the document end', () => {
-    expect(clampFlashRange(15, 10, 9999, 'exact')).toEqual({ from: 10, to: 15 });
-  });
-
-  test('clamps a negative start to zero', () => {
-    expect(clampFlashRange(100, -5, 20, 'exact')).toEqual({ from: 0, to: 20 });
-  });
-
-  test('refuses an empty range', () => {
-    expect(clampFlashRange(100, 20, 20, 'exact')).toBeNull();
-    expect(clampFlashRange(100, 20, 10, 'exact')).toBeNull();
-  });
-
-  test('refuses a range wholly past the document end', () => {
-    expect(clampFlashRange(15, 40, 60, 'exact')).toBeNull();
-  });
+test.for([
+  { landed: 'on the block', range: [10, 20, 'exact'], shown: { from: 10, to: 20 } },
+  {
+    landed: 'on a block of its kind',
+    range: [10, 20, 'same-type-ordinal'],
+    shown: { from: 10, to: 20 },
+  },
+  { landed: 'on a guess by position', range: [10, 20, 'ordinal'], shown: null },
+  { landed: 'on the nearest block left', range: [10, 20, 'clamped'], shown: null },
+  {
+    landed: 'on a block that runs past the end',
+    range: [90, 9999, 'exact'],
+    shown: { from: 90, to: 100 },
+  },
+  { landed: 'from before the start', range: [-5, 20, 'exact'], shown: { from: 0, to: 20 } },
+  { landed: 'on an empty block', range: [20, 20, 'exact'], shown: null },
+  { landed: 'on a block that is gone', range: [140, 160, 'exact'], shown: null },
+] as const)('a landing $landed highlights $shown', ({ range: [from, to, grade], shown }) => {
+  expect(clampFlashRange(100, from, to, grade)).toEqual(shown);
 });

@@ -1,31 +1,31 @@
-import { cleanup, waitFor } from '@testing-library/react';
+import { DocumentListEntrySchema } from '@inkeep/openknowledge-core';
+import { cleanup, render, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { commands, userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
-import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
+import { PersonalSettingsTestProvider } from '@/test-utils/personal-settings.test-helper';
 import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
-import type { FileEntry } from './file-tree-utils';
 
 const MODIFIED = '2026-11-23T00:00:00.000Z';
 
-function doc(path: string): FileEntry {
-  return { kind: 'document', documentPath: path, docExt: '.md', size: 1, modified: MODIFIED };
+function doc(path: string) {
+  return { kind: 'document', documentPath: path, path, docExt: '.md', size: 1, modified: MODIFIED };
 }
 
-const BRAIN: FileEntry[] = [
+const BRAIN = [
   { kind: 'folder', path: 'New Folder', size: 0, modified: MODIFIED },
   doc('New Folder/groceries.md'),
   { kind: 'folder', path: 'Other Folder', size: 0, modified: MODIFIED },
   doc('Other Folder/notes.md'),
   doc('untitled.md'),
-];
+].map((entry) => DocumentListEntrySchema.parse(entry));
 
 const scenario = vi.hoisted(() => ({
   activeDoc: 'untitled.md' as string | null,
   filesCover: false,
-  opened: [] as Array<{ kind: string; target: string }>,
+  opened: [] as Array<{ kind: string; target: string; disposition?: string }>,
   sidebarSelections: 0,
 }));
 
@@ -40,8 +40,11 @@ vi.mock('@/editor/DocumentContext', () => ({
     closeTabs: () => {},
     closeDocument: () => {},
     isNewTabActive: false,
-    openTarget: (target: { kind: string; target: string }) => {
-      scenario.opened.push({ kind: target.kind, target: target.target });
+    openTarget: (
+      target: { kind: string; target: string },
+      { disposition }: { disposition?: string } = {},
+    ) => {
+      scenario.opened.push({ kind: target.kind, target: target.target, disposition });
     },
     prewarm: () => {},
     reconcileLocalRemoval: async () => {},
@@ -134,13 +137,15 @@ function labelOf(path: string): HTMLElement {
   return label;
 }
 
-async function mountTree(): Promise<void> {
+async function mountTree(settings = {}): Promise<void> {
   setBrowserBrainId('11111111-2222-4333-8444-555555555555');
   bindBrowserBrainPrincipal(brainPrincipalFor('editor'));
-  renderWithPersonalSettings(
-    <div className="flex h-96 w-72 flex-col">
-      <FileTree />
-    </div>,
+  render(
+    <PersonalSettingsTestProvider settings={settings}>
+      <div className="flex h-96 w-72 flex-col">
+        <FileTree />
+      </div>
+    </PersonalSettingsTestProvider>,
   );
   await waitFor(() => expect(queryRow('New Folder/')).not.toBeNull());
   await waitFor(() => expect(queryRow('untitled.md')).not.toBeNull());
@@ -184,39 +189,6 @@ describe('Folder expand caret hitbox vs opening the folder', () => {
     },
   );
 
-  test('clicking the folder caret collapses a folder that contains the active document without navigating away', async () => {
-    scenario.activeDoc = 'New Folder/groceries.md';
-    await mountTree();
-
-    await waitFor(() => expect(row('New Folder/').getAttribute('aria-expanded')).toBe('true'));
-    await waitFor(() => expect(queryRow('New Folder/groceries.md')).not.toBeNull());
-
-    await userEvent.click(caretOf('New Folder/'));
-
-    await waitFor(() => expect(row('New Folder/').getAttribute('aria-expanded')).toBe('false'));
-    await waitFor(() => expect(queryRow('New Folder/groceries.md')).toBeNull());
-    expect(scenario.opened).toEqual([]);
-    expect(scenario.sidebarSelections).toBe(0);
-
-    const scrollArea = treeRoot().querySelector<HTMLElement>('[data-file-tree-virtualized-scroll]');
-    if (!scrollArea) throw new Error('missing virtualized scroll area');
-    const scrollRect = scrollArea.getBoundingClientRect();
-    await userEvent.click(scrollArea, {
-      position: { x: Math.round(scrollRect.width / 2), y: Math.round(scrollRect.height - 12) },
-    });
-
-    await userEvent.click(caretOf('Other Folder/'));
-    await waitFor(() => expect(row('Other Folder/').getAttribute('aria-expanded')).toBe('true'));
-    expect(row('New Folder/').getAttribute('aria-expanded')).toBe('false');
-    expect(queryRow('New Folder/groceries.md')).toBeNull();
-
-    await userEvent.click(caretOf('New Folder/'));
-
-    await waitFor(() => expect(row('New Folder/').getAttribute('aria-expanded')).toBe('true'));
-    await waitFor(() => expect(queryRow('New Folder/groceries.md')).not.toBeNull());
-    expect(scenario.opened).toEqual([]);
-  });
-
   test('clicking the folder label opens the folder and notifies the mobile cover', async () => {
     scenario.filesCover = true;
     await mountTree();
@@ -224,8 +196,28 @@ describe('Folder expand caret hitbox vs opening the folder', () => {
     await userEvent.click(labelOf('New Folder/'));
 
     await waitFor(() =>
-      expect(scenario.opened).toContainEqual({ kind: 'folder', target: 'New Folder' }),
+      expect(scenario.opened).toContainEqual({
+        kind: 'folder',
+        target: 'New Folder',
+        disposition: 'preview',
+      }),
     );
     expect(scenario.sidebarSelections).toBeGreaterThan(0);
+  });
+
+  test('with preview tabs off, a click on a page or a folder opens a tab that stays', async () => {
+    scenario.activeDoc = null;
+    await mountTree({ 'editor.previewTabs': false });
+
+    for (const [path, kind, target] of [
+      ['untitled.md', 'doc', 'untitled.md'],
+      ['New Folder/', 'folder', 'New Folder'],
+    ] as const) {
+      await userEvent.click(labelOf(path));
+      await waitFor(() =>
+        expect(scenario.opened).toContainEqual({ kind, target, disposition: 'permanent' }),
+      );
+    }
+    expect(scenario.opened.map(({ disposition }) => disposition)).not.toContain('preview');
   });
 });

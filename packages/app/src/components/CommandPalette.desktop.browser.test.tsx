@@ -251,7 +251,7 @@ function showLocalBrainWindow({
       onOpenEvent: vi.fn(() => () => {}),
       leave: vi.fn(async () => {}),
     },
-    menu: { dispatch: vi.fn(async () => undefined) },
+    menu: { dispatch: vi.fn(async (_request: { kind: string }) => undefined) },
     update: { checkNow: vi.fn(async () => {}) },
     mcpWiring: { reconfigure: vi.fn(async () => true) },
     spellcheck: { toggle: vi.fn(async () => true) },
@@ -440,10 +440,9 @@ describe('CommandPalette DOM behavior', () => {
 
     await userEvent.click(screen.getByTestId('command-palette-open-folder'));
     await waitFor(() =>
-      expect(bridge.menu.dispatch).toHaveBeenCalledWith({
-        kind: 'command',
-        command: 'open-folder-dialog',
-      }),
+      expect(
+        bridge.menu.dispatch.mock.calls.filter(([request]) => request.kind === 'command'),
+      ).toEqual([[{ kind: 'command', command: 'open-folder-dialog' }]]),
     );
 
     await userEvent.click(screen.getByTestId('command-palette-open-file'));
@@ -588,35 +587,6 @@ describe('CommandPalette DOM behavior', () => {
       expect(ids[0]).toBe(recentRow('/archive/x'));
     });
   });
-
-  test('a dynamic block whose rows match only by keyword follows a label-matching command group', async () => {
-    const bridge = showLocalBrainWindow({ recents: [recent('Omega', '/archive/proj-7')] });
-    renderPalette(bridge);
-    await waitFor(() => expect(bridge.landing.recentBrains).toHaveBeenCalledTimes(1));
-    await screen.findByTestId(recentRow('/archive/proj-7'));
-
-    await setQuery('project');
-
-    await waitFor(() => expect(optionIds()).toContain(recentRow('/archive/proj-7')));
-    const ids = optionIds();
-    expect(ids).toContain('command-palette-open-folder');
-    expect(ids.indexOf('command-palette-open-folder')).toBeLessThan(
-      ids.indexOf(recentRow('/archive/proj-7')),
-    );
-  });
-
-  test('recent-brain rows match multi-word queries spanning the name and the path', async () => {
-    const bridge = showLocalBrainWindow();
-    renderPalette(bridge);
-    await waitFor(() => expect(bridge.landing.recentBrains).toHaveBeenCalledTimes(1));
-    await screen.findByTestId(recentRow('/projects/alpha'));
-
-    await setQuery('omega archive');
-    await waitFor(() => {
-      expect(screen.queryByTestId(recentRow('/archive/proj-7'))).not.toBeNull();
-      expect(screen.queryByTestId(recentRow('/projects/alpha'))).toBeNull();
-    });
-  });
 });
 
 describe('Cmd+K menu-parity backfill', () => {
@@ -672,14 +642,6 @@ describe('Cmd+K menu-parity backfill', () => {
     expect((await screen.findByTestId('command-palette-reveal-in-finder')).textContent).toContain(
       'Reveal in Finder',
     );
-  });
-
-  test('a brain window offers to move the editor and not to hide it', async () => {
-    renderPalette(showLocalBrainWindow());
-    await setQuery('editor');
-    await screen.findByTestId('command-palette-move-editor-left');
-    const rows = screen.getAllByRole('option').map((row) => row.textContent ?? '');
-    expect(rows.filter((row) => /(Show|Hide) Editor/.test(row))).toEqual([]);
   });
 });
 

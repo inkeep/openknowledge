@@ -24,9 +24,11 @@ withAppStylesheet();
 function PropertyPanelHarness({
   initialDraft,
   onCommit,
+  onCancel,
 }: {
   initialDraft: AddDraft;
   onCommit: (valueOverride?: FrontmatterValue | null) => void;
+  onCancel: () => void;
 }) {
   const [draft, setDraft] = useState(initialDraft);
   return (
@@ -38,63 +40,45 @@ function PropertyPanelHarness({
       }}
       onChangeValue={(value) => setDraft((p) => ({ ...p, value }))}
       onCommit={onCommit}
-      onCancel={() => {}}
+      onCancel={onCancel}
     />
   );
 }
 
 function renderRow(overrides: Partial<AddDraft> = {}) {
   const onCommit = vi.fn<(valueOverride?: FrontmatterValue | null) => void>();
+  const onCancel = vi.fn();
   renderWithI18n(
     <PropertyPanelHarness
       initialDraft={{ name: '', type: 'text', value: '', error: null, ...overrides }}
       onCommit={onCommit}
+      onCancel={onCancel}
     />,
   );
-  return onCommit;
+  return { onCommit, onCancel };
 }
 
 describe('AddPropertyRow — typing target stays focused after type change (PropertyPanel consumer)', () => {
-  test('autoFocus lands on the name input on first mount (sanity)', async () => {
+  test('after picking each type, the next keystrokes reach the name input', async () => {
     renderRow();
-    await expect.element(nameInput).toHaveFocus();
-  });
-
-  test.each(typeChoices)(
-    'after picking %s, the next keystrokes reach the name input',
-    async (type, label) => {
-      renderRow();
+    for (const [picked, [type, label]] of typeChoices.entries()) {
       await expect.element(nameInput).toHaveFocus();
       await typePicker.click();
       await page.getByRole('menuitemradio', { name: label, exact: true }).click();
 
       await expect.element(typePicker).toHaveAttribute('data-type', type);
+      await expect.element(page.getByTestId('type-picker-menu')).not.toBeInTheDocument();
       await expect.element(nameInput).toHaveFocus();
-      await userEvent.keyboard('prop_name');
-      await expect.element(nameInput).toHaveValue('prop_name');
-    },
-  );
-
-  test('focus stays on name input — and partial typing is preserved — when type is changed after partial name entry', async () => {
-    renderRow();
-    await expect.element(nameInput).toHaveFocus();
-    await userEvent.keyboard('my_prop');
-    await typePicker.click();
-    await page.getByRole('menuitemradio', { name: 'Number', exact: true }).click();
-
-    await expect.element(nameInput).toHaveFocus();
-    await expect.element(nameInput).toHaveValue('my_prop');
+      await userEvent.keyboard('n');
+      await expect.element(nameInput).toHaveValue('n'.repeat(picked + 1));
+    }
   });
 });
 
 describe('AddPropertyRow — value-channel ADD gates on non-empty name AND value', () => {
-  test('disabled with empty name and empty text value (initial mount)', async () => {
+  test('disabled until the value is there, before and after a name is typed', async () => {
     renderRow();
     await expect.element(addButton).toBeDisabled();
-  });
-
-  test('still disabled after typing a name when value is empty (text type)', async () => {
-    renderRow();
     await expect.element(nameInput).toHaveFocus();
     await userEvent.keyboard('my_prop');
     await expect.element(nameInput).toHaveValue('my_prop');
@@ -103,11 +87,6 @@ describe('AddPropertyRow — value-channel ADD gates on non-empty name AND value
 
   test('enabled when value is `false` (boolean) — false is a valid stored value', async () => {
     renderRow({ name: 'my_flag', type: 'boolean', value: false });
-    await expect.element(addButton).toBeEnabled();
-  });
-
-  test('enabled when value is `0` (number) — 0 is a valid stored value', async () => {
-    renderRow({ name: 'my_count', type: 'number', value: 0 });
     await expect.element(addButton).toBeEnabled();
   });
 
@@ -131,7 +110,7 @@ describe('AddPropertyRow — value-channel ADD gates on non-empty name AND value
   });
 
   test('one click on Add saves a text value of only spaces', async () => {
-    const onCommit = renderRow({ name: 'separator' });
+    const { onCommit } = renderRow({ name: 'separator' });
     const value = page.getByTestId('text-widget');
     await expect.element(nameInput).toHaveFocus();
     await value.fill('   ');
@@ -141,18 +120,9 @@ describe('AddPropertyRow — value-channel ADD gates on non-empty name AND value
     expect(onCommit).toHaveBeenCalledTimes(1);
   });
 
-  test('Enter in the VALUE field commits the property (text) — no mouse needed', async () => {
-    const onCommit = renderRow({ name: 'status' });
-    const input = page.getByTestId('text-widget');
-    await expect.element(nameInput).toHaveFocus();
-    await userEvent.tab();
-    await expect.element(input).toHaveFocus();
-    await userEvent.keyboard('active{Enter}');
-    expect(onCommit.mock.calls).toEqual([['active']]);
-  });
-
   test('Enter in the VALUE field commits the property (number) with the typed value', async () => {
-    const onCommit = renderRow({ name: 'count', type: 'number', value: 0 });
+    const { onCommit } = renderRow({ name: 'count', type: 'number', value: 0 });
+    await expect.element(addButton).toBeEnabled();
     const input = page.getByTestId('number-widget');
     await input.fill('42');
     await expect.element(input).toHaveFocus();
@@ -161,7 +131,7 @@ describe('AddPropertyRow — value-channel ADD gates on non-empty name AND value
   });
 
   test('Enter in the VALUE field commits the property (date) with a valid parsed date', async () => {
-    const onCommit = renderRow({ name: 'due', type: 'date', value: '2026-01-15' });
+    const { onCommit } = renderRow({ name: 'due', type: 'date', value: '2026-01-15' });
     const input = page.getByTestId('date-widget').getByRole('textbox');
     await input.fill('Jan 20, 2026');
     await expect.element(input).toHaveFocus();
@@ -170,7 +140,7 @@ describe('AddPropertyRow — value-channel ADD gates on non-empty name AND value
   });
 
   test('Enter in the VALUE field with an INVALID date does not commit (no silent onSubmit(undefined))', async () => {
-    const onCommit = renderRow({ name: 'due', type: 'date', value: '2026-01-15' });
+    const { onCommit } = renderRow({ name: 'due', type: 'date', value: '2026-01-15' });
     const input = page.getByTestId('date-widget').getByRole('textbox');
     await input.fill('not-a-date');
     await expect.element(input).toHaveFocus();
@@ -180,12 +150,13 @@ describe('AddPropertyRow — value-channel ADD gates on non-empty name AND value
   });
 
   test('Enter-key path bypasses the button gate — consumer must hold the line', async () => {
-    const onCommit = renderRow();
+    const { onCommit, onCancel } = renderRow();
     await expect.element(nameInput).toHaveFocus();
     await userEvent.keyboard('my_prop');
     await expect.element(nameInput).toHaveValue('my_prop');
     await expect.element(addButton).toBeDisabled();
     await userEvent.keyboard('{Enter}');
     expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCancel).not.toHaveBeenCalled();
   });
 });

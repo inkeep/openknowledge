@@ -1,0 +1,590 @@
+import { expect, onTestFinished, test } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { attachRelaunchStateSubscribers, resetRelaunchStoreForTest } from '@/lib/relaunch-store';
+import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
+import type { BrainFilesStandIn } from '@/test-utils/brain-files-stand-in.test-helper';
+import { assetItem } from '@/test-utils/file-items.test-helper';
+import {
+  anotherPersonAdds,
+  anotherPersonTrashes,
+  changesHaveLanded,
+  clickBelowTheRows,
+  eventually,
+  focusedInTree,
+  focusRow,
+  foldFromPinnedHeader,
+  inTree,
+  isListingOf,
+  pointBelowTheRows,
+  scrollTreeBy,
+  selectedRowNames,
+  toggleFolderByCaret,
+  trashQuestion,
+  treeRow,
+  treeScroller,
+  twoFrames,
+} from './file-tree-window.test-helper';
+import { openPaneWindow } from './pane-window.test-helper';
+
+const documentText = (path: string) => `The text of ${path}`;
+
+const numbered = (name: string, count: number) =>
+  Array.from({ length: count }, (_, index) => `${name}-${String(index).padStart(2, '0')}.md`);
+
+function openTreeWindow(
+  documents: readonly string[],
+  options: Pick<Parameters<typeof openPaneWindow>[0] & object, 'viewport' | 'answerRequest'> = {},
+) {
+  return openPaneWindow({ documents, documentText, ...options });
+}
+
+async function pageIsOpen(path: string): Promise<void> {
+  await expect.element(page.getByText(documentText(path), { exact: true })).toBeVisible();
+}
+
+async function open(address: string, path: string): Promise<void> {
+  window.location.hash = address;
+  await pageIsOpen(path);
+}
+
+function writtenPage(): HTMLElement {
+  const editor = page.getByRole('textbox', { name: 'Page content', exact: true }).element();
+  if (!(editor instanceof HTMLElement)) throw new Error('No page is open to write in');
+  return editor;
+}
+
+async function foldAtlasFromPinnedHeader(options?: { modifiers: ['Alt'] }): Promise<void> {
+  await expect.element(treeRow('Plan-00.md')).toBeVisible();
+  await foldFromPinnedHeader('Atlas', options);
+  await twoFrames();
+  await expect.element(treeRow('Atlas')).toHaveAttribute('aria-expanded', 'false');
+  await expect.element(treeRow('Atlas')).toBeInViewport();
+  expect(treeRow('Plan-00.md').elements()).toEqual([]);
+}
+
+test('folding a folder from its pinned header brings its row into view and leaves the open page open', async () => {
+  await openTreeWindow([
+    'Overview.md',
+    'Atlas/Section/Reading list.md',
+    ...numbered('Atlas/Plan', 60),
+    ...numbered('Reference', 40),
+  ]);
+  await open('#/Overview.md', 'Overview.md');
+  await toggleFolderByCaret('Atlas');
+  await foldAtlasFromPinnedHeader();
+  expect(window.location.hash).toBe('#/Overview.md');
+  await pageIsOpen('Overview.md');
+  expect(selectedRowNames()).toEqual(['Overview.md']);
+
+  await open('#/Atlas/Plan-00.md', 'Atlas/Plan-00.md');
+  await foldAtlasFromPinnedHeader();
+  expect(window.location.hash).toBe('#/Atlas/Plan-00.md');
+  await pageIsOpen('Atlas/Plan-00.md');
+  expect(focusedInTree()).toBe('Atlas');
+  expect(selectedRowNames()).toEqual([]);
+
+  await toggleFolderByCaret('Atlas');
+  await foldAtlasFromPinnedHeader({ modifiers: ['Alt'] });
+  expect(window.location.hash).toBe('#/Atlas/Plan-00.md');
+  await pageIsOpen('Atlas/Plan-00.md');
+
+  await toggleFolderByCaret('Atlas');
+  await treeRow('Section').click();
+  const folderPage = page.getByRole('main').getByRole('table').getByRole('link');
+  await expect.element(folderPage).toMatchTextContent('Reading list');
+  await foldAtlasFromPinnedHeader();
+  expect(window.location.hash).toBe('#/Atlas/Section/');
+  await expect.element(folderPage).toMatchTextContent('Reading list');
+  expect(document.querySelector('[data-active-tab="true"]')?.textContent).toContain('Section');
+});
+
+test('a folder opens and folds on each click, stays as it was left, and opens for a page a person goes to', async () => {
+  let listings = 0;
+  await openTreeWindow(
+    ['Overview.md', 'Field notes/Check in.md', 'Field notes/2026/May.md', 'Other/Note.md'],
+    {
+      answerRequest: (url, _init, files) => {
+        if (isListingOf(url, 'Field notes', files)) listings += 1;
+        return undefined;
+      },
+    },
+  );
+  const folder = treeRow('Field notes');
+  for (const expanded of ['true', 'false', 'true']) {
+    await folder.click();
+    await expect.element(folder).toHaveAttribute('aria-expanded', expanded);
+  }
+  await expect.element(treeRow('Check in.md')).toBeVisible();
+  expect(listings).toBe(1);
+  await treeRow('Check in.md').click();
+  await pageIsOpen('Field notes/Check in.md');
+  expect(selectedRowNames()).toEqual(['Check in.md']);
+  await focusRow('Field notes');
+  await userEvent.keyboard('{ArrowLeft}');
+  await twoFrames();
+  await expect.element(folder).toHaveAttribute('aria-expanded', 'true');
+  await expect.element(treeRow('Check in.md')).toBeVisible();
+  await folder.click();
+  await expect.element(folder).toHaveAttribute('aria-expanded', 'false');
+  await eventually(() => window.location.hash).toBe('#/Field%20notes/');
+  await twoFrames();
+  await expect.element(folder).toHaveAttribute('aria-expanded', 'false');
+
+  await folder.click();
+  await toggleFolderByCaret('2026');
+  await expect.element(treeRow('May.md')).toBeVisible();
+  await open('#/Overview.md', 'Overview.md');
+  await eventually(selectedRowNames).toEqual(['Overview.md']);
+  await expect.element(treeRow('May.md')).toBeVisible();
+  await focusRow('Field notes');
+  await userEvent.keyboard('{ArrowLeft}');
+  await expect.element(folder).toHaveAttribute('aria-expanded', 'false');
+  await focusRow('Other');
+  await userEvent.keyboard('{ArrowRight}');
+  await expect.element(treeRow('Note.md')).toBeVisible();
+  await expect.element(folder).toHaveAttribute('aria-expanded', 'false');
+  expect(treeRow('May.md').elements()).toEqual([]);
+
+  await open('#/Field%20notes/Check%20in.md', 'Field notes/Check in.md');
+  await expect.element(treeRow('Check in.md')).toHaveAttribute('aria-selected', 'true');
+  await toggleFolderByCaret('Field notes');
+  await expect.element(treeRow('Check in.md')).not.toBeInTheDocument();
+  await pageIsOpen('Field notes/Check in.md');
+  expect(window.location.hash).toBe('#/Field%20notes/Check%20in.md');
+  await treeRow('Overview.md').click();
+  await pageIsOpen('Overview.md');
+  await expect.element(folder).toHaveAttribute('aria-expanded', 'false');
+  window.history.back();
+  await pageIsOpen('Field notes/Check in.md');
+  await expect.element(folder).toHaveAttribute('aria-expanded', 'true');
+  await expect.element(treeRow('Check in.md')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('after a click below the rows New file goes to the top level, until another page opens', async () => {
+  const { files } = await openTreeWindow([
+    'Overview.md',
+    'Notes/Draft.md',
+    'Notes/Second.md',
+    ...numbered('Atlas/Plan', 60),
+  ]);
+  const createFile = async (name: string) => {
+    await page
+      .getByTestId('sidebar-toolbar')
+      .getByRole('button', { name: 'New file', exact: true })
+      .click();
+    await inTree('[data-item-rename-input]');
+    await userEvent.keyboard(`${name}{Enter}`);
+    await expect.element(treeRow(`${name}.md`)).toBeVisible();
+    await eventually(() => files.listed().map((item) => item.path)).toContainEqual(
+      expect.stringMatching(new RegExp(`(^|/)${name}\\.md$`)),
+    );
+    return files.listed().find((item) => item.path.endsWith(`${name}.md`))?.path;
+  };
+  await open('#/Notes/Draft.md', 'Notes/Draft.md');
+  await eventually(selectedRowNames).toEqual(['Draft.md']);
+  const { scroller } = await pointBelowTheRows();
+  const skills = page.getByTestId('skills-dock').element().getBoundingClientRect();
+  const row = treeRow('Draft.md').element().getBoundingClientRect();
+  expect(skills.top - scroller.getBoundingClientRect().bottom).toBeLessThan(row.height);
+
+  const nothingChosen = async () => {
+    await clickBelowTheRows();
+    await eventually(selectedRowNames).toEqual([]);
+    await expect.element(treeRow('Draft.md')).toBeVisible();
+    expect(window.location.hash).toBe('#/Notes/Draft.md');
+  };
+  await nothingChosen();
+  await open('#/Notes/Second.md', 'Notes/Second.md');
+  await eventually(selectedRowNames).toEqual(['Second.md']);
+  expect(await createFile('Beside it')).toBe('Notes/Beside it.md');
+
+  await open('#/Notes/Draft.md', 'Notes/Draft.md');
+  await eventually(selectedRowNames).toEqual(['Draft.md']);
+  await nothingChosen();
+  await toggleFolderByCaret('Atlas');
+  await foldAtlasFromPinnedHeader();
+  await pageIsOpen('Notes/Draft.md');
+  expect(await createFile('At the top')).toBe('At the top.md');
+});
+
+test('a folder or page dropped below the rows moves to the top level, and the open page goes with it', async () => {
+  const { files } = await openTreeWindow(['Overview.md', 'Trip/Photos/Beach.md', 'Trip/Plan.md']);
+  await open('#/Trip/Photos/Beach.md', 'Trip/Photos/Beach.md');
+  await expect.element(treeRow('Photos')).toHaveAttribute('aria-level', '2');
+  const { scroller, position } = await pointBelowTheRows();
+
+  await userEvent.dragAndDrop(treeRow('Photos'), scroller, { targetPosition: position });
+
+  await eventually(() => window.location.hash).toBe('#/Photos/Beach.md');
+  await expect.element(treeRow('Photos')).toHaveAttribute('aria-level', '1');
+  await eventually(selectedRowNames).toEqual(['Beach.md']);
+  await pageIsOpen('Trip/Photos/Beach.md');
+
+  await userEvent.dragAndDrop(treeRow('Plan.md'), scroller, { targetPosition: position });
+
+  await expect.element(treeRow('Plan.md')).toHaveAttribute('aria-level', '1');
+  await eventually(() => files.listed().map((item) => item.path)).toEqual([
+    'Overview.md',
+    'Trip',
+    'Photos',
+    'Photos/Beach.md',
+    'Plan.md',
+  ]);
+  await changesHaveLanded();
+  expect(window.location.hash).toBe('#/Photos/Beach.md');
+});
+
+test('typing on a row searches every folder, Delete edits the typed text, and Enter opens the match and brings the rows back', async () => {
+  await openTreeWindow(['haystack.md', 'needle two.md', 'Vault/Deep/needle.md', 'Sealed/lost.md'], {
+    answerRequest: (url, _init, files) =>
+      isListingOf(url, 'Sealed', files) ? new Response('{}', { status: 500 }) : undefined,
+  });
+  const search = page.getByRole('textbox', { name: 'Search files', exact: true });
+  const status = page.getByTestId('file-tree-search-status');
+  expect(search.elements()).toEqual([]);
+  await expect.element(treeRow('Vault')).toHaveAttribute('aria-expanded', 'false');
+  await treeRow('haystack.md').click();
+  await pageIsOpen('haystack.md');
+  await focusRow('haystack.md');
+
+  await userEvent.keyboard('xneedle');
+  await expect.element(search).toHaveValue('xneedle');
+  await expect
+    .element(page.getByRole('status').filter({ hasText: 'results can be incomplete' }))
+    .toBeVisible();
+  await expect.element(status).toHaveTextContent('');
+  expect(selectedRowNames()).toEqual([]);
+  await userEvent.keyboard('{Home}{Delete}');
+  await expect.element(search).toHaveValue('needle');
+  expect(page.getByRole('alertdialog').elements()).toEqual([]);
+  await expect.element(treeRow('needle.md')).toBeVisible();
+  await expect.element(treeRow('haystack.md')).not.toBeInTheDocument();
+
+  await userEvent.keyboard('{Enter}');
+
+  await pageIsOpen('Vault/Deep/needle.md');
+  await expect.element(search).not.toBeInTheDocument();
+  await expect.element(treeRow('haystack.md')).toBeVisible();
+  await expect.element(treeRow('Deep')).toHaveAttribute('aria-level', '2');
+  expect(await trashQuestion()).toBe('Move needle.md to the Trash');
+
+  await userEvent.keyboard('needle');
+  await expect.element(treeRow('haystack.md')).not.toBeInTheDocument();
+  expect(selectedRowNames()).toEqual(['needle.md']);
+  await userEvent.keyboard('{ArrowDown}{Enter}');
+  await pageIsOpen('needle two.md');
+  await eventually(selectedRowNames).toEqual(['needle two.md']);
+});
+
+test('a click opens each kind of file in the one preview tab, or in the blank tab in front, and a double click keeps the tab', async () => {
+  await openPaneWindow({
+    documents: ['Overview.md', 'plan.md', 'plan.mdx', 'Docs/Guide.md', 'bare/Makefile'],
+    items: ['LICENSE', 'VERSION', 'package.json'].map((path) => assetItem(path)),
+  });
+  const tabs = () => document.querySelectorAll('[data-editor-tab-sortable]').length;
+  for (const [row, address] of [
+    ['plan.mdx', '#/plan.mdx'],
+    ['plan.md', '#/plan.md'],
+    ['VERSION', '#/__asset__/VERSION'],
+    ['LICENSE', '#/LICENSE'],
+    ['package.json', '#/package.json'],
+    ['Docs', '#/Docs/'],
+  ] as const) {
+    await treeRow(row).click();
+    await eventually(() => window.location.hash).toBe(address);
+    await eventually(selectedRowNames).toEqual([row]);
+    await eventually(tabs).toBe(1);
+  }
+  const tabNames = () =>
+    Array.from(document.querySelectorAll('[data-editor-tab-sortable]'), (tab) => tab.textContent);
+  await page.getByRole('button', { name: 'New tab', exact: true }).click();
+  await eventually(tabNames).toContain('New tab');
+  await treeRow('plan.md').click();
+  await eventually(() => window.location.hash).toBe('#/plan.md');
+  await eventually(tabNames).not.toContain('New tab');
+  window.location.hash = '#/bare/Makefile';
+  await eventually(selectedRowNames).toEqual(['Makefile']);
+
+  await treeRow('plan.md').dblClick();
+  await eventually(() => window.location.hash).toBe('#/plan.md');
+  const kept = tabs();
+  await treeRow('Docs').dblClick();
+  await eventually(() => window.location.hash).toBe('#/Docs/');
+  await eventually(tabs).toBe(kept + 1);
+  await treeRow('plan.mdx').click();
+  await eventually(() => window.location.hash).toBe('#/plan.mdx');
+  await eventually(tabs).toBe(kept + 1);
+});
+
+test('Files keeps its rows and says why when a folder or the server cannot be read, and is quiet once it can', async () => {
+  let refused = true;
+  let reachable = true;
+  const { files, bridge } = await openTreeWindow(['Overview.md', 'Sealed/Letter.md'], {
+    answerRequest: (url, _init, files) => {
+      if (!url.pathname.endsWith('/files') && !url.pathname.endsWith('/folders/revisions'))
+        return undefined;
+      if (!reachable) throw new TypeError('Failed to fetch');
+      if (!refused || !isListingOf(url, 'Sealed', files)) return undefined;
+      return publicApiError(500, 'INTERNAL_ERROR', 'This folder is sealed.');
+    },
+  });
+  const sidebar = page.getByRole('navigation', { name: 'File sidebar', exact: true });
+  const problem = sidebar.getByRole('alert');
+  const restart = sidebar.getByRole('button', { name: 'Restart server', exact: true });
+
+  await toggleFolderByCaret('Sealed');
+  await expect.element(problem).toMatchTextContent('This folder is sealed.');
+  expect(restart.elements()).toEqual([]);
+  await expect.element(treeRow('Overview.md')).toBeVisible();
+  refused = false;
+  await toggleFolderByCaret('Sealed');
+  await toggleFolderByCaret('Sealed');
+  await expect.element(treeRow('Letter.md')).toBeVisible();
+  await expect.element(problem).not.toBeInTheDocument();
+
+  reachable = false;
+  anotherPersonAdds(files, 'New.md');
+  await expect.element(problem).toMatchTextContent('Could not reach server');
+  await expect.element(restart).toBeVisible();
+  await expect.element(treeRow('Letter.md')).toBeVisible();
+  await expect.element(treeRow('Overview.md')).toBeVisible();
+
+  reachable = true;
+  anotherPersonAdds(files, 'Newer.md');
+  await expect.element(treeRow('Newer.md')).toBeVisible();
+  await expect.element(problem).not.toBeInTheDocument();
+
+  if (window.okDesktop === undefined) throw new Error('This window has no desktop app');
+  onTestFinished(attachRelaunchStateSubscribers(window.okDesktop));
+  onTestFinished(resetRelaunchStoreForTest);
+  bridge.updateEvents.relaunching({ version: '9.9.9' });
+  reachable = false;
+  anotherPersonAdds(files, 'Newest.md');
+  const relaunch = sidebar.getByText('Relaunching to install the update…', { exact: true });
+  await expect.element(relaunch).toBeVisible();
+  expect(problem.elements()).toEqual([]);
+  expect(restart.elements()).toEqual([]);
+  reachable = true;
+  bridge.updateEvents.relaunchFailed({ version: '9.9.9', message: 'aborted' });
+  await expect.element(treeRow('Newest.md')).toBeVisible();
+  await expect.element(relaunch).not.toBeInTheDocument();
+  expect(problem.elements()).toEqual([]);
+});
+
+test('a file search with no match says so right below the search box and shows no row or row menu', async () => {
+  await openTreeWindow(['haystack.md', 'Vault/needle.md']);
+  await open('#/haystack.md', 'haystack.md');
+  await treeRow('haystack.md').hover();
+  const menuAnchor = await inTree('[data-type="context-menu-anchor"]');
+  expect(menuAnchor.checkVisibility()).toBe(true);
+  await page.getByRole('button', { name: 'Search files', exact: true }).click();
+  await eventually(focusedInTree).toBe('Search files');
+  await userEvent.keyboard('no such file');
+
+  const status = page.getByRole('status').filter({ hasText: 'No files match' });
+  await expect.element(status).toBeVisible();
+  expect(page.getByRole('treeitem').elements()).toEqual([]);
+  expect(menuAnchor.checkVisibility()).toBe(false);
+  const box = (await inTree('[data-file-tree-search-input]')).getBoundingClientRect();
+  const gap = status.element().getBoundingClientRect().top - box.bottom;
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(box.height);
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(treeRow('haystack.md')).toBeVisible();
+  await expect.element(status).not.toBeInTheDocument();
+});
+
+const SHORT_WINDOW = { width: 1600, height: 480 };
+
+function hidingUntilListed(path: string) {
+  const state = { listed: false };
+  const answerRequest = (url: URL, init: RequestInit, files: BrainFilesStandIn) => {
+    if (state.listed || !isListingOf(url, '', files)) return undefined;
+    const answered = files.answer(url, init);
+    if (answered === undefined) return undefined;
+    return answered.json().then((body: { items: { path: string }[] }) =>
+      Response.json({
+        ...body,
+        items: body.items.filter((item) => item.path !== path),
+        folderRevision: 'before',
+      }),
+    );
+  };
+  return { state, answerRequest };
+}
+
+test('a page opened from anywhere shows as the one selected row in its opened folders, and each row names its full path', async () => {
+  await openTreeWindow(
+    [
+      'Overview.md',
+      ...Array.from({ length: 11 }, (_, index) => `Area ${index + 10}/Note.md`),
+      'zz Trips/2026/Arrival.md',
+      'zz Trips/Home.md',
+      ...numbered('zz Trips/2026/Day', 20),
+    ],
+    { viewport: SHORT_WINDOW },
+  );
+  await open('#/Overview.md', 'Overview.md');
+  await eventually(selectedRowNames).toEqual(['Overview.md']);
+  const editor = writtenPage();
+  editor.focus();
+  expect(document.activeElement).toBe(editor);
+  const scroller = await treeScroller();
+  const before = scroller.scrollTop;
+
+  await open('#/zz%20Trips/2026/Arrival.md', 'zz Trips/2026/Arrival.md');
+
+  await expect.element(treeRow('Arrival.md')).toBeInViewport();
+  await eventually(selectedRowNames).toEqual(['Arrival.md']);
+  expect(scroller.scrollTop).toBeGreaterThan(before);
+  expect(focusedInTree()).toBeNull();
+  const skills = page.getByTestId('skills-dock').element();
+  expect(scroller.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    skills.getBoundingClientRect().top + 1,
+  );
+  await expect.element(treeRow('Arrival.md')).toHaveAttribute('title', 'zz Trips/2026/Arrival.md');
+  await expect.element(treeRow('2026')).toHaveAttribute('title', 'zz Trips/2026');
+  const fillOf = (name: string) => getComputedStyle(treeRow(name).element()).backgroundColor;
+  const selectedFill = fillOf('Arrival.md');
+  const restingFill = fillOf('2026');
+  expect(selectedFill).not.toBe(restingFill);
+  for (const [name, path] of [
+    ['Arrival.md', 'zz Trips/2026/Arrival.md'],
+    ['2026', 'zz Trips/2026'],
+  ] as const) {
+    await treeRow(name).hover();
+    await eventually(async () => (await inTree('[data-type="context-menu-anchor"]')).title).toBe(
+      path,
+    );
+  }
+  expect(fillOf('2026')).not.toBe(restingFill);
+  expect(fillOf('Arrival.md')).toBe(selectedFill);
+  expect(selectedRowNames()).toEqual(['Arrival.md']);
+
+  await open('#/Overview.md', 'Overview.md');
+  await eventually(selectedRowNames).toEqual(['Overview.md']);
+  await expect.element(treeRow('Overview.md')).toBeInViewport();
+  await expect.element(treeRow('Overview.md')).toHaveAttribute('title', 'Overview.md');
+});
+
+test('files that another person adds or trashes leave the keyboard and the scroll where they were', async () => {
+  const late = 'zz-late.md';
+  const { state, answerRequest } = hidingUntilListed(late);
+  const { files } = await openTreeWindow([...numbered('Filler', 20), late, 'Trip/Plan.md'], {
+    viewport: SHORT_WINDOW,
+    answerRequest,
+  });
+  const scroller = await treeScroller();
+  await open(`#/${late}`, late);
+  expect(selectedRowNames()).toEqual([]);
+  await focusRow('Trip');
+
+  state.listed = true;
+  anotherPersonAdds(files, 'Filler-00a.md');
+
+  await expect.element(treeRow('Filler-00a.md')).toBeVisible();
+  await twoFrames();
+  expect(focusedInTree()).toBe('Trip');
+  expect(scroller.scrollTop).toBe(0);
+  await userEvent.keyboard('{ArrowRight}');
+  await expect.element(treeRow('Trip')).toHaveAttribute('aria-expanded', 'true');
+
+  await focusRow('Plan.md');
+  anotherPersonTrashes(files, 'Trip/Plan.md');
+  await expect.element(treeRow('Plan.md')).not.toBeInTheDocument();
+  await eventually(focusedInTree).toBe('Trip');
+  await scrollTreeBy(2000);
+  await eventually(selectedRowNames).toEqual([late]);
+  expect(focusedInTree()).toBe('Trip');
+});
+
+test('the open page’s row comes into view when it arrives while a person writes, and stays where they scroll it afterwards', async () => {
+  const late = 'zz-late.md';
+  const { state, answerRequest } = hidingUntilListed(late);
+  const { files } = await openTreeWindow([...numbered('Filler', 20), late], {
+    viewport: SHORT_WINDOW,
+    answerRequest,
+  });
+  const scroller = await treeScroller();
+  await open(`#/${late}`, late);
+  const editor = writtenPage();
+  editor.focus();
+  expect(treeRow(late).elements()).toEqual([]);
+  expect(scroller.scrollTop).toBe(0);
+
+  state.listed = true;
+  anotherPersonAdds(files, 'Filler-00a.md');
+
+  await expect.element(treeRow(late)).toBeInViewport();
+  await eventually(selectedRowNames).toEqual([late]);
+  expect(scroller.scrollTop).toBeGreaterThan(0);
+  expect(document.activeElement).toBe(editor);
+  const settings = page.getByRole('link', { name: 'Brain settings', exact: true }).element();
+  if (settings instanceof HTMLElement) settings.focus();
+  await userEvent.keyboard('{Tab}');
+  await eventually(focusedInTree).toBe(late);
+
+  scroller.scrollTop = 0;
+  await expect.element(treeRow('Filler-00.md')).toBeInViewport();
+  anotherPersonAdds(files, 'Filler-00b.md');
+  await expect.element(treeRow('Filler-00b.md')).toBeVisible();
+  await twoFrames();
+  expect(scroller.scrollTop).toBe(0);
+  expect(focusedInTree()).toBe(late);
+});
+
+test('a long folder loads as a person scrolls to its end', async () => {
+  const pages = Array.from({ length: 450 }, (_, index) => `Archive/${index + 100}.md`);
+  const listings: (string | null)[] = [];
+  await openTreeWindow(['Overview.md', ...pages], {
+    answerRequest: (url, _init, files) => {
+      if (isListingOf(url, 'Archive', files)) listings.push(url.searchParams.get('cursor'));
+      return undefined;
+    },
+  });
+  await focusRow('Archive');
+  await userEvent.keyboard('{ArrowRight}');
+  await expect.element(treeRow('100.md')).toBeVisible();
+  await eventually(() => listings).toEqual([null]);
+
+  const scroller = await treeScroller();
+  await eventually(() => {
+    scroller.scrollTop = scroller.scrollHeight;
+    return treeRow('549.md').elements().length;
+  }).toBe(1);
+
+  expect(listings).toEqual([null, '200', '400']);
+  expect(page.getByText(/Showing the first/).elements()).toEqual([]);
+});
+
+test('a Skills section taller than the room left stays on screen below Files and gives the room back when folded', async () => {
+  localStorage.setItem('ok-skills-dock-expanded-v1', 'true');
+  localStorage.setItem('ok-skills-dock-height-v1', '560');
+  await openTreeWindow(['Overview.md'], { viewport: { width: 1280, height: 700 } });
+  const skills = page.getByTestId('skills-dock');
+  await eventually(() => localStorage.getItem('ok-skills-dock-expanded-v1')).toBeNull();
+  await expect.element(skills.getByTestId('skills-dock-resize')).toBeVisible();
+  const body = skills.element().closest('[data-slot="sidebar-content"]');
+  if (body === null) throw new Error('The sidebar has no body');
+  const scroller = await treeScroller();
+  const bottomOf = (element: Element) => element.getBoundingClientRect().bottom;
+
+  await eventually(() => bottomOf(skills.element()) - bottomOf(body)).toBeLessThanOrEqual(1);
+  expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight + 1);
+  const beside = scroller.clientHeight;
+  expect(beside).toBeGreaterThan(4 * treeRow('Overview.md').element().clientHeight);
+
+  const toggle = skills.getByRole('button', { name: 'Skills Studio', exact: true });
+  await toggle.click();
+  await eventually(() => scroller.clientHeight).toBeGreaterThan(beside);
+  const alone = scroller.clientHeight;
+  await toggle.click();
+  await eventually(() => scroller.clientHeight).toBe(beside);
+  await toggle.click();
+  await eventually(() => scroller.clientHeight).toBe(alone);
+  await toggle.click();
+  await page.viewport(1280, 1400);
+  const rows = () => skills.element().querySelector('[data-slot="collapsible-content"]');
+  await eventually(() => rows()?.clientHeight).toBe(560);
+});

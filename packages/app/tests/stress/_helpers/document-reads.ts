@@ -7,7 +7,3 @@ export function documentContentUrl(path: string, origin = ''): string {
 export function documentLookupUrl(path: string, origin = ''): string {
   return `${origin}${LOCAL_DOCUMENTS}/lookup?${new URLSearchParams({ path })}`;
 }
-
-export function documentHeadingsUrl(documentId: string, origin = ''): string {
-  return `${origin}${LOCAL_DOCUMENTS}/${encodeURIComponent(documentId)}/headings`;
-}

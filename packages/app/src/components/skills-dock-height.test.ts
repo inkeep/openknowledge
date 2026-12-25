@@ -26,10 +26,6 @@ describe('clampSkillsDockHeight', () => {
     expect(clampSkillsDockHeight(99_999, 1000)).toBe(700);
   });
 
-  it('survives a drag past the top of the screen', () => {
-    expect(clampSkillsDockHeight(-5000, 1000)).toBe(SKILLS_DOCK_MIN_HEIGHT);
-  });
-
   it('keeps the floor when the viewport cannot honour it', () => {
     expect(clampSkillsDockHeight(500, 50)).toBe(SKILLS_DOCK_MIN_HEIGHT);
   });

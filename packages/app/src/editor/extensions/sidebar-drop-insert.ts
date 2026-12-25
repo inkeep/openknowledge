@@ -36,7 +36,7 @@ function textOnlyNodeTypes(schema: Schema): ReadonlySet<NodeType> {
   return textOnly;
 }
 
-export function isClosedToSidebarDrop(node: ProseMirrorNode): boolean {
+function isClosedToSidebarDrop(node: ProseMirrorNode): boolean {
   return textOnlyNodeTypes(node.type.schema).has(node.type) || isSelfClosingComponent(node);
 }
 

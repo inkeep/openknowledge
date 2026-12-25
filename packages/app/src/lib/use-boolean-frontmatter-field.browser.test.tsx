@@ -116,37 +116,27 @@ function readFlag() {
 
 describe('useBooleanFrontmatterField — strict boolean identity', () => {
   test.each([
-    ['the YAML boolean true reports true', deckSource, 'true'],
-    ['the string "true" reports false', '---\nslides: "true"\n---\nbody\n', 'false'],
-    ['the number 1 reports false', '---\nslides: 1\n---\nbody\n', 'false'],
-    ['an absent key reports false', pageSource, 'false'],
-    ['a document with no frontmatter reports false', 'just body text\n', 'false'],
-  ] as const)('%s', (_title, source, expected) => {
+    ['the string "true" reports false', '---\nslides: "true"\n---\nbody\n'],
+    ['the number 1 reports false', '---\nslides: 1\n---\nbody\n'],
+    ['a document with no frontmatter reports false', 'just body text\n'],
+  ] as const)('%s', (_title, source) => {
     const { provider } = providerWith(source);
     render(<Reader provider={provider} label="flag" />);
 
-    expect(readFlag()).toBe(expected);
+    expect(readFlag()).toBe('false');
   });
 });
 
 describe('useBooleanFrontmatterField — live updates', () => {
-  test('adding slides: true flips the flag without remount', () => {
+  test('adding slides: true sets the flag and removing it clears it, without remount', () => {
     const { provider } = providerWith(pageSource);
     render(<Reader provider={provider} label="flag" />);
     expect(readFlag()).toBe('false');
 
     act(() => patchSlides(provider, true));
-
-    expect(readFlag()).toBe('true');
-  });
-
-  test('removing the slides key clears the flag without remount', () => {
-    const { provider } = providerWith(deckSource);
-    render(<Reader provider={provider} label="flag" />);
     expect(readFlag()).toBe('true');
 
     act(() => patchSlides(provider, null));
-
     expect(readFlag()).toBe('false');
   });
 });

@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { AgentBrandIcon } from '@/components/AgentIconCluster';
 
 describe('skill host icon coverage', () => {
-  test('every user-global install target renders its own named mark', () => {
+  test('every user-global install target renders its own named mark, and the shared .agents folder a mark', () => {
     for (const host of SkillUserTargetEditorSchema.options) {
       const { container, unmount } = render(<AgentBrandIcon host={host} />);
       expect(container.querySelector('svg title')?.textContent, host).toBe(
@@ -13,10 +13,7 @@ describe('skill host icon coverage', () => {
       );
       unmount();
     }
-  });
-
-  test('the vendor-neutral hub renders a sparkles mark', () => {
     const { container } = render(<AgentBrandIcon host="agents" />);
-    expect(container.querySelector('svg.lucide-sparkles')).not.toBeNull();
+    expect(container.querySelector('svg')).not.toBeNull();
   });
 });

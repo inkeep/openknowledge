@@ -16,10 +16,6 @@ export function requestSkillsDockExpanded(): void {
   requestSkillsDockOpen(true);
 }
 
-export function __skillsDockListenerCountForTests(): number {
-  return listeners.size;
-}
-
 export const SKILLS_DOCK_MIN_HEIGHT = 96;
 export function skillsDockMaxHeight(viewportHeight: number): number {
   return Math.max(SKILLS_DOCK_MIN_HEIGHT, Math.round(viewportHeight * 0.7));

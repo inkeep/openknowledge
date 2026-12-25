@@ -130,22 +130,27 @@ describe('Skills Studio on the Cloud web app', () => {
     await openDockAs('editor');
 
     await waitFor(() => expect(shownRow('Brain/consolidate-notes/')).not.toBeNull());
-    const claudeRow = shownRow('Brain/release-notes/');
-    expect(claudeRow).not.toBeNull();
+    expect(shownRow('Brain/release-notes/')).not.toBeNull();
     expect(treeRoot().querySelector('[data-item-path="Brain/"]')).not.toBeNull();
     expect(shownRow('Brain/')).toBeNull();
     expect(treeRoot().querySelector('[data-item-path^="Global/"]')).toBeNull();
 
+    const folderIconOf = (path: string) => {
+      const icon = shownRow(path)?.querySelector('[role="img"][aria-label]');
+      return { name: icon?.getAttribute('aria-label'), hover: icon?.getAttribute('title') };
+    };
     await waitFor(() =>
-      expect(
-        shownRow('Brain/consolidate-notes/')
-          ?.querySelector('[data-ok-install-cluster]')
-          ?.getAttribute('title'),
-      ).toBe('In .agents/skills'),
+      expect(folderIconOf('Brain/consolidate-notes/')).toEqual({
+        name: 'In .agents/skills',
+        hover: 'In .agents/skills',
+      }),
     );
-    expect(claudeRow?.querySelector('[data-ok-install-cluster]')?.getAttribute('title')).toBe(
-      'In .claude/skills',
-    );
+    expect(folderIconOf('Brain/release-notes/')).toEqual({
+      name: 'In .claude/skills',
+      hover: 'In .claude/skills',
+    });
+    expect(screen.getByRole('button', { name: /^New skill/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Explore skills/ })).toBeTruthy();
   });
 
   test('a keyboard user with no skill open can Tab into the list and never lands on the hidden scope row', async () => {
@@ -202,16 +207,6 @@ describe('Skills Studio on the Cloud web app', () => {
     await waitFor(() => expect(focusedPath()).toBe('Brain/skill-00/'));
   });
 
-  test('offers New skill and Explore but no Global or Level controls', async () => {
-    await openDockAs('editor');
-    await waitFor(() => expect(shownRow('Brain/release-notes/')).not.toBeNull());
-
-    expect(screen.getByRole('button', { name: /^New skill/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /^Explore skills/ })).toBeTruthy();
-    expect(screen.queryByText(/Global/)).toBeNull();
-    expect(screen.queryByRole('combobox', { name: /Level/ })).toBeNull();
-  });
-
   test('asks only for the brain skills list when the dock opens', async () => {
     await openDockAs('editor');
     await waitFor(() => expect(shownRow('Brain/release-notes/')).not.toBeNull());
@@ -229,14 +224,17 @@ describe('Skills Studio on the Cloud web app', () => {
     expect(screen.queryByRole('button', { name: /^Explore skills/ })).toBeNull();
   });
 
-  test('a brain with no skills says so and offers New skill and Explore', async () => {
+  test('a brain with no skills says so, and New skill and Explore open from there', async () => {
     answer = () => rows();
     await openDockAs('editor');
 
     const empty = await screen.findByTestId('skills-empty-state');
     expect(within(empty).getByText('No skills yet.')).toBeTruthy();
-    expect(within(empty).getByRole('button', { name: 'New skill' })).toBeTruthy();
-    expect(within(empty).getByRole('button', { name: 'Explore skills' })).toBeTruthy();
+    await userEvent.click(within(empty).getByRole('button', { name: 'New skill' }));
+    const newSkill = await screen.findByRole('dialog', { name: 'New skill' });
+    await userEvent.click(within(newSkill).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(empty).getByRole('button', { name: 'Explore skills' }));
+    expect(await screen.findByRole('dialog', { name: 'Add skill' })).toBeVisible();
   });
 
   test('a skill the list drops after a files change leaves the dock', async () => {

@@ -3,9 +3,10 @@ import { readFmMap } from '@inkeep/openknowledge-core';
 import { cleanup, screen } from '@testing-library/react';
 import { Activity } from 'react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { commands } from 'vitest/browser';
+import { commands, page, userEvent } from 'vitest/browser';
 import { UploadFailedError } from '@/editor/image-upload/upload-failure';
 import type { uploadFile } from '@/editor/image-upload/upload-file';
+import { subscribePreviewTabPromotion } from '@/editor/preview-tab-promotion';
 import { getBrainScope, initializeBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import {
   __resetFileOpsCapabilityStoreForTests,
@@ -227,31 +228,24 @@ test('a picked cover shows in the page banner and the cover preview before its u
   expect(savedFrontmatter(provider).cover_y).toBeUndefined();
 });
 
-test.each([
-  { shape: 'a link', answer: () => `${UPLOADED_COVER}?copy=${crypto.randomUUID()}` },
-  { shape: 'a path in the brain', answer: () => UPLOADED_ASSET },
-])(
-  'the uploaded cover, saved as $shape, takes over from the picked one in the banner with no empty frame',
-  async ({ answer }) => {
-    const uploaded = answer();
-    const { provider } = renderPage();
-    pick();
-    await expect.poll(() => paintsAnImage(banner())).toBe(true);
-    expect(hasPickedImage(banner())).toBe(true);
-    const frames = watchFrames(banner);
+test('the uploaded cover takes over from the picked one in the banner with no empty frame', async () => {
+  const { provider } = renderPage();
+  pick();
+  await expect.poll(() => paintsAnImage(banner())).toBe(true);
+  expect(hasPickedImage(banner())).toBe(true);
+  const frames = watchFrames(banner);
 
-    uploads[0]?.resolve({ url: uploaded });
+  uploads[0]?.resolve({ url: UPLOADED_ASSET });
 
-    await expect.poll(() => savedCover(provider)).toBe(uploaded);
-    await expect.poll(() => hasPickedImage(banner())).toBe(false);
-    await expect.poll(() => hasPickedImage(thumbnail())).toBe(false);
-    expect(decodeURIComponent(shownIn(banner()) ?? '')).toContain('uploaded-cover.png');
-    expect(paintsAnImage(banner())).toBe(true);
-    const sampled = frames.stop();
-    expect(sampled.length).toBeGreaterThan(0);
-    expect(sampled.filter((painted) => !painted)).toHaveLength(0);
-  },
-);
+  await expect.poll(() => savedCover(provider)).toBe(UPLOADED_ASSET);
+  await expect.poll(() => hasPickedImage(banner())).toBe(false);
+  await expect.poll(() => hasPickedImage(thumbnail())).toBe(false);
+  expect(decodeURIComponent(shownIn(banner()) ?? '')).toContain('uploaded-cover.png');
+  expect(paintsAnImage(banner())).toBe(true);
+  const sampled = frames.stop();
+  expect(sampled.length).toBeGreaterThan(0);
+  expect(sampled.filter((painted) => !painted)).toHaveLength(0);
+});
 
 test('each surface keeps the picked cover until its own copy of the uploaded cover has loaded', async () => {
   const notYetCached = `${UPLOADED_COVER}?copy=${crypto.randomUUID()}`;
@@ -450,4 +444,21 @@ test('leaving the brain mid-upload takes the picked cover away and releases its 
   await expect.poll(() => shownIn(banner())).toBe(PREVIOUS_COVER);
   await expect.poll(() => shownIn(thumbnail())).toBe(PREVIOUS_COVER);
   for (const src of pickedImages) await expect.poll(() => readableBytes(src)).toBeNull();
+});
+
+test('an arrow key on the cover moves its position, and only then does a preview tab become a kept one', async () => {
+  const promoted = vi.fn();
+  onTestFinished(subscribePreviewTabPromotion(promoted));
+  const { provider } = renderPage();
+  const slider = page.getByRole('slider', { name: 'Cover focal position' });
+  await expect.element(slider).toHaveAttribute('aria-valuenow', '50');
+  slider.element().focus();
+  await expect.element(slider).toHaveFocus();
+  expect(promoted).not.toHaveBeenCalled();
+
+  await userEvent.keyboard('{ArrowUp}');
+
+  await expect.element(slider).toHaveAttribute('aria-valuenow', '55');
+  expect(savedFrontmatter(provider).cover_y).toBe(0.55);
+  expect(promoted.mock.calls).toEqual([[provider.configuration.name]]);
 });

@@ -59,24 +59,6 @@ const claudeCopy: SkillsListEntry = {
   description: 'The .claude one.',
 };
 
-test('Rename on the .claude one of two same-named skills sends its folder', async () => {
-  render(<SkillRenameDialog skill={claudeCopy} existingNames={new Set()} onOpenChange={vi.fn()} />);
-
-  const input = await screen.findByRole('textbox');
-  await userEvent.clear(input);
-  await userEvent.type(input, 'beta');
-  await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
-
-  await waitFor(() =>
-    expect(brain.sent('brains.skills.rename').map(({ body }) => body)).toEqual([
-      { toName: 'beta', folderId: STAND_IN_FOLDER_ID },
-    ]),
-  );
-  expect(brain.sent('brains.folders.lookup')[0]?.url.searchParams.get('path')).toBe(
-    '.claude/skills/alpha',
-  );
-});
-
 test('a name a skill cannot have is explained on the field', async () => {
   render(<SkillRenameDialog skill={claudeCopy} existingNames={new Set()} onOpenChange={vi.fn()} />);
 
@@ -112,7 +94,7 @@ test('renaming a file in the .claude one of two same-named skills never renames 
   expect(brain.sent('brains.documents.move')).toEqual([]);
 });
 
-test("renaming the .claude one of two same-named skills leaves the .agents one's tabs alone", async () => {
+test("renaming the .claude one of two same-named skills sends its folder and leaves the .agents one's tabs alone", async () => {
   const agentsFile = skillFileTabId({
     scope: 'project',
     name: 'alpha',
@@ -139,6 +121,12 @@ test("renaming the .claude one of two same-named skills leaves the .agents one's
   await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
 
   await waitFor(() => expect(remaps).toHaveLength(1));
+  expect(brain.sent('brains.skills.rename').map(({ body }) => body)).toEqual([
+    { toName: 'beta', folderId: STAND_IN_FOLDER_ID },
+  ]);
+  expect(brain.sent('brains.folders.lookup')[0]?.url.searchParams.get('path')).toBe(
+    '.claude/skills/alpha',
+  );
   expect(documentState.openTarget).not.toHaveBeenCalled();
   expect(remaps[0]?.(agentsFile)).toBe(agentsFile);
   expect(remaps[0]?.(claudeFile)).toBe(

@@ -1,11 +1,16 @@
 import { describe, expect, test } from 'vitest';
 
 import { buildGraphLabelDescriptors, pickGraphLabelText } from './graph-label-utils';
+import type { GraphNode } from './graph-view-utils';
+
+function page(id: string, label: string): GraphNode {
+  return { kind: 'doc', linkKind: 'document', id, label, documentPath: id, anchor: null };
+}
 
 describe('graph label clamp helpers', () => {
   test('keeps the full cleaned label when it fits', () => {
     const descriptors = buildGraphLabelDescriptors([
-      { id: 'docs/meeting-notes', label: 'Meeting Notes (draft)' },
+      page('docs/meeting-notes', 'Meeting Notes (draft)'),
     ]);
 
     const label = pickGraphLabelText(
@@ -19,7 +24,7 @@ describe('graph label clamp helpers', () => {
 
   test('prefers the topic segment over a clamped generic prefix when tight', () => {
     const descriptors = buildGraphLabelDescriptors([
-      { id: 'docs/db-sync', label: 'Research Summary: Database comparison for offline sync' },
+      page('docs/db-sync', 'Research Summary: Database comparison for offline sync'),
     ]);
 
     const label = pickGraphLabelText(descriptors.get('docs/db-sync'), 32, (text) => text.length);
@@ -29,10 +34,7 @@ describe('graph label clamp helpers', () => {
 
   test('falls back to compressed path labels for path-like titles', () => {
     const descriptors = buildGraphLabelDescriptors([
-      {
-        id: 'notes/2026/architecture/review',
-        label: 'notes/2026/architecture/review',
-      },
+      page('notes/2026/architecture/review', 'notes/2026/architecture/review'),
     ]);
 
     const label = pickGraphLabelText(
@@ -46,7 +48,7 @@ describe('graph label clamp helpers', () => {
 
   test('falls back to word-boundary end-truncation when no candidate with full topic fits', () => {
     const descriptors = buildGraphLabelDescriptors([
-      { id: 'docs/guide', label: 'Installation and configuration guide' },
+      page('docs/guide', 'Installation and configuration guide'),
     ]);
 
     const label = pickGraphLabelText(descriptors.get('docs/guide'), 16, (text) => text.length);
@@ -55,7 +57,7 @@ describe('graph label clamp helpers', () => {
   });
 
   test('uses word-boundary middle-clamp when symmetric word boundaries fit (tier 1)', () => {
-    const descriptors = buildGraphLabelDescriptors([{ id: 'docs/sym', label: 'abc xyz xyz abc' }]);
+    const descriptors = buildGraphLabelDescriptors([page('docs/sym', 'abc xyz xyz abc')]);
 
     const label = pickGraphLabelText(descriptors.get('docs/sym'), 7, (text) => text.length);
 
@@ -63,7 +65,7 @@ describe('graph label clamp helpers', () => {
   });
 
   test('falls back to character end-truncation when no word boundary exists (tier 3)', () => {
-    const descriptors = buildGraphLabelDescriptors([{ id: 'docs/long', label: 'aaaaaa' }]);
+    const descriptors = buildGraphLabelDescriptors([page('docs/long', 'aaaaaa')]);
 
     const label = pickGraphLabelText(descriptors.get('docs/long'), 3, (text) => text.length);
 

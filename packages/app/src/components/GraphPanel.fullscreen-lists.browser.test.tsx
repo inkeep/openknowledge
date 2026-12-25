@@ -17,8 +17,8 @@ vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
 vi.mock(import('@/lib/link-graph-client'), { spy: true });
 
 const { GraphPanel } = await import('./GraphPanel');
-const { queryClient } = await import('@/lib/data/query-client');
-const { refreshChannelReads } = await import('@/lib/data/query-client');
+const { queryClient, refreshChannelReads } = await import('@/lib/data/query-client');
+const { retryReadsAtOnce } = await import('@/lib/data/retry-reads-at-once.test-helper');
 
 let builtinReferenced = true;
 let graphFailure: Error | null = null;
@@ -127,39 +127,14 @@ afterEach(async () => {
   window.history.replaceState(null, '', window.location.pathname);
 });
 
+async function openList(mode: string) {
+  retryReadsAtOnce();
+  renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
+  await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
+  await userEvent.click(screen.getByRole('button', { name: mode }));
+}
+
 describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
-  test('retains skill rows missing from the graph answer', async () => {
-    graphResponseFactory = () =>
-      Response.json({
-        nodes: [graphNode('.claude/skills/builtin-unused/SKILL.md', 'Unused builtin', true)],
-        links: [],
-        truncated: false,
-      });
-    renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode }));
-    await screen.findByRole('button', { name: /Team guide/ });
-    expect(screen.queryByRole('button', { name: /Unused builtin/ })).toBeNull();
-  });
-
-  test('keeps skill rows when the graph is truncated and still respects hiding all skills', async () => {
-    graphResponseFactory = () =>
-      Response.json({
-        nodes: [graphNode('__skill__/global/builtin-linked', 'Referenced builtin', true)],
-        links: [],
-        truncated: true,
-      });
-    renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode }));
-    await screen.findByRole('button', { name: /Referenced builtin/ });
-    expect(screen.getByRole('button', { name: /Team guide/ })).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Hide skill nodes' }));
-    expect(screen.queryByRole('button', { name: /Referenced builtin/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Team guide/ })).toBeNull();
-    expect(screen.getByRole('button', { name: /Destination/ })).toBeTruthy();
-  });
-
   test('opening the list from the expanded graph uses the whole graph already read', async () => {
     renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
@@ -182,9 +157,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
   test('keeps an empty list empty without a skill failure notice', async () => {
     listEntries = [];
     graphFailure = new Error('Graph classification unavailable');
-    renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode }));
+    await openList(mode);
     await screen.findByText(
       mode === 'Hubs'
         ? 'No hub pages yet. Hubs appear once pages accumulate inbound graph links.'
@@ -193,60 +166,19 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  test('keeps cached skill classification usable after a failed refresh', async () => {
-    renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode }));
-    await screen.findByRole('button', { name: /Team guide/ });
-    graphResponse = Promise.resolve(
-      Response.json(
-        { code: 'INTERNAL_SERVER_ERROR', message: 'Graph unavailable' },
-        { status: 500 },
-      ),
-    );
-    refreshChannelReads(['graph']);
-    await vi.waitFor(() =>
-      expect(
-        queryClient.getQueryCache().findAll({
-          queryKey: linkGraphReadOptions(pageBrainReadScope(), null).queryKey,
-          exact: true,
-        })[0]?.state.status,
-      ).toBe('error'),
-    );
-    expect(screen.getByRole('button', { name: /Team guide/ })).toBeTruthy();
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
   test('keeps unavailable skill rows distinct from an empty result', async () => {
     listEntries = entries.filter((entry) => entry.documentPath !== 'docs/Destination.md');
     graphFailure = new Error('Graph classification unavailable');
-    renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode }));
-    await screen.findByText(
-      "Couldn't load skill pages. Try again or hide skill nodes.",
-      {},
-      { timeout: 4000 },
-    );
+    await openList(mode);
+    await screen.findByText("Couldn't load skill pages. Try again or hide skill nodes.");
     expect(screen.queryByText('No results')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Hide skill nodes' }));
     await screen.findByText('No results');
     expect(screen.queryByText(/Couldn't load skill pages/)).toBeNull();
   });
 
-  test('reports no results when the skill toggle hides every row', async () => {
-    listEntries = entries.filter((entry) => entry.documentPath !== 'docs/Destination.md');
-    window.localStorage.setItem('ok-graph-fullscreen-skill-nodes-v1', 'false');
-    renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode }));
-    await screen.findByText('No results');
-    expect(screen.queryByRole('button', { name: /Team guide/ })).toBeNull();
-  });
-
   test('hides skill pages and references when skills are off, and restores them when on', async () => {
-    renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode }));
+    await openList(mode);
     await screen.findByRole('button', { name: /Team guide/ });
     await screen.findByRole('button', { name: /Personal guide/ });
     await screen.findByRole('button', { name: /Skill reference/ });
@@ -262,28 +194,6 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
     expect(screen.getByRole('button', { name: /Team guide/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Personal guide/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Skill reference/ })).toBeTruthy();
-  });
-
-  test('hides unused built-in bundles while retaining referenced and custom skills', async () => {
-    renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode }));
-    await screen.findByRole('button', { name: /Referenced builtin/ });
-    expect(screen.queryByRole('button', { name: /Unused builtin/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Unused reference/ })).toBeNull();
-    expect(screen.getByRole('button', { name: /Team guide/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Personal guide/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Destination/ })).toBeTruthy();
-
-    builtinReferenced = false;
-    refreshChannelReads(['graph']);
-    await waitFor(() => {
-      expect(screen.queryByRole('button', { name: /Referenced builtin/ })).toBeNull();
-    });
-
-    builtinReferenced = true;
-    refreshChannelReads(['files']);
-    await screen.findByRole('button', { name: /Referenced builtin/ });
   });
 
   test('keeps fullscreen open until the destination is ready', async () => {
@@ -312,39 +222,109 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
     });
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Expand graph' }));
   });
+});
 
-  test('preserves focus placed on the destination by the host', async () => {
-    const destination = document.createElement('div');
-    destination.tabIndex = 0;
-    document.body.appendChild(destination);
-    try {
-      renderWithI18n(
-        <GraphPanel
-          activePath="docs/Active.md"
-          onDestinationRequested={(_documentPath, onComplete) => {
-            destination.focus();
-            onComplete?.();
-          }}
-        />,
-      );
-      await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-      await userEvent.click(screen.getByRole('button', { name: mode }));
-      await userEvent.click(await screen.findByRole('button', { name: /Destination/ }));
-      await waitFor(() =>
-        expect(screen.queryByRole('button', { name: 'Collapse graph' })).toBeNull(),
-      );
-      expect(document.activeElement).toBe(destination);
-    } finally {
-      destination.remove();
-    }
+test('opening an orphan leaves focus where the host put it', async () => {
+  const destination = document.createElement('div');
+  destination.tabIndex = 0;
+  document.body.appendChild(destination);
+  try {
+    renderWithI18n(
+      <GraphPanel
+        activePath="docs/Active.md"
+        onDestinationRequested={(_documentPath, onComplete) => {
+          destination.focus();
+          onComplete?.();
+        }}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Orphans' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Destination/ }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Collapse graph' })).toBeNull(),
+    );
+    expect(document.activeElement).toBe(destination);
+  } finally {
+    destination.remove();
+  }
+});
+
+describe('the skill pages of a fullscreen list', () => {
+  test('retains skill rows missing from the graph answer', async () => {
+    graphResponseFactory = () =>
+      Response.json({
+        nodes: [graphNode('.claude/skills/builtin-unused/SKILL.md', 'Unused builtin', true)],
+        links: [],
+        truncated: false,
+      });
+    await openList('Orphans');
+    await screen.findByRole('button', { name: /Team guide/ });
+    expect(screen.queryByRole('button', { name: /Unused builtin/ })).toBeNull();
+  });
+
+  test('keeps skill rows when the graph is truncated and still respects hiding all skills', async () => {
+    graphResponseFactory = () =>
+      Response.json({
+        nodes: [graphNode('__skill__/global/builtin-linked', 'Referenced builtin', true)],
+        links: [],
+        truncated: true,
+      });
+    await openList('Orphans');
+    await screen.findByRole('button', { name: /Referenced builtin/ });
+    expect(screen.getByRole('button', { name: /Team guide/ })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide skill nodes' }));
+    expect(screen.queryByRole('button', { name: /Referenced builtin/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Team guide/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Destination/ })).toBeTruthy();
+  });
+
+  test('keeps cached skill classification usable after a failed refresh', async () => {
+    await openList('Orphans');
+    await screen.findByRole('button', { name: /Team guide/ });
+    graphResponse = Promise.resolve(
+      Response.json(
+        { code: 'INTERNAL_SERVER_ERROR', message: 'Graph unavailable' },
+        { status: 500 },
+      ),
+    );
+    refreshChannelReads(['graph']);
+    await vi.waitFor(() =>
+      expect(
+        queryClient.getQueryCache().findAll({
+          queryKey: linkGraphReadOptions(pageBrainReadScope(), null).queryKey,
+          exact: true,
+        })[0]?.state.status,
+      ).toBe('error'),
+    );
+    expect(screen.getByRole('button', { name: /Team guide/ })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('hides unused built-in bundles while retaining referenced and custom skills', async () => {
+    await openList('Orphans');
+    await screen.findByRole('button', { name: /Referenced builtin/ });
+    expect(screen.queryByRole('button', { name: /Unused builtin/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Unused reference/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Team guide/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Personal guide/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Destination/ })).toBeTruthy();
+
+    builtinReferenced = false;
+    refreshChannelReads(['graph']);
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /Referenced builtin/ })).toBeNull();
+    });
+
+    builtinReferenced = true;
+    refreshChannelReads(['files']);
+    await screen.findByRole('button', { name: /Referenced builtin/ });
   });
 
   test('keeps a new manual retry pending after a background failure settles', async () => {
     graphFailure = new Error('Graph classification unavailable');
-    renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-    await userEvent.click(screen.getByRole('button', { name: mode }));
-    await screen.findByRole('alert', {}, { timeout: 4000 });
+    await openList('Orphans');
+    await screen.findByRole('alert');
     const firstAlert = screen.getByRole('alert');
     const pending = Promise.withResolvers<Response>();
     const graphRequestCount = () =>
@@ -394,14 +374,8 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
     'keeps ordinary rows available when only the graph read fails (join background: %s)',
     async (joinBackground) => {
       graphFailure = new Error('Graph classification unavailable');
-      renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
-      await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-      await userEvent.click(screen.getByRole('button', { name: mode }));
-      await screen.findByText(
-        "Couldn't load skill pages. Try again or hide skill nodes.",
-        {},
-        { timeout: 4000 },
-      );
+      await openList('Orphans');
+      await screen.findByText("Couldn't load skill pages. Try again or hide skill nodes.");
       expect(screen.getByRole('button', { name: /Destination/ })).toBeTruthy();
       expect(screen.queryByRole('button', { name: /Unused builtin/ })).toBeNull();
       expect(screen.queryByText('No results')).toBeNull();

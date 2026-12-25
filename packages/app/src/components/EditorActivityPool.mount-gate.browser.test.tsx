@@ -1,11 +1,10 @@
-import { cleanup, fireEvent } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { __resetRenameSnapshotStore, storeRenameSnapshot } from '@/editor/editor-cache';
-import { getCollector } from '@/lib/perf/collector';
 import { toast } from '@/lib/toast';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -40,11 +39,13 @@ vi.doMock('@/hooks/use-conflicts', () => ({
 vi.doMock('@/editor/TiptapEditor', () => ({
   TiptapEditor: ({ provider }: { provider: FakePoolEntry['provider'] }) => {
     if (suspendedDocs.has(provider.configuration.name)) throw new Promise(() => {});
-    return <div data-testid="tiptap-editor" />;
+    return <div data-testid="tiptap-editor" data-page={provider.configuration.name} />;
   },
 }));
 vi.doMock('@/editor/SourceEditor', () => ({
-  SourceEditor: () => <div data-testid="source-editor" />,
+  SourceEditor: ({ documentPath }: { documentPath: string }) => (
+    <div data-testid="source-editor" data-page={documentPath} />
+  ),
 }));
 vi.doMock('./DocumentBoundary', () => ({
   DocumentBoundary: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -54,7 +55,11 @@ vi.doMock('./DocumentErrorBoundary', () => ({
 }));
 vi.doMock('./DiffViewBoundary', () => ({ DiffViewBoundary: () => <div /> }));
 vi.doMock('./EditorSkeleton', () => ({ EditorSkeleton: () => <div data-testid="skeleton" /> }));
-vi.doMock('./PageHeader', () => ({ PageHeader: () => <div /> }));
+vi.doMock('./PageHeader', () => ({
+  PageHeader: ({ provider }: { provider: FakePoolEntry['provider'] }) => (
+    <div data-testid="page-header" data-page={provider.configuration.name} />
+  ),
+}));
 vi.doMock('./PropertyPanel', () => ({ PropertyPanel: () => <div /> }));
 
 const { EditorActivityPool } = await import('./EditorActivityPool');
@@ -70,26 +75,16 @@ function makeEntry(documentPath: string, lastAccessedAt: number): FakePoolEntry 
   };
 }
 
-function deferMountMark(documentPath: string): Record<string, unknown> | undefined {
-  const marks = getCollector()
-    ?.marks.toArray()
-    .filter(
-      (m) => m.name === 'ok/activity/defer-mount' && m.properties?.documentPath === documentPath,
-    );
-  return marks?.[marks.length - 1]?.properties;
-}
-
 function Pool({ isSourceMode, activePath }: { isSourceMode: boolean; activePath: string }) {
   return (
     <EditorActivityPool activePath={activePath} isSourceMode={isSourceMode} onRecycle={() => {}} />
   );
 }
 
-describe('ActivityEntry — mount gate reads the effective mode', () => {
+describe('what each entry of the pool mounts', () => {
   beforeEach(() => {
     poolEntries.length = 0;
     poolEntries.push(makeEntry('doc-active', 2), makeEntry('doc-hidden', 1));
-    getCollector()?.reset();
     suspendedDocs.clear();
     __resetRenameSnapshotStore();
   });
@@ -102,34 +97,62 @@ describe('ActivityEntry — mount gate reads the effective mode', () => {
     __resetRenameSnapshotStore();
   });
 
-  test('a global flip to source does not mount the source editor in a hidden entry', () => {
-    const { rerender } = render(<Pool isSourceMode={false} activePath="doc-active" />);
-    expect(deferMountMark('doc-hidden')?.renderSource).toBe(false);
+  const pagesShowing = (testId: string) =>
+    [...document.querySelectorAll(`[data-testid="${testId}"]`)]
+      .map((part) => part.getAttribute('data-page') ?? '')
+      .sort();
 
-    rerender(<Pool isSourceMode activePath="doc-active" />);
-
-    expect(deferMountMark('doc-active')?.renderSource).toBe(true);
-    expect(deferMountMark('doc-hidden')?.renderSource).toBe(false);
-    expect(deferMountMark('doc-hidden')?.isSourceMode).toBe(false);
-  });
-
-  test('a global flip to visual does not mount the visual editor in a hidden source entry', () => {
+  test('switching to visual leaves a hidden large page without its visual editor until it is shown', () => {
     const { rerender } = render(<Pool isSourceMode activePath="doc-active" />);
-    expect(deferMountMark('doc-hidden')?.renderVisual).toBe(false);
+    expect(pagesShowing('tiptap-editor')).toEqual([]);
 
     rerender(<Pool isSourceMode={false} activePath="doc-active" />);
+    expect(pagesShowing('tiptap-editor')).toEqual(['doc-active']);
 
-    expect(deferMountMark('doc-active')?.renderVisual).toBe(true);
-    expect(deferMountMark('doc-hidden')?.renderVisual).toBe(false);
+    rerender(<Pool isSourceMode={false} activePath="doc-hidden" />);
+    expect(pagesShowing('tiptap-editor')).toEqual(['doc-active', 'doc-hidden']);
   });
 
-  test('re-activating the hidden entry adopts the current global mode', () => {
+  test('switching to source leaves a hidden large page in its visual view until it is shown', async () => {
     const { rerender } = render(<Pool isSourceMode={false} activePath="doc-active" />);
+    expect(pagesShowing('page-header')).toEqual(['doc-active', 'doc-hidden']);
+    expect(pagesShowing('source-editor')).toEqual([]);
+
     rerender(<Pool isSourceMode activePath="doc-active" />);
-    expect(deferMountMark('doc-hidden')?.renderSource).toBe(false);
+    await waitFor(() => expect(pagesShowing('source-editor')).toEqual(['doc-active']));
+    expect(pagesShowing('page-header')).toEqual(['doc-hidden']);
 
     rerender(<Pool isSourceMode activePath="doc-hidden" />);
-    expect(deferMountMark('doc-hidden')?.renderSource).toBe(true);
+    await waitFor(() =>
+      expect(pagesShowing('source-editor')).toEqual(['doc-active', 'doc-hidden']),
+    );
+    expect(pagesShowing('page-header')).toEqual([]);
+  });
+
+  test('a renamed page waiting for its editor shows its copied content at the place it was left, and a page without a copy shows the skeleton', () => {
+    suspendedDocs.add('doc-active').add('doc-hidden');
+    storeRenameSnapshot('doc-active', {
+      html: '<div style="height: 3000px">the copied page</div>',
+      scrollTop: 500,
+      selection: null,
+    });
+
+    render(
+      <div style={{ height: 300 }}>
+        <EditorActivityPool
+          activePath="doc-active"
+          visiblePaths={new Set(['doc-active', 'doc-hidden'])}
+          isSourceMode={false}
+          onRecycle={() => {}}
+        />
+      </div>,
+    );
+
+    expect(screen.getAllByTestId('skeleton')).toHaveLength(1);
+    const copy = screen.getByText('the copied page');
+    const scroller = copy.closest('[data-testid="editor-scroll-container"]');
+    expect(scroller?.scrollTop).toBe(500);
+    expect(scroller?.contains(screen.getByTestId('skeleton'))).toBe(false);
   });
 
   test('only the focused visible warm handoff owns body input', () => {

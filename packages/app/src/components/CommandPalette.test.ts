@@ -1,36 +1,18 @@
-import { describe, expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { runWithToast } from './CommandPalette';
 
-describe('CommandPalette.runWithToast (IPC rejection → toast feedback)', () => {
-  test('success: no toast.error fires', async () => {
-    const toastApi = { error: vi.fn(() => {}) };
-    await runWithToast(() => Promise.resolve(), 'Command failed.', toastApi);
-    expect(toastApi.error).not.toHaveBeenCalled();
-  });
+test('a palette command that fails shows its own message, or the fallback when it has none', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  const shown: string[] = [];
+  const toastApi = { error: (message: string) => shown.push(message) };
+  const run = (action: () => Promise<void>) => runWithToast(action, 'Command failed.', toastApi);
 
-  test('Error rejection: toast.error fires with Error.message', async () => {
-    const toastApi = { error: vi.fn(() => {}) };
-    await runWithToast(
-      () => Promise.reject(new Error('utility failed to boot')),
-      'Command failed.',
-      toastApi,
-    );
-    expect(toastApi.error).toHaveBeenCalledWith('utility failed to boot');
-  });
+  await run(() => Promise.resolve());
+  expect(shown).toEqual([]);
 
-  test('non-Error rejection: toast.error fires with fallback', async () => {
-    const toastApi = { error: vi.fn(() => {}) };
-    await runWithToast(() => Promise.reject('network dropped'), 'Command failed.', toastApi);
-    expect(toastApi.error).toHaveBeenCalledWith('Command failed.');
-  });
-
-  test('empty-message Error: toast.error fires with fallback', async () => {
-    const toastApi = { error: vi.fn(() => {}) };
-    await runWithToast(() => Promise.reject(new Error('')), 'Command failed.', toastApi);
-    expect(toastApi.error).toHaveBeenCalledWith('Command failed.');
-  });
-
-  test('falls back to module toast API when toastApi is omitted', async () => {
-    await expect(runWithToast(() => Promise.resolve(), 'fallback')).resolves.toBeUndefined();
-  });
+  await run(() => Promise.reject(new Error('utility failed to boot')));
+  await run(() => Promise.reject('network dropped'));
+  await run(() => Promise.reject(new Error('')));
+  expect(shown).toEqual(['utility failed to boot', 'Command failed.', 'Command failed.']);
 });

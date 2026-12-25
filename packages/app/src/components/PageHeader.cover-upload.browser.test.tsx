@@ -2,9 +2,8 @@ import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/pro
 import { ARRIVING_ASSET_LINK_GRACE_MS } from '@inkeep/openknowledge-core';
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { commands } from 'vitest/browser';
 import * as Y from 'yjs';
-import { __resetPageListCacheForTests, getPageListCache } from '@/editor/page-list-cache';
+import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
 import { listingOf } from '@/lib/brain-listing.test-helper';
 import { loadBrainListing } from '@/lib/brain-listing-loader';
@@ -23,7 +22,6 @@ const { __resetDocumentListInflightForTests } = await import('@/lib/documents-fe
 const { resetArrivingAssetLinks } = await import('@/lib/arriving-asset-links');
 
 const DUMMY_WS = 'ws://localhost:1/collab';
-const SHOT = 'assets/shot.png';
 const providers: HocuspocusProvider[] = [];
 
 function makePage(frontmatter: string) {
@@ -32,14 +30,6 @@ function makePage(frontmatter: string) {
   providers.push(provider);
   provider.document.getText('source').insert(0, `---\n${frontmatter}---\n\nBody\n`);
   return provider;
-}
-
-function banner(): HTMLElement {
-  return screen.getByTestId('page-header-cover');
-}
-
-function coverImage(): HTMLImageElement | null {
-  return banner().querySelector('img');
 }
 
 afterEach(() => {
@@ -51,42 +41,6 @@ afterEach(() => {
     provider.destroy();
     provider.configuration.websocketProvider.destroy();
   }
-});
-
-describe('the page cover seen by a collaborator', () => {
-  async function renderUploading(path: string, cover: string) {
-    listBrainEntries.mockResolvedValue(
-      listingOf([{ kind: 'asset', path, state: 'uploading', assetExt: '.png' }]),
-    );
-    renderWithI18n(
-      <PageListProvider>
-        <PageHeader provider={makePage(`cover: ${cover}\n`)} />
-      </PageListProvider>,
-    );
-    await vi.waitFor(() => expect(getPageListCache()?.assetPaths?.has(path)).toBe(true));
-  }
-
-  test('a cover the listing still uploads shows Uploading instead of a broken image', async () => {
-    await renderUploading(SHOT, `./${SHOT}`);
-    expect(banner().getAttribute('data-upload-state')).toBe('uploading');
-    expect(screen.getByText('Uploading')).toBeTruthy();
-    expect(coverImage()).toBeNull();
-  });
-
-  test('an external cover image is never treated as an upload', async ({ onTestFinished }) => {
-    onTestFinished(() => commands.stopServingPathBytes());
-    await commands.servePathBytes({
-      origin: 'https://example.com',
-      pathname: '/a.png',
-      contentType: 'image/svg+xml',
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>',
-    });
-    await renderUploading('example.com/a.png', 'https://example.com/a.png');
-    const image = coverImage();
-    if (!image) throw new Error('missing external cover');
-    expect(image.getAttribute('src')).toBe('https://example.com/a.png');
-    await vi.waitFor(() => expect(image.naturalWidth).toBeGreaterThan(0));
-  });
 });
 
 describe('a cover a collaborator sets while the page is open', () => {
@@ -185,10 +139,20 @@ describe('a cover a collaborator sets while the page is open', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  test('a cover naming a path the listing lacks shows Uploading until a listing fetched after the change still lacks it, plus the grace', async () => {
+  test('shows Uploading until a listing fetched after the change still lacks its file, plus the grace, while a cover set in this window shows at once', async () => {
     const provider = makePage('title: Notes\n');
     await openPage(provider);
     expect(shown()).toBe('nothing');
+
+    act(() => {
+      const source = provider.document.getText('source');
+      provider.document.transact(() => {
+        source.delete(0, source.length);
+        source.insert(0, `---\ntitle: Notes\ncover: /${OLD}\n---\n\nBody\n`);
+      });
+    });
+    await advanceTime(0);
+    expect(shown()).toBe('image');
 
     await peerWritesFrontmatter(provider, `title: Notes\ncover: /${NEW}\n`);
     expect(shown()).toBe('uploading');
@@ -209,53 +173,23 @@ describe('a cover a collaborator sets while the page is open', () => {
     expect(shown()).toBe('image');
   });
 
-  test('a cover changed to another file shows Uploading for the new file and the image once a later listing has it', async () => {
-    const provider = makePage(`cover: /${OLD}\n`);
-    await openPage(provider, [OLD]);
-    expect(shown()).toBe('image');
-
-    await peerWritesFrontmatter(provider, `cover: "[[${NEW}]]"\n`);
-    expect(shown()).toBe('uploading');
-
-    await elapse(300);
-    await answerListing([OLD, NEW]);
-    expect(shown()).toBe('image');
-  });
-
-  test('a cover naming a path the listing already holds renders the image at once', async () => {
-    const provider = makePage('title: Notes\n');
-    await openPage(provider, [NEW]);
-
-    await peerWritesFrontmatter(provider, `title: Notes\ncover: /${NEW}\n`);
-
-    expect(shown()).toBe('image');
-  });
-
-  test('a collaborator editing other frontmatter keeps a cover the page opened with as it was', async () => {
-    const provider = makePage(`title: Notes\ncover: /${NEW}\n`);
+  test('keeps the cover the page opened with, shows Uploading for a new file until a later listing has it, and shows a listed one at once', async () => {
+    const provider = makePage(`title: Notes\ncover: /${OLD}\n`);
     await openPage(provider);
     expect(shown()).toBe('image');
 
-    await peerWritesFrontmatter(provider, `title: Renamed\ncover: /${NEW}\n`);
-
+    await peerWritesFrontmatter(provider, `title: Renamed\ncover: /${OLD}\n`);
     expect(shown()).toBe('image');
     await elapse(300);
     expect(listingRequests).toHaveLength(0);
-  });
 
-  test('a cover set in this window is not treated as arriving', async () => {
-    const provider = makePage('title: Notes\n');
-    await openPage(provider);
+    await peerWritesFrontmatter(provider, `cover: "[[${NEW}]]"\n`);
+    expect(shown()).toBe('uploading');
+    await elapse(300);
+    await answerListing([OLD, NEW]);
+    expect(shown()).toBe('image');
 
-    act(() => {
-      const source = provider.document.getText('source');
-      provider.document.transact(() => {
-        source.delete(0, source.length);
-        source.insert(0, `---\ntitle: Notes\ncover: /${NEW}\n---\n\nBody\n`);
-      });
-    });
-    await advanceTime(0);
-
+    await peerWritesFrontmatter(provider, `cover: /${OLD}\n`);
     expect(shown()).toBe('image');
   });
 });

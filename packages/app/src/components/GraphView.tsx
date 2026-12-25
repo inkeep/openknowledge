@@ -884,6 +884,11 @@ export function GraphView({
     graphNodesRef.current = graphData.nodes;
   }, [graphData.nodes]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: newly drawn data starts another simulation.
+  useLayoutEffect(() => {
+    simulationSettledRef.current = false;
+  }, [displayData]);
+
   useEffect(() => {
     focusStateRef.current = {
       key: focusKey,
@@ -923,26 +928,6 @@ export function GraphView({
           navigationIntent: navigationIntentByNodeId.get(node.id),
           onSelectNode,
           onDestinationRequested,
-        });
-        return true;
-      },
-      clickBackground() {
-        if (!onBackgroundClick) return false;
-        onBackgroundClick();
-        return true;
-      },
-      clickExternal(url: string) {
-        const node = displayData.nodes.find(
-          (candidate): candidate is GraphNode & { kind: 'external' } =>
-            candidate.kind === 'external' && candidate.url === url,
-        );
-        if (!node) return false;
-        applyGraphNodeClick({
-          node,
-          docClickBehavior,
-          documentIndex,
-          navigationIntent: navigationIntentByNodeId.get(node.id),
-          onSelectNode,
         });
         return true;
       },
@@ -987,18 +972,8 @@ export function GraphView({
           y: hitbox.y,
         };
       },
-      getLayoutMetrics() {
-        return {
-          graphHeight:
-            containerRef.current
-              ?.querySelector<HTMLElement>('[role="listbox"]')
-              ?.getBoundingClientRect().height ?? 0,
-          containerHeight: containerRef.current?.getBoundingClientRect().height ?? 0,
-          availableHeight: containerRef.current?.parentElement?.getBoundingClientRect().height ?? 0,
-        };
-      },
       isSimulationSettled() {
-        return simulationSettledRef.current;
+        return !loading && simulationSettledRef.current;
       },
       getLinkClickPoint(sourceDocumentPath: string, targetPath: string) {
         const fg = fgRef.current;
@@ -1078,8 +1053,8 @@ export function GraphView({
     displayData.links,
     displayData.nodes,
     documentIndex,
+    loading,
     navigationIntentByNodeId,
-    onBackgroundClick,
     onSelectNode,
     onDestinationRequested,
     selectedNodeId,

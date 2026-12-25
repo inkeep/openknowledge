@@ -43,53 +43,9 @@ afterEach(() => {
 
 test.each([
   {
-    scope: 'global' as const,
-    path: '.codex/skills/demo/SKILL.md',
-    hostQualifier: 'codex',
-  },
-  {
-    scope: 'project' as const,
-    path: '.codex/skills/demo/SKILL.md',
-    conflictHosts: ['agents'],
-  },
-])('creating a file in a $scope fork sends its selected host', async (skill) => {
-  writeSkillFile.mockResolvedValueOnce({ ok: true, path: 'references/new.md' });
-  renderWithI18n(
-    <SkillFileCreateDialog
-      target={{
-        skill: {
-          ...skill,
-          name: 'demo',
-          hosts: ['codex'],
-          installed: true,
-        },
-      }}
-      onOpenChange={vi.fn()}
-    />,
-  );
-
-  await userEvent.fill(screen.getByRole('textbox', { name: 'Path' }), 'references/new.md');
-  await userEvent.click(screen.getByRole('button', { name: 'Create' }));
-
-  expect(writeSkillFile).toHaveBeenCalledWith({
-    scope: skill.scope,
-    ...(skill.scope === 'project' ? { fileAttempt: { idempotencyKey: expect.any(String) } } : {}),
-    name: 'demo',
-    host: 'codex',
-    path: 'references/new.md',
-    content: '# new\n',
-    createOnly: true,
-  });
-});
-
-test.each([
-  {
-    label: 'a forked global skill on a store-backed host opens the exact file on its host',
-    skill: {
-      scope: 'global',
-      path: '.codex/skills/demo/SKILL.md',
-      hostQualifier: 'codex',
-    },
+    label: 'a second copy of a Global skill',
+    skill: { scope: 'global', path: '.codex/skills/demo/SKILL.md', hostQualifier: 'codex' },
+    sentHost: 'codex',
     opened: {
       kind: 'skill-file',
       target: 'global/demo:codex/references/new.mdx',
@@ -101,29 +57,57 @@ test.each([
     },
   },
   {
-    label: 'a project skill on a store-backed host opens its document',
+    label: 'a brain skill whose name another folder also holds',
+    skill: { scope: 'project', path: '.codex/skills/demo/SKILL.md', conflictHosts: ['agents'] },
+    sentHost: 'codex',
+    opened: {
+      kind: 'doc',
+      target: '.codex/skills/demo/references/new.mdx',
+      documentPath: '.codex/skills/demo/references/new.mdx',
+    },
+  },
+  {
+    label: 'a brain skill with a name of its own',
     skill: { scope: 'project', path: '.agents/skills/demo/SKILL.md' },
+    sentHost: undefined,
     opened: {
       kind: 'doc',
       target: '.agents/skills/demo/references/new.mdx',
       documentPath: '.agents/skills/demo/references/new.mdx',
     },
   },
-] as const)('$label', async ({ skill, opened }) => {
-  const path = 'references/new.mdx';
-  writeSkillFile.mockResolvedValueOnce({ ok: true, path });
-  renderWithI18n(
-    <SkillFileCreateDialog
-      target={{ skill: { ...skill, name: 'demo', hosts: ['codex'], installed: true } }}
-      onOpenChange={vi.fn()}
-    />,
-  );
+] satisfies {
+  label: string;
+  skill: Pick<SkillFileCreateTarget['skill'], 'scope' | 'path' | 'hostQualifier' | 'conflictHosts'>;
+  sentHost: string | undefined;
+  opened: object;
+}[])(
+  'a new file in $label is written to that copy and opens there',
+  async ({ skill, sentHost, opened }) => {
+    const path = 'references/new.mdx';
+    writeSkillFile.mockResolvedValueOnce({ ok: true, path });
+    renderWithI18n(
+      <SkillFileCreateDialog
+        target={{ skill: { ...skill, name: 'demo', hosts: ['codex'], installed: true } }}
+        onOpenChange={vi.fn()}
+      />,
+    );
 
-  await userEvent.fill(screen.getByRole('textbox', { name: 'Path' }), path);
-  await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await userEvent.fill(screen.getByRole('textbox', { name: 'Path' }), path);
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
 
-  expect(openTarget).toHaveBeenCalledExactlyOnceWith(opened);
-});
+    expect(writeSkillFile).toHaveBeenCalledExactlyOnceWith({
+      scope: skill.scope,
+      ...(skill.scope === 'project' ? { fileAttempt: { idempotencyKey: expect.any(String) } } : {}),
+      name: 'demo',
+      ...(sentHost === undefined ? {} : { host: sentHost }),
+      path,
+      content: '# new\n',
+      createOnly: true,
+    });
+    expect(openTarget).toHaveBeenCalledExactlyOnceWith(opened);
+  },
+);
 
 test.each([
   {
@@ -205,40 +189,27 @@ test('a create retry keeps its key and changing the path starts a new action', a
   expect(keys[2]).not.toBe(keys[0]);
 });
 
-test('the refusal moves focus to the path and is tied to it', async () => {
+test('a refused name puts focus back on the path, which it describes, and is announced', async () => {
   renderWithI18n(<SkillFileCreateDialog target={skillTarget('demo')} onOpenChange={vi.fn()} />);
   const input = screen.getByRole('textbox', { name: 'Path' });
+  const status = screen.getByRole('status');
+  await userEvent.fill(input, 'references/other.md');
+  expect(status).toBeEmptyDOMElement();
+  await userEvent.keyboard('{Enter}');
+  await expect
+    .element(status)
+    .toHaveTextContent('A file named references/other.md already exists in this skill.');
 
   await userEvent.fill(input, 'references/notes.md');
   await userEvent.click(screen.getByRole('button', { name: 'Create' }));
 
-  const message = await screen.findByText(
-    'A file named references/notes.md already exists in this skill.',
-  );
-  expect(document.activeElement).toBe(input);
-  expect(input.getAttribute('aria-describedby')).toBe(message.id);
+  const refusal = 'A file named references/notes.md already exists in this skill.';
+  await expect.element(status).toHaveTextContent(refusal);
+  await waitFor(() => expect(input).toHaveFocus());
+  expect(input).toHaveAccessibleDescription(refusal);
 });
 
-test.each([
-  ['clicking Create', () => userEvent.click(screen.getByRole('button', { name: 'Create' }))],
-  ['pressing Enter', () => userEvent.keyboard('{Enter}')],
-])('a taken name is announced through a status region mounted before %s', async (_, submit) => {
-  renderWithI18n(<SkillFileCreateDialog target={skillTarget('demo')} onOpenChange={vi.fn()} />);
-  await userEvent.fill(screen.getByRole('textbox', { name: 'Path' }), 'references/notes.md');
-  const status = screen.getByRole('status');
-  expect(status).toBeEmptyDOMElement();
-
-  await submit();
-
-  await expect
-    .element(status)
-    .toHaveTextContent('A file named references/notes.md already exists in this skill.');
-});
-
-test.each([
-  ['the same skill', 'demo'],
-  ['another skill', 'other'],
-])('a refusal does not carry over after the dialog closes and reopens for %s', async (_, name) => {
+test('a refusal does not carry over after the dialog closes and reopens for the same skill', async () => {
   const { rerender } = renderWithI18n(
     <SkillFileCreateDialog target={skillTarget('demo')} onOpenChange={vi.fn()} />,
   );
@@ -249,7 +220,7 @@ test.each([
   await screen.findByText('A file named references/notes.md already exists in this skill.');
 
   rerender(<SkillFileCreateDialog target={null} onOpenChange={vi.fn()} />);
-  rerender(<SkillFileCreateDialog target={skillTarget(name)} onOpenChange={vi.fn()} />);
+  rerender(<SkillFileCreateDialog target={skillTarget('demo')} onOpenChange={vi.fn()} />);
   fireEvent.change(screen.getByRole('textbox', { name: 'Path' }), {
     target: { value: 'references/notes.md' },
   });

@@ -1,416 +1,271 @@
-import { cleanup, render, within } from '@testing-library/react';
-import type { RefObject } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { type LandingOutcome, startLanding } from '@/editor/landing-controller';
 import {
   __resetScrollRestoreCoordination,
   acquireScrollRestoreSuppression,
+  registerLandingScrollOwner,
   rememberDocScrollState,
+  runScrollNavigation,
 } from '@/editor/scroll-restore-coordination';
 import type { EditorModeValue } from '@/editor/use-editor-mode';
-import { getCollector } from '@/lib/perf/collector';
-import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { ScrollPreservingContainer } from './EditorActivityPool';
 import { RESTORE_BACKSTOP_MS } from './scroll-restore';
 
-const VIEWPORT_HEIGHT = 800;
-const CONTENT_HEIGHT = 5800;
-
-withAppStylesheet();
+const VIEW = 800;
+const CONTENT = 5800;
+const PAGE = 'notes/page.md';
 
 beforeEach(() => {
+  vi.useFakeTimers({
+    toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'],
+  });
   __resetScrollRestoreCoordination();
-  getCollector()?.reset();
 });
 
 afterEach(() => {
   cleanup();
   __resetScrollRestoreCoordination();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
-function scrollerOf(container: HTMLElement): HTMLDivElement {
-  const el = container.querySelector<HTMLDivElement>('[data-testid="editor-scroll-container"]');
-  if (!el) throw new Error('editor-scroll-container not rendered');
-  return el;
+interface Pane {
+  readonly shown?: boolean;
+  readonly mode?: EditorModeValue;
+  readonly savedTop?: number;
+  readonly height?: number;
+  readonly textEnd?: number;
+  readonly textAnchor?: HTMLElement | null;
 }
 
-function crossModeMark(): { properties?: Record<string, unknown> } | undefined {
-  return getCollector()
-    ?.marks.toArray()
-    .find((m) => m.name === 'ok/scroll-restore/cross-mode');
-}
+const anchorRefs = new WeakMap<HTMLElement, { current: HTMLElement }>();
 
-function breadcrumbLines(info: { mock: { calls: unknown[][] } }): Array<Record<string, unknown>> {
-  return info.mock.calls.flatMap(([first]) => {
-    if (typeof first !== 'string') return [];
-    try {
-      return [JSON.parse(first) as Record<string, unknown>];
-    } catch {
-      return [];
-    }
-  });
-}
-
-function Harness({
-  active,
-  documentPath,
+function pane({
+  shown = true,
   mode = 'wysiwyg',
-  initialScrollTop = 500,
-  anchorRef,
-  contentHeight = CONTENT_HEIGHT,
-}: {
-  active: boolean;
-  documentPath: string;
-  mode?: EditorModeValue;
-  initialScrollTop?: number;
-  anchorRef?: RefObject<HTMLElement | null>;
-  contentHeight?: number;
-}) {
+  savedTop = 500,
+  height = CONTENT,
+  textEnd,
+  textAnchor,
+}: Pane) {
+  if (textAnchor && !anchorRefs.has(textAnchor))
+    anchorRefs.set(textAnchor, { current: textAnchor });
   return (
-    <div style={{ height: VIEWPORT_HEIGHT }}>
+    <div style={{ height: VIEW }}>
       <ScrollPreservingContainer
-        isActive={active}
-        documentPath={documentPath}
+        isActive={shown}
+        documentPath={PAGE}
         mode={mode}
-        initialScrollTop={initialScrollTop}
-        bodyAnchorRef={anchorRef}
+        initialScrollTop={savedTop}
+        bodyAnchorRef={textAnchor ? anchorRefs.get(textAnchor) : undefined}
       >
-        <div style={{ height: contentHeight }}>body content</div>
+        <div style={{ height }}>
+          {textEnd !== undefined && (
+            <div contentEditable suppressContentEditableWarning style={{ height: textEnd }} />
+          )}
+        </div>
       </ScrollPreservingContainer>
     </div>
   );
 }
 
-describe('ScrollPreservingContainer scroll-restore suppression', () => {
-  test('restores scroll position when no landing is active', () => {
-    const { container } = render(<Harness active documentPath="doc-a" />);
-    expect(scrollerOf(container).scrollTop).toBe(500);
-  });
+function open(props: Pane = {}) {
+  const view = render(pane(props));
+  const scroller = screen.getByTestId('editor-scroll-container');
+  return { scroller, change: (next: Pane) => view.rerender(pane(next)) };
+}
 
-  test('the ordinary restore reports the document and the geometry, not just a target', () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
-    try {
-      render(<Harness active documentPath="doc-geo" />);
-      const lines = breadcrumbLines(info);
-      expect(lines).toEqual([
-        {
-          event: 'ok/scroll-restore/phase1-success',
-          documentPath: 'doc-geo',
-          target: 500,
-          elapsedMs: expect.any(Number),
-          scrollTop: 500,
-          scrollHeight: CONTENT_HEIGHT,
-          clientHeight: VIEWPORT_HEIGHT,
-        },
-      ]);
-    } finally {
-      info.mockRestore();
-    }
-  });
+const nextFrames = () => vi.advanceTimersByTime(100);
 
-  test('stands down and writes no scroll position while a landing holds suppression', () => {
-    acquireScrollRestoreSuppression('doc-b', 'landing');
-    const { container } = render(<Harness active documentPath="doc-b" />);
-    expect(scrollerOf(container).scrollTop).toBe(0);
-  });
-
-  test('resumes restoring on the next activation after the landing releases', () => {
-    const handle = acquireScrollRestoreSuppression('doc-c', 'landing');
-    const { container, rerender } = render(<Harness active={false} documentPath="doc-c" />);
-    rerender(<Harness active documentPath="doc-c" />);
-    expect(scrollerOf(container).scrollTop).toBe(0);
-    handle.release();
-    rerender(<Harness active={false} documentPath="doc-c" />);
-    rerender(<Harness active documentPath="doc-c" />);
-    expect(scrollerOf(container).scrollTop).toBe(500);
-  });
-
-  test('after a jump that began during the restore, the reader keeps their place when something above grows', async () => {
-    const { container } = render(
-      <div style={{ height: VIEWPORT_HEIGHT }}>
-        <ScrollPreservingContainer
-          isActive
-          documentPath="doc-d"
-          mode="wysiwyg"
-          initialScrollTop={1500}
-        >
-          <div>
-            <div data-testid="late-image" style={{ height: 100 }} />
-            <div style={{ height: 2900 }} />
-            <h2 style={{ height: 40, margin: 0 }}>Heading</h2>
-            <div style={{ height: 3000 }} />
-          </div>
-        </ScrollPreservingContainer>
-      </div>,
-    );
-    const scroller = scrollerOf(container);
-    const heading = within(container).getByRole('heading');
-    expect(scroller.scrollTop).toBe(1500);
-    const landed = Promise.withResolvers<LandingOutcome>();
-    startLanding({
-      documentPath: 'doc-d',
-      container: scroller,
-      measureTarget: () => ({ top: 3000, height: 40 }),
-      placement: 'top',
-      intent: 'toggle',
-      grade: 'exact',
-      landedMode: 'wysiwyg',
-      onOutcome: landed.resolve,
-    });
-    expect(await landed.promise).toMatchObject({ status: 'landed' });
-    await expect.poll(() => getComputedStyle(scroller).overflowAnchor).toBe('auto');
-    const place = heading.getBoundingClientRect().top;
-
-    within(container).getByTestId('late-image').style.height = '500px';
-
-    await expect.poll(() => scroller.scrollTop).toBe(3400);
-    expect(heading.getBoundingClientRect().top).toBe(place);
-  });
+test('a page comes back to its place, except while a landing holds it', () => {
+  const landing = acquireScrollRestoreSuppression(PAGE, 'landing');
+  const { scroller, change } = open();
+  expect(scroller.scrollTop).toBe(0);
+  change({ shown: false });
+  landing.release();
+  change({ shown: true });
+  expect(scroller.scrollTop).toBe(500);
 });
 
-describe('ScrollPreservingContainer cross-mode re-activation floor', () => {
-  test('lands proportionally instead of driving the other mode saved offset', () => {
-    rememberDocScrollState('doc-x', { offset: 4321, mode: 'source', fraction: 0.4 });
-    const { container } = render(
-      <Harness active documentPath="doc-x" mode="wysiwyg" initialScrollTop={0} />,
-    );
-    expect(scrollerOf(container).scrollTop).toBe(2000);
-  });
-
-  test('emits a diagnostic mark carrying both modes and the applied result', () => {
-    rememberDocScrollState('doc-x', { offset: 4321, mode: 'source', fraction: 0.4 });
-    render(<Harness active documentPath="doc-x" mode="wysiwyg" initialScrollTop={0} />);
-    const m = crossModeMark();
-    expect(m?.properties?.savedMode).toBe('source');
-    expect(m?.properties?.mode).toBe('wysiwyg');
-    expect(m?.properties?.target).toBe(2000);
-    expect(m?.properties?.applied).toBe(true);
-  });
-
-  test('the same mark reaches the renderer log, where a bundle can carry it', () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
-    try {
-      rememberDocScrollState('doc-x', { offset: 4321, mode: 'source', fraction: 0.4 });
-      render(<Harness active documentPath="doc-x" mode="wysiwyg" initialScrollTop={0} />);
-      const lines = breadcrumbLines(info);
-      expect(lines).toEqual([
-        {
-          event: 'ok/scroll-restore/cross-mode',
-          documentPath: 'doc-x',
-          savedMode: 'source',
-          mode: 'wysiwyg',
-          fraction: 0.4,
-          target: 2000,
-          applied: true,
-          scrollTop: 2000,
-          scrollHeight: CONTENT_HEIGHT,
-          clientHeight: VIEWPORT_HEIGHT,
-        },
-      ]);
-    } finally {
-      info.mockRestore();
-    }
-  });
-
-  test('a same-mode re-activation is unaffected — no floor, no cross-mode mark', () => {
-    rememberDocScrollState('doc-y', { offset: 4321, mode: 'wysiwyg', fraction: 0.4 });
-    const { container } = render(
-      <Harness active documentPath="doc-y" mode="wysiwyg" initialScrollTop={777} />,
-    );
-    expect(scrollerOf(container).scrollTop).toBe(777);
-    expect(crossModeMark()).toBeUndefined();
-  });
-
-  test('marks applied:false when the new mode content cannot be scrolled', () => {
-    rememberDocScrollState('doc-z', { offset: 4321, mode: 'source', fraction: 0.4 });
-    const { container } = render(
-      <Harness
-        active
-        documentPath="doc-z"
-        mode="wysiwyg"
-        initialScrollTop={0}
-        contentHeight={400}
-      />,
-    );
-    expect(scrollerOf(container).scrollTop).toBe(0);
-    expect(crossModeMark()?.properties?.applied).toBe(false);
-  });
+test.for([
+  { last: 'the other editor', read: 'source', height: CONTENT, top: 2000 },
+  { last: 'the other editor, now too short to scroll', read: 'source', height: 400, top: 0 },
+  { last: 'the same editor', read: 'wysiwyg', height: CONTENT, top: 777 },
+] as const)('a page last read in $last opens at $top', ({ read, height, top }) => {
+  rememberDocScrollState(PAGE, { offset: 4321, mode: read, fraction: 0.4 });
+  expect(open({ savedTop: 777, height }).scroller.scrollTop).toBe(top);
 });
 
-describe('ScrollPreservingContainer restore-outcome marks', () => {
-  const ONE_FRAME_MS = 20;
+test('a page never comes back past the end of its text, however much room is below it', () => {
+  expect(open({ textEnd: 900 }).scroller.scrollTop).toBe(900 - VIEW);
+});
 
-  beforeEach(() => {
-    vi.useFakeTimers({
-      toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'],
+test('a page that shrinks and grows again while it loads returns to its place', () => {
+  const { scroller, change } = open({ savedTop: 2000 });
+  expect(scroller.scrollTop).toBe(2000);
+  change({ savedTop: 2000, height: 1500 });
+  nextFrames();
+  expect(scroller.scrollTop).toBe(1500 - VIEW);
+  change({ savedTop: 2000 });
+  nextFrames();
+  expect(scroller.scrollTop).toBe(2000);
+});
+
+test.for([
+  { way: 'up', to: 100 },
+  { way: 'down', to: 4500 },
+])('a jump $way the page wins over the place it is coming back to, that time only', ({ to }) => {
+  const jump = (scroller: HTMLElement) =>
+    runScrollNavigation(PAGE, 'outline', () => {
+      scroller.scrollTop = to;
     });
-  });
+  const { scroller } = open();
+  expect(jump(scroller)).toBe(true);
+  nextFrames();
+  expect(scroller.scrollTop).toBe(to);
 
-  afterEach(() => {
+  cleanup();
+  expect(open({ savedTop: to }).scroller.scrollTop, 'opened again at once').toBe(to);
+  vi.advanceTimersByTime(2000);
+  expect(screen.getByTestId('editor-scroll-container').scrollTop, 'later').toBe(to);
+
+  cleanup();
+  const again = open().scroller;
+  again.scrollTop = 200;
+  nextFrames();
+  expect(again.scrollTop, 'a later return').toBe(500);
+  expect(jump(again)).toBe(true);
+  vi.advanceTimersByTime(2000);
+  expect(again.scrollTop, 'long after a jump').toBe(to);
+});
+
+test('a refused jump leaves the page at the place it came back to', () => {
+  const { scroller } = open();
+  registerLandingScrollOwner(PAGE, { yieldsToNavigation: false, supersede: () => {} });
+  const jump = vi.fn();
+  expect(runScrollNavigation(PAGE, 'outline', jump)).toBe(false);
+  expect(jump).not.toHaveBeenCalled();
+  scroller.scrollTop = 200;
+  nextFrames();
+  expect(scroller.scrollTop).toBe(500);
+});
+
+test('every way a return can end is written to the log, with the page and its size', () => {
+  const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+  const logged = (end: (scroller: HTMLElement) => void, props: Pane = {}) => {
+    info.mockClear();
+    const { scroller } = open(props);
+    end(scroller);
+    nextFrames();
+    const lines = info.mock.calls.flatMap(([line]) =>
+      typeof line === 'string' && line.startsWith('{') ? [JSON.parse(line)] : [],
+    );
     cleanup();
-    vi.useRealTimers();
-  });
+    __resetScrollRestoreCoordination();
+    return lines;
+  };
+  const size = { documentPath: PAGE, scrollHeight: CONTENT, clientHeight: VIEW };
+  const beforeText = () => {
+    rememberDocScrollState(PAGE, { offset: 300, mode: 'wysiwyg', fraction: 0.1 });
+    return { textAnchor: document.createElement('div') };
+  };
 
-  function renderNeverLandingRestore(documentPath: string) {
-    rememberDocScrollState(documentPath, { offset: 300, mode: 'wysiwyg', fraction: 0.1 });
-    const anchorRef: RefObject<HTMLElement | null> = { current: document.createElement('div') };
-    const { container } = render(
-      <Harness active documentPath={documentPath} anchorRef={anchorRef} />,
-    );
-    const scroller = scrollerOf(container);
-    expect(scroller.scrollTop).toBe(0);
-    return scroller;
-  }
-
-  test('a user scroll during a restore that never landed is reported, with geometry', () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
-    try {
-      const scroller = renderNeverLandingRestore('doc-yield-user');
-      scroller.dispatchEvent(new WheelEvent('wheel'));
-      expect(breadcrumbLines(info)).toEqual([
-        {
-          event: 'ok/scroll-restore/yielded',
-          documentPath: 'doc-yield-user',
-          reason: 'user',
-          elapsedMs: expect.any(Number),
-          scrollTop: 0,
-          scrollHeight: CONTENT_HEIGHT,
-          clientHeight: VIEWPORT_HEIGHT,
-        },
-      ]);
-    } finally {
-      info.mockRestore();
-    }
-  });
-
-  test('a landing taking over mid-restore is reported as its own reason', () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
-    try {
-      renderNeverLandingRestore('doc-yield-landing');
-      acquireScrollRestoreSuppression('doc-yield-landing', 'landing');
-      vi.advanceTimersByTime(ONE_FRAME_MS);
-      expect(breadcrumbLines(info)).toEqual([
-        {
-          event: 'ok/scroll-restore/superseded',
-          documentPath: 'doc-yield-landing',
-          holder: 'landing',
-          elapsedMs: expect.any(Number),
-          finalScrollTop: 0,
-        },
-        {
-          event: 'ok/scroll-restore/yielded',
-          documentPath: 'doc-yield-landing',
-          reason: 'landing',
-          elapsedMs: expect.any(Number),
-          scrollTop: 0,
-          scrollHeight: CONTENT_HEIGHT,
-          clientHeight: VIEWPORT_HEIGHT,
-        },
-      ]);
-    } finally {
-      info.mockRestore();
-    }
-  });
-
-  test('an upward scroll we did not write is reported as an external takeover', () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
-    try {
-      const scroller = renderNeverLandingRestore('doc-yield-external');
+  expect(logged(() => {})).toEqual([
+    expect.objectContaining({
+      ...size,
+      event: 'ok/scroll-restore/phase1-success',
+      target: 500,
+      scrollTop: 500,
+      elapsedMs: expect.any(Number),
+    }),
+  ]);
+  expect(
+    logged((scroller) => scroller.dispatchEvent(new WheelEvent('wheel')), beforeText()),
+  ).toEqual([
+    expect.objectContaining({ ...size, event: 'ok/scroll-restore/yielded', reason: 'user' }),
+  ]);
+  expect(
+    logged((scroller) => {
       scroller.scrollTop = 300;
-      vi.advanceTimersByTime(ONE_FRAME_MS);
-      expect(breadcrumbLines(info)).toEqual([
-        {
-          event: 'ok/scroll-restore/yielded',
-          documentPath: 'doc-yield-external',
-          reason: 'external',
-          elapsedMs: expect.any(Number),
-          scrollTop: 300,
-          scrollHeight: CONTENT_HEIGHT,
-          clientHeight: VIEWPORT_HEIGHT,
-        },
-      ]);
-    } finally {
-      info.mockRestore();
-    }
+    }, beforeText()),
+  ).toEqual([
+    expect.objectContaining({ ...size, event: 'ok/scroll-restore/yielded', reason: 'external' }),
+  ]);
+  for (const holder of ['landing', 'navigation'] as const) {
+    expect(logged(() => void acquireScrollRestoreSuppression(PAGE, holder), beforeText())).toEqual([
+      expect.objectContaining({
+        event: 'ok/scroll-restore/superseded',
+        documentPath: PAGE,
+        holder,
+        finalScrollTop: 0,
+      }),
+      expect.objectContaining({ ...size, event: 'ok/scroll-restore/yielded', reason: holder }),
+    ]);
+  }
+  expect(logged(() => vi.advanceTimersByTime(RESTORE_BACKSTOP_MS), { height: 1000 })).toEqual([
+    expect.objectContaining({
+      event: 'ok/scroll-restore/abandoned',
+      documentPath: PAGE,
+      target: 500,
+      scrollTop: 200,
+      scrollHeight: 1000,
+      anchorMeasurable: true,
+    }),
+  ]);
+  rememberDocScrollState(PAGE, { offset: 4321, mode: 'source', fraction: 0.4 });
+  expect(logged(() => {})).toEqual([
+    expect.objectContaining({
+      ...size,
+      event: 'ok/scroll-restore/cross-mode',
+      savedMode: 'source',
+      mode: 'wysiwyg',
+      fraction: 0.4,
+      target: 2000,
+      applied: true,
+    }),
+  ]);
+});
+
+test('after a jump that began during the restore, the reader keeps their place when something above grows', async () => {
+  vi.useRealTimers();
+  render(
+    <div style={{ height: VIEW }}>
+      <ScrollPreservingContainer
+        isActive
+        documentPath={PAGE}
+        mode="wysiwyg"
+        initialScrollTop={1500}
+      >
+        <div>
+          <div data-testid="late-image" style={{ height: 100 }} />
+          <div style={{ height: 2900 }} />
+          <h2 style={{ height: 40, margin: 0 }}>Heading</h2>
+          <div style={{ height: 3000 }} />
+        </div>
+      </ScrollPreservingContainer>
+    </div>,
+  );
+  const scroller = screen.getByTestId('editor-scroll-container');
+  const heading = screen.getByRole('heading');
+  expect(scroller.scrollTop).toBe(1500);
+  const landed = Promise.withResolvers<LandingOutcome>();
+  startLanding({
+    documentPath: PAGE,
+    container: scroller,
+    measureTarget: () => ({ top: 3000, height: 40 }),
+    placement: 'top',
+    intent: 'toggle',
+    grade: 'exact',
+    landedMode: 'wysiwyg',
+    onOutcome: landed.resolve,
   });
+  expect(await landed.promise).toMatchObject({ status: 'landed' });
+  await expect.poll(() => getComputedStyle(scroller).overflowAnchor).toBe('auto');
+  const place = heading.getBoundingClientRect().top;
 
-  test('a restore the layout can never satisfy is reported at the backstop', () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
-    try {
-      const { container } = render(
-        <Harness active documentPath="doc-abandon" contentHeight={1000} />,
-      );
-      expect(scrollerOf(container).scrollTop).toBe(200);
-      vi.advanceTimersByTime(RESTORE_BACKSTOP_MS);
-      expect(breadcrumbLines(info)).toEqual([
-        {
-          event: 'ok/scroll-restore/abandoned',
-          documentPath: 'doc-abandon',
-          target: 500,
-          anchorMeasurable: true,
-          elapsedMs: expect.any(Number),
-          scrollTop: 200,
-          scrollHeight: 1000,
-          clientHeight: VIEWPORT_HEIGHT,
-        },
-      ]);
-    } finally {
-      info.mockRestore();
-    }
-  });
+  screen.getByTestId('late-image').style.height = '500px';
 
-  test('a re-apply after the height collapses and regrows is reported as phase 2', () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
-    try {
-      const target = 2000;
-      const collapsedHeight = 1500;
-      const collapsedScrollTop = collapsedHeight - VIEWPORT_HEIGHT;
-      const { container, rerender } = render(
-        <Harness active documentPath="doc-phase2" initialScrollTop={target} />,
-      );
-      const scroller = scrollerOf(container);
-      expect(scroller.scrollTop).toBe(target);
-
-      rerender(
-        <Harness
-          active
-          documentPath="doc-phase2"
-          initialScrollTop={target}
-          contentHeight={collapsedHeight}
-        />,
-      );
-      expect(scroller.scrollHeight).toBeLessThanOrEqual(target);
-      expect(scroller.scrollTop).toBe(collapsedScrollTop);
-      vi.advanceTimersByTime(ONE_FRAME_MS);
-      expect(scroller.scrollTop).toBe(collapsedScrollTop);
-
-      rerender(<Harness active documentPath="doc-phase2" initialScrollTop={target} />);
-      expect(scroller.scrollTop).toBe(collapsedScrollTop);
-      vi.advanceTimersByTime(ONE_FRAME_MS);
-      expect(scroller.scrollTop).toBe(target);
-
-      expect(breadcrumbLines(info)).toEqual([
-        {
-          event: 'ok/scroll-restore/phase1-success',
-          documentPath: 'doc-phase2',
-          target,
-          elapsedMs: expect.any(Number),
-          scrollTop: target,
-          scrollHeight: CONTENT_HEIGHT,
-          clientHeight: VIEWPORT_HEIGHT,
-        },
-        {
-          event: 'ok/scroll-restore/phase2-success',
-          documentPath: 'doc-phase2',
-          target,
-          elapsedMs: expect.any(Number),
-          scrollTop: target,
-          scrollHeight: CONTENT_HEIGHT,
-          clientHeight: VIEWPORT_HEIGHT,
-        },
-      ]);
-    } finally {
-      info.mockRestore();
-    }
-  });
+  await expect.poll(() => scroller.scrollTop).toBe(3400);
+  expect(heading.getBoundingClientRect().top).toBe(place);
 });

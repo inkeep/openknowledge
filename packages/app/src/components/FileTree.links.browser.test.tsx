@@ -286,42 +286,25 @@ describe('the file tree on a brain with links', () => {
     expect(rig.addPage).not.toHaveBeenCalled();
   });
 
-  test.each([
-    ['beside a page of the same name', 'guide.md'],
-    ['with no page of the same name', 'plan'],
-  ])(
-    'clicking a link this version cannot open, %s, says so once and opens nothing',
-    async (_case, linkPath) => {
-      const notice = "This version of OpenKnowledge can't open this link.";
-      renderWithPersonalSettings(
-        <>
-          <SizedTree />
-          <BaseToaster />
-        </>,
-      );
-
-      const shown = noticeCounter(notice);
-
-      await userEvent.click(await settledRow(linkPath));
-      await vi.waitUntil(() => shown() > 0, ROW_TIMEOUT);
-
-      await userEvent.click(await settledRow('CLAUDE.md'));
-      await vi.waitUntil(() => rig.openTarget.mock.calls.length > 0, ROW_TIMEOUT);
-      const opened = openedTargets();
-      expect(opened).toContain('CLAUDE.md');
-      expect(opened.filter((path) => path !== 'CLAUDE.md')).toEqual([]);
-      expect(shown()).toBe(1);
-    },
-  );
-
-  test('clicking a link this version cannot open while the page of the same name is open says so and leaves that page alone', async () => {
-    const notice = "This version of OpenKnowledge can't open this link.";
+  test('each click on a link this version cannot open says so once and opens nothing, also while the page of its name is open', async () => {
     renderWithPersonalSettings(
       <>
         <SizedTree />
         <BaseToaster />
       </>,
     );
+    const shown = noticeCounter("This version of OpenKnowledge can't open this link.");
+    let clicks = 0;
+    const clickRefused = async (link: string) => {
+      await userEvent.click(await settledRow(link));
+      clicks += 1;
+      await vi.waitUntil(() => shown() >= clicks, ROW_TIMEOUT);
+    };
+
+    await clickRefused('guide.md');
+    await clickRefused('plan');
+    await clickRefused('guide.md');
+    expect(openedTargets()).toEqual([]);
 
     await userEvent.click(await settledRow('guide.mdx'));
     await vi.waitUntil(
@@ -329,37 +312,12 @@ describe('the file tree on a brain with links', () => {
         row('guide.mdx')?.getAttribute('aria-selected') === 'true' && openedTargets().length > 0,
       ROW_TIMEOUT,
     );
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    rig.openTarget.mockClear();
-    const shown = noticeCounter(notice);
-
-    await userEvent.click(await settledRow('guide.md'));
-    await vi.waitUntil(() => shown() > 0, ROW_TIMEOUT);
+    await clickRefused('guide.md');
 
     await userEvent.click(await settledRow('CLAUDE.md'));
     await vi.waitUntil(() => openedTargets().includes('CLAUDE.md'), ROW_TIMEOUT);
-    expect(openedTargets().filter((path) => path !== 'CLAUDE.md')).toEqual([]);
-    expect(shown()).toBe(1);
-  });
-
-  test('each attempt to open a link this version cannot open says so again', async () => {
-    const notice = "This version of OpenKnowledge can't open this link.";
-    renderWithPersonalSettings(
-      <>
-        <SizedTree />
-        <BaseToaster />
-      </>,
-    );
-    const shown = noticeCounter(notice);
-
-    await userEvent.click(await settledRow('guide.md'));
-    await vi.waitUntil(() => shown() > 0, ROW_TIMEOUT);
-    await userEvent.click(await settledRow('guide.md'));
-    await userEvent.click(await settledRow('plan'));
-
-    await userEvent.click(await settledRow('CLAUDE.md'));
-    await vi.waitUntil(() => openedTargets().includes('CLAUDE.md'), ROW_TIMEOUT);
-    expect(shown()).toBe(3);
+    expect(new Set(openedTargets())).toEqual(new Set(['guide.mdx', 'CLAUDE.md']));
+    expect(shown()).toBe(clicks);
   });
 
   test('Cloud web opens a link it can open in a new tab, at its own address, and offers no new tab for a link this version cannot open', async () => {

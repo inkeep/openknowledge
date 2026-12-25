@@ -16,8 +16,10 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 const listed = deviceSkill('shared', {
   forks: [{ host: 'codex', path: '.codex/skills/shared/SKILL.md', description: null }],
 });
-const rows = storedSkillsList({ items: [listed], etag: null, hostAliases: {} }, 'global')
-  .skills as SkillsListEntry[];
+const rows = storedSkillsList(
+  { items: [listed], etag: null, hostAliases: {}, nextCursor: null },
+  'global',
+).skills as SkillsListEntry[];
 const [kept, fork] = rows as [SkillsListEntry, SkillsListEntry];
 const FORK_PREVIEW = skillPreviewTabId({
   flavor: 'detected',

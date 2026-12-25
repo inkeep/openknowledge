@@ -140,42 +140,42 @@ const GIT_BASH_FOUND: OkWindowsTerminalShellsResult = {
   ],
 };
 
-test.each(['shell', 'Git Bash'])(
-  'on a Windows PC typing %s in the palette lists Terminal shell under This PC, and choosing it opens Agent connections with the control in view',
-  async (query) => {
-    const desktop = await openLocalBrain(
-      { status: 'running' },
-      {
-        members: { platform: 'win32' },
-        terminal: { ...terminalPaneAnswers(), windowsShells: async () => GIT_BASH_FOUND },
-      },
-    );
-    const search = page.getByRole('banner').getByRole('button', { name: SEARCH_NAME });
-    await expect.element(search).toBeEnabled();
-    await search.click();
-    const palette = page.getByRole('dialog', { name: 'Workspace Command Palette' });
-    await expect.element(palette).toBeVisible();
+test('on a Windows PC typing shell or Git Bash in the palette lists Terminal shell under This PC, and choosing it opens Agent connections with the control in view', async () => {
+  const desktop = await openLocalBrain(
+    { status: 'running' },
+    {
+      members: { platform: 'win32' },
+      terminal: { ...terminalPaneAnswers(), windowsShells: async () => GIT_BASH_FOUND },
+    },
+  );
+  const search = page.getByRole('banner').getByRole('button', { name: SEARCH_NAME });
+  await expect.element(search).toBeEnabled();
+  await search.click();
+  const palette = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+  await expect.element(palette).toBeVisible();
 
-    await palette.getByRole('combobox').fill(query);
+  const terminalShell = palette.getByRole('option', {
+    name: /Terminal shell.*This PC › Agent connections/,
+  });
+  await palette.getByRole('combobox').fill('shell');
+  await expect.element(terminalShell).toBeVisible();
+  await palette.getByRole('combobox').fill('no such setting');
+  await expect.element(terminalShell).not.toBeInTheDocument();
+  await palette.getByRole('combobox').fill('Git Bash');
+  await expect.element(terminalShell).toBeVisible();
 
-    const terminalShell = palette.getByRole('option', {
-      name: /Terminal shell.*This PC › Agent connections/,
-    });
-    await expect.element(terminalShell).toBeVisible();
+  await terminalShell.click();
 
-    await terminalShell.click();
-
-    await desktop.shownAt('/~/account/agent-connections');
-    await expect.element(palette).not.toBeInTheDocument();
-    const row = await screen.findByRole('combobox', { name: 'Terminal shell' });
-    await expect
-      .poll(() => {
-        const box = row.getBoundingClientRect();
-        return box.top >= 0 && box.bottom <= window.innerHeight;
-      })
-      .toBe(true);
-  },
-);
+  await desktop.shownAt('/~/account/agent-connections');
+  await expect.element(palette).not.toBeInTheDocument();
+  const row = await screen.findByRole('combobox', { name: 'Terminal shell' });
+  await expect
+    .poll(() => {
+      const box = row.getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= window.innerHeight;
+    })
+    .toBe(true);
+});
 
 test("a local brain's search finds only brain settings, each on the page its search entry declares", async () => {
   await openLocalBrainSettings();

@@ -1,56 +1,28 @@
 import { getParseHealth, resetParseHealth } from '@inkeep/openknowledge-core';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { onPillRenderError } from './HeaderSearchBar';
 
-describe('onPillRenderError — Pattern C runtime observability emission', () => {
-  let warnSpy: ReturnType<typeof vi.spyOn>;
-
-  beforeEach(() => {
+test('a search bar that fails to render is logged with its stack and counted, whatever was thrown', () => {
+  resetParseHealth();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => {
+    warn.mockRestore();
     resetParseHealth();
-    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
+  const componentStack = '\n  at HeaderSearchBar\n  at FileSidebar';
 
-  afterEach(() => {
-    warnSpy.mockRestore();
-  });
+  onPillRenderError(new Error('boom'), { componentStack });
+  onPillRenderError('plain string throw', { componentStack });
 
-  test('emits structured jsx-render-failure event with headerSearchPill surface label', () => {
-    onPillRenderError(new Error('boom'), { componentStack: '\n  at HeaderSearchBar' });
-
-    expect(warnSpy).toHaveBeenCalledTimes(1);
-    expect(warnSpy).toHaveBeenCalledWith(
-      JSON.stringify({
-        event: 'jsx-render-failure',
-        component: 'headerSearchPill',
-        rawComponentName: 'headerSearchPill',
-        error: 'Error: boom',
-        stack: '\n  at HeaderSearchBar',
-      }),
-    );
-  });
-
-  test('increments the parse-health counter for headerSearchPill', () => {
-    expect(getParseHealth().jsxRenderFailure.headerSearchPill).toBeUndefined();
-    onPillRenderError(new Error('first'), { componentStack: '\n  at HeaderSearchBar' });
-    expect(getParseHealth().jsxRenderFailure.headerSearchPill).toBe(1);
-    onPillRenderError(new Error('second'), { componentStack: '\n  at HeaderSearchBar' });
-    expect(getParseHealth().jsxRenderFailure.headerSearchPill).toBe(2);
-  });
-
-  test('normalizes non-Error throws via String(err) — react-error-boundary types error as unknown', () => {
-    onPillRenderError('plain string throw', { componentStack: '\n  at HeaderSearchBar' });
-
-    expect(warnSpy).toHaveBeenCalledTimes(1);
-    const payload = JSON.parse(String(warnSpy.mock.calls[0][0]));
-    expect(payload.error).toBe('Error: plain string throw');
-  });
-
-  test('carries componentStack through to the stack field', () => {
-    onPillRenderError(new Error('x'), {
-      componentStack: '\n  at HeaderSearchBar\n  at FileSidebar',
-    });
-
-    const payload = JSON.parse(String(warnSpy.mock.calls[0][0]));
-    expect(payload.stack).toBe('\n  at HeaderSearchBar\n  at FileSidebar');
-  });
+  const failure = {
+    event: 'jsx-render-failure',
+    component: 'headerSearchPill',
+    rawComponentName: 'headerSearchPill',
+    stack: componentStack,
+  };
+  expect(warn.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([
+    { ...failure, error: 'Error: boom' },
+    { ...failure, error: 'Error: plain string throw' },
+  ]);
+  expect(getParseHealth().jsxRenderFailure.headerSearchPill).toBe(2);
 });

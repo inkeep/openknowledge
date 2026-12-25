@@ -1,12 +1,15 @@
 import type { CloudSyncedItem, OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { switchBrainScope } from '@/lib/brain-scope';
 import {
   __resetServerCapabilitiesStoreForTests,
   setAdvertisedServerCapabilities,
 } from '@/lib/server-capabilities-store';
+import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import type { EditorTabFileTarget } from './EditorTabTargetMenuItems';
 import { pageListDouble } from './page-list-double.test-helper';
@@ -182,33 +185,32 @@ describe('EditorTabTargetMenuItems — ordinary doc control', () => {
   });
 });
 
-function installDesktopBridge(brainKind: 'cloud' | 'local'): void {
+function installDesktopBridge(): void {
   Object.defineProperty(window, 'okDesktop', {
     configurable: true,
     writable: true,
     value: {
       platform: 'darwin',
+      windowKind: 'main',
       shell: { showItemInFolder: vi.fn() },
-      config: {
-        projectPath: brainKind === 'cloud' ? '' : '/workspace',
-        projectKind: brainKind,
-        capabilities: { localFs: brainKind === 'local' },
-      },
+      config: {},
     },
   });
 }
 
-describe('EditorTabTargetMenuItems — reveal in a window with no local filesystem', () => {
-  afterEach(() => {
-    Object.defineProperty(window, 'okDesktop', {
-      configurable: true,
-      writable: true,
-      value: undefined,
-    });
+function removeDesktopBridge(): void {
+  Object.defineProperty(window, 'okDesktop', {
+    configurable: true,
+    writable: true,
+    value: undefined,
   });
+}
+
+describe('EditorTabTargetMenuItems — reveal in a window with no local filesystem', () => {
+  afterEach(removeDesktopBridge);
 
   test('a cloud window hides local file actions and copies the relative path', async () => {
-    installDesktopBridge('cloud');
+    installDesktopBridge();
     renderMenu(docTarget('notes/meeting.md'));
     expect(screen.queryByRole('menuitem', { name: /Reveal in Finder/ })).toBeNull();
     expect(screen.queryByTestId('open-with-ai-submenu')).toBeNull();
@@ -216,6 +218,46 @@ describe('EditorTabTargetMenuItems — reveal in a window with no local filesyst
     expect(screen.queryByRole('menuitem', { name: 'Full path' })).toBeNull();
     await userEvent.click(screen.getByRole('menuitem', { name: 'Copy relative path' }));
     expect(scheduleClipboardWrite).toHaveBeenCalledWith('notes/meeting.md');
+  });
+});
+
+describe('EditorTabTargetMenuItems — reveal in a window showing a brain on this computer', () => {
+  beforeEach(() => {
+    installDesktopBridge();
+    enterListedBrain({
+      brain: {
+        host: 'device',
+        brainId:
+          parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301') ??
+          expect.unreachable('the brain id parses'),
+      },
+      server: 'http://127.0.0.1:54321',
+      name: 'workspace',
+      folder: '/workspace',
+    });
+  });
+
+  afterEach(() => {
+    switchBrainScope({ brainPath: null });
+    removeDesktopBridge();
+  });
+
+  test('a local window offers Finder, Open with AI and both path formats', async () => {
+    renderMenu(docTarget('notes/meeting.md'));
+    expect(screen.queryByRole('menuitem', { name: /Reveal in Finder/ })).not.toBeNull();
+    expect(screen.queryByTestId('open-with-ai-submenu')).not.toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Relative path' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Full path' }));
+    expect(scheduleClipboardWrite).toHaveBeenCalledWith('/workspace/notes/meeting.md');
+  });
+
+  test('a local window greys Full path and copies nothing until the workspace loads', () => {
+    currentBrain = null;
+    renderMenu(docTarget('notes/meeting.md'));
+    const fullPath = screen.getByRole('menuitem', { name: 'Full path' }) as HTMLButtonElement;
+    expect(fullPath.disabled).toBe(true);
+    fireEvent.click(fullPath);
+    expect(scheduleClipboardWrite).not.toHaveBeenCalled();
   });
 });
 
@@ -270,13 +312,16 @@ describe('EditorTabTargetMenuItems — a cloud window whose folder sync is on an
     );
   });
 
-  test('a document tab offers Reveal in Finder and reveals the document by its name', async () => {
+  test('a document tab offers Reveal in Finder, by the document name, and still no other local file action', async () => {
     currentBrain = null;
     host = installDesktopCloudHost({ bound: true, agent: 'running', platform: 'darwin' });
     renderMenu(docTarget('notes/meeting.md'));
 
     const reveal = await screen.findByRole('menuitem', { name: 'Reveal in Finder' });
     expect(host.syncedReveals).toEqual([]);
+    expect(screen.queryByTestId('open-with-ai-submenu')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Copy relative path' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Full path' })).toBeNull();
     await userEvent.click(reveal);
 
     await waitFor(() =>
@@ -284,37 +329,33 @@ describe('EditorTabTargetMenuItems — a cloud window whose folder sync is on an
     );
   });
 
-  test.for<[string, EditorTabFileTarget, CloudSyncedItem]>([
+  test.for<[string, EditorTabFileTarget, CloudSyncedItem, OkDesktopBridge['platform'], string]>([
     [
       'a folder',
       { kind: 'folder', target: 'notes', folderPath: 'notes' },
       { kind: 'folder', relPath: 'notes' },
+      'win32',
+      'Reveal in File Explorer',
     ],
     [
       'an asset',
       { kind: 'asset', target: 'img/plan.png', assetPath: 'img/plan.png', mediaKind: 'image' },
       { kind: 'asset', relPath: 'img/plan.png' },
+      'linux',
+      'Open containing folder',
     ],
-  ])('%s tab reveals its synced copy by its cloud path', async ([, target, item]) => {
-    currentBrain = null;
-    host = installDesktopCloudHost({ bound: true, agent: 'running', platform: 'darwin' });
-    renderMenu(target);
+  ])(
+    '%s tab reveals its synced copy by its cloud path, in the words of the system',
+    async ([, target, item, platform, label]) => {
+      currentBrain = null;
+      host = installDesktopCloudHost({ bound: true, agent: 'running', platform });
+      renderMenu(target);
 
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Reveal in Finder' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: label }));
 
-    await waitFor(() => expect(host?.syncedReveals).toEqual([item]));
-  });
-
-  test.for<[OkDesktopBridge['platform'], string]>([
-    ['win32', 'Reveal in File Explorer'],
-    ['linux', 'Open containing folder'],
-  ])('on %s the tab entry reads %s', async ([platform, label]) => {
-    currentBrain = null;
-    host = installDesktopCloudHost({ bound: true, agent: 'running', platform });
-    renderMenu(docTarget('notes/meeting.md'));
-
-    expect(await screen.findByRole('menuitem', { name: label })).toBeTruthy();
-  });
+      await waitFor(() => expect(host?.syncedReveals).toEqual([item]));
+    },
+  );
 
   test('an open tab menu drops the entry when the sync agent stops or folder sync is turned off', async () => {
     currentBrain = null;
@@ -360,15 +401,4 @@ describe('EditorTabTargetMenuItems — a cloud window whose folder sync is on an
       expect(await screen.findByRole('menuitem', { name: 'Reveal in Finder' })).toBeTruthy();
     },
   );
-
-  test('the tab menu still offers neither Open with AI nor Full path', async () => {
-    currentBrain = null;
-    host = installDesktopCloudHost({ bound: true, agent: 'running', platform: 'darwin' });
-    renderMenu(docTarget('notes/meeting.md'));
-
-    expect(await screen.findByRole('menuitem', { name: 'Reveal in Finder' })).toBeTruthy();
-    expect(screen.queryByTestId('open-with-ai-submenu')).toBeNull();
-    expect(screen.getByRole('menuitem', { name: 'Copy relative path' })).toBeTruthy();
-    expect(screen.queryByRole('menuitem', { name: 'Full path' })).toBeNull();
-  });
 });

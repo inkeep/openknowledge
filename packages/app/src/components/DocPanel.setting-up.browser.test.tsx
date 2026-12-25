@@ -249,19 +249,28 @@ afterEach(() => {
   page.document.destroy();
 });
 
-describe('the right pane while a new Brain is being set up', () => {
-  test('Outline lists the open page’s headings and follows what is typed, asking the server for none', async () => {
+describe('the right pane of a new Brain, before and after setup finishes', () => {
+  test('Outline lists the open page’s headings and follows what is typed throughout, asking the server for none', async () => {
     renderPanel('outline');
-
     await waitFor(() => expect(outlineLabels()).toEqual(['Launch plan', 'Goals']));
+
     act(() => page.type('\n## Open questions\n'));
     await waitFor(() =>
       expect(outlineLabels()).toEqual(['Launch plan', 'Goals', 'Open questions']),
     );
-
     const panel = screen.getByRole('tabpanel', { name: 'Outline' });
     expect(panel.textContent).not.toContain(OLD_NOTICE);
     expect(failureShown(panel)).toBe(false);
+    expect(brainRoutes).toEqual([]);
+
+    brainReady = true;
+    act(() => presentPendingBrain(null));
+    act(() => page.type('\n## Next steps\n'));
+    const typed = ['Launch plan', 'Goals', 'Open questions', 'Next steps'];
+    await waitFor(() => expect(outlineLabels()).toEqual(typed));
+
+    act(() => page.syncWithServer('doc-1'));
+    await waitFor(() => expect(outlineLabels()).toEqual(typed));
     expect(brainRoutes).toEqual([]);
   });
 
@@ -270,19 +279,26 @@ describe('the right pane while a new Brain is being set up', () => {
     ['links', 'Links'],
     ['graph', 'Graph'],
   ] as const)(
-    '%s says, in neutral words, that it starts once setup finishes, asking the server for nothing',
+    '%s says it starts once setup finishes, asking the server for nothing, then starts',
     async (tab, name) => {
       renderPanel(tab);
-
       const panel = await screen.findByRole('tabpanel', { name });
       expect(await within(panel).findByText(WAITING)).toBeVisible();
       expect(panel.textContent).not.toContain(OLD_NOTICE);
       expect(failureShown(panel)).toBe(false);
       expect(brainRoutes).toEqual([]);
+
+      finishSetup();
+
+      if (tab === 'timeline') {
+        await within(panel).findByText('No history yet');
+        expect(brainRoutes).toContain(`documents/${documentIdOf('notes.md')}/versions`);
+      } else await waitFor(() => expect(brainRoutes).not.toEqual([]));
+      expect(within(panel).queryByText(WAITING)).toBeNull();
     },
   );
 
-  test('Comments shows its own panel waiting for the Brain, never the setup notice or a refusal', async () => {
+  test('Comments waits for the Brain without a refusal, then reads its permission and invites the first comment', async () => {
     renderPanel('comments');
     await screen.findByRole('region', { name: 'Comments' });
     await act(async () => {
@@ -298,7 +314,14 @@ describe('the right pane while a new Brain is being set up', () => {
     expect(screen.queryByText(NO_ACCESS)).toBeNull();
     expect(failureShown(panel)).toBe(false);
     expect(permissionReads).toBe(0);
+
+    finishSetup();
+
+    expect(await screen.findByText(COMMENT_INVITATION)).toBeTruthy();
+    expect(permissionReads).toBe(1);
+    expect(screen.queryByText(NO_ACCESS)).toBeNull();
   });
+
   test('Comments still waits for setup when the Brain’s setting-up permissions were already read', async () => {
     await loadShareBrain();
     expect(permissionReads).toBe(1);
@@ -309,66 +332,5 @@ describe('the right pane while a new Brain is being set up', () => {
     expect(within(panel).getByText(WAITING)).toBeVisible();
     expect(screen.queryByText(NO_ACCESS)).toBeNull();
     expect(failureShown(panel)).toBe(false);
-  });
-});
-
-describe('the right pane once setup finishes', () => {
-  test('Outline keeps the page’s headings without a server read', async () => {
-    renderPanel('outline');
-    await waitFor(() => expect(outlineLabels()).toEqual(['Launch plan', 'Goals']));
-
-    finishSetup();
-
-    await waitFor(() => expect(outlineLabels()).toEqual(['Launch plan', 'Goals']));
-    expect(brainRoutes).toEqual([]);
-  });
-
-  test('Outline keeps following what is typed before the page first syncs with the server', async () => {
-    renderPanel('outline');
-    await waitFor(() => expect(outlineLabels()).toEqual(['Launch plan', 'Goals']));
-
-    brainReady = true;
-    act(() => presentPendingBrain(null));
-    act(() => page.type('\n## Next steps\n'));
-
-    await waitFor(() => expect(outlineLabels()).toEqual(['Launch plan', 'Goals', 'Next steps']));
-    expect(brainRoutes).toEqual([]);
-  });
-
-  test('Timeline loads the page history', async () => {
-    renderPanel('timeline');
-    const panel = await screen.findByRole('tabpanel', { name: 'Timeline' });
-    await within(panel).findByText(WAITING);
-
-    finishSetup();
-
-    await within(panel).findByText('No history yet');
-    expect(within(panel).queryByText(WAITING)).toBeNull();
-    expect(brainRoutes).toContain(`documents/${documentIdOf('notes.md')}/versions`);
-  });
-
-  test.each([
-    ['links', 'Links'],
-    ['graph', 'Graph'],
-  ] as const)('%s starts reading the Brain', async (tab, name) => {
-    renderPanel(tab);
-    const panel = await screen.findByRole('tabpanel', { name });
-    await within(panel).findByText(WAITING);
-
-    finishSetup();
-
-    await waitFor(() => expect(brainRoutes).not.toEqual([]));
-    expect(within(panel).queryByText(WAITING)).toBeNull();
-  });
-
-  test('Comments reads the Brain’s permission and invites the first comment', async () => {
-    renderPanel('comments');
-    await screen.findByRole('region', { name: 'Comments' });
-
-    finishSetup();
-
-    expect(await screen.findByText(COMMENT_INVITATION)).toBeTruthy();
-    expect(permissionReads).toBe(1);
-    expect(screen.queryByText(NO_ACCESS)).toBeNull();
   });
 });

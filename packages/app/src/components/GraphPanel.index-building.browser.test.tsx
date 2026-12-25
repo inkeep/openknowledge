@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
+import { advanceTime, makeTimeSkippable } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 vi.mock('@/components/PageListContext', () => ({
@@ -40,10 +41,6 @@ function indexBuilding(retryAfterSeconds: number): Response {
 
 const ALONE_ID = '00000000-0000-4000-8000-0000000000a1';
 const SKILL_ID = '00000000-0000-4000-8000-0000000000a2';
-
-function orphansFound(): Response {
-  return Response.json({ items: [{ id: ALONE_ID, path: 'docs/alone.md', title: 'Alone' }] });
-}
 
 function orphansWithSkills(): Response {
   return Response.json({
@@ -92,6 +89,13 @@ let orphanAnswers: (() => Response)[];
 let orphanRequests = 0;
 let graphAnswers: (() => Response)[];
 let graphRequests = 0;
+
+async function advanceUntil<Shown>(read: () => Shown): Promise<Shown> {
+  return vi.waitFor(async () => {
+    await advanceTime(1_000);
+    return read();
+  });
+}
 
 async function mountOrphans(): Promise<void> {
   renderWithI18n(<GraphPanel activePath="docs/Active" />);
@@ -158,39 +162,24 @@ describe('the expanded graph orphans view while the link index is building', () 
     }
   });
 
-  test('keeps ordinary rows and honors the graph-only building wait', async () => {
-    orphanAnswers = [orphansWithSkills];
-    graphAnswers = [() => indexBuilding(1), graphReady];
-    await mountOrphans();
-    await screen.findByText('Preparing links');
-    expect(screen.getAllByText('Preparing links')).toHaveLength(1);
-    expect(await screen.findByText('Alone')).toBeTruthy();
-    expect(graphRequests).toBe(1);
-    await vi.waitFor(() => expect(screen.queryByText('Preparing links')).toBeNull(), {
-      timeout: 5000,
-    });
-    expect(graphRequests).toBe(2);
-    expect(orphanRequests).toBe(1);
-  });
-
-  test('shows Preparing links as a status instead of the server message', async () => {
-    orphanAnswers = [() => indexBuilding(45)];
+  test('asks again after each Retry-After, for the orphans and then for their skill pages, and lists them', async () => {
+    makeTimeSkippable();
+    orphanAnswers = [() => indexBuilding(5), () => indexBuilding(5), orphansWithSkills];
+    graphAnswers = [() => indexBuilding(5), graphReady];
     await mountOrphans();
 
-    const status = await screen.findByText('Preparing links');
+    const status = await advanceUntil(() => screen.getByText('Preparing links'));
     expect(status.closest('[role="status"]')).not.toBeNull();
     expect(screen.queryByText('Link index is building')).toBeNull();
-    expect(orphanRequests).toBe(1);
-  });
 
-  test('asks again after Retry-After and lists the orphans once the index answers', async () => {
-    orphanAnswers = [() => indexBuilding(1), () => indexBuilding(1), orphansFound];
-    await mountOrphans();
+    await advanceUntil(() => screen.getByText('Alone'));
+    await screen.findByText('Preparing links');
+    expect(screen.getAllByText('Preparing links')).toHaveLength(1);
+    expect(screen.queryByText('Team guide')).toBeNull();
 
-    await screen.findByText('Preparing links', {}, { timeout: 5_000 });
-    expect(await screen.findByText('Alone', {}, { timeout: 5_000 })).toBeTruthy();
+    await advanceUntil(() => screen.getByText('Team guide'));
     expect(screen.queryByText('Preparing links')).toBeNull();
-    expect(orphanRequests).toBe(3);
+    expect([orphanRequests, graphRequests]).toEqual([3, 2]);
   });
 });
 

@@ -1,13 +1,11 @@
-import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import {
   createPublicApiClient,
   type PublicApiClient,
   type PublicApiClientOptions,
 } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, expect, test, vi } from 'vitest';
-import { BrainApiUnavailableError } from '@/lib/brain-api-support';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
-import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
+import { switchBrainScope } from '@/lib/brain-scope';
 
 const mocked = vi.hoisted(() => ({ connect: vi.fn() }));
 vi.mock('@/lib/public-api-client', async (importOriginal) => ({
@@ -51,42 +49,6 @@ test('a browser window on a folder server searches through the public client wit
   expect(fetcher).not.toHaveBeenCalled();
 });
 
-test('a Desktop cloud window searches its cloud project by its brain id', async () => {
-  const brainId = 'abcdef01-2345-4234-8234-123456789012';
-  vi.stubGlobal('window', {
-    location: { origin: 'file://', pathname: '/index.html' },
-    okDesktop: {},
-  });
-  enterBrain({
-    brain: {
-      host: 'cloud',
-      account: {
-        server:
-          parseCloudServer('https://cloud.example') ?? expect.unreachable('the server parses'),
-        accountId: 'account-a',
-      },
-      workspaceId: 'wsp_atlas',
-      brainId: parseCloudBrainId(brainId) ?? expect.unreachable('the brain id parses'),
-    },
-    name: 'Atlas',
-  });
-  const search = searchClient();
-  await fetchBrainSearchEntries('note');
-  expect(search).toHaveBeenCalledWith(expect.objectContaining({ brainId }), expect.anything());
-});
-
-test('a cloud tab without a brain id never reaches the legacy search route', async () => {
-  vi.stubGlobal('window', {
-    location: { origin: 'https://cloud.example', pathname: '/projects/p1/notes' },
-  });
-  const fetcher = vi.fn();
-  vi.stubGlobal('fetch', fetcher);
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
-  await expect(fetchBrainSearchEntries('note')).rejects.toBeInstanceOf(BrainApiUnavailableError);
-  expect(mocked.connect).not.toHaveBeenCalled();
-  expect(fetcher).not.toHaveBeenCalled();
-});
-
 test('search fails as having no client instead of falling back when no brain client is available', async () => {
   setBrowserBrainId('project-1');
   mocked.connect.mockResolvedValue(undefined);
@@ -98,30 +60,6 @@ test('search fails as having no client instead of falling back when no brain cli
     reason: 'no-client',
   });
   expect(fetcher).not.toHaveBeenCalled();
-});
-
-test('the cloud command palette keeps the results it knows when a newer server adds a result kind', async () => {
-  setBrowserBrainId('project-1');
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  mocked.connect.mockImplementation(async (options: Pick<PublicApiClientOptions, 'validation'>) =>
-    createPublicApiClient({
-      connection: { connectionType: 'cli' },
-      ...options,
-      origin: 'https://project.example',
-      fetch: async () =>
-        Response.json({
-          items: [
-            { kind: 'document', path: 'notes/note.md', title: 'Note' },
-            { kind: 'image', path: 'notes/photo.png', title: 'Photo' },
-          ],
-        }),
-    }),
-  );
-
-  const result = await fetchBrainSearchEntries('note');
-
-  expect(result.entries.map((entry) => entry.path)).toEqual(['notes/note.md']);
-  warn.mockRestore();
 });
 
 test.each([

@@ -7,7 +7,6 @@ import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { i18n } from '@/lib/i18n';
 import { toast } from '@/lib/toast';
-import { filesSettingsFixture } from '@/settings/root/files-settings-fixture.test-helper';
 import { render } from '@/test-utils/render-with-queries.test-helper';
 import type { ResolvedNavigationTarget } from './navigation-targets';
 
@@ -217,39 +216,5 @@ describe('the empty-space menu of the file sidebar', () => {
       ]),
     );
     expect(bridgeWrites).toEqual([CONTENT_DIR]);
-  });
-});
-
-describe('the sidebar visibility options', () => {
-  test('the Show group of the tree options menu offers hidden files, and nothing for config folders or markdown-only', async () => {
-    const { Wrapper } = filesSettingsFixture();
-    await mount(
-      <Wrapper>
-        <FileSidebar />
-      </Wrapper>,
-    );
-
-    await userEvent.click(screen.getByRole('button', { name: 'Tree view options' }));
-    const show = await screen.findByRole('group', { name: 'Show' });
-
-    expect(
-      [...show.querySelectorAll('[role="menuitemcheckbox"]')].map((item) => item.textContent),
-    ).toEqual(['Hidden files']);
-  });
-
-  test('the empty-space menu offers hidden files, and nothing for config folders or markdown-only', async () => {
-    const { Wrapper } = filesSettingsFixture();
-    await mount(
-      <Wrapper>
-        <FileSidebar />
-      </Wrapper>,
-    );
-
-    await userEvent.click(screen.getByText('Files'), { button: 'right' });
-    await screen.findByRole('menuitem', { name: 'Copy full path' });
-
-    expect(screen.getAllByRole('menuitemcheckbox').map((item) => item.textContent)).toEqual([
-      'Show hidden files',
-    ]);
   });
 });

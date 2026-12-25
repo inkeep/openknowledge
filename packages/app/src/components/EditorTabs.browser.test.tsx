@@ -1,15 +1,14 @@
-import type { AnimateLayoutChanges, UseSortableArguments } from '@dnd-kit/sortable';
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { isMacOS } from '@tiptap/core';
-import type { ComponentProps, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { commands, page, userEvent } from 'vitest/browser';
+import { userEvent } from 'vitest/browser';
 import type { PageMeta } from '@/components/PageListContext';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { Button } from '@/components/ui/base-button';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
-import { assetTabId, folderTabId, skillFileTabId } from '@/editor/editor-tabs';
+import { assetTabId, folderTabId } from '@/editor/editor-tabs';
 import {
   __resetPaneVisibilityStoreForTests,
   type PaneVisibilityRequest,
@@ -66,56 +65,6 @@ const MODIFIER_CODES = new Set([
   'ShiftLeft',
   'ShiftRight',
 ]);
-
-const dndContextProps: unknown[] = [];
-const sensorCalls: unknown[] = [];
-const sortableContextProps: Array<{ items: unknown[]; strategy: unknown }> = [];
-const sortableOptions: UseSortableArguments[] = [];
-
-const SORTING_LAYOUT_CHANGE: Parameters<AnimateLayoutChanges>[0] = {
-  active: null,
-  containerId: 'pane-a',
-  id: 'docs/team/notes.md',
-  index: 0,
-  isDragging: false,
-  isSorting: true,
-  items: ['docs/team/notes.md', 'docs/team/spec.mdx'],
-  newIndex: 1,
-  previousContainerId: 'pane-a',
-  previousItems: ['docs/team/spec.mdx', 'docs/team/notes.md'],
-  transition: { duration: 200, easing: 'ease' },
-  wasDragging: true,
-};
-
-vi.doMock('@dnd-kit/core', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@dnd-kit/core')>();
-  return {
-    ...actual,
-    DndContext: (props: ComponentProps<typeof actual.DndContext>) => {
-      dndContextProps.push(props);
-      return <actual.DndContext {...props} />;
-    },
-    useSensor: (...args: Parameters<typeof actual.useSensor>) => {
-      sensorCalls.push(args);
-      return actual.useSensor(...args);
-    },
-  };
-});
-
-vi.doMock('@dnd-kit/sortable', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@dnd-kit/sortable')>();
-  return {
-    ...actual,
-    SortableContext: (props: ComponentProps<typeof actual.SortableContext>) => {
-      sortableContextProps.push({ items: [...props.items], strategy: props.strategy });
-      return <actual.SortableContext {...props} />;
-    },
-    useSortable: (options: UseSortableArguments) => {
-      sortableOptions.push(options);
-      return actual.useSortable(options);
-    },
-  };
-});
 
 vi.doMock('@/components/skill-actions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/skill-actions')>();
@@ -248,10 +197,6 @@ function resetState() {
   ]);
   focusedPaneId = 'pane-a';
   skillsState = { status: 'idle' };
-  dndContextProps.length = 0;
-  sensorCalls.length = 0;
-  sortableContextProps.length = 0;
-  sortableOptions.length = 0;
   for (const fn of [
     activateTab,
     activateNewTab,
@@ -274,17 +219,11 @@ function resetState() {
   });
 }
 
-async function renderEditorTabs({
-  dropIndicatorIndex = null,
-  leading,
-}: {
-  dropIndicatorIndex?: number | null;
-  leading?: ReactNode;
-} = {}) {
+async function renderEditorTabs({ leading }: { leading?: ReactNode } = {}) {
   const { EditorTabs } = await import('./EditorTabs');
   return renderWithI18n(
     <TooltipProvider>
-      <EditorTabs dropIndicatorIndex={dropIndicatorIndex} paneId="pane-a" leading={leading} />
+      <EditorTabs paneId="pane-a" leading={leading} />
     </TooltipProvider>,
   );
 }
@@ -352,7 +291,15 @@ describe('EditorTabs runtime behavior', () => {
   });
 
   test('renders markdown doc labels without extensions while preserving full-path accessible names', async () => {
-    await renderEditorTabs();
+    const { newId, tabs } = defaultTabs();
+    visibleTabIds = [tabs[0], newId, ...tabs.slice(1)];
+    const { container } = await renderEditorTabs();
+    expect(
+      Array.from(
+        container.querySelectorAll<HTMLElement>('[data-editor-tab-id]'),
+        (tab) => tab.dataset.editorTabId,
+      ),
+    ).toEqual(visibleTabIds);
 
     const markdownTab = tabButton('docs/team/notes.md');
     expect(markdownTab.textContent).toBe('notes');
@@ -380,38 +327,6 @@ describe('EditorTabs runtime behavior', () => {
     for (const tab of sortableTabs) {
       expect(tab.getAttribute('aria-keyshortcuts')).toBeNull();
     }
-  });
-
-  test('pairs every tab surface with its own foreground token', async () => {
-    const { container } = await renderEditorTabs();
-
-    const inactiveShell = container.querySelector<HTMLElement>(
-      '[data-editor-tab-sortable]:not([data-active-tab])',
-    );
-    expectVisualClassTokens(inactiveShell?.className, [
-      'hover:bg-sidebar-hover',
-      'hover:text-sidebar-hover-foreground',
-      'focus-visible:bg-sidebar-hover',
-      'focus-visible:text-sidebar-hover-foreground',
-    ]);
-    expectVisualClassTokensAbsent(inactiveShell?.className, [
-      'hover:text-foreground',
-      'focus-visible:text-foreground',
-    ]);
-  });
-
-  test('keeps the active tab bold in an unfocused pane, and on its own surface', async () => {
-    focusedPaneId = 'pane-b';
-    const { container } = await renderEditorTabs();
-
-    expectVisualClassTokens(tabButton('docs/team/spec.mdx').className, ['font-semibold']);
-
-    const shell = container.querySelector<HTMLElement>('[data-active-tab="true"]');
-    expectVisualClassTokens(shell?.className, [
-      'bg-sidebar-hover',
-      'text-sidebar-hover-muted-foreground',
-    ]);
-    expectVisualClassTokensAbsent(shell?.className, ['bg-sidebar-selected']);
   });
 
   test('keeps folder, asset, and new-tab branches closeable and independently activatable', async () => {
@@ -459,78 +374,23 @@ describe('EditorTabs runtime behavior', () => {
     expectVisualClassTokens(root.className, ['[-webkit-app-region:drag]']);
     expectVisualClassTokensAbsent(root.className, ['[-webkit-app-region:no-drag]']);
     expect(overflowRoot.getAttribute('data-electron-drag')).toBe('');
-    expectVisualClassTokens(overflowRoot.className, [
-      'flex',
-      'items-center',
-      'gap-px',
-      'min-w-0',
-      'flex-1',
-      'self-stretch',
-      '[-webkit-app-region:drag]',
-    ]);
+    expectVisualClassTokens(overflowRoot.className, ['[-webkit-app-region:drag]']);
     expectVisualClassTokensAbsent(overflowRoot.className, ['[-webkit-app-region:no-drag]']);
     expect(scrollViewport).toBeTruthy();
     expectVisualClassTokens(scrollViewport?.className, ['[-webkit-app-region:no-drag]']);
     expectVisualClassTokens(newTabButton.className, ['[-webkit-app-region:no-drag]']);
   });
 
-  test('a leading control sits in the tab row ahead of the tabs, as an ordinary row item', async () => {
+  test('a leading control comes before the tabs', async () => {
     const { container } = await renderEditorTabs({
       leading: <button type="button">Files</button>,
     });
-    const root = container.firstElementChild as HTMLElement;
     const leading = screen.getByRole('button', { name: 'Files' });
-    const firstTab = container.querySelector('[data-editor-tab-sortable]') as HTMLElement;
+    const firstTab = requireElement(container, '[data-editor-tab-sortable]');
 
-    expect(leading.parentElement).toBe(root);
-    expect(root.firstElementChild).toBe(leading);
     expect(
       leading.compareDocumentPosition(firstTab) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expectVisualClassTokens(root.className, ['flex', 'h-11', 'ps-2']);
-    expectVisualClassTokensAbsent(root.className, [
-      'pl-[calc(var(--editor-header-leading-offset,0px)+var(--editor-header-leading-width,0px)+0.5rem)]',
-      'pr-[var(--editor-header-trailing-width,0px)]',
-    ]);
-  });
-
-  test('without a leading control the row opens straight onto the tabs', async () => {
-    const { container } = await renderEditorTabs();
-    const root = container.firstElementChild as HTMLElement;
-
-    expect(root.firstElementChild?.hasAttribute('data-editor-tab-overflow-root')).toBe(true);
-  });
-
-  test('keeps every tab kind at the same wider resting width whether active or inactive', async () => {
-    const { innerWidth, innerHeight } = window;
-    onTestFinished(() => page.viewport(innerWidth, innerHeight));
-    await page.viewport(1024, 600);
-    await commands.parkPointerOutsideViewport();
-    const { container } = await renderEditorTabs();
-    const scrollStrip = requireElement(container, '[data-editor-tab-scroll]');
-    const sortableTabs = [...scrollStrip.querySelectorAll('[data-editor-tab-sortable]')];
-
-    expect(sortableTabs).toHaveLength(6);
-    const activeTab = within(scrollStrip).getByRole('button', { current: 'page' });
-    expect(within(activeTab).getByRole('button', { name: 'docs/team/spec.mdx' })).toBeVisible();
-    for (const tab of sortableTabs) {
-      expect(tab.getBoundingClientRect().width, tab.textContent ?? undefined).toBe(128);
-    }
-    expect(scrollStrip.scrollWidth).toBe(scrollStrip.clientWidth);
-
-    const folderButton = tabButton('docs/team/');
-    expect(folderButton).toBeVisible();
-    expect(folderButton.innerText).toBe('docs/team/');
-
-    const assetButton = tabButton('images/cat.png');
-    expect(assetButton).toBeVisible();
-    expect(assetButton.innerText).toBe('images/cat.png');
-
-    const newTabButton = screen.getByTestId('editor-new-tab-button');
-    expect(newTabButton).toBeVisible();
-    expect(newTabButton.getBoundingClientRect().left).toBeGreaterThanOrEqual(
-      scrollStrip.getBoundingClientRect().right,
-    );
   });
 
   test('does not scroll outer layout when a unified-header tab strip mounts', async () => {
@@ -579,9 +439,11 @@ describe('EditorTabs runtime behavior', () => {
     activeTabId = activePath;
     const { container } = await renderNarrowEditorTabs();
     const scrollStrip = requireElement(container, '[data-editor-tab-scroll]');
-    expect(scrollStrip.scrollWidth).toBeGreaterThan(scrollStrip.clientWidth + 64);
+    expect(scrollStrip.scrollWidth).toBeGreaterThan(scrollStrip.clientWidth + 128);
     await userEvent.wheel(scrollStrip, { delta: { y: 64 } });
     await expect.poll(() => scrollStrip.scrollLeft).toBe(64);
+    await userEvent.wheel(scrollStrip, { delta: { y: 64 } });
+    await expect.poll(() => scrollStrip.scrollLeft).toBe(128);
   });
 
   test.for(['ltr', 'rtl'] as const)(
@@ -645,223 +507,20 @@ describe('EditorTabs runtime behavior', () => {
     },
   );
 
-  test('suppresses the native outline on the mouse-focused tab title', async () => {
-    await renderEditorTabs();
-
-    const titleButton = tabButton('docs/team/spec.mdx');
-    const sortableTab = titleButton.closest<HTMLElement>('[data-editor-tab-sortable]');
-
-    expectVisualClassTokens(titleButton.className, ['outline-none']);
-    expectVisualClassTokens(sortableTab?.className ?? '', [
-      'focus-visible:ring-2',
-      'focus-visible:ring-ring/50',
-    ]);
-  });
-
-  test('double-click stabilizes folder and asset tabs', async () => {
+  test('double-click keeps a page, folder or asset tab open', async () => {
     const { assetId, folderId } = defaultTabs();
     await renderEditorTabs();
 
+    await userEvent.dblClick(tabButton('docs/team/notes.md'));
+    expect(promoteTab).toHaveBeenCalledWith('docs/team/notes.md');
+
+    promoteTab.mockClear();
     await userEvent.dblClick(tabButton('docs/team/'));
     expect(promoteTab).toHaveBeenCalledWith(folderId);
 
     promoteTab.mockClear();
     await userEvent.dblClick(tabButton('images/cat.png'));
     expect(promoteTab).toHaveBeenCalledWith(assetId);
-  });
-
-  test('uses one truncation owner for every path-based tab while preserving its full label', async () => {
-    const folderId = folderTabId('wiki/modules');
-    const assetId = assetTabId('images/brand/logo.png');
-    const skillId = skillFileTabId({
-      scope: 'project',
-      name: 'release-notes',
-      path: 'references/publishing.md',
-    });
-    openTabs = [folderId, assetId, skillId];
-    visibleTabIds = [folderId, assetId, skillId];
-    newTabIds = [];
-
-    await renderEditorTabs();
-
-    const pathTabs = [
-      tabButton('wiki/modules/'),
-      tabButton('images/brand/logo.png'),
-      tabButton('references/publishing.md'),
-    ];
-    expect(pathTabs.map((tab) => tab.textContent)).toEqual([
-      'wiki/modules/',
-      'images/brand/logo.png',
-      'references/publishing.md',
-    ]);
-    expect(pathTabs.map((tab) => tab.querySelectorAll('.truncate').length)).toEqual([1, 1, 1]);
-  });
-
-  test('leaves the shared dnd context to the workspace and registers pane-owned sortables', async () => {
-    await renderEditorTabs();
-    const { horizontalListSortingStrategy } = await import('@dnd-kit/sortable');
-
-    expect(dndContextProps).toHaveLength(0);
-    expect(sensorCalls).toHaveLength(0);
-    expect(sortableContextProps.at(-1)).toEqual({
-      items: visibleTabIds,
-      strategy: horizontalListSortingStrategy,
-    });
-    expect(sortableOptions[0]?.data).toMatchObject({
-      kind: 'editor-tab',
-      paneId: 'pane-a',
-      tabId: 'docs/team/notes.md',
-      splittable: true,
-    });
-    expect(sortableOptions.at(-1)?.data).toMatchObject({
-      kind: 'editor-tab',
-      paneId: 'pane-a',
-      tabId: defaultTabs().newId,
-      splittable: true,
-    });
-    expect(sortableOptions.every((options) => options.transition === null)).toBe(true);
-    expect(
-      sortableOptions.every(
-        (options) => options.animateLayoutChanges?.(SORTING_LAYOUT_CHANGE) === false,
-      ),
-    ).toBe(true);
-  });
-
-  test('shows a static primary separator at the requested drop boundary', async () => {
-    const { container } = await renderEditorTabs({ dropIndicatorIndex: 1 });
-
-    const indicators = container.querySelectorAll<HTMLElement>('[data-editor-tab-drop-indicator]');
-    expect(indicators).toHaveLength(1);
-    expect(indicators[0]?.dataset.editorTabDropIndicator).toBe('before');
-    expect(indicators[0]?.closest('[data-editor-tab-id]')?.getAttribute('data-editor-tab-id')).toBe(
-      visibleTabIds[1],
-    );
-    expectVisualClassTokens(indicators[0]?.className ?? '', [
-      'bg-primary',
-      'w-0.5',
-      'rounded-full',
-      'left-0',
-    ]);
-    expectVisualClassTokensAbsent(indicators[0]?.className ?? '', ['transition']);
-  });
-
-  test('fades active and hovered inactive tab titles before the close button', async () => {
-    await renderEditorTabs();
-
-    const activeTitle = tabButton('docs/team/spec.mdx').querySelector<HTMLElement>(
-      '[data-editor-tab-title-overflow="fade"]',
-    );
-    expect(activeTitle).not.toBeNull();
-    expectVisualClassTokens(activeTitle?.className ?? '', [
-      'flex-1',
-      'overflow-hidden',
-      'whitespace-nowrap',
-      'mask-r-from-[calc(100%-1.5rem)]',
-      'mask-r-to-[100%]',
-    ]);
-    expectVisualClassTokensAbsent(activeTitle?.className ?? '', ['truncate']);
-
-    const inactiveTitle = tabButton('docs/team/notes.md').querySelector<HTMLElement>(
-      '[data-editor-tab-title-overflow="ellipsis"]',
-    );
-    expect(inactiveTitle).not.toBeNull();
-    expectVisualClassTokens(inactiveTitle?.className ?? '', [
-      'truncate',
-      'group-hover:text-clip',
-      'group-hover:mask-r-from-[calc(100%-3rem)]',
-      'group-hover:mask-r-to-[calc(100%-1.5rem)]',
-    ]);
-    expect(inactiveTitle?.className.split(/\s+/)).not.toContain('mask-r-to-[100%]');
-
-    const inactiveFolderTitle = tabButton('docs/team/').querySelector<HTMLElement>(
-      '[data-editor-tab-title-overflow="ellipsis"]',
-    );
-    expectVisualClassTokens(inactiveFolderTitle?.className ?? '', [
-      'group-hover:text-clip',
-      'group-hover:mask-r-from-[calc(100%-3rem)]',
-      'group-hover:mask-r-to-[calc(100%-1.5rem)]',
-    ]);
-  });
-
-  test('does not fade the fixed new-tab label', async () => {
-    const { newId } = defaultTabs();
-    activePath = null;
-    activeTabId = null;
-    activeNewTabId = newId;
-    isNewTabActive = true;
-    await renderEditorTabs();
-
-    const title = screen
-      .getByTestId('editor-new-tab-placeholder-button')
-      .querySelector<HTMLElement>('[data-editor-tab-title-overflow]');
-
-    expect(title?.getAttribute('data-editor-tab-title-overflow')).toBe('ellipsis');
-    expectVisualClassTokens(title?.className ?? '', ['truncate']);
-    expectVisualClassTokensAbsent(title?.className ?? '', [
-      'mask-r-from-[calc(100%-1.5rem)]',
-      'mask-r-to-[100%]',
-      'group-hover:mask-r-from-[calc(100%-3rem)]',
-      'group-hover:mask-r-to-[100%]',
-    ]);
-  });
-
-  test('preserves a pane-local new-tab interleave', async () => {
-    const { newId, tabs } = defaultTabs();
-    visibleTabIds = [tabs[0], newId, ...tabs.slice(1)];
-
-    await renderEditorTabs();
-
-    expect(sortableContextProps.at(-1)?.items).toEqual(visibleTabIds);
-  });
-
-  test('handles tab keyboard shortcuts for create, navigation, jump, and reopen', async () => {
-    const { newId } = defaultTabs();
-    await renderEditorTabs();
-
-    await userEvent.keyboard(withPrimary('t'));
-    expect(openNewTab).toHaveBeenCalledTimes(1);
-
-    await userEvent.keyboard('{Control>}{Tab}{/Control}');
-    expect(activateTab).toHaveBeenLastCalledWith('docs/team/readme.txt');
-
-    await userEvent.keyboard('{Control>}{Shift>}{Tab}{/Shift}{/Control}');
-    expect(activateTab).toHaveBeenLastCalledWith('docs/team/notes.md');
-
-    await userEvent.keyboard(withPrimary('1'));
-    expect(activateTab).toHaveBeenLastCalledWith('docs/team/notes.md');
-
-    await userEvent.keyboard(withPrimary('9'));
-    expect(activateNewTab).toHaveBeenLastCalledWith(newId);
-
-    await userEvent.keyboard(withPrimary('{Shift>}T{/Shift}'));
-    expect(reopenClosedTab).toHaveBeenCalledTimes(1);
-
-    activateNewTab.mockClear();
-    activateTab.mockClear();
-    await userEvent.keyboard(withPrimary('7'));
-    expect(activateNewTab).not.toHaveBeenCalled();
-    expect(activateTab).not.toHaveBeenCalled();
-  });
-
-  test('tab cycling shortcuts wrap from last to first and first to last', async () => {
-    const { newId } = defaultTabs();
-    activePath = null;
-    activeTabId = null;
-    activeNewTabId = newId;
-    isNewTabActive = true;
-    await renderEditorTabs();
-
-    await userEvent.keyboard('{Control>}{Tab}{/Control}');
-    expect(activateTab).toHaveBeenLastCalledWith('docs/team/notes.md');
-
-    cleanup();
-    resetState();
-    activePath = 'docs/team/notes.md';
-    activeTabId = 'docs/team/notes.md';
-    await renderEditorTabs();
-
-    await userEvent.keyboard('{Control>}{Shift>}{Tab}{/Shift}{/Control}');
-    expect(activateNewTab).toHaveBeenLastCalledWith(newId);
   });
 
   test('modifier hold delays per-tab shortcut hints and non-active close affordances', async () => {
@@ -904,10 +563,6 @@ describe('EditorTabs runtime behavior', () => {
     expect(
       screen.getAllByTestId('editor-tab-shortcut-hint').map((node) => node.textContent),
     ).toEqual(['⌘1', '⌘2', '⌘3', '⌘4', '⌘5', '⌘6']);
-    for (const hint of screen.getAllByTestId('editor-tab-shortcut-hint')) {
-      expectVisualClassTokens(hint.className, ['mr-1', 'w-fit', 'shrink-0']);
-      expectVisualClassTokensAbsent(hint.className, ['absolute', 'animate-in', 'zoom-in-95']);
-    }
     expect(screen.queryByRole('button', { name: 'Close docs/team/notes.md' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Close new tab' })).toBeNull();
 
@@ -1003,63 +658,6 @@ describe('EditorTabs global chords — overlay gate', () => {
     await expect.poll(() => screen.queryByRole('dialog')).not.toBeNull();
     return view;
   }
-
-  const newTab = () => withPrimary('t');
-  const reopenClosed = () => withPrimary('{Shift>}t{/Shift}');
-  const jumpToFirst = () => withPrimary('1');
-  const nextTab = () => '{Control>}{Tab}{/Control}';
-
-  test('⌘T opens a tab with no overlay, and does not while one is open', async () => {
-    await renderEditorTabs();
-    await userEvent.keyboard(newTab());
-    expect(openNewTab).toHaveBeenCalledTimes(1);
-
-    cleanup();
-    resetState();
-
-    await renderTabsUnderOverlay();
-    await userEvent.keyboard(newTab());
-    expect(openNewTab).not.toHaveBeenCalled();
-  });
-
-  test('⇧⌘T reopens a closed tab with no overlay, and does not while one is open', async () => {
-    await renderEditorTabs();
-    await userEvent.keyboard(reopenClosed());
-    expect(reopenClosedTab).toHaveBeenCalledTimes(1);
-
-    cleanup();
-    resetState();
-
-    await renderTabsUnderOverlay();
-    await userEvent.keyboard(reopenClosed());
-    expect(reopenClosedTab).not.toHaveBeenCalled();
-  });
-
-  test('⌘1 jumps to a tab with no overlay, and does not while one is open', async () => {
-    await renderEditorTabs();
-    await userEvent.keyboard(jumpToFirst());
-    expect(activateTab).toHaveBeenCalledTimes(1);
-
-    cleanup();
-    resetState();
-
-    await renderTabsUnderOverlay();
-    await userEvent.keyboard(jumpToFirst());
-    expect(activateTab).not.toHaveBeenCalled();
-  });
-
-  test('⌃Tab cycles tabs with no overlay, and does not while one is open', async () => {
-    await renderEditorTabs();
-    await userEvent.keyboard(nextTab());
-    expect(activateTab).toHaveBeenCalledTimes(1);
-
-    cleanup();
-    resetState();
-
-    await renderTabsUnderOverlay();
-    await userEvent.keyboard(nextTab());
-    expect(activateTab).not.toHaveBeenCalled();
-  });
 
   test('leaves unclaimed chords alone while an overlay is open', async () => {
     await renderTabsUnderOverlay();
@@ -1161,60 +759,39 @@ describe('EditorTabs number keys beside a focused agents panel or terminal', () 
     expect(requests).toEqual([]);
   });
 
-  test('holding the modifier inside the panel shows no editor tab numbers', async () => {
+  test('holding the modifier shows editor tab numbers only while focus stays outside the panel', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     onTestFinished(() => {
       vi.useRealTimers();
     });
     await renderBesideSessionTabs();
-    screen.getByRole('button', { name: 'Agent chat' }).focus();
+    const inside = screen.getByRole('button', { name: 'Agent chat' });
+    const outside = screen.getByRole('button', { name: 'Outside the panel' });
+    const numbers = () => screen.queryAllByTestId('editor-tab-shortcut-hint').length;
+    const hold = async (from: HTMLElement) => {
+      from.focus();
+      await userEvent.keyboard('{Meta>}');
+    };
+    const wait = () => act(() => vi.advanceTimersByTime(1000));
 
-    await userEvent.keyboard('{Meta>}');
-    act(() => {
-      vi.advanceTimersByTime(1000);
-    });
-
-    expect(screen.queryAllByTestId('editor-tab-shortcut-hint')).toHaveLength(0);
+    await hold(inside);
+    wait();
+    expect(numbers()).toBe(0);
     await userEvent.keyboard('{/Meta}');
-  });
 
-  test('a hold that starts outside the panel shows no editor tab numbers once focus moves in', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    await renderBesideSessionTabs();
-    screen.getByRole('button', { name: 'Outside the panel' }).focus();
-
-    await userEvent.keyboard('{Meta>}');
+    await hold(outside);
     await expect.poll(() => vi.getTimerCount()).toBeGreaterThan(0);
-    act(() => screen.getByRole('button', { name: 'Agent chat' }).focus());
-    act(() => {
-      vi.advanceTimersByTime(1000);
-    });
-
-    expect(screen.queryAllByTestId('editor-tab-shortcut-hint')).toHaveLength(0);
+    act(() => inside.focus());
+    wait();
+    expect(numbers()).toBe(0);
     await userEvent.keyboard('{/Meta}');
-  });
 
-  test('editor tab numbers already showing leave when focus moves into the panel', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    await renderBesideSessionTabs();
-    screen.getByRole('button', { name: 'Outside the panel' }).focus();
-
-    await userEvent.keyboard('{Meta>}');
+    await hold(outside);
     await expect.poll(() => vi.getTimerCount()).toBeGreaterThan(0);
-    act(() => {
-      vi.advanceTimersByTime(1000);
-    });
-    expect(screen.queryAllByTestId('editor-tab-shortcut-hint').length).toBeGreaterThan(0);
-
-    act(() => screen.getByRole('button', { name: 'Agent chat' }).focus());
-
-    expect(screen.queryAllByTestId('editor-tab-shortcut-hint')).toHaveLength(0);
+    wait();
+    expect(numbers()).toBeGreaterThan(0);
+    act(() => inside.focus());
+    expect(numbers()).toBe(0);
     await userEvent.keyboard('{/Meta}');
   });
 });

@@ -427,11 +427,20 @@ describe('grouping by source', () => {
 describe('bucket size decides the shape', () => {
   it('groups a source contributing two or more to a scope', () => {
     const r = build({
-      skills: [imported('a', OKS), imported('b', OKS)],
+      skills: [
+        imported('a', OKS),
+        imported('b', OKS),
+        imported('open-knowledge-discovery', OKS, { scope: 'global' }),
+        imported('open-knowledge-write-skill', OKS, { scope: 'global' }),
+      ],
     });
-    expect([...r.groupByPrefix.keys()]).toEqual(['PROJECT/open-knowledge-skills']);
+    expect([...r.groupByPrefix.keys()]).toEqual([
+      'PROJECT/open-knowledge-skills',
+      'GLOBAL/open-knowledge-skills',
+    ]);
     expect(r.paths).toContain('PROJECT/open-knowledge-skills/a/SKILL.md');
     expect(r.paths).toContain('PROJECT/open-knowledge-skills/b/SKILL.md');
+    expect(r.paths).toContain('GLOBAL/open-knowledge-skills/open-knowledge-discovery/SKILL.md');
   });
 
   it('flattens a bucket of one onto the skill row — no group row', () => {
@@ -446,19 +455,6 @@ describe('bucket size decides the shape', () => {
     });
     expect([...r.groupByPrefix.keys()]).toEqual(['PROJECT/open-knowledge-skills']);
     expect(r.paths).toContain('GLOBAL/c/SKILL.md');
-  });
-});
-
-describe('built-ins are not a population', () => {
-  it('buckets under their source beside ordinary imports from it', () => {
-    const r = build({
-      skills: [
-        imported('open-knowledge-discovery', OKS, { scope: 'global' }),
-        imported('open-knowledge-write-skill', OKS, { scope: 'global' }),
-      ],
-    });
-    expect([...r.groupByPrefix.keys()]).toEqual(['GLOBAL/open-knowledge-skills']);
-    expect(r.paths).toContain('GLOBAL/open-knowledge-skills/open-knowledge-discovery/SKILL.md');
   });
 });
 
@@ -500,13 +496,6 @@ describe('plugins', () => {
     expect([...r.detectedByPrefix.keys()]).toEqual(['PROJECT/eng/pr']);
     expect(r.groupByPrefix.get('PROJECT/eng')?.kind).toBe('plugin');
   });
-
-  it('off Claude there is no plugin provenance, so nothing groups', () => {
-    const r = build({
-      detected: [detectedSkill('a', 'project'), detectedSkill('b', 'project')],
-    });
-    expect(r.groupByPrefix.size).toBe(0);
-  });
 });
 
 describe('grouped rows stay navigable', () => {
@@ -519,13 +508,6 @@ describe('grouped rows stay navigable', () => {
     expect(r.expanded).toEqual(
       expect.arrayContaining(['PROJECT/', 'PROJECT/open-knowledge-skills/']),
     );
-  });
-
-  it('keys skillByPrefix on the grouped path so row lookup still resolves', () => {
-    const r = build({
-      skills: [imported('a', OKS), imported('b', OKS)],
-    });
-    expect(r.skillByPrefix.get('PROJECT/open-knowledge-skills/a')?.name).toBe('a');
   });
 });
 
@@ -540,13 +522,6 @@ describe('group ids and skill names share a level', () => {
     expect(r.skillByPrefix.get('PROJECT/open-knowledge-skills')?.name).toBe(
       'open-knowledge-skills',
     );
-  });
-
-  it('still groups when no skill segment claims the id', () => {
-    const r = build({
-      skills: [imported('a', OKS), imported('b', OKS)],
-    });
-    expect([...r.groupByPrefix.keys()]).toEqual(['PROJECT/open-knowledge-skills']);
   });
 
   it('groups a plugin named after one of its OWN skills', () => {

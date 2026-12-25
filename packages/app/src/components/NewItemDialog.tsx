@@ -1,4 +1,3 @@
-import type { DocExtension } from '@inkeep/openknowledge-core/constants/doc-extensions';
 import { validateDestinationPath } from '@inkeep/openknowledge-core/util/doc-name';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { ReactNode } from 'react';
@@ -48,7 +47,6 @@ export function newItemDestination(args: {
   kind: 'file' | 'folder';
   initialDir: string;
   fileName: string;
-  fileExtension?: DocExtension;
   folderName?: string;
 }) {
   let dir = args.initialDir;
@@ -59,7 +57,7 @@ export function newItemDestination(args: {
   }
   const file = normalizePathInput(args.fileName, 'path');
   if (!file.ok) return { ...file, field: 'file' as const };
-  const leaf = createdFileName(file.path, args.fileExtension);
+  const leaf = createdFileName(file.path);
   const final = validateDestinationPath(dir ? `${dir}/${leaf}` : leaf);
   return final.ok ? final : { ...final, field: 'file' as const };
 }

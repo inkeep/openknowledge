@@ -1,9 +1,11 @@
 import { act, cleanup, render, waitFor } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
+import { holdDroppedUploadRow } from '@/lib/arriving-asset-links';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
 import { listingOf } from '@/lib/brain-listing.test-helper';
 import { loadBrainListing } from '@/lib/brain-listing-loader';
+import { resolvePageAddress } from './page-address';
 
 const { listBrainEntries } = vi.hoisted(() => ({
   listBrainEntries:
@@ -77,4 +79,24 @@ test('a name added again as a page after its text document was confirmed and rem
 
   await waitFor(() => expect(getPageListCache()?.pages.has('tools/Makefile')).toBe(true));
   expect(listedDocumentEditorKind('tools/Makefile')).toBe('markdown');
+});
+
+test('a folder whose first file is still uploading opens at its address before the listing has it', async () => {
+  await renderPlacedListing();
+  const openAddress = () => {
+    const listing = latestPageList ?? expect.unreachable('the listing loaded');
+    return resolvePageAddress(
+      { kind: 'folder', folderPath: 'Customer notes.assets' },
+      { ...listing, index: listing.documentIndex },
+      { canCreate: true, listingAuthoritative: true },
+    ).kind;
+  };
+  await waitFor(() => expect(openAddress()).toBe('not-found'));
+
+  const upload = holdDroppedUploadRow('Customer notes.assets/metrics.csv');
+  onTestFinished(() => upload.release());
+
+  await waitFor(() => expect(openAddress()).toBe('open'));
+  act(() => upload.release());
+  await waitFor(() => expect(openAddress()).toBe('not-found'));
 });

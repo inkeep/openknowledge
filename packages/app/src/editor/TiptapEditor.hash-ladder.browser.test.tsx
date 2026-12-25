@@ -206,6 +206,26 @@ describe('TiptapEditor deep-link hash ladder', () => {
     expect(scrollIntoView.mock.contexts).not.toContain(headingById('target-heading'));
   });
 
+  test('a link to the second of two headings with one name scrolls to the second', async () => {
+    const editor = editorEntry?.editor;
+    editor?.commands.insertContentAt(editor.state.doc.content.size, {
+      type: 'heading',
+      attrs: { level: 1 },
+      content: [{ type: 'text', text: 'Target Heading' }],
+    });
+    window.history.replaceState(null, '', hashFromDocPath(DOC_PATH, 'target-heading-1'));
+
+    await renderEditor(false);
+
+    const headings = [...(editor?.view.dom.querySelectorAll('h1') ?? [])];
+    expect(headings.map((heading) => heading.textContent)).toEqual([
+      'Target Heading',
+      HANGUL_HEADING,
+      'Target Heading',
+    ]);
+    expect(scrollIntoView.mock.contexts).toEqual([headings[2]]);
+  });
+
   test('the repeat-anchor event scrolls the heading the hash already names again', async () => {
     await renderEditor(false);
     const heading = headingById('target-heading');

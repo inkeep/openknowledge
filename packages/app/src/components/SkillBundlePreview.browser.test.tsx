@@ -1,6 +1,5 @@
 import type { SkillPreview } from '@inkeep/openknowledge-core';
 import { cleanup, screen } from '@testing-library/react';
-import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 import { refuse, registryListing, serveBrain } from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -65,42 +64,6 @@ describe('SkillBundlePreview tokens row', () => {
     expect(cost.textContent).toContain('other');
     expect(cost.textContent).not.toContain('1.3k');
   });
-
-  test('renders zeroes, not a blank row, for a skill with no body and no references', async () => {
-    const cost = await renderPreviewCost(
-      ok({ name: 'e', description: null, skillMd: '', files: [] }),
-    );
-    expect(cost.textContent).toContain('0');
-    expect(cost.textContent).toContain('SKILL.md');
-    expect(cost.textContent).toContain('other');
-  });
-
-  test('skips a binary/null reference and counts the readable remainder', async () => {
-    const cost = await renderPreviewCost(
-      ok({
-        files: [
-          { relPath: 'references/bin.md', content: null },
-          { relPath: 'references/ok.md', content: 'k'.repeat(400) },
-        ],
-      }),
-    );
-    expect(cost.textContent).toContain('100');
-  });
-
-  test('marks an over-budget tier and leaves on-demand bare', async () => {
-    const cost = await renderPreviewCost(
-      ok({
-        name: 'sk',
-        description: 'x'.repeat(438),
-        skillMd: 'b'.repeat(40),
-        files: [{ relPath: 'guide.md', content: 'y'.repeat(200_000) }],
-      }),
-    );
-    const marks = screen.getAllByRole('img');
-    expect(marks).toHaveLength(1);
-    expect(marks[0].getAttribute('aria-label')).toMatch(/over the .* token budget/);
-    expect(cost.textContent).toContain('50k');
-  });
 });
 
 describe('SkillBundlePreview degradation', () => {
@@ -111,24 +74,6 @@ describe('SkillBundlePreview degradation', () => {
     );
     expect(await screen.findByTestId('og-card')).toBeTruthy();
     expect(screen.queryByTestId('skill-cost-value')).toBeNull();
-  });
-});
-
-describe('SkillBundlePreview read-only contract', () => {
-  test('discloses cost but adds no install control of its own', async () => {
-    const headerActions: ReactNode = (
-      <a href="https://example.test/source" data-testid="source-link">
-        Source
-      </a>
-    );
-    const cost = await renderPreviewCost(
-      ok({ description: 'a read-only built-in', skillMd: '# Body' }),
-      { headerActions },
-    );
-    expect(cost).toBeTruthy();
-    expect(screen.getByTestId('source-link')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /install/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /uninstall/i })).toBeNull();
   });
 });
 

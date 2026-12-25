@@ -1,6 +1,6 @@
 import type { LinkGraphSuccess } from '@inkeep/openknowledge-core/schemas/api';
 import { act, cleanup, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -52,19 +52,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderPanel() {
-  renderWithI18n(
+function renderPanel() {
+  return renderWithI18n(
     <PageListProvider enabled={false}>
       <GraphPanel activePath="" />
     </PageListProvider>,
   );
-  await screen.findByText('3 nodes');
 }
 
-async function expand() {
-  await renderPanel();
-  await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
-}
+const press = (name: string) => userEvent.click(screen.getByRole('button', { name }));
 
 function visibleNodes() {
   const graph = window.__graphHarness;
@@ -78,54 +74,45 @@ function selectNode(path: string) {
   });
 }
 
-describe('GraphPanel skill-node visibility control', () => {
-  test('docked graph is unfiltered and offers no skill control', async () => {
-    await renderPanel();
-    expect(visibleNodes()).toEqual([NOTE, SKILL, BUILTIN]);
-    expect(screen.queryByRole('button', { name: 'Hide skill nodes' })).toBeNull();
-  });
+test('the docked graph shows every skill, and the expanded one hides built-ins, follows Hide skill nodes and keeps that choice', async () => {
+  const { unmount } = renderPanel();
+  await screen.findByText('3 nodes');
+  expect(visibleNodes()).toEqual([NOTE, SKILL, BUILTIN]);
+  expect(screen.queryByRole('button', { name: 'Hide skill nodes' })).toBeNull();
 
-  test('fullscreen hides built-ins by default while still showing user skills', async () => {
-    await expand();
-    expect(visibleNodes()).toEqual([NOTE, SKILL]);
-    expect(localStorage.getItem(PREF_KEY)).toBeNull();
-  });
+  await press('Expand graph');
+  expect(visibleNodes()).toEqual([NOTE, SKILL]);
+  expect(localStorage.getItem(PREF_KEY)).toBeNull();
 
-  test('toggling off hides every skill node and persists the deviation', async () => {
-    await expand();
-    await userEvent.click(screen.getByRole('button', { name: 'Hide skill nodes' }));
-    expect(visibleNodes()).toEqual([NOTE]);
-    expect(localStorage.getItem(PREF_KEY)).toBe('false');
+  await press('Hide skill nodes');
+  expect(visibleNodes()).toEqual([NOTE]);
+  await press('Show skill nodes');
+  expect(visibleNodes()).toEqual([NOTE, SKILL]);
+  expect(localStorage.getItem(PREF_KEY)).toBeNull();
+  await press('Hide skill nodes');
+  unmount();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Show skill nodes' }));
-    expect(visibleNodes()).toEqual([NOTE, SKILL]);
-    expect(localStorage.getItem(PREF_KEY)).toBeNull();
-  });
+  renderPanel();
+  await screen.findByText('3 nodes');
+  await press('Expand graph');
+  expect(visibleNodes()).toEqual([NOTE]);
+});
 
-  test('hiding skills dismisses a selected skill that is no longer drawn', async () => {
-    await expand();
-    selectNode(SKILL);
-    expect(screen.getByRole('status', { name: 'Selected graph item' })).toMatchTextContent(
-      /Team conventions/,
-    );
+test('hiding skills drops the selection of a skill and keeps that of a page', async () => {
+  renderPanel();
+  await screen.findByText('3 nodes');
+  await press('Expand graph');
+  selectNode(SKILL);
+  expect(screen.getByRole('status', { name: 'Selected graph item' })).toMatchTextContent(
+    /Team conventions/,
+  );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Hide skill nodes' }));
-    expect(screen.queryByRole('status', { name: 'Selected graph item' })).toBeNull();
-    expect(visibleNodes()).toEqual([NOTE]);
-  });
+  await press('Hide skill nodes');
+  expect(screen.queryByRole('status', { name: 'Selected graph item' })).toBeNull();
+  expect(visibleNodes()).toEqual([NOTE]);
 
-  test('hiding skills keeps a selected content document', async () => {
-    await expand();
-    selectNode(NOTE);
-    expect(screen.getByRole('status', { name: 'Selected graph item' })).toMatchTextContent(/Notes/);
-
-    await userEvent.click(screen.getByRole('button', { name: 'Hide skill nodes' }));
-    expect(screen.getByRole('status', { name: 'Selected graph item' })).toMatchTextContent(/Notes/);
-  });
-
-  test('a stored off preference is restored on mount', async () => {
-    localStorage.setItem(PREF_KEY, 'false');
-    await expand();
-    expect(visibleNodes()).toEqual([NOTE]);
-  });
+  await press('Show skill nodes');
+  selectNode(NOTE);
+  await press('Hide skill nodes');
+  expect(screen.getByRole('status', { name: 'Selected graph item' })).toMatchTextContent(/Notes/);
 });

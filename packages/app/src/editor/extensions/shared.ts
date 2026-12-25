@@ -12,7 +12,6 @@ import { admitAssetUpload } from '../image-upload/index.ts';
 import { uploadTransferBreadcrumbs } from '../image-upload/upload-breadcrumbs.ts';
 import { InlineLinkInputRule } from '../inline-link-input-rule';
 import { MathInputRule } from '../math-input-rule';
-import { LandingFlash } from '../plugins/landing-flash-wysiwyg';
 import { getComponentItems, getInlineComponentItems } from '../slash-command/component-items';
 import { getEmbedStarterItems } from '../slash-command/embed-starter-items';
 import { getSlashCommandItems } from '../slash-command/items';
@@ -155,7 +154,6 @@ export const sharedExtensions = [
   KeyboardNav,
   BridgeIdPlugin,
   SelectionStatePlugin,
-  LandingFlash,
   ArrivingAssetLinks,
   Extension.create({
     name: 'chunkWrapperDecoration',

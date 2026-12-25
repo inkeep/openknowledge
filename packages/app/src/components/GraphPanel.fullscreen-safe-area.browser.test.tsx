@@ -14,7 +14,7 @@ import { PageListProvider } from './PageListContext';
 
 vi.mock('@/lib/link-graph-client', { spy: true });
 
-type LinkGraph = PublicApiOutputs['brains']['links']['graph'];
+type LinkGraph = PublicApiOutputs['brains']['links']['graph']['get'];
 
 let nodes: LinkGraph['nodes'];
 

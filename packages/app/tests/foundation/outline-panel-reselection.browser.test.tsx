@@ -1,6 +1,6 @@
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import { act, cleanup, type RenderResult, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { OutlinePanel } from '@/components/OutlinePanel';
 import { PageListProvider } from '@/components/PageListContext';
@@ -11,8 +11,6 @@ import { stubApiRoutes } from './api-routes.test-helper';
 import { renderWithI18n } from './render-with-i18n.test-helper';
 
 type TestDocumentPath = 'alpha.md' | 'beta.md';
-
-const FIRST_RENDER_TIMEOUT_MS = 5_000;
 
 const FRESH_HEADINGS: HeadingEntry[] = [
   { level: 1, text: 'Fresh destination', slug: 'fresh-destination' },
@@ -75,125 +73,50 @@ async function replaceHeadings(headings: HeadingEntry[]): Promise<void> {
   });
 }
 
-async function renderThenSelectOtherDocument(): Promise<RenderResult> {
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  providers['alpha.md'].document.destroy();
+  providers['beta.md'].document.destroy();
+  vi.unstubAllGlobals();
+});
+
+test('the outline shows the open page as it is now: edited, left, returned to, emptied or reopened', async () => {
+  __resetPageListCacheForTests();
+  providers = { 'alpha.md': syncedProvider(), 'beta.md': syncedProvider() };
+  const write = (path: TestDocumentPath, text: string) =>
+    providers[path].document.getText('source').insert(0, text);
+  write('alpha.md', '# Alpha launch\n\n## Beta section\n\n### Gamma detail');
+  write('beta.md', '# Other document');
+  selection = { activePath: 'alpha.md', activeProvider: providers['alpha.md'] };
+  stubApiRoutes({
+    '/v1/brains/local/files': () =>
+      Response.json(filePage(['alpha.md', 'beta.md'].map((path) => documentItem(path)))),
+  });
   const view = renderWithI18n(outlineTree('alpha.md'));
-  await expect
-    .poll(() => outlineResult(view), { timeout: FIRST_RENDER_TIMEOUT_MS })
-    .toEqual({
-      headings: ['Alpha launch', 'Beta section', 'Gamma detail'],
-      count: '3',
-      empty: false,
-    });
+  const shows = async (shown: RenderResult, when: string, headings: string[]) =>
+    expect
+      .poll(() => outlineResult(shown), { timeout: 5_000, message: when })
+      .toEqual({ headings, count: String(headings.length), empty: headings.length === 0 });
+  const fresh = FRESH_HEADINGS.map(({ text }) => text);
+
+  await shows(view, 'opened', ['Alpha launch', 'Beta section', 'Gamma detail']);
+  await replaceHeadings(FRESH_HEADINGS);
+  await shows(view, 'edited while open', fresh);
+
   selectDocument(view, 'beta.md');
-  await expect
-    .poll(() => outlineResult(view))
-    .toEqual({
-      headings: ['Other document'],
-      count: '1',
-      empty: false,
-    });
-  return view;
-}
+  await shows(view, 'the other page', ['Other document']);
+  await replaceHeadings([]);
+  selectDocument(view, 'alpha.md');
+  await shows(view, 'emptied while away', []);
 
-describe('OutlinePanel document freshness', () => {
-  beforeEach(() => {
-    __resetPageListCacheForTests();
-    providers = { 'alpha.md': syncedProvider(), 'beta.md': syncedProvider() };
-    providers['alpha.md'].document
-      .getText('source')
-      .insert(0, '# Alpha launch\n\n## Beta section\n\n### Gamma detail');
-    providers['beta.md'].document.getText('source').insert(0, '# Other document');
-    selection = { activePath: 'alpha.md', activeProvider: providers['alpha.md'] };
-    stubApiRoutes({
-      '/v1/brains/local/files': () =>
-        Response.json(
-          filePage(
-            ['alpha.md', 'beta.md'].map((path) =>
-              documentItem(path, {
-                size: 1,
-                updatedAt: '2026-10-11T00:00:00.000Z',
-              }),
-            ),
-          ),
-        ),
-    });
-  });
+  selectDocument(view, 'beta.md');
+  await shows(view, 'the other page again', ['Other document']);
+  await replaceHeadings(FRESH_HEADINGS);
+  selectDocument(view, 'alpha.md');
+  await shows(view, 'written while away', fresh);
 
-  afterEach(() => {
-    cleanup();
-    queryClient.clear();
-    providers['alpha.md'].document.destroy();
-    providers['beta.md'].document.destroy();
-    vi.unstubAllGlobals();
-  });
-
-  test('refreshes headings and count after an inactive document is selected again', async () => {
-    const view = await renderThenSelectOtherDocument();
-    await replaceHeadings(FRESH_HEADINGS);
-    selectDocument(view, 'alpha.md');
-
-    await expect
-      .poll(() => outlineResult(view))
-      .toEqual({
-        headings: ['Fresh destination', 'New section'],
-        count: '2',
-        empty: false,
-      });
-  });
-
-  test('shows the empty state after all headings are removed from an inactive document', async () => {
-    const view = await renderThenSelectOtherDocument();
-    await replaceHeadings([]);
-    selectDocument(view, 'alpha.md');
-
-    await expect
-      .poll(() => outlineResult(view))
-      .toEqual({
-        headings: [],
-        count: '0',
-        empty: true,
-      });
-  });
-
-  test('refreshes headings and count when the active document is edited', async () => {
-    const view = renderWithI18n(outlineTree('alpha.md'));
-    await expect
-      .poll(() => outlineResult(view))
-      .toEqual({
-        headings: ['Alpha launch', 'Beta section', 'Gamma detail'],
-        count: '3',
-        empty: false,
-      });
-    await replaceHeadings(FRESH_HEADINGS);
-
-    await expect
-      .poll(() => outlineResult(view))
-      .toEqual({
-        headings: ['Fresh destination', 'New section'],
-        count: '2',
-        empty: false,
-      });
-  });
-
-  test('refreshes headings when the outline is reopened for the same document', async () => {
-    const view = renderWithI18n(outlineTree('alpha.md'));
-    await expect
-      .poll(() => outlineResult(view))
-      .toEqual({
-        headings: ['Alpha launch', 'Beta section', 'Gamma detail'],
-        count: '3',
-        empty: false,
-      });
-    view.unmount();
-    await replaceHeadings(FRESH_HEADINGS);
-    const reopenedView = renderWithI18n(outlineTree('alpha.md'));
-
-    await expect
-      .poll(() => outlineResult(reopenedView))
-      .toEqual({
-        headings: ['Fresh destination', 'New section'],
-        count: '2',
-        empty: false,
-      });
-  });
+  view.unmount();
+  await replaceHeadings(FRESH_HEADINGS.slice(1));
+  await shows(renderWithI18n(outlineTree('alpha.md')), 'reopened', fresh.slice(1));
 });

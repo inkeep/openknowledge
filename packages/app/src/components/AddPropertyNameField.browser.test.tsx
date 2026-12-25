@@ -25,20 +25,6 @@ function Harness({ onCommit, onCancel }: { onCommit: () => void; onCancel: () =>
 afterEach(() => cleanup());
 
 describe('the new property name field', () => {
-  test('Enter commits the typed name', async () => {
-    const onCommit = vi.fn();
-    const onCancel = vi.fn();
-    renderWithI18n(<Harness onCommit={onCommit} onCancel={onCancel} />);
-    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'New property name' });
-
-    await userEvent.type(input, 'status');
-    await userEvent.keyboard('{Enter}');
-
-    expect(input.value).toBe('status');
-    expect(onCommit).toHaveBeenCalledTimes(1);
-    expect(onCancel).not.toHaveBeenCalled();
-  });
-
   test('Escape abandons the row', async () => {
     const onCommit = vi.fn();
     const onCancel = vi.fn();

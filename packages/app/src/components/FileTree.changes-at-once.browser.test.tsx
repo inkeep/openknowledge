@@ -1,248 +1,64 @@
-import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { getPageListCache, subscribePageListCache } from '@/editor/page-list-cache';
 import { emitCreateUntitledFile } from '@/lib/create-file-events';
 import { emitDocumentsChanged } from '@/lib/documents-events';
-import { documentItem } from '@/test-utils/file-items.test-helper';
-import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
 import {
-  fileDuplicatedAnswer,
-  fileMovedAnswer,
-  fixtureId,
-  fixtureLookupAnswer,
-  parseFileActionRequest,
-  serveFolderListings,
-} from './file-tree-namespace.test-helper';
-import { openPaneWindow } from './pane-window.test-helper';
+  emitFileTreeMenuActionDelete,
+  emitFileTreeMenuActionRename,
+} from '@/lib/file-tree-menu-action-events';
+import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
+import {
+  assetItem,
+  documentItem,
+  folderItem,
+  uploadingAssetItem,
+} from '@/test-utils/file-items.test-helper';
+import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
+import { BRAIN_NOTE_TEXT } from './brain-window.test-helper';
+import {
+  addFromOutside,
+  type ChangeAnswer,
+  chooseFromRowMenu,
+  focusedEditorPage,
+  held,
+  inTurn,
+  lost,
+  menuItem,
+  nameField,
+  openFilesWindow,
+  refused,
+  renameInline,
+  row,
+  shownAddress,
+  tab,
+  treeRoot,
+} from './file-tree-changes.test-helper';
+import { eventually } from './file-tree-window.test-helper';
 
-const MODIFIED = '2026-11-01T00:00:00.000Z';
 const CHECK_FILES = 'Could not confirm the change. Check Files before trying again.';
-const NAME_TAKEN = 'Something with that name already exists.';
+const NAME_TAKEN = 'File already exists.';
 const PAGE_MAY_EXIST = 'Your page may already be created. Check Files before trying again.';
-const NO_NEW_PAGES = 'You cannot add pages to this brain.';
 
-interface ListedItem {
-  readonly kind: 'document' | 'folder' | 'uploading';
-  readonly path: string;
+function notice(text: string) {
+  return page.getByText(text, { exact: true }).first();
 }
 
-type Answer = (body: Record<string, unknown>, listed: ListedItem[]) => Response | Promise<Response>;
-
-interface ChangeServer {
-  readonly duplicates: unknown[];
-  readonly moves: unknown[];
-  readonly creates: string[];
-  readonly listings: () => number;
-  readonly list: (item: ListedItem) => void;
-  readonly holdListings: () => () => void;
-}
-
-function listingItem(item: ListedItem) {
-  if (item.kind === 'uploading')
-    return {
-      kind: 'asset',
-      path: item.path,
-      assetExt: 'png',
-      state: 'uploading',
-      size: 1,
-      modified: MODIFIED,
-    };
-  return item.kind === 'document'
-    ? {
-        kind: 'document',
-        documentPath: item.path,
-        docExt: '.md',
-        path: item.path,
-        size: 1,
-        modified: MODIFIED,
-      }
-    : { kind: 'folder', path: item.path, size: 0, modified: MODIFIED };
-}
-
-function refused(title: string): Response {
-  const envelope = publicApiErrorEnvelope('CONFLICT', title, undefined, {
-    type: 'urn:openknowledge:error:already-exists',
-    committed: false,
-  });
-  return new Response(envelope.body, envelope);
-}
-
-function forbidden(title: string): Response {
-  const envelope = publicApiErrorEnvelope('FORBIDDEN', title);
-  return new Response(envelope.body, envelope);
-}
-
-function gatewayTimeout(): Response {
-  const envelope = publicApiErrorEnvelope('GATEWAY_TIMEOUT', 'Gateway Timeout');
-  return new Response(envelope.body, envelope);
-}
-
-function noAnswer(): Response {
-  throw new TypeError('Failed to fetch');
-}
-
-type Respond = (listed: ListedItem[]) => Response;
-
-function held(): { answer: Answer; release: (respond: Respond) => void } {
-  const answered = Promise.withResolvers<Respond>();
-  onTestFinished(() => answered.resolve(() => refused('test over')));
-  return {
-    answer: (_body, listed) => answered.promise.then((respond) => respond(listed)),
-    release: answered.resolve,
-  };
-}
-
-function heldThenUnanswered(): { answer: Answer; release: () => void } {
-  const answered = Promise.withResolvers<void>();
-  onTestFinished(() => answered.resolve());
-  return {
-    answer: () => answered.promise.then(noAnswer),
-    release: () => answered.resolve(),
-  };
-}
-
-const notAsked: Answer = () => refused('not part of this test');
-
-async function openChangeWindow({
-  duplicate = notAsked,
-  move = notAsked,
-  create = notAsked,
-  documents = ['source.md'],
-  alsoListed = [],
-}: {
-  readonly duplicate?: Answer;
-  readonly move?: Answer;
-  readonly create?: Answer;
-  readonly documents?: readonly string[];
-  readonly alsoListed?: readonly ListedItem[];
-}): Promise<ChangeServer> {
-  const listed: ListedItem[] = [
-    ...documents.map((path): ListedItem => ({ kind: 'document', path })),
-    { kind: 'folder', path: 'notes' },
-    ...alsoListed,
-  ];
-  let listingHold: Promise<void> | null = null;
-  let listings = 0;
-  const server: ChangeServer = {
-    duplicates: [],
-    moves: [],
-    creates: [],
-    listings: () => listings,
-    list: (item) => {
-      listed.push(item);
-    },
-    holdListings: () => {
-      const gate = Promise.withResolvers<void>();
-      onTestFinished(() => gate.resolve());
-      listingHold = gate.promise;
-      return () => {
-        listingHold = null;
-        gate.resolve();
-      };
-    },
-  };
-  const files = serveFolderListings(
-    async () => {
-      listings += 1;
-      if (listingHold !== null) await listingHold;
-      return listed.map(listingItem);
-    },
-    { revisionOf: () => JSON.stringify(listed) },
-  );
-  await openPaneWindow({
-    documents: ['source.md'],
-    answerRequest: (url, init) => {
-      const method = init?.method ?? 'GET';
-      const listedFiles = files.answer(url.href, init);
-      if (listedFiles !== undefined) return listedFiles;
-      const lookup = fixtureLookupAnswer(url.href, init, (kind, path) =>
-        listed.some((item) => item.kind === kind && item.path === path),
-      );
-      if (lookup !== undefined) return lookup;
-      if (method === 'GET' && url.pathname.includes('/documents/')) {
-        for (const item of listed) {
-          if (item.kind !== 'document') continue;
-          const document = listedDocument(item.path);
-          if (url.pathname.endsWith(`/documents/${document.id}`)) return Response.json(document);
-        }
-      }
-      const body = () => JSON.parse(String(init.body)) as Record<string, unknown>;
-      const fileAction = parseFileActionRequest(url.href, init);
-      if (fileAction?.action === 'duplicate') {
-        server.duplicates.push({ route: url.pathname, body: fileAction.body });
-        return Promise.resolve().then(() => duplicate(fileAction.body, listed));
-      }
-      if (fileAction?.action === 'move') {
-        server.moves.push({ route: url.pathname, body: fileAction.body });
-        return Promise.resolve().then(() => move(fileAction.body, listed));
-      }
-      if (url.pathname.endsWith('/documents') && method === 'POST') {
-        server.creates.push(String(body().path));
-        return Promise.resolve().then(() => create(body(), listed));
-      }
-      return undefined;
-    },
-  });
-  return server;
-}
-
-function duplicated(listed: ListedItem[]): Response {
-  listed.push({ kind: 'document', path: 'source copy.md' });
-  return fileDuplicatedAnswer('document', 'source copy.md');
-}
-
-function moved(listed: ListedItem[]): Response {
-  const at = listed.findIndex((item) => item.kind === 'document' && item.path === 'source.md');
-  listed.splice(at, 1, { kind: 'document', path: 'renamed.md' });
-  return fileMovedAnswer(
-    { kind: 'document', id: fixtureId('document', 'source.md') },
-    'renamed.md',
-  );
-}
-
-function listedDocument(path: string) {
-  return documentItem(path, { id: fixtureId('document', path) });
-}
-
-function createdAt(path: string, listed: ListedItem[]): Response {
-  listed.push({ kind: 'document', path });
-  return Response.json({ document: listedDocument(path) }, { status: 201 });
-}
-
-function createdUntitled(listed: ListedItem[]): Response {
-  return createdAt('untitled.md', listed);
-}
-
-async function readFilesAgain(server: ChangeServer): Promise<void> {
-  server.list({ kind: 'document', path: 'listed-again.md' });
-  emitDocumentsChanged(['files']);
-  await expect.element(row('listed-again.md')).toBeVisible();
-}
-
-function tabName(path: string): RegExp {
-  const name = path.replace(/\.md$/, '');
-  return new RegExp(`^${name}(\\.md)?$`);
-}
-
-function row(name: string) {
-  return page.getByRole('treeitem', { name, exact: true });
-}
-
-async function duplicateSource(): Promise<void> {
-  await row('source.md').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
-}
-
-async function renameSourceFromItsTab(name: string): Promise<void> {
-  await row('source.md').click();
-  const tab = page.getByRole('button', { name: /^source(\.md)?$/ });
-  await expect.element(tab).toBeVisible();
-  await tab.click({ button: 'right' });
+async function renameFromItsTab(path: string, name: string): Promise<void> {
+  await row(path.split('/').pop() ?? path).click();
+  await tab(path).click({ button: 'right' });
   await page.getByRole('menuitem', { name: /^Rename/ }).click();
-  const field = page.getByRole('textbox', { name: 'Name', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Rename', exact: true });
+  const field = dialog.getByRole('textbox', { name: 'Name', exact: true });
+  await expect.element(field).toHaveValue(path.split('/').pop() ?? path);
   await field.fill(name);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+}
+
+function renameFromElsewhere(path: string, name: string): void {
+  emitFileTreeMenuActionRename({ kind: 'doc', target: path, documentPath: path }, name);
 }
 
 beforeEach(() => {
@@ -250,57 +66,59 @@ beforeEach(() => {
   return () => online.mockRestore();
 });
 
-test('Duplicate shows a placeholder row beside the source before the server answers, then the copy the server named', async () => {
-  const pending = held();
-  const server = await openChangeWindow({ duplicate: pending.answer });
+test('Duplicate shows a placeholder beside the source before the server answers, then opens the copy the server named', async () => {
+  const copying = held();
+  const { files, holdListings } = await openFilesWindow({
+    changes: { duplicate: copying.answer },
+  });
 
-  await duplicateSource();
-
-  await expect.poll(() => server.duplicates).toHaveLength(1);
+  await chooseFromRowMenu('source.md', 'Duplicate');
+  await expect.element(row('source.md (duplicating…)')).toBeVisible();
+  await addFromOutside(files, 'arrived.md');
   await expect.element(row('source.md (duplicating…)')).toBeVisible();
   expect(row('source copy.md').elements()).toHaveLength(0);
 
-  pending.release(duplicated);
+  holdListings();
+  copying.release();
 
-  await expect.element(row('source copy.md')).toBeVisible();
+  await expect.element(row('source copy.md')).toHaveAttribute('aria-selected', 'true');
   await expect.element(row('source.md (duplicating…)')).not.toBeInTheDocument();
-  await readFilesAgain(server);
-  await expect.element(row('source copy.md')).toBeVisible();
-  await expect.element(row('source.md')).toBeVisible();
+  await expect.element(row('arrived.md')).toBeVisible();
+  await expect.element(notice('File duplicated')).toBeVisible();
+  await expect.poll(shownAddress).toBe('source copy.md');
 });
 
-test('a folder copy the server refuses takes its placeholder away and says why, and a click on the placeholder before that opens nothing', async ({
+test('a folder copy the server refuses takes its placeholder away, says why and reads the files again, and a click on the placeholder before that opens nothing', async ({
   signal,
 }) => {
-  const pending = held();
-  const server = await openChangeWindow({ duplicate: pending.answer });
+  const copying = held();
+  const { files } = await openFilesWindow({ changes: { duplicate: copying.answer } });
   await row('source.md').dblClick();
-  await expect.element(page.getByRole('button', { name: tabName('source.md') })).toBeVisible();
-  const address = window.location.href;
+  await expect.element(tab('source.md')).toBeVisible();
 
-  await row('notes').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
-  await expect.poll(() => server.duplicates).toHaveLength(1);
+  await chooseFromRowMenu('notes', 'Duplicate');
   await row('notes (duplicating…)').click();
   await framesPassed(signal);
-  expect(window.location.href).toBe(address);
+  expect(shownAddress()).toBe('source.md');
   expect(page.getByRole('button', { name: /^notes \(duplicating/ }).elements()).toHaveLength(0);
+  files.add(documentItem('arrived.md'));
+  copying.release(refused('You cannot copy this folder.'));
 
-  pending.release(() => refused(NAME_TAKEN));
-
-  await expect.element(page.getByText(NAME_TAKEN, { exact: true })).toBeVisible();
+  await expect.element(notice('You cannot copy this folder.')).toBeVisible();
   await expect.element(row('notes (duplicating…)')).not.toBeInTheDocument();
+  await expect.element(row('arrived.md')).toBeVisible();
   expect(row('notes copy').elements()).toHaveLength(0);
-  expect(window.location.href).toBe(address);
+  expect(notice('Folder duplicated').elements()).toHaveLength(0);
+  expect(shownAddress()).toBe('source.md');
 });
 
 test('a Duplicate that gets no answer keeps the placeholder, says it could not confirm, and the files read again decide', async () => {
-  const server = await openChangeWindow({ duplicate: noAnswer });
-  const releaseListings = server.holdListings();
+  const { holdListings } = await openFilesWindow({ changes: { duplicate: lost } });
+  const releaseListings = holdListings();
 
-  await duplicateSource();
+  await chooseFromRowMenu('source.md', 'Duplicate');
 
-  await expect.element(page.getByText(CHECK_FILES, { exact: true })).toBeVisible();
+  await expect.element(notice(CHECK_FILES)).toBeVisible();
   await expect.element(row('source.md (duplicating…)')).toBeVisible();
 
   releaseListings();
@@ -309,52 +127,149 @@ test('a Duplicate that gets no answer keeps the placeholder, says it could not c
   await expect.element(row('source.md')).toBeVisible();
 });
 
-test('renaming a page from its tab moves its row before the server answers', async () => {
-  const pending = held();
-  const server = await openChangeWindow({ move: pending.answer });
+test('the keyboard and the app menu copy pages, folders and images', async ({ signal }) => {
+  const copyChord = '{ControlOrMeta>}c{/ControlOrMeta}';
+  const pasteChord = '{ControlOrMeta>}v{/ControlOrMeta}';
+  const copying = held();
+  const { sentPaths, paths } = await openFilesWindow({
+    items: [assetItem('notes/photo.png')],
+    changes: { duplicate: copying.answer },
+  });
+  const chords: KeyboardEvent[] = [];
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if ('cdv'.includes(event.key)) chords.push(event);
+    },
+    { capture: true, signal },
+  );
 
-  await renameSourceFromItsTab('renamed.md');
+  await row('source.md').click();
+  await userEvent.keyboard(pasteChord);
+  await userEvent.keyboard('{ControlOrMeta>}dd{/ControlOrMeta}');
+  await expect.element(row('source.md (duplicating…)')).toBeVisible();
+  copying.release();
+  await expect.element(row('source copy.md')).toBeVisible();
 
-  await expect.poll(() => server.moves).toHaveLength(1);
-  await expect.element(row('renamed.md')).toBeVisible();
-  expect(row('source.md').elements()).toHaveLength(0);
+  await row('other.md').click();
+  await userEvent.keyboard(copyChord);
+  await row('source.md').click();
+  await userEvent.keyboard(pasteChord);
+  await expect.element(row('other copy.md')).toBeVisible();
 
-  pending.release(moved);
+  await row('notes').click();
+  await row('photo.png').click();
+  await userEvent.keyboard(copyChord);
+  await userEvent.keyboard(pasteChord);
+  await expect.element(row('photo copy.png')).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(shownAddress).toBe('__asset__/notes/photo copy.png');
+  await row('photo copy.png').click();
+  await userEvent.keyboard('{ControlOrMeta>}d{/ControlOrMeta}');
+  await expect.element(row('photo copy copy.png')).toHaveAttribute('aria-selected', 'true');
 
-  await readFilesAgain(server);
-  await expect.element(row('renamed.md')).toBeVisible();
-  await expect.element(row('source.md')).not.toBeInTheDocument();
-  await expect.element(row('renamed.md')).not.toHaveAttribute('aria-busy');
+  await row('draft.md').click();
+  await userEvent.keyboard('{ControlOrMeta>}d{/ControlOrMeta}');
+  await expect.element(row('draft copy.md')).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(shownAddress).toBe('notes/draft copy.md');
+
+  await row('notes').click();
+  await userEvent.keyboard('{ControlOrMeta>}d{/ControlOrMeta}');
+  await expect.element(row('notes copy')).toBeVisible();
+  await expect.poll(shownAddress).toBe('notes copy/');
+  await expect.element(notice('Folder duplicated')).toBeVisible();
+  expect(paths()).toContain('notes copy/draft.md');
+
+  await row('other copy.md').click();
+  await expect.poll(shownAddress).toBe('other copy.md');
+  emitLocalMenuAction('duplicate');
+  await expect.element(row('other copy copy.md')).toBeVisible();
+  await row('notes copy').click();
+  await expect.poll(shownAddress).toBe('notes copy/');
+  emitLocalMenuAction('duplicate');
+  await expect.element(row('notes copy copy')).toBeVisible();
+
+  expect(sentPaths('duplicate')).toEqual([
+    'source.md',
+    'other.md',
+    'notes/photo.png',
+    'notes/photo copy.png',
+    'notes/draft.md',
+    'notes',
+    'other copy.md',
+    'notes copy',
+  ]);
+  expect(chords.map(({ key, defaultPrevented }) => [key, defaultPrevented])).toEqual([
+    ['v', false],
+    ['d', true],
+    ['d', true],
+    ['c', true],
+    ['v', true],
+    ['c', true],
+    ['v', true],
+    ['d', true],
+    ['d', true],
+    ['d', true],
+  ]);
 });
 
-test('a rename from the tab the server refuses puts the row back and says why', async () => {
-  const pending = held();
-  const server = await openChangeWindow({ move: pending.answer });
+test('renaming a page from its tab moves its row before the server answers, and holds the row and its folder until then', async () => {
+  const renaming = held();
+  const { files, paths } = await openFilesWindow({ changes: { rename: renaming.answer } });
+  await row('notes').click();
 
-  await renameSourceFromItsTab('renamed.md');
-  await expect.poll(() => server.moves).toHaveLength(1);
-  await expect.element(row('renamed.md')).toBeVisible();
+  await renameFromItsTab('notes/draft.md', 'final.md');
 
-  pending.release(() => refused(NAME_TAKEN));
+  await expect.element(row('final.md')).toHaveAttribute('aria-busy', 'true');
+  await expect.element(row('notes')).toHaveAttribute('aria-busy', 'true');
+  await expect.element(row('other.md')).not.toHaveAttribute('aria-busy');
+  expect(row('draft.md').elements()).toHaveLength(0);
+  await row('final.md').click({ button: 'right' });
+  await expect.element(menuItem('Rename')).toBeDisabled();
+  await expect.element(menuItem('Duplicate')).toBeDisabled();
+  await userEvent.keyboard('{Escape}');
 
-  await expect.element(page.getByText(NAME_TAKEN, { exact: true })).toBeVisible();
+  renaming.release();
+
+  await expect.element(row('final.md')).not.toHaveAttribute('aria-busy');
+  await expect.element(row('notes')).not.toHaveAttribute('aria-busy');
+  expect(paths()).toContain('notes/final.md');
+  await row('final.md').click({ button: 'right' });
+  await expect.element(menuItem('Rename')).toBeEnabled();
+  await expect.element(menuItem('Duplicate')).toBeEnabled();
+  await userEvent.keyboard('{Escape}');
+  await addFromOutside(files, 'arrived.md');
+  await expect.element(row('final.md')).toBeVisible();
+  await expect.element(row('draft.md')).not.toBeInTheDocument();
+});
+
+test('a rename from the tab to a name someone took meanwhile puts the row back and says why', async () => {
+  const renaming = held();
+  const { files } = await openFilesWindow({ changes: { rename: renaming.answer } });
+  files.add(documentItem('taken.md'));
+
+  await renameFromItsTab('source.md', 'taken.md');
+  await expect.element(row('taken.md')).toHaveAttribute('aria-busy', 'true');
+  renaming.release();
+
+  await expect.element(notice(NAME_TAKEN)).toBeVisible();
   await expect.element(row('source.md')).toBeVisible();
-  expect(row('renamed.md').elements()).toHaveLength(0);
+  await expect.element(row('source.md')).not.toHaveAttribute('aria-busy');
 });
 
 test('a rename from the tab that gets no answer keeps the row where it was put, says it could not confirm, and the files read again decide', async () => {
-  const pending = heldThenUnanswered();
-  const server = await openChangeWindow({ move: pending.answer });
-  const releaseListings = server.holdListings();
+  const renaming = held();
+  const { holdListings } = await openFilesWindow({
+    changes: { rename: inTurn(renaming.answer, lost, lost, lost) },
+  });
+  const releaseListings = holdListings();
 
-  await renameSourceFromItsTab('renamed.md');
-  await expect.poll(() => server.moves).toHaveLength(1);
+  await renameFromItsTab('source.md', 'renamed.md');
+  await expect.element(row('renamed.md')).toHaveAttribute('aria-busy', 'true');
+  renaming.release(lost);
+
+  await expect.element(notice(CHECK_FILES)).toBeVisible();
   await expect.element(row('renamed.md')).toBeVisible();
-
-  pending.release();
-
-  await expect.element(page.getByText(CHECK_FILES, { exact: true })).toBeVisible();
-  await expect.element(row('renamed.md')).toBeVisible();
+  await expect.element(row('renamed.md')).not.toHaveAttribute('aria-busy');
   expect(row('source.md').elements()).toHaveLength(0);
 
   releaseListings();
@@ -363,189 +278,305 @@ test('a rename from the tab that gets no answer keeps the row where it was put, 
   expect(row('renamed.md').elements()).toHaveLength(0);
 });
 
+test('while one rename waits for its answer, other files can be copied, renamed and added', async () => {
+  const renaming = held();
+  const { paths } = await openFilesWindow({
+    changes: { rename: inTurn(renaming.answer) },
+  });
+  renameFromElsewhere('source.md', 'renamed.md');
+  await expect.element(row('renamed.md')).toHaveAttribute('aria-busy', 'true');
+
+  await chooseFromRowMenu('other.md', 'Duplicate');
+  await expect.element(row('other copy.md')).toBeVisible();
+  await renameInline('other.md', 'aside.md');
+  await expect.poll(paths).toContain('aside.md');
+  await chooseFromRowMenu('notes', 'New file');
+  await nameField('Untitled.md').fill('plan.md');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(paths).toContain('notes/plan.md');
+  await expect.element(row('renamed.md')).toHaveAttribute('aria-busy', 'true');
+
+  renaming.release();
+
+  await expect.element(row('renamed.md')).not.toHaveAttribute('aria-busy');
+  expect(paths().sort()).toEqual([
+    'aside.md',
+    'notes',
+    'notes/draft.md',
+    'notes/plan.md',
+    'other copy.md',
+    'renamed.md',
+  ]);
+});
+
+test('renaming a page from its tab while it is being duplicated sends the rename once the duplicate is answered', async () => {
+  const copying = held();
+  const { sentPaths, paths } = await openFilesWindow({ changes: { duplicate: copying.answer } });
+
+  await chooseFromRowMenu('source.md', 'Duplicate');
+  await expect.element(row('source.md (duplicating…)')).toBeVisible();
+  await renameFromItsTab('source.md', 'renamed.md');
+  await expect.element(row('source.md')).toHaveAttribute('aria-busy', 'true');
+  renameFromElsewhere('other.md', 'aside.md');
+  await expect.poll(paths).toContain('aside.md');
+  expect(sentPaths('rename')).toEqual(['aside.md']);
+
+  copying.release();
+
+  await expect.element(row('source copy.md')).toBeVisible();
+  await expect.element(row('renamed.md')).toBeVisible();
+  await expect.element(row('renamed.md')).not.toHaveAttribute('aria-busy');
+  expect(paths()).toEqual(expect.arrayContaining(['source copy.md', 'renamed.md']));
+});
+
+test('Undo and Redo take a rename and a copy back and make them again, and a name taken meanwhile stops the Undo', async () => {
+  const undo = async () => {
+    await row('notes').click();
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  };
+  const redo = () => userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+  const { files, paths, sentPaths } = await openFilesWindow({ trashRetentionDays: 30 });
+
+  await chooseFromRowMenu('other.md', 'Duplicate');
+  await expect.element(row('other copy.md')).toBeVisible();
+  await undo();
+  await expect.element(notice('Undid creation of other copy.md')).toBeVisible();
+  await expect.element(row('other copy.md')).not.toBeInTheDocument();
+  expect(paths()).not.toContain('other copy.md');
+  await redo();
+  await expect.element(notice('Redid creation of other copy.md')).toBeVisible();
+  await expect.element(row('other copy.md')).toBeVisible();
+  expect(paths()).toContain('other copy.md');
+
+  await renameInline('source.md', 'ideas.md');
+  await expect.poll(paths).toContain('ideas.md');
+  await undo();
+  await expect.element(notice('Undid rename of source.md')).toBeVisible();
+  await expect.element(row('source.md')).toBeVisible();
+  expect(paths()).not.toContain('ideas.md');
+  await redo();
+  await expect.element(notice('Redid rename of source.md')).toBeVisible();
+  await expect.element(row('ideas.md')).toBeVisible();
+  expect(paths()).not.toContain('source.md');
+
+  files.add(documentItem('source.md'));
+  await undo();
+  await expect
+    .element(notice(`Couldn't undo the change to source.md: ${NAME_TAKEN}`))
+    .toBeVisible();
+  await redo();
+  await undo();
+  await expect.element(row('ideas.md')).toBeVisible();
+  expect(sentPaths('rename')).toEqual(['ideas.md', 'source.md', 'ideas.md', 'source.md']);
+});
+
+test.each([
+  ['the other rename is confirmed', undefined],
+  ['the other rename is refused', refused('You cannot rename this page.')],
+])(
+  'renaming the open page hands focus back to its editor, while another page is being renamed and %s, and also alone',
+  async (_ending, otherAnswer) => {
+    const other = held();
+    const open = held();
+    const { sentPaths } = await openFilesWindow({
+      changes: { rename: inTurn(other.answer, open.answer) },
+    });
+    await row('source.md').click();
+    await notice(BRAIN_NOTE_TEXT).click();
+    await eventually(focusedEditorPage).toBe('source.md');
+
+    renameFromElsewhere('other.md', 'aside.md');
+    await expect.element(row('aside.md')).toHaveAttribute('aria-busy', 'true');
+    await renameInline('source.md', 'renamed.md');
+    await expect.poll(() => sentPaths('rename')).toEqual(['aside.md', 'renamed.md']);
+
+    other.release(otherAnswer);
+    await expect.element(row('other.md').or(row('aside.md'))).not.toHaveAttribute('aria-busy');
+    open.release();
+
+    await eventually(focusedEditorPage).toBe('renamed.md');
+
+    await renameInline('renamed.md', 'again.md');
+    await eventually(focusedEditorPage).toBe('again.md');
+  },
+);
+
 test('a new tab that creates a file shows its row before the server answers', async () => {
-  const pending = held();
-  const server = await openChangeWindow({ create: pending.answer });
-
-  emitCreateUntitledFile({ paneId: 'no-such-pane' });
-
-  await expect.poll(() => server.creates).toEqual(['untitled.md']);
-  await expect.element(row('untitled.md')).toBeVisible();
-
-  const listingsAtAnswer = server.listings();
-  pending.release(createdUntitled);
-
-  await expect.element(page.getByRole('button', { name: /^untitled(\.md)?$/ })).toBeVisible();
-  await expect.poll(() => server.listings()).toBeGreaterThan(listingsAtAnswer);
-  await expect.element(row('untitled.md')).toBeVisible();
-});
-
-test('a new file the server refuses takes its row away, keeps its tab and says why', async () => {
-  const pending = held();
-  const server = await openChangeWindow({ create: pending.answer });
-
-  emitCreateUntitledFile({ paneId: 'no-such-pane' });
-  await expect.poll(() => server.creates).toHaveLength(1);
-  const created = server.creates[0] ?? expect.unreachable();
-  await expect.element(row(created)).toBeVisible();
-
-  pending.release(() => forbidden(NO_NEW_PAGES));
-
-  await expect.element(page.getByText(NO_NEW_PAGES, { exact: true }).first()).toBeVisible();
-  await expect.element(row(created)).not.toBeInTheDocument();
-  await expect.element(page.getByRole('button', { name: tabName(created) })).toBeVisible();
-});
-
-test('a new file whose answer is unknown keeps its row and its tab and is sent again', async () => {
-  let answers = 0;
-  const server = await openChangeWindow({
-    create: (body, listed) => {
-      answers += 1;
-      return answers === 1 ? gatewayTimeout() : createdAt(String(body.path), listed);
-    },
+  const creating = held();
+  const { listingsAsked, sentPaths } = await openFilesWindow({
+    changes: { create: creating.answer },
   });
 
   emitCreateUntitledFile({ paneId: 'no-such-pane' });
 
-  await expect.poll(() => server.creates).not.toHaveLength(0);
-  const created = server.creates[0] ?? expect.unreachable();
-  await expect.element(row(created)).toBeVisible();
-  await expect.element(page.getByRole('button', { name: tabName(created) })).toBeVisible();
-  expect(page.getByText(PAGE_MAY_EXIST, { exact: true }).elements()).toHaveLength(0);
-  await expect.poll(() => server.creates, { timeout: 10_000 }).toEqual([created, created]);
-  await expect.element(row(created)).toBeVisible();
+  await expect.poll(() => sentPaths('create')).toEqual(['untitled.md']);
+  await expect.element(row('untitled.md')).toBeVisible();
+
+  const listingsAtAnswer = listingsAsked();
+  creating.release();
+
+  await expect.element(tab('untitled.md')).toBeVisible();
+  await expect.poll(listingsAsked).toBeGreaterThan(listingsAtAnswer);
+  await expect.element(row('untitled.md')).toBeVisible();
+});
+
+test('a new file whose answer is unknown keeps its row and its tab and is sent again', async () => {
+  const { sentPaths, paths } = await openFilesWindow({
+    changes: { create: inTurn(() => publicApiError(504, 'GATEWAY_TIMEOUT', 'Gateway Timeout')) },
+  });
+
+  emitCreateUntitledFile({ paneId: 'no-such-pane' });
+
+  await expect.poll(() => sentPaths('create')).toEqual(['untitled.md']);
+  await expect.element(row('untitled.md')).toBeVisible();
+  await expect.element(tab('untitled.md')).toBeVisible();
+  await expect.poll(() => sentPaths('create'), { timeout: 10_000 }).toHaveLength(2);
+  await expect.poll(paths).toContain('untitled.md');
+  await expect.element(row('untitled.md')).toBeVisible();
+  expect(shownAddress()).toBe('untitled.md');
+  expect(page.getByRole('dialog').elements()).toHaveLength(0);
   expect(page.getByText(PAGE_MAY_EXIST, { exact: true }).elements()).toHaveLength(0);
 });
 
 test('a folder cannot be moved to the trash while a new tab is still creating a page inside it', async () => {
-  const pending = held();
-  const server = await openChangeWindow({
-    create: pending.answer,
-    documents: ['source.md', 'notes/intro.md'],
-  });
+  const creating = held();
+  const { sentPaths } = await openFilesWindow({ changes: { create: creating.answer } });
   await row('notes').click();
-  await row('intro.md').click();
-  await expect.poll(() => decodeURIComponent(location.href)).toContain('notes/intro.md');
+  await row('draft.md').click();
+  await expect.poll(shownAddress).toBe('notes/draft.md');
 
   emitCreateUntitledFile({ paneId: 'no-such-pane' });
-  await expect.poll(() => server.creates).toHaveLength(1);
-  const created = server.creates[0] ?? expect.unreachable();
-  expect(created.startsWith('notes/')).toBe(true);
+  await expect.poll(() => sentPaths('create')).toEqual(['notes/untitled.md']);
 
   await row('notes').click({ button: 'right' });
-  const trash = page.getByRole('menuitem', { name: 'Move to Trash', exact: true });
-  await expect.element(trash).toHaveAttribute('aria-disabled', 'true');
+  await expect.element(menuItem('Move to Trash')).toHaveAttribute('aria-disabled', 'true');
   await userEvent.keyboard('{Escape}');
 
-  pending.release((listed) => createdAt(created, listed));
-  await expect.poll(() => decodeURIComponent(location.href)).toContain(created);
-  await readFilesAgain(server);
-
+  creating.release();
+  await expect.poll(shownAddress).toBe('notes/untitled.md');
   await row('notes').click({ button: 'right' });
-  await expect.element(trash).not.toHaveAttribute('aria-disabled', 'true');
+  await expect.element(menuItem('Move to Trash')).not.toHaveAttribute('aria-disabled', 'true');
 });
 
-const BATCH = ['one.md', 'two.md', 'three.md'];
+const STILL_CHANGING = 'This item is still being changed. You can confirm once that is done.';
+const MOVED_MEANWHILE =
+  'This item was renamed or moved in the meantime. Close this and try again from its new name.';
 
-async function dragBatchIntoNotes(): Promise<void> {
-  await row('one.md').click();
-  await row('two.md').click({ modifiers: ['ControlOrMeta'] });
-  await row('three.md').click({ modifiers: ['ControlOrMeta'] });
-  await userEvent.dragAndDrop(row('three.md'), row('notes'));
-}
-
-function movesHoldingTheThird(third: Answer): Answer {
-  let asked = 0;
-  return (body, listed) => {
-    asked += 1;
-    if (asked === 3) return third(body, listed);
-    const from = listed.findIndex((item) => item.path === String(body.path).slice('notes/'.length));
-    listed.splice(from, 1, { kind: 'document', path: String(body.path) });
-    return fileMovedAnswer(
-      { kind: 'document', id: fixtureId('document', String(body.path).slice('notes/'.length)) },
-      String(body.path),
-    );
+function askToDeleteOther() {
+  emitFileTreeMenuActionDelete({ kind: 'doc', target: 'other.md', documentPath: 'other.md' });
+  const dialog = page.getByRole('alertdialog');
+  return {
+    dialog,
+    cancel: dialog.getByRole('button', { name: 'Cancel', exact: true }),
+    confirm: dialog.getByRole('button', { name: /^(Move to Trash|Delete)$/ }),
   };
 }
 
+test('a delete asked for a page still being renamed says why it waits, can be cancelled, and can be confirmed once the rename is refused', async () => {
+  const renaming = held();
+  await openFilesWindow({ changes: { rename: renaming.answer } });
+  await renameInline('other.md', 'aside.md');
+  await expect.element(row('aside.md')).toHaveAttribute('aria-busy', 'true');
+
+  const { dialog, cancel, confirm } = askToDeleteOther();
+  await expect.element(dialog.getByText(STILL_CHANGING, { exact: true })).toBeVisible();
+  await expect.element(confirm).toBeDisabled();
+  await expect.element(confirm).toHaveAccessibleDescription(STILL_CHANGING);
+  await expect.element(cancel).toBeEnabled();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(dialog).not.toBeInTheDocument();
+
+  askToDeleteOther();
+  await expect.element(confirm).toBeDisabled();
+  renaming.release(refused('You cannot rename this page.'));
+  await expect.element(confirm).toBeEnabled();
+  await expect.element(dialog.getByText(STILL_CHANGING, { exact: true })).not.toBeInTheDocument();
+});
+
+test('a delete asked for a page still being renamed does not offer to delete the old name once the rename lands', async () => {
+  const renaming = held();
+  await openFilesWindow({ changes: { rename: renaming.answer } });
+  await renameInline('other.md', 'aside.md');
+  await expect.element(row('aside.md')).toHaveAttribute('aria-busy', 'true');
+  const { dialog, cancel, confirm } = askToDeleteOther();
+  await expect.element(confirm).toBeDisabled();
+
+  renaming.release();
+
+  await expect.element(dialog.getByText(MOVED_MEANWHILE, { exact: true })).toBeVisible();
+  await expect.element(confirm).toBeDisabled();
+  await expect.element(confirm).toHaveAccessibleDescription(MOVED_MEANWHILE);
+  await expect.element(cancel).toBeEnabled();
+});
+
 function shownIn(folder: string): string[] {
-  const root = document.querySelector('file-tree-container')?.shadowRoot;
-  return [...(root?.querySelectorAll<HTMLElement>('[role="treeitem"][data-item-path]') ?? [])]
-    .map((item) => item.dataset.itemPath ?? '')
-    .filter((path) => path.startsWith(folder) && path !== folder);
+  return Array.from(
+    treeRoot()?.querySelectorAll<HTMLElement>('[role="treeitem"][data-item-path]') ?? [],
+    (item) => item.dataset.itemPath ?? '',
+  )
+    .filter((path) => path.startsWith(folder) && path !== folder)
+    .sort();
 }
 
 test('files dragged into a folder together all show there at once, stay there while the folder is read again, and say how many have moved', async () => {
+  const batch = ['one.md', 'two.md', 'three.md'];
+  const inNotes = [...batch, 'draft.md'].map((name) => `notes/${name}`).sort();
   const third = held();
-  const server = await openChangeWindow({
-    documents: ['source.md', ...BATCH],
-    move: movesHoldingTheThird(third.answer),
+  const now: ChangeAnswer = (apply) => apply();
+  const { files, sentPaths } = await openFilesWindow({
+    documents: ['source.md', 'notes/draft.md', ...batch],
+    changes: { rename: inTurn(now, now, third.answer) },
   });
   await row('notes').click();
   await expect.element(row('notes')).toHaveAttribute('aria-expanded', 'true');
 
-  await dragBatchIntoNotes();
+  await row('one.md').click();
+  await row('two.md').click({ modifiers: ['ControlOrMeta'] });
+  await row('three.md').click({ modifiers: ['ControlOrMeta'] });
+  await userEvent.dragAndDrop(row('three.md'), row('notes'));
 
-  await expect.poll(() => server.moves).toHaveLength(3);
-  await expect.element(page.getByText('Moving 2 of 3 items', { exact: true })).toBeVisible();
-  expect(shownIn('notes/').sort()).toEqual(BATCH.map((path) => `notes/${path}`).sort());
-  await readFilesAgain(server);
-  expect(shownIn('notes/').sort()).toEqual(BATCH.map((path) => `notes/${path}`).sort());
+  await expect.poll(() => sentPaths('rename')).toHaveLength(3);
+  await expect.element(notice('Moving 2 of 3 items')).toBeVisible();
+  expect(shownIn('notes/')).toEqual(inNotes);
+  await addFromOutside(files, 'listed-again.md');
+  expect(shownIn('notes/')).toEqual(inNotes);
   expect(row('three.md').elements()).toHaveLength(1);
 
-  third.release((listed) => {
-    listed.push({ kind: 'document', path: 'notes/three.md' });
-    listed.splice(
-      listed.findIndex((item) => item.path === 'three.md'),
-      1,
-    );
-    return fileMovedAnswer(
-      { kind: 'document', id: fixtureId('document', 'three.md') },
-      'notes/three.md',
-    );
-  });
-  await expect.element(page.getByText('Moved 3 items', { exact: true })).toBeVisible();
-  expect(shownIn('notes/').sort()).toEqual(BATCH.map((path) => `notes/${path}`).sort());
+  third.release();
+  await expect.element(notice('Moved 3 items')).toBeVisible();
+  expect(shownIn('notes/')).toEqual(inNotes);
 });
 
 test('a file still uploading stays open and moves with its folder, also when the files show the new place before the move answers, unless the person went to another tab', async ({
   signal,
 }) => {
   const answers = [held(), held()];
-  let asked = 0;
-  const server = await openChangeWindow({
-    alsoListed: [
-      { kind: 'folder', path: 'box' },
-      { kind: 'uploading', path: 'box/pending.png' },
-      { kind: 'folder', path: 'archive' },
-    ],
-    move: (body, listed) => {
-      const answer = answers[asked];
-      asked += 1;
-      if (answer === undefined) return refused('a third move is not part of this test');
-      const from = asked === 1 ? 'box' : 'notes/box';
-      const to = String(body.path);
-      for (const [index, item] of listed.entries())
-        if (item.path === from || item.path.startsWith(`${from}/`))
-          listed[index] = { kind: item.kind, path: `${to}${item.path.slice(from.length)}` };
+  const listedBeforeItAnswers =
+    ({ answer }: ReturnType<typeof held>): ChangeAnswer =>
+    (apply) => {
+      const moved = apply();
       emitDocumentsChanged(['files']);
-      return answer.answer(body, listed);
-    },
+      return answer(() => moved);
+    };
+  const { files, sentPaths } = await openFilesWindow({
+    documents: ['source.md', 'notes/draft.md'],
+    items: [uploadingAssetItem('box/pending.png'), folderItem('archive')],
+    changes: { rename: inTurn(...answers.map(listedBeforeItAnswers)) },
   });
+  const closeButton = (path: string) =>
+    page.getByRole('button', { name: `Close ${path}`, exact: true });
+  const placeholder = page.getByTestId('asset-upload-placeholder');
   await row('source.md').dblClick();
-  await expect.element(page.getByRole('button', { name: tabName('source.md') })).toBeVisible();
+  await expect.element(tab('source.md')).toBeVisible();
   await row('notes').click();
   await row('archive').click();
   await row('box').click();
   await page.getByRole('treeitem', { name: /^pending\.png/ }).click();
-  await expect.element(page.getByTestId('asset-upload-placeholder')).toBeVisible();
-  const shownFile = () => decodeURIComponent(window.location.href).split('#')[1] ?? '';
-  await expect.poll(shownFile).toMatch(/\/box\/pending\.png$/);
-  const folderMoved = (from: string, to: string) => () =>
-    fileMovedAnswer({ kind: 'folder', id: fixtureId('folder', from) }, to);
+  await expect.element(placeholder).toBeVisible();
+  await expect.poll(shownAddress).toBe('__asset__/box/pending.png');
 
   await userEvent.dragAndDrop(row('box'), row('notes'));
-  await expect.poll(() => server.moves).toHaveLength(1);
+  await expect.poll(() => sentPaths('rename')).toHaveLength(1);
   await expect.poll(() => shownIn('notes/')).toContain('notes/box/');
   const pageListApplied = Promise.withResolvers<void>();
   onTestFinished(
@@ -553,32 +584,28 @@ test('a file still uploading stays open and moves with its folder, also when the
       if (getPageListCache()?.pages.has('listed-again.md')) pageListApplied.resolve();
     }),
   );
-  await readFilesAgain(server);
+  await addFromOutside(files, 'listed-again.md');
   await pageListApplied.promise;
   await framesPassed(signal);
-  expect(shownFile()).toMatch(/\/box\/pending\.png$/);
-  await expect
-    .element(page.getByRole('button', { name: 'Close box/pending.png', exact: true }))
-    .toBeVisible();
-  answers[0]?.release(folderMoved('box', 'notes/box'));
+  expect(shownAddress()).toBe('__asset__/box/pending.png');
+  await expect.element(closeButton('box/pending.png')).toBeVisible();
+  answers[0]?.release();
 
-  await expect
-    .element(page.getByRole('button', { name: 'Close notes/box/pending.png', exact: true }))
-    .toBeVisible();
-  await expect.poll(shownFile).toMatch(/\/notes\/box\/pending\.png$/);
-  await expect.element(page.getByTestId('asset-upload-placeholder')).toBeVisible();
+  await expect.element(closeButton('notes/box/pending.png')).toBeVisible();
+  await expect.poll(shownAddress).toBe('__asset__/notes/box/pending.png');
+  await expect.element(placeholder).toBeVisible();
 
   await userEvent.dragAndDrop(row('box'), row('archive'));
-  await expect.poll(() => server.moves).toHaveLength(2);
-  await page.getByRole('button', { name: tabName('source.md') }).click();
-  await expect.poll(shownFile).toMatch(/\/source\.md$/);
+  await expect.poll(() => sentPaths('rename')).toHaveLength(2);
+  await tab('source.md').click();
+  await expect.poll(shownAddress).toBe('source.md');
   await expect.poll(() => shownIn('archive/')).toContain('archive/box/');
-  const files = document.querySelector('file-tree-container');
-  if (files === null) throw new Error('the window shows no files');
-  expect(files).toHaveAttribute('data-state', 'busy');
-  answers[1]?.release(folderMoved('notes/box', 'archive/box'));
+  const tree = document.querySelector('file-tree-container');
+  if (tree === null) throw new Error('the window shows no files');
+  expect(tree).toHaveAttribute('data-state', 'busy');
+  answers[1]?.release();
 
-  await expect.element(page.elementLocator(files)).toHaveAttribute('data-state', 'idle');
+  await expect.element(page.elementLocator(tree)).toHaveAttribute('data-state', 'idle');
   await framesPassed(signal);
-  expect(shownFile(), 'the person stays on the tab they went to').toMatch(/\/source\.md$/);
+  expect(shownAddress(), 'the person stays on the tab they went to').toBe('source.md');
 });

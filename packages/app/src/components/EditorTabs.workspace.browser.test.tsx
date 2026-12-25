@@ -15,10 +15,13 @@ import {
   setAdvertisedServerCapabilities,
 } from '@/lib/server-capabilities-store';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
+import { keyboardSensorListens } from '@/test-utils/keyboard-sensor.test-helper';
+import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { EditorWorkspace } from './EditorWorkspace';
 import { ExternalHandoffGateProvider } from './handoff/ExternalHandoffGate';
 import { PageListProvider } from './PageListContext';
+import { expectFocusMark } from './ui/focus-mark.test-helper';
 
 const PRIMARY = isMacOS() ? 'Meta' : 'Control';
 const chord = (keys: string) => userEvent.keyboard(`{${PRIMARY}>}${keys}{/${PRIMARY}}`);
@@ -27,6 +30,7 @@ const previousTab = () => userEvent.keyboard('{Control>}{Shift>}{Tab}{/Shift}{/C
 const button = (name: string) => page.getByRole('button', { name, exact: true });
 
 let open: (documentPath: string, disposition?: TabOpenDisposition) => void = () => {};
+let openFolder: (folderPath: string) => void = () => {};
 let showDialog: (shown: boolean) => void = () => {};
 let connected = false;
 
@@ -36,6 +40,7 @@ function TestControls() {
   const [dialog, setDialog] = useState(false);
   open = (documentPath, disposition) =>
     openTarget({ kind: 'doc', target: documentPath, documentPath }, { disposition });
+  openFolder = (folderPath) => openTarget({ kind: 'folder', target: folderPath, folderPath });
   showDialog = setDialog;
   return (
     <Dialog open={dialog}>
@@ -130,10 +135,14 @@ async function chooseFromTabMenu(name: string, item: string) {
   await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
 }
 
-function focusTab(documentPath: string) {
+function tabOf(documentPath: string): HTMLElement {
   const tab = document.querySelector<HTMLElement>(`[data-editor-tab-id="${documentPath}"]`);
   if (tab === null) throw new Error(`No tab holds ${documentPath}`);
-  tab.focus();
+  return tab;
+}
+
+function focusTab(documentPath: string) {
+  tabOf(documentPath).focus();
 }
 
 test('the keyboard steps through, opens, closes and brings back tabs, but not behind a dialog', async () => {
@@ -164,12 +173,14 @@ test('the keyboard steps through, opens, closes and brings back tabs, but not be
   await expectTabs(['two', 'three', 'one', '> New tab']);
   await chord('7');
   expect(strips()).toEqual([['two', 'three', 'one', '> New tab']]);
+  await button('three.md').click({ button: 'middle' });
+  await expectTabs(['two', 'one', '> New tab']);
 
   showDialog(true);
   await expect.element(page.getByRole('dialog')).toBeVisible();
   for (const keys of ['t', '1', '{Shift>}T{/Shift}']) await chord(keys);
   await nextTab();
-  expect(strips()).toEqual([['two', 'three', 'one', '> New tab']]);
+  expect(strips()).toEqual([['two', 'one', '> New tab']]);
 });
 
 test('the shortcuts follow the tabs in the order they are shown, with a blank tab between two pages', async () => {
@@ -204,9 +215,16 @@ test('Space and the arrow keys move a tab, Escape puts it back, and each step is
     /Press Space to pick up a tab/,
   );
 
-  focusTab('one.md');
-  await userEvent.keyboard('{Space}');
-  await expect.poll(announced).toMatch(/one\.md/);
+  const pickUpOne = async () => {
+    const before = announced();
+    focusTab('one.md');
+    await userEvent.keyboard('{Space}');
+    await expect.poll(announced).not.toBe(before);
+    expect(announced()).toMatch(/one\.md/);
+    await keyboardSensorListens();
+  };
+
+  await pickUpOne();
   await userEvent.keyboard('{ArrowRight}');
   await expect.poll(dropPlace).toEqual(['before three.md']);
   const moving = announced();
@@ -215,14 +233,17 @@ test('Space and the arrow keys move a tab, Escape puts it back, and each step is
   await expect.poll(announced).not.toBe(moving);
   expect(strips()).toEqual([['one', 'two', '> three']]);
 
-  const cancelled = announced();
-  focusTab('one.md');
-  await userEvent.keyboard('{Space}');
-  await expect.poll(announced).not.toBe(cancelled);
+  await pickUpOne();
   await userEvent.keyboard('{ArrowRight}');
   await expect.poll(dropPlace).toEqual(['before three.md']);
   await userEvent.keyboard('{Space}');
   await expectTabs(['two', 'one', '> three']);
+
+  await pickUpOne();
+  await userEvent.keyboard('{ArrowLeft}');
+  await expect.poll(dropPlace).toEqual(['before two.md']);
+  await userEvent.keyboard('{Enter}');
+  await expectTabs(['one', 'two', '> three']);
 });
 
 test('the tab menu keeps, pins, moves, renames and closes tabs', async () => {
@@ -272,4 +293,35 @@ test('the tab menu keeps, pins, moves, renames and closes tabs', async () => {
   await button('New tab').click();
   await chooseFromTabMenu('Activate new tab', 'Move to new pane right');
   await expectTabs(['> two'], ['> New tab']);
+  openFolder('plans');
+  await expectTabs(['> two'], ['> plans/']);
+  await button('New tab').nth(1).click();
+  await chooseFromTabMenu('plans/', 'Move to new pane right');
+  await expectTabs(['> two'], ['> New tab'], ['> plans/']);
+});
+
+test('same-name pages show the shortest distinguishing folder in their tabs, in any pane', async () => {
+  await renderTabWorkspace();
+  await openTabs('start.md', 'east/shared/SPEC.md', 'west/shared/SPEC.md');
+  await expectTabs(['start', 'SPEC east/shared', '> SPEC west/shared']);
+
+  await chooseFromTabMenu('west/shared/SPEC.md', 'Move to new pane right');
+  await expectTabs(['start', '> SPEC east/shared'], ['> SPEC west/shared']);
+  await expect
+    .element(page.getByText('Moved west/shared/SPEC.md to a new pane on the right.'))
+    .toBeInTheDocument();
+  await button('Close west/shared/SPEC.md').click();
+  await expectTabs(['start', '> SPEC']);
+});
+
+test('in forced colors, the keyboard outlines the open tab and its Close button', async () => {
+  await renderTabWorkspace();
+  await openTabs('one.md');
+  await emulateForcedColors('light');
+
+  const close = button('Close one.md').element();
+  if (!(close instanceof HTMLElement)) throw new Error('Close cannot take the focus');
+  focusTab('one.md');
+  await expectFocusMark(close, () => userEvent.tab());
+  await expectFocusMark(tabOf('one.md'), () => userEvent.tab({ shift: true }));
 });

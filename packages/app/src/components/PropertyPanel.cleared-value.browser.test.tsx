@@ -1,50 +1,11 @@
-import { HocuspocusProvider } from '@hocuspocus/provider';
-import { readFmMap } from '@inkeep/openknowledge-core';
-import { cleanup, screen } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
-import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { PropertyProvider } from './PropertyContext';
-import { PropertyPanel } from './PropertyPanel';
+import { button, openProperties } from './property-panel.test-helper';
 
 const SOURCE = '---\ntitle: Page\nmeta:\n  version: 1\n---\n';
 
-const providers: HocuspocusProvider[] = [];
-
-afterEach(() => {
-  cleanup();
-  for (const provider of providers.splice(0)) provider.destroy();
-});
-
-function renderPanelWith(source: string) {
-  const provider = new HocuspocusProvider({
-    ...UNCONNECTED_SOCKET,
-    name: `cleared-value-${crypto.randomUUID()}`,
-  });
-  providers.push(provider);
-  const ytext = provider.document.getText('source');
-  provider.document.transact(() => ytext.insert(0, source));
-  renderWithI18n(
-    <PropertyProvider>
-      <PropertyPanel provider={provider} />
-    </PropertyProvider>,
-  );
-  return () => readFmMap(ytext.toString());
-}
-
 async function openAddRow(form: 'panel' | 'nested', parent = 'meta') {
-  const trigger =
-    form === 'panel'
-      ? await screen.findByTestId('add-property-trigger')
-      : await vi.waitFor(() => {
-          const found = document.querySelector<HTMLButtonElement>(
-            `button[data-testid="object-widget-add-trigger"][data-key="${parent}"]`,
-          );
-          if (!found) throw new Error(`no add trigger for ${parent}`);
-          return found;
-        });
-  await userEvent.click(trigger);
+  await button(page, form === 'panel' ? 'Add property' : `Add property to ${parent}`).click();
 }
 
 function addRow(index = 0) {
@@ -84,7 +45,7 @@ describe('a new property whose value you clear', () => {
   test.each(cases)(
     'in the %s form, a cleared %s stays empty and marks the value field until a value is typed',
     async (form, typeLabel, role, typed, saved) => {
-      const fileMap = renderPanelWith(SOURCE);
+      const { properties: fileMap } = openProperties(SOURCE);
       const before = fileMap();
       const { name, value } = await startDraft(form, typeLabel, role);
       await userEvent.keyboard('{Enter}');
@@ -114,7 +75,7 @@ describe('a new property whose value you clear', () => {
   test.each(['panel', 'nested'] as const)(
     'in the %s form, a date cleared and left at once stays empty',
     async (form) => {
-      const fileMap = renderPanelWith(SOURCE);
+      const { properties: fileMap } = openProperties(SOURCE);
       const before = fileMap();
       const { name, value } = await startDraft(form, 'Date', 'textbox');
 
@@ -129,7 +90,7 @@ describe('a new property whose value you clear', () => {
 
 describe('the error of a new property', () => {
   test('two open nested forms each point to their own error', async () => {
-    renderPanelWith('---\ntitle: Page\nmeta:\n  version: 1\nmore:\n  owner: Alex\n---\n');
+    openProperties('---\ntitle: Page\nmeta:\n  version: 1\nmore:\n  owner: Alex\n---\n');
 
     await openAddRow('nested', 'meta');
     await userEvent.type(addRow(0).getByRole('textbox', { name: 'New property name' }), 'version');
@@ -172,7 +133,7 @@ describe('the error of a new property', () => {
   });
 
   test('an empty list marks its entry field', async () => {
-    renderPanelWith(SOURCE);
+    openProperties(SOURCE);
     await openAddRow('panel');
     const name = page.getByRole('textbox', { name: 'New property name', exact: true });
     await userEvent.type(name, 'labels');

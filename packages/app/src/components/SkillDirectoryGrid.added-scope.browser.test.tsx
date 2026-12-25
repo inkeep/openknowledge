@@ -67,41 +67,21 @@ afterEach(() => {
 });
 
 describe('an Explore result that is already added', () => {
-  test.each([
-    { scopes: ['project'], icons: [['Brain', 'lucide-brain']] },
-    { scopes: ['global'], icons: [['Global', 'lucide-globe']] },
-    {
-      scopes: ['project', 'global'],
-      icons: [
-        ['Brain', 'lucide-brain'],
-        ['Global', 'lucide-globe'],
-      ],
-    },
-  ] as const)(
-    'added to $scopes reads Added with a brain or globe icon for each',
-    ({ scopes, icons }) => {
-      listed = scopes.map(added);
-      renderGrid();
+  test('a result added to both scopes reads Added and names each', () => {
+    listed = [added('project'), added('global')];
+    renderGrid();
 
-      const badge = within(card()).getByText('Added');
-      expect(
-        within(badge)
-          .getAllByRole('img')
-          .map((icon) => [
-            icon.getAttribute('aria-label'),
-            icon.classList.contains('lucide-brain')
-              ? 'lucide-brain'
-              : icon.classList.contains('lucide-globe')
-                ? 'lucide-globe'
-                : 'other',
-          ]),
-      ).toEqual(icons.map((pair) => [...pair]));
-    },
-  );
+    const badge = within(card()).getByText('Added');
+    expect(within(badge).getByRole('img', { name: 'Brain' })).toBeVisible();
+    expect(within(badge).getByRole('img', { name: 'Global' })).toBeVisible();
+  });
 
   test('a result added only to Global still opens its preview', async () => {
     listed = [added('global')];
     renderGrid();
+    const badge = within(card()).getByText('Added');
+    expect(within(badge).getByRole('img', { name: 'Global' })).toBeVisible();
+    expect(within(badge).queryByRole('img', { name: 'Brain' })).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: 'View grill-me' }));
 
@@ -126,7 +106,9 @@ describe('an Explore result that is already added', () => {
     listed = [added('project')];
     renderGrid();
 
-    expect(within(card()).getByText('Added')).toBeVisible();
+    const badge = within(card()).getByText('Added');
+    expect(within(badge).getByRole('img', { name: 'Brain' })).toBeVisible();
+    expect(within(badge).queryByRole('img', { name: 'Global' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'View grill-me' }));
 
     expect(openTarget).toHaveBeenCalledWith(
