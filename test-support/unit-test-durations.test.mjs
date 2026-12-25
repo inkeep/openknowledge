@@ -5,8 +5,11 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   durationCosts,
   partitionByDuration,
-  readTestDurations,
-  UNIT_TEST_DURATIONS_SCHEMA,
+  readRecordedTimes,
+  readShareTimes,
+  sharesByDuration,
+  timesDigest,
+  timesFileName,
 } from './unit-test-durations.mjs';
 
 const dirs = [];
@@ -15,15 +18,12 @@ afterEach(() => {
   while (dirs.length > 0) rmSync(dirs.pop(), { recursive: true, force: true });
 });
 
-function packageDir(files) {
+function directoryWith(files) {
   const dir = mkdtempSync(join(tmpdir(), 'ok-unit-test-durations-'));
   dirs.push(dir);
-  for (const [name, body] of Object.entries(files))
-    writeFileSync(join(dir, name), typeof body === 'string' ? body : JSON.stringify(body));
+  for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
   return dir;
 }
-
-const record = (files) => ({ schema: UNIT_TEST_DURATIONS_SCHEMA, runs: [1], files });
 
 function seededRandom(seed) {
   let state = seed >>> 0;
@@ -74,15 +74,15 @@ describe('partitionByDuration places every file in exactly one cell', () => {
     expect(split.cells.flat().toSorted()).toEqual(['src/a.test.ts', 'src/b.test.ts']);
   });
 
-  test('a file with no recorded time is placed, costed at the median of the recorded files', () => {
+  test('a file with no recorded time is placed, costed like a long one of its suite', () => {
     const seconds = new Map([
       ['src/fast.test.ts', 1],
       ['src/middle.test.ts', 4],
       ['src/slow.test.ts', 30],
     ]);
     const { costOf, fallback } = durationCosts(seconds);
-    expect(fallback).toBe(40);
-    expect(costOf('src/new.test.ts')).toBe(40);
+    expect(fallback).toBe(300);
+    expect(costOf('src/new.test.ts')).toBe(300);
     const split = partitionByDuration(
       ['src/fast.test.ts', 'src/middle.test.ts', 'src/slow.test.ts', 'src/new.test.ts'],
       costOf,
@@ -90,9 +90,17 @@ describe('partitionByDuration places every file in exactly one cell', () => {
     );
     expect(split.cells.flat()).toContain('src/new.test.ts');
     expect(split.cells.map((cell) => cell.toSorted())).toEqual([
-      ['src/slow.test.ts'],
-      ['src/fast.test.ts', 'src/middle.test.ts', 'src/new.test.ts'],
+      ['src/middle.test.ts', 'src/new.test.ts'],
+      ['src/fast.test.ts', 'src/slow.test.ts'],
     ]);
+  });
+
+  test('one very long file does not make every new file cost as much', () => {
+    const seconds = new Map([
+      ['src/longest.test.ts', 300],
+      ...Array.from({ length: 19 }, (_, index) => [`src/s${index}.test.ts`, 5]),
+    ]);
+    expect(durationCosts(seconds).fallback).toBe(50);
   });
 
   test('with no record at all, files spread by count', () => {
@@ -175,46 +183,103 @@ describe('partitionByDuration is the same in every process', () => {
       costOf,
       1,
     );
-    expect(split.loads).toEqual([16]);
+    expect(split.loads).toEqual([18]);
   });
 });
 
-describe('readTestDurations reads every duration record beside a package config', () => {
-  test('it merges the record and its sibling records', () => {
-    const dir = packageDir({
-      'test-durations.json': record({ 'src/a.test.ts': 1.5 }),
-      'test-durations.extra.json': record({ 'src/b.test.ts': 2 }),
-      'package.json': '{}',
-      'durations.json': record({ 'src/ignored.test.ts': 9 }),
-    });
-    const read = readTestDurations(dir);
-    expect(read.records).toEqual(['test-durations.extra.json', 'test-durations.json']);
-    expect([...read.seconds]).toEqual([
-      ['src/b.test.ts', 2],
-      ['src/a.test.ts', 1.5],
-    ]);
+describe('sharesByDuration gives every file one share, whatever else is there', () => {
+  const { paths, seconds } = suite(11, 200);
+  const files = [...paths, ...Array.from({ length: 40 }, (_, index) => `src/new-${index}.test.ts`)];
+
+  test.each([1, 2, 3, 7])('each file has the same one of %i share(s) in every process', (count) => {
+    const homes = files.map(sharesByDuration(seconds, count).shareOf);
+    expect(new Set(homes)).toEqual(new Set(Array.from({ length: count }, (_, at) => at + 1)));
+    expect(files.toReversed().map(sharesByDuration(seconds, count).shareOf)).toEqual(
+      homes.toReversed(),
+    );
   });
 
-  test('a package with no record reads as empty', () => {
-    expect(readTestDurations(packageDir({ 'package.json': '{}' }))).toEqual({
-      records: [],
-      seconds: new Map(),
+  test('the files with a time are divided by it, and the others over all shares', () => {
+    const { shareOf, loads } = sharesByDuration(seconds, 4);
+    const { costOf } = durationCosts(seconds);
+    const known = [...seconds.keys()];
+    for (const [index, load] of loads.entries())
+      expect(sum(known.filter((path) => shareOf(path) === index + 1).map(costOf))).toBe(load);
+    expect(Math.max(...loads) - Math.min(...loads)).toBeLessThan(durationCosts(seconds).fallback);
+    const unknown = files.filter((path) => !seconds.has(path));
+    expect(new Set(unknown.map(shareOf)).size).toBe(4);
+  });
+
+  test('without any times, every file still has one share, and no share is empty', () => {
+    const homes = files.map(sharesByDuration(new Map(), 6).shareOf);
+    expect(new Set(homes)).toEqual(new Set([1, 2, 3, 4, 5, 6]));
+  });
+
+  test('the first share takes less when other tests run beside it', () => {
+    const [alone] = sharesByDuration(seconds, 3).loads;
+    const [first, ...others] = sharesByDuration(seconds, 3, 0.1).loads;
+    expect(first).toBeLessThan(alone);
+    for (const other of others) expect(first).toBeLessThan(other);
+  });
+});
+
+describe('the times a share divides its suite by', () => {
+  const text = JSON.stringify({ 'src/a.test.ts': 1.5, 'src/b.test.ts': 2 });
+  const share = (name, body = text) => ({
+    OK_TEST_SHARE: '2/3',
+    OK_TEST_TIMES: join(directoryWith({ [name]: body }), name),
+  });
+
+  test('are read from the file that carries their digest as its name', () => {
+    const digest = timesDigest(text);
+    expect(readShareTimes(share(timesFileName(digest)))).toEqual({
+      digest,
+      seconds: new Map([
+        ['src/a.test.ts', 1.5],
+        ['src/b.test.ts', 2],
+      ]),
     });
   });
 
-  test.each([
-    ['text that is not JSON', '<<<<<<< HEAD\n{}', 'is not JSON'],
-    [
-      'another schema',
-      { schema: 'ok-test-durations/1', files: {} },
-      `is not ${UNIT_TEST_DURATIONS_SCHEMA}`,
-    ],
-    ['no files table', { schema: UNIT_TEST_DURATIONS_SCHEMA, files: [] }, 'names no files table'],
-    ['a negative time', record({ 'src/a.test.ts': -1 }), 'src/a.test.ts'],
-    ['a time that is not a number', record({ 'src/a.test.ts': '3' }), 'src/a.test.ts'],
-  ])('a record holding %s is refused with its path', (_, body, message) => {
-    const dir = packageDir({ 'test-durations.json': body });
-    expect(() => readTestDurations(dir)).toThrow(join(dir, 'test-durations.json'));
-    expect(() => readTestDurations(dir)).toThrow(message);
+  test('are refused when the file holds others than its name says', () => {
+    const other = JSON.stringify({ 'src/a.test.ts': 9 });
+    expect(() => readShareTimes(share(timesFileName(timesDigest(text)), other))).toThrow(
+      /^share 2\/3 was given other test times than its plan was made with: .*\.json holds /,
+    );
+  });
+
+  test.each([undefined, ''])('are refused when the share was given none (%o)', (path) => {
+    expect(() => readShareTimes({ OK_TEST_SHARE: '2/3', OK_TEST_TIMES: path })).toThrow(
+      /^share 2\/3 has no test times/,
+    );
+  });
+
+  test('are none where the run is no share of a plan, even if a file is named', () => {
+    const none = { digest: null, seconds: new Map() };
+    expect(readShareTimes({})).toEqual(none);
+    expect(readShareTimes({ OK_TEST_TIMES: '/nowhere.json' })).toEqual(none);
+  });
+});
+
+describe('the recorded times a plan reads', () => {
+  test('come by the config of each suite', () => {
+    const suites = { 'packages/a/vitest.config.ts': { 'src/a.test.ts': 1.5 } };
+    const dir = directoryWith({ 'times.json': JSON.stringify({ suites }) });
+    expect(readRecordedTimes({ OK_RECORDED_TIMES: join(dir, 'times.json') })).toEqual({
+      problem: null,
+      suites: new Map([['packages/a/vitest.config.ts', new Map([['src/a.test.ts', 1.5]])]]),
+    });
+  });
+
+  test('are none, with the reason, when the run found none', () => {
+    const dir = directoryWith({ 'times.json': JSON.stringify({ problem: 'no table' }) });
+    expect(readRecordedTimes({ OK_RECORDED_TIMES: join(dir, 'times.json') })).toEqual({
+      problem: 'no table',
+      suites: new Map(),
+    });
+    expect(readRecordedTimes({})).toEqual({
+      problem: 'this run fetched none',
+      suites: new Map(),
+    });
   });
 });

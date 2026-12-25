@@ -5,11 +5,13 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { BaseSequencer, createVitest, type TestSpecification } from 'vitest/node';
 import { durationSequence } from './duration-sequencer';
-import { UNIT_TEST_DURATIONS_SCHEMA } from './unit-test-durations.mjs';
+import { timesDigest, timesFileName } from './unit-test-durations.mjs';
 
 const roots: string[] = [];
+const command = process.argv;
 
 afterEach(() => {
+  process.argv = command;
   vi.unstubAllEnvs();
   while (roots.length > 0) rmSync(roots.pop() as string, { recursive: true, force: true });
 });
@@ -35,11 +37,15 @@ function fixturePackage(): string {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), "import { test } from 'vitest';\ntest('runs', () => {});\n");
   }
-  writeFileSync(
-    join(root, 'test-durations.json'),
-    JSON.stringify({ schema: UNIT_TEST_DURATIONS_SCHEMA, runs: [1], files: RECORDED }),
-  );
   return root;
+}
+
+function runAsShare(root: string, share: string) {
+  const text = JSON.stringify(RECORDED);
+  const times = join(root, timesFileName(timesDigest(text)));
+  writeFileSync(times, text);
+  vi.stubEnv('OK_TEST_SHARE', share);
+  vi.stubEnv('OK_TEST_TIMES', times);
 }
 
 const pathOf = (root: string, spec: TestSpecification) =>
@@ -65,13 +71,17 @@ function packageVitest(root: string, shard?: string, projects?: Record<string, s
   });
 }
 
+async function shareOf(root: string, share: string): Promise<string[]> {
+  runAsShare(root, share);
+  return slice(root, share);
+}
+
 async function slice(root: string, shard: string): Promise<string[]> {
   const vitest = await packageVitest(root, shard);
   try {
     const Sequencer = vitest.config.sequence.sequencer;
     const sequencer = new Sequencer(vitest);
     const specs = await vitest.getRelevantTestSpecifications();
-    expect(specs.map((spec) => pathOf(root, spec)).toSorted()).toEqual(FILES.toSorted());
     const mine = await sequencer.shard(specs);
     const sorted = await sequencer.sort(mine);
     return sorted.map((spec) => pathOf(root, spec));
@@ -80,119 +90,120 @@ async function slice(root: string, shard: string): Promise<string[]> {
   }
 }
 
-describe("a package's --shard slices follow its recorded test durations", () => {
-  test('every test file runs in exactly one of the slices, the unrecorded one included', async () => {
+describe('the shares of a suite follow the test times of their plan', () => {
+  test('every test file runs in exactly one of the shares, the unrecorded one included', async () => {
     const root = fixturePackage();
-    const slices = [];
-    for (let index = 1; index <= 3; index += 1) slices.push(await slice(root, `${index}/3`));
-    expect(slices.flat().toSorted()).toEqual(FILES.toSorted());
-    expect(new Set(slices.flat()).size).toBe(FILES.length);
-    expect(slices.flat()).toContain(UNRECORDED);
+    const shares = [];
+    for (let index = 1; index <= 3; index += 1) shares.push(await shareOf(root, `${index}/3`));
+    expect(shares.flat().toSorted()).toEqual(FILES.toSorted());
+    expect(new Set(shares.flat()).size).toBe(FILES.length);
+    expect(shares.flat()).toContain(UNRECORDED);
   });
 
-  test('a slice is cut by recorded time, not by file count, and runs its heaviest file first', async () => {
+  test('a share is cut by recorded time, not by file count, and runs its longest file first', async () => {
     const root = fixturePackage();
-    const slices = [await slice(root, '1/2'), await slice(root, '2/2')];
-    expect(slices[0]).toEqual(['src/huge.test.ts']);
-    expect(slices[1]).toEqual([
-      'src/large.test.ts',
-      'src/medium-a.test.ts',
-      'src/medium-b.test.ts',
-      UNRECORDED,
-      'src/small-a.test.ts',
-      'src/small-b.test.ts',
-      'src/small-c.test.ts',
-      'src/small-d.test.ts',
+    const shares = [await shareOf(root, '1/2'), await shareOf(root, '2/2')];
+    const recorded = shares.map((share) => share.filter((path) => path !== UNRECORDED));
+    expect(recorded).toEqual([
+      ['src/huge.test.ts'],
+      [
+        'src/large.test.ts',
+        'src/medium-a.test.ts',
+        'src/medium-b.test.ts',
+        'src/small-a.test.ts',
+        'src/small-b.test.ts',
+        'src/small-c.test.ts',
+        'src/small-d.test.ts',
+      ],
     ]);
   });
 
-  const longestRecordedFirst = [
-    'src/huge.test.ts',
-    'src/large.test.ts',
-    'src/medium-a.test.ts',
-    'src/medium-b.test.ts',
-    UNRECORDED,
-    'src/small-a.test.ts',
-    'src/small-b.test.ts',
-    'src/small-c.test.ts',
-    'src/small-d.test.ts',
-  ];
-
-  async function unshardedOrder() {
+  test('a file that is gone for one of the shares moves no other file', async () => {
     const root = fixturePackage();
-    const vitest = await packageVitest(root);
-    try {
-      const specs = (await vitest.getRelevantTestSpecifications()).toSorted((a, b) =>
-        a.moduleId.localeCompare(b.moduleId),
-      );
-      const vitestOrder = (await new BaseSequencer(vitest).sort(specs)).map((spec) =>
-        pathOf(root, spec),
-      );
-      expect(vitestOrder).not.toEqual(longestRecordedFirst);
-      const sequencer = new vitest.config.sequence.sequencer(vitest);
-      const ordered = (await sequencer.sort(specs)).map((spec) => pathOf(root, spec));
-      return { ordered, vitestOrder };
-    } finally {
-      await vitest.close();
-    }
-  }
-
-  test('a local run without a shard keeps the order Vitest gives it', async () => {
-    vi.stubEnv('CI', undefined);
-    const { ordered, vitestOrder } = await unshardedOrder();
-    expect(ordered).toEqual(vitestOrder);
+    const before = [await shareOf(root, '1/2'), await shareOf(root, '2/2')];
+    rmSync(join(root, 'src/huge.test.ts'));
+    const after = [await shareOf(root, '1/2'), await shareOf(root, '2/2')];
+    const withoutHuge = (share: string[]) => share.filter((path) => path !== 'src/huge.test.ts');
+    expect(after).toEqual(before.map(withoutHuge));
   });
 
-  test('a CI run without a shard starts the longest recorded files first', async () => {
-    vi.stubEnv('CI', 'true');
-    const { ordered } = await unshardedOrder();
-    expect(ordered).toEqual(longestRecordedFirst);
+  test('a share without its test times refuses to run', async () => {
+    const root = fixturePackage();
+    runAsShare(root, '1/2');
+    vi.stubEnv('OK_TEST_TIMES', undefined);
+    await expect(slice(root, '1/2')).rejects.toThrow('share 1/2 has no test times');
   });
 
-  async function ciOrder({
-    filters,
-    projects,
-  }: {
-    filters?: string[];
-    projects?: Record<string, string[]>;
-  }) {
-    vi.stubEnv('CI', 'true');
+  test('a share with other test times than its plan was made with refuses to run', async () => {
+    const root = fixturePackage();
+    runAsShare(root, '1/2');
+    writeFileSync(process.env.OK_TEST_TIMES ?? '', JSON.stringify({ 'src/huge.test.ts': 1 }));
+    await expect(slice(root, '1/2')).rejects.toThrow('share 1/2 was given other test times');
+  });
+});
+
+describe('a run that is no share of a plan', () => {
+  const sliceOf = async (root: string, shard: string) => (await slice(root, shard)).toSorted();
+
+  test('with --shard runs every file in exactly one slice', async () => {
+    const root = fixturePackage();
+    const slices = [await sliceOf(root, '1/2'), await sliceOf(root, '2/2')];
+    expect(slices.flat().toSorted()).toEqual(FILES.toSorted());
+    for (const files of slices) expect(files).not.toEqual([]);
+  });
+
+  test('with --shard keeps every other file in its slice when one is gone', async () => {
+    const root = fixturePackage();
+    const [before, other] = [await sliceOf(root, '1/2'), await sliceOf(root, '2/2')];
+    rmSync(join(root, before[0]));
+    expect([await sliceOf(root, '1/2'), await sliceOf(root, '2/2')]).toEqual([
+      before.slice(1),
+      other,
+    ]);
+  });
+
+  async function orderOf(named: string[], projects?: Record<string, string[]>) {
+    process.argv = ['node', 'vitest', 'run', ...named.map((path) => `./${path}`)];
     const root = fixturePackage();
     const vitest = await packageVitest(root, undefined, projects);
     try {
-      const specs = (await vitest.getRelevantTestSpecifications(filters)).toSorted((a, b) =>
-        b.moduleId.localeCompare(a.moduleId),
-      );
+      const specs = await vitest.getRelevantTestSpecifications(named);
       const ordered = await new vitest.config.sequence.sequencer(vitest).sort(specs);
-      return ordered.map((spec) => [spec.project.name, pathOf(root, spec)]);
+      const vitestOrder = await new BaseSequencer(vitest).sort(specs);
+      const read = (sorted: TestSpecification[]) => sorted.map((spec) => pathOf(root, spec));
+      return { ordered: read(ordered), vitestOrder: read(vitestOrder) };
     } finally {
       await vitest.close();
     }
   }
 
-  test('a CI run of one file still runs that file', async () => {
-    expect(await ciOrder({ filters: ['src/small-d.test.ts'] })).toEqual([
-      ['', 'src/small-d.test.ts'],
-    ]);
+  test('keeps the order Vitest gives it when it names no file', async () => {
+    const { ordered, vitestOrder } = await orderOf([]);
+    expect(ordered.toSorted()).toEqual(FILES.toSorted());
+    expect(ordered).toEqual(vitestOrder);
   });
 
-  test('a CI run keeps each project together, longest first, even when a later project has the longest file', async () => {
+  test('runs the files it names in the order it names them', async () => {
+    const named = ['src/medium-b.test.ts', 'src/huge.test.ts', UNRECORDED, 'src/large.test.ts'];
+    const { ordered, vitestOrder } = await orderOf(named);
+    expect(vitestOrder).not.toEqual(named);
+    expect(ordered).toEqual(named);
+  });
+
+  test('keeps the files of each project together, whatever order it names them in', async () => {
     const projects = {
       earlier: ['src/large.test.ts', 'src/small-a.test.ts'],
       later: ['src/huge.test.ts', 'src/medium-a.test.ts'],
     };
-    expect(await ciOrder({ projects })).toEqual([
-      ['earlier', 'src/large.test.ts'],
-      ['earlier', 'src/small-a.test.ts'],
-      ['later', 'src/huge.test.ts'],
-      ['later', 'src/medium-a.test.ts'],
+    const { ordered } = await orderOf(
+      ['src/medium-a.test.ts', 'src/small-a.test.ts', 'src/huge.test.ts', 'src/large.test.ts'],
+      projects,
+    );
+    expect(ordered).toEqual([
+      'src/small-a.test.ts',
+      'src/large.test.ts',
+      'src/medium-a.test.ts',
+      'src/huge.test.ts',
     ]);
-  });
-
-  test('the record is read when a slice is cut, not when the config loads', async () => {
-    const root = fixturePackage();
-    writeFileSync(join(root, 'test-durations.json'), '{ not json');
-    expect(durationSequence(pathToFileURL(`${root}${sep}`)).sequencer).toBeTypeOf('function');
-    await expect(slice(root, '1/2')).rejects.toThrow(/test-durations\.json is not JSON/);
   });
 });

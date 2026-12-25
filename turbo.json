@@ -571,7 +571,13 @@
     },
     "@inkeep/openknowledge#test:share": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
-      "env": ["OK_FGA_TEST_URL", "OK_FGA_TEST_REQUIRED", "OK_TEST_SHARE", "OK_TEST_WORKERS"],
+      "env": [
+        "OK_FGA_TEST_URL",
+        "OK_FGA_TEST_REQUIRED",
+        "OK_TEST_SHARE",
+        "OK_TEST_TIMES",
+        "OK_TEST_WORKERS"
+      ],
       "dependsOn": ["^build", "build"],
       "cache": true,
       "inputs": [
@@ -667,7 +673,7 @@
     "@inkeep/openknowledge-app#test:browser:share": {
       "dependsOn": ["^build"],
       "cache": false,
-      "env": ["OK_TEST_SHARE", "OK_TEST_WORKERS"],
+      "env": ["OK_TEST_SHARE", "OK_TEST_TIMES", "OK_TEST_WORKERS"],
       "passThroughEnv": ["DEBUG"]
     },
     "test:node": {

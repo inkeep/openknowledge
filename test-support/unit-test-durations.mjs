@@ -1,41 +1,42 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 
-export const UNIT_TEST_DURATIONS_SCHEMA = 'ok-unit-test-durations/1';
-const RECORD = /^test-durations(?:\.[a-z]+)?\.json$/;
+const LIKELY_LONG = 0.9;
 
 const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-function recordProblem(record) {
-  if (record?.schema !== UNIT_TEST_DURATIONS_SCHEMA)
-    return `is not ${UNIT_TEST_DURATIONS_SCHEMA} (its schema is '${record?.schema ?? ''}')`;
-  const files = record.files;
-  if (files === null || typeof files !== 'object' || Array.isArray(files))
-    return 'names no files table';
-  for (const [file, seconds] of Object.entries(files))
-    if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0)
-      return `gives ${file} no usable time`;
-  return null;
+const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+
+export const timesDigest = sha256;
+
+export const timesFileName = (digest) => `${digest}.json`;
+
+export function readShareTimes({ OK_TEST_SHARE: share, OK_TEST_TIMES: path }) {
+  if (!share) return { digest: null, seconds: new Map() };
+  if (!path)
+    throw new Error(
+      `share ${share} has no test times (OK_TEST_TIMES), and it can only tell which files are its own by the ones its plan was made with`,
+    );
+  const text = readFileSync(path, 'utf8');
+  const digest = timesDigest(text);
+  if (basename(path) !== timesFileName(digest))
+    throw new Error(
+      `share ${share} was given other test times than its plan was made with: ${path} holds ${digest}`,
+    );
+  return { digest, seconds: new Map(Object.entries(JSON.parse(text))) };
 }
 
-export function readTestDurations(packageDir) {
-  const records = readdirSync(packageDir)
-    .filter((name) => RECORD.test(name))
-    .sort(byCodeUnit);
-  const seconds = new Map();
-  for (const name of records) {
-    const path = join(packageDir, name);
-    let record;
-    try {
-      record = JSON.parse(readFileSync(path, 'utf8'));
-    } catch (error) {
-      throw new Error(`${path} is not JSON: ${error.message}`);
-    }
-    const problem = recordProblem(record);
-    if (problem !== null) throw new Error(`${path} ${problem}`);
-    for (const [file, value] of Object.entries(record.files)) seconds.set(file, value);
-  }
-  return { records, seconds };
+export function readRecordedTimes({ OK_RECORDED_TIMES: path }) {
+  const { problem = null, suites = {} } = path
+    ? JSON.parse(readFileSync(path, 'utf8'))
+    : { problem: 'this run fetched none' };
+  return {
+    problem,
+    suites: new Map(
+      Object.entries(suites).map(([config, files]) => [config, new Map(Object.entries(files))]),
+    ),
+  };
 }
 
 const costTenths = (seconds) => Math.max(1, Math.round(seconds * 10));
@@ -46,7 +47,7 @@ export function tenthsAsSeconds(tenths) {
 
 export function durationCosts(seconds) {
   const recorded = [...seconds.values()].map(costTenths).sort((a, b) => a - b);
-  const fallback = recorded.length === 0 ? 1 : recorded[(recorded.length - 1) >> 1];
+  const fallback = recorded[Math.floor(recorded.length * LIKELY_LONG)] ?? 1;
   return {
     fallback,
     costOf: (path) => (seconds.has(path) ? costTenths(seconds.get(path)) : fallback),
@@ -65,4 +66,15 @@ export function partitionByDuration(paths, costOf, cells, firstCellOverhead = 0)
   }
   loads[0] -= firstCellOverhead;
   return { cells: shares, loads };
+}
+
+export function sharesByDuration(seconds, count, companionShare = 0) {
+  const { costOf } = durationCosts(seconds);
+  const known = [...seconds.keys()];
+  const companions = known.reduce((sum, path) => sum + costOf(path), 0) * companionShare;
+  const { cells, loads } = partitionByDuration(known, costOf, count, Math.round(companions));
+  const shares = new Map(cells.flatMap((paths, index) => paths.map((path) => [path, index + 1])));
+  const shareOf = (path) =>
+    shares.get(path) ?? (Number.parseInt(sha256(path).slice(0, 8), 16) % count) + 1;
+  return { shareOf, loads };
 }
