@@ -1,7 +1,8 @@
 import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
-import type {
-  PlanPriceInterval,
-  WorkspaceKind,
+import {
+  PLAN_PRICE_INTERVALS,
+  type PlanPriceInterval,
+  type WorkspaceKind,
 } from '@inkeep/openknowledge-core/public-api-values';
 import { toDate, toIsoString } from '@/lib/time';
 
@@ -13,8 +14,23 @@ export function offeredPrice(plan: OfferedPlan, interval: PlanPriceInterval): Of
   return plan.prices.find((price) => price.interval === interval) ?? null;
 }
 
-export function monthlyPrice(plan: OfferedPlan): OfferedPrice | null {
-  return offeredPrice(plan, 'month');
+export function soldInterval(
+  plan: OfferedPlan,
+  preferred: PlanPriceInterval,
+): PlanPriceInterval | null {
+  return (
+    [preferred, ...PLAN_PRICE_INTERVALS].find(
+      (interval) => offeredPrice(plan, interval) !== null,
+    ) ?? null
+  );
+}
+
+export function soldPrice(
+  plan: OfferedPlan,
+  preferred: PlanPriceInterval = 'month',
+): OfferedPrice | null {
+  const interval = soldInterval(plan, preferred);
+  return interval === null ? null : offeredPrice(plan, interval);
 }
 
 export interface KindOffer {

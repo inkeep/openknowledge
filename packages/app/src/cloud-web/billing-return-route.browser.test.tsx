@@ -1,12 +1,16 @@
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router';
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { clients } from '@/lib/data/clients/installed-clients';
 import type { SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
-import { OFFERED_PLANS_WITHOUT_BILLING, PLAN_IDS } from '@/lib/plan-offers.test-helper';
+import {
+  OFFERED_PLANS,
+  OFFERED_PLANS_WITHOUT_BILLING,
+  PLAN_IDS,
+} from '@/lib/plan-offers.test-helper';
 import { routeTree } from '@/routeTree.gen';
 import { recordDocumentNavigations } from '@/test-utils/document-navigations.test-helper';
 
@@ -24,6 +28,7 @@ function mountShellAt(
   role: 'owner' | 'admin' | 'member',
   options: {
     readonly withoutBilling?: boolean;
+    readonly soldOnlyBy?: 'month' | 'year';
     readonly planListFails?: boolean;
     readonly signedOut?: boolean;
     readonly subscribed?: boolean;
@@ -47,6 +52,14 @@ function mountShellAt(
     ...(options.withoutBilling === true
       ? { plans: OFFERED_PLANS_WITHOUT_BILLING, trialOffers: [] }
       : {}),
+    ...(options.soldOnlyBy === undefined
+      ? {}
+      : {
+          plans: OFFERED_PLANS.map((plan) => ({
+            ...plan,
+            prices: plan.prices.filter(({ interval }) => interval === options.soldOnlyBy),
+          })),
+        }),
     workspaces: [
       {
         workspaceId: 'ws_acme',
@@ -100,6 +113,26 @@ describe('the desktop handoff to browser Checkout', () => {
     expect(checkouts(h.fake).map(({ body }) => body)).toEqual([{ interval: 'year' }]);
     await vi.waitFor(() => expect(h.router.state.location.href).toBe('/acme/~/settings/billing'));
   });
+
+  test.each([
+    { asked: 'month', handoff: CHECKOUT_HANDOFF, soldOnlyBy: 'year' },
+    { asked: 'year', handoff: `${CHECKOUT_HANDOFF}&interval=year`, soldOnlyBy: 'month' },
+  ] as const)(
+    'an owner handed off to Checkout for a $asked that is not sold decides on Billing instead of getting the $soldOnlyBy, also once the $asked is sold',
+    async ({ handoff, soldOnlyBy }) => {
+      const navigations = recordDocumentNavigations();
+      const h = mountShellAt(handoff, 'owner', { soldOnlyBy });
+
+      expect(await screen.findByRole('button', { name: 'Add a card' })).toBeVisible();
+      await vi.waitFor(() => expect(h.router.state.location.href).toBe('/acme/~/settings/billing'));
+      h.fake.plans = [...OFFERED_PLANS];
+      await act(() => h.queries.invalidateQueries());
+      expect(await screen.findByRole('radiogroup', { name: 'Billing period' })).toBeVisible();
+      await h.settled();
+      expect(checkouts(h.fake)).toEqual([]);
+      expect(navigations.urls()).toEqual([]);
+    },
+  );
 
   test('sign-in preserves the handoff and creates no Checkout session while signed out', async () => {
     const navigations = recordDocumentNavigations();

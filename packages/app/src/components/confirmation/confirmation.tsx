@@ -102,7 +102,6 @@ export function ConfirmationAction({
   pendingLabel,
   variant,
   available = true,
-  icon,
   describedBy,
   focusableWhenUnavailable = false,
   truncateLabel = false,
@@ -113,7 +112,6 @@ export function ConfirmationAction({
   readonly pendingLabel: string;
   readonly variant: ConfirmationActionVariant;
   readonly available?: boolean;
-  readonly icon?: ReactNode;
   readonly describedBy?: string;
   readonly focusableWhenUnavailable?: boolean;
   readonly truncateLabel?: boolean;
@@ -136,11 +134,10 @@ export function ConfirmationAction({
         <>
           <Spinner aria-hidden="true" className="size-4" /> {pendingLabel}
         </>
+      ) : truncateLabel ? (
+        <span className="truncate">{label}</span>
       ) : (
-        <>
-          {truncateLabel ? <span className="truncate">{label}</span> : label}
-          {icon}
-        </>
+        label
       )}
     </Button>
   );
@@ -230,7 +227,6 @@ interface ConfirmationDialogContentProps extends ConfirmationCopy {
   readonly pending?: boolean;
   readonly failure?: ProseMessage | null;
   readonly finalFocus?: () => HTMLElement | null;
-  readonly actionIcon?: ReactNode;
   readonly size?: AlertDialogSize;
   readonly portalClassName?: string;
   readonly scrollableHeader?: boolean;
@@ -268,7 +264,6 @@ export function ConfirmationDialogContent({
   pending = false,
   failure = null,
   finalFocus,
-  actionIcon,
   size,
   portalClassName,
   scrollableHeader,
@@ -328,7 +323,6 @@ export function ConfirmationDialogContent({
           pendingLabel={pendingLabel}
           variant={destructive ? 'destructive' : outlineAction ? 'outline' : 'default'}
           onConfirm={onConfirm}
-          icon={actionIcon}
         />
       </AlertDialogFooter>
     </AlertDialogContent>

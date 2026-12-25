@@ -4,13 +4,15 @@ import {
   knownPlanPriceInterval,
   knownWorkspaceKind,
   NO_BILLING_ACCOUNT_REASON,
+  PLAN_PRICE_INTERVALS,
   type PlanPriceInterval,
 } from '@inkeep/openknowledge-core/public-api-values';
 import { plural, t } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRightIcon, CircleAlertIcon, InfoIcon } from 'lucide-react';
+import { CircleAlertIcon, InfoIcon } from 'lucide-react';
 import {
+  type ComponentProps,
   type ReactNode,
   type RefObject,
   useEffect,
@@ -56,7 +58,7 @@ import {
 } from '@/components/ui/base-radio-group';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
-import { TextLink } from '@/components/ui/text-link';
+import { TextLink, type TextLinkProps } from '@/components/ui/text-link';
 import { SeatBillingInfo } from '@/components/workspace-plan/SeatBillingInfo';
 import { TrialLine } from '@/components/workspace-plan/WorkspacePlan';
 import { CLOUD_LINKS } from '@/lib/cloud-links';
@@ -80,7 +82,13 @@ import {
 } from '@/lib/data/settings-reads';
 import type { SettingsWriteHost } from '@/lib/data/settings-write';
 import { messageContent, type ProseMessage } from '@/lib/named-message';
-import { monthlyPrice, type OfferedPrice, offeredPrice, workspaceOffer } from '@/lib/plan-offers';
+import {
+  type OfferedPrice,
+  offeredPrice,
+  soldInterval,
+  soldPrice,
+  workspaceOffer,
+} from '@/lib/plan-offers';
 import { REASON_COPY } from '@/lib/reason-copy';
 import { toDate } from '@/lib/time';
 import { toast, toastId } from '@/lib/toast';
@@ -230,7 +238,7 @@ export function WorkspaceBillingSection({
   storageRow,
 }: WorkspaceBillingSectionProps) {
   const [capturedReturn] = useState(returned);
-  const checkoutOnArrival = browserBillingUrl === null && capturedReturn?.kind === 'checkout-start';
+  const [checkoutRequested, setCheckoutRequested] = useState(returned?.kind === 'checkout-start');
   const checkoutInterval =
     capturedReturn?.kind === 'checkout-start' ? capturedReturn.interval : 'month';
   const pricedSeats =
@@ -323,7 +331,8 @@ export function WorkspaceBillingSection({
       managesBilling={managesBilling}
       leave={leave}
       browserBillingUrl={managesBilling ? browserBillingUrl : null}
-      checkoutOnArrival={checkoutOnArrival}
+      checkoutOnArrival={browserBillingUrl === null && checkoutRequested}
+      endCheckoutRequest={() => setCheckoutRequested(false)}
       checkoutInterval={checkoutInterval}
       pricedSeats={pricedSeats}
       membersLink={membersLink}
@@ -549,6 +558,7 @@ function BillingPage({
   leave,
   browserBillingUrl,
   checkoutOnArrival,
+  endCheckoutRequest,
   checkoutInterval,
   pricedSeats,
   membersLink,
@@ -566,6 +576,7 @@ function BillingPage({
   readonly leave: (url: string) => void;
   readonly browserBillingUrl: string | null;
   readonly checkoutOnArrival: boolean;
+  readonly endCheckoutRequest: () => void;
   readonly checkoutInterval: PlanPriceInterval;
   readonly pricedSeats: number | null;
   readonly membersLink: ReactNode;
@@ -599,13 +610,13 @@ function BillingPage({
   };
   const planChangeNotice =
     action.kind !== 'changed' ? '' : planChangeText(action, offeredName, i18n.locale);
+  const [chosenInterval, chooseInterval] = useState(checkoutInterval);
+  const purchasableInterval = soldInterval(details.plans.paid, chosenInterval);
   const canAddCard =
     managesBilling &&
-    monthlyPrice(details.plans.paid) !== null &&
+    purchasableInterval !== null &&
     (state === 'trial' || state === 'no-subscription' || state === 'read-only');
-  const [chosenInterval, chooseInterval] = useState(checkoutInterval);
-  const interval =
-    offeredPrice(details.plans.paid, chosenInterval) === null ? 'month' : chosenInterval;
+  const interval = purchasableInterval ?? 'month';
   const chooseClearingCheckoutRefusal = (next: PlanPriceInterval) => {
     chooseInterval(next);
     if (
@@ -618,10 +629,11 @@ function BillingPage({
       send({ kind: 'dismissed' });
     }
   };
-  const intervalChoice =
-    offeredPrice(details.plans.paid, 'year') === null
-      ? null
-      : { interval, choose: chooseClearingCheckoutRefusal };
+  const intervalChoice = PLAN_PRICE_INTERVALS.every(
+    (period) => offeredPrice(details.plans.paid, period) !== null,
+  )
+    ? { interval, choose: chooseClearingCheckoutRefusal }
+    : null;
   const seatsSinceCheckout = canAddCard ? changedBilledSeats(seats, pricedSeats) : null;
   const restorableUntil =
     managesBilling && state === 'free' ? leftTrialEnd(details.trial, now) : null;
@@ -690,15 +702,19 @@ function BillingPage({
             ),
         };
   const openCheckout = () => openStripe({ action: 'checkout', interval });
-  const openCheckoutOnArrival = useEffectEvent(() =>
-    openStripe({ action: 'checkout', interval }, 'replace'),
+  const [startsCheckout] = useState(
+    checkoutOnArrival && canAddCard && offeredPrice(details.plans.paid, checkoutInterval) !== null,
   );
-  const checkoutStarted = useRef(false);
+  const settleCheckoutRequest = useEffectEvent(() => {
+    endCheckoutRequest();
+    if (startsCheckout) openStripe({ action: 'checkout', interval }, 'replace');
+  });
+  const arrived = useRef(false);
   useEffect(() => {
-    if (!checkoutOnArrival || !canAddCard || checkoutStarted.current) return;
-    checkoutStarted.current = true;
-    openCheckoutOnArrival();
-  }, [checkoutOnArrival, canAddCard]);
+    if (arrived.current) return;
+    arrived.current = true;
+    settleCheckoutRequest();
+  }, []);
   const openPortal = () => openStripe({ action: 'portal', from: 'card' });
   const openPortalToChange = () => openStripe({ action: 'portal', from: 'change' });
   const switchPending = stripePortalPending(action, 'switch');
@@ -768,8 +784,7 @@ function BillingPage({
     inlineFailure,
   );
   if (
-    checkoutOnArrival &&
-    canAddCard &&
+    startsCheckout &&
     (sessions.isIdle || (sessions.variables?.navigation === 'replace' && !sessions.isError))
   )
     return (
@@ -781,7 +796,11 @@ function BillingPage({
   return (
     <SettingsSectionStack>
       <SettingsSearchOmitted>
-        <ReturnNotice status={returnStatus} confirmAgain={confirmAgain} />
+        <ReturnNotice
+          status={returnStatus}
+          confirmAgain={confirmAgain}
+          focusFallback={planHeading}
+        />
         {seatsSinceCheckout === null ? null : <StoppedCheckoutNotice seats={seatsSinceCheckout} />}
         <p role="status" className="sr-only">
           {planChangeNotice}
@@ -796,6 +815,7 @@ function BillingPage({
           browserBillingUrl={browserBillingUrl}
           busy={busy}
           openPortal={openPortal}
+          focusFallback={planHeading}
         />
       </SettingsSearchOmitted>
       <PlanSections
@@ -854,6 +874,7 @@ function BillingPage({
           failure={changeFailure}
           onOpen={dismiss}
           onCancel={openPortalToChange}
+          focusFallback={planHeading}
         />
       ) : null}
     </SettingsSectionStack>
@@ -863,9 +884,11 @@ function BillingPage({
 function ReturnNotice({
   status,
   confirmAgain,
+  focusFallback,
 }: {
   status: ReturnStatus;
   confirmAgain: () => void;
+  focusFallback: RefObject<HTMLElement | null>;
 }) {
   const settled = status === 'slow' || status === 'failed';
   return (
@@ -903,9 +926,9 @@ function ReturnNotice({
                 <Trans>It can take a moment to show here.</Trans>
               </p>
             ) : null}
-            <AlertButton onClick={confirmAgain}>
+            <NoticeButton onClick={confirmAgain} focusFallback={focusFallback}>
               <Trans>Try again</Trans>
-            </AlertButton>
+            </NoticeButton>
           </AlertDescription>
         </Alert>
       ) : null}
@@ -940,6 +963,7 @@ function StateNote({
   browserBillingUrl,
   busy,
   openPortal,
+  focusFallback,
 }: {
   state: BillingStateKind;
   details: WorkspaceBillingView;
@@ -948,6 +972,7 @@ function StateNote({
   browserBillingUrl: string | null;
   busy: boolean;
   openPortal: () => void;
+  focusFallback: RefObject<HTMLElement | null>;
 }) {
   const { i18n } = useLingui();
   const fallback = freePlan?.name;
@@ -992,12 +1017,20 @@ function StateNote({
           )}
           {canUpdateCard ? (
             browserBillingUrl === null ? (
-              <AlertButton disabled={busy} onClick={openPortal}>
+              <NoticeButton
+                disabled={busy}
+                focusableWhenDisabled
+                onClick={openPortal}
+                focusFallback={focusFallback}
+              >
                 <Trans>Update card</Trans>
-                <ArrowUpRightIcon aria-hidden="true" />
-              </AlertButton>
+              </NoticeButton>
             ) : (
-              <BillingBrowserLink href={browserBillingUrl} variant="outline-mono">
+              <BillingBrowserLink
+                href={browserBillingUrl}
+                variant="outline-mono"
+                focusFallback={focusFallback}
+              >
                 <Trans>Update card</Trans>
               </BillingBrowserLink>
             )
@@ -1024,7 +1057,7 @@ function StateNote({
       </Alert>
     );
   if (
-    monthlyPrice(details.plans.paid) === null &&
+    soldPrice(details.plans.paid) === null &&
     (state === 'trial' || state === 'free' || state === 'no-subscription' || state === 'read-only')
   ) {
     const offered = details.plans.paid.name;
@@ -1109,13 +1142,17 @@ function yearlySaving(
 function BillingIntervalChoice({
   choice,
   disabled,
+  focusFallback,
 }: {
   readonly choice: IntervalChoice;
   readonly disabled: boolean;
+  readonly focusFallback: RefObject<HTMLElement | null>;
 }) {
   const { t: translate } = useLingui();
+  const groupRef = usePlanActionRef<HTMLDivElement>(focusFallback);
   return (
     <SegmentedRadioGroup<PlanPriceInterval>
+      ref={groupRef}
       aria-label={translate`Billing period`}
       value={choice.interval}
       disabled={disabled}
@@ -1158,6 +1195,7 @@ function IntervalCheckoutRow({
   action,
   failure,
   disabled,
+  focusFallback,
 }: {
   readonly choice: IntervalChoice;
   readonly prices: Readonly<Record<PlanPriceInterval, string | null>>;
@@ -1166,9 +1204,11 @@ function IntervalCheckoutRow({
   readonly action: ReactNode;
   readonly failure: ProseMessage | null;
   readonly disabled: boolean;
+  readonly focusFallback: RefObject<HTMLElement | null>;
 }) {
   const { t: translate } = useLingui();
   const id = useId();
+  const groupRef = usePlanActionRef<HTMLDivElement>(focusFallback);
   const options = [
     { interval: 'month', label: <Trans>Monthly</Trans>, saving: null },
     { interval: 'year', label: <Trans>Yearly</Trans>, saving },
@@ -1179,6 +1219,7 @@ function IntervalCheckoutRow({
   return (
     <SettingsSearchRow entry={null}>
       <RowRadioGroup<PlanPriceInterval>
+        ref={groupRef}
         aria-label={translate`Billing period`}
         aria-describedby={trialNote ? noteId : undefined}
         value={choice.interval}
@@ -1346,7 +1387,7 @@ function PlanSections({
       ? (subscription.price ?? null)
       : canAddCard
         ? offeredPrice(paid, interval)
-        : monthlyPrice(paid),
+        : soldPrice(paid),
     locale,
   );
   const trialEnd = trialEndsAt === null ? null : billingDate(trialEndsAt, locale);
@@ -1394,24 +1435,25 @@ function PlanSections({
     trialEnd !== null &&
     trialEndsAt !== null ? (
     freePlan === null ? (
-      monthlyPrice(paid) !== null ? (
+      soldPrice(paid) !== null ? (
         <Trans>
           Free until {trialEnd}. After that, the workspace is read-only until an owner subscribes.
         </Trans>
       ) : (
         <Trans>Free until {trialEnd}. After that, the workspace is read-only.</Trans>
       )
-    ) : monthlyPrice(paid) !== null && !paidPlanIsFree(details) ? (
+    ) : soldPrice(paid) !== null && !paidPlanIsFree(details) ? (
       <Trans>
         Free until {trialEnd}. After that, this workspace moves to{' '}
-        <TextLink
+        <PlanTextLink
           href={CLOUD_LINKS.comparePlans}
           external
           aria-label={translate`${fallback} (free), compare plans`}
           data-testid="billing-free-plan-link"
+          focusFallback={headingRef}
         >
           {fallback} (free)
-        </TextLink>{' '}
+        </PlanTextLink>{' '}
         unless you add a card.
       </Trans>
     ) : (
@@ -1424,7 +1466,7 @@ function PlanSections({
       <EndingSentence details={details} freePlan={freePlan} endDate={endDate} />
     )
   ) : state === 'read-only' ? (
-    monthlyPrice(paid) !== null ? (
+    soldPrice(paid) !== null ? (
       <Trans>No one can edit this workspace until an owner subscribes.</Trans>
     ) : (
       <Trans>No one can edit this workspace.</Trans>
@@ -1442,10 +1484,7 @@ function PlanSections({
     )
   ) : null;
   const salesLink =
-    !managesBilling ||
-    freePlan !== null ||
-    monthlyPrice(paid) === null ||
-    !showPlanLimits ? null : (
+    !managesBilling || freePlan !== null || soldPrice(paid) === null || !showPlanLimits ? null : (
       <TextLink href={CLOUD_LINKS.talkToSales}>
         <Trans>Talk to sales</Trans>
       </TextLink>
@@ -1501,6 +1540,7 @@ function PlanSections({
               action={action}
               failure={failure}
               disabled={busy}
+              focusFallback={headingRef}
             />
           ) : priceLine === null ? null : switchToYearly !== null ? (
             <SettingsActionRow
@@ -1565,10 +1605,28 @@ function usePlanActionRef<T extends HTMLElement>(focusFallback?: RefObject<HTMLE
   useLayoutEffect(() => {
     const action = ref.current;
     return () => {
-      if (action === document.activeElement) focusFallback?.current?.focus();
+      if (action?.contains(document.activeElement)) focusFallback?.current?.focus();
     };
   }, [focusFallback]);
   return ref;
+}
+
+function NoticeButton({
+  focusFallback,
+  ...button
+}: ComponentProps<typeof AlertButton> & {
+  readonly focusFallback: RefObject<HTMLElement | null>;
+}) {
+  const buttonRef = usePlanActionRef<HTMLButtonElement>(focusFallback);
+  return <AlertButton {...button} ref={buttonRef} />;
+}
+
+function PlanTextLink({
+  focusFallback,
+  ...link
+}: TextLinkProps & { readonly focusFallback: RefObject<HTMLElement | null> }) {
+  const linkRef = usePlanActionRef<HTMLAnchorElement>(focusFallback);
+  return <TextLink {...link} ref={linkRef} />;
 }
 
 function BillingBrowserLink({
@@ -1618,7 +1676,6 @@ function SessionButton({
     >
       {pending ? <Spinner aria-hidden="true" /> : null}
       {children}
-      {pending ? null : <ArrowUpRightIcon aria-hidden="true" />}
     </Button>
   );
 }
@@ -1639,8 +1696,8 @@ function planPrice(price: BillingPrice | null, locale: string): PlanPrice {
   };
 }
 
-function freeTrialPrice(price: BillingPrice | null, locale: string): PlanPrice {
-  if (price === null || price.unitAmount === null) return { kind: 'unavailable' };
+function freeTrialPrice(price: BillingPrice, locale: string): PlanPrice {
+  if (price.unitAmount === null) return { kind: 'unavailable' };
   return {
     kind: 'trial',
     zero: minorUnitAmount(0, price.currency, locale),
@@ -1682,6 +1739,7 @@ function PlansSection({
 }) {
   const paid = details.plans.paid;
   const offeredName = paid.name;
+  const monthly = offeredPrice(paid, 'month');
   const upgrade = actionHeld ? null : rejoin !== null ? (
     browserBillingUrl === null ? (
       <RejoinTrialButton
@@ -1700,14 +1758,15 @@ function PlansSection({
         <Trans>Back to {offeredName} trial</Trans>
       </BillingBrowserLink>
     )
-  ) : !managesBilling || monthlyPrice(paid) === null ? null : browserBillingUrl !== null ? (
-    <BillingBrowserLink href={browserBillingUrl} className="w-full">
+  ) : !managesBilling || soldPrice(paid) === null ? null : browserBillingUrl !== null ? (
+    <BillingBrowserLink href={browserBillingUrl} className="w-full" focusFallback={headingRef}>
       <Trans>Upgrade to {offeredName}</Trans>
     </BillingBrowserLink>
   ) : (
     <SessionButton
       pending={checkoutPending}
       disabled={busy}
+      focusFallback={headingRef}
       onClick={openCheckout}
       className="w-full"
     >
@@ -1728,14 +1787,22 @@ function PlansSection({
           {
             plan: paid,
             price:
-              rejoin === null
-                ? planPrice(offeredPrice(paid, choice === null ? 'month' : interval), locale)
-                : freeTrialPrice(monthlyPrice(paid), locale),
+              rejoin !== null && monthly !== null
+                ? freeTrialPrice(monthly, locale)
+                : planPrice(soldPrice(paid, choice === null ? 'month' : interval), locale),
             action: upgrade,
             failure,
             ...(choice === null
               ? {}
-              : { intervalChoice: <BillingIntervalChoice choice={choice} disabled={busy} /> }),
+              : {
+                  intervalChoice: (
+                    <BillingIntervalChoice
+                      choice={choice}
+                      disabled={busy}
+                      focusFallback={headingRef}
+                    />
+                  ),
+                }),
             ...(trialEnd === null
               ? {}
               : {
@@ -1934,7 +2001,7 @@ function SwitchToFallback({
             plan: details.plans.paid,
             price: planPrice(
               change.state === 'trial'
-                ? monthlyPrice(details.plans.paid)
+                ? soldPrice(details.plans.paid)
                 : (details.billing?.price ?? null),
               locale,
             ),
@@ -2046,7 +2113,6 @@ function CancelPlanDialog({
           label={translate`Cancel in Stripe`}
           pendingLabel={translate`Opening Stripe`}
           variant="destructive"
-          icon={<ArrowUpRightIcon aria-hidden="true" />}
           onConfirm={onConfirm}
         />
       </AlertDialogFooter>
@@ -2062,6 +2128,7 @@ function BillingSubscriptionSection({
   failure,
   onOpen,
   onCancel,
+  focusFallback,
 }: {
   readonly plan: string;
   readonly endDate: string | null;
@@ -2070,8 +2137,10 @@ function BillingSubscriptionSection({
   readonly failure: ProseMessage | null;
   readonly onOpen: () => void;
   readonly onCancel: () => void;
+  readonly focusFallback: RefObject<HTMLElement | null>;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const cancelRef = usePlanActionRef<HTMLButtonElement>(focusFallback);
   return (
     <SettingsSectionLayout entry="billing.subscription">
       <SettingsActionGroup>
@@ -2079,6 +2148,7 @@ function BillingSubscriptionSection({
           entry="billing.cancelPlan"
           action={
             <Button
+              ref={cancelRef}
               type="button"
               variant="destructive"
               size="sm"
