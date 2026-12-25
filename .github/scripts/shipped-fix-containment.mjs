@@ -302,7 +302,8 @@ export function describeVerdict(verdict, label = verdict.candidate) {
     ...verdict.uncovered.map(uncoveredLine),
     'A stable must contain every commit a published stable shipped: the same patch, the origin the ' +
       "point release's notes record as Applied, or a commit with the same terminal PR number. Release " +
-      'from a commit that contains these, or ship them together with it.',
+      'from a commit that contains these, or ship them together with it. Never re-fire, un-draft or publish ' +
+      'this tag by hand: that adds none of them.',
   ];
 }
 

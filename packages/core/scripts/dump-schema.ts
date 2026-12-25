@@ -245,7 +245,7 @@ function main(): void {
     if (!existsSync(out)) {
       process.stderr.write(
         `❌ schema-snapshot.json missing at ${out}\n` +
-          `   Run: bun run schema:dump\n` +
+          `   Run: pnpm run schema:dump\n` +
           `   Then: git add ${out}\n`,
       );
       exit(1);
@@ -254,7 +254,7 @@ function main(): void {
     if (committed !== serialized) {
       process.stderr.write(
         '❌ schema-snapshot.json drifted from current schema.\n' +
-          '   Re-run:  bun run schema:dump\n' +
+          '   Re-run:  pnpm run schema:dump\n' +
           `   Stage:   git add ${out}\n`,
       );
       exit(1);

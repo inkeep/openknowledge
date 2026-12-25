@@ -99,7 +99,7 @@ function emptyRunAnnotation(
     plural(files.length, 'file'),
     ...(testNamePattern === undefined ? [] : [`name filter ${String(testNamePattern)}`]),
   ].join('; ');
-  const message = `${subject}: the run executed no test (collected ${collected}: ${counts}; ${scope}). On GitHub Actions a Vitest run must execute a test; make it execute one, or correct the filter or skip that emptied it.`;
+  const message = `${subject}: the run executed no test (collected ${collected}: ${counts}; ${scope}). On GitHub Actions a Vitest run must execute a test; make it execute one, or correct the filter or skip that emptied it. --passWithNoTests does not help, and only GITHUB_ACTIONS=true shows this on your machine.`;
   return `::error title=Vitest executed no test::${escapeData(message)}`;
 }
 
