@@ -1,16 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { type HocuspocusProvider, MessageType } from '@hocuspocus/provider';
+import { LIFECYCLE_ROOT, LINEAGE_EPOCH_KEY } from '@inkeep/openknowledge-core';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { forceCloseDatabase } from 'fake-indexeddb';
 import {
   createEncoder,
   toUint8Array,
+  writeVarInt,
   writeVarString,
   writeVarUint,
   writeVarUint8Array,
 } from 'lib0/encoding';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { messageYjsSyncStep1, messageYjsSyncStep2 } from 'y-protocols/sync';
+import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from 'y-protocols/sync';
 import * as Y from 'yjs';
 import type { ShellRouter } from '../cloud-web/router';
 import { CollaborationLifecycle } from '../lib/collaboration-lifecycle';
@@ -40,7 +42,7 @@ afterEach(async () => {
 
 function serverSyncFrame(
   documentAddress: string,
-  kind: typeof messageYjsSyncStep1 | typeof messageYjsSyncStep2,
+  kind: typeof messageYjsSyncStep1 | typeof messageYjsSyncStep2 | typeof messageYjsUpdate,
   payload: Uint8Array,
 ): Uint8Array {
   const encoder = createEncoder();
@@ -48,6 +50,14 @@ function serverSyncFrame(
   writeVarUint(encoder, MessageType.Sync);
   writeVarUint(encoder, kind);
   writeVarUint8Array(encoder, payload);
+  return toUint8Array(encoder);
+}
+
+function serverAcknowledgement(documentAddress: string): Uint8Array {
+  const encoder = createEncoder();
+  writeVarString(encoder, documentAddress);
+  writeVarUint(encoder, MessageType.SyncStatus);
+  writeVarInt(encoder, 1);
   return toUint8Array(encoder);
 }
 
@@ -91,6 +101,39 @@ function captureLocalCopyConnections(documentPath: string): readonly IDBDatabase
   });
   onTestFinished(() => openSpy.mockRestore());
   return connections;
+}
+
+function holdNextLocalCopyOpen(documentPath: string): { held: () => boolean; release: () => void } {
+  const name = localCopyName(documentPath);
+  const realOpen = indexedDB.open.bind(indexedDB);
+  const released = Promise.withResolvers<void>();
+  let held = false;
+  const openSpy = vi.spyOn(indexedDB, 'open').mockImplementation((opened, version) => {
+    const real = realOpen(opened, version);
+    if (held || opened !== name) return real;
+    held = true;
+    const late = {
+      result: undefined as IDBDatabase | undefined,
+      onsuccess: null as (() => void) | null,
+    };
+    real.addEventListener('success', () => {
+      void released.promise.then(() => {
+        late.result = real.result;
+        late.onsuccess?.();
+      });
+    });
+    return late as unknown as IDBOpenDBRequest;
+  });
+  onTestFinished(() => {
+    released.resolve();
+    openSpy.mockRestore();
+  });
+  return { held: () => held, release: released.resolve };
+}
+
+async function turnsOfTheEventLoop(turns: number): Promise<void> {
+  for (let turn = 0; turn < turns; turn += 1)
+    await new Promise<void>((resolve) => setImmediate(resolve));
 }
 
 function watchRelease(provider: HocuspocusProvider): () => boolean {
@@ -690,4 +733,68 @@ test('a Cloud page left before its local copy attached closes without a recovery
   expect(released(), 'the page was closed').toBe(true);
   expect(currentRecoveryFailure(), 'closing the page asks nothing of the person').toBeNull();
   expect(await recoveredEditsOf(entry.documentPath)).toEqual([]);
+});
+
+async function openStoredCloudPage() {
+  const { pool, entry, socket, releaseStoredCopyLookup } = await openCloudPageInFirstSync();
+  releaseStoredCopyLookup();
+  const server = new Y.Doc();
+  onTestFinished(() => server.destroy());
+  server.getMap(LIFECYCLE_ROOT).set(LINEAGE_EPOCH_KEY, 'lineage-one');
+  server.getText('source').insert(0, 'saved text');
+  const address = entry.provider.effectiveName;
+  socket.receive(serverSyncFrame(address, messageYjsSyncStep2, Y.encodeStateAsUpdate(server)));
+  socket.receive(serverSyncFrame(address, messageYjsSyncStep1, Y.encodeStateVector(server)));
+  socket.receive(serverAcknowledgement(address));
+  await expect
+    .poll(() => entry.serverCopyStored, { message: 'the page is stored on this device' })
+    .toBe(true);
+  expect(entry.provider.unsyncedChanges, 'the server acknowledged the first sync').toBe(0);
+  return {
+    pool,
+    entry,
+    changeElsewhere: (text: string) => {
+      const before = Y.encodeStateVector(server);
+      server.getText('source').insert(0, text);
+      const change = Y.encodeStateAsUpdate(server, before);
+      socket.receive(serverSyncFrame(address, messageYjsUpdate, change));
+    },
+  };
+}
+
+async function textOfferedBack(documentPath: string): Promise<string[]> {
+  const offered = await readRecoveredEdits({
+    namespace: STORAGE_NAMESPACE,
+    accountId: ACCOUNT_ID,
+    storageScope: cloudBrainScope(ACCOUNT_ID),
+  });
+  return offered.filter((edit) => edit.documentPath === documentPath).map((edit) => edit.markdown);
+}
+
+test('deleting a Cloud page while its closed tab is still being stored offers nothing back when nothing was typed', async () => {
+  const { pool, entry, changeElsewhere } = await openStoredCloudPage();
+  const { documentPath } = entry;
+  const closingWrite = holdNextLocalCopyOpen(documentPath);
+  changeElsewhere('changed elsewhere ');
+  pool.close(documentPath);
+  expect(closingWrite.held(), 'the closing write has started').toBe(true);
+
+  const deleted = pool.closeAndClearPersistence(documentPath, false, 'document-deleted');
+  await turnsOfTheEventLoop(50);
+  closingWrite.release();
+  await deleted;
+
+  expect(await textOfferedBack(documentPath)).toEqual([]);
+});
+
+test('deleting a Cloud page right after its tab closed still offers back typing the server never got', async () => {
+  const { pool, entry, changeElsewhere } = await openStoredCloudPage();
+  const { documentPath, provider } = entry;
+  changeElsewhere('changed elsewhere ');
+  provider.document.getText('source').insert(0, 'typed here ');
+  pool.close(documentPath);
+
+  await pool.closeAndClearPersistence(documentPath, false, 'document-deleted');
+
+  expect(await textOfferedBack(documentPath)).toEqual(['typed here changed elsewhere saved text']);
 });

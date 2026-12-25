@@ -48,6 +48,20 @@ function instrumentationDisabled(): boolean {
 
 export const UNKNOWN_BRANCH_SENTINEL = '_unknown_';
 
+// precedent #project-scope-as-one-unit app-wide: keyed by the scoped name of the stored copy, and each write must stay awaitable across the switch that closed its page.
+const closingWrites = new Map<StoredDatabaseName, Promise<void>>();
+
+function trackClosingWrite(dbName: StoredDatabaseName, write: Promise<unknown>): void {
+  const settled = Promise.allSettled([closingWrites.get(dbName), write]).then(() => {
+    if (closingWrites.get(dbName) === settled) closingWrites.delete(dbName);
+  });
+  closingWrites.set(dbName, settled);
+}
+
+export function closingWritesSettled(dbName: StoredDatabaseName): Promise<void> {
+  return closingWrites.get(dbName) ?? Promise.resolve();
+}
+
 export function isClientPersistenceOrigin(origin: unknown): boolean {
   return origin instanceof IndexeddbPersistence;
 }
@@ -317,11 +331,13 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
     confirmedServerState?: Uint8Array,
   ): Promise<void> {
     if (this._cleared) return;
-    await this.writeThroughOwnConnection(
+    const write = this.writeThroughOwnConnection(
       (updates) => updates.add(update),
       serverContentHash,
       confirmedServerState,
     );
+    trackClosingWrite(this._dbName, write);
+    await write;
   }
 
   private async writeThroughOwnConnection(

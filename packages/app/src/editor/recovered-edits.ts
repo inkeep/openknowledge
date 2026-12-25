@@ -13,6 +13,7 @@ import {
 import { createKeyStillRemembered } from '@/lib/new-page-create';
 import {
   clientPersistenceDbName,
+  closingWritesSettled,
   documentContentHash,
   type PeekStoredLineageEpochArgs,
   SERVER_CONFIRMED_STATE_KEY,
@@ -333,6 +334,7 @@ export async function readStoredDocument(
 ): Promise<StoredDocument | null> {
   const name = clientPersistenceDbName(args);
   if (name === undefined || !indexedDbAvailable()) return null;
+  await closingWritesSettled(name);
   const db = await openExistingStoredDatabase(name);
   if (db === null) return null;
   try {
