@@ -330,6 +330,32 @@ test.each([
   },
 );
 
+test('a truncated neighborhood keeps pages before web addresses at the same distance', async () => {
+  const center = 'center.md';
+  const spokes = Array.from({ length: 501 }, (_, index) => target(index));
+  const samePages = ['linked-from-last-spoke.md', 'links-to-first-spoke.md'];
+  const forward = new Map([
+    [center, spokes],
+    [spokes[500], [samePages[0]]],
+    [samePages[1], [spokes[0]]],
+  ]);
+  const externals = externalLinks(spokes.slice(0, 500), LINK_GRAPH_MAX_NODES);
+  const api = graphClient(linkCorpus(forward, externals).links);
+  const graph = await api.brains.links.graph.get({
+    brainId: 'local',
+    path: center,
+    degrees: 2,
+  });
+  expect(graph.truncated).toBe(true);
+  expect(graph.nodes).toHaveLength(LINK_GRAPH_MAX_NODES);
+  expect(graph.nodes.filter((node) => node.kind === 'document').map((node) => node.key)).toEqual(
+    [center, ...spokes, ...samePages].sort(),
+  );
+  expect(graph.nodes.filter((node) => node.kind === 'external')).toHaveLength(
+    LINK_GRAPH_MAX_NODES - spokes.length - 3,
+  );
+});
+
 test('the same corpus keeps the same capped neighborhood when storage returns ties in a different order', async () => {
   const center = 'd-center.md';
   const spokes = ['a-one.md', 'a-two.md', 'a-three.md'];

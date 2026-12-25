@@ -178,6 +178,60 @@ describe('parseFrontmatterMetadata', () => {
     });
   });
 
+  test('reads the last entry of a repeated key, as Properties does', () => {
+    const raw = [
+      '---',
+      'cluster: Coast',
+      'category: draft',
+      'tags: [tide]',
+      'cluster: Ridge # moved inland',
+      'category: survey',
+      'tags:',
+      '  - rock',
+      '---',
+    ].join('\n');
+
+    expect(parseFrontmatterMetadata(raw)).toEqual({
+      cluster: 'Ridge',
+      category: 'survey',
+      tags: ['rock'],
+    });
+  });
+
+  test('a repeated key whose last entry is empty has no value', () => {
+    const raw = 'cluster: Coast\ncategory: draft\ntags: [tide]\ncluster:\ncategory:\ntags:';
+    expect(parseFrontmatterMetadata(raw)).toEqual({
+      cluster: undefined,
+      category: undefined,
+      tags: undefined,
+    });
+  });
+
+  test.each(['"', "'"])('reads keys written in %s quotes', (quote) => {
+    const key = (name: string) => `${quote}${name}${quote}`;
+    const raw = [
+      `${key('cluster')}: Coast # tide notes`,
+      `${key('category')}: survey`,
+      `${key('tags')}: [tide, rock]`,
+    ].join('\n');
+
+    expect(parseFrontmatterMetadata(raw)).toEqual({
+      cluster: 'Coast',
+      category: 'survey',
+      tags: ['tide', 'rock'],
+    });
+  });
+
+  test('a quoted key repeats the same key written without quotes', () => {
+    expect(parseFrontmatterMetadata('cluster: Coast\n"cluster" : Ridge').cluster).toBe('Ridge');
+    expect(parseFrontmatterMetadata('"cluster": Coast\ncluster: Ridge').cluster).toBe('Ridge');
+  });
+
+  test('keeps a quoted cluster when another entry is not valid YAML', () => {
+    const raw = 'title: "Tide survey\n"cluster": Coast\nstatus: a: b';
+    expect(parseFrontmatterMetadata(raw).cluster).toBe('Coast');
+  });
+
   test('handles tags with quoted items', () => {
     const raw = ['---', 'tags: ["graph theory", \'knowledge bases\', plain]', '---'].join('\n');
 

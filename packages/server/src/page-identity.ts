@@ -134,28 +134,34 @@ export interface FrontmatterMetadata {
   tags: string[] | undefined;
 }
 
-function extractCluster(frontmatter: string): string | undefined {
-  const lines = splitFrontmatterLines(frontmatter);
-  for (const [index, line] of lines.entries()) {
-    if (!line.startsWith('cluster:')) continue;
+function lastFrontmatterEntry(lines: readonly string[], key: string) {
+  const entryKey = new RegExp(`^(?:${key}|"${key}"|'${key}')[ \\t]*:`);
+  const index = lines.findLastIndex((line) => entryKey.test(line));
+  if (index === -1) return undefined;
+  const line = lines[index];
+  return { index, line, value: line.replace(entryKey, '') };
+}
 
-    let end = index + 1;
-    while (end < lines.length && /^(?:[ \t#]|$|-(?:\s|$))/.test(lines[end])) end++;
-    const entry = parseDocument(lines.slice(index, end).join('\n'), { uniqueKeys: false });
-    const scalar = entry.get('cluster', true);
-    if (
-      entry.errors.length === 0 &&
-      isScalar(scalar) &&
-      scalar.range &&
-      scalar.range[1] <= line.length &&
-      (scalar.type === 'PLAIN' || scalar.type === 'QUOTE_SINGLE' || scalar.type === 'QUOTE_DOUBLE')
-    ) {
-      if (scalar.value === null) return undefined;
-      return String(scalar.value).trim() || undefined;
-    }
-    return normalizeFrontmatterScalar(line.slice('cluster:'.length)) || undefined;
+function extractCluster(lines: readonly string[]): string | undefined {
+  const found = lastFrontmatterEntry(lines, 'cluster');
+  if (!found) return undefined;
+  const { index, line, value } = found;
+
+  let end = index + 1;
+  while (end < lines.length && /^(?:[ \t#]|$|-(?:\s|$))/.test(lines[end])) end++;
+  const entry = parseDocument(lines.slice(index, end).join('\n'), { uniqueKeys: false });
+  const scalar = entry.get('cluster', true);
+  if (
+    entry.errors.length === 0 &&
+    isScalar(scalar) &&
+    scalar.range &&
+    scalar.range[1] <= line.length &&
+    (scalar.type === 'PLAIN' || scalar.type === 'QUOTE_SINGLE' || scalar.type === 'QUOTE_DOUBLE')
+  ) {
+    if (scalar.value === null) return undefined;
+    return String(scalar.value).trim() || undefined;
   }
-  return undefined;
+  return normalizeFrontmatterScalar(value) || undefined;
 }
 
 export function parseFrontmatterMetadata(rawYaml: string): FrontmatterMetadata {
@@ -163,47 +169,37 @@ export function parseFrontmatterMetadata(rawYaml: string): FrontmatterMetadata {
     return { cluster: undefined, category: undefined, tags: undefined };
   }
 
-  const cluster = extractCluster(rawYaml);
-  const category = extractFrontmatterScalar(rawYaml, 'category') ?? undefined;
-  const tags = extractFrontmatterArray(rawYaml, 'tags');
-
-  return { cluster, category, tags };
+  const lines = splitFrontmatterLines(rawYaml);
+  const category = lastFrontmatterEntry(lines, 'category')?.value ?? '';
+  return {
+    cluster: extractCluster(lines),
+    category: normalizeFrontmatterScalar(category) || undefined,
+    tags: extractTags(lines),
+  };
 }
 
-function extractFrontmatterArray(frontmatter: string, key: string): string[] | undefined {
-  const prefix = `${key}:`;
-  const lines = splitFrontmatterLines(frontmatter);
+function extractTags(lines: readonly string[]): string[] | undefined {
+  const found = lastFrontmatterEntry(lines, 'tags');
+  if (!found) return undefined;
 
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (!line?.startsWith(prefix)) continue;
-
-    const value = line.slice(prefix.length).trim();
-    if (value) {
-      if (value.startsWith('[') && value.endsWith(']')) {
-        const items = parseInlineAliases(value.slice(1, -1));
-        return items.length > 0 ? items : undefined;
-      }
-      const scalar = normalizeFrontmatterScalar(value);
-      return scalar ? [scalar] : undefined;
+  const value = found.value.trim();
+  if (value) {
+    if (value.startsWith('[') && value.endsWith(']')) {
+      const items = parseInlineAliases(value.slice(1, -1));
+      return items.length > 0 ? items : undefined;
     }
-
-    const items: string[] = [];
-    for (let nextIndex = index + 1; nextIndex < lines.length; nextIndex += 1) {
-      const nextLine = lines[nextIndex];
-      if (!nextLine?.trim()) continue;
-      if (/^\s*-\s+/.test(nextLine)) {
-        const item = normalizeFrontmatterScalar(nextLine.replace(/^\s*-\s+/, ''));
-        if (item) items.push(item);
-        continue;
-      }
-      if (/^[^\s][^:]*:\s*/.test(nextLine)) break;
-      break;
-    }
-    return items.length > 0 ? items : undefined;
+    const scalar = normalizeFrontmatterScalar(value);
+    return scalar ? [scalar] : undefined;
   }
 
-  return undefined;
+  const items: string[] = [];
+  for (const line of lines.slice(found.index + 1)) {
+    if (!line.trim()) continue;
+    if (!/^\s*-\s+/.test(line)) break;
+    const item = normalizeFrontmatterScalar(line.replace(/^\s*-\s+/, ''));
+    if (item) items.push(item);
+  }
+  return items.length > 0 ? items : undefined;
 }
 
 export function extractPageIdentity(content: string, documentPath: string): PageIdentity {

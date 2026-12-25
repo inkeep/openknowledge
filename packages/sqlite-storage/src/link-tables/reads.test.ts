@@ -1373,7 +1373,7 @@ test('a whole graph pauses between bounded runs of reads while the host clock st
   expect(longest).toBeLessThanOrEqual(GRAPH_READS_PER_PAUSE);
 });
 
-test('a whole graph with 10,001 nodes reads bounded batches and returns the same prefix through GET', async () => {
+test('a whole graph over the cap reads bounded batches, leaves out web addresses before pages and answers the same through GET', async () => {
   await createPage(storedDocumentPath('a.md'), '# A\n');
   await createPage(storedDocumentPath('z.md'), '# Z\n[Last](https://example.com/0001)\n');
   await settle();
@@ -1385,34 +1385,27 @@ test('a whole graph with 10,001 nodes reads bounded batches and returns the same
   expect(graph.nodes).toHaveLength(10_000);
   expect(graph.nodes[0].key).toBe('a.md');
   expect(graph.nodes[1]).toMatchObject({ key: 'external:https://example.com/0001', title: 'Last' });
-  expect(graph.nodes.at(-1)?.key).toBe('external:https://example.com/9999');
-  expect(graph.links).toEqual(graph.nodes.slice(1).map(({ key }) => ({ from: 'a.md', to: key })));
+  expect(graph.nodes.at(-2)?.key).toBe('external:https://example.com/9998');
+  expect(graph.nodes.at(-1)?.key).toBe('z.md');
+  expect(graph.links).toHaveLength(9999);
+  expect(graph.links).toContainEqual({ from: 'z.md', to: 'external:https://example.com/0001' });
   expect(await api.brains.links.graph.get({ brainId: 'local' })).toEqual(graph);
 });
 
-test('a capped graph that keeps only URLs answers external nodes from the first pass', async () => {
+test('a page read after web addresses have filled a whole graph takes the place of one', async () => {
+  await createPage(storedDocumentPath('a.md'), '# A\n');
+  await createPage(storedDocumentPath('b.md'), '# B\n');
   await createPage(storedDocumentPath('z.md'), '# Z\n');
   await settle();
-  await db.query(
-    `WITH RECURSIVE urls(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM urls WHERE n < 10000)
-     INSERT INTO lg_ext (source_id, url, label)
-     SELECT id, printf('https://example.com/%04d', n), NULL FROM lg_doc, urls WHERE name = 'z.md'`,
-  );
-  await db.query("UPDATE lg_ext SET label = 'First' WHERE url = 'https://example.com/0001'");
-  let passes = 0;
-  const links = afterRead(async (_reads, complete) => {
-    if (complete) passes++;
-  });
-  const graph = await links.graph({});
-  expect(passes).toBe(1);
-  expect(graph.truncated).toBe(true);
-  expect(graph.nodes).toHaveLength(10_000);
-  expect(graph.nodes.every(({ kind }) => kind === 'external')).toBe(true);
-  expect(graph.nodes[0]).toMatchObject({
-    key: 'external:https://example.com/0001',
-    title: 'First',
-  });
-  expect(graph.links).toEqual([]);
+  await insertUrls(10_000);
+  const { nodes, truncated } = await graphChangingOnPause(async () => {}).graph({});
+  expect(truncated).toBe(true);
+  expect(nodes).toHaveLength(10_000);
+  expect(nodes.filter(({ kind }) => kind === 'document').map(({ key }) => key)).toEqual([
+    'a.md',
+    'b.md',
+    'z.md',
+  ]);
 });
 
 test('a later page displaces a collator-equal endpoint and takes its anchor from an omitted source', async () => {

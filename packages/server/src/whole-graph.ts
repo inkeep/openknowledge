@@ -49,8 +49,15 @@ class SourceWindow {
   }
 }
 
-function compareRank(id: string, phase: number, ordinal: number, other: Candidate): number {
+function compareName(id: string, phase: number, ordinal: number, other: Candidate): number {
   return collator.compare(id, other.id) || phase - other.phase || ordinal - other.ordinal;
+}
+
+function compareRank(id: string, phase: number, ordinal: number, other: Candidate): number {
+  return (
+    Number(phase === URL_NODE) - Number(other.phase === URL_NODE) ||
+    compareName(id, phase, ordinal, other)
+  );
 }
 
 function compare(a: Candidate, b: Candidate): number {
@@ -271,8 +278,8 @@ export async function wholeGraph(source: StoredLinkReads, scope: RequestScope): 
     skillPages = [];
   });
 
-  const ranked = [...kept.values()].sort(compare);
-  if (selection.truncated && ranked.some((node) => node.phase !== URL_NODE)) {
+  const ranked = [...kept.values()].sort((a, b) => compareName(a.id, a.phase, a.ordinal, b));
+  if (selection.truncated) {
     await pace(true);
     await scan(source, pace, assemble);
   }

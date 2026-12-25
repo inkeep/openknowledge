@@ -336,7 +336,8 @@ async function neighborhood(
   let frontier = [center];
   for (let degree = 0; degree < maxDegrees && frontier.length > 0 && !overCap(); degree++) {
     const next: string[] = [];
-    await readUnread(frontier, overCap, (groups) => {
+    const urlGroups: NeighborGroup[] = [];
+    const visit = (groups: readonly NeighborGroup[]) => {
       for (const { kind, values } of groups) {
         for (const value of values.sort()) {
           const id = kind === 'external' ? externalNodeId(value) : value;
@@ -347,7 +348,12 @@ async function neighborhood(
           if (overCap()) return;
         }
       }
+    };
+    await readUnread(frontier, overCap, (groups) => {
+      visit(groups.filter(({ kind }) => kind === 'doc'));
+      urlGroups.push(...groups.filter(({ kind }) => kind === 'external'));
     });
+    if (!overCap()) visit(urlGroups);
     frontier = next;
   }
   await readUnread(visited, () => false);
