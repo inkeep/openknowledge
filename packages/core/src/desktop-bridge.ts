@@ -2356,6 +2356,7 @@ export interface CloudConvertStatus {
   readonly canStop: boolean;
   readonly canResume: boolean;
   readonly waiting: CloudConvertWaiting;
+  readonly destination?: Pick<CloudConvertStartInput, 'workspaceId' | 'name' | 'audience'>;
 }
 
 export interface CloudConvertStartInput {
@@ -2366,11 +2367,13 @@ export interface CloudConvertStartInput {
   readonly include: CloudConvertInclude;
   readonly branches?: readonly CloudFolderBranchSelection[];
   readonly maxFileBytes: number;
+  readonly retryOf?: string;
 }
 
 export interface CloudConvertAliasPreviewInput {
   readonly workspaceId: string;
   readonly name: string;
+  readonly retryOf?: string;
 }
 
 export type CloudConvertAliasPreviewResult =
@@ -3977,7 +3980,7 @@ export interface OkDesktopBridge {
     };
     decideClose(input: { decision: CloudCloseDecision }): Promise<CloudCloseDecisionResult>;
     onCloseBlocked(listener: (event: CloudCloseBlocked) => void): () => void;
-    convertPreview(input: { interactive: boolean }): Promise<CloudConvertPreview>;
+    convertPreview(input: { interactive: boolean; retryOf?: string }): Promise<CloudConvertPreview>;
     convertAliasPreview(
       input: CloudConvertAliasPreviewInput,
     ): Promise<CloudConvertAliasPreviewResult>;

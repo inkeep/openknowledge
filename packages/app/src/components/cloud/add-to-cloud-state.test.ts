@@ -92,6 +92,7 @@ function setup(over: Partial<Omit<AddToCloudSetup, 'kind'>> = {}): AddToCloudSet
     start: { kind: 'idle' },
     dismissAttemptId: null,
     leftAttemptId: null,
+    retryOf: null,
     keptBrainUrl: null,
     ...over,
   };
@@ -118,12 +119,14 @@ const seq2 = { seq: 2, interactive: false } as const;
 const signIn2 = { seq: 2, interactive: true } as const;
 const unavailable = { kind: 'failed', reason: 'unavailable' } as const;
 
+const RETRY = { dismissAttemptId: 'attempt-1', retryOf: 'attempt-1' } as const;
+
 const STATES = {
   idle: IDLE_ADD_TO_CLOUD,
   checkingRun: { kind: 'checking-run' },
   destinationLoading: setup(),
   destinationReady: setup({ preview: ready }),
-  retriedReady: setup({ preview: ready, dismissAttemptId: 'attempt-1' }),
+  retriedReady: setup({ preview: ready, ...RETRY }),
   destinationHeld: setup({ preview: { kind: 'failed', reason: 'held-by-open' } }),
   destinationSigningIn: setup({ preview: { kind: 'signing-in' }, request: signIn2 }),
   review: setup({ step: 'review', preview: ready }),
@@ -195,6 +198,7 @@ const retried = setup({
   preview: { kind: 'loading', previous: PREVIEW },
   dismissAttemptId: 'attempt-1',
   leftAttemptId: 'attempt-1',
+  retryOf: 'attempt-1',
 });
 
 const MOVES: Record<StateName, Partial<Record<EventName, AddToCloudState>>> = {
@@ -224,17 +228,17 @@ const MOVES: Record<StateName, Partial<Record<EventName, AddToCloudState>>> = {
     'preview-requested': setup({
       preview: { kind: 'loading', previous: PREVIEW },
       request: seq2,
-      dismissAttemptId: 'attempt-1',
+      ...RETRY,
     }),
     'sign-in-requested': setup({
       preview: { kind: 'signing-in' },
       request: signIn2,
-      dismissAttemptId: 'attempt-1',
+      ...RETRY,
     }),
-    'preview-loaded': setup({ preview: readyOther, dismissAttemptId: 'attempt-1' }),
-    'preview-failed': setup({ preview: unavailable, dismissAttemptId: 'attempt-1' }),
-    'review-chosen': setup({ step: 'review', preview: ready, dismissAttemptId: 'attempt-1' }),
-    closed: setup({ preview: ready }),
+    'preview-loaded': setup({ preview: readyOther, ...RETRY }),
+    'preview-failed': setup({ preview: unavailable, ...RETRY }),
+    'review-chosen': setup({ step: 'review', preview: ready, ...RETRY }),
+    closed: setup({ preview: ready, retryOf: 'attempt-1' }),
   },
   destinationHeld: {
     'run-found': run(UPLOADING, { lastPreview: null }),

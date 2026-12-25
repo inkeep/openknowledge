@@ -51,6 +51,7 @@ export type AddToCloudSetup = {
   readonly dismissAttemptId: string | null;
   readonly leftAttemptId: string | null;
   readonly keptBrainUrl: string | null;
+  readonly retryOf: string | null;
 };
 
 export type AddToCloudRun = {
@@ -178,6 +179,7 @@ function setupFrom(
     dismissAttemptId,
     leftAttemptId,
     keptBrainUrl,
+    retryOf: null,
   };
 }
 
@@ -323,12 +325,15 @@ function transitionRun(run: AddToCloudRun, event: AddToCloudEvent): AddToCloudSt
         : run;
     case 'retry-chosen':
       if (run.status === null || !RETRY_STAGES.has(run.status.stage)) return run;
-      return setupFrom(
-        run.lastPreview,
-        run.dismissAttemptId,
-        run.status.stage === 'needs-attention' ? null : run.status.attemptId,
-        run.status.stage === 'needs-attention' ? null : run.status.projectUrl,
-      );
+      return {
+        ...setupFrom(
+          run.lastPreview,
+          run.dismissAttemptId,
+          run.status.stage === 'needs-attention' ? null : run.status.attemptId,
+          run.status.stage === 'needs-attention' ? null : run.status.projectUrl,
+        ),
+        retryOf: run.status.attemptId,
+      };
     case 'closed':
       return run.dismissAttemptId ? { ...run, dismissAttemptId: null } : run;
     default:

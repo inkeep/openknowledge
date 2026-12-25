@@ -680,10 +680,11 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
   },
 
   cloud: {
-    convertPreview: async (input: { interactive: boolean }) => {
+    convertPreview: async (input: { interactive: boolean; retryOf?: string }) => {
       const result = await invoke('ok:cloud:dispatch', {
         kind: 'convert-preview',
         interactive: input.interactive,
+        ...(input.retryOf === undefined ? {} : { retryOf: input.retryOf }),
       });
       if (result.kind !== 'convert-preview') {
         throw new Error(`ok:cloud:dispatch: expected convert-preview, got ${result.kind}`);

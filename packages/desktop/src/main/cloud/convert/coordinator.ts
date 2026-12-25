@@ -550,7 +550,21 @@ export function createCloudConvertCoordinator(
     );
   }
 
+  function brainToMove(
+    event: IpcMainInvokeEvent,
+    retryOf: string | undefined,
+  ): ConvertWindowBrain | null {
+    const windowId = event.sender.id;
+    if (retryOf === undefined) return deps.windowProject(windowId);
+    const retried = displayedAttempt(event);
+    if (retried?.id !== retryOf) return null;
+    const { brainId, projectPath, lockDir, project } = retried;
+    return { brainId, windowId, projectPath, lockDir, project };
+  }
+
   function snapshot(attempt: Attempt): CloudConvertStatus {
+    const { workspaceId, name, audience } = attempt.input;
+    const destination = { workspaceId, name, audience };
     if (attempt.release && !isRunning(attempt)) {
       const released = attempt.release === 'released';
       return {
@@ -568,6 +582,7 @@ export function createCloudConvertCoordinator(
         canStop: false,
         canResume: false,
         waiting: [],
+        destination,
       };
     }
     const outcome = convertOutcome(attempt.state);
@@ -582,6 +597,7 @@ export function createCloudConvertCoordinator(
       canStop: convertStopAllowed(attempt.state),
       canResume: keptHandoff(attempt.state) !== null,
       waiting: attempt.waiting,
+      destination,
     };
   }
 
@@ -2172,10 +2188,14 @@ export function createCloudConvertCoordinator(
   }
 
   return {
-    async preview(event: IpcMainInvokeEvent, interactive: boolean): Promise<CloudConvertPreview> {
-      const window = deps.windowProject(event.sender.id);
-      if (window === null) return { ok: false, reason: 'not-local-project' };
+    async preview(
+      event: IpcMainInvokeEvent,
+      interactive: boolean,
+      retryOf?: string,
+    ): Promise<CloudConvertPreview> {
       if (moveBusy()) return { ok: false, reason: 'converting' };
+      const window = brainToMove(event, retryOf);
+      if (window === null) return { ok: false, reason: 'not-local-project' };
       const origin = deps.cloudOrigin();
       if (origin === undefined)
         return { ok: false, reason: 'unavailable', message: 'No cloud service is configured.' };
@@ -2269,7 +2289,7 @@ export function createCloudConvertCoordinator(
       event: IpcMainInvokeEvent,
       input: CloudConvertAliasPreviewInput,
     ): Promise<CloudConvertAliasPreviewResult> {
-      const window = deps.windowProject(event.sender.id);
+      const window = brainToMove(event, input.retryOf);
       const name = typeof input.name === 'string' ? input.name.trim() : '';
       if (
         window === null ||
@@ -2296,10 +2316,10 @@ export function createCloudConvertCoordinator(
 
     async start(
       event: IpcMainInvokeEvent,
-      input: CloudConvertStartInput,
+      { retryOf, ...input }: CloudConvertStartInput,
     ): Promise<CloudConvertStartResult> {
       if (moveBusy()) return { ok: false, reason: 'busy' };
-      const window = deps.windowProject(event.sender.id);
+      const window = brainToMove(event, retryOf);
       if (window === null) return { ok: false, reason: 'not-local-project' };
       const name = input.name.trim();
       const branches =

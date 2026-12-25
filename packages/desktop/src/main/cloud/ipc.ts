@@ -239,7 +239,11 @@ export interface CloudIpcDeps {
 }
 
 export interface CloudConvertController {
-  preview(event: IpcMainInvokeEvent, interactive: boolean): Promise<CloudConvertPreview>;
+  preview(
+    event: IpcMainInvokeEvent,
+    interactive: boolean,
+    retryOf?: string,
+  ): Promise<CloudConvertPreview>;
   aliasPreview(
     event: IpcMainInvokeEvent,
     input: CloudConvertAliasPreviewInput,
@@ -1108,7 +1112,7 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
         return {
           kind: 'convert-preview' as const,
           result: deps.convert
-            ? await deps.convert.preview(event, request.interactive)
+            ? await deps.convert.preview(event, request.interactive, request.retryOf)
             : { ok: false as const, reason: 'not-cloud-edition' as const },
         };
       case 'convert-alias-preview':

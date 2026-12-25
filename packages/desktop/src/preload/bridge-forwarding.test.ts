@@ -882,6 +882,21 @@ describe('preload editor.notifyServerCapabilitiesChanged marshalling', () => {
   });
 });
 
+describe('preload move to cloud marshalling', () => {
+  it('names the move that is tried again, and no move for a new one', async () => {
+    const bridge = await loadBridge();
+    for (const input of [{ interactive: false }, { interactive: true, retryOf: 'attempt-1' }]) {
+      const refusal = { ok: false, reason: 'converting' } as const;
+      invokeMock.mockResolvedValueOnce({ kind: 'convert-preview', result: refusal } as never);
+      expect(await bridge.cloud.convertPreview(input)).toEqual(refusal);
+      expect(lastDispatched('ok:cloud:dispatch')).toEqual({
+        kind: 'convert-preview',
+        ...input,
+      });
+    }
+  });
+});
+
 describe('preload cloud local-folder marshalling', () => {
   const BRAIN = 'https://cloud.example/projects/w1';
 

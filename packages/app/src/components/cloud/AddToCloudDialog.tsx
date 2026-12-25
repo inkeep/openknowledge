@@ -178,9 +178,13 @@ async function readStatus(bridge: AddToCloudBridge): Promise<CloudConvertStatus 
 async function readPreview(
   bridge: AddToCloudBridge,
   interactive: boolean,
+  retryOf: string | null,
 ): Promise<CloudConvertPreview> {
   try {
-    return await bridge.cloud.convertPreview({ interactive });
+    return await bridge.cloud.convertPreview({
+      interactive,
+      ...(retryOf === null ? {} : { retryOf }),
+    });
   } catch (error) {
     console.warn('[AddToCloudDialog] convertPreview failed:', error);
     return { ok: false, reason: 'unavailable' };
@@ -215,6 +219,7 @@ export function AddToCloudDialog({
   const workspaceTriggerId = `${idPrefix}-workspace`;
   const updateNoteId = `${idPrefix}-workspace-update`;
   const workspaceErrorId = `${idPrefix}-workspace-error`;
+  const earlierWorkspaceNoteId = `${idPrefix}-earlier-workspace-note`;
   const audienceTriggerId = `${idPrefix}-audience`;
   const replayNoteId = `${idPrefix}-replay-note`;
   const destinationErrorId = `${idPrefix}-destination-error`;
@@ -278,6 +283,8 @@ export function AddToCloudDialog({
   const setup = state.kind === 'setup' ? state : null;
   const run = state.kind === 'running' ? state : null;
   const previewRequest = setup?.request ?? null;
+  const retryOf = setup?.retryOf ?? null;
+  const retried = retryOf === null ? {} : { retryOf };
 
   const signInRightAway = useEffectEvent((): boolean => {
     if (!signInOnOpen || signedInOnOpenRef.current) return false;
@@ -291,15 +298,11 @@ export function AddToCloudDialog({
     if (!open || previewRequest === null) return;
     let cancelled = false;
     const { seq, interactive } = previewRequest;
-    void readPreview(bridge, interactive).then(async (result) => {
+    void readPreview(bridge, interactive, retryOf).then(async (result) => {
       if (cancelled) return;
       if (result.ok) {
         send({ kind: 'preview-loaded', seq, preview: result });
         setDraft((current) => current ?? initialDestination(result));
-        if (focusNameOnReadyRef.current) {
-          focusNameOnReadyRef.current = false;
-          requestAnimationFrame(() => nameInputRef.current?.focus());
-        }
         return;
       }
       if (result.reason === 'converting') {
@@ -316,7 +319,7 @@ export function AddToCloudDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, previewRequest, bridge]);
+  }, [open, previewRequest, retryOf, bridge]);
 
   const runActive = isRunActive(state);
   const uploadPaused = run?.status?.problem === 'upload-paused';
@@ -400,6 +403,20 @@ export function AddToCloudDialog({
   );
   const selectedWorkspace =
     draftWorkspace && preview && canReceive(preview, draftWorkspace) ? draftWorkspace : null;
+  const earlierWorkspace =
+    selectedWorkspace === null && creatableWorkspaces.length > 0 ? draftWorkspace : undefined;
+  const focusOpenChoice = useEffectEvent(() => {
+    if (!focusNameOnReadyRef.current) return;
+    focusNameOnReadyRef.current = false;
+    if (document.activeElement === nameInputRef.current) return;
+    const needsWorkspace = retryOf !== null && selectedWorkspace === null;
+    const picker = needsWorkspace ? workspaceTriggerRef.current : null;
+    (picker ?? nameInputRef.current)?.focus();
+  });
+  const previewReady = setup?.preview.kind === 'ready';
+  useEffect(() => {
+    if (previewReady) focusOpenChoice();
+  }, [previewReady]);
   const nameProblem = cloudBrainNameProblem(destination.name);
   const trimmedName = destination.name.trim();
   const showWorkspaceError =
@@ -409,7 +426,7 @@ export function AddToCloudDialog({
     draftWorkspace?.kind === 'team' ? destination.teamAudience : 'restricted';
   const lookupAlias: AliasLookup = async (input) => {
     try {
-      const result = await bridge.cloud.convertAliasPreview(input);
+      const result = await bridge.cloud.convertAliasPreview({ ...input, ...retried });
       if (result.ok) return result;
       return {
         ok: false,
@@ -627,6 +644,7 @@ export function AddToCloudDialog({
         include: CLOUD_CONVERT_INCLUDE_ALL,
         ...(branches === null ? {} : { branches }),
         maxFileBytes: preview.maxFileBytes,
+        ...retried,
       });
     } catch (error) {
       console.warn('[AddToCloudDialog] convertStart failed:', error);
@@ -644,6 +662,10 @@ export function AddToCloudDialog({
   };
 
   const onRetry = () => {
+    if (status?.destination) {
+      const { audience: teamAudience, ...chosen } = status.destination;
+      setDraft({ ...chosen, teamAudience });
+    }
     setClosing('idle');
     setDestinationSubmitted(false);
     focusNameOnReadyRef.current = true;
@@ -864,11 +886,13 @@ export function AddToCloudDialog({
                 ref={workspaceTriggerRef}
                 aria-invalid={showWorkspaceError || undefined}
                 aria-describedby={
-                  needsWorkspaceUpdate
-                    ? updateNoteId
-                    : showWorkspaceError
-                      ? workspaceErrorId
-                      : undefined
+                  [
+                    needsWorkspaceUpdate ? updateNoteId : null,
+                    earlierWorkspace ? earlierWorkspaceNoteId : null,
+                    showWorkspaceError ? workspaceErrorId : null,
+                  ]
+                    .filter((id) => id !== null)
+                    .join(' ') || undefined
                 }
                 data-testid="add-to-cloud-workspaces"
               >
@@ -907,6 +931,14 @@ export function AddToCloudDialog({
             {needsWorkspaceUpdate ? (
               <p id={updateNoteId} className="text-1sm text-muted-foreground">
                 {workspaceUpdateNote}
+              </p>
+            ) : null}
+            {earlierWorkspace ? (
+              <p
+                id={earlierWorkspaceNoteId}
+                className="text-1sm text-muted-foreground wrap-anywhere"
+              >
+                {renderEntityName(earlierWorkspace.name)} · {workspaceNote(earlierWorkspace)}
               </p>
             ) : null}
             {creationBlocked && closedByRole && !atBrainLimit ? (

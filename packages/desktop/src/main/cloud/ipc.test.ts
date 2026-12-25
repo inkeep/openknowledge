@@ -407,8 +407,9 @@ function makeRig(
     folderBranchRequests,
     ...(localOnlyFiles ? { localOnlyFiles } : {}),
     convert: {
-      preview: async () => {
-        throw new Error('convert-preview is not under test here');
+      preview: async (event, interactive, retryOf) => {
+        calls.push(`convert-preview:${event.sender.id}:${interactive}:${retryOf}`);
+        return { ok: false, reason: 'converting' };
       },
       start: async () => {
         throw new Error('convert-start is not under test here');
@@ -720,6 +721,16 @@ describe('ok:cloud:dispatch folder kinds', () => {
       result: null,
     });
   });
+});
+
+test('the check before a move is tried again says which move it repeats', async () => {
+  const rig = makeRig();
+  const reply = await rig.dispatch(
+    { kind: 'convert-preview', interactive: false, retryOf: 'shown-move' },
+    LOCAL_WINDOW,
+  );
+  expect(reply).toEqual({ kind: 'convert-preview', result: { ok: false, reason: 'converting' } });
+  expect(rig.calls).toContain(`convert-preview:${LOCAL_WINDOW}:false:shown-move`);
 });
 
 test.each(['convert-stop', 'convert-dismiss', 'convert-resume'] as const)(

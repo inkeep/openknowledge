@@ -2590,13 +2590,131 @@ describe('AddToCloudDialog progress', () => {
 
     await userEvent.click(screen.getByTestId('add-to-cloud-retry'));
     await waitForDestination();
-    expect(cloud.convertPreview).toHaveBeenCalledWith({ interactive: false });
+    expect(cloud.convertPreview).toHaveBeenCalledWith({
+      interactive: false,
+      retryOf: 'attempt-1',
+    });
     expect(cloud.convertDismiss).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByTestId('add-to-cloud-cancel'));
     expect(cloud.convertDismiss).toHaveBeenCalledTimes(1);
     expect(cloud.convertDismiss).toHaveBeenCalledWith('attempt-1');
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  const OPEN_TEAM = READY_PREVIEW.workspaces[0];
+
+  test.each([
+    { earlier: 'a workspace that can still take the brain', globex: OPEN_TEAM, moveTo: null },
+    {
+      earlier: 'a personal workspace',
+      globex: { ...OPEN_TEAM, kind: 'personal' },
+      moveTo: 'ws-acme',
+    },
+    { earlier: 'a workspace that is full now', globex: FULL_ACME, moveTo: 'ws-acme' },
+  ] as const)(
+    'Try again on a move this dialog did not start, into $earlier, keeps its name and access',
+    async ({ globex, moveTo }) => {
+      const failed = movingStatus({
+        stage: 'failed',
+        problem: 'network',
+        destination: { workspaceId: 'ws-globex', name: 'Private notes', audience: 'restricted' },
+      });
+      const { bridge, cloud } = progressBridge(failed);
+      cloud.convertPreview.mockResolvedValue({
+        ...READY_PREVIEW,
+        workspaces: [
+          ...READY_PREVIEW.workspaces,
+          { ...globex, workspaceId: 'ws-globex', name: 'Globex', alias: 'globex' },
+        ],
+      });
+      renderWithI18n(
+        <AddToCloudDialog open onOpenChange={() => {}} bridge={bridge} runFound={failed} />,
+      );
+
+      await userEvent.click(await screen.findByTestId('add-to-cloud-retry'));
+      await waitForDestination();
+      const name = screen.getByRole('textbox', { name: 'Brain name' });
+      expect(name).toHaveValue('Private notes');
+      const picker = screen.getByTestId('add-to-cloud-workspaces');
+      if (globex === FULL_ACME) {
+        await waitFor(() => expect(picker).toHaveFocus());
+        expect(picker).toHaveTextContent('Choose a workspace');
+        expect(picker).toHaveAccessibleDescription(
+          "Globex · This workspace has reached its plan's brain limit. Ask a workspace owner to upgrade the plan.",
+        );
+      } else {
+        await waitFor(() => expect(name).toHaveFocus());
+        expect(picker).toHaveTextContent('Globex');
+      }
+      if (moveTo !== null) await userEvent.click(await workspaceChoice(moveTo));
+      expect(screen.getByRole('combobox', { name: 'Who has access' })).toHaveTextContent(
+        'Only people added',
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+      await screen.findByTestId('add-to-cloud-review');
+      expect(cloud.convertAliasPreview).toHaveBeenLastCalledWith({
+        workspaceId: moveTo ?? 'ws-globex',
+        name: 'Private notes',
+        retryOf: failed.attemptId,
+      });
+      await userEvent.click(screen.getByRole('button', { name: 'Move to cloud' }));
+      expect(cloud.convertStart).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          workspaceId: moveTo ?? 'ws-globex',
+          name: 'Private notes',
+          audience: 'restricted',
+          retryOf: failed.attemptId,
+        }),
+      );
+    },
+  );
+
+  test('Try again leaves someone who is typing the brain name in that field when the workspace is full now', async () => {
+    const failed = movingStatus({ stage: 'failed', problem: 'network' });
+    const { bridge, cloud } = progressBridge(failed);
+    const checked = Promise.withResolvers<CloudConvertPreview>();
+    cloud.convertStatus.mockResolvedValueOnce(null);
+    cloud.convertPreview.mockResolvedValueOnce(READY_PREVIEW).mockReturnValueOnce(checked.promise);
+    renderDialog(bridge);
+    await goToReview();
+    await userEvent.click(screen.getByRole('button', { name: 'Move to cloud' }));
+    await userEvent.click(await screen.findByTestId('add-to-cloud-retry'));
+    const name = await screen.findByRole('textbox', { name: 'Brain name' });
+    await userEvent.fill(name, 'Private');
+
+    checked.resolve({
+      ...READY_PREVIEW,
+      workspaces: [
+        FULL_ACME,
+        { ...OPEN_TEAM, workspaceId: 'ws-globex', name: 'Globex', alias: 'globex' },
+      ],
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('add-to-cloud-workspaces')).toHaveTextContent('Choose a workspace'),
+    );
+    await act(() => new Promise((painted) => requestAnimationFrame(painted)));
+    await userEvent.keyboard(' notes');
+
+    expect(name).toHaveFocus();
+    expect(name).toHaveValue('Private notes');
+  });
+
+  test('Try again for an account that is in no workspace any more puts focus on the brain name', async () => {
+    const { bridge, cloud } = progressBridge(
+      movingStatus({
+        stage: 'failed',
+        problem: 'network',
+        destination: { workspaceId: 'ws-acme', name: 'Private notes', audience: 'restricted' },
+      }),
+    );
+    cloud.convertPreview.mockResolvedValue({ ...READY_PREVIEW, workspaces: [] });
+    renderDialog(bridge);
+    await userEvent.click(await screen.findByTestId('add-to-cloud-retry'));
+
+    await screen.findByTestId('add-to-cloud-no-workspaces');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Brain name' })).toHaveFocus());
   });
 
   test('an unexpected failure shows its details and identifies the unused destination', async () => {

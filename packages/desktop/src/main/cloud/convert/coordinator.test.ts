@@ -116,6 +116,12 @@ const INPUT: CloudConvertStartInput = {
   maxFileBytes: 20 * 1024 * 1024,
 };
 
+const CHOSEN_DESTINATION = {
+  workspaceId: 'ws-1',
+  name: 'Team notes',
+  audience: 'restricted',
+} as const;
+
 function inventory(overrides: Partial<ConvertInventory> = {}): ConvertInventory {
   return {
     localBrainId: localBrain(1).brainId,
@@ -1624,6 +1630,81 @@ describe('cloud convert coordinator', () => {
     expect(rig.coordinator.status(other)).toBeNull();
   });
 
+  test('trying a move again moves the brain of that move, also in a window that has shown another brain since', async () => {
+    const rig = createRig({ sealMismatch: true });
+    await rig.coordinator.start(rig.event, INPUT);
+    const { attemptId, stage } = await rig.settle();
+    expect(stage).toBe('failed');
+    const shownSince: ConvertWindowBrain = {
+      windowId: WINDOW,
+      brainId: localBrain(2).brainId,
+      projectPath: '/work/other',
+      lockDir: '/work/other/.openknowledge/local',
+      project: { ...BRAIN, projectDir: '/work/other', contentDir: '/work/other' },
+    };
+    Object.assign(rig.deps, {
+      windowProject: () => shownSince,
+      shownBrainPath: () => null,
+      atHome: () => true,
+    });
+
+    expect(await rig.coordinator.preview(rig.event, false, attemptId)).toMatchObject({
+      ok: true,
+      folder: '/work/notes',
+    });
+    expect(await rig.coordinator.start(rig.event, { ...INPUT, retryOf: attemptId })).toMatchObject({
+      ok: true,
+    });
+    await rig.settle();
+    expect(
+      rig.hostRequests.flatMap((request) =>
+        request.kind === 'export' ? [request.project.projectDir] : [],
+      ),
+    ).toEqual(['/work/notes', '/work/notes']);
+  });
+
+  test('trying again is refused for a move that the window does not show', async () => {
+    const rig = createRig({ sealMismatch: true });
+    await rig.coordinator.start(rig.event, INPUT);
+    const { attemptId } = await rig.settle();
+    const elsewhere = { sender: { id: WINDOW + 1 } } as IpcMainInvokeEvent;
+    const refused = { ok: false, reason: 'not-local-project' };
+
+    for (const [event, retryOf] of [
+      [elsewhere, attemptId],
+      [rig.event, 'forgotten-move'],
+    ] as const) {
+      expect(await rig.coordinator.preview(event, false, retryOf)).toEqual(refused);
+      expect(await rig.coordinator.start(event, { ...INPUT, retryOf })).toEqual(refused);
+    }
+  });
+
+  test('trying again in a second window finds the move that the first window has started again', async () => {
+    const gate = Promise.withResolvers<void>();
+    onTestFinished(() => gate.resolve());
+    let uploading = Promise.resolve();
+    const rig = createRig({ sealMismatch: true, batchDelay: () => uploading });
+    await rig.coordinator.start(rig.event, INPUT);
+    const ended = await rig.settle();
+    const window = rig.deps.windowProject(WINDOW);
+    Object.assign(rig.deps, {
+      windowProject: () => window,
+      shownBrainPath: () => window?.projectPath,
+    });
+    const second = { sender: { id: WINDOW + 1 } } as IpcMainInvokeEvent;
+    expect(rig.coordinator.status(second)).toEqual(ended);
+
+    uploading = gate.promise;
+    const again = await rig.coordinator.start(rig.event, { ...INPUT, retryOf: ended.attemptId });
+    if (!again.ok) throw new Error('The second start was refused');
+
+    expect(await rig.coordinator.preview(second, false, ended.attemptId)).toEqual({
+      ok: false,
+      reason: 'converting',
+    });
+    expect(rig.coordinator.status(second)?.attemptId).toBe(again.attemptId);
+  });
+
   test('a cloud window that cannot open after the move keeps the address and finishes the handoff on resume without importing again', async () => {
     const rig = createRig({
       opens: [
@@ -3086,9 +3167,20 @@ describe('cloud convert coordinator', () => {
       const recovery = next.coordinator.recover();
       expect(next.coordinator.status(next.event)?.attemptId).toBe(move.attemptId);
       await recovery;
-      expect(next.coordinator.status(next.event)?.stage).toBe('stopped');
+      expect(next.coordinator.status(next.event)).toMatchObject({
+        stage: 'stopped',
+        destination: CHOSEN_DESTINATION,
+      });
       expect(move.cloud.log).toContainEqual(IMPORT_CANCELLED);
       expect(next.calls).not.toContain('host:export');
+      const retryOf = move.attemptId;
+      expect(await next.coordinator.preview(next.event, false, retryOf)).toMatchObject({
+        ok: true,
+        folder: '/work/notes',
+      });
+      expect(
+        await next.coordinator.aliasPreview(next.event, { ...CHOSEN_DESTINATION, retryOf }),
+      ).toMatchObject({ ok: true });
     });
 
     test('Home sees recovery while the lock is being acquired and a full lock volume pauses it', async () => {
@@ -3442,7 +3534,11 @@ describe('cloud convert coordinator', () => {
     const rig = createRig({ sealMismatch: true });
     await rig.coordinator.start(rig.event, INPUT);
     const status = await rig.settle();
-    expect(status).toMatchObject({ stage: 'failed', problem: 'receipt-mismatch' });
+    expect(status).toMatchObject({
+      stage: 'failed',
+      problem: 'receipt-mismatch',
+      destination: CHOSEN_DESTINATION,
+    });
     expect(status.message).toContain('document d2 is missing');
     expect(rig.cloud.log).toContainEqual(IMPORT_CANCELLED);
     expect(rig.cloud.deleted).toBe(false);
@@ -5772,6 +5868,7 @@ describe('cloud convert coordinator', () => {
       expect(rig.coordinator.status(rig.event)).toMatchObject({
         stage: 'stopped',
         projectUrl: null,
+        destination: CHOSEN_DESTINATION,
       });
     },
   );

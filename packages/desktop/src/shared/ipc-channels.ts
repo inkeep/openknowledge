@@ -317,7 +317,7 @@ export type CloudDispatchRequest =
   | { readonly kind: 'background-host-icon-place' }
   | { readonly kind: 'background-host-open-login-items' }
   | { readonly kind: 'close-decision'; readonly decision: CloudCloseDecision }
-  | { readonly kind: 'convert-preview'; readonly interactive: boolean }
+  | { readonly kind: 'convert-preview'; readonly interactive: boolean; readonly retryOf?: string }
   | { readonly kind: 'convert-alias-preview'; readonly input: CloudConvertAliasPreviewInput }
   | { readonly kind: 'convert-start'; readonly input: CloudConvertStartInput }
   | { readonly kind: 'convert-status' }
