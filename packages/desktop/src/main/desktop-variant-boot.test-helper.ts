@@ -167,6 +167,7 @@ export async function runDesktopVariantBoot(
     ['./resolve-detached-spawn-args.ts', await import('./resolve-detached-spawn-args.ts')],
     ['./app-windows/renderer-dev-url.ts', await import('./app-windows/renderer-dev-url.ts')],
     ['./menu-dispatch-role.ts', await import('./menu-dispatch-role.ts')],
+    ['./single-instance.ts', await import('./single-instance.ts')],
     ['./window-chrome.ts', await import('./window-chrome.ts')],
     ['./window-zoom.ts', await import('./window-zoom.ts')],
   ]);

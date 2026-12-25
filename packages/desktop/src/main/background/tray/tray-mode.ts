@@ -40,6 +40,8 @@ import {
 } from 'electron';
 import { acceptSecondInstance } from '../../cloud-server-at-start.ts';
 import { startLocalCrashReporter } from '../../crash-detection.ts';
+import type { DesktopLogger } from '../../desktop-logger.ts';
+import { logSingleInstance, requestSingleInstance } from '../../single-instance.ts';
 import {
   type AppHostLaunch,
   directHostSpawnArgs,
@@ -186,6 +188,7 @@ export function runBackgroundTray(options: {
   readonly argv: readonly string[];
   readonly trayPresent: () => Promise<boolean>;
   readonly log: (fields: Record<string, unknown>, message: string) => void;
+  readonly startLogger: Pick<DesktopLogger, 'info' | 'warn'>;
 }): void {
   const product = DESKTOP_PRODUCTS[options.variant];
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS[options.launch.channel], options.home);
@@ -208,13 +211,12 @@ export function runBackgroundTray(options: {
   }
   app.setPath('userData', join(app.getPath('userData'), 'background'));
   let expected = options.launch.expectation;
-  if (
-    !app.requestSingleInstanceLock({
-      ...(expected?.explicitOrigin !== undefined && { explicitOrigin: expected.explicitOrigin }),
-      ...(firstHost !== undefined && { trayHost: firstHost }),
-    }) ||
-    options.argv.includes(ICON_QUIT_ARGUMENT)
-  ) {
+  const singleInstance = requestSingleInstance(app, {
+    ...(expected?.explicitOrigin !== undefined && { explicitOrigin: expected.explicitOrigin }),
+    ...(firstHost !== undefined && { trayHost: firstHost }),
+  });
+  logSingleInstance(singleInstance, options.startLogger);
+  if (singleInstance.kind !== 'acquired' || options.argv.includes(ICON_QUIT_ARGUMENT)) {
     app.quit();
     return;
   }

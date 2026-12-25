@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { SINGLE_INSTANCE_WAIT_MS } from '../../../src/main/single-instance.ts';
 import {
   DEFAULT_LAUNCH_TIMEOUT_MS,
   type DesktopLaunchOptions,
@@ -28,7 +29,7 @@ export async function launchAgainInHome(
   try {
     await expect
       .poll(() => ended, {
-        timeout: DEFAULT_LAUNCH_TIMEOUT_MS,
+        timeout: DEFAULT_LAUNCH_TIMEOUT_MS + SINGLE_INSTANCE_WAIT_MS,
         message: 'the second launch neither handed over nor ended',
       })
       .toBeDefined();

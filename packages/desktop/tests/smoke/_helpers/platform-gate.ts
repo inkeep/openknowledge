@@ -49,6 +49,7 @@ export const SPEC_PLATFORM_GATES = {
   'settings-delivery.e2e.ts': ['!PLATFORM_SUPPORTED'],
   'slidev-render-readiness.e2e.ts': ['!PLATFORM_SUPPORTED'],
   'spellcheck-persistence.e2e.ts': ['!PLATFORM_SUPPORTED'],
+  'start-after-crash.e2e.ts': ['!WINDOWS'],
   'terminal-dock.e2e.ts': ['!PTY_PLATFORM_SUPPORTED'],
   'terminal-launch-argv.e2e.ts': ['!PTY_PLATFORM_SUPPORTED'],
   'terminal-movement.e2e.ts': ['!PTY_PLATFORM_SUPPORTED'],

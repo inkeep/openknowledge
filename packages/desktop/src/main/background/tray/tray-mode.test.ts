@@ -62,7 +62,7 @@ const fake = vi.hoisted(() => {
     child: import('node:events').EventEmitter;
   }[] = [];
   const hostPids: number[] = [];
-  const state = { userData: '' };
+  const state = { userData: '', lockRefusals: 0 };
   const theme = { dark: false, listeners: [] as Listener[] };
   class FakeTray {
     static created: FakeTray[] = [];
@@ -105,7 +105,7 @@ const fake = vi.hoisted(() => {
     getPath: () => state.userData,
     requestSingleInstanceLock: (data?: unknown) => {
       lockRequests.push(data);
-      return true;
+      return lockRequests.length > state.lockRefusals;
     },
     quit: () => appCalls.push('quit'),
     on: (event: string, listener: Listener) => {
@@ -246,6 +246,7 @@ afterEach(() => {
   fake.appCalls.length = 0;
   fake.app.relaunch.mockClear();
   fake.lockRequests.length = 0;
+  fake.state.lockRefusals = 0;
   fake.notified.length = 0;
   logged.length = 0;
   fake.revealed.length = 0;
@@ -323,6 +324,7 @@ const startTray = (
     log: (_fields, message) => {
       logged.push(message);
     },
+    startLogger: { info: () => undefined, warn: () => undefined },
   });
 
 const newerHost = (paths: BackgroundHostPaths): void => {
@@ -1357,6 +1359,16 @@ test.each(['configured', 'device'] as const)(
     await until(() => fake.appCalls.length > 0);
   },
 );
+
+test('on Windows a tray refused over the lock file of an ended one shows once the file is gone', async () => {
+  const { home } = trayHome();
+  Object.defineProperty(process, 'platform', { configurable: true, value: 'win32' });
+  fake.state.lockRefusals = 2;
+  startTray(home);
+  await until(() => fake.FakeTray.created.length > 0);
+  expect(fake.lockRequests).toHaveLength(3);
+  expect(fake.appCalls).toEqual([]);
+});
 
 test('OSS tray rejects a conflicting second quit before acting', async () => {
   const { home } = trayHome();

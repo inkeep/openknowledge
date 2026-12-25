@@ -664,6 +664,7 @@ import { applyHarvestedAuthSock, harvestShellAuthSock } from './shell-env.ts';
 import { createShowGateRegistry } from './show-gate.ts';
 import { createShutdownLatches, type QuitCancelSource } from './shutdown-latches.ts';
 import { installSignalCleanQuit } from './signal-clean-quit.ts';
+import { logSingleInstance, requestSingleInstance } from './single-instance.ts';
 import {
   createProcessDeckAdmission,
   type SlideAdmissionProcess,
@@ -6325,16 +6326,20 @@ if (startAtLoginValue !== null) {
       mainDir: __dirname,
     }),
     log: (fields, message) => getLogger('background-tray').warn(fields, message),
+    startLogger: getLogger('background-tray'),
   });
 } else if (isDriverBootSmokeMode(process.env)) {
   app.whenReady().then(() => {
     runDriverBootSmokeInProduction();
   });
 } else {
-  const GOT_SINGLE_INSTANCE_LOCK = app.requestSingleInstanceLock(
+  const singleInstance = requestSingleInstance(
+    app,
     launchOverride ? { explicitOrigin: launchOverride } : {},
   );
-  if (!GOT_SINGLE_INSTANCE_LOCK) {
+  logSingleInstance(singleInstance, getLogger('lifecycle'));
+  if (singleInstance.kind !== 'acquired') {
+    flushDesktopLogger();
     app.quit();
   } else if (iconAskedToQuit(process.argv)) {
     tellIconTheQuitAnswer(iconQuitDeps(), 'agreed', iconQuitClick(process.argv));
