@@ -8,7 +8,9 @@ import { isPresenceEligibleAgentId } from './agent-id.ts';
 import { incrementAgentPresenceMutationError } from './metrics.ts';
 import { getLogger } from './runtime-logger.ts';
 
-export const BROADCASTER_EVICTION_MS = 5_000 * 4;
+const AGENT_PRESENCE_STALE_MS = 5_000;
+
+export const BROADCASTER_EVICTION_MS = AGENT_PRESENCE_STALE_MS * 4;
 
 export interface AgentPresenceOptions {
   readonly evictionMs?: number;
@@ -77,12 +79,12 @@ export class AgentPresenceBroadcaster {
     return () => this.setObservers.delete(observer);
   }
 
-  clearPresence(agentId: string): void {
+  clearPresence(agentId: string, { untouchedSince = Number.POSITIVE_INFINITY } = {}): void {
     if (!isPresenceEligibleAgentId(agentId)) return;
     let removed = false;
     const mutated = this.mutateAgentPresence((current) => {
       const existing = current[agentId];
-      if (!existing) return current;
+      if (!existing || existing.ts > untouchedSince) return current;
       removed = true;
       const { [agentId]: _dropped, ...rest } = current;
       return rest;
@@ -129,7 +131,10 @@ export class AgentPresenceBroadcaster {
       if (!existing) return current;
       const ts = Date.now();
       touchedTs = ts;
-      return { ...current, [agentId]: { ...existing, ts } };
+      const stoppedWriting =
+        existing.docTs !== undefined && ts - existing.docTs >= AGENT_PRESENCE_STALE_MS;
+      const mode = stoppedWriting ? 'idle' : existing.mode;
+      return { ...current, [agentId]: { ...existing, mode, ts } };
     });
     if (touchedTs !== null) {
       this.log.debug({ agentId, action: 'bumpTs', ts: touchedTs }, '[agent-presence] bumpTs');

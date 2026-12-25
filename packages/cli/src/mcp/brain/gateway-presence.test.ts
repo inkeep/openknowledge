@@ -24,7 +24,7 @@ import { BRAIN_KEEPALIVE_TTL_MS, START_BRAIN_CONVERTED_EXIT_CODE } from '../../c
 import { BRAIN_CONVERTED_ERROR_NAME } from './brain-error-names.ts';
 import { createGatewayBrains } from './gateway-brains.ts';
 import { createLocalBrains } from './local-brains.ts';
-import { serveBrain } from './presence-host.test-helper.ts';
+import { serveBrain, sessionMark } from './presence-host.test-helper.ts';
 
 function writingKey(
   presence: Readonly<Record<string, { currentDoc: string | null }>>,
@@ -633,10 +633,9 @@ test('a restarted named host retargets idle agents on that brain without disturb
     });
     expect(host.base).not.toBe(oldBase);
     await expect.poll(host.keepalives, { timeout: 10_000 }).toBe(2);
-    expect(Object.keys(host.project.runtime.agentPresence.getPresenceMap()).sort()).toEqual([
-      'agent-mcp-idle-pipe',
-      'agent-mcp-restart-pipe',
-    ]);
+    expect(Object.keys(host.project.runtime.agentPresence.getPresenceMap()).sort()).toEqual(
+      [sessionMark('idle-pipe'), sessionMark('restart-pipe')].sort(),
+    );
     expect(
       await refreshedAroundExpiry(() =>
         [host, other].flatMap(({ project }) =>
@@ -651,7 +650,7 @@ test('a restarted named host retargets idle agents on that brain without disturb
     local.release('idle-pipe');
     await expect
       .poll(() => Object.keys(host.project.runtime.agentPresence.getPresenceMap()))
-      .toEqual(['agent-mcp-restart-pipe']);
+      .toEqual([sessionMark('restart-pipe')]);
   } finally {
     await local.close();
     releaseServerLock(directory);
@@ -1382,7 +1381,7 @@ test('a first answered tool error retains the caller presence lease', async () =
     await expect.poll(host.keepalives).toBe(1);
     await expect
       .poll(() => Object.keys(host.project.runtime.agentPresence.getPresenceMap()))
-      .toEqual(['agent-mcp-error-pipe']);
+      .toEqual([sessionMark('error-pipe')]);
   } finally {
     await local.close();
     await host.close();
@@ -1444,7 +1443,7 @@ test('a live-lock folder lease expires after its last brain tool call', async ()
     });
     await expect.poll(readLeaseState).toEqual({
       keepalives: 1,
-      presence: ['agent-mcp-folder-pipe'],
+      presence: [sessionMark('folder-pipe')],
     });
     expect(ttl).toHaveLength(1);
     ttl[0]?.();

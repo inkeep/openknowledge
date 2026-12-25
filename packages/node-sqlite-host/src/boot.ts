@@ -188,6 +188,7 @@ export interface RunningNodeBrain {
   readonly serverInstanceId: string;
   readonly runtime: BrainRuntime;
   readonly principalResolver: BrainRuntimeOptions['principalResolver'];
+  readonly localPrincipal?: Principal;
   readonly publicApiRoutes: PublicApiRouteLabels;
   readonly mutations: MutationGate;
   readonly settleLinks: () => Promise<void>;
@@ -574,6 +575,7 @@ export async function composeNodeBrain(
       closed,
       runtime: brain,
       principalResolver,
+      ...(localPrincipal === undefined ? {} : { localPrincipal }),
       publicApiRoutes: browser.publicApi.servedPublicApi,
       mutations,
       brainMcpPath,

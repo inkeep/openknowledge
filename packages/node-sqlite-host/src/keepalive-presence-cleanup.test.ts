@@ -3,7 +3,9 @@ import { SESSION_ID_HEADER, SESSION_NAME_HEADER } from '@inkeep/openknowledge-co
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { afterAll, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { WebSocket as WsClient } from 'ws';
+import { acpWriter } from '../../server/src/acp/document-write.ts';
 import { toBroadcasterKey } from '../../server/src/agent-id.ts';
+import { writerPresenceKey } from '../../server/src/identity/writer-presence-key.ts';
 import { bootFolderHostRig, type FolderHostRig } from './folder-host-rig.test-helper.ts';
 import { writeDocumentAt } from './write-document.test-helper.ts';
 
@@ -51,6 +53,65 @@ function writeAs(rig: FolderHostRig, connectionId: string): Promise<Response> {
     { headers: { [SESSION_ID_HEADER]: connectionId, [SESSION_NAME_HEADER]: 'claude-code' } },
   );
 }
+
+async function openMcpConnection(rig: FolderHostRig, session: string): Promise<WsClient> {
+  const query = new URLSearchParams({
+    connectionId: `mcp-${session}`,
+    displayName: 'Codex',
+    clientName: 'codex',
+  });
+  const socket = new WsClient(`ws://127.0.0.1:${rig.port}/collab/keepalive?${query}`);
+  await new Promise<void>((resolve, reject) => {
+    socket.once('open', resolve);
+    socket.once('error', reject);
+  });
+  onTestFinished(() => socket.close());
+  return socket;
+}
+
+async function closeConnection(socket: WsClient): Promise<void> {
+  const closed = new Promise((resolve) => socket.once('close', resolve));
+  socket.close();
+  await closed;
+}
+
+describe('one agent session reached by several routes', () => {
+  const chatKey = (rig: FolderHostRig, threadId: string) =>
+    writerPresenceKey(acpWriter(rig.host.localPrincipal.id, { threadId, agentId: 'codex' }));
+
+  test('its MCP connection, its chat and its command line share one mark, and another session has its own', async () => {
+    const rig = await bootTestServer();
+    await rig.host.opening;
+    const shown = () => Object.keys(rig.host.runtime.agentPresence.getPresenceMap()).sort();
+
+    await openMcpConnection(rig, 'one-chat');
+    expect(shown()).toEqual([chatKey(rig, 'one-chat')]);
+    expect((await writeAs(rig, 'one-chat')).status).toBe(200);
+    expect(shown()).toEqual([chatKey(rig, 'one-chat')]);
+    expect(presenceOn(rig, 'test-doc.md')?.key).toBe(chatKey(rig, 'one-chat'));
+
+    await openMcpConnection(rig, 'second-chat');
+    expect(shown()).toEqual([chatKey(rig, 'one-chat'), chatKey(rig, 'second-chat')].sort());
+  });
+
+  test('a write after its MCP connection closed keeps its mark when the connection is cleaned up', async () => {
+    const rig = await bootTestServer({ keepaliveGraceMs: 500 });
+    await rig.host.opening;
+    const shown = () => Object.keys(rig.host.runtime.agentPresence.getPresenceMap());
+
+    const connection = await openMcpConnection(rig, 'one-chat');
+    await closeConnection(connection);
+    const laterConnection = await openMcpConnection(rig, 'silent-chat');
+    expect((await writeAs(rig, 'one-chat')).status).toBe(200);
+    expect(shown()).toContain(chatKey(rig, 'silent-chat'));
+
+    await closeConnection(laterConnection);
+    await vi.waitFor(() => expect(shown()).not.toContain(chatKey(rig, 'silent-chat')), {
+      timeout: 5_000,
+    });
+    expect(shown()).toEqual([chatKey(rig, 'one-chat')]);
+  });
+});
 
 describe('keepalive WS close → grace timer → clearPresence (US-004)', () => {
   test('keepalive expiry closes a shell session first acquired during publication', async () => {

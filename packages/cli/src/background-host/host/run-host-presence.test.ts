@@ -10,7 +10,7 @@ import { loadFederatedTools } from '@inkeep/openknowledge-server/brain-mcp';
 import { expect, test, vi } from 'vitest';
 import { BUILT_HELPER } from '../../brain-checks/brain-checks.test-helper.ts';
 import { BRAIN_KEEPALIVE_TTL_MS } from '../../constants.ts';
-import { serveBrain } from '../../mcp/brain/presence-host.test-helper.ts';
+import { serveBrain, sessionMark } from '../../mcp/brain/presence-host.test-helper.ts';
 import { AGENT_HEARTBEAT_PATH } from '../status/activity.ts';
 import { controlledClock } from '../testing/controlled-clock.test-helper.ts';
 import { createHostHome, freePort } from '../testing/host-process.test-helper.ts';
@@ -133,7 +133,7 @@ test('the real host releases only an expired caller and unpins every caller on t
     }
     await expect
       .poll(() => Object.keys(first.project.runtime.agentPresence.getPresenceMap()).sort())
-      .toEqual(['agent-mcp-caller-a', 'agent-mcp-caller-b']);
+      .toEqual([sessionMark('caller-a'), sessionMark('caller-b')].sort());
     await expect.poll(first.keepalives).toBe(3);
     await expect.poll(second.keepalives).toBe(2);
     expect(ttl).toHaveLength(8);
@@ -146,7 +146,7 @@ test('the real host releases only an expired caller and unpins every caller on t
     await control.request('menu-view', {});
     await expect
       .poll(() => Object.keys(first.project.runtime.agentPresence.getPresenceMap()))
-      .toEqual(['agent-mcp-caller-b']);
+      .toEqual([sessionMark('caller-b')]);
     await expect
       .poll(() => Object.keys(second.project.runtime.agentPresence.getPresenceMap()))
       .toEqual([]);
@@ -157,7 +157,7 @@ test('the real host releases only an expired caller and unpins every caller on t
     unpinNotes();
     await expect.poll(first.keepalives).toBe(1);
     expect(Object.keys(first.project.runtime.agentPresence.getPresenceMap())).toEqual([
-      'agent-mcp-caller-b',
+      sessionMark('caller-b'),
     ]);
     const expireNotes = ttl[7];
     if (!expireNotes) throw new Error('Missing local brain lease timer');

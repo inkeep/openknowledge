@@ -683,6 +683,7 @@ export function attachNodeBrain(
     acpThreadManager: options.acpThreadManager ?? null,
     toConnectionRequest: connectionRequestOf,
     keepaliveCleanup: 'recorded',
+    ...(brain.localPrincipal === undefined ? {} : { localPrincipalId: brain.localPrincipal.id }),
     ...(options.keepaliveGraceMs === undefined
       ? {}
       : { keepaliveGraceMs: options.keepaliveGraceMs }),

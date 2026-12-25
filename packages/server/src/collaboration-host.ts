@@ -9,7 +9,8 @@ import { toBroadcasterKey, validateAgentId } from './agent-id.ts';
 import type { AgentPresenceBroadcaster } from './agent-presence.ts';
 import type { AgentSessionManager } from './agent-sessions.ts';
 import type { ConnectionKeys, RecordedConnectionKeys } from './connection-keys.ts';
-
+import { personActor } from './identity/resolve-actor.ts';
+import { writerPresenceKey } from './identity/writer-presence-key.ts';
 import {
   admitRequestOrigin,
   HOST_NOT_ADMITTED_REMEDIATION,
@@ -46,6 +47,7 @@ export interface CollaborationHostOptions {
   acpThreadManager?: AcpThreadManager | null;
   toConnectionRequest?: (req: IncomingMessage) => Request;
   keepaliveCleanup?: 'connection' | 'recorded';
+  localPrincipalId?: string;
 }
 
 export interface CollaborationHost {
@@ -99,10 +101,18 @@ export function createCollaborationHost(options: CollaborationHostOptions): Coll
     agentPresenceBroadcaster,
     acpThreadManager,
     toConnectionRequest,
+    localPrincipalId,
   } = options;
   const ledger =
     options.keepaliveCleanup === 'recorded' ? sessionManager?.enableConnectionLedger() : undefined;
   const recordedCleanup = options.keepaliveCleanup === 'recorded';
+  const sessionPresenceKey = (connectionId: string): string | undefined =>
+    localPrincipalId !== undefined && connectionId.startsWith(BRAIN_MCP_CONNECTION_PREFIX)
+      ? writerPresenceKey({
+          ...personActor(localPrincipalId),
+          sessionId: connectionId.slice(BRAIN_MCP_CONNECTION_PREFIX.length),
+        })
+      : undefined;
   const releaseOwnedPresence = (connectionId: string, key: string): void => {
     const lifetime = keepaliveConnections.get(connectionId);
     const owned = lifetime?.ownedPresence;
@@ -237,11 +247,15 @@ export function createCollaborationHost(options: CollaborationHostOptions): Coll
         if (recordedCleanup) return recordedKeys();
         return { sessions: [connectionId], presence: [toBroadcasterKey(connectionId)] };
       };
+      const sessionKey = connectionId === null ? undefined : sessionPresenceKey(connectionId);
+      const presenceKeys = (): Set<string> => {
+        const keys = new Set(connectionKeys()?.presence);
+        if (lifetime?.ownedPresence !== undefined) keys.add(lifetime.ownedPresence);
+        if (sessionKey !== undefined) keys.add(sessionKey);
+        return keys;
+      };
       const refreshPresence = (): void => {
-        for (const key of connectionKeys()?.presence ?? [])
-          agentPresenceBroadcaster?.bumpPresenceTs(key);
-        if (lifetime?.ownedPresence !== undefined)
-          agentPresenceBroadcaster?.bumpPresenceTs(lifetime.ownedPresence);
+        for (const key of presenceKeys()) agentPresenceBroadcaster?.bumpPresenceTs(key);
       };
       const bootstrapPresence = (key: string): void => {
         if (!agentPresenceBroadcaster) return;
@@ -265,7 +279,8 @@ export function createCollaborationHost(options: CollaborationHostOptions): Coll
       };
       if (connectionId !== null && lifetime !== undefined) {
         const keepaliveKey = toBroadcasterKey(connectionId);
-        if (!recordedCleanup) bootstrapPresence(keepaliveKey);
+        if (sessionKey !== undefined) bootstrapPresence(sessionKey);
+        else if (!recordedCleanup) bootstrapPresence(keepaliveKey);
         else if ((ledger?.keysFor(connectionId)?.presence.length ?? 0) > 0) refreshPresence();
         else if (
           !inServerDerivedPresenceNamespace(keepaliveKey) &&
@@ -290,6 +305,7 @@ export function createCollaborationHost(options: CollaborationHostOptions): Coll
         if (tsRefreshTimer !== null) clearInterval(tsRefreshTimer);
         lifetime?.sockets.delete(ws);
         if (!connectionId || !lifetime || lifetime.sockets.size > 0 || shuttingDown) return;
+        const closedAt = Date.now();
         const generation = lifetime.generation;
         const isCurrent = () =>
           !shuttingDown &&
@@ -333,11 +349,11 @@ export function createCollaborationHost(options: CollaborationHostOptions): Coll
               log.error({ err, connectionId }, '[keepalive] closeAllForAgent failed');
             }
             if (!isCurrent()) return;
-            const owned = lifetime.ownedPresence;
+            const closing = presenceKeys();
             lifetime.ownedPresence = undefined;
             try {
-              for (const key of keys?.presence ?? []) agentPresenceBroadcaster?.clearPresence(key);
-              if (owned !== undefined) agentPresenceBroadcaster?.clearPresence(owned);
+              for (const key of closing)
+                agentPresenceBroadcaster?.clearPresence(key, { untouchedSince: closedAt });
             } catch (err) {
               log.error({ err, connectionId }, '[keepalive] clearPresence failed');
             }

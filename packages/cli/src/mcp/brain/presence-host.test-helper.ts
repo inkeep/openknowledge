@@ -4,6 +4,14 @@ import { join } from 'node:path';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import { attachNodeBrain, startNodeBrain } from '@inkeep/openknowledge-node-sqlite-host';
 import { BRAIN_MCP_CONTRACT } from '@inkeep/openknowledge-server/brain-mcp';
+import { personActor } from '../../../../server/src/identity/resolve-actor.ts';
+import { writerPresenceKey } from '../../../../server/src/identity/writer-presence-key.ts';
+
+const PRINCIPAL_ID = 'principal-presence';
+
+export function sessionMark(sessionId: string): string {
+  return writerPresenceKey({ ...personActor(PRINCIPAL_ID), sessionId });
+}
 
 export async function serveBrain(
   directory: string,
@@ -16,7 +24,7 @@ export async function serveBrain(
     databasePath: join(directory, `${brainId}.sqlite`),
     brainId,
     localPrincipal: {
-      id: 'principal-presence',
+      id: PRINCIPAL_ID,
       displayName: 'Sam',
       displayEmail: 'sam@example.test',
       display_name: 'Sam',

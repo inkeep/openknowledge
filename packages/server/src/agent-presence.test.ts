@@ -1,6 +1,6 @@
 import type { Hocuspocus } from '@hocuspocus/server';
 import { type AgentPresenceEntry, SYSTEM_DOC_NAME } from '@inkeep/openknowledge-core';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { AgentPresenceBroadcaster, BROADCASTER_EVICTION_MS } from './agent-presence.ts';
 import { getMetrics, resetMetrics } from './metrics.ts';
 
@@ -94,6 +94,17 @@ describe('AgentPresenceBroadcaster', () => {
     expect(map['uuid-B'].currentDoc).toBe('b.md');
   });
 
+  test('clearPresence with untouchedSince spares an entry that was touched later', () => {
+    const closedAt = Date.now();
+    broadcaster.setPresence('uuid-A', entry({ ts: closedAt }));
+    broadcaster.setPresence('uuid-B', entry({ ts: closedAt + 1 }));
+
+    broadcaster.clearPresence('uuid-A', { untouchedSince: closedAt });
+    broadcaster.clearPresence('uuid-B', { untouchedSince: closedAt });
+
+    expect(Object.keys(broadcaster.getPresenceMap())).toEqual(['uuid-B']);
+  });
+
   test('clearPresence on unknown agentId is a no-op', () => {
     const base = Date.now();
     broadcaster.setPresence('uuid-A', entry({ currentDoc: 'a.md', ts: base }));
@@ -167,6 +178,25 @@ describe('AgentPresenceBroadcaster', () => {
     expect(map['uuid-A'].mode).toBe('writing');
     expect(map['uuid-A'].ts).toBeGreaterThanOrEqual(beforeBump);
     expect(map['uuid-A'].ts).toBeLessThanOrEqual(afterBump);
+  });
+
+  test('bumpPresenceTs keeps a mark whose last write is over, no longer as writing', () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const now = Date.now();
+    broadcaster.setPresence('uuid-A', entry({ mode: 'writing', ts: now, docTs: now }));
+    vi.advanceTimersByTime(3_000);
+    broadcaster.bumpPresenceTs('uuid-A');
+    expect(broadcaster.getPresenceMap()['uuid-A']?.mode).toBe('writing');
+    vi.advanceTimersByTime(3_000);
+    broadcaster.bumpPresenceTs('uuid-A');
+    expect(broadcaster.getPresenceMap()['uuid-A']).toMatchObject({
+      mode: 'idle',
+      ts: now + 6_000,
+      docTs: now,
+    });
   });
 
   test('bumpPresenceTs is a no-op when the agent has no existing entry', () => {
