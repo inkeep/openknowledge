@@ -1127,7 +1127,7 @@ export function SessionsHost({
         : selection.kind === 'terminal'
           ? { kind: 'terminal' }
           : { kind: 'agent', agent: null };
-  const newChatWaits = hostThreads && !enabledOverridesSettled;
+  const newChatWaits = (hostThreads || newSessionChoice.kind === 'cli') && !enabledOverridesSettled;
   function hasNewSessionDestinationFor(kind: LauncherSelection['kind']): boolean {
     return kind !== 'none' || configureAgents !== undefined;
   }
@@ -1223,7 +1223,7 @@ export function SessionsHost({
     if (!hasNewSessionDestination) return;
     dismissCoveringHistory();
     if (newChatWaits) {
-      newTabsOwedRef.current = 1;
+      newTabsOwedRef.current = hostThreads ? 1 : newTabsOwedRef.current + 1;
       return;
     }
     if (newSessionChoice.kind === 'terminal') openSession(null, null, 'user');

@@ -17701,8 +17701,8 @@ msgstr "Markdown संपादक चालू या बंद करें"
 msgid "Turn on an agent to create with AI"
 msgstr "AI से बनाने के लिए कोई एजेंट चालू करें"
 
-msgid "Turn on the Slidev plugin in Settings to download Slidev for slide previews."
-msgstr "स्लाइड पूर्वावलोकन के लिए Slidev डाउनलोड करने हेतु सेटिंग्स में Slidev प्लगइन चालू करें।"
+msgid "Turn on the Slidev plugin in Settings to preview slides."
+msgstr "स्लाइड का पूर्वावलोकन देखने के लिए सेटिंग्स में Slidev प्लगइन चालू करें।"
 
 msgid "Turn on to allow motion access. Nothing is sent by shaking."
 msgstr "मोशन सेंसर की पहुँच की अनुमति देने के लिए चालू करें। हिलाने से कुछ भी नहीं भेजा जाता।"

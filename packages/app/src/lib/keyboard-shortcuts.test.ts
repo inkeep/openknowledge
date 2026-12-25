@@ -57,6 +57,12 @@ describe('keyboard shortcut registry', () => {
       'Control Shift Left Bracket or Control Shift Right Bracket',
     );
     expect(formatShortcutLabel('tab-next', 'mac')).toBe('Control Tab');
+    expect(
+      formatShortcutBindingLabel(
+        { mac: '⌃ `', windowsLinux: 'Ctrl `', match: { code: 'Backquote', ctrlKey: true } },
+        'windowsLinux',
+      ),
+    ).toBe('Control Backtick');
     expect(formatShortcutLabel('navigate-back', 'mac')).toBe('Command Left Bracket');
     expect(formatShortcutLabel('navigate-back', 'windowsLinux')).toBe('Alt Left Arrow');
     expect(formatShortcutLabel('navigate-forward', 'mac')).toBe('Command Right Bracket');

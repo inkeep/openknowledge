@@ -17701,8 +17701,8 @@ msgstr "Ativar ou desativar o editor Markdown"
 msgid "Turn on an agent to create with AI"
 msgstr "Ligue um agente para criar com IA"
 
-msgid "Turn on the Slidev plugin in Settings to download Slidev for slide previews."
-msgstr "Ative o plugin Slidev nas Configurações para baixar o Slidev e ver as prévias dos slides."
+msgid "Turn on the Slidev plugin in Settings to preview slides."
+msgstr "Ative o plugin Slidev nas Configurações para ver as prévias dos slides."
 
 msgid "Turn on to allow motion access. Nothing is sent by shaking."
 msgstr "Ative para permitir o acesso aos sensores de movimento. Agitar não envia nada."

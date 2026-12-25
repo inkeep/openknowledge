@@ -1022,6 +1022,7 @@ const SPOKEN_SHORTCUT_REPLACEMENTS: Array<[RegExp, string]> = [
   [/,/g, ' Comma '],
   [/\./g, ' Period '],
   [/\\/g, ' Backslash '],
+  [/`/g, ' Backtick '],
   [/\bCtrl\b/g, ' Control '],
 ];
 

@@ -17701,8 +17701,8 @@ msgstr "Aktifkan atau nonaktifkan penyunting Markdown"
 msgid "Turn on an agent to create with AI"
 msgstr "Nyalakan sebuah agen untuk membuat dengan AI"
 
-msgid "Turn on the Slidev plugin in Settings to download Slidev for slide previews."
-msgstr "Aktifkan plugin Slidev di Pengaturan untuk mengunduh Slidev bagi pratinjau slide."
+msgid "Turn on the Slidev plugin in Settings to preview slides."
+msgstr "Aktifkan plugin Slidev di Pengaturan untuk melihat pratinjau slide."
 
 msgid "Turn on to allow motion access. Nothing is sent by shaking."
 msgstr "Aktifkan untuk mengizinkan akses sensor gerak. Mengguncang tidak mengirim apa pun."

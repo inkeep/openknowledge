@@ -17701,8 +17701,8 @@ msgstr "تشغيل محرر Markdown أو إيقافه"
 msgid "Turn on an agent to create with AI"
 msgstr "شغّل وكيلًا للإنشاء بالذكاء الاصطناعي"
 
-msgid "Turn on the Slidev plugin in Settings to download Slidev for slide previews."
-msgstr "فعّل ملحق Slidev في الإعدادات لتنزيل Slidev لمعاينات الشرائح."
+msgid "Turn on the Slidev plugin in Settings to preview slides."
+msgstr "فعّل ملحق Slidev في الإعدادات لمعاينة الشرائح."
 
 msgid "Turn on to allow motion access. Nothing is sent by shaking."
 msgstr "فعّله للسماح بالوصول إلى مستشعرات الحركة. لا يُرسل الهزّ أي شيء."

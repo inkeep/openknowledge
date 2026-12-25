@@ -5,6 +5,7 @@ import { readSessionAgainOnSignals } from '@/cloud-web/desktop-window/start-desk
 import { ShellAccountSettings } from '@/cloud-web/ShellAccountSettings';
 import { useInstalledClis } from '@/hooks/use-installed-clis';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
+import { DeviceSettingsHost } from '@/settings/root/DeviceSettingsHost';
 import { SessionsHost } from './SessionsHost';
 import { useLiveXtermTheme } from './use-live-xterm-theme';
 
@@ -21,7 +22,7 @@ export function TerminalWindowApp({ bridge }: TerminalWindowAppProps) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
 
   return (
-    <>
+    <DeviceSettingsHost>
       <ShellAccountSettings>{null}</ShellAccountSettings>
       <div
         ref={setContainer}
@@ -41,6 +42,6 @@ export function TerminalWindowApp({ bridge }: TerminalWindowAppProps) {
         isShowing
         onRequestEditorFocus={() => {}}
       />
-    </>
+    </DeviceSettingsHost>
   );
 }

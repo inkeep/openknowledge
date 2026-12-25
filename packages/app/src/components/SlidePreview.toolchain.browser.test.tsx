@@ -133,9 +133,7 @@ test('a deck opens Plugins and waits for an On answer when the person returns', 
     </Wrapper>,
   );
   expect(
-    await screen.findByText(
-      'Turn on the Slidev plugin in Settings to download Slidev for slide previews.',
-    ),
+    await screen.findByText('Turn on the Slidev plugin in Settings to preview slides.'),
   ).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Open Slidev settings' }));
   const toggle = await screen.findByRole('switch', { name: /^Slidev/ });
@@ -181,9 +179,7 @@ test('with the plugin off the preview starts no Slidev, even when Slidev is inst
   );
   expect(await screen.findByRole('switch', { name: /^Slidev/ })).not.toBeChecked();
   expect(
-    await screen.findByText(
-      'Turn on the Slidev plugin in Settings to download Slidev for slide previews.',
-    ),
+    await screen.findByText('Turn on the Slidev plugin in Settings to preview slides.'),
   ).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Open Slidev settings' })).toBeTruthy();
   expect(operations).toEqual([]);

@@ -1,8 +1,9 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useEffect, useRef, useState } from 'react';
+import { type ComponentType, Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { terminalEnabledKey } from '@/lib/acp/enabled-agents';
 import { hasInflightThreadLaunch, launchAgentThread } from '@/lib/acp/launch-agent-thread';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import type { OkDesktopBridge, OkMenuAction } from '@/lib/desktop-bridge-types';
@@ -12,6 +13,7 @@ import {
 } from '@/lib/local-menu-action-bus';
 import { writePreferBareTerminal } from '@/lib/terminal-new-tab-store';
 import { saveStickyAgent, terminalCliId } from '@/lib/unified-agent-store';
+import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { composeTerminalSelectionPaste } from './handoff/compose-terminal-selection';
 import { requestPreferredSession } from './handoff/preferred-session-events';
@@ -165,6 +167,7 @@ function renderDock(
   placement: 'bottom' | 'right' = 'bottom',
   platform: OkDesktopBridge['platform'] = 'darwin',
   onPreferredSessionHostReady?: () => void,
+  Wrapper: ComponentType<{ children: ReactNode }> = Fragment,
 ) {
   const onVisibleChange = vi.fn((_v: boolean) => {});
   const { bridge, create, kill, input, viewMenuPushes, dispatchMenuAction } = makeBridge(platform);
@@ -174,15 +177,17 @@ function renderDock(
     p = placement,
     targetAvailable = true,
   ) => (
-    <DockHarness
-      v={v}
-      l={l ?? null}
-      p={p}
-      targetAvailable={targetAvailable}
-      onVisibleChange={onVisibleChange}
-      onPreferredSessionHostReady={onPreferredSessionHostReady}
-      bridge={bridge}
-    />
+    <Wrapper>
+      <DockHarness
+        v={v}
+        l={l ?? null}
+        p={p}
+        targetAvailable={targetAvailable}
+        onVisibleChange={onVisibleChange}
+        onPreferredSessionHostReady={onPreferredSessionHostReady}
+        bridge={bridge}
+      />
+    </Wrapper>
   );
   const utils = render(ui(visible, launch));
   return {
@@ -367,6 +372,64 @@ describe('SessionsHost terminal dock sessions', () => {
     act(() => view.rerender(true));
 
     expect(screen.getByTestId('terminal-session').getAttribute('data-cli')).toBe('none');
+  });
+
+  describe('while the settings of this computer are being read', () => {
+    function renderDockDuringRead() {
+      const device = createDeviceSettingsFixture();
+      const read = Promise.withResolvers<{ settings: object }>();
+      device.endpoint.answerLocal('device.settings.get', () => read.promise);
+      const dock = renderDock(false, null, 'bottom', 'darwin', undefined, device.Wrapper);
+      return {
+        open: () => act(() => dock.rerender(true)),
+        answerCursorCli: (inMenus: boolean) =>
+          read.resolve({
+            settings: {
+              'agents.inMenus': {
+                value: { [terminalEnabledKey('cursor')]: inMenus },
+                source: 'chosen',
+                capabilities: { change: { allowed: true, reasons: [] } },
+              },
+            },
+          }),
+      };
+    }
+    const startedClis = () =>
+      screen.queryAllByTestId('terminal-session').map((tab) => tab.getAttribute('data-cli'));
+
+    test('a tab for an agent CLI waits, and starts a plain shell once that CLI turns out to be off', async () => {
+      writePreferBareTerminal(false);
+      saveStickyAgent(terminalCliId('cursor'));
+      const dock = renderDockDuringRead();
+
+      dock.open();
+      expect(startedClis()).toEqual([]);
+
+      dock.answerCursorCli(false);
+      await waitFor(() => expect(startedClis()).toEqual(['none']));
+    });
+
+    test('every tab asked for during the wait opens', async () => {
+      writePreferBareTerminal(false);
+      saveStickyAgent(terminalCliId('cursor'));
+      const dock = renderDockDuringRead();
+
+      dock.open();
+      act(() => requestPreferredSession());
+      act(() => requestPreferredSession());
+      expect(startedClis()).toEqual([]);
+
+      dock.answerCursorCli(true);
+      await waitFor(() => expect(startedClis()).toEqual(['cursor', 'cursor']));
+    });
+
+    test('a plain shell opens at once', () => {
+      writePreferBareTerminal(true);
+      const dock = renderDockDuringRead();
+
+      dock.open();
+      expect(startedClis()).toEqual(['none']);
+    });
   });
 
   test('a preferred-session shortcut launches the preferred CLI', () => {

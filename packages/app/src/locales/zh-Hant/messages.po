@@ -17701,8 +17701,8 @@ msgstr "開啟或關閉 Markdown 編輯器"
 msgid "Turn on an agent to create with AI"
 msgstr "開啟一個代理，用 AI 來創作"
 
-msgid "Turn on the Slidev plugin in Settings to download Slidev for slide previews."
-msgstr "請在設定中開啟 Slidev 外掛程式，以下載用於投影片預覽的 Slidev。"
+msgid "Turn on the Slidev plugin in Settings to preview slides."
+msgstr "請在設定中開啟 Slidev 外掛程式，以預覽投影片。"
 
 msgid "Turn on to allow motion access. Nothing is sent by shaking."
 msgstr "開啟後即可允許存取動作感應器。搖動裝置不會傳送任何內容。"

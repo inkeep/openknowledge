@@ -17701,8 +17701,8 @@ msgstr "Markdown 편집기 켜기 또는 끄기"
 msgid "Turn on an agent to create with AI"
 msgstr "AI로 만들려면 에이전트를 켜세요"
 
-msgid "Turn on the Slidev plugin in Settings to download Slidev for slide previews."
-msgstr "슬라이드 미리보기용 Slidev를 다운로드하려면 설정에서 Slidev 플러그인을 켜세요."
+msgid "Turn on the Slidev plugin in Settings to preview slides."
+msgstr "슬라이드를 미리 보려면 설정에서 Slidev 플러그인을 켜세요."
 
 msgid "Turn on to allow motion access. Nothing is sent by shaking."
 msgstr "켜면 동작 센서 접근을 허용합니다. 흔들기만으로는 아무것도 전송되지 않습니다."

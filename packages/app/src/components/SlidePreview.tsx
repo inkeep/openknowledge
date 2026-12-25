@@ -260,9 +260,7 @@ export function SlidePreview({
           (!pluginEnabled ? (
             <div className="flex flex-col gap-2">
               <p>
-                <Trans>
-                  Turn on the Slidev plugin in Settings to download Slidev for slide previews.
-                </Trans>
+                <Trans>Turn on the Slidev plugin in Settings to preview slides.</Trans>
               </p>
               <Button variant="outline" size="sm" onClick={openSlidevSettings}>
                 <Trans>Open Slidev settings</Trans>
