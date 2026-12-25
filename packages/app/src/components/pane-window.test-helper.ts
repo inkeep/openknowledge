@@ -28,6 +28,15 @@ export async function openPaneDocument() {
   await expect.element(page.getByText(BRAIN_NOTE_TEXT, { exact: true })).toBeVisible();
 }
 
+export function textBeforeTheCaret(): string {
+  const caret = getSelection();
+  const text = caret?.anchorNode ?? null;
+  const editor = document.activeElement?.closest('.ProseMirror');
+  return text instanceof Text && editor?.contains(text)
+    ? text.data.slice(0, caret?.anchorOffset)
+    : '';
+}
+
 export function paneButton(name: 'Editor' | 'Agents' | 'Terminal') {
   return page
     .getByRole('group', { name: 'Panels', exact: true })

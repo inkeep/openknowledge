@@ -1,4 +1,5 @@
-import { type RefObject, useRef } from 'react';
+import { type RefObject, useEffect, useEffectEvent, useRef } from 'react';
+import { lastInputWasKeyboard, trackInputModality } from '@/lib/input-modality';
 
 const ITEM_IDENTITY_ATTRIBUTE = 'data-item-path';
 
@@ -43,19 +44,83 @@ function itemShowing(
   return null;
 }
 
-export function captureFocusReturn(): (() => void) | null {
-  const remembered = deepActiveElement();
-  if (remembered === null || remembered === document.body) return null;
+function focusReturnTo(remembered: HTMLElement): () => boolean {
   const identity = remembered.getAttribute(ITEM_IDENTITY_ATTRIBUTE);
   const role = remembered.getAttribute('role');
   const root = remembered.getRootNode();
   return () => {
     const target = identity === null ? remembered : itemShowing(root, identity, role, remembered);
-    if (target?.isConnected) target.focus();
+    if (!target?.isConnected) return false;
+    target.focus({ preventScroll: true });
+    return deepActiveElement() === target;
   };
 }
 
-function restoreFocusIfDropped(restore: (() => void) | null): void {
+export function captureFocusReturn(): (() => boolean) | null {
+  const remembered = deepActiveElement();
+  return remembered === null || remembered === document.body ? null : focusReturnTo(remembered);
+}
+
+function isNowhere(element: HTMLElement | null): boolean {
+  return (
+    element === null ||
+    element === document.body ||
+    element.hasAttribute('data-editor-region') ||
+    !element.checkVisibility()
+  );
+}
+
+export function useRegionFocusReturn(region: () => HTMLElement | null): () => boolean {
+  const target = useRef<(() => boolean) | null>(null);
+  const noteCrossing = useEffectEvent((event: FocusEvent) => {
+    const [left] = event.composedPath();
+    const entered = event.relatedTarget;
+    const host = region();
+    if (host === null || !(left instanceof HTMLElement) || !(entered instanceof Node)) return;
+    const leaving = host.contains(left);
+    if (leaving === host.contains(entered)) return;
+    target.current =
+      !leaving && lastInputWasKeyboard() && !isNowhere(left) ? focusReturnTo(left) : null;
+  });
+  useEffect(() => {
+    trackInputModality();
+    document.addEventListener('focusout', noteCrossing, true);
+    return () => document.removeEventListener('focusout', noteCrossing, true);
+  }, []);
+  return () => lastInputWasKeyboard() && target.current?.() === true;
+}
+
+const shownPageFocusListeners = new Set<() => void>();
+
+export function subscribeShownPageFocus(listener: () => void): () => void {
+  shownPageFocusListeners.add(listener);
+  return () => shownPageFocusListeners.delete(listener);
+}
+
+export function focusShownPage(): void {
+  for (const listener of shownPageFocusListeners) listener();
+}
+
+export function focusIsDropped(): boolean {
+  return isNowhere(deepActiveElement());
+}
+
+const keyboardReturnFromDialog = new WeakMap<Element, (() => boolean) | null>();
+
+function captureKeyboardReturn(): (() => boolean) | null {
+  if (!lastInputWasKeyboard() || focusIsDropped()) return null;
+  const dialog = deepActiveElement()?.closest('[role="dialog"]');
+  return (dialog && keyboardReturnFromDialog.get(dialog)) ?? captureFocusReturn();
+}
+
+export function captureReturnOrShownPage(): () => void {
+  const returnFocus = captureKeyboardReturn();
+  return () => {
+    if (returnFocus?.() !== true) focusShownPage();
+  };
+}
+
+function restoreFocusIfDropped(restore: (() => boolean) | null): void {
   queueMicrotask(() => {
     const focused = deepActiveElement();
     if (focused === null || focused === document.body) restore?.();
@@ -71,11 +136,12 @@ export function useDialogFocusReturn(
   open: boolean | undefined,
   popup: RefObject<HTMLElement | null>,
 ): DialogFocusReturn {
-  const target = useRef<(() => void) | null>(null);
+  const target = useRef<(() => boolean) | null>(null);
   return {
     remember: () => {
       if (popup.current !== null && containsComposed(popup.current, deepActiveElement())) return;
       target.current = captureFocusReturn();
+      if (popup.current) keyboardReturnFromDialog.set(popup.current, captureKeyboardReturn());
     },
     restore: () => {
       if (open === true) return false;

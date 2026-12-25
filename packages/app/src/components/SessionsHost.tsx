@@ -128,6 +128,7 @@ import {
   writeAgentsPanelLevel,
   writeDockSessionOrder,
 } from '@/lib/dock-session-persistence';
+import { useRegionFocusReturn } from '@/lib/focus-return';
 import {
   isEditableShortcutTarget,
   matchesKeyboardShortcut,
@@ -681,6 +682,11 @@ export function SessionsHost({
     markSessionTabsHost(el);
     return el;
   });
+
+  const focusReturn = useRegionFocusReturn(() => hostEl);
+  const returnFocus = () => {
+    if (!focusReturn()) onRequestEditorFocus();
+  };
 
   const [attachedHostEl, setAttachedHostEl] = useState<HTMLDivElement | null>(null);
   const hostStateReportsRef = useRef(0);
@@ -1632,7 +1638,7 @@ export function SessionsHost({
     }
     if (isLast) {
       onVisibleChange(false, 'session-close');
-      onRequestEditorFocus();
+      returnFocus();
     }
   }
   function openSplitOffer(offer: SplitOffer): boolean {
@@ -2626,6 +2632,7 @@ export function SessionsHost({
     bridge?.editor.notifyViewMenuStateChanged({ terminalLive });
   }, [bridge, sessions, hostTerminals]);
 
+  const returnFocusEvent = useEffectEvent(returnFocus);
   const focusInsideHostRef = useRef(false);
   useEffect(() => {
     if (hostEl == null) return;
@@ -2640,8 +2647,8 @@ export function SessionsHost({
     if (isShowing || visible) return;
     if (!focusInsideHostRef.current) return;
     focusInsideHostRef.current = false;
-    onRequestEditorFocus();
-  }, [isShowing, visible, onRequestEditorFocus]);
+    returnFocusEvent();
+  }, [isShowing, visible]);
 
   useEffect(() => {
     const revealFocus = revealFocusRef.current;

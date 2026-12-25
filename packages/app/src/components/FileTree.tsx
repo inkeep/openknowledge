@@ -354,7 +354,7 @@ import {
   subscribeToFileTreeMenuActionRename,
 } from '@/lib/file-tree-menu-action-events';
 import type { FolderArrival } from '@/lib/first-folder-sync';
-import { deepActiveElement } from '@/lib/focus-return';
+import { captureReturnOrShownPage, deepActiveElement } from '@/lib/focus-return';
 import { isNativeImeCompositionKey } from '@/lib/ime-composition';
 import { lastInputWasKeyboard, trackInputModality } from '@/lib/input-modality';
 import { sendFileDelete, sendKeyedFileChange } from '@/lib/keyed-file-change';
@@ -737,6 +737,7 @@ interface PendingCreate {
   readonly kind: 'file' | 'folder';
   renamePath: string;
   readonly row: HeldTreeCreate;
+  readonly returnFocus: () => void;
   disposeListeners: () => void;
   watchField: () => void;
   host: Element | null;
@@ -1561,6 +1562,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     kind: 'file' | 'folder';
     parentDir: string;
   } | null>(null);
+  const namingReturnRef = useRef<(() => void) | null>(null);
   const endNamingRef = useRef<(removedPath?: string) => void>(() => {});
   const pendingCreateTreePaths = () => [
     ...pendingCreatePathsRef.current,
@@ -1844,6 +1846,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           toast.show({ title: linkOnlyDeletableMessage(), tone: 'error' });
           return false;
         }
+        namingReturnRef.current = null;
         return (
           isRowRenameAvailable(item.path) &&
           !busyPlaces.overlaps([
@@ -3204,7 +3207,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       pending.watchField = () => {};
     };
     if (model.getItem(pending.renamePath) === null) model.add(pending.renamePath);
-    if (model.startRenaming(pending.renamePath, { removeIfCanceled: true }) !== false) return;
+    if (model.startRenaming(pending.renamePath, { removeIfCanceled: true }) !== false) {
+      namingReturnRef.current = pending.returnFocus;
+      return;
+    }
     if (ifFieldUnavailable === 'withdraw') cancelPendingCreate(pending);
     else void finishBeforeUndo(commitPendingCreate(pending, pending.renamePath));
   }
@@ -3967,6 +3973,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         kind,
         renamePath: placeholder.renamePath,
         row: holdPendingTreeCreate(kind, placeholder.addPath),
+        returnFocus: captureReturnOrShownPage(),
         disposeListeners: () => {},
         watchField: () => {},
         host: fileTreeHostRef.current,
@@ -4415,6 +4422,12 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         return;
       }
       const submit = event instanceof KeyboardEvent;
+      if (submit && event.key === 'Escape') {
+        const returnFocus = namingReturnRef.current;
+        setTimeout(() => {
+          if (!input.isConnected) returnFocus?.();
+        });
+      }
       if (submit && event.key !== 'Enter') return;
       if (!updateRenameHint(input, submit, showHiddenFiles) && submit) {
         event.preventDefault();
@@ -5004,7 +5017,11 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       }
 
       if (nextName === undefined) {
-        model.startRenaming(renameTarget.path);
+        const beingNamed =
+          model.getFocusedPath() === targetTreePath(renameTarget) &&
+          deepActiveElement()?.hasAttribute('data-item-rename-input');
+        const returnFocus = beingNamed ? namingReturnRef.current : captureReturnOrShownPage();
+        if (model.startRenaming(renameTarget.path) !== false) namingReturnRef.current = returnFocus;
         return;
       }
       const destination = inlineDestination(

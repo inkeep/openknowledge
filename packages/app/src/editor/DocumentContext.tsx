@@ -13,6 +13,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { flushSync } from 'react-dom';
 import {
   guardCommentDraftNavigation,
   guardCommentDraftNavigationResult,
@@ -74,7 +75,7 @@ import {
   skillPreviewFromHash,
 } from '@/lib/doc-hash';
 import { emitDocumentsChanged, isSkillRelocating } from '@/lib/documents-events';
-import { deepActiveElement } from '@/lib/focus-return';
+import { deepActiveElement, focusIsDropped, focusShownPage } from '@/lib/focus-return';
 import {
   beginFollowingRename,
   endFollowingRename,
@@ -2537,7 +2538,12 @@ export function DocumentProvider({
       if (editorMenuWithheld()) return;
       guardCommentDraftNavigation(() => {
         revealEditorBeforeActing();
-        if (!closeActiveTabOrWindow()) window.close();
+        let closedTab = false;
+        flushSync(() => {
+          closedTab = closeActiveTabOrWindow();
+        });
+        if (!closedTab) window.close();
+        else if (focusIsDropped()) focusShownPage();
       })();
     });
   }, [

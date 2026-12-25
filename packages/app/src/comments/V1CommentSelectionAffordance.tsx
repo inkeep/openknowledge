@@ -9,6 +9,7 @@ import { useFailureToast } from '@/components/failure-toast';
 import { Button } from '@/components/ui/base-button';
 import { SegmentedRadioGroup, SegmentedRadioItem } from '@/components/ui/base-radio-group';
 import { getEditorView } from '@/editor/utils/get-editor-view';
+import { lastInputWasKeyboard, trackInputModality } from '@/lib/input-modality';
 import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { useEditorPaneOnScreen } from '@/lib/use-editor-pane-on-screen';
 import { CommentAccountWait, useCommentAccountWait } from './CommentAccountWait';
@@ -182,6 +183,7 @@ function SelectionComposer({
   const submitButtonRef = useRef<HTMLButtonElement>(null);
   const hold = useWriteHoldNotice('comment-sent-on-connect');
 
+  useEffect(trackInputModality, []);
   useEffect(() => {
     if (captured !== null) inputRef.current?.focus();
   }, [captured]);
@@ -274,6 +276,8 @@ function SelectionComposer({
     const trimmed = body.trim();
     if (trimmed.length === 0) return;
     const submittedRevision = draft.revision;
+    const box = boxRef.current;
+    const sentByKeyboard = lastInputWasKeyboard();
     if (!composer.begin('submit', submittedRevision)) return;
     setCloseFailed(false);
     const currentSelection = captureCommentSelection(
@@ -301,6 +305,7 @@ function SelectionComposer({
       );
     }
     onSubmitted();
+    if (sentByKeyboard) returnKeyboardToPage(editor, box);
     revealComments('doc', documentPath);
   }
 

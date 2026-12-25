@@ -77,6 +77,7 @@ import {
   useRegisteredAgents,
 } from '@/lib/acp/registered-agents';
 import { useAgentThreadClient } from '@/lib/acp/thread-client';
+import { focusShownPage, useRegionFocusReturn } from '@/lib/focus-return';
 import { VISIBLE_TARGETS } from '@/lib/handoff/targets';
 import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import type { AgentSendOutcome } from '@/lib/local-diagnostics/diagnostic-entry';
@@ -169,6 +170,7 @@ export function BottomComposer({
     inputRef,
   );
   const cardRef = useRef<HTMLDivElement>(null);
+  const returnFocus = useRegionFocusReturn(() => cardRef.current);
   const clampRef = useRef<(() => void) | null>(null);
 
   useClearSentDraft(inputRef);
@@ -891,6 +893,9 @@ export function BottomComposer({
             }}
             onMentionsChange={setInlineMentions}
             onSubmit={submit}
+            onEscape={() => {
+              if (!returnFocus()) focusShownPage();
+            }}
             initialDoc={savedDraftDoc ?? undefined}
             className="max-h-[200px] overflow-y-auto overscroll-contain text-base md:text-sm"
           />

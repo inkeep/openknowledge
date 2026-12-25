@@ -7,6 +7,7 @@ import { terminalEnabledKey } from '@/lib/acp/enabled-agents';
 import { hasInflightThreadLaunch, launchAgentThread } from '@/lib/acp/launch-agent-thread';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import type { OkDesktopBridge, OkMenuAction } from '@/lib/desktop-bridge-types';
+import { deepActiveElement } from '@/lib/focus-return';
 import {
   __resetLocalMenuActionBusForTests,
   emitLocalMenuAction,
@@ -861,6 +862,45 @@ describe('SessionsHost terminal dock sessions', () => {
 
     expect(screen.queryAllByTestId('terminal-session')).toHaveLength(0);
     expect(view.onVisibleChange).toHaveBeenCalledWith(false, 'session-close');
+    expect(document.activeElement).toBe(editorRegion());
+  });
+
+  test('hiding the dock by keyboard returns to the field it was opened from by keyboard, otherwise to the editor', async () => {
+    const user = userEvent.setup();
+    const field = document.createElement('input');
+    const tree = document.createElement('div');
+    tree.attachShadow({ mode: 'open' }).append(field);
+    document.body.append(tree);
+    onTestFinished(() => tree.remove());
+    const view = renderDock(false);
+    const openFromField = async (move: () => Promise<void>) => {
+      field.focus();
+      await move();
+      act(() => view.rerender(true));
+      act(() => screen.getByTestId('terminal-session').focus());
+    };
+
+    await openFromField(() => user.keyboard('x'));
+    await user.keyboard('ls');
+    act(() => view.rerender(false));
+    expect(deepActiveElement()).toBe(field);
+
+    await openFromField(() => user.click(field));
+    await user.keyboard('ls');
+    act(() => view.rerender(false));
+    expect(document.activeElement).toBe(editorRegion());
+
+    await openFromField(() => user.keyboard('x'));
+    act(() => editorRegion().focus());
+    act(() => editorRegion().blur());
+    await user.keyboard('x');
+    act(() => screen.getByTestId('terminal-session').focus());
+    act(() => view.rerender(false));
+    expect(document.activeElement).toBe(editorRegion());
+
+    await openFromField(() => user.keyboard('x'));
+    await user.click(screen.getByRole('tab', { name: 'Terminal 1' }));
+    act(() => view.rerender(false));
     expect(document.activeElement).toBe(editorRegion());
   });
 

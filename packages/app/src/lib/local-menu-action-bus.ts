@@ -42,7 +42,8 @@ function teardownBridgeForwarderIfIdle(): void {
 
 function offer(dispatch: OkMenuActionDispatch): boolean {
   let handled = false;
-  for (const listener of listeners) {
+  const subscribed = [...listeners];
+  for (const listener of subscribed) {
     try {
       if (listener(dispatch)) handled = true;
     } catch (err) {

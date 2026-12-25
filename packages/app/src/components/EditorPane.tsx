@@ -60,6 +60,7 @@ import { type DockPaneMove, subscribeDockPaneMoves } from '@/lib/dock-move-reque
 import { readWebDockSessionOrder } from '@/lib/dock-session-persistence';
 import type { DockEdge, DockNode } from '@/lib/dock-tree';
 import { focusAwayFromHiddenEditor, focusIsOnEditorButton } from '@/lib/editor-hidden-focus';
+import { focusShownPage } from '@/lib/focus-return';
 import { matchesKeyboardShortcut, matchesRendererShortcut } from '@/lib/keyboard-shortcuts';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 import {
@@ -934,7 +935,7 @@ export function EditorPane() {
   ]);
 
   function focusEditorOrFallback() {
-    if (effectiveEditorVisible) placements.editorRegion?.focus();
+    if (effectiveEditorVisible) focusShownPage();
     else focusAwayFromHiddenEditor();
   }
 

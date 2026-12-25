@@ -3,6 +3,7 @@ import { FILE_TREE_TAG_NAME } from '@pierre/trees';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { emitDocumentsChanged } from '@/lib/documents-events';
+import { deepActiveElement } from '@/lib/focus-return';
 import { idempotencyKeyOf, sentFileChange } from '@/lib/keyed-file-change.test-helper';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { SAVING_SLOW_AFTER_MS } from '@/lib/sync-status';
@@ -15,6 +16,7 @@ import {
   makeTimeSkippable,
   useControlledTime,
 } from '../../tests/foundation/controlled-time.test-helper';
+import { BRAIN_NOTE_TEXT } from './brain-window.test-helper';
 import {
   type FileActionFixtureRequest,
   fileDeletedAnswer,
@@ -25,7 +27,7 @@ import {
   parseFileActionRequest,
   serveFolderListings,
 } from './file-tree-namespace.test-helper';
-import { openPaneWindow } from './pane-window.test-helper';
+import { openPaneWindow, textBeforeTheCaret } from './pane-window.test-helper';
 
 const MODIFIED = '2026-11-01T00:00:00.000Z';
 const NAME_TAKEN = 'Something with that name already exists.';
@@ -282,6 +284,11 @@ function nameField(name: string) {
   return page.getByRole('textbox', { name: `Rename ${name}`, exact: true });
 }
 
+async function nameFieldReady(name: string): Promise<void> {
+  await expect.element(nameField(name)).toBeVisible();
+  await expect.poll(deepActiveElement).toBe(nameField(name).element());
+}
+
 async function newItemIn(folder: string, item: 'New file' | 'New folder'): Promise<void> {
   await row(folder).click({ button: 'right' });
   await page.getByRole('menuitem', { name: item, exact: true }).click();
@@ -351,17 +358,151 @@ test('a new page named in Files opens in the editor before the server answers, a
   expect(server.creates).toEqual(['notes/Ideas.md']);
 });
 
-test('Escape on a new file name sends nothing and leaves no row', async () => {
-  const server = await openCreateWindow(() => refusal('nothing should be sent'));
+async function typeInSourcePage(): Promise<void> {
+  await row('source.md').dblClick();
+  await page.getByText(BRAIN_NOTE_TEXT).click({ position: { x: 40, y: 5 } });
+  await expect.poll(focusedEditorPage).toBe('source.md');
+  await userEvent.keyboard('1');
+  await expect.poll(() => editorText('source.md')).toContain('1');
+}
 
-  await newItemIn('notes', 'New file');
-  await expect.element(nameField('Untitled.md')).toBeVisible();
+test.each([
+  { by: 'a click', startNaming: () => newItemIn('notes', 'New file') },
+  {
+    by: 'the keyboard',
+    startNaming: async () => {
+      await userEvent.keyboard('{ControlOrMeta>}n{/ControlOrMeta}');
+      emitLocalMenuAction('new-doc');
+    },
+  },
+  {
+    by: 'the app menu while nothing had the keyboard',
+    startNaming: async () => {
+      deepActiveElement()?.blur();
+      emitLocalMenuAction('new-doc');
+    },
+  },
+])(
+  'Escape on a new file name started by $by sends nothing, leaves no row, and the next letter goes to the cursor in the page',
+  async ({ startNaming }) => {
+    const server = await openCreateWindow(() => refusal('nothing should be sent'));
+    await typeInSourcePage();
+
+    await startNaming();
+    await nameFieldReady('Untitled.md');
+    await userEvent.keyboard('{Escape}');
+
+    await expect.element(row('Untitled.md')).not.toBeInTheDocument();
+    await expect.poll(textBeforeTheCaret).toMatch(/1$/);
+    await userEvent.keyboard('2');
+    await expect.poll(() => editorText('source.md')).toContain('12');
+    expect(server.creates).toEqual([]);
+    expect(server.renames).toEqual([]);
+  },
+);
+
+test('Escape on the name of a new folder the server refused leads back to where it was started', async () => {
+  const server = await openCreateWindow(() => refusal('This name is taken'));
+  await typeInSourcePage();
+  const tab = page.getByRole('button', { name: /^source(?:\.md)?$/ }).element();
+  if (!(tab instanceof HTMLElement)) throw new Error('The tab of source.md is missing');
+  tab.focus();
+
+  emitLocalMenuAction('new-folder');
+  await nameFieldReady('New Folder');
+  await nameField('New Folder').fill('Plans');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => server.folderCreates).toEqual(['Plans']);
+  await nameFieldReady('Plans');
   await userEvent.keyboard('{Escape}');
 
-  await expect.element(row('Untitled.md')).not.toBeInTheDocument();
-  expect(server.creates).toEqual([]);
-  expect(server.renames).toEqual([]);
+  await expect.element(row('Plans')).not.toBeInTheDocument();
+  await expect.poll(deepActiveElement).toBe(tab);
 });
+
+async function clickIntoSourcePage(): Promise<void> {
+  await page
+    .elementLocator(document.querySelector('[data-ok-activity-host="source.md"]') ?? document.body)
+    .click();
+}
+
+test.each([
+  {
+    earlier: 'File > Rename left with a click',
+    before: async () => {
+      emitLocalMenuAction('rename');
+      await nameFieldReady('source.md');
+      await clickIntoSourcePage();
+      await expect.element(nameField('source.md')).not.toBeInTheDocument();
+    },
+  },
+  {
+    earlier: 'File > Rename chosen twice, then left',
+    before: async () => {
+      emitLocalMenuAction('rename');
+      await nameFieldReady('source.md');
+      emitLocalMenuAction('rename');
+      await clickIntoSourcePage();
+      await expect.element(nameField('source.md')).not.toBeInTheDocument();
+    },
+  },
+  {
+    earlier: 'a new file with a used name, then left',
+    before: async () => {
+      emitLocalMenuAction('new-doc');
+      await nameFieldReady('Untitled.md');
+      await nameField('Untitled.md').fill('source.md');
+      await userEvent.keyboard('{Enter}');
+      await expect.element(page.getByText(/already exists/)).toBeVisible();
+      await nameFieldReady('Untitled.md');
+      await clickIntoSourcePage();
+      await expect.element(nameField('Untitled.md')).not.toBeInTheDocument();
+    },
+  },
+  {
+    earlier: 'File > Rename while Files was hidden',
+    before: async () => {
+      const showFiles = page.getByRole('button', { name: /^Show Files \(/ });
+      await page.getByRole('button', { name: /^Hide Files \(/ }).click();
+      await expect.element(showFiles).toBeVisible();
+      emitLocalMenuAction('rename');
+      await inTree('[data-item-rename-input]');
+      await showFiles.click();
+      await expect.element(nameField('source.md')).toBeVisible();
+    },
+  },
+  {
+    earlier: 'Escape on a new file in a narrow window',
+    before: async () => {
+      await page.viewport(390, 800);
+      await page.getByRole('button', { name: /^Show Files \(/ }).click();
+      await newItemIn('notes', 'New file');
+      await nameFieldReady('Untitled.md');
+      await userEvent.keyboard('{Escape}');
+      await expect.element(row('Untitled.md')).not.toBeInTheDocument();
+      await nextRenderingUpdate();
+      await expect
+        .element(page.getByRole('button', { name: 'Back to editor', exact: true }))
+        .toBeVisible();
+    },
+  },
+])(
+  "Escape on a rename from a row's menu stays in the file list after $earlier",
+  async ({ before }) => {
+    await openCreateWindow(created);
+    await typeInSourcePage();
+    await before();
+
+    await row('notes').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+    await nameFieldReady('notes');
+    await userEvent.keyboard('{Escape}');
+    await expect.element(nameField('notes')).not.toBeInTheDocument();
+
+    await nextRenderingUpdate();
+    expect(deepActiveElement()).toBe(row('notes').element());
+  },
+);
 
 test('leaving a new file name unchanged and clicking away sends nothing and leaves no row', async () => {
   const server = await openCreateWindow(() => refusal('nothing should be sent'));
@@ -966,6 +1107,15 @@ test('Rename from the app menu on the open document, while the Files tree is scr
   await expect.element(nameField('source.md')).toHaveValue('source.md');
   await userEvent.keyboard('{Escape}');
   await expect.element(nameField('source.md')).not.toBeInTheDocument();
+  await expect.poll(focusedEditorPage).toBe('source.md');
+
+  await userEvent.keyboard('{Shift}');
+  row('notes').element().focus();
+  emitLocalMenuAction('rename');
+  await nameFieldReady('source.md');
+  emitLocalMenuAction('rename');
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(deepActiveElement).toBe(row('notes').element());
   expect(server.renames).toEqual([]);
 });
 

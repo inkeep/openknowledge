@@ -395,6 +395,8 @@ test('restored local selection drafts post privately with person names as plain 
     ]),
   );
   await waitFor(() => expect(field.isConnected).toBe(false));
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  expect(document.activeElement).not.toBe(editor.view.dom);
   expect(editor.state.selection).toMatchObject({ from: to, to });
   expect(pendingCommentAnchors(editor.state)).toHaveLength(1);
 });
@@ -619,6 +621,19 @@ test('Escape from the text or a button returns to the page, behind the passage a
   selectPassage(editor);
   await invokeComment();
   await expect.element(composer).toHaveTextContent('Later on');
+  await flushCommentDrafts();
+});
+
+test('typing on after sending a comment by keyboard goes behind the passage', async () => {
+  const { editor } = selectedDocument();
+  const composer = await writeComment('Done');
+
+  await userEvent.keyboard('{ControlOrMeta>}{Enter}{/ControlOrMeta}');
+  await expect.element(composer).not.toBeInTheDocument();
+  await expect.poll(() => document.activeElement).toBe(editor.view.dom);
+  await userEvent.keyboard('!');
+
+  expect(editor.state.doc.firstChild?.textContent).toBe(`${passage}!`);
   await flushCommentDrafts();
 });
 

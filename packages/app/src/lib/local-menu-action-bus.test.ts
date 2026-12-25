@@ -41,6 +41,23 @@ describe('local menu-action bus', () => {
     expect(handler).toHaveBeenCalledTimes(2);
   });
 
+  test('a handler that subscribes again while it runs fires once per emit', () => {
+    let runs = 0;
+    let unsubscribe = () => {};
+    const subscribe = () => {
+      unsubscribe = subscribeLocalMenuAction(['close-active-tab-or-window'], () => {
+        runs += 1;
+        unsubscribe();
+        if (runs < 3) subscribe();
+      });
+    };
+    subscribe();
+
+    emitLocalMenuAction('close-active-tab-or-window');
+
+    expect(runs).toBe(1);
+  });
+
   test('only the subscribers that declare an action receive it', () => {
     const terminal = vi.fn(() => {});
     const brain = vi.fn(() => {});

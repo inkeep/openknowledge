@@ -1,4 +1,7 @@
-import type { OkEditorViewMenuStateChange } from '@inkeep/openknowledge-core/desktop-bridge';
+import type {
+  OkEditorViewMenuStateChange,
+  OkMenuAction,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import { expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import {
@@ -6,6 +9,7 @@ import {
   trackedTerminalPaneAnswers,
 } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
 import { legacyDockArrangement, withDockTerminalPlacement } from '@/lib/dock-arrangement-store';
+import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { BRAIN_NOTE_TEXT, openBrainWindow } from './brain-window.test-helper';
 import {
   expectPanesFillRow,
@@ -13,6 +17,7 @@ import {
   openPaneWindow,
   paneButton,
   paneUnit,
+  textBeforeTheCaret,
 } from './pane-window.test-helper';
 
 const BRAIN_ID = '11111111-2222-4333-8444-555555555555';
@@ -239,3 +244,96 @@ test('clicking a page path the terminal printed in a narrow window shows that pa
   await expect.element(paneButton('Editor')).toHaveAttribute('aria-pressed', 'true');
   await expect.element(paneUnit('terminal')).not.toBeVisible();
 });
+
+const textWithTheKeyboard = () =>
+  document.activeElement?.closest('.ProseMirror')?.textContent ?? '';
+
+const newTabs = () => page.getByTestId('editor-new-tab-placeholder-button');
+
+async function pressMenuShortcut(key: 'j' | 'w', action: OkMenuAction) {
+  await userEvent.keyboard(`{ControlOrMeta>}${key}{/ControlOrMeta}`);
+  emitLocalMenuAction(action);
+}
+
+test.each([
+  {
+    closed: 'the terminal',
+    openAndClose: async () => {
+      await pressMenuShortcut('j', 'toggle-terminal');
+      await expect.element(page.getByRole('textbox', { name: 'Terminal input' })).toHaveFocus();
+      await pressMenuShortcut('j', 'toggle-terminal');
+    },
+  },
+  {
+    closed: 'a terminal opened with a click',
+    openAndClose: async () => {
+      await paneButton('Terminal').click();
+      await expect.element(page.getByRole('textbox', { name: 'Terminal input' })).toHaveFocus();
+      await pressMenuShortcut('j', 'toggle-terminal');
+    },
+  },
+  {
+    closed: 'a terminal reopened after a close click',
+    openAndClose: async () => {
+      await paneButton('Terminal').click();
+      await page.getByRole('button', { name: /^Close Terminal/ }).click();
+      await expect
+        .poll(() => document.activeElement?.hasAttribute('data-editor-region'))
+        .toBe(true);
+      await pressMenuShortcut('j', 'toggle-terminal');
+      await expect.element(page.getByRole('textbox', { name: 'Terminal input' })).toHaveFocus();
+      await pressMenuShortcut('j', 'toggle-terminal');
+    },
+  },
+  {
+    closed: 'each of two new tabs',
+    openAndClose: async () => {
+      for (const open of [1, 2]) {
+        await userEvent.keyboard('{ControlOrMeta>}t{/ControlOrMeta}');
+        await expect.element(newTabs()).toHaveLength(open);
+      }
+      for (const left of [1, 0]) {
+        await pressMenuShortcut('w', 'close-active-tab-or-window');
+        await expect.element(newTabs()).toHaveLength(left);
+      }
+    },
+  },
+  {
+    closed: "another page's tab",
+    openAndClose: async () => {
+      await page.getByRole('treeitem', { name: 'other.md', exact: true }).dblClick();
+      await page.getByText('Another page.', { exact: true }).click();
+      await expect.poll(textWithTheKeyboard).toBe('Another page.');
+      await pressMenuShortcut('w', 'close-active-tab-or-window');
+    },
+  },
+  {
+    closed: 'the Ask AI box',
+    openAndClose: async () => {
+      const ask = page.getByRole('textbox', { name: 'Ask AI', exact: true });
+      await ask.click();
+      await expect.element(ask).toHaveFocus();
+      await userEvent.keyboard('{Escape}');
+    },
+  },
+])(
+  'after $closed is closed by keyboard, the next letter goes to the cursor in the page',
+  async ({ openAndClose }) => {
+    const { terminal } = trackedTerminalPaneAnswers({ clis: true });
+    await openPaneWindow({
+      terminal,
+      documents: ['note.md', 'other.md'],
+      documentText: (path) => (path === 'other.md' ? 'Another page.' : BRAIN_NOTE_TEXT),
+    });
+    await page.getByRole('treeitem', { name: 'note.md', exact: true }).dblClick();
+    await page.getByText(BRAIN_NOTE_TEXT, { exact: true }).click({ position: { x: 40, y: 5 } });
+    await userEvent.keyboard('1');
+    await expect.poll(textWithTheKeyboard).toContain('1');
+
+    await openAndClose();
+
+    await expect.poll(textBeforeTheCaret).toMatch(/1$/);
+    await userEvent.keyboard('2');
+    await expect.poll(textWithTheKeyboard).toContain('12');
+  },
+);

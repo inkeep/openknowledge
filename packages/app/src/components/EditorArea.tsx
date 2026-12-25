@@ -97,6 +97,8 @@ import type { DockNode } from '@/lib/dock-tree';
 import { EMPTY_STATS } from '@/lib/document-stats';
 import { focusAwayFromHiddenEditor, focusWaitsForEditor } from '@/lib/editor-hidden-focus';
 import { type EditorSidebar, resolveEditorSidebarFit } from '@/lib/editor-sidebar-fit';
+import { subscribeShownPageFocus } from '@/lib/focus-return';
+import { lastInputWasKeyboard, trackInputModality } from '@/lib/input-modality';
 import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
@@ -1829,6 +1831,14 @@ function EditorAreaInner({
   useEffect(() => {
     if (filesCover || docPanelCover) setDestinationFocusPath(null);
   }, [filesCover, docPanelCover]);
+  const focusShownPageEvent = useEffectEvent(() => {
+    terminalEditorRegion?.focus({ preventScroll: true });
+    if (lastInputWasKeyboard()) setDestinationFocusPath(activePath);
+  });
+  useEffect(() => {
+    trackInputModality();
+    return subscribeShownPageFocus(focusShownPageEvent);
+  }, []);
   useEffect(() => {
     if (destinationFocusPath === null) return;
     return onDestinationFocusAbandoned(() => setDestinationFocusPath(null));
